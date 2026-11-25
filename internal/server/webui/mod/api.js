@@ -11,7 +11,7 @@
       const table = await overgo.load((signal) => overgo.api.get("/workspace/routes", { signal }), { loading: "Loading the route table…" });
       if (!table) return;
       const count = el("div", { class: "note", text: table.routes.length + " routes from the server's route table" });
-      const filter = el("input", { class: "text", type: "search", "aria-label": "Filter routes", placeholder: "Filter by path or method" });
+      const filter = overgo.controlInput({ type: "string", label: "Filter routes", attrs: { class: "text", type: "search", placeholder: "Filter by path or method" } });
       panel.append(filter, count);
       function routeCard(route) {
         const out = el("pre", { class: "mono scroll-box", hidden: true });
@@ -21,9 +21,9 @@
         const queried = route.method === "GET" || route.method === "DELETE";
         const label = route.method + " " + route.path + (queried ? " query" : " body");
         const editor = form ? form.element : queried
-          ? el("input", { class: "text", "aria-label": label, placeholder: "query, e.g. id=..." })
-          : el("textarea", { class: "text", rows: "3", "aria-label": label, placeholder: "JSON body" });
-        const send = el("button", { class: "btn alt", text: "send" });
+          ? overgo.controlInput({ type: "string", label: label, attrs: { class: "text", placeholder: "query, e.g. id=..." } })
+          : overgo.controlInput({ type: "prose", label: label, attrs: { class: "text", rows: "3", placeholder: "JSON body" } });
+        const send = overgo.action("secondary", { text: "send" });
         send.addEventListener("click", async () => {
           out.hidden = false;
           try {

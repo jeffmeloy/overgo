@@ -11,8 +11,8 @@
     async mount(panel, overgo, seed) {
       const { el, clear, displayToken } = overgo;
 
-      const maxTokens = el("input", { class: "keyfield w-90", type: "number", value: "24", min: "1", max: "128", "aria-label": "max tokens" });
-      const topK = el("input", { class: "keyfield w-90", type: "number", value: "10", min: "1", max: "40", "aria-label": "top k" });
+      const maxTokens = overgo.controlInput({ type: "number", label: "max tokens", attrs: { class: "keyfield w-90", type: "number", value: "24", min: "1", max: "128" } });
+      const topK = overgo.controlInput({ type: "number", label: "top k", attrs: { class: "keyfield w-90", type: "number", value: "10", min: "1", max: "40" } });
       const { prompt, out } = overgo.analysisSurface(panel, seed, {
         defaultPrompt: "The capital of France is", runLabel: "run lens", busy: "running…",
         fields: [["max tokens", maxTokens], ["top-k", topK]],

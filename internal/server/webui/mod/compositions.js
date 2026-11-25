@@ -31,7 +31,7 @@
       const { el, fmt } = overgo;
       const status = el("span", { class: "note" });
       const host = el("div");
-      const refresh = el("button", { class: "btn alt", text: "Refresh" });
+      const refresh = overgo.action("secondary", { text: "Refresh" });
       panel.append(
         el("div", { class: "section-title", text: "Composition authority" }),
         el("div", { class: "note", text: "Inventory, compatibility refusals, training controls, evaluation evidence, promotion history, active selection, and runtime evidence come from OvergoDB." }),
@@ -63,8 +63,8 @@
             el("span", { class: "tag " + (item.compatible ? "ok" : "caution"), text: item.compatible ? "compatible" : "refused" }),
             item.active ? el("span", { class: "tag ok", text: "active" }) : null,
             id(overgo, item.recipe),
-            !item.active && item.compatible ? el("button", { class: "btn", text: "Activate", onclick: () => activate(item.recipe) }) : null,
-            item.active && item.generation ? el("button", { class: "btn", text: "Open promoted generation", onclick: () => generate(item, generated) }) : null),
+            !item.active && item.compatible ? overgo.action("primary", { text: "Activate", onclick: () => activate(item.recipe) }) : null,
+            item.active && item.generation ? overgo.action("primary", { text: "Open promoted generation", onclick: () => generate(item, generated) }) : null),
           item.refusal ? overgo.errorBanner(item.refusal) : null,
           graph(overgo, item.graph), completion(overgo, item.completion || {}), generated);
         if (item.training) {

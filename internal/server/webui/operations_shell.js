@@ -51,7 +51,7 @@
     const focused = listHost.contains(document.activeElement) && document.activeElement.dataset.operation;
     listHost.replaceChildren();
     for (const item of [...operations.values()].reverse()) {
-      listHost.appendChild(el("button", {
+      listHost.appendChild(overgo.action("plain", {
         class: "operation-chip " + item.state + (selected === item.id ? " active" : ""),
         'data-operation': item.id,
         'aria-pressed': item.id === selected ? 'true' : 'false',
@@ -79,9 +79,9 @@
       const action = first.recovery.actions[0];
       controls.push(
         el("span", { class: "note", text: first.task + " waits on " + (action.summary || action.code) }),
-        el("button", { class: "btn", text: "Grant " + action.code, disabled: deciding, onclick: () => decideInPlace([first], "grant") }),
-        el("button", { class: "btn alt", text: "Decline", "aria-label": "Decline " + action.code, disabled: deciding, onclick: () => decideInPlace([first], "decline") }));
-      if (single.length > 1) controls.push(el("button", { class: "btn alt", text: "Grant all " + single.length, disabled: deciding, onclick: () => decideInPlace(single, "grant") }));
+        overgo.action("primary", { text: "Grant " + action.code, disabled: deciding, onclick: () => decideInPlace([first], "grant") }),
+        overgo.action("secondary", { text: "Decline", "aria-label": "Decline " + action.code, disabled: deciding, onclick: () => decideInPlace([first], "decline") }));
+      if (single.length > 1) controls.push(overgo.action("secondary", { text: "Grant all " + single.length, disabled: deciding, onclick: () => decideInPlace(single, "grant") }));
     }
     if (decisionError) controls.push(el("span", { class: "note", role: "alert", text: decisionError }));
     decisionHost.replaceChildren(...controls);
@@ -132,7 +132,7 @@
   function renderDetailError(host, err, retry) {
     if (retry) actionError = { id: selected, err, retry };
     detailHost.hidden = false;
-    detailHost.replaceChildren(overgo.failure(err, el('button', { class: 'btn alt', text: retry ? 'Retry action' : 'Retry details', onclick: retry || (() => loadDetail(host, selected)) })));
+    detailHost.replaceChildren(overgo.failure(err, overgo.action("secondary", { text: retry ? 'Retry action' : 'Retry details', onclick: retry || (() => loadDetail(host, selected)) })));
   }
 
   function openActivity() {
@@ -149,8 +149,8 @@
   function renderConnection() {
     streamHost.replaceChildren();
     if (connectionError) streamHost.append(overgo.failure(connectionError,
-      el('button', { class: 'btn alt', text: 'Retry connection', onclick: event => { event.currentTarget.disabled = true; overgo.runtimeEvents.restart(); } })),
-      el('button', { class: 'link-button', text: 'Connection settings', onclick: () => { closeActivity(); document.getElementById('settings-toggle').click(); } }));
+      overgo.action("secondary", { text: 'Retry connection', onclick: event => { event.currentTarget.disabled = true; overgo.runtimeEvents.restart(); } })),
+      overgo.action("quiet", { text: 'Connection settings', onclick: () => { closeActivity(); document.getElementById('settings-toggle').click(); } }));
     renderStrip(shellHost);
   }
 
@@ -178,11 +178,11 @@
       el("span", { class: "tag " + (status.state === "completed" ? "ok" : "caution"), text: status.state || "durable" }),
       el("strong", { text: status.task || 'Operation' }),
       el("span", { class: "grow" }),
-      el("button", { class: "link-button", 'data-action': 'back', text: "Back to activity", onclick: () => selectOperation(host, '', false) }));
+      overgo.action("quiet", { 'data-action': 'back', text: "Back to activity", onclick: () => selectOperation(host, '', false) }));
     if (status.id && !status.local && !terminal(status.state) && status.state !== "blocked") {
-      head.insertBefore(el("button", { class: "btn alt", 'data-action': 'cancel', text: "Cancel", onclick: () => cancelOperation(host, status.id) }), head.lastElementChild);
+      head.insertBefore(overgo.action("secondary", { 'data-action': 'cancel', text: "Cancel", onclick: () => cancelOperation(host, status.id) }), head.lastElementChild);
     }
-    if (status.id && terminal(status.state)) head.insertBefore(el("button", { class: "btn alt", 'data-action': 'dismiss', text: "Dismiss", onclick: () => { dismissed.add(status.id); closeActivity(); } }), head.lastElementChild);
+    if (status.id && terminal(status.state)) head.insertBefore(overgo.action("secondary", { 'data-action': 'dismiss', text: "Dismiss", onclick: () => { dismissed.add(status.id); closeActivity(); } }), head.lastElementChild);
 
     const progress = el("progress", { class: "workflow-progress", value: (status.progress && status.progress.completed) || 0 });
     if (status.progress && status.progress.total != null) progress.max = status.progress.total;
@@ -204,8 +204,8 @@
     if (status.recovery) {
       const actions = el("div", { class: "row" }, el("span", { text: status.recovery.reason }));
       for (const action of status.recovery.actions || []) actions.append(
-        el("button", { class: "btn", 'data-action': 'grant-' + action.code, text: "Grant " + action.code, onclick: () => decideOperation(host, status.id, action.code, "grant") }),
-        el("button", { class: "btn alt", 'data-action': 'decline-' + action.code, text: "Decline", 'aria-label': 'Decline ' + action.code, onclick: () => decideOperation(host, status.id, action.code, "decline") }));
+        overgo.action("primary", { 'data-action': 'grant-' + action.code, text: "Grant " + action.code, onclick: () => decideOperation(host, status.id, action.code, "grant") }),
+        overgo.action("secondary", { 'data-action': 'decline-' + action.code, text: "Decline", 'aria-label': 'Decline ' + action.code, onclick: () => decideOperation(host, status.id, action.code, "decline") }));
       notices.append(el("div", { class: "section-title", text: "Recovery decision" }), actions);
     }
 
@@ -299,15 +299,15 @@
     const host = document.getElementById("global-operation-shell");
     if (!host) return;
     shellHost = host;
-    listHost = el('div', { class: 'activity-list', 'aria-label': 'Operations and results' });
+    listHost = el('div', { class: 'activity-list', role: 'group', 'aria-label': 'Operations and results' });
     detailHost = el('section', { class: 'operation-detail', hidden: true, tabindex: '-1', 'aria-label': 'Operation details' });
     streamHost = el('div');
     activityDialog = el('dialog', { class: 'surface-dialog activity-dialog', 'aria-label': 'Activity' },
-      el('div', { class: 'dialog-heading' }, el('h2', { text: 'Activity' }), el('button', { class: 'btn alt', text: 'Close', 'aria-label': 'Close activity', onclick: closeActivity })), streamHost, listHost, detailHost);
+      el('div', { class: 'dialog-heading' }, el('h2', { text: 'Activity' }), overgo.action("secondary", { text: 'Close', 'aria-label': 'Close activity', onclick: closeActivity })), streamHost, listHost, detailHost);
     activityDialog.addEventListener('cancel', event => { event.preventDefault(); closeActivity(); });
     document.body.appendChild(activityDialog);
-    summaryButton = el('button', { class: 'link-button activity-summary', text: 'Activity', 'aria-haspopup': 'dialog', onclick: openActivity });
-    decisionHost = el('span', { class: 'row operation-decisions', 'aria-label': 'Waiting decisions' });
+    summaryButton = overgo.action("quiet", { class: 'activity-summary', text: 'Activity', 'aria-haspopup': 'dialog', onclick: openActivity });
+    decisionHost = el('span', { class: 'row operation-decisions', role: 'group', 'aria-label': 'Waiting decisions' });
     host.replaceChildren(el('div', { class: 'operation-strip', 'aria-live': 'polite' }, summaryButton, decisionHost));
     selected = routeOperation();
     renderStrip(host);

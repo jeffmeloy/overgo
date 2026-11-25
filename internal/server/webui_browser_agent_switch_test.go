@@ -119,6 +119,10 @@ func TestWebUIBrowserAgentSwitchMidTurn(t *testing.T) {
 	settle(`!document.querySelector('.agent-session').hidden`)
 	check(`(() => { window.threadReads = 0; pickAgent('second-agent'); return true; })()`)
 	settle(`window.threadReads === 1`)
+	// The read is counted as its response arrives, before the page has taken the turns from it: a message sent in
+	// between carried none of them, which failed this test once in a run of every browser test (2026-11-25). The
+	// page shows the thread once it holds it.
+	settle(`document.querySelectorAll('#panel-chat .chat-log .msg.assistant').length === 1 && !document.querySelector('#panel-chat .send-button').disabled`)
 	check(`(() => { sayInFront('front second again'); return true; })()`)
 	settle(`chatBodies.length === 1 && chatBodies[0].agent === 'second-agent' && chatBodies[0].messages.length === 3`)
 }

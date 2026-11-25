@@ -30,8 +30,14 @@ func TestWebUIBrowserRequestsViewKeepsItsRowsWhilePolling(t *testing.T) {
   const host = document.querySelector('#panel-api .view-host');
   let placeholders = 0;
   new MutationObserver((records) => { for (const record of records) for (const node of record.addedNodes) if (node.textContent === 'Loading…') placeholders++; }).observe(host, { childList: true, subtree: true });
-  await new Promise((resolve) => setTimeout(resolve, 4500));
-  const rows = [...host.querySelectorAll('tr')].filter((row) => row.querySelector('td')).length;
+  // The view reads the ring again when the server says the log changed (page-speed/events): two requests, two reads.
+  const shown = () => [...host.querySelectorAll('tr')].filter((row) => row.querySelector('td')).length;
+  for (let read = 0; read < 2; read++) {
+    const before = shown();
+    await fetch('/v1/models');
+    while (shown() <= before) await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  const rows = shown();
   if (placeholders !== 0 || rows === 0) throw new Error('the table was replaced ' + placeholders + ' times by the placeholder, rows ' + rows);
   return true;
 })()`)
@@ -63,10 +69,11 @@ func TestWebUIBrowserRequestsViewKeepsItsRowsWhilePolling(t *testing.T) {
 	check(`(async () => {
   const original = overgo.api.get;
   overgo.api.get = async function (path, options) { return path === '/requests' ? {} : original.call(this, path, options); };
-  await new Promise((resolve) => setTimeout(resolve, 2600));
-  overgo.api.get = original;
+  // A request changes the log, the view reads it again, and this time the payload is no list.
   const panel = document.querySelector('#panel-api');
-  if (!/Try again/.test(panel.textContent)) throw new Error('a payload that is no list showed no failure card');
+  await fetch('/v1/models');
+  while (!/Try again/.test(panel.textContent)) await new Promise((resolve) => setTimeout(resolve, 20));
+  overgo.api.get = original;
   const select = panel.querySelector('select[aria-label="Show"]');
   select.value = 'failed';
   select.dispatchEvent(new Event('input', { bubbles: true }));

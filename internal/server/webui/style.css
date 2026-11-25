@@ -117,6 +117,10 @@ button, input, select, textarea, summary { touch-action:manipulation; }
 .nav-group > .section:hover, .nav-group > .section.active { color:var(--ink); }
 .nav-group > .tab { padding-left:var(--s4); }
 .nav-group + .nav-group { margin-top:var(--s3); }
+/* Where the rail's places would not all fit its height, the headings other than the current one fold to their names
+   (boot.js fitRail), so the rail does not scroll; a press on a heading opens it. */
+#sections.folded .nav-group > .section:not(.active) ~ .tab { display:none; }
+#sections.folded .nav-group + .nav-group { margin-top:var(--s1); }
 .tab {
   display:flex; align-items:center; gap:var(--s2); width:100%; text-align:left; cursor:pointer;
   font:500 var(--t-md) var(--font); color:var(--dim);
@@ -204,6 +208,15 @@ button, input, select, textarea, summary { touch-action:manipulation; }
 .stat .v small { font-size:var(--t-sm); color:var(--dim); font-weight:400; }
 /* A heading stands a step above the body, with more room above it than below. */
 .section-title { font:600 var(--t-h)/1.3 var(--font); color:var(--ink); margin:var(--s6) 0 var(--s3); }
+/* The parts (parts.js): a section is a heading's line over its body, and an action that removes something reads as
+   one. */
+.btn.alt.danger { color:var(--err); border-color:var(--err); }
+/* A control that is taking something in as it stands, the microphone while it listens, reads in the accent. */
+.dictate-button[aria-pressed="true"] { color:var(--acc); border-color:var(--acc); }
+.read-aloud[aria-pressed="true"] { color:var(--acc); }
+.part-section { margin:var(--s6) 0 0; }
+.section-head { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--s3); margin:0 0 var(--s3); }
+.section-heading { font:600 var(--t-h)/1.3 var(--font); color:var(--ink); margin:0; }
 .panel > .section-title:first-child, .panel > :first-child > .section-title:first-child { margin-top:var(--s2); }
 table.grid { width:100%; border-collapse:collapse; font:var(--t-md) var(--font); }
 table.grid th, table.grid td { text-align:left; padding:var(--s2) var(--s3); border-bottom:1px solid var(--line-soft); }
@@ -519,7 +532,7 @@ button.pill { font:inherit; cursor:pointer; }
 /* Utilities: the one place a size, spacing or emphasis is named; the scripts carry no inline style attributes. */
 [hidden] { display:none !important; }
 .view-hidden { display:none !important; }
-.w-80 { width:80px; } .w-90 { width:90px; } .w-110 { width:110px; } .w-130 { width:130px; } .w-150 { width:150px; } .w-auto { width:auto; }
+.w-80 { width:80px; } .w-90 { width:90px; } .w-110 { width:110px; } .w-150 { width:150px; } .w-auto { width:auto; }
 .mw-420 { max-width:420px; } .mw-440 { max-width:440px; } .fit-width { max-width:100%; }
 .mt-s2 { margin-top:var(--s2); } .mt-s4 { margin-top:var(--s4); } .mb-s3 { margin-bottom:var(--s3); }
 .my-s2 { margin:var(--s2) 0; } .my-s3 { margin:var(--s3) 0; } .mr-s1 { margin-right:var(--s1); }

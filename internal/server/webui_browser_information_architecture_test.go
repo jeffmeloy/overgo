@@ -21,7 +21,7 @@ func TestWebUIBrowserInformationArchitecture(t *testing.T) {
 	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#library")
 	defer browser.Close()
 	// heading: the section title a field sits under.
-	const heading = `(field) => { let node = field.closest('.row'); while (node && !node.classList.contains('section-title') && !node.querySelector?.(':scope > .section-title')) node = node.previousElementSibling; return node ? (node.classList.contains('section-title') ? node : node.querySelector(':scope > .section-title')).textContent : ''; }`
+	const heading = `(field) => { let node = field.closest('.row, .control-grid'); while (node && !node.classList.contains('section-title') && !node.querySelector?.(':scope > .section-title')) node = node.previousElementSibling; return node ? (node.classList.contains('section-title') ? node : node.querySelector(':scope > .section-title')).textContent : ''; }`
 
 	// The Library: each way in is its own section, each form under its heading.
 	settle(`!!document.querySelector('#panel-library.active input[aria-label="Chat dataset file on disk"]')`)

@@ -100,7 +100,7 @@
       function renderLoop(status, failed) {
         loop.hidden = false;
         const state = status.stopped ? "stopped" : status.running ? "running" : "not running";
-        const stop = el("button", { class: "btn alt", text: "Stop the loop", disabled: status.stopped, onclick: async () => {
+        const stop = overgo.action("secondary", { text: "Stop the loop", disabled: status.stopped, onclick: async () => {
           stop.disabled = true;
           loopView++;
           try { renderLoop(await overgo.api.post("/loop/stop", {}, { signal: overgo.signal })); }
@@ -188,7 +188,7 @@
       const rows = el("div");
       const workflow = el("div");
       const replay = el("div");
-      panel.append(el("div", { class: "section-title", text: "Activity" }), el('button', { class: 'btn alt', text: 'Operations and results', onclick: () => overgo.showOperation('') }), summary, error, operations, rows, workflow, replay);
+      panel.append(el("div", { class: "section-title", text: "Activity" }), overgo.action("secondary", { text: 'Operations and results', onclick: () => overgo.showOperation('') }), summary, error, operations, rows, workflow, replay);
       const current = new Map();
 
       // A decision rides the strip's binding path (operations_shell.js): it names the request advertised now.
@@ -227,13 +227,13 @@
           const actions = item.recovery && item.recovery.actions || [];
           const decision = el("div", { class: "row" });
           for (const action of actions) decision.append(
-            el("button", { class: "btn", text: "Grant " + action.code, onclick: () => decide(item.id, action.code, "grant") }),
-            el("button", { class: "btn alt", text: "Decline", onclick: () => decide(item.id, action.code, "decline") }));
+            overgo.action("primary", { text: "Grant " + action.code, onclick: () => decide(item.id, action.code, "grant") }),
+            overgo.action("secondary", { text: "Decline", onclick: () => decide(item.id, action.code, "decline") }));
           table.appendChild(overgo.tableRow([el("span", { class: "tag " + (item.state === "completed" ? "ok" : "caution"), text: item.state }),
             el("span", { text: item.task }), fmt.shortID(item.recipe),
             progress.total == null ? present(progress.completed) : progress.completed + " / " + progress.total,
             fmt.grouped((item.attempts || []).length), fmt.shortID(item.run), (item.outputs || []).map(fmt.shortID).join(", "),
-            el("span", { text: item.failure || "" }), decision, el("button", { class: "btn alt", text: "DAG", onclick: () => { shownDAG = item.id; showDAG(); } })]));
+            el("span", { text: item.failure || "" }), decision, overgo.action("secondary", { text: "DAG", onclick: () => { shownDAG = item.id; showDAG(); } })]));
         }
         operations.replaceChildren(table, dagHost);
       }
@@ -276,7 +276,7 @@
         for (const interaction of data.interactions || []) interactionTable.appendChild(el("tr", {},
           el("td", { class: "mono", text: interaction.response }), el("td", { class: "mono", text: interaction.node }),
           el("td", { class: "mono", text: fmt.shortID(interaction.trace) }), el("td", {},
-            el("button", { class: "btn alt", text: "Replay", onclick: () => { replayed = interaction.response; showReplay(); } }))));
+            overgo.action("secondary", { text: "Replay", onclick: () => { replayed = interaction.response; showReplay(); } }))));
         workflow.replaceChildren(
           overgo.fold("Workflow stages", false, stageTable),
           overgo.fold("Tool decisions", false, decisionTable),

@@ -878,8 +878,12 @@ func (l *landing) test(ctx context.Context) error {
 // invariantPackages are the packages whose tests hold the repository to its
 // own rules: what may be written where, which commands and documents refer to
 // what, and how a landing and the plan are shaped. A change that breaks one is
-// refused here, ahead of every other package's tests, and by the preflight.
-var invariantPackages = []string{"./internal/repoanalysis", "./internal/commanddoc", "./internal/landing", "./internal/plan"}
+// refused here, ahead of every other package's tests, and by the preflight. internal/testutil is among them for the
+// rule its test holds over other suites' test files (TestSuitesRunInParallel): run with the rest of the tests, it
+// refused a commit only after that commit had waited for the machine's test turn (2026-11-25, page-baseline/load).
+// internal/webuilane is among them for the rules its tests hold over the page's scripts and stylesheet, whose
+// ceilings a commit then lowers itself as their counts fall (lowerCeilings).
+var invariantPackages = []string{"./internal/repoanalysis", "./internal/commanddoc", "./internal/landing", "./internal/plan", "./internal/testutil", "./internal/webuilane"}
 
 // invariants runs the invariant packages' tests alone, those the repository
 // has: a tree without them, a fixture's, has no invariant to hold. A ceiling

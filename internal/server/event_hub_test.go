@@ -31,7 +31,7 @@ func TestEventHubFansOutOnce(t *testing.T) {
 	const streams = 3
 	queues := make([]<-chan hubEvent, streams)
 	for index := range queues {
-		events, unsubscribe, err := hub.subscribe(64)
+		events, _, unsubscribe, err := hub.subscribe(64)
 		testcheck.NoError(t, err)
 		defer unsubscribe()
 		queues[index] = events
@@ -98,7 +98,7 @@ func TestEventHubFansOutOnce(t *testing.T) {
 	}
 
 	// A stream that stops reading holds one resync, not a stale backlog.
-	slow, unsubscribe, err := hub.subscribe(64)
+	slow, _, unsubscribe, err := hub.subscribe(64)
 	testcheck.NoError(t, err)
 	defer unsubscribe()
 	for range cap(slow) + 1 {

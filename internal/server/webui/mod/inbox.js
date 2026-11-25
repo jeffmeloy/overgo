@@ -27,20 +27,19 @@
       function renderWaiting(waiting) {
         const selectable = waiting.filter((item) => (item.actions || []).length === 1);
         const bulk = selectable.length > 1 ? [el("div", { class: "row" },
-          el("button", { class: "btn", text: "Grant selected", onclick: () => decideSelected("grant") }),
-          el("button", { class: "btn alt", text: "Decline selected", onclick: () => decideSelected("decline") }))] : [];
+          overgo.action("primary", { text: "Grant selected", onclick: () => decideSelected("grant") }),
+          overgo.action("secondary", { text: "Decline selected", onclick: () => decideSelected("decline") }))] : [];
         listHost.replaceChildren(...bulk, ...waiting.map((item) => renderItem(item, selectable.length > 1 && selectable.includes(item))));
       }
 
       function renderItem(item, selectable) {
         const actions = (item.actions || []).map((action) => el("div", { class: "row" },
           el("span", { class: "mono", text: action.summary || action.code }),
-          el("button", { class: "btn", text: "Grant " + action.code, onclick: () => decide(item, action, "grant") }),
-          el("button", { class: "btn alt", text: "Decline", onclick: () => decide(item, action, "decline") })));
+          overgo.action("primary", { text: "Grant " + action.code, onclick: () => decide(item, action, "grant") }),
+          overgo.action("secondary", { text: "Decline", onclick: () => decide(item, action, "decline") })));
         const prior = item.prior_decision ? el("div", { class: "note" }, "prior decision ", artifactLink(item.prior_decision.id),
           " / " + item.prior_decision.answer + " / " + item.prior_decision.tool) : null;
-        const select = selectable ? el("input", { type: "checkbox", checked: true, "data-operation": item.operation, "data-action": item.actions[0].code,
-          "aria-label": "Select " + item.task + " " + fmt.shortID(item.operation) }) : null;
+        const select = selectable ? overgo.controlInput({ type: "check", label: "Select " + item.task + " " + fmt.shortID(item.operation), attrs: { type: "checkbox", checked: true, "data-operation": item.operation, "data-action": item.actions[0].code } }) : null;
         return el("div", { class: "card" },
           el("div", {}, ...(select ? [select, " "] : []), el("span", { class: "tag caution", text: "waiting" }),
             " operation ", artifactLink(item.operation), " / " + item.task),

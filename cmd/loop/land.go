@@ -278,7 +278,11 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 	outcome, err := landRow(&execRowWorld{message: message}, reference, messageFile)
 	if err == nil && outcome.Outcome == outcomeReady {
 		// The commit landed whatever the lanes do: a runner that does not start is said, and fails the command.
-		outcome.Lanes, err = lanesOnClose(loopWorktree, reference, outcome.Commit, startLanesRunner)
+		start := startLanesRunner
+		if deferred, deferErr := cardDeferred(); deferErr == nil && deferred {
+			start = nil
+		}
+		outcome.Lanes, err = lanesOnClose(loopWorktree, reference, outcome.Commit, start)
 		if err != nil {
 			outcome.Lanes = "the cycle's lanes did not start: " + err.Error()
 		}
@@ -304,6 +308,16 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 // measured child (cudatest) is marked by its parent alone, so a session that holds one of them would run every test of
 // the gate under it.
 var withheldFromLandings = []string{"OVERGO_CUDA_TEST", testskip.StoreAcceptanceEnv, "OVERGO_CUDA_MEASUREMENT_TEST"}
+
+// cardDeferred says the checkout puts the card off: the setting stands in the session's environment or in the loop's
+// configuration (landing.DeferCardEnvironment), where a landing's tools read it too (landingEnvironment).
+func cardDeferred() (bool, error) {
+	if landing.CardDeferred() {
+		return true, nil
+	}
+	configured, err := configuredEnvironment()
+	return configured[landing.DeferCardEnvironment] == "1", err
+}
 
 // configuredEnvironment is what the loop's configuration sets in its environment (config.Environment, the role and the
 // data roots), none where the checkout keeps no configuration. One it cannot reach, read or decode is refused.

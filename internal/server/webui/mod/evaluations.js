@@ -12,10 +12,10 @@
     id: "evaluations",
     async mount(panel, overgo) {
       const { api, el, fmt } = overgo;
-      const model = el("select", { class: "text", "aria-label": "model" });
+      const model = overgo.controlInput({ type: "pick", label: "model" });
       const suiteHost = el("div", { class: "control-grid" });
-      const run = el("button", { class: "btn", text: "Run", disabled: true });
-      const cancel = el("button", { class: "btn alt", text: "Cancel", hidden: true });
+      const run = overgo.action("primary", { text: "Run", disabled: true });
+      const cancel = overgo.action("secondary", { text: "Cancel", hidden: true });
       const status = el("div", { class: "note" });
       const progress = el("progress", { class: "workflow-progress", value: 0, max: 1, hidden: true });
       const liveMetrics = el("div");
@@ -39,7 +39,7 @@
         suiteHost.replaceChildren();
         const table = el("table", { class: "grid" }, overgo.headerRow(["run", "kind", "source", "cases", "plan"]));
         for (const capability of selectedCapabilities()) {
-          const input = el("input", { type: "checkbox", value: capability.suite.plan });
+          const input = overgo.controlInput({ type: "check", value: capability.suite.plan });
           fields.set(capability.suite.plan, input);
           // Each box is named for its suite and takes a finger-sized target through its label.
           const choose = el("label", {}, input, el("span", { class: "sr-only", text: "Run the " + capability.suite.kind + " suite from " + capability.suite.source }));
@@ -105,8 +105,8 @@
         const table = overgo.table(["outcome", "commit", "metrics", "run", "actions"], entries.map((entry) => [entry.outcome, (entry.code_commit || "").slice(0, 10),
           el("span", { text: (entry.metrics || []).map((item) => item.name + "=" + item.value + " " + item.direction).join(", ") || "-" }),
           overgo.artifactLink(entry.run, null, true),
-          el("span", { class: "row" }, entry.report ? el("button", { class: "btn alt", text: "Inspect", onclick: () => showReport(entry) }) : null,
-            entry.evaluation ? el("button", { class: "btn alt", text: "Compare", onclick: () => compare(entry) }) : null)]));
+          el("span", { class: "row" }, entry.report ? overgo.action("secondary", { text: "Inspect", onclick: () => showReport(entry) }) : null,
+            entry.evaluation ? overgo.action("secondary", { text: "Compare", onclick: () => compare(entry) }) : null)]));
         history.replaceChildren(table);
       }, { empty: (entries) => !entries.length && "No evaluation has run for this model yet." });
 

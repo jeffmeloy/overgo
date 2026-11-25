@@ -17,6 +17,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
@@ -87,6 +88,11 @@ func lanesOnClose(root, reference, commit string, start func() error) (string, e
 	state := filepath.Join(root, processlock.StateDirectory)
 	if err := jsonfile.Write(filepath.Join(state, lanesDueFile), lanesDue{Commit: commit, Rows: closed}, clioptions.PrivateFileMode); err != nil {
 		return "", err
+	}
+	// A checkout that puts the card off names the commit due and starts nothing (landing.DeferCardEnvironment).
+	if start == nil {
+		return fmt.Sprintf("%s closed: the cycle's lanes are due at %.12s and no run starts, this checkout putting the card off (%s); go run ./cmd/loop -lanes-due runs them",
+			strings.Join(closed, ", "), commit, landing.DeferCardEnvironment), nil
 	}
 	said := fmt.Sprintf("%s closed: the cycle's lanes run at %.12s in %s", strings.Join(closed, ", "), commit, filepath.Join(state, lanesCheckout))
 	lock, err := processlock.Acquire(filepath.Join(state, lanesLock), clioptions.PrivateFileMode)

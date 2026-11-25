@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/loop"
 	"overgo/internal/plan"
 )
@@ -56,9 +57,10 @@ func writeDefaultConfig(path string, said io.Writer) error {
 	}
 	defaults := config{Worker: defaultWorker, Name: defaultWorkerName, Prompt: defaultPromptFile,
 		Config: loop.Config{MaxAttemptsPerStep: defaultAttempts, MaxInvocations: defaultInvocations}}
-	// The data root and the role the command runs under are the driver's, which a scheduled task starts with neither.
+	// The data root and the role the command runs under are the driver's, which a scheduled task starts with neither,
+	// and so is whether the checkout puts the card off, which its commits and its rows' closes read.
 	defaults.Environment = map[string]string{}
-	for _, name := range []string{dataroot.Env, plan.AutomationRoleEnvironment} {
+	for _, name := range []string{dataroot.Env, plan.AutomationRoleEnvironment, landing.DeferCardEnvironment} {
 		if value := os.Getenv(name); value != "" {
 			defaults.Environment[name] = value
 		}

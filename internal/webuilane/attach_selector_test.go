@@ -46,11 +46,11 @@ func TestEveryAttachInABrowserCheckIsTheComposersOwn(t *testing.T) {
 	// The name they pick by is the composer's own: its Attach input carries it.
 	composer := string(testcheck.Must(os.ReadFile(filepath.Join("..", "server", "webui", "composer.js")))(t))
 	for line := range strings.Lines(composer) {
-		if strings.Contains(line, `el("input", { type: "file"`) && !strings.Contains(line, `"aria-label": "attach"`) {
+		if strings.Contains(line, `type: "file"`) && !strings.Contains(line, `label: "attach"`) {
 			t.Errorf("the composer's file input is not named attach, the name the checks pick it by: %s", strings.TrimSpace(line))
 		}
 	}
-	if !strings.Contains(composer, `type: "file", hidden: true, "aria-label": "attach"`) {
+	if !strings.Contains(composer, `overgo.controlInput({ type: "file", label: "attach", attrs: { type: "file", hidden: true`) {
 		t.Error("the composer holds no file input named attach")
 	}
 }

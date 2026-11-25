@@ -11,8 +11,8 @@
     async mount(panel, overgo, seed) {
       const { el, clear, displayToken } = overgo;
 
-      const layer = el("input", { "aria-label": "Layer", class: "keyfield w-80", type: "number", placeholder: "mid", min: "0" });
-      const maxPos = el("input", { class: "keyfield w-80", type: "number", value: "32", min: "2", max: "48", "aria-label": "positions" });
+      const layer = overgo.controlInput({ type: "number", label: "Layer", attrs: { class: "keyfield w-80", type: "number", placeholder: "mid", min: "0" } });
+      const maxPos = overgo.controlInput({ type: "number", label: "positions", attrs: { class: "keyfield w-80", type: "number", value: "32", min: "2", max: "48" } });
       let current = null; // last response, kept so the head selector can redraw.
       const { prompt, out } = overgo.analysisSurface(panel, seed, {
         defaultPrompt: "The quick brown fox jumps over the lazy dog", runLabel: "capture", busy: "capturing…",
@@ -43,7 +43,7 @@
           el("span", { class: "note", text: data.heads + " heads · " + data.kv_heads + " kv heads" + groupNote }),
           el("span", { class: "note", text: "scale " + data.scale.toFixed(4) })));
 
-        const head = el("select", { class: "keyfield w-110", "aria-label": "head", onchange: draw });
+        const head = overgo.controlInput({ type: "pick", label: "head", attrs: { class: "keyfield w-110", onchange: draw } });
         for (let h = 0; h < data.heads; h++) head.appendChild(el("option", { value: String(h) }, "head " + h));
         out.appendChild(el("div", { class: "row my-s2" },
           el("span", { class: "note", text: "head" }), head));

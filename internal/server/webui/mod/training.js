@@ -27,7 +27,7 @@
   }
 
   function pairInspector(overgo, observations) {
-    const select = overgo.el("select", { class: "text", "aria-label": "observation step" });
+    const select = overgo.controlInput({ type: "pick", label: "observation step", attrs: { class: "text" } });
     observations.forEach((observation, index) => select.appendChild(overgo.el("option", {
       value: index, text: "step " + observation.step,
     })));
@@ -124,8 +124,8 @@
     const { el, fmt } = overgo;
     const status = el("span", { class: "note", role: "status" });
     const body = el("div");
-    const prev = el("button", { class: "btn alt", text: "Previous", disabled: true });
-    const next = el("button", { class: "btn alt", text: "Next", disabled: true });
+    const prev = overgo.action("secondary", { text: "Previous", disabled: true });
+    const next = overgo.action("secondary", { text: "Next", disabled: true });
     let position = 0;
     const show = overgo.read(body, (signal) => overgo.api.post("/training/preview", { ...request(), position, limit: 1 }, { signal }), (preview) => {
       status.textContent = preview.records ? "record " + (position + 1) + " of " + fmt.grouped(preview.records) : "no records";
@@ -142,7 +142,7 @@
     }, { loading: "Encoding records…" });
     prev.addEventListener("click", () => { position--; show(); });
     next.addEventListener("click", () => { position++; show(); });
-    const open = el("button", { class: "btn alt", text: "Preview as trained", onclick: () => { position = 0; show(); } });
+    const open = overgo.action("secondary", { text: "Preview as trained", onclick: () => { position = 0; show(); } });
     host.replaceChildren(el("div", { class: "row" }, open, prev, next, status), body);
   }
 
@@ -233,11 +233,11 @@
       let baseline = null;
 
       const status = el("span", { class: "note" });
-      const prev = el("button", { class: "btn alt", onclick: () => {
+      const prev = overgo.action("secondary", { onclick: () => {
         const page = prior.pop() || { cursor: "", start: 0 };
         cursor = page.cursor; start = page.start; load();
       }}, "Previous");
-      const next = el("button", { class: "btn alt", onclick: () => {
+      const next = overgo.action("secondary", { onclick: () => {
         prior.push({ cursor, start }); cursor = nextCursor; start += limit; load();
       }}, "Next");
       panel.append(
@@ -256,7 +256,7 @@
         const checkpoint = (run.outputs || []).find((value) => String(value).startsWith("checkpoint:"));
         const record = found && { id: found.id, trace: found.trace, checkpoint, run: run.id };
         const evidence = el("div");
-        const pin = record && el("button", { class: "btn alt", text: "Set comparison baseline", onclick: () => { baseline = record; pin.textContent = "Comparison baseline"; pin.disabled = true; } });
+        const pin = record && overgo.action("secondary", { text: "Set comparison baseline", onclick: () => { baseline = record; pin.textContent = "Comparison baseline"; pin.disabled = true; } });
         detail.replaceChildren(
           el("div", { class: "section-title", text: "Run detail" }),
           el("div", { class: "statgrid" },
@@ -311,7 +311,7 @@
             .map((phase) => phase.phase + " " + took(phase.ms)).join(", ");
           const named = names.get(run.recipe);
           table.appendChild(overgo.tableRow([
-            el("button", { class: "link-button" + (named ? "" : " mono"), title: "recipe " + run.recipe, text: named || fmt.shortID(run.recipe), onclick: () => { chosen = run.id; showDetail(); } }),
+            overgo.action("quiet", { class: named ? "" : "mono", title: "recipe " + run.recipe, text: named || fmt.shortID(run.recipe), onclick: () => { chosen = run.id; showDetail(); } }),
             el("span", { class: "tag " + outcomeClass(run.outcome), text: run.outcome }),
             run.measured_ms ? took(run.measured_ms) : "-", el("span", { class: "dim", text: phases || "-" }),
             run.inputs + " in · " + run.outputs + " out", el("span", { class: "note mono", text: (run.code_commit || "").slice(0, 10) || "-" })]));

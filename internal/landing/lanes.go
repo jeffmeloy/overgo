@@ -25,6 +25,7 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/devicescope"
+	"overgo/internal/envsetting"
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosource"
 	"overgo/internal/processcontrol"
@@ -215,6 +216,32 @@ func OnCard(environment []string) bool { return slices.Contains(environment, cud
 // cudaTestEnvironment opts a lane's tests into the real device; without it
 // cudatest.Require skips them.
 const cudaTestEnvironment = "OVERGO_CUDA_TEST=1"
+
+// DeferCardEnvironment names the setting by which a checkout puts the card off (the owner, 2026-11-25: a clone that
+// works beside the trunk's checkout goes on with what needs no card while that one holds it). Set to 1, in the
+// checkout's loop.json, its commits run no lane that uses the card and say which they left out (withoutCard), and a
+// row's close names the commit the cycle's lanes are due at and starts no run of them (cmd/loop lanesOnClose): go run
+// ./cmd/loop -lanes-due runs them at that commit once the card is free.
+const DeferCardEnvironment = "OVERGO_DEFER_CARD"
+
+// CardDeferred says this process's checkout puts the card off (DeferCardEnvironment).
+func CardDeferred() bool {
+	return envsetting.Neutral(DeferCardEnvironment, "says the checkout runs no lane on the card now: what a lane computes is as it was") == "1"
+}
+
+// withoutCard leaves out of reached the lanes that use the card and names each among skipped with why, for a checkout
+// that puts the card off: the lanes that need none run as they would.
+func withoutCard(reached []lane, skipped []string) ([]lane, []string) {
+	var kept []lane
+	for _, candidate := range reached {
+		if candidate.hostOnly {
+			kept = append(kept, candidate)
+			continue
+		}
+		skipped = append(skipped, candidate.name+" (put off with the card)")
+	}
+	return kept, skipped
+}
 
 // cudaRequirement is the call a real-device test opens with, split so that
 // source quoting it is not read as calling it.
@@ -616,6 +643,9 @@ func (l *landing) lanes(ctx context.Context) error {
 		} else {
 			skipped = append(skipped, candidate.name)
 		}
+	}
+	if CardDeferred() {
+		reached, skipped = withoutCard(reached, skipped)
 	}
 	discovery := time.Since(started).Round(time.Millisecond)
 	if len(reached) == 0 {

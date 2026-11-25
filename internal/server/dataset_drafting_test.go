@@ -114,7 +114,7 @@ func draftFixture(t *testing.T, pairless int32) (*Handler, *draftingGenerator, s
 // to read again since the function was last called.
 func workspacesTold(t *testing.T, handler *Handler) func() []string {
 	t.Helper()
-	events, unsubscribe, err := handler.events.subscribe(handler.config.MaxStoredResponses)
+	events, _, unsubscribe, err := handler.events.subscribe(handler.config.MaxStoredResponses)
 	if err != nil {
 		t.Fatal(err)
 	}

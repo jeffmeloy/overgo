@@ -107,6 +107,11 @@ type Viewport struct {
 // window and a phone.
 var ScreenViewports = []Viewport{{"desktop", 1280, 800}, {"phone", 390, 844}}
 
+// WalkViewports are the sizes the walks over every tab and every state capture at: the screen viewports and, between
+// them, a wide window. A fault that grows with the window, a text field as wide as the screen, showed at none of the
+// two: the walk's widest had been 1280 (page-baseline/states).
+var WalkViewports = []Viewport{ScreenViewports[0], {"wide", 2560, 1440}, ScreenViewports[1]}
+
 // StateFinding is a layout finding located at a captured state.
 type StateFinding struct {
 	Viewport, State string
@@ -219,12 +224,13 @@ func CaptureStates(ctx context.Context, browser *Browser, dir string) (int, []St
 		if scheme != ColourSchemes[0] {
 			suffix = "-" + scheme
 		}
-		for _, viewport := range ScreenViewports {
+		for _, viewport := range WalkViewports {
 			for _, tab := range tabs {
 				if err := browser.Evaluate(ctx, `location.hash = `+strconv.Quote(tab), nil); err != nil {
 					return states, findings, err
 				}
-				if err := browser.Eventually(ctx, `!!document.querySelector("#panel-`+tab+`.active")`); err != nil {
+				// A tab is captured once its mount has ended: the panel says it is busy until then.
+				if err := browser.Eventually(ctx, `!!document.querySelector("#panel-`+tab+`.active:not([aria-busy])")`); err != nil {
 					return states, findings, fmt.Errorf("%s %s: %w", viewport.Name, tab, err)
 				}
 				if err := browser.Eventually(ctx, `window.overgo.api.inFlight() === 0`); err != nil {
@@ -296,7 +302,7 @@ func CaptureSummary(states int, findings []StateFinding) string {
 			layout++
 		}
 	}
-	return fmt.Sprintf("tab mount errors: %d; unlabelled controls: %d; captured %d states at %d viewports under %d colour schemes with %d layout findings", len(failedTabs), unlabelled, states, len(ScreenViewports), len(ColourSchemes), layout)
+	return fmt.Sprintf("tab mount errors: %d; unlabelled controls: %d; captured %d states at %d viewports under %d colour schemes with %d layout findings", len(failedTabs), unlabelled, states, len(WalkViewports), len(ColourSchemes), layout)
 }
 
 // layoutAuditScript is the audit with its fault kinds named from the

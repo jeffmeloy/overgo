@@ -761,6 +761,7 @@ func New(config Config, generator Generator) (*Handler, error) {
 		},
 	}
 	handler.templateReasoning = sync.OnceValue(handler.probeTemplateReasoning)
+	handler.requests.changed = events.requestsMoved
 	handler.background, handler.stopBackground = context.WithCancelCause(context.Background())
 	if identity, ok := generator.(interface{ ModelID() artifact.ID }); ok {
 		handler.modelArtifact = identity.ModelID()

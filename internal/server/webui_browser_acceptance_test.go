@@ -274,7 +274,7 @@ func blockOperation(t *testing.T, handler *Handler, recipeID, runID artifact.ID,
 // again.
 func waitBrowserOperationState(t *testing.T, handler *Handler, id artifact.ID, state operation.State) {
 	t.Helper()
-	events, stop, err := handler.events.subscribe(handler.config.MaxStoredResponses)
+	events, _, stop, err := handler.events.subscribe(handler.config.MaxStoredResponses)
 	testcheck.NoError(t, err)
 	defer stop()
 	reached := func(current operation.Status) bool {

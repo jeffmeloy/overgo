@@ -11,7 +11,7 @@
   function depthPreview(host, composed, overgo) {
     const { el, api } = overgo;
     const shown = el("div", { class: "depth-preview" });
-    const open = el("button", { class: "btn alt", type: "button", text: "Preview depth map" });
+    const open = overgo.action("secondary", { type: "button", text: "Preview depth map" });
     const madeFrom = () => {
       const asked = composed().input || {};
       return JSON.stringify([(asked.control || {}).picture || "", asked.width || 0, asked.height || 0, asked.canvas || null]);
@@ -61,10 +61,10 @@
   // section's picture against the one it started from (rgthree's Image Comparer, nodes 611 and 669).
   function abCompare(overgo, a, b) {
     const { el, contentURL } = overgo;
-    const choose = (label, chosen) => el("select", { class: "text w-auto", "aria-label": label },
+    const choose = (label, chosen) => overgo.controlInput({ type: "pick", label: label, attrs: { class: "text w-auto" } },
       ...pictures.map((picture) => el("option", { value: picture.id, text: picture.label, selected: picture.id === chosen })));
     const under = choose("A picture", a), over = choose("B picture", b);
-    const divide = el("input", { type: "range", min: "0", max: "100", value: "50", class: "ab-divide", "aria-label": "A/B divide" });
+    const divide = overgo.controlInput({ type: "range", label: "A/B divide", attrs: { type: "range", min: "0", max: "100", value: "50", class: "ab-divide" } });
     const frame = el("div", { class: "ab-frame" });
     const cut = () => { const top = frame.querySelector(".ab-b"); if (top) top.style.clipPath = "inset(0 0 0 " + divide.value + "%)"; };
     const draw = () => {
@@ -90,7 +90,7 @@
     const set = (input, value) => { if (input) { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); } };
     const manual = () => set(field("prompt mode"), "text");
     const shownText = (title, text, label, name) => {
-      const offer = el("button", { class: "btn alt", type: "button", text: label });
+      const offer = overgo.action("secondary", { type: "button", text: label });
       offer.addEventListener("click", () => { manual(); set(field(name), text); });
       return el("div", { class: "prompt-used" }, el("div", { class: "section-title", text: title }), el("pre", { class: "mono", text: text || "(none)" }), offer);
     };

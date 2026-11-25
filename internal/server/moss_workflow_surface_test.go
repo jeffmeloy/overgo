@@ -102,7 +102,7 @@ func TestEveryMOSSWorkflowOutputHasACounterpart(t *testing.T) {
 	}
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(fixture, "object_info.json")))(t), &definitions))
 	var scripts strings.Builder
-	for _, script := range []string{"workflow.js", filepath.Join("mod", "generation.js")} {
+	for _, script := range []string{"workflow.js", "forms.js", filepath.Join("mod", "generation.js")} {
 		scripts.Write(testcheck.Must(os.ReadFile(filepath.Join(repository, "internal", "server", "webui", script)))(t))
 	}
 	picture := reflect.TypeFor[latentimage.EncodedImage]()

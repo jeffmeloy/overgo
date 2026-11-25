@@ -2,8 +2,6 @@
    (/requests): a header of what the ring shows and the requests in flight or failed on their own. */
 (function () {
   "use strict";
-  // The ring is read again this often while the tab shows; the tab's own reads never enter it.
-  const refreshMS = 2000;
   // A status from here up is a failure; a request still in flight has none yet.
   const failedFrom = 400;
   const filters = [["all", "All requests"], ["in-flight", "In flight"], ["failed", "Failed"]];
@@ -54,7 +52,7 @@
     async mount(panel, overgo) {
       const { api, el, fmt } = overgo;
       const summary = el("div", { class: "note", role: "group", "aria-label": "Request totals" });
-      const show = el("select", { class: "text", "aria-label": "Show" }, ...filters.map(([value, text]) => el("option", { value, text })));
+      const show = overgo.controlInput({ type: "pick", label: "Show", attrs: { class: "text" } }, ...filters.map(([value, text]) => el("option", { value, text })));
       const listHost = el("div");
       panel.replaceChildren(el("div", { class: "section-title", text: "Requests" }), el("label", { class: "control" }, el("span", { text: "Show" }), show), summary, listHost);
 
@@ -83,10 +81,12 @@
         latest = answer;
         draw();
       }, { loading: null });
-      // The tab is a view its owner mounts, so it ends with the owner's next choice, and it reads only while it shows.
+      // The tab reads the log again when the server says it changed, and when the stream comes back, since a change
+      // made while it was away was said to no one. It had asked every two seconds.
+      // It is a view its owner mounts, which ends with the owner's next choice, so it listens until then and reads only
+      // while it shows.
       const visible = () => !document.hidden && (typeof panel.checkVisibility !== "function" || panel.checkVisibility());
-      const timer = setInterval(() => { if (visible()) refresh(); }, refreshMS);
-      overgo.onRelease(() => clearInterval(timer));
+      overgo.subscribe((name) => { if ((name === "requests.changed" || name === "stream.ready") && visible()) refresh(); });
       await refresh();
     },
   });

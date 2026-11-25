@@ -28,7 +28,7 @@
 
       const schema = await api.get("/workspace/schema?id=agent-definition");
       const definitionForm = overgo.schemaForm(schema, {});
-      const publish = el("button", { class: "btn", text: "Publish and activate" });
+      const publish = overgo.action("primary", { text: "Publish and activate" });
       editorHost.append(definitionForm.element, publish);
 
       let inventory = [];
@@ -40,13 +40,13 @@
 
       // The creation surface: a name, plain instructions, tool checkboxes; every identity derives at /agents/create.
       function renderCreate() {
-        const name = el("input", { "aria-label": "Agent name", class: "text", placeholder: "agent name (lowercase)" });
-        const instructions = el("textarea", { "aria-label": "Agent instructions", class: "text", rows: "3", placeholder: "what should this agent do?" });
+        const name = overgo.controlInput({ type: "string", label: "Agent name", attrs: { class: "text", placeholder: "agent name (lowercase)" } });
+        const instructions = overgo.controlInput({ type: "prose", label: "Agent instructions", attrs: { class: "text", rows: "3", placeholder: "what should this agent do?" } });
         const boxes = tools.map((tool) => {
-          const box = el("input", { type: "checkbox" });
+          const box = overgo.controlInput({ type: "check", attrs: { type: "checkbox" } });
           return { tool, box, row: el("label", { class: "note" }, box, " " + tool.name + " / " + tool.effect) };
         });
-        const create = el("button", { class: "btn", text: "Create agent" });
+        const create = overgo.action("primary", { text: "Create agent" });
         create.addEventListener("click", () => overgo.act(status, async () => {
           const chosen = boxes.filter((item) => item.box.checked).map((item) => item.tool.name);
           await api.post("/agents/create", {
@@ -81,18 +81,18 @@
         if (!inventory.length) {
           selected = "";
           inventoryHost.replaceChildren(el("p", { class: "note", text: "No agents yet." }),
-            el("button", { class: "btn alt", text: "Create an agent", onclick: () => { createFold.open = true; const field = createHost.querySelector("input, textarea, select"); if (field) field.focus(); } }));
+            overgo.action("secondary", { text: "Create an agent", onclick: () => { createFold.open = true; const field = createHost.querySelector("input, textarea, select"); if (field) field.focus(); } }));
           return;
         }
         if (!selected && inventory.length) selected = inventory[0].name;
         if (selected && !inventory.some((item) => item.name === selected)) selected = "";
         const table = overgo.table(["name", "definition", "state", "authority", "select"], inventory.map((item) => [
           item.name, artifactLink(item.definition), el("span", { text: item.refusal || item.state }), artifactLink(item.activation),
-          el("button", { class: "btn alt", text: item.name === selected ? "Selected" : "Open", onclick: () => { selected = item.name; renderAll(); } })]));
+          overgo.action("secondary", { text: item.name === selected ? "Selected" : "Open", onclick: () => { selected = item.name; renderAll(); } })]));
         // The selected agent offers the one transition its state allows: an active agent pauses, a paused one resumes.
         const current = inventory.find((item) => item.name === selected);
         const paused = !!current && current.state === "paused";
-        const toggle = current && el("button", { class: "btn alt", text: paused ? "Resume" : "Pause", onclick: () => transition(paused ? "active" : "paused") });
+        const toggle = current && overgo.action("secondary", { text: paused ? "Resume" : "Pause", onclick: () => transition(paused ? "active" : "paused") });
         inventoryHost.replaceChildren(table, el("div", { class: "row" }, toggle));
       }
 
@@ -162,14 +162,14 @@
       let toolSurface = null;
       function renderTools() {
         if (!toolSurface) {
-          const session = el("input", { "aria-label": "Session identity", class: "text", placeholder: "session identity", value: autoSession });
+          const session = overgo.controlInput({ type: "string", label: "Session identity", attrs: { class: "text", placeholder: "session identity", value: autoSession } });
           const sessionListHost = el("div");
-          const listSessions = el("button", { class: "btn alt", text: "Sessions" });
+          const listSessions = overgo.action("secondary", { text: "Sessions" });
           // The session list: every durable session with its steps against the bound, resumable by one click.
           listSessions.addEventListener("click", () => overgo.act(status, async () => {
             const listing = await api.get("/agents/sessions");
             sessionListHost.replaceChildren(...(listing.sessions || []).map((item) => {
-              const resume = el("button", { class: "btn alt", text: "Resume" });
+              const resume = overgo.action("secondary", { text: "Resume" });
               resume.addEventListener("click", () => { session.value = item.id.includes(":") ? item.id.split(":").pop() : item.id; renderEvidence(session.value); });
               return el("div", { class: "card" },
                 el("span", { class: "mono", text: item.id }),
@@ -217,7 +217,7 @@
         const rows = await api.get("/agents/evidence?session=" + encodeURIComponent(selected + ":" + session));
         evidenceHost.replaceChildren(...rows.map((item) => {
           const provenanceHost = el("div");
-          const open = el("button", { class: "btn alt", text: "Provenance" });
+          const open = overgo.action("secondary", { text: "Provenance" });
           open.addEventListener("click", () => renderProvenance(provenanceHost, session, item.step));
           return el("div", { class: "card" },
             "step " + item.step + " / ", artifactLink(item.interaction), " / transcript ", artifactLink(item.transcript), " ", open,

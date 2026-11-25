@@ -66,6 +66,16 @@ type requestMonitor struct {
 	total    uint64
 	active   map[uint64]*monitoredRequest
 	finished []*monitoredRequest
+	// changed, where set, is told each time the log changes, after the change and outside the lock: a request began,
+	// ended, or was credited its tokens. The handler tells every event stream (hubRequestsChanged).
+	changed func()
+}
+
+// said tells changed, where one is set, that the log changed.
+func (m *requestMonitor) said() {
+	if m.changed != nil {
+		m.changed()
+	}
 }
 
 // monitoredKey carries a request's record on its context, so generate can add the tokens it made.
@@ -82,9 +92,9 @@ func (m *requestMonitor) begin(request *http.Request, route string) (*http.Reque
 	}
 	m.active[record.id] = record
 	m.mu.Unlock()
+	m.said()
 	return request.WithContext(context.WithValue(request.Context(), monitoredKey{}, record)), func(recorder *statusRecorder) {
 		m.mu.Lock()
-		defer m.mu.Unlock()
 		record.duration = sinceCounter(record.clock)
 		record.status = recorder.status
 		delete(m.active, record.id)
@@ -92,6 +102,8 @@ func (m *requestMonitor) begin(request *http.Request, route string) (*http.Reque
 		if len(m.finished) > requestMonitorCapacity {
 			m.finished = slices.Delete(m.finished, 0, len(m.finished)-requestMonitorCapacity)
 		}
+		m.mu.Unlock()
+		m.said()
 	}
 }
 
@@ -103,12 +115,13 @@ func (m *requestMonitor) addTokens(ctx context.Context, prompt, cached, completi
 		return
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	record.promptTokens += prompt
 	record.cachedTokens += cached
 	record.completionTokens += completion
 	record.prefill += prefill
 	record.decode += decode
+	m.mu.Unlock()
+	m.said()
 }
 
 // addWaits adds time a request spent before it generated, waiting for a place to run and

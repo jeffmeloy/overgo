@@ -10,7 +10,7 @@
       const views = overgo.viewsOf("inspect");
       const host = el("div");
       const chooser = el("div", { class: "row view-chooser", role: "tablist", "aria-label": "Inspect views" },
-        ...views.map((view) => el("button", { class: "chip", role: "tab", "data-view": view.id, text: view.label, onclick: () => show(view.id) })));
+        ...views.map((view) => overgo.action("chip", { role: "tab", "data-view": view.id, text: view.label, onclick: () => show(view.id) })));
       panel.append(chooser, host);
       // The chosen view mounts, or says why it is refused and what enables it; a hash names the view it opens.
       function show(id) {

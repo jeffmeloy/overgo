@@ -4,6 +4,9 @@
    a re-fetch cannot rebuild. */
 (function () {
   "use strict";
+  // The parts every tab is built from are parts.js's (page-parts/parts): the shell reads them here, and gives them the
+  // two things they ask of it once it has them (bind, below artifactResource).
+  const { el, clear, errorBanner, friendlyError, failure, runner, stat, fold, headerRow, tableRow, table, field, section, action, icon } = window.overgoParts;
   const KEY_STORAGE = "overgo.apiKey";
   const MODEL_STORAGE = "overgo.model"; // the last model this browser chose to serve
   const errors = []; // every window error since boot; the browser lane asserts none
@@ -169,23 +172,6 @@
   function modelInfo() { return modelPromise || (modelPromise = api.get("/analyze/model").catch((err) => { modelPromise = null; throw err; })); }
   function invalidateModel() { modelPromise = null; servedCatalog = null; }
 
-  // Minimal hyperscript: el("div", {class:"x"}, child, child...).
-  function el(tag, attrs, ...children) {
-    const node = document.createElement(tag);
-    if (attrs) {
-      for (const [name, value] of Object.entries(attrs)) {
-        if (value == null || value === false) continue;
-        if (name === "class") node.className = value;
-        else if (name === "text") node.textContent = value;
-        else if (name.startsWith("on") && typeof value === "function") node.addEventListener(name.slice(2), value);
-        else if ((name === "src" || name === "href") && String(value).startsWith("/artifacts/content?")) artifactResource(node, name, value);
-        else node.setAttribute(name, value);
-      }
-    }
-    for (const child of children.flat()) { if (child == null || child === false) continue; node.appendChild(typeof child === "string" ? document.createTextNode(child) : child); }
-    return node;
-  }
-
   // Native media and links cannot send a bearer header. Fetch protected bytes
   // through the shared client and release their object URLs when removed.
   const artifactResources = new Map();
@@ -236,7 +222,7 @@
       } catch (err) {
         if (!node.isConnected || controller.signal.aborted) return;
         // The artifact's own Retry recovers it, in place of the tab reload.
-        resource.failure = el('div', { class: 'artifact-load-error' }, failure(err, el('button', { class: 'link-button', text: 'Retry', onclick: load })));
+        resource.failure = el('div', { class: 'artifact-load-error' }, failure(err, action("quiet", { text: 'Retry', onclick: load })));
         node.after(resource.failure);
       } finally { if (resource.controller === controller) resource.controller = null; }
     };
@@ -245,34 +231,11 @@
       node.addEventListener('click', event => { event.preventDefault(); load(); });
     } else load();
   }
+  window.overgoParts.bind({ resource: artifactResource, reload: (tab) => remountActive(null, tab) });
   const pausePlayback = () => document.querySelectorAll('audio, video').forEach(player => player.pause());
   window.addEventListener('pagehide', pausePlayback);
   window.addEventListener('overgo-panel-change', pausePlayback);
 
-  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
-
-  function errorBanner(message) { return el("div", { class: "err-banner", role: "alert", text: message }); }
-
-  // friendlyError: the page's words for a failed request. A 401 names the key; an internal fault (500)
-  // or an unreachable server says which, never the server's internal text; a refusal, an unavailable
-  // service (503) among them, keeps its own words.
-  function friendlyError(err) {
-    if (err && err.status === 401) return "API key required — open Settings and enter it under Connection.";
-    if (err && err.status === 500) return "The server could not complete this request (HTTP 500).";
-    if (err && err.unanswered) return "The server could not be reached. Check that it is running.";
-    return String((err && err.message) || err);
-  }
-  // failure: the one banner for a failed request: friendlyError's words, the server's own text
-  // folded under Details, and the recovery: the caller's own control, else a reload of the tab it stands in.
-  function failure(err, recovery) {
-    const banner = errorBanner(friendlyError(err)), detail = String((err && err.message) || err);
-    if (detail !== banner.textContent) banner.append(" ", el("details", { class: "failure-detail" }, el("summary", { text: "Details" }), el("span", { class: "mono", text: detail })));
-    banner.append(" ", recovery || el("button", { class: "link-button", text: "Reload this tab", onclick: () => {
-      const panel = banner.closest(".panel");
-      if (panel) remountActive(null, panel.id.slice("panel-".length));
-    } }));
-    return banner;
-  }
   // cancelOperation: the one request that cancels a running operation.
   function cancelOperation(id) { return api.post("/operations/cancel", { id }); }
 
@@ -323,32 +286,6 @@
   // A script whose fetch fails is fetched again this many times in all before the page reports it, so a
   // transient network failure, such as a host out of socket buffers, does not stop the shell.
   const scriptLoadAttempts = 3;
-  // runner: one exclusive, cancelable async action bound to a run and a cancel button, ended too by the
-  // lifetime of the workspace it runs in; an abort goes to onCancel, any other failure to onError.
-  function runner(runButton, cancelButton, handlers, lifetime) {
-    handlers = handlers || {};
-    let controller = null;
-    cancelButton.addEventListener("click", () => controller && controller.abort());
-    return async function run(task) {
-      if (controller) return; // a run is already in flight
-      runButton.disabled = true;
-      cancelButton.hidden = false;
-      controller = new AbortController();
-      try {
-        await task(AbortSignal.any([controller.signal, lifetime]));
-      } catch (err) {
-        if (err && err.name === "AbortError") { if (handlers.onCancel) handlers.onCancel(); }
-        else if (handlers.onError) handlers.onError(err);
-      } finally { runButton.disabled = false; cancelButton.hidden = true; controller = null; }
-    };
-  }
-
-  // stat: one labelled figure; a value the page was not given reads "not recorded", where it had read "undefined"
-  // (Runtime's requested residency, moss-page/audit), and carries no unit.
-  function stat(label, value, unit) {
-    const recorded = value !== undefined && value !== null;
-    return el("div", { class: "stat" }, el("div", { class: "k", text: label }), el("div", { class: "v" }, recorded ? String(value) : "not recorded", recorded && unit ? el("small", { text: " " + unit }) : null));
-  }
 
   // turnTrend: the recent finished turns' decode rate and tokens per forward, oldest first, each line with its
   // latest value; tokens per forward reads against one, a forward per token. A trend needs two turns.
@@ -360,13 +297,6 @@
     return el("div", { class: "turn-trend", role: "group", "aria-label": "recent turns" },
       line("Decode", recent.map((turn) => turn.predicted_per_second), " tok/s"),
       line("Tokens per forward", recent.map((turn) => turn.tokens_per_forward), "", 1));
-  }
-
-  // fold: a collapsible section, closed unless open is passed.
-  function fold(title, open, ...children) {
-    const details = el("details", { class: "fold" }, el("summary", { class: "section-title", text: title }), ...children);
-    if (open) details.setAttribute("open", "");
-    return details;
   }
 
   const tabs = [];
@@ -401,10 +331,6 @@
     if (gallery) return el("a", { class: "mono", href: "#artifacts", text, onclick: (event) => { event.preventDefault(); openArtifact(id); } });
     return el("a", { class: "mono", href: contentURL(id), target: "_blank", rel: "noopener", text });
   }
-
-  // headerRow, tableRow, table: a header row from labels, a row of cells (a
-  // node, or text shown mono after the first column), a grid table from both.
-  function headerRow(labels) { return el("tr", {}, ...labels.map((text) => el("th", { text }))); }
 
   // workspace: the one lifecycle a mounted tab runs under. The shell opens one per mount and releases it
   // with the tab (a remount, a key change, a superseded or failed mount); the tab reads, subscribes and
@@ -468,7 +394,7 @@
             else render(value);
           } catch (err) {
             if (signal.aborted || (err && err.name === "AbortError")) return;
-            host.replaceChildren(failure(err, el("button", { class: "link-button", text: "Try again", onclick: run })));
+            host.replaceChildren(failure(err, action("quiet", { text: "Try again", onclick: run })));
           }
         }
       },
@@ -527,7 +453,7 @@
         const own = [...panel.children];
         const viewHost = el("div", { class: "view-host" });
         const chooser = el("div", { class: "row view-chooser", role: "tablist", "aria-label": label },
-          ...[{ id: owner, label: base }, ...views].map((view) => el("button", { class: "chip", role: "tab", "data-view": view.id, text: view.label, onclick: () => show(view.id) })));
+          ...[{ id: owner, label: base }, ...views].map((view) => action("chip", { role: "tab", "data-view": view.id, text: view.label, onclick: () => show(view.id) })));
         panel.prepend(chooser);
         panel.append(viewHost);
         function show(id) {
@@ -556,19 +482,6 @@
     });
     if (parent) parent.onRelease(() => life.release());
     return life;
-  }
-  function tableRow(cells, attrs) {
-    return el("tr", attrs || {}, ...cells.map((cell, index) => cell instanceof Node ? el("td", {}, cell) : el("td", { class: index ? "mono" : "", text: String(cell == null ? "" : cell) })));
-  }
-  // table: a grid of rows under their headers; each cell carries its header, so a phone stacks a row as
-  // label and value. With no rows it says so in words (options.empty) rather than showing bare headers.
-  function table(headers, rows, cls, empty) {
-    if (!rows.length) return el("p", { class: "note empty-table", text: empty || "Nothing recorded yet." });
-    return el("table", { class: "grid stack " + (cls || "") }, headerRow(headers), ...rows.map((row) => {
-      const line = tableRow(row);
-      [...line.children].forEach((cell, index) => { cell.dataset.label = headers[index] || ""; });
-      return line;
-    }));
   }
 
   // modelNames: each catalogued model's name as a person tells it apart: its file, with as many folders
@@ -754,36 +667,26 @@
   const historyError = el('div', { class: 'note', role: 'alert', hidden: true });
   const historySearch = el('input', { class: 'text', type: 'search', placeholder: 'Search titles', 'aria-label': 'Search conversation titles' });
   let historyQuery = '', historyArchived = false, historyNext = '', historyPaged = false, historyAttempt = 0, historyController = null;
-  const historyReload = el('button', { class: 'link-button', text: 'Reload history', hidden: true, onclick: () => refreshConversations({ force: true }) });
-  const historyMore = el('button', { class: 'tab', text: 'Load older conversations', hidden: true, onclick: () => refreshConversations({ more: true }) });
-  const historyArchive = el('button', { class: 'chip', text: 'Archived', 'aria-pressed': 'false', onclick: () => {
+  const historyReload = action("quiet", { text: 'Reload history', hidden: true, onclick: () => refreshConversations({ force: true }) });
+  const historyMore = action("tab", { text: 'Load older conversations', hidden: true, onclick: () => refreshConversations({ more: true }) });
+  const historyArchive = action("chip", { text: 'Archived', 'aria-pressed': 'false', onclick: () => {
     historyArchived = !historyArchived; historyArchive.setAttribute('aria-pressed', String(historyArchived)); searchHistory();
   } });
   function searchHistory() { historyQuery = historySearch.value.trim(); refreshConversations({ force: true }); }
-  historyHost.append(el('button', { class: 'tab', text: 'New conversation', onclick: () => openConversation(null) }),
+  historyHost.append(action("tab", { text: 'New conversation', onclick: () => openConversation(null) }),
     el('form', { class: 'history-search', role: 'search', onsubmit: event => { event.preventDefault(); searchHistory(); } }, historySearch,
-      el('button', { class: 'icon-button', type: 'submit', 'aria-label': 'Search', title: 'Search titles' }, icon('search'))),
+      action("plain", { class: 'icon-button', type: 'submit', 'aria-label': 'Search', title: 'Search titles' }, icon('search'))),
     el('div', { class: 'row' }, historyArchive, historyReload), historyStatus, historyError, historyRows, historyMore);
 
-  // icon: one drawn stroke icon from the shell's set, the same weight as the header's.
-  function icon(name) {
-    const iconPaths = { more: 'M6 12h.01M12 12h.01M18 12h.01', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4' };
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('class', 'ui-icon'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', iconPaths[name]);
-    svg.append(path);
-    return svg;
-  }
   function historyRow(item) {
     const row = el('div', { class: 'conversation', 'data-latest': item.latest });
-    const open = el('button', { class: 'tab conversation-open', 'data-latest': item.latest,
+    const open = action("tab", { class: 'conversation-open', 'data-latest': item.latest,
       title: item.title + '\nConversation: ' + item.root + '\nResponse: ' + item.latest + '\nModel: ' + item.model + '\nRecipe: ' + (item.recipe || ''),
       onclick: () => openConversation(item) }, el('span', { class: 'conversation-title', text: item.title }),
       el('span', { class: 'note', text: item.turns + ' turn' + (item.turns === 1 ? '' : 's') }));
     const failure = el('div', { class: 'note', role: 'alert', hidden: true });
     const actions = el('div', { class: 'history-actions', hidden: true, id: 'history-actions-' + crypto.randomUUID() });
-    const more = el('button', { class: 'icon-button history-options', 'aria-label': 'Actions for ' + item.title, title: 'Rename or archive',
+    const more = action("plain", { class: 'icon-button history-options', 'aria-label': 'Actions for ' + item.title, title: 'Rename or archive',
       'aria-expanded': 'false', 'aria-controls': actions.id, onclick: () => { actions.hidden = !actions.hidden; more.setAttribute('aria-expanded', String(!actions.hidden)); } }, icon('more'));
     let saving = false;
     const label = async (patch) => {
@@ -807,18 +710,18 @@
         if (row.isConnected && !historyHost.closest('[inert]') && document.activeElement === document.body && row.contains(focused)) focused.focus();
       }
     };
-    const rename = el('button', { class: 'link-button', text: 'Rename', 'aria-label': 'rename conversation', onclick: () => {
+    const rename = action("quiet", { text: 'Rename', 'aria-label': 'rename conversation', onclick: () => {
       actions.hidden = false;
       const field = el('input', { class: 'text', value: item.title, required: true, 'aria-label': 'conversation title' });
       const cancel = () => { if (saving) return; editor.replaceWith(open); actions.replaceChildren(rename, archive); more.disabled = false; rename.focus(); };
       const editor = el('form', { class: 'history-editor', onsubmit: event => {
         event.preventDefault(); if (field.value.trim()) label({ title: field.value.trim() });
-      } }, field, el('div', { class: 'row' }, el('button', { class: 'link-button', type: 'submit', text: 'Save' }),
-        el('button', { class: 'link-button', type: 'button', text: 'Cancel', onclick: cancel })));
+      } }, field, el('div', { class: 'row' }, action("quiet", { type: 'submit', text: 'Save' }),
+        action("quiet", { type: 'button', text: 'Cancel', onclick: cancel })));
       editor.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); } });
       open.replaceWith(editor); actions.replaceChildren(); more.disabled = true; field.focus(); field.select();
     } });
-    const archive = el('button', { class: 'link-button', text: item.archived ? 'Restore' : 'Archive',
+    const archive = action("quiet", { text: item.archived ? 'Restore' : 'Archive',
       'aria-label': item.archived ? 'restore conversation' : 'archive conversation', onclick: () => label({ archived: !item.archived }) });
     actions.append(rename, archive);
     row.append(el('div', { class: 'history-row' }, open, more), actions, failure);
@@ -862,7 +765,7 @@
     api, el, clear, errorBanner, friendlyError, failure, cancelOperation, registerTab, artifactLink, contentURL, openArtifact, focusedArtifact, downloadBlob, headerRow, tableRow, table, servedModel, supportTag, supportRungs, modelNames, modelSwitching, bindTaskModel,
     conversation, rememberConversation, openConversation, refreshConversations, sseEvents, errors,
     getKey, setKey, modelInfo,
-    displayToken, stat, turnTrend, fold, openLibrary, workspace, viewsOf, requestedView,
+    displayToken, stat, turnTrend, fold, field, section, action, icon, openLibrary, workspace, viewsOf, requestedView,
     fmt: { grouped, bytes, compact, duration, elapsed, shortID },
   };
 
@@ -875,7 +778,16 @@
   function sectionsPresent() { return workspaceManifest.sections.filter((s) => tabs.some((t) => tabSection(t) === s.id)); }
 
   // Sidebar navigation shows every section at once; the active section header highlights the active tab group.
-  function syncSectionUI() { for (const sb of sectionButtons) sb.button.classList.toggle("active", sb.id === activeSection); }
+  function syncSectionUI() { for (const sb of sectionButtons) sb.button.classList.toggle("active", sb.id === activeSection); fitRail(); }
+  // fitRail: the rail's places fit its height, or the headings other than the current one fold to their names
+  // (page-rail/fit). Where every place fits nothing folds; a folded heading opens at a press, which makes it the
+  // current one. The rail had scrolled on a desktop window of 1280 by 800, its last places below the fold. It is read
+  // again as the current place changes and as the window's size does.
+  function fitRail() {
+    const rail = document.getElementById("navigation"), sections = document.getElementById("sections");
+    sections.classList.remove("folded");
+    if (rail.scrollHeight > rail.clientHeight + 1) sections.classList.add("folded");
+  }
 
   // remountActive: the active tab reloads under a new key, a newly served model or a
   // changed store, from the capability document re-read for it.
@@ -919,8 +831,8 @@
     if (existing) return;
     document.getElementById("panels").appendChild(el("div", { class: "card front-empty", id: "cold-start" }, el("h2", { text: "no model serves" }),
       el("div", { class: "note", text: "choose a model from the model pill; the Library tab registers a local model or declares a hosted provider" }),
-      el("div", { class: "starters" }, el("button", { class: "btn", text: "Choose a model", onclick: () => document.getElementById("model-pill").click() }),
-        el("button", { class: "btn alt", text: "Open the Library", onclick: () => activate("library") }))));
+      el("div", { class: "starters" }, action("primary", { text: "Choose a model", onclick: () => document.getElementById("model-pill").click() }),
+        action("secondary", { text: "Open the Library", onclick: () => activate("library") }))));
   }
 
   function activate(id, refreshed = false) {
@@ -983,31 +895,36 @@
   function analysisSurface(panel, seed, options, lifetime) {
     const prompt = el("textarea", { "aria-label": "Prompt to analyze", class: "text", placeholder: "prompt to analyze…" });
     prompt.value = (seed && seed.prompt) || options.defaultPrompt;
-    const run = el("button", { class: "btn", onclick: () => surface.execute() }, options.runLabel);
-    const cancel = el("button", { class: "btn alt", hidden: true }, "cancel");
+    const run = action("primary", { onclick: () => surface.execute() }, options.runLabel);
+    const cancel = action("secondary", { hidden: true }, "cancel");
     const out = el("div");
     panel.append(prompt, el("div", { class: "row my-s3" }, ...options.fields.map(([label, input]) => el("label", { class: "inline-field" }, el("span", { class: "note", text: label }), input)), run, cancel),
       ...(options.note ? [el("div", { class: "note", text: options.note })] : []), out);
     const runAction = runner(run, cancel, {
       // The surface also stands in the inspector, outside any tab; running again recovers either.
-      onError: (err) => out.replaceChildren(failure(err, el("button", { class: "link-button", text: "Run again", onclick: () => surface.execute() }))),
+      onError: (err) => out.replaceChildren(failure(err, action("quiet", { text: "Run again", onclick: () => surface.execute() }))),
       onCancel: () => out.replaceChildren(el("div", { class: "note", text: "[cancelled]" })),
     }, lifetime);
     const surface = { prompt, out, execute() { out.replaceChildren(el("div", { class: "note", text: options.busy })); runAction(options.execute); } };
     return surface;
   }
   // safeMount: the tab mounts under a workspace of its own; releasing the tab releases it, and whatever a
-  // superseded mount opens after its release ends at once.
+  // superseded mount opens after its release ends at once. The panel says it is busy (aria-busy) from the mount's
+  // start to its end, so a screen reader, and a test that walks the tabs, tells a panel still being built from a
+  // built one: a tab's mount asks the server more than once, with nothing in flight between two asks.
   function safeMount(tab) {
     const attempt = {};
     tab.mountAttempt = attempt;
+    tab.building = attempt;
     tab.life = workspace(tab.panel);
     tab.life.title = tab.label;
     tab.panel.replaceChildren();
+    tab.panel.setAttribute("aria-busy", "true");
     const failed = (err) => { if (tab.mountAttempt === attempt) renderMountError(tab, err); return false; };
+    const built = (mounted) => { if (tab.building === attempt) tab.panel.removeAttribute("aria-busy"); return mounted; };
     try {
-      tab.ready = Promise.resolve(tab.mount(tab.panel, tab.life)).then(() => tab.mountAttempt === attempt, failed);
-    } catch (err) { tab.ready = Promise.resolve(failed(err)); }
+      tab.ready = Promise.resolve(tab.mount(tab.panel, tab.life)).then(() => tab.mountAttempt === attempt, failed).then(built);
+    } catch (err) { tab.ready = Promise.resolve(built(failed(err))); }
   }
   // releaseTab: the tab's workspace ends and its panel empties, so a released tab never shows a workspace
   // that no longer listens; its next activation mounts it again.
@@ -1015,8 +932,10 @@
     const life = tab.life;
     tab.life = null;
     tab.mounted = false;
+    tab.building = null;
     if (life) life.release();
     tab.panel.replaceChildren();
+    tab.panel.removeAttribute("aria-busy");
   }
   function renderMountError(tab, err) { tab.panel.replaceChildren(failure(err)); }
   // refusalLine: the reason as a sentence, then the action that enables the workspace.
@@ -1121,8 +1040,8 @@
     focus();
   }
   function libraryStarters() {
-    return [el("button", { class: "btn alt", text: "Add a local model", onclick: () => openLibrary("input[placeholder='model GGUF or directory on disk']") }),
-      el("button", { class: "btn alt", text: "Declare a hosted provider", onclick: () => openLibrary("input[aria-label='provider name']") })];
+    return [action("secondary", { text: "Add a local model", onclick: () => openLibrary("input[placeholder='model GGUF or directory on disk']") }),
+      action("secondary", { text: "Declare a hosted provider", onclick: () => openLibrary("input[aria-label='provider name']") })];
   }
   function wireModelPicker() {
     const modelPill = document.getElementById("model-pill");
@@ -1172,7 +1091,7 @@
           if (before && manifest.model && before.model === manifest.model.model && before.recipe === manifest.model.recipe) setModelSwitchBlocked(false);
           window.overgo.localOperation(Object.assign(chip, { state: "failed", failure: "the requested model was not served" }));
           const command = 'overgo_gui.bat "' + (item.location || name) + '"';
-          const copy = el("button", { class: "btn alt", text: "copy launch" });
+          const copy = action("secondary", { text: "copy launch" });
           copy.addEventListener("click", () => navigator.clipboard.writeText(command).then(() => { copy.textContent = "copied"; }, () => { copy.textContent = "copy unavailable: select the command"; }));
           if (panel !== currentPanel) return;
           panel.replaceChildren(
@@ -1198,8 +1117,8 @@
         window.overgo.localOperation(Object.assign(chip, { state: "failed", failure: message }));
         if (panel === currentPanel) panel.replaceChildren(errorBanner(message),
           el('details', {}, el('summary', { text: 'Technical details' }), el('div', { class: 'mono', text: err.message })),
-          el('button', { class: 'btn', text: 'Retry loading model', onclick: event => swapModel(item, name, event.currentTarget) }),
-          el("button", { class: "btn alt", text: "Choose model again", onclick: () => { close(); modelPill.click(); } }), el("button", { class: "btn alt", text: "Close", onclick: close }));
+          action("primary", { text: 'Retry loading model', onclick: event => swapModel(item, name, event.currentTarget) }),
+          action("secondary", { text: "Choose model again", onclick: () => { close(); modelPill.click(); } }), action("secondary", { text: "Close", onclick: close }));
       } finally {
         modelSwitchPending = false;
         clearInterval(timer); button.textContent = "Serve";
@@ -1260,7 +1179,7 @@
               // A keyless hosted model takes its key here; the proxy and the served child hold it in memory only, and the picker relists.
               if (item.key_environment) {
                 const key = el("input", { class: "keyfield", type: "password", placeholder: item.key_environment, "aria-label": "provider key" });
-                facts.append(key, el("button", { class: "btn alt", text: "Use key", onclick: async () => {
+                facts.append(key, action("secondary", { text: "Use key", onclick: async () => {
                   try { await api.post("/providers/key", { location: item.location, key: key.value }); if (panel === currentPanel) { close(); modelPill.click(); } } catch (err) { if (panel === currentPanel) panel.textContent = friendlyError(err); }
                 } }));
               }
@@ -1269,12 +1188,12 @@
             // The model already serving says so in place of an offer to serve it again.
             // It is the served entry when the catalog names it, and the pill's name only when the catalog does not: a repository's weights all share one file name.
             if (servedEntry ? item.model === servedEntry.model : name === modelPill.textContent) { row.appendChild(el("span", { class: "tag ok", text: "Serving" })); return row; }
-            row.appendChild(el("button", { class: "btn alt", text: "Serve", "data-serve": "", disabled: modelSwitchPending, onclick: (event) => swapModel(item, name, event.currentTarget) })); return row;
+            row.appendChild(action("secondary", { text: "Serve", "data-serve": "", disabled: modelSwitchPending, onclick: (event) => swapModel(item, name, event.currentTarget) })); return row;
           }));
         const first = panel.querySelector(".row"); if (first) first.focus();
       } catch (err) { if (panel === currentPanel) panel.textContent = friendlyError(err); }
       finally {
-        if (panel === currentPanel) panel.prepend(el("div", { class: "dialog-heading" }, el("h2", { text: "Choose a model" }), el("button", { class: "btn alt", text: "Close", onclick: close })));
+        if (panel === currentPanel) panel.prepend(el("div", { class: "dialog-heading" }, el("h2", { text: "Choose a model" }), action("secondary", { text: "Close", onclick: close })));
       }
     });
     // Alt+M opens the picker from anywhere on the page; the first row takes focus.
@@ -1313,7 +1232,7 @@
 
   // ---- one loader: the manifest names each tab's module (default: the tab id); the libraries load in
   // order, then every distinct module, then the shell wires. Same-origin scripts, so the strict CSP holds. ----
-  const libraries = ["/viz.js", "/md.js", "/media_capture.js", "/composer.js", "/workflow.js", "/operations_shell.js", "/schema_form.js"];
+  const libraries = ["/viz.js", "/md.js", "/media_capture.js", "/composer.js", "/workflow.js", "/operations_shell.js", "/forms.js"];
   const loadedScripts = new Set();
   // A loading script is work in flight like a request: the shell is not
   // idle until its libraries and modules have executed.
@@ -1348,7 +1267,7 @@
     clear(panels);
     const dot = el("span", { class: "dot err" });
     const text = el("span", { text: message });
-    const retry = el("button", { class: "btn alt", text: "probe again" });
+    const retry = action("secondary", { text: "probe again" });
     const card = el("div", { class: "card" }, el("div", { class: "probe" }, dot, text),
       el("p", { class: "note mt-s4", text: "Start the server (overgo_gui.bat, or cmd/server with a model) and this page enters on its own." }),
       el("div", { class: "actions" }, retry));
@@ -1388,7 +1307,7 @@
       if (err.status === 401) {
         clear(panels);
         panels.appendChild(el("div", { class: "center tall" }, failure(err,
-          el("button", { class: "link-button", text: "Open Settings", onclick: () => document.getElementById("settings-toggle").click() }))));
+          action("quiet", { text: "Open Settings", onclick: () => document.getElementById("settings-toggle").click() }))));
       } else offlineCard(panels, "no server at " + location.origin + " (" + friendlyError(err) + ")");
       return;
     }
@@ -1401,22 +1320,23 @@
       bindWorkspaceManifest(workspaceManifest);
     } catch (err) {
       // No tab stands yet, so the page itself is what reloads.
-      panels.appendChild(failure(err, el("button", { class: "link-button", text: "Reload the page", onclick: () => location.reload() })));
+      panels.appendChild(failure(err, action("quiet", { text: "Reload the page", onclick: () => location.reload() })));
       return;
     }
     for (const section of sectionsPresent()) {
-      const button = el("button", { class: "section", onclick: () => selectSection(section.id) }, section.label);
+      const button = action("plain", { class: "section", onclick: () => selectSection(section.id) }, section.label);
       const group = el("div", { class: "nav-group" }, button);
       sectionButtons.push({ id: section.id, button: button });
       for (const tab of tabs) {
         if (tabSection(tab) !== section.id) continue;
-        tab.button = el("button", { class: "tab", onclick: () => activate(tab.id) }, tab.label);
+        tab.button = action("tab", { onclick: () => activate(tab.id) }, tab.label);
         tab.panel = el("div", { class: "panel", id: "panel-" + tab.id });
         group.appendChild(tab.button);
         panels.appendChild(tab.panel);
       }
       sectionBar.appendChild(group);
     }
+    fitRail();
     // Hash routing and the health re-probe are wired once; the shell may initialise
     // again after an offline card and must not stack a second listener.
     if (!shellWired) {
@@ -1424,6 +1344,7 @@
       document.getElementById("workbench-toggle").addEventListener("click", () =>
         setFront(!document.querySelector(".shell").classList.contains("front")));
       window.addEventListener("hashchange", () => { const id = location.hash.slice(1); if (id && routeOf(id).tab) activate(id); });
+      window.addEventListener("resize", fitRail);
       // Re-probe health so a server that drops (or comes back) is reflected in the
       // status pill instead of showing a stale "online" until the next key change.
       // A hidden page does not probe; it probes once when shown again.
@@ -1459,7 +1380,7 @@
       document.getElementById("connection-alert").hidden = false;
       // One key-change failure shows at a time; the next attempt replaces it.
       const settings = document.getElementById("conversation-settings"), banner = failure(err,
-        el("button", { class: "link-button", text: "Try again", onclick: () => document.getElementById("api-key").dispatchEvent(new Event("change")) }));
+        action("quiet", { text: "Try again", onclick: () => document.getElementById("api-key").dispatchEvent(new Event("change")) }));
       banner.dataset.keyFailure = "";
       const previous = settings.querySelector("[data-key-failure]");
       if (previous) previous.replaceWith(banner); else settings.appendChild(banner);

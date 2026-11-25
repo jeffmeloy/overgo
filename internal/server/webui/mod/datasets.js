@@ -26,7 +26,7 @@
         const status = el("div", { class: "note", role: "status", "aria-label": "demo dataset status" });
         // The Library's change event refreshes no read of /datasets, so the tab reads its own catalog again.
         return el("div", { class: "row" }, ...demoSets.filter(([name]) => !present.includes(name)).map(([name, text]) =>
-          el("button", { class: "btn alt", text, onclick: () => overgo.act(status, async (signal) => { await overgo.api.post("/library/register", { kind: "dataset", demo: name }, { signal }); await load(); }) })), status);
+          overgo.action("secondary", { text, onclick: () => overgo.act(status, async (signal) => { await overgo.api.post("/library/register", { kind: "dataset", demo: name }, { signal }); await load(); }) })), status);
       }
 
       function render(data) {
@@ -34,11 +34,12 @@
         if (!data) {
           registry.replaceChildren(el("div", { class: "section-title", text: "Datasets" }),
             el("p", { class: "note", text: "No datasets are catalogued yet. Import a chat dataset file (alpaca, ShareGPT or OpenAI messages) and its conversations list here." }),
-            el("button", { class: "btn alt", text: "Import a chat dataset", onclick: () => overgo.openLibrary("input[aria-label='Chat dataset file on disk']") }),
+            overgo.action("secondary", { text: "Import a chat dataset", onclick: () => overgo.openLibrary("input[aria-label='Chat dataset file on disk']") }),
             demoRow([]));
           return;
         }
-        const search = el("input", { "aria-label": "Filter datasets", class: "text mw-440 my-s2", type: "search", placeholder: "filter by name / source / modality / format…", });
+        const search = overgo.controlInput({ type: "string", search: true, label: "Filter datasets", placeholder: "filter by name / source / modality / format…" });
+        search.classList.add("mw-440", "my-s2");
         const host = el("div");
         const preview = el("div");
         registry.replaceChildren(
@@ -76,7 +77,7 @@
             !query || [d.name, d.source, d.modality, ...(d.formats || [])].some((v) => (v || "").toLowerCase().includes(query)));
           const table = el("table", { class: "grid" }, overgo.headerRow(["name", "source", "modality", "format", "files", "status"]));
           for (const d of rows) {
-            table.appendChild(overgo.tableRow([el("button", { class: "link-button mono", text: d.name, onclick: () => { chosen = d.name; showPreview(); } }),
+            table.appendChild(overgo.tableRow([overgo.action("quiet", { class: "mono", text: d.name, onclick: () => { chosen = d.name; showPreview(); } }),
               el("span", { class: "tag", text: d.source || "—" }), el("span", { text: d.modality || "—" }), el("span", { text: (d.formats || []).join(", ") || "—" }),
               String(d.files || 0), el("span", { class: "tag " + (d.available ? "ok" : "caution"), text: d.available ? "available" : "missing" })]));
           }
@@ -94,21 +95,23 @@
       // intake and named to the server by its id; it is drafted from in place of the pasted text until it is removed.
       // The server says when its datasets changed, and the registry above reads them again.
       function draftSection() {
-        const template = el("select", { class: "text w-auto", "aria-label": "Drafting template" }, ...draftTemplates.map(([id, text]) => el("option", { value: id, text })));
-        const name = el("input", { class: "text", "aria-label": "Drafted dataset name", placeholder: "dataset name" });
-        const text = el("textarea", { class: "text my-s2", "aria-label": "Text to draft from", rows: "6", placeholder: "Paste the text to draft questions and answers from, or choose a document." });
-        const picker = el("input", { type: "file", hidden: true, accept: "text/plain,text/markdown,text/csv,application/json,application/pdf,.txt,.md,.csv,.json,.pdf" });
+        const template = overgo.controlInput({ type: "pick", label: "Drafting template", options: draftTemplates });
+        template.classList.add("w-auto");
+        const name = overgo.controlInput({ type: "string", label: "Drafted dataset name", placeholder: "dataset name" });
+        const text = overgo.controlInput({ type: "prose", label: "Text to draft from", rows: 6, placeholder: "Paste the text to draft questions and answers from, or choose a document." });
+        text.classList.add("my-s2");
+        const picker = overgo.controlInput({ type: "file", label: "Document to draft from", accept: "text/plain,text/markdown,text/csv,application/json,application/pdf,.txt,.md,.csv,.json,.pdf" });
         const source = el("span", { class: "note", role: "status" });
         const picked = () => { const file = picker.files[0]; source.textContent = file ? "Drafting from " + file.name + "." : ""; remove.hidden = !file; text.disabled = !!file; };
-        const remove = el("button", { class: "link-button", text: "Remove the document", hidden: true, onclick: () => { picker.value = ""; picked(); } });
+        const remove = overgo.action("quiet", { text: "Remove the document", hidden: true, onclick: () => { picker.value = ""; picked(); } });
         picker.addEventListener("change", picked);
         const result = el("div", { class: "artifact-links", role: "status", "aria-label": "drafting result" });
-        const run = el("button", { class: "btn", text: "Draft dataset" });
-        const cancel = el("button", { class: "btn alt", text: "Cancel", hidden: true });
+        const run = overgo.action("primary", { text: "Draft dataset" });
+        const cancel = overgo.action("secondary", { text: "Cancel", hidden: true });
         // A refusal keeps what was typed: its recovery is the same request sent again, not a reload of the tab.
         const draft = overgo.runner(run, cancel, {
           onCancel: () => result.replaceChildren(el("span", { class: "note", text: "Drafting stopped; no dataset was made." })),
-          onError: (err) => result.replaceChildren(overgo.failure(err, el("button", { class: "link-button", text: "Draft again", onclick: () => run.click() }))),
+          onError: (err) => result.replaceChildren(overgo.failure(err, overgo.action("quiet", { text: "Draft again", onclick: () => run.click() }))),
         });
         run.addEventListener("click", () => draft(async (signal) => {
           result.replaceChildren(el("span", { class: "note", text: "Drafting with the served model…" }));
@@ -124,7 +127,7 @@
         return el("div", {}, el("div", { class: "section-title", text: "Draft a dataset from a document" }),
           el("p", { class: "note", text: "The served model writes one question and its answer from each passage of the text, and the pairs become a conversation dataset." }),
           el("div", { class: "row" }, template, name), text,
-          el("div", { class: "row" }, el("button", { class: "btn alt", text: "Choose a document", onclick: () => picker.click() }), picker, source, remove, run, cancel), result);
+          el("div", { class: "row" }, overgo.action("secondary", { text: "Choose a document", onclick: () => picker.click() }), picker, source, remove, run, cancel), result);
       }
       panel.replaceChildren(registry, draftSection());
       await load();

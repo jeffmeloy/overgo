@@ -206,10 +206,47 @@
     const replay = options && options.replay; // replay(event, "regenerate" | "vary"): the page resubmits the card's stored request
     const log = el("div", { class: "chat-log", role: "log", "aria-label": "Conversation", "aria-live": "off", tabindex: "0" });
     const announcement = el("div", { class: "sr-only", role: "status", "aria-atomic": "true" });
-    const latest = el("button", { class: "link-button jump-latest", text: "Jump to latest", hidden: true, onclick: () => { following = true; scroll(); log.focus({ preventScroll: true }); } });
+    const latest = overgo.action("quiet", { class: "jump-latest", text: "Jump to latest", hidden: true, onclick: () => { following = true; scroll(); log.focus({ preventScroll: true }); } });
     host.append(log, latest, announcement);
     const messages = [];
     let thinkingRow = null;
+
+    // ---- reading a reply aloud (page-voice/read-aloud): a speaker button on a reply plays it through a registered
+    // speech model, and a second press stops it. Speech had been a mode of the message box alone: words typed there
+    // were spoken, and a reply could not be heard. The button shows where speech is on and a model for it is
+    // available, which is read once; a block of code is named and not read out.
+    let speechFound = null;
+    const speechOffered = () => ((overgo.capabilities() || {}).modes || []).some((mode) => mode.id === "speech" && mode.enabled);
+    function speechCapability() {
+      if (!speechFound) {
+        speechFound = overgo.api.get("/generation/capabilities").then(
+          (choices) => (Array.isArray(choices) ? choices : []).find((choice) => choice.task === "speech" && !choice.refusal) || null,
+          () => { speechFound = null; return null; });
+      }
+      return speechFound;
+    }
+    const spokenText = (content) => content.replace(/```[^]*?```/g, " (a block of code) ").replace(/[*_`#>]+/g, "").trim();
+    function readAloud(message) {
+      const reading = () => !!message.reading;
+      const button = overgo.action("plain", { class: "icon-button read-aloud", hidden: true, "aria-label": reading() ? "Stop reading" : "Read aloud", "aria-pressed": String(reading()), title: "Read this reply aloud" }, overgo.icon("speaker"));
+      button.addEventListener("click", async () => {
+        if (message.reading) { message.reading.abort(); return; }
+        const capability = await speechCapability();
+        if (!capability || message.reading) return;
+        const named = (capability.controls || []).find((control) => control.type === "text");
+        const halt = message.reading = new AbortController();
+        const shown = () => message.node.querySelector(".read-aloud") || button;
+        shown().setAttribute("aria-pressed", "true"); shown().setAttribute("aria-label", "Stop reading");
+        try { await run(capability, { [named ? named.name : "input"]: spokenText(message.content) }, halt.signal); }
+        catch (err) { if (err.name !== "AbortError") shown().title = overgo.friendlyError(err); }
+        finally {
+          if (message.reading === halt) message.reading = null;
+          shown().setAttribute("aria-pressed", "false"); shown().setAttribute("aria-label", "Read aloud");
+        }
+      });
+      if (speechOffered()) speechCapability().then((capability) => { button.hidden = !capability; });
+      return button;
+    }
 
     let following = true;
     let scrollHeight = log.scrollHeight, clientHeight = log.clientHeight;
@@ -232,7 +269,7 @@
     // of a frame share one layout.
     let frame = 0;
     function scrollSoon() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; scroll(); }); }
-    function dispose() { cancelAnimationFrame(frame); frame = 0; resizeObserver.disconnect(); }
+    function dispose() { cancelAnimationFrame(frame); frame = 0; resizeObserver.disconnect(); for (const message of messages) if (message.reading) message.reading.abort(); }
 
     function renderMessage(message, streaming) {
       const position = log.scrollTop;
@@ -255,7 +292,8 @@
       if (message.role === "assistant" && message.incompleteReason === "max_output_tokens") head.appendChild(el("span", { class: "tag", text: "Output limit reached", title: "The partial answer is saved. You can continue the conversation or raise the output limit." }));
       if (!streaming && message.content) {
         head.appendChild(overgo.copyButton(message.content, "copy"));
-        if (message.response && overgo.inspectTurn) head.appendChild(el("button", { class: "link-button", text: "inspect", onclick: () => overgo.inspectTurn(message.response) }));
+        if (message.response && overgo.inspectTurn) head.appendChild(overgo.action("quiet", { text: "inspect", onclick: () => overgo.inspectTurn(message.response) }));
+        if (message.role === "assistant") head.appendChild(readAloud(message));
       }
       if (!streaming && message.response && options && options.actions) head.append(...options.actions(message));
       message.node.querySelector(".role").replaceWith(head);
@@ -295,7 +333,7 @@
       const input = el("pre", { class: "mono", text: JSON.stringify(call.arguments == null ? {} : call.arguments, null, 2) });
       const bodyNode = el("div", { class: "tool-body", hidden: true }, el("div", { class: "note", text: "input" }), input);
       bodyNode.id = "tool-" + crypto.randomUUID();
-      const header = el("button", { class: "tool-header row", type: "button", "aria-expanded": "false", "aria-controls": bodyNode.id }, arrow, el("span", { class: "mono", text: call.name }), status);
+      const header = overgo.action("plain", { class: "tool-header row", type: "button", "aria-expanded": "false", "aria-controls": bodyNode.id }, arrow, el("span", { class: "mono", text: call.name }), status);
       header.addEventListener("click", () => { bodyNode.hidden = !bodyNode.hidden; header.setAttribute("aria-expanded", String(!bodyNode.hidden)); arrow.classList.toggle("open", !bodyNode.hidden); });
       const card = el("div", { class: "card tool-call" }, header, bodyNode);
       log.appendChild(card);
@@ -361,15 +399,15 @@
       if (event.bytes) facts.push(fmt.bytes(event.bytes));
       // A media output offers itself back as input: its bytes come from the
       // artifact the store holds and re-enter the composer as its own kind.
-      const again = reuse && event.url ? el("button", { class: "btn alt", text: "use as input", onclick: async () => {
+      const again = reuse && event.url ? overgo.action("secondary", { text: "use as input", onclick: async () => {
         try {
           const body = await overgo.api.blob(event.url);
           reuse(new File([body], (event.artifact || "output").replace(/[^A-Za-z0-9]+/g, "-").slice(0, 40) + "." + (body.type.split("/").pop() || "bin"), { type: body.type }), event.artifact, event);
         } catch (err) { errorRow(overgo.friendlyError(err)); }
       } }) : null;
       // A card behind a run replays its stored request: unchanged, or with a fresh seed.
-      const replays = replay && event.run ? ["regenerate", "vary"].map((label) => el("button", { class: "btn alt media-replay", text: label, onclick: () => replay(event, label) })) : [];
-      const lineage = options && options.lineage && event.artifact ? el("button", { class: "btn alt", text: "lineage", onclick: () => options.lineage(event, card) }) : null;
+      const replays = replay && event.run ? ["regenerate", "vary"].map((label) => overgo.action("secondary", { class: "media-replay", text: label, onclick: () => replay(event, label) })) : [];
+      const lineage = options && options.lineage && event.artifact ? overgo.action("secondary", { text: "lineage", onclick: () => options.lineage(event, card) }) : null;
       const card = el("div", { class: "artifact msg media" }, player,
         el("div", { class: "note" }, [event.caption, facts.join(" · ")].filter(Boolean).join(" — "),
           event.artifact ? el("span", {}, " — stored as ", overgo.artifactLink(event.artifact)) : null, again, ...replays, lineage));
@@ -484,6 +522,78 @@
 
   function mediaKind(mime) { return mime.startsWith("image/") ? "image" : mime.startsWith("audio/") ? "audio" : mime.startsWith("video/") ? "video" : "document"; }
 
+  // attachmentURL, attachmentPreview: where an attached file's bytes are read from, and its small preview in the row.
+  const attachmentURL = item => item.dataURL || (item.kind === 'audio' && item.artifact && overgo.contentURL(item.artifact));
+  function attachmentPreview(item) {
+    const url = attachmentURL(item);
+    if (!url || item.pending || item.refusal) return null;
+    if (item.kind === "image") return el("img", { src: url, alt: item.name, class: "thumb-preview" });
+    if (item.kind === "video") return el("video", { src: url, class: "thumb-preview" });
+    if (item.kind === "audio") return el("audio", { src: url, controls: "" });
+    return null;
+  }
+
+  // dictationControl: the message box's microphone (page-voice/dictate). A press records the microphone and the next
+  // stops it; what was said is transcribed by the chosen speech-recognition model, recipe's, and stands in the draft,
+  // input's, where the cursor is, a space before it where the draft does not end in one, and nothing is sent. The same
+  // words had taken an attachment, a recording in the capture dialog, a transcript's offer and its insertion. It
+  // answers the button, the line that says what it is doing, sync, which shows the button where dictation is offered
+  // and a model for it is available, and end, which gives the microphone back.
+  function dictationControl(input, media, recipe, blocked) {
+    let dictation = null;
+    const note = el("span", { class: "note", role: "status" });
+    const button = overgo.action("secondary", { class: "icon-button dictate-button", hidden: true, "aria-label": "Dictate", "aria-pressed": "false",
+      title: "Dictate: press, speak, then press again", onclick: toggle }, overgo.icon("mic"));
+    function dictated(spoken) {
+      const start = input.selectionStart ?? input.value.length, end = input.selectionEnd ?? start;
+      const before = input.value.slice(0, start), after = input.value.slice(end);
+      const lead = before && !/\s$/.test(before) ? " " : "";
+      input.value = before + lead + spoken + after;
+      const caret = (before + lead + spoken).length;
+      input.setSelectionRange(caret, caret);
+      input.dispatchEvent(new Event("input"));
+      input.focus();
+    }
+    function end(said) {
+      if (dictation && dictation.recorder) dictation.recorder.cancel();
+      if (dictation && dictation.request) dictation.request.abort();
+      dictation = null;
+      button.setAttribute("aria-pressed", "false"); button.setAttribute("aria-label", "Dictate"); button.disabled = false;
+      note.textContent = said || "";
+    }
+    async function toggle() {
+      if (blocked() || !recipe()) return;
+      if (!dictation) {
+        const taking = dictation = {};
+        button.setAttribute("aria-pressed", "true"); button.setAttribute("aria-label", "Stop dictating");
+        note.textContent = "Starting the microphone…";
+        try {
+          const recorder = await overgo.soundRecorder({ maxBytes: media.max_media_bytes, onSeconds: (seconds) => { if (dictation === taking) note.textContent = "Listening · " + seconds + "s"; } });
+          if (dictation !== taking) { recorder.cancel(); return; }
+          taking.recorder = recorder;
+          note.textContent = "Listening…";
+        } catch (err) { if (dictation === taking) end(overgo.friendlyError(err)); }
+        return;
+      }
+      if (!dictation.recorder) return; // the microphone is still starting, or the words are being read
+      const taking = dictation, recorder = taking.recorder;
+      taking.recorder = null; taking.request = new AbortController();
+      button.setAttribute("aria-pressed", "false"); button.disabled = true;
+      note.textContent = "Transcribing…";
+      try {
+        const form = new FormData();
+        form.append("file", new File([await recorder.stop()], "dictation.wav", { type: "audio/wav" }));
+        form.append("model", recipe());
+        const result = await overgo.api.form("/v1/audio/transcriptions", form, { signal: taking.request.signal });
+        if (dictation !== taking) return;
+        const spoken = String(result.text || "").trim();
+        end(spoken ? "" : "Nothing was heard. Press to try again.");
+        if (spoken) dictated(spoken);
+      } catch (err) { if (dictation === taking) end(err.name === "AbortError" ? "" : overgo.friendlyError(err)); }
+    }
+    return { button, note, end, sync(offered) { button.hidden = !offered || !recipe(); if (button.hidden && dictation) end(); } };
+  }
+
   // ---- composer: the input surface: one prompt box (Enter sends, Shift+Enter newline), attach, drop or
   // paste the kinds the capability document accepts, an attachment strip with previews and refusals, send
   // and stop, optional modes; attachments become the served protocol's own content parts. ----
@@ -501,21 +611,22 @@
     // from a list typed into a surface; a surface may narrow it to kinds.
     const media = (overgo.capabilities() || {}).media || { accept: [] };
     const accept = (media.accept || []).filter((mime) => !options.kinds || options.kinds.includes(mediaKind(mime)) || (options.kinds.includes("video") && mime === "image/gif"));
-    const picker = el("input", { type: "file", hidden: true, "aria-label": "attach", multiple: options.multiple !== false, accept: accept.join(",") });
-    const send = el("button", { class: "btn" }, options.sendLabel || "send");
-    const stop = el("button", { class: "btn alt", hidden: true }, "stop");
+    const picker = overgo.controlInput({ type: "file", label: "attach", attrs: { type: "file", hidden: true, multiple: options.multiple !== false, accept: accept.join(",") } });
+    const send = overgo.action("primary", {}, options.sendLabel || "send");
+    const stop = overgo.action("secondary", { hidden: true }, "stop");
     // openPicker: the dialog filters to the served model's types unless the surface takes any file (options.takesAny).
     function openPicker() { if (disposed || readOnly || paused) return; picker.multiple = selectedMode() !== 'transcription' && options.multiple !== false; picker.accept = selectedMode() === 'speech' ? '.txt,text/plain' : options.takesAny && options.takesAny() ? "" : accept.join(","); picker.click(); }
     const capture = overgo.mediaCapture({ media, audio: () => options.captureAudio?.(), accept: () => options.captureAccept ? options.captureAccept() : accept, files: openPicker, addFile });
-    const attach = accept.length || options.takesAny ? el("button", { class: "btn alt attach-button", onclick: () => { if (!disposed && !readOnly && !paused) capture.open(); } }, options.attachLabel || "attach") : null;
-    const modeSelect = options.modes && options.modes.length > 1 ? el("select", { class: "text w-auto", "aria-label": "mode" }, ...options.modes.map((mode) => el("option", { value: mode.id, text: mode.label }))) : null;
+    const attach = accept.length || options.takesAny ? overgo.action("secondary", { class: "attach-button", onclick: () => { if (!disposed && !readOnly && !paused) capture.open(); } }, options.attachLabel || "attach") : null;
+    const modeSelect = options.modes && options.modes.length > 1 ? overgo.controlInput({ type: "pick", label: "mode", attrs: { class: "text w-auto" } }, ...options.modes.map((mode) => el("option", { value: mode.id, text: mode.label }))) : null;
     const selectedMode = () => modeSelect ? modeSelect.value : options.modes?.[0]?.id || '';
     // modeHost: what a generation mode declares (its model, its controls) rendered by the page.
     const modeHost = el("span", { class: "row mode-controls" });
-    const controls = el("div", { class: "chat-controls" }, send, stop, attach, picker, modeSelect, ...((options.controls) || []), el("span", { class: "grow" }));
-    const transcriptionPicker = el('select', { class: 'text', 'aria-label': 'Transcription model' });
+    const dictation = dictationControl(input, media, () => transcriptionRecipe(), () => disposed || readOnly || paused);
+    const controls = el("div", { class: "chat-controls" }, send, stop, attach, dictation.button, dictation.note, picker, modeSelect, ...((options.controls) || []), el("span", { class: "grow" }));
+    const transcriptionPicker = overgo.controlInput({ type: "pick", label: 'Transcription model', attrs: { class: 'text' } });
     const transcriptionNote = el('span', { class: 'note', role: 'status' });
-    const transcriptionRetry = el('button', { class: 'link-button', text: 'Retry model list', hidden: true, onclick: () => { transcriptionLoaded = false; renderAttachments(); } });
+    const transcriptionRetry = overgo.action("quiet", { text: 'Retry model list', hidden: true, onclick: () => { transcriptionLoaded = false; renderAttachments(); } });
     const transcriptionHost = el('div', { class: 'transcription-controls', hidden: true }, el('label', {}, 'Transcription model', transcriptionPicker), transcriptionNote, transcriptionRetry);
     const extras = el("div", { class: "composer-extras" }, modeHost, transcriptionHost, attachmentHost);
     const guidanceText = el('div', { class: 'note' });
@@ -527,15 +638,6 @@
 
     // Stable flat file rows keep keyboard targets and playing previews intact
     // while read/upload state changes elsewhere in the list.
-    const attachmentURL = item => item.dataURL || (item.kind === 'audio' && item.artifact && overgo.contentURL(item.artifact));
-    function attachmentPreview(item) {
-      const url = attachmentURL(item);
-      if (!url || item.pending || item.refusal) return null;
-      if (item.kind === "image") return el("img", { src: url, alt: item.name, class: "thumb-preview" });
-      if (item.kind === "video") return el("video", { src: url, class: "thumb-preview" });
-      if (item.kind === "audio") return el("audio", { src: url, controls: "" });
-      return null;
-    }
     function stage(item, phase, reason = '') {
       item.phase = phase; item.pending = ['reading', 'validating', 'fetching', 'waiting'].includes(phase); item.storing = phase === 'uploading'; item.refusal = reason;
     }
@@ -669,9 +771,9 @@
       };
       item.transcriptNote = document ? '' : 'Transcript ready. Insert it after the draft, replace the draft, or discard it.';
       item.offer.replaceChildren(document ? el('details', {}, el('summary', { text: 'Preview text' }), el('div', { class: 'transcript-text', text })) : el('span', { class: 'note transcript-text', text: text }),
-        el('button', { class: 'link-button', text: 'Insert', 'aria-label': document ? 'Insert file text after the draft' : 'Insert the transcript after the draft', onclick: () => apply(false) }),
-        el('button', { class: 'link-button', text: 'Replace', 'aria-label': document ? 'Replace the draft with file text' : 'Replace the draft with the transcript', onclick: () => apply(true) }),
-        el('button', { class: 'link-button', text: 'Discard', 'aria-label': 'Discard the transcript', onclick: () => { if (current()) { if (document) removeFile(item); else { clearTranscript(item); renderAttachments(); } } } }));
+        overgo.action("quiet", { text: 'Insert', 'aria-label': document ? 'Insert file text after the draft' : 'Insert the transcript after the draft', onclick: () => apply(false) }),
+        overgo.action("quiet", { text: 'Replace', 'aria-label': document ? 'Replace the draft with file text' : 'Replace the draft with the transcript', onclick: () => apply(true) }),
+        overgo.action("quiet", { text: 'Discard', 'aria-label': 'Discard the transcript', onclick: () => { if (current()) { if (document) removeFile(item); else { clearTranscript(item); renderAttachments(); } } } }));
       if (document) { const preview = item.offer.firstElementChild; preview.classList.add('transcript-text'); item.offer.append(preview); }
       item.offer.hidden = false;
       renderAttachments();
@@ -679,6 +781,10 @@
     }
     function renderAttachments() {
       if (disposed) return;
+      // Dictation is offered where transcription is on and a model for it is available: the models are read once.
+      const dictationOffered = transcribable() && typeof overgo.soundRecorder === "function";
+      if (dictationOffered && !paused) loadTranscriptionChoices();
+      dictation.sync(dictationOffered);
       transcriptionHost.hidden = !transcribable() || !attachments.some(item => item.kind === 'audio' && item.file);
       if (!paused && !transcriptionHost.hidden) loadTranscriptionChoices();
       transcriptionPicker.disabled = readOnly || paused || !!transcriptionLoading || !transcriptionChoices.some(choice => !choice.refusal);
@@ -687,10 +793,10 @@
       for (const item of attachments) {
         if (!item.row) {
           item.preview = el('span', { class: 'attachment-preview' }); item.status = el('span', { class: 'note', role: 'status' });
-          item.remove = el('button', { class: 'link-button', text: 'Remove', 'aria-label': 'Remove ' + item.name, onclick: () => removeFile(item) });
-          item.retry = el('button', { class: 'link-button', text: 'Retry', 'aria-label': 'Retry ' + item.name, onclick: () => { if (!item.file && item.sourceArtifact) reloadStored(item); else prepareFile(item); } });
-          item.stop = el('button', { class: 'link-button', text: 'Cancel', 'aria-label': 'Cancel ' + item.name, onclick: () => stopFile(item) });
-          item.transcribe = el('button', { class: 'link-button', text: 'Transcribe', 'aria-label': 'Transcribe ' + item.name, onclick: () => transcribeFile(item) });
+          item.remove = overgo.action("quiet", { text: 'Remove', 'aria-label': 'Remove ' + item.name, onclick: () => removeFile(item) });
+          item.retry = overgo.action("quiet", { text: 'Retry', 'aria-label': 'Retry ' + item.name, onclick: () => { if (!item.file && item.sourceArtifact) reloadStored(item); else prepareFile(item); } });
+          item.stop = overgo.action("quiet", { text: 'Cancel', 'aria-label': 'Cancel ' + item.name, onclick: () => stopFile(item) });
+          item.transcribe = overgo.action("quiet", { text: 'Transcribe', 'aria-label': 'Transcribe ' + item.name, onclick: () => transcribeFile(item) });
           item.offer = el('span', { class: 'transcript-offer', hidden: true });
           item.sizeInfo = el('span', { class: 'note', text: overgo.fmt.bytes(item.size) });
           item.metadata = el('details', { class: 'attachment-details' }, el('summary', { text: 'Details' }));
@@ -874,7 +980,7 @@
       setReadOnly(value) { readOnly = value; if (value) { capture.close(); pauseFiles('Transcription stopped: this conversation became read-only.'); } else renderAttachments(); },
       clearAttachments() { for (const item of attachments) invalidate(item); attachments.length = 0; attachmentHost.replaceChildren(); renderAttachments(); },
       restoreAttachments(items) { attachments.push(...items); renderAttachments(); },
-      dispose() { disposed = true; window.removeEventListener('pagehide', pagehide); window.removeEventListener('pageshow', pageshow); if (transcriptionLoading) transcriptionLoading.abort(); capture.dispose(); for (const item of attachments) invalidate(item); },
+      dispose() { dictation.end(); disposed = true; window.removeEventListener('pagehide', pagehide); window.removeEventListener('pageshow', pageshow); if (transcriptionLoading) transcriptionLoading.abort(); capture.dispose(); for (const item of attachments) invalidate(item); },
       closeCapture: capture.close,
       invalidateIntake() {
         capture.close();
@@ -935,13 +1041,13 @@
   // the bound; results are the thread's tool cards and a refusal re-renders the decision.
   function toolStep(host, options) {
     const api = overgo.api;
-    const select = el("select", { class: "text", "aria-label": "tool" });
-    const args = el("textarea", { "aria-label": "Tool arguments (JSON)", class: "text", rows: "2", placeholder: "Strict JSON arguments" });
+    const select = overgo.controlInput({ type: "pick", label: "tool", attrs: { class: "text" } });
+    const args = overgo.controlInput({ type: "prose", label: "Tool arguments (JSON)", attrs: { class: "text", rows: "2", placeholder: "Strict JSON arguments" } });
     const decisionHost = el("div");
     const guard = el("span", { class: "note", role: "status", "aria-label": "Guardrails" });
-    const review = el("button", { class: "btn alt", text: "Review decision" });
-    const execute = el("button", { class: "btn alt", text: "Execute inspection" });
-    const approve = el("button", { class: "btn", text: "Approve and execute", disabled: true });
+    const review = overgo.action("secondary", { text: "Review decision" });
+    const execute = overgo.action("secondary", { text: "Execute inspection" });
+    const approve = overgo.action("primary", { text: "Approve and execute", disabled: true });
     let previewed = null;
     function setAgent(agent, tools) {
       const allowed = new Set((agent && agent.tools) || []);

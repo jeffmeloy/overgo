@@ -216,7 +216,7 @@
     // were spoken, and a reply could not be heard. The button shows where speech is on and a model for it is
     // available, which is read once; a block of code is named and not read out.
     let speechFound = null;
-    const speechOffered = () => ((overgo.capabilities() || {}).modes || []).some((mode) => mode.id === "speech" && mode.enabled);
+    const speechOffered = speechModeOn;
     function speechCapability() {
       if (!speechFound) {
         speechFound = overgo.api.get("/generation/capabilities").then(
@@ -244,7 +244,11 @@
           shown().setAttribute("aria-pressed", "false"); shown().setAttribute("aria-label", "Read aloud");
         }
       });
-      if (speechOffered()) speechCapability().then((capability) => { button.hidden = !capability; });
+      if (speechOffered()) speechCapability().then((capability) => {
+        button.hidden = !capability;
+        // A voice turn's reply is read aloud as it stands finished, once (page-voice/turns).
+        if (capability && voice.turns && voice.owed) { voice.owed = false; button.click(); }
+      });
       return button;
     }
 
@@ -533,15 +537,25 @@
     return null;
   }
 
+  // voice: a conversation taken by voice (page-voice/turns). turns says the choice is on; owed says a dictated
+  // message was sent and its reply is still to be read aloud. speechModeOn says the served capabilities speak.
+  const voice = { turns: false, owed: false };
+  const speechModeOn = () => ((overgo.capabilities() || {}).modes || []).some((mode) => mode.id === "speech" && mode.enabled);
+
   // dictationControl: the message box's microphone (page-voice/dictate). A press records the microphone and the next
   // stops it; what was said is transcribed by the chosen speech-recognition model, recipe's, and stands in the draft,
   // input's, where the cursor is, a space before it where the draft does not end in one, and nothing is sent. The same
   // words had taken an attachment, a recording in the capture dialog, a transcript's offer and its insertion. It
   // answers the button, the line that says what it is doing, sync, which shows the button where dictation is offered
   // and a model for it is available, and end, which gives the microphone back.
-  function dictationControl(input, media, recipe, blocked) {
+  function dictationControl(input, media, recipe, blocked, send) {
     let dictation = null;
     const note = el("span", { class: "note", role: "status" });
+    // Voice turns: a conversation taken by voice. With it on, what is dictated is sent when the speaker stops, and
+    // the reply it gets is read aloud. It is offered where a model hears and a model speaks.
+    const turns = overgo.action("chip", { hidden: true, "aria-pressed": "false",
+      title: "Voice turns: what you dictate is sent when you stop, and the reply is read aloud",
+      onclick: () => { voice.turns = !voice.turns; voice.owed = false; turns.setAttribute("aria-pressed", String(voice.turns)); } }, "Voice turns");
     const button = overgo.action("secondary", { class: "icon-button dictate-button", hidden: true, "aria-label": "Dictate", "aria-pressed": "false",
       title: "Dictate: press, speak, then press again", onclick: toggle }, overgo.icon("mic"));
     function dictated(spoken) {
@@ -589,9 +603,14 @@
         const spoken = String(result.text || "").trim();
         end(spoken ? "" : "Nothing was heard. Press to try again.");
         if (spoken) dictated(spoken);
+        if (spoken && voice.turns) { voice.owed = true; send(); }
       } catch (err) { if (dictation === taking) end(err.name === "AbortError" ? "" : overgo.friendlyError(err)); }
     }
-    return { button, note, end, sync(offered) { button.hidden = !offered || !recipe(); if (button.hidden && dictation) end(); } };
+    return { button, turns, note, end, sync(offered) {
+      button.hidden = !offered || !recipe(); if (button.hidden && dictation) end();
+      turns.hidden = button.hidden || !speechModeOn();
+      if (turns.hidden && voice.turns) { voice.turns = false; turns.setAttribute("aria-pressed", "false"); }
+    } };
   }
 
   // ---- composer: the input surface: one prompt box (Enter sends, Shift+Enter newline), attach, drop or
@@ -622,8 +641,8 @@
     const selectedMode = () => modeSelect ? modeSelect.value : options.modes?.[0]?.id || '';
     // modeHost: what a generation mode declares (its model, its controls) rendered by the page.
     const modeHost = el("span", { class: "row mode-controls" });
-    const dictation = dictationControl(input, media, () => transcriptionRecipe(), () => disposed || readOnly || paused);
-    const controls = el("div", { class: "chat-controls" }, send, stop, attach, dictation.button, dictation.note, picker, modeSelect, ...((options.controls) || []), el("span", { class: "grow" }));
+    const dictation = dictationControl(input, media, () => transcriptionRecipe(), () => disposed || readOnly || paused, () => submit());
+    const controls = el("div", { class: "chat-controls" }, send, stop, attach, dictation.button, dictation.turns, dictation.note, picker, modeSelect, ...((options.controls) || []), el("span", { class: "grow" }));
     const transcriptionPicker = overgo.controlInput({ type: "pick", label: 'Transcription model', attrs: { class: 'text' } });
     const transcriptionNote = el('span', { class: 'note', role: 'status' });
     const transcriptionRetry = overgo.action("quiet", { text: 'Retry model list', hidden: true, onclick: () => { transcriptionLoaded = false; renderAttachments(); } });

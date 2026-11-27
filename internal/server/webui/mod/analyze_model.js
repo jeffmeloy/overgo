@@ -11,7 +11,6 @@
       const m = data.model, d = data.derived;
 
       // --- facts -------------------------------------------------------------
-      panel.appendChild(el("div", { class: "section-title", text: "Model" }));
       const facts = el("div", { class: "statgrid" });
       facts.append(
         overgo.stat("Architecture", m.architecture || "—"),
@@ -26,27 +25,29 @@
         overgo.stat("Attention heads", m.head_count),
         overgo.stat("KV heads", m.head_count_kv),
       );
-      panel.appendChild(facts);
+      // The model's facts, then each further reading as a section on its surface.
+      const add = overgo.sectionsInto(panel);
+      add(facts);
 
       // --- derived (exact ratios) -------------------------------------------
-      panel.appendChild(el("div", { class: "section-title", text: "Derived (exact ratios)" }));
+      add(overgo.heading("section", "Derived (exact ratios)"));
       const derived = el("div", { class: "statgrid" });
       if (d.head_dim != null) derived.appendChild(overgo.stat("Head dim", d.head_dim, "= embd / heads"));
       if (d.kv_group_size != null) derived.appendChild(overgo.stat("KV group size", d.kv_group_size, d.grouped_query ? "GQA" : "MHA"));
       if (d.params_per_block != null) derived.appendChild(overgo.stat("Params / block", fmt.compact(d.params_per_block)));
       if (d.avg_bits_per_weight != null) derived.appendChild(overgo.stat("Avg bits / weight", d.avg_bits_per_weight.toFixed(2), "measured"));
-      panel.appendChild(derived);
+      add(derived);
 
       // --- capabilities ------------------------------------------------------
-      panel.appendChild(el("div", { class: "section-title", text: "Capabilities" }));
+      add(overgo.heading("section", "Capabilities"));
       const caps = el("div", { class: "row" });
       for (const capability of (data.capabilities || [])) caps.appendChild(el("span", { class: "tag", text: capability }));
-      panel.appendChild(caps);
+      add(caps);
 
       // --- chat template -----------------------------------------------------
       if (m.chat_template) {
-        panel.appendChild(el("div", { class: "section-title", text: "Chat template (" + d.chat_template_bytes + " bytes)" }));
-        panel.appendChild(el("pre", { class: "mono detail-box", text: m.chat_template }));
+        add(overgo.heading("section", "Chat template (" + d.chat_template_bytes + " bytes)"));
+        add(el("pre", { class: "mono detail-box", text: m.chat_template }));
       }
     },
   });

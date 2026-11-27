@@ -71,6 +71,17 @@ const (
 	layoutGradient = "gradient-fill"
 	// layoutFaded: live text dimmed by opacity, which escapes the contrast check its colour would face.
 	layoutFaded = "faded-text"
+	// The outline (page-layout/outline):
+	// layoutNoTitle: an open tab without exactly one title, the heading a level above its sections.
+	layoutNoTitle = "no-title"
+	// layoutHeadingSkip: a heading more than one level below the heading before it, so a reader moving by headings
+	// meets a gap.
+	layoutHeadingSkip = "heading-skip"
+	// layoutFalseHeading: an element drawn as a section's heading that is no heading element.
+	layoutFalseHeading = "false-heading"
+	// layoutBareSection: a section's heading that stands on the page's own background, on no surface of its own, so a
+	// tab of several jobs reads as one long column (page-layout/sections).
+	layoutBareSection = "bare-section"
 )
 
 // String renders a finding on one line for a log.
@@ -329,6 +340,8 @@ func layoutAuditScript() string {
 		"KIND_CLIPPED", layoutClipped, "KIND_SMALL", layoutSmall, "KIND_CONTRAST", layoutContrast, "KIND_HEADER", layoutHeader,
 		"KIND_UNLABELLED", layoutUnlabelled, "KIND_IGNORED_LABEL", layoutIgnoredLabel,
 		"KIND_GLYPH", layoutGlyph, "KIND_FLAT_HEADING", layoutFlatHeading, "KIND_GRADIENT", layoutGradient, "KIND_FADED", layoutFaded,
+		"KIND_NO_TITLE", layoutNoTitle, "KIND_HEADING_SKIP", layoutHeadingSkip, "KIND_FALSE_HEADING", layoutFalseHeading,
+		"KIND_BARE_SECTION", layoutBareSection,
 	).Replace(layoutAuditTemplate)
 }
 
@@ -480,6 +493,39 @@ const layoutAuditTemplate = `(() => {
     let opacity = 1;
     for (let current = node; current; current = current.parentElement) opacity *= Number(getComputedStyle(current).opacity);
     if (opacity < readableOpacity) note("KIND_FADED", node, "text at " + opacity.toFixed(2) + " opacity");
+  }
+  // The outline of the open tab: one title, a level above its sections; no heading more than a level below the one
+  // before it; and nothing drawn as a heading that is none. A dialog standing over the page is read by its own.
+  const main = document.querySelector("main");
+  if (main && document.querySelector("#panels .panel.active") && !modal) {
+    const panel = document.querySelector("#panels .panel.active");
+    const read = (node) => node.textContent.trim() && !node.closest("dialog") && (!node.closest(".panel") || panel.contains(node)) &&
+      (node.classList.contains("sr-only") || node.checkVisibility({ checkVisibilityCSS: true }));
+    const titles = [...main.querySelectorAll("h2")].filter(read);
+    if (titles.length !== 1) note("KIND_NO_TITLE", main, titles.length + " titles: " + titles.map((node) => node.textContent.trim()).join(" | "));
+    let level = 2;
+    for (const node of main.querySelectorAll("h2, h3, h4, h5, h6")) {
+      if (!read(node)) continue;
+      const own = Number(node.tagName.slice(1));
+      if (own > level + 1) note("KIND_HEADING_SKIP", node, "h" + own + " after h" + level);
+      level = own;
+    }
+    // A section stands on a surface: some box between its heading and the page paints a fill that is not the page's.
+    const fillOf = (node) => getComputedStyle(node).backgroundColor;
+    const clear = "rgba(0, 0, 0, 0)";
+    let page = clear;
+    for (let current = main; current && page === clear; current = current.parentElement) page = fillOf(current);
+    for (const node of panel.querySelectorAll("h3.section-title, h3.sub-title")) {
+      if (!read(node)) continue;
+      let surfaced = false;
+      for (let current = node.parentElement; current && current !== main && !surfaced; current = current.parentElement) {
+        surfaced = fillOf(current) !== clear && fillOf(current) !== page;
+      }
+      if (!surfaced) note("KIND_BARE_SECTION", node, JSON.stringify(node.textContent.trim().slice(0, 40)) + " stands on the page's own background");
+    }
+    for (const node of main.querySelectorAll(".section-title, .sub-title, .tab-title")) {
+      if (!/^H[1-6]$/.test(node.tagName)) note("KIND_FALSE_HEADING", node, node.tagName.toLowerCase() + " drawn as a heading");
+    }
   }
   return JSON.stringify(findings);
 })()`

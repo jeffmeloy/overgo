@@ -7,8 +7,8 @@
       const { api, el, fmt } = overgo;
       const status = el("div", { class: "note" });
       const listHost = el("div");
-      panel.replaceChildren(
-        el("div", { class: "section-title", text: "Waiting on you" }), status, listHost);
+      panel.replaceChildren();
+      overgo.sectionsInto(panel)(overgo.heading("section", "Waiting on you"), status, listHost);
 
       const artifactLink = overgo.artifactLink;
 

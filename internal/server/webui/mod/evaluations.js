@@ -23,11 +23,11 @@
       const history = el("div");
       const detail = el("div");
       // A campaign reads in the order it is made: the model, the plans to run on it, then Run and its progress.
-      panel.append(
-        el("div", { class: "section-title", text: "Evaluation campaigns" }), model,
-        el("div", { class: "section-title", text: "Available plans" }), matrix, suiteHost,
+      overgo.sectionsInto(panel)(
+        model,
+        overgo.heading("section", "Available plans"), matrix, suiteHost,
         el("div", { class: "row" }, run, cancel), status, progress, liveMetrics,
-        el("div", { class: "section-title", text: "Previous runs" }), history, detail);
+        overgo.heading("section", "Previous runs"), history, detail);
 
       let capabilities = [];
       const fields = new Map();
@@ -74,7 +74,7 @@
       function renderReport(entry, report, failures, runDetail) {
         const observations = report.body && Array.isArray(report.body.observations) ? report.body.observations : [];
         detail.replaceChildren(
-          el("div", { class: "section-title", text: "Report" }),
+          overgo.heading("section", "Report"),
           el("div", { class: "row artifact-links" }, overgo.artifactLink(entry.run, "run " + fmt.shortID(entry.run), true),
             overgo.artifactLink(entry.report, "report " + fmt.shortID(entry.report), true)),
           el("div", { class: "statgrid" }, overgo.stat("Failures", failures.length),
@@ -95,7 +95,8 @@
       function renderComparison(comparison) {
         const table = overgo.table(["metric", "baseline", "current", "delta", "result"], (comparison.metrics || []).map((metric) => [
           metric.name, String(metric.left), String(metric.right), String(metric.delta), el("span", { text: metric.improved ? "improved" : "not improved" })]));
-        detail.replaceChildren(el("div", { class: "section-title", text: "Comparison" }), table);
+        detail.replaceChildren();
+        overgo.sectionsInto(detail)(overgo.heading("section", "Comparison"), table);
       }
 
       const loadHistory = overgo.read(history, (signal) => {

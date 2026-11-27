@@ -54,7 +54,7 @@
       const summary = el("div", { class: "note", role: "group", "aria-label": "Request totals" });
       const show = overgo.controlInput({ type: "pick", label: "Show", attrs: { class: "text" } }, ...filters.map(([value, text]) => el("option", { value, text })));
       const listHost = el("div");
-      panel.replaceChildren(el("div", { class: "section-title", text: "Requests" }), el("label", { class: "control" }, el("span", { text: "Show" }), show), summary, listHost);
+      panel.replaceChildren(el("label", { class: "control" }, el("span", { text: "Show" }), show), summary, listHost);
 
       let latest = null;
       function draw() {

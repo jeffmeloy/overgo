@@ -165,17 +165,19 @@
       }, { whileShown: true });
 
 
-      const downloadsTitle = el("div", { class: "section-title", text: "Downloads" });
-      panel.append(
-        el("div", { class: "row" }, el("div", { class: "section-title", text: "Local models" }), overgo.action("quiet", { text: 'Refresh catalog', onclick: refreshCatalog })),
-        catalogNote,
-        el("table", { class: "grid stack hide-empty" }, el("thead", null, overgo.headerRow(["Model", "Capabilities", "Identity", "Status"])), catalogBody),
-        el("div", { class: "section-title", text: "Hugging Face" }),
-        fields(["Kind", kind], ["Search", query]), el("div", { class: "row" }, searchButton, searchCancel, searchNote),
-        el("table", { class: "grid hide-empty" }, el("thead", null, overgo.headerRow(["repository", "downloads", "likes", ""])), resultsBody),
-        downloadsTitle,
+      // Each job of the Library is a section on its own surface: what is here, the hub, the two ways in from disk, what
+      // they started, and the hosted providers.
+      const downloads = overgo.section("Downloads", null,
         jobsNote,
         el("table", { class: "grid hide-empty" }, el("thead", null, overgo.headerRow(["repository", "state", "file", "progress", "register · validate"])), localBody, jobsBody));
+      panel.append(
+        overgo.section("Local models", { actions: [overgo.action("quiet", { text: 'Refresh catalog', onclick: refreshCatalog })] },
+          catalogNote,
+          el("table", { class: "grid stack hide-empty" }, el("thead", null, overgo.headerRow(["Model", "Capabilities", "Identity", "Status"])), catalogBody)),
+        overgo.section("Hugging Face", null,
+          fields(["Kind", kind], ["Search", query]), el("div", { class: "row" }, searchButton, searchCancel, searchNote),
+          el("table", { class: "grid hide-empty" }, el("thead", null, overgo.headerRow(["repository", "downloads", "likes", ""])), resultsBody)),
+        downloads);
 
       // ---- a local model: a GGUF (or its directory) already on disk, with its projector, rides the same lifecycle ----
       const localModel = line("Model GGUF or directory on disk", "model GGUF or directory on disk");
@@ -186,7 +188,7 @@
         localBody.replaceChildren(overgo.tableRow([path, el("span", { class: "tag ok", text: "local" }), job.projector, "", lifecycle(job)]));
         add(job);
       } });
-      const fromDisk = [el("div", { class: "section-title", text: "Add a model from disk" }), fields(["Model", localModel], ["Projector", localProjector]), el("div", { class: "row" }, localButton)];
+      const fromDisk = overgo.section("Add a model from disk", null, fields(["Model", localModel], ["Projector", localProjector]), el("div", { class: "row" }, localButton));
 
       // ---- a dataset file in alpaca, ShareGPT or OpenAI messages form imports as conversations, one per record ----
       const datasetSource = line("Chat dataset file on disk", "alpaca, ShareGPT or OpenAI messages file (.json or .jsonl)");
@@ -198,9 +200,9 @@
         add(job);
       } });
       // Each way a model or dataset comes in is its own section; Downloads then follows what they started.
-      downloadsTitle.before(...fromDisk, el("div", { class: "section-title", text: "Import a chat dataset" }),
+      downloads.before(fromDisk, overgo.section("Import a chat dataset", null,
         fields(["File", datasetSource], ["Name", datasetName]), el("div", { class: "row" }, datasetButton),
-        el("p", { class: "note", text: "Imported conversations preview under Datasets; the workbench trains preference and rollout datasets." }));
+        el("p", { class: "note", text: "Imported conversations preview under Datasets; the workbench trains preference and rollout datasets." })));
 
       // ---- a hosted provider: the declaration the CLI file carries, committed through the library route; the catalog relists ----
       const providerFields = ["name", "endpoint", "key variable", "model ids (comma-separated)", "context length (optional)"].map((named) => line("provider " + named, named));
@@ -228,7 +230,7 @@
           } })));
         } catch (err) { providerNote.textContent = overgo.friendlyError(err); }
       } });
-      panel.append(el("div", { class: "section-title", text: "Hosted providers" }), fields(...providerFields.map((control, index) => [["Name", "Endpoint", "Key variable", "Model ids", "Context length"][index], control]), ["Key", providerKey]), el("div", { class: "row" }, listButton, providerButton), providerListing, providerNote, fields(["Retirement reason", providerReason]));
+      panel.append(overgo.section("Hosted providers", null, fields(...providerFields.map((control, index) => [["Name", "Endpoint", "Key variable", "Model ids", "Context length"][index], control]), ["Key", providerKey]), el("div", { class: "row" }, listButton, providerButton), providerListing, providerNote, fields(["Retirement reason", providerReason])));
 
       // The Library shows its models or, as a view the way Inspect's analyses are, the scorecard: one at a time, the
       // scorecard one choice away and with no navigation entry of its own.

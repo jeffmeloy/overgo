@@ -32,7 +32,7 @@
       function render(data) {
         // No catalog yet: say so, and open the Library's import, where a chat dataset file comes in.
         if (!data) {
-          registry.replaceChildren(el("div", { class: "section-title", text: "Datasets" }),
+          registry.replaceChildren(
             el("p", { class: "note", text: "No datasets are catalogued yet. Import a chat dataset file (alpaca, ShareGPT or OpenAI messages) and its conversations list here." }),
             overgo.action("secondary", { text: "Import a chat dataset", onclick: () => overgo.openLibrary("input[aria-label='Chat dataset file on disk']") }),
             demoRow([]));
@@ -43,7 +43,6 @@
         const host = el("div");
         const preview = el("div");
         registry.replaceChildren(
-          el("div", { class: "section-title", text: "Dataset registry" }),
           el("div", { class: "lens-summary" },
             el("span", { class: "note", text: data.count + " datasets" }),
             el("span", { class: "note mono", title: data.catalog, text: overgo.fmt.shortID(data.catalog) })),
@@ -61,8 +60,9 @@
         // The newest chosen dataset owns the preview: choosing another aborts the earlier read.
         let chosen = "";
         const showPreview = overgo.read(preview, (signal) => overgo.api.post("/datasets/preview", { name: chosen, position: 0, limit: 1 }, { signal }), (result) => {
-          preview.replaceChildren(
-            el("div", { class: "section-title", text: chosen }),
+          preview.replaceChildren();
+          overgo.sectionsInto(preview)(
+            overgo.heading("section", chosen),
             ...result.examples.map((example) => el("div", { class: "dataset-example" },
               el("div", { class: "mono", text: example.id }),
               ...example.values.map((value) => el("div", {},
@@ -124,7 +124,7 @@
           if (answer.skipped) said += "; passages that gave no pair and were left out: " + answer.skipped;
           result.replaceChildren(el("span", { class: "note", text: said + ". " }), overgo.artifactLink(answer.dataset, "Stored dataset"));
         }));
-        return el("div", {}, el("div", { class: "section-title", text: "Draft a dataset from a document" }),
+        return el("section", { class: "part-section" }, overgo.heading("section", "Draft a dataset from a document"),
           el("p", { class: "note", text: "The served model writes one question and its answer from each passage of the text, and the pairs become a conversation dataset." }),
           el("div", { class: "row" }, template, name), text,
           el("div", { class: "row" }, overgo.action("secondary", { text: "Choose a document", onclick: () => picker.click() }), picker, source, remove, run, cancel), result);

@@ -781,7 +781,7 @@
       if (toolSurface) { toolSurface.setAgent(agents[0], tools); agentPicker.addEventListener("change", () => toolSurface.setAgent(agents.find((item) => item.name === agentPicker.value), tools)); }
 
       // The empty conversation offers direct starting actions.
-      const welcomeTitle = el("h2", { text: "What would you like to work on?" });
+      const welcomeTitle = el("h3", { text: "What would you like to work on?" });
       const welcomeInput = overgo.action("primary", { text: "Ask a question", onclick: () => composer.input.focus() });
       const welcome = el("div", { class: "card front-empty" }, welcomeTitle,
         el("div", { class: "starters" }, welcomeInput, overgo.action("secondary", { text: "Attach a file", onclick: () => composer.openPicker() }),

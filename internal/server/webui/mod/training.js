@@ -22,7 +22,7 @@
       const swatch = overgo.el("i", { class: "swatch" }); swatch.style.background = item.color; // the series' own colour
       return overgo.el("span", {}, swatch, item.label); }));
     return overgo.el("section", { class: "evidence-block" },
-      overgo.el("div", { class: "section-title", text: title }), legend,
+      overgo.heading("section", title), legend,
       overgo.viz.signedSeries(series));
   }
 
@@ -47,7 +47,7 @@
     select.addEventListener("change", render);
     render();
     return overgo.el("section", { class: "evidence-block" },
-      overgo.el("div", { class: "section-title", text: "Chosen / rejected pair" }), select, detail);
+      overgo.heading("section", "Chosen / rejected pair"), select, detail);
   }
 
   function renderTrace(overgo, host, record, comparison) {
@@ -95,7 +95,7 @@
       ["loss", "policy_margin", "reference_margin", "relative_margin", "gradient_l2", "update_l2"];
     const table = overgo.table(["measurement", "baseline", "current"], fields.map((field) => [field, String(left[field]), String(right[field])]));
     return overgo.el("section", { class: "evidence-block" },
-      overgo.el("div", { class: "section-title", text: "Checkpoint comparison" }),
+      overgo.heading("section", "Checkpoint comparison"),
       overgo.el("div", { class: "row artifact-links" },
         overgo.artifactLink(baseline.checkpoint, "baseline " + overgo.fmt.shortID(baseline.checkpoint), true),
         overgo.artifactLink(current.checkpoint, "current " + overgo.fmt.shortID(current.checkpoint), true)), table);
@@ -114,7 +114,7 @@
       return { label: (from === to ? String(from) : from + "–" + to) + " tokens", value: counts.get(bin), title: counts.get(bin) + " sequences" };
     });
     return overgo.el("section", { class: "evidence-block", "aria-label": "Token lengths" },
-      overgo.el("div", { class: "section-title", text: "Token lengths · " + lengths.length + " sequences" }), overgo.viz.probBars(entries));
+      overgo.heading("section", "Token lengths · " + lengths.length + " sequences"), overgo.viz.probBars(entries));
   }
 
   // trainingPreview: a dataset's records as the run's objective encodes them, before the run: each
@@ -132,7 +132,7 @@
       prev.disabled = position === 0;
       next.disabled = position + 1 >= preview.records;
       body.replaceChildren(...preview.page.flatMap((record) => [
-        el("div", { class: "section-title", text: record.id }),
+        overgo.heading("section", record.id),
         ...record.sequences.map((sequence) => el("section", { class: "evidence-block", "data-sequence": sequence.label },
           el("div", { class: "note", text: sequence.label + " · " + sequence.tokens.filter((token) => token.trained).length + " trained of " + sequence.tokens.length + " tokens" }),
           el("div", { class: "token-run" }, ...sequence.tokens.map((token) => el("span", {
@@ -157,7 +157,7 @@
     // The label names the role; the short identity after it drops the kind the label already says.
     const link = (target, label) => overgo.artifactLink(target, label + " " + fmt.shortID(target).replace(/^[a-z]+:/, ""), true);
     host.replaceChildren(el("section", { class: "evidence-block", "aria-label": "Held-out verdict" },
-      el("div", { class: "section-title", text: "Held-out " + metric }),
+      overgo.heading("section", "Held-out " + metric),
       el("div", { class: "statgrid" },
         overgo.stat("Base model", verdict.baseline_value.toFixed(3)),
         overgo.stat("Trained model", verdict.candidate_value.toFixed(3)),
@@ -171,7 +171,7 @@
   function renderSamples(overgo, host, samples) {
     const { el } = overgo;
     host.append(el("section", { class: "evidence-block", "aria-label": "Training samples" },
-      el("div", { class: "section-title", text: "Samples while training" }),
+      overgo.heading("section", "Samples while training"),
       ...samples.strips.map((strip) => el("div", { "data-record": strip.record },
         el("div", { class: "note", text: "prompt" }),
         el("div", { class: "preview-text", text: strip.prompt }),
@@ -241,7 +241,6 @@
         prior.push({ cursor, start }); cursor = nextCursor; start += limit; load();
       }}, "Next");
       panel.append(
-        el("div", { class: "section-title", text: "Training runs" }),
         el("div", { class: "row mb-s3" }, prev, next, status));
       const host = el("div");
       const detail = el("div");
@@ -257,8 +256,9 @@
         const record = found && { id: found.id, trace: found.trace, checkpoint, run: run.id };
         const evidence = el("div");
         const pin = record && overgo.action("secondary", { text: "Set comparison baseline", onclick: () => { baseline = record; pin.textContent = "Comparison baseline"; pin.disabled = true; } });
-        detail.replaceChildren(
-          el("div", { class: "section-title", text: "Run detail" }),
+        detail.replaceChildren();
+        overgo.sectionsInto(detail)(
+          overgo.heading("section", "Run detail"),
           el("div", { class: "statgrid" },
             overgo.stat("Outcome", run.outcome),
             overgo.stat("Inputs", (run.inputs || []).length),

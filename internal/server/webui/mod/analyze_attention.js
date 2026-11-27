@@ -32,12 +32,12 @@
         const labels = data.tokens.map((t) => (t.text ? displayToken(t.text) : String(t.id)));
 
         if (data.truncated) {
-          out.appendChild(el("div", { class: "note amber",
+          overgo.sectionsInto(out)(el("div", { class: "note amber",
             text: "Prompt truncated to " + data.positions + " of " + data.requested_positions + " tokens (max " + data.max_positions + ")." }));
         }
 
         const groupNote = data.group_size > 1 ? " · GQA group " + data.group_size : "";
-        out.appendChild(el("div", { class: "lens-summary" },
+        overgo.sectionsInto(out)(el("div", { class: "lens-summary" },
           el("span", { class: "note", text: "layer " + data.layer + " / " + data.block_count }),
           el("span", { class: "note", text: data.positions + " tokens · head dim " + data.head_dim }),
           el("span", { class: "note", text: data.heads + " heads · " + data.kv_heads + " kv heads" + groupNote }),
@@ -45,22 +45,22 @@
 
         const head = overgo.controlInput({ type: "pick", label: "head", attrs: { class: "keyfield w-110", onchange: draw } });
         for (let h = 0; h < data.heads; h++) head.appendChild(el("option", { value: String(h) }, "head " + h));
-        out.appendChild(el("div", { class: "row my-s2" },
+        overgo.sectionsInto(out)(el("div", { class: "row my-s2" },
           el("span", { class: "note", text: "head" }), head));
 
         const map = el("div");
-        out.appendChild(map);
+        overgo.sectionsInto(out)(map);
         // Token legend so the axes of the (unlabeled) heatmap are readable.
-        out.appendChild(el("div", { class: "section-title", text: "Token index → piece" }));
-        out.appendChild(el("div", { class: "note mono-lines",
+        overgo.sectionsInto(out)(overgo.heading("section", "Token index → piece"));
+        overgo.sectionsInto(out)(el("div", { class: "note mono-lines",
           text: labels.map((t, i) => i + ":" + t).join("  ") }));
-        out.appendChild(el("div", { class: "note mt-s2",
+        overgo.sectionsInto(out)(el("div", { class: "note mt-s2",
           text: "Rows = query token (i), columns = key token (j). Cell (i,j) is the attention weight from i to j; the upper triangle is zero by causality. Hover a cell for the exact value." }));
 
         function draw() {
           const h = Number(head.value);
           map.replaceChildren(
-            el("div", { class: "section-title", text: "Attention weights — head " + h + " (query × key)" }),
+            overgo.heading("section", "Attention weights — head " + h + " (query × key)"),
             // Fixed 0..1 scale: these are probabilities, not an inferred range.
             overgo.viz.heatmap(data.weights[h], { max: 1, labels: labels }));
         }

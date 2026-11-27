@@ -92,7 +92,7 @@
     const shownText = (title, text, label, name) => {
       const offer = overgo.action("secondary", { type: "button", text: label });
       offer.addEventListener("click", () => { manual(); set(field(name), text); });
-      return el("div", { class: "prompt-used" }, el("div", { class: "section-title", text: title }), el("pre", { class: "mono", text: text || "(none)" }), offer);
+      return el("div", { class: "prompt-used" }, overgo.heading("section", title), el("pre", { class: "mono", text: text || "(none)" }), offer);
     };
     return el("section", { class: "prompts-used", "aria-label": "prompts used" },
       shownText("Prompt used", used.prompt, "Use as the prompt", "prompt"),

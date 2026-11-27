@@ -28,10 +28,10 @@
       const trend = el("div");
       const loop = el("section", { class: "loop-status", role: "region", "aria-label": "unattended loop", hidden: true });
       const monitorStats = el("div", { class: "statgrid" }), monitorTrend = el("div", { class: "turn-trend" });
-      const monitor = el("section", { class: "monitor", role: "region", "aria-label": "monitor", hidden: true },
-        el("div", { class: "section-title", text: "Monitor" }), monitorStats, monitorTrend);
-      panel.append(el("div", { class: "section-title", text: "Runtime" }), loop, identity, monitor,
-        el("div", { class: "section-title", text: "Sessions" }), summary, error, slots, trend);
+      const monitor = el("section", { class: "monitor part-section", role: "region", "aria-label": "monitor", hidden: true },
+        overgo.heading("section", "Monitor"), monitorStats, monitorTrend);
+      overgo.sectionsInto(panel)(loop, identity, monitor,
+        overgo.heading("section", "Sessions"), summary, error, slots, trend);
 
       // The monitor draws the served card and its experts live. A rate is a counter's change between two reads:
       // decode over the time between them, prefill over the time the prompts took, so a read with no prompt keeps
@@ -167,7 +167,7 @@
         }
         slots.replaceChildren(table);
         const recent = overgo.turnTrend(data.recent);
-        trend.replaceChildren(...(recent ? [el("div", { class: "section-title", text: "Recent turns" }), recent] : []));
+        trend.replaceChildren(...(recent ? [overgo.heading("section", "Recent turns"), recent] : []));
         summary.append(
           overgo.stat("Requested residency", authority ? authority.residency : "unknown"),
           overgo.stat("Actual residency", authority ? (authority.realized_residency || "unknown") : "unknown"));
@@ -188,7 +188,7 @@
       const rows = el("div");
       const workflow = el("div");
       const replay = el("div");
-      panel.append(el("div", { class: "section-title", text: "Activity" }), overgo.action("secondary", { text: 'Operations and results', onclick: () => overgo.showOperation('') }), summary, error, operations, rows, workflow, replay);
+      panel.append(overgo.action("secondary", { text: 'Operations and results', onclick: () => overgo.showOperation('') }), summary, error, operations, rows, workflow, replay);
       const current = new Map();
 
       // A decision rides the strip's binding path (operations_shell.js): it names the request advertised now.
@@ -212,8 +212,9 @@
         }
         const edges = el("div", { class: "note" },
           (dag.edges || []).map((edge) => edge.from + " → " + edge.to).join("   "));
-        dagHost.replaceChildren(
-          el("div", { class: "section-title", text: "Workflow " + fmt.shortID(shownDAG) }), nodes, edges);
+        dagHost.replaceChildren();
+        overgo.sectionsInto(dagHost)(
+          overgo.heading("section", "Workflow " + fmt.shortID(shownDAG)), nodes, edges);
       }, { loading: "Loading the workflow…" });
 
       function renderOperations() {

@@ -338,7 +338,8 @@ func predicateWait(expression string) string {
 	const failed = () => [...document.querySelectorAll("#panels button")].some((button) => button.textContent === "Reload the page");
 	const shown = () => {
 		const bound = ` + strconv.Itoa(pageStateCharacters) + `;
-		const text = (document.getElementById("panels") || {innerText: ""}).innerText.trim();
+		// The open tab's title stands above the panels, in the page's main part, and is read with them.
+		const text = (document.querySelector("main") || document.getElementById("panels") || {innerText: ""}).innerText.trim();
 		const errors = (window.overgo && window.overgo.errors) || [];
 		return "readyState " + document.readyState + ", panels " + JSON.stringify(text.length > 2 * bound ? text.slice(0, bound) + " ... " + text.slice(-bound) : text) +
 			", last error " + JSON.stringify(errors.at(-1) ?? null);

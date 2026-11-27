@@ -90,10 +90,10 @@
         }));
       }, { loading: "Loading the scorecard…" });
 
-      panel.append(
-        el("div", { class: "row" }, el("div", { class: "section-title", text: "What got better" }), overgo.action("quiet", { text: "Refresh", onclick: () => read() })),
+      overgo.sectionsInto(panel)(
+        el("div", { class: "row" }, overgo.heading("section", "What got better"), overgo.action("quiet", { text: "Refresh", onclick: () => read() })),
         historyHost,
-        el("div", { class: "section-title", text: "Scorecard" }), note,
+        overgo.heading("section", "Scorecard"), note,
         el("table", { class: "grid stack" }, el("thead", null, overgo.headerRow(["Model", "Task", ...columns.map(([, label]) => label)])), body));
       return read();
     },

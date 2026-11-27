@@ -85,7 +85,8 @@ func scriptCensus(name, source string) (Refactor, []string, []string) {
 			slices.Contains(classSetters, code[index+2].text) && code[index+3].is(jsPunctuator, "(") && code[index+4].kind == jsString:
 			classes = append(classes, strings.Fields(code[index+4].value())...)
 		}
-		if token.kind == jsString && slices.Contains(strings.Fields(token.value()), headingClass) {
+		// The parts' file is where the heading part gives a heading element the class.
+		if outsideParts && token.kind == jsString && slices.Contains(strings.Fields(token.value()), headingClass) {
 			counted.FalseHeadings++
 		}
 		if token.kind == jsString && classStart.MatchString(token.value()) {
@@ -140,7 +141,7 @@ func classCensus(set, starts, styled []string, text string) (unstyled, unused []
 const (
 	handBuiltControlsCeiling = 5
 	typedButtonsCeiling      = 0
-	falseHeadingsCeiling     = 66
+	falseHeadingsCeiling     = 0
 	intervalTimersCeiling    = 3
 	largestFunctionCeiling   = 406
 	unstyledClassesCeiling   = 37

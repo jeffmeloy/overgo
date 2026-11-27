@@ -11,7 +11,6 @@
       const status = el("span", { class: "note" });
       const gallery = el("div", { class: "artifact-gallery" });
       panel.append(
-        el("div", { class: "section-title", text: "Artifacts" }),
         el("div", { class: "row" }, kind, loadButton, previous, next, status),
         gallery);
       let cursor = "";

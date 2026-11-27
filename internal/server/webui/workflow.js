@@ -208,7 +208,6 @@
         // status, progress and result stand beside the form on a wide screen and below it on a narrow one
         // (moss-page/result).
         panel.append(
-          el("div", { class: "section-title", text: overgo.title }),
           el("div", { class: "workflow-columns" },
             el("div", { class: "workflow-form" },
               el("div", { class: "workflow-task" }, el("label", { class: "control" }, el("span", { text: "Task and model" }), capabilitySelect), placement), controls, previewHost, sizeHost,
@@ -276,7 +275,7 @@
             "step " + completed + " of " + total + (elapsed ? " · about " + fmt.duration((total - completed) * elapsed / completed) + " remaining" : "") : "";
           const drawn = (current.series || []).filter((series) => definition.trend && definition.trend(series.name) && series.values.length > 1);
           trends.replaceChildren(...drawn.map((series) => el("section", { class: "evidence-block", "data-trend": series.name },
-            el("div", { class: "section-title", text: series.name + " · " + series.reports + " steps" }),
+            overgo.heading("section", series.name + " · " + series.reports + " steps"),
             overgo.viz.signedSeries([{ label: series.name, values: series.values, color: "var(--accent)" }]))));
           const table = overgo.table(["measurement", "value"], (current.metrics || []).map((metric) => [metric.name, String(metric.value) + (metric.unit ? " " + metric.unit : "")]), "metric-grid");
           metrics.replaceChildren(...((current.metrics || []).length ? [table] : []));

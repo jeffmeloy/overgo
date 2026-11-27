@@ -33,7 +33,6 @@
       const host = el("div");
       const refresh = overgo.action("secondary", { text: "Refresh" });
       panel.append(
-        el("div", { class: "section-title", text: "Composition authority" }),
         el("div", { class: "note", text: "Inventory, compatibility refusals, training controls, evaluation evidence, promotion history, active selection, and runtime evidence come from OvergoDB." }),
         el("div", { class: "row my-s3" }, refresh, status), host);
 
@@ -68,12 +67,12 @@
           item.refusal ? overgo.errorBanner(item.refusal) : null,
           graph(overgo, item.graph), completion(overgo, item.completion || {}), generated);
         if (item.training) {
-          card.append(el("div", { class: "section-title", text: "Bridge training" }),
+          card.append(overgo.heading("section", "Bridge training"),
             el("div", { class: "note", text: "policy " + fmt.shortID(item.training.policy) + " · bridge-only optimizer · checkpoint/resume · " + item.training.metric_names.join(", ") }));
         }
         if (item.evaluation) {
           const value = item.evaluation;
-          card.append(el("div", { class: "section-title", text: "Evaluation and promotion history" }),
+          card.append(overgo.heading("section", "Evaluation and promotion history"),
             el("div", { class: "statgrid" },
               overgo.stat("Held-out gain", value.worst_held_out_gain),
               overgo.stat("Source dependence", value.worst_source_dependence),
@@ -85,7 +84,7 @@
         }
         if (item.runtime) {
           const runtime = item.runtime;
-          card.append(el("div", { class: "section-title", text: "Runtime memory and latency evidence" }),
+          card.append(overgo.heading("section", "Runtime memory and latency evidence"),
             el("div", { class: "statgrid" },
               overgo.stat("Plan", fmt.shortID(runtime.plan)),
               overgo.stat("Cache", fmt.shortID(runtime.cache_identity)),

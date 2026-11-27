@@ -206,7 +206,7 @@
       for (const action of status.recovery.actions || []) actions.append(
         overgo.action("primary", { 'data-action': 'grant-' + action.code, text: "Grant " + action.code, onclick: () => decideOperation(host, status.id, action.code, "grant") }),
         overgo.action("secondary", { 'data-action': 'decline-' + action.code, text: "Decline", 'aria-label': 'Decline ' + action.code, onclick: () => decideOperation(host, status.id, action.code, "decline") }));
-      notices.append(el("div", { class: "section-title", text: "Recovery decision" }), actions);
+      notices.append(overgo.heading("section", "Recovery decision"), actions);
     }
 
     // The durable receipt: the run, its outputs and the traces behind it.
@@ -226,13 +226,13 @@
 
     detail.hidden = false;
     detail.replaceChildren(head, progress, notices,
-      ...(links.children.length ? [el('div', { class: 'section-title', text: 'Results' }), links] : []),
+      ...(links.children.length ? [overgo.heading("section", 'Results'), links] : []),
       el('details', { open: expanded }, el('summary', { 'data-action': 'technical', text: 'Technical details' }), el('div', { class: 'mono', text: projection.id }), evidenceLinks, stats,
-      el("div", { class: "section-title", text: "Live events" }), tail(projection.id),
+      overgo.heading("section", "Live events"), tail(projection.id),
       el("div", { class: "operation-evidence-columns" },
-        el("div", {}, el("div", { class: "section-title", text: "Attempts" }), attemptTable),
-        el("div", {}, el("div", { class: "section-title", text: "Stages" }), stageTable),
-        el("div", {}, el("div", { class: "section-title", text: "Decisions" }), decisionTable))));
+        el("div", {}, overgo.heading("section", "Attempts"), attemptTable),
+        el("div", {}, overgo.heading("section", "Stages"), stageTable),
+        el("div", {}, overgo.heading("section", "Decisions"), decisionTable))));
     if (pending.has(status.id)) detail.querySelectorAll('button').forEach(button => { if (button.textContent !== 'Close') button.disabled = true; });
     if (focused) ([...detail.querySelectorAll('button, summary')].find(button => button.dataset.action === focused) || head.lastElementChild).focus({ preventScroll: true });
     renderStrip(host);

@@ -47,16 +47,16 @@
         const reference = vocabSize > 1 ? Math.log(vocabSize) : null;
 
         // --- sequence entropy ------------------------------------------------
-        out.appendChild(el("div", { class: "section-title", text: "Entropy across the sequence (nats)" }));
+        overgo.sectionsInto(out)(overgo.heading("section", "Entropy across the sequence (nats)"));
         const summary = el("div", { class: "lens-summary" },
           el("span", { class: "note", text: steps.length + " tokens" }),
           el("span", { class: "note", text: "mean entropy " + meanEntropy.toFixed(3) + " nats" }),
           reference != null ? el("span", { class: "note", text: "ceiling ln(vocab) = " + reference.toFixed(2) }) : null);
-        out.appendChild(summary);
-        out.appendChild(overgo.viz.sparkline(entropies, { height: 60, reference: reference, label: "H" }));
+        overgo.sectionsInto(out)(summary);
+        overgo.sectionsInto(out)(overgo.viz.sparkline(entropies, { height: 60, reference: reference, label: "H" }));
 
         // --- per-token distributions ----------------------------------------
-        out.appendChild(el("div", { class: "section-title", text: "Per-token next-token distribution (top-k)" }));
+        overgo.sectionsInto(out)(overgo.heading("section", "Per-token next-token distribution (top-k)"));
         steps.forEach((step, index) => {
           const chosen = step.token;
           const top = step.top_logprobs || [];
@@ -74,7 +74,7 @@
               el("span", { class: "note", text: "H = " + (step.entropy != null ? step.entropy.toFixed(3) : "—") + " nats" }),
               step.logprob != null ? el("span", { class: "note", text: "p(chosen) = " + (100 * Math.exp(step.logprob)).toFixed(1) + "%" }) : null),
             overgo.viz.probBars(entries, { max: 1 }));
-          out.appendChild(card);
+          overgo.sectionsInto(out)(card);
         });
       }
 

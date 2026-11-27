@@ -78,7 +78,7 @@
 
   // fold: a collapsible section, closed unless open is passed.
   function fold(title, open, ...children) {
-    const details = el("details", { class: "fold" }, el("summary", { class: "section-title", text: title }), ...children);
+    const details = el("details", { class: "fold" }, el("summary", { class: "fold-title" }, heading("sub", title)), ...children);
     if (open) details.setAttribute("open", "");
     return details;
   }
@@ -120,13 +120,48 @@
     return el("button", { ...attrs, class: look || null, "data-action-kind": kind }, ...children);
   }
 
+  // heading: a section's head and a lesser head, a fold's, are heading elements a level under the tab's title, which
+  // the shell draws (boot.js), so the page has an outline a reader moves by with no level skipped: a fold stands
+  // straight under a title as often as inside a section. Each keeps the class its look hangs on.
+  const headings = { section: ["h3", "section-title"], sub: ["h3", "sub-title"] };
+  function heading(kind, text) {
+    if (!Object.hasOwn(headings, kind)) throw new Error("heading: no kind " + kind);
+    return el(headings[kind][0], { class: headings[kind][1], text });
+  }
+
   // section: one job of a tab: a heading element, its summary and its actions on the heading's line, then its body.
   function section(title, head, ...children) {
     head = head || {};
     return el("section", { class: "part-section" },
-      el("div", { class: "section-head" }, el("h3", { class: "section-heading", text: title }),
+      el("div", { class: "section-head" }, heading("section", title),
         head.summary ? el("span", { class: "note", text: head.summary }) : null, ...(head.actions || [])),
       ...children);
+  }
+
+  // sectionsInto: a tab that lists its content in order, a heading and then what belongs under it, hands the list
+  // here, and each heading with what follows it up to the next is gathered into a section on its surface. A row that
+  // opens with a heading is the section's head, the rest of the row the actions on its line. What comes before the
+  // first heading stands as it is. The place is kept on the host between calls, for a tab that adds a piece at a
+  // time, and is forgotten once the host is emptied.
+  const sectionPlaces = new WeakMap();
+  function sectionsInto(host) {
+    let current = sectionPlaces.get(host) || null;
+    if (current && current.parentNode !== host) current = null;
+    const heads = (node) => node instanceof Element && (node.matches("h3.section-title") ||
+      (node.matches(".row") && !!node.firstElementChild && node.firstElementChild.matches("h3.section-title")));
+    return function add(...nodes) {
+      for (const node of nodes.flat()) {
+        if (node == null || node === false) continue;
+        if (heads(node)) {
+          const head = el("div", { class: "section-head" });
+          if (node.matches(".row")) head.append(...node.childNodes); else head.append(node);
+          current = el("section", { class: "part-section" }, head);
+          sectionPlaces.set(host, current);
+          host.append(current);
+        } else (current || host).append(node);
+      }
+      return host;
+    };
   }
 
   // icon: one drawn stroke icon from the page's set, each the weight of the header's: a control whose only mark is a
@@ -160,5 +195,5 @@
     };
   }
 
-  window.overgoParts = { bind, el, clear, errorBanner, friendlyError, failure, runner, stat, fold, headerRow, tableRow, table, field, section, action, icon, latest };
+  window.overgoParts = { bind, el, clear, errorBanner, friendlyError, failure, runner, stat, fold, headerRow, tableRow, table, field, section, sectionsInto, heading, action, icon, latest };
 })();

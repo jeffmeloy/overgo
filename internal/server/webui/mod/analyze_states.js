@@ -42,25 +42,25 @@
         });
 
         if (data.truncated) {
-          out.appendChild(el("div", { class: "note amber",
+          overgo.sectionsInto(out)(el("div", { class: "note amber",
             text: "Prompt truncated to " + data.positions + " of " + data.requested_positions + " tokens (max " + data.max_positions + ")." }));
         }
 
-        out.appendChild(el("div", { class: "lens-summary" },
+        overgo.sectionsInto(out)(el("div", { class: "lens-summary" },
           el("span", { class: "note", text: "layer " + data.layer + " / " + data.block_count }),
           el("span", { class: "note", text: data.positions + " tokens · dim " + data.width }),
           el("span", { class: "note", text: "metric: " + data.metric }),
           el("span", { class: "note", text: "k = " + data.k }),
           el("span", { class: "note", text: "MDS stress " + data.stress.toFixed(3) + " (" + data.layout_iterations + " iters)" })));
 
-        out.appendChild(el("div", { class: "section-title", text: "Distance matrix — " + data.metric + " (token × token)" }));
-        out.appendChild(overgo.viz.heatmap(data.distance, { labels: labels })); // auto-scaled; no assumed range
+        overgo.sectionsInto(out)(overgo.heading("section", "Distance matrix — " + data.metric + " (token × token)"));
+        overgo.sectionsInto(out)(overgo.viz.heatmap(data.distance, { labels: labels })); // auto-scaled; no assumed range
 
-        out.appendChild(el("div", { class: "section-title", text: "Neighbor graph (kNN edges, non-metric-MDS layout)" }));
+        overgo.sectionsInto(out)(overgo.heading("section", "Neighbor graph (kNN edges, non-metric-MDS layout)"));
         const edges = [];
         data.neighbors.forEach((neighbors, i) => neighbors.forEach((j) => edges.push([i, j])));
-        out.appendChild(overgo.viz.graph(data.layout, edges, { labels: labels, colors: colors }));
-        out.appendChild(el("div", { class: "note mt-s2",
+        overgo.sectionsInto(out)(overgo.viz.graph(data.layout, edges, { labels: labels, colors: colors }));
+        overgo.sectionsInto(out)(el("div", { class: "note mt-s2",
           text: "The matrix and neighbor graph are primary. The 2D layout is a rank-preserving summary only — read it together with the stress above (higher stress = the 2D placement is a poorer summary)." }));
       }
 

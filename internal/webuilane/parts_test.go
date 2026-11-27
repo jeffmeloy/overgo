@@ -11,7 +11,7 @@ import (
 )
 
 // partNames are the parts every tab is built from, each a function the parts file declares.
-var partNames = []string{"el", "clear", "errorBanner", "friendlyError", "failure", "runner", "stat", "fold", "headerRow", "tableRow", "table", "field", "section", "action", "icon", "latest"}
+var partNames = []string{"el", "clear", "errorBanner", "friendlyError", "failure", "runner", "stat", "fold", "headerRow", "tableRow", "table", "field", "section", "sectionsInto", "heading", "action", "icon", "latest"}
 
 // declares counts the function declarations of name in JavaScript source, read from its tokens.
 func declares(source, name string) int {

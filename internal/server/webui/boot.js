@@ -6,7 +6,7 @@
   "use strict";
   // The parts every tab is built from are parts.js's (page-parts/parts): the shell reads them here, and gives them the
   // two things they ask of it once it has them (bind, below artifactResource).
-  const { el, clear, errorBanner, friendlyError, failure, runner, stat, fold, headerRow, tableRow, table, field, section, action, icon, latest } = window.overgoParts;
+  const { el, clear, errorBanner, friendlyError, failure, runner, stat, fold, headerRow, tableRow, table, field, section, sectionsInto, heading, action, icon, latest } = window.overgoParts;
   const KEY_STORAGE = "overgo.apiKey";
   const MODEL_STORAGE = "overgo.model"; // the last model this browser chose to serve
   const errors = []; // every window error since boot; the browser lane asserts none
@@ -767,7 +767,7 @@
     api, el, clear, errorBanner, friendlyError, failure, cancelOperation, registerTab, artifactLink, contentURL, openArtifact, focusedArtifact, downloadBlob, headerRow, tableRow, table, servedModel, supportTag, supportRungs, modelNames, modelSwitching, bindTaskModel,
     conversation, rememberConversation, openConversation, refreshConversations, sseEvents, errors,
     getKey, setKey, modelInfo,
-    displayToken, stat, turnTrend, fold, field, section, action, icon, latest, openLibrary, workspace, viewsOf, requestedView,
+    displayToken, stat, turnTrend, fold, field, section, sectionsInto, heading, action, icon, latest, openLibrary, workspace, viewsOf, requestedView,
     fmt: { grouped, bytes, compact, duration, elapsed, shortID },
   };
 
@@ -843,6 +843,11 @@
     id = route.tab;
     const tab = tabs.find((t) => t.id === id);
     if (!tab) return;
+    // The tab's title is drawn once, here, above the panels: every tab has one, a level above its sections, whatever
+    // its own content draws. The conversation is a view of its own, whose title is read and not drawn.
+    const title = document.getElementById("tab-title");
+    title.textContent = tab.label;
+    title.classList.toggle("sr-only", id === "chat");
     // Returning to the composer reads capabilities activated while another tab was open, and remounts it only where they
     // changed: otherwise its controls, focus and draft stay as the user left them.
     if (id === 'chat' && !refreshed && !tab.panel.classList.contains('active')) {
@@ -949,7 +954,7 @@
   // renderRefusal: a refused workspace answers a click or a fragment with what is missing and how to turn it on.
   function renderRefusal(tab, host) {
     (host || tab.panel).replaceChildren(el("section", { class: "workspace-refusal", role: "status" },
-      el("h2", { text: tab.label + " isn't available on this server" }),
+      el("h3", { text: tab.label + " isn't available on this server" }),
       tab.refusal ? el("p", { text: tab.refusal }) : null,
       tab.action ? el("p", { class: "note", text: tab.action }) : null));
   }

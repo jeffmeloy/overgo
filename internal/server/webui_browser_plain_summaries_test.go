@@ -43,10 +43,10 @@ func TestWebUIBrowserPlainSummaries(t *testing.T) {
 	settle(`!!document.querySelector('#panel-recipe .recipe-summary')`)
 	check(`(() => {
   const panel = document.querySelector('#panel-recipe');
-  const labels = [...panel.querySelectorAll(':scope > .statgrid .stat .k')].map(label => label.textContent);
+  const labels = [...panel.querySelectorAll('.part-section > .statgrid .stat .k')].map(label => label.textContent);
   const fold = [...panel.querySelectorAll('details.fold')].find(details => details.querySelector('summary').textContent === 'Identifiers');
   return panel.querySelector('.recipe-summary').textContent.startsWith('Serves ') && labels.join(',') === 'Model,Task,Runs on,Weights held,Runtime,Version'
-    && !!fold && !fold.open && fold.textContent.includes('recipe:') && !panel.querySelector(':scope > .statgrid').textContent.includes('recipe:');
+    && !!fold && !fold.open && fold.textContent.includes('recipe:') && !panel.querySelector('.part-section > .statgrid').textContent.includes('recipe:');
 })()`)
 
 	// Library: the note in sentences, the identity after what the model does.

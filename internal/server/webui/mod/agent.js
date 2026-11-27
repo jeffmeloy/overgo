@@ -18,7 +18,7 @@
       const chatNote = el("p", { class: "note agent-chat-note", hidden: true, text: "Choose an active agent above, or create one, to chat with it." });
       const createFold = overgo.fold("New agent", false, createHost);
       panel.replaceChildren(
-        el("div", { class: "section-title", text: "Agents" }), status,
+        status,
         overgo.fold("Your agents", true, inventoryHost),
         createFold,
         overgo.fold("Chat", true, chatNote, conversationHost),

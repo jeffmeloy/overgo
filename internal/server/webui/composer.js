@@ -1145,6 +1145,14 @@
 
   overgo.thread = thread;
   overgo.composer = composer;
+  // answered: one run of a capability whose output is text, answered as that text: a picture's description, written
+  // by a model that reads pictures (page-pictures/describe).
+  overgo.answered = async function (capability, input, signal) {
+    const completed = await run(capability, input, signal);
+    let text = "";
+    for (const output of completed.data) { const blob = await overgo.api.blob(output.url); if (blob.type.startsWith("text/")) text += await blob.text(); }
+    return text.trim();
+  };
   overgo.streams = { reply, media, responses, replay };
   overgo.userLine = userLine;
   overgo.generate = generate;

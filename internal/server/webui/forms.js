@@ -65,7 +65,7 @@
     for (const control of controls || []) {
       const input = controlInput(control);
       fields.set(control.name, { control, input });
-      const slot = artifactSlot(control, input);
+      const slot = artifactSlot(control, input, fields);
       let target = host;
       if (!nested && control.advanced && !control.required) target = control.group ? groupOf(control.group) : advanced;
       target.appendChild(setPartByPart(control) ? input : window.overgo.field(controlLabel(control), input, slot));
@@ -360,9 +360,24 @@
 
   // artifactSlot: what stands beside an artifact slot's input, a picture's chooser or the store's recent files of the
   // slot's kind; nothing beside any other control.
-  function artifactSlot(control, input) {
+  function artifactSlot(control, input, fields) {
     if (control.type !== "artifact") return null;
-    return choosesPicture(control) ? pictureChooser(control, input) : intakeStrip(control, input);
+    return choosesPicture(control) ? pictureChooser(control, input, fields) : intakeStrip(control, input);
+  }
+
+  // Describe (page-pictures/describe): a model that reads pictures writes what a chosen picture shows into its form's
+  // prompt, as a draft the person edits, where the prompt had been typed from nothing beside the picture. The
+  // question it is asked is this one, and the model is the store's registered one for a question about a picture,
+  // read once a page.
+  const describeQuestion = "Describe this picture as a prompt for an image generator, in one paragraph: the subject, the setting, the light and the style.";
+  let pictureReaderFound = null;
+  function pictureReader() {
+    if (!pictureReaderFound) {
+      pictureReaderFound = window.overgo.api.get("/generation/capabilities").then(
+        (choices) => (Array.isArray(choices) ? choices : []).find((choice) => choice.task === "vqa" && !choice.refusal) || null,
+        () => { pictureReaderFound = null; return null; });
+    }
+    return pictureReaderFound;
   }
 
   // pictureValue: the input a picture slot holds its chosen picture's stored identity in, never shown or typed; any
@@ -379,7 +394,7 @@
 
   // pictureChooser: a picture slot's chooser: the chosen picture's thumbnail, a picture file uploaded or dropped on it,
   // stored and named by its identity, and the store's recent pictures by their thumbnails (intakeStrip).
-  function pictureChooser(control, input) {
+  function pictureChooser(control, input, fields) {
     const { el, api, contentURL, friendlyError } = window.overgo;
     const name = controlLabel(control);
     const shown = el("div", { class: "picture-chosen" });
@@ -388,8 +403,28 @@
     const choose = (id) => { input.value = id; input.dispatchEvent(new Event("change", { bubbles: true })); };
     const upload = overgo.action("secondary", { type: "button", text: "Upload", "aria-label": "Upload the " + name, onclick: () => file.click() });
     const clear = overgo.action("secondary", { type: "button", text: "Clear", "aria-label": "Clear the " + name, onclick: () => choose("") });
+    // Describe stands where the form has a prompt to write into, a picture is chosen and a model reads pictures.
+    const promptOf = () => { const held = fields && fields.get("prompt"); return held && held.control.type === "text" ? held.input : null; };
+    let reads = false, describing = null;
+    const describe = overgo.action("secondary", { type: "button", text: "Describe", hidden: true, "aria-label": "Describe the " + name + " into the prompt", onclick: async () => {
+      const prompt = promptOf(), reader = await pictureReader();
+      if (!prompt || !reader || !input.value || describing) return;
+      const halt = describing = new AbortController();
+      describe.disabled = true; note.textContent = "Describing the picture…";
+      try {
+        const text = await overgo.answered(reader, { image: input.value, question: describeQuestion }, halt.signal);
+        note.textContent = text ? "" : "The model gave no description.";
+        if (!text) return;
+        prompt.value = prompt.value.trim() ? prompt.value.replace(/\s*$/, "") + "\n" + text : text;
+        prompt.dispatchEvent(new Event("input", { bubbles: true }));
+        prompt.focus();
+      } catch (err) { note.textContent = friendlyError(err); }
+      finally { describing = null; describe.disabled = false; }
+    } });
+    pictureReader().then((reader) => { reads = !!reader; draw(); });
     const draw = () => {
       clear.hidden = !input.value;
+      describe.hidden = !input.value || !reads || !promptOf();
       shown.replaceChildren(input.value ? el("img", { src: contentURL(input.value), alt: "The " + name + " chosen", class: "picture-thumb", title: input.value })
         : el("span", { class: "note", text: "None chosen: upload one, drop one here, or pick a recent one" }));
     };
@@ -412,7 +447,7 @@
       } catch (err) { note.textContent = friendlyError(err); }
     };
     file.addEventListener("change", () => { store(file.files[0]); file.value = ""; });
-    const chooser = el("div", { class: "picture-chooser" }, shown, el("div", { class: "row" }, upload, clear, note), file, intakeStrip(control, input));
+    const chooser = el("div", { class: "picture-chooser" }, shown, el("div", { class: "row" }, upload, clear, describe, note), file, intakeStrip(control, input));
     // A click on the thumbnail or around it chooses nothing: the label holding the chooser would pass it to Upload.
     chooser.addEventListener("click", (event) => { if (!event.target.closest("button, input")) event.preventDefault(); });
     chooser.addEventListener("dragover", (event) => { event.preventDefault(); chooser.classList.add("dropping"); });

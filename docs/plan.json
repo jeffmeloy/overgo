@@ -20,26 +20,6 @@
       ]
     },
     {
-      "id": "page-pictures",
-      "title": "A picture can be described where it stands",
-      "steps": [
-        {
-          "id": "describe",
-          "title": "In Generate, a picture slot offers Describe, which writes a prompt from the picture with a vision model",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserAPictureIsDescribedIntoAPrompt$' -leg describe",
-          "files": [
-            "internal/server/webui",
-            "internal/webuilane",
-            "internal/server"
-          ],
-          "rationale": "A picture slot holds a chosen picture (internal/server/webui/workflow.js:441) and the prompt beside it is typed from nothing. Answering a question about a picture is a task the store serves (internal/mediacapability/capabilities.go:182), and the page already asks the served model to enhance a prompt. The work: Describe on a picture slot fills the prompt with the vision model's description, as a draft the person edits; shown when a model that reads pictures is available. It serves MOSS's sections that start from a picture and the Wan campaign's start and end pictures.",
-          "depends_on": [
-            "page-forms/every-tab"
-          ]
-        }
-      ]
-    },
-    {
       "id": "page-teach",
       "title": "What a conversation and a folder of pictures show becomes data to train and test on",
       "steps": [

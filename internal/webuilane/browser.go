@@ -370,7 +370,8 @@ func predicateWait(expression string) string {
 			if (settle(ready)) return;
 			// A page with nothing left to do will not make the predicate true: the wait ends, saying what it shows.
 			if (idle()) { finish({idle: shown()}); return; }
-			if (document.visibilityState === "visible") requestAnimationFrame(loop); else later(loop);
+			// The wait's own frames are the browser's and no work of the page's, which the lane counts (idleScript).
+			if (document.visibilityState === "visible") ((lane && lane.native.requestAnimationFrame) || requestAnimationFrame)(loop); else later(loop);
 		});
 	};
 	observer.observe(document, {childList: true, subtree: true, attributes: true, characterData: true});

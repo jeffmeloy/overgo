@@ -8,15 +8,17 @@ var ownIntervals = map[string]struct {
 	count int
 	why   string
 }{
-	"boot.js":        {3, "the loading control counts the seconds a model has been loading, a clock no event carries; the offline probe asks a server that answers nothing whether it has come back, when no stream is there to hear; and the status line asks every ten seconds until the browser tests' wait counts a frame, a recording and a playing sound as the page's work, which eight tests leaned on that interval for (page-speed/status-events)"},
+	"boot.js":        {2, "the loading control counts the seconds a model has been loading, a clock no event carries; and the offline probe asks a server that answers nothing whether it has come back, when no stream is there to hear"},
 	"mod/runtime.js": {1, "the Runtime tab's monitor reads the card's load, temperature and power, which change continuously and are sampled, while the tab shows"},
 }
 
 // TestThePagePollsNothingItsStreamTells holds the page to hearing what the server can say (page-speed/events): no
 // script asks on an interval for what the event stream tells, the few intervals named here with their reason apart.
 // The status line had asked every ten seconds whether the server, its model or its memory had changed, and the
-// Requests tab every two seconds whether the log had: the second now follows the log's own changes, said on the
-// stream, and the first keeps its interval for the reason given beside it.
+// Requests tab every two seconds whether the log had: the second follows the log's own changes, said on the stream,
+// and the first the stream's coming up, going idle and going down and the sessions it tells (page-speed/status-events).
+// The status line's interval had stayed a while after the Requests tab's went: eight browser tests leaned on the ten
+// seconds of patience it gave every wait, until the wait counted a frame, a played sound and a worklet as work.
 func TestThePagePollsNothingItsStreamTells(t *testing.T) {
 	t.Parallel()
 	for name, source := range clientJavaScript(t) {

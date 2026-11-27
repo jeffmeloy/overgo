@@ -86,7 +86,10 @@
       // It is a view its owner mounts, which ends with the owner's next choice, so it listens until then and reads only
       // while it shows.
       const visible = () => !document.hidden && (typeof panel.checkVisibility !== "function" || panel.checkVisibility());
-      overgo.subscribe((name) => { if ((name === "requests.changed" || name === "stream.ready") && visible()) refresh(); });
+      // One read is out at a time (latest): the server says the log changed at a request's beginning, its tokens and
+      // its end, and a read started for each ended the one before it.
+      const follow = overgo.latest(() => visible() ? refresh() : null);
+      overgo.subscribe((name) => { if (name === "requests.changed" || name === "stream.ready") follow(); });
       await refresh();
     },
   });

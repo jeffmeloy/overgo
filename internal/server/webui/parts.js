@@ -145,5 +145,20 @@
     return svg;
   }
 
-  window.overgoParts = { bind, el, clear, errorBanner, friendlyError, failure, runner, stat, fold, headerRow, tableRow, table, field, section, action, icon };
+  // latest: a read that follows events runs one at a time. A call made while one is out asks for one more when it
+  // ends, however many calls came, so the last change is always read and a burst of events costs two reads, not one
+  // an event: a read started for each event ended the one before it, and showed nothing until the events stopped.
+  function latest(read) {
+    let out = false, owed = false;
+    return async function again() {
+      if (out) { owed = true; return; }
+      out = true;
+      try { await read(); } finally {
+        out = false;
+        if (owed) { owed = false; again(); }
+      }
+    };
+  }
+
+  window.overgoParts = { bind, el, clear, errorBanner, friendlyError, failure, runner, stat, fold, headerRow, tableRow, table, field, section, action, icon, latest };
 })();

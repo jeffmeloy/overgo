@@ -16,7 +16,7 @@ import (
 // shown when the browser says it has a box a person sees (checkVisibility): a button in a closed fold keeps a
 // rectangle, so a count of rectangles had called it shown.
 const actionRuleScript = `(() => {
-  const shown = (node) => node.checkVisibility({ checkVisibilityCSS: true });
+  const shown = laneShown;
   const named = (node) => node.tagName.toLowerCase() + (node.id ? '#' + node.id : '') + (node.className ? '.' + String(node.className).trim().split(/\s+/).join('.') : '') + ' "' + node.textContent.trim().slice(0, 40) + '"';
   const buttons = [...document.querySelectorAll('button')].filter(shown);
   const places = new Map();
@@ -79,7 +79,7 @@ func TestWebUIBrowserActionsFollowOneRule(t *testing.T) {
 	faults := 0
 	for _, tab := range tabs {
 		check(`(() => { location.hash = ` + strconv.Quote(tab) + `; return true; })()`)
-		settle(`!!document.querySelector("#panel-` + tab + `.active:not([aria-busy])") && overgo.api.inFlight() === 0`)
+		settle(webuilane.TabBuilt(tab))
 		faults += read(tab)
 	}
 	check(`(() => { location.hash = "chat"; document.getElementById("model-pill").click(); return true; })()`)

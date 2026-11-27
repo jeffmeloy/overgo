@@ -187,6 +187,20 @@ func CaptureState(ctx context.Context, browser *Browser, dir string, viewport Vi
 	return findings, nil
 }
 
+// TabBuilt is the wait for the tab named: its panel is the active one, its mount has ended and nothing is asked of the
+// server (laneTabBuilt, which every page the lane opens holds). A walk of the tabs waits by it and by nothing of its
+// own: a walk that read a tab once no request was in flight read the Agent tab half built three runs in ten.
+func TabBuilt(tab string) string { return "laneTabBuilt(" + strconv.Quote(tab) + ")" }
+
+// openPanel is the selector of a tab's panel while it is the open one.
+const openPanel = "#panel-%s.active"
+
+// TabOpen is the wait for the tab named to be the open one, built or not: for a test that reads a tab while it
+// mounts, as one that holds the tab's reads open does. A test that reads what a tab shows waits by TabBuilt.
+func TabOpen(tab string) string {
+	return "!!document.querySelector(" + strconv.Quote(fmt.Sprintf(openPanel, tab)) + ")"
+}
+
 // CaptureStates walks every workbench tab and the model picker at each
 // viewport under each colour scheme (a light state's name carries the
 // "-light" suffix), audits each state's layout, and, with dir set, writes
@@ -229,12 +243,9 @@ func CaptureStates(ctx context.Context, browser *Browser, dir string) (int, []St
 				if err := browser.Evaluate(ctx, `location.hash = `+strconv.Quote(tab), nil); err != nil {
 					return states, findings, err
 				}
-				// A tab is captured once its mount has ended: the panel says it is busy until then.
-				if err := browser.Eventually(ctx, `!!document.querySelector("#panel-`+tab+`.active:not([aria-busy])")`); err != nil {
+				// A tab is captured once it is built: its mount ended and nothing asked of the server.
+				if err := browser.Eventually(ctx, TabBuilt(tab)); err != nil {
 					return states, findings, fmt.Errorf("%s %s: %w", viewport.Name, tab, err)
-				}
-				if err := browser.Eventually(ctx, `window.overgo.api.inFlight() === 0`); err != nil {
-					return states, findings, fmt.Errorf("%s %s settle: %w", viewport.Name, tab, err)
 				}
 				mounted, err := mountErrors(ctx, browser, tab, &pageErrors)
 				if err != nil {

@@ -84,7 +84,7 @@ const pageOpenScript = `(() => {
 })()`
 
 // pageOpened is the page with its first tab mounted and nothing awaited: the state an open is read at.
-const pageOpened = `!!window.overgo && !!document.querySelector("#panel-chat.active:not([aria-busy])") && overgo.api.inFlight() === 0`
+const pageOpened = `!!window.overgo && laneTabBuilt("chat")`
 
 // readPageOpen reads the open the browser's page holds.
 func readPageOpen(ctx context.Context, browser *webuilane.Browser) (pageOpen, error) {

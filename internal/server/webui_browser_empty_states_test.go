@@ -27,7 +27,7 @@ func TestWebUIBrowserEmptyStates(t *testing.T) {
 	defer measured.Close()
 	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#agent")
 	defer browser.Close()
-	const visible = `(node) => !!node && node.getClientRects().length > 0`
+	const visible = `laneShown`
 
 	// Agent with no agents: a statement and a way to create one; chat waits for an agent.
 	settle(`[...document.querySelectorAll('#panel-agent.active button')].some(button => button.textContent === 'Create an agent')`)
@@ -62,8 +62,8 @@ func TestWebUIBrowserEmptyStates(t *testing.T) {
 	settle(`[...document.querySelectorAll('.conversation-open')].some(button => button.title.startsWith('` + title + `'))`)
 	// The rail shows on the front view, in the navigation drawer at this width.
 	check(`(() => { if (!document.querySelector('.shell').classList.contains('front')) document.getElementById('workbench-toggle').click(); return true; })()`)
-	check(`(() => { if (!document.getElementById('navigation').getClientRects().length) document.getElementById('navigation-toggle').click(); return true; })()`)
-	settle(`document.querySelector('.shell').classList.contains('front') && [...document.querySelectorAll('.conversation-open')].some(button => button.getClientRects().length > 0)`)
+	check(`(() => { if (!laneShown(document.getElementById('navigation'))) document.getElementById('navigation-toggle').click(); return true; })()`)
+	settle(`document.querySelector('.shell').classList.contains('front') && [...document.querySelectorAll('.conversation-open')].some(laneShown)`)
 	check(`(() => {
   const button = [...document.querySelectorAll('.conversation-open')].find(candidate => candidate.title.startsWith('` + title + `'));
   const name = button.querySelector('.conversation-title'), turns = button.querySelector('.note');

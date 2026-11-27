@@ -25,7 +25,7 @@ func TestWebUIBrowserRailFitsItsScreen(t *testing.T) {
 	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#library")
 	defer browser.Close()
 	testcheck.NoError(t, browser.SetViewport(ctx, 1280, 800))
-	settle(`!!document.querySelector("#panel-library.active") && overgo.api.inFlight() === 0`)
+	settle(webuilane.TabBuilt("library"))
 	var tabs []string
 	testcheck.NoError(t, browser.Evaluate(ctx, `[...document.querySelectorAll("#panels .panel")].map((panel) => panel.id.slice("panel-".length))`, &tabs))
 	// fits answers what is wrong with the rail as it stands, nothing where it fits its screen.
@@ -33,9 +33,9 @@ func TestWebUIBrowserRailFitsItsScreen(t *testing.T) {
   const rail = document.querySelector('#navigation');
   if (rail.scrollHeight > rail.clientHeight + 1) return 'the rail is ' + rail.scrollHeight + ' tall in a window that shows ' + rail.clientHeight + ' of it';
   const current = document.querySelector('#sections .tab.active');
-  if (!current || current.getClientRects().length === 0) return 'the current place is not shown in the rail';
+  if (!laneShown(current)) return 'the current place is not shown in the rail';
   const headings = [...document.querySelectorAll('#sections .nav-group > .section')];
-  if (headings.length < 2 || headings.some((heading) => heading.getClientRects().length === 0)) return 'a heading is not shown';
+  if (headings.length < 2 || headings.some((heading) => !laneShown(heading))) return 'a heading is not shown';
   return '';
 })()`
 	fits := func(state string) {
@@ -48,22 +48,22 @@ func TestWebUIBrowserRailFitsItsScreen(t *testing.T) {
 	}
 	for _, tab := range tabs {
 		check(`(() => { location.hash = ` + strconv.Quote(tab) + `; return true; })()`)
-		settle(`!!document.querySelector("#panel-` + tab + `.active")`)
+		settle(webuilane.TabBuilt(tab))
 		fits(tab)
 	}
 	// A folded heading opens its places at a press.
 	check(`(() => {
   const groups = [...document.querySelectorAll('#sections .nav-group')].filter((group) => group.querySelector('.tab'));
-  window.railFolded = groups.find((group) => [...group.querySelectorAll('.tab')].every((tab) => tab.getClientRects().length === 0));
+  window.railFolded = groups.find((group) => [...group.querySelectorAll('.tab')].every((tab) => !laneShown(tab)));
   if (!railFolded) throw new Error('no heading is folded at 1280 by 800, where the places do not all fit: the rail is ' + document.querySelector('#navigation').scrollHeight + ' tall');
   railFolded.querySelector('.section').click();
   return true;
 })()`)
-	settle(`[...railFolded.querySelectorAll('.tab')].some((tab) => tab.getClientRects().length > 0)`)
+	settle(`[...railFolded.querySelectorAll('.tab')].some(laneShown)`)
 	fits("a folded heading opened")
 	// A window tall enough for every place folds nothing.
 	testcheck.NoError(t, browser.SetViewport(ctx, 1280, 1400))
-	settle(`[...document.querySelectorAll('#sections .tab')].every((tab) => tab.getClientRects().length > 0)`)
+	settle(`[...document.querySelectorAll('#sections .tab')].every(laneShown)`)
 	fits("a tall window")
 	webuilane.Leg(t, "rail-fit", "the rail needs no scroll at 1280 by 800 on any of %d tabs, folds only the headings that would not fit, and folds none in a taller window", len(tabs))
 }

@@ -82,13 +82,18 @@
       const jobsBody = el("tbody");
       const localBody = el("tbody");
       const jobsNote = el("div", { class: "note" });
-      // Adding a hub model downloads it, then registers and validates it once the download lands.
+      // Adding a hub model downloads it, then registers and validates it once the download lands. The download is a
+      // run the page follows to its end, heard on the stream with no request of its own open, so the page says it
+      // awaits it (overgo.awaiting) from the press until the download ends, either way, or the tab is left.
       const chained = new Set();
+      const followed = (repository) => { if (!chained.has(repository)) { chained.add(repository); overgo.awaiting++; } };
+      const ended = (repository) => { const was = chained.delete(repository); if (was) overgo.awaiting--; return was; };
+      overgo.onRelease(() => { for (const repository of [...chained]) ended(repository); });
       async function startDownload(repository) {
         jobsNote.textContent = "starting " + repository + "…";
-        chained.add(repository);
+        followed(repository);
         try { await overgo.api.post("/hub/downloads", { kind: kind.value, repository: repository, revision: "", directory: "" }); jobsNote.textContent = ""; }
-        catch (err) { chained.delete(repository); jobsNote.textContent = overgo.friendlyError(err); }
+        catch (err) { ended(repository); jobsNote.textContent = overgo.friendlyError(err); }
       }
       // ---- the lifecycle after a download: register, then validate; a model validates as an operation the
       // strip shows, a dataset by preview. Adding runs both; each button shows its step and runs it again ----
@@ -153,7 +158,10 @@
           const state = job.state === "failed" ? el("span", { class: "tag caution", text: "failed" }) : job.state === "succeeded" ? el("span", { class: "tag ok", text: "done" }) : el("span", { class: "tag", text: progress || "running" });
           return overgo.tableRow([job.repository, state, job.file || (job.state === "failed" ? job.error : ""), job.total > 0 ? fmt.bytes(job.received) + " / " + fmt.bytes(job.total) : (job.files ? job.files + " files" : ""), lifecycle(job)]);
         }));
-        for (const job of data || []) if (job.state === "succeeded" && chained.delete(job.repository)) add(job);
+        for (const job of data || []) {
+          if (job.state === "succeeded" && ended(job.repository)) add(job);
+          else if (job.state === "failed") ended(job.repository);
+        }
       }, { whileShown: true });
 
 

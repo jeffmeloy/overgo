@@ -3,22 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "clone-process",
-      "title": "The clone's commits fail early on what a setup lacks, put the card off, and are not held to one campaign's words",
-      "steps": [
-        {
-          "id": "preflight-tests",
-          "title": "The dry run runs the tests of the packages a change touches, so an older test the change broke fails there and not at the commit's ninth check",
-          "verify": "go test ./internal/landing -count=1 -run '^TestTheDryRunRunsTheTouchedPackagesTests$'",
-          "files": [
-            "internal/landing",
-            "cmd/gate"
-          ],
-          "rationale": "The dry run (go run ./cmd/gate -preflight) ends at the eighth check, so a test that is no step's check is first run at the commit's ninth. On 2026-11-25 a commit attempt of seventeen steps passed eight checks and failed the ninth, about nine minutes in, on two older tests of internal/server the change had broken: one read the generation page's scripts by name and the form builder had moved to forms.js, and one held a stream's queue to one event a turn where the request log's notice had taken three more places. The whole suite of internal/server runs in nine seconds, and no step of the dry run had run it. The work: the dry run ends by running the tests of each package the change's files are in, under the machine-wide test turn as the commit's test stage takes it, where the package is one the invariants stage does not already run. A package whose suite the commit's own record shows took longer than the dry run's other stages together is named and left to the commit. Check: a dry run of a change that breaks a test no step names fails, naming the test."
-        }
-      ]
-    },
-    {
       "id": "page-parts",
       "title": "Every tab is built from one set of parts kept in one file, and the census counts what is built outside it",
       "steps": [
@@ -35,43 +19,6 @@
           "depends_on": [
             "page-parts/parts"
           ]
-        },
-        {
-          "id": "shown",
-          "title": "A browser test asks the browser what is shown and waits for a tab by its panel's busy mark, each through one helper a source rule holds",
-          "verify": "go test ./internal/webuilane -count=1 -run '^TestABrowserTestAsksTheBrowserWhatShows$'",
-          "files": [
-            "internal/server",
-            "internal/webuilane"
-          ],
-          "rationale": "A browser test had two ways to be wrong about what a page shows, and the button rule's test (page-parts/actions) was wrong both ways on 2026-11-25: it failed 4 runs in 12 alone, and its passes were the wrong ones. It called a button shown when the button had a rectangle (getClientRects), and a button in a closed fold keeps one, so three buttons no one could see were counted (measured in the browser: rects=1, checkVisibility false, fold closed). And it read a tab once no request was in flight, where a tab's mount asks the server several times with nothing in flight between two asks, so it read the Agent tab half built in 3 runs of 10. The layout audit already asked the browser (checkVisibility) and said why in a comment; the lesson was held in one place and not in a rule. The cure made that day: a panel says it is busy (aria-busy) from its mount's start to its end, and the button rule's test, the capture walk and the page-open measurement wait for it. Left: thirteen uses of a rectangle count in eight older browser tests (audio input, empty states, microphone format, mobile, secondary buttons, task effort, video capture, and the rail's, which reads display:none and is right by luck of its subject), and each tab walk writing its own wait. The work: one helper in the browser tests says whether an element is shown, by the browser's answer, and one waits for a tab by its panel's busy mark; the tests use them; a source rule refuses a rectangle count as a test of what shows and a tab wait that does not read the mark. Check: the rule fails on a test that counts rectangles to say what shows."
-        }
-      ]
-    },
-    {
-      "id": "page-speed",
-      "title": "A page open transfers only what changed, and the page asks on a timer only what no event can tell it",
-      "steps": [
-        {
-          "id": "status-events",
-          "title": "The browser tests' wait counts a frame, a recording and a playing sound as the page's work, and the status line then follows the server's events",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserIdleWaitCountsSoundAndFrames$' -leg idle-work",
-          "files": [
-            "internal/webuilane",
-            "internal/server/webui/boot.js",
-            "internal/server"
-          ],
-          "rationale": "The status line's ten-second probe was taken out with the Requests tab's two-second one (page-speed/events) and put back the same hour: with it gone, ten browser tests failed in a run of them all, eight for one cause. A browser test's wait ends once the page is idle, and the page is called idle only once every interval has fired since it was last busy (internal/webuilane/idle.go), so the ten-second interval had been giving every wait up to ten seconds of patience. Eight tests leaned on that without saying so: they wait for something the idle wait does not count as the page's work, a sound recorded through an audio worklet (the capture dialog's recording, a transcription's draft), a sound played to its end (speech playback), and a layout that settles a frame after a details element opens (the conversation's layout). The page's own dictation recorder says its work itself (overgo.awaiting), which is why its test passed. The work: the idle wait counts a requested animation frame until it runs, a scheduled sound from its start to its end, and a worklet's recording from its start to its stop, as it counts a MediaRecorder's; the capture dialog's recording is then work without the page saying so. With that, the status line follows the event stream, read again as the stream comes up, goes idle or goes down, as a request is served and as the operations change, and its interval goes; the census's count of intervals falls from 4 to 3. Check: a page that records, plays and lays out with no interval running is waited for to its end.\n\nNote: An open fault of the same wait, seen 2026-11-25 and not explained: TestWebUIBrowserWhatGotBetter failed once in five runs of every browser test, 0.56 s into the test, just after it sent the page to a third server's address (location.href). The wait for the Library's view chooser ended with \"the page is idle and the predicate does not hold\", the page's state read as readyState complete with its panels empty, and the third server's favicon not yet asked for: the page was called idle before its shell had built a tab, with no interval yet started (the idle verdict needs every interval to have fired, and there was none to wait for). It did not recur in 160 runs of the test alone while every browser test ran beside it. What was ruled out by reading: a document still loading, a script or stylesheet still loading, a request in flight and a timer pending are each counted as work. Not ruled out: the gap between a response's counted copy ending and the page's own read of it, and a page whose scripts have run but whose shell has not yet asked for anything. When this step makes the wait count more of the page's work, it also holds that a page whose shell has not finished starting is not idle, by a mark the shell sets as it does for a panel (aria-busy), and its check loads a page from a second address and waits on it."
-        },
-        {
-          "id": "requests-under-load",
-          "title": "The Requests tab reads the log once at a time however often it is told the log changed",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserRequestsTabReadsOnceAtATime$' -leg requests-load",
-          "files": [
-            "internal/server/webui/mod/requests.js",
-            "internal/server"
-          ],
-          "rationale": "The Requests tab reads the request log again each time the stream says the log changed (page-speed/events). The server holds one notice a stream until it is sent, so a stream is never sent more notices than it can take, but a page that reads fast is told of each change: a request's beginning, its tokens and its end are three notices and so three reads of the log, where the two-second interval read once. Under many requests a second, an evaluation's for one, the tab asks for the log as often as the server can answer, each ask ending the one before it. Not measured yet. The work: measure the tab's reads of the log a second against requests served a second, on a fixture that serves requests as fast as it can; then the tab reads once at a time, a notice heard while a read is out asking for one more read when it ends, so its reads are bounded by how long a read takes and the last change is always shown. Check: a page told of the log changing a hundred times while one read is out reads once more, not a hundred times, and shows the last change."
         }
       ]
     },
@@ -79,6 +26,17 @@
       "id": "page-layout",
       "title": "Layout follows rules the audit holds at zero: a readable width, one rhythm, a heading outline",
       "steps": [
+        {
+          "id": "outline",
+          "title": "Every tab has an outline a reader moves by: one title, the tab's name, drawn once by the shell, and its sections and folds as heading elements a level under it",
+          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserTabsHaveAHeadingOutline$' -leg outline",
+          "files": [
+            "internal/server/webui",
+            "internal/webuilane",
+            "internal/server"
+          ],
+          "rationale": "Taken back out of page-layout/sections the day it was put in (2026-11-27): the outline was finished and checked on its own, days of work before the surfaces, the rhythm and the widths that step still holds, and work that is done is committed, not kept in a working folder until its neighbours are. 66 section headings were a div of class section-title, in 21 files, and 4 were heading elements, so a screen reader found no outline to move by; no tab had a title a level above its sections, and nine tabs opened on a heading that only said the tab's name again at a section's size. The work: one heading part draws a section's head and a fold's lesser head as heading elements; the shell draws the tab's title once, above the panels, from the name the rail gives the tab, read and not drawn on the conversation; the nine restating headings go; what a tab says first, a refusal or the conversation's welcome, stands a level under the title. The layout audit gains three kinds, an open tab without exactly one title, a heading more than a level below the one before it, and an element drawn as a heading that is none, held at zero on every tab and state by the capture walk. The census's count of headings that are no heading element falls from 66 to 0. Check: a browser test plants a fault of each kind and reads the audit name it, then reads every tab's title as its name and no fault on any."
+        },
         {
           "id": "sections",
           "title": "A tab is a title and its sections: heading elements, each section on a surface, rows at one rhythm, words and controls at a readable width, set once by the section, field and stat parts",
@@ -88,7 +46,7 @@
             "internal/webuilane",
             "internal/server"
           ],
-          "rationale": "Four steps are one piece of work and are worked as one (consolidated 2026-11-27 from page-layout/width, page-layout/rhythm, page-layout/heads and page-style/surfaces): each is set once on the section, field and stat parts and in the stylesheet, and each is held by a kind of finding of the one layout audit, read on one walk of the tabs where four tests would have walked them four times.\n\nHeadings. 66 section headings are a div of class section-title, in 21 files, and 4 are heading elements, so a screen reader finds no outline to move by, and the audit's flat-heading rule (internal/webuilane/screens.go) can only compare sizes. On the captures the Library's Refresh catalog sits above its heading's line (internal/server/webui/mod/discovery.js), and the Agent tab draws its three \"Advanced\" sections as large as its main ones. The section part draws the tab's title as one level, a section as the next and a disclosure as a lesser head, with the summary and the actions on the heading's baseline. The census's count of headings that are not heading elements falls to zero.\n\nSurfaces. The direction, stated once so each choice follows from it: an instrument panel, quiet, dense and exact. Numbers are what the page is for; the accent is rare; nothing is decorated. The page's own rules already refuse gradients, text glyphs standing as icons and text dimmed by opacity. Surfaces are flat by rule and a tab is one unbroken column: the Library stacks a table and three forms with only space between them, so four jobs read as one long form. The surface tokens exist (internal/server/webui/style.css) and every text token's contrast on each is measured (internal/webuilane/design.go). The section part stands on a surface with a hairline, a disclosure on a lighter one, and the picker and the dialogs use the same part. No new colour and no font file.\n\nRhythm. TestStylesheetReadsItsScales holds every gap to a token of the spacing scale, and nothing holds which token goes where. On the capture of Generate of 2026-11-24 the rows under Advanced options touch each other while the rows above them stand apart, and Activity's first button sits against the figures under it; each is read again on the captures of page-baseline/states before it is cured. The field and section parts set the gaps, and no tab's own rule sets a margin between fields.\n\nWidth. The content column has no bound and a text control fills its row; only a number field and a reply's text (the measure of 72 characters) are bounded. At 1280 wide the Library's search field is 1,000 wide for a few words, and a wider window only stretches it. Runtime's figures stand a label and its value at opposite ends of a third of the screen. A form and a block of words take the measure, a figure's row a bounded width; a table and a picture keep the full width. The bound is the stylesheet's own token, never a pixel count in a test.\n\nThe check: the layout audit gains its kinds, a tab without one title, a heading level skipped, an action off its heading's line, a section on no surface of its own, fields of one form at unequal gaps or touching, and a text control or a figure's row wider than the measure. One browser test plants a fault of each kind in the page and reads the audit name it, so no kind is held against nothing, then reads none of any kind on every tab and state at every viewport, the wide one among them, in both schemes, with the contrast floor still holding."
+          "rationale": "Four steps are one piece of work and are worked as one (consolidated 2026-11-27 from page-layout/width, page-layout/rhythm, page-layout/heads and page-style/surfaces): each is set once on the section, field and stat parts and in the stylesheet, and each is held by a kind of finding of the one layout audit, read on one walk of the tabs where four tests would have walked them four times.\n\nHeadings. 66 section headings are a div of class section-title, in 21 files, and 4 are heading elements, so a screen reader finds no outline to move by, and the audit's flat-heading rule (internal/webuilane/screens.go) can only compare sizes. On the captures the Library's Refresh catalog sits above its heading's line (internal/server/webui/mod/discovery.js), and the Agent tab draws its three \"Advanced\" sections as large as its main ones. The section part draws the tab's title as one level, a section as the next and a disclosure as a lesser head, with the summary and the actions on the heading's baseline. The census's count of headings that are not heading elements falls to zero.\n\nSurfaces. The direction, stated once so each choice follows from it: an instrument panel, quiet, dense and exact. Numbers are what the page is for; the accent is rare; nothing is decorated. The page's own rules already refuse gradients, text glyphs standing as icons and text dimmed by opacity. Surfaces are flat by rule and a tab is one unbroken column: the Library stacks a table and three forms with only space between them, so four jobs read as one long form. The surface tokens exist (internal/server/webui/style.css) and every text token's contrast on each is measured (internal/webuilane/design.go). The section part stands on a surface with a hairline, a disclosure on a lighter one, and the picker and the dialogs use the same part. No new colour and no font file.\n\nRhythm. TestStylesheetReadsItsScales holds every gap to a token of the spacing scale, and nothing holds which token goes where. On the capture of Generate of 2026-11-24 the rows under Advanced options touch each other while the rows above them stand apart, and Activity's first button sits against the figures under it; each is read again on the captures of page-baseline/states before it is cured. The field and section parts set the gaps, and no tab's own rule sets a margin between fields.\n\nWidth. The content column has no bound and a text control fills its row; only a number field and a reply's text (the measure of 72 characters) are bounded. At 1280 wide the Library's search field is 1,000 wide for a few words, and a wider window only stretches it. Runtime's figures stand a label and its value at opposite ends of a third of the screen. A form and a block of words take the measure, a figure's row a bounded width; a table and a picture keep the full width. The bound is the stylesheet's own token, never a pixel count in a test.\n\nThe check: the layout audit gains its kinds, a tab without one title, a heading level skipped, an action off its heading's line, a section on no surface of its own, fields of one form at unequal gaps or touching, and a text control or a figure's row wider than the measure. One browser test plants a fault of each kind in the page and reads the audit name it, so no kind is held against nothing, then reads none of any kind on every tab and state at every viewport, the wide one among them, in both schemes, with the contrast floor still holding.\n\nNote: The outline, headings as heading elements under one title a tab, was taken back out into page-layout/outline (2026-11-27) and is worked first: it was finished alone. What stays here: each section on a surface, an action on its heading's line, the rows' rhythm and the widths, with the audit kinds for those four. Putting four steps into one made one check of four, and also one commit of four, which holds finished work back until the slowest part is done; steps that share parts are better committed together when they are ready together than merged before they are."
         }
       ]
     },
@@ -235,6 +193,22 @@
           "depends_on": [
             "page-forms/every-tab"
           ]
+        }
+      ]
+    },
+    {
+      "id": "clone-process",
+      "title": "The clone's commits fail early on what a setup lacks, put the card off, and are not held to one campaign's words",
+      "steps": [
+        {
+          "id": "preflight-tests",
+          "title": "The dry run runs the tests of the packages a change touches, so an older test the change broke fails there and not at the commit's ninth check",
+          "verify": "go test ./internal/landing -count=1 -run '^TestTheDryRunRunsTheTouchedPackagesTests$'",
+          "files": [
+            "internal/landing",
+            "cmd/gate"
+          ],
+          "rationale": "The dry run (go run ./cmd/gate -preflight) ends at the eighth check, so a test that is no step's check is first run at the commit's ninth. On 2026-11-25 a commit attempt of seventeen steps passed eight checks and failed the ninth, about nine minutes in, on two older tests of internal/server the change had broken: one read the generation page's scripts by name and the form builder had moved to forms.js, and one held a stream's queue to one event a turn where the request log's notice had taken three more places. The whole suite of internal/server runs in nine seconds, and no step of the dry run had run it. The work: the dry run ends by running the tests of each package the change's files are in, under the machine-wide test turn as the commit's test stage takes it, where the package is one the invariants stage does not already run. A package whose suite the commit's own record shows took longer than the dry run's other stages together is named and left to the commit. Check: a dry run of a change that breaks a test no step names fails, naming the test."
         }
       ]
     },

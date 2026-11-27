@@ -141,7 +141,7 @@ const (
 	handBuiltControlsCeiling = 5
 	typedButtonsCeiling      = 0
 	falseHeadingsCeiling     = 66
-	intervalTimersCeiling    = 4
+	intervalTimersCeiling    = 3
 	largestFunctionCeiling   = 406
 	unstyledClassesCeiling   = 37
 	unusedClassesCeiling     = 3

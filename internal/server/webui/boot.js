@@ -6,7 +6,7 @@
   "use strict";
   // The parts every tab is built from are parts.js's (page-parts/parts): the shell reads them here, and gives them the
   // two things they ask of it once it has them (bind, below artifactResource).
-  const { el, clear, errorBanner, friendlyError, failure, runner, stat, fold, headerRow, tableRow, table, field, section, action, icon } = window.overgoParts;
+  const { el, clear, errorBanner, friendlyError, failure, runner, stat, fold, headerRow, tableRow, table, field, section, action, icon, latest } = window.overgoParts;
   const KEY_STORAGE = "overgo.apiKey";
   const MODEL_STORAGE = "overgo.model"; // the last model this browser chose to serve
   const errors = []; // every window error since boot; the browser lane asserts none
@@ -282,7 +282,9 @@
 
   // The shell's timers, named in one place: a library field's focus retry, the swap button's loading
   // tick, the offline probe, the status re-probe, and the pause before a failed script is fetched again.
-  const focusRetryMS = 50, loadingTickMS = 1000, offlineProbeMS = 4000, statusRefreshMS = 10000, scriptRetryMS = 250;
+  const focusRetryMS = 50, loadingTickMS = 1000, offlineProbeMS = 4000, scriptRetryMS = 250;
+  // statusEvents are the stream's events the status line reads the server's state again on.
+  const statusEvents = ["stream.ready", "stream.idle", "stream.error", "runtime.sessions"];
   // A script whose fetch fails is fetched again this many times in all before the page reports it, so a
   // transient network failure, such as a host out of socket buffers, does not stop the shell.
   const scriptLoadAttempts = 3;
@@ -765,7 +767,7 @@
     api, el, clear, errorBanner, friendlyError, failure, cancelOperation, registerTab, artifactLink, contentURL, openArtifact, focusedArtifact, downloadBlob, headerRow, tableRow, table, servedModel, supportTag, supportRungs, modelNames, modelSwitching, bindTaskModel,
     conversation, rememberConversation, openConversation, refreshConversations, sseEvents, errors,
     getKey, setKey, modelInfo,
-    displayToken, stat, turnTrend, fold, field, section, action, icon, openLibrary, workspace, viewsOf, requestedView,
+    displayToken, stat, turnTrend, fold, field, section, action, icon, latest, openLibrary, workspace, viewsOf, requestedView,
     fmt: { grouped, bytes, compact, duration, elapsed, shortID },
   };
 
@@ -1345,12 +1347,13 @@
         setFront(!document.querySelector(".shell").classList.contains("front")));
       window.addEventListener("hashchange", () => { const id = location.hash.slice(1); if (id && routeOf(id).tab) activate(id); });
       window.addEventListener("resize", fitRail);
-      // Re-probe health so a server that drops (or comes back) is reflected in the
-      // status pill instead of showing a stale "online" until the next key change.
-      // A hidden page does not probe; it probes once when shown again.
-      const probeVisible = () => { if (!document.hidden) refreshStatus(); };
-      setInterval(probeVisible, statusRefreshMS);
-      document.addEventListener("visibilitychange", probeVisible);
+      // The status line follows the server's events, so a server that drops or comes back, and a model that loads
+      // or leaves, show without a stale "online": the stream coming up, going idle or going down says whether the
+      // server answers, and its sessions say what it serves. It had asked every ten seconds. One read is out at a
+      // time (latest). A hidden page does not read; it reads once when shown again.
+      const followStatus = latest(() => document.hidden ? null : refreshStatus());
+      window.overgo.runtimeEvents.subscribe((name) => { if (statusEvents.includes(name)) followStatus(); });
+      document.addEventListener("visibilitychange", followStatus);
     }
     const start = location.hash.slice(1);
     applyCapabilities();

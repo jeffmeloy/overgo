@@ -54,7 +54,7 @@ func TestWebUIBrowserStandaloneTabs(t *testing.T) {
 		settle = browserSettle(t, ctx, browser)
 		settle(`!!document.querySelector('.composer textarea')`)
 		check(`(() => { location.hash = '` + hash + `'; return true; })()`)
-		settle(`!!document.querySelector('#panel-` + hash + `.active')`)
+		settle(webuilane.TabBuilt(hash))
 		check(`(() => {
   window.tabRows = (first) => { const table = [...document.querySelectorAll('.panel.active table, [id^=panel-].active table')].find(table => table.querySelector('th')?.textContent === first);
     return table ? [...table.rows].slice(1).map(row => [...row.cells].map(cell => cell.textContent)) : []; };

@@ -21,7 +21,7 @@ func TestWebUIBrowserSecondaryButtons(t *testing.T) {
 	defer browser.Close()
 	// outlined: every visible secondary button has a line unlike its surface; an icon button has none.
 	const outlined = `(() => {
-  const visible = [...document.querySelectorAll('.btn.alt')].filter(button => button.getClientRects().length && getComputedStyle(button).visibility !== 'hidden');
+  const visible = [...document.querySelectorAll('.btn.alt')].filter(laneShown);
   const surface = getComputedStyle(document.body).backgroundColor;
   return visible.length > 0 && visible.every(button => {
     const style = getComputedStyle(button);
@@ -33,7 +33,7 @@ func TestWebUIBrowserSecondaryButtons(t *testing.T) {
 	visited := []string{}
 	for _, tab := range []string{"chat", "library", "agent", "runtime"} {
 		check(`(() => { location.hash = '` + tab + `'; return true; })()`)
-		settle(`!!document.querySelector('#panel-` + tab + `.active') && document.querySelector('#panel-` + tab + `').children.length > 0 && !document.querySelector('#panel-` + tab + ` .loading')`)
+		settle(webuilane.TabBuilt(tab))
 		check(outlined)
 		visited = append(visited, tab)
 	}

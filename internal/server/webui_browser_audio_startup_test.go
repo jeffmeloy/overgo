@@ -96,6 +96,9 @@ func TestWebUIBrowserAudioStartup(t *testing.T) {
    overgo.api.get=async function(path,options){const answer=await taskHeaderAPI.call(this,path,options);if(path==='/health'){taskHeaderHealth++;return {...answer,model:'unrelated chat health'};}return answer;};
    return true;
  })()`)
+	// The status line reads the server again when the page is shown again, and on the server's events: it had read
+	// every ten seconds, and this wait had been for that.
+	check(`(()=>{document.dispatchEvent(new Event('visibilitychange'));return true;})()`)
 	settle(`taskHeaderHealth>0`)
 	check(`(()=>{overgo.api.get=taskHeaderAPI;return document.querySelector('#model-pill').hidden && document.querySelector('.task-model-selector select')===taskHeaderPicker && document.querySelector('#model-details').textContent==='Local speech (UI fixture)' && document.querySelector('.composer textarea').value==='Speech without loading chat.';})()`)
 	check(`(()=>{location.hash='#library';return true;})()`)

@@ -84,5 +84,24 @@ func TestWebUIBrowserIdleWaitCountsSoundAndFrames(t *testing.T) {
 })()`)
 	settle(`window.workletDone === true`)
 	check(`(async () => { await window.idleContext.close(); return window.overgo.errors.length === 0; })()`)
-	webuilane.Leg(t, "idle-work", "the page at rest runs no interval, and a wait counts a frame asked for, a sound of over a second to its end and a worklet until it is disconnected")
+
+	// A clip fed by a live stream is loading until its first frame is in (page-speed/preview-counted): the capture
+	// dialog shows its camera preview on that frame. The stream here gives no frame until it is asked for one, over a
+	// second on, by a clock the wait does not count.
+	check(`(() => {
+  window.previewShown = false;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 16;
+  canvas.getContext('2d').fillRect(0, 0, 16, 16);
+  const stream = canvas.captureStream(0), video = window.idlePreview = document.createElement('video');
+  video.muted = true; video.srcObject = stream;
+  video.addEventListener('loadeddata', () => { window.previewShown = true; });
+  document.body.append(video);
+  video.play().catch(() => {});
+  __laneIdle.native.setTimeout(() => { canvas.getContext('2d').fillRect(0, 0, 8, 8); stream.getVideoTracks()[0].requestFrame(); }, 1250);
+  return true;
+})()`)
+	settle(`window.previewShown === true`)
+	check(`(() => { for (const track of window.idlePreview.srcObject.getTracks()) track.stop(); window.idlePreview.remove(); return window.overgo.errors.length === 0; })()`)
+	webuilane.Leg(t, "idle-work", "the page at rest runs no interval, and a wait counts a frame asked for, a sound of over a second to its end, a worklet until it is disconnected and a live stream's clip until its first frame")
 }

@@ -124,6 +124,15 @@
   // awaiting counts the runs the page follows to their end, work the page awaits though no request of its own is open
   // (a browser wait reads it so: idle-wait).
   window.overgo.awaiting = 0;
+  // awaited: one piece of work the page awaits, counted on the page itself until the function answered is called,
+  // once. A tab reaches the page's parts through a workspace of its own, and a count it kept by adding to awaiting
+  // there was the tab's own, read by no one: the Library counted a download it followed so, and a wait for the
+  // download's end was still called idle, one run of every browser test in five.
+  window.overgo.awaited = function () {
+    let ended = false;
+    window.overgo.awaiting++;
+    return function end() { if (!ended) { ended = true; window.overgo.awaiting--; } };
+  };
   window.overgo.waitOperation = function (id, observe, signal) {
     return new Promise((resolve, reject) => {
       let unsubscribe = function () {}, finished = false, live = false, reconnected = false, seen = false;

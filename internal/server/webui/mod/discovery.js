@@ -84,11 +84,11 @@
       const jobsNote = el("div", { class: "note" });
       // Adding a hub model downloads it, then registers and validates it once the download lands. The download is a
       // run the page follows to its end, heard on the stream with no request of its own open, so the page says it
-      // awaits it (overgo.awaiting) from the press until the download ends, either way, or the tab is left.
-      const chained = new Set();
-      const followed = (repository) => { if (!chained.has(repository)) { chained.add(repository); overgo.awaiting++; } };
-      const ended = (repository) => { const was = chained.delete(repository); if (was) overgo.awaiting--; return was; };
-      overgo.onRelease(() => { for (const repository of [...chained]) ended(repository); });
+      // awaits it (overgo.awaited) from the press until the download ends, either way, or the tab is left.
+      const chained = new Map();
+      const followed = (repository) => { if (!chained.has(repository)) chained.set(repository, overgo.awaited()); };
+      const ended = (repository) => { const end = chained.get(repository); if (end) { chained.delete(repository); end(); } return !!end; };
+      overgo.onRelease(() => { for (const repository of [...chained.keys()]) ended(repository); });
       async function startDownload(repository) {
         jobsNote.textContent = "starting " + repository + "…";
         followed(repository);

@@ -39,7 +39,7 @@ body {
   margin:0; min-height:0; overflow:hidden; font:var(--t-base)/1.6 var(--font); color:var(--ink);
   background:var(--bg0);
 }
-a { color:var(--acc); text-underline-offset:3px; }
+a { color:var(--ink); text-underline-offset:3px; }
 input, textarea { caret-color:var(--acc); }
 input::placeholder, textarea::placeholder { color:var(--faint); opacity:1; }
 button, input, select, textarea, summary { touch-action:manipulation; }
@@ -153,7 +153,7 @@ button, input, select, textarea, summary { touch-action:manipulation; }
   flex:none; appearance:none; cursor:pointer; color:var(--dim); background:transparent; border:0; border-bottom:1px solid var(--line);
   border-radius:0; padding:var(--s2) 0; font:inherit; min-height:44px; text-align:left; overflow-wrap:anywhere;
 }
-.operation-chip:hover, .operation-chip.active { color:var(--ink); border-color:var(--acc); }
+.operation-chip:hover, .operation-chip.active { color:var(--ink); border-color:var(--ink); }
 .operation-chip.blocked, .operation-chip.failed { color:var(--amber); }
 .operation-chip.running, .operation-chip.preparing, .operation-chip.publishing { color:var(--acc); }
 .operation-chip.completed { color:var(--ok); }
@@ -251,17 +251,17 @@ table.grid a:hover { text-decoration:underline; }
 .tag.caution { color:var(--amber); border-color:color-mix(in srgb, var(--amber) 55%, transparent); }
 /* A vocabulary token's kind: control in amber, byte in the accent, user-defined in the ok tone. */
 .tag.token-control { color:var(--amber); border-color:color-mix(in srgb, var(--amber) 40%, transparent); }
-.tag.token-byte { color:var(--acc); border-color:color-mix(in srgb, var(--acc) 40%, transparent); }
+.tag.token-byte { color:var(--ink); border-style:dashed; }
 .tag.token-user_defined { color:var(--ok); border-color:color-mix(in srgb, var(--ok) 40%, transparent); }
 /* The device memory bar beside the pill: the model's owners in the accent, largest darkest, other processes
    in amber, and the track is free. */
 .memory-bar { display:flex; flex:none; width:min(96px, 16vw); height:var(--s2); border-radius:var(--radius-s); overflow:hidden; background:var(--bg3); border:1px solid var(--line); }
 .memory-part { flex:none; height:100%; }
 .memory-label { flex:none; font-size:var(--t-xs); white-space:nowrap; }
-.memory-part.owner-0 { background:var(--acc); }
-.memory-part.owner-1 { background:color-mix(in srgb, var(--acc) 65%, var(--bg3)); }
-.memory-part.owner-2 { background:color-mix(in srgb, var(--acc) 45%, var(--bg3)); }
-.memory-part.owner-3 { background:color-mix(in srgb, var(--acc) 30%, var(--bg3)); }
+.memory-part.owner-0 { background:var(--ink); }
+.memory-part.owner-1 { background:color-mix(in srgb, var(--ink) 65%, var(--bg3)); }
+.memory-part.owner-2 { background:color-mix(in srgb, var(--ink) 45%, var(--bg3)); }
+.memory-part.owner-3 { background:color-mix(in srgb, var(--ink) 30%, var(--bg3)); }
 .memory-part.other { background:var(--amber); }
 /* The unattended loop on the Runtime tab, its state on a status tag. */
 .loop-status { border:1px solid var(--line); border-radius:var(--radius-m); padding:var(--s3) var(--s4); margin:var(--s3) 0; }
@@ -357,7 +357,7 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 .presets .text { width:auto; flex:0 1 16rem; min-width:0; }
 .chip { border:1px solid var(--line); border-radius:var(--radius-pill); background:var(--bg1); color:var(--dim); padding:2px var(--s3); min-height:24px; font:var(--t-sm) var(--font); cursor:pointer; }
 .chip:hover { color:var(--ink); border-color:var(--dim); }
-.chip[aria-selected="true"] { color:var(--ink); border-color:var(--acc); background:var(--acc-soft); }
+.chip[aria-selected="true"] { color:var(--ink); border-color:var(--ink); background:var(--bg2); }
 .intake-thumb { border:1px solid var(--line); border-radius:var(--radius-s); background:var(--bg1); padding:2px; cursor:pointer; min-width:24px; min-height:24px; font-size:var(--t-xs); color:var(--dim); }
 .intake-thumb img { display:block; width:40px; height:40px; object-fit:cover; }
 .msg.media .record { margin-top:var(--s2); display:grid; gap:var(--s2); }
@@ -384,7 +384,7 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 /* A sequence as training reads it: the masked prompt prefix faint, the trained tokens marked. */
 .token-run { display:flex; flex-wrap:wrap; gap:var(--s1); margin:var(--s2) 0; font:var(--t-sm) var(--mono); }
 .token-run span { border:1px solid var(--line-soft); border-radius:var(--radius-s); padding:0 var(--s1); color:var(--faint); white-space:pre; }
-.token-run span.trained { border-color:var(--acc); background:var(--acc-soft); color:var(--ink); }
+.token-run span.trained { border-color:var(--ink); background:var(--bg2); color:var(--ink); }
 .series-legend .swatch { width:12px; height:2px; display:inline-block; }
 .artifact-links { margin:var(--s3) 0; }
 .artifact-links a { display:inline-flex; align-items:center; min-height:24px; }
@@ -404,7 +404,7 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 .composition-graph { display:grid; grid-template-columns:repeat(8,minmax(80px,auto)); gap:var(--s2); align-items:center; overflow-x:auto; margin:var(--s3) 0; }
 .artifact img, .artifact video { display:block; width:100%; aspect-ratio:1; object-fit:contain; background:var(--bg2); margin-bottom:var(--s2); border-radius:var(--radius-s); }
 .artifact audio { display:block; width:100%; margin-bottom:var(--s2); }
-.link-button { border:0; padding:0; background:none; color:var(--acc); font:inherit; cursor:pointer; min-width:24px; min-height:24px; display:inline-flex; align-items:center; justify-content:center; }
+.link-button { border:0; padding:0; background:none; color:var(--ink); text-decoration:underline; text-underline-offset:3px; font:inherit; cursor:pointer; min-width:24px; min-height:24px; display:inline-flex; align-items:center; justify-content:center; }
 .link-button:hover { text-decoration:underline; }
 .dataset-example { border-top:1px solid var(--line); padding:var(--s3) 0; }
 .preview-text { white-space:pre-wrap; overflow-wrap:anywhere; font:var(--t-sm) var(--mono); }
@@ -442,7 +442,7 @@ textarea.text { min-height:90px; resize:vertical; font-family:var(--mono); }
 .md .md-h { margin:var(--s3) 0 var(--s2); font-weight:700; text-transform:none; letter-spacing:0; color:var(--ink); }
 .md .md-list { margin:var(--s2) 0; padding-left:var(--s5); }
 .md .md-list li { margin:2px 0; }
-.md a { color:var(--acc); }
+.md a { color:var(--ink); }
 .md .md-code { font-family:var(--mono); font-size:var(--t-sm); background:var(--bg2); border:1px solid var(--line-soft);
   border-radius:var(--radius-s); padding:1px var(--s1); }
 .md .md-codeblock { border:0; border-radius:0; margin:var(--s4) 0; overflow:hidden; background:var(--bg2); }

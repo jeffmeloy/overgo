@@ -33,11 +33,11 @@
     if (!(maxSamples > 0)) throw new Error("No usable audio byte limit is declared by the server.");
     const context = new AudioContext();
     const chunks = [];
-    let samples = 0, stream = null, node = null, source = null, awaited = false;
-    // A recording is work the page awaits until it stops (overgo.awaiting), as a run it follows is: what it shows
+    let samples = 0, stream = null, node = null, source = null, awaited = null;
+    // A recording is work the page awaits until it stops (overgo.awaited), as a run it follows is: what it shows
     // goes on changing, the seconds heard, though no request of its own is open.
     const release = () => {
-      if (awaited) { awaited = false; overgo.awaiting--; }
+      if (awaited) { awaited(); awaited = null; }
       if (stream) stream.getTracks().forEach((track) => track.stop());
       if (source) source.disconnect();
       if (node) node.disconnect();
@@ -60,7 +60,7 @@
       });
       source = context.createMediaStreamSource(stream);
       source.connect(node); node.connect(context.destination);
-      awaited = true; overgo.awaiting++;
+      awaited = window.overgo.awaited();
       return {
         async stop() {
           node.port.postMessage("stop");

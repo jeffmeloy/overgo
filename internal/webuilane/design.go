@@ -37,6 +37,9 @@ type DesignDocument struct {
 	Spacing map[string]string `json:"spacing"`
 	Type    map[string]string `json:"type"`
 	Radius  map[string]string `json:"radius"`
+	// Accent names the rules that paint the accent: the primary action and what is live, in focus or chosen
+	// (accentMarks).
+	Accent []string `json:"accent"`
 }
 
 // DesignScheme is one colour scheme's tokens and measured pairs.
@@ -71,7 +74,7 @@ func ParseDesign(stylesheet string) (DesignDocument, error) {
 		return DesignDocument{}, errors.New("webui design: the stylesheet declares no root token block for each scheme")
 	}
 	base := properties(dark)
-	document := DesignDocument{Source: StylesheetPath, Spacing: map[string]string{}, Type: map[string]string{}, Radius: map[string]string{}}
+	document := DesignDocument{Source: StylesheetPath, Spacing: map[string]string{}, Type: map[string]string{}, Radius: map[string]string{}, Accent: accentUses(sheet)}
 	for name, value := range base {
 		switch {
 		case spacingToken(name):

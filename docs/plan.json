@@ -3,26 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "page-style",
-      "title": "The page has one stated look, an instrument panel that is quiet, dense and exact, carried by its parts",
-      "steps": [
-        {
-          "id": "accent",
-          "title": "The accent marks the one primary action and what is live, and nothing else",
-          "verify": "go test ./internal/webuilane -count=1 -run '^TestTheAccentMarksOnlyThePrimaryActionAndLiveState$'",
-          "files": [
-            "internal/server/webui",
-            "internal/webuilane",
-            "docs/workbench_design.json"
-          ],
-          "rationale": "style.css reads the accent 31 times, 10 of them as a background, on links, borders, focus rings, chosen chips, the primary button and running marks alike, so the one colour that should say \"this is the action\" or \"this is running\" says many things. Figures already line up where a part draws them (internal/server/webui/style.css:203, internal/server/webui/style.css:213). The work: the accent fills the primary action and marks live state (a running operation, the chosen tab, focus); a link and a chosen chip take the ink and a rule. The check reads the stylesheet, as the design tests do: the accent is a fill only in the rules of the action part and the live marks, named in the design record (internal/webuilane/design.go:19), which is derived again.",
-          "depends_on": [
-            "page-style/surfaces"
-          ]
-        }
-      ]
-    },
-    {
       "id": "page-structure",
       "title": "No file of the client holds several jobs: the shell, the rail, the picker, the composer and the thread are separate",
       "steps": [

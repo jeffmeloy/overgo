@@ -156,12 +156,16 @@ const idleScript = `(() => {
   }
   const loading = (element) => !loaded.has(element) && (element.tagName === "SCRIPT" ? !!element.src : element.rel === "stylesheet" && !element.sheet);
   // busy says the page awaits work of its own: a request, a timer, a file or blob read, a recording, a run it follows,
-  // or a script, stylesheet, picture or clip still loading.
+  // or a script, stylesheet, picture or clip still loading. A clip fed by a live stream, a camera's preview, has no
+  // address to load and is loading until its first frame is in: the capture dialog waits for that frame to show its
+  // preview, and a wait for the preview was called idle before the frame came, one run of every browser test in
+  // eight, once no interval gave the wait time (2026-11-27).
   idle.busy = () => document.readyState !== "complete" || idle.work > 0 || idle.timeouts.size > 0 ||
     ((window.overgo && window.overgo.awaiting) || 0) > 0 ||
     [...document.querySelectorAll("script[src], link[rel=stylesheet]")].some(loading) ||
     [...document.images].some((picture) => picture.src && !picture.complete) ||
-    [...document.querySelectorAll("video, audio")].some((media) => media.currentSrc && media.readyState < 1 && !media.error);
+    [...document.querySelectorAll("video, audio")].some((media) => !media.error &&
+      (media.srcObject ? media.readyState < 2 && media.srcObject.active : !!media.currentSrc && media.readyState < 1));
   idle.fired = () => new Map([...idle.intervals].map(([id, entry]) => [id, entry.fired]));
   // laneShown is the browser's own answer to whether a person sees an element (checkVisibility): an element in a closed
   // fold keeps a rectangle, so a count of rectangles calls it shown. laneTabBuilt says a tab's panel is the active one,

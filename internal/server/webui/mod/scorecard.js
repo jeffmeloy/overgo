@@ -16,7 +16,7 @@
       const measure = (metric, unit, value) => (unitFormats[unit] || metricFormats[metric] || ((number) => number.toFixed(3)))(Number(value));
 
       // A gap is one quiet dash; why it is a gap waits in its tooltip and for assistive technology.
-      const gap = (reason) => el("span", { class: "scorecard-gap", title: reason }, "—", el("span", { class: "sr-only", text: "not measured: " + reason }));
+      const gap = (reason) => { const mark = overgo.absent("not measured: " + reason); mark.title = reason; mark.classList.add("scorecard-gap"); return mark; };
       // A held-out quality names what it measures and which way it improves; a trained model's reads against its base.
       const direction = { maximize: "higher is better", minimize: "lower is better" };
       function qualityCell(cell) {

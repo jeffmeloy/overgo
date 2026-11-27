@@ -79,6 +79,11 @@ const (
 	layoutHeadingSkip = "heading-skip"
 	// layoutFalseHeading: an element drawn as a section's heading that is no heading element.
 	layoutFalseHeading = "false-heading"
+	// layoutWideControl: a field's text control, or a figure's row, wider than the measure the stylesheet reads at, so
+	// a few words stand in a box a screen wide, or a label and its value at opposite ends of one (page-layout/spacing).
+	layoutWideControl = "wide-control"
+	// layoutUnevenRows: the fields of one form at unequal gaps, or touching.
+	layoutUnevenRows = "uneven-rows"
 	// layoutBareSection: a section's heading that stands on the page's own background, on no surface of its own, so a
 	// tab of several jobs reads as one long column (page-layout/sections).
 	layoutBareSection = "bare-section"
@@ -341,7 +346,7 @@ func layoutAuditScript() string {
 		"KIND_UNLABELLED", layoutUnlabelled, "KIND_IGNORED_LABEL", layoutIgnoredLabel,
 		"KIND_GLYPH", layoutGlyph, "KIND_FLAT_HEADING", layoutFlatHeading, "KIND_GRADIENT", layoutGradient, "KIND_FADED", layoutFaded,
 		"KIND_NO_TITLE", layoutNoTitle, "KIND_HEADING_SKIP", layoutHeadingSkip, "KIND_FALSE_HEADING", layoutFalseHeading,
-		"KIND_BARE_SECTION", layoutBareSection,
+		"KIND_BARE_SECTION", layoutBareSection, "KIND_WIDE_CONTROL", layoutWideControl, "KIND_UNEVEN_ROWS", layoutUnevenRows,
 	).Replace(layoutAuditTemplate)
 }
 
@@ -522,6 +527,34 @@ const layoutAuditTemplate = `(() => {
         surfaced = fillOf(current) !== clear && fillOf(current) !== page;
       }
       if (!surfaced) note("KIND_BARE_SECTION", node, JSON.stringify(node.textContent.trim().slice(0, 40)) + " stands on the page's own background");
+    }
+    // Widths: a field's text control and a figure's row keep within the measure, read from the stylesheet's own token
+    // in the open tab's font. A table and a picture may use the whole width.
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:absolute; visibility:hidden; width:var(--measure); height:0;";
+    panel.append(probe);
+    // The measure counts characters, so it is read in each control's own font: a field set in the monospace reads
+    // as many characters as one set in the sans, in more pixels.
+    const measured = (node) => { probe.style.font = getComputedStyle(node).font; return probe.getBoundingClientRect().width; };
+    for (const node of panel.querySelectorAll("input.text, select.text, textarea.text, .control input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), .control select, .control textarea, .stat")) {
+      // The message box takes the conversation's own width, which the front view sets.
+      if (!visible(node) || node.closest(".composer")) continue;
+      const wide = node.getBoundingClientRect().width, measure = measured(node);
+      if (measure > 0 && wide > measure + 1) note("KIND_WIDE_CONTROL", node, Math.round(wide) + "px in a measure of " + Math.round(measure) + "px");
+    }
+    probe.remove();
+    // Rhythm: the fields that stand under one another in one form are evenly spaced and never touch.
+    for (const form of panel.querySelectorAll(".control-grid, .schema-form, .workflow-form")) {
+      const columns = new Map();
+      for (const row of form.querySelectorAll(":scope > .control, :scope > label.control")) {
+        if (!visible(row)) continue;
+        const box = row.getBoundingClientRect(), key = Math.round(box.left);
+        columns.set(key, [...(columns.get(key) || []), box]);
+      }
+      for (const boxes of columns.values()) {
+        const gaps = boxes.slice(1).map((box, index) => Math.round(box.top - boxes[index].bottom));
+        if (gaps.some((gap) => gap <= 0) || new Set(gaps).size > 1) note("KIND_UNEVEN_ROWS", form, "rows " + gaps.join(", ") + "px apart");
+      }
     }
     for (const node of main.querySelectorAll(".section-title, .sub-title, .tab-title")) {
       if (!/^H[1-6]$/.test(node.tagName)) note("KIND_FALSE_HEADING", node, node.tagName.toLowerCase() + " drawn as a heading");

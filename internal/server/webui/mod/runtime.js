@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  function present(value, format) { return value == null ? "—" : String(format ? format(value) : value); }
+  function present(value, format) { return value == null ? null : String(format ? format(value) : value); }
   // measure: a quantity and its unit held on one line.
   function measure(text) { return window.overgo.el("span", { class: "mono nowrap", text }); }
 
@@ -64,7 +64,7 @@
       function drawMonitor(values) {
         const has = (name) => values.has(name), get = (name) => values.get(name);
         const used = get("overgo_device_memory_total_bytes") - get("overgo_device_memory_free_bytes");
-        const rate = (value) => value == null ? ["—", ""] : [value.toFixed(1), "tok/s"];
+        const rate = (value) => value == null ? [null, ""] : [value.toFixed(1), "tok/s"];
         const shown = [
           ["Decode", ...rate(decode), decode],
           ["Prefill", ...rate(prefill)],
@@ -76,7 +76,7 @@
             has("overgo_card_pcie_received_bytes_per_second") ? fmt.bytes(get("overgo_card_pcie_received_bytes_per_second")) + "/s to the card" : ""],
           has("overgo_experts_card") && ["Experts on the card", fmt.grouped(get("overgo_experts_card")), "in " + fmt.bytes(get("overgo_experts_card_bytes"))],
           has("overgo_experts_host") && ["Experts in RAM", fmt.grouped(get("overgo_experts_host")), "in " + fmt.bytes(get("overgo_experts_host_bytes"))],
-          has("overgo_experts_card") && ["Expert hits", hits == null ? "—" : Math.round(100 * hits), hits == null ? "" : "% on the card", hits == null ? null : 100 * hits],
+          has("overgo_experts_card") && ["Expert hits", hits == null ? null : Math.round(100 * hits), hits == null ? "" : "% on the card", hits == null ? null : 100 * hits],
         ].filter(Boolean);
         monitor.hidden = false;
         monitorStats.replaceChildren(...shown.map(([label, value, unit]) => overgo.stat(label, value, unit)));
@@ -151,8 +151,8 @@
           overgo.stat("Reuses", session.reuses),
           overgo.stat("Evictions", session.evictions),
           overgo.stat("Retiring", session.retiring),
-          overgo.stat("Recipe stages", authority ? authority.stages : "—"),
-          overgo.stat("Evidence", authority ? (authority.evidence || []).length : "—"),
+          overgo.stat("Recipe stages", authority ? authority.stages : null),
+          overgo.stat("Evidence", authority ? (authority.evidence || []).length : null),
           overgo.stat("Device", session.device));
         const table = el("table", { class: "grid" }, overgo.headerRow(["slot", "task", "state", "context", "prompt", "cached", "completion", "prefill", "decode", "per forward", "elapsed"]));
         for (const slot of data.slots) {
@@ -169,8 +169,8 @@
         const recent = overgo.turnTrend(data.recent);
         trend.replaceChildren(...(recent ? [overgo.heading("section", "Recent turns"), recent] : []));
         summary.append(
-          overgo.stat("Requested residency", authority ? authority.residency : "unknown"),
-          overgo.stat("Actual residency", authority ? (authority.realized_residency || "unknown") : "unknown"));
+          overgo.stat("Requested residency", authority ? authority.residency : null),
+          overgo.stat("Actual residency", authority ? authority.realized_residency : null));
       }
 
       // The sessions view listens only while it shows.
@@ -219,7 +219,7 @@
 
       function renderOperations() {
         if (!current.size) {
-          operations.replaceChildren(el("p", { class: "note empty-table", text: "Nothing is running now. Work you start (a generation, a training run, a validation) shows here while it runs, with its decisions; finished work is listed below." }), dagHost);
+          operations.replaceChildren(overgo.empty("Nothing is running now. Work you start (a generation, a training run, a validation) shows here while it runs, with its decisions; finished work is listed below."), dagHost);
           return;
         }
         const table = el("table", { class: "grid" }, overgo.headerRow(["state", "task", "recipe", "progress", "attempts", "run", "outputs", "failure", "decision", "dag"]));

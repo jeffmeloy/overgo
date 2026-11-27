@@ -2,7 +2,7 @@
   "use strict";
 
   function id(overgo, value) {
-    return overgo.el("span", { class: "mono", title: value || "", text: overgo.fmt.shortID(value || "-") });
+    return value ? overgo.el("span", { class: "mono", title: value, text: overgo.fmt.shortID(value) }) : overgo.absent();
   }
 
   function completion(overgo, state) {
@@ -64,7 +64,7 @@
             id(overgo, item.recipe),
             !item.active && item.compatible ? overgo.action("primary", { text: "Activate", onclick: () => activate(item.recipe) }) : null,
             item.active && item.generation ? overgo.action("primary", { text: "Open promoted generation", onclick: () => generate(item, generated) }) : null),
-          item.refusal ? overgo.errorBanner(item.refusal) : null,
+          item.refusal ? overgo.refused(item.refusal) : null,
           graph(overgo, item.graph), completion(overgo, item.completion || {}), generated);
         if (item.training) {
           card.append(overgo.heading("section", "Bridge training"),

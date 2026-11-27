@@ -313,8 +313,8 @@
           table.appendChild(overgo.tableRow([
             overgo.action("quiet", { class: named ? "" : "mono", title: "recipe " + run.recipe, text: named || fmt.shortID(run.recipe), onclick: () => { chosen = run.id; showDetail(); } }),
             el("span", { class: "tag " + outcomeClass(run.outcome), text: run.outcome }),
-            run.measured_ms ? took(run.measured_ms) : "-", el("span", { class: "dim", text: phases || "-" }),
-            run.inputs + " in · " + run.outputs + " out", el("span", { class: "note mono", text: (run.code_commit || "").slice(0, 10) || "-" })]));
+            run.measured_ms ? took(run.measured_ms) : null, phases ? el("span", { class: "dim", text: phases }) : null,
+            run.inputs + " in · " + run.outputs + " out", run.code_commit ? el("span", { class: "note mono", text: run.code_commit.slice(0, 10) }) : null]));
         }
         host.replaceChildren(table);
       }, { loading: "Loading runs…" });

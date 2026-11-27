@@ -80,8 +80,8 @@
         // No agent yet: say so and open the creation fold, rather than offer controls with nothing to act on.
         if (!inventory.length) {
           selected = "";
-          inventoryHost.replaceChildren(el("p", { class: "note", text: "No agents yet." }),
-            overgo.action("secondary", { text: "Create an agent", onclick: () => { createFold.open = true; const field = createHost.querySelector("input, textarea, select"); if (field) field.focus(); } }));
+          inventoryHost.replaceChildren(overgo.empty("No agents yet.",
+            overgo.action("secondary", { text: "Create an agent", onclick: () => { createFold.open = true; const field = createHost.querySelector("input, textarea, select"); if (field) field.focus(); } })));
           return;
         }
         if (!selected && inventory.length) selected = inventory[0].name;

@@ -33,8 +33,8 @@
         // No catalog yet: say so, and open the Library's import, where a chat dataset file comes in.
         if (!data) {
           registry.replaceChildren(
-            el("p", { class: "note", text: "No datasets are catalogued yet. Import a chat dataset file (alpaca, ShareGPT or OpenAI messages) and its conversations list here." }),
-            overgo.action("secondary", { text: "Import a chat dataset", onclick: () => overgo.openLibrary("input[aria-label='Chat dataset file on disk']") }),
+            overgo.empty("No datasets are catalogued yet. Import a chat dataset file (alpaca, ShareGPT or OpenAI messages) and its conversations list here.",
+              overgo.action("secondary", { text: "Import a chat dataset", onclick: () => overgo.openLibrary("input[aria-label='Chat dataset file on disk']") })),
             demoRow([]));
           return;
         }
@@ -78,7 +78,7 @@
           const table = el("table", { class: "grid" }, overgo.headerRow(["name", "source", "modality", "format", "files", "status"]));
           for (const d of rows) {
             table.appendChild(overgo.tableRow([overgo.action("quiet", { class: "mono", text: d.name, onclick: () => { chosen = d.name; showPreview(); } }),
-              el("span", { class: "tag", text: d.source || "—" }), el("span", { text: d.modality || "—" }), el("span", { text: (d.formats || []).join(", ") || "—" }),
+              d.source ? el("span", { class: "tag", text: d.source }) : overgo.absent(), d.modality ? el("span", { text: d.modality }) : overgo.absent(), (d.formats || []).length ? el("span", { text: d.formats.join(", ") }) : overgo.absent(),
               String(d.files || 0), el("span", { class: "tag " + (d.available ? "ok" : "caution"), text: d.available ? "available" : "missing" })]));
           }
           host.replaceChildren(el("div", { class: "note", text: rows.length + " shown" }), table);

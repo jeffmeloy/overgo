@@ -89,7 +89,7 @@
       });
       const { el, fmt } = overgo;
       const capabilities = overgo.capabilities();
-      if (!capabilities) { panel.appendChild(overgo.errorBanner("the served model declares no capabilities yet")); return; }
+      if (!capabilities) { panel.appendChild(overgo.refused("The served model declares no capabilities yet.")); return; }
       // The panel says it is loading until the agent reads it waits on return.
       const loading = el("p", { class: "note", role: "status", text: "Loading the conversation…" });
       panel.appendChild(loading);

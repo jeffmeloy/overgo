@@ -46,7 +46,7 @@ func TestWebUIBrowserMonitor(t *testing.T) {
   return shown['GPU load'] === '87 %' && shown['Card memory'] === '14.00 GB of 24.00 GB' && shown['Temperature'] === '64 °C'
     && shown['Power'] === '313 W of 425 W' && shown['PCIe'] === 'Gen4 x16 2.33 GB/s to the card'
     && shown['Experts on the card'] === '1,536 in 6.00 GB' && shown['Experts in RAM'] === '6,144 in 24.00 GB'
-    && shown['Expert hits'] === '75 % on the card' && shown['Prefill'] === '—'
+    && shown['Expert hits'] === '75 % on the card' && shown['Prefill'] === '—not recorded'
     && document.querySelectorAll('#panels .monitor .turn-trend-line').length === 4;
 })()`)
 	for _, viewport := range webuilane.ScreenViewports {

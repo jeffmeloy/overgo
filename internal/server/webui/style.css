@@ -273,9 +273,17 @@ table.grid a:hover { text-decoration:underline; }
 .scorecard-moves[data-kind="better"] h4 { color:var(--ok); }
 .scorecard-moves[data-kind="worse"] h4 { color:var(--amber); }
 /* The scorecard: an unmeasured cell reads quieter than a measured one, its reason in its title. */
-.scorecard-gap { color:var(--faint); }
+/* An empty list (parts.js empty) says what would stand here, with the action that fills it under the words; a
+   refusal (refused) is a state of things, in the caution's ink, and no error. */
+.empty-state { display:flex; flex-direction:column; align-items:flex-start; gap:var(--s3); margin:var(--s3) 0; }
+.empty-state > .note { margin:0; max-width:var(--measure); }
+.refusal { margin:var(--s2) 0; max-width:var(--measure); color:var(--amber); font:var(--t-md)/1.5 var(--font); }
+/* A value the page was not given (parts.js absent): the one mark for it, in the faint ink. */
+.absent, .scorecard-gap { position:relative; color:var(--faint); }
 /* A table that fills on demand (search results, downloads) shows only once it has a row: no bare headers. */
 table.grid.hide-empty:not(:has(tbody tr)) { display:none; }
+/* The empty part that follows such a table stands in its place, and goes once the table holds a row. */
+table.grid.hide-empty:has(tbody tr) + .empty-state { display:none; }
 /* The recent turns' trend: one labelled sparkline per measure. */
 .turn-trend { display:grid; gap:var(--s2); margin:var(--s2) 0; }
 .turn-trend-line svg { display:block; }
@@ -293,7 +301,7 @@ table.grid.hide-empty:not(:has(tbody tr)) { display:none; }
 .workflow-command pre { flex:1; min-width:0; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
 input.text, select.text, textarea.text {
   font:var(--t-md) var(--font); color:var(--ink); background:var(--bg2);
-  border:1px solid var(--line); border-radius:var(--radius-s); padding:var(--s2) var(--s3); width:100%;
+  border:1px solid var(--line); border-radius:var(--radius-s); padding:var(--s2) var(--s3); width:100%; max-width:var(--measure);
   transition:border-color .15s;
 }
 input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--acc); }
@@ -302,7 +310,7 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 .control-grid, .schema-form { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   column-gap:var(--s6); row-gap:var(--s2); margin:var(--s3) 0; align-items:center; }
 .control { display:grid; grid-template-columns:minmax(0, 13ch) minmax(0, 1fr); align-items:center; gap:var(--s3);
-  color:var(--dim); font-size:var(--t-md); min-width:0; }
+  color:var(--dim); font-size:var(--t-md); min-width:0; max-width:var(--measure); }
 .control > span:first-child { overflow-wrap:anywhere; line-height:1.3; }
 .control > span:first-child::first-letter { text-transform:uppercase; }
 .control input.text, .control select.text { min-height:32px; padding:var(--s1) var(--s2); }

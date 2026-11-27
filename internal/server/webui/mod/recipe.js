@@ -15,7 +15,7 @@
         if (!data.admitted) {
           panel.append(
             overgo.heading("section", "Admission"),
-            overgo.errorBanner(data.refusal || "recipe refused"));
+            overgo.refused(data.refusal || "The recipe was refused."));
           return;
         }
         const runtime = data.recipe;

@@ -25,7 +25,7 @@
   function effrankText(t) {
     if (t.spectral_status === "computed") return t.effective_rank.toFixed(3);
     if (t.spectral_status === "deferred") return "deferred"; // the read budget could not cover its spectrum
-    return "—"; // not-applicable (1-D / non-matrix) or spectral off
+    return overgo.absent("not applicable"); // 1-D or not a matrix, or the spectral reading off
   }
 
   function sci(value) {

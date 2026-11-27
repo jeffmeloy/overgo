@@ -13,10 +13,10 @@
       // --- facts -------------------------------------------------------------
       const facts = el("div", { class: "statgrid" });
       facts.append(
-        overgo.stat("Architecture", m.architecture || "—"),
+        overgo.stat("Architecture", m.architecture),
         overgo.stat("Parameters", fmt.compact(m.parameters), "(" + fmt.grouped(m.parameters) + ")"),
         overgo.stat("Size", fmt.bytes(m.size_bytes)),
-        overgo.stat("File type", m.file_type || "—"),
+        overgo.stat("File type", m.file_type),
         overgo.stat("Context length", fmt.grouped(m.context_length), "tokens"),
         overgo.stat("Vocabulary", fmt.grouped(m.vocabulary_size), m.vocabulary_type || ""),
         overgo.stat("Embedding dim", fmt.grouped(m.embedding_length)),

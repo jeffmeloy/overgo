@@ -2,8 +2,8 @@
   "use strict";
 
 
-  function metricTable(overgo, metrics) { return overgo.table(["metric", "value", "direction"], (metrics || []).map((metric) => [metric.name, String(metric.value) + (metric.unit ? " " + metric.unit : ""), metric.direction || "-"]), "metric-grid"); }
-  function valueText(value) { if (value == null) return "-"; return typeof value === "object" ? JSON.stringify(value) : String(value); }
+  function metricTable(overgo, metrics) { return overgo.table(["metric", "value", "direction"], (metrics || []).map((metric) => [metric.name, String(metric.value) + (metric.unit ? " " + metric.unit : ""), metric.direction || null]), "metric-grid"); }
+  function valueText(value) { if (value == null) return null; return typeof value === "object" ? JSON.stringify(value) : String(value); }
   function recordTable(overgo, values) {
     return overgo.table(["field", "value"], Object.entries(values || {}).map(([name, value]) => [name, valueText(value)]));
   }
@@ -104,7 +104,7 @@
         return api.get("/evaluations/history?model=" + encodeURIComponent(model.value), { signal });
       }, (entries) => {
         const table = overgo.table(["outcome", "commit", "metrics", "run", "actions"], entries.map((entry) => [entry.outcome, (entry.code_commit || "").slice(0, 10),
-          el("span", { text: (entry.metrics || []).map((item) => item.name + "=" + item.value + " " + item.direction).join(", ") || "-" }),
+          (entry.metrics || []).length ? el("span", { text: entry.metrics.map((item) => item.name + "=" + item.value + " " + item.direction).join(", ") }) : overgo.absent(),
           overgo.artifactLink(entry.run, null, true),
           el("span", { class: "row" }, entry.report ? overgo.action("secondary", { text: "Inspect", onclick: () => showReport(entry) }) : null,
             entry.evaluation ? overgo.action("secondary", { text: "Compare", onclick: () => compare(entry) }) : null)]));

@@ -169,7 +169,9 @@
       // they started, and the hosted providers.
       const downloads = overgo.section("Downloads", null,
         jobsNote,
-        el("table", { class: "grid hide-empty" }, el("thead", null, overgo.headerRow(["repository", "state", "file", "progress", "register · validate"])), localBody, jobsBody));
+        el("table", { class: "grid hide-empty" }, el("thead", null, overgo.headerRow(["repository", "state", "file", "progress", "register · validate"])), localBody, jobsBody),
+        // The table hides while it holds no row, and this stands in its place (style.css).
+        overgo.empty("Nothing has come in yet. A model added from the hub or from disk, and a dataset imported, show here with their progress."));
       panel.append(
         overgo.section("Local models", { actions: [overgo.action("quiet", { text: 'Refresh catalog', onclick: refreshCatalog })] },
           catalogNote,

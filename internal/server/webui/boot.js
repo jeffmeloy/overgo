@@ -6,7 +6,7 @@
   "use strict";
   // The parts every tab is built from are parts.js's (page-parts/parts): the shell reads them here, and gives them the
   // two things they ask of it once it has them (bind, below artifactResource).
-  const { el, clear, errorBanner, friendlyError, failure, runner, stat, fold, headerRow, tableRow, table, field, section, sectionsInto, heading, action, icon, latest } = window.overgoParts;
+  const { el, clear, errorBanner, friendlyError, failure, runner, stat, fold, headerRow, tableRow, table, field, section, sectionsInto, heading, absent, empty: emptyState, refused, action, icon, latest } = window.overgoParts;
   const KEY_STORAGE = "overgo.apiKey";
   const MODEL_STORAGE = "overgo.model"; // the last model this browser chose to serve
   const errors = []; // every window error since boot; the browser lane asserts none
@@ -392,7 +392,7 @@
             const value = await load(signal);
             if (signal.aborted) return;
             const emptyWords = empty && empty(value);
-            if (emptyWords) host.replaceChildren(el("div", { class: "note", text: emptyWords }));
+            if (emptyWords) host.replaceChildren(emptyState(emptyWords));
             else render(value);
           } catch (err) {
             if (signal.aborted || (err && err.name === "AbortError")) return;
@@ -767,7 +767,7 @@
     api, el, clear, errorBanner, friendlyError, failure, cancelOperation, registerTab, artifactLink, contentURL, openArtifact, focusedArtifact, downloadBlob, headerRow, tableRow, table, servedModel, supportTag, supportRungs, modelNames, modelSwitching, bindTaskModel,
     conversation, rememberConversation, openConversation, refreshConversations, sseEvents, errors,
     getKey, setKey, modelInfo,
-    displayToken, stat, turnTrend, fold, field, section, sectionsInto, heading, action, icon, latest, openLibrary, workspace, viewsOf, requestedView,
+    displayToken, stat, turnTrend, fold, field, section, sectionsInto, heading, absent, empty: emptyState, refused, action, icon, latest, openLibrary, workspace, viewsOf, requestedView,
     fmt: { grouped, bytes, compact, duration, elapsed, shortID },
   };
 

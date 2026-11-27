@@ -69,11 +69,31 @@
     };
   }
 
-  // stat: one labelled figure; a value the page was not given reads "not recorded", where it had read "undefined"
-  // (Runtime's requested residency, moss-page/audit), and carries no unit.
+  // absent: a value the page was not given reads one way wherever it would have stood (page-parts/states): a dash to
+  // the eye, and to a reader of the page and on hover the reason, "not recorded" where none is given. It had read
+  // five ways, a long dash, a short one, "unknown", "not recorded" and, once, "undefined".
+  function absent(reason) {
+    const why = reason || "not recorded";
+    return el("span", { class: "absent", title: why }, "—", el("span", { class: "sr-only", text: why }));
+  }
+
+  // empty: what stands where a list has nothing to show (page-parts/states): what would be here, in words, and the
+  // action that puts something here, where there is one. An empty table, a read that answered nothing and a tab's
+  // own sentence had each said it their own way, or shown a heading with nothing under it.
+  function empty(text, ...actions) {
+    return el("div", { class: "empty-state" }, el("p", { class: "note empty-table", text }), ...actions);
+  }
+
+  // refused: what the server will not do here and why, said as a state of things and not as a failure: a refusal
+  // had been drawn as an error's banner, in an error's red, with no way to recover offered because none is owed.
+  function refused(reason) {
+    return el("p", { class: "refusal", role: "status", text: reason });
+  }
+
+  // stat: one labelled figure, with its unit where it has a value; one the page was not given is absent.
   function stat(label, value, unit) {
-    const recorded = value !== undefined && value !== null;
-    return el("div", { class: "stat" }, el("div", { class: "k", text: label }), el("div", { class: "v" }, recorded ? String(value) : "not recorded", recorded && unit ? el("small", { text: " " + unit }) : null));
+    const recorded = value !== undefined && value !== null && value !== "";
+    return el("div", { class: "stat" }, el("div", { class: "k", text: label }), el("div", { class: "v" }, recorded ? String(value) : absent(), recorded && unit ? el("small", { text: " " + unit }) : null));
   }
 
   // fold: a collapsible section, closed unless open is passed.
@@ -84,15 +104,15 @@
   }
 
   // headerRow, tableRow, table: a header row from labels, a row of cells (a
-  // node, or text shown mono after the first column), a grid table from both.
+  // node, or text shown mono after the first column, or absent where the cell is given no value), a grid table from both.
   function headerRow(labels) { return el("tr", {}, ...labels.map((text) => el("th", { text }))); }
   function tableRow(cells, attrs) {
-    return el("tr", attrs || {}, ...cells.map((cell, index) => cell instanceof Node ? el("td", {}, cell) : el("td", { class: index ? "mono" : "", text: String(cell == null ? "" : cell) })));
+    return el("tr", attrs || {}, ...cells.map((cell, index) => cell instanceof Node ? el("td", {}, cell) : cell == null ? el("td", {}, absent()) : el("td", { class: index ? "mono" : "", text: String(cell) })));
   }
   // table: a grid of rows under their headers; each cell carries its header, so a phone stacks a row as
   // label and value. With no rows it says so in words (options.empty) rather than showing bare headers.
-  function table(headers, rows, cls, empty) {
-    if (!rows.length) return el("p", { class: "note empty-table", text: empty || "Nothing recorded yet." });
+  function table(headers, rows, cls, emptyWords) {
+    if (!rows.length) return empty(emptyWords || "Nothing recorded yet.");
     return el("table", { class: "grid stack " + (cls || "") }, headerRow(headers), ...rows.map((row) => {
       const line = tableRow(row);
       [...line.children].forEach((cell, index) => { cell.dataset.label = headers[index] || ""; });
@@ -195,5 +215,5 @@
     };
   }
 
-  window.overgoParts = { bind, el, clear, errorBanner, friendlyError, failure, runner, stat, fold, headerRow, tableRow, table, field, section, sectionsInto, heading, action, icon, latest };
+  window.overgoParts = { bind, el, clear, errorBanner, friendlyError, failure, runner, stat, fold, headerRow, tableRow, table, field, section, sectionsInto, heading, absent, empty, refused, action, icon, latest };
 })();

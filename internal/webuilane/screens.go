@@ -438,7 +438,10 @@ const layoutAuditTemplate = `(() => {
   for (const node of document.querySelectorAll("*")) {
     if (!visible(node) || ["INPUT", "TEXTAREA", "SELECT"].includes(node.tagName)) continue;
     const style = getComputedStyle(node);
-    if (style.whiteSpace === "nowrap" && ["hidden", "clip"].includes(style.overflowX) && style.textOverflow !== "ellipsis" && node.scrollWidth > node.clientWidth + 1) {
+    // An ellipsis is drawn for a block's own line of text. A flex or a grid box draws none, whatever it is told: its
+    // text is cut bare, as the operations line's count was on a phone, "eeds atten" for "1 needs attention".
+    const ellipsis = style.textOverflow === "ellipsis" && !/flex|grid/.test(style.display);
+    if (style.whiteSpace === "nowrap" && ["hidden", "clip"].includes(style.overflowX) && !ellipsis && node.scrollWidth > node.clientWidth + 1) {
       note("KIND_CLIPPED", node, node.scrollWidth + "px of text in " + node.clientWidth + "px");
     }
   }

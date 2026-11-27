@@ -21,7 +21,8 @@ const statesScript = `(() => {
   const bare = [...panel.querySelectorAll("td, .stat .v")].filter((node) => laneShown(node) && !node.querySelector(".absent") && marks.includes(node.textContent.trim()));
   const absent = [...panel.querySelectorAll(".absent")];
   const unsaid = absent.filter((node) => node.firstChild.textContent !== "—" || !node.title || !node.querySelector(".sr-only") || node.querySelector(".sr-only").textContent.trim() === "");
-  const loose = [...panel.querySelectorAll(".empty-table")].filter((node) => !node.closest(".empty-state"));
+  const loose = [...panel.querySelectorAll(".empty-table")].filter((node) => !node.closest(".empty-state"))
+    .concat([...panel.querySelectorAll("table")].filter((table) => laneShown(table) && !table.querySelector("td")));
   const refusals = [...panel.querySelectorAll(".refusal, .workspace-refusal")];
   const hollow = [...panel.querySelectorAll(".part-section")].filter((section) => laneShown(section) && ![...section.children].some((child) => !child.matches(".section-head, .section-title") && laneShown(child) && child.textContent.trim() !== ""));
   const asErrors = refusals.filter((node) => node.getAttribute("role") !== "status" || node.querySelector(".err-banner") || node.closest(".err-banner"));

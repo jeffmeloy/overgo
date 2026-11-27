@@ -147,7 +147,7 @@ button, input, select, textarea, summary { touch-action:manipulation; }
   flex:none; background:var(--bg0); border-bottom:1px solid var(--line);
 }
 .operation-strip { display:flex; align-items:center; gap:var(--s2); min-height:42px; padding:var(--s1) var(--pad); overflow-x:auto; }
-.activity-summary { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; text-align:left; }
+.activity-summary { flex:none; white-space:nowrap; text-align:left; }
 .activity-list { display:flex; flex-direction:column; }
 .operation-chip {
   flex:none; appearance:none; cursor:pointer; color:var(--dim); background:transparent; border:0; border-bottom:1px solid var(--line);

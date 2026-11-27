@@ -273,11 +273,10 @@
           stage.node, el("span", { text: stage.state }), stage.attempt, fmt.shortID(stage.operation), el("span", { text: stage.failure || "" })]));
         const decisionTable = overgo.table(["answer", "tool", "operation", "request"], (data.decisions || []).map((decision) => [
           decision.answer, el("span", { text: decision.tool }), fmt.shortID(decision.operation), fmt.shortID(decision.request)]));
-        const interactionTable = el("table", { class: "grid" }, overgo.headerRow(["response", "node", "trace", "action"]));
-        for (const interaction of data.interactions || []) interactionTable.appendChild(el("tr", {},
-          el("td", { class: "mono", text: interaction.response }), el("td", { class: "mono", text: interaction.node }),
-          el("td", { class: "mono", text: fmt.shortID(interaction.trace) }), el("td", {},
-            overgo.action("secondary", { text: "Replay", onclick: () => { replayed = interaction.response; showReplay(); } }))));
+        const interactionTable = overgo.table(["response", "node", "trace", "action"], (data.interactions || []).map((interaction) => [
+          el("span", { class: "mono", text: interaction.response }), interaction.node, fmt.shortID(interaction.trace),
+          overgo.action("secondary", { text: "Replay", onclick: () => { replayed = interaction.response; showReplay(); } })]),
+          "", "No turn is recorded to replay yet.");
         workflow.replaceChildren(
           overgo.fold("Workflow stages", false, stageTable),
           overgo.fold("Tool decisions", false, decisionTable),

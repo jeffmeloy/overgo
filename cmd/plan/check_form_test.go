@@ -49,3 +49,31 @@ func TestACheckNoWorkCanPassIsRefusedWhenFiled(t *testing.T) {
 		t.Errorf("a check naming the test the change will add was refused: %v", err)
 	}
 }
+
+// TestACheckThatRepeatsATestIsRefusedWhenFiled holds clone-process/check-repeats: a check that runs a test more than
+// once passes no commit, since the commit's verify stage takes one run of a test as its evidence and calls a test
+// that ran again ineligible, so it is refused when filed, with what to do in its place. clone-process/hub-test-order
+// was filed with -count=4000, to show a fault of one run in a hundred gone, and its first preflight refused it six
+// minutes in (2026-11-27). A check that runs once, with the count given or not, is filed, and so is a command that is
+// no go test and has a count of its own.
+func TestACheckThatRepeatsATestIsRefusedWhenFiled(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{
+		"go test ./internal/server -count=4000 -run '^TestEventHubFansOutOnce$'",
+		"go test ./internal/server -count 2 -run '^TestEventHubFansOutOnce$'",
+		"go vet ./internal/server && go test ./internal/server -count=3",
+	} {
+		if err := verifyRefusal(command); err == nil || !strings.Contains(err.Error(), "one run of a test") {
+			t.Errorf("the check %q was filed as %v; want it refused as one that repeats a test", command, err)
+		}
+	}
+	for _, command := range []string{
+		"go test ./internal/server -count=1 -run '^TestEventHubFansOutOnce$'",
+		"go test ./internal/server -run '^TestEventHubFansOutOnce$'",
+		"go run ./cmd/webui-lane -run '^TestWebUIBrowserScreens$' -leg screens",
+	} {
+		if err := verifyRefusal(command); err != nil {
+			t.Errorf("the check %q, which runs its tests once, was refused: %v", command, err)
+		}
+	}
+}

@@ -273,6 +273,9 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	if err := l.hooked(ctx); err != nil {
 		return "", err
 	}
+	if err := Authored(ctx, l.Repo); err != nil {
+		return "", err
+	}
 	if err := l.parents(ctx); err != nil {
 		return "", err
 	}
@@ -1187,22 +1190,66 @@ func (l *landing) moveRef(ctx context.Context, arguments ...string) (string, err
 }
 
 // hooked refuses a repository that carries the trunk's hook with the hook off: nothing in a checkout sets core.hooksPath, so
-// a clone runs without it until a landing says so. The setting is read as git reads it, a relative path from the
-// repository's root, and holds the hook exactly when it names the hook's folder, however it is written.
+// a clone runs without it until its setup switches it on (HookTrunk). The refusal names the setup, go run ./cmd/loop
+// -init, and not git's command, which the guard lets no session type (clone-process/setup-command).
 func (l *landing) hooked(ctx context.Context) error {
-	folder := filepath.Join(l.Repo, filepath.FromSlash(trunkHookDirectory))
-	if _, err := os.Stat(filepath.Join(folder, trunkHook)); err != nil {
-		return nil
+	if carried, on := trunkHooked(ctx, l.Repo); carried && !on {
+		return errors.New("land: the trunk's hook is off, so a raw commit could move it: go run ./cmd/loop -init switches it on")
 	}
-	set, _ := gitauthority.Query(ctx, l.Repo, "config", "core.hooksPath")
+	return nil
+}
+
+// trunkHooked says whether the repository at repo carries the trunk's hook, and whether git runs it. The setting is read
+// as git reads it, a relative path from the repository's root, and holds the hook exactly when it names the hook's
+// folder, however it is written.
+func trunkHooked(ctx context.Context, repo string) (carried, on bool) {
+	folder := filepath.Join(repo, filepath.FromSlash(trunkHookDirectory))
+	if _, err := os.Stat(filepath.Join(folder, trunkHook)); err != nil {
+		return false, false
+	}
+	set, _ := gitauthority.Query(ctx, repo, "config", "core.hooksPath")
 	named := strings.TrimSpace(string(set))
 	if !filepath.IsAbs(named) {
-		named = filepath.Join(l.Repo, named)
+		named = filepath.Join(repo, named)
 	}
 	hooks, namedErr := os.Stat(named)
 	want, wantErr := os.Stat(folder)
-	if namedErr != nil || wantErr != nil || !os.SameFile(hooks, want) {
-		return fmt.Errorf("land: the trunk's hook is off, so a raw commit could move it: run git config core.hooksPath %s", trunkHookDirectory)
+	return true, namedErr == nil && wantErr == nil && os.SameFile(hooks, want)
+}
+
+// HookTrunk switches the trunk's hook on in the repository at repo, and says whether the repository carries the hook and
+// whether this call switched it on. It is a clone's setup: a clone copies no setting of the repository it came from, and
+// the guard lets no session type the command that sets this one, so it is written here, by the repository's writer.
+func HookTrunk(ctx context.Context, repo string) (carried, switched bool, err error) {
+	carried, on := trunkHooked(ctx, repo)
+	if !carried || on {
+		return carried, false, nil
+	}
+	var diagnostics bytes.Buffer
+	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
+		Path: "git", Args: gitauthority.WriterArguments("config", "core.hooksPath", trunkHookDirectory), Dir: repo,
+		Env: gitauthority.RepositoryEnvironment(), Stderr: &diagnostics,
+	})
+	if err == nil && receipt.ExitCode != 0 {
+		err = fmt.Errorf("exit %d: %s", receipt.ExitCode, strings.TrimSpace(diagnostics.String()))
+	}
+	if err != nil {
+		return true, false, fmt.Errorf("land: switching the trunk's hook on: %w", err)
+	}
+	return true, true, nil
+}
+
+// Authored refuses a repository git can author no commit in. A landing's commit is written with the name and the email
+// git holds for the checkout, which a clone does not copy from the repository it came from: the clone's fourth commit
+// attempt passed every stage and failed as git wrote the commit (2026-11-25). Git's own answer is asked (git var, which
+// refuses what writing a commit refuses), in the environment the commit is written in, before the first stage.
+func Authored(ctx context.Context, repo string) error {
+	for _, identity := range []string{"GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"} {
+		if _, err := gitauthority.Query(ctx, repo, "var", identity); err != nil {
+			// Git's own words are left out: they carry the name and the address it guessed from the machine.
+			return errors.New("land: git can author no commit in this checkout, holding no name or no email for it: give both, " +
+				"git config user.name <name> and git config user.email <email>")
+		}
 	}
 	return nil
 }

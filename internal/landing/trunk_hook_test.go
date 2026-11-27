@@ -123,8 +123,19 @@ func TestALandingRefusesATrunkWithoutItsHook(t *testing.T) {
 	if output, err := run(nil, "config", "--unset", "core.hooksPath"); err != nil {
 		t.Fatalf("%v: %s", err, output)
 	}
-	if err := check(); err == nil || !strings.Contains(err.Error(), "git config core.hooksPath "+trunkHookDirectory) {
+	// The refusal names the checkout's setup, and no git command, which the guard lets no session type.
+	if err := check(); err == nil || !strings.Contains(err.Error(), "go run ./cmd/loop -init") || strings.Contains(err.Error(), "git config") {
 		t.Fatalf("with the hook off: %v", err)
+	}
+	// The setup switches the hook on, once.
+	if carried, switched, err := HookTrunk(context.Background(), repo); err != nil || !carried || !switched {
+		t.Fatalf("switching the hook on: carried %v, switched %v, %v", carried, switched, err)
+	}
+	if err := check(); err != nil {
+		t.Fatalf("with the hook switched on by the setup: %v", err)
+	}
+	if carried, switched, err := HookTrunk(context.Background(), repo); err != nil || !carried || switched {
+		t.Fatalf("switching on a hook that is on: carried %v, switched %v, %v", carried, switched, err)
 	}
 	testcheck.NoError(t, os.RemoveAll(filepath.Join(repo, filepath.FromSlash(trunkHookDirectory))))
 	if err := check(); err != nil {

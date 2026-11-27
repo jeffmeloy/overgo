@@ -7,50 +7,6 @@
       "title": "The clone's commits fail early on what a setup lacks, put the card off, and are not held to one campaign's words",
       "steps": [
         {
-          "id": "setup-command",
-          "title": "loop -init sets a clone up whole: it switches the commit hook on, and it refuses where it can name no data folder whose store opens",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestInitSetsACloneUpWhole$'",
-          "files": [
-            "cmd/loop/init_config.go",
-            "cmd/loop/init_config_test.go",
-            "internal/landing/landing.go",
-            "cmd/loop/main.go",
-            "cmd/loop/driver_start_test.go",
-            "internal/landing/trunk_hook_test.go"
-          ],
-          "rationale": "The owner, 2026-11-25: this clone is experimental, so a rule or process that is pointless or wasteful is refactored here; a failure is analysed for its cause and for what would have prevented it, and that is put in the plan; slow tests are not repeated and a commit is not done over whole; and what a session does again and again by judgement is given to a program. Two things stopped the fresh clone that a setup command would have done. The commit tool refused it with the trunk's hook is off: run git config core.hooksPath scripts/githooks (hooked, internal/landing/landing.go), a command the guard forbids every session to run (marksTrunkMove, internal/guard/guard.go), so the owner typed it by hand. And the clone had no data folder, so 33 tests that read the store failed in the ninth stage: loop -init writes a data folder into loop.json only when the session's environment names one, and says nothing when it names none (writeDefaultConfig, cmd/loop/init_config.go). The work: -init switches the hook on to the repository's own folder, by the repository's writer and never by a command a session types, and refuses when no data folder resolves to a store that opens, saying what to set; the commit tool's refusal names -init in place of the git command.\n\nNote: A fourth attempt passed every stage and failed as git made the commit: the clone held no name and no email for git, which a clone does not copy from the repository it came from (2026-11-25). loop -init is where that is found: it refuses where git can author no commit, saying the two settings to give, and the commit command's first check asks the same before its first stage.\n\nNote: files set to cmd/loop/init_config.go, cmd/loop/init_config_test.go, internal/landing/landing.go, cmd/loop/main.go, cmd/loop/driver_start_test.go, internal/landing/trunk_hook_test.go: Three more files are the step's. cmd/loop/main.go holds the words -h prints for -init, which now say what it does in a clone. cmd/loop/driver_start_test.go held a second -init to a refusal; the setup is now run again whenever a commit says the checkout lacks something, so a second run leaves the configuration as it stands and the test reads the file's bytes unchanged. internal/landing/trunk_hook_test.go held the commit tool's refusal to naming git's command, which the guard lets no session type; it now holds it to naming -init, and holds the switch itself.",
-          "depends_on": [
-            "clone-process/defer-card"
-          ]
-        },
-        {
-          "id": "data-first",
-          "title": "A commit refuses in its first second where the store its tests read does not open",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestACommitRefusesAtOnceWhereTheStoreDoesNotOpen$'",
-          "files": [
-            "cmd/loop/land.go",
-            "cmd/loop/land_ready_test.go"
-          ],
-          "rationale": "The owner, 2026-11-25: this clone is experimental, so a rule or process that is pointless or wasteful is refactored here; a failure is analysed for its cause and for what would have prevented it, and that is put in the plan; slow tests are not repeated and a commit is not done over whole; and what a session does again and again by judgement is given to a program. The first commit ran for about 20 minutes, 7 of them waiting for the machine's test turn, before its test stage said that the store did not open; everything it had checked was then done over. A commit that cannot pass for want of its data is known before its first stage. The work: before the gate starts, the commit command resolves the data folders its tools will run with (landingEnvironment) and refuses where the store does not open, naming loop -init; a fixture repository, which holds no store package, is not asked.",
-          "depends_on": [
-            "clone-process/setup-command"
-          ]
-        },
-        {
-          "id": "preflight-as-commit",
-          "title": "A preflight runs in the commit's own environment, so what it passes the commit does not then fail",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestAPreflightRunsInTheCommitsEnvironment$'",
-          "files": [
-            "cmd/loop/land.go",
-            "cmd/loop/main.go",
-            "cmd/loop/preflight_test.go",
-            "internal/guard/guard.go",
-            "internal/guard/trunk_and_gate_test.go",
-            "cmd/gate/main.go"
-          ],
-          "rationale": "The clone's second commit attempt failed in its seventh stage on a test of its own change: the test read the card setting as unset, and a commit's tools run with what the checkout's configuration sets, where it stood at 1. The preflight had passed the same test a few minutes before, because go run ./cmd/gate -preflight runs in the session's environment and not in the commit's (landingEnvironment, cmd/loop/land.go). So the cheap check that exists to save a commit attempt checked something the commit does not run. The work: the commit command takes -preflight and runs the gate's preflight under the commit's environment, the same tools with the same settings, committing nothing; the guard's words and the gate's own name it as the way to preflight. Check: a preflight through the commit command passes the configuration's settings to the gate, a setting the session lacks among them.\n\nNote: files set to cmd/loop/land.go, cmd/loop/main.go, cmd/loop/preflight_test.go, internal/guard/guard.go, internal/guard/trunk_and_gate_test.go, cmd/gate/main.go: Three more files are the step's. internal/guard/guard.go and cmd/gate/main.go are the two places that name the way to preflight: the guard's refusal of a direct gate run named the gate's own -preflight, and the gate's words for -preflight now name the commit command's. The guard's rule itself is narrowed with its test, internal/guard/trunk_and_gate_test.go: it refused go vet ./cmd/gate as a landing (2026-11-27), any command that named the gate's package, where the gate lands only what -plan names."
-        },
-        {
           "id": "preflight-tests",
           "title": "The dry run runs the tests of the packages a change touches, so an older test the change broke fails there and not at the commit's ninth check",
           "verify": "go test ./internal/landing -count=1 -run '^TestTheDryRunRunsTheTouchedPackagesTests$'",
@@ -59,26 +15,6 @@
             "cmd/gate"
           ],
           "rationale": "The dry run (go run ./cmd/gate -preflight) ends at the eighth check, so a test that is no step's check is first run at the commit's ninth. On 2026-11-25 a commit attempt of seventeen steps passed eight checks and failed the ninth, about nine minutes in, on two older tests of internal/server the change had broken: one read the generation page's scripts by name and the form builder had moved to forms.js, and one held a stream's queue to one event a turn where the request log's notice had taken three more places. The whole suite of internal/server runs in nine seconds, and no step of the dry run had run it. The work: the dry run ends by running the tests of each package the change's files are in, under the machine-wide test turn as the commit's test stage takes it, where the package is one the invariants stage does not already run. A package whose suite the commit's own record shows took longer than the dry run's other stages together is named and left to the commit. Check: a dry run of a change that breaks a test no step names fails, naming the test."
-        },
-        {
-          "id": "hub-test-order",
-          "title": "The event hub's fan-out test holds whatever order the hub's two publishers leave, where it failed one run in a hundred",
-          "verify": "go test ./internal/server -count=1 -run '^TestEventHubFansOutOnce$'",
-          "files": [
-            "internal/server/event_hub_test.go",
-            "internal/server/event_hub.go"
-          ],
-          "rationale": "TestEventHubFansOutOnce fails about one run in a hundred, at the commit this plan began from as now: 43 of 4000 runs at 21fbd5e1e and 47 of 4000 with the page work, measured 2026-11-25 with go test ./internal/server -count=4000. It is a fault of the test's, in two places. 41 of the 43 say a stream was never told that a settled run wrote records: the hub's pump publishes its sessions snapshot between the two publications of one observed transition (the transition, then that records changed), and the test stops counting records at the first sessions snapshot after the last transition. 2 of the 43 say an overflowed stream holds a resync and one more: the pump publishes a snapshot still pending from the run after the stream overflowed. Each commit runs this test once, so about one commit attempt in a hundred fails its ninth check on it, in this clone and in the checkout it was cloned from. The work: the test holds what the hub promises whatever order its two publishers leave, a stream told of the records by the time it has the last transition's sessions snapshot or the one after, and an overflowed stream holding one resync once the pump is still. Check: the test passes 4000 runs in a row.\n\nNote: The second fault's cause, found as it was cured (2026-11-27): the sessions snapshot the pump still owed the run took a place in the slow stream's queue before the queue filled, so the queue overflowed one publication early and the last publication stood behind the resync. It was news and no backlog. The overflow is now read on a hub of its own that nothing else publishes to, and the first part reads the records notice and the sessions snapshot after the last transition in whichever order they come. 12000 runs passed.\n\nNote: The check was filed as 4000 runs of the test (-count=4000) and could never have passed a commit: the commit's verify stage takes one run of a test as its evidence and calls a test that ran more than once in a package ineligible (internal/testevidence, \"has incomplete package evidence\"), which the first preflight through the commit command said after six minutes (2026-11-27). The check is now one run. The 12000 runs that show the fault gone are in the note above, and the test no longer leans on an order, so one run holds it. The plan's own tool took the check without a word when it was filed: a check no commit can pass is to be refused as it is filed (clone-process/check-repeats)."
-        },
-        {
-          "id": "check-repeats",
-          "title": "A check that runs a test more than once is refused as it is filed, since a commit takes one run of a test as its evidence",
-          "verify": "go test ./cmd/plan -count=1 -run '^TestACheckThatRepeatsATestIsRefusedWhenFiled$'",
-          "files": [
-            "cmd/plan/main.go",
-            "cmd/plan/check_form_test.go"
-          ],
-          "rationale": "clone-process/hub-test-order was filed with a check that ran its test 4000 times (-count=4000), to show a fault of one run in a hundred gone. No commit could have passed it: the verify stage takes one run of a test as its evidence and calls a test that ran more than once in a package ineligible (internal/testevidence, \"has incomplete package evidence\"). The plan's tool took the check without a word, and the first preflight said so six minutes in (2026-11-27); a commit would have said so after the same six. The tool already refuses, as a check is filed, one that cannot run as written and the check false, which no work can pass (verifyRefusal, cmd/plan/main.go); a check that repeats a test is the same kind. The work: a go test check whose count is above one is refused when filed, saying to run it once and to say the runs that show a rare fault gone in the step's reasoning, or to have the test repeat its own case. Check: the tool refuses such a check and files one that runs once."
         }
       ]
     },
@@ -113,89 +49,6 @@
       ]
     },
     {
-      "id": "page-layout",
-      "title": "Layout follows rules the audit holds at zero: a readable width, one rhythm, a heading outline",
-      "steps": [
-        {
-          "id": "width",
-          "title": "Words and controls keep a readable width on any screen, and tables and pictures may use all of it",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserContentKeepsItsMeasure$' -leg measure",
-          "files": [
-            "internal/server/webui",
-            "internal/webuilane",
-            "internal/server"
-          ],
-          "rationale": "The content column has no bound (internal/server/webui/style.css:187) and a text control fills its row (internal/server/webui/style.css:267). Only a number field (internal/server/webui/style.css:282) and a reply's text (internal/server/webui/style.css:396, the measure of 72 characters) are bounded. At 1280 wide the Library's search field is 1,000 wide for a few words, and a wider window only stretches it. Runtime's figures stand a label and its value at opposite ends of a third of the screen, so the eye has to cross a gap to pair them. The work, set once on the field, section and stat parts: a form and a block of words take the measure, a figure's row a bounded width; a table and a picture keep the full width. The layout audit (internal/webuilane/screens.go:88) gains a kind, a text control or a figure's row wider than the measure, held at zero at every viewport, the wide one of page-baseline/states among them. The bound is the stylesheet's own token, never a pixel count in the test.",
-          "depends_on": [
-            "page-forms/every-tab",
-            "page-baseline/states"
-          ]
-        },
-        {
-          "id": "rhythm",
-          "title": "The rows of a form and the sections of a tab are spaced by one rhythm from the spacing scale",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserRowsKeepOneRhythm$' -leg rhythm",
-          "files": [
-            "internal/server/webui",
-            "internal/webuilane",
-            "internal/server"
-          ],
-          "rationale": "TestStylesheetReadsItsScales holds every gap to a token of the spacing scale (internal/webuilane/design_test.go:132), and nothing holds which token goes where. On the capture of Generate of 2026-11-24, at 7c6bef92f, the rows under Advanced options touch each other while the rows above them stand apart, and Activity's first button sits against the figures under it. The Generate tab has changed since, so each is read again on page-baseline/states's captures before it is cured. The work: the field and section parts set the gaps, and no tab's own rule sets a margin between fields. The audit gains a kind: fields of one form at unequal gaps, or touching.",
-          "depends_on": [
-            "page-layout/width"
-          ]
-        },
-        {
-          "id": "heads",
-          "title": "Every tab has a heading outline, a title and its sections as heading elements, with a section's actions on its heading's line",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserTabsHaveAHeadingOutline$' -leg outline",
-          "files": [
-            "internal/server/webui",
-            "internal/webuilane",
-            "internal/server"
-          ],
-          "rationale": "66 section headings are a div of class section-title, in 21 files, and 4 are heading elements, so a screen reader finds no outline to move by, and the audit's flat-heading rule (internal/webuilane/screens.go:69) can only compare sizes. On the captures the Library's Refresh catalog sits above its heading's line (internal/server/webui/mod/discovery.js:156), and the Agent tab draws its three \"Advanced\" sections as large as its main ones. The work: the section part draws the tab's title as one level, a section as the next and a disclosure as a lesser head, with the summary and the actions on the heading's baseline. The audit gains kinds: a tab without one title, a level skipped, an action off its heading's line. The census's count of headings that are not heading elements falls to zero.",
-          "depends_on": [
-            "page-layout/rhythm"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "page-style",
-      "title": "The page has one stated look, an instrument panel that is quiet, dense and exact, carried by its parts",
-      "steps": [
-        {
-          "id": "surfaces",
-          "title": "Each job on a tab stands on its own surface, so a tab of several forms reads as several things",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserSectionsStandOnSurfaces$' -leg surfaces",
-          "files": [
-            "internal/server/webui",
-            "internal/webuilane",
-            "internal/server"
-          ],
-          "rationale": "The direction, stated once so each choice follows from it: an instrument panel, quiet, dense and exact. Numbers are what the page is for; the accent is rare; nothing is decorated. The page's own rules already refuse gradients, text glyphs standing as icons and text dimmed by opacity (internal/webuilane/screens.go:67, internal/webuilane/screens.go:71, internal/webuilane/screens.go:73). Today surfaces are flat by rule (internal/server/webui/style.css:15) and a tab is one unbroken column: the Library stacks a table and three forms with only space between them, so four jobs read as one long form. The surface tokens exist (internal/server/webui/style.css:5) and every text token's contrast on each is measured (internal/webuilane/design.go:26). The work: the section part stands on a surface with a hairline, a disclosure on a lighter one, and the picker and the dialogs use the same part. No new colour and no font file: the page stays one binary's own files (internal/server/webui_static.go:19). The check: each section's painted background is a surface token other than the page's, in both schemes, and the contrast floor still holds.",
-          "depends_on": [
-            "page-layout/heads"
-          ]
-        },
-        {
-          "id": "accent",
-          "title": "The accent marks the one primary action and what is live, and nothing else",
-          "verify": "go test ./internal/webuilane -count=1 -run '^TestTheAccentMarksOnlyThePrimaryActionAndLiveState$'",
-          "files": [
-            "internal/server/webui",
-            "internal/webuilane",
-            "docs/workbench_design.json"
-          ],
-          "rationale": "style.css reads the accent 31 times, 10 of them as a background, on links, borders, focus rings, chosen chips, the primary button and running marks alike, so the one colour that should say \"this is the action\" or \"this is running\" says many things. Figures already line up where a part draws them (internal/server/webui/style.css:203, internal/server/webui/style.css:213). The work: the accent fills the primary action and marks live state (a running operation, the chosen tab, focus); a link and a chosen chip take the ink and a rule. The check reads the stylesheet, as the design tests do: the accent is a fill only in the rules of the action part and the live marks, named in the design record (internal/webuilane/design.go:19), which is derived again.",
-          "depends_on": [
-            "page-style/surfaces"
-          ]
-        }
-      ]
-    },
-    {
       "id": "page-speed",
       "title": "A page open transfers only what changed, and the page asks on a timer only what no event can tell it",
       "steps": [
@@ -223,70 +76,75 @@
       ]
     },
     {
-      "id": "page-structure",
-      "title": "No file of the client holds several jobs: the shell, the rail, the picker, the composer and the thread are separate",
+      "id": "page-layout",
+      "title": "Layout follows rules the audit holds at zero: a readable width, one rhythm, a heading outline",
       "steps": [
         {
-          "id": "shell",
-          "title": "boot.js is the client and the loader, and the conversation rail, the model picker and the status line are files of their own",
-          "verify": "go test ./internal/webuilane -count=1 -run '^TestTheShellIsSplitByWhatItDoes$'",
+          "id": "sections",
+          "title": "A tab is a title and its sections: heading elements, each section on a surface, rows at one rhythm, words and controls at a readable width, set once by the section, field and stat parts",
+          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserTabsAreBuiltOfSections$' -leg sections",
           "files": [
             "internal/server/webui",
             "internal/webuilane",
             "internal/server"
           ],
-          "rationale": "With the parts gone boot.js still holds the conversation rail (internal/server/webui/boot.js:778, internal/server/webui/boot.js:828), the model picker, one function of 157 lines (internal/server/webui/boot.js:1127), the status line and the memory bar (internal/server/webui/boot.js:1044, internal/server/webui/boot.js:1067) and the offline card (internal/server/webui/boot.js:1347), beside the client and the loader. A change to the picker is read in a file of 1,470 lines. The work: moves, not rewrites; each file adds itself to window.overgo as the libraries do, and the loader lists them. The check reads the sources: boot.js defines none of them. The browser tests, which drive the rail, the picker and the status line, hold that nothing changed.",
-          "depends_on": [
-            "page-parts/parts"
-          ]
-        },
+          "rationale": "Four steps are one piece of work and are worked as one (consolidated 2026-11-27 from page-layout/width, page-layout/rhythm, page-layout/heads and page-style/surfaces): each is set once on the section, field and stat parts and in the stylesheet, and each is held by a kind of finding of the one layout audit, read on one walk of the tabs where four tests would have walked them four times.\n\nHeadings. 66 section headings are a div of class section-title, in 21 files, and 4 are heading elements, so a screen reader finds no outline to move by, and the audit's flat-heading rule (internal/webuilane/screens.go) can only compare sizes. On the captures the Library's Refresh catalog sits above its heading's line (internal/server/webui/mod/discovery.js), and the Agent tab draws its three \"Advanced\" sections as large as its main ones. The section part draws the tab's title as one level, a section as the next and a disclosure as a lesser head, with the summary and the actions on the heading's baseline. The census's count of headings that are not heading elements falls to zero.\n\nSurfaces. The direction, stated once so each choice follows from it: an instrument panel, quiet, dense and exact. Numbers are what the page is for; the accent is rare; nothing is decorated. The page's own rules already refuse gradients, text glyphs standing as icons and text dimmed by opacity. Surfaces are flat by rule and a tab is one unbroken column: the Library stacks a table and three forms with only space between them, so four jobs read as one long form. The surface tokens exist (internal/server/webui/style.css) and every text token's contrast on each is measured (internal/webuilane/design.go). The section part stands on a surface with a hairline, a disclosure on a lighter one, and the picker and the dialogs use the same part. No new colour and no font file.\n\nRhythm. TestStylesheetReadsItsScales holds every gap to a token of the spacing scale, and nothing holds which token goes where. On the capture of Generate of 2026-11-24 the rows under Advanced options touch each other while the rows above them stand apart, and Activity's first button sits against the figures under it; each is read again on the captures of page-baseline/states before it is cured. The field and section parts set the gaps, and no tab's own rule sets a margin between fields.\n\nWidth. The content column has no bound and a text control fills its row; only a number field and a reply's text (the measure of 72 characters) are bounded. At 1280 wide the Library's search field is 1,000 wide for a few words, and a wider window only stretches it. Runtime's figures stand a label and its value at opposite ends of a third of the screen. A form and a block of words take the measure, a figure's row a bounded width; a table and a picture keep the full width. The bound is the stylesheet's own token, never a pixel count in a test.\n\nThe check: the layout audit gains its kinds, a tab without one title, a heading level skipped, an action off its heading's line, a section on no surface of its own, fields of one form at unequal gaps or touching, and a text control or a figure's row wider than the measure. One browser test plants a fault of each kind in the page and reads the audit name it, so no kind is held against nothing, then reads none of any kind on every tab and state at every viewport, the wide one among them, in both schemes, with the contrast floor still holding."
+        }
+      ]
+    },
+    {
+      "id": "page-style",
+      "title": "The page has one stated look, an instrument panel that is quiet, dense and exact, carried by its parts",
+      "steps": [
         {
-          "id": "composer",
-          "title": "The composer and the thread are split by job: attachments, capture, sending and tool cards",
-          "verify": "go test ./internal/webuilane -count=1 -run '^TestTheComposerIsSplitByJob$'",
+          "id": "accent",
+          "title": "The accent marks the one primary action and what is live, and nothing else",
+          "verify": "go test ./internal/webuilane -count=1 -run '^TestTheAccentMarksOnlyThePrimaryActionAndLiveState$'",
           "files": [
             "internal/server/webui",
             "internal/webuilane",
-            "internal/server"
+            "docs/workbench_design.json"
           ],
-          "rationale": "composer is one function of 410 lines and 30 KB (internal/server/webui/composer.js:490) and thread one of 273 (internal/server/webui/composer.js:204); the tool card (internal/server/webui/composer.js:292), the attachments (internal/server/webui/composer.js:680) and a file's preparation (internal/server/webui/composer.js:778) are functions inside them. A change to attachments is reviewed inside the function that also sends a turn and records audio. The work: the split follows the inner functions that already exist, each taking what it reads as arguments in place of the enclosing function's variables. The census's ceiling for the largest function falls from 410 to what the split leaves, and holds there.",
+          "rationale": "style.css reads the accent 31 times, 10 of them as a background, on links, borders, focus rings, chosen chips, the primary button and running marks alike, so the one colour that should say \"this is the action\" or \"this is running\" says many things. Figures already line up where a part draws them (internal/server/webui/style.css:203, internal/server/webui/style.css:213). The work: the accent fills the primary action and marks live state (a running operation, the chosen tab, focus); a link and a chosen chip take the ink and a rule. The check reads the stylesheet, as the design tests do: the accent is a fill only in the rules of the action part and the live marks, named in the design record (internal/webuilane/design.go:19), which is derived again.",
           "depends_on": [
-            "page-forms/every-tab"
+            "page-style/surfaces"
           ]
         }
       ]
     },
     {
-      "id": "page-voice",
-      "title": "Speaking and listening are one press in the conversation, through the speech models overgo serves",
+      "id": "page-structure",
+      "title": "No file of the client holds several jobs: the shell, the rail, the picker, the composer and the thread are separate",
       "steps": [
         {
-          "id": "live",
-          "title": "With a streaming speech model the words appear in the draft while the person is speaking",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserDictationShowsWordsAsSpoken$' -leg live-dictation",
+          "id": "files",
+          "title": "No file of the client holds several jobs: the rail, the picker, the status line and the offline card leave boot.js, and the composer's attachments, capture, sending and tool cards leave its one function",
+          "verify": "go test ./internal/webuilane -count=1 -run '^TestTheClientsFilesHoldOneJobEach$'",
           "files": [
             "internal/server/webui",
             "internal/webuilane",
             "internal/server"
           ],
-          "rationale": "The server already holds a streaming transcription session that takes sound in chunks and answers with transcript chunks (internal/server/streaming_transcriptions.go:21, internal/server/streaming_transcriptions.go:38); nemotron-3.5-asr-streaming is a streaming model; the page already captures in chunks. The file route refuses a stream (internal/server/native_audio_transcriptions.go:171), so dictate, the step before, waits for the whole recording. How a page reaches the streaming session is not read: this step reads it first, and adds the route if none is public. The work: with a streaming model chosen, each chunk is sent as it is recorded and the draft shows the words as they come, the newest marked as not yet settled.",
-          "depends_on": [
-            "page-voice/dictate"
-          ]
-        },
+          "rationale": "Two steps are one kind of work, moves and no rewrites, held by one reading of the sources, and are worked as one (consolidated 2026-11-27 from page-structure/shell and page-structure/composer). They come after the steps that change what these files say, so nothing is moved and then edited where it landed.\n\nThe shell. With the parts gone boot.js still holds the conversation rail, the model picker, one function of 157 lines, the status line and the memory bar, and the offline card, beside the client and the loader. A change to the picker is read in a file of 1,470 lines. Each moves to a file of its own that adds itself to window.overgo as the libraries do, and the loader lists them; boot.js defines none of them.\n\nThe composer. composer is one function of about 400 lines and thread one of 273 (internal/server/webui/composer.js); the tool card, the attachments and a file's preparation are functions inside them. A change to attachments is reviewed inside the function that also sends a turn and records audio. The split follows the inner functions that already exist, each taking what it reads as arguments in place of the enclosing function's variables. The census's ceiling for the largest function falls to what the split leaves, and holds there.\n\nThe check reads the sources: each job named here is defined in a file of its own and in no other, and no function of the client is longer than the ceiling the split leaves. The browser tests, which drive the rail, the picker, the status line, the composer and the thread, hold that nothing changed."
+        }
+      ]
+    },
+    {
+      "id": "page-pictures",
+      "title": "A picture can be described where it stands",
+      "steps": [
         {
-          "id": "converse",
-          "title": "With both on, a spoken message is sent when the speaker stops and the reply is read aloud",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserAVoiceConversationTakesTurns$' -leg voice-turns",
+          "id": "describe",
+          "title": "In Generate, a picture slot offers Describe, which writes a prompt from the picture with a vision model",
+          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserAPictureIsDescribedIntoAPrompt$' -leg describe",
           "files": [
             "internal/server/webui",
             "internal/webuilane",
             "internal/server"
           ],
-          "rationale": "Hands-free use is the two steps before joined: speak, the words are sent, the reply is spoken, the microphone opens again. When a speaker has stopped is told by the activity-detection task the store already declares (internal/recipe/schema.go:47), not by a silence timer. Whether an activity model is registered on this machine is not read; without one the person ends a turn with the button. A press or a typed key stops the reading and the loop.",
+          "rationale": "A picture slot holds a chosen picture (internal/server/webui/workflow.js:441) and the prompt beside it is typed from nothing. Answering a question about a picture is a task the store serves (internal/mediacapability/capabilities.go:182), and the page already asks the served model to enhance a prompt. The work: Describe on a picture slot fills the prompt with the vision model's description, as a draft the person edits; shown when a model that reads pictures is available. It serves MOSS's sections that start from a picture and the Wan campaign's start and end pictures.",
           "depends_on": [
-            "page-voice/live",
-            "page-voice/read-aloud"
+            "page-forms/every-tab"
           ]
         }
       ]
@@ -326,21 +184,36 @@
       ]
     },
     {
-      "id": "page-pictures",
-      "title": "A picture can be described where it stands",
+      "id": "page-voice",
+      "title": "Speaking and listening are one press in the conversation, through the speech models overgo serves",
       "steps": [
         {
-          "id": "describe",
-          "title": "In Generate, a picture slot offers Describe, which writes a prompt from the picture with a vision model",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserAPictureIsDescribedIntoAPrompt$' -leg describe",
+          "id": "live",
+          "title": "With a streaming speech model the words appear in the draft while the person is speaking",
+          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserDictationShowsWordsAsSpoken$' -leg live-dictation",
           "files": [
             "internal/server/webui",
             "internal/webuilane",
             "internal/server"
           ],
-          "rationale": "A picture slot holds a chosen picture (internal/server/webui/workflow.js:441) and the prompt beside it is typed from nothing. Answering a question about a picture is a task the store serves (internal/mediacapability/capabilities.go:182), and the page already asks the served model to enhance a prompt. The work: Describe on a picture slot fills the prompt with the vision model's description, as a draft the person edits; shown when a model that reads pictures is available. It serves MOSS's sections that start from a picture and the Wan campaign's start and end pictures.",
+          "rationale": "The server already holds a streaming transcription session that takes sound in chunks and answers with transcript chunks (internal/server/streaming_transcriptions.go:21, internal/server/streaming_transcriptions.go:38); nemotron-3.5-asr-streaming is a streaming model; the page already captures in chunks. The file route refuses a stream (internal/server/native_audio_transcriptions.go:171), so dictate, the step before, waits for the whole recording. How a page reaches the streaming session is not read: this step reads it first, and adds the route if none is public. The work: with a streaming model chosen, each chunk is sent as it is recorded and the draft shows the words as they come, the newest marked as not yet settled.",
           "depends_on": [
-            "page-forms/every-tab"
+            "page-voice/dictate"
+          ]
+        },
+        {
+          "id": "converse",
+          "title": "With both on, a spoken message is sent when the speaker stops and the reply is read aloud",
+          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserAVoiceConversationTakesTurns$' -leg voice-turns",
+          "files": [
+            "internal/server/webui",
+            "internal/webuilane",
+            "internal/server"
+          ],
+          "rationale": "Hands-free use is the two steps before joined: speak, the words are sent, the reply is spoken, the microphone opens again. When a speaker has stopped is told by the activity-detection task the store already declares (internal/recipe/schema.go:47), not by a silence timer. Whether an activity model is registered on this machine is not read; without one the person ends a turn with the button. A press or a typed key stops the reading and the loop.",
+          "depends_on": [
+            "page-voice/live",
+            "page-voice/read-aloud"
           ]
         }
       ]

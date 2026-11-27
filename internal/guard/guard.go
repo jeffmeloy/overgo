@@ -377,7 +377,8 @@ func ruleVerdict(command string) string {
 	}
 	if any(landsDirectly) {
 		return "go run ./cmd/gate lands without the loop's confirmation from git and its refusal's class: land with " +
-			"'go run ./cmd/loop -land <item>/<step> -message-file -', and preflight with the gate's -preflight"
+			"'go run ./cmd/loop -land <item>/<step> -message-file -', and preflight with 'go run ./cmd/loop -preflight " +
+			"<item>/<step>', which runs the gate as the commit does"
 	}
 	if any(marksTrunkMove) {
 		return "the trunk moves only by a landing: OVERGO_TRUNK_MOVE is the landing's own mark, and git's core.hooksPath is " +
@@ -566,8 +567,10 @@ func harmlessSink(target string) bool {
 }
 
 // landsDirectly says a command runs the gate to land rather than to preflight: the loop's landing runs the gate itself.
+// The gate lands only what -plan names, so a command that names its package and no plan, a vet or a test of it, lands
+// nothing: go vet ./cmd/gate was refused as a landing (2026-11-27).
 func landsDirectly(run shellCommand) bool {
-	return run.names("./cmd/gate") && !run.holds("-preflight", "--preflight")
+	return run.names("./cmd/gate") && run.holds("-plan", "--plan") && !run.holds("-preflight", "--preflight")
 }
 
 // marksTrunkMove says a command sets the landing's own mark for moving the trunk, or points git at hooks of its choosing.

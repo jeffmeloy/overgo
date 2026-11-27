@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
@@ -100,6 +101,8 @@ type execRowWorld struct {
 	read       bool
 	// reported is the commit the gate said the row landed as.
 	reported string
+	// preflight has the gate run its cheap stages over the same tree and commit nothing (preflightCommand).
+	preflight bool
 }
 
 // landedAs opens the commit in the gate's line that says a row landed.
@@ -214,6 +217,9 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, error) {
 		if messageFile != "" {
 			arguments = append(arguments, "-message-file", messageFile)
 		}
+		if w.preflight {
+			arguments = append(arguments, "-preflight")
+		}
 		// The gate's progress is said as it comes, a wait for the card's turn among it, whom it waits for and since
 		// when: a landing's output had said nothing for the 6.8 hours its lanes waited (card-handover/lane-turn).
 		refusal, _ = w.tool(io.MultiWriter(os.Stderr, &said), os.Stderr, arguments...)
@@ -268,6 +274,9 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 	if strings.Count(reference, "/") != strings.Count(reference, ",")+1 {
 		return fmt.Errorf("usage: loop -land <item>/<step>[,<item>/<step>...] [-message-file <file, or - for standard input>]")
 	}
+	if err := commitReady(loopWorktree); err != nil {
+		return err
+	}
 	var message []byte
 	if messageFile == standardInput {
 		var err error
@@ -299,6 +308,46 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 	}
 	if err == nil && outcome.Outcome != outcomeReady {
 		err = fmt.Errorf("%s %s at %s", reference, outcome.Outcome, outcome.Phase)
+	}
+	return err
+}
+
+// commitReady refuses, before the checker is built, a commit from a checkout whose data is not there
+// (clone-process/data-first): the store its tests read opens under the data folder its tools will run with, the
+// session's, else the configuration's, else the checkout's own (openingDataRoot, as -init asks it). The clone's first
+// commit attempt ran about twenty minutes, seven of them waiting for the machine's test turn, before its test stage
+// said the store did not open (2026-11-25). A repository that holds no store package, a fixture, reads no store and
+// is not asked.
+func commitReady(root string) error {
+	if !readsStore(root) {
+		return nil
+	}
+	configured, err := configuredEnvironment()
+	if err != nil {
+		return err
+	}
+	if _, err := openingDataRoot(root, configured[dataroot.Env]); err != nil {
+		return fmt.Errorf("loop: this checkout's commits cannot pass, their tests reading a store: %w; go run ./cmd/loop -init checks it and keeps the folder", err)
+	}
+	return nil
+}
+
+// preflightCommand runs a commit's cheap checks for reference as the commit itself would begin, and commits nothing
+// (clone-process/preflight-as-commit): the gate built from the trunk's commit, as a commit's checker is, run under the
+// environment a commit's tools run in (landingEnvironment). The gate's own -preflight, started from a session, runs
+// the session's build under the session's environment: the clone's second commit attempt failed in its seventh stage
+// on a test the gate's preflight had passed minutes before, the card setting standing at 1 for the commit and unset
+// for the session (2026-11-25).
+func preflightCommand(reference string) error {
+	if strings.Count(reference, "/") != strings.Count(reference, ",")+1 {
+		return fmt.Errorf("usage: loop -preflight <item>/<step>[,<item>/<step>...]")
+	}
+	if err := commitReady(loopWorktree); err != nil {
+		return err
+	}
+	refusal, err := (&execRowWorld{preflight: true}).Gate(reference, "")
+	if err == nil && refusal != "" {
+		err = fmt.Errorf("%s fails its preflight: %s", reference, refusal)
 	}
 	return err
 }

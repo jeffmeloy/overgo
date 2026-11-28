@@ -5,7 +5,8 @@ package webuilane
 // once the page is idle, in every run, where it had waited for ever (idle-wait: four hangs on 2026-11-24). No clock
 // says the page is idle: its own work does.
 //
-// The page is busy while it awaits a fetch to its body's end (a streamed answer included), a one-shot timer, a file
+// The page is busy while it awaits a fetch to its body's end (a streamed answer included) and to the answer of each
+// read of the whole body it asked for, a one-shot timer, a file
 // read, a blob's bytes, a recording until it stops, an audio context's resumption, a picture or a clip loading, a
 // frame it asked for until the frame runs, a sound it plays until the sound ends, a worklet it made until the worklet
 // is disconnected, or a run it follows (overgo.awaiting). The activity stream, open for the page's life, is no work. The work an interval
@@ -19,9 +20,9 @@ const idleScript = `(() => {
     setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
     setInterval: window.setInterval.bind(window), clearInterval: window.clearInterval.bind(window), fetch: window.fetch.bind(window),
   };
-  // begin counts one piece of work until the function it returns runs: polling work apart from the rest.
-  idle.begin = () => {
-    const polled = idle.polling > 0;
+  // begin counts one piece of work until the function it returns runs: polling work apart from the rest. Work that
+  // carries on an earlier piece is counted as that piece was (polled).
+  idle.begin = (polled = idle.polling > 0) => {
     if (polled) idle.polls++; else idle.work++;
     let ended = false;
     return () => { if (ended) return; ended = true; if (polled) idle.polls--; else idle.work--; };
@@ -47,19 +48,39 @@ const idleScript = `(() => {
   window.fetch = function (input, init) {
     const path = typeof input === "string" ? input : (input && input.url) || "";
     if (path.includes("/runtime/activity/stream")) return native.fetch(input, init);
-    const end = idle.begin();
+    // The request counts while its body is read to the end and while a read of the whole body is awaited: hold counts
+    // it again, as it was first counted, when such a read starts after the rest has ended.
+    const polled = idle.polling > 0;
+    let end = idle.begin(polled), open = 1;
+    const hold = () => { if (open++ === 0) end = idle.begin(polled); };
+    const release = () => { if (--open === 0) end(); };
     return native.fetch(input, init).then((response) => {
       // A status that carries no body (204, 304) is passed on as it came, its work done.
-      if (!response.body || [101, 103, 204, 205, 304].includes(response.status)) { end(); return response; }
+      if (!response.body || [101, 103, 204, 205, 304].includes(response.status)) { release(); return response; }
       // A copy of the body is read to its end, so a streamed answer counts until it ends.
       const [kept, counted] = response.body.tee();
       const reader = counted.getReader();
-      const drain = () => reader.read().then(({ done }) => (done ? end() : drain()), end);
+      const drain = () => reader.read().then(({ done }) => (done ? release() : drain()), release);
       drain();
       const answer = new Response(kept, { status: response.status, statusText: response.statusText, headers: response.headers });
       Object.defineProperty(answer, "url", { value: response.url });
+      // A read of the whole body answers in a task after the body's end, and a wait that read the page between the two
+      // called it idle before the page had the answer (2026-11-28, the Monitor's second read). The request counts until
+      // each such read has answered; release is the first to hear the answer, so what the page does with it, in the
+      // same turn, is counted before a wait reads the page again.
+      for (const name of ["arrayBuffer", "blob", "bytes", "formData", "json", "text"]) {
+        const read = answer[name];
+        if (typeof read !== "function") continue;
+        answer[name] = function (...args) {
+          hold();
+          let result;
+          try { result = read.apply(answer, args); } catch (err) { release(); throw err; }
+          Promise.resolve(result).then(release, release);
+          return result;
+        };
+      }
       return answer;
-    }, (err) => { end(); throw err; });
+    }, (err) => { release(); throw err; });
   };
   // counted wraps a method whose work ends when its promise settles.
   const counted = (owner, name) => {

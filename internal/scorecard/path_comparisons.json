@@ -104,14 +104,14 @@
       "reopens": "a run in torch of the three parts on a frame of the evaluation, the source encoder's own code, the stored map and the reference decoder, all of which are on this machine: it would hold the join of the parts, which nothing now does"
     },
     {
-      "model": "Carbon-500M-f16-ropefix",
+      "model": "Carbon-500M",
       "task": "inference",
       "package": "cmd/evaluate",
       "test": "TestModelsAnswerAsTransformersDoes",
       "holds": "the log-probability the scored file gives 16 of its reading's 128 sequences, every eighth, 10670 tokens in all, to the one transformers gives running the model's own weights in float32, within 0.05 a token as a mean over a sequence; each sequence's tokens are held to the model's own tokenizer by TestPromptsReachEachModelAsItsOwnTokenizerGivesThem; what the evaluation then makes of a log-probability is its own arithmetic and is not held to a reference here"
     },
     {
-      "model": "MiniCPM5-1B-native-chat",
+      "model": "MiniCPM5-1B",
       "task": "inference",
       "package": "cmd/evaluate",
       "test": "TestModelsAnswerAsTransformersDoes",
@@ -158,6 +158,20 @@
       "package": "cmd/evaluate",
       "test": "TestModelsAnswerAsTransformersDoes",
       "holds": "for 24 of its reading's questions put as plain text, the log-probability the scored file gives each option letter after the question, and the option it finds likeliest, to transformers running the model's own weights in float32: each letter within the tolerance a single token is held to, and the likeliest option the reference's wherever the reference's first two were not a near tie; the tokens of those questions and letters are held to the model's own tokenizer by TestPromptsReachEachModelAsItsOwnTokenizerGivesThem, and what is scored after each question to lm-eval's own requests by internal/evaluation TestMMLUProAsksAsLMEvalDoes; asked as a conversation, which is not its reading, the file carries no chat template and the same test records that as a known fault (finding e683b1e7)"
+    },
+    {
+      "model": "qwen25-05b-judged-proof",
+      "task": "inference",
+      "package": "cmd/evaluate",
+      "test": "TestModelsAnswerAsTransformersDoes",
+      "holds": "the path its requests take, Qwen2.5-0.5B's runtime and chat template that it was trained from and is served by, on the base's weights, as Qwen2.5-0.5B's entry holds it: for 24 of its reading's questions put as plain text, the log-probability the scored file gives each option letter after the question, and the option it finds likeliest, to transformers running the model's own weights in float32: each letter within the tolerance a single token is held to, and the likeliest option the reference's wherever the reference's first two were not a near tie; the tokens of those questions and letters are held to the model's own tokenizer by TestPromptsReachEachModelAsItsOwnTokenizerGivesThem, and what is scored after each question to lm-eval's own requests by internal/evaluation TestMMLUProAsksAsLMEvalDoes; asked as a conversation, which is not its reading, the file carries no chat template and the same test records that as a known fault (finding e683b1e7); its own trained weights are not compared"
+    },
+    {
+      "model": "qwen25-05b-order-25",
+      "task": "inference",
+      "package": "cmd/evaluate",
+      "test": "TestModelsAnswerAsTransformersDoes",
+      "holds": "the path its requests take, Qwen2.5-0.5B's runtime and chat template that it was trained from and is served by, on the base's weights, as Qwen2.5-0.5B's entry holds it: for 24 of its reading's questions put as plain text, the log-probability the scored file gives each option letter after the question, and the option it finds likeliest, to transformers running the model's own weights in float32: each letter within the tolerance a single token is held to, and the likeliest option the reference's wherever the reference's first two were not a near tie; the tokens of those questions and letters are held to the model's own tokenizer by TestPromptsReachEachModelAsItsOwnTokenizerGivesThem, and what is scored after each question to lm-eval's own requests by internal/evaluation TestMMLUProAsksAsLMEvalDoes; asked as a conversation, which is not its reading, the file carries no chat template and the same test records that as a known fault (finding e683b1e7); its own trained weights are not compared"
     },
     {
       "model": "LiveEdit",

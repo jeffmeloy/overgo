@@ -1,59 +1,28 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "I would keep flashnext-projection-exact/host-accuracy first, then bring the MOSS request-path comparison (scorecard-uncompared-image-gen-20261128t121402z) ahead of the unrelated scorecard gaps. The last comparable Ultra first pass was 45.940 s against ComfyUI's 40.176 s. Its text-to-image section accounted for 4.969 s of that 5.764 s gap. Give that comparison the next MOSS GPU time.",
-    "I would fix SQA-527 before the next change-selected publication. The validator now records the right choices, but the loop overwrites them before publishing. SQA-530 is next: a single failed benchmark protocol can hide another protocol's successful result. Both can be checked in the existing host-only phase and publication fixtures."
+    "I would keep scorecard-uncompared-image-gen-20261128t121402z first and address SQA-531 alongside its MOSS comparison. The retained generator readings can distinguish a real repeat from a duplicated report on the CPU. Keeping the upstream checkpoint check and the ComfyUI section comparison distinct also makes clear which parts of the served request each covers.",
+    "I would spend the next MOSS timing run on a change expected to affect first-pass text-to-image. On the last comparable Ultra recording, that section accounted for 4.969 s of the first pass's 5.764 s deficit. The whole second pass was already 0.768 s faster than ComfyUI. Fixing the repeat check can reduce reference reads during verification. A workflow timing is still needed for a generation speed claim."
   ],
   "branch": "master",
   "findings": [
     {
-      "id": "SQA-527",
+      "id": "SQA-531",
       "severity": "P2",
       "files": [
-        "cmd/loop/improve.go",
-        "cmd/loop/run_record_test.go",
-        "cmd/validate/scorecard.go",
-        "internal/plan/measurement_run.go",
-        "internal/scorecard/record.go"
+        "internal/latentimage/generation_verify_windows.go",
+        "internal/evaluation/moss_retained_model_test.go",
+        "docs/verification/moss-image-parity.json"
       ],
-      "input": "A recorded loop cycle follows a change confined to cmd/server. MOSS is listed, its last image reading predates the previous publication, and the cells phase selects no MOSS image measurement. Complete that phase and publish. The same selection must survive restarting at publication after the cells phase earned credit.",
-      "expected": "Publish the choices the cells phase actually recorded, including an explicitly empty selection. Keep the dated MOSS reading and preserve gaps for failed or missing measurements. A retry that credits the cells phase needs the same choices without running the draws again. Exercise the handoff in cmd/loop's existing measurePhases fixture through publication.",
-      "actual": "Source counterexample at c87ae04a3. RecordChosen writes the right selection, including [] when no cells qualify. On phase exit runRecorder.write merges child digests, failures and packages into its in-memory record, omits Chosen, and rewrites the file with chosen:null. Publication's runChoice consequently falls back to the model list and files the carried MOSS reading as owed. On restart begin creates a fresh record and cycleState credits cells with only a boolean. The validator fixture reads before the parent rewrite. No repeat MOSS draw was observed."
-    },
-    {
-      "id": "SQA-530",
-      "severity": "P2",
-      "files": [
-        "cmd/validate/failed_evaluations.go",
-        "cmd/validate/failed_evaluations_test.go",
-        "cmd/validate/bound_records.go",
-        "internal/scorecard/record.go"
-      ],
-      "input": "A Flash-Next measurement succeeds on the current raw MMLU-Pro benchmark and its chat-template worker returns a hard error. Publish that run. The November 28 scorecard provides the two distinct contracts for the same model and suite, each with 1,209 cases.",
-      "expected": "Report the failed chat evaluation under its protocol and keep the successful raw result and its source visible. Preserve historical readings for other protocols. Use the protocol already bound to the validation cell and the contract already carried by each scorecard reading. The existing failure-publication fixture can cover both outcomes together and the older family-only record.",
-      "actual": "Source counterexample at c87ae04a3. noteFailedCell records only model and family for a benchmark. failedEvaluations then matches every store/mmlu-pro reading for that model. Record.NotEvaluated replaces the successful raw headline with a gap and removes the matching held-out readings, including the historical no-demonstration result. The retained raw and chat scores demonstrate distinct measurements (68.57% and 65.84%); the split success/failure outcome is a source trace."
+      "input": "For any of the four retained MOSS parity cases, replace the second pass's boundary and image rows in memory with a second copy of pass 0. Keep the case, frozen reference and expected image unchanged. For the live generator check, consider a repeat that emits the same image but omits the pixels observation.",
+      "expected": "Require one observation per named boundary and one image in each distinct pass. Require repeat_checked on the second pass's boundary rows. In compareGeneration, keep the first pass's reference verdict and digest per boundary, then match and consume each digest once on the real second draw. Preserve pinned reference identity, exact and tolerance checks, repeat image equality and the existing report fields. The genuine and duplicated reports give a host-only acceptance and rejection pair.",
+      "actual": "At 06585ae0f, an in-memory count over each of the four retained cases found that pass 0 duplicated satisfies every checkMOSSParity report criterion: 416 boundary rows, the recorded worst error and two copies of the expected image. None of those rows checked a repeat. The genuine files contain both passes. compareGeneration likewise checks missing boundaries against a map populated by both passes, so the first pixels observation covers an omitted second one. For the three generation-checkpoint cases, the 624 identical repeat observations read and decode the same pinned reference tensors again. Their payloads total 907,291,588 bytes by the retained tensor headers. Elapsed savings are unmeasured."
     }
   ],
   "master_lead_triage": {
     "at": "2026-11-28",
-    "head": "06585ae0fd83fa567ffd517143be0e43febfd045",
+    "head": "a66caf7b6637c85d91512773a0fedbcd8089b624",
     "findings": {
-      "SQA-527": {
-        "action": "implemented",
-        "rows": [
-          "run-record-chosen/do"
-        ],
-        "answered": "ad2bed79520c",
-        "note": "Answered again by the lead on 2026-11-28, for the finding as reopened a second time: implemented by run-record-chosen/do (a9bf8be8b). The loop's record writes keep the choice the cells phase's validate wrote, and the cycle state keeps it beside the cells' credit, which a run of the key that credits the phase writes into its record for its publication (TestPublicationReadsTheCellsPhasesChoice runs measurePhases twice, its first publication cut short, for an empty choice and one of a model)."
-      },
-      "SQA-529": {
-        "action": "implemented",
-        "rows": [
-          "historical-protocol/do"
-        ],
-        "answered": "c2dc2172af7d",
-        "note": "Answered by the lead on 2026-11-28: implemented by historical-protocol/do (11b3d9f0d). A held-out contract whose protocol evaluate no longer names (evaluation.PromptingNamed) schedules no cell; its reading stays in the scorecard, compared as before, and each scheduled protocol runs with arguments of its own, so its credit is for the run that measured it (TestAHistoricalProtocolIsReadNotRun on the MMLU-Pro selection fixture with Flash-Next's three readings)."
-      },
       "SQA-530": {
         "action": "implemented",
         "rows": [
@@ -61,10 +30,16 @@
         ],
         "answered": "c777afb41903",
         "note": "Answered by the lead on 2026-11-28: implemented by failed-protocol/do (06585ae0f). A benchmark failure carries the protocol its cell was bound to, and the publication matches it to each reading's contract protocol (NotEvaluated reads the whole contract); a failure named by family alone, as a record from before names one, still covers the family (TestAFailedProtocolHidesNoOtherProtocolsReading, with Flash-Next's raw, chat-template and historical MMLU-Pro readings)."
+      },
+      "SQA-531": {
+        "action": "deferred",
+        "rows": [],
+        "answered": "b514b97bcda6",
+        "note": "Answered by the lead on 2026-11-28 at a66caf7b6: valid from source as a weakness of the check (a report whose second pass is a copy of its first would pass checkMOSSParity, and compareGeneration's boundary map lets the first pass cover an omitted second observation), but the genuine reports carry both passes, no user meets it, and its time cost is unmeasured. Deferred to the next change of internal/latentimage/generation_verify_windows.go or the MOSS parity reports, which then requires each pass's own observations and repeat_checked on the second pass's rows."
       }
     }
   },
-  "next_finding_number": 531,
+  "next_finding_number": 532,
   "repository": "C:\\Users\\jeffm\\overgo",
   "review_author": "Report-only SQA in a chat that previously implemented Overgo changes; implementation overlap is disclosed, not independent third-party review.",
   "schema_version": 3

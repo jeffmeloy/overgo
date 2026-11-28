@@ -198,6 +198,7 @@
   // ---- thread: the stream renderer (messages, tool cards, media cards, a thinking row, error rows);
   // options.reuse(file): media output -> next turn's input; options.marker: tag on every assistant turn ("remote"). ----
   // options.stopped(note): a stopped turn's note, where the page offers to continue it.
+  // options.voiceTurnHeard(): a voice turn's reply was read aloud to its end, where the page opens the microphone again.
   // toolOutputTail is the characters of a running tool's output the page keeps.
   const toolOutputTail = 1 << 20;
 
@@ -308,6 +309,55 @@
     return card;
   }
 
+  // ---- reading a reply aloud (page-voice/read-aloud): a speaker button on a reply plays it through a registered
+  // speech model, and a second press stops it. Speech had been a mode of the message box alone: words typed there
+  // were spoken, and a reply could not be heard. The button shows where speech is on and a model for it is
+  // available, which the thread it stands in reads once (place.speech); a block of code is named and not read out.
+  // place.heard is what follows a voice turn's reply heard to its end.
+  const spokenText = (content) => content.replace(/```[^]*?```/g, " (a block of code) ").replace(/[*_`#>]+/g, "").trim();
+  function speechCapability(place) {
+    if (!place.speech) {
+      place.speech = overgo.api.get("/generation/capabilities").then(
+        (choices) => (Array.isArray(choices) ? choices : []).find((choice) => choice.task === "speech" && !choice.refusal) || null,
+        () => { place.speech = null; return null; });
+    }
+    return place.speech;
+  }
+  function readAloud(message, place) {
+    const reading = () => !!message.reading;
+    const button = overgo.action("plain", { class: "icon-button read-aloud", hidden: true, "aria-label": reading() ? "Stop reading" : "Read aloud", "aria-pressed": String(reading()), title: "Read this reply aloud" }, overgo.icon("speaker"));
+    button.addEventListener("click", async () => {
+      if (message.reading) { message.reading.abort(); return; }
+      const capability = await speechCapability(place);
+      if (!capability || message.reading) return;
+      const named = (capability.controls || []).find((control) => control.type === "text");
+      const halt = message.reading = new AbortController();
+      // turn says this reading is a voice turn's, the one the page started itself; a key in the message box stops it.
+      const turn = message.voiceTurn === true;
+      message.voiceTurn = false;
+      if (turn) voice.reading = halt;
+      const shown = () => message.node.querySelector(".read-aloud") || button;
+      shown().setAttribute("aria-pressed", "true"); shown().setAttribute("aria-label", "Stop reading");
+      let heard = false;
+      try { await run(capability, { [named ? named.name : "input"]: spokenText(message.content) }, halt.signal); heard = true; }
+      catch (err) { if (err.name !== "AbortError") shown().title = overgo.friendlyError(err); }
+      finally {
+        if (message.reading === halt) message.reading = null;
+        if (voice.reading === halt) voice.reading = null;
+        shown().setAttribute("aria-pressed", "false"); shown().setAttribute("aria-label", "Read aloud");
+      }
+      // A voice turn's reply heard to its end opens the microphone for the next turn (page-voice/converse). A reading
+      // the person stopped, by its button or by a key in the message box, or one that failed, ends the turns there.
+      if (heard && turn && voice.turns && place.heard) place.heard();
+    });
+    if (speechModeOn()) speechCapability(place).then((capability) => {
+      button.hidden = !capability;
+      // A voice turn's reply is read aloud as it stands finished, once (page-voice/turns).
+      if (capability && voice.turns && voice.owed) { voice.owed = false; message.voiceTurn = true; button.click(); }
+    });
+    return button;
+  }
+
   function thread(host, options) {
     const reuse = options && options.reuse;
     const replay = options && options.replay; // replay(event, "regenerate" | "vary"): the page resubmits the card's stored request
@@ -317,47 +367,6 @@
     host.append(log, latest, announcement);
     const messages = [];
     let thinkingRow = null;
-
-    // ---- reading a reply aloud (page-voice/read-aloud): a speaker button on a reply plays it through a registered
-    // speech model, and a second press stops it. Speech had been a mode of the message box alone: words typed there
-    // were spoken, and a reply could not be heard. The button shows where speech is on and a model for it is
-    // available, which is read once; a block of code is named and not read out.
-    let speechFound = null;
-    const speechOffered = speechModeOn;
-    function speechCapability() {
-      if (!speechFound) {
-        speechFound = overgo.api.get("/generation/capabilities").then(
-          (choices) => (Array.isArray(choices) ? choices : []).find((choice) => choice.task === "speech" && !choice.refusal) || null,
-          () => { speechFound = null; return null; });
-      }
-      return speechFound;
-    }
-    const spokenText = (content) => content.replace(/```[^]*?```/g, " (a block of code) ").replace(/[*_`#>]+/g, "").trim();
-    function readAloud(message) {
-      const reading = () => !!message.reading;
-      const button = overgo.action("plain", { class: "icon-button read-aloud", hidden: true, "aria-label": reading() ? "Stop reading" : "Read aloud", "aria-pressed": String(reading()), title: "Read this reply aloud" }, overgo.icon("speaker"));
-      button.addEventListener("click", async () => {
-        if (message.reading) { message.reading.abort(); return; }
-        const capability = await speechCapability();
-        if (!capability || message.reading) return;
-        const named = (capability.controls || []).find((control) => control.type === "text");
-        const halt = message.reading = new AbortController();
-        const shown = () => message.node.querySelector(".read-aloud") || button;
-        shown().setAttribute("aria-pressed", "true"); shown().setAttribute("aria-label", "Stop reading");
-        try { await run(capability, { [named ? named.name : "input"]: spokenText(message.content) }, halt.signal); }
-        catch (err) { if (err.name !== "AbortError") shown().title = overgo.friendlyError(err); }
-        finally {
-          if (message.reading === halt) message.reading = null;
-          shown().setAttribute("aria-pressed", "false"); shown().setAttribute("aria-label", "Read aloud");
-        }
-      });
-      if (speechOffered()) speechCapability().then((capability) => {
-        button.hidden = !capability;
-        // A voice turn's reply is read aloud as it stands finished, once (page-voice/turns).
-        if (capability && voice.turns && voice.owed) { voice.owed = false; button.click(); }
-      });
-      return button;
-    }
 
     let following = true;
     let scrollHeight = log.scrollHeight, clientHeight = log.clientHeight;
@@ -404,7 +413,7 @@
       if (!streaming && message.content) {
         head.appendChild(overgo.copyButton(message.content, "copy"));
         if (message.response && overgo.inspectTurn) head.appendChild(overgo.action("quiet", { text: "inspect", onclick: () => overgo.inspectTurn(message.response) }));
-        if (message.role === "assistant") head.appendChild(readAloud(message));
+        if (message.role === "assistant") head.appendChild(readAloud(message, place));
       }
       if (!streaming && message.response && options && options.actions) head.append(...options.actions(message));
       message.node.querySelector(".role").replaceWith(head);
@@ -439,7 +448,7 @@
     }
 
     // place is what a card reads of the thread it stands in (toolCard, mediaCard).
-    const place = { log, scroll, scrollSoon, reuse, replay, lineage: options && options.lineage, errorRow };
+    const place = { log, scroll, scrollSoon, reuse, replay, lineage: options && options.lineage, errorRow, speech: null, heard: options && options.voiceTurnHeard };
 
     function errorRow(message) {
       const row = el("div", { class: "msg error", role: "alert" }, el("div", { class: "role", text: "error" }),
@@ -547,8 +556,9 @@
   }
 
   // voice: a conversation taken by voice (page-voice/turns). turns says the choice is on; owed says a dictated
-  // message was sent and its reply is still to be read aloud. speechModeOn says the served capabilities speak.
-  const voice = { turns: false, owed: false };
+  // message was sent and its reply is still to be read aloud; reading is the stop of a voice turn's reply while it
+  // is being read. speechModeOn says the served capabilities speak.
+  const voice = { turns: false, owed: false, reading: null };
   const speechModeOn = () => ((overgo.capabilities() || {}).modes || []).some((mode) => mode.id === "speech" && mode.enabled);
   // noLiveStream: the transcription models the server said have no stream, by recipe; a dictation with one of them
   // sends no chunk and is transcribed when it ends.
@@ -626,10 +636,18 @@
       button.setAttribute("aria-pressed", "false"); button.setAttribute("aria-label", "Dictate"); button.disabled = false;
       note.textContent = said || "";
     }
-    async function toggle() {
+    // A key in the message box is the person typing: it stops a voice turn's reply being read, and gives back a
+    // microphone the turns opened themselves, so the turns end there and the draft is the typist's (page-voice/converse).
+    input.addEventListener("keydown", () => {
+      if (voice.reading) voice.reading.abort();
+      if (dictation && dictation.opened) end("");
+    });
+    async function toggle(opened) {
       if (blocked() || !recipe()) return;
       if (!dictation) {
-        const taking = dictation = { request: new AbortController() };
+        // A press of the microphone while a voice turn's reply is read takes the next turn: the reading stops.
+        if (voice.reading) voice.reading.abort();
+        const taking = dictation = { request: new AbortController(), opened: opened === true };
         button.setAttribute("aria-pressed", "true"); button.setAttribute("aria-label", "Stop dictating");
         note.textContent = "Starting the microphone…";
         try {
@@ -672,7 +690,9 @@
         if (spoken && voice.turns) { voice.owed = true; send(); }
       } catch (err) { if (dictation === taking) end(err.name === "AbortError" ? "" : overgo.friendlyError(err)); }
     }
-    return { button, turns, note, end, sync(offered) {
+    // listen opens the microphone for the next voice turn, where it is offered and free.
+    const listen = () => { if (!dictation && !button.hidden && voice.turns) toggle(true); };
+    return { button, turns, note, end, listen, sync(offered) {
       button.hidden = !offered || !recipe(); if (button.hidden && dictation) end();
       turns.hidden = button.hidden || !speechModeOn();
       if (turns.hidden && voice.turns) { voice.turns = false; turns.setAttribute("aria-pressed", "false"); }
@@ -764,6 +784,8 @@
       attachmentParts: () => attachmentParts(c),
       setBusy: (value, stopping) => setBusy(c, value, stopping),
       addFile: (file, source) => addFile(c, file, source),
+      // listen: the microphone opens for the next voice turn (page-voice/converse).
+      listen: () => dictation.listen(),
       setLabels(label, placeholder) { send.textContent = label; input.placeholder = placeholder; },
       setSendBlocked(value) { c.sendBlocked = value; setBusy(c, c.busy); },
       setReadOnly(value) { c.readOnly = value; if (value) { capture.close(); pauseFiles(c, 'Transcription stopped: this conversation became read-only.'); } else renderAttachments(c); },

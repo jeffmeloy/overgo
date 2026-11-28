@@ -236,6 +236,7 @@
       const fieldUploads = new WeakMap();
       const thread = overgo.thread(panel, { reuse: (file, artifact, source) => { const field = artifactField(file); if (field && artifact) field.input.value = artifact; else composer.addFile(file, source); },
         replay: replayRecord, lineage: showLineage, actions: messageActions, marker: capabilities.remote ? "remote" : "",
+        voiceTurnHeard: () => composer.listen(),
         stopped: (note) => { if (activeTurn) offerContinue(note, activeTurn.response, activeTurn.assistant); } });
       const branchNotice = el('div', { class: 'note', role: 'status', hidden: true });
       function actionsBlocked() { return overgo.signal.aborted || !!controller || !!activeTurn || actionPending || uncertainPrevious !== null || otherModel || overgo.modelSwitching(); }

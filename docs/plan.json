@@ -7,19 +7,17 @@
       "title": "Speaking and listening are one press in the conversation, through the speech models overgo serves",
       "steps": [
         {
-          "id": "converse",
-          "title": "With both on, a spoken message is sent when the speaker stops and the reply is read aloud",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserAVoiceConversationTakesTurns$' -leg voice-turns",
+          "id": "hears-stop",
+          "title": "A voice turn ends when the activity-detection model hears the speaker stop, with no press",
+          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserAVoiceTurnEndsWhenTheSpeakerStops$' -leg hears-stop",
           "files": [
             "internal/server/webui",
             "internal/webuilane",
-            "internal/server"
+            "internal/server",
+            "internal/mediacapability",
+            "internal/speechactivity"
           ],
-          "rationale": "Hands-free use is the two steps before joined: speak, the words are sent, the reply is spoken, the microphone opens again. When a speaker has stopped is told by the activity-detection task the store already declares (internal/recipe/schema.go:47), not by a silence timer. Whether an activity model is registered on this machine is not read; without one the person ends a turn with the button. A press or a typed key stops the reading and the loop.\n\nNote: How \"when the speaker stops\" was built (2026-11-27): by the person's second press of the microphone, the same press that ends dictation, and not by a length of silence. A length of silence is a timer with a number in it that fits one room and one speaker, and the owner's rule for this repository is that such timers are brittle. Voice turns is a choice beside the microphone, offered where a model hears and a model speaks; with it on, the words dictated are sent as the message and the reply is read aloud once it stands finished; with it off, dictation fills the draft as before. The choice is kept by the page and not by one conversation, and goes off where no model speaks. Hearing the speaker stop without a press is page-voice/live's, with the streaming speech model that step is for.\n\nNote: The note above was written for the wrong step and is corrected here: what it describes was built and filed as page-voice/turns, the press-driven half. This step is unchanged by it: hands-free use, the speaker's stop heard by the activity-detection task and the microphone opening again after the reply, still waits for page-voice/live.",
-          "depends_on": [
-            "page-voice/live",
-            "page-voice/read-aloud"
-          ]
+          "rationale": "A conversation by voice goes on by itself (page-voice/converse), and each turn still ends with a press of the microphone, since no model that hears a speaker stop can be run from a page. What was read on 2026-11-28: the activity-detection task is declared (internal/recipe/schema.go) and the catalog holds a capability for it, an offline detector over a whole recording under its own reviewed boundary policy (internal/mediacapability/capabilities.go, internal/speechactivity/offline_detector.go). Its request carries the recording's bytes, a bound on samples and a bound on host memory, and its entry module is in none of the catalog's page requests (internal/mediacapability/controls.go, requestTypes), so a page lists the capability with the reason it cannot run it. The work: the catalog declares a page request for it that names a stored recording, as the request to a model that reads pictures names a stored picture, with the bounds the server's and not the page's; the page, with voice turns on and that capability offered, asks it of the sound recorded so far and ends the turn when the detector closes the last span before the recording's end, which is the detector's own policy and no length of silence chosen on the page. Whether an activity model is registered on this machine is still not read, and the step reads it first: without one the press stays. Asking of the whole recording each second stores each prefix through the intake, which grows with the square of the turn's length; asking of the last chunks only is the alternative, and the step measures which before it picks."
         }
       ]
     },

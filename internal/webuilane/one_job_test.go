@@ -26,10 +26,12 @@ const composerFile = "composer.js"
 var composerHolders = []string{"composer", "thread"}
 
 // composerParts are the functions that do the message box's and the thread's jobs: a file's row and its preparation,
-// its transcript, the transcription models, sending, dictation, and the thread's tool and media cards.
+// its transcript, the transcription models, sending, dictation, and the thread's tool and media cards and its reading
+// of a reply aloud.
 var composerParts = []string{
 	"renderAttachments", "prepareFile", "addFile", "removeFile", "reloadStored", "transcribeFile", "offerTranscript",
 	"loadTranscriptionChoices", "attachmentParts", "setBusy", "submit", "dictationControl", "toolCard", "mediaCard",
+	"readAloud", "speechCapability",
 }
 
 // declaredAt is where name is declared as a function in code, a script's tokens without its comments: the index of

@@ -85,6 +85,9 @@ type landing struct {
 	// the heads a merge in progress joins to it.
 	head    string
 	merging []string
+	// cardOff says the landing's checkout puts the card off (CardDeferred), read once as the landing starts: its
+	// lanes on the card and its benchmark are left out, and it takes no turn on the card for them.
+	cardOff bool
 	// scratch holds the private index the candidate is written through.
 	scratch string
 	entries []repoanalysis.DirtyPath
@@ -196,7 +199,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		return "", err
 	}
 	defer os.RemoveAll(scratch)
-	l := &landing{Options: options, scratch: scratch, details: map[string]string{}}
+	l := &landing{Options: options, scratch: scratch, details: map[string]string{}, cardOff: CardDeferred()}
 	// The attempt holds a turn of its own for its life, by which work no one waits on (the lanes run a landing starts)
 	// finds it and starts nothing new until it ends (turn-priority).
 	attempt, err := processcontrol.TakeTurn(processcontrol.AttemptTurnPrefix+strconv.Itoa(os.Getpid()), "the commit attempt of "+options.Ref, options.Log)
@@ -416,12 +419,15 @@ var cardStages = []string{"lanes", "scorecard"}
 // onCard says a stage uses the card: a step's check that runs on it, whatever the change reaches, or the lanes and the
 // scorecard of a change that reaches a lane on it (reachesCard). A check on the card that held no turn took the card
 // per context and waited out a render's clip at each: tabfm-cases/do's waited on its first context for a Wan clip
-// while its trainer, run with the turn held, takes 11.5 minutes in all (check-turn/do).
+// while its trainer, run with the turn held, takes 11.5 minutes in all (check-turn/do). A checkout that puts the card
+// off (cardOff) runs neither a lane on it nor the benchmark, so it takes no turn for them: on 2026-11-27 a clone's
+// merge of the trunk, whose change reached the lanes on the card, passed its test stage and then waited for a turn a
+// measurement run held, for lanes it was to leave out.
 func (l *landing) onCard(stage string) (bool, error) {
 	if stage == "verify" && slices.ContainsFunc(l.verifiers, plan.OnTheCard) {
 		return true, nil
 	}
-	if !slices.Contains(cardStages, stage) {
+	if !slices.Contains(cardStages, stage) || l.cardOff {
 		return false, nil
 	}
 	return l.reachesCard()

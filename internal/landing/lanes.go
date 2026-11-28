@@ -239,10 +239,13 @@ func withoutCard(reached []lane, skipped []string) ([]lane, []string) {
 			kept = append(kept, candidate)
 			continue
 		}
-		skipped = append(skipped, candidate.name+" (put off with the card)")
+		skipped = append(skipped, candidate.name+" ("+cardPutOff+")")
 	}
 	return kept, skipped
 }
+
+// cardPutOff is what a commit says of a lane or a benchmark it left out because its checkout puts the card off.
+const cardPutOff = "put off with the card"
 
 // cudaRequirement is the call a real-device test opens with, split so that
 // source quoting it is not read as calling it.
@@ -645,7 +648,7 @@ func (l *landing) lanes(ctx context.Context) error {
 			skipped = append(skipped, candidate.name)
 		}
 	}
-	if CardDeferred() {
+	if l.cardOff {
 		reached, skipped = withoutCard(reached, skipped)
 	}
 	discovery := time.Since(started).Round(time.Millisecond)

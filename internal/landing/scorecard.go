@@ -61,6 +61,11 @@ func (l *landing) scorecard(ctx context.Context) error {
 		l.details["scorecard"] = "not reached"
 		return nil
 	}
+	// The benchmark measures on the card, which a checkout that puts the card off leaves to the one that holds it.
+	if l.cardOff {
+		l.details["scorecard"] = cardPutOff
+		return nil
+	}
 	directory, err := os.MkdirTemp("", "overgo-scorecard-*")
 	if err != nil {
 		return err

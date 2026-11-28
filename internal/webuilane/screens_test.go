@@ -46,6 +46,7 @@ func TestWebUIBrowserLayoutAudit(t *testing.T) {
 		`<input placeholder="only a placeholder" style="width:200px;height:30px"><div aria-label="ignored">dot</div>` +
 		`<p style="color:rgb(187,187,187)">faint words</p>` +
 		`<button style="width:40px;height:40px">▸</button><h2 style="font-size:17px">A flat heading</h2>` +
+		`<button aria-label="Squeezed" style="display:inline-flex;box-sizing:border-box;width:40px;height:40px;padding:0 18px"><svg viewBox="0 0 24 24" style="width:20px;height:20px"><path d="M4 6h16"/></svg></button>` +
 		`<div style="height:10px;background-image:linear-gradient(90deg,rgb(0,0,255),rgb(0,255,255))"></div>` +
 		`<p style="opacity:.5">faded words</p></body>`
 	clean := `<body style="margin:0;background:rgb(255,255,255);color:rgb(0,0,0)"><button style="width:40px;height:40px">fine</button>` +
@@ -76,7 +77,7 @@ func TestWebUIBrowserLayoutAudit(t *testing.T) {
 		kinds[finding.Kind] = true
 	}
 	for _, kind := range []string{layoutOverflow, layoutOutside, layoutSmall, layoutOverlap, layoutClipped, layoutContrast, layoutUnlabelled, layoutIgnoredLabel,
-		layoutGlyph, layoutFlatHeading, layoutGradient, layoutFaded} {
+		layoutGlyph, layoutSqueezedIcon, layoutFlatHeading, layoutGradient, layoutFaded} {
 		if !kinds[kind] {
 			t.Errorf("the faulty page audited without %s", kind)
 		}

@@ -96,7 +96,9 @@ button, input, select, textarea, summary { touch-action:manipulation; }
    the primary action, and an icon button keeps its line transparent. */
 .btn.alt { color:var(--ink); background:transparent; border:1px solid var(--line); padding:calc(var(--s3) - 1px) calc(var(--s4) - 1px); }
 .btn.alt:hover { background:var(--bg2); border-color:var(--dim); filter:none; }
-.btn.alt.icon-button { border-color:transparent; }
+/* An icon button's box is its icon's: the outlined button's padding, left on it, squeezed a 20px icon into the 4px it
+   left of a 36px box, and the microphone stood as a dot (page-close/real-use). */
+.btn.alt.icon-button { border-color:transparent; padding:0; }
 .btn:disabled, .link-button:disabled { opacity:.5; cursor:default; filter:none; transform:none; }
 
 /* ---- app shell: sidebar + content ---- */
@@ -663,6 +665,16 @@ summary { cursor:pointer; min-height:32px; list-style:none; }
   #panel-chat > .chat-log { padding:var(--s4) max(var(--s4), env(safe-area-inset-right)) var(--s4) max(var(--s4), env(safe-area-inset-left)); gap:var(--s4); }
   #panel-chat > .composer { padding:var(--s2) max(var(--s3), env(safe-area-inset-right)) max(var(--s2), env(safe-area-inset-bottom)) max(var(--s3), env(safe-area-inset-left)); }
   .chat-controls .btn { min-height:44px; padding:var(--s2) var(--s3); }
+  /* A phone's composer row holds more than one line while a dictation is heard: what the microphone says takes a line
+     of its own under the row, the chip keeps its words on one line, and the mode's picker takes what room is left
+     (page-close/real-use: "Listening…" stood broken into letters beside a chip on two lines). */
+  .chat-controls { flex-wrap:wrap; }
+  .chat-controls select { flex:1 1 0; }
+  .chat-controls .grow { display:none; }
+  .chat-controls .send-button, .chat-controls .stop-button { margin-left:auto; }
+  .chat-controls > .note { order:3; flex-basis:100%; }
+  .chat-controls > .note:empty { display:none; }
+  .chat-controls .chip { white-space:nowrap; }
   input.text, select.text, textarea.text { font-size:var(--t-lg); }
   .tab, summary, .chip, .link-button, .md-copy { min-height:44px; }
   .inspector { width:100vw; }

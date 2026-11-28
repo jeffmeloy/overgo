@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -98,6 +99,23 @@ func TestWebUIBrowserVoiceTurnsSendAndReadAloud(t *testing.T) {
 	settle(heardAgain)
 	pressOn(t, ctx, browser, `turnsButton()`)
 	check(`(() => { window.heard = 'never mind'; return turnsButton().getAttribute('aria-pressed') === 'false'; })()`)
+	// The message box as it stands while a dictation is heard, at a desk and on a phone (page-close/real-use: the
+	// microphone's icon had stood as a dot, squeezed by its button's padding, and on a phone what the microphone says
+	// stood broken into letters beside a chip on two lines). The icon is drawn whole and the layout holds.
+	for _, viewport := range webuilane.ScreenViewports {
+		findings, err := webuilane.CaptureState(ctx, browser, os.Getenv("OVERGO_WEBUI_LANE_SCREENS"), viewport, "voice-listening")
+		if err != nil || len(findings) != 0 {
+			t.Fatalf("%s: %v %v", viewport.Name, findings, err)
+		}
+		check(`(() => {
+  const icon = micButton().querySelector('svg').getBoundingClientRect(), said = box().querySelector('.chat-controls > .note'), chip = turnsButton().getBoundingClientRect();
+  if (icon.width < 18 || icon.height < 18) throw new Error('the microphone icon is drawn ' + icon.width + ' by ' + icon.height);
+  const line = parseFloat(getComputedStyle(said).lineHeight) || 2 * parseFloat(getComputedStyle(said).fontSize);
+  if (!/Listening/.test(said.textContent) || said.getBoundingClientRect().height > 1.5 * line) throw new Error('what the microphone says, ' + JSON.stringify(said.textContent) + ', stands ' + said.getBoundingClientRect().height + 'px tall');
+  if (chip.height > 48) throw new Error('the Voice turns chip stands ' + chip.height + 'px tall');
+  return true;
+})()`)
+	}
 	pressOn(t, ctx, browser, `micButton()`)
 	settle(`draft().value === 'never mind' && !micButton().disabled`)
 	check(`sent().length === 2 && speechPosts.length === 2`)

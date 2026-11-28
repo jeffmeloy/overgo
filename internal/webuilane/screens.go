@@ -65,6 +65,10 @@ const (
 	// The design floor (impeccable's detector rules the workbench holds itself to):
 	// layoutGlyph: a control or disclosure whose only mark is a text glyph standing in for a drawn icon.
 	layoutGlyph = "glyph-icon"
+	// layoutSqueezedIcon: a control's drawn icon squeezed too small to make out, as a box's padding squeezes one it
+	// leaves no room (page-close/real-use: the microphone's icon stood four pixels wide in a button that passed every
+	// other measure).
+	layoutSqueezedIcon = "squeezed-icon"
 	// layoutFlatHeading: a heading less than a clear step above the body text, so the hierarchy reads flat.
 	layoutFlatHeading = "flat-heading"
 	// layoutGradient: a gradient painted as a fill, where a surface or bar takes one colour.
@@ -344,7 +348,7 @@ func layoutAuditScript() string {
 		"KIND_OVERFLOW", layoutOverflow, "KIND_OUTSIDE", layoutOutside, "KIND_OVERLAP", layoutOverlap,
 		"KIND_CLIPPED", layoutClipped, "KIND_SMALL", layoutSmall, "KIND_CONTRAST", layoutContrast, "KIND_HEADER", layoutHeader,
 		"KIND_UNLABELLED", layoutUnlabelled, "KIND_IGNORED_LABEL", layoutIgnoredLabel,
-		"KIND_GLYPH", layoutGlyph, "KIND_FLAT_HEADING", layoutFlatHeading, "KIND_GRADIENT", layoutGradient, "KIND_FADED", layoutFaded,
+		"KIND_GLYPH", layoutGlyph, "KIND_SQUEEZED_ICON", layoutSqueezedIcon, "KIND_FLAT_HEADING", layoutFlatHeading, "KIND_GRADIENT", layoutGradient, "KIND_FADED", layoutFaded,
 		"KIND_NO_TITLE", layoutNoTitle, "KIND_HEADING_SKIP", layoutHeadingSkip, "KIND_FALSE_HEADING", layoutFalseHeading,
 		"KIND_BARE_SECTION", layoutBareSection, "KIND_WIDE_CONTROL", layoutWideControl, "KIND_UNEVEN_ROWS", layoutUnevenRows,
 	).Replace(layoutAuditTemplate)
@@ -355,6 +359,8 @@ const layoutAuditTemplate = `(() => {
   const modal = document.querySelector("dialog:modal");
   const limit = 40;
   const minimumControl = 24;
+  // The least a control's drawn icon is across, either way: half the control's own floor.
+  const minimumIcon = 12;
   const readable = 4.5, readableLarge = 3;
   // The bound is per kind, so one kind's many findings never hide another's.
   const counts = {};
@@ -423,6 +429,10 @@ const layoutAuditTemplate = `(() => {
     const target = (node.closest("label") || node).getBoundingClientRect();
     if (!node.disabled && (target.width < minimumControl || target.height < minimumControl)) note("KIND_SMALL", node, Math.round(target.width) + "x" + Math.round(target.height) + "px");
     if (!named(node)) note("KIND_UNLABELLED", node, (node.getAttribute("placeholder") ? "placeholder \"" + node.getAttribute("placeholder") + "\" only" : "no name"));
+    for (const icon of node.querySelectorAll("svg")) {
+      const drawn = icon.getBoundingClientRect();
+      if (visible(icon) && (drawn.width < minimumIcon || drawn.height < minimumIcon)) note("KIND_SQUEEZED_ICON", node, "its icon is drawn " + Math.round(drawn.width) + "x" + Math.round(drawn.height) + "px");
+    }
   }
   for (const node of document.querySelectorAll(".card, .pill")) {
     const rect = node.getBoundingClientRect();

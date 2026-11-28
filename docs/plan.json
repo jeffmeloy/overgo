@@ -26,18 +26,6 @@
       "title": "The README shows the page as it now is, in pictures the capture walk made",
       "steps": [
         {
-          "id": "real-use",
-          "title": "With real models served, every function the plan built is used once from the page and captured while it runs and after its output stands",
-          "verify": "go run ./cmd/webui-lane -journeys -run '^TestModelJourneyThePageWithRealModels$' -leg real-use",
-          "files": [
-            "internal/server",
-            "internal/server/webui",
-            "internal/webuilane"
-          ],
-          "needs_card": true,
-          "rationale": "The owner, 2026-11-25: at the end, take screenshots to verify that everything renders and looks as expected during operation and after generating output; and, master being on the graphics card for a while, the card's use is put off until later. Every step before this one is checked on fixtures, with no model and no card, so the plan goes on while master holds the card. This step is the one that needs real models: with the data folder given and a model served, each function the plan built is used once from the page (a message dictated through a speech-recognition model, a reply read aloud, a picture described into a prompt, pictures captioned, a series forecast, a picture and a clip generated), and the page is captured while each runs and after its output stands, at the desktop, wide and phone sizes. Each capture is looked at; what does not render or read as intended is fixed in this step where it is the page's, or filed. Check: the journey's leg records every function used and every state captured with no layout finding."
-        },
-        {
           "id": "do",
           "title": "The README shows the page in a desktop and a phone picture the capture walk made, and the page-open record's last line stands beside its first",
           "verify": "grep -qE '^!\\[The overgo page' README.md \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestReadmeNamesEveryModelAndItsSamples$' \u0026\u0026 go test ./internal/webuilane -count=1 -run '^TestDesignDocumentMatchesStylesheet$'",

@@ -9,10 +9,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 
 	"overgo/internal/dataroot"
 	"overgo/internal/modelswap"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognitiontest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
@@ -296,25 +298,41 @@ func TestModelJourneyThePageWithRealModels(t *testing.T) {
 	used = append(used, "a picture captioned")
 
 	// Back in the conversation, where the microphone is. A server built from source that is not committed offers no
-	// transcription, since a run names the exact code it ran on, so this leg stands only on a committed tree.
-	check(`(() => { location.hash = '#chat'; return true; })()`)
-	settle("the conversation opens again", `!!document.querySelector('#panel-chat.active .composer textarea')`)
-	// A message is dictated from the recording through a speech-recognition model.
-	settle("the microphone is offered", `!!micButton() && !micButton().hidden`)
-	pressOn(t, ctx, browser, `micButton()`)
-	settle("the microphone listens", `micButton().getAttribute('aria-pressed') === 'true' && /Listening/.test(chat().querySelector('.chat-controls').textContent)`)
-	capture("dictating")
-	settle("the recording is heard to its end", `window.spokenEnded === true`)
-	pressOn(t, ctx, browser, `micButton()`)
-	settle("the words stand in the draft", `micButton().getAttribute('aria-pressed') === 'false' && !micButton().disabled && draft().value.trim().length > 0`)
-	capture("dictated")
-	var heard string
-	testcheck.NoError(t, browser.Evaluate(ctx, `(() => { const words = draft().value; draft().value = ''; draft().dispatchEvent(new Event('input', { bubbles: true })); return words; })()`, &heard))
-	say("dictated through the page: %q (the recording's own transcript: %q)", heard, clip.Clips[0].Offline)
-	used = append(used, "a message dictated")
+	// transcription, since a run names the exact code it ran on (runrecord.ExecutableCodeCommit), so the dictation leg
+	// runs where the tree the server is built from is committed: at a commit, as the journeys' lane runs it. In a tree
+	// that holds a change, a commit's own candidate among them, the journey says the leg did not run and holds the
+	// other nine.
+	want := 10
+	if _, changed := runrecord.VerifyingCommit(testutil.RepoRoot(t)); changed != nil {
+		want = 9
+		say("the dictation leg did not run: %v, and a server built from such a tree offers no transcription", changed)
+	} else {
+		check(`(() => { location.hash = '#chat'; return true; })()`)
+		settle("the conversation opens again", `!!document.querySelector('#panel-chat.active .composer textarea')`)
+		// A message is dictated from the recording through a speech-recognition model.
+		settle("the microphone is offered", `!!micButton() && !micButton().hidden`)
+		pressOn(t, ctx, browser, `micButton()`)
+		settle("the microphone listens", `micButton().getAttribute('aria-pressed') === 'true' && /Listening/.test(chat().querySelector('.chat-controls').textContent)`)
+		capture("dictating")
+		settle("the recording is heard to its end", `window.spokenEnded === true`)
+		pressOn(t, ctx, browser, `micButton()`)
+		settle("the words stand in the draft", `micButton().getAttribute('aria-pressed') === 'false' && !micButton().disabled && draft().value.trim().length > 0`)
+		capture("dictated")
+		var heard string
+		testcheck.NoError(t, browser.Evaluate(ctx, `(() => { const words = draft().value; draft().value = ''; draft().dispatchEvent(new Event('input', { bubbles: true })); return words; })()`, &heard))
+		say("dictated through the page: %q (the recording's own transcript: %q)", heard, clip.Clips[0].Offline)
+		// The words are the recording's, whatever their capitals and stops.
+		plain := func(words string) string {
+			return strings.Join(strings.FieldsFunc(strings.ToLower(words), func(letter rune) bool { return !unicode.IsLetter(letter) && !unicode.IsDigit(letter) }), " ")
+		}
+		if plain(heard) != plain(clip.Clips[0].Offline) {
+			t.Fatalf("the page dictated %q, and the recording says %q", heard, clip.Clips[0].Offline)
+		}
+		used = append(used, "a message dictated")
+	}
 
-	if len(used) != 10 {
-		t.Fatalf("the journey used %d functions, want the 10 the plan built: %q", len(used), used)
+	if len(used) != want {
+		t.Fatalf("the journey used %d functions, want %d of the 10 the plan built: %q", len(used), want, used)
 	}
 	if len(findings) == 0 {
 		webuilane.Leg(t, "real-use", "with real models served from a private copy of the catalog, %d functions were used from the page and %d states captured with no layout finding: %q", len(used), captured, used)

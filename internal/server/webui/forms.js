@@ -379,6 +379,8 @@
     }
     return pictureReaderFound;
   }
+  // The Datasets tab asks the same model for a caption of each picture of a set (page-teach/caption-pictures).
+  window.overgo.pictureReader = pictureReader;
 
   // pictureValue: the input a picture slot holds its chosen picture's stored identity in, never shown or typed; any
   // setting of it, by its chooser, a preset, a remembered entry or an attachment routed to it, says so to the chooser.

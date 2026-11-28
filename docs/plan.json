@@ -3,26 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "page-teach",
-      "title": "What a conversation and a folder of pictures show becomes data to train and test on",
-      "steps": [
-        {
-          "id": "caption-pictures",
-          "title": "A set of pictures becomes a captioned dataset, a vision model writing each caption for a person to correct",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserPicturesAreCaptionedIntoADataset$' -leg captions",
-          "files": [
-            "internal/server/webui",
-            "internal/webuilane",
-            "internal/server"
-          ],
-          "rationale": "Drafting has two templates, questions and answers from text and SQL from a table (internal/server/webui/mod/datasets.js:91). MOSS trains adapters (docs/MOSS_IMAGE.md), which need pictures with captions, and writing captions by hand is the slow part of that. Four served models read a picture into text (Flash-Next, Qwen3.8-27B, gemma-4-12B, gemma-4-E4B). The work: a third template, captions from pictures; the pictures come from the store's intake; each caption is shown beside its picture for correction; the result is a dataset in the form MOSS's adapter training reads, which the step reads from docs/MOSS_IMAGE.md first.",
-          "depends_on": [
-            "page-teach/keep-turn"
-          ]
-        }
-      ]
-    },
-    {
       "id": "page-voice",
       "title": "Speaking and listening are one press in the conversation, through the speech models overgo serves",
       "steps": [

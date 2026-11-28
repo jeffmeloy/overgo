@@ -129,7 +129,74 @@
           el("div", { class: "row" }, template, name), text,
           el("div", { class: "row" }, overgo.action("secondary", { text: "Choose a document", onclick: () => picker.click() }), picker, source, remove, run, cancel), result);
       }
-      panel.replaceChildren(registry, draftSection());
+      // captionQuestion: the one question a model that reads pictures is asked of each picture; the page types no other.
+      const captionQuestion = "Write one caption for this picture, in one sentence: its subject, its setting and its style.";
+      // captionSection: pictures become a captioned dataset in the form an image model's adapter training reads
+      // (docs/MOSS_IMAGE.md). Each chosen picture is stored through the artifact intake and stands beside its caption.
+      // A model that reads pictures, where the store registers one, writes a caption for each picture that has none,
+      // and the person corrects them; the pictures and the captions as they then stand are the dataset, which the
+      // server writes with its manifest.
+      function captionSection() {
+        const name = overgo.controlInput({ type: "string", label: "Captioned dataset name", placeholder: "dataset name" });
+        const picker = overgo.controlInput({ type: "file", label: "Pictures to caption", accept: "image/png,image/jpeg,image/gif" });
+        picker.multiple = true;
+        const list = el("div", { role: "list", "aria-label": "pictures and their captions" });
+        const result = el("div", { class: "artifact-links", role: "status", "aria-label": "captioning result" });
+        const pictures = [];
+        const write = overgo.action("secondary", { text: "Write captions", hidden: true });
+        const make = overgo.action("primary", { text: "Make captioned dataset", hidden: true });
+        const cancel = overgo.action("secondary", { text: "Cancel", hidden: true });
+        const say = (text) => result.replaceChildren(el("span", { class: "note", text }));
+        const count = (many, one) => many + (many === 1 ? " " + one : " " + one + "s");
+        // A refusal keeps the pictures and what was typed: its recovery is the same request sent again.
+        const handlers = { onCancel: () => say("Stopped; the captions written so far stay."), onError: (err) => result.replaceChildren(overgo.failure(err)) };
+        const writing = overgo.runner(write, cancel, handlers), making = overgo.runner(make, cancel, handlers);
+        let reader = null;
+        const shown = () => { write.hidden = !pictures.length || !reader; make.hidden = !pictures.length; };
+        overgo.pictureReader().then((found) => { reader = found; shown(); });
+        const add = (id, file) => {
+          const caption = overgo.controlInput({ type: "prose", label: "Caption of " + file.name, rows: 2, placeholder: "What the picture shows" });
+          const picture = { id, caption };
+          const row = el("div", { class: "row my-s2", role: "listitem" }, el("img", { class: "picture-thumb", src: overgo.contentURL(id), alt: file.name }), caption,
+            overgo.action("quiet", { text: "Remove", "aria-label": "Remove " + file.name, onclick: () => { pictures.splice(pictures.indexOf(picture), 1); row.remove(); shown(); } }));
+          pictures.push(picture);
+          list.appendChild(row);
+          shown();
+        };
+        picker.addEventListener("change", async () => {
+          const files = [...picker.files];
+          picker.value = "";
+          for (const file of files) {
+            say("Storing " + file.name + "…");
+            try {
+              const stored = await overgo.api.upload("/artifacts/intake", file, { signal: overgo.signal });
+              // The same picture chosen twice is one picture of the dataset.
+              if (!pictures.some((picture) => picture.id === stored.id)) add(stored.id, file);
+            } catch (err) { if (!overgo.signal.aborted) result.replaceChildren(overgo.failure(err)); return; }
+          }
+          say("");
+        });
+        write.addEventListener("click", () => writing(async (signal) => {
+          let written = 0;
+          for (const picture of pictures.filter((picture) => !picture.caption.value.trim())) {
+            say("Writing caption " + (written + 1) + "…");
+            picture.caption.value = await overgo.answered(reader, { image: picture.id, question: captionQuestion }, signal);
+            written++;
+          }
+          say(written ? "Wrote " + count(written, "caption") + "; correct any that are wrong." : "Every picture has a caption; clear one to have it written again.");
+        }));
+        make.addEventListener("click", () => making(async (signal) => {
+          const answer = await overgo.api.post("/datasets/captions", { name: name.value.trim(), pictures: pictures.map((picture) => ({ image: picture.id, caption: picture.caption.value })) }, { signal });
+          result.replaceChildren(el("span", { class: "note", text: "Made " + answer.name + " of " + count(answer.pictures, "captioned picture") + ". Its manifest for training is " + answer.manifest + ". " }),
+            overgo.artifactLink(answer.dataset, "Stored dataset"));
+        }));
+        return el("section", { class: "part-section" }, overgo.heading("section", "Caption pictures into a dataset"),
+          el("p", { class: "note", text: "Each picture stands beside its caption. A model that reads pictures writes the captions, where one is registered, and you correct them; the pictures and captions become a dataset an image model's adapter trains on." }),
+          // In the order of the work: the pictures, their captions written and corrected, then the name and the dataset.
+          el("div", { class: "row" }, overgo.action("secondary", { text: "Choose pictures", onclick: () => picker.click() }), picker, write, cancel), list,
+          el("div", { class: "row" }, name, make), result);
+      }
+      panel.replaceChildren(registry, draftSection(), captionSection());
       await load();
     },
   });

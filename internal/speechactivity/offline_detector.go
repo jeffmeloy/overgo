@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"overgo/internal/artifact"
 	"overgo/internal/audiodsp"
@@ -39,6 +40,45 @@ func ValidateDetectionRequest(request DetectionRequest) error {
 		return errors.New("speech activity: detection requires encoded audio, a sample bound and a host memory ceiling")
 	}
 	return nil
+}
+
+// RecordingRequest is the page form of a detection request (page-voice/hears-stop). It names a stored recording, as
+// a question about a picture names a stored picture, and carries no bound: the bounds a page's request runs within
+// are the server's (PageMemoryBytes, PageSamples).
+type RecordingRequest struct {
+	Recording artifact.ID `json:"recording" label:"recording" media:"audio"`
+}
+
+const (
+	// PageMemoryBytes is the host memory a page's request is detected within, and the most bytes its recording's
+	// file may be.
+	PageMemoryBytes = 64 << 20
+	// PageSamples is the longest recording that fits PageMemoryBytes: the frontend reads at most a quarter as many
+	// samples as its ceiling has bytes (frontendReads), sixteen million here, over a quarter of an hour of the sound
+	// it reads.
+	PageSamples = PageMemoryBytes / 4
+)
+
+// CarriedRequest is the request the detector decodes for raw. A page's request, which names a stored recording, is
+// given that recording's bytes and the server's bounds. Any other is returned as it came, to be decoded, and refused
+// if it is no request, by the detector's own reader.
+func CarriedRequest(ctx context.Context, reader artifact.Reader, raw string) (string, error) {
+	var named RecordingRequest
+	if err := strictjson.DecodeBytes([]byte(raw), &named); err != nil || !named.Recording.Valid() {
+		return raw, nil
+	}
+	content, found, err := artifact.ReadContent(ctx, reader, named.Recording)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", fmt.Errorf("speech activity: recording %s is absent from the store", named.Recording)
+	}
+	if !strings.HasPrefix(content.Descriptor.MediaType, "audio/") {
+		return "", fmt.Errorf("speech activity: recording %s is %s, not sound", named.Recording, content.Descriptor.MediaType)
+	}
+	carried, err := json.Marshal(DetectionRequest{Audio: content.Data, MaximumSamples: PageSamples, MemoryBytes: PageMemoryBytes})
+	return string(carried), err
 }
 
 // OfflineDetector runs whole recordings through a classifier loaded from a
@@ -108,9 +148,13 @@ func RegisterRuntime(runtime *workflowruntime.Runtime, modelID artifact.ID, dete
 				return nil, err
 			}
 			return detector.Detect(ctx, request)
-		}, func(segments []recipecontract.ActivitySegment) (artifact.Content, error) {
-			return artifact.JSONContent(segmentsContract, segments)
-		})
+		}, SegmentsContent)
+}
+
+// SegmentsContent is the spans a detection found as the store holds them, under the detector's own contract. The
+// stage stores it, and a run record that cites the stage's output publishes this same artifact.
+func SegmentsContent(segments []recipecontract.ActivitySegment) (artifact.Content, error) {
+	return artifact.JSONContent(segmentsContract, segments)
 }
 
 // loadClassifier binds a checkpoint to its declaration and refuses one whose

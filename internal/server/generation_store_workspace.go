@@ -20,8 +20,10 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
+	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/servingattempt"
+	"overgo/internal/speechrecognition"
 )
 
 // generationCatalog is what the store generation workspace needs from the
@@ -87,6 +89,9 @@ func BindGenerationCatalog[
 		ChoiceNames() map[string]string
 		// Grouped reports the group of tuning a page shows the control in, none where it stands alone.
 		Grouped() string
+		// Sounded reports the sound an audio control's model reads, its rate, channels and encoding as decoded and the
+		// longest recording it takes in samples and in bytes of its file; a rate of zero says it declares none.
+		Sounded() (rate uint64, channels uint32, encoding string, samples, size uint64)
 	},
 ](
 	catalog map[recipe.Task]Capability,
@@ -116,6 +121,9 @@ func BindGenerationCatalog[
 				wire.Bounds = &workflowControlBounds{Default: defaultValue, Step: step, Rate: rate}
 			}
 			wire.Whole = control.Entire()
+			if rate, channels, encoding, samples, size := control.Sounded(); rate != 0 {
+				wire.Audio = &speechrecognition.InputRequirements{Format: recipecontract.AudioFormat{SampleRate: rate, Channels: channels, Encoding: encoding}, MaximumEncodedBytes: size, MaximumSamples: samples}
+			}
 			fields, item := control.Nested()
 			if parts, _ := fields.([]Control); len(parts) > 0 {
 				wire.Fields = bind(parts)
@@ -166,7 +174,7 @@ func NewStoreGenerationWorkspace(store *overgodb.Store, catalog generationCatalo
 // forecasting and table models the store activates were listed to no page:
 // the page's real-use journey, the first to ask a served store for them,
 // found neither (page-close/real-use, 2026-11-28).
-var generationTasks = []recipe.Task{recipe.TaskImageGen, recipe.TaskVideoGen, recipe.TaskSpeech, recipe.TaskVQA, recipe.TaskForecast, recipe.TaskTabular}
+var generationTasks = []recipe.Task{recipe.TaskImageGen, recipe.TaskVideoGen, recipe.TaskSpeech, recipe.TaskVQA, recipe.TaskForecast, recipe.TaskTabular, recipe.TaskActivityDetection}
 
 // generationRunKeyPrefix roots every generation run record's batch key.
 const generationRunKeyPrefix = "generation/run/"

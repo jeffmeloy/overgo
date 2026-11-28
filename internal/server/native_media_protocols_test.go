@@ -36,6 +36,9 @@ type nativeMediaWorkspace struct {
 	inputs       []json.RawMessage
 	// root is the directory of the store the outputs are committed to.
 	root string
+	// answer, where set, gives a run its completion from its capability and input; a run it does not answer is given
+	// its task's completion.
+	answer func(capability WorkflowCapability, input json.RawMessage) (operation.Completion, bool)
 }
 
 func (workspace *nativeMediaWorkspace) WorkflowCapabilities(context.Context, WorkflowKind) ([]WorkflowCapability, error) {
@@ -54,6 +57,11 @@ func (workspace *nativeMediaWorkspace) ExecuteWorkflow(
 	workspace.inputs = append(workspace.inputs, bytes.Clone(input))
 	workspace.mu.Unlock()
 	reporter.Publishing()
+	if workspace.answer != nil {
+		if completion, answered := workspace.answer(capability, input); answered {
+			return completion, nil
+		}
+	}
 	return workspace.completion[capability.Task], nil
 }
 

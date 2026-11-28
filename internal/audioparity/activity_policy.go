@@ -59,10 +59,21 @@ func ActivityDetectorFor(weightsSHA256 string) (ReviewedActivityDetector, bool, 
 	if err := strictjson.DecodeBytes(activityExecutionJSON, &reviewed.Network); err != nil {
 		return ReviewedActivityDetector{}, false, fmt.Errorf("audio parity: activity declaration: %w", err)
 	}
-	if err := strictjson.DecodeBytes(activityFrontendJSON, &reviewed.Frontend); err != nil {
-		return ReviewedActivityDetector{}, false, fmt.Errorf("audio parity: activity frontend: %w", err)
+	if reviewed.Frontend, err = ActivityFrontend(); err != nil {
+		return ReviewedActivityDetector{}, false, err
 	}
 	return reviewed, true, nil
+}
+
+// ActivityFrontend is the reviewed frontend an activity detector reads its sound through, which names the rate of
+// sound a recording must have. It is one document for every checkpoint the declarations answer for, so what lists a
+// detector for a page reads it without hashing a checkpoint.
+func ActivityFrontend() (audiodsp.FrontendConfig, error) {
+	var frontend audiodsp.FrontendConfig
+	if err := strictjson.DecodeBytes(activityFrontendJSON, &frontend); err != nil {
+		return audiodsp.FrontendConfig{}, fmt.Errorf("audio parity: activity frontend: %w", err)
+	}
+	return frontend, nil
 }
 
 // activityPolicy decodes the reviewed document and refuses one whose values

@@ -15,8 +15,8 @@ import (
 // aloud; the reply heard to its end, the microphone is taken again with no press, and the press that ends the next
 // thing said sends it. The turns end where the person takes over: a key pressed in the message box gives back the
 // microphone the turns opened, with nothing sent; a press of a reply's speaker button while it is read stops the
-// reading, and so does a key pressed in the message box, and the microphone is not taken after either. The speaker's stop is still the person's press: no model that hears a speaker stop can be run from
-// a page yet. The sound is a synthetic source and the transcription's answer is given here; a reading is held open
+// reading, and so does a key pressed in the message box, and the microphone is not taken after either. The speaker's stop is the person's press here: the fixture lists no model that hears speech, and
+// the turn such a model ends with no press is held beside this one (page-voice/hears-stop). The sound is a synthetic source and the transcription's answer is given here; a reading is held open
 // here where the test stops it.
 func TestWebUIBrowserAVoiceConversationTakesTurns(t *testing.T) {
 	t.Parallel()

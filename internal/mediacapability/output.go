@@ -9,7 +9,9 @@ import (
 	"overgo/internal/latentvideo"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/oscillatorimage"
+	"overgo/internal/recipecontract"
 	"overgo/internal/seriesforecast"
+	"overgo/internal/speechactivity"
 	"overgo/internal/speechsynth"
 	"overgo/internal/tabularicl"
 )
@@ -42,6 +44,9 @@ func OutputContent(output any) (artifact.Content, error) {
 		return value.Content()
 	case tabularicl.Prediction:
 		return value.Content()
+	// The spans of speech a detector heard in a recording, as its stage stored them.
+	case []recipecontract.ActivitySegment:
+		return speechactivity.SegmentsContent(value)
 	case nil:
 		return artifact.Content{}, errors.New("media capability: the executor produced no output")
 	default:

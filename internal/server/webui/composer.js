@@ -559,6 +559,14 @@
   // message was sent and its reply is still to be read aloud; reading is the stop of a voice turn's reply while it
   // is being read. speechModeOn says the served capabilities speak.
   const voice = { turns: false, owed: false, reading: null };
+  // turnPause is how long a silence ends a voice turn that is heard to its end (page-voice/hears-stop): a second of the
+  // recording's own samples after the last speech the model heard. The model's own policy divides speech into spans at
+  // a fifth of a second of silence, which a speaker leaves inside a sentence, so the length that ends a turn is chosen
+  // here, once, and counted in recorded samples from where the model says speech ended: no clock is read.
+  const turnPause = 1;
+  // turnWait is how long such a turn waits for speech before the microphone is given back: ten seconds of recorded
+  // sound in which the model heard none. Each recorded second is a run of the model, so a turn nobody speaks in ends.
+  const turnWait = 10;
   const speechModeOn = () => ((overgo.capabilities() || {}).modes || []).some((mode) => mode.id === "speech" && mode.enabled);
   // noLiveStream: the transcription models the server said have no stream, by recipe; a dictation with one of them
   // sends no chunk and is transcribed when it ends.
@@ -598,7 +606,7 @@
       input.focus();
       return { from: start, to: caret };
     }
-    // liveStream: one dictation's stream. chunk stores a recorded chunk through the intake and asks the server for its
+    // liveStream: one dictation's stream. chunk asks the server for a stored chunk's
     // words, one request a chunk, each naming the stream's source and the checkpoint the one before answered with; the
     // first words stand as dictated words do and the rest follow them as the model wrote them. finish sends the flush
     // that ends the stream and says whether the stream carried the whole recording. The chunks go in the order
@@ -621,13 +629,44 @@
         if (!live.carried || dictation !== taking) return;
         try { await work(); } catch (err) { live.carried = false; if (err.status === 501) noLiveStream.add(model); }
       });
-      live.chunk = ({ wav, start, end }) => next(async () => {
-        const stored = await overgo.api.upload("/artifacts/intake", new File([wav], "dictation.wav", { type: "audio/wav" }), { signal: taking.request.signal });
-        await post({ sequence, span: { start, end }, audio: stored.id });
+      live.chunk = ({ start, end }, stored) => next(async () => {
+        await post({ sequence, span: { start, end }, audio: await stored });
         heard = end;
       });
       live.finish = async () => { await next(async () => { if (source) await post({ sequence, span: { start: heard, end: heard }, final: true }); }); return live.carried && !!source; };
       return live;
+    }
+    // hearer: the store's model that hears speech in a recording, where one is listed, found once
+    // (page-voice/hears-stop); its recording control names the rate of sound it reads.
+    let hearerFound = null;
+    const hearer = () => hearerFound || (hearerFound = overgo.api.get("/generation/capabilities").then(
+      (choices) => (Array.isArray(choices) ? choices : []).find((choice) => choice.task === "activity-detection" && !choice.refusal) || null,
+      () => { hearerFound = null; return null; }));
+    const hearerRate = (found) => { const slot = found && (found.controls || []).find((control) => control.media === "audio"); return (slot && slot.audio && slot.audio.format.sample_rate) || 0; };
+    // hearing: one voice turn's listening for the speaker to stop. Each recorded second is asked of the model that
+    // hears speech, in the order recorded, and what it answers is the spans of speech in that second. The turn ends, as
+    // a press of the microphone ends it, when the sound after the last span heard is turnPause long. A turn in which
+    // no speech is heard gives the microphone back, with nothing sent, once it is turnWait long. The first asking that
+    // fails ends the hearing, and the press ends the turn as before.
+    function hearing(taking, listener, rate) {
+      let heard = false, silent = 0, on = true, queue = Promise.resolve();
+      const chunk = (recorded, stored) => queue = queue.then(async () => {
+        if (!on || dictation !== taking || !taking.recorder) return;
+        let spans = [];
+        // Only the asking is tried: a fault in what follows it is the page's own, and is not taken for a model that
+        // did not answer.
+        try {
+          const completed = await run(listener, { recording: await stored }, taking.request.signal);
+          for (const output of completed.data) { const blob = await overgo.api.blob(output.url); if (blob.type.startsWith("application/json")) spans = JSON.parse(await blob.text()); }
+        } catch (_) { on = false; return; }
+        const length = recorded.end - recorded.start;
+        if (Array.isArray(spans) && spans.length) { heard = true; silent = length - Math.max(...spans.map((each) => each.span.end)); }
+        else silent += length;
+        if (dictation !== taking || !taking.recorder) return;
+        if (heard && silent >= rate * turnPause) toggle();
+        else if (!heard && silent >= rate * turnWait) end("Nothing was heard.");
+      });
+      return { chunk, on: () => on };
     }
     function end(said) {
       if (dictation && dictation.recorder) dictation.recorder.cancel();
@@ -652,10 +691,24 @@
         note.textContent = "Starting the microphone…";
         try {
           // A model that declares its sound is recorded at its rate, the one a chunk of a stream must have.
-          const model = recipe(), declared = sound(), rate = (declared && declared.format && declared.format.sample_rate) || 0;
-          if (rate && !noLiveStream.has(model)) taking.live = liveStream(taking, model);
-          const recorder = await overgo.soundRecorder({ maxBytes: media.max_media_bytes, sampleRate: rate || undefined, onChunk: taking.live && taking.live.chunk,
-            onSeconds: (seconds) => { if (dictation === taking) note.textContent = "Listening · " + seconds + "s"; } });
+          const model = recipe(), declared = sound(), said = (declared && declared.format && declared.format.sample_rate) || 0;
+          // A voice turn is heard to its end by the model that hears speech, where one is listed and reads sound of the
+          // rate recorded: the transcription model's where it declares one, else the hearer's own.
+          const listener = voice.turns ? await hearer() : null, rate = said || hearerRate(listener);
+          if (dictation !== taking) return;
+          if (said && !noLiveStream.has(model)) taking.live = liveStream(taking, model);
+          if (listener && hearerRate(listener) === rate) taking.hears = hearing(taking, listener, rate);
+          // A recorded chunk is stored once through the intake, for the stream's words and for the hearing alike, while
+          // either still takes chunks.
+          const chunk = (recorded) => {
+            if (!(taking.live && taking.live.carried) && !(taking.hears && taking.hears.on())) return;
+            const stored = overgo.api.upload("/artifacts/intake", new File([recorded.wav], "dictation.wav", { type: "audio/wav" }), { signal: taking.request.signal }).then((kept) => kept.id);
+            stored.catch(() => {}) /* reviewed: each that awaits the stored chunk meets its failure itself; this keeps one nobody awaits yet from being reported as unhandled */;
+            if (taking.live) taking.live.chunk(recorded, stored);
+            if (taking.hears) taking.hears.chunk(recorded, stored);
+          };
+          const recorder = await overgo.soundRecorder({ maxBytes: media.max_media_bytes, sampleRate: rate || undefined, onChunk: (taking.live || taking.hears) && chunk,
+            onSeconds: (seconds) => { if (dictation === taking) note.textContent = "Listening · " + seconds + "s" + (taking.hears && taking.hears.on() ? " · sent when you stop speaking" : ""); } });
           if (dictation !== taking) { recorder.cancel(); return; }
           taking.recorder = recorder;
           note.textContent = "Listening…";

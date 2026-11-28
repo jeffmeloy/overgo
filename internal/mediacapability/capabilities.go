@@ -165,6 +165,21 @@ func Projection(ctx context.Context, store overgodb.DocumentReader, projectorPat
 	}}
 }
 
+// activityCapability is the whole-recording activity detector's capability. Its request carries the recording's
+// bytes and the bounds it runs within; a page's names a stored recording instead, and is given both before the
+// detector decodes it (speechactivity.CarriedRequest), so every other caller's request runs as it did.
+func activityCapability() Capability {
+	detect := capabilityruntime.JSONScalar[speechactivity.DetectionRequest, *speechactivity.OfflineDetector, []recipecontract.ActivitySegment](
+		"activity-detection", speechactivity.ValidateDetectionRequest, loadActivityDetector, speechactivity.RegisterRuntime)
+	return inventoryCapability(activityInventory, func(ctx context.Context, store artifact.Repository, path string, execution modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
+		carried, err := speechactivity.CarriedRequest(ctx, store, raw)
+		if err != nil {
+			return nil, err
+		}
+		return detect(ctx, store, path, execution, carried)
+	})
+}
+
 // forecastCapability is a forecasting model's capability: its answer is one flat list, read in steps by the levels
 // its model declares.
 func forecastCapability() Capability {
@@ -188,13 +203,12 @@ var Catalog = map[recipe.Task]Capability{
 	recipe.TaskSeq2Seq: inventoryCapability(modelartifact.FromHFPath, capabilityruntime.JSONScalar[textgeneration.Request, *seq2seq.Generator, string](
 		"seq2seq", textgeneration.Validate,
 		capabilityruntime.IgnoreInput[textgeneration.Request](seq2seq.LoadGenerator), seq2seq.RegisterRuntime)),
-	recipe.TaskSpeech:        speechCapability(speechsynth.LoadSynthesizer),
-	recipe.TaskTranscription: transcriptionCapability(),
-	recipe.TaskActivityDetection: inventoryCapability(activityInventory, capabilityruntime.JSONScalar[speechactivity.DetectionRequest, *speechactivity.OfflineDetector, []recipecontract.ActivitySegment](
-		"activity-detection", speechactivity.ValidateDetectionRequest, loadActivityDetector, speechactivity.RegisterRuntime)),
-	recipe.TaskImageGen: imageCapability(),
-	recipe.TaskVideoGen: videoCapability(),
-	recipe.TaskVQA:      vqaCapability(),
+	recipe.TaskSpeech:            speechCapability(speechsynth.LoadSynthesizer),
+	recipe.TaskTranscription:     transcriptionCapability(),
+	recipe.TaskActivityDetection: activityCapability(),
+	recipe.TaskImageGen:          imageCapability(),
+	recipe.TaskVideoGen:          videoCapability(),
+	recipe.TaskVQA:               vqaCapability(),
 	recipe.TaskImageEmbedding: inventoryCapability(modelartifact.FromHFPath, capabilityruntime.JSONScalar[vitencoder.EmbeddingRequest, *vitencoder.Encoder, []float32](
 		"image-embedding", vitencoder.ValidateEmbeddingRequest,
 		capabilityruntime.IgnoreInput[vitencoder.EmbeddingRequest](vitencoder.Load), vitencoder.RegisterRuntime)),

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/loop"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
@@ -129,6 +131,37 @@ func gitFixture(t *testing.T, directory string, arguments ...string) string {
 		t.Fatalf("git %v: %v: %s", arguments, err, output)
 	}
 	return strings.TrimSpace(string(output))
+}
+
+// TestAGapThatOpensAgainIsFiledUnderANewID holds a proposal to an id no landing holds (propose-landed-key): a gap whose
+// key a landed row names is filed under its key and the scorecard it was found on, verified by the gap's own key, and a
+// second pass adds nothing while that row is open; a gap whose key never landed is filed under the key. Under the key
+// alone, nine rows the measurement at 3a7b3877d filed were refused by every landing after it as landed steps reopened.
+func TestAGapThatOpensAgainIsFiledUnderANewID(t *testing.T) {
+	t.Parallel()
+	repository := t.TempDir()
+	gitFixture(t, repository, "init", "-q", "-b", "master")
+	gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "scorecard-unmeasured-inference/do: measured\n\nLanded-Row: scorecard-unmeasured-inference/do")
+	improver := improvement{root: repository, plan: emptyPlan(t)}
+	published := scorecard.Record{Name: "scorecard-20261128T121402Z.json"}
+	gaps := []scorecard.Gap{{Key: "scorecard-unmeasured-inference", Title: "Measure inference's unmeasured cells"}, {Key: "scorecard-unmeasured-training", Title: "Measure training's unmeasured cells"}}
+	if added := testcheck.Must(improver.Propose(published, gaps))(t); added != 2 {
+		t.Fatalf("proposed %d rows; want both gaps", added)
+	}
+	var filed []string
+	for _, item := range testcheck.Must(plan.Load(improver.plan))(t).Items {
+		filed = append(filed, item.ID+" "+item.Steps[0].Verify)
+	}
+	want := []string{
+		"scorecard-unmeasured-inference-20261128t121402z go run ./cmd/validate -scorecard -gap scorecard-unmeasured-inference",
+		"scorecard-unmeasured-training go run ./cmd/validate -scorecard -gap scorecard-unmeasured-training",
+	}
+	if !slices.Equal(filed, want) {
+		t.Errorf("filed %q; want %q", filed, want)
+	}
+	if added := testcheck.Must(improver.Propose(published, gaps))(t); added != 0 {
+		t.Errorf("a second pass proposed %d rows; want none while their rows are open", added)
+	}
 }
 
 // TestCycleComparesWithTheNewestEarlierScorecardWithoutAMain publishes two scorecards of a
@@ -250,6 +283,31 @@ func TestCycleRunsInItsOwnCheckout(t *testing.T) {
 	}
 	if _, err := os.Stat(stray); err != nil {
 		t.Fatalf("the change the cycle checkout held is gone: %v", err)
+	}
+}
+
+// TestTheCycleCheckoutHoldsTheDataRoots holds the measurement's cycle checkout to the main checkout's data roots, which
+// its lanes' tests open models through (cycle-roots): moved to a commit, the first time and again, it holds the main
+// checkout's local-models.json, ignored as there, so the next move finds it clean. The replay test had found none in
+// the run at efa59bd59 and failed the models lane, which ends the cycle before its cells.
+func TestTheCycleCheckoutHoldsTheDataRoots(t *testing.T) {
+	t.Parallel()
+	repository := t.TempDir()
+	git := func(arguments ...string) string { return gitFixture(t, repository, arguments...) }
+	git("init", "-q", "-b", "master")
+	testcheck.NoError(t, os.WriteFile(filepath.Join(repository, ".gitignore"), []byte("local-models.json\n"), 0o600))
+	git("add", ".gitignore")
+	git("commit", "-q", "-m", "measured")
+	roots := []byte(`{"models": "C:/data/models"}`)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(repository, dataroot.ConfigFile), roots, 0o600))
+	improver := improvement{root: repository}
+	for _, move := range []string{"the first", "the next"} {
+		testcheck.NoError(t, improver.inCycle(git("rev-parse", "HEAD"), func(checkout string) error {
+			if held, err := os.ReadFile(filepath.Join(checkout, dataroot.ConfigFile)); err != nil || !bytes.Equal(held, roots) {
+				t.Errorf("%s move left the cycle checkout's data roots %q, %v; want the main checkout's %q", move, held, err, roots)
+			}
+			return nil
+		}))
 	}
 }
 

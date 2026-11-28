@@ -201,13 +201,11 @@ func improvementFor(store string) improvement {
 		// The measurement holds the lanes as a close's runner does, outside the card's turn (holdingTheLanes).
 		measure: func(checkout string, published func() error) error {
 			return holdingTheLanes(loopWorktree, os.Stdout, func() error {
-				return landing.HoldLaneTurn(measurementPhases, func() error { return measureScorecard(checkout, store, published, run) })
+				return landing.HoldLaneTurn(measurementPhases, func() error { return measureScorecard(checkout, store, published, run, validateTo) })
 			}, startLanesRunner)
 		},
 		fill: func(checkout string) error {
-			return landing.HoldLaneTurn(measurementPhases, func() error {
-				return validateTo(os.Stdout, checkout, store, []string{cycleCreditEnvironment(filepath.Dir(checkout))}, "-run", "-background")
-			})
+			return landing.HoldLaneTurn(measurementPhases, func() error { return fillCycle(checkout, store, run, validateTo) })
 		},
 	}
 }
@@ -308,14 +306,23 @@ func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (
 		return 0, err
 	}
 	for _, gap := range gaps {
-		if slices.ContainsFunc(document.Items, func(item plan.Item) bool { return item.ID == gap.Key || slices.Contains(gap.Aliases, item.ID) }) {
+		if slices.ContainsFunc(document.Items, func(item plan.Item) bool {
+			return item.ID == gap.Key || slices.Contains(gap.Aliases, item.ID) || slices.ContainsFunc(item.Steps, func(step plan.Step) bool { return verifiesGap(step.Verify, gap.Key) })
+		}) {
 			continue
 		}
 		verify := "go run ./cmd/validate -scorecard -gap " + gap.Key
 		if gap.Restore {
 			verify += " -target " + strconv.FormatFloat(gap.Target, 'g', -1, targetBits)
 		}
-		document.Items = append(document.Items, plan.Item{ID: gap.Key, Title: gap.Title, Steps: []plan.Step{{
+		// A gap that opens again after its row landed is filed under its key and the scorecard it was found on: under the
+		// key alone, a landing refuses the row as a landed step reopened, and nine rows the measurement at 3a7b3877d filed
+		// so refused every landing after it (propose-landed-key).
+		id := gap.Key
+		if landed, _ := gitauthority.Query(context.Background(), w.root, "log", "-1", "--format=%h", "--fixed-strings", "--grep=Landed-Row: "+gap.Key+"/"); len(bytes.TrimSpace(landed)) > 0 {
+			id = gap.Key + "-" + strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(published.Name, "scorecard-"), ".json"))
+		}
+		document.Items = append(document.Items, plan.Item{ID: id, Title: gap.Title, Steps: []plan.Step{{
 			ID: proposalStep, Title: gap.Title, Verify: verify,
 			Rationale: gap.Detail + "\nServes: measure and find the gap; the loop proposed this row from scorecard " + published.Name +
 				". Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it.",
@@ -330,6 +337,13 @@ func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (
 	}
 	w.run.filed(added)
 	return added, nil
+}
+
+// verifiesGap says a step's check is the gap's: validate -scorecard -gap naming that key, whatever the row's id.
+func verifiesGap(verify, key string) bool {
+	fields := strings.Fields(verify)
+	at := slices.Index(fields, "-gap")
+	return at >= 0 && at+1 < len(fields) && fields[at+1] == key
 }
 
 // targetBits is the precision a decline's restoration target is written in, the float64 it is read as.
@@ -402,19 +416,30 @@ func (w improvement) inCycle(commit string, run func(checkout string) error) (er
 // first use. A checkout holding changes refuses, as does one holding an
 // ignored file that commit tracks: a run left them, and nothing here
 // discards them. Nothing removes the checkout either, so what a run leaves
-// among its ignored files stays, as it does in the main checkout.
+// among its ignored files stays, as it does in the main checkout. It holds the
+// main checkout's data roots, where it has them (giveRoots), which the lanes'
+// tests open models through.
 func (w improvement) moveCycle(checkout, commit string) error {
-	if _, err := os.Lstat(filepath.Join(checkout, ".git")); errors.Is(err, fs.ErrNotExist) {
-		return gitWrite(w.root, "worktree", "add", "--quiet", "--detach", checkout, commit)
+	moved := func() error {
+		if _, err := os.Lstat(filepath.Join(checkout, ".git")); errors.Is(err, fs.ErrNotExist) {
+			return gitWrite(w.root, "worktree", "add", "--quiet", "--detach", checkout, commit)
+		}
+		status, err := gitauthority.Query(context.Background(), checkout, "status", "--porcelain")
+		if err != nil {
+			return err
+		}
+		if len(bytes.TrimSpace(status)) > 0 {
+			return fmt.Errorf("the cycle checkout %s holds changes a run left; keep or remove them by hand:\n%s", checkout, bytes.TrimRight(status, "\n"))
+		}
+		return gitWrite(checkout, "checkout", "--quiet", "--detach", "--no-overwrite-ignore", commit)
 	}
-	status, err := gitauthority.Query(context.Background(), checkout, "status", "--porcelain")
-	if err != nil {
+	if err := moved(); err != nil {
 		return err
 	}
-	if len(bytes.TrimSpace(status)) > 0 {
-		return fmt.Errorf("the cycle checkout %s holds changes a run left; keep or remove them by hand:\n%s", checkout, bytes.TrimRight(status, "\n"))
+	if err := giveRoots(w.root, checkout); !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
-	return gitWrite(checkout, "checkout", "--quiet", "--detach", "--no-overwrite-ignore", commit)
+	return nil
 }
 
 // cycleState is how far the cycle for one key got, kept beside the cycle
@@ -495,8 +520,13 @@ func obligationsDigest(plan []byte) (string, error) {
 // cell. A failed validation does not discard the others' numbers: the
 // scorecard publishes regardless and the failure is returned beside it with
 // the final error the command wrote to its error file, so the cycle names
-// each cell or check validate -run acquired nothing for, and why.
-func measureScorecard(checkout, store string, published func() error, run *runRecorder) error {
+// each cell or check validate -run acquired nothing for, and why. Every
+// validate it starts (start, validateTo in a run) is given the run's record,
+// which keeps the digests of the files its cells bind, so an unchanged file is
+// hashed once a run: the dry run that keys the cycle had been started without
+// it and hashed every model file again beside the preflight, 311 paths and
+// 233.8 GB by size at 3a7b3877d (SQA-525).
+func measureScorecard(checkout, store string, published func() error, run *runRecorder, start validateStart) error {
 	head, err := gitauthority.Query(context.Background(), checkout, "rev-parse", "HEAD")
 	if err != nil {
 		return err
@@ -506,7 +536,7 @@ func measureScorecard(checkout, store string, published func() error, run *runRe
 		return err
 	}
 	var plan bytes.Buffer
-	if err := validateTo(&plan, checkout, store, nil); err != nil {
+	if err := start(&plan, checkout, store, run.environment()); err != nil {
 		return fmt.Errorf("loop: the dry-run plan the cycle's phases are keyed by: %w", err)
 	}
 	obligations, err := obligationsDigest(plan.Bytes())
@@ -515,15 +545,27 @@ func measureScorecard(checkout, store string, published func() error, run *runRe
 	}
 	key := strings.Join([]string{strings.TrimSpace(string(head)), absolute, obligations}, "|")
 	return measurePhases(filepath.Join(filepath.Dir(checkout), cycleStateFile), key, os.Stdout, published, run, func(environment []string, arguments ...string) error {
-		return validateTo(os.Stdout, checkout, store, environment, arguments...)
+		return start(os.Stdout, checkout, store, environment, arguments...)
 	})
+}
+
+// validateStart starts cmd/validate from checkout into store, as validateTo does.
+type validateStart func(output io.Writer, checkout, store string, environment []string, arguments ...string) error
+
+// fillCycle runs the background validations of the cycle checkout into store, under the cycle's credit and the run's
+// record, which keeps the digests of the files they bind, so a file the run hashed is not hashed again (SQA-525).
+func fillCycle(checkout, store string, run *runRecorder, start validateStart) error {
+	environment := append([]string{cycleCreditEnvironment(filepath.Dir(checkout))}, run.environment()...)
+	return start(os.Stdout, checkout, store, environment, "-run", "-background")
 }
 
 // measurePhases runs the cycle's phases for key, the preflight, the lanes,
 // the cells and the publication, in that order, skipping the lanes, the cells and the
 // publication the state at statePath records as passed for that key. The
 // preflight and the lanes are the checks the cells depend on: the preflight always runs, since it measures nothing,
-// and the lanes once a key, so a retry runs no lane it has passed (SQA-502).
+// and the lanes once a key, so a retry runs no lane it has passed (SQA-502). The lanes run what the changes since each
+// test's kept pass reach (validate -reached), as a row's close runs them, so a test whose pass is current is not run
+// again: run whole, they took 7 h 35 min at efa59bd59, most of their tests' passes current there (measure-reached).
 // A lane that fails ends the cycle there, since numbers measured on a build
 // its tests refuse are spent before they are read. A cell the preflight
 // refuses is named before any cell is measured, and the cycle goes on: one
@@ -568,7 +610,7 @@ func measurePhases(statePath, key string, report io.Writer, published func() err
 	if state.Lanes {
 		credit("lanes")
 	} else {
-		if state.Lanes = phase("lanes", "-run", "-lanes"); !state.Lanes {
+		if state.Lanes = phase("lanes", "-run", "-lanes", "-reached"); !state.Lanes {
 			return errors.Join(failed...)
 		}
 		remember()

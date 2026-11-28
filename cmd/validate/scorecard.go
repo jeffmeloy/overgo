@@ -292,12 +292,16 @@ func unchosen(rows []scorecard.Row, registered []ModelValidation, names []string
 // cycle that first found the decline; the gap is closed when the cell is back at
 // it. A key that names no gap the
 // scorecard can propose fails too: it would read as closed for ever.
-func openGap(ctx context.Context, store *overgodb.Store, records, key string, target *float64, output io.Writer) error {
+func openGap(ctx context.Context, store *overgodb.Store, root, records, key string, target *float64, output io.Writer) error {
 	if !scorecard.KnownGapKey(key) {
 		return fmt.Errorf("%q names no gap: a gap key is scorecard, a kind of gap and a task, or the decline of one cell, as the row the loop proposed carries it", key)
 	}
 	rows, err := scorecard.Build(ctx, store)
 	if err != nil {
+		return err
+	}
+	// The rows are read as the scorecard publishes them, a model the list leaves out marked so (markUnchosen).
+	if rows, err = markUnchosen(ctx, store, root, rows); err != nil {
 		return err
 	}
 	if target != nil {

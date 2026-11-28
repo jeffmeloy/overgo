@@ -3,26 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scorecard-unscored-projection-20261128t121402z",
-      "title": "Define the held-out evaluation that measures projection quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures projection quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-projection",
-          "files": [
-            "cmd",
-            "internal",
-            "docs",
-            "fixtures",
-            "scripts",
-            "kernels"
-          ],
-          "rationale": "Note: - Unlimited-OCR-bf16 held-out-quality: no held-out evaluation for projection yet; proposed: the image, video, multi-image and mixed caption-matching sets the store already scores a projection on\n- gemma-4-12B-it held-out-quality: no held-out evaluation for projection yet; proposed: the image, video, multi-image and mixed caption-matching sets the store already scores a projection on\n\nNote: files set to cmd, internal, docs, fixtures, scripts, kernels: a proposed gap row is scoped by its gap, which a fix anywhere in the code or its data may close\n\nServes: measure and find the gap; the loop proposed this row from scorecard scorecard-20261128T121402Z.json. Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it."
-        }
-      ]
-    },
-    {
       "id": "scorecard-unscored-image-gen-20261128t121402z",
       "title": "Define the held-out evaluation that measures image-gen quality",
       "steps": [

@@ -80,7 +80,10 @@ func ModelUses() ([]ModelUse, error) {
 // it was scored on the measure the use names. A row's reading on another
 // measure is left unmarked, and is the one a user reads first: where the
 // headline is marked and another of the row's readings is not, the two change
-// places. A cell that reads nothing is left as it is: its own reason says why.
+// places. A cell that reads nothing is left as it is, its own reason saying why, except a proposal of an evaluation
+// where the use names no measure: the proposed measure is beside the use, so the cell says what a measure of the use
+// needs, and no gap is filed for it. Unlimited-OCR reads the text of a picture, and the caption matching proposed for
+// its projection was filed at 3a7b3877d as work to define (projection-uses).
 func markUses(rows []Row, uses []ModelUse) {
 	for index := range rows {
 		row := &rows[index]
@@ -95,6 +98,10 @@ func markUses(rows []Row, uses []ModelUse) {
 			return cell
 		}
 		headline := mark(row.Cells[metric.Quality])
+		if headline.Proposed && uses[at].Measure == "" {
+			headline.Proposed = false
+			headline.Reason = fmt.Sprintf("its use is %s, which no held-out evaluation here measures; a measure of it needs %s", uses[at].Use, uses[at].Needs)
+		}
 		for other := range row.Heldout {
 			row.Heldout[other] = mark(row.Heldout[other])
 		}

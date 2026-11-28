@@ -884,8 +884,13 @@ func (record Record) gaps(reference *Record, trades []Trade) []Gap {
 				}
 			case column == metric.Quality && cell.NotApplicable && cell.Proposed:
 				// Only a held-out evaluation still proposed is work to define; a quality
-				// declared not applicable, with its reason, is no gap.
-				add(gapUnscored, row, column, cell.Reason)
+				// declared not applicable, with its reason, is no gap. A model the run's list leaves
+				// out (Row.Unchosen) is owed no evaluation defined for it, as it is owed no carried
+				// reading: gemma-4-12B-it's projection, beside its listed FP8 sibling, was filed at
+				// 3a7b3877d (projection-uses).
+				if !row.Unchosen {
+					add(gapUnscored, row, column, cell.Reason)
+				}
 			case column == metric.Failures && cell.Value > 0:
 				add(gapFailing, row, column, cell.Label)
 			}

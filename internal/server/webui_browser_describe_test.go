@@ -39,6 +39,8 @@ func TestWebUIBrowserAPictureIsDescribedIntoAPrompt(t *testing.T) {
 		Controls: []workflowControl{
 			{Name: "image", Type: workflowControlArtifact, Label: "image", Media: "image", Required: true},
 			{Name: "question", Type: workflowControlText, Required: true},
+			// The length of answer a request may ask for, as the catalog's model that reads pictures declares it.
+			{Name: "max_tokens", Type: workflowControlInteger},
 		},
 	})
 	workspace.completion[recipe.TaskVQA] = operation.Completion{Run: readingRun, Outputs: []artifact.ID{answerID}}
@@ -69,7 +71,7 @@ func TestWebUIBrowserAPictureIsDescribedIntoAPrompt(t *testing.T) {
 	check(`(() => {
   if (readings.length !== 1) throw new Error('the describing ran ' + readings.length + ' times');
   const asked = readings[0];
-  if (asked.task !== 'vqa' || asked.input.image !== slotInput().value || !/prompt for an image generator/.test(asked.input.question)) throw new Error('the reading asked for was ' + JSON.stringify(asked));
+  if (asked.task !== 'vqa' || asked.input.image !== slotInput().value || !/Describe this picture in one paragraph/.test(asked.input.question) || asked.input.max_tokens !== 192) throw new Error('the reading asked for was ' + JSON.stringify(asked));
   return document.activeElement === prompt() && window.overgo.errors.length === 0;
 })()`)
 

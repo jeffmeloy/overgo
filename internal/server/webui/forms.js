@@ -441,8 +441,12 @@
   // Describe (page-pictures/describe): a model that reads pictures writes what a chosen picture shows into its form's
   // prompt, as a draft the person edits, where the prompt had been typed from nothing beside the picture. The
   // question it is asked is this one, and the model is the store's registered one for a question about a picture,
-  // read once a page.
-  const describeQuestion = "Describe this picture as a prompt for an image generator, in one paragraph: the subject, the setting, the light and the style.";
+  // read once a page. The question says what a picture shows and nothing of prompts or generators: asked for "a prompt
+  // for an image generator", a real model answered with the request's own words, and asked this it describes the
+  // picture (page-close/real-use). A paragraph is longer than the answer a model gives by default, a sentence's
+  // worth of tokens, which cut the description off in the middle of one; describeBudget is the paragraph's.
+  const describeQuestion = "Describe this picture in one paragraph: its subject, its setting, its light and its style.";
+  const describeBudget = 192;
   let pictureReaderFound = null;
   function pictureReader() {
     if (!pictureReaderFound) {
@@ -487,7 +491,9 @@
       const halt = describing = new AbortController();
       describe.disabled = true; note.textContent = "Describing the picture…";
       try {
-        const text = await overgo.answered(reader, { image: input.value, question: describeQuestion }, halt.signal);
+        // The budget is asked for where the model's request takes one; a request names no field its model does not declare.
+        const budgeted = (reader.controls || []).some((control) => control.name === "max_tokens");
+        const text = await overgo.answered(reader, { image: input.value, question: describeQuestion, ...(budgeted ? { max_tokens: describeBudget } : {}) }, halt.signal);
         note.textContent = text ? "" : "The model gave no description.";
         if (!text) return;
         prompt.value = prompt.value.trim() ? prompt.value.replace(/\s*$/, "") + "\n" + text : text;

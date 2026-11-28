@@ -308,7 +308,8 @@
             // An ended run is no longer the tab's to follow after a reload.
             if (keptOperation.get(definition.id) === id) keptOperation.set(definition.id, "");
             overgo.runNotice.ended(overgo.title, completed.state);
-            if (completed && completed.state === "completed" && definition.renderEvidence) await definition.renderEvidence(evidence, completed, overgo, sent);
+            // The run's capability, where it is still listed, says how its output is read (a forecast's levels).
+            if (completed && completed.state === "completed" && definition.renderEvidence) await definition.renderEvidence(evidence, completed, overgo, sent, capabilities.find((capability) => capability.recipe === completed.recipe) || null);
           } catch (err) { status.replaceChildren(overgo.failure(err)); } finally { operation = null; run.disabled = false; cancel.disabled = false; cancel.hidden = true; }
         }
         // submission: the selected capability and its entries, or null after focusing the first missing one.

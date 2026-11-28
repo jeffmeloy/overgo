@@ -68,21 +68,16 @@ func TestWebUIBrowserAVoiceConversationTakesTurns(t *testing.T) {
   return true;
 })()`)
 	settle(`!!micButton() && !micButton().hidden && !!turnsButton() && !turnsButton().hidden`)
-	press := func(target string) {
-		t.Helper()
-		check(`(() => { ` + target + `.focus(); return document.activeElement === ` + target + `; })()`)
-		pressKey(t, ctx, browser, "Enter", 13)
-	}
 	heardSome := `/Listening · [1-9]/.test(box().querySelector('.chat-controls').textContent)`
 	rest := `!listening() && !micButton().disabled && beingRead().length === 0 && overgo.api.inFlight() === 0`
 
 	// The first turn is begun and ended by a press; its reply heard to its end, the microphone is taken again.
-	press(`turnsButton()`)
+	pressOn(t, ctx, browser, `turnsButton()`)
 	check(`turnsButton().getAttribute('aria-pressed') === 'true'`)
-	press(`micButton()`)
+	pressOn(t, ctx, browser, `micButton()`)
 	settle(heardSome + ` || !listening()`)
 	check(`listening() && micTaken === 1`)
-	press(`micButton()`)
+	pressOn(t, ctx, browser, `micButton()`)
 	settle(`sent().length === 1 && speechPosts.length === 1 && micTaken === 2 && listening()`)
 	check(`sent()[0] === 'what is the weather' && speechPosts[0].task === 'speech' && speechPosts[0].input.text === 'It is sunny where you are.' && beingRead().length === 0`)
 
@@ -90,7 +85,7 @@ func TestWebUIBrowserAVoiceConversationTakesTurns(t *testing.T) {
 	check(`(() => { window.heard = 'and tomorrow'; return true; })()`)
 	settle(heardSome + ` || !listening()`)
 	check(`listening()`)
-	press(`micButton()`)
+	pressOn(t, ctx, browser, `micButton()`)
 	settle(`sent().length === 2 && speechPosts.length === 2 && micTaken === 3 && listening()`)
 	check(`sent()[1] === 'and tomorrow'`)
 
@@ -102,21 +97,21 @@ func TestWebUIBrowserAVoiceConversationTakesTurns(t *testing.T) {
 
 	// A reply's speaker button pressed while it is read stops the reading, and the microphone is not taken after it.
 	check(`(() => { window.holdSpeech = true; window.heard = 'tell me more'; return true; })()`)
-	press(`micButton()`)
+	pressOn(t, ctx, browser, `micButton()`)
 	settle(heardSome + ` || !listening()`)
 	check(`listening() && micTaken === 4`)
-	press(`micButton()`)
+	pressOn(t, ctx, browser, `micButton()`)
 	settle(`sent().length === 3 && speechPosts.length === 3 && beingRead().length === 1`)
-	press(`beingRead()[0]`)
+	pressOn(t, ctx, browser, `beingRead()[0]`)
 	settle(rest)
 	check(`micTaken === 4 && sent().length === 3`)
 
 	// A key typed in the message box while a reply is read stops the reading too, and the microphone is not taken.
 	check(`(() => { window.heard = 'and then'; return true; })()`)
-	press(`micButton()`)
+	pressOn(t, ctx, browser, `micButton()`)
 	settle(heardSome + ` || !listening()`)
 	check(`listening() && micTaken === 5`)
-	press(`micButton()`)
+	pressOn(t, ctx, browser, `micButton()`)
 	settle(`sent().length === 4 && speechPosts.length === 4 && beingRead().length === 1`)
 	check(`(() => { draft().focus(); return document.activeElement === draft(); })()`)
 	pressKey(t, ctx, browser, "b", 66)

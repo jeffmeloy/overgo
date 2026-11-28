@@ -127,6 +127,10 @@ type WorkflowCapability struct {
 	Inputs   []recipe.Input    `json:"inputs,omitempty"`
 	Outputs  []recipe.Output   `json:"outputs"`
 	Controls []workflowControl `json:"controls"`
+	// Levels are the levels of the quantiles a forecasting model answers with. Its answer is one flat list, each step
+	// its point value and then its value at each level, so a page reads the list in steps of one more than these and
+	// draws the point values as the forecast, between the values at the lowest and highest level.
+	Levels []float64 `json:"levels,omitempty"`
 	// Model and Name identify the activated model behind a store-derived
 	// capability, so a task served by several models lists each of them;
 	// Refusal names why the page cannot run this one (its request carries

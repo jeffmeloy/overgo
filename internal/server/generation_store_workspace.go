@@ -35,6 +35,9 @@ type generationCatalog struct {
 	Preview       map[recipe.Task]capabilityruntime.Executor
 	Controls      func(entry recipe.ModuleID, directory string) ([]workflowControl, string)
 	OutputContent func(output any) (artifact.Content, error)
+	// Levels reads, per task whose answer is given at levels, those levels from a model's directory (a forecast's
+	// quantiles, WorkflowCapability.Levels).
+	Levels map[recipe.Task]func(directory string) ([]float64, error)
 }
 
 // BindGenerationCatalog builds the catalog from a capability catalog's
@@ -48,6 +51,9 @@ func BindGenerationCatalog[
 		Executor() capabilityruntime.Executor
 		// Previewer reports what shows a run's input before any run, nil where the capability previews nothing.
 		Previewer() capabilityruntime.Executor
+		// Leveller reports what reads the levels of the capability's answer from a model's directory, nil where its
+		// answer has none.
+		Leveller() func(directory string) ([]float64, error)
 	},
 	Control interface {
 		Declared() (name, kind string, required bool, choices []string)
@@ -88,10 +94,14 @@ func BindGenerationCatalog[
 	output func(any) (artifact.Content, error),
 ) generationCatalog {
 	execute, preview := make(map[recipe.Task]capabilityruntime.Executor, len(catalog)), map[recipe.Task]capabilityruntime.Executor{}
+	levels := map[recipe.Task]func(string) ([]float64, error){}
 	for task, capability := range catalog {
 		execute[task] = capability.Executor()
 		if previewer := capability.Previewer(); previewer != nil {
 			preview[task] = previewer
+		}
+		if leveller := capability.Leveller(); leveller != nil {
+			levels[task] = leveller
 		}
 	}
 	// bind is the controls as a page takes them, an object's fields and a list's item each bound as a control is.
@@ -125,6 +135,7 @@ func BindGenerationCatalog[
 			return bind(declared), refusal
 		},
 		OutputContent: output,
+		Levels:        levels,
 	}
 }
 
@@ -150,8 +161,12 @@ func NewStoreGenerationWorkspace(store *overgodb.Store, catalog generationCatalo
 }
 
 // generationTasks are the tasks a generation capability serves: the media
-// outputs and the text answer to a question about an image.
-var generationTasks = []recipe.Task{recipe.TaskImageGen, recipe.TaskVideoGen, recipe.TaskSpeech, recipe.TaskVQA}
+// outputs, the text answer to a question about an image, and what a model of
+// numbers gives a series or a table. The last two were left out, so the
+// forecasting and table models the store activates were listed to no page:
+// the page's real-use journey, the first to ask a served store for them,
+// found neither (page-close/real-use, 2026-11-28).
+var generationTasks = []recipe.Task{recipe.TaskImageGen, recipe.TaskVideoGen, recipe.TaskSpeech, recipe.TaskVQA, recipe.TaskForecast, recipe.TaskTabular}
 
 // generationRunKeyPrefix roots every generation run record's batch key.
 const generationRunKeyPrefix = "generation/run/"
@@ -256,9 +271,18 @@ func (workspace *storeGenerationWorkspace) listing(entry discovery.CatalogEntry,
 	if workspace.catalog.Controls != nil && refusal == "" {
 		declared, refusal = workspace.catalog.Controls(stages[0].Module.ID, directory)
 	}
+	// The levels a forecast is given at are the model's to say; one whose files do not say them is listed with that
+	// as the reason it cannot run, since its answer could not be read.
+	var levels []float64
+	if read := workspace.catalog.Levels[definition.Task]; read != nil && refusal == "" {
+		var err error
+		if levels, err = read(directory); err != nil {
+			refusal = fmt.Sprintf("the levels of the model's answer are unavailable: %v", err)
+		}
+	}
 	return WorkflowCapability{
 		Task: definition.Task, Recipe: definition.ID, Stages: stages,
-		Inputs: definition.Inputs, Outputs: definition.Outputs, Controls: declared,
+		Inputs: definition.Inputs, Outputs: definition.Outputs, Controls: declared, Levels: levels,
 		Model: entry.Model, Name: filepath.Base(directory), Location: entry.Location, Refusal: refusal, Verification: state,
 		execution: execution, directory: directory,
 	}, true

@@ -335,6 +335,8 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 /* A run's pictures, and two of them compared, B over A to the divide. */
 .workbench-outputs { display:flex; flex-wrap:wrap; gap:var(--s2); margin:var(--s2) 0; }
 .workbench-output { display:block; max-width:100%; max-height:28rem; border:1px solid var(--line); border-radius:var(--radius-s); }
+/* A picture too small to read at its own size is drawn larger, each of its pixels a square (page-close/real-use). */
+.workbench-output-small { width:12rem; image-rendering:pixelated; }
 .ab-compare { display:grid; gap:var(--s2); margin:var(--s2) 0; max-width:48rem; }
 .ab-frame { position:relative; max-width:100%; }
 .ab-frame .ab-a { display:block; width:100%; height:auto; }

@@ -2,9 +2,9 @@ package mediacapability
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/tabularicl"
 	"overgo/internal/testcheck"
@@ -41,8 +41,9 @@ func TestATableModelIsARequestAPageCanMake(t *testing.T) {
 	if optional := controls[len(controls)-1]; optional.Required {
 		t.Fatalf("the columns of categories are required, and a request may leave them out: %+v", optional)
 	}
-	content := testcheck.Must(OutputContent(tabularicl.Prediction{Values: []float32{.25, .75}, Rows: 1, OutDim: 2}))(t)
-	if string(content.Data) != `{"predictions":[0.25,0.75],"rows":1,"output_dim":2}` || !strings.HasPrefix(content.Descriptor.MediaType, "text/") {
-		t.Fatalf("a prediction is published as %q of type %s, want the text of its JSON", content.Data, content.Descriptor.MediaType)
+	prediction := tabularicl.Prediction{Values: []float32{.25, .75}, Rows: 1, OutDim: 2}
+	content, stored := testcheck.Must(OutputContent(prediction))(t), testcheck.Must(prediction.Content())(t)
+	if string(content.Data) != `{"predictions":[0.25,0.75],"rows":1,"output_dim":2}` || content.Descriptor != stored.Descriptor || content.Descriptor.MediaType != artifact.JSONMediaType {
+		t.Fatalf("a prediction is published as %q under %+v, want its JSON under what its stage stored, %+v", content.Data, content.Descriptor, stored.Descriptor)
 	}
 }

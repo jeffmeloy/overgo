@@ -32,17 +32,18 @@ func TestWebUIBrowserATablesRowsAreClassed(t *testing.T) {
 	store := media.config.Repository
 	// Five rows, three scores a row: the two rows asked about are the fourth, coldest by its second score, and the
 	// fifth, whose third score, the greatest, is of no class the table has.
-	answer := testcheck.Must(json.Marshal(tabularicl.Prediction{Rows: 5, OutDim: 3, Values: []float32{
+	// The answer as the table model's stage stores it.
+	answer := testcheck.Must(tabularicl.Prediction{Rows: 5, OutDim: 3, Values: []float32{
 		.9, .1, 0, .1, .9, 0, .9, .1, 0,
 		.1, .8, .1,
 		.7, .2, .9,
-	}}))(t)
-	answerID := testutil.ArtifactBytesID(t, artifact.KindOutput, answer)
+	}}.Content())(t)
+	answerID := answer.Descriptor.ID
 	classing, classRun := testutil.ArtifactID(t, artifact.KindRecipe, "table-recipe"), testutil.ArtifactID(t, artifact.KindRun, "table-run")
 	testcheck.Must(store.Commit(t.Context(), artifact.Batch{
 		Key:       "table/fixture",
 		Artifacts: []artifact.Descriptor{{ID: classing}, {ID: classRun}},
-		Contents:  []artifact.Content{{Descriptor: artifact.Descriptor{ID: answerID, Size: uint64(len(answer)), MediaType: "text/plain"}, Data: answer}},
+		Contents:  []artifact.Content{answer},
 	}))(t)
 	numbers := func(name string, kind workflowControlType, required bool) workflowControl {
 		return workflowControl{Name: name, Type: workflowControlList, Item: &workflowControl{Name: name, Type: kind}, Required: required}

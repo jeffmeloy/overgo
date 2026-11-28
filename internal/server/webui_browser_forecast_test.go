@@ -10,6 +10,7 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/operation"
 	"overgo/internal/recipe"
+	"overgo/internal/seriesforecast"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
@@ -27,18 +28,21 @@ func TestWebUIBrowserASeriesIsForecastAndDrawn(t *testing.T) {
 	requireWebUILane(t, "the forecast leg uses Chromium through cmd/webui-lane")
 	media, workspace, _, _ := nativeMediaProtocolFixture(t)
 	store := media.config.Repository
-	answer := []byte("[4.5,5,5.5]")
-	answerID := testutil.ArtifactBytesID(t, artifact.KindOutput, answer)
+	// The answer as the forecasting model's stage stores it: one flat list, each of its three steps the point value
+	// and then the value at each of the model's two levels.
+	answer := testcheck.Must(seriesforecast.Forecast{4.5, 4, 5, 5, 4.25, 5.75, 5.5, 4.5, 6.5}.Content())(t)
+	answerID := answer.Descriptor.ID
 	forecasting, forecastRun := testutil.ArtifactID(t, artifact.KindRecipe, "forecast-recipe"), testutil.ArtifactID(t, artifact.KindRun, "forecast-run")
 	testcheck.Must(store.Commit(t.Context(), artifact.Batch{
 		Key:       "forecast/fixture",
 		Artifacts: []artifact.Descriptor{{ID: forecasting}, {ID: forecastRun}},
-		Contents:  []artifact.Content{{Descriptor: artifact.Descriptor{ID: answerID, Size: uint64(len(answer)), MediaType: "text/plain"}, Data: answer}},
+		Contents:  []artifact.Content{answer},
 	}))(t)
 	workspace.capabilities = append(workspace.capabilities, WorkflowCapability{
 		Task: recipe.TaskForecast, Recipe: forecasting, Name: "fixture-forecaster", Outputs: []recipe.Output{{Name: "forecast", Data: recipe.DataTensor}},
 		Stages:   []recipe.Stage{{Node: recipe.Node{ID: "forecast", Module: "test.forecast"}}},
 		Controls: []workflowControl{{Name: "series", Type: workflowControlList, Item: &workflowControl{Name: "series", Type: workflowControlNumber}, Required: true, Whole: true}},
+		Levels:   []float64{0.1, 0.9},
 	})
 	workspace.completion[recipe.TaskForecast] = operation.Completion{Run: forecastRun, Outputs: []artifact.ID{answerID}}
 	// A registered table, one of its cells a quoted one that holds a comma.
@@ -84,13 +88,17 @@ func TestWebUIBrowserASeriesIsForecastAndDrawn(t *testing.T) {
 	paste("1, 2\n3 4")
 	check(`seriesSays() === '4 numbers'`)
 
-	// A run draws the forecast after the series, and the model was given the list alone.
+	// A run draws the forecast after the series, and the model was given the list alone. The answer's nine numbers are
+	// read as three steps by the model's two levels: a point for each step's first number and no more, with the range
+	// between its other two shaded behind the forecast.
 	check(`(() => { runButton().click(); return true; })()`)
 	settle(`!!drawn() && drawn().querySelectorAll('circle').length === 7 && !!drawn().querySelector('path[data-series="forecast"][stroke-dasharray]') &&
-  panel().querySelector('.workflow-result').textContent.includes('The series, 4 numbers, and its forecast, 3 numbers')`)
+  !!drawn().querySelector('path[data-series="range"]') &&
+  panel().querySelector('.workflow-result').textContent.includes("The series, 4 numbers, and its forecast, 3 numbers, dashed, with the range between the model's 0.1 and 0.9 levels shaded.")`)
 	check(`(() => {
   const titles = [...drawn().querySelectorAll('circle title')].map((title) => title.textContent);
-  if (JSON.stringify(titles) !== JSON.stringify(['series [0] = 1', 'series [1] = 2', 'series [2] = 3', 'series [3] = 4', 'forecast [0] = 4.5', 'forecast [1] = 5', 'forecast [2] = 5.5'])) throw new Error('the points are ' + JSON.stringify(titles));
+  if (JSON.stringify(titles) !== JSON.stringify(['series [0] = 1', 'series [1] = 2', 'series [2] = 3', 'series [3] = 4',
+    'forecast [0] = 4.5, between 4 and 5', 'forecast [1] = 5, between 4.25 and 5.75', 'forecast [2] = 5.5, between 4.5 and 6.5'])) throw new Error('the points are ' + JSON.stringify(titles));
   drawn().scrollIntoView();
   return window.overgo.errors.length === 0;
 })()`)
@@ -106,5 +114,5 @@ func TestWebUIBrowserASeriesIsForecastAndDrawn(t *testing.T) {
 	if given != "[1,2,3,4]" {
 		t.Fatalf("the forecasting model was given %s, want the series alone, [1,2,3,4]", given)
 	}
-	webuilane.Leg(t, "forecast", "a pasted series of four numbers was sent from the Generate tab's form, given to the forecasting model as the list alone, and drawn with its forecast of three after it")
+	webuilane.Leg(t, "forecast", "a pasted series of four numbers was sent from the Generate tab's form, given to the forecasting model as the list alone, and drawn with its forecast of three steps after it, read from the nine numbers the model gave by its two levels, with the range between them shaded")
 }

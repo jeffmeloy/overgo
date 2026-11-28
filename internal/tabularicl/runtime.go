@@ -17,13 +17,19 @@ type Prediction struct {
 	OutDim int       `json:"output_dim"`
 }
 
+// Content is the prediction as the store holds it, under the table model's own contract. The stage stores it, and a
+// run record that cites the stage's output publishes this same artifact (page-close/real-use).
+func (prediction Prediction) Content() (artifact.Content, error) {
+	return artifact.JSONContent(predictionContract, prediction)
+}
+
 // RegisterRuntime binds one loaded model to its tabular stage.
 func RegisterRuntime(runtime *workflowruntime.Runtime, modelID artifact.ID, model *Model) error {
 	if model == nil {
 		return errors.New("tabularicl: incomplete runtime binding")
 	}
-	return workflowruntime.RegisterJSONStage[Request, Prediction](
-		runtime, modelrecipe.ModuleTabularPredict, modelID, predictionContract,
+	return workflowruntime.RegisterScalarStage(
+		runtime, modelrecipe.ModuleTabularPredict, modelID,
 		func(table Request) (Prediction, error) {
 			values, outDim, err := model.Predict(table)
 			if err != nil {
@@ -34,5 +40,6 @@ func RegisterRuntime(runtime *workflowruntime.Runtime, modelID artifact.ID, mode
 			}
 			return Prediction{Values: values, Rows: table.Rows, OutDim: outDim}, nil
 		},
+		Prediction.Content,
 	)
 }

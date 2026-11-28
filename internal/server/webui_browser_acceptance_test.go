@@ -434,6 +434,14 @@ func TestWebUIBrowserFrontPage(t *testing.T) {
 // keyModifierAlt is the DevTools key event modifier bit for Alt.
 const keyModifierAlt = 1
 
+// pressOn gives the element a page expression names the focus and presses Enter on it, as a person at the keyboard
+// does.
+func pressOn(t *testing.T, ctx context.Context, browser *webuilane.Browser, target string) {
+	t.Helper()
+	assertBrowserPredicate(t, ctx, browser, `(() => { `+target+`.focus(); return document.activeElement === `+target+`; })()`)
+	pressKey(t, ctx, browser, "Enter", 13)
+}
+
 // pressKey sends one real key press through the browser's input domain, so
 // focus-visible and default key handling behave as they do for a person;
 // modifiers are the DevTools modifier bits held during the press.

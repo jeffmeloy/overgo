@@ -51,6 +51,24 @@ type artifactConfig struct {
 	} `json:"rope_parameters"`
 }
 
+// Levels reads, from a model's directory and without its weights, the levels of the quantiles the model answers with.
+// A forecast is stored as one flat list, each step its point value and then its value at each level, so what reads the
+// list takes it in steps of one more than the levels' count: a page that drew the list as one line drew ten numbers
+// for every step of a real model's answer (page-close/real-use).
+func Levels(directory string) ([]float64, error) {
+	configPath := filepath.Join(directory, "config.json")
+	nativeLayout, err := isNative(configPath)
+	if err != nil {
+		return nil, err
+	}
+	if nativeLayout {
+		config, err := loadNativeConfig(configPath)
+		return config.Quantiles, err
+	}
+	config, err := loadConfig(configPath)
+	return config.Quantiles, err
+}
+
 // Load opens the safetensors artifact and materializes every tensor as f32.
 func Load(directory string) (*Model, error) {
 	configPath := filepath.Join(directory, "config.json")

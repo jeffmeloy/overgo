@@ -61,17 +61,12 @@ func TestWebUIBrowserVoiceTurnsSendAndReadAloud(t *testing.T) {
   return true;
 })()`)
 	settle(`!!micButton() && !micButton().hidden && !!turnsButton() && !turnsButton().hidden && turnsButton().getAttribute('aria-pressed') === 'false'`)
-	press := func(target string) {
-		t.Helper()
-		check(`(() => { ` + target + `.focus(); return document.activeElement === ` + target + `; })()`)
-		pressKey(t, ctx, browser, "Enter", 13)
-	}
 	say := func() {
 		t.Helper()
-		press(`micButton()`)
+		pressOn(t, ctx, browser, `micButton()`)
 		settle(`/Listening · [1-9]/.test(box().querySelector('.chat-controls').textContent) || micButton().getAttribute('aria-pressed') === 'false'`)
 		check(`micButton().getAttribute('aria-pressed') === 'true'`)
-		press(`micButton()`)
+		pressOn(t, ctx, browser, `micButton()`)
 	}
 
 	// Off: what is said fills the draft, and nothing is sent or read.
@@ -81,7 +76,7 @@ func TestWebUIBrowserVoiceTurnsSendAndReadAloud(t *testing.T) {
 	check(`(() => { draft().value = ''; draft().dispatchEvent(new Event('input', { bubbles: true })); return true; })()`)
 
 	// On: what is said is sent when the speaker stops, and the reply is read aloud once it stands.
-	press(`turnsButton()`)
+	pressOn(t, ctx, browser, `turnsButton()`)
 	check(`turnsButton().getAttribute('aria-pressed') === 'true'`)
 	say()
 	settle(`sent().length === 1 && replies() === 1 && speechPosts.length === 1`)
@@ -95,15 +90,15 @@ func TestWebUIBrowserVoiceTurnsSendAndReadAloud(t *testing.T) {
 	heardAgain := `/Listening · [1-9]/.test(box().querySelector('.chat-controls').textContent) && micButton().getAttribute('aria-pressed') === 'true'`
 	check(`(() => { window.heard = 'and tomorrow'; return true; })()`)
 	settle(heardAgain)
-	press(`micButton()`)
+	pressOn(t, ctx, browser, `micButton()`)
 	settle(`sent().length === 2 && replies() === 2 && speechPosts.length === 2`)
 	check(`sent()[1] === 'and tomorrow' && window.overgo.errors.length === 0`)
 
 	// Off again: what the microphone the turns took is hearing is a draft.
 	settle(heardAgain)
-	press(`turnsButton()`)
+	pressOn(t, ctx, browser, `turnsButton()`)
 	check(`(() => { window.heard = 'never mind'; return turnsButton().getAttribute('aria-pressed') === 'false'; })()`)
-	press(`micButton()`)
+	pressOn(t, ctx, browser, `micButton()`)
 	settle(`draft().value === 'never mind' && !micButton().disabled`)
 	check(`sent().length === 2 && speechPosts.length === 2`)
 	webuilane.Leg(t, "voice-turns-press", "with voice turns on, two spoken messages were each sent as the speaker stopped and each reply read aloud once; with it off, what was said stayed a draft")

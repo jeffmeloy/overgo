@@ -128,6 +128,23 @@
   async function shown(host, completed, overgo, sent) {
     const { el, contentURL, fmt } = overgo;
     let outputs = completed.outputs || [];
+    // A forecast is drawn after the series it was asked of (page-data/forecast): the series as sent, or as the run's
+    // record keeps it, which is the list alone, and then the numbers the model gave, read from its output's text.
+    if (completed.task === "forecast") {
+      const input = sent || await recordedInput(completed, overgo);
+      const history = Array.isArray(input) ? input : Array.isArray(input.series) ? input.series : [];
+      let forecast = [];
+      for (const id of outputs) {
+        const blob = await overgo.api.blob(contentURL(id));
+        if (!blob.type.startsWith("text/")) continue;
+        try { const given = JSON.parse(await blob.text()); if (Array.isArray(given)) forecast = given.map(Number); } catch (_) { /* an output that is no list is linked below */ }
+      }
+      host.replaceChildren(
+        el("div", { class: "note", text: "The series, " + history.length + " numbers, and its forecast, " + forecast.length + " numbers, dashed." }),
+        overgo.viz.forecastSeries(history, forecast, { label: "The series and its forecast" }),
+        el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id, "Stored forecast"))));
+      return;
+    }
     if (completed.task !== "image-gen") {
       host.replaceChildren(...outputs.map((id) => overgo.artifactLink(id)));
       return;

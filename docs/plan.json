@@ -26,18 +26,17 @@
       "title": "The forecasting and table models overgo serves can be used from the page",
       "steps": [
         {
-          "id": "forecast",
-          "title": "A numeric series, pasted or taken from a registered dataset's column, is forecast and drawn, and a table's rows are classed",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserASeriesIsForecastAndDrawn$' -leg forecast",
+          "id": "table",
+          "title": "A pasted table's rows are classed by the table model, each shown with its class",
+          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserATablesRowsAreClassed$' -leg table",
           "files": [
             "internal/server/webui",
             "internal/webuilane",
-            "internal/server"
+            "internal/server",
+            "internal/mediacapability",
+            "internal/tabularicl"
           ],
-          "rationale": "timesfm-2.5, timesfm-3.0 and tabfm are served and measured on the scorecard, and the page has no way to use them but the raw API tab. Their tasks take and give JSON (internal/mediacapability/capabilities.go:165, internal/mediacapability/capabilities.go:168). What the Generate tab shows for these tasks today is not read: the step reads it first. The work: a series is pasted or chosen from a registered dataset's column; the forecast is drawn by the page's own charts (viz.js) as history, forecast and its range; a table's rows are shown with their classes. Both are forms the builder draws from the task's controls.\n\nNote: What was read before any of it was built (2026-11-28), as these words asked. A page cannot run either task today, by the Generate tab or by the API tab. The catalog holds a capability for each (internal/mediacapability/capabilities.go): the forecast takes a bare list of numbers and gives a list of numbers, the point forecast and no range; the table model takes the task's name, the cells row by row, the known answers, the counts of rows, columns and training rows, and gives the predictions with their width. Neither entry module is in the catalog's page requests (controls.go, requestTypes), so each is listed with the reason a page cannot run it, and the run route refuses a capability that carries such a reason (internal/server/generation_store_workspace.go). No other route of the server names either task. So the forms these words ask the builder to draw from the task's controls have no controls to be drawn from, and the first work is in the catalog, outside this step's files: a page request for each task. For the table model that is its request as it stands, its lists declared as lists a page sets. For the forecast it is not: a page's input is an object of named controls and the executor decodes a bare list, so the request the capability takes would change from a list to an object that holds it, and with it every request the scorecard's cells and the recorded runs have written for that task. That is a change to a measured capability, the trunk's to make or to agree, and is not made here. Not started. What the page then needs is small beside it: a list control filled from pasted numbers or a registered dataset's column, the forecast drawn after the history by the page's charts (viz.js), with no range, since the model gives none, and the table's rows shown with their classes.",
-          "depends_on": [
-            "page-forms/every-tab"
-          ]
+          "rationale": "page-data/forecast made the forecasting model one a page can run and left the table model, which its words also name. What was read on 2026-11-28: the catalog holds a capability for the table model (internal/mediacapability/capabilities.go, tabularicl), whose request is an object: the task's name, the cells row by row as one list of numbers, the known answers, the counts of rows, columns and training rows, and the columns that hold categories. Its entry module is in none of the catalog's page requests, and its lists are not declared as lists a page sets, so it is listed with the reason a page cannot run it. Its output, the predictions with their count and width, is a form the catalog publishes nothing for and refuses as no media. The work, which leaves the request the model takes as it is: the catalog declares the request's lists so the capability lists without that reason, and publishes a prediction as the text of its JSON, as a forecast now is; the page gives the form a table a person pastes, its first row the columns' names, with the column to be classed chosen and the rows that have no answer the ones classed, and from it makes the request's numbers; and the rows are shown with the class the model gives each. Which of the model's tasks a page offers, and how a class's name is kept beside the number the model takes for it, are read from tabularicl first."
         }
       ]
     },

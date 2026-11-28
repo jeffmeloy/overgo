@@ -245,10 +245,81 @@
       (value) => { for (const [name, field] of fields) setPart(field, value ? value[name] : null); });
   }
 
+  // csvRows: the rows of a table held as comma-separated text, each a list of its cells; a cell in double quotes may
+  // hold commas, line ends and a doubled quote, as the format writes them.
+  function csvRows(text) {
+    const rows = [];
+    let row = [], cell = "", quoted = false;
+    for (let index = 0; index < text.length; index++) {
+      const letter = text[index];
+      if (quoted) {
+        if (letter !== '"') cell += letter;
+        else if (text[index + 1] === '"') { cell += '"'; index++; }
+        else quoted = false;
+      } else if (letter === '"') quoted = true;
+      else if (letter === ",") { row.push(cell); cell = ""; }
+      else if (letter === "\n") { row.push(cell.replace(/\r$/, "")); rows.push(row); row = []; cell = ""; }
+      else cell += letter;
+    }
+    if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+  }
+
+  // numbersInput: a list of numbers is one box a person pastes or types them into, with spaces, commas or line ends
+  // between (a series to forecast, page-data/forecast): a row a number, as other lists are set, is no way to give a
+  // hundred of them. The line under the box says how many it holds, or the first entry that is no number, and a box
+  // with such an entry sets nothing.
+  function numbersInput(control) {
+    const el = window.overgo.el;
+    const box = controlInput({ type: "prose", label: controlLabel(control), rows: 4, placeholder: "Numbers, with spaces, commas or lines between" });
+    const note = el("span", { class: "note", role: "status" });
+    const read = () => {
+      const entries = box.value.split(/[\s,;]+/).filter(Boolean), values = entries.map(Number);
+      return { values, wrong: entries.find((entry, index) => !Number.isFinite(values[index])) };
+    };
+    box.addEventListener("input", () => {
+      const { values, wrong } = read();
+      note.textContent = wrong !== undefined ? wrong + " is not a number" : values.length ? values.length + (values.length === 1 ? " number" : " numbers") : "";
+    });
+    // The numbers may be taken from a column of a registered table: the first file of a dataset held as CSV, its first
+    // row the columns' names. They go into the box, where they are changed as pasted numbers are. The choice stands
+    // only where the store holds such a dataset.
+    const from = controlInput({ type: "pick", label: "Dataset to take the " + controlLabel(control) + " from", options: [["", "From a dataset's column"]] });
+    const column = controlInput({ type: "pick", label: "Column to take the " + controlLabel(control) + " from", options: [] });
+    from.hidden = column.hidden = true;
+    let table = null;
+    window.overgo.api.get("/datasets").then((catalog) => {
+      for (const entry of (catalog.datasets || []).filter((held) => held.available && (held.formats || []).includes("csv"))) from.appendChild(el("option", { value: entry.name, text: entry.name }));
+      from.hidden = from.options.length === 1;
+    }, () => { /* a store with no datasets offers none */ });
+    from.addEventListener("change", async () => {
+      column.hidden = true;
+      table = null;
+      if (!from.value) return;
+      try {
+        const preview = await window.overgo.api.post("/datasets/preview", { name: from.value, position: 0, limit: 1 });
+        const rows = csvRows((((preview.examples || [])[0] || {}).values || []).map((value) => value.text || "").join(""));
+        table = { names: rows[0] || [], rows: rows.slice(1) };
+        column.replaceChildren(el("option", { value: "", text: "Choose a column" }), ...table.names.map((name, index) => el("option", { value: String(index), text: name })));
+        column.hidden = false;
+      } catch (err) { note.textContent = window.overgo.friendlyError(err); }
+    });
+    column.addEventListener("change", () => {
+      if (!table || column.value === "") return;
+      box.value = table.rows.map((row) => (row[Number(column.value)] || "").trim()).filter(Boolean).join("\n");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const group = el("fieldset", { class: "control-group control-list", "data-control": control.name }, el("legend", { text: controlLabel(control) }), box,
+      el("div", { class: "row" }, from, column), note);
+    return partsValue(group, () => { const { values, wrong } = read(); return values.length && wrong === undefined ? values : null; },
+      (value) => { box.value = Array.isArray(value) ? value.join("\n") : ""; box.dispatchEvent(new Event("input")); });
+  }
+
   // listInput: a list control's items, rows a person adds and removes, each the item's control; a list of boxes on the
-  // picture is drawn and drawn on besides (boxEditor).
+  // picture is drawn and drawn on besides (boxEditor). A list of numbers is one box of them (numbersInput).
   function listInput(control) {
     const el = window.overgo.el;
+    if (control.item && control.item.type === "number") return numbersInput(control);
     const item = { ...control.item, name: control.name };
     const rows = el("div", { class: "control-items" });
     const inputs = [];

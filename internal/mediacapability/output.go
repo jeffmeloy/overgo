@@ -1,6 +1,7 @@
 package mediacapability
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -33,6 +34,14 @@ func OutputContent(output any) (artifact.Content, error) {
 		})
 	case speechsynth.Audio:
 		return speechsynth.WAVContent(value)
+	// A forecast is a list of numbers, published as the text of its JSON, which a page reads and draws after the
+	// series it was asked of.
+	case []float32:
+		data, err := json.Marshal(value)
+		if err != nil {
+			return artifact.Content{}, err
+		}
+		return modelrecipe.TextAnswerContract.OwnedContentBytes(data)
 	case nil:
 		return artifact.Content{}, errors.New("media capability: the executor produced no output")
 	default:

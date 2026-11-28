@@ -74,6 +74,8 @@ func BindGenerationCatalog[
 		ChoiceSettings() map[string]json.RawMessage
 		// ChoiceShows reports the controls each of a choice control's choices shows, none where they hide nothing.
 		ChoiceShows() map[string][]string
+		// Entire reports whether the control's value is the whole request, no field of an object that holds it.
+		Entire() bool
 		// ChoiceNames reports the plain name a page offers each of a choice control's choices by, none where it offers
 		// them as written.
 		ChoiceNames() map[string]string
@@ -103,6 +105,7 @@ func BindGenerationCatalog[
 			if defaultValue, step, rate, declared := control.Bounded(); declared {
 				wire.Bounds = &workflowControlBounds{Default: defaultValue, Step: step, Rate: rate}
 			}
+			wire.Whole = control.Entire()
 			fields, item := control.Nested()
 			if parts, _ := fields.([]Control); len(parts) > 0 {
 				wire.Fields = bind(parts)

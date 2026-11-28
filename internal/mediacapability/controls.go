@@ -65,6 +65,10 @@ type Control struct {
 	// Names are the plain names a page offers a choice control's choices by (a MOSS Ultra section's, "Depth control
 	// (Turbo)"), each its value the choice; a choice with none is offered as written (moss-page/sections).
 	Names map[string]string
+	// Whole says the control's value is the whole request and no field of an object that holds it: a forecast's request
+	// is its series, a list of numbers. A page sets it as it sets any control, and the server gives the executor the
+	// value alone, so the request the model takes is the one it took before a page could make it.
+	Whole bool
 	// Group is the group of tuning a page shows the control in behind its disclosure (the field's group tag: a MOSS
 	// request's steps, seed, guidance and schedule are its sampling), none where it stands alone (moss-page/groups).
 	Group string
@@ -140,6 +144,9 @@ func (control Control) Declared() (name, kind string, required bool, choices []s
 	return control.Name, control.Type, control.Required, control.Choices
 }
 
+// Entire reports whether the control's value is the whole request (Whole).
+func (control Control) Entire() bool { return control.Whole }
+
 // Defaulted reports the value a request taken in that leaves the field out is given, empty where none is declared.
 func (control Control) Defaulted() string { return control.Default }
 
@@ -186,6 +193,12 @@ var requestTypes = map[recipe.ModuleID]any{
 	modelrecipe.ModuleVQAPrepare:             vqaserve.Request{},
 }
 
+// wholeRequests are the requests that are one value and no object of fields, each as the one control a page sets it
+// by: a forecast's is its series, a list of numbers. The control says it is the whole request (Whole).
+var wholeRequests = map[recipe.ModuleID]Control{
+	modelrecipe.ModuleForecastSeries: {Name: "series", Type: ControlList, Item: &Control{Name: "series", Type: ControlNumber}, Required: true, Whole: true},
+}
+
 // Controls describes the request the entry module's executor decodes as
 // page controls, with the choices the model directory exports for a field.
 // A request carrying a field no page can type (a tensor, a nested
@@ -194,6 +207,9 @@ var requestTypes = map[recipe.ModuleID]any{
 // never be submitted; a directory whose exported choices cannot be read
 // is reported the same way.
 func Controls(entry recipe.ModuleID, directory string) ([]Control, string) {
+	if whole, held := wholeRequests[entry]; held {
+		return []Control{whole}, ""
+	}
 	request, ok := requestTypes[entry]
 	if !ok {
 		return nil, fmt.Sprintf("entry module %s declares no page request", entry)

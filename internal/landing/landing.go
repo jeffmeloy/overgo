@@ -301,10 +301,13 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		}
 		return "", refused(err)
 	}
-	checks := l.checks()
-	if options.Preflight {
-		checks = slices.DeleteFunc(checks, func(check check) bool { return !check.cheap })
-	}
+	// A preflight runs the cheap stages, and a landing every stage but the one a preflight alone has (touched).
+	checks := slices.DeleteFunc(l.checks(), func(check check) bool {
+		if options.Preflight {
+			return !check.cheap
+		}
+		return check.dry
+	})
 	// A change to the plan alone is data the row read above has validated;
 	// nothing compiles it, so only the row's verify can speak to it, and
 	// the tests that read the plan run with the next code landing.
@@ -314,7 +317,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	// Free space is read first whatever the run keeps: a preflight and a
 	// change to the plan alone build too.
 	if l.Free != nil {
-		checks = slices.Insert(checks, 0, check{spaceClass, l.space, true})
+		checks = slices.Insert(checks, 0, check{name: spaceClass, run: l.space, cheap: true})
 	}
 	for index, check := range checks {
 		if readsCandidate(check.name) {
@@ -378,11 +381,12 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	return landed, err
 }
 
-// check is one stage of the gate; cheap says the preflight runs it.
+// check is one stage of the gate; cheap says the preflight runs it, and dry that the preflight alone does.
 type check struct {
 	name  string
 	run   func(context.Context) error
 	cheap bool
+	dry   bool
 }
 
 // checks are the gate's stages in the order they run; a refusal names the
@@ -396,16 +400,19 @@ type check struct {
 // 9.7 s failure on a refused journey-attach/do (SQA-516).
 func (l *landing) checks() []check {
 	early := []check{
-		{"format", l.format, true}, {"fix", l.fix, true}, {"vet", l.vet, true}, {"rules", l.rules, true},
-		{"form", l.form, true},
+		{name: "format", run: l.format, cheap: true}, {name: "fix", run: l.fix, cheap: true}, {name: "vet", run: l.vet, cheap: true},
+		{name: "rules", run: l.rules, cheap: true}, {name: "form", run: l.form, cheap: true},
 	}
-	long := []check{{"test", l.testInTurn, false}, {"lanes", l.lanes, false}}
-	verify, invariants, scorecard := check{"verify", l.verify, true}, check{"invariants", l.invariants, true}, check{"scorecard", l.scorecard, false}
+	long := []check{{name: "test", run: l.testInTurn}, {name: "lanes", run: l.lanes}}
+	verify, invariants, scorecard := check{name: "verify", run: l.verify, cheap: true}, check{name: "invariants", run: l.invariants, cheap: true}, check{name: "scorecard", run: l.scorecard}
+	// A preflight ends with the suites of the packages the change is in (touched), which a landing's test stage runs
+	// among all the others.
+	touched := check{name: "touched", run: l.touched, cheap: true, dry: true}
 	// The step's check runs before the tests and the lanes wherever it runs: on the card it takes the turn for itself
 	// and gives it up after (Run), and the lanes take it again. Run after them, 13 of 26 checks on the card failed only
 	// once the tests and lanes had run, 204 minutes, where a second turn cost the landings 95 minutes in all since
 	// 10 Nov (verify-first/do, SQA-322).
-	return slices.Concat(early, []check{verify, invariants}, long, []check{scorecard})
+	return slices.Concat(early, []check{verify, invariants, touched}, long, []check{scorecard})
 }
 
 // cardStages are the stages that use the card, the lanes and the scorecard's benchmark, a step's check on the card
@@ -972,6 +979,10 @@ func passedTests(output string) []string {
 	return passed
 }
 
+// measuredLine opens the line of a landing's message that says what each stage took and measured; a later preflight
+// reads the suites a landing named slowest back from it (slowSuites).
+const measuredLine = "Measured by the gate: "
+
 // reportedRuns is how many of the packages go test ran, and of their tests,
 // the measurement names: the slowest few are where a landing's test time went.
 const reportedRuns = 5
@@ -1186,7 +1197,7 @@ func (l *landing) message() string {
 		costLine, costTrailers = spent.said()
 		trailers = append(trailers, costTrailers...)
 	}
-	return composed + l.section(undoSection, l.undone) + "\n\n" + costLine + "\n\nMeasured by the gate: " + strings.Join(l.measured, ", ") +
+	return composed + l.section(undoSection, l.undone) + "\n\n" + costLine + "\n\n" + measuredLine + strings.Join(l.measured, ", ") +
 		"\n\n" + strings.Join(trailers, "\n") + "\n"
 }
 

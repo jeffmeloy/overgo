@@ -161,18 +161,6 @@
           "rationale": "- Un-0 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415}: 0.4658 to 1.3879 (+0.9221, +198.0%, allowed 0.1684; load phase, the median of the newest measured attempts)\n\nServes: measure and find the gap; the loop proposed this row from scorecard scorecard-20261128T121402Z.json. Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it."
         }
       ]
-    },
-    {
-      "id": "scorecard-unmeasured-video-gen",
-      "title": "Measure video-gen's unmeasured cells",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Measure video-gen's unmeasured cells",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unmeasured-video-gen",
-          "rationale": "- Self-Forcing first-output: not measured since the previous scorecard: its newest reading is of 2026-11-14\n- Self-Forcing load-time: not measured since the previous scorecard: its newest reading is of 2026-11-14\n- Self-Forcing peak-device-memory: not measured since the previous scorecard: its newest reading is of 2026-11-14\n\nServes: measure and find the gap; the loop proposed this row from scorecard scorecard-20261128T121402Z.json. Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it."
-        }
-      ]
     }
   ],
   "decisions": [

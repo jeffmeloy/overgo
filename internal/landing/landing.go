@@ -319,6 +319,10 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	if l.Free != nil {
 		checks = slices.Insert(checks, 0, check{name: spaceClass, run: l.space, cheap: true})
 	}
+	// failures are what a dry run found in the stages it went on past (judgesAlone), and failed the first of those
+	// stages, which the run is recorded as having ended in.
+	var failures []error
+	failed := ""
 	for index, check := range checks {
 		if readsCandidate(check.name) {
 			if err := l.checkOut(ctx); err != nil {
@@ -345,7 +349,14 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		err := check.run(ctx)
 		wall := time.Since(started).Round(time.Millisecond)
 		if l.spent.Stages[check.name] = wall; err != nil {
-			return "", refused(fmt.Errorf("%s%s: %w", stagePrefix, check.name, err))
+			failures = append(failures, fmt.Errorf("%s%s: %w", stagePrefix, check.name, err))
+			failed = cmp.Or(failed, check.name)
+			// A dry run goes on past a stage that judges the change by itself, and says every failure at its end.
+			if options.Preflight && slices.Contains(judgesAlone, check.name) {
+				fmt.Fprintf(options.Log, "land: %s failed; the dry run goes on to the stages after it\n", check.name)
+				continue
+			}
+			return "", refused(errors.Join(failures...))
 		}
 		entry := check.name + " " + wall.String()
 		if detail := l.details[check.name]; detail != "" {
@@ -365,6 +376,10 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		}
 	}
 	if options.Preflight {
+		if len(failures) != 0 {
+			l.spent.Outcome = failed
+			return "", refused(errors.Join(failures...))
+		}
 		l.spent.Outcome = outcomePreflight
 		return "", nil
 	}
@@ -380,6 +395,16 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	}
 	return landed, err
 }
+
+// judgesAlone are the stages that each judge the change by itself: the style and growth rules, the form of the step's
+// check, the check, the repository's own rules and the touched packages' suites. A dry run goes on past a failure of
+// one and says every failure it found at its end, so one dry run tells all that is wrong with a change: stopping at
+// the first, a change with a fault in two of them took a dry run for each, minutes apart (clone-process/dry-run-all:
+// page-voice/hears-stop took three on 2026-11-28, a comment the rules wanted and then a catch the page's review
+// wanted). A failure of an earlier stage, a file that does not format or code that does not build, ends the dry run
+// there, since the stages after it would say only that. A commit attempt ends at its first failure as before: it
+// holds the machine's turns, and its change has passed a dry run.
+var judgesAlone = []string{"rules", "form", "verify", "invariants", "touched"}
 
 // check is one stage of the gate; cheap says the preflight runs it, and dry that the preflight alone does.
 type check struct {

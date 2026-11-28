@@ -50,7 +50,9 @@ func TestLandingRecordsItsWaitsByCause(t *testing.T) {
 		stages             []string
 	}{
 		{"row/do", outcomePreflight, true, []string{"format", "fix", "vet", "rules", "form", "invariants", "verify", "touched"}},
-		{"row/refused", "verify", true, []string{"format", "fix", "vet", "rules", "form", "verify"}},
+		// A dry run whose step's check fails goes on to the stages after it (dry-run-all/do), and is recorded as ended
+		// in the check.
+		{"row/refused", "verify", true, []string{"format", "fix", "vet", "rules", "form", "verify", "invariants", "touched"}},
 		{"row/moved", outcomeConflict, false, []string{"format", "fix", "vet", "rules", "form", "invariants", "test", "lanes", "verify", "scorecard"}},
 		{"row/do", outcomeLanded, false, []string{"format", "fix", "vet", "rules", "form", "invariants", "test", "lanes", "verify", "scorecard"}},
 	} {

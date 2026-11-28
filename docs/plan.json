@@ -3,6 +3,87 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "fix-rewrites",
+      "title": "The commit tool writes what two of its rules refuse",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The fix stage rewrites a three-line error check as one call and gives a server test its parallel line, so neither refuses a change",
+          "verify": "go test ./internal/landing -count=1 -run '^TestTheFixStageWritesWhatARuleRefused$'",
+          "files": [
+            "internal/landing",
+            "internal/repoanalysis",
+            "internal/testutil"
+          ],
+          "rationale": "Two of the five repo rules a change tripped on 2026-11-28 have one right answer a program can write: an error check of three lines that testcheck.NoError says in one (internal/repoanalysis TestATestChecksAnErrorInOneCall, a ceiling of 1907), and a test of a listed suite that does not begin with t.Parallel() or the serial mark (internal/testutil TestSuitesRunInParallel). The fix stage already rewrites what go fix can and regenerates derived files (internal/landing/landing.go, fix). The work: the stage rewrites the first form in the changed test files and inserts the parallel line where the body changes no process-wide state and has no serial mark, as the rule's own reader decides; each rule stays as the count of what is left."
+        }
+      ]
+    },
+    {
+      "id": "comment-rule",
+      "title": "A comment over a block of constants that names each one describes it",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The exported-comment rule takes a block's comment that names each constant, where it wanted a comment of its own over each",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestABlocksCommentThatNamesEachConstantDescribesIt$'",
+          "files": [
+            "internal/repoanalysis"
+          ],
+          "rationale": "On 2026-11-28 the style rules refused internal/speechactivity's PageMemoryBytes and PageSamples, two constants in one block under a comment that said what each is, because PageSamples had no comment that opens with its own name (internal/repoanalysis/style.go, export-doc). The rule's purpose, that every exported name is described, was met. The work: a block's comment that names a constant of the block describes it."
+        }
+      ]
+    },
+    {
+      "id": "quiet-failure",
+      "title": "The page ignores a failure through one helper that takes the reason",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A promise whose failure another awaits is marked through one helper with its reason, and the page holds no bare catch for the review to count",
+          "verify": "go test ./internal/webuilane -count=1 -run '^TestAnIgnoredFailureSaysWhy$'",
+          "files": [
+            "internal/server/webui",
+            "internal/webuilane"
+          ],
+          "rationale": "The page's review counts a catch that swallows a failure unless a comment that begins reviewed stands straight after its closing parenthesis (internal/webuilane/census_test.go, SilentFallbacks). On 2026-11-28 a catch with its reason in a comment after the semicolon was counted, and the change was refused. The work: one helper of the page takes the promise and the reason as its arguments, the two catches the page holds go through it, and the review counts a catch outside it, so the form the review wants is the only one there is to write."
+        }
+      ]
+    },
+    {
+      "id": "check-refusals",
+      "title": "Every check is ranked by how often it has refused a commit",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A command lists each check skill.md cites and each repo-rule test with the commit attempts and dry runs it refused, from the commit tool's own records",
+          "verify": "go test ./cmd/loop -count=1 -run '^TestChecksAreRankedByWhatTheyRefused$'",
+          "files": [
+            "cmd/loop",
+            "internal/landing"
+          ],
+          "rationale": "skill.md holds 227 rule lines that each cite a check, and nothing says which checks refuse changes often, which never have, and which name a test the tree no longer holds. A check that refuses often is one a program could do in the change's place (fix-rewrites, comment-rule, quiet-failure are the first three, found by hand on 2026-11-28); one that has never refused holds nothing or is never broken. The commit tool keeps what each attempt and dry run spent and where it ended (internal/landing, spent records, and the Measured by the gate line of each commit). The work: a command reads those records and prints each check with its refusals, most first."
+        }
+      ]
+    },
+    {
+      "id": "card-shared",
+      "title": "Runs that only check a result share the graphics card while their memory fits",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A run that claims its recorded peak of card memory is admitted beside others while the claims fit the card, and a timed run takes the card alone",
+          "verify": "go test ./internal/processcontrol -count=1 -run '^TestRunsWhosePeaksFitShareTheCard$'",
+          "files": [
+            "internal/processcontrol",
+            "internal/cuda/driver",
+            "internal/landing"
+          ],
+          "rationale": "Every program that opens the card takes the card's turn where its context is made (internal/cuda/driver/driver_windows.go), and one program with the programs it starts holds the card at a time, whether its work is timed or not (internal/processcontrol/turn.go). The machine's card has 48 GB. A timed reading needs the card alone, and so do two runs whose memory does not fit together; a run that only checks a result needs neither while it fits. The store records each recipe's peak card memory from past runs (serving observations, PeakDeviceBytes). The work: a taker states a claim in bytes or asks for the card alone; takers with claims hold the card together while the claims fit the card less a reserve; a taker with no recorded peak takes it alone, which measures it; a timed run (a measurement run's phases, a benchmark) takes it alone. Both checkouts run the same rule before either relies on it, since a program on the old rule would take the card beside those sharing it."
+        }
+      ]
+    },
+    {
       "id": "page-close",
       "title": "The README shows the page as it now is, in pictures the capture walk made",
       "steps": [
@@ -49,6 +130,17 @@
         "single-source"
       ],
       "asked": "2026-11-15",
+      "doctrine": true
+    },
+    {
+      "id": "memory-refuses",
+      "question": "skill.md says session memory beyond its one pointer line is sorted into skill.md or code, and its check is the session-start scan, which prints the files and refuses nothing. Read on 2026-11-28: the main checkout's memory holds four files beyond its index, and this clone's held four notes, since moved out. Is a commit refused while its checkout's session memory holds more than the pointer?",
+      "options": [
+        "A commit is refused while its checkout's session memory holds more than the pointer",
+        "The scan goes on naming the files and refuses nothing"
+      ],
+      "recommendation": "A commit is refused while its checkout's session memory holds more than the pointer",
+      "asked": "2026-11-28",
       "doctrine": true
     }
   ]

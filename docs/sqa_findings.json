@@ -1,8 +1,7 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "I would revisit repeat verification when the MOSS verifier or its reports change. All four retained cases contain genuine repeats, and the potential time saving has not been measured. Of the 15 landings after the November 28 measurement run through 1982ee5d7, six explicitly filed SQA findings and spent 1 h 36 min 42 s in landing checks. SQA-527 alone took three landings and 49 min 30 s. For recovery findings, I would trace the original input through publication and restart before recommending a landing.",
-    "The next committed step, scorecard-unscored-projection-20261128t121402z, serves Unlimited-OCR and Gemma. It makes sense for model coverage. If first-request MOSS parity is the priority, I would move one comparison of prompt encoding and first weight placement against the matching ComfyUI section ahead of it. Warm Ultra already beat its whole-workflow target by 0.768 s. First-pass text-to-image accounted for 4.969 s of the 5.764 s first-pass gap. The last three comparison entries reused existing evidence. I would group compatible record updates under the existing multi-step landing when they are ready together."
+    "I recommend wrapping up the current MOSS Ultra campaign and revisiting first-pass performance separately. In the last recorded comparison, Overgo finished the second pass 0.768 s faster than ComfyUI. The first pass took 5.764 s longer, including 4.969 s in text-to-image. That section is the starting point if first-request latency becomes a priority again."
   ],
   "branch": "master",
   "findings": [],

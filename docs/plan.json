@@ -3,66 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scorecard-unscored-image-gen-20261128t121402z",
-      "title": "Define the held-out evaluation that measures image-gen quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures image-gen quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-image-gen",
-          "files": [
-            "cmd",
-            "internal",
-            "docs",
-            "fixtures",
-            "scripts",
-            "kernels"
-          ],
-          "rationale": "Note: - Krea-2-Turbo held-out-quality: no held-out evaluation for image-gen yet; proposed: TIFA v1.0 (github.com/Yushi-Hu/tifa, 10 MB) question answering over each image by a local vision-language model\n\nNote: files set to cmd, internal, docs, fixtures, scripts, kernels: a proposed gap row is scoped by its gap, which a fix anywhere in the code or its data may close\n\nServes: measure and find the gap; the loop proposed this row from scorecard scorecard-20261128T121402Z.json. Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unmeasured-training-20261128t121402z",
-      "title": "Measure training's unmeasured cells",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Measure training's unmeasured cells",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unmeasured-training",
-          "files": [
-            "cmd",
-            "internal",
-            "docs",
-            "fixtures",
-            "scripts",
-            "kernels"
-          ],
-          "rationale": "Note: - MOSS-Image-SFT-797fa8e678b4f load-time: no benchmark load time and no recorded load phase\n- Qwen2.5-0.5B load-time: not measured since the previous scorecard: its newest reading is of 2026-10-11\n- Qwen2.5-0.5B peak-device-memory: not measured since the previous scorecard: its newest reading is of 2026-10-11\n- Qwen3.5-9B load-time: not measured since the previous scorecard: its newest reading is of 2026-10-31\n- Qwen3.5-9B peak-device-memory: not measured since the previous scorecard: its newest reading is of 2026-10-31\n- segment-1 failure-rate: no completed serving attempts recorded\n- segment-1 load-time: no benchmark load time and no recorded load phase\n- segment-1 peak-device-memory: no benchmark or serving peak device memory\n- vision-bridge-9b failure-rate: no completed serving attempts recorded\n- vision-bridge-9b load-time: no benchmark load time and no recorded load phase\n- vision-bridge-9b peak-device-memory: no benchmark or serving peak device memory\n\nNote: files set to cmd, internal, docs, fixtures, scripts, kernels: a proposed gap row is scoped by its gap, which a fix anywhere in the code or its data may close\n\nServes: measure and find the gap; the loop proposed this row from scorecard scorecard-20261128T121402Z.json. Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-unmeasured-inference-20261128t121402z",
-      "title": "Measure inference's unmeasured cells",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Measure inference's unmeasured cells",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unmeasured-inference",
-          "files": [
-            "cmd",
-            "internal",
-            "docs",
-            "fixtures",
-            "scripts",
-            "kernels"
-          ],
-          "rationale": "Note: - Qwen3.5-9B first-output: not measured since the previous scorecard: its newest reading is of 2026-11-12\n- Qwen3.5-9B throughput: not measured since the previous scorecard: its newest reading is of 2026-11-12\n- Qwen3.5-9B load-time: not measured since the previous scorecard: its newest reading is of 2026-11-12\n- Qwen3.5-9B peak-device-memory: not measured since the previous scorecard: its newest reading is of 2026-11-12\n- gemma-4-12B-it first-output: not measured since the previous scorecard: its newest reading is of 2026-11-12\n- gemma-4-12B-it throughput: not measured since the previous scorecard: its newest reading is of 2026-11-12\n- gemma-4-12B-it held-out-quality: no held-out evaluation of this recipe\n- gemma-4-12B-it load-time: not measured since the previous scorecard: its newest reading is of 2026-11-12\n- gemma-4-12B-it peak-device-memory: not measured since the previous scorecard: its newest reading is of 2026-11-12\n- gemma-4-12B-it-fp8 held-out-quality: no held-out evaluation of this recipe\n\nNote: files set to cmd, internal, docs, fixtures, scripts, kernels: a proposed gap row is scoped by its gap, which a fix anywhere in the code or its data may close\n\nServes: measure and find the gap; the loop proposed this row from scorecard scorecard-20261128T121402Z.json. Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it."
-        }
-      ]
-    },
-    {
       "id": "scorecard-unmeasured-image-gen-20261128t121402z",
       "title": "Measure image-gen's unmeasured cells",
       "steps": [
@@ -79,18 +19,6 @@
             "kernels"
           ],
           "rationale": "Note: - Krea-2-Turbo first-output: its measured attempt recorded no preset, the size and steps it ran, so it is measured again\n- Krea-2-Turbo load-time: not measured since the previous scorecard: its newest reading is of 2026-10-31\n- Krea-2-Turbo peak-device-memory: not measured since the previous scorecard: its newest reading is of 2026-10-31\n\nNote: files set to cmd, internal, docs, fixtures, scripts, kernels: a proposed gap row is scoped by its gap, which a fix anywhere in the code or its data may close\n\nServes: measure and find the gap; the loop proposed this row from scorecard scorecard-20261128T121402Z.json. Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-7a6124fa2df88a0c",
-      "title": "Restore ViTXL_n08 reconstruction load-time to 725.5973 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore ViTXL_n08 reconstruction load-time to 725.5973 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-7a6124fa2df88a0c -target 725.5972999999996",
-          "rationale": "- ViTXL_n08 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f}: 658.5233 to 794.3491 (+135.8258, +20.6%, allowed 67.074; load phase, the median of the newest measured attempts)\n\nServes: measure and find the gap; the loop proposed this row from scorecard scorecard-20261128T121402Z.json. Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it."
         }
       ]
     }

@@ -245,6 +245,10 @@
           placement.hidden = !placement.textContent;
           if (!capability) return;
           overgo.rememberedControls.apply(fields, overgo.rememberedControls.last(capability.recipe));
+          // A tab may stand a helper before a capability's controls that fills them (definition.assist): a table a
+          // person pastes for a table model, whose request is lists of numbers nobody types.
+          const helper = definition.assist && definition.assist(capability, fields, overgo);
+          if (helper) controls.prepend(helper);
           if (fields.size) controls.appendChild(overgo.presetControls(capability.recipe, fields));
         }
         capabilitySelect.addEventListener("change", renderControls);

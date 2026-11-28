@@ -264,6 +264,8 @@
     if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
     return rows;
   }
+  // The Generate tab reads a pasted table by the same rows (page-data/table).
+  window.overgo.csvRows = csvRows;
 
   // numbersInput: a list of numbers is one box a person pastes or types them into, with spaces, commas or line ends
   // between (a series to forecast, page-data/forecast): a row a number, as other lists are set, is no way to give a

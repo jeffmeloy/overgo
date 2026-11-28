@@ -18,14 +18,17 @@ import (
 
 // Request: labeled prefix (rows [0,TrainRows)) conditions predictions for
 // ALL rows; test rows' Y values are read but never influence any output.
+// Its lists are declared as lists a page sets (the controls tag), so the
+// capability catalog lists the request as one a page can make; the JSON a
+// caller sends is as it was.
 type Request struct {
 	Task      string    `json:"task"`
-	X         []float32 `json:"x"` // row-major [Rows*Cols]
-	Y         []float32 `json:"y"` // len Rows; class ids or scalars
+	X         []float32 `json:"x" controls:"fields"` // row-major [Rows*Cols]
+	Y         []float32 `json:"y" controls:"fields"` // len Rows; class ids or scalars
 	Rows      int       `json:"rows"`
 	Cols      int       `json:"cols"`
 	TrainRows int       `json:"train_rows"`
-	CatCols   []int     `json:"categorical_columns,omitempty"`
+	CatCols   []int     `json:"categorical_columns,omitempty" controls:"fields"`
 }
 
 // ValidateRequest checks task and input geometry before model loading.

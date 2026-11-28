@@ -22,25 +22,6 @@
       ]
     },
     {
-      "id": "page-data",
-      "title": "The forecasting and table models overgo serves can be used from the page",
-      "steps": [
-        {
-          "id": "table",
-          "title": "A pasted table's rows are classed by the table model, each shown with its class",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserATablesRowsAreClassed$' -leg table",
-          "files": [
-            "internal/server/webui",
-            "internal/webuilane",
-            "internal/server",
-            "internal/mediacapability",
-            "internal/tabularicl"
-          ],
-          "rationale": "page-data/forecast made the forecasting model one a page can run and left the table model, which its words also name. What was read on 2026-11-28: the catalog holds a capability for the table model (internal/mediacapability/capabilities.go, tabularicl), whose request is an object: the task's name, the cells row by row as one list of numbers, the known answers, the counts of rows, columns and training rows, and the columns that hold categories. Its entry module is in none of the catalog's page requests, and its lists are not declared as lists a page sets, so it is listed with the reason a page cannot run it. Its output, the predictions with their count and width, is a form the catalog publishes nothing for and refuses as no media. The work, which leaves the request the model takes as it is: the catalog declares the request's lists so the capability lists without that reason, and publishes a prediction as the text of its JSON, as a forecast now is; the page gives the form a table a person pastes, its first row the columns' names, with the column to be classed chosen and the rows that have no answer the ones classed, and from it makes the request's numbers; and the rows are shown with the class the model gives each. Which of the model's tasks a page offers, and how a class's name is kept beside the number the model takes for it, are read from tabularicl first."
-        }
-      ]
-    },
-    {
       "id": "page-close",
       "title": "The README shows the page as it now is, in pictures the capture walk made",
       "steps": [

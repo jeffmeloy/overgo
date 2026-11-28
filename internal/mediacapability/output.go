@@ -11,6 +11,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/oscillatorimage"
 	"overgo/internal/speechsynth"
+	"overgo/internal/tabularicl"
 )
 
 // OutputContent turns what an executor produced into the artifact the
@@ -37,6 +38,13 @@ func OutputContent(output any) (artifact.Content, error) {
 	// A forecast is a list of numbers, published as the text of its JSON, which a page reads and draws after the
 	// series it was asked of.
 	case []float32:
+		data, err := json.Marshal(value)
+		if err != nil {
+			return artifact.Content{}, err
+		}
+		return modelrecipe.TextAnswerContract.OwnedContentBytes(data)
+	// A table model's predictions, with their count of rows and their width, are published the same way.
+	case tabularicl.Prediction:
 		data, err := json.Marshal(value)
 		if err != nil {
 			return artifact.Content{}, err

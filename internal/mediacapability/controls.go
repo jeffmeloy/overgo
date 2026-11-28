@@ -15,6 +15,7 @@ import (
 	"overgo/internal/rae"
 	"overgo/internal/recipe"
 	"overgo/internal/speechsynth"
+	"overgo/internal/tabularicl"
 	"overgo/internal/vqaserve"
 )
 
@@ -100,9 +101,18 @@ var controlRoles = []string{"section", "prompt", "class", "source", "negative pr
 var tuningRoles = slices.Index(controlRoles, "steps")
 
 // byRole lists a page's controls in the roles' order, its tuning roles and every field with no role behind the
-// disclosure; a request whose fields name no role (speech, VQA) keeps its order.
+// disclosure; a request whose fields name no role (speech, VQA) keeps its order, the controls a page sets part by
+// part after the ones it types: a form's typed fields stand under one another, and a list between two of them
+// parts them, as a table model's cells and answers stood between its task and its counts.
 func byRole(controls []Control) []Control {
 	if !slices.ContainsFunc(controls, func(c Control) bool { return c.Role != "" }) {
+		parts := func(control Control) int {
+			if control.Type == ControlObject || control.Type == ControlList {
+				return 1
+			}
+			return 0
+		}
+		slices.SortStableFunc(controls, func(a, b Control) int { return parts(a) - parts(b) })
 		return controls
 	}
 	rank := func(control Control) int {
@@ -191,6 +201,7 @@ var requestTypes = map[recipe.ModuleID]any{
 	modelrecipe.ModuleReferenceVideoPrepare:  latentvideo.ReferenceEditRequest{},
 	modelrecipe.ModuleSpeechTokenize:         speechsynth.SynthesisRequest{},
 	modelrecipe.ModuleVQAPrepare:             vqaserve.Request{},
+	modelrecipe.ModuleTabularPredict:         tabularicl.Request{},
 }
 
 // wholeRequests are the requests that are one value and no object of fields, each as the one control a page sets it
@@ -230,6 +241,15 @@ func Controls(entry recipe.ModuleID, directory string) ([]Control, string) {
 
 // controlProviders apply source-declared choices, bounds and supported fields.
 var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, error){
+	// A table model's task is one of the heads it holds, offered as a choice and not typed.
+	modelrecipe.ModuleTabularPredict: func(_ string, controls []Control) ([]Control, error) {
+		for i := range controls {
+			if controls[i].Name == "task" {
+				controls[i].Choices = tabularicl.Tasks()
+			}
+		}
+		return controls, nil
+	},
 	modelrecipe.ModuleSpeechTokenize: func(directory string, controls []Control) ([]Control, error) {
 		voices, err := speechsynth.ListVoices(directory)
 		if err != nil {

@@ -145,6 +145,32 @@
         el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id, "Stored forecast"))));
       return;
     }
+    // A table model's rows are shown with what the model gives each (page-data/table): the rows that had no answer,
+    // each with the class whose score is greatest, by the class's own name where the table that made the request is
+    // still the page's (tableKept), and by its number where the run is followed without it.
+    if (completed.task === "tabular") {
+      const input = sent || await recordedInput(completed, overgo);
+      let given = null;
+      for (const id of outputs) {
+        const blob = await overgo.api.blob(contentURL(id));
+        if (!blob.type.startsWith("text/")) continue;
+        try { const read = JSON.parse(await blob.text()); if (read && Array.isArray(read.predictions)) given = read; } catch (_) { /* an output that is no prediction is linked below */ }
+      }
+      const kept = tableKept && tableKept.x === JSON.stringify(input.x || null) ? tableKept : null;
+      const taught = input.train_rows || 0, width = given ? given.output_dim : 0, classes = kept ? kept.classes.length : width;
+      const classed = [];
+      for (let row = taught; given && row < given.rows; row++) {
+        const scores = given.predictions.slice(row * width, row * width + Math.max(1, Math.min(width, classes)));
+        const best = scores.indexOf(Math.max(...scores));
+        const said = input.task === "regression" ? String(scores[0]) : kept ? kept.classes[best] : "class " + best;
+        classed.push([...(kept ? kept.asked[row - taught] : ["row " + (row + 1)]), said]);
+      }
+      host.replaceChildren(
+        el("div", { class: "note", text: classed.length + (classed.length === 1 ? " row" : " rows") + " classed, each with what the model gives it." }),
+        overgo.table([...(kept ? kept.names : ["Row"]), kept ? kept.answer : "Class"], classed),
+        el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id, "Stored predictions"))));
+      return;
+    }
     if (completed.task !== "image-gen") {
       host.replaceChildren(...outputs.map((id) => overgo.artifactLink(id)));
       return;
@@ -169,5 +195,50 @@
       ...(a && outputs.length ? [abCompare(overgo, a, outputs[outputs.length - 1])] : []));
   }
 
-  window.overgo.workflowWorkspace({ id: "generation", scope: "generation", preview: depthPreview, renderEvidence: shown });
+  // tableAssist: a table model's request is its cells as one list of numbers, its answers as another and three
+  // counts, which nobody types (page-data/table). A person pastes the table, its first row the columns' names, and
+  // chooses the column to class: the rows that hold an answer there teach the model, and come first, and the rows
+  // that hold none are the ones classed. A column of words is a column of categories, each word its number, and an
+  // empty number is zero. The request's controls are filled from the table and stay to be read and changed. What the
+  // numbers stood for is kept (tableKept) for the result, which names each row's class as the table named it.
+  let tableKept = null;
+  function tableAssist(capability, fields, overgo) {
+    if (capability.task !== "tabular") return null;
+    const { el } = overgo;
+    const box = overgo.controlInput({ type: "prose", label: "Table to class", rows: 6, placeholder: "Paste a table: its first row names the columns, with commas between cells. Leave the answer empty in the rows to be classed." });
+    const answer = overgo.controlInput({ type: "pick", label: "Column to class", options: [] });
+    const note = el("span", { class: "note", role: "status" });
+    const fill = () => {
+      const rows = overgo.csvRows(box.value).filter((row) => row.some((cell) => cell.trim() !== ""));
+      const names = rows[0] || [], body = rows.slice(1), chosen = answer.value;
+      answer.replaceChildren(...names.map((name, index) => el("option", { value: String(index), text: name })));
+      answer.value = chosen !== "" && Number(chosen) < names.length ? chosen : String(Math.max(0, names.length - 1));
+      const at = Number(answer.value), cell = (row, index) => (row[index] || "").trim();
+      const known = body.filter((row) => cell(row, at) !== ""), asked = body.filter((row) => cell(row, at) === "");
+      if (names.length < 2 || !known.length || !asked.length) {
+        note.textContent = body.length ? "The table needs rows with an answer in the column to class, and rows without one." : "";
+        return;
+      }
+      const ordered = [...known, ...asked], features = names.map((_, index) => index).filter((index) => index !== at);
+      const classes = [...new Set(known.map((row) => cell(row, at)))], categorical = [];
+      const columns = features.map((index, place) => {
+        const cells = ordered.map((row) => cell(row, index));
+        if (cells.every((held) => Number.isFinite(Number(held)))) return cells.map(Number);
+        categorical.push(place);
+        const words = [...new Set(cells)];
+        return cells.map((held) => words.indexOf(held));
+      });
+      const x = ordered.flatMap((_, row) => columns.map((column) => column[row]));
+      const y = ordered.map((row, index) => (index < known.length ? classes.indexOf(cell(row, at)) : 0));
+      overgo.rememberedControls.apply(fields, { task: "classification", x, y, rows: ordered.length, cols: features.length, train_rows: known.length, categorical_columns: categorical });
+      tableKept = { x: JSON.stringify(x), names: features.map((index) => names[index]), answer: names[at], classes, asked: asked.map((row) => features.map((index) => cell(row, index))) };
+      note.textContent = known.length + (known.length === 1 ? " row teaches" : " rows teach") + " the model, and " + asked.length + (asked.length === 1 ? " row is" : " rows are") + " classed among " + classes.join(", ") + ".";
+    };
+    box.addEventListener("input", fill);
+    answer.addEventListener("change", fill);
+    return el("fieldset", { class: "control-group", "data-control": "table" }, el("legend", { text: "Table" }), box,
+      el("label", { class: "control" }, el("span", { text: "Column to class" }), answer), note);
+  }
+
+  window.overgo.workflowWorkspace({ id: "generation", scope: "generation", preview: depthPreview, renderEvidence: shown, assist: tableAssist });
 })();

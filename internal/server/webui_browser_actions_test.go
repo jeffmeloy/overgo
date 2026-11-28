@@ -49,6 +49,7 @@ func TestWebUIBrowserConversationActions(t *testing.T) {
 	settle(`!!document.querySelector('.composer textarea')`)
 	check(`(async () => {
   window.actionButton=text=>[...document.querySelectorAll('#panel-chat button,#conversation-settings button')].find(node=>node.textContent===text);
+  window.regenerate=turn=>[...document.querySelectorAll('.msg.assistant .turn-action')].filter(node=>node.textContent==='Regenerate')[turn];
   window.actionSource=(await overgo.api.get('/interactions?view=active&q=Older')).conversations[0];
   window.actionOriginal=(await overgo.api.get('/interactions/messages?response='+actionSource.latest)).messages;
   window.actionStream=overgo.api.stream;window.actionRequests=[];
@@ -72,7 +73,7 @@ func TestWebUIBrowserConversationActions(t *testing.T) {
 })()`)
 	check(`(() => {actionButton('Return to original').click();return true;})()`)
 	settle(`document.querySelectorAll('.chat-log .msg').length===10`)
-	check(`(() => {document.querySelectorAll('.msg.assistant .turn-action')[4].click();return true;})()`)
+	check(`(() => {regenerate(4).click();return true;})()`)
 	finish()
 	settle(`!document.querySelector('.send-button').disabled && document.querySelector('.chat-log').textContent.includes('Branched answer')`)
 	check(`(async () => {const chain=await overgo.api.get('/interactions/messages?response='+overgo.conversation().latest);return actionRequests.length===2&&actionRequests[1].previous_response_id===actionOriginal[6].response&&chain.messages.length===10&&chain.messages[8].content===actionOriginal[8].content;})()`)
@@ -80,7 +81,7 @@ func TestWebUIBrowserConversationActions(t *testing.T) {
 	settle(`document.querySelectorAll('.chat-log .msg').length===10 && !document.querySelector('.send-button').disabled`)
 	check(`(() => {
   let fail=true;overgo.api.stream=async function(path,body,options){if(path==='/v1/responses'&&fail){fail=false;throw Object.assign(new Error('Branch temporarily unavailable'),{status:503});}if(path==='/v1/responses')actionRequests.push(body);return actionStream.call(this,path,body,options);};
-  document.querySelectorAll('.msg.assistant .turn-action')[4].click();return true;
+  regenerate(4).click();return true;
 })()`)
 	settle(`!!actionButton('Retry branch') && !actionButton('Retry branch').disabled`)
 	check(`document.querySelectorAll('.chat-log .msg.assistant').length===5 && document.querySelector('.chat-log').textContent.includes('Original conversation restored') && overgo.conversation().latest===actionSource.latest && document.querySelector('.composer textarea').value==='Unsent composer draft'`)
@@ -90,7 +91,7 @@ func TestWebUIBrowserConversationActions(t *testing.T) {
 	// Stop cancels the actual new branch, with the original still readable.
 	check(`(() => {actionButton('Return to original').click();return true;})()`)
 	settle(`document.querySelectorAll('.chat-log .msg').length===10 && !document.querySelector('.send-button').disabled`)
-	check(`(() => {document.querySelectorAll('.msg.assistant .turn-action')[4].click();return true;})()`)
+	check(`(() => {regenerate(4).click();return true;})()`)
 	var execution context.Context
 	select {
 	case execution = <-generator.starts:
@@ -180,6 +181,7 @@ func TestWebUIBrowserConversationActions(t *testing.T) {
 	check(`(() => {document.querySelector('#settings-dialog').close();overgo.api.post=actionPost;return true;})()`)
 	check(`(async () => {const other=(await overgo.api.get('/interactions?q=Other')).conversations[0];overgo.openConversation(other);return true;})()`)
 	settle(`document.querySelector('.chat-log').textContent.includes('An answer from another model')`)
-	check(`[...document.querySelectorAll('.msg .turn-action')].every(button=>button.disabled) && document.querySelector('.send-button').disabled && overgo.errors.length===0`)
+	// Another model's conversation runs nothing again; a reply of it can still be kept as an example, which runs no model.
+	check(`[...document.querySelectorAll('.msg .turn-action')].every(button=>button.disabled===(button.textContent!=='Add to dataset')) && document.querySelector('.send-button').disabled && overgo.errors.length===0`)
 	webuilane.Leg(t, "conversation actions leg", "real immutable edit/regenerate branches, duplicate-submit guard, failed-branch retry, actual Stop cancellation, original/branch reopening, draft preservation, clipboard refusal and Markdown download contents passed; model output is synthetic and physical devices are outside this Chromium leg")
 }

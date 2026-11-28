@@ -22,6 +22,8 @@ type datasetEntry struct {
 	Files       uint64   `json:"files"`
 	Bytes       uint64   `json:"bytes"`
 	Available   bool     `json:"available"`
+	// Keeps says the server keeps examples in the dataset: a reply is added to it from a conversation (keepExample).
+	Keeps bool `json:"keeps,omitzero"`
 }
 
 type browseDatasetsResponse struct {
@@ -112,6 +114,7 @@ func (h *Handler) browseDatasets(response http.ResponseWriter, request *http.Req
 			Name: entry.Name, Dataset: entry.Dataset.String(), StorageKind: entry.StorageKind, Source: entry.Source, Modality: entry.Modality,
 			Modalities: entry.Modalities,
 			Formats:    entry.Formats, Files: entry.Files, Bytes: entry.Bytes, Available: row.Available,
+			Keeps: keepsExamples(h.config.LibraryIntake.DatasetRoot, row),
 		}
 	}
 	writeJSON(response, http.StatusOK, browseDatasetsResponse{

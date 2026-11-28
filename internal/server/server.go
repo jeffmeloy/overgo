@@ -552,6 +552,8 @@ type Handler struct {
 	inflight inflightRegistry
 	// runs remembers the numbered workflow submissions, so a repeat starts nothing.
 	runs runLedger
+	// keeping lets one kept example at a time write its file and register its dataset again (keepExample).
+	keeping sync.Mutex
 	// requests keeps the API requests the server answered, for the Requests tab.
 	requests           requestMonitor
 	started            time.Time

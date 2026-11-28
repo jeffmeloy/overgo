@@ -7,20 +7,6 @@
       "title": "What a conversation and a folder of pictures show becomes data to train and test on",
       "steps": [
         {
-          "id": "keep-turn",
-          "title": "A reply can be kept in a dataset as an example, as it stands or corrected, from the reply itself",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserAReplyIsKeptAsAnExample$' -leg kept-example",
-          "files": [
-            "internal/server/webui",
-            "internal/webuilane",
-            "internal/server"
-          ],
-          "rationale": "The Datasets tab drafts examples from pasted text or a document with the served model (internal/server/webui/mod/datasets.js:91, internal/server/webui/mod/datasets.js:96) and imports files; training and evaluation read registered datasets; every turn is stored with its request. Nothing joins an answer seen in a conversation to a dataset, so teaching a model from its own mistakes means copying text by hand. The work: Add to dataset on a reply; the person picks a registered chat dataset or names a new one and may correct the reply first; the row is the turn's messages and the kept reply, and it names the response it came from. How a dataset takes one more row is not read (a dataset is named by its content, so this is likely a new version): the step follows the path a draft takes to become a dataset.\n\nNote: What was read before any of it was built (2026-11-27). A dataset comes in by the library's register route (internal/server/library_workspace.go, kind \"dataset\"): a file in a common chat form on the server's disk is imported under a name (dataset.ImportCommonFormat), a demo's records passing through a temporary file to reach it, and the importer refuses a name whose folder already stands. So a kept reply as a new dataset fits the path that exists, the turn's messages and the kept reply written as one record in the OpenAI messages form to a temporary file and imported. A kept reply added to a dataset that is already registered does not: a dataset is named by its content, so one more row is a new version, and nothing read here writes one. That second case is the one this step is for, since a dataset of one example trains nothing, and it is a decision about the store before it is a control on the page: whether a version replaces the name's dataset or stands beside it, and what a training run that named the old one then reads. Not started.",
-          "depends_on": [
-            "page-forms/every-tab"
-          ]
-        },
-        {
           "id": "caption-pictures",
           "title": "A set of pictures becomes a captioned dataset, a vision model writing each caption for a person to correct",
           "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserPicturesAreCaptionedIntoADataset$' -leg captions",

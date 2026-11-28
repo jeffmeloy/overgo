@@ -239,13 +239,55 @@
         stopped: (note) => { if (activeTurn) offerContinue(note, activeTurn.response, activeTurn.assistant); } });
       const branchNotice = el('div', { class: 'note', role: 'status', hidden: true });
       function actionsBlocked() { return overgo.signal.aborted || !!controller || !!activeTurn || actionPending || uncertainPrevious !== null || otherModel || overgo.modelSwitching(); }
+      // readsBlocked: an action that reads a conversation and runs no model waits only for what runs here, so it
+      // stands in a conversation another model made, where nothing can be run again.
+      function readsBlocked() { return overgo.signal.aborted || !!controller || !!activeTurn || actionPending; }
       function messageActions(message) {
         if (!['user', 'assistant'].includes(message.role)) return [];
         const actions = [overgo.action("quiet", { class: 'turn-action', title: 'Create a new branch using current settings', text: message.role === 'user' ? 'Edit and resend' : 'Regenerate',
           disabled: actionsBlocked(), onclick: () => prepareBranch(message) })];
         if (message.role === 'assistant' && message.response && capabilities.adapters.length) actions.push(overgo.action("quiet", { class: 'turn-action', title: 'Run this turn on the base model and each loaded adapter with one prompt, sampling and seed',
           text: 'Compare adapter', disabled: actionsBlocked(), onclick: () => compareAdapters(message) }));
+        if (message.role === 'assistant' && message.response) actions.push(overgo.action("quiet", { class: 'turn-action', title: 'Keep this reply, as it stands or corrected, as an example in a dataset',
+          text: 'Add to dataset', 'data-reads': 'turn', disabled: readsBlocked(), onclick: () => keepExample(message) }));
         return actions;
+      }
+      // keepExample: the reply becomes one example of a conversation dataset, as it stands or as the person corrects
+      // it here; asked for again, the form closes. The person picks a dataset the server keeps examples in or names a
+      // new one. The server reads the conversation it stored up to the reply, so the page sends the response, the name
+      // and the corrected words, and no messages.
+      async function keepExample(message) {
+        const open = message.node.querySelector('[role=group][aria-label="Add to dataset"]');
+        if (open) { open.remove(); return; }
+        const form = el('div', { class: 'my-s2', role: 'group', 'aria-label': 'Add to dataset' });
+        message.node.appendChild(form);
+        // A store that holds no dataset yet lists none, and the reply is kept under a new name.
+        let held = [];
+        try { held = (await overgo.api.get('/datasets', { signal: overgo.signal })).datasets.filter(entry => entry.keeps); }
+        catch (err) { if (overgo.signal.aborted) return; }
+        const examples = (count) => count + (count === 1 ? ' example' : ' examples');
+        const dataset = overgo.controlInput({ type: 'pick', label: 'Dataset to add to', options: [...held.map(entry => [entry.name, entry.name + ' · ' + examples(entry.files)]), ['', 'A new dataset']] });
+        dataset.classList.add('w-auto');
+        const name = overgo.controlInput({ type: 'string', label: 'New dataset name', placeholder: 'dataset name' });
+        const named = () => { name.hidden = dataset.value !== ''; };
+        dataset.addEventListener('change', named);
+        named();
+        const reply = overgo.controlInput({ type: 'prose', label: 'Reply to keep', rows: 4 });
+        reply.value = message.content;
+        const result = el('div', { class: 'artifact-links', role: 'status', 'aria-label': 'kept example' });
+        const run = overgo.action('secondary', { text: 'Keep example' });
+        const cancel = overgo.action('quiet', { text: 'Cancel', hidden: true });
+        // A refusal keeps what was typed: its recovery is the same request sent again under another name or other words.
+        const keep = overgo.runner(run, cancel, { onError: (err) => result.replaceChildren(overgo.failure(err)) });
+        run.addEventListener('click', () => keep(async (signal) => {
+          const request = { name: dataset.value || name.value.trim(), response: message.response };
+          if (reply.value !== message.content) request.reply = reply.value;
+          const answer = await overgo.api.post('/datasets/keep', request, { signal });
+          result.replaceChildren(el('span', { class: 'note', text: (answer.changed ? 'Kept in ' : 'Already kept in ') + answer.name + ', which holds ' + examples(answer.files) + '. ' }),
+            overgo.artifactLink(answer.dataset, 'Stored dataset'));
+        }));
+        form.append(el('p', { class: 'note', text: 'Keep this reply as an example to train or test on. Correct it first if it is wrong.' }),
+          reply, el('div', { class: 'row' }, dataset, name, run, cancel), result);
       }
       // storedTurn: an assistant turn's stored prompt: its user input and the response it follows.
       async function storedTurn(message) {
@@ -403,8 +445,8 @@
       function updateBusy() {
         composer.setBusy(!!controller || !!activeTurn, (activeTurn && activeTurn.stopRequested) || (activeOperation && activeOperation.stopRequested));
         composer.setSendBlocked(actionPending || uncertainPrevious !== null || overgo.modelSwitching());
-        panel.querySelectorAll('.turn-action, .media-replay, .turn-editor button[type=submit]').forEach(button => { button.disabled = actionsBlocked(); });
-        settings.querySelectorAll('.conversation-read-action').forEach(button => { button.disabled = overgo.signal.aborted || !!controller || !!activeTurn || actionPending; });
+        panel.querySelectorAll('.turn-action, .media-replay, .turn-editor button[type=submit]').forEach(button => { button.disabled = button.dataset.reads ? readsBlocked() : actionsBlocked(); });
+        settings.querySelectorAll('.conversation-read-action').forEach(button => { button.disabled = readsBlocked(); });
       }
       function forgetTurn(turn) {
         try {

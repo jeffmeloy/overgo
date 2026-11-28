@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"overgo/internal/inferencesurface"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
+	"overgo/internal/plan"
 	"overgo/internal/recipe"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
@@ -50,8 +52,9 @@ const (
 // no record measures it. With a records directory it then publishes the
 // scorecard there and prints what moved since the previous record; a serving
 // cell not measured since that record was published is printed and published
-// with its newest reading, marked carried and dated (scorecard.Record.Carry), and
-// a held-out quality whose evaluation the measurement run publishing it says
+// with its newest reading, marked carried and dated (scorecard.Record.Carry), a
+// row whose model the measured models list leaves out marked so (markUnchosen),
+// and a held-out quality whose evaluation the measurement run publishing it says
 // failed as the gap it is.
 func writeScorecard(ctx context.Context, store *overgodb.Store, root, records string, output io.Writer) error {
 	rows, err := scorecard.Build(ctx, store)
@@ -68,6 +71,9 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, records st
 		if since, published := previous[len(previous)-1].Published(); published {
 			rows = scorecard.Record{Rows: rows}.Carry(since).Rows
 		}
+	}
+	if rows, err = markUnchosen(ctx, store, root, rows); err != nil {
+		return err
 	}
 	if rows, err = withoutFailedEvaluations(rows); err != nil {
 		return err
@@ -161,6 +167,30 @@ func chosenThenBound(ctx context.Context, root string, store *overgodb.Store, re
 }
 
 func chosenModels(ctx context.Context, store *overgodb.Store, root string, registered []ModelValidation) (func(ModelValidation) bool, bool, error) {
+	names, listed, err := measuredNames(root)
+	if err != nil || !listed {
+		return nil, false, err
+	}
+	rows, err := scorecard.Build(ctx, store)
+	if err != nil {
+		return nil, false, err
+	}
+	var named []func(ModelValidation) bool
+	for _, name := range names {
+		each := namedIn(rows, name, "")
+		if !slices.ContainsFunc(registered, each) {
+			return nil, false, fmt.Errorf("%s names %q, which no registered model answers to", measuredModelsFile, name)
+		}
+		named = append(named, each)
+	}
+	return func(cell ModelValidation) bool {
+		return slices.ContainsFunc(named, func(each func(ModelValidation) bool) bool { return each(cell) })
+	}, true, nil
+}
+
+// measuredNames are the names measuredModelsFile beneath root lists, each as -model takes one, and whether the
+// checkout holds the list: without it a full run measures every model.
+func measuredNames(root string) ([]string, bool, error) {
 	var list struct {
 		Models []struct {
 			Name string `json:"name"`
@@ -171,21 +201,88 @@ func chosenModels(ctx context.Context, store *overgodb.Store, root string, regis
 	} else if err != nil {
 		return nil, false, err
 	}
-	rows, err := scorecard.Build(ctx, store)
-	if err != nil {
-		return nil, false, err
+	names := make([]string, len(list.Models))
+	for index, model := range list.Models {
+		names[index] = model.Name
 	}
-	var named []func(ModelValidation) bool
-	for _, model := range list.Models {
-		each := namedIn(rows, model.Name, "")
-		if !slices.ContainsFunc(registered, each) {
-			return nil, false, fmt.Errorf("%s names %q, which no registered model answers to", measuredModelsFile, model.Name)
+	return names, true, nil
+}
+
+// markUnchosen marks each row whose model the measured models list beneath root leaves out (scorecard.Row.Unchosen),
+// read against the registered cells: a full run measures such a model only for its first reading, so its carried
+// readings stand dated and are owed no measurement (Plan.Chosen; carried-unselected, SQA-527). Without the list a full
+// run measures every model, and no row is marked. A name no model answers to marks nothing here: the run refuses it.
+func markUnchosen(ctx context.Context, store *overgodb.Store, root string, rows []scorecard.Row) ([]scorecard.Row, error) {
+	// Within a run its cells phase's choice decides, which a change-selected run narrows past the list (runChoice).
+	if chosen, recorded, err := runChoice(); err != nil || recorded {
+		marked := slices.Clone(rows)
+		for index := range marked {
+			marked[index].Unchosen = !slices.Contains(chosen, choiceOf(marked[index].Model, marked[index].Task))
 		}
-		named = append(named, each)
+		return marked, err
 	}
-	return func(cell ModelValidation) bool {
-		return slices.ContainsFunc(named, func(each func(ModelValidation) bool) bool { return each(cell) })
-	}, true, nil
+	names, listed, err := measuredNames(root)
+	if err != nil || !listed {
+		return rows, err
+	}
+	registered, err := registeredCells(ctx, store)
+	if err != nil {
+		return nil, err
+	}
+	return unchosen(rows, registered, names), nil
+}
+
+// choiceOf is how a run's record names a model and task its cells were chosen for (plan.MeasurementRun.Chosen).
+func choiceOf(model artifact.ID, task recipe.Task) string { return model.String() + " " + string(task) }
+
+// noteChosen tells the measurement run under way which models and tasks its cells were chosen for, the plan's run and
+// background cells, for its publication to read which carried readings the run owes (markUnchosen): a change-selected
+// run leaves a listed model's cells it does not reach unchosen (Plan.Chosen), as MOSS's image cell after a change
+// confined to cmd/server, whose carried first output the list alone had filed as unmeasured (carried-reached, SQA-527).
+func noteChosen(output io.Writer, run Plan) {
+	path := os.Getenv(clioptions.MeasurementRunEnvironment)
+	if path == "" {
+		return
+	}
+	var chosen []string
+	for _, sel := range append(slices.Clone(run.Run), run.Background...) {
+		if key := choiceOf(sel.Model, sel.Kind); !slices.Contains(chosen, key) {
+			chosen = append(chosen, key)
+		}
+	}
+	if err := plan.RecordChosen(path, chosen); err != nil {
+		fmt.Fprintf(output, "validate -run: the run record %s does not keep the cells it chose: %v\n", path, err)
+	}
+}
+
+// runChoice reads from the measurement run under way the models and tasks its cells were chosen for, and whether its
+// cells phase recorded them; outside a run there is none.
+func runChoice() ([]string, bool, error) {
+	path := os.Getenv(clioptions.MeasurementRunEnvironment)
+	if path == "" {
+		return nil, false, nil
+	}
+	var run plan.MeasurementRun
+	if err := jsonfile.Decode(path, &run); err != nil {
+		return nil, false, fmt.Errorf("validate: the run record %s: %w", path, err)
+	}
+	return run.Chosen, run.Chosen != nil, nil
+}
+
+// unchosen is the rows with each marked Unchosen whose model none of names answers to, as -model reads a name: by the
+// name its row shows, the name of the file the catalog finds it by, or its identity.
+func unchosen(rows []scorecard.Row, registered []ModelValidation, names []string) []scorecard.Row {
+	named := make([]func(ModelValidation) bool, len(names))
+	for index, name := range names {
+		named[index] = namedIn(rows, name, "")
+	}
+	marked := slices.Clone(rows)
+	for index := range marked {
+		row := &marked[index]
+		cells := append([]ModelValidation{{Model: row.Model}}, slices.DeleteFunc(slices.Clone(registered), func(cell ModelValidation) bool { return cell.Model != row.Model })...)
+		row.Unchosen = !slices.ContainsFunc(named, func(each func(ModelValidation) bool) bool { return slices.ContainsFunc(cells, each) })
+	}
+	return marked
 }
 
 // openGap fails while the gap key names is open on the scorecard the store

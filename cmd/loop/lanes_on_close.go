@@ -186,12 +186,38 @@ func runLanesDue(root string, output io.Writer, run func(checkout string) error,
 	if err = errors.Join(err, lock.Close()); err != nil {
 		return err
 	}
-	// A close that named its commit while the lock was held left its run to the runner this one starts.
-	if due, began, err := lanesRecords(state); err != nil || due.Commit == began.Commit {
+	return laterDue(state, output, next)
+}
+
+// laterDue starts the runner (next) for a commit named due that no run began: a close that named its commit while the
+// lanes were held left its run to it. Nothing is due where no close named one.
+func laterDue(state string, output io.Writer, next func() error) error {
+	switch due, began, err := lanesRecords(state); {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil || due.Commit == began.Commit:
 		return err
 	}
 	fmt.Fprintln(output, "loop: a later commit is due; the runner built from the trunk runs it")
 	return next()
+}
+
+// holdingTheLanes runs work, a measurement's phases, holding the lanes lock a close's runner holds (runLanesDue), waited
+// for where a runner holds it, taken before the card's turn the phases take so no runner holding it waits for the card
+// beneath: one run at a time runs the lanes (lanes-record/one-runner). A close during work names its commit due and
+// starts no run (lanesOnClose), and once work lets the lanes go the runner starts for that commit (laterDue), taking only
+// what the later commits reach. The closing run of 2026-11-25 held no lock: it waited 130 times for the card a runner
+// held beside it, its own lane tests 1 h 48 min of 4 h 50 min.
+func holdingTheLanes(root string, output io.Writer, work, next func() error) error {
+	state := filepath.Join(root, processlock.StateDirectory)
+	if err := processlock.EnsureStateDirectory(root); err != nil {
+		return err
+	}
+	lock, err := processlock.AcquireContext(context.Background(), filepath.Join(state, lanesLock), clioptions.PrivateFileMode)
+	if err != nil {
+		return err
+	}
+	return errors.Join(work(), lock.Close(), laterDue(state, output, next))
 }
 
 // lanesRecords reads the commit due and the one a runner last began the lanes at, none where none began: a runner
@@ -246,9 +272,9 @@ func describeBuild(built string, info *debug.BuildInfo) string {
 
 // runLanesAt moves checkout to the commit due with the data roots (moveWithRoots) and runs the lanes there with run,
 // saying when they began, under the runner's build (lanesRunnerBuild), and how they ended; only a checkout that cannot
-// be moved fails it. A run that yielded to a newer commit due between packages, as its record beside the commit due
-// says, is said to have yielded, its passed packages kept, rather than to have failed (lanes-first/yield). begun, where
-// given, records the run begun once the checkout is set up, before the lanes run.
+// be moved fails it. A run ends without a failure where every test it took passed or it yielded to a newer commit due
+// between packages, each test it ran kept as it ended (lanes-record), as its own output says. begun, where given,
+// records the run begun once the checkout is set up, before the lanes run.
 func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Writer, run func(checkout string) error, begun func() error) error {
 	if err := moveWithRoots(root, checkout, due.Commit); err != nil {
 		return err
@@ -258,24 +284,12 @@ func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Wr
 			return err
 		}
 	}
-	yieldedRecord := filepath.Join(root, processlock.StateDirectory, plan.LanesYieldedFile)
-	if err := os.Remove(yieldedRecord); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
 	began := time.Now()
 	fmt.Fprintf(output, "loop: %s the cycle's lanes run at %.12s, which closed %s, under the runner built at %s\n",
 		began.Format(time.DateTime), due.Commit, strings.Join(due.Rows, ", "), runner)
-	verdict := "passed"
+	verdict := "ended without a failure"
 	if err := run(checkout); err != nil {
 		verdict = "did not pass: " + err.Error()
-		var yielded plan.LanesYielded
-		if jsonfile.Decode(yieldedRecord, &yielded) == nil && yielded.Commit == due.Commit {
-			verdict = fmt.Sprintf("yielded to %.12s, a newer commit due, as a lane turned to another package, its passed packages kept", yielded.To)
-			// A run that failed before it yielded did not pass: its failures are said beside the yield (SQA-437).
-			if len(yielded.Failures) > 0 {
-				verdict = "did not pass: " + strings.Join(yielded.Failures, "; ") + "; then " + verdict
-			}
-		}
 	}
 	fmt.Fprintf(output, "loop: %s the lanes at %.12s %s after %s\n", time.Now().Format(time.DateTime), due.Commit, verdict, time.Since(began).Round(time.Second))
 	return nil

@@ -1,143 +1,36 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "I would let moss-close/run finish and use its own publication (SQA-474). The lanes at dcf609ad6 passed in 9 h 14 min 23 s. If publication alone fails, I would bring close-launcher/do forward to publish that completed run without repeating its lanes (SQA-502). For the closing README, I would use the full-size peak already in the record (SQA-510). That correction needs no card time.",
-    "I would fix SQA-506 before relying on the MOSS training route’s held-out check again. Its compact fixture already passes with a training picture in the held-out set. The published 32-picture result used pictures from other videos, so this finding gives me no reason to restart the current inference measurement.",
-    "For the next training proof, I would address SQA-507 in the shared session used by MOSS pictures and codec frames. Changing the media while keeping the manifest identical currently produces the same recorded dataset. I would keep SQA advice from holding a due measurement (SQA-504) and leave flashnext-memory/cause for a quiet machine. I would fix the MCP failure receipt (SQA-508) before HTTP interoperability (SQA-509). Neither affects the current MOSS measurement."
+    "I would finish liveedit-size/do as planned. The scorecard has a 32 by 16 timing and still needs the 832 by 480 edit with a matching source clip. For faster commits, SQA-516 is still my first recommendation. The four landings after lanes-record spent 52 minutes combined in invariants and general tests. Only part of that work overlaps.",
+    "Before accepting a whole-run MOSS verdict, I would make it agree with the runner about missing checkpoints (SQA-517) and make a deleted fixture invalidate its reader's pass (SQA-415). Before another full measurement, I would settle publication-only retry (SQA-502) and which run owns a publication (SQA-474).",
+    "Before trusting another MOSS training proof, I would finish SQA-507 in the route that reads the pictures. The new identity reader can hash a different file from the encoder even when the corpus stays still."
   ],
   "branch": "master",
   "findings": [
     {
-      "id": "SQA-474",
-      "severity": "P2",
-      "files": [
-        "cmd/loop/improve.go",
-        "cmd/loop/improve_test.go",
-        "cmd/loop/improve_resume_test.go",
-        "internal/loop/driver.go",
-        "docs/plan.json",
-        "cmd/validate/main.go",
-        "cmd/validate/scorecard.go",
-        "cmd/validate/readme.go",
-        "internal/scorecard/record.go"
-      ],
-      "input": "While a cycle at commit C is running its lanes, independently publish a scorecard for C to the same store on a later clock second. Let the cycle fail a required lane before it publishes. Separately, check moss-close/run with five numeric image rows already present and an older publication carrying a numeric MOSS row.",
-      "expected": "Use the specific publication produced or explicitly credited by this cycle. A failed lane returns its error with completed cells kept for retry. For moss-close/run, match the intended commit and required phase outcomes and render the README from that publication. The existing publisher already returns its path.",
-      "actual": "c21345fd7 fixes the earlier-record case when the directory stays unchanged. Measure still treats a growing record count as proof it published and returns the newest record at C. A separate validate -scorecard -publish can grow the directory without this cycle’s lock. Improve then files the other record’s gaps and Fill clears retry state despite the lane error. The close itself counts live rows and writeReadme takes the newest publication. The retained 5c9092545 record already has all five numeric image rows. These are source counterexamples. No wrong close or lost credit was observed."
-    },
-    {
-      "id": "SQA-502",
-      "severity": "P2",
-      "files": [
-        "docs/plan.json",
-        "cmd/loop/main.go",
-        "cmd/loop/trigger.go",
-        "cmd/loop/trigger_test.go",
-        "cmd/loop/improve.go",
-        "cmd/validate/run.go",
-        "cmd/validate/reach.go",
-        "cmd/validate/cell_credit.go",
-        "cmd/validate/cell_credit_test.go",
-        "cmd/loop/improve_resume_test.go",
-        "internal/landing/lanes.go"
-      ],
-      "input": "Dispatch moss-close/run at a pinned commit with an earlier scorecard and changed measured code. Interrupt the full close after a completed MOSS cell. Separately, let preflight, all lanes and all cells pass in the same cycle, then let only publication fail before it writes the scorecard. Retry that cycle with the same inputs.",
-      "expected": "Admit the full close through the existing cycle runner. Use its execution identity and cell credit to resume at the first unfinished cell. When only publication failed, publish from the completed run's verified evidence. Keep fresh lane checks for a new measurement or when the completed evidence cannot be matched to the run.",
-      "actual": "HandStartDue refuses a fresh run while this step is open. The November 25 launcher runs four validate commands without cycle credit or a linked run identity. An interrupted cell sequence starts again. measurePhases selects only reached cells and invokes preflight and all lanes even on a publication-only retry, as TestInterruptedCycleResumesAtItsFirstUnpassedPhase expects. The real-model lane uses -count=1. The closing run's lanes passed in 9 h 14 min 23 s of wall time. The rerun follows from source. No retry cost was measured."
-    },
-    {
-      "id": "SQA-506",
-      "severity": "P2",
-      "files": [
-        "cmd/train/route_moss_windows.go",
-        "cmd/train/route_moss_windows_test.go",
-        "cmd/train/route_moss_heldout_windows_test.go",
-        "internal/trainingdata/image.go"
-      ],
-      "input": "Use TestMOSSRoute’s trained picture and caption as the held-out example. The fixture writes the same PNG under a new name with one zero byte appended after its end.",
-      "expected": "Reject a held-out picture whose decoded dimensions and RGB values equal a training picture, before preparing either on the GPU. Use the existing image processor for that comparison. Use a genuinely different picture for the successful route case and keep the padded copy as a rejection case.",
-      "actual": "refuseTrainedHeldOut hashes encoded file bytes. The extra byte changes that hash while ImageProcessor returns identical model input. TestMOSSRoute accepts a heldout.json reading for this example when the base and trained losses differ. The retained lanes log records the named invocation passing in 4.725s. This evidence concerns the compact fixture. The published 32-picture measurement used pictures from other videos."
-    },
-    {
-      "id": "SQA-507",
-      "severity": "P2",
-      "files": [
-        "cmd/train/route_moss_windows.go",
-        "cmd/train/route_codec.go",
-        "cmd/train/shared_run.go",
-        "internal/trainingworkflow/bootstrap_recipe.go",
-        "internal/trainingworkflow/data.go",
-        "cmd/validate/training_proof.go"
-      ],
-      "input": "Use the same model and identical copies of the committed pictures.tsv in two directories. In the second directory give red.png the contents of green.png. The captions, filenames and image dimensions stay the same. The codec -frames route has the equivalent case when a listed clip’s first frame changes.",
-      "expected": "Bind the training dataset, split and processor to the ordered examples and preprocessing the route actually consumes. Have the session, checkpoint and validation proof use that identity. Reuse the existing training workflow and artifact identities so the same inputs retain their identity across directories.",
-      "actual": "Both routes pass only the manifest path to openSessionAs. BootstrapRecipe calls TextAuthority on its bytes, so both corpora get the same dataset, split, processor and recipe. MOSS then decodes different RGB values and the codec route reads the listed clips separately. publishPlanned records the objective’s dataset and split, and groundTraining identifies the MOSS route by the TSV alone. This collision follows from committed source. No run with substituted media was observed."
-    },
-    {
-      "id": "SQA-504",
-      "severity": "P2",
-      "files": [
-        "internal/loop/driver.go",
-        "internal/loop/dispatch_wait_test.go",
-        "internal/plan/dispatch.go",
-        "internal/plan/findings_fall_through.go",
-        "cmd/loop/main.go",
-        "cmd/loop/improve.go"
-      ],
-      "input": "Finish the last plan row with a measurement due, budgets available, no stop or competing worker, and one open P2 recommendation that no row or triage action names.",
-      "expected": "Show the recommendation to master and let the existing cycle trigger judge the measurement. Remove the requirement to file or disposition the recommendation before the run. Keep explicit stops, resource limits and plan dependencies authoritative.",
-      "actual": "execWorld.Current reports the plan complete. Run then returns findings-waiting before it calls improve. The dispatch text asks master to file the finding as a row. TestARunEndsWaitingNeverCompleteWhileWorkIsHeldOrFindingsAwaitFiling explicitly requires zero measurements and zero worker calls in this case. This is a source counterexample to the advisory contract. The current MOSS close still has an open row."
-    },
-    {
-      "id": "SQA-510",
-      "severity": "P2",
-      "files": [
-        "internal/scorecard/served_table.go",
-        "internal/scorecard/scorecard.go",
-        "cmd/validate/readme.go",
-        "cmd/validate/readme_served_test.go",
-        "README.md"
-      ],
-      "input": "Render the served-model table from scorecard-20261124T115348Z.json. The Wan2.1-T2V-1.3B video row records 13,108,635,852 peak device bytes for 32 x 16 and 19,418,051,872 for 832 x 480, 81 frames and 50 steps.",
-      "expected": "Show 18.1 GiB under the README's stated maximum across measured serving attempts. ServedTable can take that maximum from Row.Measured(metric.PeakMemory), which already selects measured cells for the headline, user-size requests and longer prompts. The published record suffices to check the correction.",
-      "actual": "The committed README shows 12.2 GiB. ServedTable considers only row.Cells[metric.PeakMemory] and skips the recorded user-size peak. The larger peak was measured during the same full-size request timed at 336.3 s in the speed table. This 5.9 GiB understatement is visible in the published record and README."
-    },
-    {
-      "id": "SQA-494",
+      "id": "SQA-516",
       "severity": "P2",
       "files": [
         "internal/landing/landing.go",
-        "internal/landing/snapshot.go",
-        "internal/landing/snapshot_test.go"
+        "internal/landing/wholetree.go",
+        "internal/landing/ceilings.go",
+        "internal/landing/scorecard_test.go"
       ],
-      "input": "Start the landing fixture with unformatted internal/p/p.go. After gofmt writes it and recordWrites records that path, append a separate, valid function for the next step to the same file before fix calls shipSet. The first step’s assertion on the original function still passes.",
-      "expected": "Publish only the first candidate and the gate’s edits to those bytes. Leave the later function in the checkout for its own step. Use the existing candidate or keep the exact output of the transformation. The snapshot fixture can distinguish both copies with this same-file edit.",
-      "actual": "b9bac4955 protects other paths, including later.go and notes.txt in the existing fixture. recordWrites keeps a boolean for p.go after comparing its hashes. A later capture starts at the first tree but stages the current checkout bytes of every gateWrote path, including the later function in p.go. The earlier cross-step landing was observed at b1d6e237a. This remaining case was established from source at 70394cb96."
+      "input": "Land a production change with a fast step verifier and unchanged inputs between the two host test stages. An encoder-only production edit at 692c145aa exercised the scorecard-history fixture. On a refused landing, journey-attach/do, the step verifier itself failed in 9.7 s.",
+      "expected": "Keep cheap prerequisite checks early. Run the step verifier before unrelated long integration fixtures. Keep their distinct behavioral coverage in the ordinary suite and run each check once per unchanged candidate and inputs. Preserve the tagged whole-tree checks, undo evidence and coverage of inputs the gate edits.",
+      "actual": "invariants runs four full ordinary package suites before the step verifier. At 692c145aa the scorecard-history fixture took 66 s inside a 9 min 28 s stage before a 9 s verifier. On the refused journey-attach/do attempt, invariants took 215 s before the 9.7 s failure. After a passing verifier, test requests ./... again. At 6862d5287 the dispatch refusal test ran for 47 s then 41 s, and the trunk protection test for 29 s then 35 s. End-to-end savings are unmeasured."
     },
     {
-      "id": "SQA-492",
+      "id": "SQA-517",
       "severity": "P2",
       "files": [
-        "internal/server/webui/composer.js",
-        "internal/server/webui/mod/chat.js",
-        "internal/server/webui_browser_generated_media_test.go",
-        "internal/latentimage/source_latent_windows.go"
+        "cmd/validate/passed_since.go",
+        "cmd/validate/test_steps.go",
+        "cmd/validate/passed_since_test.go"
       ],
-      "input": "In the composer's MOSS image-to-image mode, open two stored PNG output cards, A and B, and use each as input for the same picture slot, A first. Let B's content request return first, then A's. Submit after both return.",
-      "expected": "Select B by its stored output ID and declared image type when its button is clicked. The picture slot needs no blob fetch to set that value. Keep the existing file download for the attachment path that actually consumes bytes. Extend the generated-media browser case to inspect the submitted ID after the two clicks.",
-      "actual": "Source counterexample at cb82910a6. The gallery supplies each card's artifact ID and MIME type. mediaCard waits for api.blob, constructs a File and calls reuse. The slot branch in chat.js uses the file type to choose the field, then assigns the ID. B is selected first and A overwrites it when the older fetch returns. Request.ReadPictures now accepts both output IDs, so the model can draw from A. The retained single-card check verifies one slot assignment. The two-click failure was not observed in a run."
-    },
-    {
-      "id": "SQA-493",
-      "severity": "P2",
-      "files": [
-        "internal/server/webui/mod/generation.js",
-        "internal/server/webui/workflow.js",
-        "internal/server/generation_preview_windows_test.go"
-      ],
-      "input": "In MOSS depth control, request the preview for picture A. While that response is pending, choose B and then A again. Let A's response display its map. Select B once more without requesting another preview.",
-      "expected": "On the last selection of B, clear A's map. Associate a displayed response with its picture and settings using the existing showing value, or discard a response once its original selection was invalidated. Keep preview generation on the button press. The held-response case can exercise this sequence with one estimate.",
-      "actual": "Source counterexample at cb82910a6. Selecting B clears showing. Returning to A leaves showing null. A's response passes madeFrom() === asked and inserts the image without restoring showing. The last switch to B cannot clear the map because offer requires showing !== null. The existing browser case covers changing away once and clearing an already displayed map. This return-to-A sequence was not run."
+      "input": "At the requested commit let the other lanes have current passes. In the models lane keep a current pass for TestMOSSSamplingCheckpoint and no result for the required TestMOSSGenerationCheckpoint after an interrupted run. All other retained models results are current. Ask validate -lanes-passed-at about that commit.",
+      "expected": "Report incomplete coverage and name the missing checkpoint. Judge the tests required at the requested commit with the lane's build tags and selection rules. Reading the verdict should not run the checkpoints. A result for a removed test should cease to count.",
+      "actual": "lanesPassedAt iterates only keys already in the result map. One current models pass and zero counted failures suffice, even when a required test has no key. The runner's testSteps lists the generation checkpoint and schedules it on the same inputs. Conversely, a retained failure for a deleted test in a still-selected package keeps the verdict red. Both cases follow from source at 4661a328c. The existing check covers empty results and a recorded stale result, but never one missing required result beside a current pass."
     },
     {
       "id": "SQA-415",
@@ -151,48 +44,61 @@
         "internal/latentimage/moss_golden_test.go"
       ],
       "input": "After a passing needle-reference run, delete only fixtures/needle_upstream_calls.json and select lanes with -reached. The reader still names the old path. The same case applies to the models lane when only fixtures/moss/checkpoint.json is deleted.",
-      "expected": "CycleLanesReached selects the reader of the removed fixture, so the Needle or MOSS check reports the missing input. Use the existing reader lookup for deleted paths, or run the lane when its readers are unknown. Keep the current package selection for edits to existing fixtures.",
-      "actual": "Source trace at c71a1e230. The Git diff supplies the deleted path. TrackedDocuments lists only files still present, so documentReaders returns no entry. discover treats the missing entry as zero readers and omits the lane. Both checks fail on the missing file if selected. The retained gate verified selection for edits to both fixtures while they were present."
+      "expected": "A removed fixture invalidates its reader's prior pass. Where the reader cannot be resolved, the selector must cover the affected lane.",
+      "actual": "TrackedDocuments lists files still present. documentReaders omits the deleted fixture and discover returns no readers. In the landed per-test selector, stillCurrent treats that empty reach as proof that the prior pass is current, so -reached skips the check that would fail on the missing file. The retained fixture check covers edits while both files exist. The deletion case follows from source."
     },
     {
-      "id": "SQA-508",
+      "id": "SQA-502",
       "severity": "P2",
       "files": [
-        "internal/agenttool/transport.go",
-        "internal/agentloop/coordinator.go",
-        "cmd/loop/tools.go",
-        "internal/agenttool/transport_test.go",
-        "cmd/loop/tools_test.go"
+        "cmd/loop/improve.go",
+        "cmd/loop/improve_resume_test.go",
+        "internal/landing/lanes.go"
       ],
-      "input": "An admitted MCP tool call receives HTTP 200 and a JSON-RPC response with the matching ID. The tools/call result carries isError=true and text explaining the tool failure. This is the result shape serveTools emits when a worker tool returns an error.",
-      "expected": "At tools/call, preserve a failed tool's diagnostic and record an admitted mutation as failed. A failed inspection must earn no inspection credit, including after restart. Feed the worker writer's replies to the client with the client's request ID. Check true, false and the existing success fixture with the flag omitted.",
-      "actual": "decodeMCPResponse returns result unchanged when the envelope has no error. With normal persistence, closeMutationReceipt writes StageCompleted for the failed mutation. A failed inspection also sets session.Inspection. RestoreSession reconstructs that credit from the recorded manual and arguments. The writer test checks the flag, while the HTTP client fixture returns only a success. These are source counterexamples."
+      "input": "In a full measurement let preflight, lanes and cells pass, then let publication alone fail before a scorecard is written. Retry the same run with matching commit, store, obligations and prerequisite inputs.",
+      "expected": "Retry publication with its completed cells and verified prerequisites. Recheck prerequisites when their inputs change or their successful completion cannot be established.",
+      "actual": "The launcher now admits a requested full scorecard through the cycle. On a publication-only retry measurePhases reads Cells and Published but invokes preflight and lanes before consulting either. The retained November 25 run spent 9 h 14 min 23 s in lanes. Repetition follows from source and the resume fixture. A retry duration has not been measured."
     },
     {
-      "id": "SQA-505",
+      "id": "SQA-474",
       "severity": "P2",
       "files": [
-        "internal/repoanalysis/production_repeats_test.go",
-        "internal/repoanalysis/test_repeats_test.go",
-        "internal/server/loop_status_test.go",
-        "cmd/loop/runner_commit_test.go",
-        "cmd/loop/clean_checker_test.go"
+        "cmd/loop/improve.go",
+        "internal/loop/driver.go",
+        "cmd/validate/scorecard.go",
+        "cmd/loop/improve_test.go",
+        "cmd/loop/improve_resume_test.go"
       ],
-      "input": "Rename internal/server/loop_status_test.go to loop_status_api_test.go in the same package, preserving its contents. The mutex-protected fakeLoop.LoopStatus reader, its callers and all test assertions stay identical.",
-      "expected": "Accept the rename. Remove the two repository-wide pass/fail checks on repeated test bodies and their file-name exception. Keep useful shared fixtures such as runBuild and the tests that check runner identity and recovery.",
-      "actual": "The three mutex-protected fake readers match the same syntax pattern. The exception compares the sorted file names to testParameterHeld, so the rename both rejects the group and reports its exception missing. This follows from source. Separately, landing_refusals.json records the exact-body check rejecting runner-from-commit/do. Its failed attempt lasted 3m39s, including 3m13s in invariants. The later landing shared runBuild. The timing record covers the whole attempt and its invariants stage."
+      "input": "While cycle C is checking its lanes, let another publisher write a scorecard for the same commit into the same store on a later clock second. Let C fail a required lane before it publishes.",
+      "expected": "C returns the lane error and keeps its retry state. Only a publication produced or explicitly credited by C supplies its proposals and permits Fill to clear that state. The existing publisher reports the path it wrote.",
+      "actual": "Measure treats an increase in the directory's record count as proof of publication and returns the newest record if its commit matches. Improve proposes from that record and calls Fill even with the lane error. Fill removes C's phase and cell credit. This follows from source. The retained case with an unchanged directory already rejects the older record."
     },
     {
-      "id": "SQA-388",
+      "id": "SQA-507",
       "severity": "P2",
       "files": [
-        "cmd/comfy-reference/record.go",
-        "cmd/comfy-reference/record_test.go",
-        "cmd/comfy-reference/recordings_modeltest_test.go"
+        "cmd/train/route_moss_windows.go",
+        "cmd/train/route_moss_heldout_windows_test.go",
+        "cmd/train/route_codec.go",
+        "cmd/train/shared_run.go",
+        "internal/trainingworkflow/media_manifest.go",
+        "cmd/validate/training_proof.go"
       ],
-      "input": "Record two different PNGs returned by node 449 with the same basename original.png in subfolders MOSS/a and MOSS-a of the same recording.",
-      "expected": "Keep each output under a distinct name and leave both recorded hashes verifiable. The recorder already computes the content hash and its existing two-output case can check both names and bytes.",
-      "actual": "Source counterexample at 39ffd57e1. keep replaces a slash with a hyphen. Both files are written as 449-MOSS-a-original.png. The second write replaces the first file. The recording can finish with two different hashes for that path, and its reader then rejects the earlier entry. Producer validation on resume, separate resumed memory reporting and distinct prompt IDs for paired runs are now in place."
+      "input": "In two MOSS corpora, put one leading space before red.png in the manifest's path field. Give both directories the same red.png and different valid pictures named ' red.png'. Use the same caption, weights and size. Separately, replace held-out picture B with same-size training picture A after split admission and before preparation.",
+      "expected": "Derive the recipe and proof identities from the ordered inputs the route admits and consumes. Preserve its path syntax and relocation behavior. Consume the admitted media or verify their identity on reread so a changed training clip or substituted held-out picture is caught.",
+      "actual": "MediaManifestBytes trims the line before extracting the path and hashes red.png. mossManifest preserves the leading space and mossPrepare encodes ' red.png'. The two static corpora therefore train on different pixels under the same dataset identity. MOSS also reopens held-out paths after checking the split, and the codec reopens clips after hashing, without comparing either reread to the admitted input. These are source counterexamples at 07a7a7185."
+    },
+    {
+      "id": "SQA-494",
+      "severity": "P2",
+      "files": [
+        "internal/landing/landing.go",
+        "internal/landing/snapshot.go",
+        "internal/landing/snapshot_test.go"
+      ],
+      "input": "Start the landing fixture with unformatted internal/p/p.go. After gofmt writes it and recordWrites records that path, append a separate, valid function for the next step to the same file before fix calls shipSet. The first step’s assertion on the original function still passes.",
+      "expected": "Publish only the first candidate and the gate’s edits to those bytes. Leave the later function in the checkout for its own step. Use the existing candidate or keep the exact output of the transformation. The snapshot fixture can distinguish both copies with this same-file edit.",
+      "actual": "b9bac4955 protects other paths, including later.go and notes.txt in the existing fixture. recordWrites keeps a boolean for p.go after comparing its hashes. A later capture starts at the first tree but stages the current checkout bytes of every gateWrote path, including the later function in p.go. The earlier cross-step landing was observed at b1d6e237a. This remaining case was established from source at 70394cb96."
     },
     {
       "id": "SQA-487",
@@ -219,54 +125,56 @@
       ],
       "input": "A serving or training observation published by servingattempt.Record or trainingworkflow.Observer.finish when (a) the recipe-state read fails and the incoming Verification is empty, or (b) the same recipe is activated again, verified, after the recorded attempt executed it not verified.",
       "expected": "Publication carries the state the executed recipe and task had at execution. A failed state read is told apart from a historical absent state and earns no verified credit, and a later activation does not replace execution-time state. Legacy bytes, the own-verifying-run exception and partial or cancelled results keep their contract.",
-      "actual": "The two remaining owners still read state at publication and drop the lookup error: servingattempt.Record (servingattempt.go:117-119) and Observer.finish (session_observation.go:271-273). A failed read leaves an empty Verification; scorecard.unverifiedAside rejects only explicit not-verified/broken and accepts that empty value as legacy. A later same-recipe activation is written as the attempt's state in place of its execution-time not-verified state. Shown from source at 8acbf71d17dfd3e1e35313b370f900b21f0fdf10; no SQA execution."
+      "actual": "servingattempt.Record and Observer.finish read recipe state when publishing and drop lookup errors. A failed read can leave Verification empty, which unverifiedAside accepts as legacy. A later activation of the same recipe can supply verified state for an attempt that ran unverified. Both cases follow from source."
     },
     {
-      "id": "SQA-509",
+      "id": "SQA-492",
       "severity": "P2",
       "files": [
-        "internal/agenttool/transport.go",
-        "internal/agenttool/transport_test.go"
+        "internal/server/webui/composer.js",
+        "internal/server/webui/mod/chat.js",
+        "internal/server/webui/mod/generation.js",
+        "internal/server/webui_browser_generated_media_test.go",
+        "internal/server/generation_preview_windows_test.go",
+        "internal/server/webui/workflow.js"
       ],
-      "input": "Use the 2025-06-18 MCP HTTP adapter with a server that requires both response media types in Accept, or one that returns a matching JSON-RPC reply as a server-sent event. Separately, use a stateful JSON server that retains each assigned session until the client requests termination.",
-      "expected": "Advertise and accept both JSON and event-stream on POST. Within existing size and time limits, finish on the matching reply even if a notification precedes it or the stream stays open. Accept an empty 202 for an accepted notification. Request DELETE for an assigned session on exit. A cleanup refusal (405 is permitted) must preserve the known tool outcome and never replay the call.",
-      "actual": "post advertises JSON alone. A strict server can reject initialization. On an event stream, post waits for EOF or its read bound, even after the matching reply arrives. If the stream closes normally, the JSON decoder rejects the event framing. Each invocation initializes again and drops the assigned session ID without DELETE. Two calls leave two sessions on the stated retaining server. These are source counterexamples. Live session retention was not measured."
+      "input": "Select stored PNG A, then B, for a MOSS image-to-image slot. Let B's fetch finish first, then submit after both complete. In depth control, ask for A's preview, switch to B and back to A before the response, display it, then choose B once more.",
+      "expected": "Submit B in the first case and clear A's map on the final switch to B in the second. Set a stored-picture slot from the clicked artifact ID and MIME type. Download bytes for attachments that consume them. Associate a displayed preview with its current picture and settings.",
+      "actual": "mediaCard fetches a blob before calling reuse. The older response can overwrite B's artifact ID with A's. In depthPreview the first switch to B clears showing. A's response can then display after the return to A without restoring showing, so the final switch to B leaves A's map visible. Both event orders follow from source. The existing checks cover a single card and a single switch away."
     },
     {
       "id": "SQA-342",
       "severity": "P2",
       "files": [
-        "internal/evaluation/image_retrieval.go",
-        "internal/tensorstats/paired_binary.go",
-        "internal/evaluation/generated_video_matching.go",
-        "cmd/evaluate/motion_windows_model_test.go",
-        "cmd/evaluate/judge_calibration_windows_model_test.go",
-        "internal/evaluation/evidence_index.go",
-        "internal/scorecard/record.go",
-        "internal/scorecard/output_pairing_test.go",
         "cmd/evaluate/second_judge_windows_model_test.go",
+        "internal/tensorstats/paired_binary.go",
         "internal/evaluation/soft_answer.go",
-        "cmd/evaluate/video_super_res_judged_windows_model_test.go",
-        "internal/evaluation/preset_admission.go",
         "cmd/evaluate/preset_reading.go",
-        "internal/evaluation/instruction_acceptance.go",
-        "internal/evaluation/preset_admission_test.go",
-        "cmd/evaluate/preset_reading_test.go",
+        "internal/evaluation/media_inputs.go",
+        "internal/evaluation/preset_admission.go",
         "cmd/evaluate/render.go",
-        "internal/runrecord/record.go",
-        "internal/mediacapability/controls_cuda_windows.go",
+        "cmd/evaluate/readings.go",
         "internal/mediacapability/preset_readings.go",
         "internal/mediacapability/preset_readings.json",
+        "internal/mediacapability/preset_verdicts_test.go",
         "internal/mediacapability/preset_readings_windows_test.go",
-        "cmd/evaluate/readings.go",
-        "cmd/evaluate/readings_test.go",
-        "cmd/evaluate/render_resume_test.go",
-        "cmd/evaluate/preset_binding_test.go",
-        "internal/evaluation/media_inputs.go"
+        "internal/mediacapability/controls_cuda_windows.go"
       ],
-      "input": "(3) Gemma accuracy over 32 independent media, each with two uniformly guessed 3-choice questions. (4) Two judges ranked on all-constant finite scores, and on probabilities (.9,.1) against (.45,.45). (6) Two GIF media inputs for their own bound renders, with one judge and scorer, decoded at 16 frames against 1. (7) The embedded SenseNova APG verdict edited to 0 wins, 524 losses, 0 ties, 80 media and tail 0.0001, Admitted left true, with Says changed consistently to 'admitted: a gain beyond chance, 0 wins, 524 losses and 0 ties over 80 media'; its evaluation IDs stay unchanged. (8) A render campaign resumed after an earlier item's request changed while its last item drew the same, or with truncated bookkeeping.",
-      "expected": "(3) The accuracy null matches the actual choice counts and within-media dependence. (4) Ranking uses the aggregation production scores with, and an undefined tau or omitted resamples are said, without a panic. (6) A reading is admitted only from evaluations bound to the same render, decode sampling and question contract, and a control offers a candidate only by the admission for its own model, recipe and request. (7) The record's verdict, counts and tail are derived through AdmitPreset and its bound evaluations, so drift is refused. (8) A completed arm or verdict is reused only for the same bound inputs, evaluator and producer; changed work is refused or redone, and truncated bookkeeping does not count as complete.",
-      "actual": "(3) Correct count minus sum(1/choices) against zero is taken as a fair sign for ExactPairedBinary: a medium is positive with probability 5/9, and uniform guessing passes the 22-positive threshold (nominal tail 0.0250512) with probability 0.0914273, above the 0.05 level. (4) Arithmetic probability means rank (.9,.1) above (.45,.45), the reverse of production softShare's geometric mean; constant scores give a NaN tau, all 2000 resamples are dropped and resampledTau indexes an empty slice. (6) judgedRender compares content, request, producer, runtime and scorer but not MediaInput.Decode or the question contract, readRender never calls verifyRendered, ResolveActiveExecution takes the current activation, and the embedded offering uses recorded no-loss flags (plus a recorded gain for guidance methods) under a published model name/preset key, without runtime recipe/request binding. (7) The native record test checks evaluation-ID syntax, displayed counts and admitted/refused wording, but does not recompute Admitted or Tail through AdmitPreset and the bound evaluations. Gained trusts Tail <= falseGain, so the consistently worded false gain in input 7 passes the record and gain checks and offers APG on SenseNova's page despite its stated 524 losses and zero wins. (8) Arm, suite and verdict skips trust names and file existence and accept truncated bookkeeping, and a new build is validated by re-rendering only the last item. Remaining counterexamples shown from source and arithmetic at 0c24aca5b670940f95c0f8156c13804a9e2fd9ea; no SQA execution."
+      "input": "For calibration, guess two independent three-choice questions on each of 32 independent media. Compare constant judge scores, then grouped probabilities (.9,.1) and (.45,.45). For admission, compare GIF arms decoded at 16 frames and one. In the embedded SenseNova APG verdict keep its evaluation IDs, set 0 wins, 524 losses, 0 ties, 80 media, Tail=.0001 and Admitted=true, and match the displayed counts and gain wording. For recovery, resume with a build that changes an earlier reused draw but reproduces the last one, or a verdict line truncated after the arm name and the opening JSON brace.",
+      "expected": "Validate calibration against the chance distribution of the questions on each medium. Rank using the production aggregation and report an undefined interval for tied scores. Bind preset admission to comparable questions, decoding, producer, judge and request. Derive counts and tails from the bound evaluations. Credit a resumed result only when its inputs and evidence still match.",
+      "actual": "The sign test assumes a fair sign, but the guessing case is positive with probability 5/9. It clears the nominal 5% threshold 9.14% of the time. Arithmetic means reverse softShare's geometric ranking on the given pair. Constant scores leave resampledTau indexing an empty slice. judgedRender omits decode and question identity, readRender reads the manifest without verifying its draws, and admission resolves the current activation. The offering uses stored flags and tail by model name and preset. A consistently worded 0-win APG gain passes verdictSaid and Gained. Recovery skips arms and verdicts by name, skips an existing suite, and checks only the last reused draw before drawing more at a new build. These are source and arithmetic counterexamples."
+    },
+    {
+      "id": "SQA-388",
+      "severity": "P2",
+      "files": [
+        "cmd/comfy-reference/record.go",
+        "cmd/comfy-reference/record_test.go",
+        "cmd/comfy-reference/recordings_modeltest_test.go"
+      ],
+      "input": "Record two different PNGs returned by node 449 with the same basename original.png in subfolders MOSS/a and MOSS-a of the same recording.",
+      "expected": "Keep each output under a distinct name and leave both recorded hashes verifiable. The recorder already computes the content hash and its existing two-output case can check both names and bytes.",
+      "actual": "keep replaces each slash in the subfolder with a hyphen. Both responses are written as 449-MOSS-a-original.png. The second write replaces the first, leaving two hashes for one path and causing verification of the first entry to fail. Source counterexample."
     },
     {
       "id": "SQA-346",
@@ -279,63 +187,41 @@
         "internal/evaluation/observation_binding_test.go"
       ],
       "input": "A retained ClipMotion observation of unchanged MP4 bytes, then a motion encoder checkpoint or FFmpeg/preprocessing configuration changes under the same encoder basename. The suite is compiled again with that old observation and the same matching clip-content digest.",
-      "expected": "Motion readings identify the encoder/checkpoint and decoder/sampling contract that produced them, so changed instruments cannot silently reuse or be credited with an old metric. Keep the repaired OCR re-keying, content checks and whole-set exclusion in the existing media compiler and observation producers; the observation instrument is separate from the answering judge.",
-      "actual": "The remaining motion instrument is not bound: writeMotion passes filepath.Base(encoderPath) to measureMotion; ClipMotion stores that Encoder string and clip/source content digests, with no encoder/checkpoint or FFmpeg/sampling identity. ClipMotion.validate requires only a nonempty encoder name, and bindObservations compares clip.Content alone before keeping the motion set. Changing an instrument while the clip bytes and encoder basename stay the same therefore leaves the old motion admissible and its actual producing instrument indistinguishable. Shown from source at ba0405e63d92653b84f617d8c332d5546529e444; no SQA execution."
+      "expected": "Bind the observation to the encoder checkpoint and decoding and sampling settings used to produce it. Reuse a motion reading only when that identity and the clip content both match.",
+      "actual": "writeMotion passes the encoder basename. ClipMotion.validate checks that it is nonempty, and bindObservations compares the clip content. A changed checkpoint under the same name, or changed decoding settings on identical bytes, therefore leaves the old metric admissible. Source counterexample."
     }
   ],
   "master_lead_triage": {
-    "at": "2026-11-25",
-    "head": "7e417691cf0eb9102cafbd1cca0a0472bb310c1f",
+    "at": "2026-11-27",
+    "head": "ef97df5841d92b107f9fcaeb74500f4d99cc1d34",
     "findings": {
-      "SQA-510": {
-        "action": "filed",
+      "SQA-517": {
+        "action": "implemented",
         "rows": [
-          "readme-timings/peak"
+          "lanes-required/do"
         ],
-        "note": "Answered by the lead on 2026-11-25 at 7e417691c: valid, observed in the published record (ServedTable reads row.Cells[metric.PeakMemory] alone, so Wan shows 12.2 GiB while its request at a person's size peaked at 18.08 GiB in the closing run of 2026-11-25). Filed as readme-timings/peak, with the README's other media figures, after moss-close."
+        "note": "Answered by the lead on 2026-11-27 at ef97df584: valid from source, a check that passes without checking (lanesPassedAt, which the lead wrote in lanes-record/record, counts only the results the record holds, so a required test with no result goes unseen and a deleted test's failure stays). Filed as lanes-required/do. Implemented 2026-11-27 by lanes-required/do (fde0c1d4f): lanesPassedAt judges each lane by the tests its packages list, as the runner's steps list them, so a listed test with no current pass leaves the lane unpassed and a result for a test no longer listed is not read, for the review's recheck."
       },
-      "SQA-509": {
-        "action": "declined",
-        "rows": [],
-        "note": "Answered by the lead on 2026-11-25 at 7e417691c: valid from source (post advertises JSON alone, reads no event stream and leaves an assigned session undeleted); not observed. Declined under the owner's severity rule (P2 = a served defect on observed evidence or a check that passes without checking): an interoperability gap with outside MCP servers that no overgo path calls, to be taken up when one is."
-      },
-      "SQA-508": {
-        "action": "filed",
+      "SQA-516": {
+        "action": "implemented",
         "rows": [
-          "agent-tool-errors/do"
+          "gate-once/do"
         ],
-        "note": "Answered by the lead on 2026-11-25 at 7e417691c: valid from source, a check that passes without checking (decodeMCPResponse reads no isError, so a failed mutation is recorded completed and a failed inspection earns credit, rebuilt after a restart); not observed. Filed as agent-tool-errors/do among the tooling rows."
+        "note": "Answered by the lead on 2026-11-27 at ef97df584: valid from the landing records (four whole suites in invariants before the verifier, ./... again in the test stage, the dispatch refusal test 47 s and 41 s at 6862d5287), the repeated testing the owner's review of 2026-11-25 named. Filed as gate-once/do. Implemented 2026-11-27 by gate-once/do, the landing that carries this answer: the step's check runs before every suite; a landing's invariants stage runs the whole-tree tests alone and its test stage every package's suite once, lowering the ceilings it reports; a preflight, which has no test stage, still runs the invariant suites (TestALandingRunsEachSuiteOnce). At ff47d11d6 internal/landing had run 252 s in invariants and 292 s again in the test stage, for the review's recheck."
       },
       "SQA-507": {
         "action": "filed",
         "rows": [
-          "training-identity/do"
+          "media-identity-read/do"
         ],
-        "note": "Answered by the lead on 2026-11-25 at 7e417691c: valid from source, a proof that passes for a dataset it did not read (BootstrapRecipe takes the manifest's bytes alone, so two corpora with one pictures.tsv share one dataset, split, processor and recipe); not observed. Filed as training-identity/do among the tooling rows."
-      },
-      "SQA-506": {
-        "action": "filed",
-        "rows": [
-          "moss-heldout/do"
-        ],
-        "note": "Answered by the lead on 2026-11-25 at 7e417691c: valid from source, a check that passes without checking (refuseTrainedHeldOut hashes file bytes, so the fixture's padded copy of a trained picture passes as held out); the published 32-picture measurement used other pictures. Filed as moss-heldout/do after readme-timings, before the tooling rows."
-      },
-      "SQA-505": {
-        "action": "declined",
-        "rows": [],
-        "note": "Answered by the lead on 2026-11-25 at 7e417691c: the rename case is valid from source but not observed; the observed refusal (runner-from-commit/do) was of bodies repeated in fact, which the landing then shared as runBuild, the check doing its work. Declined under the owner's severity rule: neither a served defect nor a check that passes without checking."
-      },
-      "SQA-504": {
-        "action": "declined",
-        "rows": [],
-        "note": "Answered by the lead on 2026-11-25 at 7e417691c: valid from source (an emptied plan waits for an unnamed P2 finding to be filed or answered before the cycle measures); not observed, as the MOSS close keeps rows open. Declined: every P1 and P2 finding is answered by the lead before work goes on (the owner's rule, held at each landing), and the fall-through is that rule for an emptied plan; the answer may be a decline, which takes no run."
+        "note": "Answered again by the lead on 2026-11-27 at ef97df584, for the finding as reopened at 07a7a7185: valid from source (MediaManifestBytes trims a line mossManifest keeps, and both routes read their files again after hashing them). training-identity/do bound the identity to the media; media-identity-read/do binds it to the bytes the route reads, parsed as the route parses. Implemented 2026-11-27 by media-identity-read/do, the landing that carries this answer: MediaManifestBytes is gone; trainingworkflow.PictureManifest reads the MOSS manifest as the route parses it, the path kept as written, each picture once, and the route trains, judges and refuses held-out copies on those bytes, which the identity (MediaIdentity) and cmd/validate's grounding hash; the codec route reads its manifest and clips once (readClipCorpus) and refuses a clip whose bytes changed since admission before decoding it, ffmpeg decoding from the path (TestARouteIsIdentifiedByTheBytesItReads), for the review's recheck."
       },
       "SQA-502": {
-        "action": "filed",
+        "action": "implemented",
         "rows": [
-          "close-launcher/do"
+          "measure-retry/do"
         ],
-        "note": "Answered by the lead on 2026-11-25 at c21345fd7: valid from source (the launcher of the closing measurement runs validate's phases with neither the cycle's credit path nor its execution identity, so a run cut short and started again measures its finished cells again); the run in progress has not been cut short. Filed as close-launcher/do after moss-close: a by-hand entry to cmd/loop's cycle phases, which a launcher outside the session calls."
+        "note": "Answered again by the lead on 2026-11-27 at ef97df584, for the finding as reopened at 07a7a7185: valid from source (measurePhases runs the preflight and the lanes before reading the state that credits the cells and the publication, so a publication-only retry runs the lanes' 9 h again). close-launcher/do brought the closing run into the cycle (6862d5287); measure-retry/do credits a key's passed lanes on a retry. Implemented 2026-11-27 by measure-retry/do, the landing that carries this answer: the cycle's state keeps the lanes' pass for its key beside the cells' and the publication's, and a retry at that key credits the lanes, saying so; the preflight runs every time and lanes that failed run again (TestARetryRunsNoLanesItPassed), for the review's recheck."
       },
       "SQA-494": {
         "action": "implemented",
@@ -343,13 +229,6 @@
           "landing-snapshot/do"
         ],
         "note": "Answered by the lead on 2026-11-24 at b0dc71f35: valid, observed at b1d6e237a (moss-page/restored published own-run's edit) and from source (shipSet recaptures the checkout at fix, derive and a lowered ceiling, the last after invariants). Filed as landing-snapshot/do, ahead of observed-inputs/rule, which keeps passes for a candidate's inputs. Implemented 2026-11-25 by landing-snapshot/do, the landing that carries this answer: a later capture stages onto the first and takes only what the gate's own stages wrote; any other later edit stays in the checkout for its own step, named (TestALandingPublishesTheTreeItFirstCaptured), for the review's recheck."
-      },
-      "SQA-493": {
-        "action": "implemented",
-        "rows": [
-          "moss-pictures/stale-preview"
-        ],
-        "note": "Answered by the lead on 2026-11-24 at b0dc71f35: valid from source (depthPreview shows its answer whatever the form holds when it comes, and offer hides it only with no picture chosen); not observed. Filed as moss-pictures/stale-preview, with the page's other picture defects, before the campaign closes. Implemented 2026-11-24 by moss-pictures/stale-preview (e4e257ffc), for the review's recheck."
       },
       "SQA-492": {
         "action": "implemented",
@@ -409,7 +288,7 @@
       }
     }
   },
-  "next_finding_number": 511,
+  "next_finding_number": 518,
   "repository": "C:\\Users\\jeffm\\overgo",
   "review_author": "Report-only SQA in a chat that previously implemented Overgo changes; implementation overlap is disclosed, not independent third-party review.",
   "schema_version": 3

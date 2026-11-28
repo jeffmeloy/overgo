@@ -130,28 +130,28 @@ Read from the record `scorecard-20261125T170629Z`.
 | Model | Modality | Input → output | Held-out quality | Peak device memory |
 | --- | --- | --- | --- | --- |
 | Qwen3.8 Flash-Next (80B MoE, UD-IQ4_XS) | text, vision-language | text → text; image → text | MMLU-Pro 0.682 ±0.013 on 1,209 cases; image questions 0.469 ±0.062 on 64 cases | 46.4 GiB |
-| Qwen3.8-27B (Q6_K) | text, vision-language, video-language | text → text; image or video → text | MMLU-Pro 0.595 ±0.014 on 1,209 cases, 5 named no option (5 ran out of the answer's tokens), 257 of them development evidence; image questions 0.484 ±0.031 on 256 cases | 21.4 GiB |
-| Qwen3.5-9B (Q8_0) | text | text → text | BBH 0.624 ±0.02 on 577 cases | 9.0 GiB |
-| Qwen3.5-4B | text | text → text | MMLU-Pro 0.501 ±0.014 on 1,209 cases | 8.4 GiB |
-| gemma-4-12B-it (fp8, its own files) | text | text → text | — | 14.3 GiB |
-| gemma-4-12B-it (bf16, its published files) | text, vision-language | text → text; image → text | — | 22.2 GiB |
-| gemma-4-E4B-it | text, vision-language, audio-language | text → text; audio or image → text | MMLU-Pro 0.413 ±0.014 on 1,209 cases; word error rate 0.0191 ±0.005 on 32 cases | 13.9 GiB |
-| Bonsai-27B (Q1_0) | text | text → text | MMLU-Pro 0.393 ±0.014 on 1,209 cases | 4.2 GiB |
-| MiniCPM5-1B | text | text → text | MMLU-Pro 0.285 ±0.013 on 1,209 cases | 2.0 GiB |
-| Qwen2.5-0.5B (f16) | text | text → text | MMLU-Pro 0.182 ±0.011 on 1,209 cases | 0.9 GiB |
-| qwen25-05b-judged-proof (trained from Qwen2.5-0.5B) | text | text → text | BBH 0.326 ±0.02 on 577 cases, within its noise of a constant answer | 1.8 GiB |
-| qwen25-05b-order-25 (trained from Qwen2.5-0.5B) | text | text → text | BBH 0.303 ±0.019 on 577 cases, within its noise of a constant answer | 1.8 GiB |
-| Unlimited-OCR (bf16) | text, vision-language | text → text; image → text, row by row | BBH 0.3 ±0.019 on 577 cases, within its noise of a constant answer | 5.5 GiB |
-| Carbon-500M (f16) | genomic | DNA sequence → DNA sequence | DNA perplexity 910 on 128 cases | 1.0 GiB |
+| Qwen3.8-27B (Q6_K) | text, vision-language, video-language | text → text; image or video → text | MMLU-Pro 0.595 ±0.014 on 1,209 cases, 5 named no option (5 ran out of the answer's tokens), 257 of them development evidence; image questions 0.484 ±0.031 on 256 cases | 25.4 GiB |
+| Qwen3.5-9B (Q8_0) | text | text → text | BBH 0.624 ±0.02 on 577 cases | 11.6 GiB |
+| Qwen3.5-4B | text | text → text | MMLU-Pro 0.501 ±0.014 on 1,209 cases | 10.3 GiB |
+| gemma-4-12B-it (fp8, its own files) | text | text → text | — | 18.2 GiB |
+| gemma-4-12B-it (bf16, its published files) | text, vision-language | text → text; image → text | — | 26.3 GiB |
+| gemma-4-E4B-it | text, vision-language, audio-language | text → text; audio or image → text | MMLU-Pro 0.413 ±0.014 on 1,209 cases; word error rate 0.0191 ±0.005 on 32 cases | 19.6 GiB |
+| Bonsai-27B (Q1_0) | text | text → text | MMLU-Pro 0.393 ±0.014 on 1,209 cases | 8.5 GiB |
+| MiniCPM5-1B | text | text → text | MMLU-Pro 0.285 ±0.013 on 1,209 cases | 3.5 GiB |
+| Qwen2.5-0.5B (f16) | text | text → text | MMLU-Pro 0.182 ±0.011 on 1,209 cases | 2.0 GiB |
+| qwen25-05b-judged-proof (trained from Qwen2.5-0.5B) | text | text → text | BBH 0.326 ±0.02 on 577 cases, within its noise of a constant answer | 2.9 GiB |
+| qwen25-05b-order-25 (trained from Qwen2.5-0.5B) | text | text → text | BBH 0.303 ±0.019 on 577 cases, within its noise of a constant answer | 2.9 GiB |
+| Unlimited-OCR (bf16) | text, vision-language | text → text; image → text, row by row | BBH 0.3 ±0.019 on 577 cases, within its noise of a constant answer | 8.9 GiB |
+| Carbon-500M (f16) | genomic | DNA sequence → DNA sequence | DNA perplexity 910 on 128 cases | 1.7 GiB |
 | Fractale-350M-base | text | text → text, carrying notes between chunks | carried gain (WikiText-2) 5.64 on 37 cases | host |
 | needle | function calling | text → function call | BFCL simple calls 0.255 ±0.022 on 400 cases | host |
 | Hy-Embodied-RxBrain-1.0 | vision-language | image + question → answer | image questions 0.625 ±0.061 on 64 cases, not a measure of what the model is for | 3.5 GiB |
-| Krea-2-Turbo | text-to-image | text → image | questions about the drawn picture 0.94 ±0.012 on 415 cases | 25.2 GiB |
-| SenseNova-U1-8B-MoT-Infographic-V3 | text-to-image | text → image (infographics) | drawn text 1 on 100 cases | 30.5 GiB |
+| Krea-2-Turbo | text-to-image | text → image | questions about the drawn picture 0.94 ±0.012 on 415 cases | 31.3 GiB |
+| SenseNova-U1-8B-MoT-Infographic-V3 | text-to-image | text → image (infographics) | drawn text 1 on 100 cases | 31.9 GiB |
 | SimpleDiffusion-TensorProductAttentionRope | image generation | noise → image, no caption | no held-out measure applies | 0.6 GiB |
 | MOSS-Image-SFT | text-to-image | text → image; [trains adapters](docs/MOSS_IMAGE.md) | questions about the drawn picture 0.922 ±0.012 on 524 cases | 14.0 GiB |
 | Un-0 | image generation, video generation | class → 8×8 picture or 12-frame clip (a 120 kB toy model) | no held-out measure applies | host |
-| Wan2.1-T2V 1.3B | text-to-video | text → video | questions about the caption 0.914 ±0.025 on 128 cases | 12.2 GiB |
+| Wan2.1-T2V 1.3B | text-to-video | text → video | questions about the caption 0.914 ±0.025 on 128 cases | 18.1 GiB |
 | Self-Forcing (Wan2.1-T2V 1.3B, distilled) | text-to-video | text → video | questions about the caption 0.814 ±0.025 on 237 cases | 29.1 GiB |
 | LiveEdit | video editing | video + instruction → video | questions about the edit 0.844 ±0.045 on 64 cases | 12.2 GiB |
 | Wan2.1 VAE | video autoencoder | video frame → frame (reconstruction) | PSNR (dB, 480 × 832) 41.4 on 128 cases | 2.8 GiB |
@@ -195,17 +195,17 @@ tokens over decode time on a request again on the loaded model.
 | qwen25-05b-judged-proof | 36,198 tok/s, 4,096 tokens in 0.11 s | 25,247 tok/s, 16,384 tokens in 0.65 s | 326 tok/s |
 | qwen25-05b-order-25 | 36,308 tok/s, 4,096 tokens in 0.11 s | 25,258 tok/s, 16,384 tokens in 0.65 s | 331 tok/s |
 
-| Model | time to the whole output | at the size a person asks for | where it went |
+| Model | time at the size a person asks for | time of the scorecard's timing request | where its newest attempt at a person's size went |
 | --- | --- | --- | --- |
-| Krea-2-Turbo | 14.3 s (512 x 512, 4 steps, flow Euler, shift 3.158) | 62.6 s (2048 x 2048, 8 steps, flow Euler, shift 3.158) | picture prompt encoded 11.3 s, picture denoised 48.0 s |
-| LiveEdit | 11.2 s (32 x 16, 21 frames, 4 steps, chunk-causal flow) | — | — |
-| MOSS-Image-SFT-797fa8e678b4f | 59.8 s (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | 58.4 s (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | picture prompt encoded 5.8 s, picture denoised 51.4 s |
-| Self-Forcing | 30.0 s (832 x 480, 81 frames, 4 steps, chunk-causal flow, guidance 1, shift 5) | 30.1 s (832 x 480, 81 frames, 4 steps, chunk-causal flow, guidance 1, shift 5) | model session leased 3.6 s, text encoder run 5.1 s, denoising pass 11.3 s, clip decoded 8.0 s |
-| SenseNova-U1-8B-MoT-Infographic-V3 | 12.3 s (512 x 512, 4 steps, flow Euler, guidance 4.5, shift 3) | 130.7 s (2048 x 2048, 50 steps, flow Euler, guidance 4.5, shift 3) | model session leased 10.9 s, model.routed-image-integrate 120.0 s |
-| SimpleDiffusion-TensorProductAttentionRope | 0.8 s (256 x 256, 8 steps, Euler) | — | — |
-| Un-0 | 0.0 s (8 x 8, 4 steps, Kuramoto Euler) | — | — |
-| Un-0 | 0.1 s (16 x 16, 12 frames, 4 steps, Kuramoto Euler) | 0.0 s (16 x 16, 8 frames, 4 steps, Kuramoto Euler) | model.oscillator-video-decode 0.0 s, (no part names) 0.0 s |
-| Wan2.1-T2V-1.3B | 6.7 s (32 x 16, 21 frames, 2 steps, flow UniPC, guidance 6, shift 5) | 336.8 s (832 x 480, 81 frames, 50 steps, flow UniPC, guidance 6, shift 5) | clip denoised 320.7 s |
+| Krea-2-Turbo | 62.6 s (2048 x 2048, 8 steps, flow Euler, shift 3.158) | 14.3 s (512 x 512, 4 steps, flow Euler, shift 3.158) | 62.6 s: picture prompt encoded 11.3 s, picture denoised 48.0 s |
+| LiveEdit | — | 11.2 s (32 x 16, 21 frames, 4 steps, chunk-causal flow) | — |
+| MOSS-Image-SFT-797fa8e678b4f | 58.4 s (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | 59.8 s (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | 58.7 s: picture prompt encoded 5.8 s, picture denoised 51.4 s |
+| Self-Forcing | 30.1 s (832 x 480, 81 frames, 4 steps, chunk-causal flow, guidance 1, shift 5) | 30.0 s (832 x 480, 81 frames, 4 steps, chunk-causal flow, guidance 1, shift 5) | 30.1 s: model session leased 3.6 s, text encoder run 5.1 s, denoising pass 11.3 s, clip decoded 8.0 s |
+| SenseNova-U1-8B-MoT-Infographic-V3 | 130.7 s (2048 x 2048, 50 steps, flow Euler, guidance 4.5, shift 3) | 12.3 s (512 x 512, 4 steps, flow Euler, guidance 4.5, shift 3) | 132.3 s: model session leased 10.9 s, model.routed-image-integrate 120.0 s |
+| SimpleDiffusion-TensorProductAttentionRope | — | 0.8 s (256 x 256, 8 steps, Euler) | — |
+| Un-0 | — | 0.0 s (8 x 8, 4 steps, Kuramoto Euler) | — |
+| Un-0 | 0.0 s (16 x 16, 8 frames, 4 steps, Kuramoto Euler) | 0.1 s (16 x 16, 12 frames, 4 steps, Kuramoto Euler) | 0.0 s: model.oscillator-video-decode 0.0 s, (no part names) 0.0 s |
+| Wan2.1-T2V-1.3B | 336.8 s (832 x 480, 81 frames, 50 steps, flow UniPC, guidance 6, shift 5) | 6.7 s (32 x 16, 21 frames, 2 steps, flow UniPC, guidance 6, shift 5) | 337.2 s: clip denoised 320.7 s |
 <!-- end of the speed table -->
 
 Strata, on the same PC and model, processes Flash-Next's 4,096-token prompt at
@@ -220,20 +220,19 @@ from the context already read, in about 1.3 s.
 Each sample is named by the SHA-256 of its bytes, so it is checkable against
 the run that produced it. A timing request is an output of the attempts the
 scorecard reads, exported from the store into [assets](assets) by
-`go run ./cmd/validate -export-samples -media-scope measured -repo <store>`; the
-time and memory beside it are the scorecard's: the time is the median of the
-newest attempts at a whole request and the memory the newest's peak on the
-card, so neither need be that output's own. A sample drawn at its developer's
-recommended settings says so, with its whole request, and was drawn by
-`go run ./cmd/recipe run -fresh` on the date and commit it names.
+`go run ./cmd/validate -export-samples -media-scope measured -repo <store>`; its
+time and memory are in the tables above, written from the scorecard. A sample
+drawn at its developer's recommended settings says so, with its whole request,
+and was drawn by `go run ./cmd/recipe run -fresh` on the date and commit it
+names, in the time it gives.
 
 **Krea-2-Turbo, text → image.** "a red fox licking a vanilla ice cream cone in
-snow", 512 × 512, 4 steps, seed 2026: 13.9 s, 25.1 GiB.
+snow", 512 × 512, 4 steps, seed 2026.
 
 ![Krea-2-Turbo: a red fox licking a vanilla ice cream cone in snow](assets/4f08c0fe12295fba0593c4932420b9d49defe20ce73a00b3b59c223f4f1840c3.png)
 
 **MOSS-Image-SFT, text → image.** "A small red sailboat on a quiet lake at
-sunrise.", 1024 × 1024, 50 steps, guidance 3, seed 42: 95 s, 13.0 GiB.
+sunrise.", 1024 × 1024, 50 steps, guidance 3, seed 42.
 
 ![MOSS-Image-SFT: a small red sailboat on a quiet lake at sunrise](assets/cfab6e10e0551187ce87aec12beab4f438ad063b2b202def0d6e8bf5856903d8.png)
 
@@ -246,10 +245,9 @@ grid. Below, three key facts in rounded boxes: "Panels last 25+ years", "Zero
 emissions while running", "Excess power goes back to the grid". Clean layout,
 blue and orange palette, white background.', 2048 × 2048, 50 steps, guidance
 4.0, timestep shift 3.0, seed 2026, drawn on 2026-11-24 at 7c6bef92f through
-`go run ./cmd/recipe run -fresh` in 2 min 34 s. The timing request the
-scorecard measures is "a minimal infographic of three rising bars labeled
-A B C" at 512 × 512 in 4 steps, guidance 4.5, seed 2026: 11.5 s in the full
-measurement of 2026-11-24
+`go run ./cmd/recipe run -fresh` in 2 min 34 s. The scorecard's timing
+request is "a minimal infographic of three rising bars labeled A B C" at
+512 × 512 in 4 steps, guidance 4.5, seed 2026
 ([picture](assets/2ff397c2af4142c28e0de7b09e510422e2bcd6a09731f3659d76055bb8d3e9fd.png)).
 A 1536 × 2720 infographic in 50 steps from the frozen visual-review case:
 [image](assets/5f3a56dff6b7a4a9e96d3d129082fdc349717357ff48d54454ff9535fb0cce68.png).
@@ -266,8 +264,8 @@ in 37 s. Each agrees with the author's sampler from the same noise at 49 to
 was trained on batches of 16 to 128, so a picture drawn alone comes out pale
 and noisy. The author's saved sheets look darker because its script writes the
 model's -1 to 1 range straight to a picture that clips below 0; this sheet maps
-the range as the model was trained. The timing request the scorecard measures
-is one picture drawn alone in 8 steps at seed 2026: 0.92 s, 0.6 GiB
+the range as the model was trained. The scorecard's timing request is one
+picture drawn alone in 8 steps at seed 2026
 ([picture](assets/cd3f5feb951d9413f07060683035b12baaa909f67dead4b698c0fac24a629220.png)).
 
 ![SimpleDiffusion at its author's settings: sixteen 256 by 256 pixel-art characters in 50 steps](assets/e4efeb2e0744419f7e2102d60f62eeb6a107be5b2e14445e78dd9d19e584c6a1.png)
@@ -278,11 +276,7 @@ splashing through shallow waves, sea spray glittering in the warm light, the
 camera tracking alongside it.", 81 frames at 832 × 480, 50 steps, guidance 6,
 shift 8, seed 2026, drawn on 2026-11-24 at 7c6bef92f through
 `go run ./cmd/recipe run -fresh` in 6 min 11 s. It is not yet compared with a
-ComfyUI recording of the same request. The timing request the scorecard
-measures is a small one: "a red fox licking a vanilla ice cream cone on a snowy
-pine forest trail", 21 frames at 32 × 16, 2 steps: 6.4 s in the full
-measurement of 2026-11-24
-([clip](assets/e6e246d2f322356bf07a83e137a2c4341a97eed8dd45b3f188736ba92e248865.gif)).
+ComfyUI recording of the same request.
 
 ![Wan2.1-T2V at the model card's settings: a golden retriever runs through the shallow waves of a beach at sunset, 81 frames at 832 by 480](assets/736dfd8a379b5bf70111bad8ab7ed45dc03ddb0ced6aa92cfaa2adb40da1e536.gif)
 
@@ -290,8 +284,8 @@ measurement of 2026-11-24
 developers' settings, with Wan's own model-card example prompt, "Two
 anthropomorphic cats in comfy boxing gear and bright gloves fight intensely on
 a spotlighted stage.", and seed 2026: 81 frames at 832 × 480, 4 steps, chunk-causal flow, guidance 1,
-shift 5, seed 2026, drawn on 2026-11-13 at eb197def6 in 36 s. The timing
-request the scorecard measures has the same settings: 30.0 s, 29.1 GiB.
+shift 5, seed 2026, drawn on 2026-11-13 at eb197def6 in 36 s. The scorecard's
+timing request has the same settings.
 
 ![Self-Forcing at its developers' settings: two cats in boxing gear fight on a spotlighted stage, 81 frames at 832 by 480 in 4 steps](assets/ac25d26eaddd2097b828047aafe04ffebd87231fb87532faf36734d9ee2ef519.gif)
 
@@ -303,8 +297,7 @@ is on the left and the edit on the right. The editor makes the change and more:
 the collar turns red and a red coat comes with it, as the model's own code does
 when told to recolour one thing (TestServedEditMatchesTheModelsOwnEdit). Told
 instead to make it snow, to make it night or to turn it into a cartoon, it gave
-the clip back nearly as it was. The timing request the scorecard measures is
-smaller: 32 × 16, 21 frames.
+the clip back nearly as it was.
 
 ![LiveEdit at its own size: on the left a golden retriever runs through the surf at sunset; on the right the same clip after "Change the dark blue collar to a red collar.", the dog in a red collar and a red coat](assets/5d486644e2fe4e5c2a53a1337e6c5579ed63ba0422a24652d0ab36163168f1ec.gif)
 
@@ -313,7 +306,7 @@ fox learned to sing.", voice alba: 5.4 s of 24 kHz audio in 2.6 s on the host
 ([WAV](assets/e845e24c17cae1270136a1aac2feb680c79e81c842a243ef2e69def47db8bc4a.wav)).
 
 **granite-speech 470M and nemotron, speech → text.** The same held-out
-LibriSpeech clip. granite, 2.8 s and 1.1 GiB: "my 1st and principal reason was
+LibriSpeech clip. granite, 2.8 s: "my 1st and principal reason was
 that they enforced beyond all resistance on any student who might attempt to
 copy them this method of laying portions of distinct hue side by side".
 nemotron, 4.3 s on the host: "My first and principal reason was that they
@@ -323,15 +316,13 @@ this method of laying portions of distinct hue side by side."
 **Hy-Embodied-RxBrain-1.0, image + question → answer.** On the model's own
 demonstration picture, "What objects are on the stovetop, and where is the
 green toy?" → "The stovetop holds a metal pot on the left burner", the
-request's 12-token budget, in 9.8 s and 3.5 GiB.
+request's 12-token budget, in 9.8 s.
 
 **Un-0, class → picture or clip.** A 120 kB toy model of 8 × 8 pictures:
 its three classes (a row each) by seeds 1 to 8 (a column each), each picture
 drawn through `go run ./cmd/recipe run -fresh` on 2026-11-24 at 7c6bef92f and
 scaled 16 times by whole pixels into one card, so each of its pixels stays
-square. A picture takes 36.6 ms and a 12-frame 16 × 16
-[clip](assets/db326dae32fc3850abcf31985b0516513f3a59ca27276de82eccbb66806da36d.gif)
-65.3 ms on the host, in the full measurement of 2026-11-24.
+square.
 
 ![Un-0: its three classes by seeds 1 to 8, each 8 × 8 picture scaled 16 times](assets/1a7f4dd35638d70cb0545fdad266d557c4de21e19c6fc995a70ab3a6a4949686.png)
 

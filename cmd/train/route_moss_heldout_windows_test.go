@@ -1,9 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,33 +16,55 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestAPictureIsHeldOutByItsBytes: a held-out picture that is a copy of a trained one under another name is refused, naming
-// both, where the paths differ and it read as unseen. Pictures of other bytes pass, and so does a manifest of one.
-func TestAPictureIsHeldOutByItsBytes(t *testing.T) {
+// TestMOSSRouteRefusesAHeldOutCopyOfATrainedPicture: a held-out picture whose model input is a trained one's is refused,
+// naming both: a copy under another name, the file with one byte appended past its end, and the same pixels encoded
+// again. By the files' bytes the last two had passed as held out, the route's own test holding the padded copy as its
+// held-out picture (SQA-506). Another picture passes, and so does a manifest of one; a picture with no bytes, or bytes
+// that do not decode, is refused.
+func TestMOSSRouteRefusesAHeldOutCopyOfATrainedPicture(t *testing.T) {
 	t.Parallel()
 	directory := t.TempDir()
-	write := func(name, content string) mossPicture {
+	write := func(name string, data []byte) mossPicture {
 		t.Helper()
 		path := filepath.Join(directory, name)
-		testcheck.NoError(t, os.WriteFile(path, []byte(content), 0o600))
-		return mossPicture{path: path, caption: name}
+		testcheck.NoError(t, os.WriteFile(path, data, 0o600))
+		return mossPicture{Path: path, Caption: name, Data: data}
 	}
-	trained := []mossPicture{write("fox.png", "a fox"), write("owl.png", "an owl")}
-	copied, other := write("renamed.png", "an owl"), write("cat.png", "a cat")
-	err := refuseTrainedHeldOut(trained, []mossPicture{other, copied})
-	if err == nil || !strings.Contains(err.Error(), "renamed.png") || !strings.Contains(err.Error(), "owl.png") {
-		t.Fatalf("a held-out copy = %v, want it refused, naming both", err)
+	const side = 4
+	encode := func(level png.CompressionLevel, red uint8) []byte {
+		picture := image.NewRGBA(image.Rect(0, 0, side, side))
+		for y := range side {
+			for x := range side {
+				picture.SetRGBA(x, y, color.RGBA{red, uint8(16 * x), uint8(16 * y), 255})
+			}
+		}
+		var encoded bytes.Buffer
+		testcheck.NoError(t, (&png.Encoder{CompressionLevel: level}).Encode(&encoded, picture))
+		return encoded.Bytes()
 	}
-	if err := refuseTrainedHeldOut(trained, []mossPicture{other}); err != nil {
-		t.Fatalf("a picture of other bytes = %v", err)
+	owl := encode(png.DefaultCompression, 200)
+	trained := []mossPicture{write("fox.png", encode(png.DefaultCompression, 40)), write("owl.png", owl)}
+	other := write("cat.png", encode(png.DefaultCompression, 120))
+	copies := map[string][]byte{"renamed.png": owl, "padded.png": append(slices.Clone(owl), 0), "reencoded.png": encode(png.NoCompression, 200)}
+	for name, data := range copies {
+		err := refuseTrainedHeldOut(trained, []mossPicture{other, write(name, data)}, side)
+		if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "owl.png") {
+			t.Fatalf("a held-out %s = %v, want it refused, naming both", name, err)
+		}
 	}
-	if err := refuseTrainedHeldOut(trained, []mossPicture{{path: filepath.Join(directory, "absent.png")}}); err == nil {
-		t.Fatal("a held-out picture that cannot be read passes")
+	if err := refuseTrainedHeldOut(trained, []mossPicture{other}, side); err != nil {
+		t.Fatalf("another picture = %v", err)
+	}
+	for _, unread := range []mossPicture{{Path: filepath.Join(directory, "empty.png")}, write("text.png", []byte("no picture"))} {
+		if err := refuseTrainedHeldOut(trained, []mossPicture{unread}, side); err == nil {
+			t.Fatalf("a held-out picture whose bytes do not decode, %s, passes", unread.Path)
+		}
 	}
 }
 
 // TestAMOSSRunIsRefusedBeforeItsFirstPicture: what the files alone refuse is refused before a picture is prepared on the
-// device. The trained picture here does not decode, so a run that reached its preparation stops on that instead.
+// device: a held-out picture that is a trained one with a byte appended, one of another size than the run's (SQA-514),
+// and a training grid shifted from the model's.
 func TestAMOSSRunIsRefusedBeforeItsFirstPicture(t *testing.T) {
 	t.Parallel()
 	root, manifest := mossRouteFixture(t)
@@ -45,9 +72,8 @@ func TestAMOSSRunIsRefusedBeforeItsFirstPicture(t *testing.T) {
 	write := func(path, content string) {
 		testutil.WriteTextFile(t, filepath.Dir(path), filepath.Base(path), content, 0o600)
 	}
-	const unreadable = "no picture"
-	write(filepath.Join(directory, "picture-0.png"), unreadable)
-	write(filepath.Join(directory, "held-0.png"), unreadable)
+	trained := testcheck.Must(os.ReadFile(filepath.Join(directory, "picture-0.png")))(t)
+	write(filepath.Join(directory, "held-0.png"), string(append(trained, 0)))
 	held := filepath.Join(directory, "heldout.tsv")
 	write(held, "held-0.png\ta red square\n")
 	route := func(extra ...string) error {
@@ -58,8 +84,15 @@ func TestAMOSSRunIsRefusedBeforeItsFirstPicture(t *testing.T) {
 		}, extra...))
 	}
 	report := filepath.Join(t.TempDir(), "heldout.json")
-	if err := route("-heldout", held, "-report", report); err == nil || !strings.Contains(err.Error(), "is held out and holds the bytes") {
+	if err := route("-heldout", held, "-report", report); err == nil || !strings.Contains(err.Error(), "is held out and holds the picture of") {
 		t.Fatalf("a held-out copy = %v, want it refused before preparation", err)
+	}
+	small := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	var encoded bytes.Buffer
+	testcheck.NoError(t, png.Encode(&encoded, small))
+	write(filepath.Join(directory, "held-0.png"), encoded.String())
+	if err := route("-heldout", held, "-report", report); err == nil || !strings.Contains(err.Error(), "held-0.png") || !strings.Contains(err.Error(), "not a picture of 32 square") {
+		t.Fatalf("a 16 by 16 held-out picture beside -size 32 = %v, want it refused, naming it and the size, before preparation", err)
 	}
 	scheduler := filepath.Join(root, "scheduler", "scheduler_config.json")
 	raw := testcheck.Must(os.ReadFile(scheduler))(t)

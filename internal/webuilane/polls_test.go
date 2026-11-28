@@ -8,8 +8,9 @@ var ownIntervals = map[string]struct {
 	count int
 	why   string
 }{
-	"boot.js":        {2, "the loading control counts the seconds a model has been loading, a clock no event carries; and the offline probe asks a server that answers nothing whether it has come back, when no stream is there to hear"},
-	"mod/runtime.js": {1, "the Runtime tab's monitor reads the card's load, temperature and power, which change continuously and are sampled, while the tab shows"},
+	"model_picker.js": {1, "the loading control counts the seconds a model has been loading, a clock no event carries"},
+	"offline.js":      {1, "the offline probe asks a server that answers nothing whether it has come back, when no stream is there to hear"},
+	"mod/runtime.js":  {1, "the Runtime tab's monitor reads the card's load, temperature and power, which change continuously and are sampled, while the tab shows"},
 }
 
 // TestThePagePollsNothingItsStreamTells holds the page to hearing what the server can say (page-speed/events): no

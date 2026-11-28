@@ -143,7 +143,7 @@ const (
 	typedButtonsCeiling      = 0
 	falseHeadingsCeiling     = 0
 	intervalTimersCeiling    = 3
-	largestFunctionCeiling   = 406
+	largestFunctionCeiling   = 217
 	unstyledClassesCeiling   = 37
 	unusedClassesCeiling     = 3
 )

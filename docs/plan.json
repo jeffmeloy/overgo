@@ -3,23 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "page-structure",
-      "title": "No file of the client holds several jobs: the shell, the rail, the picker, the composer and the thread are separate",
-      "steps": [
-        {
-          "id": "files",
-          "title": "No file of the client holds several jobs: the rail, the picker, the status line and the offline card leave boot.js, and the composer's attachments, capture, sending and tool cards leave its one function",
-          "verify": "go test ./internal/webuilane -count=1 -run '^TestTheClientsFilesHoldOneJobEach$'",
-          "files": [
-            "internal/server/webui",
-            "internal/webuilane",
-            "internal/server"
-          ],
-          "rationale": "Two steps are one kind of work, moves and no rewrites, held by one reading of the sources, and are worked as one (consolidated 2026-11-27 from page-structure/shell and page-structure/composer). They come after the steps that change what these files say, so nothing is moved and then edited where it landed.\n\nThe shell. With the parts gone boot.js still holds the conversation rail, the model picker, one function of 157 lines, the status line and the memory bar, and the offline card, beside the client and the loader. A change to the picker is read in a file of 1,470 lines. Each moves to a file of its own that adds itself to window.overgo as the libraries do, and the loader lists them; boot.js defines none of them.\n\nThe composer. composer is one function of about 400 lines and thread one of 273 (internal/server/webui/composer.js); the tool card, the attachments and a file's preparation are functions inside them. A change to attachments is reviewed inside the function that also sends a turn and records audio. The split follows the inner functions that already exist, each taking what it reads as arguments in place of the enclosing function's variables. The census's ceiling for the largest function falls to what the split leaves, and holds there.\n\nThe check reads the sources: each job named here is defined in a file of its own and in no other, and no function of the client is longer than the ceiling the split leaves. The browser tests, which drive the rail, the picker, the status line, the composer and the thread, hold that nothing changed."
-        }
-      ]
-    },
-    {
       "id": "page-teach",
       "title": "What a conversation and a folder of pictures show becomes data to train and test on",
       "steps": [

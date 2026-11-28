@@ -201,6 +201,113 @@
   // toolOutputTail is the characters of a running tool's output the page keeps.
   const toolOutputTail = 1 << 20;
 
+  // toolCard: a tool call's card in a thread's log, open while its output arrives. place is what it reads of the
+  // thread it stands in (thread's place).
+  function toolCard(call, place) {
+    const { log, scroll, scrollSoon } = place;
+    const status = el("span", { class: "tag", text: "running" });
+    const arrow = el("span", { class: "chevron", "aria-hidden": "true" });
+    const input = el("pre", { class: "mono", text: JSON.stringify(call.arguments == null ? {} : call.arguments, null, 2) });
+    const bodyNode = el("div", { class: "tool-body", hidden: true }, el("div", { class: "note", text: "input" }), input);
+    bodyNode.id = "tool-" + crypto.randomUUID();
+    const header = overgo.action("plain", { class: "tool-header row", type: "button", "aria-expanded": "false", "aria-controls": bodyNode.id }, arrow, el("span", { class: "mono", text: call.name }), status);
+    header.addEventListener("click", () => { bodyNode.hidden = !bodyNode.hidden; header.setAttribute("aria-expanded", String(!bodyNode.hidden)); arrow.classList.toggle("open", !bodyNode.hidden); });
+    const card = el("div", { class: "card tool-call" }, header, bodyNode);
+    log.appendChild(card);
+    scroll();
+    const started = Date.now();
+    let streamed = null, streamedSize = 0, trimmed = null;
+    return {
+      // output: a running tool's output as it arrives, shown open until its result replaces it. Each piece is a text node
+      // of its own and shares its frame's scroll, and the page keeps a tail: rewriting the whole text with a layout for
+      // each piece took 32.9 seconds over 4 MiB, measured, and a tool may write 64 MiB.
+      output(text) {
+        if (!streamed) {
+          streamed = el("pre", { class: "mono tool-output" });
+          bodyNode.append(streamed);
+          bodyNode.hidden = false; header.setAttribute("aria-expanded", "true"); arrow.classList.add("open");
+        }
+        const trim = () => { if (!trimmed) { trimmed = el("div", { class: "note", text: "Showing the end of this tool's output." }); streamed.before(trimmed); } };
+        // A piece longer than the tail keeps the tail's end of it, from a whole code point.
+        if (text.length > toolOutputTail) {
+          let from = text.length - toolOutputTail;
+          if (text.codePointAt(from - 1) > 0xffff) from++;
+          text = text.slice(from);
+          trim();
+        }
+        streamed.append(text);
+        streamedSize += text.length;
+        while (streamedSize > toolOutputTail && streamed.childNodes.length > 1) {
+          streamedSize -= streamed.firstChild.length;
+          streamed.firstChild.remove();
+          trim();
+        }
+        scrollSoon();
+      },
+      // end: a tool run's result, or a model's completed call (final arguments, no result). A card
+      // restored from the store reads its outcome alone: its wall is not this page's.
+      end(result, finalArguments) {
+        if (streamed) { streamed.remove(); streamed = null; }
+        if (trimmed) { trimmed.remove(); trimmed = null; }
+        const elapsed = call.restored ? "" : " · " + ((Date.now() - started) / 1000).toFixed(1) + "s";
+        if (finalArguments !== undefined) input.textContent = typeof finalArguments === "string" ? finalArguments : JSON.stringify(finalArguments, null, 2);
+        if (result === undefined) {
+          status.textContent = "requested" + elapsed;
+          scroll();
+          return;
+        }
+        const failed = !!(result && result.error);
+        status.className = failed ? "tag caution" : "tag";
+        status.textContent = (failed ? "error" : "done") + elapsed;
+        bodyNode.append(el("div", { class: "note", text: failed ? "error" : "result" }),
+          el("pre", { class: "mono", text: typeof result === "string" ? result : JSON.stringify(result == null ? null : result, null, 2) }));
+        scroll();
+      },
+    };
+  }
+
+  // mediaCard: a media output's card in a thread's log, with what it offers: its bytes as the next turn's input, a
+  // replay of its stored request, and its lineage. place is what it reads of the thread it stands in.
+  function mediaCard(event, place) {
+    const { log, scroll, reuse, replay, errorRow } = place;
+    const player = mediaPlayer(event.kind, event.url, event.caption);
+    if (event.kind === 'audio' && event.autoplay) player.autoplay = true;
+    player.addEventListener("load", scroll, true);
+    player.addEventListener("loadedmetadata", scroll, true);
+    const facts = [];
+    if (event.mime) facts.push(event.mime);
+    if (event.bytes) facts.push(fmt.bytes(event.bytes));
+    // A media output offers itself back as input: its bytes come from the
+    // artifact the store holds and re-enter the composer as its own kind.
+    const again = reuse && event.url ? overgo.action("secondary", { text: "use as input", onclick: async () => {
+      try {
+        const body = await overgo.api.blob(event.url);
+        reuse(new File([body], (event.artifact || "output").replace(/[^A-Za-z0-9]+/g, "-").slice(0, 40) + "." + (body.type.split("/").pop() || "bin"), { type: body.type }), event.artifact, event);
+      } catch (err) { errorRow(overgo.friendlyError(err)); }
+    } }) : null;
+    // A card behind a run replays its stored request: unchanged, or with a fresh seed.
+    const replays = replay && event.run ? ["regenerate", "vary"].map((label) => overgo.action("secondary", { class: "media-replay", text: label, onclick: () => replay(event, label) })) : [];
+    const lineage = place.lineage && event.artifact ? overgo.action("secondary", { text: "lineage", onclick: () => place.lineage(event, card) }) : null;
+    const card = el("div", { class: "artifact msg media" }, player,
+      el("div", { class: "note" }, [event.caption, facts.join(" · ")].filter(Boolean).join(" — "),
+        event.artifact ? el("span", {}, " — stored as ", overgo.artifactLink(event.artifact)) : null, again, ...replays, lineage));
+    if (event.kind === 'audio') {
+      card.classList.add('audio-result');
+      player.setAttribute('aria-label', event.caption || 'Generated audio');
+      const details = el('details', { class: 'audio-details' }, el('summary', { text: 'Details' }),
+        el('div', { class: 'note', text: [event.caption, facts.join(' · ')].filter(Boolean).join(' — ') }),
+        event.artifact ? overgo.artifactLink(event.artifact) : null, lineage);
+      let actions = null;
+      if (again || replays.length) actions = el('details', { class: 'audio-actions' }, el('summary', { text: 'More actions' }), el('div', { class: 'row' }, again, ...replays));
+      card.replaceChildren(player, el('div', { class: 'row audio-output-actions' },
+        event.url ? el('a', { class: 'link-button audio-download', href: event.url, download: 'audio', text: 'Download audio' }) : null,
+        actions), details);
+    }
+    log.appendChild(card);
+    scroll();
+    return card;
+  }
+
   function thread(host, options) {
     const reuse = options && options.reuse;
     const replay = options && options.replay; // replay(event, "regenerate" | "vary"): the page resubmits the card's stored request
@@ -331,106 +438,8 @@
       } else if (!on && thinkingRow) { thinkingRow.remove(); thinkingRow = null; }
     }
 
-    function toolCard(call) {
-      const status = el("span", { class: "tag", text: "running" });
-      const arrow = el("span", { class: "chevron", "aria-hidden": "true" });
-      const input = el("pre", { class: "mono", text: JSON.stringify(call.arguments == null ? {} : call.arguments, null, 2) });
-      const bodyNode = el("div", { class: "tool-body", hidden: true }, el("div", { class: "note", text: "input" }), input);
-      bodyNode.id = "tool-" + crypto.randomUUID();
-      const header = overgo.action("plain", { class: "tool-header row", type: "button", "aria-expanded": "false", "aria-controls": bodyNode.id }, arrow, el("span", { class: "mono", text: call.name }), status);
-      header.addEventListener("click", () => { bodyNode.hidden = !bodyNode.hidden; header.setAttribute("aria-expanded", String(!bodyNode.hidden)); arrow.classList.toggle("open", !bodyNode.hidden); });
-      const card = el("div", { class: "card tool-call" }, header, bodyNode);
-      log.appendChild(card);
-      scroll();
-      const started = Date.now();
-      let streamed = null, streamedSize = 0, trimmed = null;
-      return {
-        // output: a running tool's output as it arrives, shown open until its result replaces it. Each piece is a text node
-        // of its own and shares its frame's scroll, and the page keeps a tail: rewriting the whole text with a layout for
-        // each piece took 32.9 seconds over 4 MiB, measured, and a tool may write 64 MiB.
-        output(text) {
-          if (!streamed) {
-            streamed = el("pre", { class: "mono tool-output" });
-            bodyNode.append(streamed);
-            bodyNode.hidden = false; header.setAttribute("aria-expanded", "true"); arrow.classList.add("open");
-          }
-          const trim = () => { if (!trimmed) { trimmed = el("div", { class: "note", text: "Showing the end of this tool's output." }); streamed.before(trimmed); } };
-          // A piece longer than the tail keeps the tail's end of it, from a whole code point.
-          if (text.length > toolOutputTail) {
-            let from = text.length - toolOutputTail;
-            if (text.codePointAt(from - 1) > 0xffff) from++;
-            text = text.slice(from);
-            trim();
-          }
-          streamed.append(text);
-          streamedSize += text.length;
-          while (streamedSize > toolOutputTail && streamed.childNodes.length > 1) {
-            streamedSize -= streamed.firstChild.length;
-            streamed.firstChild.remove();
-            trim();
-          }
-          scrollSoon();
-        },
-        // end: a tool run's result, or a model's completed call (final arguments, no result). A card
-        // restored from the store reads its outcome alone: its wall is not this page's.
-        end(result, finalArguments) {
-          if (streamed) { streamed.remove(); streamed = null; }
-          if (trimmed) { trimmed.remove(); trimmed = null; }
-          const elapsed = call.restored ? "" : " · " + ((Date.now() - started) / 1000).toFixed(1) + "s";
-          if (finalArguments !== undefined) input.textContent = typeof finalArguments === "string" ? finalArguments : JSON.stringify(finalArguments, null, 2);
-          if (result === undefined) {
-            status.textContent = "requested" + elapsed;
-            scroll();
-            return;
-          }
-          const failed = !!(result && result.error);
-          status.className = failed ? "tag caution" : "tag";
-          status.textContent = (failed ? "error" : "done") + elapsed;
-          bodyNode.append(el("div", { class: "note", text: failed ? "error" : "result" }),
-            el("pre", { class: "mono", text: typeof result === "string" ? result : JSON.stringify(result == null ? null : result, null, 2) }));
-          scroll();
-        },
-      };
-    }
-
-    function mediaCard(event) {
-      const player = mediaPlayer(event.kind, event.url, event.caption);
-      if (event.kind === 'audio' && event.autoplay) player.autoplay = true;
-      player.addEventListener("load", scroll, true);
-      player.addEventListener("loadedmetadata", scroll, true);
-      const facts = [];
-      if (event.mime) facts.push(event.mime);
-      if (event.bytes) facts.push(fmt.bytes(event.bytes));
-      // A media output offers itself back as input: its bytes come from the
-      // artifact the store holds and re-enter the composer as its own kind.
-      const again = reuse && event.url ? overgo.action("secondary", { text: "use as input", onclick: async () => {
-        try {
-          const body = await overgo.api.blob(event.url);
-          reuse(new File([body], (event.artifact || "output").replace(/[^A-Za-z0-9]+/g, "-").slice(0, 40) + "." + (body.type.split("/").pop() || "bin"), { type: body.type }), event.artifact, event);
-        } catch (err) { errorRow(overgo.friendlyError(err)); }
-      } }) : null;
-      // A card behind a run replays its stored request: unchanged, or with a fresh seed.
-      const replays = replay && event.run ? ["regenerate", "vary"].map((label) => overgo.action("secondary", { class: "media-replay", text: label, onclick: () => replay(event, label) })) : [];
-      const lineage = options && options.lineage && event.artifact ? overgo.action("secondary", { text: "lineage", onclick: () => options.lineage(event, card) }) : null;
-      const card = el("div", { class: "artifact msg media" }, player,
-        el("div", { class: "note" }, [event.caption, facts.join(" · ")].filter(Boolean).join(" — "),
-          event.artifact ? el("span", {}, " — stored as ", overgo.artifactLink(event.artifact)) : null, again, ...replays, lineage));
-      if (event.kind === 'audio') {
-        card.classList.add('audio-result');
-        player.setAttribute('aria-label', event.caption || 'Generated audio');
-        const details = el('details', { class: 'audio-details' }, el('summary', { text: 'Details' }),
-          el('div', { class: 'note', text: [event.caption, facts.join(' · ')].filter(Boolean).join(' — ') }),
-          event.artifact ? overgo.artifactLink(event.artifact) : null, lineage);
-        let actions = null;
-        if (again || replays.length) actions = el('details', { class: 'audio-actions' }, el('summary', { text: 'More actions' }), el('div', { class: 'row' }, again, ...replays));
-        card.replaceChildren(player, el('div', { class: 'row audio-output-actions' },
-          event.url ? el('a', { class: 'link-button audio-download', href: event.url, download: 'audio', text: 'Download audio' }) : null,
-          actions), details);
-      }
-      log.appendChild(card);
-      scroll();
-      return card;
-    }
+    // place is what a card reads of the thread it stands in (toolCard, mediaCard).
+    const place = { log, scroll, scrollSoon, reuse, replay, lineage: options && options.lineage, errorRow };
 
     function errorRow(message) {
       const row = el("div", { class: "msg error", role: "alert" }, el("div", { class: "role", text: "error" }),
@@ -458,10 +467,10 @@
               assistant.content += event.text;
               stream(assistant, event.text);
               break;
-            case "tool_start": { thinking(false); const id = event.id || event.name + ":" + open.size; open.set(id, toolCard(event)); break; }
+            case "tool_start": { thinking(false); const id = event.id || event.name + ":" + open.size; open.set(id, toolCard(event, place)); break; }
             case "tool_end": {
               const id = event.id || event.name + ":" + (open.size - 1);
-              const card = open.get(id) || toolCard(event);
+              const card = open.get(id) || toolCard(event, place);
               card.end(event.error ? { error: event.error } : event.result, event.arguments);
               open.delete(id);
               thinking(true);
@@ -469,7 +478,7 @@
             }
             case "media":
               thinking(false);
-              mediaCard(event);
+              mediaCard(event, place);
               break;
             case "usage":
               terminal.usage = event.usage;
@@ -514,7 +523,7 @@
 
     function reset() { messages.length = 0; clear(log); thinkingRow = null; following = true; latest.hidden = true; announcement.textContent = ""; }
 
-    return { add, consume, toolCard, mediaCard, errorRow, thinking, reset, dispose, messages, node: log, renderMessage };
+    return { add, consume, toolCard: (call) => toolCard(call, place), mediaCard: (event) => mediaCard(event, place), errorRow, thinking, reset, dispose, messages, node: log, renderMessage };
   }
 
   // mediaPlayer: the element that shows a media artifact as what it is (image, video, audio).
@@ -618,13 +627,12 @@
   // and stop, optional modes; attachments become the served protocol's own content parts. ----
   function composer(host, options) {
     options = options || {};
+    // c is what the composer's parts share, the functions after this one: the composer's state here, and what it
+    // builds once that stands (below).
+    const c = { options, busy: false, readOnly: false, sendBlocked: false, disposed: false, paused: false,
+      transcriptionLoaded: false, transcriptionLoading: null, transcriptionChoices: [], transcriptionSelected: '' };
     const input = el("textarea", { class: "text", "aria-label": "Message", placeholder: options.placeholder || "Message…", title: "Enter to send · Shift+Enter for a new line" });
     const attachments = [];
-    let busy = false;
-    let readOnly = false;
-    let sendBlocked = false;
-    let disposed = false;
-    let paused = false;
     const attachmentHost = el("div", { class: "row attachment-strip" });
     // Accepted media and its bounds come from the capability document, never
     // from a list typed into a surface; a surface may narrow it to kinds.
@@ -634,18 +642,18 @@
     const send = overgo.action("primary", {}, options.sendLabel || "send");
     const stop = overgo.action("secondary", { hidden: true }, "stop");
     // openPicker: the dialog filters to the served model's types unless the surface takes any file (options.takesAny).
-    function openPicker() { if (disposed || readOnly || paused) return; picker.multiple = selectedMode() !== 'transcription' && options.multiple !== false; picker.accept = selectedMode() === 'speech' ? '.txt,text/plain' : options.takesAny && options.takesAny() ? "" : accept.join(","); picker.click(); }
-    const capture = overgo.mediaCapture({ media, audio: () => options.captureAudio?.(), accept: () => options.captureAccept ? options.captureAccept() : accept, files: openPicker, addFile });
-    const attach = accept.length || options.takesAny ? overgo.action("secondary", { class: "attach-button", onclick: () => { if (!disposed && !readOnly && !paused) capture.open(); } }, options.attachLabel || "attach") : null;
+    function openPicker() { if (c.disposed || c.readOnly || c.paused) return; picker.multiple = selectedMode() !== 'transcription' && options.multiple !== false; picker.accept = selectedMode() === 'speech' ? '.txt,text/plain' : options.takesAny && options.takesAny() ? "" : accept.join(","); picker.click(); }
+    const capture = overgo.mediaCapture({ media, audio: () => options.captureAudio?.(), accept: () => options.captureAccept ? options.captureAccept() : accept, files: openPicker, addFile: (file, source) => addFile(c, file, source) });
+    const attach = accept.length || options.takesAny ? overgo.action("secondary", { class: "attach-button", onclick: () => { if (!c.disposed && !c.readOnly && !c.paused) capture.open(); } }, options.attachLabel || "attach") : null;
     const modeSelect = options.modes && options.modes.length > 1 ? overgo.controlInput({ type: "pick", label: "mode", attrs: { class: "text w-auto" } }, ...options.modes.map((mode) => el("option", { value: mode.id, text: mode.label }))) : null;
     const selectedMode = () => modeSelect ? modeSelect.value : options.modes?.[0]?.id || '';
     // modeHost: what a generation mode declares (its model, its controls) rendered by the page.
     const modeHost = el("span", { class: "row mode-controls" });
-    const dictation = dictationControl(input, media, () => transcriptionRecipe(), () => disposed || readOnly || paused, () => submit());
+    const dictation = dictationControl(input, media, () => transcriptionRecipe(), () => c.disposed || c.readOnly || c.paused, () => submit(c));
     const controls = el("div", { class: "chat-controls" }, send, stop, attach, dictation.button, dictation.turns, dictation.note, picker, modeSelect, ...((options.controls) || []), el("span", { class: "grow" }));
     const transcriptionPicker = overgo.controlInput({ type: "pick", label: 'Transcription model', attrs: { class: 'text' } });
     const transcriptionNote = el('span', { class: 'note', role: 'status' });
-    const transcriptionRetry = overgo.action("quiet", { text: 'Retry model list', hidden: true, onclick: () => { transcriptionLoaded = false; renderAttachments(); } });
+    const transcriptionRetry = overgo.action("quiet", { text: 'Retry model list', hidden: true, onclick: () => { c.transcriptionLoaded = false; renderAttachments(c); } });
     const transcriptionHost = el('div', { class: 'transcription-controls', hidden: true }, el('label', {}, 'Transcription model', transcriptionPicker), transcriptionNote, transcriptionRetry);
     const extras = el("div", { class: "composer-extras" }, modeHost, transcriptionHost, attachmentHost);
     const guidanceText = el('div', { class: 'note' });
@@ -655,351 +663,55 @@
     send.classList.add("send-button"); stop.classList.add("stop-button");
     host.appendChild(element);
 
-    // Stable flat file rows keep keyboard targets and playing previews intact
-    // while read/upload state changes elsewhere in the list.
-    function stage(item, phase, reason = '') {
-      item.phase = phase; item.pending = ['reading', 'validating', 'fetching', 'waiting'].includes(phase); item.storing = phase === 'uploading'; item.refusal = reason;
-    }
-    function pausePreview(item) { for (const player of item.preview?.querySelectorAll('audio, video') || []) player.pause(); }
-    function invalidate(item) {
-      pausePreview(item);
-      item.attempt = null; if (item.cancel) item.cancel();
-      clearTranscript(item);
-    }
-    function releaseFile(item) {
-      if (item.release && !attachments.some(other => other !== item && other.target === item.target && other.artifact === item.artifact)) item.release();
-      item.artifact = ''; item.target = item.release = null;
-      if (item.infoLink) item.infoLink.remove(); item.infoLink = item.link = null;
-    }
-    function removeFile(item) {
-      if (disposed || readOnly || paused) return;
-      const index = attachments.indexOf(item);
-      if (index < 0) return;
-      const focused = item.row && item.row.contains(document.activeElement);
-      attachments.splice(index, 1); invalidate(item);
-      releaseFile(item);
-      if (item.row) item.row.remove(); renderAttachments();
-      if (focused) (attachments[index]?.remove || attachments[index - 1]?.remove || attach || input).focus();
-    }
-    function stopFile(item) {
-      if (disposed || readOnly || paused) return;
-      if (item.transcribing) { stopTranscription(item, 'Transcription stopped. Transcribe again or send the recording.'); return; }
-      if (!item.file && item.sourceArtifact) item.needsReattach = true;
-      invalidate(item); stage(item, 'cancelled', 'File preparation stopped. Retry or remove it.'); renderAttachments(); item.retry.focus();
-    }
     // ---- transcription: a recorded or attached audio file transcribes through the served model's own
     // route on explicit action; the transcript is an offer to insert or replace, never a send. ----
     const transcribable = () => selectedMode() !== 'transcription' && ((overgo.capabilities() || {}).modes || []).some((mode) => mode.id === 'transcription' && mode.enabled);
-    let transcriptionLoaded = false, transcriptionLoading = null, transcriptionChoices = [], transcriptionSelected = '';
-    const transcriptionRecipe = () => transcriptionChoices.find(choice => choice.recipe === transcriptionPicker.value && !choice.refusal)?.recipe;
-    function loadTranscriptionChoices() {
-      if (transcriptionLoaded || transcriptionLoading || disposed) return;
-      const controller = new AbortController(); transcriptionLoading = controller;
-      transcriptionNote.textContent = 'Loading transcription models…'; transcriptionRetry.hidden = true;
-      overgo.api.get('/generation/capabilities', { signal: controller.signal }).then(choices => {
-        if (disposed || transcriptionLoading !== controller) return;
-        if (!Array.isArray(choices)) throw new Error('The server returned an invalid transcription model list.');
-        transcriptionChoices = choices.filter(choice => choice.task === 'transcription');
-        transcriptionPicker.replaceChildren(...transcriptionChoices.map(choice => el('option', {
-          value: choice.recipe, text: choice.name || fmt.shortID(choice.recipe), disabled: !!choice.refusal, title: choice.refusal || ''
-        })));
-        if (transcriptionSelected && !transcriptionChoices.some(choice => choice.recipe === transcriptionSelected)) {
-          transcriptionPicker.prepend(el('option', { value: transcriptionSelected, text: 'Unavailable model', disabled: true }));
-        }
-        transcriptionPicker.value = transcriptionSelected || transcriptionChoices.find(choice => !choice.refusal)?.recipe || '';
-        transcriptionSelected = transcriptionPicker.value;
-        transcriptionNote.textContent = transcriptionRecipe() ? '' : transcriptionChoices.some(choice => !choice.refusal) ? 'The selected model is unavailable. Choose another transcription model.' : 'No transcription model is available. Check models, then retry.';
-        transcriptionRetry.hidden = !!transcriptionRecipe();
-      }).catch(err => {
-        if (disposed || transcriptionLoading !== controller) return;
-        transcriptionChoices = []; transcriptionPicker.replaceChildren();
-        transcriptionNote.textContent = overgo.friendlyError(err); transcriptionRetry.hidden = false;
-      }).finally(() => {
-        if (disposed || transcriptionLoading !== controller) return;
-        transcriptionLoading = null; transcriptionLoaded = true; renderAttachments();
-      });
-    }
+    const transcriptionRecipe = () => c.transcriptionChoices.find(choice => choice.recipe === transcriptionPicker.value && !choice.refusal)?.recipe;
+    Object.assign(c, { input, attachments, attachmentHost, media, accept, picker, send, stop, attach, modeSelect, selectedMode, transcriptionPicker,
+      transcriptionNote, transcriptionRetry, transcriptionHost, guidance, guidanceText, dictation, transcribable, transcriptionRecipe });
     transcriptionPicker.addEventListener('change', () => {
-      transcriptionSelected = transcriptionPicker.value;
+      c.transcriptionSelected = transcriptionPicker.value;
       transcriptionNote.textContent = transcriptionRecipe() ? '' : 'Choose an available transcription model.';
       transcriptionRetry.hidden = !!transcriptionRecipe();
       for (const item of attachments) if (item.kind === 'audio') {
         clearTranscript(item, 'Transcription model changed. Transcribe when ready.');
       }
-      renderAttachments();
+      renderAttachments(c);
     });
-    function clearTranscript(item, note = '') {
-      if (item.textPending) { item.textPending = false; stage(item, 'cancelled', 'Text import stopped. Retry or remove the file.'); note = ''; }
-      if (item.transcription) item.transcription.abort();
-      item.transcription = null; item.transcribing = false; item.transcriptOffer = null;
-      item.transcriptNote = note; item.transcriptAlert = false;
-      if (item.offer) { item.offer.replaceChildren(); item.offer.hidden = true; }
-    }
-    function stopTranscription(item, note) { clearTranscript(item, note); renderAttachments(); }
-    function pauseFiles(note) {
-      for (const item of attachments) {
-        const hadTranscript = item.transcribing || item.transcriptOffer;
-        if (item.pending || item.storing) {
-          invalidate(item); stage(item, 'cancelled', 'File preparation stopped. Retry or remove the file.');
-        }
-        if (hadTranscript) clearTranscript(item, note);
-      }
-      renderAttachments();
-    }
     function pagehide() {
-      paused = true;
+      c.paused = true;
       for (const item of attachments) pausePreview(item);
-      if (transcriptionLoading) transcriptionLoading.abort();
-      transcriptionLoading = null; transcriptionLoaded = false;
-      pauseFiles('Transcription stopped when leaving this page. Transcribe again when ready.');
+      if (c.transcriptionLoading) c.transcriptionLoading.abort();
+      c.transcriptionLoading = null; c.transcriptionLoaded = false;
+      pauseFiles(c, 'Transcription stopped when leaving this page. Transcribe again when ready.');
     }
-    function pageshow() { paused = false; renderAttachments(); }
+    function pageshow() { c.paused = false; renderAttachments(c); }
     window.addEventListener('pagehide', pagehide);
     window.addEventListener('pageshow', pageshow);
-    function transcribeFile(item) {
-      if (disposed || readOnly || paused || !attachments.includes(item) || !item.file || item.transcribing || !transcriptionRecipe()) return;
-      clearTranscript(item);
-      const controller = new AbortController();
-      item.transcription = controller; item.transcribing = true;
-      renderAttachments();
-      const current = () => !disposed && attachments.includes(item) && item.transcription === controller;
-      const form = new FormData();
-      form.append('file', item.file, item.name);
-      form.append('model', transcriptionRecipe());
-      overgo.api.form('/v1/audio/transcriptions', form, { signal: controller.signal }).then((result) => {
-        if (!current()) return;
-        item.transcription = null; item.transcribing = false;
-        offerTranscript(item, String(result.text || ''));
-      }, (err) => {
-        if (!current()) return;
-        item.transcription = null; item.transcribing = false;
-        item.transcriptNote = err.name === 'AbortError' ? 'Transcription stopped. Transcribe again or send the recording.' : overgo.friendlyError(err) + ' Transcribe again or send the recording.';
-        item.transcriptAlert = err.name !== 'AbortError';
-        renderAttachments();
-      });
-    }
-    function offerTranscript(item, text, document = false) {
-      const offer = {}; item.transcriptOffer = offer;
-      const current = () => !disposed && !readOnly && !paused && attachments.includes(item) && item.transcriptOffer === offer;
-      const apply = (replace) => {
-        if (!current()) return;
-        input.value = replace || !input.value ? text : input.value + '\n' + text;
-        if (document) { item.textPending = false; item.textApplied = true; }
-        clearTranscript(item, document ? '' : replace ? 'Draft replaced by the transcript.' : 'Transcript inserted into the draft.');
-        input.dispatchEvent(new Event('input')); renderAttachments(); input.focus();
-      };
-      item.transcriptNote = document ? '' : 'Transcript ready. Insert it after the draft, replace the draft, or discard it.';
-      item.offer.replaceChildren(document ? el('details', {}, el('summary', { text: 'Preview text' }), el('div', { class: 'transcript-text', text })) : el('span', { class: 'note transcript-text', text: text }),
-        overgo.action("quiet", { text: 'Insert', 'aria-label': document ? 'Insert file text after the draft' : 'Insert the transcript after the draft', onclick: () => apply(false) }),
-        overgo.action("quiet", { text: 'Replace', 'aria-label': document ? 'Replace the draft with file text' : 'Replace the draft with the transcript', onclick: () => apply(true) }),
-        overgo.action("quiet", { text: 'Discard', 'aria-label': 'Discard the transcript', onclick: () => { if (current()) { if (document) removeFile(item); else { clearTranscript(item); renderAttachments(); } } } }));
-      if (document) { const preview = item.offer.firstElementChild; preview.classList.add('transcript-text'); item.offer.append(preview); }
-      item.offer.hidden = false;
-      renderAttachments();
-      item.offer.scrollIntoView({ block: 'nearest' });
-    }
-    function renderAttachments() {
-      if (disposed) return;
-      // Dictation is offered where transcription is on and a model for it is available: the models are read once.
-      const dictationOffered = transcribable() && typeof overgo.soundRecorder === "function";
-      if (dictationOffered && !paused) loadTranscriptionChoices();
-      dictation.sync(dictationOffered);
-      transcriptionHost.hidden = !transcribable() || !attachments.some(item => item.kind === 'audio' && item.file);
-      if (!paused && !transcriptionHost.hidden) loadTranscriptionChoices();
-      transcriptionPicker.disabled = readOnly || paused || !!transcriptionLoading || !transcriptionChoices.some(choice => !choice.refusal);
-      transcriptionRetry.disabled = readOnly || paused;
-      transcriptionPicker.parentElement.hidden = !transcriptionChoices.length;
-      for (const item of attachments) {
-        if (!item.row) {
-          item.preview = el('span', { class: 'attachment-preview' }); item.status = el('span', { class: 'note', role: 'status' });
-          item.remove = overgo.action("quiet", { text: 'Remove', 'aria-label': 'Remove ' + item.name, onclick: () => removeFile(item) });
-          item.retry = overgo.action("quiet", { text: 'Retry', 'aria-label': 'Retry ' + item.name, onclick: () => { if (!item.file && item.sourceArtifact) reloadStored(item); else prepareFile(item); } });
-          item.stop = overgo.action("quiet", { text: 'Cancel', 'aria-label': 'Cancel ' + item.name, onclick: () => stopFile(item) });
-          item.transcribe = overgo.action("quiet", { text: 'Transcribe', 'aria-label': 'Transcribe ' + item.name, onclick: () => transcribeFile(item) });
-          item.offer = el('span', { class: 'transcript-offer', hidden: true });
-          item.sizeInfo = el('span', { class: 'note', text: overgo.fmt.bytes(item.size) });
-          item.metadata = el('details', { class: 'attachment-details' }, el('summary', { text: 'Details' }));
-          item.row = el('span', { class: 'attachment-row' }, item.preview, el('span', { class: 'attachment-info' },
-            el('span', { class: 'attachment-name', text: item.name }), item.sizeInfo, item.status, item.offer),
-            el('span', { class: 'attachment-actions' }, item.transcribe, item.retry, item.stop, item.remove));
-        }
-        if (item.row.parentNode !== attachmentHost) attachmentHost.appendChild(item.row);
-        item.row.dataset.state = item.phase || 'reattach';
-        item.row.dataset.size = item.size;
-        let status = 'Ready';
-        if (item.refusal) status = item.refusal;
-        else if (item.needsReattach) status = 'Reattach this file, or remove it to continue.';
-        else if (item.storing) status = 'Uploading…';
-        else if (item.phase === 'fetching') status = 'Loading stored file…';
-        else if (item.phase === 'validating') status = 'Checking image…';
-        else if (item.phase === 'waiting') status = 'Waiting for the models to load…';
-        else if (item.pending) { status = 'Reading…'; if (item.loaded != null) status += ' ' + overgo.fmt.bytes(item.loaded) + ' of ' + overgo.fmt.bytes(item.size); }
-        else if (item.transcribing) status = 'Transcribing…';
-        else if (item.transcriptNote) status = item.transcriptNote;
-        else if (item.artifact) status = 'Stored';
-        if (item.status.textContent !== status) item.status.textContent = status;
-        item.status.setAttribute('role', item.refusal || item.transcriptAlert ? 'alert' : 'status');
-        const focused = document.activeElement;
-        item.retry.hidden = (!item.file || !['error', 'cancelled'].includes(item.phase)) && !(item.sourceArtifact && item.needsReattach);
-        item.retry.textContent = item.file ? 'Retry' : 'Reload stored file';
-        item.stop.hidden = !item.pending && !item.storing && !item.transcribing;
-        item.transcribe.hidden = item.kind !== 'audio' || !item.file || item.phase !== 'ready' || item.transcribing || !transcribable();
-        item.remove.hidden = item.document && item.textPending;
-        item.remove.disabled = item.retry.disabled = item.stop.disabled = readOnly || paused;
-        item.transcribe.disabled = readOnly || paused || !!transcriptionLoading || !transcriptionRecipe();
-        if (focused === item.retry && item.retry.hidden) (item.stop.hidden ? item.remove : item.stop).focus();
-        else if (focused === item.stop && item.stop.hidden) (item.retry.hidden ? item.remove : item.retry).focus();
-        const previewKey = !item.pending && !item.refusal && attachmentURL(item);
-        if (item.previewKey !== previewKey) { item.previewKey = previewKey; const preview = attachmentPreview(item); item.preview.replaceChildren(...(preview ? [preview] : [])); }
-        if (item.artifact && !item.link) { item.link = overgo.artifactLink(item.artifact, 'Stored file'); item.infoLink = el('span', {}, item.link); item.row.querySelector('.attachment-info').appendChild(item.infoLink); }
-        if (item.sourceLink && item.sourceArtifact === item.artifact) { item.sourceLink.remove(); item.sourceLink = null; }
-        if (item.sourceArtifact && item.sourceArtifact !== item.artifact && !item.sourceLink) { item.sourceLink = overgo.artifactLink(item.sourceArtifact, 'Source file'); item.row.querySelector('.attachment-info').appendChild(item.sourceLink); }
-        const standalone = selectedMode() === 'transcription' || selectedMode() === 'speech' && item.document;
-        const info = item.row.querySelector('.attachment-info');
-        const facts = standalone ? item.metadata : info;
-        for (const node of [item.sizeInfo, item.infoLink, item.sourceLink].filter(Boolean)) if (node.parentNode !== facts) facts.appendChild(node);
-        if (standalone && item.metadata.parentNode !== info) info.appendChild(item.metadata);
-        else if (!standalone) item.metadata.remove();
-        item.status.hidden = standalone && ['Ready', 'Stored'].includes(status);
-      }
-      guidance.hidden = !attachments.length;
-      guidanceText.textContent = options.takesAny && options.takesAny() ? 'Files fill the selected model input. The server checks supported types and sizes.' :
-        'Supported types: ' + accept.join(', ') + '. Image limit: ' + overgo.fmt.bytes(media.max_image_bytes || 0) + '; other files: ' + overgo.fmt.bytes(media.max_media_bytes || 0) + '.';
-      setBusy(busy);
-      if (options.onChange) options.onChange();
-    }
-    function refusal(file, kind) {
-      if (file.size === 0) return 'File is empty.';
-      const refusals = media.refusals || {};
-      if (!accept.includes(file.type)) return refusals[file.type] || refusals[kind] || "the served model does not accept " + (file.type || "this file");
-      const limit = kind === "image" ? media.max_image_bytes : media.max_media_bytes;
-      return limit && file.size > limit ? "exceeds the " + overgo.fmt.bytes(limit) + " limit" : "";
-    }
-    function addFile(file, source = {}) {
-      if (disposed || readOnly || paused) return;
-      const kind = mediaKind(file.type);
-      if (selectedMode() === 'transcription' && kind === 'audio') {
-        for (const previous of [...attachments]) if (previous.kind === 'audio') removeFile(previous);
-      }
-      const item = { file, kind, name: file.name, mime: file.type, size: file.size, sourceArtifact: source.artifact, sourceRun: source.run };
-      const missing = attachments.findIndex(saved => saved.needsReattach && saved.name === item.name && saved.size === item.size && saved.mime === item.mime);
-      if (missing < 0) attachments.push(item); else { removeFile(attachments[missing]); attachments.splice(missing, 0, item); }
-      prepareFile(item);
-    }
-    function reloadStored(item) {
-      if (disposed || readOnly || paused || !attachments.includes(item)) return;
-      invalidate(item);
-      const attempt = Symbol(), controller = new AbortController();
-      item.attempt = attempt; item.cancel = () => controller.abort(); item.needsReattach = false;
-      const current = () => !disposed && attachments.includes(item) && item.attempt === attempt;
-      stage(item, 'fetching'); renderAttachments();
-      overgo.api.blob(overgo.contentURL(item.sourceArtifact), { signal: controller.signal }).then(blob => {
-        if (!current()) return;
-        item.file = new File([blob], item.name, { type: blob.type || item.mime });
-        item.mime = item.file.type; item.kind = mediaKind(item.mime); item.size = item.file.size;
-        prepareFile(item);
-      }, err => { if (current()) { item.needsReattach = true; stage(item, 'error', overgo.friendlyError(err)); renderAttachments(); } });
-    }
-    function prepareFile(item) {
-      if (disposed || readOnly || paused || !attachments.includes(item)) return;
-      invalidate(item);
-      releaseFile(item);
-      // The page cannot say yet where a file goes (options.intakeLoading: the mode's models are still loading), and the
-      // served model's own rule is not that mode's: the file waits, and intakeReady prepares it.
-      if (options.intakeLoading && options.intakeLoading()) { item.cancel = null; stage(item, 'waiting'); renderAttachments(); return; }
-      const attempt = Symbol(), controller = new AbortController();
-      item.attempt = attempt; item.loaded = null;
-      const current = () => !disposed && attachments.includes(item) && item.attempt === attempt;
-      let reader, probe;
-      item.cancel = () => { controller.abort(); if (reader && reader.readyState === FileReader.LOADING) reader.abort(); if (probe) { probe.onload = probe.onerror = null; probe.src = ''; } };
-      const fail = err => { if (current()) { stage(item, [400, 413, 415, 422].includes(err.status) ? 'refused' : 'error', overgo.friendlyError(err)); renderAttachments(); } };
-      let stored;
-      try { stored = options.intake ? options.intake(item.file, { signal: controller.signal }) : null; }
-      catch (err) { fail(err); return; }
-      if (stored) {
-        stage(item, 'uploading'); renderAttachments();
-        Promise.resolve(stored).then(result => {
-          if (!current()) return;
-          item.artifact = result.id; item.release = result.remove; item.target = result.target;
-          if (!item.sourceArtifact) item.sourceArtifact = result.id;
-          stage(item, 'ready'); renderAttachments();
-          if (typeof result.text === 'string') { item.document = true; item.textPending = true; item.textApplied = false; offerTranscript(item, result.text, true); }
-        }, fail);
-        return;
-      }
-      const reason = refusal(item.file, item.kind);
-      if (reason) { stage(item, 'refused', reason); renderAttachments(); return; }
-      stage(item, 'reading'); renderAttachments();
-      reader = new FileReader();
-      reader.onprogress = event => { if (current() && event.lengthComputable) { item.loaded = event.loaded; renderAttachments(); } };
-      reader.onerror = () => fail(new Error('Could not read ' + item.name + '. Retry or remove it.'));
-      reader.onabort = () => fail(new Error('Reading stopped. Retry or remove the file.'));
-      reader.onload = () => {
-        if (!current()) return;
-        item.dataURL = reader.result;
-        if (item.kind === 'image') {
-          stage(item, 'validating'); renderAttachments(); probe = new Image();
-          probe.onload = () => {
-            if (!current()) return;
-            let reason = '';
-            if (probe.width > media.max_image_dimension || probe.height > media.max_image_dimension) reason = 'Exceeds ' + media.max_image_dimension + ' pixels on a side.';
-            else if (probe.width * probe.height > media.max_image_pixels) reason = 'Exceeds ' + media.max_image_pixels + ' pixels.';
-            stage(item, reason ? 'refused' : 'ready', reason); renderAttachments();
-          };
-          probe.onerror = () => fail(new Error('Could not decode ' + item.name + '. Retry or choose another file.'));
-          probe.src = item.dataURL;
-        } else { stage(item, 'ready'); renderAttachments(); }
-      };
-      try { reader.readAsDataURL(item.file); } catch (err) { fail(err); }
-    }
-    function addFiles(files) { for (const file of files || []) addFile(file); }
-    picker.addEventListener("change", () => { addFiles(picker.files); picker.value = ""; });
+    picker.addEventListener("change", () => { addFiles(c, picker.files); picker.value = ""; });
     // Files also arrive by drop anywhere on the composer and by paste into the prompt.
     element.addEventListener("dragover", (event) => { event.preventDefault(); element.classList.add("drop"); });
     element.addEventListener("dragleave", () => element.classList.remove("drop"));
-    element.addEventListener("drop", (event) => { event.preventDefault(); element.classList.remove("drop"); addFiles(event.dataTransfer.files); });
-    input.addEventListener("paste", (event) => { if (event.clipboardData.files.length) { event.preventDefault(); addFiles(event.clipboardData.files); } });
-    function attachmentParts() {
-      return attachments.filter((item) => item.dataURL && !item.refusal && !item.artifact && !item.storing).map((item) => {
-        if (item.kind === "image") return { type: "image_url", image_url: { url: item.dataURL } };
-        if (item.kind === "audio") return { type: "input_audio", input_audio: { data: item.dataURL.split(",").pop(), format: "wav" } };
-        if (item.kind === "video") return { type: "input_video", input_video: { data: item.dataURL } };
-        return { type: "input_file", filename: item.name, file_data: item.dataURL };
-      });
-    }
-    function setBusy(value, stopping = stop.disabled) {
-      const focused = document.activeElement;
-      busy = value; stop.disabled = !!(busy && stopping); stop.textContent = stop.disabled ? "Stopping…" : "Stop";
-      input.readOnly = readOnly || paused;
-      if (attach) attach.disabled = readOnly || paused;
-      if (modeSelect) modeSelect.disabled = readOnly || paused;
-      send.disabled = readOnly || paused || sendBlocked || busy || attachments.some((item) => item.needsReattach || item.pending || item.refusal || item.storing || item.textPending);
-      send.hidden = busy; stop.hidden = !busy;
-      if (focused === send && busy) stop.focus();
-      else if (focused === stop && !busy) send.focus();
-    }
-    async function submit() {
-      // The prompt goes as typed: its outer spaces are part of what a model conditions on. Only a blank one is no message.
-      const text = input.value;
-      if (!text.trim() && !attachments.length) return;
-      if (send.disabled) return;
-      if (options.onSubmit) await options.onSubmit(text, attachments.slice(), selectedMode());
-    }
-    send.addEventListener("click", submit);
+    element.addEventListener("drop", (event) => { event.preventDefault(); element.classList.remove("drop"); addFiles(c, event.dataTransfer.files); });
+    input.addEventListener("paste", (event) => { if (event.clipboardData.files.length) { event.preventDefault(); addFiles(c, event.clipboardData.files); } });
+    send.addEventListener("click", () => submit(c));
     stop.addEventListener("click", () => { if (options.onStop) options.onStop(); });
     if (modeSelect && options.onMode) modeSelect.addEventListener("change", () => { capture.close(); options.onMode(modeSelect.value); });
     input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); submit(); }
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); submit(c); }
     });
     input.addEventListener("input", () => { if (options.onChange) options.onChange(); });
     return {
-      element, input, attachments, attachmentParts, setBusy, addFile, modeHost, extras,
+      element, input, attachments, modeHost, extras,
+      attachmentParts: () => attachmentParts(c),
+      setBusy: (value, stopping) => setBusy(c, value, stopping),
+      addFile: (file, source) => addFile(c, file, source),
       setLabels(label, placeholder) { send.textContent = label; input.placeholder = placeholder; },
-      setSendBlocked(value) { sendBlocked = value; setBusy(busy); },
-      setReadOnly(value) { readOnly = value; if (value) { capture.close(); pauseFiles('Transcription stopped: this conversation became read-only.'); } else renderAttachments(); },
-      clearAttachments() { for (const item of attachments) invalidate(item); attachments.length = 0; attachmentHost.replaceChildren(); renderAttachments(); },
-      restoreAttachments(items) { attachments.push(...items); renderAttachments(); },
-      dispose() { dictation.end(); disposed = true; window.removeEventListener('pagehide', pagehide); window.removeEventListener('pageshow', pageshow); if (transcriptionLoading) transcriptionLoading.abort(); capture.dispose(); for (const item of attachments) invalidate(item); },
+      setSendBlocked(value) { c.sendBlocked = value; setBusy(c, c.busy); },
+      setReadOnly(value) { c.readOnly = value; if (value) { capture.close(); pauseFiles(c, 'Transcription stopped: this conversation became read-only.'); } else renderAttachments(c); },
+      clearAttachments() { for (const item of attachments) invalidate(item); attachments.length = 0; attachmentHost.replaceChildren(); renderAttachments(c); },
+      restoreAttachments(items) { attachments.push(...items); renderAttachments(c); },
+      dispose() { dictation.end(); c.disposed = true; window.removeEventListener('pagehide', pagehide); window.removeEventListener('pageshow', pageshow); if (c.transcriptionLoading) c.transcriptionLoading.abort(); capture.dispose(); for (const item of attachments) invalidate(item); },
       closeCapture: capture.close,
       invalidateIntake() {
         capture.close();
@@ -1007,10 +719,10 @@
           clearTranscript(item, item.transcribing || item.transcriptOffer ? 'Model input changed. Transcribe again when ready.' : '');
           if (item.storing || item.artifact) { invalidate(item); stage(item, 'error', 'Model input changed. Retry to use this file here, or remove it.'); }
         }
-        renderAttachments();
+        renderAttachments(c);
       },
       // intakeReady: the page can say where a file goes again; each file that waited for that is prepared.
-      intakeReady() { for (const item of [...attachments]) if (item.phase === 'waiting') prepareFile(item); },
+      intakeReady() { for (const item of [...attachments]) if (item.phase === 'waiting') prepareFile(c, item); },
       openPicker,
       clearInput() { input.value = ""; },
       mode: selectedMode,
@@ -1021,6 +733,308 @@
         return options.onMode ? options.onMode(id) : null;
       },
     };
+  }
+
+  // Stable flat file rows keep keyboard targets and playing previews intact
+  // while read/upload state changes elsewhere in the list.
+  function stage(item, phase, reason = '') {
+    item.phase = phase; item.pending = ['reading', 'validating', 'fetching', 'waiting'].includes(phase); item.storing = phase === 'uploading'; item.refusal = reason;
+  }
+  function pausePreview(item) { for (const player of item.preview?.querySelectorAll('audio, video') || []) player.pause(); }
+  function invalidate(item) {
+    pausePreview(item);
+    item.attempt = null; if (item.cancel) item.cancel();
+    clearTranscript(item);
+  }
+  function releaseFile(c, item) {
+    if (item.release && !c.attachments.some(other => other !== item && other.target === item.target && other.artifact === item.artifact)) item.release();
+    item.artifact = ''; item.target = item.release = null;
+    if (item.infoLink) item.infoLink.remove(); item.infoLink = item.link = null;
+  }
+  function removeFile(c, item) {
+    if (c.disposed || c.readOnly || c.paused) return;
+    const index = c.attachments.indexOf(item);
+    if (index < 0) return;
+    const focused = item.row && item.row.contains(document.activeElement);
+    c.attachments.splice(index, 1); invalidate(item);
+    releaseFile(c, item);
+    if (item.row) item.row.remove(); renderAttachments(c);
+    if (focused) (c.attachments[index]?.remove || c.attachments[index - 1]?.remove || c.attach || c.input).focus();
+  }
+  function stopFile(c, item) {
+    if (c.disposed || c.readOnly || c.paused) return;
+    if (item.transcribing) { stopTranscription(c, item, 'Transcription stopped. Transcribe again or send the recording.'); return; }
+    if (!item.file && item.sourceArtifact) item.needsReattach = true;
+    invalidate(item); stage(item, 'cancelled', 'File preparation stopped. Retry or remove it.'); renderAttachments(c); item.retry.focus();
+  }
+
+  function loadTranscriptionChoices(c) {
+    if (c.transcriptionLoaded || c.transcriptionLoading || c.disposed) return;
+    const controller = new AbortController(); c.transcriptionLoading = controller;
+    c.transcriptionNote.textContent = 'Loading transcription models…'; c.transcriptionRetry.hidden = true;
+    overgo.api.get('/generation/capabilities', { signal: controller.signal }).then(choices => {
+      if (c.disposed || c.transcriptionLoading !== controller) return;
+      if (!Array.isArray(choices)) throw new Error('The server returned an invalid transcription model list.');
+      c.transcriptionChoices = choices.filter(choice => choice.task === 'transcription');
+      c.transcriptionPicker.replaceChildren(...c.transcriptionChoices.map(choice => el('option', {
+        value: choice.recipe, text: choice.name || fmt.shortID(choice.recipe), disabled: !!choice.refusal, title: choice.refusal || ''
+      })));
+      if (c.transcriptionSelected && !c.transcriptionChoices.some(choice => choice.recipe === c.transcriptionSelected)) {
+        c.transcriptionPicker.prepend(el('option', { value: c.transcriptionSelected, text: 'Unavailable model', disabled: true }));
+      }
+      c.transcriptionPicker.value = c.transcriptionSelected || c.transcriptionChoices.find(choice => !choice.refusal)?.recipe || '';
+      c.transcriptionSelected = c.transcriptionPicker.value;
+      c.transcriptionNote.textContent = c.transcriptionRecipe() ? '' : c.transcriptionChoices.some(choice => !choice.refusal) ? 'The selected model is unavailable. Choose another transcription model.' : 'No transcription model is available. Check models, then retry.';
+      c.transcriptionRetry.hidden = !!c.transcriptionRecipe();
+    }).catch(err => {
+      if (c.disposed || c.transcriptionLoading !== controller) return;
+      c.transcriptionChoices = []; c.transcriptionPicker.replaceChildren();
+      c.transcriptionNote.textContent = overgo.friendlyError(err); c.transcriptionRetry.hidden = false;
+    }).finally(() => {
+      if (c.disposed || c.transcriptionLoading !== controller) return;
+      c.transcriptionLoading = null; c.transcriptionLoaded = true; renderAttachments(c);
+    });
+  }
+  function clearTranscript(item, note = '') {
+    if (item.textPending) { item.textPending = false; stage(item, 'cancelled', 'Text import stopped. Retry or remove the file.'); note = ''; }
+    if (item.transcription) item.transcription.abort();
+    item.transcription = null; item.transcribing = false; item.transcriptOffer = null;
+    item.transcriptNote = note; item.transcriptAlert = false;
+    if (item.offer) { item.offer.replaceChildren(); item.offer.hidden = true; }
+  }
+  function stopTranscription(c, item, note) { clearTranscript(item, note); renderAttachments(c); }
+  function pauseFiles(c, note) {
+    for (const item of c.attachments) {
+      const hadTranscript = item.transcribing || item.transcriptOffer;
+      if (item.pending || item.storing) {
+        invalidate(item); stage(item, 'cancelled', 'File preparation stopped. Retry or remove the file.');
+      }
+      if (hadTranscript) clearTranscript(item, note);
+    }
+    renderAttachments(c);
+  }
+  function transcribeFile(c, item) {
+    if (c.disposed || c.readOnly || c.paused || !c.attachments.includes(item) || !item.file || item.transcribing || !c.transcriptionRecipe()) return;
+    clearTranscript(item);
+    const controller = new AbortController();
+    item.transcription = controller; item.transcribing = true;
+    renderAttachments(c);
+    const current = () => !c.disposed && c.attachments.includes(item) && item.transcription === controller;
+    const form = new FormData();
+    form.append('file', item.file, item.name);
+    form.append('model', c.transcriptionRecipe());
+    overgo.api.form('/v1/audio/transcriptions', form, { signal: controller.signal }).then((result) => {
+      if (!current()) return;
+      item.transcription = null; item.transcribing = false;
+      offerTranscript(c, item, String(result.text || ''));
+    }, (err) => {
+      if (!current()) return;
+      item.transcription = null; item.transcribing = false;
+      item.transcriptNote = err.name === 'AbortError' ? 'Transcription stopped. Transcribe again or send the recording.' : overgo.friendlyError(err) + ' Transcribe again or send the recording.';
+      item.transcriptAlert = err.name !== 'AbortError';
+      renderAttachments(c);
+    });
+  }
+  function offerTranscript(c, item, text, document = false) {
+    const offer = {}; item.transcriptOffer = offer;
+    const current = () => !c.disposed && !c.readOnly && !c.paused && c.attachments.includes(item) && item.transcriptOffer === offer;
+    const apply = (replace) => {
+      if (!current()) return;
+      c.input.value = replace || !c.input.value ? text : c.input.value + '\n' + text;
+      if (document) { item.textPending = false; item.textApplied = true; }
+      clearTranscript(item, document ? '' : replace ? 'Draft replaced by the transcript.' : 'Transcript inserted into the draft.');
+      c.input.dispatchEvent(new Event('input')); renderAttachments(c); c.input.focus();
+    };
+    item.transcriptNote = document ? '' : 'Transcript ready. Insert it after the draft, replace the draft, or discard it.';
+    item.offer.replaceChildren(document ? el('details', {}, el('summary', { text: 'Preview text' }), el('div', { class: 'transcript-text', text })) : el('span', { class: 'note transcript-text', text: text }),
+      overgo.action("quiet", { text: 'Insert', 'aria-label': document ? 'Insert file text after the draft' : 'Insert the transcript after the draft', onclick: () => apply(false) }),
+      overgo.action("quiet", { text: 'Replace', 'aria-label': document ? 'Replace the draft with file text' : 'Replace the draft with the transcript', onclick: () => apply(true) }),
+      overgo.action("quiet", { text: 'Discard', 'aria-label': 'Discard the transcript', onclick: () => { if (current()) { if (document) removeFile(c, item); else { clearTranscript(item); renderAttachments(c); } } } }));
+    if (document) { const preview = item.offer.firstElementChild; preview.classList.add('transcript-text'); item.offer.append(preview); }
+    item.offer.hidden = false;
+    renderAttachments(c);
+    item.offer.scrollIntoView({ block: 'nearest' });
+  }
+  function renderAttachments(c) {
+    if (c.disposed) return;
+    // Dictation is offered where transcription is on and a model for it is available: the models are read once.
+    const dictationOffered = c.transcribable() && typeof overgo.soundRecorder === "function";
+    if (dictationOffered && !c.paused) loadTranscriptionChoices(c);
+    c.dictation.sync(dictationOffered);
+    c.transcriptionHost.hidden = !c.transcribable() || !c.attachments.some(item => item.kind === 'audio' && item.file);
+    if (!c.paused && !c.transcriptionHost.hidden) loadTranscriptionChoices(c);
+    c.transcriptionPicker.disabled = c.readOnly || c.paused || !!c.transcriptionLoading || !c.transcriptionChoices.some(choice => !choice.refusal);
+    c.transcriptionRetry.disabled = c.readOnly || c.paused;
+    c.transcriptionPicker.parentElement.hidden = !c.transcriptionChoices.length;
+    for (const item of c.attachments) {
+      if (!item.row) {
+        item.preview = el('span', { class: 'attachment-preview' }); item.status = el('span', { class: 'note', role: 'status' });
+        item.remove = overgo.action("quiet", { text: 'Remove', 'aria-label': 'Remove ' + item.name, onclick: () => removeFile(c, item) });
+        item.retry = overgo.action("quiet", { text: 'Retry', 'aria-label': 'Retry ' + item.name, onclick: () => { if (!item.file && item.sourceArtifact) reloadStored(c, item); else prepareFile(c, item); } });
+        item.stop = overgo.action("quiet", { text: 'Cancel', 'aria-label': 'Cancel ' + item.name, onclick: () => stopFile(c, item) });
+        item.transcribe = overgo.action("quiet", { text: 'Transcribe', 'aria-label': 'Transcribe ' + item.name, onclick: () => transcribeFile(c, item) });
+        item.offer = el('span', { class: 'transcript-offer', hidden: true });
+        item.sizeInfo = el('span', { class: 'note', text: overgo.fmt.bytes(item.size) });
+        item.metadata = el('details', { class: 'attachment-details' }, el('summary', { text: 'Details' }));
+        item.row = el('span', { class: 'attachment-row' }, item.preview, el('span', { class: 'attachment-info' },
+          el('span', { class: 'attachment-name', text: item.name }), item.sizeInfo, item.status, item.offer),
+          el('span', { class: 'attachment-actions' }, item.transcribe, item.retry, item.stop, item.remove));
+      }
+      if (item.row.parentNode !== c.attachmentHost) c.attachmentHost.appendChild(item.row);
+      item.row.dataset.state = item.phase || 'reattach';
+      item.row.dataset.size = item.size;
+      let status = 'Ready';
+      if (item.refusal) status = item.refusal;
+      else if (item.needsReattach) status = 'Reattach this file, or remove it to continue.';
+      else if (item.storing) status = 'Uploading…';
+      else if (item.phase === 'fetching') status = 'Loading stored file…';
+      else if (item.phase === 'validating') status = 'Checking image…';
+      else if (item.phase === 'waiting') status = 'Waiting for the models to load…';
+      else if (item.pending) { status = 'Reading…'; if (item.loaded != null) status += ' ' + overgo.fmt.bytes(item.loaded) + ' of ' + overgo.fmt.bytes(item.size); }
+      else if (item.transcribing) status = 'Transcribing…';
+      else if (item.transcriptNote) status = item.transcriptNote;
+      else if (item.artifact) status = 'Stored';
+      if (item.status.textContent !== status) item.status.textContent = status;
+      item.status.setAttribute('role', item.refusal || item.transcriptAlert ? 'alert' : 'status');
+      const focused = document.activeElement;
+      item.retry.hidden = (!item.file || !['error', 'cancelled'].includes(item.phase)) && !(item.sourceArtifact && item.needsReattach);
+      item.retry.textContent = item.file ? 'Retry' : 'Reload stored file';
+      item.stop.hidden = !item.pending && !item.storing && !item.transcribing;
+      item.transcribe.hidden = item.kind !== 'audio' || !item.file || item.phase !== 'ready' || item.transcribing || !c.transcribable();
+      item.remove.hidden = item.document && item.textPending;
+      item.remove.disabled = item.retry.disabled = item.stop.disabled = c.readOnly || c.paused;
+      item.transcribe.disabled = c.readOnly || c.paused || !!c.transcriptionLoading || !c.transcriptionRecipe();
+      if (focused === item.retry && item.retry.hidden) (item.stop.hidden ? item.remove : item.stop).focus();
+      else if (focused === item.stop && item.stop.hidden) (item.retry.hidden ? item.remove : item.retry).focus();
+      const previewKey = !item.pending && !item.refusal && attachmentURL(item);
+      if (item.previewKey !== previewKey) { item.previewKey = previewKey; const preview = attachmentPreview(item); item.preview.replaceChildren(...(preview ? [preview] : [])); }
+      if (item.artifact && !item.link) { item.link = overgo.artifactLink(item.artifact, 'Stored file'); item.infoLink = el('span', {}, item.link); item.row.querySelector('.attachment-info').appendChild(item.infoLink); }
+      if (item.sourceLink && item.sourceArtifact === item.artifact) { item.sourceLink.remove(); item.sourceLink = null; }
+      if (item.sourceArtifact && item.sourceArtifact !== item.artifact && !item.sourceLink) { item.sourceLink = overgo.artifactLink(item.sourceArtifact, 'Source file'); item.row.querySelector('.attachment-info').appendChild(item.sourceLink); }
+      const standalone = c.selectedMode() === 'transcription' || c.selectedMode() === 'speech' && item.document;
+      const info = item.row.querySelector('.attachment-info');
+      const facts = standalone ? item.metadata : info;
+      for (const node of [item.sizeInfo, item.infoLink, item.sourceLink].filter(Boolean)) if (node.parentNode !== facts) facts.appendChild(node);
+      if (standalone && item.metadata.parentNode !== info) info.appendChild(item.metadata);
+      else if (!standalone) item.metadata.remove();
+      item.status.hidden = standalone && ['Ready', 'Stored'].includes(status);
+    }
+    c.guidance.hidden = !c.attachments.length;
+    c.guidanceText.textContent = c.options.takesAny && c.options.takesAny() ? 'Files fill the selected model input. The server checks supported types and sizes.' :
+      'Supported types: ' + c.accept.join(', ') + '. Image limit: ' + overgo.fmt.bytes(c.media.max_image_bytes || 0) + '; other files: ' + overgo.fmt.bytes(c.media.max_media_bytes || 0) + '.';
+    setBusy(c, c.busy);
+    if (c.options.onChange) c.options.onChange();
+  }
+  function refusal(c, file, kind) {
+    if (file.size === 0) return 'File is empty.';
+    const refusals = c.media.refusals || {};
+    if (!c.accept.includes(file.type)) return refusals[file.type] || refusals[kind] || "the served model does not accept " + (file.type || "this file");
+    const limit = kind === "image" ? c.media.max_image_bytes : c.media.max_media_bytes;
+    return limit && file.size > limit ? "exceeds the " + overgo.fmt.bytes(limit) + " limit" : "";
+  }
+  function addFile(c, file, source = {}) {
+    if (c.disposed || c.readOnly || c.paused) return;
+    const kind = mediaKind(file.type);
+    if (c.selectedMode() === 'transcription' && kind === 'audio') {
+      for (const previous of [...c.attachments]) if (previous.kind === 'audio') removeFile(c, previous);
+    }
+    const item = { file, kind, name: file.name, mime: file.type, size: file.size, sourceArtifact: source.artifact, sourceRun: source.run };
+    const missing = c.attachments.findIndex(saved => saved.needsReattach && saved.name === item.name && saved.size === item.size && saved.mime === item.mime);
+    if (missing < 0) c.attachments.push(item); else { removeFile(c, c.attachments[missing]); c.attachments.splice(missing, 0, item); }
+    prepareFile(c, item);
+  }
+  function reloadStored(c, item) {
+    if (c.disposed || c.readOnly || c.paused || !c.attachments.includes(item)) return;
+    invalidate(item);
+    const attempt = Symbol(), controller = new AbortController();
+    item.attempt = attempt; item.cancel = () => controller.abort(); item.needsReattach = false;
+    const current = () => !c.disposed && c.attachments.includes(item) && item.attempt === attempt;
+    stage(item, 'fetching'); renderAttachments(c);
+    overgo.api.blob(overgo.contentURL(item.sourceArtifact), { signal: controller.signal }).then(blob => {
+      if (!current()) return;
+      item.file = new File([blob], item.name, { type: blob.type || item.mime });
+      item.mime = item.file.type; item.kind = mediaKind(item.mime); item.size = item.file.size;
+      prepareFile(c, item);
+    }, err => { if (current()) { item.needsReattach = true; stage(item, 'error', overgo.friendlyError(err)); renderAttachments(c); } });
+  }
+  function prepareFile(c, item) {
+    if (c.disposed || c.readOnly || c.paused || !c.attachments.includes(item)) return;
+    invalidate(item);
+    releaseFile(c, item);
+    // The page cannot say yet where a file goes (options.intakeLoading: the mode's models are still loading), and the
+    // served model's own rule is not that mode's: the file waits, and intakeReady prepares it.
+    if (c.options.intakeLoading && c.options.intakeLoading()) { item.cancel = null; stage(item, 'waiting'); renderAttachments(c); return; }
+    const attempt = Symbol(), controller = new AbortController();
+    item.attempt = attempt; item.loaded = null;
+    const current = () => !c.disposed && c.attachments.includes(item) && item.attempt === attempt;
+    let reader, probe;
+    item.cancel = () => { controller.abort(); if (reader && reader.readyState === FileReader.LOADING) reader.abort(); if (probe) { probe.onload = probe.onerror = null; probe.src = ''; } };
+    const fail = err => { if (current()) { stage(item, [400, 413, 415, 422].includes(err.status) ? 'refused' : 'error', overgo.friendlyError(err)); renderAttachments(c); } };
+    let stored;
+    try { stored = c.options.intake ? c.options.intake(item.file, { signal: controller.signal }) : null; }
+    catch (err) { fail(err); return; }
+    if (stored) {
+      stage(item, 'uploading'); renderAttachments(c);
+      Promise.resolve(stored).then(result => {
+        if (!current()) return;
+        item.artifact = result.id; item.release = result.remove; item.target = result.target;
+        if (!item.sourceArtifact) item.sourceArtifact = result.id;
+        stage(item, 'ready'); renderAttachments(c);
+        if (typeof result.text === 'string') { item.document = true; item.textPending = true; item.textApplied = false; offerTranscript(c, item, result.text, true); }
+      }, fail);
+      return;
+    }
+    const reason = refusal(c, item.file, item.kind);
+    if (reason) { stage(item, 'refused', reason); renderAttachments(c); return; }
+    stage(item, 'reading'); renderAttachments(c);
+    reader = new FileReader();
+    reader.onprogress = event => { if (current() && event.lengthComputable) { item.loaded = event.loaded; renderAttachments(c); } };
+    reader.onerror = () => fail(new Error('Could not read ' + item.name + '. Retry or remove it.'));
+    reader.onabort = () => fail(new Error('Reading stopped. Retry or remove the file.'));
+    reader.onload = () => {
+      if (!current()) return;
+      item.dataURL = reader.result;
+      if (item.kind === 'image') {
+        stage(item, 'validating'); renderAttachments(c); probe = new Image();
+        probe.onload = () => {
+          if (!current()) return;
+          let reason = '';
+          if (probe.width > c.media.max_image_dimension || probe.height > c.media.max_image_dimension) reason = 'Exceeds ' + c.media.max_image_dimension + ' pixels on a side.';
+          else if (probe.width * probe.height > c.media.max_image_pixels) reason = 'Exceeds ' + c.media.max_image_pixels + ' pixels.';
+          stage(item, reason ? 'refused' : 'ready', reason); renderAttachments(c);
+        };
+        probe.onerror = () => fail(new Error('Could not decode ' + item.name + '. Retry or choose another file.'));
+        probe.src = item.dataURL;
+      } else { stage(item, 'ready'); renderAttachments(c); }
+    };
+    try { reader.readAsDataURL(item.file); } catch (err) { fail(err); }
+  }
+  function addFiles(c, files) { for (const file of files || []) addFile(c, file); }
+  function attachmentParts(c) {
+    return c.attachments.filter((item) => item.dataURL && !item.refusal && !item.artifact && !item.storing).map((item) => {
+      if (item.kind === "image") return { type: "image_url", image_url: { url: item.dataURL } };
+      if (item.kind === "audio") return { type: "input_audio", input_audio: { data: item.dataURL.split(",").pop(), format: "wav" } };
+      if (item.kind === "video") return { type: "input_video", input_video: { data: item.dataURL } };
+      return { type: "input_file", filename: item.name, file_data: item.dataURL };
+    });
+  }
+  function setBusy(c, value, stopping = c.stop.disabled) {
+    const focused = document.activeElement;
+    c.busy = value; c.stop.disabled = !!(c.busy && stopping); c.stop.textContent = c.stop.disabled ? "Stopping…" : "Stop";
+    c.input.readOnly = c.readOnly || c.paused;
+    if (c.attach) c.attach.disabled = c.readOnly || c.paused;
+    if (c.modeSelect) c.modeSelect.disabled = c.readOnly || c.paused;
+    c.send.disabled = c.readOnly || c.paused || c.sendBlocked || c.busy || c.attachments.some((item) => item.needsReattach || item.pending || item.refusal || item.storing || item.textPending);
+    c.send.hidden = c.busy; c.stop.hidden = !c.busy;
+    if (focused === c.send && c.busy) c.stop.focus();
+    else if (focused === c.stop && !c.busy) c.send.focus();
+  }
+  async function submit(c) {
+    // The prompt goes as typed: its outer spaces are part of what a model conditions on. Only a blank one is no message.
+    const text = c.input.value;
+    if (!text.trim() && !c.attachments.length) return;
+    if (c.send.disabled) return;
+    if (c.options.onSubmit) await c.options.onSubmit(text, c.attachments.slice(), c.selectedMode());
   }
 
   // userLine: the user's turn as the thread shows it, attachments named.

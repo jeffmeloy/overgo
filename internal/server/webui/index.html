@@ -49,12 +49,18 @@
 </dialog>
 
 <!-- One shell, one loader. parts.js holds the parts every tab is built from, which boot.js reads as it
-     starts. boot.js fetches /workspace/manifest and loads the
+     starts. The rail, the model picker, the status line and the offline card are the shell's too, each a
+     file of its own listed after boot.js, since they stand before the loader has fetched anything and
+     while no server answers. boot.js fetches /workspace/manifest and loads the
      shared libraries and every declared tab module itself; adding a tab is a
      manifest entry plus a file under mod/, never a line here. The shell opens
      as the front page (the conversation, workbench folded) and unfolds the
      workbench beside it on request. -->
 <script defer src="/parts.js"></script>
 <script defer src="/boot.js"></script>
+<script defer src="/rail.js"></script>
+<script defer src="/model_picker.js"></script>
+<script defer src="/status_line.js"></script>
+<script defer src="/offline.js"></script>
 </body>
 </html>

@@ -13,8 +13,10 @@ var ownControls = map[string]struct {
 	count int
 	why   string
 }{
-	"boot.js":     {4, "the shell's own fields stand before the builder has loaded: the conversations' search and its rename, and the picker's"},
-	"composer.js": {1, "the message box is the page's instrument, with its own keys and its own growth, and no field of a form"},
+	"boot.js":         {1, "the prompt the analysis tabs share is built in the shell's own file, which the page reads before the builder's"},
+	"rail.js":         {2, "the rail's own fields stand before the builder has loaded: the conversations' search and its rename"},
+	"model_picker.js": {1, "the picker's own field stands before the builder has loaded: a hosted provider's key"},
+	"composer.js":     {1, "the message box is the page's instrument, with its own keys and its own growth, and no field of a form"},
 }
 
 // TestNoTabBuildsAControlByHand holds every tab to the one builder of a form (page-forms/every-tab): no script but the

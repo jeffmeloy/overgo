@@ -175,8 +175,8 @@ func serveWebUIAssets(response http.ResponseWriter, request *http.Request, dir s
 	}
 	response.Header().Set("Cache-Control", cache)
 	// The client is fully self-contained (no external hosts) and carries no inline
-	// scripts — the shell lists one script, boot.js, which loads the libraries
-	// and the manifest's modules from the same origin, and DOM handlers are
+	// scripts — the page lists the shell's own scripts, of which boot.js loads the
+	// libraries and the manifest's modules from the same origin, and DOM handlers are
 	// attached via addEventListener — so a strict CSP holds: script from same
 	// origin only, no plugins, no framing. Inline STYLE attributes are used
 	// throughout (el() and SVG), so style keeps 'unsafe-inline' (style injection

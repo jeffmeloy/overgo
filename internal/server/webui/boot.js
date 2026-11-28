@@ -8,7 +8,6 @@
   // two things they ask of it once it has them (bind, below artifactResource).
   const { el, clear, errorBanner, friendlyError, failure, runner, stat, fold, headerRow, tableRow, table, field, section, sectionsInto, heading, absent, empty: emptyState, refused, action, icon, latest } = window.overgoParts;
   const KEY_STORAGE = "overgo.apiKey";
-  const MODEL_STORAGE = "overgo.model"; // the last model this browser chose to serve
   const errors = []; // every window error since boot; the browser lane asserts none
   window.addEventListener("error", (event) => errors.push(String(event.message)));
   window.addEventListener("unhandledrejection", (event) => errors.push(String(event.reason)));
@@ -168,9 +167,10 @@
   // /analyze/model serves the Model tab and the lens; one cached promise per
   // page load, cleared on rejection and on a key change.
   let modelPromise = null;
-  let servedCatalog = null; // the catalog listing read for the served model; a key change or model change reads it again
   function modelInfo() { return modelPromise || (modelPromise = api.get("/analyze/model").catch((err) => { modelPromise = null; throw err; })); }
-  function invalidateModel() { modelPromise = null; servedCatalog = null; }
+  // invalidateModel: what was read of the served model under the old key or the old model is read again, the status
+  // line's catalog listing with it (status_line.js).
+  function invalidateModel() { modelPromise = null; window.overgo.forgetCatalog(); }
 
   // Native media and links cannot send a bearer header. Fetch protected bytes
   // through the shared client and release their object URLs when removed.
@@ -280,11 +280,8 @@
   // displayToken: an empty, whitespace or multiline token piece made visible.
   function displayToken(text) { if (text === "" || text == null) return "∅"; if (/^\s+$/.test(text)) return "␠".repeat(text.length); return text.replace(/\n/g, "⏎"); }
 
-  // The shell's timers, named in one place: a library field's focus retry, the swap button's loading
-  // tick, the offline probe, the status re-probe, and the pause before a failed script is fetched again.
-  const focusRetryMS = 50, loadingTickMS = 1000, offlineProbeMS = 4000, scriptRetryMS = 250;
-  // statusEvents are the stream's events the status line reads the server's state again on.
-  const statusEvents = ["stream.ready", "stream.idle", "stream.error", "runtime.sessions"];
+  // scriptRetryMS is the pause before a failed script is fetched again.
+  const scriptRetryMS = 250;
   // A script whose fetch fails is fetched again this many times in all before the page reports it, so a
   // transient network failure, such as a host out of socket buffers, does not stop the shell.
   const scriptLoadAttempts = 3;
@@ -486,52 +483,6 @@
     return life;
   }
 
-  // modelNames: each catalogued model's name as a person tells it apart: its file, with as many folders
-  // above it as it takes when another model shares that name or the file is one shard of several.
-  function modelNames(entries) {
-    const path = (item) => (item.location || item.model || "").split(/[\\/]/).filter(Boolean);
-    const tail = (item, depth) => path(item).slice(-depth).join("/");
-    return new Map(entries.map((item) => {
-      let depth = /-\d+-of-\d+\./.test(tail(item, 1)) ? 2 : 1;
-      while (depth < path(item).length && entries.some((other) => other !== item && tail(other, depth) === tail(item, depth))) depth++;
-      return [item.model, tail(item, depth)];
-    }));
-  }
-
-  // evidenceLine: a catalog entry's committed evidence, shown by the header and the picker alike.
-  function evidenceLine(item) {
-    const facts = [];
-    const benchmark = item.benchmark || {};
-    if (benchmark.prompt_tokens_per_second_p50) facts.push(Math.round(benchmark.prompt_tokens_per_second_p50) + " prompt tok/s");
-    if (benchmark.decode_tokens_per_second_p50) facts.push(Math.round(benchmark.decode_tokens_per_second_p50) + " decode tok/s");
-    for (const entry of item.evals || []) if (entry.metrics && typeof entry.metrics.accuracy === "number") facts.push((entry.suite || "").replace(/^store\//, "") + " " + entry.metrics.accuracy.toFixed(2) + (entry.reproducible === false ? " (hosted)" : ""));
-    return facts.join(" · ");
-  }
-  // memoryLines: a catalogued model's measured device memory -- its benchmark's load and peak, then the peak at
-  // each prompt length its long-form run climbed -- each against the device total it ran on.
-  function memoryLines(memory) {
-    const of = (total) => total ? " of " + bytes(total) : "";
-    const lines = [];
-    if (memory.peak_bytes) lines.push("measured peak " + bytes(memory.peak_bytes) + of(memory.device_bytes) + (memory.load_bytes ? " · " + bytes(memory.load_bytes) + " after load" : "") + (memory.residency ? " · " + memory.residency : ""));
-    if ((memory.context || []).length) lines.push("peak by prompt length: " + memory.context.map((point) => grouped(point.prompt_tokens) + " tokens " + bytes(point.peak_bytes)).join(" · ") + of(memory.context_device_bytes));
-    return lines;
-  }
-  // supportTag: a catalogued model's support tier on a tag, guarded and trainable beside it, every rung and its
-  // evidence in the title.
-  function supportTag(support, node = el("span")) {
-    const beside = support.rungs.filter((rung) => rung.held && (rung.name === "guarded" || rung.name === "trainable")).map((rung) => rung.name);
-    // Registered alone reads as a caution, parity-checked as trusted; execution-verified is plain.
-    node.className = "tag support-tier" + (support.tier === "registered" ? " caution" : support.tier === "parity-checked" ? " ok" : "");
-    node.textContent = [support.tier, ...beside].join(" · ");
-    node.title = support.rungs.map((rung) => (rung.held ? "✓ " : "✗ ") + rung.name + ": " + rung.detail).join("\n");
-    return node;
-  }
-  // supportRungs: every rung of a model's support ladder, held or not, with the evidence behind it.
-  function supportRungs(support) {
-    return el("ul", { class: "support-rungs", "aria-label": "Model support" }, ...support.rungs.map((rung) =>
-      el("li", { class: rung.held ? "held" : "" }, el("strong", { text: (rung.held ? "✓ " : "✗ ") + rung.name }), " " + rung.detail)));
-  }
-
   // The front page: the workbench folds to a rail; the Workbench control or any other tab unfolds it.
   function setFront(on) {
     document.querySelector(".shell").classList.toggle("front", on);
@@ -577,199 +528,37 @@
   const settingsDialog = document.getElementById("settings-dialog");
   document.getElementById("settings-toggle").addEventListener("click", (event) => { event.currentTarget.focus(); settingsDialog.showModal(); });
   settingsDialog.querySelector("[data-close-dialog]").addEventListener("click", () => settingsDialog.close());
-  document.getElementById("new-chat").addEventListener("click", () => openConversation(null));
   // Follow the browser's visible height when its on-screen keyboard resizes only the visual viewport.
   if (window.visualViewport) {
     const resize = () => { if (window.visualViewport.scale === 1) document.documentElement.style.setProperty("--viewport-height", window.visualViewport.height + "px"); };
     window.visualViewport.addEventListener("resize", resize); resize();
     window.addEventListener("resize", resize);
   }
-  let servedEntry = null;
-  let taskModel = null;
-  let servedName = 'Choose a model';
-  let servedEvidence = '';
-  const taskModelHost = el('span', { class: 'task-model-selector', hidden: true });
-  document.getElementById('model-pill').after(taskModelHost);
-  function renderModelSelection() {
-    const pill = document.getElementById('model-pill');
-    const active = taskModel && tabs.some(tab => tab.id === 'chat' && tab.panel.classList.contains('active'));
-    pill.hidden = !!active;
-    taskModelHost.hidden = !active;
-    const capability = active && taskModel.capability();
-    let name = servedName;
-    let evidence = servedEvidence;
-    if (active) {
-      name = taskModel.picker.selectedOptions[0]?.textContent || 'Choose a model';
-      evidence = [capability?.task, capability?.model, capability?.recipe, capability?.verification, capability?.refusal].filter(Boolean).join(' · ');
-    }
-    pill.textContent = servedName;
-    pill.title = servedName + ' — choose a model';
-    document.getElementById('model-details').textContent = name;
-    document.getElementById('model-evidence').textContent = evidence;
-    // The served model's support tier stands beside its pill; the details list every rung.
-    const support = !active && servedEntry && servedEntry.support;
-    const tier = document.getElementById('model-tier');
-    tier.hidden = !support;
-    if (support) supportTag(support, tier);
-    document.getElementById('model-support').replaceChildren(support ? supportRungs(support) : []);
-  }
-  function bindTaskModel(picker, capability) {
-    const binding = { picker, capability };
-    taskModel = binding;
-    taskModelHost.replaceChildren(picker);
-    picker.addEventListener('change', renderModelSelection);
-    renderModelSelection();
-    return () => {
-      picker.removeEventListener('change', renderModelSelection);
-      if (taskModel !== binding) return;
-      taskModel = null;
-      taskModelHost.replaceChildren();
-      renderModelSelection();
-    };
-  }
-  let modelSwitchPending = false;
-  let modelSwitchBlocked = false;
-  function modelSwitching() { return modelSwitchBlocked; }
-  function setModelSwitchBlocked(value) { modelSwitchBlocked = value; document.dispatchEvent(new Event("overgo-model-switch")); }
-  function servedModel() { return servedEntry; }
+  window.overgo = {
+    api, el, clear, errorBanner, friendlyError, failure, cancelOperation, registerTab, artifactLink, contentURL, openArtifact, focusedArtifact, downloadBlob, headerRow, tableRow, table,
+    sseEvents, errors,
+    getKey, setKey, modelInfo,
+    displayToken, stat, turnTrend, fold, field, section, sectionsInto, heading, absent, empty: emptyState, refused, action, icon, latest, workspace, viewsOf, requestedView,
+    fmt: { grouped, bytes, compact, duration, elapsed, shortID },
+    // shell is what the shell's own files ask of it (rail.js, model_picker.js, status_line.js, offline.js). Each of
+    // them adds what it defines to this object as it runs, after this file and before the shell starts.
+    shell: { setFront, reopen, remountActive, invalidateModel, enter: initShell },
+  };
 
-  // ---- conversations: the server lists stored-response chains; the rail opens, renames or archives one ----
-  let selectedConversation = null;
-  try { selectedConversation = JSON.parse(sessionStorage.getItem("overgo.conversation") || "null"); } catch (_) { /* storage unavailable */ }
-  function conversation() { return selectedConversation; }
-  function rememberConversation(item) {
-    selectedConversation = item;
-    try { sessionStorage.setItem("overgo.conversation", JSON.stringify(item)); } catch (_) { /* storage unavailable */ }
-    markConversation();
-  }
-  function markConversation() {
-    for (const button of document.querySelectorAll('.conversation-open')) {
-      const active = !!selectedConversation && button.dataset.latest === selectedConversation.latest;
-      button.classList.toggle('active', active);
-      if (active) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current');
-    }
-  }
-  function openConversation(item) {
-    setFront(true);
-    rememberConversation(item);
-    const tab = tabs.find(tab => tab.id === "chat");
+  // reopen: a tab is released, emptied and mounted again, as opening another conversation asks of the chat tab; a
+  // mount that fails shows in the tab.
+  function reopen(id) {
+    const tab = tabs.find(tab => tab.id === id);
     if (tab) {
       releaseTab(tab);
       tab.mountAttempt = {};
       clear(tab.panel);
     }
-    return remountActive(null, "chat").catch(err => {
+    return remountActive(null, id).catch(err => {
       if (tab) renderMountError(tab, err);
       return false;
     });
   }
-  const historyHost = document.getElementById("conversation-list");
-  const historyRows = el('div', { id: 'history-rows' });
-  const historyStatus = el('div', { class: 'note', role: 'status', hidden: true });
-  const historyError = el('div', { class: 'note', role: 'alert', hidden: true });
-  const historySearch = el('input', { class: 'text', type: 'search', placeholder: 'Search titles', 'aria-label': 'Search conversation titles' });
-  let historyQuery = '', historyArchived = false, historyNext = '', historyPaged = false, historyAttempt = 0, historyController = null;
-  const historyReload = action("quiet", { text: 'Reload history', hidden: true, onclick: () => refreshConversations({ force: true }) });
-  const historyMore = action("tab", { text: 'Load older conversations', hidden: true, onclick: () => refreshConversations({ more: true }) });
-  const historyArchive = action("chip", { text: 'Archived', 'aria-pressed': 'false', onclick: () => {
-    historyArchived = !historyArchived; historyArchive.setAttribute('aria-pressed', String(historyArchived)); searchHistory();
-  } });
-  function searchHistory() { historyQuery = historySearch.value.trim(); refreshConversations({ force: true }); }
-  historyHost.append(action("tab", { text: 'New conversation', onclick: () => openConversation(null) }),
-    el('form', { class: 'history-search', role: 'search', onsubmit: event => { event.preventDefault(); searchHistory(); } }, historySearch,
-      action("plain", { class: 'icon-button', type: 'submit', 'aria-label': 'Search', title: 'Search titles' }, icon('search'))),
-    el('div', { class: 'row' }, historyArchive, historyReload), historyStatus, historyError, historyRows, historyMore);
-
-  function historyRow(item) {
-    const row = el('div', { class: 'conversation', 'data-latest': item.latest });
-    const open = action("tab", { class: 'conversation-open', 'data-latest': item.latest,
-      title: item.title + '\nConversation: ' + item.root + '\nResponse: ' + item.latest + '\nModel: ' + item.model + '\nRecipe: ' + (item.recipe || ''),
-      onclick: () => openConversation(item) }, el('span', { class: 'conversation-title', text: item.title }),
-      el('span', { class: 'note', text: item.turns + ' turn' + (item.turns === 1 ? '' : 's') }));
-    const failure = el('div', { class: 'note', role: 'alert', hidden: true });
-    const actions = el('div', { class: 'history-actions', hidden: true, id: 'history-actions-' + crypto.randomUUID() });
-    const more = action("plain", { class: 'icon-button history-options', 'aria-label': 'Actions for ' + item.title, title: 'Rename or archive',
-      'aria-expanded': 'false', 'aria-controls': actions.id, onclick: () => { actions.hidden = !actions.hidden; more.setAttribute('aria-expanded', String(!actions.hidden)); } }, icon('more'));
-    let saving = false;
-    const label = async (patch) => {
-      if (saving) return false;
-      saving = true; failure.hidden = true;
-      const focused = document.activeElement;
-      const controls = [...row.querySelectorAll('button, input')].map(node => [node, node.disabled]); controls.forEach(([node]) => { node.disabled = true; });
-      try {
-        await api.post("/interactions/label", { root: item.root, title: item.title, archived: !!item.archived, ...patch });
-        Object.assign(item, patch);
-        if (selectedConversation && selectedConversation.root === item.root) rememberConversation({ ...selectedConversation, title: item.title, archived: !!item.archived });
-        await refreshConversations({ force: true });
-        if (!historyHost.closest('[inert]') && (document.activeElement === document.body || row.contains(document.activeElement))) {
-          const updated = [...historyRows.querySelectorAll('.conversation-open')].find(node => node.dataset.latest === item.latest);
-          (updated || historyArchive).focus();
-        }
-        return true;
-      } catch (err) { failure.textContent = friendlyError(err) + ' Try again.'; failure.hidden = false; return false; }
-      finally {
-        saving = false; controls.forEach(([node, disabled]) => { node.disabled = disabled; });
-        if (row.isConnected && !historyHost.closest('[inert]') && document.activeElement === document.body && row.contains(focused)) focused.focus();
-      }
-    };
-    const rename = action("quiet", { text: 'Rename', 'aria-label': 'rename conversation', onclick: () => {
-      actions.hidden = false;
-      const field = el('input', { class: 'text', value: item.title, required: true, 'aria-label': 'conversation title' });
-      const cancel = () => { if (saving) return; editor.replaceWith(open); actions.replaceChildren(rename, archive); more.disabled = false; rename.focus(); };
-      const editor = el('form', { class: 'history-editor', onsubmit: event => {
-        event.preventDefault(); if (field.value.trim()) label({ title: field.value.trim() });
-      } }, field, el('div', { class: 'row' }, action("quiet", { type: 'submit', text: 'Save' }),
-        action("quiet", { type: 'button', text: 'Cancel', onclick: cancel })));
-      editor.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); } });
-      open.replaceWith(editor); actions.replaceChildren(); more.disabled = true; field.focus(); field.select();
-    } });
-    const archive = action("quiet", { text: item.archived ? 'Restore' : 'Archive',
-      'aria-label': item.archived ? 'restore conversation' : 'archive conversation', onclick: () => label({ archived: !item.archived }) });
-    actions.append(rename, archive);
-    row.append(el('div', { class: 'history-row' }, open, more), actions, failure);
-    return row;
-  }
-
-  async function refreshConversations({ force = false, more = false } = {}) {
-    // Automatic refresh must not replace an editor, a keyboard target, or a
-    // deliberately paged list. The selected transcript is never remounted here.
-    if (!force && !more && (historyPaged || historyRows.querySelector('form') || historyRows.contains(document.activeElement))) {
-      historyStatus.textContent = 'History may have changed.'; historyStatus.hidden = false; historyReload.hidden = false; return;
-    }
-    const attempt = ++historyAttempt;
-    if (historyController) historyController.abort();
-    historyController = new AbortController();
-    historyError.hidden = true; historyStatus.hidden = false; historyStatus.textContent = 'Loading conversations…'; historyMore.disabled = true;
-    const query = new URLSearchParams({ view: historyArchived ? 'archived' : 'active', q: historyQuery });
-    if (more && historyNext) query.set('cursor', historyNext);
-    try {
-      const listing = await api.get("/interactions" + '?' + query, { signal: historyController.signal });
-      if (attempt !== historyAttempt) return;
-      if (!force && !more && (historyRows.querySelector('form') || historyRows.contains(document.activeElement))) {
-        historyStatus.textContent = 'History may have changed.'; historyReload.hidden = false; return;
-      }
-      if (!more) { historyRows.replaceChildren(); historyPaged = false; }
-      else historyPaged = true;
-      const present = new Set([...historyRows.querySelectorAll('.conversation')].map(node => node.dataset.latest));
-      for (const item of listing.conversations || []) if (!present.has(item.latest)) { historyRows.appendChild(historyRow(item)); present.add(item.latest); }
-      historyNext = listing.next || ''; historyMore.hidden = !historyNext; historyReload.hidden = true;
-      const empty = !historyRows.querySelector('.conversation');
-      historyStatus.hidden = !empty;
-      historyStatus.textContent = historyQuery ? 'No matching titles. Try another search.' : historyArchived ? 'No archived conversations.' : 'Your conversations will appear here.';
-      markConversation();
-    } catch (err) {
-      if (attempt !== historyAttempt) return;
-      historyStatus.hidden = true; historyError.textContent = friendlyError(err); historyError.hidden = false; historyReload.hidden = false;
-    } finally { if (attempt === historyAttempt) historyMore.disabled = false; }
-  }
-
-  window.overgo = {
-    api, el, clear, errorBanner, friendlyError, failure, cancelOperation, registerTab, artifactLink, contentURL, openArtifact, focusedArtifact, downloadBlob, headerRow, tableRow, table, servedModel, supportTag, supportRungs, modelNames, modelSwitching, bindTaskModel,
-    conversation, rememberConversation, openConversation, refreshConversations, sseEvents, errors,
-    getKey, setKey, modelInfo,
-    displayToken, stat, turnTrend, fold, field, section, sectionsInto, heading, absent, empty: emptyState, refused, action, icon, latest, openLibrary, workspace, viewsOf, requestedView,
-    fmt: { grouped, bytes, compact, duration, elapsed, shortID },
-  };
 
   // ---- shell wiring: the server manifest owns navigation order, labels and refusal; modules register only ----
   let workspaceManifest = null;
@@ -817,7 +606,7 @@
         if (!ready) throw new Error("The selected workspace could not load. Choose the model again to retry.");
       }
       syncColdStart();
-      await refreshStatus();
+      await window.overgo.refreshStatus();
       return true;
     } catch (err) {
       if (attempt !== remountAttempt || (targetTab && targetTab.mountAttempt !== targetAttempt)) return false;
@@ -883,7 +672,7 @@
     }
     syncSectionUI();
     syncColdStart();
-    renderModelSelection();
+    window.overgo.renderModelSelection();
     if (location.hash.slice(1) !== id) history.replaceState(null, "", "#" + id);
     return tab.ready || Promise.resolve(true);
   }
@@ -959,256 +748,6 @@
       tab.action ? el("p", { class: "note", text: tab.action }) : null));
   }
 
-  // dot: one header status dot (server, swap proxy, device) with its state and its fact as the title.
-  function dot(id, state, title) {
-    const node = document.getElementById(id);
-    // The dot speaks its state; its colour and tooltip show it.
-    if (node) { node.className = "dot " + state; node.title = title; node.setAttribute("aria-label", title); }
-  }
-  // memoryBar: the device's memory beside the pill, as a share of its total: the served model's bytes by
-  // owner, largest first, then other processes; the track is free. A device that reports no total hides it.
-  function memoryBar(device) {
-    const bar = document.getElementById("memory-bar"), label = document.getElementById("memory-label");
-    const total = device && device.total_bytes;
-    bar.hidden = label.hidden = !total;
-    if (!total) return;
-    const owners = device.owners || [];
-    const model = owners.reduce((sum, owner) => sum + owner.bytes, 0);
-    const others = Math.max(0, total - device.free_bytes - model);
-    // The label reads the model's share at a glance, where a small model is a sliver of the bar.
-    label.textContent = window.overgo.fmt.bytes(model) + " of " + window.overgo.fmt.bytes(total);
-    const parts = owners.map((owner, index) => ({ name: owner.name, bytes: owner.bytes, tone: "owner-" + Math.min(index, 3) }))
-      .concat([{ name: "other processes", bytes: others, tone: "other" }]).filter((part) => part.bytes > 0);
-    bar.replaceChildren(...parts.map((part) => {
-      const node = el("span", { class: "memory-part " + part.tone, "data-owner": part.name });
-      node.style.width = (100 * part.bytes / total).toFixed(2) + "%";
-      return node;
-    }));
-    const fmt = window.overgo.fmt.bytes;
-    const facts = parts.map((part) => part.name + " " + fmt(part.bytes)).concat(["free " + fmt(device.free_bytes) + " of " + fmt(total)]).join(" · ");
-    bar.title = facts;
-    bar.setAttribute("aria-label", "device memory: " + facts);
-  }
-  let statusAttempt = 0;
-  async function refreshStatus() {
-    const attempt = ++statusAttempt;
-    const statusPill = document.getElementById("status-pill");
-    const modelPill = document.getElementById("model-pill");
-    try {
-      // The proxy names its child in the header; an empty name is the proxy with no child (the cold start).
-      let proxied = false;
-      const health = await api.get("/health", { onHeaders: (headers) => { if (attempt !== statusAttempt) return; const via = headers.get("X-Overgo-Swap-Proxy");
-        proxied = via != null;
-        dot("proxy-dot", via == null ? "off" : "ok", via ? "swap proxy serving " + via : via == null ? "no swap proxy: served directly" : "swap proxy running; no model serves"); } });
-      if (attempt !== statusAttempt) return;
-      statusPill.textContent = "online";
-      document.getElementById("connection-alert").hidden = true;
-      statusPill.className = "pill ok";
-      dot("server-dot", "ok", "server online");
-      dot("device-dot", health.device ? "ok" : "off", health.device ? "device peak " + window.overgo.fmt.bytes(health.device.peak_bytes) + " · current " + window.overgo.fmt.bytes(health.device.current_bytes) : "no device");
-      memoryBar(health.device);
-      // The pill names the served file, which the swap proxy reports; a model served directly reports its
-      // API identifier ("overgo"), which names no model, so there the manifest's name stands in for it.
-      const apiIdentifier = !proxied && capabilityDocument && health.model === capabilityDocument.id;
-      servedName = (apiIdentifier && capabilityDocument.name) || health.model || 'Choose a model';
-      servedEntry = null;
-      servedEvidence = '';
-      renderModelSelection();
-      if (health && health.model) {
-        // The catalog is read when the served model changes, not on every status probe; a catalog that
-        // fails to list says so under the pill instead of an empty evidence line, and is read again next time.
-        if (!servedCatalog || servedCatalog.model !== health.model) {
-          const listing = await api.get("/catalog/models").catch((err) => ({ models: [], refusal: "catalog: " + friendlyError(err) }));
-          servedCatalog = { model: health.model, listing };
-        }
-        const catalog = servedCatalog.listing;
-        if (catalog.refusal) servedCatalog = null;
-        if (attempt !== statusAttempt) return;
-        servedEntry = catalog.models.find((item) => (item.location || "").split(/[\\/]/).pop() === health.model || item.model === health.model) || null;
-        servedEvidence = servedEntry ? evidenceLine(servedEntry) : catalog.refusal || '';
-        renderModelSelection();
-      }
-    } catch (err) { if (attempt !== statusAttempt) return; statusPill.textContent = "offline"; statusPill.className = "pill err"; dot("server-dot", "err", "server offline"); document.getElementById("connection-alert").hidden = false; }
-  }
-
-  // The served model shows on every page as the banner pill; clicking it lists the servable models, and behind
-  // the swap proxy choosing one swaps the serving child live while every page keeps working.
-  // libraryStarters: the two ways a model enters an empty store, each a control that opens the Library tab
-  // on its form (the local registration row, the hosted provider form) once the tab has mounted.
-  // openLibrary: the Library tab, with focus on the field of the form a starter names once the tab has mounted.
-  function openLibrary(selector) {
-    location.hash = "#library";
-    // The field takes focus only once its panel shows; until then the starter waits for it.
-    const focus = () => {
-      const field = document.querySelector(selector);
-      if (field && field.getClientRects().length) field.focus();
-      if (!field || document.activeElement !== field) setTimeout(focus, focusRetryMS);
-    };
-    focus();
-  }
-  function libraryStarters() {
-    return [action("secondary", { text: "Add a local model", onclick: () => openLibrary("input[placeholder='model GGUF or directory on disk']") }),
-      action("secondary", { text: "Declare a hosted provider", onclick: () => openLibrary("input[aria-label='provider name']") })];
-  }
-  function wireModelPicker() {
-    const modelPill = document.getElementById("model-pill");
-    if (!modelPill) return;
-    let panel = null; modelPill.classList.add("clickable");
-    modelPill.title = "Switch the served model";
-    // close: the picker leaves after a served swap and on Escape; a click on the pill toggles it.
-    const close = () => { if (panel) { panel.close(); panel.remove(); panel = null; modelPill.focus(); } };
-
-    // swapModel routes one health probe through the swap proxy with the swap query parameter; the proxy swaps
-    // the child to answer it, then the capability document is re-read and the active surface re-mounted.
-    async function swapModel(item, name, button) {
-      if (modelSwitchPending) return;
-      modelSwitchPending = true;
-      setModelSwitchBlocked(true);
-      const currentPanel = panel;
-      const before = capabilityDocument;
-      const started = Date.now();
-      const chip = { id: "swap-" + name, task: "model switch " + name, state: "running", progress: {} };
-      window.overgo.localOperation(chip);
-      button.disabled = true;
-      for (const choice of currentPanel.querySelectorAll('[data-serve]')) choice.disabled = true;
-      const timer = setInterval(() => { button.textContent = "loading… " + Math.round((Date.now() - started) / 1000) + "s"; }, loadingTickMS);
-      try {
-        // The proxy names its serving child in the header; a server answering directly sends none and cannot swap.
-        // The proxy also accounts for the swap in milliseconds ("drain=15000;stop=40;launch=800;ready=4200"): the chip names the parts that took time.
-        const swapPhases = (header) => (header || "").split(";").map((part) => part.split("=")).filter(([, ms]) => Number(ms) > 0).map(([phase, ms]) => phase + " " + window.overgo.fmt.elapsed(Number(ms))).join(" · ");
-        let via = null, phases = "";
-        await api.get("/health?swap=" + encodeURIComponent(item.model), { onHeaders: (headers) => { via = headers.get("X-Overgo-Swap-Proxy"); phases = swapPhases(headers.get("X-Overgo-Swap-Phases")); } });
-        invalidateModel();
-        const manifest = await api.get("/workspace/manifest");
-        if (manifest.model && manifest.model.model === item.model && (manifest.model.recipe || "") === (item.recipe || "")) {
-          try { localStorage.setItem(MODEL_STORAGE, name); } catch (_) { /* storage unavailable */ }
-          // Reopening history can request its original model; other switches start a fresh chain.
-          if (!selectedConversation || selectedConversation.model !== manifest.model.model) rememberConversation(null);
-          await remountActive(manifest);
-          setModelSwitchBlocked(false);
-          // The served swap is the operation chip's receipt; the picker has done its work and leaves.
-          const elapsed = Math.round((Date.now() - started) / 1000);
-          window.overgo.localOperation(Object.assign(chip, { state: "completed", detail: "served " + modelPill.textContent + " after " + elapsed + "s" + (phases ? " (" + phases + ")" : "") +
-            (capabilityDocument ? " · context " + capabilityDocument.context_length + " · " + Object.keys(capabilityDocument.modalities || {}).filter((kind) => capabilityDocument.modalities[kind]).join(", ") : "") }));
-          if (panel === currentPanel) close();
-          return;
-        }
-        if (via == null) {
-          // Served directly: nothing swaps children, so the original model stays usable and a relaunch is the way.
-          if (before && manifest.model && before.model === manifest.model.model && before.recipe === manifest.model.recipe) setModelSwitchBlocked(false);
-          window.overgo.localOperation(Object.assign(chip, { state: "failed", failure: "the requested model was not served" }));
-          const command = 'overgo_gui.bat "' + (item.location || name) + '"';
-          const copy = action("secondary", { text: "copy launch" });
-          copy.addEventListener("click", () => navigator.clipboard.writeText(command).then(() => { copy.textContent = "copied"; }, () => { copy.textContent = "copy unavailable: select the command"; }));
-          if (panel !== currentPanel) return;
-          panel.replaceChildren(
-            el("div", { class: "note", text: "this server runs without the swap proxy; relaunch it on the model instead" }),
-            el("div", { class: "row" }, el("span", { class: "mono", text: command }), copy));
-          return;
-        }
-        throw new Error('The server did not confirm the requested model. Choose a model again or retry loading.');
-      } catch (err) {
-        // A refused swap may leave the original model usable. Confirm its
-        // artifact and recipe before releasing Send; an unknown model stays blocked.
-        try {
-          const current = await api.get("/workspace/manifest");
-          if (before && current.model && before.model === current.model.model && before.recipe === current.model.recipe) {
-            await remountActive(current);
-            setModelSwitchBlocked(false);
-          }
-        } catch (_) { /* choose a model again to resolve its unknown state */ }
-        let message = friendlyError(err);
-        if (err.code === 'resource_busy') message = 'The GPU is reserved for exclusive work. Retry after that reservation ends. Other work can share the GPU when memory fits.';
-        else if (err.code === 'insufficient_memory') message = 'There is not enough free GPU memory to load this model. Choose a smaller model or free memory, then retry.';
-        else if (err.code === 'model_load_failed') message = 'The model could not start. Check the server log for the load failure, then retry or choose another model.';
-        window.overgo.localOperation(Object.assign(chip, { state: "failed", failure: message }));
-        if (panel === currentPanel) panel.replaceChildren(errorBanner(message),
-          el('details', {}, el('summary', { text: 'Technical details' }), el('div', { class: 'mono', text: err.message })),
-          action("primary", { text: 'Retry loading model', onclick: event => swapModel(item, name, event.currentTarget) }),
-          action("secondary", { text: "Choose model again", onclick: () => { close(); modelPill.click(); } }), action("secondary", { text: "Close", onclick: close }));
-      } finally {
-        modelSwitchPending = false;
-        clearInterval(timer); button.textContent = "Serve";
-        if (panel) for (const choice of panel.querySelectorAll('[data-serve]')) choice.disabled = false;
-      }
-    }
-
-    modelPill.addEventListener("click", async () => {
-      if (panel) { close(); return; }
-      panel = el("dialog", { class: "card picker-card", "aria-label": "Choose a model" });
-      const currentPanel = panel;
-      modelPill.parentElement.appendChild(panel);
-      panel.addEventListener("cancel", (event) => { event.preventDefault(); close(); });
-      panel.showModal();
-      panel.textContent = "loading servable models…";
-      try {
-        const catalog = await api.get("/catalog/models");
-        if (panel !== currentPanel) return;
-        // Every entry with bytes on disk that runs as text is listed: an activated one with its evidence, declared
-        // task capabilities and a serve control; one nothing has verified with its state and a serve control; a stale
-        // activation with the loader's reason and no control.
-        const entries = (catalog.models || []).filter((item) => item.present && (item.recipe || (item.candidates || []).includes("inference")));
-        const names = modelNames(entries);
-        // An empty store names the two ways in; each opens the Library tab's form.
-        if (!entries.length) {
-          const starters = libraryStarters();
-          for (const starter of starters) starter.addEventListener("click", close);
-          panel.replaceChildren(el("div", { class: "note", text: "Add a local model or connect a hosted provider." }), el("div", { class: "row" }, ...starters));
-          return;
-        }
-        let remembered = "";
-        try { remembered = localStorage.getItem(MODEL_STORAGE) || ""; } catch (_) { /* storage unavailable */ }
-        panel.replaceChildren(el("div", { class: "note", text: "Switch the served model; loading one can take a minute" + (remembered && remembered !== modelPill.textContent ? " · last time you served " + remembered : "") }),
-          ...entries.map((item) => {
-            const name = names.get(item.model);
-            // Keyboard path: a focused row serves on Enter; the arrows move between rows.
-            const row = el("div", { class: "row", tabindex: "0", onkeydown: (event) => {
-              if (event.key === "Enter" && event.target === row) { const serve = [...row.querySelectorAll("button")].find((button) => button.textContent === "Serve"); if (serve) serve.click(); }
-              else if (event.key === "ArrowDown" || event.key === "ArrowUp") { const rows = [...currentPanel.querySelectorAll(".row[tabindex]")], next = rows[rows.indexOf(row) + (event.key === "ArrowDown" ? 1 : -1)]; if (next) { event.preventDefault(); next.focus(); } }
-            } }, el("span", { class: "mono", text: name }), item.support ? supportTag(item.support) : null,
-              item.verification && item.verification !== "verified" ? el("span", { class: "tag", title: item.verification_reason || "It runs from its own files, and nothing has measured it.", text: item.verification }) : null);
-            // What the model does and what was measured of it read on the row; its identities wait in the details.
-            const does = (item.capabilities || []).map((capability) => capability.task === "inference" ? "text" : capability.task).join(", ");
-            const summary = [does, evidenceLine(item)].filter(Boolean).join(" · ");
-            if (summary) row.appendChild(el("span", { class: "note picker-summary", text: summary }));
-            // The measured memory shows before serving: its first line on the row, the rest in the details.
-            const memory = item.memory ? memoryLines(item.memory) : [];
-            if (memory.length) row.appendChild(el("span", { class: "note model-memory", text: memory[0] }));
-            const facts = el("details", { class: "picker-facts" }, el("summary", { text: "Details" })); row.appendChild(facts);
-            for (const line of memory.slice(1)) facts.appendChild(el("span", { class: "note model-memory", text: line }));
-            facts.appendChild(el("span", { class: "mono", text: item.model }));
-            if (item.location) facts.appendChild(el("span", { class: "mono", text: item.location }));
-            if ((item.location || "").startsWith("remote://")) facts.appendChild(el("span", { class: "tag", title: "served at a hosted provider through the relay", text: "remote" }));
-            for (const capability of item.capabilities || []) facts.appendChild(el("span", { class: "tag", text: capability.task + (capability.tier && capability.tier !== "verified" ? " · " + capability.tier : "") }));
-            if (item.stale) {
-              facts.open = true;
-              facts.appendChild(el("span", { class: "tag caution", title: item.stale, text: "unservable: " + item.stale }));
-              // A keyless hosted model takes its key here; the proxy and the served child hold it in memory only, and the picker relists.
-              if (item.key_environment) {
-                const key = el("input", { class: "keyfield", type: "password", placeholder: item.key_environment, "aria-label": "provider key" });
-                facts.append(key, action("secondary", { text: "Use key", onclick: async () => {
-                  try { await api.post("/providers/key", { location: item.location, key: key.value }); if (panel === currentPanel) { close(); modelPill.click(); } } catch (err) { if (panel === currentPanel) panel.textContent = friendlyError(err); }
-                } }));
-              }
-              return row;
-            }
-            // The model already serving says so in place of an offer to serve it again.
-            // It is the served entry when the catalog names it, and the pill's name only when the catalog does not: a repository's weights all share one file name.
-            if (servedEntry ? item.model === servedEntry.model : name === modelPill.textContent) { row.appendChild(el("span", { class: "tag ok", text: "Serving" })); return row; }
-            row.appendChild(action("secondary", { text: "Serve", "data-serve": "", disabled: modelSwitchPending, onclick: (event) => swapModel(item, name, event.currentTarget) })); return row;
-          }));
-        const first = panel.querySelector(".row"); if (first) first.focus();
-      } catch (err) { if (panel === currentPanel) panel.textContent = friendlyError(err); }
-      finally {
-        if (panel === currentPanel) panel.prepend(el("div", { class: "dialog-heading" }, el("h2", { text: "Choose a model" }), action("secondary", { text: "Close", onclick: close })));
-      }
-    });
-    // Alt+M opens the picker from anywhere on the page; the first row takes focus.
-    modelPill.setAttribute("aria-keyshortcuts", "Alt+M");
-    document.addEventListener("keydown", (event) => { if (event.altKey && !event.ctrlKey && event.key.toLowerCase() === "m") { event.preventDefault(); modelPill.click(); } });
-  }
-  wireModelPicker();
-
   function tabSupported(tab) { return tab.enabled; }
 
   function applyCapabilities() {
@@ -1267,33 +806,6 @@
     await Promise.all(modules.map((module) => loadScript("/mod/" + module + ".js")));
   }
 
-  // offlineCard: the landing state while the server does not answer; it
-  // probes /health until it does, then initialises the shell in place.
-  let offlineTimer = null;
-  function offlineCard(panels, message) {
-    clear(panels);
-    const dot = el("span", { class: "dot err" });
-    const text = el("span", { text: message });
-    const retry = action("secondary", { text: "probe again" });
-    const card = el("div", { class: "card" }, el("div", { class: "probe" }, dot, text),
-      el("p", { class: "note mt-s4", text: "Start the server (overgo_gui.bat, or cmd/server with a model) and this page enters on its own." }),
-      el("div", { class: "actions" }, retry));
-    panels.appendChild(el("div", { class: "center tall" }, card));
-    async function probe() {
-      dot.className = "dot scan";
-      try {
-        await api.get("/health");
-        dot.className = "dot ok";
-        text.textContent = "server online, entering…";
-        clearInterval(offlineTimer);
-        offlineTimer = null;
-        initShell();
-      } catch (err) { dot.className = "dot err"; text.textContent = "no server at " + location.origin + " (" + friendlyError(err) + ")"; }
-    }
-    retry.addEventListener("click", probe);
-    if (offlineTimer == null) offlineTimer = setInterval(probe, offlineProbeMS);
-  }
-
   // The served model's capability document rides the manifest; every client capability decision reads capabilities().
   let capabilityDocument = null;
   function capabilities() { return capabilityDocument; }
@@ -1315,10 +827,10 @@
         clear(panels);
         panels.appendChild(el("div", { class: "center tall" }, failure(err,
           action("quiet", { text: "Open Settings", onclick: () => document.getElementById("settings-toggle").click() }))));
-      } else offlineCard(panels, "no server at " + location.origin + " (" + friendlyError(err) + ")");
+      } else window.overgo.offlineCard(panels, "no server at " + location.origin + " (" + friendlyError(err) + ")");
       return;
     }
-    if (offlineTimer != null) { clearInterval(offlineTimer); offlineTimer = null; }
+    window.overgo.offlineEnded();
     clear(panels);
     clear(sectionBar);
     sectionButtons.length = 0;
@@ -1352,13 +864,8 @@
         setFront(!document.querySelector(".shell").classList.contains("front")));
       window.addEventListener("hashchange", () => { const id = location.hash.slice(1); if (id && routeOf(id).tab) activate(id); });
       window.addEventListener("resize", fitRail);
-      // The status line follows the server's events, so a server that drops or comes back, and a model that loads
-      // or leaves, show without a stale "online": the stream coming up, going idle or going down says whether the
-      // server answers, and its sessions say what it serves. It had asked every ten seconds. One read is out at a
-      // time (latest). A hidden page does not read; it reads once when shown again.
-      const followStatus = latest(() => document.hidden ? null : refreshStatus());
-      window.overgo.runtimeEvents.subscribe((name) => { if (statusEvents.includes(name)) followStatus(); });
-      document.addEventListener("visibilitychange", followStatus);
+      // The status line follows the server's events from here on (status_line.js).
+      window.overgo.followStatus();
     }
     const start = location.hash.slice(1);
     applyCapabilities();
@@ -1367,8 +874,8 @@
     const named = !!routeOf(start).tab;
     if (named || capabilityDocument) activate(named ? start : (tabs[0] && tabs[0].id));
     syncColdStart();
-    refreshStatus();
-    refreshConversations();
+    window.overgo.refreshStatus();
+    window.overgo.refreshConversations();
   }
   let shellWired = false;
 
@@ -1394,5 +901,7 @@
       if (previous) previous.replaceWith(banner); else settings.appendChild(banner);
     });
   });
-  initShell();
+  // The shell starts once every script the page lists has run. The rail, the picker, the status line and the offline
+  // card are files of their own, listed after this one, and the document says it is parsed only when they have run.
+  document.addEventListener("DOMContentLoaded", initShell, { once: true });
 })();

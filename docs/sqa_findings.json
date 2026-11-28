@@ -1,43 +1,15 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "I would keep scorecard-uncompared-image-gen-20261128t121402z first and address SQA-531 alongside its MOSS comparison. The retained generator readings can distinguish a real repeat from a duplicated report on the CPU. Keeping the upstream checkpoint check and the ComfyUI section comparison distinct also makes clear which parts of the served request each covers.",
-    "I would spend the next MOSS timing run on a change expected to affect first-pass text-to-image. On the last comparable Ultra recording, that section accounted for 4.969 s of the first pass's 5.764 s deficit. The whole second pass was already 0.768 s faster than ComfyUI. Fixing the repeat check can reduce reference reads during verification. A workflow timing is still needed for a generation speed claim."
+    "I would revisit repeat verification when the MOSS verifier or its reports change. All four retained cases contain genuine repeats, and the potential time saving has not been measured. Of the 15 landings after the November 28 measurement run through 1982ee5d7, six explicitly filed SQA findings and spent 1 h 36 min 42 s in landing checks. SQA-527 alone took three landings and 49 min 30 s. For recovery findings, I would trace the original input through publication and restart before recommending a landing.",
+    "The next committed step, scorecard-unscored-projection-20261128t121402z, serves Unlimited-OCR and Gemma. It makes sense for model coverage. If first-request MOSS parity is the priority, I would move one comparison of prompt encoding and first weight placement against the matching ComfyUI section ahead of it. Warm Ultra already beat its whole-workflow target by 0.768 s. First-pass text-to-image accounted for 4.969 s of the 5.764 s first-pass gap. The last three comparison entries reused existing evidence. I would group compatible record updates under the existing multi-step landing when they are ready together."
   ],
   "branch": "master",
-  "findings": [
-    {
-      "id": "SQA-531",
-      "severity": "P2",
-      "files": [
-        "internal/latentimage/generation_verify_windows.go",
-        "internal/evaluation/moss_retained_model_test.go",
-        "docs/verification/moss-image-parity.json"
-      ],
-      "input": "For any of the four retained MOSS parity cases, replace the second pass's boundary and image rows in memory with a second copy of pass 0. Keep the case, frozen reference and expected image unchanged. For the live generator check, consider a repeat that emits the same image but omits the pixels observation.",
-      "expected": "Require one observation per named boundary and one image in each distinct pass. Require repeat_checked on the second pass's boundary rows. In compareGeneration, keep the first pass's reference verdict and digest per boundary, then match and consume each digest once on the real second draw. Preserve pinned reference identity, exact and tolerance checks, repeat image equality and the existing report fields. The genuine and duplicated reports give a host-only acceptance and rejection pair.",
-      "actual": "At 06585ae0f, an in-memory count over each of the four retained cases found that pass 0 duplicated satisfies every checkMOSSParity report criterion: 416 boundary rows, the recorded worst error and two copies of the expected image. None of those rows checked a repeat. The genuine files contain both passes. compareGeneration likewise checks missing boundaries against a map populated by both passes, so the first pixels observation covers an omitted second one. For the three generation-checkpoint cases, the 624 identical repeat observations read and decode the same pinned reference tensors again. Their payloads total 907,291,588 bytes by the retained tensor headers. Elapsed savings are unmeasured."
-    }
-  ],
+  "findings": [],
   "master_lead_triage": {
     "at": "2026-11-28",
     "head": "a66caf7b6637c85d91512773a0fedbcd8089b624",
-    "findings": {
-      "SQA-530": {
-        "action": "implemented",
-        "rows": [
-          "failed-protocol/do"
-        ],
-        "answered": "c777afb41903",
-        "note": "Answered by the lead on 2026-11-28: implemented by failed-protocol/do (06585ae0f). A benchmark failure carries the protocol its cell was bound to, and the publication matches it to each reading's contract protocol (NotEvaluated reads the whole contract); a failure named by family alone, as a record from before names one, still covers the family (TestAFailedProtocolHidesNoOtherProtocolsReading, with Flash-Next's raw, chat-template and historical MMLU-Pro readings)."
-      },
-      "SQA-531": {
-        "action": "deferred",
-        "rows": [],
-        "answered": "b514b97bcda6",
-        "note": "Answered by the lead on 2026-11-28 at a66caf7b6: valid from source as a weakness of the check (a report whose second pass is a copy of its first would pass checkMOSSParity, and compareGeneration's boundary map lets the first pass cover an omitted second observation), but the genuine reports carry both passes, no user meets it, and its time cost is unmeasured. Deferred to the next change of internal/latentimage/generation_verify_windows.go or the MOSS parity reports, which then requires each pass's own observations and repeat_checked on the second pass's rows."
-      }
-    }
+    "findings": {}
   },
   "next_finding_number": 532,
   "repository": "C:\\Users\\jeffm\\overgo",

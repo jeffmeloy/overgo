@@ -103,42 +103,6 @@
       ]
     },
     {
-      "id": "scorecard-regressed-1fc810d2a7c4cb20",
-      "title": "Restore SimpleDiffusion-TensorProductAttentionRope image-gen peak-device-memory to 559451404 bytes",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore SimpleDiffusion-TensorProductAttentionRope image-gen peak-device-memory to 559451404 bytes",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-1fc810d2a7c4cb20 -target 5.59451404e+08",
-          "rationale": "- SimpleDiffusion-TensorProductAttentionRope peak-device-memory, {Metric:peak device memory Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f0b3b9dbad24278519b1a046195978ab0960c52c0b4b40a2d52e0bcec873e9d}: 559451404 to 623060480 (+63609076, +11.4%, allowed 50000; serving peak device memory, the newest measured attempt)\n\nServes: measure and find the gap; the loop proposed this row from scorecard scorecard-20261128T121402Z.json. Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-2af660c27dcb3d51",
-      "title": "Restore Un-0 video-gen first-output to 40.7009 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 video-gen first-output to 40.7009 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2af660c27dcb3d51 -target 40.700900000000004",
-          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 28.4897 to 47.1161 (+18.6264, +65.4%, allowed 12.2112; serving time to the whole output, the median of the newest measured attempts)\n\nServes: measure and find the gap; the loop proposed this row from scorecard scorecard-20261128T121402Z.json. Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-4f4c71f5d82471cf",
-      "title": "Restore Un-0 image-gen first-output to 25.4389 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 image-gen first-output to 25.4389 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-4f4c71f5d82471cf -target 25.438900000000007",
-          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415}: 12.4393 to 30.9392 (+18.4999, +148.7%, allowed 12.9996; serving time to the whole output, the median of the newest measured attempts)\n\nServes: measure and find the gap; the loop proposed this row from scorecard scorecard-20261128T121402Z.json. Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it."
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-7a6124fa2df88a0c",
       "title": "Restore ViTXL_n08 reconstruction load-time to 725.5973 ms",
       "steps": [
@@ -147,18 +111,6 @@
           "title": "Restore ViTXL_n08 reconstruction load-time to 725.5973 ms",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-7a6124fa2df88a0c -target 725.5972999999996",
           "rationale": "- ViTXL_n08 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f}: 658.5233 to 794.3491 (+135.8258, +20.6%, allowed 67.074; load phase, the median of the newest measured attempts)\n\nServes: measure and find the gap; the loop proposed this row from scorecard scorecard-20261128T121402Z.json. Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-d9a7ba3852c25253",
-      "title": "Restore Un-0 image-gen load-time to 0.6342 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 image-gen load-time to 0.6342 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-d9a7ba3852c25253 -target 0.6342000000000001",
-          "rationale": "- Un-0 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415}: 0.4658 to 1.3879 (+0.9221, +198.0%, allowed 0.1684; load phase, the median of the newest measured attempts)\n\nServes: measure and find the gap; the loop proposed this row from scorecard scorecard-20261128T121402Z.json. Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it."
         }
       ]
     }

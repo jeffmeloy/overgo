@@ -60,6 +60,7 @@ var routeCatalog = []routeDescriptor{
 	{Path: "/v1/videos/generations", Authentication: routeBearer, Methods: []string{http.MethodPost}, Handler: (*Handler).nativeVideoGeneration},
 	{Path: "/v1/audio/speech", Authentication: routeBearer, Methods: []string{http.MethodPost}, Handler: (*Handler).nativeAudioSpeech},
 	{Path: "/v1/audio/transcriptions", Authentication: routeBearer, Methods: []string{http.MethodPost}, Handler: (*Handler).nativeAudioTranscriptions},
+	{Path: "/v1/audio/transcriptions/live", Authentication: routeBearer, Methods: []string{http.MethodPost}, Handler: (*Handler).liveTranscription},
 	{Path: "/embedding", Authentication: routeBearer, Methods: []string{http.MethodPost}, Handler: (*Handler).nativeEmbeddings},
 	{Path: "/embeddings", Authentication: routeBearer, Methods: []string{http.MethodPost}, Handler: (*Handler).nativeEmbeddings},
 	{Path: "/rerank", Authentication: routeBearer, Methods: []string{http.MethodPost}, Handler: (*Handler).rerank},

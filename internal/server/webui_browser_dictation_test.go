@@ -16,7 +16,8 @@ import (
 // stood, a space before them, with nothing sent and nothing attached. An answer with no words says so and leaves the
 // draft as it was. The sound is a synthetic source and the route's answer is given here: the recorder, the request
 // and the draft are the page's own. The button is pressed with a key, as a person presses it: a browser starts sound
-// only on a person's act.
+// only on a person's act. The fixture's model transcribes no stream, and the server says so to the first chunk the
+// page sends it while listening (page-voice/live), so every dictation here is transcribed whole when it ends.
 func TestWebUIBrowserDictationFillsTheDraft(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the dictation leg uses Chromium through cmd/webui-lane")
@@ -41,7 +42,7 @@ func TestWebUIBrowserDictationFillsTheDraft(t *testing.T) {
   window.dictationPosts = [];
   const real = window.fetch;
   window.fetch = async function (url, options) {
-    if (!String(url).includes('/v1/audio/transcriptions')) return real.call(this, url, options);
+    if (!String(url).endsWith('/v1/audio/transcriptions')) return real.call(this, url, options);
     const file = options.body.get('file');
     dictationPosts.push({ model: options.body.get('model'), bytes: file.size, type: file.type });
     return new Response(JSON.stringify({ text: window.dictationAnswer }), { status: 200, headers: { 'Content-Type': 'application/json' } });

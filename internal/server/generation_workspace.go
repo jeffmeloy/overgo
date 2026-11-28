@@ -153,6 +153,8 @@ type WorkflowCapability struct {
 	// Native streaming remains attached to the selected workspace capability;
 	// aggregating workspaces does not create a separate audio registry.
 	transcriptionStream func(context.Context, speechrecognition.StreamRequest) (*transcriptionHTTPStream, error)
+	// liveTranscription transcribes one chunk of a page's live stream, resumed from the chunk before (liveTranscription).
+	liveTranscription func(context.Context, liveTranscriptionRequest) (liveTranscriptionAnswer, error)
 }
 
 type WorkflowKind string

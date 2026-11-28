@@ -7,20 +7,6 @@
       "title": "Speaking and listening are one press in the conversation, through the speech models overgo serves",
       "steps": [
         {
-          "id": "live",
-          "title": "With a streaming speech model the words appear in the draft while the person is speaking",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserDictationShowsWordsAsSpoken$' -leg live-dictation",
-          "files": [
-            "internal/server/webui",
-            "internal/webuilane",
-            "internal/server"
-          ],
-          "rationale": "The server already holds a streaming transcription session that takes sound in chunks and answers with transcript chunks (internal/server/streaming_transcriptions.go:21, internal/server/streaming_transcriptions.go:38); nemotron-3.5-asr-streaming is a streaming model; the page already captures in chunks. The file route refuses a stream (internal/server/native_audio_transcriptions.go:171), so dictate, the step before, waits for the whole recording. How a page reaches the streaming session is not read: this step reads it first, and adds the route if none is public. The work: with a streaming model chosen, each chunk is sent as it is recorded and the draft shows the words as they come, the newest marked as not yet settled.",
-          "depends_on": [
-            "page-voice/dictate"
-          ]
-        },
-        {
           "id": "converse",
           "title": "With both on, a spoken message is sent when the speaker stops and the reply is read aloud",
           "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserAVoiceConversationTakesTurns$' -leg voice-turns",

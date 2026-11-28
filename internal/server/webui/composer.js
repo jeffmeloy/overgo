@@ -550,6 +550,9 @@
   // message was sent and its reply is still to be read aloud. speechModeOn says the served capabilities speak.
   const voice = { turns: false, owed: false };
   const speechModeOn = () => ((overgo.capabilities() || {}).modes || []).some((mode) => mode.id === "speech" && mode.enabled);
+  // noLiveStream: the transcription models the server said have no stream, by recipe; a dictation with one of them
+  // sends no chunk and is transcribed when it ends.
+  const noLiveStream = new Set();
 
   // dictationControl: the message box's microphone (page-voice/dictate). A press records the microphone and the next
   // stops it; what was said is transcribed by the chosen speech-recognition model, recipe's, and stands in the draft,
@@ -557,7 +560,12 @@
   // words had taken an attachment, a recording in the capture dialog, a transcript's offer and its insertion. It
   // answers the button, the line that says what it is doing, sync, which shows the button where dictation is offered
   // and a model for it is available, and end, which gives the microphone back.
-  function dictationControl(input, media, recipe, blocked, send) {
+  //
+  // With a model that transcribes a stream the words stand in the draft while the person is still speaking
+  // (page-voice/live): sound, the chosen model's declared sound, gives the rate a chunk is recorded at, and each chunk
+  // goes to the server as it is recorded (liveStream). Whatever stops the stream, a model with none or a chunk the
+  // server refuses, leaves the recording whole, and it is transcribed when it ends, as before.
+  function dictationControl(input, media, recipe, blocked, send, sound) {
     let dictation = null;
     const note = el("span", { class: "note", role: "status" });
     // Voice turns: a conversation taken by voice. With it on, what is dictated is sent when the speaker stops, and
@@ -567,8 +575,10 @@
       onclick: () => { voice.turns = !voice.turns; voice.owed = false; turns.setAttribute("aria-pressed", String(voice.turns)); } }, "Voice turns");
     const button = overgo.action("secondary", { class: "icon-button dictate-button", hidden: true, "aria-label": "Dictate", "aria-pressed": "false",
       title: "Dictate: press, speak, then press again", onclick: toggle }, overgo.icon("mic"));
-    function dictated(spoken) {
-      const start = input.selectionStart ?? input.value.length, end = input.selectionEnd ?? start;
+    // dictated puts words into the draft and answers where they stand: over range, where a stream's words of the same
+    // dictation already stand, else where the cursor is.
+    function dictated(spoken, range) {
+      const start = range ? range.from : input.selectionStart ?? input.value.length, end = range ? range.to : input.selectionEnd ?? start;
       const before = input.value.slice(0, start), after = input.value.slice(end);
       const lead = before && !/\s$/.test(before) ? " " : "";
       input.value = before + lead + spoken + after;
@@ -576,6 +586,38 @@
       input.setSelectionRange(caret, caret);
       input.dispatchEvent(new Event("input"));
       input.focus();
+      return { from: start, to: caret };
+    }
+    // liveStream: one dictation's stream. chunk stores a recorded chunk through the intake and asks the server for its
+    // words, one request a chunk, each naming the stream's source and the checkpoint the one before answered with; the
+    // first words stand as dictated words do and the rest follow them as the model wrote them. finish sends the flush
+    // that ends the stream and says whether the stream carried the whole recording. The chunks go in the order
+    // recorded, one at a time; the first failure ends the stream, and a model that says it has none is asked no more.
+    function liveStream(taking, model) {
+      const live = { carried: true, range: null };
+      let sequence = 0, source = null, resume = null, heard = 0, queue = Promise.resolve();
+      const post = async (chunk) => {
+        const answer = await overgo.api.post("/v1/audio/transcriptions/live", source ? { model, source, resume, chunk } : { model, chunk }, { signal: taking.request.signal });
+        source = answer.source; resume = answer.checkpoint; sequence++;
+        if (!answer.text || dictation !== taking) return;
+        if (!live.range) { live.range = dictated(answer.text.replace(/^\s+/, "")); return; }
+        const to = Math.min(live.range.to, input.value.length);
+        input.value = input.value.slice(0, to) + answer.text + input.value.slice(to);
+        live.range.to = to + answer.text.length;
+        input.setSelectionRange(live.range.to, live.range.to);
+        input.dispatchEvent(new Event("input"));
+      };
+      const next = (work) => queue = queue.then(async () => {
+        if (!live.carried || dictation !== taking) return;
+        try { await work(); } catch (err) { live.carried = false; if (err.status === 501) noLiveStream.add(model); }
+      });
+      live.chunk = ({ wav, start, end }) => next(async () => {
+        const stored = await overgo.api.upload("/artifacts/intake", new File([wav], "dictation.wav", { type: "audio/wav" }), { signal: taking.request.signal });
+        await post({ sequence, span: { start, end }, audio: stored.id });
+        heard = end;
+      });
+      live.finish = async () => { await next(async () => { if (source) await post({ sequence, span: { start: heard, end: heard }, final: true }); }); return live.carried && !!source; };
+      return live;
     }
     function end(said) {
       if (dictation && dictation.recorder) dictation.recorder.cancel();
@@ -587,11 +629,15 @@
     async function toggle() {
       if (blocked() || !recipe()) return;
       if (!dictation) {
-        const taking = dictation = {};
+        const taking = dictation = { request: new AbortController() };
         button.setAttribute("aria-pressed", "true"); button.setAttribute("aria-label", "Stop dictating");
         note.textContent = "Starting the microphone…";
         try {
-          const recorder = await overgo.soundRecorder({ maxBytes: media.max_media_bytes, onSeconds: (seconds) => { if (dictation === taking) note.textContent = "Listening · " + seconds + "s"; } });
+          // A model that declares its sound is recorded at its rate, the one a chunk of a stream must have.
+          const model = recipe(), declared = sound(), rate = (declared && declared.format && declared.format.sample_rate) || 0;
+          if (rate && !noLiveStream.has(model)) taking.live = liveStream(taking, model);
+          const recorder = await overgo.soundRecorder({ maxBytes: media.max_media_bytes, sampleRate: rate || undefined, onChunk: taking.live && taking.live.chunk,
+            onSeconds: (seconds) => { if (dictation === taking) note.textContent = "Listening · " + seconds + "s"; } });
           if (dictation !== taking) { recorder.cancel(); return; }
           taking.recorder = recorder;
           note.textContent = "Listening…";
@@ -600,18 +646,29 @@
       }
       if (!dictation.recorder) return; // the microphone is still starting, or the words are being read
       const taking = dictation, recorder = taking.recorder;
-      taking.recorder = null; taking.request = new AbortController();
+      taking.recorder = null;
       button.setAttribute("aria-pressed", "false"); button.disabled = true;
       note.textContent = "Transcribing…";
       try {
-        const form = new FormData();
-        form.append("file", new File([await recorder.stop()], "dictation.wav", { type: "audio/wav" }));
-        form.append("model", recipe());
-        const result = await overgo.api.form("/v1/audio/transcriptions", form, { signal: taking.request.signal });
+        const wav = await recorder.stop();
+        // A stream that carried every chunk has its words in the draft already, and its flush brings the last of
+        // them. Otherwise the whole recording is transcribed, over what words the stream had put there.
+        const partial = () => (taking.live && taking.live.range ? input.value.slice(taking.live.range.from, taking.live.range.to).trim() : "");
+        let spoken;
+        if (taking.live && await taking.live.finish()) spoken = partial();
+        else {
+          const form = new FormData();
+          form.append("file", new File([wav], "dictation.wav", { type: "audio/wav" }));
+          form.append("model", recipe());
+          const result = await overgo.api.form("/v1/audio/transcriptions", form, { signal: taking.request.signal });
+          if (dictation !== taking) return;
+          const whole = String(result.text || "").trim();
+          if (whole) dictated(whole, taking.live && taking.live.range);
+          spoken = whole || partial();
+        }
         if (dictation !== taking) return;
-        const spoken = String(result.text || "").trim();
         end(spoken ? "" : "Nothing was heard. Press to try again.");
-        if (spoken) dictated(spoken);
+        if (spoken) input.focus();
         if (spoken && voice.turns) { voice.owed = true; send(); }
       } catch (err) { if (dictation === taking) end(err.name === "AbortError" ? "" : overgo.friendlyError(err)); }
     }
@@ -649,7 +706,8 @@
     const selectedMode = () => modeSelect ? modeSelect.value : options.modes?.[0]?.id || '';
     // modeHost: what a generation mode declares (its model, its controls) rendered by the page.
     const modeHost = el("span", { class: "row mode-controls" });
-    const dictation = dictationControl(input, media, () => transcriptionRecipe(), () => c.disposed || c.readOnly || c.paused, () => submit(c));
+    const dictation = dictationControl(input, media, () => transcriptionRecipe(), () => c.disposed || c.readOnly || c.paused, () => submit(c),
+      () => c.transcriptionChoices.find(choice => choice.recipe === transcriptionRecipe())?.controls?.find(control => control.media === "audio")?.audio);
     const controls = el("div", { class: "chat-controls" }, send, stop, attach, dictation.button, dictation.turns, dictation.note, picker, modeSelect, ...((options.controls) || []), el("span", { class: "grow" }));
     const transcriptionPicker = overgo.controlInput({ type: "pick", label: 'Transcription model', attrs: { class: 'text' } });
     const transcriptionNote = el('span', { class: 'note', role: 'status' });

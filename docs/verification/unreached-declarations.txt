@@ -451,8 +451,8 @@ reason: It is unwired under the operator's rule, and test-held-deletions reads i
 group typed-test-held-outside
 class: test-held
 surface: outside
-declarations: 80
-lines: 1002
+declarations: 79
+lines: 994
 members: internal/agenttool/stream.go StreamEvent.ArtifactContent StreamTerminal.ArtifactContent
 members: internal/benchmarkrecord/comparison.go BenchmarkComparisonRecord.Batch BenchmarkComparisonRecord.ValidateIdentity
 members: internal/controllertrain/corpus.go Corpus.PublicationBatch Corpus.Split
@@ -495,7 +495,6 @@ members: internal/tabularicl/train.go Trainer.ParameterCount
 members: internal/thoughtbank/decode.go FastWeightBankLMDecodeState.MemBank
 members: internal/torchrng/torchrng.go Stream.Offset
 members: internal/trainingprogram/authority.go ScratchConstruction.DerivationProfile TrainingProgram.Operators TrainingProgram.Preference TrainingRunPlan.Signature
-members: internal/workflowruntime/audio_stream.go AudioStreamPolicy.Batch
 reason: The name walk kept each through another declaration of its name, and read by types only tests reach it, by name or through another declaration only tests reach (TestTheReachWalkReadsTypes).
 reason: It is unwired under the operator's rule, and test-held-deletions reads its tests, then moves it beside them or has them take the live path, or gives it a route.
 

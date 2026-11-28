@@ -26,12 +26,14 @@
   // soundRecorder records the microphone with no dialog, for dictation (page-voice/dictate): it answers once sound is
   // being taken, with stop, which ends the recording and answers its WAV file, and cancel, which drops it. It takes at
   // most maxBytes of file, and tells onSeconds each whole second recorded. Every way out gives the microphone back.
+  // With sampleRate it records at that rate, the one a model declares for its sound, and it hands onChunk each
+  // chunk as it is recorded, its own WAV file and the samples of the recording it spans (page-voice/live).
   overgo.soundRecorder = async function (options) {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     if (!AudioContext || !window.AudioWorkletNode || !navigator.mediaDevices) throw new Error("This browser cannot record from a microphone.");
     const maxSamples = Math.floor((options.maxBytes - 44) / Int16Array.BYTES_PER_ELEMENT);
     if (!(maxSamples > 0)) throw new Error("No usable audio byte limit is declared by the server.");
-    const context = new AudioContext();
+    const context = new AudioContext(options.sampleRate ? { sampleRate: options.sampleRate } : undefined);
     const chunks = [];
     let samples = 0, stream = null, node = null, source = null, awaited = null;
     // A recording is work the page awaits until it stops (overgo.awaited), as a run it follows is: what it shows
@@ -51,8 +53,10 @@
       const done = new Promise((resolve, reject) => {
         node.port.onmessage = (event) => {
           if (event.data.samples) {
+            const start = samples;
             chunks.push(event.data.samples); samples += event.data.samples.length;
             if (options.onSeconds) options.onSeconds(Math.floor(samples / context.sampleRate));
+            if (options.onChunk) options.onChunk({ wav: wavOf([event.data.samples], event.data.samples.length, context.sampleRate), start, end: samples });
           }
           if (event.data.done) resolve();
         };

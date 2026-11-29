@@ -1,3 +1,5 @@
+//go:build windows || linux
+
 package quietmachine
 
 import (
@@ -157,4 +159,12 @@ func TestOvergoWorkloadsShareTheQuietMachine(t *testing.T) {
 	<-waiting
 	close(leave)
 	group.Wait()
+}
+
+// TestQuietMachineHoldsOnLinuxAndWindows verifies quietmachine holds cross-process locks on both Linux and Windows.
+func TestQuietMachineHoldsOnLinuxAndWindows(t *testing.T) {
+	if !holdsOnHost() {
+		t.Fatal("quietmachine does not hold on this host")
+	}
+	TestOvergoWorkloadsShareTheQuietMachine(t)
 }

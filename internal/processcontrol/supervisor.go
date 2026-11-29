@@ -94,13 +94,32 @@ func Start(ctx context.Context, command Command) (*Supervised, error) {
 	run.Env = command.Env
 	run.Stdin = command.Stdin
 	configureSysProc(run)
-	stdout, err := run.StdoutPipe()
-	if err != nil {
-		return nil, fmt.Errorf("processcontrol: stdout pipe: %w", err)
+	sharedStream := command.Stdout != nil && command.Stdout == command.Stderr
+	var stdout, stderr io.ReadCloser
+	var sharedWrite *os.File
+	if sharedStream {
+		readPipe, writePipe, pipeErr := os.Pipe()
+		if pipeErr != nil {
+			return nil, fmt.Errorf("processcontrol: shared output pipe: %w", pipeErr)
+		}
+		run.Stdout, run.Stderr = writePipe, writePipe
+		stdout, sharedWrite = readPipe, writePipe
+	} else {
+		var pipeErr error
+		if stdout, pipeErr = run.StdoutPipe(); pipeErr != nil {
+			return nil, fmt.Errorf("processcontrol: stdout pipe: %w", pipeErr)
+		}
+		if stderr, pipeErr = run.StderrPipe(); pipeErr != nil {
+			return nil, fmt.Errorf("processcontrol: stderr pipe: %w", pipeErr)
+		}
 	}
-	stderr, err := run.StderrPipe()
-	if err != nil {
-		return nil, fmt.Errorf("processcontrol: stderr pipe: %w", err)
+	closeShared := func() {
+		if sharedWrite != nil {
+			_ = sharedWrite.Close()
+		}
+		if sharedStream && stdout != nil {
+			_ = stdout.Close()
+		}
 	}
 	bounded := command.bounded
 	if bounded == nil {
@@ -108,34 +127,46 @@ func Start(ctx context.Context, command Command) (*Supervised, error) {
 	}
 	bound, err := bounded(run)
 	if err != nil {
+		closeShared()
 		return nil, err
 	}
 	resourceMu.Lock()
 	defer resourceMu.Unlock()
 	if err := ctx.Err(); err != nil {
+		closeShared()
 		return nil, fmt.Errorf("processcontrol: start %s: %w", command.Path, err)
 	}
 	run.Env = resourceEnvironment(run.Environ())
 	if err := run.Start(); err != nil {
+		closeShared()
 		return nil, fmt.Errorf("processcontrol: start %s: %w", command.Path, err)
+	}
+	if sharedWrite != nil {
+		_ = sharedWrite.Close()
 	}
 	supervised := &Supervised{command: run, clock: processmeasure.NewStopwatch()}
 	tree, err := newProcessTree(run, bound)
 	if err != nil {
+		if sharedStream {
+			_ = stdout.Close()
+		}
 		_ = run.Process.Kill()
 		_ = run.Wait()
 		return nil, fmt.Errorf("processcontrol: contain %s: %w", command.Path, err)
 	}
-	stdoutSink, stderrSink := command.Stdout, command.Stderr
-	if stdoutSink != nil && stdoutSink == stderrSink {
-		shared := &lockedWriter{sink: stdoutSink}
-		stdoutSink, stderrSink = shared, shared
-	}
 	supervised.tree = tree
 	supervised.exited = make(chan struct{})
-	supervised.drain.Add(2)
-	go supervised.drainPipe(stdout, stdoutSink, &supervised.stdoutBytes)
-	go supervised.drainPipe(stderr, stderrSink, &supervised.stderrBytes)
+	if sharedStream {
+		supervised.drain.Add(1)
+		go func() {
+			defer stdout.Close()
+			supervised.drainPipe(stdout, command.Stdout, &supervised.stdoutBytes)
+		}()
+	} else {
+		supervised.drain.Add(2)
+		go supervised.drainPipe(stdout, command.Stdout, &supervised.stdoutBytes)
+		go supervised.drainPipe(stderr, command.Stderr, &supervised.stderrBytes)
+	}
 	go func() {
 		limited, treeErr := supervised.tree.wait()
 		supervised.limited = limited
@@ -162,20 +193,6 @@ func Running(pid int, start int64) bool {
 	}
 	now, read := ProcessStart(pid)
 	return read && now == start
-}
-
-// lockedWriter serializes two drains aimed at one shared sink, so a
-// caller asking for combined output never races its own buffer.
-type lockedWriter struct {
-	mu   sync.Mutex
-	sink io.Writer
-}
-
-// Write forwards under the lock.
-func (w *lockedWriter) Write(data []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.sink.Write(data)
 }
 
 func (s *Supervised) drainPipe(pipe io.Reader, sink io.Writer, counter *int64) {

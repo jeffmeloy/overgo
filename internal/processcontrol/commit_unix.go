@@ -32,10 +32,7 @@ func MachineCommit() (left, limit uint64, err error) {
 	if commitLimit := info["CommitLimit"]; commitLimit > limit {
 		limit = commitLimit
 	}
-	left = memAvail + swapFree
-	if left > limit {
-		left = limit
-	}
+	left = min(memAvail+swapFree, limit)
 	return left, limit, nil
 }
 

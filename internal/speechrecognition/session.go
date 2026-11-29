@@ -3,6 +3,7 @@ package speechrecognition
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 
 	"overgo/internal/artifact"
@@ -247,8 +248,8 @@ func (lease *SpeechLease) Release() error {
 	defer lease.mu.Unlock()
 	if !lease.released {
 		lease.released = true
-		for i := len(lease.components) - 1; i >= 0; i-- {
-			lease.err = errors.Join(lease.err, lease.components[i].Release())
+		for _, v := range slices.Backward(lease.components) {
+			lease.err = errors.Join(lease.err, v.Release())
 		}
 		lease.components = nil
 	}

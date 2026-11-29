@@ -18,7 +18,7 @@ func watchTurn(name string, onChange func(turnRecord)) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	const mask = syscall.IN_CREATE | syscall.IN_MOVED_TO | syscall.IN_MODIFY | syscall.IN_CLOSE_WRITE | syscall.IN_DELETE
+	const mask = syscall.IN_MOVED_TO | syscall.IN_DELETE
 	if _, err := syscall.InotifyAddWatch(fd, dir, mask); err != nil {
 		_ = syscall.Close(fd)
 		return nil, err

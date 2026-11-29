@@ -73,17 +73,6 @@ func TestTurnProcess(t *testing.T) {
 	}
 }
 
-// waitSaid is where a riding probe's TakeTurn writes: anything it says is a wait, which the probe reports.
-type waitSaid chan string
-
-func (said waitSaid) Write(line []byte) (int, error) {
-	select {
-	case said <- "would wait for its parent":
-	default:
-	}
-	return len(line), nil
-}
-
 // turnCommand is a process of this test binary playing probe's part.
 func turnCommand(t *testing.T, probe turnProbe) *exec.Cmd {
 	t.Helper()

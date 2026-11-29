@@ -34,8 +34,8 @@ const Name = "overgo-quiet-machine"
 // parent to release the machine.
 const HeldEnvironment = "OVERGO_QUIET_MACHINE_HELD"
 
-// holdingPlatform is the one system the quiet machine's holds exist on.
-const holdingPlatform = "windows"
+// holdsOnHost reports whether the current OS supports cross-process quiet-machine holds.
+func holdsOnHost() bool { return runtime.GOOS == "windows" || runtime.GOOS == "linux" }
 
 // Await takes one side of the quiet machine named, waiting for the other
 // side's holders to release it: alone for a timed measurement, shared for a
@@ -78,7 +78,7 @@ func Workload(name string, output io.Writer, work func() error) func() error {
 
 // sharing is Workload's run on the machine named.
 func sharing(ctx context.Context, machine, name string, output io.Writer, work func() error) (err error) {
-	if os.Getenv(HeldEnvironment) != "" || runtime.GOOS != holdingPlatform {
+	if os.Getenv(HeldEnvironment) != "" || !holdsOnHost() {
 		return work()
 	}
 	release, waited, err := Await(ctx, machine, false, func() {

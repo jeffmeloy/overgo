@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || linux
 
 package processcontrol
 
@@ -127,7 +127,7 @@ func TestCardProcess(t *testing.T) {
 // sharedCard names a card of this test's own that the machine marks as shared until the test ends.
 func sharedCard(t *testing.T, label string) string {
 	t.Helper()
-	card := CardTurnPrefix + "test-" + label + "-" + strconv.Itoa(os.Getpid())
+	card := CardTurnPrefix + "test-" + label + "-" + t.Name() + "-" + strconv.Itoa(os.Getpid())
 	testcheck.NoError(t, ShareCard(card, true))
 	t.Cleanup(func() { _ = ShareCard(card, false) })
 	return card
@@ -395,4 +395,14 @@ func TestAShareGrowsByFreePartsOrIsRefused(t *testing.T) {
 			t.Fatalf("a probe asked %q answered %q, want %q", step.asked, got, step.want)
 		}
 	}
+}
+
+// TestCardShareHoldsAndGrowsParts verifies cross-process card-part reservation and dynamic growth on Linux and Windows.
+func TestCardShareHoldsAndGrowsParts(t *testing.T) {
+	TestAShareGrowsByFreePartsOrIsRefused(t)
+}
+
+// TestCardShareRefusalReachesHolder verifies card-memory refusal signaling to the share holder on Linux and Windows.
+func TestCardShareRefusalReachesHolder(t *testing.T) {
+	TestAHolderReadsThatAProcessUnderItsShareWasRefused(t)
 }

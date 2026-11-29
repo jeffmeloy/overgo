@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	"overgo/internal/artifact"
@@ -141,8 +142,8 @@ type conversationMessage struct {
 // to the response whose interaction introduced it.
 func (h *Handler) chainMessages(ctx context.Context, chain []runrecord.Interaction) ([]conversationMessage, error) {
 	result := []conversationMessage{}
-	for index := len(chain) - 1; index >= 0; index-- {
-		interaction := chain[index]
+	for _, interaction := range slices.Backward(chain) {
+
 		transcript, err := runrecord.RequireInteractionTranscript(ctx, h.repository, interaction.Message)
 		if err != nil {
 			return nil, err

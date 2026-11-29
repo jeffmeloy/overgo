@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ const (
 	unixTurnRecordSuffix = ".turn.json"
 	unixTurnLockSuffix   = ".turn.lock"
 	unixWaiterToken      = ".waiter."
+	unixHolderToken      = ".holder."
 )
 
 var unixWaiterSeq atomic.Uint64
@@ -76,7 +78,7 @@ func isUnixTurnLive(name string, pid uint32) bool {
 	if err != nil {
 		return false
 	}
-	f, err := openFlockFile(lockPath)
+	f, err := os.Open(lockPath)
 	if err != nil {
 		return false
 	}
@@ -101,7 +103,7 @@ func recordTurn(name string, record turnRecord) (func(turnRecord) error, func() 
 	if err != nil {
 		return nil, nil, fmt.Errorf("processcontrol: open turn lock %q: %w", name, err)
 	}
-	if err := flockRetry(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
+	if err := flockRetry(int(lockFile.Fd()), syscall.LOCK_SH); err != nil {
 		_ = lockFile.Close()
 		return nil, nil, fmt.Errorf("processcontrol: lock turn %q: %w", name, err)
 	}
@@ -110,7 +112,7 @@ func recordTurn(name string, record turnRecord) (func(turnRecord) error, func() 
 		if err != nil {
 			return err
 		}
-		tmp := fmt.Sprintf("%s.tmp.%d", recordPath, os.Getpid())
+		tmp := fmt.Sprintf("%s.tmp.%d.%d", recordPath, os.Getpid(), unixWaiterSeq.Add(1))
 		if err := os.WriteFile(tmp, data, 0o666); err != nil {
 			return fmt.Errorf("processcontrol: write turn %q: %w", name, err)
 		}
@@ -125,9 +127,19 @@ func recordTurn(name string, record turnRecord) (func(turnRecord) error, func() 
 		_ = lockFile.Close()
 		return nil, nil, err
 	}
+	unmarkHolder, err := markTurnMember(name, unixHolderToken)
+	if err != nil {
+		_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+		_ = lockFile.Close()
+		return nil, nil, err
+	}
 	unrecord := sync.OnceValue(func() error {
-		_ = os.Remove(recordPath)
-		return errors.Join(syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN), lockFile.Close())
+		holderErr := unmarkHolder()
+		// Remove the record only if no other sharer still holds a shared lock on the turn.
+		if flockRetry(int(lockFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+			_ = os.Remove(recordPath)
+		}
+		return errors.Join(holderErr, syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN), lockFile.Close())
 	})
 	return writeRecord, unrecord, nil
 }
@@ -152,28 +164,39 @@ func turnHolder(name string) (turnRecord, bool, error) {
 }
 
 func turnUsers(name string) ([]uint32, error) {
-	rec, held, err := turnHolder(name)
-	if err != nil || !held {
+	users, err := turnMembers(name, unixHolderToken, true)
+	if err != nil {
 		return nil, err
 	}
-	return []uint32{rec.Process}, nil
+	if rec, held, err := turnHolder(name); err == nil && held && !slices.Contains(users, rec.Process) {
+		users = append(users, rec.Process)
+	}
+	return users, nil
 }
 
 func markTurnWaiter(name string) (func() error, error) {
+	return markTurnMember(name, unixWaiterToken)
+}
+
+func turnWaiters(name string) ([]uint32, error) {
+	return turnMembers(name, unixWaiterToken, false)
+}
+
+func markTurnMember(name, token string) (func() error, error) {
 	dir, err := unixResourceDir()
 	if err != nil {
 		return nil, err
 	}
 	seq := unixWaiterSeq.Add(1)
-	path := filepath.Join(dir, fmt.Sprintf("%s%s%d.%d", unixResourceHash(name), unixWaiterToken, os.Getpid(), seq))
+	path := filepath.Join(dir, fmt.Sprintf("%s%s%d.%d", unixResourceHash(name), token, os.Getpid(), seq))
 	f, err := openFlockFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("processcontrol: open turn waiter %q: %w", name, err)
+		return nil, fmt.Errorf("processcontrol: open turn member %q: %w", name, err)
 	}
 	if err := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
 		_ = os.Remove(path)
-		return nil, fmt.Errorf("processcontrol: lock turn waiter %q: %w", name, err)
+		return nil, fmt.Errorf("processcontrol: lock turn member %q: %w", name, err)
 	}
 	return sync.OnceValue(func() error {
 		err := errors.Join(syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
@@ -182,19 +205,19 @@ func markTurnWaiter(name string) (func() error, error) {
 	}), nil
 }
 
-func turnWaiters(name string) ([]uint32, error) {
+func turnMembers(name, token string, includeSelf bool) ([]uint32, error) {
 	dir, err := unixResourceDir()
 	if err != nil {
 		return nil, err
 	}
-	prefix := unixResourceHash(name) + unixWaiterToken
+	prefix := unixResourceHash(name) + token
 	matches, err := filepath.Glob(filepath.Join(dir, prefix+"*"))
 	if err != nil {
 		return nil, err
 	}
 	self := uint32(os.Getpid())
 	seen := map[uint32]bool{}
-	var waiters []uint32
+	var members []uint32
 	for _, path := range matches {
 		rest := strings.TrimPrefix(filepath.Base(path), prefix)
 		pidStr, _, _ := strings.Cut(rest, ".")
@@ -203,7 +226,12 @@ func turnWaiters(name string) ([]uint32, error) {
 			continue
 		}
 		pid := uint32(pid64)
-		if pid == self || seen[pid] {
+		if (!includeSelf && pid == self) || seen[pid] {
+			continue
+		}
+		if pid == self {
+			seen[pid] = true
+			members = append(members, pid)
 			continue
 		}
 		f, openErr := openFlockFile(path)
@@ -212,7 +240,7 @@ func turnWaiters(name string) ([]uint32, error) {
 		}
 		lockErr := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if lockErr == nil {
-			// Stale waiter file from a dead process; clean up.
+			// Stale member file from a dead process; clean up.
 			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 			_ = f.Close()
 			_ = os.Remove(path)
@@ -221,10 +249,10 @@ func turnWaiters(name string) ([]uint32, error) {
 		_ = f.Close()
 		if ProcessAlive(int(pid)) {
 			seen[pid] = true
-			waiters = append(waiters, pid)
+			members = append(members, pid)
 		}
 	}
-	return waiters, nil
+	return members, nil
 }
 
 func processLabel(pid uint32) string {

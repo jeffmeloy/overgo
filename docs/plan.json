@@ -7,17 +7,6 @@
       "title": "Linux matches Windows for the host controls the landing gate and Wan campaign depend on: process snapshots, disk-space watch, executable git hooks, quiet-machine holds, card-share parts, process counters, and cross-platform media test suites",
       "steps": [
         {
-          "id": "quiet-and-card",
-          "title": "Linux holds the quiet machine and shares the graphics card across processes through the same contracts as Windows: quietmachine holds on Linux and processcontrol implements card-share parts, share flag, and memory refusals",
-          "verify": "go test ./internal/quietmachine ./internal/processcontrol -count=1 -run '^(TestQuietMachineHoldsOnLinuxAndWindows|TestCardShareHoldsAndGrowsParts|TestCardShareRefusalReachesHolder)$'",
-          "files": [
-            "internal/quietmachine",
-            "internal/processcontrol",
-            "internal/landing"
-          ],
-          "rationale": "Audited on Linux (2026-11-29): internal/quietmachine/quietmachine.go hardcodes holdingPlatform = \"windows\" even though internal/processcontrol already provides flock-based cross-process resource locks on Linux, so quiet-machine isolation silently no-ops on Linux. In addition, internal/processcontrol/card_unix.go (merged from card-shared/card-held) stubs holdCardParts, CardShared, ShareCard, openRefusals, and sayRefused with 'turns require Windows', leaving CUDA driver card sharing and cmd/loop -share-card unimplemented on Linux. Common component: internal/processcontrol flock/turn primitives alongside turn_unix.go and internal/quietmachine. The change: enable quietmachine holding on Linux as well as Windows, implement card_unix.go using flock-locked card parts (.Part0..N), the .shared marker file, and a per-holder refusal marker file, and enable quietmachine_windows_test.go, card_windows_test.go, and lanes_share_windows_test.go on Linux. Check: quiet-machine holding and cross-process card-share reservation, growth, and refusal tests pass on Linux."
-        },
-        {
           "id": "process-metrics",
           "title": "Linux reads per-process CPU time, I/O bytes, and child peak working set so served-parts ledgers and workflow clocks report full resource usage",
           "verify": "go test ./internal/processmeasure ./internal/testprocess -count=1 -run '^(TestReadUseMeasuresCPUAndReadBytes|TestMeasureTracksChildPeakWorkingSet)$'",

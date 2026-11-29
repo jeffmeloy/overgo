@@ -63,14 +63,16 @@ func TestWebUIBrowserTablesAlike(t *testing.T) {
 
 	// Every disclosure, folded section or not, opens on the drawn chevron.
 	check(`(() => {
-  const details = document.createElement('details'), summary = document.createElement('summary');
-  summary.textContent = 'Details'; details.append(summary); document.body.append(details);
-  const closed = getComputedStyle(summary, '::before').transform;
-  details.open = true;
-  const opened = getComputedStyle(summary, '::before').transform;
-  const drawn = getComputedStyle(summary).listStyleType === 'none' && getComputedStyle(summary, '::before').content === '""' && closed !== opened;
-  details.remove();
-  return drawn;
+  const probe = (open) => {
+    const details = document.createElement('details'), summary = document.createElement('summary');
+    details.open = open; summary.textContent = 'Details'; details.append(summary); document.body.append(details);
+    const style = getComputedStyle(summary), before = getComputedStyle(summary, '::before');
+    const result = { listStyle: style.listStyleType, content: before.content, transform: before.transform };
+    details.remove();
+    return result;
+  };
+  const closed = probe(false), opened = probe(true);
+  return closed.listStyle === 'none' && closed.content === '""' && closed.transform !== opened.transform;
 })()`)
 
 	// The Library heads every column, its status column included.

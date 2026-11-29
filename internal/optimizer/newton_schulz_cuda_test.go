@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || linux
 
 package optimizer
 
@@ -40,13 +40,11 @@ func TestDeviceNewtonSchulzMatchesHost(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
 	for _, tc := range cases {
 		var buffers nsBuffers
-		if err := worker.Do(context.Background(), func(_ *device.State) error {
+		testcheck.NoError(t, worker.Do(context.Background(), func(_ *device.State) error {
 			var err error
 			buffers, err = ops.allocBuffers(tc.rows*tc.cols, gramDim(tc.rows, tc.cols)*gramDim(tc.rows, tc.cols))
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		defer worker.Do(context.Background(), func(_ *device.State) error { buffers.free(ops.lib); return nil })
 		for _, distribution := range []string{"ordinary", "rank-one", "zero", "below-guard", "threshold-below", "threshold-above", "underflow"} {
 			input := make([]float32, tc.rows*tc.cols)

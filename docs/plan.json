@@ -7,16 +7,6 @@
       "title": "Linux matches Windows for the host controls the landing gate and Wan campaign depend on: process snapshots, disk-space watch, executable git hooks, quiet-machine holds, card-share parts, process counters, and cross-platform media test suites",
       "steps": [
         {
-          "id": "process-metrics",
-          "title": "Linux reads per-process CPU time, I/O bytes, and child peak working set so served-parts ledgers and workflow clocks report full resource usage",
-          "verify": "go test ./internal/processmeasure ./internal/testprocess -count=1 -run '^(TestReadUseMeasuresCPUAndReadBytes|TestMeasureTracksChildPeakWorkingSet)$'",
-          "files": [
-            "internal/processmeasure",
-            "internal/testprocess"
-          ],
-          "rationale": "Audited on Linux (2026-11-29): internal/processmeasure/use_other.go returns (Use{}, false, nil), leaving every served-parts ledger (internal/processmeasure Stages, read by media-common/clock, wan-t2v-clock/do, and wan-workflow-clock/do) without CPU seconds or bytes read on Linux; and internal/testprocess/peak_other.go returns 'process peak measurement is unavailable on this platform', failing TestMeasureTracksChildPeakWorkingSet. Common component: internal/processmeasure.ReadUse and internal/testprocess peak tracking. The change: implement Linux ReadUse from getrusage(RUSAGE_SELF) and /proc/self/io, and implement Linux child peak working set measurement from wait4/Rusage.Maxrss (kibibytes to bytes) and /proc/\u003cpid\u003e/status VmHWM. Check: ReadUse reports positive CPU time and read bytes and TestMeasureTracksChildPeakWorkingSet passes on Linux."
-        },
-        {
           "id": "media-tests",
           "title": "The shared video, image, and held-file CUDA/model test suites build and run on Linux as well as Windows, and tabular/series training routes do not treat Linux as host-only",
           "verify": "go test ./internal/heldfile ./internal/latentvideo ./internal/latentimage -count=1 -run '^(TestHeldFileHashesOncePerSession|TestLinuxBuildsVideoAndImageSuites)$'",

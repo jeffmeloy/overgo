@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || linux
 
 package processmeasure
 
@@ -54,5 +54,23 @@ func TestAPartsUseIsItsOwn(t *testing.T) {
 	}
 	if in.ReadBytes+out.ReadBytes > spent.ReadBytes || in.CPU+out.CPU > spent.CPU {
 		t.Errorf("the parts spent %+v and %+v, past the process's %+v over them", in, out, spent)
+	}
+}
+
+// TestReadUseMeasuresCPUAndReadBytes holds ReadUse on Windows and Linux to measuring both positive CPU time and file
+// bytes read so served-parts ledgers and workflow clocks report full resource usage on both platforms.
+func TestReadUseMeasuresCPUAndReadBytes(t *testing.T) {
+	const size = 2 << 20
+	path := filepath.Join(t.TempDir(), "sample.bin")
+	testcheck.NoError(t, os.WriteFile(path, make([]byte, size), 0o600))
+	before := readUseNow(t)
+	if data := testcheck.Must(os.ReadFile(path))(t); len(data) != size {
+		t.Fatalf("read %d bytes; want %d", len(data), size)
+	}
+	for start := readUseNow(t); readUseNow(t).CPU-start.CPU < 20*time.Millisecond; {
+	}
+	spent := readUseNow(t).minus(before, Use{})
+	if spent.CPU < 20*time.Millisecond || spent.ReadBytes < size {
+		t.Fatalf("ReadUse measured %+v over a %d-byte read and CPU spin; want >= 20ms CPU and >= %d read bytes", spent, size, size)
 	}
 }

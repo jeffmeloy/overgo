@@ -456,11 +456,20 @@ func (l *Library) ContextCreate(device Device, flags uint32) (Context, error) {
 		return 0, err
 	}
 	var created Context
+	var total uint64
 	uuid, err := func() (string, error) {
 		l.contextMu.Lock()
 		defer l.contextMu.Unlock()
 		if l.dll == nil {
 			return "", errors.New("CUDA library is closed")
+		}
+		// The card's size is what a claim is counted in parts of, where the card is shared (processcontrol.TakeCard);
+		// a size that cannot be read is none, and the card is taken alone.
+		var sized runtime.Pinner
+		sized.Pin(&total)
+		defer sized.Unpin()
+		if result := l.cuDeviceTotalMem.Call(uintptr(unsafe.Pointer(&total)), uintptr(device)); result != 0 {
+			total = 0
 		}
 		return l.DeviceUUID(device)
 	}()
@@ -468,7 +477,7 @@ func (l *Library) ContextCreate(device Device, flags uint32) (Context, error) {
 		return 0, err
 	}
 	// The wait for the turn holds no lock of the library's.
-	release, err := processcontrol.TakeTurn(CardTurn(uuid), processcontrol.CommandPurpose(), os.Stderr)
+	release, err := processcontrol.TakeCard(CardTurn(uuid), total, processcontrol.CommandPurpose(), os.Stderr)
 	if err != nil {
 		return 0, err
 	}
@@ -692,8 +701,18 @@ func (l *Library) MemAlloc(bytes uint64) (DevicePtr, error) {
 			return err
 		}
 		if bytes > free {
+			// Under a share the memory may be another run's, which the share's holder reads (processcontrol.CardRefused).
+			processcontrol.NoteCardRefusal(CardTurn(uuid))
 			return &ResultError{Operation: "physical GPU memory admission", Code: cudaErrorOutOfMemory,
 				Name: "insufficient device capacity", Message: fmt.Sprintf("requested %d bytes; available %d", bytes, free)}
+		}
+		// A process that shares the card holds its memory in parts of the card, and takes more only of those that are
+		// free (processcontrol.HoldCardMemory): past them the allocation is out of memory, as on a card that is full.
+		if err := processcontrol.HoldCardMemory(CardTurn(uuid), processCurrentBytes.Load()+bytes); errors.Is(err, processcontrol.ErrCardShare) {
+			return &ResultError{Operation: "shared GPU memory admission", Code: cudaErrorOutOfMemory,
+				Name: "insufficient share of the device", Message: fmt.Sprintf("requested %d bytes; %v", bytes, err)}
+		} else if err != nil {
+			return err
 		}
 		// Windows charges a card allocation to the machine's commit as it does a pinned one.
 		l.handOver(bytes)

@@ -12,13 +12,13 @@
     async mount(panel, overgo, seed) {
       const { el, clear, displayToken } = overgo;
 
-      const metric = el("select", { class: "keyfield w-150", "aria-label": "metric" },
+      const metric = overgo.controlInput({ type: "pick", label: "metric", attrs: { class: "keyfield w-150" } },
         el("option", { value: "spearman" }, "spearman (rank)"),
         el("option", { value: "cosine" }, "cosine"),
         el("option", { value: "euclidean" }, "euclidean"));
-      const layer = el("input", { "aria-label": "Layer", class: "keyfield w-80", type: "number", placeholder: "mid", min: "0" });
-      const k = el("input", { "aria-label": "Neighbours (k)", class: "keyfield w-80", type: "number", placeholder: "auto", min: "1", max: "20" });
-      const maxPos = el("input", { class: "keyfield w-80", type: "number", value: "48", min: "2", max: "64", "aria-label": "positions" });
+      const layer = overgo.controlInput({ type: "number", label: "Layer", attrs: { class: "keyfield w-80", type: "number", placeholder: "mid", min: "0" } });
+      const k = overgo.controlInput({ type: "number", label: "Neighbours (k)", attrs: { class: "keyfield w-80", type: "number", placeholder: "auto", min: "1", max: "20" } });
+      const maxPos = overgo.controlInput({ type: "number", label: "positions", attrs: { class: "keyfield w-80", type: "number", value: "48", min: "2", max: "64" } });
       const { prompt, out } = overgo.analysisSurface(panel, seed, {
         defaultPrompt: "The quick brown fox jumps over the lazy dog", runLabel: "capture", busy: "capturing…",
         fields: [["metric", metric], ["layer", layer], ["k", k], ["max tokens", maxPos]],
@@ -42,25 +42,25 @@
         });
 
         if (data.truncated) {
-          out.appendChild(el("div", { class: "note amber",
+          overgo.sectionsInto(out)(el("div", { class: "note amber",
             text: "Prompt truncated to " + data.positions + " of " + data.requested_positions + " tokens (max " + data.max_positions + ")." }));
         }
 
-        out.appendChild(el("div", { class: "lens-summary" },
+        overgo.sectionsInto(out)(el("div", { class: "lens-summary" },
           el("span", { class: "note", text: "layer " + data.layer + " / " + data.block_count }),
           el("span", { class: "note", text: data.positions + " tokens · dim " + data.width }),
           el("span", { class: "note", text: "metric: " + data.metric }),
           el("span", { class: "note", text: "k = " + data.k }),
           el("span", { class: "note", text: "MDS stress " + data.stress.toFixed(3) + " (" + data.layout_iterations + " iters)" })));
 
-        out.appendChild(el("div", { class: "section-title", text: "Distance matrix — " + data.metric + " (token × token)" }));
-        out.appendChild(overgo.viz.heatmap(data.distance, { labels: labels })); // auto-scaled; no assumed range
+        overgo.sectionsInto(out)(overgo.heading("section", "Distance matrix — " + data.metric + " (token × token)"));
+        overgo.sectionsInto(out)(overgo.viz.heatmap(data.distance, { labels: labels })); // auto-scaled; no assumed range
 
-        out.appendChild(el("div", { class: "section-title", text: "Neighbor graph (kNN edges, non-metric-MDS layout)" }));
+        overgo.sectionsInto(out)(overgo.heading("section", "Neighbor graph (kNN edges, non-metric-MDS layout)"));
         const edges = [];
         data.neighbors.forEach((neighbors, i) => neighbors.forEach((j) => edges.push([i, j])));
-        out.appendChild(overgo.viz.graph(data.layout, edges, { labels: labels, colors: colors }));
-        out.appendChild(el("div", { class: "note mt-s2",
+        overgo.sectionsInto(out)(overgo.viz.graph(data.layout, edges, { labels: labels, colors: colors }));
+        overgo.sectionsInto(out)(el("div", { class: "note mt-s2",
           text: "The matrix and neighbor graph are primary. The 2D layout is a rank-preserving summary only — read it together with the stress above (higher stress = the 2D placement is a poorer summary)." }));
       }
 

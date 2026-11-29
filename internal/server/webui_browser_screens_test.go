@@ -33,15 +33,8 @@ func (g screensGenerator) ModelProperties() inference.ModelProperties {
 func TestWebUIBrowserScreens(t *testing.T) {
 	requireWebUILane(t, "browser screens run through cmd/webui-lane")
 	browserPath := testcheck.Must(webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER")))(t)
-	repository := overgodbtest.Open(t, t.TempDir())
 	t.Setenv("OVERGO_SCREENS_TEST_KEY", "screens-key")
-	if _, err := remoteprovider.Declare(t.Context(), repository, remoteprovider.Provider{
-		Name: "screens", Endpoint: "https://screens.example/api/v1", KeyEnvironment: "OVERGO_SCREENS_TEST_KEY", Model: "vendor/screens-model",
-	}, transcriptionHTTPCommit); err != nil {
-		t.Fatal(err)
-	}
-	// The served model is a real GGUF file, so the Tensors tab measures it rather than failing to open it.
-	handler := newTestHandlerForRepository(t, repository, screensGenerator{recipeInspectorGenerator: responseRecipeGenerator(t, &fakeGenerator{}), path: writeTensorFixture(t)})
+	handler := screensHandler(t)
 	defer handler.Close()
 	httpServer := httptest.NewServer(handler)
 	defer httpServer.Close()
@@ -54,4 +47,19 @@ func TestWebUIBrowserScreens(t *testing.T) {
 		t.Error(finding)
 	}
 	webuilane.Leg(t, "screens leg", "%s", webuilane.CaptureSummary(states, findings))
+}
+
+// screensHandler is the fixture page every tab mounts on: a store that holds a hosted provider, so the Library lists
+// a model and its controls, served by a model whose file exists, so the Tensors tab measures it rather than failing
+// to open it. The provider's key is a test's own to set: the fixture changes nothing the process shares, so a test
+// that needs no key runs in parallel.
+func screensHandler(t *testing.T) *Handler {
+	t.Helper()
+	repository := overgodbtest.Open(t, t.TempDir())
+	if _, err := remoteprovider.Declare(t.Context(), repository, remoteprovider.Provider{
+		Name: "screens", Endpoint: "https://screens.example/api/v1", KeyEnvironment: "OVERGO_SCREENS_TEST_KEY", Model: "vendor/screens-model",
+	}, transcriptionHTTPCommit); err != nil {
+		t.Fatal(err)
+	}
+	return newTestHandlerForRepository(t, repository, screensGenerator{recipeInspectorGenerator: responseRecipeGenerator(t, &fakeGenerator{}), path: writeTensorFixture(t)})
 }

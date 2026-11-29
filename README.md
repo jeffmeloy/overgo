@@ -34,6 +34,19 @@ Flags after the model reach every served child, so enabled workspaces survive
 model switches. Conversation fine-tuning and `cmd/train` routes need no recipe;
 other training and construction need their registered inputs and recipes.
 
+![The overgo page: a conversation with a served model](assets/e3727ed4aea531f174d31154fed34cc35d7daa2c5eea81a9fdb80533961401ae.png)
+
+![The overgo page: a series forecast on the Generate tab](assets/8a8cc09c78c5f5c04fd00a00c0ef60d4f520a886aeadf4408571e52c8cff926d.png)
+
+The same page on a phone:
+
+![The overgo page on a phone: a conversation](assets/86020841d57f404050f3664251f5711acad964b1c0ae5845813e7bb2cd18d4a1.png) ![The overgo page on a phone: a series forecast](assets/06c7b25066be68413ee49ae239d647cab47ed3089e8c3c2dfc8ff560b1e7a124.png)
+
+Opening the workbench moves 227 kB in 47 requests and opening it again 27 kB in
+46; when the measuring began an open moved 621 kB and a second open 621 kB (the
+first and last lines of [the page-open
+record](docs/verification/webui-load.jsonl)).
+
 To serve one model directly:
 
 ```powershell

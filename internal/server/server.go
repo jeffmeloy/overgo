@@ -552,6 +552,8 @@ type Handler struct {
 	inflight inflightRegistry
 	// runs remembers the numbered workflow submissions, so a repeat starts nothing.
 	runs runLedger
+	// keeping lets one kept example at a time write its file and register its dataset again (keepExample).
+	keeping sync.Mutex
 	// requests keeps the API requests the server answered, for the Requests tab.
 	requests           requestMonitor
 	started            time.Time
@@ -761,6 +763,7 @@ func New(config Config, generator Generator) (*Handler, error) {
 		},
 	}
 	handler.templateReasoning = sync.OnceValue(handler.probeTemplateReasoning)
+	handler.requests.changed = events.requestsMoved
 	handler.background, handler.stopBackground = context.WithCancelCause(context.Background())
 	if identity, ok := generator.(interface{ ModelID() artifact.ID }); ok {
 		handler.modelArtifact = identity.ModelID()

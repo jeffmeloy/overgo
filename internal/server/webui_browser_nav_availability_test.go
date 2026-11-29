@@ -26,11 +26,11 @@ func TestWebUIBrowserNavAvailability(t *testing.T) {
 
 	// A refused workspace says what is missing and how to turn it on, in plain words.
 	check(`(() => { location.hash = 'training-jobs'; return true; })()`)
-	settle(`!!document.querySelector('#panel-training-jobs.active .workspace-refusal h2')`)
+	settle(`!!document.querySelector('#panel-training-jobs.active .workspace-refusal h3')`)
 	check(`(() => {
   const refusal = document.querySelector('#panel-training-jobs .workspace-refusal');
   const text = refusal.textContent;
-  return refusal.getAttribute('role') === 'status' && refusal.querySelector('h2').textContent === "Train isn't available on this server"
+  return refusal.getAttribute('role') === 'status' && refusal.querySelector('h3').textContent === "Train isn't available on this server"
     && text.includes('Training is not turned on for this server.') && text.includes('Restart the server with training turned on.')
     && !/(^|\s)-[a-z]|go run|workflow\.|capability/.test(text);
 })()`)

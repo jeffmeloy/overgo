@@ -36,7 +36,7 @@ func TestWebUIBrowserMobileInteraction(t *testing.T) {
 		testcheck.NoError(t, browser.SetViewport(ctx, viewport.Width, viewport.Height))
 		settle(`Math.abs(document.querySelector('.shell').getBoundingClientRect().height-innerHeight)<2`)
 		check(`mobileVisible(document.querySelector('.composer textarea')) && mobileVisible(document.querySelector('.send-button')) && document.querySelector('.chat-log').clientHeight>0 && document.documentElement.scrollWidth<=innerWidth && document.querySelector('.composer-extras').scrollHeight>document.querySelector('.composer-extras').clientHeight`)
-		check(`(() => {document.querySelector('#navigation-toggle').click();const nav=document.querySelector('#navigation'),controls=[...nav.querySelectorAll('button:not(:disabled),a[href],input')].filter(node=>node.getClientRects().length);controls.at(-1).focus();return nav.getAttribute('aria-modal')==='true'&&document.querySelector('.content').inert;})()`)
+		check(`(() => {document.querySelector('#navigation-toggle').click();const nav=document.querySelector('#navigation'),controls=[...nav.querySelectorAll('button:not(:disabled),a[href],input')].filter(laneShown);controls.at(-1).focus();return nav.getAttribute('aria-modal')==='true'&&document.querySelector('.content').inert;})()`)
 		pressKey(t, ctx, browser, "Tab", 9)
 		check(`document.activeElement.id==='navigation-close'`)
 		pressKey(t, ctx, browser, "Escape", 27)

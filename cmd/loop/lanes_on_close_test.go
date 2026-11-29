@@ -11,10 +11,58 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
+
+// closingFixture is a repository whose plan a commit rewrites: it answers the repository, which keeps roots as its data
+// roots, and a function that commits a plan of the rows named, a step each, and answers the commit.
+func closingFixture(t *testing.T, roots string) (string, func(rows ...string) string) {
+	t.Helper()
+	root := t.TempDir()
+	gitFixture(t, root, "init", "-q", "-b", "master")
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, dataroot.ConfigFile), []byte(roots), 0o600))
+	return root, func(rows ...string) string {
+		document := plan.Plan{Campaign: "lanes", Lane: "master-lead"}
+		for _, row := range rows {
+			document.Items = append(document.Items, plan.Item{ID: row, Title: "Row " + row, Steps: []plan.Step{{ID: "do", Title: "Do " + row, Verify: "go test ./" + row}}})
+		}
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "docs"), 0o755))
+		testcheck.NoError(t, plan.Save(filepath.Join(root, filepath.FromSlash(plan.Path)), document))
+		gitFixture(t, root, "add", plan.Path)
+		gitFixture(t, root, "commit", "-q", "-m", "plan of "+strings.Join(rows, ", "))
+		return gitFixture(t, root, "rev-parse", "HEAD")
+	}
+}
+
+// TestACheckoutThatPutsTheCardOffStartsNoRun holds a checkout that puts the card off (landing.DeferCardEnvironment, the
+// owner's direction of 2026-11-25 for a clone that works beside the trunk's checkout while that one holds the card): a
+// commit that closes a row there names the commit the cycle's lanes are due at, keeps it where a later run reads it,
+// and starts no run; the setting is read from the session's environment or from the checkout's configuration.
+func TestACheckoutThatPutsTheCardOffStartsNoRun(t *testing.T) {
+	root, commitPlan := closingFixture(t, `{"models": "C:/fixture/models"}`)
+	commitPlan("kept", "closing")
+	closed := commitPlan("kept")
+	said := testcheck.Must(lanesOnClose(root, "closing/do", closed, nil))(t)
+	if !strings.Contains(said, "closing closed") || !strings.Contains(said, closed[:12]) || !strings.Contains(said, "no run starts") || !strings.Contains(said, "-lanes-due") {
+		t.Fatalf("a close in a checkout that puts the card off said %q; want the row, its commit, that no run starts and the command that runs them", said)
+	}
+	due, _, err := lanesRecords(filepath.Join(root, processlock.StateDirectory))
+	if err != nil || due.Commit != closed || !slices.Equal(due.Rows, []string{"closing"}) {
+		t.Fatalf("the commit kept as due reads %+v (%v); want %s for the row closing", due, err, closed)
+	}
+	// Set here and never assumed: in a checkout that puts the card off, a commit's tools have the setting at 1.
+	t.Setenv(landing.DeferCardEnvironment, "")
+	if deferred, err := cardDeferred(); err != nil || deferred {
+		t.Fatalf("a checkout with the setting empty reads as putting the card off (%t, %v)", deferred, err)
+	}
+	t.Setenv(landing.DeferCardEnvironment, "1")
+	if deferred, err := cardDeferred(); err != nil || !deferred {
+		t.Fatalf("a checkout with the setting at 1 does not read as putting the card off (%t, %v)", deferred, err)
+	}
+}
 
 // TestARowsClosingRunsTheLanesAtItsCommit holds a row's closing commit to running the cycle's lanes at that commit
 // (lanes-on-close): a landing that leaves its row open runs none; one that closes it names its commit and starts a
@@ -26,21 +74,8 @@ import (
 // the replay test found none in the lanes checkout (lanes-roots).
 func TestARowsClosingRunsTheLanesAtItsCommit(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	gitFixture(t, root, "init", "-q", "-b", "master")
 	const roots = `{"models": "C:/fixture/models"}`
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, dataroot.ConfigFile), []byte(roots), 0o600))
-	commitPlan := func(rows ...string) string {
-		document := plan.Plan{Campaign: "lanes", Lane: "master-lead"}
-		for _, row := range rows {
-			document.Items = append(document.Items, plan.Item{ID: row, Title: "Row " + row, Steps: []plan.Step{{ID: "do", Title: "Do " + row, Verify: "go test ./" + row}}})
-		}
-		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "docs"), 0o755))
-		testcheck.NoError(t, plan.Save(filepath.Join(root, filepath.FromSlash(plan.Path)), document))
-		gitFixture(t, root, "add", plan.Path)
-		gitFixture(t, root, "commit", "-q", "-m", "plan of "+strings.Join(rows, ", "))
-		return gitFixture(t, root, "rev-parse", "HEAD")
-	}
+	root, commitPlan := closingFixture(t, roots)
 	commitPlan("kept", "closing", "later")
 	first := commitPlan("kept", "later")
 	second := commitPlan("kept")

@@ -338,7 +338,8 @@ func predicateWait(expression string) string {
 	const failed = () => [...document.querySelectorAll("#panels button")].some((button) => button.textContent === "Reload the page");
 	const shown = () => {
 		const bound = ` + strconv.Itoa(pageStateCharacters) + `;
-		const text = (document.getElementById("panels") || {innerText: ""}).innerText.trim();
+		// The open tab's title stands above the panels, in the page's main part, and is read with them.
+		const text = (document.querySelector("main") || document.getElementById("panels") || {innerText: ""}).innerText.trim();
 		const errors = (window.overgo && window.overgo.errors) || [];
 		return "readyState " + document.readyState + ", panels " + JSON.stringify(text.length > 2 * bound ? text.slice(0, bound) + " ... " + text.slice(-bound) : text) +
 			", last error " + JSON.stringify(errors.at(-1) ?? null);
@@ -370,7 +371,8 @@ func predicateWait(expression string) string {
 			if (settle(ready)) return;
 			// A page with nothing left to do will not make the predicate true: the wait ends, saying what it shows.
 			if (idle()) { finish({idle: shown()}); return; }
-			if (document.visibilityState === "visible") requestAnimationFrame(loop); else later(loop);
+			// The wait's own frames are the browser's and no work of the page's, which the lane counts (idleScript).
+			if (document.visibilityState === "visible") ((lane && lane.native.requestAnimationFrame) || requestAnimationFrame)(loop); else later(loop);
 		});
 	};
 	observer.observe(document, {childList: true, subtree: true, attributes: true, characterData: true});

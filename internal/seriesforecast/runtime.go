@@ -11,6 +11,18 @@ import (
 
 var forecastContract = artifact.JSONContract(artifact.KindOutput, "overgo.forecast-output.v1")
 
+// Forecast is the stage's output, the numbers that follow a series. It is a type of its own so that what publishes a
+// run's output tells a forecast from any other list of numbers (an image's embedding is one) and names the artifact
+// the stage stored.
+type Forecast []float32
+
+// Content is the forecast as the store holds it, under the forecast's own contract. The stage stores it, and a run
+// record that cites the stage's output publishes this same artifact: published under another contract, the same bytes
+// are one identity with two descriptions, which the store refuses (page-close/real-use).
+func (forecast Forecast) Content() (artifact.Content, error) {
+	return artifact.JSONContent(forecastContract, forecast)
+}
+
 func ValidateRequest(series []float32) error {
 	if len(series) == 0 {
 		return errors.New("seriesforecast: input series is empty")
@@ -28,13 +40,14 @@ func RegisterRuntime(runtime *workflowruntime.Runtime, modelID artifact.ID, mode
 	if model == nil {
 		return errors.New("seriesforecast: incomplete runtime binding")
 	}
-	return workflowruntime.RegisterJSONStage[[]float32, []float32](
-		runtime, modelrecipe.ModuleForecastSeries, modelID, forecastContract,
-		func(series []float32) ([]float32, error) {
+	return workflowruntime.RegisterScalarStage(
+		runtime, modelrecipe.ModuleForecastSeries, modelID,
+		func(series []float32) (Forecast, error) {
 			if err := ValidateRequest(series); err != nil {
 				return nil, err
 			}
 			return model.Forecast(series)
 		},
+		Forecast.Content,
 	)
 }

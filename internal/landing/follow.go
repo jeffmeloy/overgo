@@ -3,6 +3,7 @@ package landing
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -22,6 +23,108 @@ import (
 // the trunk's checkout, for the moment its file holds the tip's.
 const planAside = "plan.following"
 
+// followedPlan is the lead's working plan, working, with the commit's own change to the tip's plan, held, made to it
+// again. The steps the commit landed leave it, and each row's count gives up what the commit took from it. What the
+// commit's plan adds to the tip's is added (follow-added/do): a row the commit added and left open goes where the
+// commit's plan has it, after the nearest row before it that the lead's plan holds, a step the commit landed of such a
+// row being none of the lead's to give up; and an added decision goes after the lead's. Refused: a commit whose plan
+// changes the tip's in any other way, since a row the lead and the commit both edited has no one reading; a landed
+// step the lead's plan no longer holds; and an added row or decision the lead's plan holds under the same name. Until
+// 2026-11-29 a commit whose plan was not the tip's was refused beside an edited plan, so a merge, which lands as a row
+// its own plan adds, waited for another session to commit its edit.
+func (l *landing) followedPlan(working, held []byte) (plan.Plan, error) {
+	var document, tip, planned plan.Plan
+	var err error
+	for _, read := range []struct {
+		into *plan.Plan
+		from []byte
+	}{{&document, working}, {&tip, held}, {&planned, l.planned}} {
+		if *read.into, err = plan.Parse(read.from); err != nil {
+			return plan.Plan{}, err
+		}
+	}
+	row := func(items []plan.Item, id string) int {
+		return slices.IndexFunc(items, func(item plan.Item) bool { return item.ID == id })
+	}
+	// The decisions the tip's plan asks, and those the lead's holds, open or answered.
+	asked, leads := map[string]bool{}, map[string]bool{}
+	for _, decision := range tip.Decisions {
+		asked[decision.ID] = true
+	}
+	for _, decision := range slices.Concat(document.Decisions, document.Answered) {
+		leads[decision.ID] = true
+	}
+	// The commit's plan less the rows and the decisions it adds is the tip's, or the commit edits the plan itself.
+	rest := planned
+	rest.Items = slices.DeleteFunc(slices.Clone(planned.Items), func(item plan.Item) bool { return row(tip.Items, item.ID) < 0 })
+	rest.Decisions = slices.DeleteFunc(slices.Clone(planned.Decisions), func(decision plan.Decision) bool { return !asked[decision.ID] })
+	if same, err := samePlans(rest, tip); err != nil || !same {
+		return plan.Plan{}, errors.Join(errors.New("the commit edits the plan itself"), err)
+	}
+	for _, item := range planned.Items {
+		if row(tip.Items, item.ID) < 0 && row(document.Items, item.ID) >= 0 {
+			return plan.Plan{}, fmt.Errorf("the commit adds the row %s, which the edited plan holds too", item.ID)
+		}
+	}
+	named, err := rows(l.Ref)
+	if err != nil {
+		return plan.Plan{}, err
+	}
+	for _, landed := range named {
+		if row(tip.Items, landed.item) < 0 {
+			continue
+		}
+		if document, err = plan.Advance(document, landed.item, landed.step); err != nil {
+			return plan.Plan{}, err
+		}
+	}
+	for at, item := range document.Items {
+		was, is := row(l.terms.Items, item.ID), row(l.advanced.Items, item.ID)
+		if was >= 0 && is >= 0 {
+			document.Items[at].Budget.Nodes += l.advanced.Items[is].Budget.Nodes - l.terms.Items[was].Budget.Nodes
+		}
+	}
+	for at, item := range l.advanced.Items {
+		if row(tip.Items, item.ID) >= 0 {
+			continue
+		}
+		place := 0
+		for before := at - 1; before >= 0 && place == 0; before-- {
+			place = row(document.Items, l.advanced.Items[before].ID) + 1
+		}
+		document.Items = slices.Insert(document.Items, place, item)
+	}
+	for _, decision := range planned.Decisions {
+		if asked[decision.ID] {
+			continue
+		}
+		if leads[decision.ID] {
+			return plan.Plan{}, fmt.Errorf("the commit adds the decision %s, which the edited plan holds too", decision.ID)
+		}
+		document.Decisions = append(document.Decisions, decision)
+	}
+	return document, nil
+}
+
+// samePlans says two plans read alike, an empty list of rows or of decisions and none being one.
+func samePlans(one, other plan.Plan) (bool, error) {
+	var said [2][]byte
+	for at, document := range []plan.Plan{one, other} {
+		if len(document.Items) == 0 {
+			document.Items = nil
+		}
+		if len(document.Decisions) == 0 {
+			document.Decisions = nil
+		}
+		encoded, err := json.Marshal(document)
+		if err != nil {
+			return false, err
+		}
+		said[at] = encoded
+	}
+	return bytes.Equal(said[0], said[1]), nil
+}
+
 // trunkFollows prepares the trunk's own checkout to follow a commit made
 // from another worktree, landed on the tip the checkout stands on, and
 // returns what completes it: called with true once the trunk has moved, it
@@ -34,9 +137,10 @@ const planAside = "plan.following"
 // text, where a row removed beside a row edited would not merge: every commit
 // changes it, removing its rows, and the lead edits it in place between
 // commits. So the commit's own change to it is made again to the lead's
-// working plan, its rows removed and what it took from their counts taken.
-// A working plan those rows cannot be taken from, or a commit that edits the
-// plan itself while the lead's is edited, is refused. The checkout's plan
+// working plan, its rows removed, what it took from their counts taken and
+// the rows and decisions it added made to it (followedPlan). A working plan
+// those rows cannot be taken from, or a commit that changes the plan in any
+// other way while the lead's is edited, is refused. The checkout's plan
 // lock is held from here until the checkout is written, so the plan command
 // and the follow do not write the plan at once; while the plan's file holds
 // the tip's for the merge, the lead's is kept beside it (planAside).
@@ -62,25 +166,9 @@ func (l *landing) trunkFollows(ctx context.Context, landed string) (func(moved b
 	}
 	var edited []byte
 	if !bytes.Equal(working, held) {
-		document, err := plan.Parse(working)
-		named, _ := rows(l.Ref)
-		for _, row := range named {
-			if err == nil {
-				document, err = plan.Advance(document, row.item, row.step)
-			}
-		}
-		if err == nil && !bytes.Equal(l.planned, held) {
-			err = errors.New("the commit edits the plan itself")
-		}
+		document, err := l.followedPlan(working, held)
 		if err != nil {
 			return refuse(fmt.Errorf("land: the trunk's checkout %s holds an edited plan that %s cannot be applied to; it is committed or put back there first: %w", l.trunk, l.Ref, err))
-		}
-		for at, item := range document.Items {
-			was := slices.IndexFunc(l.terms.Items, func(other plan.Item) bool { return other.ID == item.ID })
-			is := slices.IndexFunc(l.advanced.Items, func(other plan.Item) bool { return other.ID == item.ID })
-			if was >= 0 && is >= 0 {
-				document.Items[at].Budget.Nodes += l.advanced.Items[is].Budget.Nodes - l.terms.Items[was].Budget.Nodes
-			}
 		}
 		written := filepath.Join(l.scratch, "trunk-plan.json")
 		if err := plan.Save(written, document); err != nil {

@@ -85,6 +85,9 @@ type landing struct {
 	// the heads a merge in progress joins to it.
 	head    string
 	merging []string
+	// cardOff says the landing's checkout puts the card off (CardDeferred), read once as the landing starts: its
+	// lanes on the card and its benchmark are left out, and it takes no turn on the card for them.
+	cardOff bool
 	// scratch holds the private index the candidate is written through.
 	scratch string
 	entries []repoanalysis.DirtyPath
@@ -121,8 +124,10 @@ type landing struct {
 	quiet        func() error
 	quietMachine string
 	// card gives back the card's turn while the landing holds it, from its first stage on the card to its end
-	// (holdCard).
-	card func() error
+	// (holdCard), and cardShared says the landing holds a share of the card and not the whole of it, as it does for
+	// its lanes on a machine that marks the card as shared (shareCard).
+	card       func() error
+	cardShared bool
 	// candidate is the tree the checks validate and the commit publishes.
 	candidate string
 	// first is the tree the landing first captured, the source of its commit, and wrote the paths the gate's own
@@ -196,7 +201,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		return "", err
 	}
 	defer os.RemoveAll(scratch)
-	l := &landing{Options: options, scratch: scratch, details: map[string]string{}}
+	l := &landing{Options: options, scratch: scratch, details: map[string]string{}, cardOff: CardDeferred()}
 	// The attempt holds a turn of its own for its life, by which work no one waits on (the lanes run a landing starts)
 	// finds it and starts nothing new until it ends (turn-priority).
 	attempt, err := processcontrol.TakeTurn(processcontrol.AttemptTurnPrefix+strconv.Itoa(os.Getpid()), "the commit attempt of "+options.Ref, options.Log)
@@ -273,6 +278,9 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	if err := l.hooked(ctx); err != nil {
 		return "", err
 	}
+	if err := Authored(ctx, l.Repo); err != nil {
+		return "", err
+	}
 	if err := l.parents(ctx); err != nil {
 		return "", err
 	}
@@ -295,10 +303,13 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		}
 		return "", refused(err)
 	}
-	checks := l.checks()
-	if options.Preflight {
-		checks = slices.DeleteFunc(checks, func(check check) bool { return !check.cheap })
-	}
+	// A preflight runs the cheap stages, and a landing every stage but the one a preflight alone has (touched).
+	checks := slices.DeleteFunc(l.checks(), func(check check) bool {
+		if options.Preflight {
+			return !check.cheap
+		}
+		return check.dry
+	})
 	// A change to the plan alone is data the row read above has validated;
 	// nothing compiles it, so only the row's verify can speak to it, and
 	// the tests that read the plan run with the next code landing.
@@ -308,8 +319,12 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	// Free space is read first whatever the run keeps: a preflight and a
 	// change to the plan alone build too.
 	if l.Free != nil {
-		checks = slices.Insert(checks, 0, check{spaceClass, l.space, true})
+		checks = slices.Insert(checks, 0, check{name: spaceClass, run: l.space, cheap: true})
 	}
+	// failures are what a dry run found in the stages it went on past (judgesAlone), and failed the first of those
+	// stages, which the run is recorded as having ended in.
+	var failures []error
+	failed := ""
 	for index, check := range checks {
 		if readsCandidate(check.name) {
 			if err := l.checkOut(ctx); err != nil {
@@ -321,11 +336,13 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		l.spent.Outcome = check.name
 		l.writeSpent()
 		// The card's turn is held from the landing's first stage on the card to its end, a check on the card's apart.
-		if !options.Preflight && l.card == nil {
+		// The lanes, which nothing times, hold a share of a card the machine marks as shared, and a stage after them
+		// that is timed takes the whole card (takeCard).
+		if !options.Preflight && (l.card == nil || l.cardShared) {
 			if card, err := l.onCard(check.name); err != nil {
 				return "", refused(fmt.Errorf("%scard turn: %w", stagePrefix, err))
 			} else if card {
-				if err := l.holdCard(ctx); err != nil {
+				if err := l.takeCard(ctx, check.name == "lanes"); err != nil {
 					return "", refused(fmt.Errorf("%scard turn: %w", stagePrefix, err))
 				}
 			}
@@ -336,7 +353,14 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		err := check.run(ctx)
 		wall := time.Since(started).Round(time.Millisecond)
 		if l.spent.Stages[check.name] = wall; err != nil {
-			return "", refused(fmt.Errorf("%s%s: %w", stagePrefix, check.name, err))
+			failures = append(failures, fmt.Errorf("%s%s: %w", stagePrefix, check.name, err))
+			failed = cmp.Or(failed, check.name)
+			// A dry run goes on past a stage that judges the change by itself, and says every failure at its end.
+			if options.Preflight && slices.Contains(judgesAlone, check.name) {
+				fmt.Fprintf(options.Log, "land: %s failed; the dry run goes on to the stages after it\n", check.name)
+				continue
+			}
+			return "", refused(errors.Join(failures...))
 		}
 		entry := check.name + " " + wall.String()
 		if detail := l.details[check.name]; detail != "" {
@@ -356,6 +380,10 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		}
 	}
 	if options.Preflight {
+		if len(failures) != 0 {
+			l.spent.Outcome = failed
+			return "", refused(errors.Join(failures...))
+		}
 		l.spent.Outcome = outcomePreflight
 		return "", nil
 	}
@@ -372,11 +400,22 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	return landed, err
 }
 
-// check is one stage of the gate; cheap says the preflight runs it.
+// judgesAlone are the stages that each judge the change by itself: the style and growth rules, the form of the step's
+// check, the check, the repository's own rules and the touched packages' suites. A dry run goes on past a failure of
+// one and says every failure it found at its end, so one dry run tells all that is wrong with a change: stopping at
+// the first, a change with a fault in two of them took a dry run for each, minutes apart (clone-process/dry-run-all:
+// page-voice/hears-stop took three on 2026-11-28, a comment the rules wanted and then a catch the page's review
+// wanted). A failure of an earlier stage, a file that does not format or code that does not build, ends the dry run
+// there, since the stages after it would say only that. A commit attempt ends at its first failure as before: it
+// holds the machine's turns, and its change has passed a dry run.
+var judgesAlone = []string{"rules", "form", "verify", "invariants", "touched"}
+
+// check is one stage of the gate; cheap says the preflight runs it, and dry that the preflight alone does.
 type check struct {
 	name  string
 	run   func(context.Context) error
 	cheap bool
+	dry   bool
 }
 
 // checks are the gate's stages in the order they run; a refusal names the
@@ -390,16 +429,19 @@ type check struct {
 // 9.7 s failure on a refused journey-attach/do (SQA-516).
 func (l *landing) checks() []check {
 	early := []check{
-		{"format", l.format, true}, {"fix", l.fix, true}, {"vet", l.vet, true}, {"rules", l.rules, true},
-		{"form", l.form, true},
+		{name: "format", run: l.format, cheap: true}, {name: "fix", run: l.fix, cheap: true}, {name: "vet", run: l.vet, cheap: true},
+		{name: "rules", run: l.rules, cheap: true}, {name: "form", run: l.form, cheap: true},
 	}
-	long := []check{{"test", l.testInTurn, false}, {"lanes", l.lanes, false}}
-	verify, invariants, scorecard := check{"verify", l.verify, true}, check{"invariants", l.invariants, true}, check{"scorecard", l.scorecard, false}
+	long := []check{{name: "test", run: l.testInTurn}, {name: "lanes", run: l.lanes}}
+	verify, invariants, scorecard := check{name: "verify", run: l.verify, cheap: true}, check{name: "invariants", run: l.invariants, cheap: true}, check{name: "scorecard", run: l.scorecard}
+	// A preflight ends with the suites of the packages the change is in (touched), which a landing's test stage runs
+	// among all the others.
+	touched := check{name: "touched", run: l.touched, cheap: true, dry: true}
 	// The step's check runs before the tests and the lanes wherever it runs: on the card it takes the turn for itself
 	// and gives it up after (Run), and the lanes take it again. Run after them, 13 of 26 checks on the card failed only
 	// once the tests and lanes had run, 204 minutes, where a second turn cost the landings 95 minutes in all since
 	// 10 Nov (verify-first/do, SQA-322).
-	return slices.Concat(early, []check{verify, invariants}, long, []check{scorecard})
+	return slices.Concat(early, []check{verify, invariants, touched}, long, []check{scorecard})
 }
 
 // cardStages are the stages that use the card, the lanes and the scorecard's benchmark, a step's check on the card
@@ -413,12 +455,15 @@ var cardStages = []string{"lanes", "scorecard"}
 // onCard says a stage uses the card: a step's check that runs on it, whatever the change reaches, or the lanes and the
 // scorecard of a change that reaches a lane on it (reachesCard). A check on the card that held no turn took the card
 // per context and waited out a render's clip at each: tabfm-cases/do's waited on its first context for a Wan clip
-// while its trainer, run with the turn held, takes 11.5 minutes in all (check-turn/do).
+// while its trainer, run with the turn held, takes 11.5 minutes in all (check-turn/do). A checkout that puts the card
+// off (cardOff) runs neither a lane on it nor the benchmark, so it takes no turn for them: on 2026-11-27 a clone's
+// merge of the trunk, whose change reached the lanes on the card, passed its test stage and then waited for a turn a
+// measurement run held, for lanes it was to leave out.
 func (l *landing) onCard(stage string) (bool, error) {
 	if stage == "verify" && slices.ContainsFunc(l.verifiers, plan.OnTheCard) {
 		return true, nil
 	}
-	if !slices.Contains(cardStages, stage) {
+	if !slices.Contains(cardStages, stage) || l.cardOff {
 		return false, nil
 	}
 	return l.reachesCard()
@@ -821,6 +866,10 @@ func (l *landing) fix(ctx context.Context) error {
 				return err
 			}
 		}
+		// The test files the change wrote say what two rules would refuse (rewriteTests), as go fix is applied.
+		if err := l.recordWrites(directories, l.rewriteTests); err != nil {
+			return err
+		}
 		// A renamed test's citations follow it (followRenames), as go fix is applied.
 		if err := l.followRenames(ctx); err != nil {
 			return err
@@ -884,7 +933,11 @@ func (l *landing) test(ctx context.Context) error {
 // what, and how a landing and the plan are shaped. A preflight runs them as a
 // stage of their own, a change that breaks one refused in minutes; a landing
 // runs them once, in its test stage with every other package (invariants).
-var invariantPackages = []string{"./internal/repoanalysis", "./internal/commanddoc", "./internal/landing", "./internal/plan"}
+// internal/testutil is among them for the rule its test holds over other suites' test files
+// (TestSuitesRunInParallel): met only in a landing's test stage, it refused a commit after that commit had waited for
+// the machine's test turn (2026-11-25, page-baseline/load). internal/webuilane is among them for the rules its tests
+// hold over the page's scripts and stylesheet.
+var invariantPackages = []string{"./internal/repoanalysis", "./internal/commanddoc", "./internal/landing", "./internal/plan", "./internal/testutil", "./internal/webuilane"}
 
 // invariants runs the whole-tree tests (wholeTreeRun), which the test stage's ./... does not build, in a tree that has
 // the invariant packages: a tree without them, a fixture's, has no invariant to hold. A preflight, which has no test
@@ -958,6 +1011,10 @@ func passedTests(output string) []string {
 	}
 	return passed
 }
+
+// measuredLine opens the line of a landing's message that says what each stage took and measured; a later preflight
+// reads the suites a landing named slowest back from it (slowSuites).
+const measuredLine = "Measured by the gate: "
 
 // reportedRuns is how many of the packages go test ran, and of their tests,
 // the measurement names: the slowest few are where a landing's test time went.
@@ -1173,7 +1230,7 @@ func (l *landing) message() string {
 		costLine, costTrailers = spent.said()
 		trailers = append(trailers, costTrailers...)
 	}
-	return composed + l.section(undoSection, l.undone) + "\n\n" + costLine + "\n\nMeasured by the gate: " + strings.Join(l.measured, ", ") +
+	return composed + l.section(undoSection, l.undone) + "\n\n" + costLine + "\n\n" + measuredLine + strings.Join(l.measured, ", ") +
 		"\n\n" + strings.Join(trailers, "\n") + "\n"
 }
 
@@ -1188,22 +1245,66 @@ func (l *landing) moveRef(ctx context.Context, arguments ...string) (string, err
 }
 
 // hooked refuses a repository that carries the trunk's hook with the hook off: nothing in a checkout sets core.hooksPath, so
-// a clone runs without it until a landing says so. The setting is read as git reads it, a relative path from the
-// repository's root, and holds the hook exactly when it names the hook's folder, however it is written.
+// a clone runs without it until its setup switches it on (HookTrunk). The refusal names the setup, go run ./cmd/loop
+// -init, and not git's command, which the guard lets no session type (clone-process/setup-command).
 func (l *landing) hooked(ctx context.Context) error {
-	folder := filepath.Join(l.Repo, filepath.FromSlash(trunkHookDirectory))
-	if _, err := os.Stat(filepath.Join(folder, trunkHook)); err != nil {
-		return nil
+	if carried, on := trunkHooked(ctx, l.Repo); carried && !on {
+		return errors.New("land: the trunk's hook is off, so a raw commit could move it: go run ./cmd/loop -init switches it on")
 	}
-	set, _ := gitauthority.Query(ctx, l.Repo, "config", "core.hooksPath")
+	return nil
+}
+
+// trunkHooked says whether the repository at repo carries the trunk's hook, and whether git runs it. The setting is read
+// as git reads it, a relative path from the repository's root, and holds the hook exactly when it names the hook's
+// folder, however it is written.
+func trunkHooked(ctx context.Context, repo string) (carried, on bool) {
+	folder := filepath.Join(repo, filepath.FromSlash(trunkHookDirectory))
+	if _, err := os.Stat(filepath.Join(folder, trunkHook)); err != nil {
+		return false, false
+	}
+	set, _ := gitauthority.Query(ctx, repo, "config", "core.hooksPath")
 	named := strings.TrimSpace(string(set))
 	if !filepath.IsAbs(named) {
-		named = filepath.Join(l.Repo, named)
+		named = filepath.Join(repo, named)
 	}
 	hooks, namedErr := os.Stat(named)
 	want, wantErr := os.Stat(folder)
-	if namedErr != nil || wantErr != nil || !os.SameFile(hooks, want) {
-		return fmt.Errorf("land: the trunk's hook is off, so a raw commit could move it: run git config core.hooksPath %s", trunkHookDirectory)
+	return true, namedErr == nil && wantErr == nil && os.SameFile(hooks, want)
+}
+
+// HookTrunk switches the trunk's hook on in the repository at repo, and says whether the repository carries the hook and
+// whether this call switched it on. It is a clone's setup: a clone copies no setting of the repository it came from, and
+// the guard lets no session type the command that sets this one, so it is written here, by the repository's writer.
+func HookTrunk(ctx context.Context, repo string) (carried, switched bool, err error) {
+	carried, on := trunkHooked(ctx, repo)
+	if !carried || on {
+		return carried, false, nil
+	}
+	var diagnostics bytes.Buffer
+	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
+		Path: "git", Args: gitauthority.WriterArguments("config", "core.hooksPath", trunkHookDirectory), Dir: repo,
+		Env: gitauthority.RepositoryEnvironment(), Stderr: &diagnostics,
+	})
+	if err == nil && receipt.ExitCode != 0 {
+		err = fmt.Errorf("exit %d: %s", receipt.ExitCode, strings.TrimSpace(diagnostics.String()))
+	}
+	if err != nil {
+		return true, false, fmt.Errorf("land: switching the trunk's hook on: %w", err)
+	}
+	return true, true, nil
+}
+
+// Authored refuses a repository git can author no commit in. A landing's commit is written with the name and the email
+// git holds for the checkout, which a clone does not copy from the repository it came from: the clone's fourth commit
+// attempt passed every stage and failed as git wrote the commit (2026-11-25). Git's own answer is asked (git var, which
+// refuses what writing a commit refuses), in the environment the commit is written in, before the first stage.
+func Authored(ctx context.Context, repo string) error {
+	for _, identity := range []string{"GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"} {
+		if _, err := gitauthority.Query(ctx, repo, "var", identity); err != nil {
+			// Git's own words are left out: they carry the name and the address it guessed from the machine.
+			return errors.New("land: git can author no commit in this checkout, holding no name or no email for it: give both, " +
+				"git config user.name <name> and git config user.email <email>")
+		}
 	}
 	return nil
 }

@@ -75,7 +75,9 @@ func TestWebUIBrowserHardenedStates(t *testing.T) {
 	}) {
 		t.Helper()
 		assertBrowserPredicate(t, ctx, browser, `(() => { location.hash = `+strconv.Quote(tab)+`; return true; })()`)
-		settle(`!!document.querySelector("#panel-` + tab + `.active") && (` + wait + `)`)
+		// The tab is read while it mounts where its reads are held open, so the wait is for the open tab and the
+		// visit's own condition, not for a built one.
+		settle(webuilane.TabOpen(tab) + ` && (` + wait + `)`)
 		if err := browser.Evaluate(ctx, `(() => {
   const panel = document.querySelector("#panel-`+tab+`");
   const text = panel.innerText.trim();

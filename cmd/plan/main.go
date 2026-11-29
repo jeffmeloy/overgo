@@ -733,8 +733,20 @@ func verifyRefusal(command string) error {
 	case strings.Contains(command, processlock.StateDirectory):
 		return fmt.Errorf("plan: a check reads %s by hand, which the gate's candidate checkout does not hold; ask the tool that keeps the records: go run ./cmd/validate -passed-since <commit> <package>.<Test>...", processlock.StateDirectory)
 	}
-	if _, err := runrecord.ParseVerify(command); strings.TrimSpace(command) != "" && err != nil {
+	parsed, err := runrecord.ParseVerify(command)
+	if strings.TrimSpace(command) != "" && err != nil {
 		return fmt.Errorf("plan: the check cannot run as written, as the commit's form stage reads it: %w", err)
+	}
+	// A check that runs a test more than once passes no commit: the verify stage takes one run of a test as its evidence
+	// and calls a test that ran again ineligible (internal/testevidence). clone-process/hub-test-order was filed with
+	// -count=4000 and refused so by its first preflight, six minutes in (2026-11-27).
+	for _, segment := range parsed.Segments {
+		for _, flag := range segment.Flags {
+			if count, found := strings.CutPrefix(flag, "-count="); segment.Kind == runrecord.SegmentGoTest && found && count != "1" {
+				return fmt.Errorf("plan: the check runs its tests %s times (%s), and a commit takes one run of a test as its evidence and passes none that ran again; "+
+					"run it once, and where the fault shows one run in many say the runs that show it gone in the step's reasoning or have the test repeat its own case", count, flag)
+			}
+		}
 	}
 	return nil
 }

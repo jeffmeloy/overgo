@@ -55,6 +55,7 @@ func TestALandingHoldsTheCardForItsCardStagesAlone(t *testing.T) {
 	// Serial: it names the lane turn and the lanes the tests take, not the host's own, and the environment the turn is
 	// passed in.
 	const name = "overgo-test-landing-whole-card-turn"
+	cardHeld(t)
 	turn, gated := laneTurn, lanes
 	laneTurn = func() (string, error) { return name, nil }
 	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: func(string) []string { return []string{"test", "-count=1", "./internal/p"} }}}

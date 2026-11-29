@@ -5,12 +5,84 @@
   const el = overgo.el;
   // clipSliceMS: the recorder hands over a chunk this often, so the byte bound is checked while recording.
   const clipSliceMS = 1000;
+  // wavOf: chunks of mono samples, signed 16-bit, as one RIFF/WAVE file at sampleRate.
+  function wavOf(chunks, samples, sampleRate) {
+    // RIFF/WAVE PCM: mono, signed 16-bit little-endian samples.
+    const sampleBytes = Int16Array.BYTES_PER_ELEMENT;
+    const headerBytes = 44;
+    const output = new ArrayBuffer(headerBytes + samples * sampleBytes);
+    const view = new DataView(output);
+    const tag = (offset, value) => { for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i)); };
+    tag(0, 'RIFF'); view.setUint32(4, output.byteLength - 8, true); tag(8, 'WAVE'); tag(12, 'fmt ');
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * sampleBytes, true);
+    view.setUint16(32, sampleBytes, true); view.setUint16(34, sampleBytes * 8, true);
+    tag(36, 'data'); view.setUint32(40, samples * sampleBytes, true);
+    let offset = headerBytes;
+    for (const chunk of chunks) for (const value of chunk) { view.setInt16(offset, value, true); offset += sampleBytes; }
+    return new Blob([output], { type: 'audio/wav' });
+  }
+
+  // soundRecorder records the microphone with no dialog, for dictation (page-voice/dictate): it answers once sound is
+  // being taken, with stop, which ends the recording and answers its WAV file, and cancel, which drops it. It takes at
+  // most maxBytes of file, and tells onSeconds each whole second recorded. Every way out gives the microphone back.
+  // With sampleRate it records at that rate, the one a model declares for its sound, and it hands onChunk each
+  // chunk as it is recorded, its own WAV file and the samples of the recording it spans (page-voice/live).
+  overgo.soundRecorder = async function (options) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext || !window.AudioWorkletNode || !navigator.mediaDevices) throw new Error("This browser cannot record from a microphone.");
+    const maxSamples = Math.floor((options.maxBytes - 44) / Int16Array.BYTES_PER_ELEMENT);
+    if (!(maxSamples > 0)) throw new Error("No usable audio byte limit is declared by the server.");
+    const context = new AudioContext(options.sampleRate ? { sampleRate: options.sampleRate } : undefined);
+    const chunks = [];
+    let samples = 0, stream = null, node = null, source = null, awaited = null;
+    // A recording is work the page awaits until it stops (overgo.awaited), as a run it follows is: what it shows
+    // goes on changing, the seconds heard, though no request of its own is open.
+    const release = () => {
+      if (awaited) { awaited(); awaited = null; }
+      if (stream) stream.getTracks().forEach((track) => track.stop());
+      if (source) source.disconnect();
+      if (node) node.disconnect();
+      if (context.state !== "closed") context.close();
+    };
+    try {
+      await context.resume();
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      await context.audioWorklet.addModule("/pcm_capture.js");
+      node = new AudioWorkletNode(context, "pcm-capture", { processorOptions: { maxSamples, chunkSamples: Math.min(maxSamples, context.sampleRate) } });
+      const done = new Promise((resolve, reject) => {
+        node.port.onmessage = (event) => {
+          if (event.data.samples) {
+            const start = samples;
+            chunks.push(event.data.samples); samples += event.data.samples.length;
+            if (options.onSeconds) options.onSeconds(Math.floor(samples / context.sampleRate));
+            if (options.onChunk) options.onChunk({ wav: wavOf([event.data.samples], event.data.samples.length, context.sampleRate), start, end: samples });
+          }
+          if (event.data.done) resolve();
+        };
+        node.onprocessorerror = () => reject(new Error("Audio recording failed."));
+      });
+      source = context.createMediaStreamSource(stream);
+      source.connect(node); node.connect(context.destination);
+      awaited = window.overgo.awaited();
+      return {
+        async stop() {
+          node.port.postMessage("stop");
+          try { await done; } finally { release(); }
+          if (!samples) throw new Error("No audio was recorded. Try again.");
+          return wavOf(chunks, samples, context.sampleRate);
+        },
+        cancel: release,
+      };
+    } catch (error) { release(); throw error; }
+  };
+
   overgo.mediaCapture = function (options) {
     let dialog, session, file, objectURL, kind, state, previousFocus;
     let heading, status, preview, choices, actions, device, record, stop, photo, retake, attach;
     let serial = 0;
     const accepted = () => options.accept() || [];
-    const button = (text, action) => el('button', { type: 'button', class: 'btn alt', text, onclick: action });
+    const button = (text, action) => overgo.action("secondary", { type: 'button', text, onclick: action });
     const current = s => dialog && session === s && s.serial === serial;
     function release(s = session) {
       if (!s) return;
@@ -168,22 +240,7 @@
       state = 'ready'; render(message || overgo.fmt.bytes(file.size) + ' · Preview before attaching.');
       attach.focus();
     }
-    function wav(s) {
-      // RIFF/WAVE PCM: mono, signed 16-bit little-endian samples.
-      const sampleBytes = Int16Array.BYTES_PER_ELEMENT;
-      const headerBytes = 44;
-      const output = new ArrayBuffer(headerBytes + s.samples * sampleBytes);
-      const view = new DataView(output);
-      const tag = (offset, value) => { for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i)); };
-      tag(0, 'RIFF'); view.setUint32(4, output.byteLength - 8, true); tag(8, 'WAVE'); tag(12, 'fmt ');
-      view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
-      view.setUint32(24, s.context.sampleRate, true); view.setUint32(28, s.context.sampleRate * sampleBytes, true);
-      view.setUint16(32, sampleBytes, true); view.setUint16(34, sampleBytes * 8, true);
-      tag(36, 'data'); view.setUint32(40, s.samples * sampleBytes, true);
-      let offset = headerBytes;
-      for (const chunk of s.chunks) for (const value of chunk) { view.setInt16(offset, value, true); offset += sampleBytes; }
-      return new Blob([output], { type: 'audio/wav' });
-    }
+    function wav(s) { return wavOf(s.chunks, s.samples, s.context.sampleRate); }
     async function startAudio() {
       const s = begin();
       try {
@@ -317,7 +374,7 @@
       camera.title = camera.disabled ? cameraRefusal : '';
       clip.title = clip.disabled ? clipRefusal : '';
       choices = el('div', { class: 'capture-choices' }, files, audio, camera, clip);
-      device = el('select', { class: 'text', 'aria-label': 'Capture device', onchange: () => { if (kind === 'image') startCamera(); else if (kind === 'video') startClip(); } });
+      device = overgo.controlInput({ type: "pick", label: 'Capture device', attrs: { class: 'text', onchange: () => { if (kind === 'image') startCamera(); else if (kind === 'video') startClip(); } } });
       record = button('Record', () => { if (kind === 'video') recordClip(); else startAudio(); }); stop = button('Stop recording', () => { if (kind === 'video') stopClip(); else stopAudio(); }); photo = button('Take photo', takePhoto);
       retake = button('Retake', () => { if (kind === 'image') startCamera(); else if (kind === 'video') startClip(); else { clearFile(); preview.replaceChildren(); state = 'idle'; render('Ready to record again.'); record.focus(); } });
       attach = button('Attach', () => { if (file && accepted().includes(file.type)) { const result = file; close(); options.addFile(result); } });

@@ -42,6 +42,10 @@ type Capability struct {
 	// Preview shows what a request's run reads of its input before any run (a MOSS depth section's depth map); nil
 	// where the capability previews nothing.
 	Preview capabilityruntime.Executor
+	// Levels reads, from a model's directory, the levels of the quantiles a forecast is given at beside each step's
+	// point value, which a reader of the forecast's flat list needs to take it in steps; nil where the capability's
+	// answer has no such layout.
+	Levels func(directory string) ([]float64, error)
 }
 
 // Executor reports the capability's executor, so a consumer binding a
@@ -50,6 +54,9 @@ func (capability Capability) Executor() capabilityruntime.Executor { return capa
 
 // Previewer reports the capability's preview, nil where it previews nothing.
 func (capability Capability) Previewer() capabilityruntime.Executor { return capability.Preview }
+
+// Leveller reports what reads the levels of the capability's answer from a model's directory, nil where it has none.
+func (capability Capability) Leveller() func(string) ([]float64, error) { return capability.Levels }
 
 // Source is what Resolve reads from a model path: the model inventory, the
 // related inventories (a projector), the component-group manifests, and the
@@ -158,13 +165,36 @@ func Projection(ctx context.Context, store overgodb.DocumentReader, projectorPat
 	}}
 }
 
+// activityCapability is the whole-recording activity detector's capability. Its request carries the recording's
+// bytes and the bounds it runs within; a page's names a stored recording instead, and is given both before the
+// detector decodes it (speechactivity.CarriedRequest), so every other caller's request runs as it did.
+func activityCapability() Capability {
+	detect := capabilityruntime.JSONScalar[speechactivity.DetectionRequest, *speechactivity.OfflineDetector, []recipecontract.ActivitySegment](
+		"activity-detection", speechactivity.ValidateDetectionRequest, loadActivityDetector, speechactivity.RegisterRuntime)
+	return inventoryCapability(activityInventory, func(ctx context.Context, store artifact.Repository, path string, execution modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
+		carried, err := speechactivity.CarriedRequest(ctx, store, raw)
+		if err != nil {
+			return nil, err
+		}
+		return detect(ctx, store, path, execution, carried)
+	})
+}
+
+// forecastCapability is a forecasting model's capability: its answer is one flat list, read in steps by the levels
+// its model declares.
+func forecastCapability() Capability {
+	capability := inventoryCapability(modelartifact.FromHFPath, capabilityruntime.JSONScalar[[]float32, *seriesforecast.Model, seriesforecast.Forecast](
+		"forecast", seriesforecast.ValidateRequest,
+		capabilityruntime.IgnoreInput[[]float32](seriesforecast.Load), seriesforecast.RegisterRuntime))
+	capability.Levels = seriesforecast.Levels
+	return capability
+}
+
 // Catalog binds every registrable task to its capability; cmd/recipe and the
 // server generation workspace execute the same code through it.
 var Catalog = map[recipe.Task]Capability{
 	recipe.TaskGeneration: thoughtBankCapability(),
-	recipe.TaskForecast: inventoryCapability(modelartifact.FromHFPath, capabilityruntime.JSONScalar[[]float32, *seriesforecast.Model, []float32](
-		"forecast", seriesforecast.ValidateRequest,
-		capabilityruntime.IgnoreInput[[]float32](seriesforecast.Load), seriesforecast.RegisterRuntime)),
+	recipe.TaskForecast:   forecastCapability(),
 	recipe.TaskTabular: inventoryCapability(tabularInventory, capabilityruntime.JSONScalar[tabularicl.Request, *tabularicl.Model, tabularicl.Prediction](
 		"tabular", tabularicl.ValidateRequest,
 		func(_ context.Context, _ artifact.Repository, path string, _ recipe.Program, request tabularicl.Request) (*tabularicl.Model, error) {
@@ -173,13 +203,12 @@ var Catalog = map[recipe.Task]Capability{
 	recipe.TaskSeq2Seq: inventoryCapability(modelartifact.FromHFPath, capabilityruntime.JSONScalar[textgeneration.Request, *seq2seq.Generator, string](
 		"seq2seq", textgeneration.Validate,
 		capabilityruntime.IgnoreInput[textgeneration.Request](seq2seq.LoadGenerator), seq2seq.RegisterRuntime)),
-	recipe.TaskSpeech:        speechCapability(speechsynth.LoadSynthesizer),
-	recipe.TaskTranscription: transcriptionCapability(),
-	recipe.TaskActivityDetection: inventoryCapability(activityInventory, capabilityruntime.JSONScalar[speechactivity.DetectionRequest, *speechactivity.OfflineDetector, []recipecontract.ActivitySegment](
-		"activity-detection", speechactivity.ValidateDetectionRequest, loadActivityDetector, speechactivity.RegisterRuntime)),
-	recipe.TaskImageGen: imageCapability(),
-	recipe.TaskVideoGen: videoCapability(),
-	recipe.TaskVQA:      vqaCapability(),
+	recipe.TaskSpeech:            speechCapability(speechsynth.LoadSynthesizer),
+	recipe.TaskTranscription:     transcriptionCapability(),
+	recipe.TaskActivityDetection: activityCapability(),
+	recipe.TaskImageGen:          imageCapability(),
+	recipe.TaskVideoGen:          videoCapability(),
+	recipe.TaskVQA:               vqaCapability(),
 	recipe.TaskImageEmbedding: inventoryCapability(modelartifact.FromHFPath, capabilityruntime.JSONScalar[vitencoder.EmbeddingRequest, *vitencoder.Encoder, []float32](
 		"image-embedding", vitencoder.ValidateEmbeddingRequest,
 		capabilityruntime.IgnoreInput[vitencoder.EmbeddingRequest](vitencoder.Load), vitencoder.RegisterRuntime)),

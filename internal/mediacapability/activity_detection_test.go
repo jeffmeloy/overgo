@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -82,6 +83,16 @@ func TestActivityDetectionHonoursRequestOverrides(t *testing.T) {
 	defaults := testcheck.Must(detect(t, offline, `{}`))(t)
 	if len(defaults) == 0 {
 		t.Fatal("the shipped policy found no speech in a spoken greeting")
+	}
+	// A page's request names the recording where the store holds it, and is answered as the request that carries it
+	// is (page-voice/hears-stop).
+	kept := artifact.Content{Descriptor: artifact.Descriptor{ID: testutil.ArtifactBytesID(t, artifact.KindFile, recording), Size: uint64(len(recording)), MediaType: "audio/wav"}, Data: recording}
+	testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "activity/recording", Contents: []artifact.Content{kept}}))(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), offline))(t)
+	program := testcheck.Must(modelrecipe.CompileCapability(testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskActivityDetection, source.Inventory.Manifest.ID))(t)))(t)
+	named := testcheck.Must(capability.Execute(t.Context(), store, offline, modelrecipe.CapabilityEvidenceSelection{Program: program}, `{"recording":"`+kept.Descriptor.ID.String()+`"}`))(t)
+	if spans, _ := capabilityruntime.Unwrap(named).([]recipecontract.ActivitySegment); !slices.Equal(spans, defaults) {
+		t.Fatalf("the request that names the stored recording heard %+v, and the one that carries it %+v", spans, defaults)
 	}
 	strict := testcheck.Must(detect(t, offline, `{"threshold":0.95}`))(t)
 	if speech(strict) >= speech(defaults) {

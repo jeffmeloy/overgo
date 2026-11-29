@@ -37,6 +37,46 @@
     return node;
   }
 
+  // forecastSeries: a series and the forecast that follows it, one straight segment per adjacent pair, scaled to the
+  // least and the greatest of all that is drawn: the series solid, the forecast dashed from the series' last point,
+  // with a line where the one ends and the other begins. Where the forecast is given a range (opts.low and opts.high,
+  // a value for each of its steps), the range is shaded behind it. Each point's value is its title, a forecast's with
+  // its range. The two are told apart by the dash and the line, not by a colour.
+  function forecastSeries(history, forecast, opts) {
+    opts = opts || {};
+    const all = [...history, ...forecast], height = opts.height || 96, pad = 6;
+    const ranged = forecast.length > 0 && (opts.low || []).length === forecast.length && (opts.high || []).length === forecast.length;
+    const drawn = ranged ? [...all, ...opts.low, ...opts.high] : all;
+    const width = opts.width || Math.max(240, all.length * 8);
+    const least = Math.min(...drawn), most = Math.max(...drawn), span = most - least || 1;
+    const node = svg("svg", { viewBox: "0 0 " + width + " " + height, width: "100%", height: height, preserveAspectRatio: "none", role: "img", "aria-label": opts.label || "A series and its forecast" });
+    if (!all.length) return node;
+    const step = all.length > 1 ? (width - 2 * pad) / (all.length - 1) : 0;
+    const x = (index) => pad + index * step, y = (value) => height - pad - ((value - least) / span) * (height - 2 * pad);
+    const path = (from, to) => { let d = ""; for (let index = from; index < to; index++) d += (index > from ? "L" : "M") + x(index).toFixed(1) + " " + y(all[index]).toFixed(1) + " "; return d.trim(); };
+    if (history.length && forecast.length) {
+      const edge = x(history.length - 1);
+      node.appendChild(svg("line", { x1: edge, y1: 0, x2: edge, y2: height, stroke: "var(--line)", "stroke-dasharray": "3 3", "stroke-width": 1 }));
+    }
+    if (ranged) {
+      const edge = (values, step) => "L" + x(history.length + step).toFixed(1) + " " + y(values[step]).toFixed(1) + " ";
+      let d = "";
+      for (let step = 0; step < forecast.length; step++) d += edge(opts.high, step);
+      for (let step = forecast.length - 1; step >= 0; step--) d += edge(opts.low, step);
+      node.appendChild(svg("path", { d: "M" + d.slice(1) + "Z", fill: "var(--acc)", "fill-opacity": 0.18, stroke: "none", "data-series": "range" }));
+    }
+    if (history.length > 1) node.appendChild(svg("path", { d: path(0, history.length), fill: "none", stroke: "var(--acc)", "stroke-width": 1.5 }));
+    if (forecast.length) node.appendChild(svg("path", { d: path(Math.max(0, history.length - 1), all.length), fill: "none", stroke: "var(--acc)", "stroke-width": 1.5, "stroke-dasharray": "5 4", "data-series": "forecast" }));
+    all.forEach((value, index) => {
+      const dot = svg("circle", { cx: x(index), cy: y(value), r: 2, fill: "var(--acc)" });
+      const title = document.createElementNS(NS, "title"), step = index - history.length;
+      title.textContent = (step < 0 ? "series [" + index + "]" : "forecast [" + step + "]") + " = " + value + (ranged && step >= 0 ? ", between " + opts.low[step] + " and " + opts.high[step] : "");
+      dot.appendChild(title);
+      node.appendChild(dot);
+    });
+    return node;
+  }
+
   // signedSeries: raw measured points with a visible zero axis.
   function signedSeries(series, opts) {
     opts = opts || {};
@@ -223,5 +263,5 @@
   }
 
   window.overgo = window.overgo || {};
-  window.overgo.viz = { sparkline, signedSeries, probBars, heatmap, graph };
+  window.overgo.viz = { sparkline, forecastSeries, signedSeries, probBars, heatmap, graph };
 })();

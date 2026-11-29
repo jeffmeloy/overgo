@@ -84,6 +84,9 @@ type workflowControl struct {
 	// Shows are, for each of a choice control's choices, the controls it shows: a control a choice names is shown and
 	// sent only while a choice naming it is chosen (a MOSS prompt mode's fields, moss-prompt-mode).
 	Shows map[string][]string `json:"shows,omitempty"`
+	// Whole says the control's value is the whole request (a forecast's series): a page sends it among its controls as
+	// any other, and the request the executor is given is the value alone (wholeRequest).
+	Whole bool `json:"whole,omitzero"`
 	// Names are the plain names a page offers a choice control's choices by (a MOSS Ultra section's), each its value the
 	// choice; a choice with none is offered as written (moss-page/sections).
 	Names map[string]string `json:"names,omitempty"`
@@ -124,6 +127,10 @@ type WorkflowCapability struct {
 	Inputs   []recipe.Input    `json:"inputs,omitempty"`
 	Outputs  []recipe.Output   `json:"outputs"`
 	Controls []workflowControl `json:"controls"`
+	// Levels are the levels of the quantiles a forecasting model answers with. Its answer is one flat list, each step
+	// its point value and then its value at each level, so a page reads the list in steps of one more than these and
+	// draws the point values as the forecast, between the values at the lowest and highest level.
+	Levels []float64 `json:"levels,omitempty"`
 	// Model and Name identify the activated model behind a store-derived
 	// capability, so a task served by several models lists each of them;
 	// Refusal names why the page cannot run this one (its request carries
@@ -153,6 +160,8 @@ type WorkflowCapability struct {
 	// Native streaming remains attached to the selected workspace capability;
 	// aggregating workspaces does not create a separate audio registry.
 	transcriptionStream func(context.Context, speechrecognition.StreamRequest) (*transcriptionHTTPStream, error)
+	// liveTranscription transcribes one chunk of a page's live stream, resumed from the chunk before (liveTranscription).
+	liveTranscription func(context.Context, liveTranscriptionRequest) (liveTranscriptionAnswer, error)
 }
 
 type WorkflowKind string
@@ -525,6 +534,9 @@ func (h *Handler) submitWorkflow(
 	if err != nil {
 		return artifact.ID{}, err
 	}
+	if input, err = wholeRequest(capability.Controls, input); err != nil {
+		return artifact.ID{}, err
+	}
 	// Judged here, behind the request ledger: a repeat of a numbered run that
 	// started is answered from the ledger, not weighed against the memory its
 	// own run now holds. A capability listed with a refusal is not weighed:
@@ -729,6 +741,23 @@ func withDefaults(controls []workflowControl, input json.RawMessage) (json.RawMe
 		return input, nil
 	}
 	return json.Marshal(fields)
+}
+
+// wholeRequest is the request a capability's executor takes where one control is the whole of it (a forecast's
+// series): the control's value, taken out of the object a page sends its controls in. A request that is no object
+// is passed on as it came, the form a caller that knows the model's own request sends, and an object that holds
+// anything beside the control is refused.
+func wholeRequest(controls []workflowControl, input json.RawMessage) (json.RawMessage, error) {
+	index := slices.IndexFunc(controls, func(control workflowControl) bool { return control.Whole })
+	var fields map[string]json.RawMessage
+	if index < 0 || json.Unmarshal(input, &fields) != nil {
+		return input, nil
+	}
+	value, held := fields[controls[index].Name]
+	if !held || len(fields) != 1 {
+		return nil, fmt.Errorf("workflow workspace: the request is its %s and nothing else", controls[index].Name)
+	}
+	return value, nil
 }
 
 // unasked reports a field a request leaves out or states as nothing: absent, null, zero, false or empty.

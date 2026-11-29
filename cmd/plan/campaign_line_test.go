@@ -11,9 +11,9 @@ import (
 )
 
 // TestTheCampaignLineIsSetByTheTool holds the plan's campaign line to the tool that sets it (campaign-line/set): -campaign
-// -title sets the line its rows serve, trimmed, whatever rows the plan holds, an empty line refused; and the plan names
-// the owner's campaign of 2026-11-17, one supplied workflow, the MOSS Ultra workflow, each section held to ComfyUI's
-// recording.
+// -title sets the line its rows serve, trimmed, whatever rows the plan holds, an empty line refused; and the plan the
+// repository holds names a campaign, a line as the tool leaves one. The test once held that line to one campaign's
+// words, the MOSS Ultra workflow's, so the next campaign's first commit failed on it (2026-11-25, the page plan).
 func TestTheCampaignLineIsSetByTheTool(t *testing.T) {
 	t.Parallel()
 	held := plan.Plan{Campaign: "old", Items: []plan.Item{{ID: "row", Title: "row", Steps: []plan.Step{{ID: "do", Title: "row"}}}}}
@@ -25,7 +25,7 @@ func TestTheCampaignLineIsSetByTheTool(t *testing.T) {
 		t.Fatal("an empty campaign line was set")
 	}
 	document := testcheck.Must(plan.Load(filepath.Join(testutil.RepoRoot(t), filepath.FromSlash(plan.Path))))(t)
-	if !strings.Contains(document.Campaign, "MOSS Ultra workflow") || !strings.Contains(document.Campaign, "recording") {
-		t.Fatalf("the plan's campaign line is %q, not the owner's MOSS Ultra workflow held to ComfyUI's recordings", document.Campaign)
+	if document.Campaign == "" || document.Campaign != strings.TrimSpace(document.Campaign) {
+		t.Fatalf("the plan's campaign line is %q; want a line as the tool leaves one, not empty and trimmed", document.Campaign)
 	}
 }

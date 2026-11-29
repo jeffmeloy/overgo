@@ -65,12 +65,32 @@ const (
 	// The design floor (impeccable's detector rules the workbench holds itself to):
 	// layoutGlyph: a control or disclosure whose only mark is a text glyph standing in for a drawn icon.
 	layoutGlyph = "glyph-icon"
+	// layoutSqueezedIcon: a control's drawn icon squeezed too small to make out, as a box's padding squeezes one it
+	// leaves no room (page-close/real-use: the microphone's icon stood four pixels wide in a button that passed every
+	// other measure).
+	layoutSqueezedIcon = "squeezed-icon"
 	// layoutFlatHeading: a heading less than a clear step above the body text, so the hierarchy reads flat.
 	layoutFlatHeading = "flat-heading"
 	// layoutGradient: a gradient painted as a fill, where a surface or bar takes one colour.
 	layoutGradient = "gradient-fill"
 	// layoutFaded: live text dimmed by opacity, which escapes the contrast check its colour would face.
 	layoutFaded = "faded-text"
+	// The outline (page-layout/outline):
+	// layoutNoTitle: an open tab without exactly one title, the heading a level above its sections.
+	layoutNoTitle = "no-title"
+	// layoutHeadingSkip: a heading more than one level below the heading before it, so a reader moving by headings
+	// meets a gap.
+	layoutHeadingSkip = "heading-skip"
+	// layoutFalseHeading: an element drawn as a section's heading that is no heading element.
+	layoutFalseHeading = "false-heading"
+	// layoutWideControl: a field's text control, or a figure's row, wider than the measure the stylesheet reads at, so
+	// a few words stand in a box a screen wide, or a label and its value at opposite ends of one (page-layout/spacing).
+	layoutWideControl = "wide-control"
+	// layoutUnevenRows: the fields of one form at unequal gaps, or touching.
+	layoutUnevenRows = "uneven-rows"
+	// layoutBareSection: a section's heading that stands on the page's own background, on no surface of its own, so a
+	// tab of several jobs reads as one long column (page-layout/sections).
+	layoutBareSection = "bare-section"
 )
 
 // String renders a finding on one line for a log.
@@ -106,6 +126,11 @@ type Viewport struct {
 // ScreenViewports are the sizes every state is captured at: a desktop
 // window and a phone.
 var ScreenViewports = []Viewport{{"desktop", 1280, 800}, {"phone", 390, 844}}
+
+// WalkViewports are the sizes the walks over every tab and every state capture at: the screen viewports and, between
+// them, a wide window. A fault that grows with the window, a text field as wide as the screen, showed at none of the
+// two: the walk's widest had been 1280 (page-baseline/states).
+var WalkViewports = []Viewport{ScreenViewports[0], {"wide", 2560, 1440}, ScreenViewports[1]}
 
 // StateFinding is a layout finding located at a captured state.
 type StateFinding struct {
@@ -182,6 +207,20 @@ func CaptureState(ctx context.Context, browser *Browser, dir string, viewport Vi
 	return findings, nil
 }
 
+// TabBuilt is the wait for the tab named: its panel is the active one, its mount has ended and nothing is asked of the
+// server (laneTabBuilt, which every page the lane opens holds). A walk of the tabs waits by it and by nothing of its
+// own: a walk that read a tab once no request was in flight read the Agent tab half built three runs in ten.
+func TabBuilt(tab string) string { return "laneTabBuilt(" + strconv.Quote(tab) + ")" }
+
+// openPanel is the selector of a tab's panel while it is the open one.
+const openPanel = "#panel-%s.active"
+
+// TabOpen is the wait for the tab named to be the open one, built or not: for a test that reads a tab while it
+// mounts, as one that holds the tab's reads open does. A test that reads what a tab shows waits by TabBuilt.
+func TabOpen(tab string) string {
+	return "!!document.querySelector(" + strconv.Quote(fmt.Sprintf(openPanel, tab)) + ")"
+}
+
 // CaptureStates walks every workbench tab and the model picker at each
 // viewport under each colour scheme (a light state's name carries the
 // "-light" suffix), audits each state's layout, and, with dir set, writes
@@ -219,16 +258,14 @@ func CaptureStates(ctx context.Context, browser *Browser, dir string) (int, []St
 		if scheme != ColourSchemes[0] {
 			suffix = "-" + scheme
 		}
-		for _, viewport := range ScreenViewports {
+		for _, viewport := range WalkViewports {
 			for _, tab := range tabs {
 				if err := browser.Evaluate(ctx, `location.hash = `+strconv.Quote(tab), nil); err != nil {
 					return states, findings, err
 				}
-				if err := browser.Eventually(ctx, `!!document.querySelector("#panel-`+tab+`.active")`); err != nil {
+				// A tab is captured once it is built: its mount ended and nothing asked of the server.
+				if err := browser.Eventually(ctx, TabBuilt(tab)); err != nil {
 					return states, findings, fmt.Errorf("%s %s: %w", viewport.Name, tab, err)
-				}
-				if err := browser.Eventually(ctx, `window.overgo.api.inFlight() === 0`); err != nil {
-					return states, findings, fmt.Errorf("%s %s settle: %w", viewport.Name, tab, err)
 				}
 				mounted, err := mountErrors(ctx, browser, tab, &pageErrors)
 				if err != nil {
@@ -296,7 +333,7 @@ func CaptureSummary(states int, findings []StateFinding) string {
 			layout++
 		}
 	}
-	return fmt.Sprintf("tab mount errors: %d; unlabelled controls: %d; captured %d states at %d viewports under %d colour schemes with %d layout findings", len(failedTabs), unlabelled, states, len(ScreenViewports), len(ColourSchemes), layout)
+	return fmt.Sprintf("tab mount errors: %d; unlabelled controls: %d; captured %d states at %d viewports under %d colour schemes with %d layout findings", len(failedTabs), unlabelled, states, len(WalkViewports), len(ColourSchemes), layout)
 }
 
 // layoutAuditScript is the audit with its fault kinds named from the
@@ -311,7 +348,9 @@ func layoutAuditScript() string {
 		"KIND_OVERFLOW", layoutOverflow, "KIND_OUTSIDE", layoutOutside, "KIND_OVERLAP", layoutOverlap,
 		"KIND_CLIPPED", layoutClipped, "KIND_SMALL", layoutSmall, "KIND_CONTRAST", layoutContrast, "KIND_HEADER", layoutHeader,
 		"KIND_UNLABELLED", layoutUnlabelled, "KIND_IGNORED_LABEL", layoutIgnoredLabel,
-		"KIND_GLYPH", layoutGlyph, "KIND_FLAT_HEADING", layoutFlatHeading, "KIND_GRADIENT", layoutGradient, "KIND_FADED", layoutFaded,
+		"KIND_GLYPH", layoutGlyph, "KIND_SQUEEZED_ICON", layoutSqueezedIcon, "KIND_FLAT_HEADING", layoutFlatHeading, "KIND_GRADIENT", layoutGradient, "KIND_FADED", layoutFaded,
+		"KIND_NO_TITLE", layoutNoTitle, "KIND_HEADING_SKIP", layoutHeadingSkip, "KIND_FALSE_HEADING", layoutFalseHeading,
+		"KIND_BARE_SECTION", layoutBareSection, "KIND_WIDE_CONTROL", layoutWideControl, "KIND_UNEVEN_ROWS", layoutUnevenRows,
 	).Replace(layoutAuditTemplate)
 }
 
@@ -320,6 +359,8 @@ const layoutAuditTemplate = `(() => {
   const modal = document.querySelector("dialog:modal");
   const limit = 40;
   const minimumControl = 24;
+  // The least a control's drawn icon is across, either way: half the control's own floor.
+  const minimumIcon = 12;
   const readable = 4.5, readableLarge = 3;
   // The bound is per kind, so one kind's many findings never hide another's.
   const counts = {};
@@ -388,6 +429,10 @@ const layoutAuditTemplate = `(() => {
     const target = (node.closest("label") || node).getBoundingClientRect();
     if (!node.disabled && (target.width < minimumControl || target.height < minimumControl)) note("KIND_SMALL", node, Math.round(target.width) + "x" + Math.round(target.height) + "px");
     if (!named(node)) note("KIND_UNLABELLED", node, (node.getAttribute("placeholder") ? "placeholder \"" + node.getAttribute("placeholder") + "\" only" : "no name"));
+    for (const icon of node.querySelectorAll("svg")) {
+      const drawn = icon.getBoundingClientRect();
+      if (visible(icon) && (drawn.width < minimumIcon || drawn.height < minimumIcon)) note("KIND_SQUEEZED_ICON", node, "its icon is drawn " + Math.round(drawn.width) + "x" + Math.round(drawn.height) + "px");
+    }
   }
   for (const node of document.querySelectorAll(".card, .pill")) {
     const rect = node.getBoundingClientRect();
@@ -403,7 +448,10 @@ const layoutAuditTemplate = `(() => {
   for (const node of document.querySelectorAll("*")) {
     if (!visible(node) || ["INPUT", "TEXTAREA", "SELECT"].includes(node.tagName)) continue;
     const style = getComputedStyle(node);
-    if (style.whiteSpace === "nowrap" && ["hidden", "clip"].includes(style.overflowX) && style.textOverflow !== "ellipsis" && node.scrollWidth > node.clientWidth + 1) {
+    // An ellipsis is drawn for a block's own line of text. A flex or a grid box draws none, whatever it is told: its
+    // text is cut bare, as the operations line's count was on a phone, "eeds atten" for "1 needs attention".
+    const ellipsis = style.textOverflow === "ellipsis" && !/flex|grid/.test(style.display);
+    if (style.whiteSpace === "nowrap" && ["hidden", "clip"].includes(style.overflowX) && !ellipsis && node.scrollWidth > node.clientWidth + 1) {
       note("KIND_CLIPPED", node, node.scrollWidth + "px of text in " + node.clientWidth + "px");
     }
   }
@@ -463,6 +511,67 @@ const layoutAuditTemplate = `(() => {
     let opacity = 1;
     for (let current = node; current; current = current.parentElement) opacity *= Number(getComputedStyle(current).opacity);
     if (opacity < readableOpacity) note("KIND_FADED", node, "text at " + opacity.toFixed(2) + " opacity");
+  }
+  // The outline of the open tab: one title, a level above its sections; no heading more than a level below the one
+  // before it; and nothing drawn as a heading that is none. A dialog standing over the page is read by its own.
+  const main = document.querySelector("main");
+  if (main && document.querySelector("#panels .panel.active") && !modal) {
+    const panel = document.querySelector("#panels .panel.active");
+    const read = (node) => node.textContent.trim() && !node.closest("dialog") && (!node.closest(".panel") || panel.contains(node)) &&
+      (node.classList.contains("sr-only") || node.checkVisibility({ checkVisibilityCSS: true }));
+    const titles = [...main.querySelectorAll("h2")].filter(read);
+    if (titles.length !== 1) note("KIND_NO_TITLE", main, titles.length + " titles: " + titles.map((node) => node.textContent.trim()).join(" | "));
+    let level = 2;
+    for (const node of main.querySelectorAll("h2, h3, h4, h5, h6")) {
+      if (!read(node)) continue;
+      const own = Number(node.tagName.slice(1));
+      if (own > level + 1) note("KIND_HEADING_SKIP", node, "h" + own + " after h" + level);
+      level = own;
+    }
+    // A section stands on a surface: some box between its heading and the page paints a fill that is not the page's.
+    const fillOf = (node) => getComputedStyle(node).backgroundColor;
+    const clear = "rgba(0, 0, 0, 0)";
+    let page = clear;
+    for (let current = main; current && page === clear; current = current.parentElement) page = fillOf(current);
+    for (const node of panel.querySelectorAll("h3.section-title, h3.sub-title")) {
+      if (!read(node)) continue;
+      let surfaced = false;
+      for (let current = node.parentElement; current && current !== main && !surfaced; current = current.parentElement) {
+        surfaced = fillOf(current) !== clear && fillOf(current) !== page;
+      }
+      if (!surfaced) note("KIND_BARE_SECTION", node, JSON.stringify(node.textContent.trim().slice(0, 40)) + " stands on the page's own background");
+    }
+    // Widths: a field's text control and a figure's row keep within the measure, read from the stylesheet's own token
+    // in the open tab's font. A table and a picture may use the whole width.
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:absolute; visibility:hidden; width:var(--measure); height:0;";
+    panel.append(probe);
+    // The measure counts characters, so it is read in each control's own font: a field set in the monospace reads
+    // as many characters as one set in the sans, in more pixels.
+    const measured = (node) => { probe.style.font = getComputedStyle(node).font; return probe.getBoundingClientRect().width; };
+    for (const node of panel.querySelectorAll("input.text, select.text, textarea.text, .control input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), .control select, .control textarea, .stat")) {
+      // The message box takes the conversation's own width, which the front view sets.
+      if (!visible(node) || node.closest(".composer")) continue;
+      const wide = node.getBoundingClientRect().width, measure = measured(node);
+      if (measure > 0 && wide > measure + 1) note("KIND_WIDE_CONTROL", node, Math.round(wide) + "px in a measure of " + Math.round(measure) + "px");
+    }
+    probe.remove();
+    // Rhythm: the fields that stand under one another in one form are evenly spaced and never touch.
+    for (const form of panel.querySelectorAll(".control-grid, .schema-form, .workflow-form")) {
+      const columns = new Map();
+      for (const row of form.querySelectorAll(":scope > .control, :scope > label.control")) {
+        if (!visible(row)) continue;
+        const box = row.getBoundingClientRect(), key = Math.round(box.left);
+        columns.set(key, [...(columns.get(key) || []), box]);
+      }
+      for (const boxes of columns.values()) {
+        const gaps = boxes.slice(1).map((box, index) => Math.round(box.top - boxes[index].bottom));
+        if (gaps.some((gap) => gap <= 0) || new Set(gaps).size > 1) note("KIND_UNEVEN_ROWS", form, "rows " + gaps.join(", ") + "px apart");
+      }
+    }
+    for (const node of main.querySelectorAll(".section-title, .sub-title, .tab-title")) {
+      if (!/^H[1-6]$/.test(node.tagName)) note("KIND_FALSE_HEADING", node, node.tagName.toLowerCase() + " drawn as a heading");
+    }
   }
   return JSON.stringify(findings);
 })()`

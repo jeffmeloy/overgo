@@ -5,9 +5,11 @@ package webuilane
 // once the page is idle, in every run, where it had waited for ever (idle-wait: four hangs on 2026-11-24). No clock
 // says the page is idle: its own work does.
 //
-// The page is busy while it awaits a fetch to its body's end (a streamed answer included), a one-shot timer, a file
-// read, a blob's bytes, a recording until it stops, an audio context's resumption, a picture or a clip loading, or a
-// run it follows (overgo.awaiting). The activity stream, open for the page's life, is no work. The work an interval
+// The page is busy while it awaits a fetch to its body's end (a streamed answer included) and to the answer of each
+// read of the whole body it asked for, a one-shot timer, a file
+// read, a blob's bytes, a recording until it stops, an audio context's resumption, a picture or a clip loading, a
+// frame it asked for until the frame runs, a sound it plays until the sound ends, a worklet it made until the worklet
+// is disconnected, or a run it follows (overgo.awaiting). The activity stream, open for the page's life, is no work. The work an interval
 // starts, synchronously in its handler, is polling: it does not make the page busy, but a wait does not end while it
 // is in flight, and it ends only once every interval has fired since the page last was busy, so a poll's answer is
 // read before the page is called idle. The wait keeps the native timers (__laneIdle.native) for its own loop.
@@ -18,9 +20,9 @@ const idleScript = `(() => {
     setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
     setInterval: window.setInterval.bind(window), clearInterval: window.clearInterval.bind(window), fetch: window.fetch.bind(window),
   };
-  // begin counts one piece of work until the function it returns runs: polling work apart from the rest.
-  idle.begin = () => {
-    const polled = idle.polling > 0;
+  // begin counts one piece of work until the function it returns runs: polling work apart from the rest. Work that
+  // carries on an earlier piece is counted as that piece was (polled).
+  idle.begin = (polled = idle.polling > 0) => {
     if (polled) idle.polls++; else idle.work++;
     let ended = false;
     return () => { if (ended) return; ended = true; if (polled) idle.polls--; else idle.work--; };
@@ -46,19 +48,39 @@ const idleScript = `(() => {
   window.fetch = function (input, init) {
     const path = typeof input === "string" ? input : (input && input.url) || "";
     if (path.includes("/runtime/activity/stream")) return native.fetch(input, init);
-    const end = idle.begin();
+    // The request counts while its body is read to the end and while a read of the whole body is awaited: hold counts
+    // it again, as it was first counted, when such a read starts after the rest has ended.
+    const polled = idle.polling > 0;
+    let end = idle.begin(polled), open = 1;
+    const hold = () => { if (open++ === 0) end = idle.begin(polled); };
+    const release = () => { if (--open === 0) end(); };
     return native.fetch(input, init).then((response) => {
       // A status that carries no body (204, 304) is passed on as it came, its work done.
-      if (!response.body || [101, 103, 204, 205, 304].includes(response.status)) { end(); return response; }
+      if (!response.body || [101, 103, 204, 205, 304].includes(response.status)) { release(); return response; }
       // A copy of the body is read to its end, so a streamed answer counts until it ends.
       const [kept, counted] = response.body.tee();
       const reader = counted.getReader();
-      const drain = () => reader.read().then(({ done }) => (done ? end() : drain()), end);
+      const drain = () => reader.read().then(({ done }) => (done ? release() : drain()), release);
       drain();
       const answer = new Response(kept, { status: response.status, statusText: response.statusText, headers: response.headers });
       Object.defineProperty(answer, "url", { value: response.url });
+      // A read of the whole body answers in a task after the body's end, and a wait that read the page between the two
+      // called it idle before the page had the answer (2026-11-28, the Monitor's second read). The request counts until
+      // each such read has answered; release is the first to hear the answer, so what the page does with it, in the
+      // same turn, is counted before a wait reads the page again.
+      for (const name of ["arrayBuffer", "blob", "bytes", "formData", "json", "text"]) {
+        const read = answer[name];
+        if (typeof read !== "function") continue;
+        answer[name] = function (...args) {
+          hold();
+          let result;
+          try { result = read.apply(answer, args); } catch (err) { release(); throw err; }
+          Promise.resolve(result).then(release, release);
+          return result;
+        };
+      }
       return answer;
-    }, (err) => { end(); throw err; });
+    }, (err) => { release(); throw err; });
   };
   // counted wraps a method whose work ends when its promise settles.
   const counted = (owner, name) => {
@@ -96,6 +118,57 @@ const idleScript = `(() => {
       return start.apply(this, args);
     };
   }
+  // A frame the page asks for counts until it runs or is cancelled: a layout settles a frame after a fold opens, and a
+  // wait that read the page before that frame read the layout before it. A frame asked for from inside a frame is a
+  // loop's next turn, as a meter drawn each frame asks, and is polling as an interval's work is.
+  const frames = new Map();
+  let inFrame = 0;
+  native.requestAnimationFrame = window.requestAnimationFrame.bind(window);
+  native.cancelAnimationFrame = window.cancelAnimationFrame.bind(window);
+  window.requestAnimationFrame = function (callback) {
+    if (inFrame > 0 || idle.polling > 0) return native.requestAnimationFrame(callback);
+    const end = idle.begin();
+    const id = native.requestAnimationFrame((time) => {
+      frames.delete(id); end(); inFrame++;
+      try { callback(time); } finally { inFrame--; }
+    });
+    frames.set(id, end);
+    return id;
+  };
+  window.cancelAnimationFrame = function (id) {
+    const end = frames.get(id);
+    if (end) { frames.delete(id); end(); }
+    native.cancelAnimationFrame(id);
+  };
+  // closed ends work when the audio context it runs in closes, which stops whatever plays or records in it.
+  const closed = (context, end) => context.addEventListener("statechange", () => { if (context.state === "closed") end(); });
+  // A sound the page plays counts from its start until it ends: a reply read aloud is heard to its end. A looped sound
+  // has no end and is not counted.
+  if (window.AudioBufferSourceNode) {
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (!this.loop) {
+        const end = idle.begin();
+        this.addEventListener("ended", end, { once: true });
+        closed(this.context, end);
+      }
+      return start.apply(this, args);
+    };
+  }
+  // A worklet the page makes counts until it is disconnected from everything or its context closes: the capture
+  // dialog records sound through one, from the start of a recording to its stop.
+  if (window.AudioWorkletNode) {
+    const Worklet = window.AudioWorkletNode;
+    window.AudioWorkletNode = class extends Worklet {
+      constructor(...args) {
+        super(...args);
+        const end = idle.begin();
+        closed(this.context, end);
+        const disconnect = this.disconnect.bind(this);
+        this.disconnect = (...targets) => { if (targets.length === 0) end(); return disconnect(...targets); };
+      }
+    };
+  }
   // A script or a stylesheet the page adds (boot.js loads its libraries so) loads until its load or error event, which
   // a listener on the document sees first, in its capture.
   const loaded = new WeakSet();
@@ -104,27 +177,44 @@ const idleScript = `(() => {
   }
   const loading = (element) => !loaded.has(element) && (element.tagName === "SCRIPT" ? !!element.src : element.rel === "stylesheet" && !element.sheet);
   // busy says the page awaits work of its own: a request, a timer, a file or blob read, a recording, a run it follows,
-  // or a script, stylesheet, picture or clip still loading.
+  // or a script, stylesheet, picture or clip still loading. A clip fed by a live stream, a camera's preview, has no
+  // address to load and is loading until its first frame is in: the capture dialog waits for that frame to show its
+  // preview, and a wait for the preview was called idle before the frame came, one run of every browser test in
+  // eight, once no interval gave the wait time (2026-11-27).
   idle.busy = () => document.readyState !== "complete" || idle.work > 0 || idle.timeouts.size > 0 ||
     ((window.overgo && window.overgo.awaiting) || 0) > 0 ||
     [...document.querySelectorAll("script[src], link[rel=stylesheet]")].some(loading) ||
     [...document.images].some((picture) => picture.src && !picture.complete) ||
-    [...document.querySelectorAll("video, audio")].some((media) => media.currentSrc && media.readyState < 1 && !media.error);
+    [...document.querySelectorAll("video, audio")].some((media) => !media.error &&
+      (media.srcObject ? media.readyState < 2 && media.srcObject.active : !!media.currentSrc && media.readyState < 1));
   idle.fired = () => new Map([...idle.intervals].map(([id, entry]) => [id, entry.fired]));
+  // laneShown is the browser's own answer to whether a person sees an element (checkVisibility): an element in a closed
+  // fold keeps a rectangle, so a count of rectangles calls it shown. laneTabBuilt says a tab's panel is the active one,
+  // its mount has ended, the panel saying it is busy until then, and nothing is asked of the server: a mount asks the
+  // server several times, with nothing in flight between two asks. A browser test reads what shows and waits for a
+  // tab through these two (TestABrowserTestAsksTheBrowserWhatShows).
+  window.laneShown = (node) => !!node && node.checkVisibility({ checkVisibilityCSS: true });
+  window.laneTabBuilt = (tab) => !!document.querySelector("#panel-" + tab + ".active:not([aria-busy])") &&
+    !!window.overgo && window.overgo.api.inFlight() === 0;
 })()`
 
 // idleWait is the part of a wait (predicateWait) that ends it once the page is idle: it keeps the moment the page was
 // last busy (the intervals' counts then), and the page is idle once it has not been busy since, no polling work is in
-// flight and every interval has fired since that moment. A page without the instrumentation (idleScript) is never
-// idle.
+// flight, every interval has fired since that moment, and the wait has read the page quiet at three turns running.
+// The wait reads the page in a frame's callbacks, and what a frame's rendering delivers, a size or a crossing the
+// page observes (ResizeObserver, IntersectionObserver), comes after them: three quiet turns hold two whole renders
+// between them, the second for what the first one's observers changed. Read at two, the conversation's log was
+// called idle before the observer that keeps it at its newest line had run, once no interval gave the wait time.
+// A page without the instrumentation (idleScript) is never idle.
 const idleWait = `
 	const lane = window.__laneIdle;
-	let quietFrom = null;
+	let quietFrom = null, quietTurns = 0;
 	const idle = () => {
 		if (!lane) return false;
 		if (lane.busy()) { quietFrom = null; return false; }
 		const fired = lane.fired();
-		if (!quietFrom) { quietFrom = fired; return false; }
+		if (!quietFrom) { quietFrom = fired; quietTurns = 0; return false; }
+		if (++quietTurns < 3) return false;
 		if (lane.polls > 0) return false;
 		for (const [id, count] of fired) if (!quietFrom.has(id) || count <= quietFrom.get(id)) return false;
 		return true;

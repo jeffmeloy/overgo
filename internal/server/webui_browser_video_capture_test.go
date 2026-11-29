@@ -38,7 +38,7 @@ func TestWebUIBrowserVideoCapture(t *testing.T) {
 			for _, finding := range findings {
 				t.Errorf("camera %s: %+v", state, finding)
 			}
-			check(`(() => {const dialog=captureDialog(), bounds=dialog.getBoundingClientRect();return dialog.open && bounds.left>=0 && bounds.right<=innerWidth && bounds.top>=0 && bounds.bottom<=innerHeight && dialog.scrollWidth<=dialog.clientWidth && [...dialog.querySelectorAll('button,select')].filter(node=>!node.disabled && node.getClientRects().length && getComputedStyle(node).visibility!=='hidden').every(node=>{const r=node.getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth;});})()`)
+			check(`(() => {const dialog=captureDialog(), bounds=dialog.getBoundingClientRect();return dialog.open && bounds.left>=0 && bounds.right<=innerWidth && bounds.top>=0 && bounds.bottom<=innerHeight && dialog.scrollWidth<=dialog.clientWidth && [...dialog.querySelectorAll('button,select')].filter(node=>!node.disabled && laneShown(node) && getComputedStyle(node).visibility!=='hidden').every(node=>{const r=node.getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth;});})()`)
 		}
 	}
 	settle(`!!document.querySelector('.composer textarea')`)

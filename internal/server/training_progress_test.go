@@ -18,7 +18,7 @@ func TestTrainingStepsReachTheEventHub(t *testing.T) {
 	fixture := newDPOTrainingFixture(t)
 	handler := testcheck.Must(New(Config{Repository: fixture.store, Workflows: fixture.workspace}, &fakeGenerator{}))(t)
 	defer handler.Close()
-	events, unsubscribe, err := handler.events.subscribe(1024)
+	events, _, unsubscribe, err := handler.events.subscribe(1024)
 	testcheck.NoError(t, err)
 	defer unsubscribe()
 	const steps = 3

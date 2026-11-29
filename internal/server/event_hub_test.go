@@ -31,7 +31,7 @@ func TestEventHubFansOutOnce(t *testing.T) {
 	const streams = 3
 	queues := make([]<-chan hubEvent, streams)
 	for index := range queues {
-		events, unsubscribe, err := hub.subscribe(64)
+		events, _, unsubscribe, err := hub.subscribe(64)
 		testcheck.NoError(t, err)
 		defer unsubscribe()
 		queues[index] = events
@@ -83,26 +83,36 @@ func TestEventHubFansOutOnce(t *testing.T) {
 				t.Fatalf("stream %d: unexpected %q", index, event.name)
 			}
 		}
-		for event := next(index, events); event.name != "runtime.sessions"; event = next(index, events) {
-			if event.name != hubRecordsChanged {
+		// After the last transition each stream is told that records changed and is sent a sessions snapshot, in
+		// whichever order the hub's two publishers leave them: the pump sent its snapshot between a transition and the
+		// notice of its records about one run in a hundred, and this test, which stopped at the first snapshot, then
+		// said the stream was never told (43 of 4000 runs at 21fbd5e1e, 2026-11-25).
+		for snapshots := 0; snapshots == 0 || records == 0; {
+			switch event := next(index, events); event.name {
+			case "runtime.sessions":
+				snapshots++
+			case hubRecordsChanged:
+				records++
+			default:
 				t.Fatalf("stream %d: %q after the last transition", index, event.name)
 			}
-			records++
-		}
-		if records == 0 {
-			t.Fatalf("stream %d: never told that a settled run wrote records", index)
 		}
 	}
 	if computed := sessions.Load(); computed < 1 || computed > int64(final) {
 		t.Errorf("%d transitions to %d streams computed %d sessions snapshots", final, streams, computed)
 	}
 
-	// A stream that stops reading holds one resync, not a stale backlog.
-	slow, unsubscribe, err := hub.subscribe(64)
+	// A stream that stops reading holds one resync, not a stale backlog. It is read on a hub of its own that nothing
+	// else publishes to: on the hub above, a sessions snapshot the pump still owed the run took a place in the queue
+	// about one run in two thousand, the queue overflowed one publication early, and the last publication stood
+	// behind the resync, which this test called a backlog (2 of 4000 runs at 21fbd5e1e, 2026-11-25).
+	still := newEventHub()
+	defer still.close()
+	slow, _, unsubscribe, err := still.subscribe(64)
 	testcheck.NoError(t, err)
 	defer unsubscribe()
 	for range cap(slow) + 1 {
-		hub.publish("hub.downloads", []downloadJob{})
+		still.publish("hub.downloads", []downloadJob{})
 	}
 	if event := <-slow; len(slow) != 0 || event.name != hubResync {
 		t.Fatalf("an overflowed stream holds %q and %d more", event.name, len(slow))

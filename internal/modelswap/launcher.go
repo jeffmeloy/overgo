@@ -42,6 +42,11 @@ type ServerLauncher struct {
 	// worker's every thinking request was refused at that bound
 	// (loop-proof/reply-bound).
 	MaxTokens int
+	// Shared lets a child share the card with other runs, on a machine that marks its card as shared
+	// (processcontrol.ShareSetting): a server a person uses, which nothing times, so its models stay loaded while a
+	// commit's tests run beside it. A launcher that leaves it unset starts children that take the whole card, as a
+	// run that is timed must.
+	Shared bool
 }
 
 // Workspaces names the server workspaces a launch enables beyond serving.
@@ -99,13 +104,17 @@ func (l ServerLauncher) launch(ctx context.Context, servable Servable) (*serverP
 	// before serving says why in the swap error, not only on the console.
 	output := clioptions.NewTailWriter(childOutputTailBytes)
 	announced := processcontrol.WatchLine(io.MultiWriter(os.Stderr, output), processcontrol.ListeningAnnouncement+address)
-	supervised, err := processcontrol.Start(ctx, processcontrol.Command{
+	command := processcontrol.Command{
 		Path:   l.Binary,
 		Args:   append(arguments, servable.Location),
 		Dir:    l.Dir,
 		Stdout: announced,
 		Stderr: announced,
-	})
+	}
+	if l.Shared {
+		command.Env = append(os.Environ(), processcontrol.ShareSetting())
+	}
+	supervised, err := processcontrol.Start(ctx, command)
 	if err != nil {
 		return nil, err
 	}

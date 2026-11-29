@@ -370,5 +370,30 @@
     "radius-m": "10px",
     "radius-pill": "999px",
     "radius-s": "6px"
-  }
+  },
+  "accent": [
+    ".ab-divide",
+    ".box-canvas .box",
+    ".btn",
+    ".composer.drop",
+    ".composer:focus-within",
+    ".conversations [aria-pressed=\"true\"]",
+    ".dictate-button[aria-pressed=\"true\"]",
+    ".dot.scan",
+    ".key-remember input",
+    ".keyfield:focus",
+    ".meter-fill",
+    ".msg .body .cursor",
+    ".operation-chip.running, .operation-chip.preparing, .operation-chip.publishing",
+    ".pbar-fill",
+    ".pbar-fill.hi",
+    ".picture-chooser.dropping",
+    ".read-aloud[aria-pressed=\"true\"]",
+    ".tab.active",
+    ".workflow-progress",
+    "::selection",
+    ":focus-visible",
+    "input, textarea",
+    "input.text:focus, select.text:focus, textarea.text:focus"
+  ]
 }

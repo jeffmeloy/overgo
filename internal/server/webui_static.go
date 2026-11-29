@@ -1,13 +1,18 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
+	"compress/gzip"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"io/fs"
 	"net/http"
 	"os"
 	"path"
 	"strings"
+	"sync"
 )
 
 //go:embed webui
@@ -52,6 +57,60 @@ var webuiContentTypes = map[string]string{
 	".map":  "application/json; charset=utf-8",
 }
 
+// webuiAsset is one embedded file as it is served: its bytes, their gzip where that is shorter, and the validator a
+// browser revalidates its copy by, which is the SHA-256 of the bytes. Nothing expires on a clock: a new binary's file
+// has other bytes and so another validator, and an unchanged one's is answered 304 (page-speed/cache).
+type webuiAsset struct {
+	data, zipped []byte
+	validator    string
+}
+
+// webuiAssets are the embedded client's files as served, by their path under the client's folder, read once: the
+// embed is fixed for the binary.
+var webuiAssets = sync.OnceValue(func() map[string]webuiAsset {
+	assets := map[string]webuiAsset{}
+	err := fs.WalkDir(webuiFS, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(webuiFS, name)
+		if err != nil {
+			return err
+		}
+		digest := sha256.Sum256(data)
+		asset := webuiAsset{data: data, validator: `W/"` + hex.EncodeToString(digest[:]) + `"`}
+		var zipped bytes.Buffer
+		writer := gzip.NewWriter(&zipped)
+		if _, err := writer.Write(data); err != nil {
+			return err
+		}
+		if err := writer.Close(); err != nil {
+			return err
+		}
+		if zipped.Len() < len(data) {
+			asset.zipped = zipped.Bytes()
+		}
+		assets[name] = asset
+		return nil
+	})
+	if err != nil {
+		panic("server: webui embed walk: " + err.Error())
+	}
+	return assets
+})
+
+// headerNames says a comma-separated header names value, as a browser writes If-None-Match and Accept-Encoding: an
+// entity tag is compared without its weakness mark, a coding without its quality.
+func headerNames(header, value string) bool {
+	for entry := range strings.SplitSeq(header, ",") {
+		entry, _, _ = strings.Cut(strings.TrimSpace(entry), ";")
+		if entry == "*" || strings.TrimPrefix(entry, "W/") == strings.TrimPrefix(value, "W/") {
+			return true
+		}
+	}
+	return false
+}
+
 // serveWebUI serves the embedded GUI. It is reached only from the router's
 // default case, so every API route (all exact-match) takes precedence and can
 // never be shadowed. Assets are public — the shell loads without a bearer and
@@ -83,22 +142,41 @@ func serveWebUIAssets(response http.ResponseWriter, request *http.Request, dir s
 	if name == "app.html" {
 		name = "index.html"
 	}
-	assets, cache := fs.FS(webuiFS), "no-cache"
+	// The embed's file carries its validator, so a browser that holds it asks and is answered 304 with no body, and one
+	// that takes gzip is sent the shorter copy; a development directory is read from disk on every request, uncached.
+	var asset webuiAsset
+	cache, status := "no-cache", http.StatusOK
 	if dir != "" {
-		assets, cache = os.DirFS(dir), "no-store"
-	}
-	data, err := fs.ReadFile(assets, name)
-	if err != nil {
+		data, err := fs.ReadFile(os.DirFS(dir), name)
+		if err != nil {
+			writeError(response, http.StatusNotFound, "not_found", "route not found")
+			return
+		}
+		asset, cache = webuiAsset{data: data}, "no-store"
+	} else if embedded, found := webuiAssets()[name]; found {
+		asset = embedded
+	} else {
 		writeError(response, http.StatusNotFound, "not_found", "route not found")
 		return
+	}
+	data := asset.data
+	if asset.validator != "" {
+		response.Header().Set("ETag", asset.validator)
+		response.Header().Set("Vary", "Accept-Encoding")
+		if headerNames(request.Header.Get("If-None-Match"), asset.validator) {
+			status, data = http.StatusNotModified, nil
+		} else if asset.zipped != nil && headerNames(request.Header.Get("Accept-Encoding"), "gzip") {
+			response.Header().Set("Content-Encoding", "gzip")
+			data = asset.zipped
+		}
 	}
 	if contentType, ok := webuiContentTypes[strings.ToLower(path.Ext(name))]; ok {
 		response.Header().Set("Content-Type", contentType)
 	}
 	response.Header().Set("Cache-Control", cache)
 	// The client is fully self-contained (no external hosts) and carries no inline
-	// scripts — the shell lists one script, boot.js, which loads the libraries
-	// and the manifest's modules from the same origin, and DOM handlers are
+	// scripts — the page lists the shell's own scripts, of which boot.js loads the
+	// libraries and the manifest's modules from the same origin, and DOM handlers are
 	// attached via addEventListener — so a strict CSP holds: script from same
 	// origin only, no plugins, no framing. Inline STYLE attributes are used
 	// throughout (el() and SVG), so style keeps 'unsafe-inline' (style injection
@@ -107,7 +185,7 @@ func serveWebUIAssets(response http.ResponseWriter, request *http.Request, dir s
 	response.Header().Set("Content-Security-Policy", webuiContentSecurityPolicy)
 	response.Header().Set("X-Content-Type-Options", "nosniff")
 	response.Header().Set("Referrer-Policy", "no-referrer")
-	response.WriteHeader(http.StatusOK)
+	response.WriteHeader(status)
 	if request.Method == http.MethodHead {
 		return
 	}

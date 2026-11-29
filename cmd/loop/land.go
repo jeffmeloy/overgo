@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
@@ -101,6 +102,8 @@ type execRowWorld struct {
 	read       bool
 	// reported is the commit the gate said the row landed as.
 	reported string
+	// preflight has the gate run its cheap stages over the same tree and commit nothing (preflightCommand).
+	preflight bool
 }
 
 // landedAs opens the commit in the gate's line that says a row landed.
@@ -219,6 +222,9 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, error) {
 		if messageFile != "" {
 			arguments = append(arguments, "-message-file", messageFile)
 		}
+		if w.preflight {
+			arguments = append(arguments, "-preflight")
+		}
 		// The gate's progress is said as it comes, a wait for the card's turn among it, whom it waits for and since
 		// when: a landing's output had said nothing for the 6.8 hours its lanes waited (card-handover/lane-turn).
 		refusal, _ = w.tool(io.MultiWriter(os.Stderr, &said), os.Stderr, arguments...)
@@ -273,6 +279,9 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 	if strings.Count(reference, "/") != strings.Count(reference, ",")+1 {
 		return fmt.Errorf("usage: loop -land <item>/<step>[,<item>/<step>...] [-message-file <file, or - for standard input>]")
 	}
+	if err := commitReady(loopWorktree); err != nil {
+		return err
+	}
 	var message []byte
 	if messageFile == standardInput {
 		var err error
@@ -283,7 +292,11 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 	outcome, err := landRow(&execRowWorld{message: message}, reference, messageFile)
 	if err == nil && outcome.Outcome == outcomeReady {
 		// The commit landed whatever the lanes do: a runner that does not start is said, and fails the command.
-		outcome.Lanes, err = lanesOnClose(loopWorktree, reference, outcome.Commit, startLanesRunner)
+		start := startLanesRunner
+		if deferred, deferErr := cardDeferred(); deferErr == nil && deferred {
+			start = nil
+		}
+		outcome.Lanes, err = lanesOnClose(loopWorktree, reference, outcome.Commit, start)
 		if err != nil {
 			outcome.Lanes = "the cycle's lanes did not start: " + err.Error()
 		}
@@ -304,11 +317,66 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 	return err
 }
 
+// commitReady refuses, before the checker is built, a commit from a checkout whose data is not there
+// (clone-process/data-first): the store its tests read opens under the data folder its tools will run with, the
+// session's, else the configuration's, else the checkout's own (openingDataRoot, as -init asks it). The clone's first
+// commit attempt ran about twenty minutes, seven of them waiting for the machine's test turn, before its test stage
+// said the store did not open (2026-11-25). A repository that holds no store package, a fixture, reads no store and
+// is not asked.
+func commitReady(root string) error {
+	if !readsStore(root) {
+		return nil
+	}
+	configured, err := configuredEnvironment()
+	if err != nil {
+		return err
+	}
+	if _, err := openingDataRoot(root, configured[dataroot.Env]); err != nil {
+		return fmt.Errorf("loop: this checkout's commits cannot pass, their tests reading a store: %w; go run ./cmd/loop -init checks it and keeps the folder", err)
+	}
+	return nil
+}
+
+// preflightCommand runs a commit's cheap checks for reference as the commit itself would begin, and commits nothing
+// (clone-process/preflight-as-commit): the gate built from the trunk's commit, as a commit's checker is, run under the
+// environment a commit's tools run in (landingEnvironment). The gate's own -preflight, started from a session, runs
+// the session's build under the session's environment: the clone's second commit attempt failed in its seventh stage
+// on a test the gate's preflight had passed minutes before, the card setting standing at 1 for the commit and unset
+// for the session (2026-11-25).
+func preflightCommand(reference string) error {
+	if strings.Count(reference, "/") != strings.Count(reference, ",")+1 {
+		return fmt.Errorf("usage: loop -preflight <item>/<step>[,<item>/<step>...]")
+	}
+	if err := commitReady(loopWorktree); err != nil {
+		return err
+	}
+	refusal, err := (&execRowWorld{preflight: true}).Gate(reference, "")
+	if err == nil && refusal != "" {
+		// A dry run's refusal is recorded as a commit attempt's is, marked as a dry run's, so the worklist counts what
+		// refused the change there (check-refusals/do).
+		classed := landing.Classify(reference, refusal)
+		classed.DryRun = true
+		_, recorded := landing.RecordRefusal(loopWorktree, classed)
+		err = errors.Join(fmt.Errorf("%s fails its preflight: %s", reference, refusal), recorded)
+	}
+	return err
+}
+
 // withheldFromLandings are the settings a landing's tools never inherit from the session that starts them: each lane
 // opts into the card (OVERGO_CUDA_TEST) and the live store (testskip.StoreAcceptanceEnv) itself, and a CUDA test's
 // measured child (cudatest) is marked by its parent alone, so a session that holds one of them would run every test of
 // the gate under it.
 var withheldFromLandings = []string{"OVERGO_CUDA_TEST", testskip.StoreAcceptanceEnv, "OVERGO_CUDA_MEASUREMENT_TEST"}
+
+// cardDeferred says the checkout puts the card off: the setting stands in the session's environment or in the loop's
+// configuration (landing.DeferCardEnvironment), where a landing's tools read it too (landingEnvironment).
+func cardDeferred() (bool, error) {
+	if landing.CardDeferred() {
+		return true, nil
+	}
+	configured, err := configuredEnvironment()
+	return configured[landing.DeferCardEnvironment] == "1", err
+}
 
 // configuredEnvironment is what the loop's configuration sets in its environment (config.Environment, the role and the
 // data roots), none where the checkout keeps no configuration. One it cannot reach, read or decode is refused.

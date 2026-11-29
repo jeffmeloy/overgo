@@ -37,6 +37,7 @@ func (f freedLog) Write(p []byte) (int, error) {
 func TestALandingWaitingOnARunLeavesTheCheckoutFree(t *testing.T) {
 	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
 	turn, gated := laneTurn, lanes
+	cardHeld(t)
 	laneTurn = func() (string, error) { return "overgo-test-checkout-free-turn", nil }
 	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: func(string) []string { return []string{"test", "-count=1", "./internal/p"} }}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
@@ -97,6 +98,7 @@ func TestALandingWaitingOnARunLeavesTheCheckoutFree(t *testing.T) {
 func TestALandingThatFindsTheCardFreeGivesUpItsCommitTurn(t *testing.T) {
 	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
 	turn, gated := laneTurn, lanes
+	cardHeld(t)
 	laneTurn = func() (string, error) { return "overgo-test-free-card-turn", nil }
 	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: func(string) []string { return []string{"test", "-count=1", "./internal/p"} }}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
@@ -123,6 +125,7 @@ func TestALandingThatFindsTheCardFreeGivesUpItsCommitTurn(t *testing.T) {
 func landBesideACommit(t *testing.T) (fixture *sliceFixture, moved, said string, landing error) {
 	// Serial: it names the lane turn and the lanes the tests take, not the host's own.
 	turn, gated := laneTurn, lanes
+	cardHeld(t)
 	laneTurn = func() (string, error) { return "overgo-test-commit-turn", nil }
 	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: func(string) []string { return []string{"test", "-count=1", "./internal/p"} }}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })

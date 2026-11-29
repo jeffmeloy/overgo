@@ -64,7 +64,8 @@ func run() (err error) {
 	}
 	defer repository.Close()
 	resolver := &modelswap.CatalogResolver{Store: repository, Limit: *catalogLimit}
-	launcher := modelswap.ServerLauncher{Binary: *binary, Store: *store, Workspaces: modelswap.Workspaces{Training: *training, ModelBuilder: *modelBuilder}, MaxTokens: *maxTokens}
+	// The server is a person's, and nothing times it: its children share the card where the machine marks it shared.
+	launcher := modelswap.ServerLauncher{Binary: *binary, Store: *store, Workspaces: modelswap.Workspaces{Training: *training, ModelBuilder: *modelBuilder}, MaxTokens: *maxTokens, Shared: true}
 	supervisor, err := modelswap.New(launcher, *idle)
 	if err != nil {
 		return err

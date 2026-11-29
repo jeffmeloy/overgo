@@ -34,7 +34,7 @@
     const { el } = overgo;
     const body = el("div");
     aside.hidden = false;
-    const close = el("button", { class: "btn alt", text: "Close", "aria-label": "close the inspector", onclick: closeInspector });
+    const close = overgo.action("secondary", { text: "Close", "aria-label": "close the inspector", onclick: closeInspector });
     aside.replaceChildren(el("div", { class: "row" }, el("strong", { text: "Inspect turn" }), el("span", { class: "grow" }), close), body);
     close.focus();
     let record;
@@ -54,7 +54,7 @@
     const inspectors = [["lens", "Logits", seed], ["states", "States", seed], ["attention", "Attention", seed], ["model", "Model"], ["vocab", "Vocabulary"], ["tensors", "Tensors"]];
     const support = el("div", { class: "turn-support" });
     body.append(el("div", { class: "statgrid" }, ...cards), ...[overgo.turnTrend(record.recent)].filter(Boolean), el("div", { class: "row artifact-links" }, ...links), support,
-      el("div", { class: "row" }, ...inspectors.map(([id, label, given]) => el("button", { class: "btn alt", text: label, onclick: () => overgo.embed(id, host, given) }))), host);
+      el("div", { class: "row" }, ...inspectors.map(([id, label, given]) => overgo.action("secondary", { text: label, onclick: () => overgo.embed(id, host, given) }))), host);
     // The model that ran the turn, graded now by the catalog's evidence.
     if (!record.model) return;
     try {
@@ -89,7 +89,7 @@
       });
       const { el, fmt } = overgo;
       const capabilities = overgo.capabilities();
-      if (!capabilities) { panel.appendChild(overgo.errorBanner("the served model declares no capabilities yet")); return; }
+      if (!capabilities) { panel.appendChild(overgo.refused("The served model declares no capabilities yet.")); return; }
       // The panel says it is loading until the agent reads it waits on return.
       const loading = el("p", { class: "note", role: "status", text: "Loading the conversation…" });
       panel.appendChild(loading);
@@ -127,7 +127,7 @@
       if (agents.length) tools = (await overgo.api.get("/agents/tools")).tools || [];
       if (overgo.signal.aborted) return;
       loading.remove();
-      const agentPicker = el("select", { class: "text w-auto", "aria-label": "agent" }, ...agents.map((item) => el("option", { value: item.name, text: "agent " + item.name })));
+      const agentPicker = overgo.controlInput({ type: "pick", label: "agent", attrs: { class: "text w-auto" } }, ...agents.map((item) => el("option", { value: item.name, text: "agent " + item.name })));
       const agentHost = el("div", { class: "agent-session" });
       agentHost.hidden = true;
       // The agent session outlives a reload: its id is kept for this tab, and its thread reads back from the store.
@@ -162,12 +162,12 @@
         if (restored.truncated) composer.extras.appendChild(el("div", { class: "note", role: "status", text: "Only the first " + restored.bound + " turns and steps of this session were restored; replies continue from them." }));
       }
 
-      const system = el("textarea", { "aria-label": "System prompt", class: "text system-prompt", placeholder: "system prompt (optional)" });
+      const system = overgo.controlInput({ type: "prose", label: "System prompt", attrs: { class: "text system-prompt", placeholder: "system prompt (optional)" } });
       const facts = el("div", { class: "statgrid", role: "group", "aria-label": "Context meter" });
-      const temperature = el("input", { class: "keyfield w-80", type: "number", min: 0, step: "any", value: params.temperature, "aria-label": "temperature", "data-draft-setting": "temperature" });
-      const maxTokens = el("input", { class: "keyfield w-90", type: "number", min: 1, step: 1, value: chatTokens, max: tokenLimit, "aria-label": "max tokens", "data-draft-setting": "tokens" });
+      const temperature = overgo.controlInput({ type: "number", label: "temperature", attrs: { class: "keyfield w-80", type: "number", min: 0, step: "any", value: params.temperature, "data-draft-setting": "temperature" } });
+      const maxTokens = overgo.controlInput({ type: "number", label: "max tokens", attrs: { class: "keyfield w-90", type: "number", min: 1, step: 1, value: chatTokens, max: tokenLimit, "data-draft-setting": "tokens" } });
       // Top-p starts empty: an empty field sends none and leaves the server's default, which the placeholder shows, standing.
-      const topP = el("input", { class: "keyfield w-80", type: "number", min: 0, max: 1, step: "any", placeholder: params.top_p, "aria-label": "top-p", "data-draft-setting": "topP" });
+      const topP = overgo.controlInput({ type: "number", label: "top-p", attrs: { class: "keyfield w-80", type: "number", min: 0, max: 1, step: "any", placeholder: params.top_p, "data-draft-setting": "topP" } });
       system.dataset.draftSetting = "system";
       system.value = typeof draft.system === "string" ? draft.system : "";
       if (draft.temperature !== "" && Number.isFinite(Math.fround(Number(draft.temperature))) && Number(draft.temperature) >= 0) temperature.value = draft.temperature;
@@ -175,7 +175,7 @@
       if (draft.topP && Number(draft.topP) >= 0 && Number(draft.topP) <= 1) topP.value = draft.topP;
       // Speculation is offered only when the served model declares a draft head; its drafts verify greedily.
       // It starts as the model speculates by default, on for a model served with a draft.
-      const speculative = capabilities.speculative ? el("input", { type: "checkbox", "aria-label": "speculative decoding", "data-draft-setting": "speculative" }) : null;
+      const speculative = capabilities.speculative ? overgo.controlInput({ type: "check", label: "speculative decoding", attrs: { type: "checkbox", "data-draft-setting": "speculative" } }) : null;
       if (speculative) speculative.checked = typeof draft.speculative === "boolean" ? draft.speculative : capabilities.speculative.default === true;
       // A reasoning level is offered only when the chat template reads one, with the settings that change its prompt.
       function reasoningChoices(declared) {
@@ -185,7 +185,7 @@
         return choices.concat((declared.levels || []).map((level) => [level, level]));
       }
       const reasoningOptions = reasoningChoices(capabilities.reasoning);
-      const reasoning = reasoningOptions.length ? el("select", { class: "keyfield", "aria-label": "reasoning level", "data-draft-setting": "reasoning" }, ...reasoningOptions.map(([value, label]) => el("option", { value, text: label }))) : null;
+      const reasoning = reasoningOptions.length ? overgo.controlInput({ type: "pick", label: "reasoning level", attrs: { class: "keyfield", "data-draft-setting": "reasoning" } }, ...reasoningOptions.map(([value, label]) => el("option", { value, text: label }))) : null;
       if (reasoning && reasoningOptions.some(([value]) => value === draft.reasoning)) reasoning.value = draft.reasoning;
 
       const settings = document.getElementById("conversation-settings");
@@ -198,8 +198,8 @@
         el("details", {}, el("summary", { text: "Last response usage" }), facts)));
       const exportStatus = el('div', { class: 'note', role: 'status', hidden: true });
       settings.firstChild.append(el('details', {}, el('summary', { text: 'Copy or export conversation' }),
-        el('div', { class: 'row' }, el('button', { class: 'link-button conversation-read-action', text: 'Copy conversation', onclick: () => exportConversation(true) }),
-          el('button', { class: 'link-button conversation-read-action', text: 'Export Markdown', onclick: () => exportConversation(false) })), exportStatus));
+        el('div', { class: 'row' }, overgo.action("quiet", { class: 'conversation-read-action', text: 'Copy conversation', onclick: () => exportConversation(true) }),
+          overgo.action("quiet", { class: 'conversation-read-action', text: 'Export Markdown', onclick: () => exportConversation(false) })), exportStatus));
       async function exportConversation(copy) {
         if (overgo.signal.aborted || controller || activeTurn || actionPending) return;
         actionPending = true; updateBusy(); exportStatus.hidden = false; exportStatus.textContent = 'Preparing conversation…'; exportStatus.setAttribute('role', 'status');
@@ -236,16 +236,59 @@
       const fieldUploads = new WeakMap();
       const thread = overgo.thread(panel, { reuse: (file, artifact, source) => { const field = artifactField(file); if (field && artifact) field.input.value = artifact; else composer.addFile(file, source); },
         replay: replayRecord, lineage: showLineage, actions: messageActions, marker: capabilities.remote ? "remote" : "",
+        voiceTurnHeard: () => composer.listen(),
         stopped: (note) => { if (activeTurn) offerContinue(note, activeTurn.response, activeTurn.assistant); } });
       const branchNotice = el('div', { class: 'note', role: 'status', hidden: true });
       function actionsBlocked() { return overgo.signal.aborted || !!controller || !!activeTurn || actionPending || uncertainPrevious !== null || otherModel || overgo.modelSwitching(); }
+      // readsBlocked: an action that reads a conversation and runs no model waits only for what runs here, so it
+      // stands in a conversation another model made, where nothing can be run again.
+      function readsBlocked() { return overgo.signal.aborted || !!controller || !!activeTurn || actionPending; }
       function messageActions(message) {
         if (!['user', 'assistant'].includes(message.role)) return [];
-        const actions = [el('button', { class: 'link-button turn-action', title: 'Create a new branch using current settings', text: message.role === 'user' ? 'Edit and resend' : 'Regenerate',
+        const actions = [overgo.action("quiet", { class: 'turn-action', title: 'Create a new branch using current settings', text: message.role === 'user' ? 'Edit and resend' : 'Regenerate',
           disabled: actionsBlocked(), onclick: () => prepareBranch(message) })];
-        if (message.role === 'assistant' && message.response && capabilities.adapters.length) actions.push(el('button', { class: 'link-button turn-action', title: 'Run this turn on the base model and each loaded adapter with one prompt, sampling and seed',
+        if (message.role === 'assistant' && message.response && capabilities.adapters.length) actions.push(overgo.action("quiet", { class: 'turn-action', title: 'Run this turn on the base model and each loaded adapter with one prompt, sampling and seed',
           text: 'Compare adapter', disabled: actionsBlocked(), onclick: () => compareAdapters(message) }));
+        if (message.role === 'assistant' && message.response) actions.push(overgo.action("quiet", { class: 'turn-action', title: 'Keep this reply, as it stands or corrected, as an example in a dataset',
+          text: 'Add to dataset', 'data-reads': 'turn', disabled: readsBlocked(), onclick: () => keepExample(message) }));
         return actions;
+      }
+      // keepExample: the reply becomes one example of a conversation dataset, as it stands or as the person corrects
+      // it here; asked for again, the form closes. The person picks a dataset the server keeps examples in or names a
+      // new one. The server reads the conversation it stored up to the reply, so the page sends the response, the name
+      // and the corrected words, and no messages.
+      async function keepExample(message) {
+        const open = message.node.querySelector('[role=group][aria-label="Add to dataset"]');
+        if (open) { open.remove(); return; }
+        const form = el('div', { class: 'my-s2', role: 'group', 'aria-label': 'Add to dataset' });
+        message.node.appendChild(form);
+        // A store that holds no dataset yet lists none, and the reply is kept under a new name.
+        let held = [];
+        try { held = (await overgo.api.get('/datasets', { signal: overgo.signal })).datasets.filter(entry => entry.keeps); }
+        catch (err) { if (overgo.signal.aborted) return; }
+        const examples = (count) => count + (count === 1 ? ' example' : ' examples');
+        const dataset = overgo.controlInput({ type: 'pick', label: 'Dataset to add to', options: [...held.map(entry => [entry.name, entry.name + ' · ' + examples(entry.files)]), ['', 'A new dataset']] });
+        dataset.classList.add('w-auto');
+        const name = overgo.controlInput({ type: 'string', label: 'New dataset name', placeholder: 'dataset name' });
+        const named = () => { name.hidden = dataset.value !== ''; };
+        dataset.addEventListener('change', named);
+        named();
+        const reply = overgo.controlInput({ type: 'prose', label: 'Reply to keep', rows: 4 });
+        reply.value = message.content;
+        const result = el('div', { class: 'artifact-links', role: 'status', 'aria-label': 'kept example' });
+        const run = overgo.action('secondary', { text: 'Keep example' });
+        const cancel = overgo.action('quiet', { text: 'Cancel', hidden: true });
+        // A refusal keeps what was typed: its recovery is the same request sent again under another name or other words.
+        const keep = overgo.runner(run, cancel, { onError: (err) => result.replaceChildren(overgo.failure(err)) });
+        run.addEventListener('click', () => keep(async (signal) => {
+          const request = { name: dataset.value || name.value.trim(), response: message.response };
+          if (reply.value !== message.content) request.reply = reply.value;
+          const answer = await overgo.api.post('/datasets/keep', request, { signal });
+          result.replaceChildren(el('span', { class: 'note', text: (answer.changed ? 'Kept in ' : 'Already kept in ') + answer.name + ', which holds ' + examples(answer.files) + '. ' }),
+            overgo.artifactLink(answer.dataset, 'Stored dataset'));
+        }));
+        form.append(el('p', { class: 'note', text: 'Keep this reply as an example to train or test on. Correct it first if it is wrong.' }),
+          reply, el('div', { class: 'row' }, dataset, name, run, cancel), result);
       }
       // storedTurn: an assistant turn's stored prompt: its user input and the response it follows.
       async function storedTurn(message) {
@@ -292,7 +335,7 @@
         overgo.rememberConversation(branch.source); renderConversation(branch.original);
         branchNotice.hidden = true; saveDraft();
         thread.errorRow(failure + ' Original conversation restored.');
-        thread.node.appendChild(el('button', { class: 'link-button turn-action', text: 'Retry branch', disabled: actionsBlocked(), onclick: () => submit(branch.text, [], 'chat', branch) }));
+        thread.node.appendChild(overgo.action("quiet", { class: 'turn-action', text: 'Retry branch', disabled: actionsBlocked(), onclick: () => submit(branch.text, [], 'chat', branch) }));
       }
       // Preserve the stored media positions when regenerating. An edited prompt
       // keeps its attachments after the new text, as the inline editor states.
@@ -327,10 +370,10 @@
             users: users.map(item => ({ ...item })), input: users.map(item => branchInput(item)) };
           const run = () => { if (!validateSettings()) return; editor.remove(); return submit(branch.text, [], 'chat', branch); };
           if (message.role === 'assistant') { actionPending = false; updateBusy(); await run(); return; }
-          const field = el('textarea', { class: 'text', 'aria-label': 'Edit message', value: branch.text, required: true });
+          const field = overgo.controlInput({ type: "prose", label: 'Edit message', attrs: { class: 'text', value: branch.text, required: true } });
           const cancel = () => { editor.remove(); message.node.querySelector('.turn-action')?.focus(); };
           editor.replaceChildren(field, el('div', { class: 'note', text: 'Creates a new branch using current settings. Existing attachments follow the edited text.' }),
-            el('div', { class: 'row' }, el('button', { class: 'btn', type: 'submit', text: 'Send edited message' }), el('button', { class: 'link-button', type: 'button', text: 'Cancel edit', onclick: cancel })));
+            el('div', { class: 'row' }, overgo.action("primary", { type: 'submit', text: 'Send edited message' }), overgo.action("quiet", { type: 'button', text: 'Cancel edit', onclick: cancel })));
           editor.addEventListener('submit', event => { event.preventDefault(); if (!field.value.trim() || actionsBlocked()) return;
             branch.text = field.value.trim(); branch.users[editIndex].content = branch.text; branch.input[editIndex] = branchInput(users[editIndex], branch.text); run(); });
           editor.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); } });
@@ -352,7 +395,7 @@
           ...lineage.producers.map((run) => runLine("made by", run, run.inputs.map((input) => ({ id: input.id, name: inputName(input) })))),
           ...lineage.consumers.map((run) => runLine("used by", run, run.outputs.map((id) => ({ id, name: "" })))),
           lineage.producers.length + lineage.consumers.length ? null : el("span", { class: "note", text: "no run recorded around it" }),
-          el("div", { class: "row", role: "group", "aria-label": "Next steps" }, ...lineage.next.map((step) => el("button", { class: "chip", text: step.name + " · " + step.label, onclick: () => openStep(step, event.artifact) }))));
+          el("div", { class: "row", role: "group", "aria-label": "Next steps" }, ...lineage.next.map((step) => overgo.action("chip", { text: step.name + " · " + step.label, onclick: () => openStep(step, event.artifact) }))));
         card.querySelector(".lineage") ? card.querySelector(".lineage").replaceWith(block) : card.appendChild(block);
       }
       // openStep: the composer in the step's mode with its model picked and the artifact in the declared slot.
@@ -403,8 +446,8 @@
       function updateBusy() {
         composer.setBusy(!!controller || !!activeTurn, (activeTurn && activeTurn.stopRequested) || (activeOperation && activeOperation.stopRequested));
         composer.setSendBlocked(actionPending || uncertainPrevious !== null || overgo.modelSwitching());
-        panel.querySelectorAll('.turn-action, .media-replay, .turn-editor button[type=submit]').forEach(button => { button.disabled = actionsBlocked(); });
-        settings.querySelectorAll('.conversation-read-action').forEach(button => { button.disabled = overgo.signal.aborted || !!controller || !!activeTurn || actionPending; });
+        panel.querySelectorAll('.turn-action, .media-replay, .turn-editor button[type=submit]').forEach(button => { button.disabled = button.dataset.reads ? readsBlocked() : actionsBlocked(); });
+        settings.querySelectorAll('.conversation-read-action').forEach(button => { button.disabled = readsBlocked(); });
       }
       function forgetTurn(turn) {
         try {
@@ -422,7 +465,7 @@
         if (recoveryRow) recoveryRow.remove();
         recoveryRow = el("div", { class: "note", role: "status" },
           overgo.friendlyError(err) + " ",
-          el("button", { class: "btn alt", text: "Resume response", onclick: () => resumeTurn(turn) }));
+          overgo.action("secondary", { text: "Resume response", onclick: () => resumeTurn(turn) }));
         thread.node.appendChild(recoveryRow);
       }
       async function cancelTurn(turn) {
@@ -471,7 +514,7 @@
           audio: () => { if (!overgo.signal.aborted) status.textContent = 'Playing speech…'; },
           accepted: async id => {
             work.id = id;
-            if (!overgo.signal.aborted) row.append(' ', el('button', { class: 'link-button', text: 'View activity', onclick: () => overgo.showOperation(id) }));
+            if (!overgo.signal.aborted) row.append(' ', overgo.action("quiet", { text: 'View activity', onclick: () => overgo.showOperation(id) }));
             if (work.stopRequested) await cancelBackgroundOperation(work);
             if (overgo.signal.aborted && controller) controller.abort();
           },
@@ -540,8 +583,8 @@
         uncertaintyNotice.hidden = uncertainPrevious === null;
         if (uncertaintyNotice.hidden) { uncertaintyNotice.replaceChildren(); return; }
         uncertaintyNotice.replaceChildren('The request outcome is unknown. Check ' + (uncertainKind === 'operation' ? 'activity' : 'conversation history') + ' before sending again. ',
-          el('button', { class: 'link-button', text: uncertainKind === 'operation' ? 'Review activity' : 'Review history', onclick: () => { if (uncertainKind === 'operation') overgo.showOperation(''); else { overgo.refreshConversations(); document.getElementById('navigation-toggle').click(); } } }),
-          el('button', { class: 'link-button', text: 'Allow sending again', onclick: () => { uncertainPrevious = null; uncertainText = ''; saveDraft(); showUncertainty(); updateBusy(); composer.input.focus(); } }),
+          overgo.action("quiet", { text: uncertainKind === 'operation' ? 'Review activity' : 'Review history', onclick: () => { if (uncertainKind === 'operation') overgo.showOperation(''); else { overgo.refreshConversations(); document.getElementById('navigation-toggle').click(); } } }),
+          overgo.action("quiet", { text: 'Allow sending again', onclick: () => { uncertainPrevious = null; uncertainText = ''; saveDraft(); showUncertainty(); updateBusy(); composer.input.focus(); } }),
           el('details', {}, el('summary', { text: 'Unconfirmed message' }), el('div', { class: 'message-text', text: uncertainText })));
       }
       showUncertainty();
@@ -574,7 +617,7 @@
         conversationRoot = root;
         saveDraft();
       }
-      settings.firstChild.appendChild(el("button", { class: "btn alt", text: "Enhance current prompt", onclick: () => { document.getElementById("settings-dialog").close(); enhancePrompt(); } }));
+      settings.firstChild.appendChild(overgo.action("secondary", { text: "Enhance current prompt", onclick: () => { document.getElementById("settings-dialog").close(); enhancePrompt(); } }));
       panel.insertBefore(agentHost, composer.element);
       // Prompt enhancement: the served model rewrites the typed prompt under the server's fixed
       // instruction; the rewrite stands beside the original until accepted, and an accepted rewrite
@@ -588,9 +631,9 @@
         enhanceHost.replaceChildren(el("span", { class: "note", text: "rewriting through " + modelID }));
         try {
           const answer = await overgo.api.post("/generation/enhance", { prompt });
-          const accept = el("button", { class: "btn", text: "accept", onclick: () => {
+          const accept = overgo.action("primary", { text: "accept", onclick: () => {
             composer.input.value = answer.enhanced; enhancement.record = answer.record || ""; enhancement.enhanced = answer.enhanced; enhanceHost.replaceChildren(); composer.input.focus(); } });
-          const keep = el("button", { class: "btn alt", text: "keep original", onclick: () => { enhanceHost.replaceChildren(); composer.input.focus(); } });
+          const keep = overgo.action("secondary", { text: "keep original", onclick: () => { enhanceHost.replaceChildren(); composer.input.focus(); } });
           enhanceHost.replaceChildren(el("div", { class: "card" }, el("div", { class: "note", text: "original: " + answer.original }),
             el("div", { class: "rewrite", text: answer.enhanced }), el("div", { class: "row" }, accept, keep)));
         } catch (err) { enhanceHost.replaceChildren(overgo.failure(err)); }
@@ -650,7 +693,7 @@
         composer.modeHost.replaceChildren();
         if (!mode || mode === "chat" || mode === "agent") return;
         const taskLabel = capabilities.modes.find(item => item.id === mode)?.label || mode;
-        const pendingPicker = el('select', { class: 'text w-auto', 'aria-label': 'generation model', disabled: true }, el('option', { text: taskLabel }));
+        const pendingPicker = overgo.controlInput({ type: "pick", label: 'generation model', attrs: { class: 'text w-auto', disabled: true } }, el('option', { text: taskLabel }));
         releaseTaskModel = overgo.bindTaskModel(pendingPicker, () => ({ task: mode }));
         const request = new AbortController();
         composer.modeHost.appendChild(el('span', { class: 'note', role: 'status', text: 'Loading models…' }));
@@ -659,7 +702,7 @@
         try {
           available = await overgo.api.get("/generation/capabilities", { signal: request.signal });
         } catch (err) {
-          if (!overgo.signal.aborted && generation.loading === request && !request.signal.aborted) composer.modeHost.replaceChildren(overgo.failure(err), el('button', { class: 'link-button', text: 'Retry model list', onclick: () => renderMode(mode) }));
+          if (!overgo.signal.aborted && generation.loading === request && !request.signal.aborted) composer.modeHost.replaceChildren(overgo.failure(err), overgo.action("quiet", { text: 'Retry model list', onclick: () => renderMode(mode) }));
           return;
         } finally { if (generation.loading === request) generation.loading = null; }
         if (overgo.signal.aborted || request.signal.aborted || composer.mode() !== mode) return;
@@ -668,17 +711,17 @@
         // Each is offered as the page can show it: one with an output it cannot show is listed, refused.
         const declared = generation.capabilities.filter((capability) => capability.task === mode).map(overgo.offered);
         const kind = overgo.outputKind(declared.find((capability) => overgo.outputKind(capability)));
-        if (!declared.length) { composer.modeHost.replaceChildren(el('span', { class: 'note', role: 'status', text: 'No model is available for this task. Check Library, then retry.' }), el('button', { class: 'link-button', text: 'Retry model list', onclick: () => renderMode(mode) })); return; }
+        if (!declared.length) { composer.modeHost.replaceChildren(el('span', { class: 'note', role: 'status', text: 'No model is available for this task. Check Library, then retry.' }), overgo.action("quiet", { text: 'Retry model list', onclick: () => renderMode(mode) })); return; }
         const controlsHost = el("span", { class: mode === 'speech' ? 'row speech-primary-controls' : 'row' });
         const selectionNote = el('span', { class: 'note', role: 'status', hidden: true });
         const speechFields = el('div', { class: 'row' });
         if (mode === 'speech') speechSettings.append(el('h3', { text: 'Speech options' }), speechFields);
-        const picker = el("select", { class: "text w-auto", "aria-label": "generation model" }, ...declared.map((capability) => el("option", {
+        const picker = overgo.controlInput({ type: "pick", label: "generation model", attrs: { class: "text w-auto" } }, ...declared.map((capability) => el("option", {
           value: capability.recipe || capability.model, text: (capability.name || fmt.shortID(capability.recipe || capability.model)) + overgo.unverified(capability), disabled: !!capability.refusal, title: capability.refusal || "" })));
         // The gallery rail: the store's outputs of the mode's kind newest first, each thumb named by the
         // capability that made it; "this model" keeps the picked one's. A thumb opens the record.
         const rail = el("div", { class: "intake-strip gallery", role: "group", "aria-label": "Recent " + (kind || "stored") + " outputs" });
-        const only = el("input", { type: "checkbox", "aria-label": "this model only" });
+        const only = overgo.controlInput({ type: "check", label: "this model only", attrs: { type: "checkbox" } });
         const filterRail = () => { for (const thumb of rail.children) thumb.hidden = only.checked && thumb.dataset.recipe !== picker.value; };
         const select = () => {
           retainGenerationValues();
@@ -713,7 +756,7 @@
               };
               for (const event of ['input', 'change', 'intake']) field.input.addEventListener(event, selectVoice);
             }
-            if (generation.capability) controlsHost.appendChild(el('button', { class: 'link-button', text: 'Options', 'aria-label': 'Open speech options', onclick: () => openSpeechOptions() }));
+            if (generation.capability) controlsHost.appendChild(overgo.action("quiet", { text: 'Options', 'aria-label': 'Open speech options', onclick: () => openSpeechOptions() }));
           }
           filterRail();
         };
@@ -729,7 +772,7 @@
           composer.modeHost.append(picker, selectionNote, controlsHost);
           speechSettings.appendChild(el('details', {}, el('summary', { text: 'Recent speech' }), el('label', { class: 'chip' }, only, ' This model'), rail));
         } else if (mode === 'transcription') {
-          composer.modeHost.append(selectionNote, el('button', { class: 'link-button', text: 'Options', 'aria-label': 'Open transcription options', onclick: () => openSpeechOptions() }));
+          composer.modeHost.append(selectionNote, overgo.action("quiet", { text: 'Options', 'aria-label': 'Open transcription options', onclick: () => openSpeechOptions() }));
           transcriptionSettings.append(el('h3', { text: 'Transcription options' }), controlsHost,
             el('details', {}, el('summary', { text: 'Recent transcripts' }), el('label', { class: 'chip' }, only, ' This model'), rail));
         } else composer.modeHost.append(picker, selectionNote, controlsHost, el("label", { class: "chip" }, only, " this model"), rail);
@@ -746,7 +789,7 @@
             const made = generation.capabilities.find((capability) => capability.recipe === run.recipe);
             const url = overgo.contentURL(item.descriptor.id);
             const name = made ? made.name : fmt.shortID(run.recipe);
-            rail.appendChild(el("button", { class: "intake-thumb", type: "button", "data-id": item.descriptor.id, "data-recipe": run.recipe, title: name,
+            rail.appendChild(overgo.action("plain", { class: "intake-thumb", type: "button", "data-id": item.descriptor.id, "data-recipe": run.recipe, title: name,
               "aria-label": "open " + fmt.shortID(item.descriptor.id), onclick: () => openRecord(item, run, name, url) },
               kind === "image" ? el("img", { src: url, alt: "" }) : el("span", { class: "mono", text: item.descriptor.media_type })));
           }
@@ -760,7 +803,7 @@
         try { request = await requestOf(item.descriptor.id, run.id) || {}; } catch (err) { card.appendChild(overgo.failure(err)); }
         // A new run starts from this one's settings: its capability chosen and its entries filled.
         const offered = generation.picker && [...generation.picker.options].some((option) => option.value === run.recipe && !option.disabled);
-        const reuse = offered && Object.keys(request).length ? el("button", { class: "btn alt", text: "Use these settings", onclick: () => useSettings(run.recipe, request) }) : null;
+        const reuse = offered && Object.keys(request).length ? overgo.action("secondary", { text: "Use these settings", onclick: () => useSettings(run.recipe, request) }) : null;
         card.appendChild(el("div", { class: "record" }, overgo.table(["control", "value"], Object.entries(request).map(([control, value]) => [control, String(value)])),
           el("div", { class: "row" }, overgo.artifactLink(run.id, "run " + fmt.shortID(run.id)), reuse, el("a", { class: "btn alt", href: url, download: "", text: "download" }))));
       }
@@ -781,12 +824,12 @@
       if (toolSurface) { toolSurface.setAgent(agents[0], tools); agentPicker.addEventListener("change", () => toolSurface.setAgent(agents.find((item) => item.name === agentPicker.value), tools)); }
 
       // The empty conversation offers direct starting actions.
-      const welcomeTitle = el("h2", { text: "What would you like to work on?" });
-      const welcomeInput = el("button", { class: "btn", text: "Ask a question", onclick: () => composer.input.focus() });
+      const welcomeTitle = el("h3", { text: "What would you like to work on?" });
+      const welcomeInput = overgo.action("primary", { text: "Ask a question", onclick: () => composer.input.focus() });
       const welcome = el("div", { class: "card front-empty" }, welcomeTitle,
-        el("div", { class: "starters" }, welcomeInput, el("button", { class: "btn alt", text: "Attach a file", onclick: () => composer.openPicker() }),
+        el("div", { class: "starters" }, welcomeInput, overgo.action("secondary", { text: "Attach a file", onclick: () => composer.openPicker() }),
           // With nothing catalogued the same control reads as the way in; the picker names the two paths.
-          el("button", { class: "btn alt", text: 'Choose a model', onclick: () => {
+          overgo.action("secondary", { text: 'Choose a model', onclick: () => {
             if (composer.mode() && !['chat', 'agent'].includes(composer.mode())) document.querySelector('.task-model-selector select')?.focus();
             else document.getElementById('model-pill').click();
           } })));
@@ -932,7 +975,7 @@
       // offerContinue: a stopped turn's note offers to resume it where it stopped.
       function offerContinue(note, stoppedID, assistant) {
         if (!stoppedID || !assistant || capabilities.remote) return;
-        note.append(" ", el("button", { class: "link-button", text: "Continue", "data-continue": stoppedID, onclick: () => continueTurn(stoppedID, assistant, note) }));
+        note.append(" ", overgo.action("quiet", { text: "Continue", "data-continue": stoppedID, onclick: () => continueTurn(stoppedID, assistant, note) }));
       }
 
       // continueTurn resumes a stopped turn from its stored token context: the stored partial first, with
@@ -986,7 +1029,7 @@
           branch = { ...branch, source: { ...overgo.conversation() }, root: conversationRoot, previousSelection: lastResponseID,
             original: thread.messages.map(item => ({ role: item.role, content: item.content, response: item.response, media: item.media, tool_calls: item.tool_calls })) };
           renderConversation(branch.prefix); lastResponseID = branch.previous;
-          branchNotice.replaceChildren('New branch. ', el('button', { class: 'link-button', text: 'Return to original', onclick: () => overgo.openConversation(branch.source) }));
+          branchNotice.replaceChildren('New branch. ', overgo.action("quiet", { text: 'Return to original', onclick: () => overgo.openConversation(branch.source) }));
           branchNotice.hidden = false;
         } else { composer.clearInput(); composer.clearAttachments(); }
         const users = (branch ? branch.users : [{ content: overgo.userLine(text, attachments) }]).map(item => {
@@ -1030,7 +1073,8 @@
           const request = { model: modelID, input: branch ? branch.input : responsesInput(text, parts), stream: true, store: true };
           if (lastResponseID) request.previous_response_id = lastResponseID;
           turnSettings(request);
-          const count = await overgo.api.post("/v1/responses/input_tokens", request, { signal: controller.signal }).catch(() => null) /* reviewed: a hosted model's provider tokenizes, the count route refuses, and the meter stays empty by design */;
+          const count = await overgo.quiet(overgo.api.post("/v1/responses/input_tokens", request, { signal: controller.signal }),
+            "a hosted model's provider tokenizes, the count route refuses, and the meter stays empty by design");
           controller.signal.throwIfAborted();
           activeTurn = { response: "", model: modelID, previous: lastResponseID, assistant, users, branch, prompt: { text, attachments }, submitted: sent };
           renderFacts(count ? count.input_tokens : null, null, null);
@@ -1100,8 +1144,8 @@
           welcome.remove(); composer.setBusy(false); composer.setReadOnly(true);
           thread.errorRow(overgo.friendlyError(err));
           thread.node.appendChild(el('div', { class: 'row' },
-            el('button', { class: 'btn alt', text: 'Retry loading', onclick: () => overgo.openConversation(selected) }),
-            el('button', { class: 'btn alt', text: 'New conversation', onclick: () => overgo.openConversation(null) })));
+            overgo.action("secondary", { text: 'Retry loading', onclick: () => overgo.openConversation(selected) }),
+            overgo.action("secondary", { text: 'New conversation', onclick: () => overgo.openConversation(null) })));
           return;
         }
       }
@@ -1116,8 +1160,8 @@
       if (otherModel && !overgo.signal.aborted) {
         composer.setReadOnly(true);
         thread.node.appendChild(el("div", { class: "note", role: "status" }, "This conversation belongs to another model. Choose its original model to continue, or start a new conversation. ",
-          el("button", { class: "btn alt", text: "Choose model", onclick: () => document.getElementById("model-pill").click() }),
-          el("button", { class: "btn alt", text: "New conversation", onclick: () => overgo.openConversation(null) })));
+          overgo.action("secondary", { text: "Choose model", onclick: () => document.getElementById("model-pill").click() }),
+          overgo.action("secondary", { text: "New conversation", onclick: () => overgo.openConversation(null) })));
       }
       if (!overgo.signal.aborted && focusedSetting && document.querySelector('#settings-dialog[open]') && document.activeElement === document.body) {
         settings.querySelector('[data-draft-setting="' + focusedSetting + '"]').focus();

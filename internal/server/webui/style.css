@@ -39,7 +39,7 @@ body {
   margin:0; min-height:0; overflow:hidden; font:var(--t-base)/1.6 var(--font); color:var(--ink);
   background:var(--bg0);
 }
-a { color:var(--acc); text-underline-offset:3px; }
+a { color:var(--ink); text-underline-offset:3px; }
 input, textarea { caret-color:var(--acc); }
 input::placeholder, textarea::placeholder { color:var(--faint); opacity:1; }
 button, input, select, textarea, summary { touch-action:manipulation; }
@@ -96,7 +96,9 @@ button, input, select, textarea, summary { touch-action:manipulation; }
    the primary action, and an icon button keeps its line transparent. */
 .btn.alt { color:var(--ink); background:transparent; border:1px solid var(--line); padding:calc(var(--s3) - 1px) calc(var(--s4) - 1px); }
 .btn.alt:hover { background:var(--bg2); border-color:var(--dim); filter:none; }
-.btn.alt.icon-button { border-color:transparent; }
+/* An icon button's box is its icon's: the outlined button's padding, left on it, squeezed a 20px icon into the 4px it
+   left of a 36px box, and the microphone stood as a dot (page-close/real-use). */
+.btn.alt.icon-button { border-color:transparent; padding:0; }
 .btn:disabled, .link-button:disabled { opacity:.5; cursor:default; filter:none; transform:none; }
 
 /* ---- app shell: sidebar + content ---- */
@@ -117,6 +119,10 @@ button, input, select, textarea, summary { touch-action:manipulation; }
 .nav-group > .section:hover, .nav-group > .section.active { color:var(--ink); }
 .nav-group > .tab { padding-left:var(--s4); }
 .nav-group + .nav-group { margin-top:var(--s3); }
+/* Where the rail's places would not all fit its height, the headings other than the current one fold to their names
+   (boot.js fitRail), so the rail does not scroll; a press on a heading opens it. */
+#sections.folded .nav-group > .section:not(.active) ~ .tab { display:none; }
+#sections.folded .nav-group + .nav-group { margin-top:var(--s1); }
 .tab {
   display:flex; align-items:center; gap:var(--s2); width:100%; text-align:left; cursor:pointer;
   font:500 var(--t-md) var(--font); color:var(--dim);
@@ -128,8 +134,8 @@ button, input, select, textarea, summary { touch-action:manipulation; }
 /* A refused workspace stays listed, marked off; its click says why and how to turn it on. */
 .tab.refused { color:var(--faint); }
 .tab.refused::after { content:"off"; margin-left:var(--s2); padding:0 var(--s1); border:1px solid var(--line); border-radius:var(--radius-s); font:var(--t-xs) var(--font); color:var(--faint); }
-.workspace-refusal { max-width:var(--measure); padding:var(--s5) 0; }
-.workspace-refusal h2 { margin:0 0 var(--s2); font-size:var(--t-h); }
+.workspace-refusal { max-width:var(--measure); }
+.workspace-refusal h3 { margin:0 0 var(--s2); font-size:var(--t-h); }
 .workspace-refusal p { margin:var(--s1) 0; }
 .sidebar .foot { margin-top:auto; padding:var(--s3) var(--s3) 2px; }
 
@@ -143,13 +149,13 @@ button, input, select, textarea, summary { touch-action:manipulation; }
   flex:none; background:var(--bg0); border-bottom:1px solid var(--line);
 }
 .operation-strip { display:flex; align-items:center; gap:var(--s2); min-height:42px; padding:var(--s1) var(--pad); overflow-x:auto; }
-.activity-summary { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; text-align:left; }
+.activity-summary { flex:none; white-space:nowrap; text-align:left; }
 .activity-list { display:flex; flex-direction:column; }
 .operation-chip {
   flex:none; appearance:none; cursor:pointer; color:var(--dim); background:transparent; border:0; border-bottom:1px solid var(--line);
   border-radius:0; padding:var(--s2) 0; font:inherit; min-height:44px; text-align:left; overflow-wrap:anywhere;
 }
-.operation-chip:hover, .operation-chip.active { color:var(--ink); border-color:var(--acc); }
+.operation-chip:hover, .operation-chip.active { color:var(--ink); border-color:var(--ink); }
 .operation-chip.blocked, .operation-chip.failed { color:var(--amber); }
 .operation-chip.running, .operation-chip.preparing, .operation-chip.publishing { color:var(--acc); }
 .operation-chip.completed { color:var(--ok); }
@@ -202,8 +208,31 @@ button, input, select, textarea, summary { touch-action:manipulation; }
 .stat .k { font:var(--t-md)/1.4 var(--font); color:var(--dim); flex:none; }
 .stat .v { font:500 var(--t-base)/1.4 var(--font); font-variant-numeric:tabular-nums; color:var(--ink); text-align:right; min-width:0; overflow-wrap:anywhere; }
 .stat .v small { font-size:var(--t-sm); color:var(--dim); font-weight:400; }
-/* A heading stands a step above the body, with more room above it than below. */
+/* The outline (parts.js heading, boot.js): the tab's title, which the shell draws once above the panels; a section's
+   head a step below it and a step above the body, with more room above it than below; and a lesser head, a fold's,
+   at the body's size in a heading's weight. */
+.brand-heading { margin:0; font:650 var(--t-xl)/1 var(--font); }
+.tab-title { font:650 var(--t-xl)/1.3 var(--font); color:var(--ink); margin:var(--s2) 0 var(--s4); }
+.tab-title:empty { display:none; }
 .section-title { font:600 var(--t-h)/1.3 var(--font); color:var(--ink); margin:var(--s6) 0 var(--s3); }
+.sub-title { display:inline; font:600 var(--t-base)/1.3 var(--font); color:var(--ink); margin:0; }
+.fold-title { margin:var(--s3) 0 var(--s2); }
+/* The parts (parts.js): a section is a heading's line over its body, and an action that removes something reads as
+   one. */
+.btn.alt.danger { color:var(--err); border-color:var(--err); }
+/* A control that is taking something in as it stands, the microphone while it listens, reads in the accent. */
+.dictate-button[aria-pressed="true"] { color:var(--acc); border-color:var(--acc); }
+.read-aloud[aria-pressed="true"] { color:var(--acc); }
+/* A section stands on a surface of its own, flat and square with a hairline, so a tab of several jobs reads as
+   several things; its heading's line carries its summary and its actions. */
+.part-section { margin:var(--s5) 0 0; padding:var(--s4) var(--s5) var(--s5); background:var(--bg1); border:1px solid var(--line-soft); }
+.part-section > :last-child { margin-bottom:0; }
+.part-section > .section-title:first-child { margin-top:0; }
+/* What stands in a section's place stands on the same surface: a tab's refusal, and a fold that is in no section. */
+.workspace-refusal, .fold { padding:var(--s3) var(--s5); background:var(--bg1); border:1px solid var(--line-soft); }
+.part-section .fold, .card .fold, dialog .fold { padding:0; background:none; border:0; }
+.section-head { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--s3); margin:0 0 var(--s3); }
+.section-head > .section-title { margin:0; }
 .panel > .section-title:first-child, .panel > :first-child > .section-title:first-child { margin-top:var(--s2); }
 table.grid { width:100%; border-collapse:collapse; font:var(--t-md) var(--font); }
 table.grid th, table.grid td { text-align:left; padding:var(--s2) var(--s3); border-bottom:1px solid var(--line-soft); }
@@ -224,17 +253,17 @@ table.grid a:hover { text-decoration:underline; }
 .tag.caution { color:var(--amber); border-color:color-mix(in srgb, var(--amber) 55%, transparent); }
 /* A vocabulary token's kind: control in amber, byte in the accent, user-defined in the ok tone. */
 .tag.token-control { color:var(--amber); border-color:color-mix(in srgb, var(--amber) 40%, transparent); }
-.tag.token-byte { color:var(--acc); border-color:color-mix(in srgb, var(--acc) 40%, transparent); }
+.tag.token-byte { color:var(--ink); border-style:dashed; }
 .tag.token-user_defined { color:var(--ok); border-color:color-mix(in srgb, var(--ok) 40%, transparent); }
 /* The device memory bar beside the pill: the model's owners in the accent, largest darkest, other processes
    in amber, and the track is free. */
 .memory-bar { display:flex; flex:none; width:min(96px, 16vw); height:var(--s2); border-radius:var(--radius-s); overflow:hidden; background:var(--bg3); border:1px solid var(--line); }
 .memory-part { flex:none; height:100%; }
 .memory-label { flex:none; font-size:var(--t-xs); white-space:nowrap; }
-.memory-part.owner-0 { background:var(--acc); }
-.memory-part.owner-1 { background:color-mix(in srgb, var(--acc) 65%, var(--bg3)); }
-.memory-part.owner-2 { background:color-mix(in srgb, var(--acc) 45%, var(--bg3)); }
-.memory-part.owner-3 { background:color-mix(in srgb, var(--acc) 30%, var(--bg3)); }
+.memory-part.owner-0 { background:var(--ink); }
+.memory-part.owner-1 { background:color-mix(in srgb, var(--ink) 65%, var(--bg3)); }
+.memory-part.owner-2 { background:color-mix(in srgb, var(--ink) 45%, var(--bg3)); }
+.memory-part.owner-3 { background:color-mix(in srgb, var(--ink) 30%, var(--bg3)); }
 .memory-part.other { background:var(--amber); }
 /* The unattended loop on the Runtime tab, its state on a status tag. */
 .loop-status { border:1px solid var(--line); border-radius:var(--radius-m); padding:var(--s3) var(--s4); margin:var(--s3) 0; }
@@ -246,9 +275,17 @@ table.grid a:hover { text-decoration:underline; }
 .scorecard-moves[data-kind="better"] h4 { color:var(--ok); }
 .scorecard-moves[data-kind="worse"] h4 { color:var(--amber); }
 /* The scorecard: an unmeasured cell reads quieter than a measured one, its reason in its title. */
-.scorecard-gap { color:var(--faint); }
+/* An empty list (parts.js empty) says what would stand here, with the action that fills it under the words; a
+   refusal (refused) is a state of things, in the caution's ink, and no error. */
+.empty-state { display:flex; flex-direction:column; align-items:flex-start; gap:var(--s3); margin:var(--s3) 0; }
+.empty-state > .note { margin:0; max-width:var(--measure); }
+.refusal { margin:var(--s2) 0; max-width:var(--measure); color:var(--amber); font:var(--t-md)/1.5 var(--font); }
+/* A value the page was not given (parts.js absent): the one mark for it, in the faint ink. */
+.absent, .scorecard-gap { position:relative; color:var(--faint); }
 /* A table that fills on demand (search results, downloads) shows only once it has a row: no bare headers. */
 table.grid.hide-empty:not(:has(tbody tr)) { display:none; }
+/* The empty part that follows such a table stands in its place, and goes once the table holds a row. */
+table.grid.hide-empty:has(tbody tr) + .empty-state { display:none; }
 /* The recent turns' trend: one labelled sparkline per measure. */
 .turn-trend { display:grid; gap:var(--s2); margin:var(--s2) 0; }
 .turn-trend-line svg { display:block; }
@@ -266,7 +303,7 @@ table.grid.hide-empty:not(:has(tbody tr)) { display:none; }
 .workflow-command pre { flex:1; min-width:0; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
 input.text, select.text, textarea.text {
   font:var(--t-md) var(--font); color:var(--ink); background:var(--bg2);
-  border:1px solid var(--line); border-radius:var(--radius-s); padding:var(--s2) var(--s3); width:100%;
+  border:1px solid var(--line); border-radius:var(--radius-s); padding:var(--s2) var(--s3); width:100%; max-width:var(--measure);
   transition:border-color .15s;
 }
 input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--acc); }
@@ -275,7 +312,7 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 .control-grid, .schema-form { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   column-gap:var(--s6); row-gap:var(--s2); margin:var(--s3) 0; align-items:center; }
 .control { display:grid; grid-template-columns:minmax(0, 13ch) minmax(0, 1fr); align-items:center; gap:var(--s3);
-  color:var(--dim); font-size:var(--t-md); min-width:0; }
+  color:var(--dim); font-size:var(--t-md); min-width:0; max-width:var(--measure); }
 .control > span:first-child { overflow-wrap:anywhere; line-height:1.3; }
 .control > span:first-child::first-letter { text-transform:uppercase; }
 .control input.text, .control select.text { min-height:32px; padding:var(--s1) var(--s2); }
@@ -300,6 +337,8 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 /* A run's pictures, and two of them compared, B over A to the divide. */
 .workbench-outputs { display:flex; flex-wrap:wrap; gap:var(--s2); margin:var(--s2) 0; }
 .workbench-output { display:block; max-width:100%; max-height:28rem; border:1px solid var(--line); border-radius:var(--radius-s); }
+/* A picture too small to read at its own size is drawn larger, each of its pixels a square (page-close/real-use). */
+.workbench-output-small { width:12rem; image-rendering:pixelated; }
 .ab-compare { display:grid; gap:var(--s2); margin:var(--s2) 0; max-width:48rem; }
 .ab-frame { position:relative; max-width:100%; }
 .ab-frame .ab-a { display:block; width:100%; height:auto; }
@@ -322,7 +361,7 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 .presets .text { width:auto; flex:0 1 16rem; min-width:0; }
 .chip { border:1px solid var(--line); border-radius:var(--radius-pill); background:var(--bg1); color:var(--dim); padding:2px var(--s3); min-height:24px; font:var(--t-sm) var(--font); cursor:pointer; }
 .chip:hover { color:var(--ink); border-color:var(--dim); }
-.chip[aria-selected="true"] { color:var(--ink); border-color:var(--acc); background:var(--acc-soft); }
+.chip[aria-selected="true"], .chip[aria-pressed="true"] { color:var(--ink); border-color:var(--ink); background:var(--bg2); }
 .intake-thumb { border:1px solid var(--line); border-radius:var(--radius-s); background:var(--bg1); padding:2px; cursor:pointer; min-width:24px; min-height:24px; font-size:var(--t-xs); color:var(--dim); }
 .intake-thumb img { display:block; width:40px; height:40px; object-fit:cover; }
 .msg.media .record { margin-top:var(--s2); display:grid; gap:var(--s2); }
@@ -342,13 +381,14 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 }
 .metric-grid { max-width:520px; margin-top:var(--s3); }
 .evidence-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:var(--s4); }
-.evidence-block { min-width:0; border-top:1px solid var(--line); margin-top:var(--s4); }
+.evidence-block { min-width:0; margin-top:var(--s4); padding:var(--s3) var(--s5) var(--s4); background:var(--bg1); border:1px solid var(--line-soft); }
+.part-section .evidence-block { padding:0; background:none; border:0; border-top:1px solid var(--line); }
 .series-legend { display:flex; flex-wrap:wrap; gap:var(--s3); color:var(--dim); font:var(--t-xs) var(--mono); }
 .series-legend span { display:flex; align-items:center; gap:var(--s1); }
 /* A sequence as training reads it: the masked prompt prefix faint, the trained tokens marked. */
 .token-run { display:flex; flex-wrap:wrap; gap:var(--s1); margin:var(--s2) 0; font:var(--t-sm) var(--mono); }
 .token-run span { border:1px solid var(--line-soft); border-radius:var(--radius-s); padding:0 var(--s1); color:var(--faint); white-space:pre; }
-.token-run span.trained { border-color:var(--acc); background:var(--acc-soft); color:var(--ink); }
+.token-run span.trained { border-color:var(--ink); background:var(--bg2); color:var(--ink); }
 .series-legend .swatch { width:12px; height:2px; display:inline-block; }
 .artifact-links { margin:var(--s3) 0; }
 .artifact-links a { display:inline-flex; align-items:center; min-height:24px; }
@@ -368,7 +408,7 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 .composition-graph { display:grid; grid-template-columns:repeat(8,minmax(80px,auto)); gap:var(--s2); align-items:center; overflow-x:auto; margin:var(--s3) 0; }
 .artifact img, .artifact video { display:block; width:100%; aspect-ratio:1; object-fit:contain; background:var(--bg2); margin-bottom:var(--s2); border-radius:var(--radius-s); }
 .artifact audio { display:block; width:100%; margin-bottom:var(--s2); }
-.link-button { border:0; padding:0; background:none; color:var(--acc); font:inherit; cursor:pointer; min-width:24px; min-height:24px; display:inline-flex; align-items:center; justify-content:center; }
+.link-button { border:0; padding:0; background:none; color:var(--ink); text-decoration:underline; text-underline-offset:3px; font:inherit; cursor:pointer; min-width:24px; min-height:24px; display:inline-flex; align-items:center; justify-content:center; }
 .link-button:hover { text-decoration:underline; }
 .dataset-example { border-top:1px solid var(--line); padding:var(--s3) 0; }
 .preview-text { white-space:pre-wrap; overflow-wrap:anywhere; font:var(--t-sm) var(--mono); }
@@ -406,7 +446,7 @@ textarea.text { min-height:90px; resize:vertical; font-family:var(--mono); }
 .md .md-h { margin:var(--s3) 0 var(--s2); font-weight:700; text-transform:none; letter-spacing:0; color:var(--ink); }
 .md .md-list { margin:var(--s2) 0; padding-left:var(--s5); }
 .md .md-list li { margin:2px 0; }
-.md a { color:var(--acc); }
+.md a { color:var(--ink); }
 .md .md-code { font-family:var(--mono); font-size:var(--t-sm); background:var(--bg2); border:1px solid var(--line-soft);
   border-radius:var(--radius-s); padding:1px var(--s1); }
 .md .md-codeblock { border:0; border-radius:0; margin:var(--s4) 0; overflow:hidden; background:var(--bg2); }
@@ -467,7 +507,7 @@ summary::-webkit-details-marker { display:none; }
 .shell:not(.front) #workbench-toggle { color:var(--dim); }
 #model-evidence { overflow-wrap:anywhere; }
 .front-empty { margin:var(--s7) auto var(--s5); max-width:560px; text-align:center; }
-.front-empty h2 { font:500 var(--t-xl)/1.35 var(--font); margin:0 0 var(--s2); }
+.front-empty h2, .front-empty h3 { font:500 var(--t-xl)/1.35 var(--font); margin:0 0 var(--s2); }
 .front-empty .starters { display:flex; gap:var(--s2); justify-content:flex-start; margin-top:var(--s4); flex-wrap:wrap; }
 .front-empty .tag { margin:2px; }
 
@@ -519,7 +559,7 @@ button.pill { font:inherit; cursor:pointer; }
 /* Utilities: the one place a size, spacing or emphasis is named; the scripts carry no inline style attributes. */
 [hidden] { display:none !important; }
 .view-hidden { display:none !important; }
-.w-80 { width:80px; } .w-90 { width:90px; } .w-110 { width:110px; } .w-130 { width:130px; } .w-150 { width:150px; } .w-auto { width:auto; }
+.w-80 { width:80px; } .w-90 { width:90px; } .w-110 { width:110px; } .w-150 { width:150px; } .w-auto { width:auto; }
 .mw-420 { max-width:420px; } .mw-440 { max-width:440px; } .fit-width { max-width:100%; }
 .mt-s2 { margin-top:var(--s2); } .mt-s4 { margin-top:var(--s4); } .mb-s3 { margin-bottom:var(--s3); }
 .my-s2 { margin:var(--s2) 0; } .my-s3 { margin:var(--s3) 0; } .mr-s1 { margin-right:var(--s1); }
@@ -625,6 +665,16 @@ summary { cursor:pointer; min-height:32px; list-style:none; }
   #panel-chat > .chat-log { padding:var(--s4) max(var(--s4), env(safe-area-inset-right)) var(--s4) max(var(--s4), env(safe-area-inset-left)); gap:var(--s4); }
   #panel-chat > .composer { padding:var(--s2) max(var(--s3), env(safe-area-inset-right)) max(var(--s2), env(safe-area-inset-bottom)) max(var(--s3), env(safe-area-inset-left)); }
   .chat-controls .btn { min-height:44px; padding:var(--s2) var(--s3); }
+  /* A phone's composer row holds more than one line while a dictation is heard: what the microphone says takes a line
+     of its own under the row, the chip keeps its words on one line, and the mode's picker takes what room is left
+     (page-close/real-use: "Listening…" stood broken into letters beside a chip on two lines). */
+  .chat-controls { flex-wrap:wrap; }
+  .chat-controls select { flex:1 1 0; }
+  .chat-controls .grow { display:none; }
+  .chat-controls .send-button, .chat-controls .stop-button { margin-left:auto; }
+  .chat-controls > .note { order:3; flex-basis:100%; }
+  .chat-controls > .note:empty { display:none; }
+  .chat-controls .chip { white-space:nowrap; }
   input.text, select.text, textarea.text { font-size:var(--t-lg); }
   .tab, summary, .chip, .link-button, .md-copy { min-height:44px; }
   .inspector { width:100vw; }
@@ -636,7 +686,7 @@ summary { cursor:pointer; min-height:32px; list-style:none; }
 }
 @media (max-height:500px) {
   #panel-chat .front-empty .starters { display:none; }
-  #panel-chat .front-empty h2 { font-size:var(--t-xl); }
+  #panel-chat .front-empty h3 { font-size:var(--t-xl); }
   #panel-chat > .chat-log { padding-block:var(--s2); }
   .composer textarea.text { height:48px; min-height:40px; }
 }

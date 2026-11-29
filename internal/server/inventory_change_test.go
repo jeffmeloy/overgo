@@ -32,7 +32,7 @@ func TestMutationsRefreshTheirInventories(t *testing.T) {
 
 	handler := newTestHandler(t, &fakeGenerator{})
 	defer handler.Close()
-	events, unsubscribe, err := handler.events.subscribe(handler.config.MaxStoredResponses)
+	events, _, unsubscribe, err := handler.events.subscribe(handler.config.MaxStoredResponses)
 	testcheck.NoError(t, err)
 	defer unsubscribe()
 	answering := func(status int) routeDescriptor {

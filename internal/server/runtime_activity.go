@@ -160,7 +160,7 @@ func projectedDocuments(
 }
 
 func (h *Handler) runtimeActivityStream(response http.ResponseWriter, request *http.Request) {
-	events, unsubscribe, err := h.events.subscribe(h.config.MaxStoredResponses)
+	events, requests, unsubscribe, err := h.events.subscribe(h.config.MaxStoredResponses)
 	if err != nil {
 		writeGenerationError(response, err)
 		return
@@ -207,30 +207,43 @@ func (h *Handler) runtimeActivityStream(response http.ResponseWriter, request *h
 		return
 	}
 	for {
+		var event hubEvent
+		var open bool
 		select {
-		case <-request.Context().Done():
-			return
-		case event, open := <-events:
-			if !open {
+		case event, open = <-events:
+		default:
+			// The queue is empty. That the request log changed is said only here, behind every queued event, so it
+			// never stands between a stream and an event it was sent.
+			select {
+			case <-request.Context().Done():
 				return
-			}
-			switch event.name {
-			case hubResync:
-				err = snapshots()
-			case hubRecordsChanged:
-				err = activity()
-			case "runtime.serving":
-				serving := event.value.(runtimeServingEvent)
-				if serving.Cursor <= cursor {
-					continue
+			case <-requests:
+				if stream.named(hubRequestsChanged, struct{}{}) != nil {
+					return
 				}
-				cursor, err = serving.Cursor, stream.named(event.name, serving)
-			default:
-				err = stream.named(event.name, event.value)
+				continue
+			case event, open = <-events:
 			}
-			if err != nil {
-				return
+		}
+		if !open {
+			return
+		}
+		switch event.name {
+		case hubResync:
+			err = snapshots()
+		case hubRecordsChanged:
+			err = activity()
+		case "runtime.serving":
+			serving := event.value.(runtimeServingEvent)
+			if serving.Cursor <= cursor {
+				continue
 			}
+			cursor, err = serving.Cursor, stream.named(event.name, serving)
+		default:
+			err = stream.named(event.name, event.value)
+		}
+		if err != nil {
+			return
 		}
 	}
 }

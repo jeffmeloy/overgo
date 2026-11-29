@@ -25,6 +25,7 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/devicescope"
+	"overgo/internal/envsetting"
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosource"
 	"overgo/internal/gosyntax"
@@ -216,6 +217,35 @@ func OnCard(environment []string) bool { return slices.Contains(environment, cud
 // cudaTestEnvironment opts a lane's tests into the real device; without it
 // cudatest.Require skips them.
 const cudaTestEnvironment = "OVERGO_CUDA_TEST=1"
+
+// DeferCardEnvironment names the setting by which a checkout puts the card off (the owner, 2026-11-25: a clone that
+// works beside the trunk's checkout goes on with what needs no card while that one holds it). Set to 1, in the
+// checkout's loop.json, its commits run no lane that uses the card and say which they left out (withoutCard), and a
+// row's close names the commit the cycle's lanes are due at and starts no run of them (cmd/loop lanesOnClose): go run
+// ./cmd/loop -lanes-due runs them at that commit once the card is free.
+const DeferCardEnvironment = "OVERGO_DEFER_CARD"
+
+// CardDeferred says this process's checkout puts the card off (DeferCardEnvironment).
+func CardDeferred() bool {
+	return envsetting.Neutral(DeferCardEnvironment, "says the checkout runs no lane on the card now: what a lane computes is as it was") == "1"
+}
+
+// withoutCard leaves out of reached the lanes that use the card and names each among skipped with why, for a checkout
+// that puts the card off: the lanes that need none run as they would.
+func withoutCard(reached []lane, skipped []string) ([]lane, []string) {
+	var kept []lane
+	for _, candidate := range reached {
+		if candidate.hostOnly {
+			kept = append(kept, candidate)
+			continue
+		}
+		skipped = append(skipped, candidate.name+" ("+cardPutOff+")")
+	}
+	return kept, skipped
+}
+
+// cardPutOff is what a commit says of a lane or a benchmark it left out because its checkout puts the card off.
+const cardPutOff = "put off with the card"
 
 // cudaRequirement is the call a real-device test opens with, split so that
 // source quoting it is not read as calling it.
@@ -427,25 +457,79 @@ func (candidate lane) arguments(changed string) []string {
 // for them all, where each test had waited out a picture (card-handover/lane-turn); a test names its own.
 var laneTurn = func() (string, error) { return driver.CardTurnOf(0) }
 
-// takeLaneTurn takes the lane turn for purpose, saying on output, once, whom it waits for and how long it waited.
-func takeLaneTurn(purpose string, output io.Writer) (func() error, error) {
+// ShareCard marks this machine's card as shared between runs that state a claim, or as one run's at a time
+// (processcontrol.ShareCard), and answers the card's turn: the owner's switch, set once every checkout that uses the
+// card holds the code that shares it (card-held/served).
+func ShareCard(shared bool) (string, error) {
 	name, err := laneTurn()
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return processcontrol.TakeTurn(name, purpose, output)
+	return name, processcontrol.ShareCard(name, shared)
 }
 
-// HoldLaneTurn runs work in the host's lane turn for purpose: a measurement run's phases that use the device hold it, so a
-// landing beside the run runs its host stages and its lanes wait for the device in code, where every build, test and
-// commit was once held for the run by a written rule; a run of the cycle's lanes holds it while a lane on the card runs
-// (OnCard), so a render beside it gives the card up once for the lane, where each test had waited out a picture.
+// takeLaneTurn takes the lane turn for purpose, saying on output, once, whom it waits for and how long it waited: the
+// whole card, or where share is asked a share of it, for work nothing times (processcontrol.TakeCardShare). It says
+// whether what it took is a share.
+func takeLaneTurn(purpose string, share bool, output io.Writer) (release func() error, shared bool, err error) {
+	name, err := laneTurn()
+	if err != nil {
+		return nil, false, err
+	}
+	if share {
+		return processcontrol.TakeCardShare(name, purpose, output)
+	}
+	// The whole card: a measurement run's phase and a benchmark state no claim, and where the card is shared hold
+	// every part of it (processcontrol.TakeCard).
+	release, err = processcontrol.TakeCard(name, 0, purpose, output)
+	return release, false, err
+}
+
+// HoldLaneTurn runs work in the host's lane turn for purpose, the whole card its own: a measurement run's phases that
+// use the device hold it, so a landing beside the run runs its host stages and its lanes wait for the device in code,
+// where every build, test and commit was once held for the run by a written rule.
 func HoldLaneTurn(purpose string, work func() error) error {
-	release, err := takeLaneTurn(purpose, os.Stderr)
+	release, _, err := takeLaneTurn(purpose, false, os.Stderr)
 	if err != nil {
 		return err
 	}
 	return errors.Join(work(), release())
+}
+
+// ShareLaneTurn runs work in the host's lane turn for purpose, holding a share of the card where the machine marks it
+// as shared and the whole card where it does not: a run of the cycle's lanes holds it while a lane on the card runs
+// (OnCard), so a render beside it gives the card up once for the lane, where each test had waited out a picture, and a
+// lane's tests, which nothing times, run beside a served model and another commit's tests (card-held/lanes). A process
+// of the work can then be refused memory that another run holds, which says nothing of what the work checks: where
+// one was, the work runs again holding the whole card, and that run is its answer.
+func ShareLaneTurn(purpose string, work func() error) error {
+	release, shared, err := takeLaneTurn(purpose, true, os.Stderr)
+	if err != nil {
+		return err
+	}
+	ran := work()
+	refused, err := false, error(nil)
+	if shared {
+		refused, err = laneRefused()
+	}
+	if err := errors.Join(err, release()); err != nil {
+		return errors.Join(ran, err)
+	}
+	if !refused {
+		return ran
+	}
+	fmt.Fprintf(os.Stderr, "%s was refused memory of the card that other runs held: it runs again with the whole card\n", purpose)
+	return HoldLaneTurn(purpose, work)
+}
+
+// laneRefused says whether a process under the share of the card this process holds was refused memory since it was
+// last asked (processcontrol.CardRefused).
+func laneRefused() (bool, error) {
+	name, err := laneTurn()
+	if err != nil {
+		return false, err
+	}
+	return processcontrol.CardRefused(name)
 }
 
 // letGo frees the checkout while the lanes wait for a lane turn another holds, a measurement run's above all: on
@@ -498,9 +582,22 @@ func (l *landing) takeTurnBack(ctx context.Context) error {
 // side of the quiet machine held, which it takes again once the turn is its own: a timed cell of a run that holds the
 // turn takes the machine alone, and would otherwise wait on a landing that waits on the run. The wait is said on the
 // landing's log as it starts and measured here.
-func (l *landing) holdCard(ctx context.Context) error {
-	if l.card != nil {
+func (l *landing) holdCard(ctx context.Context) error { return l.takeCard(ctx, false) }
+
+// takeCard takes the card's turn as holdCard says: the whole card, or where share is asked a share of it, for the
+// lanes, whose tests nothing times, so they run beside a served model and another commit's tests on a machine that
+// marks the card as shared (card-held/lanes). A landing that holds a share gives it up for the whole card when that
+// is asked: for the scorecard's benchmark, which is timed, and for a lane one of whose processes was refused memory
+// under the share (againAlone).
+func (l *landing) takeCard(ctx context.Context, share bool) error {
+	if l.card != nil && (share || !l.cardShared) {
 		return nil
+	}
+	if release := l.card; release != nil {
+		l.card, l.cardShared = nil, false
+		if err := release(); err != nil {
+			return err
+		}
 	}
 	freed, err := l.letGo()
 	if err != nil {
@@ -515,12 +612,12 @@ func (l *landing) holdCard(ctx context.Context) error {
 		}
 	}
 	waiting := time.Now()
-	release, err := takeLaneTurn("the commit checks of "+l.Ref, l.Log)
+	release, shared, err := takeLaneTurn("the commit checks of "+l.Ref, share, l.Log)
 	if err != nil {
 		return err
 	}
 	// A check on the card takes the turn and gives it up before the lanes take it again (checks), so the waits add.
-	l.card = release
+	l.card, l.cardShared = release, shared
 	l.spent.Turn += time.Since(waiting).Round(time.Millisecond)
 	if machine != "" {
 		quiet, err := l.holdQuiet(ctx, machine)
@@ -565,10 +662,29 @@ func (l *landing) inTurnFor(ctx context.Context, shared []lane, work func() erro
 	if len(shared) == 0 {
 		return work()
 	}
-	if err := l.holdCard(ctx); err != nil {
+	if err := l.takeCard(ctx, true); err != nil {
 		return err
 	}
 	return work()
+}
+
+// againAlone runs a lane on the card, and where the landing holds a share of the card and a process of the lane was
+// refused memory that another run held, runs the lane again once the landing holds the whole card and answers that
+// run alone: the refusal says nothing of the change (card-held/lanes).
+func (l *landing) againAlone(ctx context.Context, name string, run func() (string, error)) (string, error) {
+	output, err := run()
+	if !l.cardShared {
+		return output, err
+	}
+	refused, asked := laneRefused()
+	if asked != nil || !refused {
+		return output, errors.Join(err, asked)
+	}
+	fmt.Fprintf(l.Log, "land: lane %s was refused memory of the card that other runs held: it runs again with the whole card\n", name)
+	if err := l.holdCard(ctx); err != nil {
+		return output, err
+	}
+	return run()
 }
 
 // lanes runs every lane the change reaches: the lanes that share the device one
@@ -618,6 +734,9 @@ func (l *landing) lanes(ctx context.Context) error {
 			skipped = append(skipped, candidate.name)
 		}
 	}
+	if l.cardOff {
+		reached, skipped = withoutCard(reached, skipped)
+	}
 	discovery := time.Since(started).Round(time.Millisecond)
 	if len(reached) == 0 {
 		l.details["lanes"] = describeLanes(discovery, 0, nil, skipped)
@@ -632,7 +751,13 @@ func (l *landing) lanes(ctx context.Context) error {
 			if tests := named[candidate.name]; len(tests) > 0 {
 				arguments = append(arguments, "-run", "^("+strings.Join(tests, "|")+")$")
 			}
-			return l.runIn(ctx, l.stageRoot(), laneEnvironment(candidate), "go", arguments...)
+			run := func() (string, error) {
+				return l.runIn(ctx, l.stageRoot(), laneEnvironment(candidate), "go", arguments...)
+			}
+			if candidate.hostOnly {
+				return run()
+			}
+			return l.againAlone(ctx, candidate.name, run)
 		})
 		if err != nil {
 			return err

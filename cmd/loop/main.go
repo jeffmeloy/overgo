@@ -122,6 +122,7 @@ func run(args []string) error {
 	efficiencyTraceSpecPath := flags.String("publish-efficiency-trace", "", "publish one measured interaction-work trace from this spec")
 	directionSpecPath := flags.String("publish-direction", "", "publish one extracted residual-direction claim from this spec")
 	resumeMediaExperimentSpec := flags.String("resume-media-experiment", "", "resume one media experiment from this spec, reusing retained acquisitions and publishing the report without opening a model")
+	preflightReference := flags.String("preflight", "", "run the cheap checks of a commit of <item>/<step>[,<item>/<step>...] as -land would begin, the checker built from the trunk's commit and run in the commit's environment, and commit nothing")
 	landReference := flags.String("land", "", "land one row through the small gate over the dirty tree and confirm the landing from git: -land <item>/<step>; the landing writes the commit message")
 	landMessage := flags.String("message-file", "", "with -land: optional words of the lead the landing's message opens with, from a file; - reads them from standard input")
 	improveOnce := flags.Bool("improve", false, "run one improvement cycle now if one is due (HandStartDue says why when none is), as an emptied plan does: measure the scorecard, judge each cell against what its earlier readings held, and file the declines and the other gaps as rows")
@@ -138,7 +139,7 @@ func run(args []string) error {
 	toolsStep := flags.String("tools-step", "", "with -tools: serve a replayed step's task, read from this file, in place of the plan's dispatched step")
 	toolsLog := flags.String("tools-log", "", "with -tools: append the name of each tool called to this file, a line each")
 	startup := flags.Bool("install-startup", false, "register a Windows scheduled task that runs go run ./cmd/loop in this checkout at the user's logon and again after it fails; replaces a task of its name")
-	initialize := flags.Bool("init", false, "write the driver's machine configuration, loop.json and its worker's prompt, into the checkout's process state from the defaults the repository holds; writes over neither")
+	initialize := flags.Bool("init", false, "set this checkout up: in a clone of the repository, switch the commit hook on and refuse, naming everything to give, where git holds no name and email or no data folder holds a store that opens; then write the driver's machine configuration, loop.json and its worker's prompt, into the checkout's process state from the defaults the repository holds, leaving both where they stand")
 	pushCommit := flags.String("push", "", "the owner's command: push the named commit to origin's main, fast-forward only; refused from a worker's environment and without -confirm-push")
 	confirmPush := flags.Bool("confirm-push", false, "with -push: say the push is wanted")
 	leftovers := flags.Bool("leftovers", false, "list every place files accumulate (helper copies, worktrees, branches, stashes, experiment outputs, temporary folders, bin, tmp, store backups), one line an entry with its bytes and the rule that decided it, and every directory no line of the table names; writes the same listing to the trunk checkout's process state and removes nothing")
@@ -148,12 +149,24 @@ func run(args []string) error {
 	confirmToken := flags.String("confirm", "", "with -leftovers -delete or -withdraw: the token the listing printed; removes or withdraws exactly the entries that listing showed, a line each, appended to a receipt in the trunk checkout's process state, and is refused when the listing is no longer the same")
 	closeout := flags.Bool("closeout", false, "the campaign's close-out check: list every place files accumulate, without sizes, write the listing to the trunk checkout's process state, and fail while an entry of a line whose action is delete is finished; removes nothing, and takes no -delete and no -withdraw")
 	lanesDueRun := flags.Bool("lanes-due", false, "run the cycle's lanes at the newest commit that closed a row, which its landing names and starts this run for, in the lanes checkout under the trunk's process state, and again at the newest commit that closed one while they ran, until none is newer; runs nothing where another run holds the lanes")
+	shareCardSetting := flags.String("share-card", "", "the owner's command: with on, mark this machine's card as shared, so a run that states a claim (a served model, a commit's card tests) holds it beside others whose memory fits; with off, as one run's at a time. Set it on once every checkout that uses the card holds the sharing code")
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if *shareCardSetting != "" {
+		return shareCard(*shareCardSetting, landing.ShareCard, os.Stdout)
+	}
+	// No flag reads an argument that stands alone. Rows given to -preflight or -land with spaces between them were
+	// read as the first row and the rest dropped unsaid, so a commit of three rows made one (2026-11-28).
+	if flags.NArg() != 0 {
+		return fmt.Errorf("loop: %q is read by no flag: a flag takes one value, and -preflight takes its rows joined by commas", flags.Args())
 	}
 	// A close-out is never a removal: with -closeout a place or a run's directory is refused as it is without -leftovers.
 	if err := removalFlags(*leftovers && !*closeout, *deletePlace, *withdrawRun, *confirmToken); err != nil {
 		return err
+	}
+	if *preflightReference != "" {
+		return preflightCommand(*preflightReference)
 	}
 	if *landReference != "" {
 		return landCommand(*landReference, *landMessage, os.Stdin, os.Stdout)

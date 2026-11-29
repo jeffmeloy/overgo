@@ -38,7 +38,7 @@ func TestWebUIBrowserMicrophoneFormat(t *testing.T) {
  })()`)
 	for _, rate := range []int{16000, 24000} {
 		check(`(()=>{micDeclaration.format.sample_rate=` + strconv.Itoa(rate) + `;micDeclaration.maximum_samples=micDeclaration.format.sample_rate===16000?2048:4096;micDeclaration.maximum_encoded_bytes=44+(micDeclaration.format.sample_rate===16000?4096:2048)*2;micOpen();return true;})()`)
-		check(`![...document.querySelectorAll('.capture-dialog button')].some(button=>button.getClientRects().length&&/photo|clip/i.test(button.textContent))`)
+		check(`![...document.querySelectorAll('.capture-dialog button')].some(button=>laneShown(button)&&/photo|clip/i.test(button.textContent))`)
 		activate("Record audio")
 		activate("Record")
 		settle(`document.querySelector('.capture-dialog').dataset.state==='ready'`)

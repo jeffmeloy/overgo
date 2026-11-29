@@ -327,4 +327,3 @@ test-held internal/trainingprogram/authority.go TrainingProgram.Operators
 test-held internal/trainingprogram/authority.go TrainingProgram.Preference
 test-held internal/trainingprogram/authority.go TrainingRunPlan.Signature
 test-held internal/trainingprogram/objective.go CompileTrainingObjectiveMatrix
-test-held internal/workflowruntime/audio_stream.go AudioStreamPolicy.Batch

@@ -1,0 +1,76 @@
+package landing
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"overgo/internal/testcheck"
+)
+
+// TestTheFixStageWritesWhatARuleRefused holds the fix stage to writing, in the test files a change wrote, the two
+// forms a program can write that the repository's rules had only refused (fix-rewrites/do). An error check of three
+// lines becomes one call of testcheck.NoError, bare or with the call its init made, and the file imports the package:
+// in a block of its own where the file had one import, and among the module's where it had some. A check whose init
+// assigns an err declared before it, one with a comment inside, and one that fails with words of its own are left. A
+// test of a suite held to running in parallel gains t.Parallel() as its first line, where it neither sets the
+// process's state nor says why it is serial. A dry run of a change that holds both forms leaves the file rewritten and
+// its check, which reads the rewritten form, passes.
+func TestTheFixStageWritesWhatARuleRefused(t *testing.T) {
+	t.Parallel()
+	const before = "package p\n\nimport \"testing\"\n\nfunc TestChecks(t *testing.T) {\n\tvar err error\n" +
+		"\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n" +
+		"\tif err := run(1,\n\t\t2); err != nil {\n\t\tt.Fatal(err)\n\t}\n" +
+		"\tif err = run(3); err != nil {\n\t\tt.Fatal(err)\n\t}\n" +
+		"\tif err != nil {\n\t\t// why it matters\n\t\tt.Fatal(err)\n\t}\n" +
+		"\tif err != nil {\n\t\tt.Fatalf(\"run: %v\", err)\n\t}\n}\n"
+	const after = "package p\n\nimport (\n\t\"testing\"\n\n\t\"fixture/internal/testcheck\"\n)\n\nfunc TestChecks(t *testing.T) {\n\tvar err error\n" +
+		"\ttestcheck.NoError(t, err)\n" +
+		"\ttestcheck.NoError(t, run(1,\n\t\t2))\n" +
+		"\tif err = run(3); err != nil {\n\t\tt.Fatal(err)\n\t}\n" +
+		"\tif err != nil {\n\t\t// why it matters\n\t\tt.Fatal(err)\n\t}\n" +
+		"\tif err != nil {\n\t\tt.Fatalf(\"run: %v\", err)\n\t}\n}\n"
+	if got := string(oneCallChecks([]byte(before), "fixture/internal/testcheck")); got != after {
+		t.Fatalf("the checks are rewritten as\n%s\nwant\n%s", got, after)
+	}
+	// Among the module's imports, and under the name the file already calls the package by.
+	grouped := "package p\n\nimport (\n\t\"testing\"\n\n\t\"fixture/internal/plan\"\n)\n\nfunc TestOne(tb testing.TB) {\n\tif err := plan.Run(); err != nil {\n\t\ttb.Fatal(err)\n\t}\n}\n"
+	if got := string(oneCallChecks([]byte(grouped), "fixture/internal/testcheck")); !strings.Contains(got, "\t\"fixture/internal/plan\"\n\t\"fixture/internal/testcheck\"\n)") || !strings.Contains(got, "\ttestcheck.NoError(tb, plan.Run())\n") {
+		t.Fatalf("a file that imports the module is rewritten as\n%s", got)
+	}
+	named := "package p\n\nimport (\n\t\"testing\"\n\n\tcheck \"fixture/internal/testcheck\"\n)\n\nfunc TestOne(t *testing.T) {\n\tif err := run(); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n"
+	if got := string(oneCallChecks([]byte(named), "fixture/internal/testcheck")); strings.Count(got, "internal/testcheck") != 1 || !strings.Contains(got, "\tcheck.NoError(t, run())\n") {
+		t.Fatalf("a file that imports the package under a name of its own is rewritten as\n%s", got)
+	}
+	for name, kept := range map[string]string{"no such check": "package p\n\nfunc a() {}\n", "does not parse": "package p\n\nfunc a( {\n"} {
+		if got := oneCallChecks([]byte(kept), "fixture/internal/testcheck"); !bytes.Equal(got, []byte(kept)) {
+			t.Errorf("a file that has %s is rewritten as\n%s", name, got)
+		}
+	}
+
+	const serial = "package p\n\nimport \"testing\"\n\nfunc TestPlain(t *testing.T) {\n\twork()\n}\n\nfunc TestSets(t *testing.T) {\n\tt.Setenv(\"A\", \"b\")\n}\n\n" +
+		"func TestMarked(t *testing.T) {\n\t// Serial: it measures a time.\n\twork()\n}\n\nfunc TestParallel(t *testing.T) {\n\tt.Parallel()\n}\n\nfunc helper(t *testing.T) {\n}\n"
+	parallel := strings.Replace(serial, "func TestPlain(t *testing.T) {\n", "func TestPlain(t *testing.T) {\n\tt.Parallel()\n", 1)
+	if got := string(parallelFirst([]byte(serial))); got != parallel {
+		t.Fatalf("the tests are given their parallel lines as\n%s\nwant\n%s", got, parallel)
+	}
+
+	// A dry run of a change with both forms in a suite held to running in parallel rewrites the file.
+	fixture := newCheckedFixture(t, map[string]string{
+		"internal/testcheck/testcheck.go": "// Package testcheck is a fixture.\npackage testcheck\n\nimport \"testing\"\n\n// NoError ends the test with err.\nfunc NoError(t testing.TB, err error) {\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n",
+		"internal/plan/plan.go":           "// Package plan is a fixture.\npackage plan\n\nfunc run() error { return nil }\n",
+	}, "grep -q 'testcheck.NoError(t, run())' internal/plan/plan_test.go")
+	fixture.write("internal/plan/plan_test.go", "package plan\n\nimport \"testing\"\n\nfunc TestRuns(t *testing.T) {\n\tif err := run(); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n")
+	var said bytes.Buffer
+	message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
+	if _, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Message: message, Log: &said, Preflight: true}); err != nil {
+		t.Fatalf("the dry run of a change with both forms ended with %v; it said\n%s", err, said.String())
+	}
+	written := string(testcheck.Must(os.ReadFile(filepath.Join(fixture.repo, "internal", "plan", "plan_test.go")))(t))
+	want := "package plan\n\nimport (\n\t\"testing\"\n\n\t\"fixture/internal/testcheck\"\n)\n\nfunc TestRuns(t *testing.T) {\n\tt.Parallel()\n\ttestcheck.NoError(t, run())\n}\n"
+	if written != want {
+		t.Fatalf("the dry run left the test as\n%s\nwant\n%s", written, want)
+	}
+}

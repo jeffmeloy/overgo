@@ -93,7 +93,7 @@ func TestAgentSessionRecoveryAndStreaming(t *testing.T) {
 	// Serial: the fixture sets PATH.
 	store := overgodbtest.Open(t, t.TempDir())
 	fixture, release := streamingAgentFixture(t, store)
-	events, unsubscribe, err := fixture.handler.events.subscribe(64)
+	events, _, unsubscribe, err := fixture.handler.events.subscribe(64)
 	testcheck.NoError(t, err)
 	defer unsubscribe()
 	stepped := make(chan string, 1)

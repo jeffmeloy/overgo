@@ -8,13 +8,16 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/audioparity"
 	"overgo/internal/diffusionimage"
 	"overgo/internal/latentvideo"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/oscillatorimage"
 	"overgo/internal/rae"
 	"overgo/internal/recipe"
+	"overgo/internal/speechactivity"
 	"overgo/internal/speechsynth"
+	"overgo/internal/tabularicl"
 	"overgo/internal/vqaserve"
 )
 
@@ -65,9 +68,33 @@ type Control struct {
 	// Names are the plain names a page offers a choice control's choices by (a MOSS Ultra section's, "Depth control
 	// (Turbo)"), each its value the choice; a choice with none is offered as written (moss-page/sections).
 	Names map[string]string
+	// Whole says the control's value is the whole request and no field of an object that holds it: a forecast's request
+	// is its series, a list of numbers. A page sets it as it sets any control, and the server gives the executor the
+	// value alone, so the request the model takes is the one it took before a page could make it.
+	Whole bool
 	// Group is the group of tuning a page shows the control in behind its disclosure (the field's group tag: a MOSS
 	// request's steps, seed, guidance and schedule are its sampling), none where it stands alone (moss-page/groups).
 	Group string
+	// Sound is the sound an audio control's model reads, where it reads one kind alone (an activity detector's
+	// reviewed frontend): a page records at its rate, and offers no file of another. Nil where the model declares none.
+	Sound *Sound
+}
+
+// Sound is the sound a model reads: its rate, channels and sample encoding as decoded, and the longest recording it
+// takes, in samples and in bytes of its file.
+type Sound struct {
+	SampleRate                          uint64
+	Channels                            uint32
+	Encoding                            string
+	MaximumSamples, MaximumEncodedBytes uint64
+}
+
+// Sounded reports the sound an audio control's model reads; a rate of zero says it declares none.
+func (control Control) Sounded() (rate uint64, channels uint32, encoding string, samples, size uint64) {
+	if control.Sound == nil {
+		return 0, 0, "", 0, 0
+	}
+	return control.Sound.SampleRate, control.Sound.Channels, control.Sound.Encoding, control.Sound.MaximumSamples, control.Sound.MaximumEncodedBytes
 }
 
 // Grouped reports the group of tuning a page shows the control in, none where it stands alone.
@@ -96,9 +123,18 @@ var controlRoles = []string{"section", "prompt", "class", "source", "negative pr
 var tuningRoles = slices.Index(controlRoles, "steps")
 
 // byRole lists a page's controls in the roles' order, its tuning roles and every field with no role behind the
-// disclosure; a request whose fields name no role (speech, VQA) keeps its order.
+// disclosure; a request whose fields name no role (speech, VQA) keeps its order, the controls a page sets part by
+// part after the ones it types: a form's typed fields stand under one another, and a list between two of them
+// parts them, as a table model's cells and answers stood between its task and its counts.
 func byRole(controls []Control) []Control {
 	if !slices.ContainsFunc(controls, func(c Control) bool { return c.Role != "" }) {
+		parts := func(control Control) int {
+			if control.Type == ControlObject || control.Type == ControlList {
+				return 1
+			}
+			return 0
+		}
+		slices.SortStableFunc(controls, func(a, b Control) int { return parts(a) - parts(b) })
 		return controls
 	}
 	rank := func(control Control) int {
@@ -139,6 +175,9 @@ func (control Control) Bounded() (defaultValue, step, rate int, declared bool) {
 func (control Control) Declared() (name, kind string, required bool, choices []string) {
 	return control.Name, control.Type, control.Required, control.Choices
 }
+
+// Entire reports whether the control's value is the whole request (Whole).
+func (control Control) Entire() bool { return control.Whole }
 
 // Defaulted reports the value a request taken in that leaves the field out is given, empty where none is declared.
 func (control Control) Defaulted() string { return control.Default }
@@ -184,6 +223,14 @@ var requestTypes = map[recipe.ModuleID]any{
 	modelrecipe.ModuleReferenceVideoPrepare:  latentvideo.ReferenceEditRequest{},
 	modelrecipe.ModuleSpeechTokenize:         speechsynth.SynthesisRequest{},
 	modelrecipe.ModuleVQAPrepare:             vqaserve.Request{},
+	modelrecipe.ModuleTabularPredict:         tabularicl.Request{},
+	modelrecipe.ModuleDetectActivity:         speechactivity.RecordingRequest{},
+}
+
+// wholeRequests are the requests that are one value and no object of fields, each as the one control a page sets it
+// by: a forecast's is its series, a list of numbers. The control says it is the whole request (Whole).
+var wholeRequests = map[recipe.ModuleID]Control{
+	modelrecipe.ModuleForecastSeries: {Name: "series", Type: ControlList, Item: &Control{Name: "series", Type: ControlNumber}, Required: true, Whole: true},
 }
 
 // Controls describes the request the entry module's executor decodes as
@@ -194,6 +241,9 @@ var requestTypes = map[recipe.ModuleID]any{
 // never be submitted; a directory whose exported choices cannot be read
 // is reported the same way.
 func Controls(entry recipe.ModuleID, directory string) ([]Control, string) {
+	if whole, held := wholeRequests[entry]; held {
+		return []Control{whole}, ""
+	}
 	request, ok := requestTypes[entry]
 	if !ok {
 		return nil, fmt.Sprintf("entry module %s declares no page request", entry)
@@ -214,6 +264,30 @@ func Controls(entry recipe.ModuleID, directory string) ([]Control, string) {
 
 // controlProviders apply source-declared choices, bounds and supported fields.
 var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, error){
+	// An activity detector reads sound of one rate in one channel, which its reviewed frontend names, within the
+	// bounds a page's request is given (page-voice/hears-stop): a page records what it asks the detector of at that rate.
+	modelrecipe.ModuleDetectActivity: func(_ string, controls []Control) ([]Control, error) {
+		frontend, err := audioparity.ActivityFrontend()
+		if err != nil {
+			return nil, err
+		}
+		for i := range controls {
+			if controls[i].Name == "recording" {
+				controls[i].Sound = &Sound{SampleRate: uint64(frontend.SampleRate), Channels: 1, Encoding: "pcm-f32le",
+					MaximumSamples: speechactivity.PageSamples, MaximumEncodedBytes: speechactivity.PageMemoryBytes}
+			}
+		}
+		return controls, nil
+	},
+	// A table model's task is one of the heads it holds, offered as a choice and not typed.
+	modelrecipe.ModuleTabularPredict: func(_ string, controls []Control) ([]Control, error) {
+		for i := range controls {
+			if controls[i].Name == "task" {
+				controls[i].Choices = tabularicl.Tasks()
+			}
+		}
+		return controls, nil
+	},
 	modelrecipe.ModuleSpeechTokenize: func(directory string, controls []Control) ([]Control, error) {
 		voices, err := speechsynth.ListVoices(directory)
 		if err != nil {

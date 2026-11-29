@@ -11,7 +11,7 @@
   function depthPreview(host, composed, overgo) {
     const { el, api } = overgo;
     const shown = el("div", { class: "depth-preview" });
-    const open = el("button", { class: "btn alt", type: "button", text: "Preview depth map" });
+    const open = overgo.action("secondary", { type: "button", text: "Preview depth map" });
     const madeFrom = () => {
       const asked = composed().input || {};
       return JSON.stringify([(asked.control || {}).picture || "", asked.width || 0, asked.height || 0, asked.canvas || null]);
@@ -61,10 +61,10 @@
   // section's picture against the one it started from (rgthree's Image Comparer, nodes 611 and 669).
   function abCompare(overgo, a, b) {
     const { el, contentURL } = overgo;
-    const choose = (label, chosen) => el("select", { class: "text w-auto", "aria-label": label },
+    const choose = (label, chosen) => overgo.controlInput({ type: "pick", label: label, attrs: { class: "text w-auto" } },
       ...pictures.map((picture) => el("option", { value: picture.id, text: picture.label, selected: picture.id === chosen })));
     const under = choose("A picture", a), over = choose("B picture", b);
-    const divide = el("input", { type: "range", min: "0", max: "100", value: "50", class: "ab-divide", "aria-label": "A/B divide" });
+    const divide = overgo.controlInput({ type: "range", label: "A/B divide", attrs: { type: "range", min: "0", max: "100", value: "50", class: "ab-divide" } });
     const frame = el("div", { class: "ab-frame" });
     const cut = () => { const top = frame.querySelector(".ab-b"); if (top) top.style.clipPath = "inset(0 0 0 " + divide.value + "%)"; };
     const draw = () => {
@@ -90,9 +90,9 @@
     const set = (input, value) => { if (input) { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); } };
     const manual = () => set(field("prompt mode"), "text");
     const shownText = (title, text, label, name) => {
-      const offer = el("button", { class: "btn alt", type: "button", text: label });
+      const offer = overgo.action("secondary", { type: "button", text: label });
       offer.addEventListener("click", () => { manual(); set(field(name), text); });
-      return el("div", { class: "prompt-used" }, el("div", { class: "section-title", text: title }), el("pre", { class: "mono", text: text || "(none)" }), offer);
+      return el("div", { class: "prompt-used" }, overgo.heading("section", title), el("pre", { class: "mono", text: text || "(none)" }), offer);
     };
     return el("section", { class: "prompts-used", "aria-label": "prompts used" },
       shownText("Prompt used", used.prompt, "Use as the prompt", "prompt"),
@@ -119,17 +119,109 @@
     return {};
   }
 
+  // picture: a generated picture as the page shows it. One too small to be read at its own size, as a small model's is
+  // (page-close/real-use: a picture a few pixels across stood as a dot), is drawn larger, each of its pixels a square.
+  const smallPicture = 128;
+  function picture(overgo, id, alt) {
+    const shown = overgo.el("img", { src: overgo.contentURL(id), alt, class: "workbench-output" });
+    shown.addEventListener("load", () => shown.classList.toggle("workbench-output-small", shown.naturalWidth < smallPicture && shown.naturalHeight < smallPicture));
+    return shown;
+  }
+
+  // played: a made clip or sound as the element that plays it, named for what it is. A clip plays as it stands, over
+  // and over and without its sound until a person turns that on, as a clip that is a GIF does; one too small to be
+  // read at its own size is drawn larger, as a picture is (page-close/real-use: a small model's clip stood as a black
+  // square a few pixels across).
+  function played(overgo, kind, id) {
+    const player = overgo.mediaPlayer(kind, overgo.contentURL(id));
+    player.setAttribute("aria-label", kind === "video" ? "Generated clip" : "Generated sound");
+    if (kind !== "video") return player;
+    player.muted = true; player.loop = true; player.autoplay = true; player.playsInline = true;
+    player.addEventListener("loadedmetadata", () => player.classList.toggle("workbench-output-small", player.videoWidth < smallPicture && player.videoHeight < smallPicture));
+    return player;
+  }
+
+  // forecastShown: a forecast drawn after the series it was asked of (page-data/forecast): the series as sent, or as
+  // the run's record keeps it, which is the list alone, and then what the model gave, read from its output's JSON. The
+  // model's answer is one flat list, each step its point value and then its value at each of the levels the model's
+  // capability lists (page-close/real-use: a real model's ten numbers a step had been drawn as one line of ten times
+  // the steps). The point values are the forecast, and the values at the lowest and the highest level the range shaded
+  // behind it. A run whose model is no longer listed has no levels to read its list by, so its forecast is linked and
+  // not drawn, as is a list that is not whole steps.
+  async function forecastShown(host, completed, overgo, sent, capability) {
+    const { el, contentURL } = overgo, outputs = completed.outputs || [];
+    const input = sent || await recordedInput(completed, overgo);
+    const history = Array.isArray(input) ? input : Array.isArray(input.series) ? input.series : [];
+    let given = [];
+    for (const id of outputs) {
+      const blob = await overgo.api.blob(contentURL(id));
+      if (!blob.type.startsWith("application/json")) continue;
+      try { const read = JSON.parse(await blob.text()); if (Array.isArray(read)) given = read.map(Number); } catch (_) { /* an output that is no list is linked below */ }
+    }
+    const stored = el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id, "Stored forecast")));
+    const levels = capability ? capability.levels || [] : null, width = levels ? 1 + levels.length : 0;
+    if (!levels || given.length % width) {
+      host.replaceChildren(el("div", { class: "note", text: levels ? "The forecast's " + given.length + " numbers are not whole steps of " + width + ", so it is not drawn." : "The model this run used is no longer listed, so its forecast is not drawn." }), stored);
+      return;
+    }
+    const at = (part) => given.filter((_, index) => index % width === part);
+    const forecast = at(0), ranged = levels.length > 1;
+    host.replaceChildren(
+      el("div", { class: "note", text: "The series, " + history.length + " numbers, and its forecast, " + forecast.length + " numbers, dashed" + (ranged ? ", with the range between the model's " + levels[0] + " and " + levels[levels.length - 1] + " levels shaded." : ".") }),
+      overgo.viz.forecastSeries(history, forecast, { label: "The series and its forecast", ...(ranged ? { low: at(1), high: at(width - 1) } : {}) }),
+      stored);
+  }
+
   // shown: a completed run's outputs, its pictures beside an A/B compare: a sharpened run's picture as drawn (A) and
   // sharpened (B), as each MOSS Ultra section's comparer shows them (moss-sharpened-pair), else its picture (B) against
   // the picture its request started from or the picture drawn before it (A); and what its picture was drawn from where
-  // the run says (promptsUsed); a non-picture output stands as its link. The pictures a request started from are the
+  // the run says (promptsUsed). A forecast is drawn (forecastShown), a table's predictions listed, and a clip, a sound
+  // and words shown as what they are. The pictures a request started from are the
   // ones sent, not the form's as the run ends, and for a run this page did not send (followed again after a reload)
   // the ones its recorded request names (recordedInput, SQA-463).
-  async function shown(host, completed, overgo, sent) {
+  async function shown(host, completed, overgo, sent, capability) {
     const { el, contentURL, fmt } = overgo;
     let outputs = completed.outputs || [];
+    if (completed.task === "forecast") return forecastShown(host, completed, overgo, sent, capability);
+    // A table model's rows are shown with what the model gives each (page-data/table): the rows that had no answer,
+    // each with the class whose score is greatest, by the class's own name where the table that made the request is
+    // still the page's (tableKept), and by its number where the run is followed without it.
+    if (completed.task === "tabular") {
+      const input = sent || await recordedInput(completed, overgo);
+      let given = null;
+      for (const id of outputs) {
+        const blob = await overgo.api.blob(contentURL(id));
+        if (!blob.type.startsWith("application/json")) continue;
+        try { const read = JSON.parse(await blob.text()); if (read && Array.isArray(read.predictions)) given = read; } catch (_) { /* an output that is no prediction is linked below */ }
+      }
+      const kept = tableKept && tableKept.x === JSON.stringify(input.x || null) ? tableKept : null;
+      const taught = input.train_rows || 0, width = given ? given.output_dim : 0, classes = kept ? kept.classes.length : width;
+      const classed = [];
+      for (let row = taught; given && row < given.rows; row++) {
+        const scores = given.predictions.slice(row * width, row * width + Math.max(1, Math.min(width, classes)));
+        const best = scores.indexOf(Math.max(...scores));
+        const said = input.task === "regression" ? String(scores[0]) : kept ? kept.classes[best] : "class " + best;
+        classed.push([...(kept ? kept.asked[row - taught] : ["row " + (row + 1)]), said]);
+      }
+      host.replaceChildren(
+        el("div", { class: "note", text: classed.length + (classed.length === 1 ? " row" : " rows") + " classed, each with what the model gives it." }),
+        overgo.table([...(kept ? kept.names : ["Row"]), kept ? kept.answer : "Class"], classed),
+        el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id, "Stored predictions"))));
+      return;
+    }
+    // A clip, a recording and an answer in words are each shown as what they are, where a made clip had stood as a
+    // link to it (page-close/real-use): a GIF as a picture, a video and a sound played, words as words. What the store
+    // says an output is decides, and each stored output is linked beneath.
     if (completed.task !== "image-gen") {
-      host.replaceChildren(...outputs.map((id) => overgo.artifactLink(id)));
+      const parts = [];
+      for (const id of outputs) {
+        const listed = await overgo.api.get("/artifacts?id=" + encodeURIComponent(id));
+        const mime = (listed.artifacts && listed.artifacts[0] && listed.artifacts[0].descriptor.media_type) || "", kind = overgo.mediaKind(mime);
+        if (kind === "image") parts.push(picture(overgo, id, "Generated clip"));
+        else if (kind !== "document") parts.push(el("div", { class: "workbench-outputs" }, played(overgo, kind, id)));
+        else if (mime.startsWith("text/")) parts.push(el("p", { text: await (await overgo.api.blob(contentURL(id))).text() }));
+      }
+      host.replaceChildren(...parts, el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id))));
       return;
     }
     // A run's outputs are its pictures and, where it says what they were drawn from, that document.
@@ -147,10 +239,55 @@
     for (const [index, id] of [...outputs.entries()].reverse()) remember(id, roles[index] + "run " + fmt.shortID(completed.run || id) + " · " + fmt.shortID(id));
     const a = paired ? outputs[0] : started[0] || (before && before.id);
     host.replaceChildren(
-      el("div", { class: "workbench-outputs" }, ...outputs.map((id) => el("img", { src: contentURL(id), alt: "Generated picture", class: "workbench-output" }))),
+      el("div", { class: "workbench-outputs" }, ...outputs.map((id) => picture(overgo, id, "Generated picture"))),
       ...(used ? [promptsUsed(host, used, overgo)] : []),
       ...(a && outputs.length ? [abCompare(overgo, a, outputs[outputs.length - 1])] : []));
   }
 
-  window.overgo.workflowWorkspace({ id: "generation", scope: "generation", preview: depthPreview, renderEvidence: shown });
+  // tableAssist: a table model's request is its cells as one list of numbers, its answers as another and three
+  // counts, which nobody types (page-data/table). A person pastes the table, its first row the columns' names, and
+  // chooses the column to class: the rows that hold an answer there teach the model, and come first, and the rows
+  // that hold none are the ones classed. A column of words is a column of categories, each word its number, and an
+  // empty number is zero. The request's controls are filled from the table and stay to be read and changed. What the
+  // numbers stood for is kept (tableKept) for the result, which names each row's class as the table named it.
+  let tableKept = null;
+  function tableAssist(capability, fields, overgo) {
+    if (capability.task !== "tabular") return null;
+    const { el } = overgo;
+    const box = overgo.controlInput({ type: "prose", label: "Table to class", rows: 6, placeholder: "Paste a table: its first row names the columns, with commas between cells. Leave the answer empty in the rows to be classed." });
+    const answer = overgo.controlInput({ type: "pick", label: "Column to class", options: [] });
+    const note = el("span", { class: "note", role: "status" });
+    const fill = () => {
+      const rows = overgo.csvRows(box.value).filter((row) => row.some((cell) => cell.trim() !== ""));
+      const names = rows[0] || [], body = rows.slice(1), chosen = answer.value;
+      answer.replaceChildren(...names.map((name, index) => el("option", { value: String(index), text: name })));
+      answer.value = chosen !== "" && Number(chosen) < names.length ? chosen : String(Math.max(0, names.length - 1));
+      const at = Number(answer.value), cell = (row, index) => (row[index] || "").trim();
+      const known = body.filter((row) => cell(row, at) !== ""), asked = body.filter((row) => cell(row, at) === "");
+      if (names.length < 2 || !known.length || !asked.length) {
+        note.textContent = body.length ? "The table needs rows with an answer in the column to class, and rows without one." : "";
+        return;
+      }
+      const ordered = [...known, ...asked], features = names.map((_, index) => index).filter((index) => index !== at);
+      const classes = [...new Set(known.map((row) => cell(row, at)))], categorical = [];
+      const columns = features.map((index, place) => {
+        const cells = ordered.map((row) => cell(row, index));
+        if (cells.every((held) => Number.isFinite(Number(held)))) return cells.map(Number);
+        categorical.push(place);
+        const words = [...new Set(cells)];
+        return cells.map((held) => words.indexOf(held));
+      });
+      const x = ordered.flatMap((_, row) => columns.map((column) => column[row]));
+      const y = ordered.map((row, index) => (index < known.length ? classes.indexOf(cell(row, at)) : 0));
+      overgo.rememberedControls.apply(fields, { task: "classification", x, y, rows: ordered.length, cols: features.length, train_rows: known.length, categorical_columns: categorical });
+      tableKept = { x: JSON.stringify(x), names: features.map((index) => names[index]), answer: names[at], classes, asked: asked.map((row) => features.map((index) => cell(row, index))) };
+      note.textContent = known.length + (known.length === 1 ? " row teaches" : " rows teach") + " the model, and " + asked.length + (asked.length === 1 ? " row is" : " rows are") + " classed among " + classes.join(", ") + ".";
+    };
+    box.addEventListener("input", fill);
+    answer.addEventListener("change", fill);
+    return el("fieldset", { class: "control-group", "data-control": "table" }, el("legend", { text: "Table" }), box,
+      el("label", { class: "control" }, el("span", { text: "Column to class" }), answer), note);
+  }
+
+  window.overgo.workflowWorkspace({ id: "generation", scope: "generation", preview: depthPreview, renderEvidence: shown, assist: tableAssist });
 })();

@@ -25,7 +25,7 @@
   function effrankText(t) {
     if (t.spectral_status === "computed") return t.effective_rank.toFixed(3);
     if (t.spectral_status === "deferred") return "deferred"; // the read budget could not cover its spectrum
-    return "—"; // not-applicable (1-D / non-matrix) or spectral off
+    return overgo.absent("not applicable"); // 1-D or not a matrix, or the spectral reading off
   }
 
   function sci(value) {
@@ -43,12 +43,12 @@
       if (!data) return;
       let rows = data.tensors || [];
 
-      panel.appendChild(el("div", { class: "section-title", text: "Tensor value statistics" }));
-      panel.appendChild(el("div", { class: "note", text: data.count + " tensors · distribution-free (L-moments + energy) · sampled ≤ " +
+      overgo.sectionsInto(panel)(overgo.heading("section", "Tensor value statistics"));
+      overgo.sectionsInto(panel)(el("div", { class: "note", text: data.count + " tensors · distribution-free (L-moments + energy) · sampled ≤ " +
         fmt.grouped(data.policy.max_samples_per_tensor) + " values/tensor · click a row for nearest-shape tensors" }));
       // The first view is the sampled pass; effective ranks follow when the full pass ends.
       const spectra = el("div", { class: "note", role: "status" });
-      panel.appendChild(spectra);
+      overgo.sectionsInto(panel)(spectra);
       function showSpectra(answer) {
         spectra.hidden = answer.spectra === "complete";
         spectra.textContent = answer.spectra === "failed" ? "Effective ranks are unavailable: " + answer.spectra_failure
@@ -73,24 +73,24 @@
       table.appendChild(head);
       const body = el("tbody", {});
       table.appendChild(body);
-      panel.appendChild(table);
+      overgo.sectionsInto(panel)(table);
 
       const detail = el("div", { class: "mt-s4" });
-      panel.appendChild(detail);
+      overgo.sectionsInto(panel)(detail);
 
       async function showNeighbors(name) {
         clear(detail);
-        detail.appendChild(el("div", { class: "note", text: "finding tensors similar to " + name + "…" }));
+        overgo.sectionsInto(detail)(el("div", { class: "note", text: "finding tensors similar to " + name + "…" }));
         let data;
         try {
           data = await overgo.api.get("/analyze/tensors/similar?name=" + encodeURIComponent(name) + "&k=8");
         } catch (e) {
           clear(detail);
-          detail.appendChild(el("div", { class: "note", text: "similar lookup failed: " + e.message }));
+          overgo.sectionsInto(detail)(el("div", { class: "note", text: "similar lookup failed: " + e.message }));
           return;
         }
         clear(detail);
-        detail.appendChild(el("div", { class: "section-title", text: "Nearest to " + name + " — by distribution shape (" + (data.metric || "rank") + ", d in [0,1])" }));
+        overgo.sectionsInto(detail)(overgo.heading("section", "Nearest to " + name + " — by distribution shape (" + (data.metric || "rank") + ", d in [0,1])"));
         const list = el("div", { class: "stack" });
         for (const n of (data.neighbors || [])) {
           const row = el("div", {
@@ -105,7 +105,7 @@
           );
           list.appendChild(row);
         }
-        detail.appendChild(list);
+        overgo.sectionsInto(detail)(list);
       }
 
       function bar(fraction) {

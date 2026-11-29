@@ -274,7 +274,7 @@ func blockOperation(t *testing.T, handler *Handler, recipeID, runID artifact.ID,
 // again.
 func waitBrowserOperationState(t *testing.T, handler *Handler, id artifact.ID, state operation.State) {
 	t.Helper()
-	events, stop, err := handler.events.subscribe(handler.config.MaxStoredResponses)
+	events, _, stop, err := handler.events.subscribe(handler.config.MaxStoredResponses)
 	testcheck.NoError(t, err)
 	defer stop()
 	reached := func(current operation.Status) bool {
@@ -433,6 +433,14 @@ func TestWebUIBrowserFrontPage(t *testing.T) {
 
 // keyModifierAlt is the DevTools key event modifier bit for Alt.
 const keyModifierAlt = 1
+
+// pressOn gives the element a page expression names the focus and presses Enter on it, as a person at the keyboard
+// does.
+func pressOn(t *testing.T, ctx context.Context, browser *webuilane.Browser, target string) {
+	t.Helper()
+	assertBrowserPredicate(t, ctx, browser, `(() => { `+target+`.focus(); return document.activeElement === `+target+`; })()`)
+	pressKey(t, ctx, browser, "Enter", 13)
+}
 
 // pressKey sends one real key press through the browser's input domain, so
 // focus-visible and default key handling behave as they do for a person;

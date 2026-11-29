@@ -143,6 +143,8 @@ func TurnWaited() (bool, error) {
 	turnMu.Lock()
 	held := slices.Collect(maps.Keys(ownTurns()))
 	turnMu.Unlock()
+	// A share of a card is held with no turn (TakeCard): a run that waits for its parts is marked on the card's turn.
+	held = append(held, sharedCards()...)
 	for _, name := range held {
 		if waiters, err := turnWaiters(name); err != nil || len(waiters) > 0 {
 			return err == nil, err
@@ -217,18 +219,25 @@ func ownTurns() map[string]*turnHold {
 	return own
 }
 
+// ridesTurn says this process's starter holds the turn named for it (TurnEnvironment), and holds it still: it has the
+// turn's record open (turnUsers), whatever the record reads while its count is rewritten.
+func ridesTurn(name string) (bool, error) {
+	holder, riding := heldTurns()[name]
+	if !riding {
+		return false, nil
+	}
+	users, err := turnUsers(name)
+	return err == nil && slices.Contains(users, holder), err
+}
+
 // takePlace gives this process a place on the turn: its holder's, where the holder started it, and nothing to give up
 // or count, else its own, waited for, how it is given up and how its count is recorded. The holder named to it
 // (TurnEnvironment) holds the turn where it holds the turn's record open (turnUsers), whatever the record reads while
 // its count is rewritten (TurnCount): a child that read a record cut short by a rewrite took its holder for gone and
 // waited for the turn its own parent held (SQA-394).
 func takePlace(name, purpose string, output io.Writer) (give func() error, count func(done, total int) error, err error) {
-	if holder, riding := heldTurns()[name]; riding {
-		if users, err := turnUsers(name); err != nil {
-			return nil, nil, err
-		} else if slices.Contains(users, holder) {
-			return nil, nil, nil
-		}
+	if rides, err := ridesTurn(name); err != nil || rides {
+		return nil, nil, err
 	}
 	// Work no one waits on starts nothing new while a commit attempt exists (BackgroundEnvironment). Work it has begun
 	// runs on: a process holding a turn, its own or its starter's, takes the next at once, as one that waited for an

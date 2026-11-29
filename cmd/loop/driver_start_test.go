@@ -50,8 +50,11 @@ func TestTheDriversDefaultWorkerIsTheLocalWorker(t *testing.T) {
 	if name := os.Getenv(plan.AutomationWorkerEnvironment); name != "" {
 		t.Fatalf("the run left the worker's name %q in the process's environment", name)
 	}
-	if err := run([]string{"-init"}); err == nil || !strings.Contains(err.Error(), "writes over nothing") {
-		t.Fatalf("a second -init = %v, want it refused", err)
+	// A second -init is the same setup run again: it leaves the configuration as it stands.
+	standing := testcheck.Must(os.ReadFile(filepath.Join(state, "loop.json")))(t)
+	testcheck.NoError(t, run([]string{"-init"}))
+	if again := testcheck.Must(os.ReadFile(filepath.Join(state, "loop.json")))(t); string(again) != string(standing) {
+		t.Fatal("a second -init wrote over the configuration")
 	}
 	for name, malformed := range map[string]string{
 		"no prompt file": `{"worker": ["worker"], "name": "fixture-worker", "max_attempts_per_step": 1, "max_invocations": 1}`,

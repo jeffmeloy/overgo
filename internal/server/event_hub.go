@@ -20,6 +20,13 @@ const hubResync = "resync"
 // activity snapshot.
 const hubRecordsChanged = "runtime.records"
 
+// hubRequestsChanged tells every stream the request log changed: a request began, ended, or was credited the tokens
+// it made. The Requests tab reads the log again when it hears one, where it had asked every two seconds whether
+// anything had happened (page-speed/events). It says that the log changed and not how, so a stream holds at most one
+// unsent, in a place of its own (requestsMoved): as a queued event it took three of a stream's places a request, and
+// a stream held for one turn fell a queue behind and was sent every snapshot again in place of the turn.
+const hubRequestsChanged = "requests.changed"
+
 var errEventHubUnavailable = errors.New("operation: event subscription unavailable")
 
 // hubEvent is one named event as every runtime stream sends it.
@@ -36,8 +43,10 @@ type hubEvent struct {
 // snapshot). Its lock is the last any publisher takes, so publishing under
 // another owner's lock cannot deadlock.
 type eventHub struct {
-	mu          sync.Mutex
-	subscribers map[chan hubEvent]struct{}
+	mu sync.Mutex
+	// subscribers holds each stream's queue, with the one place that says the request log changed since the
+	// stream last said so.
+	subscribers map[chan hubEvent]chan struct{}
 	closed      bool
 	// sessionsChanged coalesces operation transitions into one sessions
 	// snapshot for every stream, taken outside the operation manager's lock.
@@ -47,19 +56,20 @@ type eventHub struct {
 }
 
 func newEventHub() *eventHub {
-	return &eventHub{subscribers: map[chan hubEvent]struct{}{}, sessionsChanged: make(chan struct{}, 1), stop: make(chan struct{})}
+	return &eventHub{subscribers: map[chan hubEvent]chan struct{}{}, sessionsChanged: make(chan struct{}, 1), stop: make(chan struct{})}
 }
 
-// subscribe admits one stream under limit, which also sizes its queue.
-func (hub *eventHub) subscribe(limit int) (<-chan hubEvent, func(), error) {
+// subscribe admits one stream under limit, which also sizes its queue, and hands it its queue and the place that
+// says the request log changed.
+func (hub *eventHub) subscribe(limit int) (<-chan hubEvent, <-chan struct{}, func(), error) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 	if hub.closed || len(hub.subscribers) >= limit {
-		return nil, nil, errEventHubUnavailable
+		return nil, nil, nil, errEventHubUnavailable
 	}
-	events := make(chan hubEvent, limit)
-	hub.subscribers[events] = struct{}{}
-	return events, func() {
+	events, requests := make(chan hubEvent, limit), make(chan struct{}, 1)
+	hub.subscribers[events] = requests
+	return events, requests, func() {
 		hub.mu.Lock()
 		defer hub.mu.Unlock()
 		if _, found := hub.subscribers[events]; found {
@@ -91,6 +101,22 @@ func (hub *eventHub) publish(name string, value any) {
 					break clear
 				}
 			}
+		}
+	}
+}
+
+// requestsMoved tells every stream the request log changed: one notice a stream until the stream sends it, however
+// often the log changes meanwhile, and none of it in the stream's queue.
+func (hub *eventHub) requestsMoved() {
+	if hub == nil {
+		return
+	}
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	for _, requests := range hub.subscribers {
+		select {
+		case requests <- struct{}{}:
+		default:
 		}
 	}
 }

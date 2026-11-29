@@ -118,7 +118,7 @@ func measureEffort(t *testing.T, ctx context.Context, browser *webuilane.Browser
 	for _, step := range task.steps {
 		switch step.action {
 		case "click":
-			find := `[...document.querySelectorAll(` + strconv.Quote(step.target) + `)].find((node) => !node.hidden && !node.disabled && node.getClientRects().length && (!` + strconv.Quote(step.text) + ` || node.textContent.trim() === ` + strconv.Quote(step.text) + `))`
+			find := `[...document.querySelectorAll(` + strconv.Quote(step.target) + `)].find((node) => !node.disabled && laneShown(node) && (!` + strconv.Quote(step.text) + ` || node.textContent.trim() === ` + strconv.Quote(step.text) + `))`
 			settle("!!" + find)
 			assertBrowserPredicate(t, ctx, browser, `(() => { `+find+`.click(); return true; })()`)
 			effort.Clicks++

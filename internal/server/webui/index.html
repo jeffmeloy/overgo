@@ -10,34 +10,34 @@
 <body>
 <div class="shell front">
   <nav class="sidebar" id="navigation" aria-label="Workspace navigation">
-    <button id="navigation-close" class="btn alt" aria-label="Close navigation">Close</button>
-    <a class="brand" href="/"><span class="wordmark">overgo</span></a>
-    <button id="workbench-toggle" class="btn alt" title="Show or hide the workbench sections beside the conversation">Workbench</button>
+    <button id="navigation-close" data-action-kind="secondary" class="btn alt" aria-label="Close navigation">Close</button>
+    <h1 class="brand-heading"><a class="brand" href="/"><span class="wordmark">overgo</span></a></h1>
+    <button id="workbench-toggle" data-action-kind="secondary" class="btn alt" title="Show or hide the workbench sections beside the conversation">Workbench</button>
     <div id="sections"></div>
     <div id="conversation-list" class="conversations" role="group" aria-label="Conversations"></div>
     <div class="foot"><span class="note" id="footer-note"></span></div>
   </nav>
-  <button id="navigation-backdrop" hidden aria-label="Close navigation" tabindex="-1"></button>
+  <button id="navigation-backdrop" data-action-kind="plain" hidden aria-label="Close navigation" tabindex="-1"></button>
   <div class="content">
     <header class="topbar">
-      <button id="navigation-toggle" class="btn alt icon-button" aria-label="Open navigation" aria-controls="navigation" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-      <button class="pill chevron open" id="model-pill" type="button" title="Choose a model" aria-haspopup="dialog">Choose a model</button>
+      <button id="navigation-toggle" data-action-kind="secondary" class="btn alt icon-button" aria-label="Open navigation" aria-controls="navigation" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <button class="pill chevron open" id="model-pill" data-action-kind="plain" type="button" title="Choose a model" aria-haspopup="dialog">Choose a model</button>
       <span id="model-tier" class="tag support-tier" hidden></span>
       <span id="memory-bar" class="memory-bar" role="img" hidden></span>
       <span id="memory-label" class="note memory-label" hidden></span>
       <span class="grow"></span>
-      <button id="inbox-count" class="pill" hidden title="approvals waiting on you; opens the inbox">0 waiting</button>
-      <button id="new-chat" class="btn alt icon-button" aria-label="New conversation" title="New conversation"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button>
-      <button id="settings-toggle" class="btn alt" aria-haspopup="dialog" aria-label="Open settings">Settings</button>
+      <button id="inbox-count" data-action-kind="plain" class="pill" hidden title="approvals waiting on you; opens the inbox">0 waiting</button>
+      <button id="new-chat" data-action-kind="secondary" class="btn alt icon-button" aria-label="New conversation" title="New conversation"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button>
+      <button id="settings-toggle" data-action-kind="secondary" class="btn alt" aria-haspopup="dialog" aria-label="Open settings">Settings</button>
     </header>
     <div id="connection-alert" class="connection-alert" role="status" hidden>Connection lost. Retrying…</div>
     <aside id="global-operation-shell" class="operation-shell" hidden aria-label="Operations"></aside>
-    <main class="wrap"><div id="panels"></div></main>
+    <main class="wrap"><h2 id="tab-title" class="tab-title"></h2><div id="panels"></div></main>
     <aside id="inspector" class="inspector" hidden aria-label="Inspect turn"></aside>
   </div>
 </div>
 <dialog id="settings-dialog" class="surface-dialog" aria-labelledby="settings-title">
-  <div class="dialog-heading"><h2 id="settings-title">Settings</h2><button class="btn alt" data-close-dialog aria-label="Close settings">Close</button></div>
+  <div class="dialog-heading"><h2 id="settings-title">Settings</h2><button class="btn alt" data-action-kind="secondary" data-close-dialog aria-label="Close settings">Close</button></div>
   <div id="conversation-settings"></div>
   <section class="settings-section">
     <h3>Connection</h3>
@@ -48,11 +48,19 @@
   <details class="settings-section"><summary>Model details</summary><div id="model-details"></div><p class="note" id="model-evidence"></p><div id="model-support"></div></details>
 </dialog>
 
-<!-- One shell, one loader. boot.js fetches /workspace/manifest and loads the
+<!-- One shell, one loader. parts.js holds the parts every tab is built from, which boot.js reads as it
+     starts. The rail, the model picker, the status line and the offline card are the shell's too, each a
+     file of its own listed after boot.js, since they stand before the loader has fetched anything and
+     while no server answers. boot.js fetches /workspace/manifest and loads the
      shared libraries and every declared tab module itself; adding a tab is a
      manifest entry plus a file under mod/, never a line here. The shell opens
      as the front page (the conversation, workbench folded) and unfolds the
      workbench beside it on request. -->
+<script defer src="/parts.js"></script>
 <script defer src="/boot.js"></script>
+<script defer src="/rail.js"></script>
+<script defer src="/model_picker.js"></script>
+<script defer src="/status_line.js"></script>
+<script defer src="/offline.js"></script>
 </body>
 </html>

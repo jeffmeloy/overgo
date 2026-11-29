@@ -2,8 +2,8 @@
   "use strict";
 
 
-  function metricTable(overgo, metrics) { return overgo.table(["metric", "value", "direction"], (metrics || []).map((metric) => [metric.name, String(metric.value) + (metric.unit ? " " + metric.unit : ""), metric.direction || "-"]), "metric-grid"); }
-  function valueText(value) { if (value == null) return "-"; return typeof value === "object" ? JSON.stringify(value) : String(value); }
+  function metricTable(overgo, metrics) { return overgo.table(["metric", "value", "direction"], (metrics || []).map((metric) => [metric.name, String(metric.value) + (metric.unit ? " " + metric.unit : ""), metric.direction || null]), "metric-grid"); }
+  function valueText(value) { if (value == null) return null; return typeof value === "object" ? JSON.stringify(value) : String(value); }
   function recordTable(overgo, values) {
     return overgo.table(["field", "value"], Object.entries(values || {}).map(([name, value]) => [name, valueText(value)]));
   }
@@ -12,10 +12,10 @@
     id: "evaluations",
     async mount(panel, overgo) {
       const { api, el, fmt } = overgo;
-      const model = el("select", { class: "text", "aria-label": "model" });
+      const model = overgo.controlInput({ type: "pick", label: "model" });
       const suiteHost = el("div", { class: "control-grid" });
-      const run = el("button", { class: "btn", text: "Run", disabled: true });
-      const cancel = el("button", { class: "btn alt", text: "Cancel", hidden: true });
+      const run = overgo.action("primary", { text: "Run", disabled: true });
+      const cancel = overgo.action("secondary", { text: "Cancel", hidden: true });
       const status = el("div", { class: "note" });
       const progress = el("progress", { class: "workflow-progress", value: 0, max: 1, hidden: true });
       const liveMetrics = el("div");
@@ -23,11 +23,11 @@
       const history = el("div");
       const detail = el("div");
       // A campaign reads in the order it is made: the model, the plans to run on it, then Run and its progress.
-      panel.append(
-        el("div", { class: "section-title", text: "Evaluation campaigns" }), model,
-        el("div", { class: "section-title", text: "Available plans" }), matrix, suiteHost,
+      overgo.sectionsInto(panel)(
+        model,
+        overgo.heading("section", "Available plans"), matrix, suiteHost,
         el("div", { class: "row" }, run, cancel), status, progress, liveMetrics,
-        el("div", { class: "section-title", text: "Previous runs" }), history, detail);
+        overgo.heading("section", "Previous runs"), history, detail);
 
       let capabilities = [];
       const fields = new Map();
@@ -39,7 +39,7 @@
         suiteHost.replaceChildren();
         const table = el("table", { class: "grid" }, overgo.headerRow(["run", "kind", "source", "cases", "plan"]));
         for (const capability of selectedCapabilities()) {
-          const input = el("input", { type: "checkbox", value: capability.suite.plan });
+          const input = overgo.controlInput({ type: "check", value: capability.suite.plan });
           fields.set(capability.suite.plan, input);
           // Each box is named for its suite and takes a finger-sized target through its label.
           const choose = el("label", {}, input, el("span", { class: "sr-only", text: "Run the " + capability.suite.kind + " suite from " + capability.suite.source }));
@@ -74,7 +74,7 @@
       function renderReport(entry, report, failures, runDetail) {
         const observations = report.body && Array.isArray(report.body.observations) ? report.body.observations : [];
         detail.replaceChildren(
-          el("div", { class: "section-title", text: "Report" }),
+          overgo.heading("section", "Report"),
           el("div", { class: "row artifact-links" }, overgo.artifactLink(entry.run, "run " + fmt.shortID(entry.run), true),
             overgo.artifactLink(entry.report, "report " + fmt.shortID(entry.report), true)),
           el("div", { class: "statgrid" }, overgo.stat("Failures", failures.length),
@@ -95,7 +95,8 @@
       function renderComparison(comparison) {
         const table = overgo.table(["metric", "baseline", "current", "delta", "result"], (comparison.metrics || []).map((metric) => [
           metric.name, String(metric.left), String(metric.right), String(metric.delta), el("span", { text: metric.improved ? "improved" : "not improved" })]));
-        detail.replaceChildren(el("div", { class: "section-title", text: "Comparison" }), table);
+        detail.replaceChildren();
+        overgo.sectionsInto(detail)(overgo.heading("section", "Comparison"), table);
       }
 
       const loadHistory = overgo.read(history, (signal) => {
@@ -103,10 +104,10 @@
         return api.get("/evaluations/history?model=" + encodeURIComponent(model.value), { signal });
       }, (entries) => {
         const table = overgo.table(["outcome", "commit", "metrics", "run", "actions"], entries.map((entry) => [entry.outcome, (entry.code_commit || "").slice(0, 10),
-          el("span", { text: (entry.metrics || []).map((item) => item.name + "=" + item.value + " " + item.direction).join(", ") || "-" }),
+          (entry.metrics || []).length ? el("span", { text: entry.metrics.map((item) => item.name + "=" + item.value + " " + item.direction).join(", ") }) : overgo.absent(),
           overgo.artifactLink(entry.run, null, true),
-          el("span", { class: "row" }, entry.report ? el("button", { class: "btn alt", text: "Inspect", onclick: () => showReport(entry) }) : null,
-            entry.evaluation ? el("button", { class: "btn alt", text: "Compare", onclick: () => compare(entry) }) : null)]));
+          el("span", { class: "row" }, entry.report ? overgo.action("secondary", { text: "Inspect", onclick: () => showReport(entry) }) : null,
+            entry.evaluation ? overgo.action("secondary", { text: "Compare", onclick: () => compare(entry) }) : null)]));
         history.replaceChildren(table);
       }, { empty: (entries) => !entries.length && "No evaluation has run for this model yet." });
 

@@ -91,9 +91,11 @@ type Plan struct {
 	// run of the lanes, none for a plan that keeps nothing, as a test's fixture lanes keep nothing: run through the
 	// runner, they had written their seven lanes into the trunk's record and the status printed them (lane-record/do).
 	LanesKept string `json:"-"`
-	// HoldsCard runs a lane on the card in the card's turn for the purpose it names (landing.HoldLaneTurn), so the
+	// HoldsCard runs a lane on the card in the card's turn for the purpose it names (landing.ShareLaneTurn), so the
 	// lane's tests ride the run's place and a render beside it gives the card up once for the lane, where each test
-	// had waited out a picture; validate's own run sets it and no test does, so a run without it holds nothing.
+	// had waited out a picture; the place is a share where the machine marks the card as shared, and a step one of
+	// whose processes was refused memory under it runs again with the whole card. validate's own run sets it and no
+	// test does, so a run without it holds nothing.
 	HoldsCard func(purpose string, work func() error) error `json:"-"`
 	// SharesMachine runs a lane's step on the quiet machine's shared side for the purpose it names, taken before the
 	// card's turn as a commit's checks take it (shareQuietMachine), its commands marked held (stepEnvironment), so a

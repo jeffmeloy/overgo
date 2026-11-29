@@ -83,7 +83,7 @@ func TestWebUIBrowserStreamLifecycle(t *testing.T) {
 		t.Helper()
 		for _, tab := range []string{"inbox", "library"} {
 			assertBrowserPredicate(t, ctx, browser, `(() => { location.hash = '`+tab+`'; return true; })()`)
-			settle(`(() => { const panel = document.querySelector('#panel-` + tab + `.active'); return !!panel && panel.children.length > 0 && !panel.querySelector('.workspace-refusal'); })()`)
+			settle(webuilane.TabBuilt(tab) + ` && !document.querySelector('#panel-` + tab + ` .workspace-refusal')`)
 		}
 		assertBrowserPredicate(t, ctx, browser, `(() => { location.hash = 'chat'; return true; })()`)
 	}

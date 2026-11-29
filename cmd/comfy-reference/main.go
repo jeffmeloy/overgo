@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 )
 
@@ -33,8 +34,9 @@ func run() error {
 	saved := flag.String("import-saved", "", "the folder ComfyUI's page saved sections.json and api_prompt_<section>.json to")
 	section := flag.String("section", "", "print the API request of this section of the fixture's workflow")
 	record := flag.String("record", "", "run this section of the fixture's workflow in the ComfyUI at -server, and keep its recording and files in -out")
+	checkPaths := flag.Bool("check-paths", false, "verify the resolved ComfyUI install's extra_model_paths.yaml maps overgo's data root models directory")
 	server := flag.String("server", "http://127.0.0.1:8189", "with -record: the ComfyUI the section runs in, listening on the machine only")
-	install := flag.String("install", "", "with -record: that ComfyUI's folder, whose commit and custom-node packs' commits the recording names")
+	install := flag.String("install", "", "with -record or -check-paths: that ComfyUI's folder (defaults to OVERGO_COMFYUI_DIR or ~/ComfyUI)")
 	out := flag.String("out", "", "with -record: the folder the recording and its files are kept in")
 	recipe := flag.String("recipe", filepath.Join("internal", "modelrecipe", "moss_ultra_import.json"), "with -record: the import recipe pinning the model files the workflow loads, which the recording names by their SHA-256")
 	var set, latents []string
@@ -47,11 +49,26 @@ func run() error {
 		return nil
 	})
 	flag.Parse()
+	if *checkPaths {
+		installDir, err := resolveInstallDir(*install)
+		if err != nil {
+			return err
+		}
+		roots, err := dataroot.ResolveCurrent()
+		if err != nil {
+			return err
+		}
+		return validateExtraModelPaths(installDir, roots.StoreModels)
+	}
 	if *record == "" {
 		return act(*fixture, *workflow, *objectInfo, *saved, *section)
 	}
-	if *install == "" || *out == "" {
-		return errors.New("comfy-reference: -record needs -install and -out")
+	installDir, err := resolveInstallDir(*install)
+	if err != nil {
+		return err
+	}
+	if *out == "" {
+		return errors.New("comfy-reference: -record needs -out")
 	}
 	ultra, err := readFixture(*fixture)
 	if err != nil {
@@ -61,7 +78,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	taken, err := recorder{ultra: ultra, recipe: pinned, server: *server, install: *install, out: *out, set: set, latents: latents, poll: time.Second}.record(context.Background(), *record)
+	taken, err := recorder{ultra: ultra, recipe: pinned, server: *server, install: installDir, out: *out, set: set, latents: latents, poll: time.Second}.record(context.Background(), *record)
 	if err != nil {
 		return err
 	}

@@ -7,19 +7,6 @@
       "title": "The Linux ComfyUI install is wired to overgo's data root, discovered without Windows paths, and verified to hold every node the four official Wan 2.1 1.3B workflows need",
       "steps": [
         {
-          "id": "paths",
-          "title": "ComfyUI's extra_model_paths.yaml maps overgo's data root models directory so ComfyUI and overgo share one copy of Wan's files, and cmd/comfy-reference resolves the local ComfyUI install cleanly on Linux and Windows",
-          "verify": "go test ./cmd/comfy-reference -count=1 -run '^TestComfyUIExtraModelPathsMapsOvergoModels$'",
-          "files": [
-            "cmd/comfy-reference",
-            "fixtures/comfy"
-          ],
-          "rationale": "Audited on Linux (2026-11-29): ComfyUI v0.46.0 (commit 892d255e7, PyTorch 2.14.1+cu130 on RTX 4090 D) is installed at /home/ai/ComfyUI with launcher /home/ai/.local/bin/comfyui. Its extra_model_paths.yaml currently maps only the two Windows ComfyUI portable installs (windows_ltx23, windows_h3) and not /home/ai/overgo_data/models. Common component: cmd/comfy-reference and dataroot.ResolveCurrent(). The change: add an overgo entry to ComfyUI's extra_model_paths.yaml mapping diffusion_models, text_encoders, vae, clip_vision, loras, and checkpoints under the data root's models directory so no Wan 2.1 1.3B file is stored twice; add a helper in cmd/comfy-reference to resolve the ComfyUI install path (via -install or OVERGO_COMFYUI_DIR, never hardcoding a Windows portable path) and validate that an extra_model_paths.yaml maps overgo's model root. Check: the unit test validates mapping parsing and resolution, and refuses an extra_model_paths.yaml that omits overgo's models root.",
-          "depends_on": [
-            "linux-host-controls/landing-host"
-          ]
-        },
-        {
           "id": "smoke",
           "title": "A live check against the Linux ComfyUI server confirms /system_stats reports the GPU, git commit provenance reads cleanly from the install, and /object_info provides every node class used by the four official Wan 2.1 1.3B workflows",
           "verify": "go test -tags modeltest ./cmd/comfy-reference -count=1 -run '^TestLinuxComfyUIHoldsEveryWanWorkflowNode$'",

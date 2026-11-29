@@ -28,19 +28,6 @@
       "title": "The four official Wan 2.1 1.3B workflows are kept as data, their files are in place and named by size and SHA-256, and what each file holds has been read",
       "steps": [
         {
-          "id": "fetch",
-          "title": "The four official Wan 2.1 1.3B workflows are kept as data and their seven model files are under the data root where ComfyUI reads them, each named by size and SHA-256",
-          "verify": "go test -tags modeltest ./internal/modelrecipe -count=1 -run '^TestTheWanImportNamesItsFiles$'",
-          "files": [
-            "internal/modelrecipe",
-            "fixtures/comfy"
-          ],
-          "rationale": "The owner, 2026-11-23, wanted a ComfyUI workflow as Wan 2.1 1.3B's reference for time, the authors' own code being \"slow and seems like PyTorch's standard attention\", and supplied one, with a second for picture to video. The first needs four node packs the ComfyUI install does not hold; the second is a CivitAI checkpoint of no stated licence that the site refused to an automated fetch. The owner, 2026-11-25, chose ComfyUI's official workflows in their place (huggingface.co/Comfy-Org/Wan-2.1, Apache-2.0, read that day): each is built from ComfyUI's own nodes alone, so no pack and no decision stands before a recording, and every file comes from one repository. The four that run a 1.3B model, from github.com/Comfy-Org/workflow_templates: text_to_video_wan.json, wan2.1_fun_inp.json, wan2.1_fun_control.json and video_wan2.1_fun_camera_v1.1_1.3B.json. Their files, 20.6 GB: under split_files/diffusion_models, wan2.1_t2v_1.3B_fp16.safetensors (2.84 GB), wan2.1_fun_inp_1.3B_bf16.safetensors (3.13 GB), wan2.1_fun_control_1.3B_bf16.safetensors (3.13 GB) and wan2.1_fun_camera_v1.1_1.3B_bf16.safetensors (3.23 GB); text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors (6.74 GB); vae/wan_2.1_vae.safetensors (0.25 GB); clip_vision/clip_vision_h.safetensors (1.26 GB). The ComfyUI install (C:/Users/jeffm/Downloads/Moss/ComfyUI_windows_portable) held none of them on 2026-11-25. The owner, 2026-11-24: \"You can download models and datasets you need for overgo_data\". No model is ever distributed (owner), so the record holds names, sizes and digests and never a file. The repository's fifth 1.3B model, VACE, is left out: it adds blocks to the network and overlaps the three conditioned workflows and LiveEdit. First in the campaign: the download runs while the steps after it are written. Common component: the import record is read by internal/modelartifact ReadLocalImport, as MOSS's is (internal/modelrecipe/moss_ultra_import.json); no second reader. The change: the four workflow files are kept under fixtures/comfy/wan-official, the seven model files are fetched under the data root, where ComfyUI reads them by its extra model paths file so no file is kept twice, and the import record names each by size and SHA-256. Check: the test reads every named file and its digest.",
-          "depends_on": [
-            "linux-comfyui-wire/paths"
-          ]
-        },
-        {
           "id": "inventory",
           "title": "What each fetched file holds is read and recorded: whether the text-to-video network is the model overgo serves, each conditioned network's input channels and branches, and which encoder tensors equal the ones overgo holds",
           "verify": "go test -tags modeltest ./internal/latentvideo -count=1 -run '^TestTheWanFilesAreReadAsPublished$'",

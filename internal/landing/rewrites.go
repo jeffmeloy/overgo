@@ -160,8 +160,8 @@ func importOf(source []byte, file *ast.File, at func(token.Pos) int, imported st
 		spec := block.Specs[0]
 		return write{at(block.Pos()), at(block.End()), "import (\n\t" + string(source[at(spec.Pos()):at(spec.End())]) + "\n\n\t" + line + "\n)"}
 	}
-	for index := len(block.Specs) - 1; index >= 0; index-- {
-		spec := block.Specs[index].(*ast.ImportSpec)
+	for _, v := range slices.Backward(block.Specs) {
+		spec := v.(*ast.ImportSpec)
 		if held, _ := strconv.Unquote(spec.Path.Value); strings.HasPrefix(held, module+"/") {
 			return write{at(spec.End()), at(spec.End()), "\n\t" + line}
 		}

@@ -47,6 +47,7 @@ func hookedRepository(t *testing.T) (run func(environment []string, arguments ..
 	setup("checkout", "-q", "master")
 	hook := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), filepath.FromSlash(trunkHookDirectory), trunkHook)))(t)
 	write(filepath.Join(trunkHookDirectory, trunkHook), string(hook))
+	testcheck.NoError(t, os.Chmod(filepath.Join(repo, filepath.FromSlash(trunkHookDirectory), trunkHook), 0o755))
 	setup("update-index", "--refresh")
 	setup("config", "core.hooksPath", trunkHookDirectory)
 	return run, repo

@@ -70,6 +70,7 @@ func TestTheSpaceFloorIsTheGreatestLandedFallOfTheWeek(t *testing.T) {
 	}
 
 	directory := t.TempDir()
+	testcheck.NoError(t, syncVolume(directory))
 	_, stop, err := WatchFall(directory, VolumeFree)
 	testcheck.NoError(t, err)
 	written := filepath.Join(directory, "written")
@@ -78,7 +79,23 @@ func TestTheSpaceFloorIsTheGreatestLandedFallOfTheWeek(t *testing.T) {
 	// short of the write in two landings of 2026-11-20 while the lanes ran beside them), so the watch is held to half
 	// the write, which tells a fall it saw from none whatever the volume frees beside it.
 	const size, besideSlack = 64 << 20, 32 << 20
-	testcheck.NoError(t, os.WriteFile(written, make([]byte, size), 0o600))
+	payload := make([]byte, size)
+	// Fill with incompressible bytes so transparently compressed volumes (e.g. btrfs zstd) allocate real blocks.
+	for state, offset := uint64(0x9e3779b97f4a7c15), 0; offset+8 <= len(payload); offset += 8 {
+		state ^= state << 13
+		state ^= state >> 7
+		state ^= state << 17
+		payload[offset+0] = byte(state)
+		payload[offset+1] = byte(state >> 8)
+		payload[offset+2] = byte(state >> 16)
+		payload[offset+3] = byte(state >> 24)
+		payload[offset+4] = byte(state >> 32)
+		payload[offset+5] = byte(state >> 40)
+		payload[offset+6] = byte(state >> 48)
+		payload[offset+7] = byte(state >> 56)
+	}
+	testcheck.NoError(t, os.WriteFile(written, payload, 0o600))
+	testcheck.NoError(t, syncVolume(directory))
 	if fall := testcheck.Must(stop())(t); fall < size-besideSlack {
 		t.Errorf("a watch over a write of %d bytes read a fall of %d bytes; want the write, less %d bytes freed beside it at most", size, fall, besideSlack)
 	}

@@ -7,17 +7,6 @@
       "title": "Linux matches Windows for the host controls the landing gate and Wan campaign depend on: process snapshots, disk-space watch, executable git hooks, quiet-machine holds, card-share parts, process counters, and cross-platform media test suites",
       "steps": [
         {
-          "id": "landing-host",
-          "title": "The landing gate's Linux host checks work as on Windows: the process list reads /proc, the disk-space watch tracks writes during a run, and the reference-transaction git hook is executable",
-          "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^(TestOnlyALandingMovesTheTrunkInGit|TestTheSpaceFloorIsTheGreatestLandedFallOfTheWeek|TestLeftoversListsEveryDeclaredPlaceWithItsRule)$'",
-          "files": [
-            "internal/landing",
-            "scripts/githooks",
-            "cmd/loop"
-          ],
-          "rationale": "Audited on Linux (2026-11-29): three host-control gaps in internal/landing and cmd/loop block clean Linux landings. One: internal/landing/processes_unix.go returns 'the process list is read on Windows only', failing TestLeftoversListsEveryDeclaredPlaceWithItsRule and competing-process checks. Two: internal/landing/fall_unix.go is a no-op watcher, failing TestTheSpaceFloorIsTheGreatestLandedFallOfTheWeek with a 0-byte fall during a 64 MiB write. Three: scripts/githooks/reference-transaction is tracked with mode 0644 instead of 0755, so Git on Linux ignores it and fails TestOnlyALandingMovesTheTrunkInGit. Common component: the existing landing host abstractions (Processes, watchChanges, reference-transaction). The change: read /proc/<pid>/stat in processes_unix.go, sample free space on directory activity in fall_unix.go, and mark scripts/githooks/reference-transaction executable (0755) in Git. Check: all three landing and loop tests pass on Linux."
-        },
-        {
           "id": "quiet-and-card",
           "title": "Linux holds the quiet machine and shares the graphics card across processes through the same contracts as Windows: quietmachine holds on Linux and processcontrol implements card-share parts, share flag, and memory refusals",
           "verify": "go test ./internal/quietmachine ./internal/processcontrol -count=1 -run '^(TestQuietMachineHoldsOnLinuxAndWindows|TestCardShareHoldsAndGrowsParts|TestCardShareRefusalReachesHolder)$'",
@@ -36,7 +25,7 @@
             "internal/processmeasure",
             "internal/testprocess"
           ],
-          "rationale": "Audited on Linux (2026-11-29): internal/processmeasure/use_other.go returns (Use{}, false, nil), leaving every served-parts ledger (internal/processmeasure Stages, read by media-common/clock, wan-t2v-clock/do, and wan-workflow-clock/do) without CPU seconds or bytes read on Linux; and internal/testprocess/peak_other.go returns 'process peak measurement is unavailable on this platform', failing TestMeasureTracksChildPeakWorkingSet. Common component: internal/processmeasure.ReadUse and internal/testprocess peak tracking. The change: implement Linux ReadUse from getrusage(RUSAGE_SELF) and /proc/self/io, and implement Linux child peak working set measurement from wait4/Rusage.Maxrss (kibibytes to bytes) and /proc/<pid>/status VmHWM. Check: ReadUse reports positive CPU time and read bytes and TestMeasureTracksChildPeakWorkingSet passes on Linux."
+          "rationale": "Audited on Linux (2026-11-29): internal/processmeasure/use_other.go returns (Use{}, false, nil), leaving every served-parts ledger (internal/processmeasure Stages, read by media-common/clock, wan-t2v-clock/do, and wan-workflow-clock/do) without CPU seconds or bytes read on Linux; and internal/testprocess/peak_other.go returns 'process peak measurement is unavailable on this platform', failing TestMeasureTracksChildPeakWorkingSet. Common component: internal/processmeasure.ReadUse and internal/testprocess peak tracking. The change: implement Linux ReadUse from getrusage(RUSAGE_SELF) and /proc/self/io, and implement Linux child peak working set measurement from wait4/Rusage.Maxrss (kibibytes to bytes) and /proc/\u003cpid\u003e/status VmHWM. Check: ReadUse reports positive CPU time and read bytes and TestMeasureTracksChildPeakWorkingSet passes on Linux."
         },
         {
           "id": "media-tests",
@@ -290,7 +279,7 @@
         {
           "id": "do",
           "title": "The official text-to-video workflow is timed whole in overgo against ComfyUI's recording, at its own settings and at the scorecard's, first and warm, each part beside ComfyUI's, and the timing appended to a record",
-          "verify": "git log --format=%s -n 200 | grep -qF 'wan-t2v-run/served:' && tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF \"\\\"commit\\\":\\\"$(git rev-parse HEAD)\\\"\" && tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF '\"committed\":true'",
+          "verify": "git log --format=%s -n 200 | grep -qF 'wan-t2v-run/served:' \u0026\u0026 tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF \"\\\"commit\\\":\\\"$(git rev-parse HEAD)\\\"\" \u0026\u0026 tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF '\"committed\":true'",
           "files": [
             "docs/verification",
             "internal/latentvideo"
@@ -324,7 +313,7 @@
         {
           "id": "clock",
           "title": "The official text-to-video workflow is timed again after the cure, each part named, and the timing appended to the record",
-          "verify": "git log --format=%s -n 200 | grep -qF 'video-step-cures/guidance-pair:' && tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF \"\\\"commit\\\":\\\"$(git rev-parse HEAD)\\\"\" && tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF '\"committed\":true'",
+          "verify": "git log --format=%s -n 200 | grep -qF 'video-step-cures/guidance-pair:' \u0026\u0026 tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF \"\\\"commit\\\":\\\"$(git rev-parse HEAD)\\\"\" \u0026\u0026 tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF '\"committed\":true'",
           "files": [
             "docs/verification",
             "internal/latentvideo"
@@ -629,7 +618,7 @@
         {
           "id": "do",
           "title": "The three conditioned workflows are timed whole in overgo against ComfyUI's recordings in one quiet sitting, first and warm, each part beside ComfyUI's, and the timings appended to the record",
-          "verify": "git log --format=%s -n 200 | grep -qF 'wan-camera-run/served:' && tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF \"\\\"commit\\\":\\\"$(git rev-parse HEAD)\\\"\" && tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF '\"committed\":true'",
+          "verify": "git log --format=%s -n 200 | grep -qF 'wan-camera-run/served:' \u0026\u0026 tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF \"\\\"commit\\\":\\\"$(git rev-parse HEAD)\\\"\" \u0026\u0026 tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF '\"committed\":true'",
           "files": [
             "docs/verification",
             "internal/latentvideo"
@@ -676,7 +665,7 @@
         {
           "id": "run",
           "title": "The full measurement run measures every model's scorecard row at the campaign's last commit, the three new models' among them, and the README is written from it with a clip made from a picture overgo drew, a redraw of that clip and an edit of it",
-          "verify": "go run ./cmd/validate -scorecard | grep -oE '^\\| Wan2.1-Fun-1.3B-(InP|Control|Camera) \\| video-gen \\| [0-9]' | sort -u | wc -l | grep -qx 3 && go run ./cmd/validate -readme && grep -qF 'Wan2.1-Fun-1.3B-InP' README.md",
+          "verify": "go run ./cmd/validate -scorecard | grep -oE '^\\| Wan2.1-Fun-1.3B-(InP|Control|Camera) \\| video-gen \\| [0-9]' | sort -u | wc -l | grep -qx 3 \u0026\u0026 go run ./cmd/validate -readme \u0026\u0026 grep -qF 'Wan2.1-Fun-1.3B-InP' README.md",
           "files": [
             "README.md",
             "assets",

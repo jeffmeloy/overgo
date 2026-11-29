@@ -7,15 +7,6 @@
       "title": "Code that differs by operating system stands in a few named homes, and a device test or device path asks for the card and not the system",
       "steps": [
         {
-          "id": "host-from-stepper",
-          "title": "The tabular and series training routes record where they trained from the stepper that ran, never from the operating system",
-          "verify": "go test ./cmd/train -count=1 -run '^TestTabularAndSeriesRoutesRecordTheStepperThatRan$'",
-          "files": [
-            "cmd/train"
-          ],
-          "rationale": "cmd/train/route_tabular.go:128 and cmd/train/route_seriesforecast_objective.go:73 set Host: runtime.GOOS != \"windows\", and their comment names stepper_windows.go, which is now internal/optimizer/stepper_gpu.go built for windows || linux. On Linux the routes record a card run as a host run, so their records and scorecard rows say host. This is the change linux-host-controls/media-tests promised and left out (landing-records/left-out-filed). First because it is a wrong record today and the smallest step of the row."
-        },
-        {
           "id": "drive-paths",
           "title": "A Windows drive path is recognized and mapped in internal/artifact alone",
           "verify": "go test ./internal/artifact ./internal/repoanalysis -count=1 -run '^(TestADrivePathIsMappedInOnePlace|TestNoOtherPackageReadsADriveLetter)$'",

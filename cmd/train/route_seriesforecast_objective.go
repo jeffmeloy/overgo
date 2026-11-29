@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"runtime"
 	"time"
 
 	"overgo/internal/artifact"
@@ -67,10 +66,9 @@ func runObjective(ctx context.Context, storeRoot, alias, modelDir, out string, s
 	}
 	defer trainer.Close()
 	result, err := trainingworkflow.RunHeldout(ctx, store, trainingworkflow.HeldoutRun{
-		// optimizer.NewStepper runs Muon on the CUDA device on Windows
-		// (stepper_windows.go) and on the host elsewhere; the observation
-		// records which.
-		Alias: alias, ModelPath: weights, Data: data, Host: runtime.GOOS != "windows", Load: time.Since(loadStarted),
+		// Record whether the optimizer stepper ran on the host CPU or on the
+		// CUDA device from the stepper's own state, never from runtime.GOOS.
+		Alias: alias, ModelPath: weights, Data: data, Host: stepperRanOnHost(trainer.Snapshot()), Load: time.Since(loadStarted),
 		Train: func(ctx context.Context, recipeID artifact.ID, shown []trainingworkflow.HeldoutExample) (trainingprogram.Checkpoint, error) {
 			if err := trainForecast(ctx, trainer, shown, plan.Updates()); err != nil {
 				return trainingprogram.Checkpoint{}, err

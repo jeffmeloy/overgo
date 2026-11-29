@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
+	"overgo/internal/optimizer"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipecontract"
 	"overgo/internal/tabularicl"
@@ -26,6 +26,13 @@ import (
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
+
+// stepperRanOnHost reports whether the optimizer stepper ran on the host CPU
+// rather than a CUDA device: the CUDA device stepper keeps native F32 momentum
+// whereas the host stepper keeps F64 momentum.
+func stepperRanOnHost(state optimizer.State) bool {
+	return len(state.MomentumF32) == 0
+}
 
 // tableObjectiveTasks names the head a table-prediction objective trains by
 // the metric its verdict declares: label accuracy only a classification head
@@ -122,10 +129,9 @@ func trainTableObjective(ctx context.Context, store *overgodb.Store, alias, mode
 	}
 	defer func() { err = errors.Join(err, trainer.Close()) }()
 	return trainingworkflow.RunHeldout(ctx, store, trainingworkflow.HeldoutRun{
-		// optimizer.NewStepper runs Muon on the CUDA device on Windows
-		// (stepper_windows.go) and on the host elsewhere; the observation
-		// records which.
-		Alias: alias, ModelPath: weights, Recipe: recipeID, Data: data, Host: runtime.GOOS != "windows",
+		// Record whether the optimizer stepper ran on the host CPU or on the
+		// CUDA device from the stepper's own state, never from runtime.GOOS.
+		Alias: alias, ModelPath: weights, Recipe: recipeID, Data: data, Host: stepperRanOnHost(trainer.Snapshot()),
 		Load: time.Since(loadStarted), Proof: proof,
 		Train: func(ctx context.Context, recipeID artifact.ID, shown []trainingworkflow.HeldoutExample) (trainingprogram.Checkpoint, error) {
 			if err := trainTable(ctx, trainer, requests, shown, plan.Updates()); err != nil {

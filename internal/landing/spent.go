@@ -50,6 +50,14 @@ type spent struct {
 	// RefusalRecorded marks that this run's non-landing outcome has already been
 	// appended to landing_refusals.json so sweeping killed runs never duplicates it.
 	RefusalRecorded bool `json:"refusal_recorded,omitzero"`
+	// ReachedLanes names the card or browser lanes this run's change reached
+	// (empty when the change reached no card or browser lane).
+	ReachedLanes []string `json:"reached_lanes,omitempty"`
+}
+
+// reachedLane reports whether the run's change reached a card or browser lane.
+func (run spent) reachedLane() bool {
+	return len(run.ReachedLanes) > 0 || run.Turn > 0 || run.Device > 0
 }
 
 // The kinds of a run.

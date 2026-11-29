@@ -752,6 +752,10 @@ func (l *landing) lanes(ctx context.Context) error {
 	if l.cardOff {
 		reached, skipped = withoutCard(reached, skipped)
 	}
+	l.spent.ReachedLanes = nil
+	for _, candidate := range reached {
+		l.spent.ReachedLanes = append(l.spent.ReachedLanes, candidate.name)
+	}
 	discovery := time.Since(started).Round(time.Millisecond)
 	if len(reached) == 0 {
 		l.details["lanes"] = describeLanes(discovery, 0, nil, skipped)

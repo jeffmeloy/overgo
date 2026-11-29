@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -62,6 +63,57 @@ type Delivery struct {
 	RecordSince    time.Time `json:"record_since"`
 	Worst          int       `json:"worst_attempts"`
 	WorstReference string    `json:"worst_reference,omitempty"`
+	// StageWalls splits each gate stage's summed wall across the day's landings
+	// between changes that reached card/browser lanes and those that reached none.
+	StageWalls StageWalls `json:"stage_walls,omitzero"`
+}
+
+// StageWalls sums each gate stage's wall duration across a day's landings,
+// separating changes that reached a card or browser lane from changes that
+// reached none.
+type StageWalls struct {
+	ReachedCount   int                      `json:"reached_count,omitempty"`
+	UnreachedCount int                      `json:"unreached_count,omitempty"`
+	Reached        map[string]time.Duration `json:"reached,omitempty"`
+	Unreached      map[string]time.Duration `json:"unreached,omitempty"`
+}
+
+// Lines formats the stage wall breakdowns for `cmd/loop -status`, ordering each
+// bucket's stages from slowest to fastest so the largest cost stands first.
+func (walls StageWalls) Lines() []string {
+	formatBucket := func(label string, count int, stages map[string]time.Duration) string {
+		type entry struct {
+			name string
+			wall time.Duration
+		}
+		entries := make([]entry, 0, len(stages))
+		for name, wall := range stages {
+			entries = append(entries, entry{name: name, wall: wall})
+		}
+		slices.SortFunc(entries, func(a, b entry) int {
+			if c := cmp.Compare(b.wall, a.wall); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.name, b.name)
+		})
+		parts := make([]string, 0, len(entries))
+		for _, item := range entries {
+			parts = append(parts, fmt.Sprintf("%s %s", item.name, item.wall.Round(time.Millisecond)))
+		}
+		noun := "landings"
+		if count == 1 {
+			noun = "landing"
+		}
+		return fmt.Sprintf("stage walls (%s, %d %s): %s", label, count, noun, strings.Join(parts, ", "))
+	}
+	var lines []string
+	if walls.UnreachedCount > 0 {
+		lines = append(lines, formatBucket("no card/browser lane", walls.UnreachedCount, walls.Unreached))
+	}
+	if walls.ReachedCount > 0 {
+		lines = append(lines, formatBucket("card/browser lanes", walls.ReachedCount, walls.Reached))
+	}
+	return lines
 }
 
 // DayDelivery reads the delivery of the day before now in the checkout at root, its report's rows those reportFiling
@@ -166,6 +218,23 @@ func (delivery *Delivery) readRuns(root string) error {
 		delivery.WaitHours += (run.Queue + run.Measurement + run.Turn + run.Device).Hours()
 		switch {
 		case run.Outcome == outcomeLanded:
+			if run.reachedLane() {
+				delivery.StageWalls.ReachedCount++
+				if delivery.StageWalls.Reached == nil {
+					delivery.StageWalls.Reached = map[string]time.Duration{}
+				}
+				for stage, wall := range run.Stages {
+					delivery.StageWalls.Reached[stage] += wall
+				}
+			} else {
+				delivery.StageWalls.UnreachedCount++
+				if delivery.StageWalls.Unreached == nil {
+					delivery.StageWalls.Unreached = map[string]time.Duration{}
+				}
+				for stage, wall := range run.Stages {
+					delivery.StageWalls.Unreached[stage] += wall
+				}
+			}
 		case run.Outcome == outcomePreflight:
 			delivery.Preflights++
 		case run.Kind == kindPreflight:

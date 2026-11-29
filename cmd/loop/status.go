@@ -144,6 +144,11 @@ func writeStatus(root string, said io.Writer) error {
 	if _, err = fmt.Fprintln(said, status.Day); err != nil {
 		return err
 	}
+	for _, line := range status.Day.StageWalls.Lines() {
+		if _, err := fmt.Fprintln(said, line); err != nil {
+			return err
+		}
+	}
 	for _, standing := range status.Lanes {
 		if _, err := fmt.Fprintln(said, standing); err != nil {
 			return err

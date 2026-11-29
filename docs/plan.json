@@ -3,25 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "fast-feedback",
-      "title": "A session learns in seconds what the gate would refuse in minutes: one preflight runs every cheap check for both systems and names who holds the card, any step's check runs by name, and the gate's minutes are measured by stage",
-      "steps": [
-        {
-          "id": "stage-walls",
-          "title": "go run ./cmd/loop -status prints each gate stage's wall over the day's landings, the changes that reach no card or browser package apart, so the stage to cut is read from the record",
-          "verify": "go test ./cmd/loop ./internal/landing -count=1 -run '^TestStatusPrintsEachStagesWall$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing"
-          ],
-          "rationale": "The lead's review puts a landing at 3 to 7 minutes for a small step and names the incentive it makes to bundle work into larger steps to amortize the gate. Its own reports show stages 1 to 7 passing in 3 to 6 seconds and a landing that reached no lane skipping them in 312 ms, so the minutes are the candidate, the whole-tree test, the lanes and the scorecard slice, in shares no record states. Delivery (internal/landing/delivery.go) already sums the gate's hours and waits; this splits them by stage and by reach so the cut is a measured row, as skill.md asks (measure whole attempts), not a guess. skill.md already lets measured gains of one row land as one landing.",
-          "depends_on": [
-            "landing-records/every-refusal"
-          ]
-        }
-      ]
-    },
-    {
       "id": "os-homes",
       "title": "Code that differs by operating system stands in a few named homes, and a device test or device path asks for the card and not the system",
       "steps": [

@@ -418,6 +418,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	l.spent.Outcome = outcomeConflict
 	if landed, err = l.commit(ctx); landed != "" {
 		l.spent.Outcome = outcomeLanded
+		l.fileLeftOut(ctx, landed)
 		// The tests that passed in the stages passed at the commit the change landed as, which a claim reads
 		// (single-source/claim-record).
 		if kept := plan.RecordTestResults(cmp.Or(l.trunk, l.Repo), plan.TestResult{Commit: landed, Ended: time.Now()}, l.passed...); kept != nil {

@@ -9,6 +9,7 @@ package finding
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -125,6 +126,35 @@ func NewTextBatch(title string, severity Severity, ownerSurfaces, evidence []str
 	contents := append(append(ownerContents, evidenceContents...), content)
 	batch, err := artifact.NewDocumentBatch("finding/"+document.ID.String(), contents, document.Lineage(), nil)
 	return document, batch, err
+}
+
+// NewLeftOutBatch builds a typed open finding for changed paths a scoped
+// landing left outside stepRef's commit, naming each path as an owner surface
+// and the step and commit as evidence so out-of-scope edits are never silently
+// dropped.
+func NewLeftOutBatch(stepRef string, paths []string, commit string) (Document, artifact.Batch, error) {
+	cleaned := make([]string, 0, len(paths))
+	for _, entry := range paths {
+		if trimmed := strings.TrimSpace(entry); trimmed != "" && !slices.Contains(cleaned, trimmed) {
+			cleaned = append(cleaned, trimmed)
+		}
+	}
+	if len(cleaned) == 0 {
+		return Document{}, artifact.Batch{}, errors.New("finding: left-out finding requires at least one path")
+	}
+	slices.Sort(cleaned)
+	ref := strings.TrimSpace(stepRef)
+	shortCommit := strings.TrimSpace(commit)
+	if len(shortCommit) > 12 {
+		shortCommit = shortCommit[:12]
+	}
+	title := fmt.Sprintf("Paths left outside %s: %s", ref, strings.Join(cleaned, ", "))
+	evidence := []string{
+		fmt.Sprintf("step %s landed as %s leaving out: %s", ref, shortCommit, strings.Join(cleaned, ", ")),
+	}
+	closure := fmt.Sprintf("Land the left-out changes (%s) under their own plan step or revert them intentionally and close this finding.", strings.Join(cleaned, ", "))
+	check := fmt.Sprintf("git status --porcelain -- %s | grep -q .", strings.Join(cleaned, " "))
+	return NewTextBatch(title, SeverityMedium, cleaned, evidence, closure, check)
 }
 
 func textContents(kind artifact.Kind, values []string) ([]artifact.ID, []artifact.Content, error) {

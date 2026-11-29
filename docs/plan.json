@@ -3,23 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "landing-records",
-      "title": "Every landing that does not land leaves its stage, its cause and the paths it left out where the loop reads them, and leaves the checkout as it found it",
-      "steps": [
-        {
-          "id": "left-out-filed",
-          "title": "A change a landing leaves out of its step's files is filed as a finding naming its paths, never dropped",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAPathLeftOutOfAStepIsFiledAsAFinding$'",
-          "files": [
-            "internal/landing",
-            "internal/finding",
-            "cmd/loop"
-          ],
-          "rationale": "linux-host-controls/media-tests said the tabular and series training routes stop treating Linux as host-only. On 2026-11-29 the lead wrote that change in cmd/train, reverted it so the undo check stayed inside the step's verify, and the step landed and left the plan with cmd/train/route_tabular.go:128 and cmd/train/route_seriesforecast_objective.go:73 unchanged. The undo check was right to refuse an unexercised edit; what is missing is the edit's afterlife. The landing already names each changed path it leaves out; filing those paths through cmd/finding with the step that left them makes them work the loop reads, so a promised fix is either landed or open."
-        }
-      ]
-    },
-    {
       "id": "fast-feedback",
       "title": "A session learns in seconds what the gate would refuse in minutes: one preflight runs every cheap check for both systems and names who holds the card, any step's check runs by name, and the gate's minutes are measured by stage",
       "steps": [

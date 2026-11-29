@@ -9,7 +9,10 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/dataroot"
+	"overgo/internal/finding"
 	"overgo/internal/gitauthority"
+	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/repoanalysis"
 )
@@ -130,4 +133,65 @@ func (l *landing) leftOut() string {
 	}
 	return fmt.Sprintf("%s; if the change needs them, list them and land again: go run ./cmd/plan -setfiles -files %s -reason %q %s %s",
 		said, strings.Join(files, ","), "the change needs "+strings.Join(added, ", "), named[0].item, named[0].step)
+}
+
+// fileLeftOut files any non-generated changed paths that a scoped landing left
+// outside its commit as a typed open finding in the checkout's OvergoDB store
+// so promised edits are either landed or visibly open, never silently dropped.
+func (l *landing) fileLeftOut(ctx context.Context, landed string) {
+	if l.scope == nil || len(l.left) == 0 {
+		return
+	}
+	var generated []string
+	for _, generator := range l.generators() {
+		generated = append(generated, generator.writes...)
+	}
+	var paths []string
+	for _, left := range l.left {
+		if !slices.Contains(generated, left) {
+			paths = append(paths, left)
+		}
+	}
+	if len(paths) == 0 {
+		return
+	}
+	storeRoot := l.findingStoreRoot()
+	if storeRoot == "" {
+		return
+	}
+	document, batch, err := finding.NewLeftOutBatch(l.Ref, paths, landed)
+	if err != nil {
+		fmt.Fprintf(l.Log, "land: could not prepare finding for left-out paths (%s): %v\n", strings.Join(paths, ", "), err)
+		return
+	}
+	store, err := overgodb.Open(storeRoot)
+	if err != nil {
+		fmt.Fprintf(l.Log, "land: could not open store %s to file left-out paths (%s): %v\n", storeRoot, strings.Join(paths, ", "), err)
+		return
+	}
+	defer store.Close()
+	if _, err := store.Commit(ctx, batch); err != nil {
+		fmt.Fprintf(l.Log, "land: could not commit finding for left-out paths (%s): %v\n", strings.Join(paths, ", "), err)
+		return
+	}
+	fmt.Fprintf(l.Log, "land: filed finding %s for paths left outside %s: %s\n", document.ID, l.Ref, strings.Join(paths, ", "))
+}
+
+// findingStoreRoot locates the OvergoDB store belonging to l.Repo, preferring a
+// store inside the repository directory and falling back to local-models.json
+// when present in l.Repo so isolated test repositories never write to the host
+// store.
+func (l *landing) findingStoreRoot() string {
+	localStore := filepath.Join(l.Repo, "overgodb-store")
+	if info, err := os.Stat(localStore); err == nil && info.IsDir() {
+		return localStore
+	}
+	if _, err := os.Stat(filepath.Join(l.Repo, dataroot.ConfigFile)); err == nil {
+		if roots, err := dataroot.Resolve(l.Repo); err == nil && roots.Store != "" {
+			if info, statErr := os.Stat(roots.Store); statErr == nil && info.IsDir() {
+				return roots.Store
+			}
+		}
+	}
+	return ""
 }

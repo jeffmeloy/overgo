@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -123,7 +124,11 @@ func startLanesRunner() error {
 	if err != nil {
 		return err
 	}
-	runner := filepath.Join(directory, "loop.exe")
+	runnerName := "loop"
+	if runtime.GOOS == "windows" {
+		runnerName += ".exe"
+	}
+	runner := filepath.Join(directory, runnerName)
 	var said bytes.Buffer
 	if refusal, err := buildChecker(loopWorktree, runner, "./cmd/loop", func(arguments ...string) (string, error) {
 		err := runToolEnv(os.Environ(), nil, io.Discard, &said, arguments...)

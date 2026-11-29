@@ -69,7 +69,7 @@ func VectorAdd(
 		return nil, err
 	}
 
-	module, err := lib.ModuleLoadData(VectorAddPTX)
+	module, err := LoadModule(lib, VectorAddPTX)
 	if err != nil {
 		return nil, err
 	}

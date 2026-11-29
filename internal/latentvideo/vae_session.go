@@ -109,7 +109,7 @@ func newVAECUDASession(checkpoint string, plan vaePlanCore, ordinal int) (sessio
 		if assetErr := kernel.ValidateAssets(); assetErr != nil {
 			return assetErr
 		}
-		module, moduleErr := state.Driver.ModuleLoadData(kernel.OpsF32PTX)
+		module, moduleErr := kernel.LoadModule(state.Driver, kernel.OpsF32PTX)
 		if moduleErr != nil {
 			return moduleErr
 		}

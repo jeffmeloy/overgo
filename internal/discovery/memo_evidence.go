@@ -5,11 +5,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 )
 
@@ -84,15 +86,64 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 	}
 	memo.mu.Lock()
 	defer memo.mu.Unlock()
+	var linuxRoots []string
+	if runtime.GOOS != "windows" {
+		if roots, rootErr := dataroot.ResolveCurrent(); rootErr == nil {
+			for _, root := range append(roots.ModelRoots(), roots.Checkpoints) {
+				if root != "" {
+					linuxRoots = append(linuxRoots, root)
+				}
+			}
+		}
+	}
 	for _, row := range evidence.Rows {
-		memo.entries[row.Path+"\x00"+row.Kind] = memoEntry{
+		entry := memoEntry{
 			identity: fileIdentity{id: row.Digest, size: row.Size, present: true},
 			size:     row.StatSize,
 			modified: time.Unix(0, row.ModifiedNS),
 		}
+		memo.entries[row.Path+"\x00"+row.Kind] = entry
+		// When reading a Windows-recorded memo on Linux/Unix, map matching
+		// Windows paths to their resolved local data-root locations if the
+		// live stat matches size and modification time, avoiding re-hashing
+		// hundreds of gigabytes of unchanged weights on startup.
+		if len(linuxRoots) > 0 && strings.ContainsRune(row.Path, '\\') {
+			if mapped := mapWindowsMemoPath(row.Path, entry, linuxRoots); mapped != "" {
+				key := mapped + "\x00" + row.Kind
+				if _, exists := memo.entries[key]; !exists {
+					memo.entries[key] = entry
+				}
+			}
+		}
 	}
 	memo.loaded = len(memo.entries)
 	return memo
+}
+
+func mapWindowsMemoPath(recorded string, entry memoEntry, roots []string) string {
+	normalized := strings.ReplaceAll(recorded, "\\", "/")
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(normalized)), "/")
+	for first := range parts {
+		tail := filepath.Join(parts[first:]...)
+		for _, root := range roots {
+			candidate := filepath.Join(root, tail)
+			info, err := os.Stat(candidate)
+			if err != nil {
+				continue
+			}
+			if info.IsDir() {
+				if sig, sigErr := directorySignature(candidate); sigErr == nil &&
+					sig.Size() == entry.size && sig.ModTime().Equal(entry.modified) {
+					return candidate
+				}
+				continue
+			}
+			if info.Size() == entry.size && info.ModTime().Equal(entry.modified) {
+				return candidate
+			}
+		}
+	}
+	return ""
 }
 
 // RememberInventory publishes the identities an open already hashed, so the next open of these files claims them and

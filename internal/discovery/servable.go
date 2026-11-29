@@ -259,10 +259,15 @@ func moved(recorded string, descriptor artifact.Descriptor, identities map[strin
 	if err != nil {
 		return ""
 	}
-	parts := strings.Split(filepath.ToSlash(filepath.Clean(recorded)), "/")
+	normalized := strings.ReplaceAll(recorded, "\\", "/")
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(normalized)), "/")
+	searchRoots := append(roots.ModelRoots(), roots.Checkpoints)
 	for first := range parts {
 		tail := filepath.Join(parts[first:]...)
-		for _, root := range roots.ModelRoots() {
+		for _, root := range searchRoots {
+			if root == "" {
+				continue
+			}
 			candidate := filepath.Join(root, tail)
 			if holds(candidate, descriptor, identities, memo) {
 				return candidate

@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -204,7 +205,11 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(directory)
-	gate := filepath.Join(directory, "gate.exe")
+	gateName := "gate"
+	if runtime.GOOS == "windows" {
+		gateName += ".exe"
+	}
+	gate := filepath.Join(directory, gateName)
 	refusal, err := buildChecker(loopWorktree, gate, "./cmd/gate", func(arguments ...string) (string, error) {
 		return w.tool(io.Discard, io.Discard, arguments...)
 	})

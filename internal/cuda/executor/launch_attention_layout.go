@@ -607,7 +607,7 @@ func launchAttentionLayout(
 		if attributes.NativeMath {
 			return launchNativeAttention(state, functions, blas, node, pointers)
 		}
-		if attributes.EightBit {
+		if attributes.EightBit && kernel.SupportsSM89(state.Driver) {
 			return launchEightBitAttention(state, functions, blas, node, attributes, pointers)
 		}
 		if attributes.Int8 {

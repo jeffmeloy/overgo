@@ -5,9 +5,11 @@ package driver
 import (
 	"errors"
 	"fmt"
+	"syscall"
 )
 
 var (
+	kernel32     = syscall.NewLazyDLL("kernel32.dll")
 	virtualAlloc = kernel32.NewProc("VirtualAlloc")
 	virtualFree  = kernel32.NewProc("VirtualFree")
 )

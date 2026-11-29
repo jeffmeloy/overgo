@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !linux
 
 package driver
 
@@ -48,6 +48,11 @@ func CardReadings(string) []CardReading { return nil }
 
 func (l *Library) DeviceProfile(device Device) (smCount, maxThreadsPerSM int, err error) {
 	return 0, 0, errors.New("CUDA driver loading is currently supported only on Windows")
+}
+
+// CurrentDevice reports that the CUDA driver is unavailable.
+func (l *Library) CurrentDevice() (Device, error) {
+	return 0, errors.New("CUDA driver loading is unavailable on this platform")
 }
 
 // ComputeCapability reports that the CUDA driver is unavailable off Windows.

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,7 +111,17 @@ var readers = []string{"Getenv", "LookupEnv"}
 // (internal/cuda/driver, internal/cuda/cublas, internal/cuda/cudnn). cuDNN is
 // one a machine may be without: a clip convolved through it and one convolved
 // by the kernels differ, and so do the identities they are kept under.
-var libraries = append([]string{"nvcuda.dll", "cublas64_12.dll", "cublasLt64_12.dll"}, cudnn.Files...)
+var libraries = func() []string {
+	if runtime.GOOS == "windows" {
+		return append([]string{"nvcuda.dll", "cublas64_12.dll", "cublasLt64_12.dll"}, cudnn.Files...)
+	}
+	return []string{
+		"libcuda.so.1",
+		"libcublas.so.13", "libcublas.so.12",
+		"libcublasLt.so.13", "libcublasLt.so.12",
+		"libcudnn.so.9",
+	}
+}()
 
 // LinkFlag counts the execution identities of the tree at root and returns
 // the linker flag that records them in an executable built from it. The

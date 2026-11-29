@@ -1154,7 +1154,7 @@
         await api.get("/health?swap=" + encodeURIComponent(item.model), { onHeaders: (headers) => { via = headers.get("X-Overgo-Swap-Proxy"); phases = swapPhases(headers.get("X-Overgo-Swap-Phases")); } });
         invalidateModel();
         const manifest = await api.get("/workspace/manifest");
-        if (manifest.model && manifest.model.model === item.model && (manifest.model.recipe || "") === (item.recipe || "")) {
+        if (manifest.model && manifest.model.model === item.model && (!item.recipe || manifest.model.recipe === item.recipe)) {
           try { localStorage.setItem(MODEL_STORAGE, name); } catch (_) { /* storage unavailable */ }
           // Reopening history can request its original model; other switches start a fresh chain.
           if (!selectedConversation || selectedConversation.model !== manifest.model.model) rememberConversation(null);

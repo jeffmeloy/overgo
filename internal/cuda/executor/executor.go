@@ -3077,7 +3077,7 @@ func (e *Executor) ensureResources(
 		// kernels, then its round's native kernels.
 		var modules [kernelModuleCount]driver.Module
 		for index, ptx := range [kernelModuleCount][]byte{kernel.OpsF32PTX, kernel.OpsNativePTX, kernel.StrataQsaPTX, kernel.StrataNativePTX} {
-			module, err := state.Driver.ModuleLoadData(ptx)
+			module, err := kernel.LoadModule(state.Driver, ptx)
 			if err != nil {
 				return nil, errors.Join(err, unloadModules(state.Driver, modules[:index]))
 			}

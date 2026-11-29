@@ -21,7 +21,7 @@ var genericSegments = map[string]bool{
 // is not a weights file or a generic component directory. The rules are
 // format facts of the GGUF, HF and diffusers layouts, not model knowledge.
 func LocationName(location string) string {
-	segments := strings.Split(filepath.ToSlash(location), "/")
+	segments := strings.Split(filepath.ToSlash(strings.ReplaceAll(location, "\\", "/")), "/")
 	if last := segments[len(segments)-1]; strings.HasSuffix(strings.ToLower(last), ".gguf") {
 		return strings.TrimSuffix(last, filepath.Ext(last))
 	}

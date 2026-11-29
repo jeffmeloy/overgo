@@ -4,29 +4,167 @@ package processcontrol
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
 	"syscall"
+	"time"
 )
 
-func claimResource(string) error {
-	return errors.New("processcontrol: physical resource containment requires Windows job objects")
+const unixResourcePrefix = "overgo-res-"
+
+var (
+	unixClaimMu    sync.Mutex
+	unixClaimFiles = map[string]*os.File{}
+)
+
+func unixResourceDir() (string, error) {
+	dir := filepath.Join(os.TempDir(), "overgo-processcontrol")
+	if err := os.MkdirAll(dir, 0o777); err != nil {
+		return "", fmt.Errorf("processcontrol: create resource dir: %w", err)
+	}
+	return dir, nil
 }
 
-func shareResource(string) (func() error, error) {
-	return nil, errors.New("processcontrol: shared physical resource admission requires Windows")
+func unixResourceHash(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return unixResourcePrefix + hex.EncodeToString(sum[:16])
 }
 
-func holdResource(string) (func() error, error) {
-	return nil, errors.New("processcontrol: physical resource holds require Windows")
+func unixLockPath(name, suffix string) (string, error) {
+	dir, err := unixResourceDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, unixResourceHash(name)+suffix), nil
 }
 
-func resourceTransaction(string, func() error) error {
-	return errors.New("processcontrol: physical resource transactions require Windows")
+func openFlockFile(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o666)
 }
 
-func resourceTransactionHeld(string) (bool, error) {
-	return false, errors.New("processcontrol: physical resource transactions require Windows")
+func flockRetry(fd int, how int) error {
+	for {
+		err := syscall.Flock(fd, how)
+		if !errors.Is(err, syscall.EINTR) {
+			return err
+		}
+	}
+}
+
+func claimResource(name string) error {
+	unixClaimMu.Lock()
+	defer unixClaimMu.Unlock()
+	if _, held := unixClaimFiles[name]; held {
+		return nil
+	}
+	path, err := unixLockPath(name, ".res.lock")
+	if err != nil {
+		return err
+	}
+	f, err := openFlockFile(path)
+	if err != nil {
+		return fmt.Errorf("processcontrol: open resource lock %q: %w", name, err)
+	}
+	if err := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			return &ResourceBusyError{Name: name}
+		}
+		return fmt.Errorf("processcontrol: lock resource %q: %w", name, err)
+	}
+	unixClaimFiles[name] = f
+	return nil
+}
+
+func shareResource(name string) (func() error, error) {
+	path, err := unixLockPath(name, ".res.lock")
+	if err != nil {
+		return nil, err
+	}
+	f, err := openFlockFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("processcontrol: open shared resource lock %q: %w", name, err)
+	}
+	if err := flockRetry(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			return nil, &ResourceBusyError{Name: name}
+		}
+		return nil, fmt.Errorf("processcontrol: lock shared resource %q: %w", name, err)
+	}
+	return sync.OnceValue(func() error {
+		return errors.Join(syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
+	}), nil
+}
+
+func holdResource(name string) (func() error, error) {
+	path, err := unixLockPath(name, ".res.lock")
+	if err != nil {
+		return nil, err
+	}
+	f, err := openFlockFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("processcontrol: open exclusive resource lock %q: %w", name, err)
+	}
+	if err := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			return nil, &ResourceBusyError{Name: name}
+		}
+		return nil, fmt.Errorf("processcontrol: lock exclusive resource %q: %w", name, err)
+	}
+	return sync.OnceValue(func() error {
+		return errors.Join(syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
+	}), nil
+}
+
+func resourceTransaction(name string, action func() error) error {
+	path, err := unixLockPath(name, ".tx.lock")
+	if err != nil {
+		return err
+	}
+	f, err := openFlockFile(path)
+	if err != nil {
+		return fmt.Errorf("processcontrol: open transaction lock %q: %w", name, err)
+	}
+	if err := flockRetry(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("processcontrol: acquire transaction lock %q: %w", name, err)
+	}
+	defer func() {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}()
+	return action()
+}
+
+func resourceTransactionHeld(name string) (bool, error) {
+	path, err := unixLockPath(name, ".tx.lock")
+	if err != nil {
+		return false, err
+	}
+	f, err := openFlockFile(path)
+	if err != nil {
+		return false, fmt.Errorf("processcontrol: probe transaction lock %q: %w", name, err)
+	}
+	defer f.Close()
+	err = flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err == nil {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		return false, nil
+	}
+	if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+		return true, nil
+	}
+	return false, fmt.Errorf("processcontrol: probe transaction lock %q: %w", name, err)
 }
 
 // Unix containment uses process groups: the command leads its own
@@ -59,34 +197,97 @@ func (t processTree) terminate() error {
 	if t.pgid == 0 {
 		return errors.New("processcontrol: no process group")
 	}
-	return syscall.Kill(-t.pgid, syscall.SIGKILL)
+	err := syscall.Kill(-t.pgid, syscall.SIGKILL)
+	if err != nil && !errors.Is(err, syscall.ESRCH) {
+		return err
+	}
+	return nil
 }
 
 func (t processTree) close() error { return nil }
 
-// peakProcessBytes is zero: the job counter that holds a tree's peak is Windows'.
+// peakProcessBytes is zero: per-job peak memory accounting is Windows job-object specific.
 func (t processTree) peakProcessBytes() uint64 { return 0 }
 
 // ProcessAlive reports whether the process still runs: signal 0 performs
-// the existence and permission checks without delivering anything.
+// the existence check, and /proc/<pid>/stat excludes zombie/dead states.
 func ProcessAlive(pid int) bool {
-	return pid > 0 && syscall.Kill(pid, 0) == nil
+	if pid <= 0 || syscall.Kill(pid, 0) != nil {
+		return false
+	}
+	if data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
+		if idx := strings.LastIndexByte(string(data), ')'); idx >= 0 && idx+2 < len(data) {
+			state := data[idx+2]
+			if state == 'Z' || state == 'X' || state == 'x' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
-// ProcessStart reads no start where the system's process times are Windows'.
-func ProcessStart(int) (int64, bool) { return 0, false }
+// ProcessStart reads the process start time (field 22 in /proc/<pid>/stat, in clock ticks) on Linux.
+func ProcessStart(pid int) (int64, bool) {
+	if pid <= 0 {
+		return 0, false
+	}
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return 0, false
+	}
+	idx := strings.LastIndexByte(string(data), ')')
+	if idx < 0 || idx+2 >= len(data) {
+		return 0, false
+	}
+	fields := strings.Fields(string(data[idx+2:]))
+	// Field 3 is fields[0] (state); field 22 (starttime) is fields[19].
+	if len(fields) <= 19 {
+		return 0, false
+	}
+	start, err := strconv.ParseInt(fields[19], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return start, true
+}
 
 func (t processTree) wait() (bool, error) { return false, nil }
 
-// releaseWaiter would observe a resource's holders; contention itself is Windows-only.
-type releaseWaiter struct{}
+// releaseWaiter observes when a contended Unix flock resource becomes free.
+type releaseWaiter struct {
+	name string
+}
 
-func openReleaseWaiter(string) (*releaseWaiter, error) { return &releaseWaiter{}, nil }
+func openReleaseWaiter(name string) (*releaseWaiter, error) {
+	return &releaseWaiter{name: name}, nil
+}
 
 func (*releaseWaiter) arm() error { return nil }
 
-func (*releaseWaiter) wait(context.Context) error {
-	return errors.New("processcontrol: waiting on a physical resource holder requires Windows")
+func (w *releaseWaiter) wait(ctx context.Context) error {
+	path, err := unixLockPath(w.name, ".res.lock")
+	if err != nil {
+		return err
+	}
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		f, err := openFlockFile(path)
+		if err == nil {
+			probeErr := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+			if probeErr == nil {
+				_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+				_ = f.Close()
+				return nil
+			}
+			_ = f.Close()
+		}
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-ticker.C:
+		}
+	}
 }
 
 func (*releaseWaiter) close() error { return nil }

@@ -4,10 +4,12 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"overgo/internal/clioptions"
@@ -46,7 +48,11 @@ func main() {
 
 // flags are the compiler flags the module builds with, which the manifest records.
 func (item kernel) flags() []string {
-	args := []string{"-ptx", "-arch=" + deviceArch}
+	return item.flagsForArch(deviceArch)
+}
+
+func (item kernel) flagsForArch(arch string) []string {
+	args := []string{"-ptx", "-arch=" + arch}
 	if !item.noFastMath {
 		args = append(args, "-use_fast_math")
 		if item.cxx17 {
@@ -60,12 +66,22 @@ func (item kernel) flags() []string {
 }
 
 func run() error {
+	compatSM80 := flag.Bool("compat-sm80", false, "compile only the Ampere (compute_80 / A100) fallback PTX bundle under internal/cuda/kernel/sm80")
+	flag.Parse()
+
 	nvcc, compiler, err := toolchain()
 	if err != nil {
 		return err
 	}
+	if *compatSM80 {
+		return buildSM80(nvcc, compiler)
+	}
 	for _, item := range kernels {
-		args := append(item.flags(), "-ccbin", compiler, "-o", filepath.FromSlash(item.output), filepath.FromSlash(item.source))
+		args := item.flags()
+		if compiler != "" {
+			args = append(args, "-ccbin", compiler)
+		}
+		args = append(args, "-o", filepath.FromSlash(item.output), filepath.FromSlash(item.source))
 		cmd := exec.Command(nvcc, args...)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("nvcc %s: %v: %s", item.source, err, strings.TrimSpace(string(out)))
@@ -90,7 +106,105 @@ func run() error {
 	return nil
 }
 
+func buildSM80(nvcc, compiler string) error {
+	outDir := filepath.FromSlash("internal/cuda/kernel/sm80")
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return err
+	}
+	// Stage a temporary include overlay for ops_f32_sage_attention.cuh so the
+	// sm_89-only FP8 MMA inline asm is guarded for compute_80 without modifying
+	// the manifest-pinned kernels/cuda sources.
+	overlayDir, err := os.MkdirTemp("", "overgo-sm80-include-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(overlayDir)
+	sageSrc, err := os.ReadFile(filepath.FromSlash("kernels/cuda/ops_f32_sage_attention.cuh"))
+	if err != nil {
+		return err
+	}
+	const fp8MMA = `    asm volatile("mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                 : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
+                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));`
+	const fp8Guard = `#if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 890
+` + fp8MMA + `
+#else
+    (void)c; (void)a; (void)b0; (void)b1;
+    __trap();
+#endif`
+	patched := bytes.Replace(sageSrc, []byte(fp8MMA), []byte(fp8Guard), 1)
+	if err := os.WriteFile(filepath.Join(overlayDir, "ops_f32_sage_attention.cuh"), patched, 0o644); err != nil {
+		return err
+	}
+
+	ptxas := filepath.Join(filepath.Dir(nvcc), "ptxas")
+	if runtime.GOOS == "windows" {
+		ptxas += ".exe"
+	}
+	for _, item := range kernels {
+		outPath := filepath.Join(outDir, filepath.Base(item.output))
+		args := item.flagsForArch("compute_80")
+		args = append(args, "-I", overlayDir, "-I", filepath.FromSlash("kernels/cuda"))
+		if compiler != "" {
+			args = append(args, "-ccbin", compiler)
+		}
+		sourcePath := filepath.FromSlash(item.source)
+		if filepath.Base(sourcePath) == "ops_f32.cu" {
+			// Copy ops_f32.cu into overlayDir so quoted #include "ops_f32_sage_attention.cuh" resolves overlay first.
+			raw, readErr := os.ReadFile(sourcePath)
+			if readErr != nil {
+				return readErr
+			}
+			staged := filepath.Join(overlayDir, "ops_f32.cu")
+			if writeErr := os.WriteFile(staged, raw, 0o644); writeErr != nil {
+				return writeErr
+			}
+			sourcePath = staged
+		}
+		args = append(args, "-o", outPath, sourcePath)
+		if out, err := exec.Command(nvcc, args...).CombinedOutput(); err != nil {
+			return fmt.Errorf("nvcc (compute_80) %s: %v: %s", item.source, err, strings.TrimSpace(string(out)))
+		}
+		if err := normalizePTX(outPath); err != nil {
+			return err
+		}
+		if _, err := os.Stat(ptxas); err == nil {
+			tmpCubin := outPath + ".sm80.cubin"
+			if out, err := exec.Command(ptxas, "-arch=sm_80", outPath, "-o", tmpCubin).CombinedOutput(); err != nil {
+				_ = os.Remove(tmpCubin)
+				return fmt.Errorf("ptxas -arch=sm_80 %s: %v: %s", outPath, err, strings.TrimSpace(string(out)))
+			}
+			_ = os.Remove(tmpCubin)
+		}
+		fmt.Printf("generated and verified %s (compute_80)\n", filepath.ToSlash(outPath))
+	}
+	return nil
+}
+
 func toolchain() (nvcc, compiler string, err error) {
+	if runtime.GOOS != "windows" {
+		var candidates []string
+		for _, env := range []string{"CUDA_PATH", "CUDA_HOME"} {
+			if root := strings.TrimSpace(os.Getenv(env)); root != "" {
+				candidates = append(candidates, filepath.Join(root, "bin", "nvcc"))
+			}
+		}
+		candidates = append(candidates, "/opt/cuda/bin/nvcc", "/usr/local/cuda/bin/nvcc")
+		if found, lookErr := exec.LookPath("nvcc"); lookErr == nil {
+			candidates = append(candidates, found)
+		}
+		for _, candidate := range candidates {
+			if _, statErr := os.Stat(candidate); statErr == nil {
+				nvcc = candidate
+				break
+			}
+		}
+		if nvcc == "" {
+			return "", "", fmt.Errorf("nvcc not found (set CUDA_PATH or install CUDA toolkit)")
+		}
+		compiler = strings.TrimSpace(os.Getenv("CXX"))
+		return nvcc, compiler, nil
+	}
 	cudaRoot := strings.TrimSpace(os.Getenv("CUDA_PATH"))
 	cudaRoot = cmp.Or(cudaRoot, `C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9`)
 	nvcc = filepath.Join(cudaRoot, "bin", "nvcc.exe")

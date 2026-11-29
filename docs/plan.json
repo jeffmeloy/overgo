@@ -7,15 +7,6 @@
       "title": "A session learns in seconds what the gate would refuse in minutes: one preflight runs every cheap check for both systems and names who holds the card, any step's check runs by name, and the gate's minutes are measured by stage",
       "steps": [
         {
-          "id": "both-systems",
-          "title": "The gate's cheap stages, and so its preflight, vet the tree for the other system as well as this one",
-          "verify": "go test ./internal/landing -count=1 -run '^TestTheGateVetsTheOtherSystem$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "On 2026-11-29 the lead ran GOOS=windows CGO_ENABLED=0 go build ./... by hand after each Linux change, and its review names a Windows compile error found only when someone builds on Windows as the worse case. A cheap stage after vet runs go vet with GOOS set to the other of windows and linux and the gate's checked tags, so cmd/gate -preflight and every landing refuse it in seconds. skill.md's judgement: a hand step is a system defect."
-        },
-        {
           "id": "preflight-holders",
           "title": "cmd/gate -plan \u003citem\u003e/\u003cstep\u003e -preflight names any measurement run, card turn or quiet-machine hold in progress and what the landing's lanes will wait on",
           "verify": "go test ./internal/landing ./cmd/gate -count=1 -run '^TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine$'",

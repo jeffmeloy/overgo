@@ -37,6 +37,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -939,9 +940,25 @@ func (l *landing) generators() []generator {
 	return held
 }
 
+// otherSystem returns the other supported operating system vetted alongside the host.
+func otherSystem(host string) string {
+	if host == "windows" {
+		return "linux"
+	}
+	return "windows"
+}
+
 func (l *landing) vet(ctx context.Context) error {
-	_, err := l.runIn(ctx, l.stageRoot(), nil, "go", "vet", "-tags", checkedTags, "./...")
-	return err
+	if _, err := l.runIn(ctx, l.stageRoot(), nil, "go", "vet", "-tags", checkedTags, "./..."); err != nil {
+		return err
+	}
+	other := otherSystem(runtime.GOOS)
+	env := append(os.Environ(), "GOOS="+other, "CGO_ENABLED=0")
+	if _, err := l.runIn(ctx, l.stageRoot(), env, "go", "vet", "-tags", checkedTags, "./..."); err != nil {
+		return fmt.Errorf("GOOS=%s: %w", other, err)
+	}
+	l.details["vet"] = runtime.GOOS + ", " + other
+	return nil
 }
 
 // test runs every package; go test's cache replays a package whose inputs

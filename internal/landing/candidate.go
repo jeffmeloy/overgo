@@ -143,6 +143,7 @@ func (l *landing) derive(ctx context.Context, generators []generator) error {
 			if bytes.Equal(held, derived) {
 				continue
 			}
+			l.backupPath(name)
 			if err := os.WriteFile(filepath.Join(l.Repo, filepath.FromSlash(name)), derived, clioptions.OutputFileMode); err != nil {
 				return err
 			}

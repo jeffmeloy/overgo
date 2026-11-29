@@ -1,15 +1,27 @@
 package landing
 
 import (
-	"crypto/sha256"
+	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/repoanalysis"
 )
+
+// fileBackup holds the exact state of a checkout file before a landing stage
+// modifies it so an aborted or refused landing restores the checkout as found.
+type fileBackup struct {
+	existed bool
+	mode    fs.FileMode
+	data    []byte
+}
 
 // gateWrote says the gate's own stages wrote path into the checkout after the landing's first capture: gofmt or go fix
 // (recordWrites), a rename's citations or a lowered ceiling (noteWrite), or a generator (derived).
@@ -23,6 +35,56 @@ func (l *landing) noteWrite(path string) {
 		l.wrote = map[string]bool{}
 	}
 	l.wrote[filepath.ToSlash(path)] = true
+}
+
+// backupPath saves the checkout's pre-landing contents for rel (relative to
+// l.Repo) the first time a landing stage is about to modify it.
+func (l *landing) backupPath(rel string) {
+	rel = filepath.ToSlash(rel)
+	if l.backups == nil {
+		l.backups = map[string]fileBackup{}
+	}
+	if _, saved := l.backups[rel]; saved {
+		return
+	}
+	full := filepath.Join(l.Repo, filepath.FromSlash(rel))
+	info, err := os.Stat(full)
+	if errors.Is(err, fs.ErrNotExist) {
+		l.backups[rel] = fileBackup{existed: false}
+		return
+	}
+	if err != nil {
+		return
+	}
+	data, err := os.ReadFile(full)
+	if err != nil {
+		return
+	}
+	l.backups[rel] = fileBackup{existed: true, mode: info.Mode().Perm(), data: data}
+}
+
+// restoreWrites restores every file the landing wrote into l.Repo back to the
+// bytes (or absence) the checkout held before the landing began.
+func (l *landing) restoreWrites() error {
+	var err error
+	for _, rel := range slices.Sorted(maps.Keys(l.backups)) {
+		orig := l.backups[rel]
+		full := filepath.Join(l.Repo, filepath.FromSlash(rel))
+		if !orig.existed {
+			if rmErr := os.Remove(full); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
+				err = errors.Join(err, rmErr)
+			}
+			continue
+		}
+		mode := orig.mode
+		if mode == 0 {
+			mode = clioptions.OutputFileMode
+		}
+		if writeErr := os.WriteFile(full, orig.data, mode); writeErr != nil {
+			err = errors.Join(err, writeErr)
+		}
+	}
+	return err
 }
 
 // sinceFirst keeps of a later capture's changed paths those the first capture held or the gate's own stages wrote.
@@ -48,38 +110,52 @@ func (l *landing) sinceFirst(entries []repoanalysis.DirtyPath) []repoanalysis.Di
 }
 
 // recordWrites runs stage, which rewrites whole packages in the checkout (gofmt, go fix), and keeps each Go file of
-// directories, as goPackages names them, whose content it changed as one the gate wrote (noteWrite).
+// directories, as goPackages names them, whose content it changed as one the gate wrote (noteWrite) alongside a backup
+// of its pre-stage bytes so an aborted landing restores the checkout as it found it.
 func (l *landing) recordWrites(directories []string, stage func() error) error {
-	before := l.goFiles(directories)
-	if err := stage(); err != nil {
-		return err
-	}
-	for name, sum := range l.goFiles(directories) {
-		if held, found := before[name]; !found || held != sum {
+	before := l.goFileSnapshots(directories)
+	stageErr := stage()
+	for name, after := range l.goFileSnapshots(directories) {
+		orig, found := before[name]
+		if !found || !bytes.Equal(orig.data, after.data) {
+			if l.backups == nil {
+				l.backups = map[string]fileBackup{}
+			}
+			if _, saved := l.backups[name]; !saved {
+				if found {
+					l.backups[name] = orig
+				} else {
+					l.backups[name] = fileBackup{existed: false}
+				}
+			}
 			l.noteWrite(name)
 		}
 	}
-	return nil
+	return stageErr
 }
 
-// goFiles are the digests of the Go files directories hold in the checkout, by path from its root; a file that cannot
-// be read is left out.
-func (l *landing) goFiles(directories []string) map[string][sha256.Size]byte {
-	sums := map[string][sha256.Size]byte{}
+// goFileSnapshots captures the current contents and permissions of all Go files
+// in directories, keyed by slash path from l.Repo.
+func (l *landing) goFileSnapshots(directories []string) map[string]fileBackup {
+	snapshots := map[string]fileBackup{}
 	for _, directory := range directories {
 		names, err := filepath.Glob(filepath.Join(l.Repo, filepath.FromSlash(strings.TrimPrefix(directory, "./")), "*.go"))
 		if err != nil {
 			continue
 		}
 		for _, name := range names {
+			info, err := os.Stat(name)
+			if err != nil {
+				continue
+			}
 			data, err := os.ReadFile(name)
 			if err != nil {
 				continue
 			}
 			if relative, err := filepath.Rel(l.Repo, name); err == nil {
-				sums[filepath.ToSlash(relative)] = sha256.Sum256(data)
+				snapshots[filepath.ToSlash(relative)] = fileBackup{existed: true, mode: info.Mode().Perm(), data: data}
 			}
 		}
 	}
-	return sums
+	return snapshots
 }

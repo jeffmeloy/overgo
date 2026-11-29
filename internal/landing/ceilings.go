@@ -74,6 +74,7 @@ func (l *landing) lowerCeilings(ctx context.Context, output string) error {
 		return nil
 	}
 	for _, file := range slices.Sorted(maps.Keys(lowered)) {
+		l.backupPath(file)
 		if err := os.WriteFile(filepath.Join(l.Repo, filepath.FromSlash(file)), lowered[file], clioptions.OutputFileMode); err != nil {
 			return err
 		}

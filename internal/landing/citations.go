@@ -59,6 +59,7 @@ func (l *landing) followRenames(ctx context.Context) error {
 		if rewrote == 0 {
 			continue
 		}
+		l.backupPath(document)
 		if err := os.WriteFile(file, []byte(text), clioptions.OutputFileMode); err != nil {
 			return err
 		}

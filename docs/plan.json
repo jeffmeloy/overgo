@@ -7,15 +7,6 @@
       "title": "Every landing that does not land leaves its stage, its cause and the paths it left out where the loop reads them, and leaves the checkout as it found it",
       "steps": [
         {
-          "id": "aborted-restores",
-          "title": "A landing that ends before its commit leaves every file it wrote into the checkout as the checkout held it",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAnAbortedLandingLeavesTheCheckoutAsItFoundIt$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "On 2026-11-29 an aborted quiet-and-card landing left internal/repoanalysis/error_check_test.go with threeLineCheckCeiling lowered from 1906 to 1905 by lowerCeilings (internal/landing/ceilings.go), and the lead restored it by hand before the gate could run again; its review names this as friction. ceilings.go keeps the checkout whole on a refusal and not on an interrupt. gate-shape-counts removes lowerCeilings under its recommended answer; this step holds whatever else a landing writes into the checkout (regenerated claims, manifests, the plan) under any answer."
-        },
-        {
           "id": "left-out-filed",
           "title": "A change a landing leaves out of its step's files is filed as a finding naming its paths, never dropped",
           "verify": "go test ./internal/landing -count=1 -run '^TestAPathLeftOutOfAStepIsFiledAsAFinding$'",

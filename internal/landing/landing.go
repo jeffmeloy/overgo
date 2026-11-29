@@ -140,6 +140,7 @@ type landing struct {
 	// firstOn is the commit the first capture was staged onto: where the landing builds on another, it captures afresh.
 	first, firstOn string
 	wrote          map[string]bool
+	backups        map[string]fileBackup
 	later          []string
 	laterNamed     bool
 	// turn gives back the repository's commit turn while the run holds it (holdTurn); the card's wait gives it up and
@@ -237,6 +238,11 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	l.spent.Began, _ = processcontrol.ProcessStart(l.spent.Process)
 	l.writeSpent()
 	defer func() {
+		if err != nil && landed == "" {
+			if restoreErr := l.restoreWrites(); restoreErr != nil {
+				fmt.Fprintf(options.Log, "land: could not restore checkout files after abort: %v\n", restoreErr)
+			}
+		}
 		l.spent.Ended = time.Now()
 		if err != nil && landed == "" {
 			refusal := Classify(options.Ref, err.Error())

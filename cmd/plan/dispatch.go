@@ -112,7 +112,8 @@ func printDispatch(c cli, args []string, output io.Writer) error {
 	if len(args) == 1 {
 		reference = args[0]
 	}
-	document, err := loadCommandPlan()
+	document, loadErr := loadCommandPlan()
+	err := loadErr
 	var dispatch plan.Dispatch
 	if err != nil {
 		stop, stopErr := plan.ReadStop(context.Background(), commandWorktree, "", c.mode)
@@ -135,6 +136,15 @@ func printDispatch(c cli, args []string, output io.Writer) error {
 		fmt.Fprintln(output, dispatch.Line)
 		if c.next && dispatch.Stop != nil && dispatch.Waiting == "" {
 			fmt.Fprintln(output, dispatch.Stop.String())
+		}
+		if c.next {
+			var docPtr *plan.Plan
+			if loadErr == nil {
+				docPtr = &document
+			}
+			for _, line := range plan.BuildSessionNotice(commandWorktree, dispatch, docPtr).Lines() {
+				fmt.Fprintln(output, line)
+			}
 		}
 		return nil
 	}

@@ -197,7 +197,7 @@ func runStop(hookJSON string) int {
 		return 0
 	}
 	fmt.Fprint(os.Stderr, stopMessage(verdict, headAdvancedSinceTurnStart(session), dispatch))
-	if run := measurementRun(); run != "" {
+	if run := plan.MeasurementRunNotice("."); run != "" {
 		fmt.Fprintln(os.Stderr, "  "+run)
 	}
 	// A block no retry can read back would hold the session for good: it is let through instead.
@@ -487,15 +487,19 @@ func runDoctrine(hookJSON string) {
 	fmt.Println(doctrineText)
 	fmt.Println()
 	fmt.Println("Dispatched now (go run ./cmd/plan -next):")
-	fmt.Println(nextDispatch().Line)
+	dispatch := nextDispatch()
+	fmt.Println(dispatch.Line)
+	var docPtr *plan.Plan
+	if loaded, loadErr := plan.Load(""); loadErr == nil {
+		docPtr = &loaded
+	}
+	for _, line := range plan.BuildSessionNotice(".", dispatch, docPtr).Lines() {
+		fmt.Println(line)
+	}
 	// The day's delivery, read from Git and the gate's run records, so the work's cost and progress are in sight without
 	// being asked for (review-fixes/status-measures); a checkout it cannot be read in says nothing of it.
 	if delivery, err := landing.DayDelivery(context.Background(), ".", time.Now(), landing.ReportFiling); err == nil {
 		fmt.Println(delivery)
-	}
-	if run := measurementRun(); run != "" {
-		fmt.Println()
-		fmt.Println(run)
 	}
 	if root, err := os.Getwd(); err == nil {
 		texts := memoryTexts(root)
@@ -544,17 +548,6 @@ func beginTurn(input hookInput) (review bool) {
 	return review
 }
 
-// measurementRun is the newest measurement run's record as the hooks print it,
-// or nothing where none is kept: a run's end and times are read from the record
-// the run keeps of itself (plan.MeasurementRun), never reckoned.
-func measurementRun() string {
-	var lines []string
-	if run, kept := plan.ReadMeasurementRun("."); kept {
-		lines = append(lines, "OVERGO MEASUREMENT RUN: "+run.Report()+".")
-	}
-	return strings.Join(lines, "\n")
-}
-
 func runPrompt(hookJSON string) {
 	input := parseHook(hookJSON)
 	if reason := takePassedBlock(input.Session); reason != "" {
@@ -568,7 +561,7 @@ func runPrompt(hookJSON string) {
 	if base, _ := readTurnBase(input.Session); base.Holder != "" {
 		return
 	}
-	if run := measurementRun(); run != "" {
+	if run := plan.MeasurementRunNotice("."); run != "" {
 		fmt.Println(run)
 	}
 	command := exec.Command("go", "run", "./cmd/plan", "-prompt")

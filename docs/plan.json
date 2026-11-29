@@ -3,23 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "harness-neutral",
-      "title": "The session guard and the loop's hooks run on Linux and for a session under any agent harness, and what they tell a session is also printed by the commands it runs",
-      "steps": [
-        {
-          "id": "next-says-it",
-          "title": "go run ./cmd/plan -next prints what the hooks tell a session: the step with its preflight and land commands, a measurement run in progress, the holders of the card and the quiet machine, and the open decisions",
-          "verify": "go test ./cmd/plan -count=1 -run '^TestNextSaysWhatTheHooksSay$'",
-          "files": [
-            "cmd/plan",
-            "internal/plan",
-            "cmd/loophook"
-          ],
-          "rationale": "On 2026-11-29 the lead session ran under a harness that reads no .claude/settings.json, so it never received the next-task prompt, the measurement-run notice cmd/loophook prints from .overgo-runtime/measurement_run.json (plan.ReadMeasurementRun), or the stop gate's continuation. Its own review says it checked ps by hand for a background validate -run -lanes -reached holding the quiet machine, did not know cmd/gate -plan \u003citem\u003e/\u003cstep\u003e -preflight already runs the cheap stages, and learned several rules by tripping on them. Three commits on linux-colab that day carry no Landed-Row trailer (8d4882953, b6b9a7ba9, 895c2f073), against never a raw commit, with the PreToolUse guard absent. plan -next is the command every session already runs (AGENTS.md), so printing there what a hook would say reaches a session under any harness; the hooks call the same code."
-        }
-      ]
-    },
-    {
       "id": "landing-records",
       "title": "Every landing that does not land leaves its stage, its cause and the paths it left out where the loop reads them, and leaves the checkout as it found it",
       "steps": [

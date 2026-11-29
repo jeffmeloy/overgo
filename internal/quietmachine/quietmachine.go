@@ -37,6 +37,33 @@ const HeldEnvironment = "OVERGO_QUIET_MACHINE_HELD"
 // holdsOnHost reports whether the current OS supports cross-process quiet-machine holds.
 func holdsOnHost() bool { return runtime.GOOS == "windows" || runtime.GOOS == "linux" }
 
+// Status reports whether the quiet machine named is currently held by another
+// process without waiting: empty when free, "shared (...)" when held shared by
+// commit checks or workloads, or "exclusive (...)" when held alone by a timed
+// measurement or recording.
+func Status(name string) string {
+	if !holdsOnHost() {
+		return ""
+	}
+	release, err := processcontrol.HoldResource(name)
+	if err == nil {
+		_ = release()
+		return ""
+	}
+	if !errors.Is(err, processcontrol.ErrResourceBusy) {
+		return ""
+	}
+	shared, shareErr := processcontrol.ShareResource(name)
+	if shareErr == nil {
+		_ = shared()
+		return "shared (commit check or workload active)"
+	}
+	if errors.Is(shareErr, processcontrol.ErrResourceBusy) {
+		return "exclusive (timed measurement or recording active)"
+	}
+	return ""
+}
+
 // Await takes one side of the quiet machine named, waiting for the other
 // side's holders to release it: alone for a timed measurement, shared for a
 // commit's checks or a workload. It calls waiting once, when the machine is

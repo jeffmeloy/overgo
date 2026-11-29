@@ -1,4 +1,4 @@
-//go:build modeltest && windows
+//go:build modeltest && (windows || linux)
 
 package latentvideo
 
@@ -111,8 +111,7 @@ func ownCodeClip(t *testing.T) (reference clipRoundTrip, clip SourceVideo, want 
 // the library on a machine that has none.
 func holdToOwnCode(t *testing.T, reference clipRoundTrip, clip SourceVideo, want []float32, route func(*vaeDecoderCUDASession)) ([]float32, map[string]*vaeDecoderCUDASession) {
 	t.Helper()
-	runtime, err := LoadAutoencoderRuntime(wanModelDir(t))
-	testcheck.NoError(t, err)
+	runtime := testcheck.Must(LoadAutoencoderRuntime(wanModelDir(t)))(t)
 	t.Cleanup(testutil.Closer(t, context.Background(), runtime))
 	halves := map[string]*vaeDecoderCUDASession{"encoder": runtime.encoder.codec, "decoder": runtime.decoder}
 	for _, half := range halves {
@@ -120,6 +119,7 @@ func holdToOwnCode(t *testing.T, reference clipRoundTrip, clip SourceVideo, want
 	}
 	var got SourceVideo
 	var latent SourceVideoShape
+	var err error
 	for repetition := range 3 {
 		started := time.Now()
 		if got, latent, err = runtime.RoundTrip(t.Context(), clip); err != nil {
@@ -260,8 +260,7 @@ func TestLibraryCodecKeepsWithinTheKernelsMemoryAndLevels(t *testing.T) {
 		return
 	}
 	checkpoint := AutoencoderWeights(directory)
-	catalog, err := pytorchzip.ReadCatalog(checkpoint)
-	testcheck.NoError(t, err)
+	catalog := testcheck.Must(pytorchzip.ReadCatalog(checkpoint))(t)
 	profile := testcheck.Must(ResolveProfile(directory))(t)
 	encoderGraph := testcheck.Must(CompileVAEEncoderPlan(catalog.Tensors))(t)
 	decoderPlan := testcheck.Must(CompileVAEDecoderPlan(catalog.Tensors))(t)
@@ -270,7 +269,7 @@ func TestLibraryCodecKeepsWithinTheKernelsMemoryAndLevels(t *testing.T) {
 	// it again, so the first repetition's time below still has the loading in it.
 	probe := testcheck.Must(NewVAEDecoderCUDASession(checkpoint, decoderPlan, device.DefaultOrdinal()))(t)
 	probe.adoptLibrary(0)
-	err = probe.routeClip(t.Context(), 0)
+	err := probe.routeClip(t.Context(), 0)
 	absent := probe.route.absent
 	testcheck.NoError(t, errors.Join(err, probe.Close()))
 	if absent {
@@ -295,12 +294,10 @@ func TestLibraryCodecKeepsWithinTheKernelsMemoryAndLevels(t *testing.T) {
 			}
 			free := func(session *vaeDecoderCUDASession) (bytes uint64) {
 				t.Helper()
-				if err := session.worker.Do(t.Context(), func(state *device.State) (err error) {
+				testcheck.NoError(t, session.worker.Do(t.Context(), func(state *device.State) (err error) {
 					bytes, _, err = state.Driver.MemInfo()
 					return err
-				}); err != nil {
-					t.Fatal(err)
-				}
+				}))
 				return bytes
 			}
 			var latent []float32
@@ -351,12 +348,10 @@ func TestLibraryCodecKeepsWithinTheKernelsMemoryAndLevels(t *testing.T) {
 				}
 				result.deviceHeld = int64(before) - int64(free(decoder))
 				for session, peak := range map[*vaeDecoderCUDASession]*uint64{encoder.codec: &result.encoderPeak, decoder: &result.decoderPeak} {
-					if err := session.worker.Do(t.Context(), func(state *device.State) error {
+					testcheck.NoError(t, session.worker.Do(t.Context(), func(state *device.State) error {
 						*peak = state.Driver.MemoryStats().PeakBytes
 						return nil
-					}); err != nil {
-						t.Fatal(err)
-					}
+					}))
 					if library {
 						if !session.route.taken {
 							t.Fatalf("a clip of %d values did not take the library, where one of %d does", frames*plane, libraryClipValues)

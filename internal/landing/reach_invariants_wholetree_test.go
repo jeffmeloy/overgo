@@ -106,7 +106,7 @@ func TestReachInvariants(t *testing.T) {
 		{"internal/server/e4b_modalities_windows_test.go", deviceLanes, false, "models", "E4B over every HTTP route serves the real model"},
 		{"internal/server/webui_library_projector_test.go", deviceLanes, false, "models", "the library projector hashes a stored model and projector pair"},
 		{"internal/thoughtbank/load_model_test.go", gateLanes, false, "models", "the real-checkpoint suite opens Fractale beside the data"},
-		{"internal/latentvideo/runtime_cuda_windows_test.go", gateLanes, false, "models", "Wan's runtime and reference edit open Wan2.1-T2V-1.3B beside the data"},
+		{"internal/latentvideo/runtime_cuda_test.go", gateLanes, false, "models", "Wan's runtime and reference edit open Wan2.1-T2V-1.3B beside the data"},
 		{"internal/quant/quantize_weighted_windows_test.go", gateLanes, false, "models", "the quantizer's pinned check reads the reference build beside the data"},
 		{"internal/diffusionimage/resident_sampling_cuda_windows_test.go", gateLanes, false, "models", "every device test of diffusionimage samples the real SimpleDiffusion checkpoint"},
 		{"internal/mediacapability/video_cuda_test.go", gateLanes, false, "models", "media capability activates real Wan, LiveEdit, Krea and RxBrain checkpoints"},

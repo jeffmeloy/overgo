@@ -1,4 +1,4 @@
-//go:build modeltest && windows
+//go:build modeltest && (windows || linux)
 
 package latentvideo
 
@@ -163,11 +163,9 @@ func TestLiveEditRetainedDenoiserReplaysExactly(t *testing.T) {
 				testcheck.NoError(t, err)
 				elements := testcheck.Must(value.Shape.Elements())(t)
 				raw := make([]byte, int(elements)*4)
-				if err := session.worker.Do(t.Context(), func(state *device.State) error {
+				testcheck.NoError(t, session.worker.Do(t.Context(), func(state *device.State) error {
 					return state.Driver.MemcpyDtoH(raw, value.Pointer)
-				}); err != nil {
-					t.Fatal(err)
-				}
+				}))
 				digests[layer][kind] = sha256.Sum256(raw)
 			}
 		}

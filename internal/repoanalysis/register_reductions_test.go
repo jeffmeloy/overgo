@@ -41,7 +41,7 @@ var reductionsDisplaced = map[string]map[string][]string{
 	"SQA-216": {"internal/modelartifact/tensor_budget_test.go": {"openGGUF("}},
 	"SQA-207": {"internal/inference/speculating_frames_windows_test.go": {"func TestPromptCachedRequestsReplayTheirFrames("}},
 	"SQA-222": {"internal/scorecard/captioned_generation_test.go": {"func TestADeclaredNotApplicableQualityIsNotWorkToDefine("}},
-	"SQA-225": {"internal/latentvideo/reference_edit_runtime_cuda_windows_test.go": {"priorFrameHash"}},
+	"SQA-225": {"internal/latentvideo/reference_edit_runtime_cuda_test.go": {"priorFrameHash"}},
 	"SQA-252": {
 		"internal/server/held_open_header_test.go": {"func TestActivityStreamNamesItselfHeldOpen("},
 		"internal/server/one_event_stream_test.go": {"bufio.NewScanner("},

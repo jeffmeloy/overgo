@@ -3,24 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "linux-host-controls",
-      "title": "Linux matches Windows for the host controls the landing gate and Wan campaign depend on: process snapshots, disk-space watch, executable git hooks, quiet-machine holds, card-share parts, process counters, and cross-platform media test suites",
-      "steps": [
-        {
-          "id": "media-tests",
-          "title": "The shared video, image, and held-file CUDA/model test suites build and run on Linux as well as Windows, and tabular/series training routes do not treat Linux as host-only",
-          "verify": "go test ./internal/heldfile ./internal/latentvideo ./internal/latentimage -count=1 -run '^(TestHeldFileHashesOncePerSession|TestLinuxBuildsVideoAndImageSuites)$'",
-          "files": [
-            "internal/heldfile",
-            "internal/latentvideo",
-            "internal/latentimage",
-            "cmd/train"
-          ],
-          "rationale": "Audited on Linux (2026-11-29): production CUDA/video/image code builds on Linux, but key test files still carry _windows_ filename suffixes (internal/heldfile/held_windows_test.go, 22 internal/latentvideo/*_windows*_test.go files, and the MOSS workflow clock and golden floor tests in internal/latentimage that media-common/clock and media-common/floors extract from), so Go skips them on Linux. In addition, cmd/train/route_seriesforecast_objective.go and cmd/train/route_tabular.go hardcode Host: runtime.GOOS != \"windows\". Common component: cross-platform //go:build windows || linux test files matching the production *_cuda.go files. The change: rename and build-tag the campaign's *_windows*_test.go files in internal/heldfile, internal/latentvideo, and internal/latentimage to run on windows || linux, update cmd/train's Host checks for Linux CUDA, and keep GOOS=windows CGO_ENABLED=0 green. Check: the heldfile, latentvideo, and latentimage test suites compile and execute on Linux."
-        }
-      ]
-    },
-    {
       "id": "linux-comfyui-wire",
       "title": "The Linux ComfyUI install is wired to overgo's data root, discovered without Windows paths, and verified to hold every node the four official Wan 2.1 1.3B workflows need",
       "steps": [

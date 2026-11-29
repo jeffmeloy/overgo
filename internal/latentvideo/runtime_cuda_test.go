@@ -1,4 +1,4 @@
-//go:build windows && integration
+//go:build (windows || linux) && integration
 
 package latentvideo
 
@@ -16,6 +16,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 func newWanRuntimeCase(t *testing.T, fixture string) (*Generator, GenerateRequest, []float32) {
@@ -27,9 +28,7 @@ func newWanRuntimeCase(t *testing.T, fixture string) (*Generator, GenerateReques
 		Frames:      manifest.Request.Frames, Width: manifest.Request.Width, Height: manifest.Request.Height,
 		Precision: DenoiserPrecision{MatmulWeights: dtype.F32}, DeviceOrdinal: 0,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := generator.Close(); err != nil {
 			t.Errorf("close generator: %v", err)
@@ -62,10 +61,7 @@ func TestWanProductionRuntime(t *testing.T) {
 			frames = append(frames, append([]float32(nil), frame...))
 			return nil
 		}
-		result, err := generator.Generate(context.Background(), request)
-		if err != nil {
-			t.Fatal(err)
-		}
+		result := testcheck.Must(generator.Generate(context.Background(), request))(t)
 		requireParity(t, "resident final latent", result.Denoise.Latent, wantLatent, goldenFinalTolerance)
 		if len(frames) != result.Decode.OutputFrames || len(frames) != 1 || result.WeightBytes == 0 {
 			t.Fatalf("run %d result=%+v frames=%d", run, result, len(frames))
@@ -117,9 +113,7 @@ func TestWanChangedNegativeConditioning(t *testing.T) {
 	}
 	request.UncondContext = make([]float32, reused.ContextElements())
 	cond, uncond, err := reused.ProjectBranchContexts(request.CondContext, request.UncondContext)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, value := range []any{cond, uncond} {
 		branch, ok := value.(*sessionBranchContext)
 		if !ok {
@@ -134,15 +128,9 @@ func TestWanChangedNegativeConditioning(t *testing.T) {
 	if len(reused.branches) != tensor.PairedExtent || len(reused.denoiser.branches) != tensor.PairedExtent {
 		t.Fatal("changed guidance pair retained obsolete projections")
 	}
-	got, err := reused.Generate(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := testcheck.Must(reused.Generate(t.Context(), request))(t)
 	fresh, _, _ := newWanRuntimeCase(t, "g3_denoise.json")
-	want, err := fresh.Generate(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	want := testcheck.Must(fresh.Generate(t.Context(), request))(t)
 	requireParity(t, "changed-negative retained vs fresh latent", got.Denoise.Latent, want.Denoise.Latent, goldenFinalTolerance)
 	cond, uncond, err = reused.ProjectBranchContexts(request.CondContext, request.CondContext)
 	if err != nil || cond != uncond || len(reused.branches) != tensor.SingletonExtent || len(reused.denoiser.branches) != tensor.SingletonExtent {
@@ -154,10 +142,7 @@ func TestWanChangedNegativeConditioning(t *testing.T) {
 	if len(reused.branches) != 0 || len(reused.denoiser.branches) != 0 {
 		t.Fatal("failed guidance pair retained a partial projection")
 	}
-	recovered, err := reused.Generate(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	recovered := testcheck.Must(reused.Generate(t.Context(), request))(t)
 	requireParity(t, "failed-pair recovery vs fresh latent", recovered.Denoise.Latent, want.Denoise.Latent, goldenFinalTolerance)
 	// t.Context is canceled before cleanup; both sessions must still close.
 }
@@ -213,10 +198,7 @@ func TestWanLifecycleAcceptance(t *testing.T) {
 		t.Skip("integration excluded by -short: checks real Wan lifecycle and references")
 	}
 	if os.Getenv("OVERGO_WAN_MODEL") == "" {
-		roots, err := dataroot.ResolveCurrent()
-		if err != nil {
-			t.Fatal(err)
-		}
+		roots := testcheck.Must(dataroot.ResolveCurrent())(t)
 		t.Setenv("OVERGO_WAN_MODEL", filepath.Join(roots.Models, "Wan2.1-T2V-1.3B"))
 	}
 	t.Run("partial-initialization", TestWanPartialInitialization)
@@ -242,14 +224,9 @@ func TestWanContextHandleOwnership(t *testing.T) {
 		p.stepCrossKeys = []*tensor.Tensor{crossKey}
 		p.stepCrossValues = []*tensor.Tensor{crossValue}
 		p.Head = b.Add(b.Add(b.Add(p.stepPatch, p.stepBlockE), p.stepHeadE), b.Add(crossKey, crossValue))
-		s, err := NewDenoiserCUDASession(p, device.DefaultOrdinal())
-		if err != nil {
-			t.Fatal(err)
-		}
+		s := testcheck.Must(NewDenoiserCUDASession(p, device.DefaultOrdinal()))(t)
 		var library *driver.Library
-		if err := s.worker.Do(t.Context(), func(state *device.State) error { library = state.Driver; return nil }); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, s.worker.Do(t.Context(), func(state *device.State) error { library = state.Driver; return nil }))
 		t.Cleanup(func() {
 			if err := s.Close(); err != nil {
 				t.Error(err)
@@ -262,33 +239,20 @@ func TestWanContextHandleOwnership(t *testing.T) {
 	}
 	s, other := build(), build()
 	cond, _, err := s.ProjectBranchContexts(values, values)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	foreign, _, err := other.ProjectBranchContexts(values, values)
-	if err != nil {
-		t.Fatal(err)
-	}
-	output, err := s.ForwardHead(values, values, values, cond)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	output := testcheck.Must(s.ForwardHead(values, values, values, cond))(t)
 	if !slices.Equal(output, []float32{6, 14, 24, 36}) {
 		t.Fatalf("unexpected valid output: %v", output)
 	}
 	refuse := func(handle any) {
 		t.Helper()
-		before, err := s.ExecutionStats()
-		if err != nil {
-			t.Fatal(err)
-		}
+		before := testcheck.Must(s.ExecutionStats())(t)
 		if _, err := s.ForwardHead(values, values, values, handle); err == nil {
 			t.Fatal("accepted foreign or released conditioning handle")
 		}
-		after, err := s.ExecutionStats()
-		if err != nil {
-			t.Fatal(err)
-		}
+		after := testcheck.Must(s.ExecutionStats())(t)
 		if before != after {
 			t.Fatal("invalid handle submitted device work")
 		}
@@ -301,24 +265,15 @@ func TestWanContextHandleOwnership(t *testing.T) {
 		t.Fatalf("canceled step: %v", err)
 	}
 	s.ctx = t.Context()
-	if err := s.ReleaseRequestResources(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, s.ReleaseRequestResources())
 	refuse(cond)
 	cond, _, err = s.ProjectBranchContexts(values, values)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recovered, err := s.ForwardHead(values, values, values, cond)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	recovered := testcheck.Must(s.ForwardHead(values, values, values, cond))(t)
 	if !slices.Equal(recovered, output) {
 		t.Fatal("context recovery changed output")
 	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, s.Close())
 	if _, err := s.ForwardHead(values, values, values, cond); err == nil {
 		t.Fatal("closed session accepted context handle")
 	}

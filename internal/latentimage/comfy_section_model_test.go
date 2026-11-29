@@ -1,4 +1,4 @@
-//go:build modeltest && windows
+//go:build modeltest && (windows || linux)
 
 package latentimage
 

@@ -19,6 +19,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
+	"overgo/internal/media"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -136,18 +137,18 @@ func (record Record) Carry(since time.Time) Record {
 }
 
 // NotEvaluated is the record with each held-out quality whose evaluation failed this run, as failed says of its model and
-// suite, said to be unmeasured: a gap, never a reading, where the older value would read as holding. Age says nothing of a
+// contract (its suite and protocol), said to be unmeasured: a gap, never a reading, where the older value would read as holding. Age says nothing of a
 // quality, since a run asks a model only what the store holds no answer to, so this reads a failed evaluation and not a
 // time. A model's other suites are left out as a longer prompt's cell is.
-func (record Record) NotEvaluated(failed func(model artifact.ID, suite string) bool) Record {
+func (record Record) NotEvaluated(failed func(model artifact.ID, contract Contract) bool) Record {
 	record.Rows = slices.Clone(record.Rows)
 	for index := range record.Rows {
 		row := &record.Rows[index]
-		if cell := row.Cells[metric.Quality]; cell.Measured() && failed(row.Model, cell.Contract.Suite) {
+		if cell := row.Cells[metric.Quality]; cell.Measured() && failed(row.Model, cell.Contract) {
 			row.Cells = maps.Clone(row.Cells)
 			row.Cells[metric.Quality] = gap(fmt.Sprintf("not measured by this run: its evaluation on %s failed, and the reading before it was %s", cell.Contract.Suite, cell.QualityText()))
 		}
-		row.Heldout = slices.DeleteFunc(slices.Clone(row.Heldout), func(cell Cell) bool { return failed(row.Model, cell.Contract.Suite) })
+		row.Heldout = slices.DeleteFunc(slices.Clone(row.Heldout), func(cell Cell) bool { return failed(row.Model, cell.Contract) })
 	}
 	return record
 }
@@ -293,7 +294,7 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 }
 
 // readingsOf is what the earlier records hold of a reference's cell (Reference): the newest referenceWindow readings on its
-// contract, environment and direction that counts takes, each source once and oldest first.
+// contract, environment, direction and preset that counts takes, each source once and oldest first.
 func readingsOf(earlier []Record, row Row, cell Cell, read func(Row) Cell, counts func(Cell) bool) []Cell {
 	var readings []Cell
 	seen := make(map[artifact.ID][]float64)
@@ -306,7 +307,7 @@ func readingsOf(earlier []Record, row Row, cell Cell, read func(Row) Cell, count
 		// A reading under another runtime policy is another population; one from before cells named a policy is of
 		// none known and joins, or every serving reference would stand unjudged for its window after the field came.
 		samePolicy := !one.Policy.Valid() || one.Policy == cell.Policy
-		if one.Measured() && counts(one) && one.Contract.measures(cell.Contract) && one.Environment == cell.Environment && samePolicy && one.Direction == cell.Direction && (!one.Source.Valid() || !slices.Contains(seen[one.Source], one.Value)) {
+		if one.Measured() && counts(one) && one.Contract.measures(cell.Contract) && one.Environment == cell.Environment && samePolicy && one.Direction == cell.Direction && one.Preset == cell.Preset && (!one.Source.Valid() || !slices.Contains(seen[one.Source], one.Value)) {
 			readings = append(readings, one)
 			if one.Source.Valid() {
 				seen[one.Source] = append(seen[one.Source], one.Value)
@@ -383,8 +384,8 @@ func Earlier(records []Record) *Record {
 	reference := Record{Commit: newest.Commit, Name: newest.Name}
 	prefer := func(kept, candidate Cell, targets []Cell) bool {
 		return candidate.Measured() && (!kept.Measured() && !kept.NotApplicable || slices.ContainsFunc(targets, func(now Cell) bool {
-			return now.Measured() && candidate.Contract.measures(now.Contract) && candidate.Environment == now.Environment && candidate.Direction == now.Direction &&
-				(!kept.Measured() || !kept.Contract.measures(now.Contract) || kept.Environment != now.Environment || kept.Direction != now.Direction)
+			return now.Measured() && candidate.Contract.measures(now.Contract) && candidate.Environment == now.Environment && candidate.Direction == now.Direction && candidate.Preset == now.Preset &&
+				(!kept.Measured() || !kept.Contract.measures(now.Contract) || kept.Environment != now.Environment || kept.Direction != now.Direction || kept.Preset != now.Preset)
 		}))
 	}
 	for _, record := range slices.Backward(earlier) {
@@ -592,6 +593,12 @@ func holds(column metric.Name, then, now Cell) (Verdict, string) {
 		return Unknown, ContractDifference(now.Contract, then.Contract)
 	case then.Contract.Origin == originServing && now.Environment != then.Environment:
 		return Unknown, fmt.Sprintf("measured under environment %q, the reference under %q", now.Environment, then.Environment)
+	case now.Preset != then.Preset:
+		// A generated picture's or clip's timing or memory is of the request its attempts ran (Cell.Preset): one at
+		// another request, or at one its reading did not record, is no reference for it. Un-0's 8 x 8 picture in 4
+		// steps and SimpleDiffusion's 256 x 256 in 8 were filed at 3a7b3877d as declines from readings of 2026-10-31
+		// that recorded no request (preset-reference).
+		return Unknown, fmt.Sprintf("measured at %s, the reference at %s", presetText(now.Preset), presetText(then.Preset))
 	case now.Direction != then.Direction:
 		return Unknown, fmt.Sprintf("improves in direction %q, the reference in %q", now.Direction, then.Direction)
 	case column == metric.Failures && (then.Attempts == 0 || now.Attempts == 0):
@@ -877,8 +884,13 @@ func (record Record) gaps(reference *Record, trades []Trade) []Gap {
 				}
 			case column == metric.Quality && cell.NotApplicable && cell.Proposed:
 				// Only a held-out evaluation still proposed is work to define; a quality
-				// declared not applicable, with its reason, is no gap.
-				add(gapUnscored, row, column, cell.Reason)
+				// declared not applicable, with its reason, is no gap. A model the run's list leaves
+				// out (Row.Unchosen) is owed no evaluation defined for it, as it is owed no carried
+				// reading: gemma-4-12B-it's projection, beside its listed FP8 sibling, was filed at
+				// 3a7b3877d (projection-uses).
+				if !row.Unchosen {
+					add(gapUnscored, row, column, cell.Reason)
+				}
 			case column == metric.Failures && cell.Value > 0:
 				add(gapFailing, row, column, cell.Label)
 			}
@@ -1021,4 +1033,12 @@ func gapTitle(kind string, task recipe.Task) string {
 	default:
 		return fmt.Sprintf("Measure %s's unmeasured cells", task)
 	}
+}
+
+// presetText names the request a reading ran, or that it recorded none.
+func presetText(preset media.Preset) string {
+	if preset == (media.Preset{}) {
+		return "a request it did not record"
+	}
+	return preset.String()
 }

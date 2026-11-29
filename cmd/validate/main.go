@@ -193,7 +193,7 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 			if !math.IsNaN(*target) {
 				restoreTo = target
 			}
-			return openGap(ctx, store, records, *gap, restoreTo, output)
+			return openGap(ctx, store, *root, records, *gap, restoreTo, output)
 		}
 		if *declare != "" {
 			return declareTrade(ctx, store, *root, *declare, *bought, output)

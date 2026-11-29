@@ -29,6 +29,14 @@
       "needs": "pictures of documents with the text they hold, scored by the share of characters read wrongly, and the picture path served and scored, where today the record is of the text decoder alone. No such set is on this machine; a public one is the owner's to approve as a download"
     },
     {
+      "model": "Unlimited-OCR-bf16",
+      "task": "projection",
+      "use": "to read a picture of a document, one page or many, and write out its text and layout",
+      "source": "its model card: an image-text-to-text model for \"one-shot long-horizon parsing\", whose every example hands it a picture with the prompt \"document parsing.\"",
+      "measured": "nothing: its projection has no held-out reading, and the caption matching proposed for a projection asks which of four captions describes a picture, which is not what it reads",
+      "needs": "pictures of documents with the text they hold, scored by the share of characters read wrongly, and the picture path served and scored, where today the record is of the text decoder alone. No such set is on this machine; a public one is the owner's to approve as a download"
+    },
+    {
       "model": "SenseNova-U1-8B-MoT-Infographic-V3",
       "task": "image-gen",
       "measure": "tifa-v1.0/image-questions",

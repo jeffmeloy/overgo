@@ -7,17 +7,6 @@
       "title": "A session learns in seconds what the gate would refuse in minutes: one preflight runs every cheap check for both systems and names who holds the card, any step's check runs by name, and the gate's minutes are measured by stage",
       "steps": [
         {
-          "id": "preflight-holders",
-          "title": "cmd/gate -plan \u003citem\u003e/\u003cstep\u003e -preflight names any measurement run, card turn or quiet-machine hold in progress and what the landing's lanes will wait on",
-          "verify": "go test ./internal/landing ./cmd/gate -count=1 -run '^TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine$'",
-          "files": [
-            "internal/landing",
-            "cmd/gate",
-            "internal/plan"
-          ],
-          "rationale": "The preflight already runs space, format, fix, vet, rules, form, the step's verify with its undo evidence, the invariant tests and the touched packages' suites (internal/landing/landing.go checks), which is the 5-second check the lead's review asks for, and which it did not know of. What the review adds is the holders: when an item closes, cmd/loop starts validate -run -lanes -reached in the background, and the lead checked ps by hand before landings and ComfyUI recordings. The preflight reads the same records the hooks do (plan.ReadMeasurementRun, the card turn, the quiet-machine hold) and says who holds what, so contention is seen before a landing waits on it."
-        },
-        {
           "id": "verify-any-step",
           "title": "go run ./cmd/plan -verify \u003citem\u003e/\u003cstep\u003e runs that step's check, as the top open step's",
           "verify": "go test ./cmd/plan -count=1 -run '^TestVerifyRunsANamedStepsCheck$'",

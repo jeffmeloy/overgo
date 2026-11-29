@@ -291,7 +291,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 			return "", err
 		}
 	}
-	if options.Quiet {
+	if options.Quiet && !options.Preflight {
 		release, err := l.holdQuiet(ctx, quietmachine.Name)
 		if err != nil {
 			return "", err
@@ -330,6 +330,9 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 			return landed, nil
 		}
 		return "", refused(err)
+	}
+	if options.Preflight {
+		l.reportPreflightHolders()
 	}
 	// A preflight runs the cheap stages, and a landing every stage but the one a preflight alone has (touched).
 	checks := slices.DeleteFunc(l.checks(), func(check check) bool {

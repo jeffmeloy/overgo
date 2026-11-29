@@ -635,21 +635,36 @@ func (l *landing) takeCard(ctx context.Context, share bool) error {
 	return l.takeTurnBack(ctx)
 }
 
+// reachedLanes returns the gate lanes reached by the change's paths.
+func (l *landing) reachedLanes() ([]lane, error) {
+	candidates, err := lanesOf(l.stageRoot())
+	if err != nil {
+		return nil, err
+	}
+	reaches, err := discover(l.stageRoot(), candidates...)
+	if err != nil {
+		return nil, err
+	}
+	var hit []lane
+	for _, candidate := range candidates {
+		if reaches(candidate, l.paths).by != "" {
+			hit = append(hit, candidate)
+		}
+	}
+	return hit, nil
+}
+
 // reachesCard says whether the change reaches a lane that shares the device, so the landing holds the card's turn from
 // its first stage on the card (holdCard). A landing that reaches none takes no turn, so a measurement run's phases
 // keep it waiting for nothing it uses: on 2026-10-31 a landing whose one lane was webui waited 7.99 h for a run's turn
 // (e63fd568a).
 func (l *landing) reachesCard() (bool, error) {
-	candidates, err := lanesOf(l.stageRoot())
+	hit, err := l.reachedLanes()
 	if err != nil {
 		return false, err
 	}
-	reaches, err := discover(l.stageRoot(), candidates...)
-	if err != nil {
-		return false, err
-	}
-	for _, candidate := range candidates {
-		if !candidate.hostOnly && reaches(candidate, l.paths).by != "" {
+	for _, candidate := range hit {
+		if !candidate.hostOnly {
 			return true, nil
 		}
 	}

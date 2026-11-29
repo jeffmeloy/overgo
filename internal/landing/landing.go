@@ -124,8 +124,10 @@ type landing struct {
 	quiet        func() error
 	quietMachine string
 	// card gives back the card's turn while the landing holds it, from its first stage on the card to its end
-	// (holdCard).
-	card func() error
+	// (holdCard), and cardShared says the landing holds a share of the card and not the whole of it, as it does for
+	// its lanes on a machine that marks the card as shared (shareCard).
+	card       func() error
+	cardShared bool
 	// candidate is the tree the checks validate and the commit publishes.
 	candidate string
 	// first is the tree the landing first captured, the source of its commit, and wrote the paths the gate's own
@@ -334,11 +336,13 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		l.spent.Outcome = check.name
 		l.writeSpent()
 		// The card's turn is held from the landing's first stage on the card to its end, a check on the card's apart.
-		if !options.Preflight && l.card == nil {
+		// The lanes, which nothing times, hold a share of a card the machine marks as shared, and a stage after them
+		// that is timed takes the whole card (takeCard).
+		if !options.Preflight && (l.card == nil || l.cardShared) {
 			if card, err := l.onCard(check.name); err != nil {
 				return "", refused(fmt.Errorf("%scard turn: %w", stagePrefix, err))
 			} else if card {
-				if err := l.holdCard(ctx); err != nil {
+				if err := l.takeCard(ctx, check.name == "lanes"); err != nil {
 					return "", refused(fmt.Errorf("%scard turn: %w", stagePrefix, err))
 				}
 			}

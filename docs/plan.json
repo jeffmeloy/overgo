@@ -1,24 +1,7 @@
 {
   "campaign": "The page reads and works as one tool: every tab is built from one set of parts, laid out and styled by rules its own tests measure, found through a rail that fits its screen, and loaded and refreshed without waste",
   "lane": "master-lead",
-  "items": [
-    {
-      "id": "card-held",
-      "title": "A process that shares the card never holds more of its memory than its parts",
-      "steps": [
-        {
-          "id": "lanes",
-          "title": "A commit's tests on the card share it, a shared lane that fails runs again alone before its failure counts, and timed work keeps the card alone",
-          "verify": "go test ./internal/landing -count=1 -run '^TestACommitsCardLanesShareTheCard$'",
-          "files": [
-            "internal/landing",
-            "internal/processcontrol"
-          ],
-          "rationale": "A commit takes the whole card for its lanes and its benchmark (internal/landing/lanes.go, holdCard), so its card tests wait for a served model to give the card up, and for another checkout's commit to end. A lane's tests check results and are not timed; the scorecard's benchmark and a measurement run's phases are. The work: where the card is marked shared (card-held/served), a commit holds a share while its lanes run, its test processes riding it and each growing with what it loads (card-held/grow), and takes the whole card for its benchmark; a measurement run's phases take the whole card as they do. A test in a shared lane can be refused memory that another run holds, which says nothing of the change, so a shared lane that fails runs again with the whole card and only that result counts."
-        }
-      ]
-    }
-  ],
+  "items": [],
   "decisions": [
     {
       "id": "skill-source-form",

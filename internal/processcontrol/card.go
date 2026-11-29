@@ -83,6 +83,9 @@ type cardPlace struct {
 	// shared says the place is a share, the process's own or its starter's, so the process's memory is held to the
 	// parts it holds itself (HoldCardMemory).
 	shared bool
+	// refused says whether a process under the share was refused memory since it was last asked, and is nil where
+	// the place is no share of the process's own (CardRefused).
+	refused func() (bool, error)
 }
 
 // cardHold is this process's hold of a card it takes through TakeCard: the holds taken on it, its place, and the
@@ -194,6 +197,8 @@ func HoldCardMemory(name string, live uint64) error {
 		return err
 	}
 	if held < want {
+		// The share's holder reads the refusal: it is of memory another run holds, and says nothing of the work.
+		NoteCardRefusal(name)
 		return fmt.Errorf("%d bytes of the card %s are %d of its %d parts and this process holds %d: %w", live, name, want, cardUnits, held, ErrCardShare)
 	}
 	return nil
@@ -229,6 +234,84 @@ func TakeCard(name string, capacity uint64, purpose string, output io.Writer) (f
 			claim = 0
 		}
 	}
+	release, _, err := holdCard(name, capacity, cardNeed(claim, capacity), purpose, output)
+	return release, err
+}
+
+// leastParts are the parts of the card held by a taker that states the least claim (ShareSetting), and by a holder
+// whose work runs in processes it starts (TakeCardShare): each of those holds what it loads in parts of its own.
+const leastParts = 2
+
+// TakeCardShare takes a share of the card named for a holder whose work on it nothing times and runs in processes it
+// starts, a commit's tests on the card (card-held/lanes): it holds the least of the card's parts, and each process it
+// starts holds the memory it loads in parts of its own (HoldCardMemory), so the work runs beside a served model and
+// beside another commit's tests. On a card the machine does not mark as shared (CardShared) it takes the whole card,
+// as TakeCard does for a taker that states no claim, and where its own starter holds the card it rides that place.
+// It says whether the place is a share of its own: the holder of one reads whether a process under it was refused
+// memory (CardRefused), which says nothing of the work, and runs the work again with the whole card.
+func TakeCardShare(name, purpose string, output io.Writer) (release func() error, shared bool, err error) {
+	if !strings.HasPrefix(name, CardTurnPrefix) {
+		release, err := TakeTurn(name, purpose, output)
+		return release, false, err
+	}
+	marked, err := CardShared(name)
+	if err != nil {
+		return nil, false, err
+	}
+	need := cardUnits
+	if marked {
+		need = leastParts
+	}
+	return holdCard(name, 0, need, purpose, output)
+}
+
+// heldCard is this process's hold of the card named once it is taken, nil where it holds none.
+func heldCard(name string) *cardHold {
+	cardMu.Lock()
+	hold := cardHolds[name]
+	cardMu.Unlock()
+	if hold == nil {
+		return nil
+	}
+	select {
+	case <-hold.taken:
+		if hold.err == nil {
+			return hold
+		}
+	default:
+	}
+	return nil
+}
+
+// CardRefused says whether a process under the share of the card named that this process holds was refused memory
+// since it was last asked: the share's own process or one it started (NoteCardRefusal). A process that holds the
+// whole card, or no place of its own, reads none.
+func CardRefused(name string) (bool, error) {
+	hold := heldCard(name)
+	if hold == nil || hold.refused == nil {
+		return false, nil
+	}
+	return hold.refused()
+}
+
+// NoteCardRefusal says, to the holder of the share of the card named that this process is under, that the process
+// was refused memory of the card: its own share's, or the share's of the holder that started it. A process under no
+// share says nothing.
+func NoteCardRefusal(name string) {
+	hold := heldCard(name)
+	if hold == nil || !hold.shared {
+		return
+	}
+	holder := uint32(os.Getpid())
+	if hold.give == nil {
+		holder = heldTurns()[name]
+	}
+	sayRefused(name, holder)
+}
+
+// holdCard takes this process's place on the card named, need of its parts where the place is its own, and says
+// whether the place is a share of its own.
+func holdCard(name string, capacity uint64, need int, purpose string, output io.Writer) (release func() error, shared bool, err error) {
 	cardMu.Lock()
 	hold, placed := cardHolds[name]
 	if !placed {
@@ -239,7 +322,7 @@ func TakeCard(name string, capacity uint64, purpose string, output io.Writer) (f
 	cardMu.Unlock()
 	if !placed {
 		hold.capacity = capacity
-		hold.cardPlace, hold.err = takeCardPlace(name, cardNeed(claim, capacity), purpose, output)
+		hold.cardPlace, hold.err = takeCardPlace(name, need, purpose, output)
 		close(hold.taken)
 	}
 	<-hold.taken
@@ -256,14 +339,14 @@ func TakeCard(name string, capacity uint64, purpose string, output io.Writer) (f
 	}
 	if hold.err != nil {
 		leave()
-		return nil, hold.err
+		return nil, false, hold.err
 	}
 	return sync.OnceValue(func() error {
 		if !leave() {
 			return nil
 		}
 		return hold.giveUp()
-	}), nil
+	}), hold.shared && hold.give != nil, nil
 }
 
 // shareTurn names, among the turns a process hands to those it starts (TurnEnvironment), that its place on the card
@@ -299,11 +382,16 @@ func takeCardPlace(name string, need int, purpose string, output io.Writer) (car
 	if err != nil {
 		return cardPlace{}, errors.Join(err, parts.release())
 	}
+	// The share's holder reads whether a process under it was refused memory, its own or one it started.
+	refused, closed, err := openRefusals(name)
+	if err != nil {
+		return cardPlace{}, errors.Join(err, unrecord(), parts.release())
+	}
 	give := func() error {
-		return errors.Join(setHeldTurn(shareTurn(name), false), setHeldTurn(name, false), unrecord())
+		return errors.Join(setHeldTurn(shareTurn(name), false), setHeldTurn(name, false), unrecord(), closed())
 	}
 	if err := errors.Join(setHeldTurn(name, true), setHeldTurn(shareTurn(name), true)); err != nil {
 		return cardPlace{}, errors.Join(err, give(), parts.release())
 	}
-	return cardPlace{give: give, parts: parts, shared: true}, nil
+	return cardPlace{give: give, parts: parts, shared: true, refused: refused}, nil
 }

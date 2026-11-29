@@ -26,6 +26,8 @@ type cardProbe struct {
 	Capacity uint64
 	Ride     bool
 	Hold     uint64
+	// Share has the probe take the card as a holder does whose work runs in processes it starts (TakeCardShare).
+	Share bool
 }
 
 // heldSaid is what a probe says of holding bytes of the card's memory: that it holds them, or that it was refused
@@ -86,7 +88,14 @@ func TestCardProcess(t *testing.T) {
 		fmt.Println(<-said)
 		return
 	}
-	release := testcheck.Must(TakeCard(probe.Name, probe.Capacity, "a card probe", os.Stdout))(t)
+	take := func() (func() error, error) { return TakeCard(probe.Name, probe.Capacity, "a card probe", os.Stdout) }
+	if probe.Share {
+		take = func() (func() error, error) {
+			release, _, err := TakeCardShare(probe.Name, "a card probe", os.Stdout)
+			return release, err
+		}
+	}
+	release := testcheck.Must(take())(t)
 	fmt.Println("taken")
 	input := bufio.NewScanner(os.Stdin)
 	for input.Scan() {
@@ -104,6 +113,8 @@ func TestCardProcess(t *testing.T) {
 			fmt.Println("child " + strings.TrimSpace(answered))
 		case "hold":
 			fmt.Println("hold " + count + " " + heldSaid(probe.Name, bytes))
+		case "refused":
+			fmt.Println("refused", testcheck.Must(CardRefused(probe.Name))(t))
 		case "give":
 			testcheck.NoError(t, release())
 			fmt.Println("given")
@@ -132,7 +143,13 @@ type cardTaker struct {
 // takeCard starts a probe that takes the card named, with the card's settings as given.
 func takeCard(t *testing.T, name string, capacity uint64, settings ...string) *cardTaker {
 	t.Helper()
-	command := cardCommand(t, cardProbe{Name: name, Capacity: capacity}, settings...)
+	return startCard(t, cardProbe{Name: name, Capacity: capacity}, settings...)
+}
+
+// startCard starts a probe, with the card's settings as given.
+func startCard(t *testing.T, probe cardProbe, settings ...string) *cardTaker {
+	t.Helper()
+	command := cardCommand(t, probe, settings...)
 	input := testcheck.Must(command.StdinPipe())(t)
 	output := testcheck.Must(command.StdoutPipe())(t)
 	command.Stderr = os.Stderr
@@ -284,6 +301,50 @@ func TestAClaimCountsOnlyOnACardMarkedShared(t *testing.T) {
 	if name, least, found := strings.Cut(ShareSetting(), "="); !found || name != CardClaimEnvironment || cardNeed(testcheck.Must(strconv.ParseUint(least, 10, 64))(t), capacity) != 2 {
 		t.Errorf("the setting by which a process shares the card is %q, want the least claim, of two parts", ShareSetting())
 	}
+}
+
+// TestAHolderReadsThatAProcessUnderItsShareWasRefused holds the share a holder takes for processes it starts
+// (card-held/lanes), a process for each run and no clock. Such a holder holds the least of the card's parts, so a
+// second run holds the card beside it, and a process it started holds its memory in parts of its own. A process
+// refused memory under the share says so to its holder, which reads it once: the refusal is of memory another run
+// held and says nothing of the work, so the holder runs the work again with the whole card. A holder on a card the
+// machine does not mark as shared holds the whole card, a process it started is held to nothing, and it reads no
+// refusal.
+func TestAHolderReadsThatAProcessUnderItsShareWasRefused(t *testing.T) {
+	t.Parallel()
+	const capacity = 48 << 30
+	card := sharedCard(t, "holder")
+	holder := startCard(t, cardProbe{Name: card, Capacity: capacity, Share: true})
+	holder.until("taken")
+	beside := takeCard(t, card, capacity, CardClaimEnvironment+"="+strconv.Itoa(40<<30))
+	beside.until("taken")
+	alone := startCard(t, cardProbe{Name: CardTurnPrefix + "test-holder-alone-" + strconv.Itoa(os.Getpid()), Capacity: capacity, Share: true})
+	alone.until("taken")
+	for _, step := range []struct {
+		taker       *cardTaker
+		asked, want string
+	}{
+		{holder, "refused", "refused false"},
+		// The holder's two parts and the 41 beside it leave five: a process it started holds three gibibytes in four.
+		{holder, "child 3", "child rode held"},
+		{holder, "refused", "refused false"},
+		{holder, "child 8", "child rode refused"},
+		// The refusal is read once.
+		{holder, "refused", "refused true"},
+		{holder, "refused", "refused false"},
+		// No mark: the holder has the whole card, nothing under it is refused, and no second run holds it beside.
+		{alone, "child 47", "child rode held"},
+		{alone, "refused", "refused false"},
+	} {
+		if got := step.taker.asked(step.asked); got != step.want {
+			t.Fatalf("a probe asked %q answered %q, want %q", step.asked, got, step.want)
+		}
+	}
+	second := takeCard(t, CardTurnPrefix+"test-holder-alone-"+strconv.Itoa(os.Getpid()), capacity, ShareSetting())
+	second.until("waits for the turn")
+	alone.says("give")
+	alone.until("given")
+	second.until("taken")
 }
 
 // TestAShareGrowsByFreePartsOrIsRefused holds a process that shares the card to the parts it holds (card-held/grow), a

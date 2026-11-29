@@ -61,6 +61,66 @@ func ShareCard(name string, shared bool) error {
 	return os.WriteFile(path, []byte(mark), cardSharedFileMode)
 }
 
+var (
+	procCreateCardEvent = kernel32.NewProc("CreateEventW")
+	procOpenCardEvent   = kernel32.NewProc("OpenEventW")
+	procSetCardEvent    = kernel32.NewProc("SetEvent")
+	procResetCardEvent  = kernel32.NewProc("ResetEvent")
+)
+
+// cardEventModify is the right to set an event of the system's (EVENT_MODIFY_STATE).
+const cardEventModify = 0x0002
+
+// refusalEvent names the event by which a process refused memory under the share of the card that holder holds says
+// so to the holder.
+func refusalEvent(name string, holder uint32) (*uint16, error) {
+	return syscall.UTF16PtrFromString("Global\\" + resourceObjectName(name) + ".Refused." + strconv.FormatUint(uint64(holder), 10))
+}
+
+// openRefusals makes the event a share's holder reads its refusals from, unset: refused says whether a process under
+// the share was refused memory since it was last asked, and closed gives the event up. The event is the system's, as
+// the card's parts are, so it leaves nothing behind its holder.
+func openRefusals(name string) (refused func() (bool, error), closed func() error, err error) {
+	encoded, err := refusalEvent(name, uint32(os.Getpid()))
+	if err != nil {
+		return nil, nil, err
+	}
+	// An event that stays set until its reader unsets it, so a refusal said before the holder asks is read.
+	handle, _, callErr := procCreateCardEvent.Call(0, 1, 0, uintptr(unsafe.Pointer(encoded)))
+	if handle == 0 {
+		return nil, nil, fmt.Errorf("processcontrol: open the refusals of the card %q: %w", name, callErr)
+	}
+	refused = func() (bool, error) {
+		switch result, _, callErr := procWaitResourceMutex.Call(handle, 0); result {
+		case 0:
+			if ok, _, resetErr := procResetCardEvent.Call(handle); ok == 0 {
+				return true, fmt.Errorf("processcontrol: unset the refusals of the card %q: %w", name, resetErr)
+			}
+			return true, nil
+		case resourceWaitTimeout:
+			return false, nil
+		default:
+			return false, fmt.Errorf("processcontrol: read the refusals of the card %q: %w", name, callErr)
+		}
+	}
+	return refused, func() error { return syscall.CloseHandle(syscall.Handle(handle)) }, nil
+}
+
+// sayRefused says to the holder of a share of the card named that a process under it was refused memory. A holder
+// that has gone reads nothing, and nothing is said to it.
+func sayRefused(name string, holder uint32) {
+	encoded, err := refusalEvent(name, holder)
+	if err != nil {
+		return
+	}
+	handle, _, _ := procOpenCardEvent.Call(cardEventModify, 0, uintptr(unsafe.Pointer(encoded)))
+	if handle == 0 {
+		return
+	}
+	_, _, _ = procSetCardEvent.Call(handle)
+	_ = syscall.CloseHandle(syscall.Handle(handle))
+}
+
 // partsThread is the thread that holds a process's parts of a card: each part is a lock of the system's that only
 // the thread that took it gives back, and that its holder's end gives back for it.
 type partsThread struct {

@@ -24,26 +24,6 @@
       ]
     },
     {
-      "id": "comfy-recorder-clips",
-      "title": "The one ComfyUI recorder records any workflow's folder, and a workflow that ends in a clip: each node's seconds, the sampler's sigmas and steps, named latents, and the clip's frames",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The one ComfyUI recorder records any workflow's folder, and a workflow that ends in a clip: each node's seconds, the sampler's sigmas and steps, named latents, and the clip's frames",
-          "verify": "go test ./cmd/comfy-reference -count=1 -run '^(TestARecordingKeepsAClipItsFramesAndEachNodesTime|TestTheRecorderRecordsAnyWorkflowsFolder|TestARecordingTakesTheMachineQuiet)$'",
-          "files": [
-            "cmd/comfy-reference",
-            "fixtures/comfy",
-            "internal/quietmachine"
-          ],
-          "rationale": "Read at 7e417691c. cmd/comfy-reference is the recorder every campaign uses. Since reference-tools/recorder (33012d030) a recording binds each output to what made it, keeps two files of one name apart and credits a pair only from two prompts. Three things in it still serve MOSS alone or not at all. Its fixture folder is fixed (ultraFixture, fixture.go:20) and its import record defaults to MOSS's (main.go:39). It records a section's images, sigmas, progress events and the latents named by -save-latent (main.go:45, latentSaver, record.go:102), and no clip: nothing in it reads a video output node's file, and no node's seconds are kept. And it takes no hold of the machine: the workflow clock waits for a quiet machine (internal/quietmachine, TestAWorkflowTimingHoldsTheMachineQuietAlone), the recorder does not, though its seconds are the reference every clock reads against. On 2026-11-25 the MOSS closing run, sharing the card, did 8 of 33 model packages in 5 hours and 11 more in the next 3 once it had the card alone. Common component: one recorder for pictures and clips, not a second tool, and the clock's own hold. The change: the fixture folder and the import record are named by the run; a recording of a workflow whose output is a clip keeps the clip's file by size and SHA-256, its frames decoded, its rate, and the latents named; every recording keeps each node's seconds, read from ComfyUI's own execution events; and a recording takes the machine quiet as a timing does, saying how long it waited. MOSS's recordings parse as before. Check: a stand-in ComfyUI answer with a clip output is recorded with its frames and node times under a folder that is not MOSS's, a recording that drops either is refused, and a recording started while a commit's checks hold the machine waits for them.",
-          "depends_on": [
-            "linux-host-controls/quiet-and-card"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-references",
       "title": "The four official workflows' reference is whole before overgo is changed: ComfyUI's runs recorded on this machine in one sitting, one block captured for each, and each pass split by part",
       "steps": [

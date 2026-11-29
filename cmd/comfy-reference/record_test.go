@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"overgo/internal/modelartifact"
+	"overgo/internal/quietmachine"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -97,10 +98,13 @@ type recorded struct {
 		Max          int   `json:"max"`
 		Microseconds int64 `json:"us"`
 	} `json:"progress"`
-	Resumed bool                `json:"resumed"`
-	Texts   map[string][]string `json:"texts"`
-	Cached  []string            `json:"cached"`
-	Files   []struct {
+	NodeSeconds           map[string]float64  `json:"node_seconds"`
+	QuietWaitMilliseconds int64               `json:"quiet_wait_milliseconds"`
+	Resumed               bool                `json:"resumed"`
+	Texts                 map[string][]string `json:"texts"`
+	Cached                []string            `json:"cached"`
+	Clips                 []recordedClip      `json:"clips"`
+	Files                 []struct {
 		Node, Kind, Type, Name, SHA256 string
 		Bytes                          int
 	} `json:"files"`
@@ -200,11 +204,13 @@ func (f *fakeComfyUI) socket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	event("execution_start", map[string]any{"prompt_id": "p1", "timestamp": 1000})
+	event("executing", map[string]any{"prompt_id": "p1", "node": "598", "timestamp": 1000})
 	event("progress", map[string]any{"value": 1, "max": 2, "prompt_id": "p1", "node": "598"})
 	frame(opBinary, make([]byte, 300))
 	frame(opPing, []byte("still there"))
 	event("progress", map[string]any{"value": 2, "max": 2, "prompt_id": "p1", "node": "598"})
 	event("progress", map[string]any{"value": 1, "max": 1, "prompt_id": "another", "node": "598"})
+	event("executing", map[string]any{"prompt_id": "p1", "node": nil, "timestamp": 3500})
 	event("execution_success", map[string]any{"prompt_id": "p1", "timestamp": 3500})
 	_ = buffered.Flush()
 	// The recorder's first frame is its pong, masked.
@@ -257,6 +263,7 @@ func recipePath(t *testing.T) string {
 // flags parsed afresh. The flags and arguments it sets are the process's, so a test that calls it is not parallel.
 func recordWith(t *testing.T, comfy *fakeComfyUI, install, out string) error {
 	t.Helper()
+	t.Setenv(quietmachine.HeldEnvironment, "1")
 	server := httptest.NewServer(comfy)
 	t.Cleanup(func() { close(comfy.quit) })
 	t.Cleanup(server.Close)

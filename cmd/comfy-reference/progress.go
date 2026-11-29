@@ -53,6 +53,7 @@ type progressStamp struct {
 type heard struct {
 	kind, prompt, node string
 	value, max         int
+	timestamp          int64
 	at                 time.Time
 }
 
@@ -119,8 +120,8 @@ func (w *progressWatch) signal() {
 	}
 }
 
-// hear reads events until the socket closes, keeping each execution_start, progress and execution_success event by
-// its prompt.
+// hear reads events until the socket closes, keeping each execution_start, executing, progress and execution_success
+// event by its prompt.
 func (w *progressWatch) hear() error {
 	for {
 		message, err := w.next()
@@ -130,17 +131,21 @@ func (w *progressWatch) hear() error {
 		var event struct {
 			Type string `json:"type"`
 			Data struct {
-				Prompt string `json:"prompt_id"`
-				Node   string `json:"node"`
-				Value  int    `json:"value"`
-				Max    int    `json:"max"`
+				Prompt    string `json:"prompt_id"`
+				Node      string `json:"node"`
+				Value     int    `json:"value"`
+				Max       int    `json:"max"`
+				Timestamp int64  `json:"timestamp"`
 			} `json:"data"`
 		}
-		if json.Unmarshal(message, &event) != nil || (event.Type != "execution_start" && event.Type != "progress" && event.Type != "execution_success") {
+		if json.Unmarshal(message, &event) != nil || (event.Type != "execution_start" && event.Type != "executing" && event.Type != "progress" && event.Type != "execution_success") {
 			continue
 		}
 		w.mu.Lock()
-		w.events = append(w.events, heard{kind: event.Type, prompt: event.Data.Prompt, node: event.Data.Node, value: event.Data.Value, max: event.Data.Max, at: time.Now()})
+		w.events = append(w.events, heard{
+			kind: event.Type, prompt: event.Data.Prompt, node: event.Data.Node,
+			value: event.Data.Value, max: event.Data.Max, timestamp: event.Data.Timestamp, at: time.Now(),
+		})
 		w.mu.Unlock()
 		w.signal()
 	}
@@ -239,10 +244,9 @@ func (w *progressWatch) close() {
 	<-w.done
 }
 
-// stamps are prompt's progress events by node, each at microseconds after the prompt's execution_start arrived, read
-// once the socket has told the run's success: ComfyUI's history can say the run ended before the socket has passed on
-// its last events. A socket that ends, or tells no success within wait, is refused.
-func (w *progressWatch) stamps(ctx context.Context, prompt string, wait time.Duration) (map[string][]progressStamp, error) {
+// stamps returns prompt's progress events by node (microseconds after execution_start) and each executed node's elapsed
+// seconds from ComfyUI's executing and execution_success events, once the socket has told the run's success.
+func (w *progressWatch) stamps(ctx context.Context, prompt string, wait time.Duration) (map[string][]progressStamp, map[string]float64, error) {
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
 	for {
@@ -254,13 +258,13 @@ func (w *progressWatch) stamps(ctx context.Context, prompt string, wait time.Dur
 			break
 		}
 		if ended {
-			return nil, errors.New("comfy-reference: ComfyUI's websocket closed before it told the run's success")
+			return nil, nil, errors.New("comfy-reference: ComfyUI's websocket closed before it told the run's success")
 		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		case <-deadline.C:
-			return nil, fmt.Errorf("comfy-reference: ComfyUI's websocket told no success of the run within %s of its history's", wait)
+			return nil, nil, fmt.Errorf("comfy-reference: ComfyUI's websocket told no success of the run within %s of its history's", wait)
 		case <-w.changed:
 		}
 	}
@@ -274,13 +278,41 @@ func (w *progressWatch) stamps(ctx context.Context, prompt string, wait time.Dur
 		}
 	}
 	if start.IsZero() {
-		return nil, errors.New("comfy-reference: ComfyUI's websocket told the run's success but not its start")
+		return nil, nil, errors.New("comfy-reference: ComfyUI's websocket told the run's success but not its start")
 	}
 	stamped := map[string][]progressStamp{}
+	nodeSeconds := map[string]float64{}
+	var activeNode string
+	var activeStart time.Time
+	var activeStamp int64
+	finishNode := func(endAt time.Time, endStamp int64) {
+		if activeNode == "" {
+			return
+		}
+		var elapsed float64
+		if activeStamp > 0 && endStamp >= activeStamp {
+			elapsed = float64(endStamp-activeStamp) / 1000.0
+		} else if d := endAt.Sub(activeStart).Seconds(); d >= 0 {
+			elapsed = d
+		}
+		nodeSeconds[activeNode] += elapsed
+		activeNode = ""
+	}
 	for _, event := range w.events {
-		if event.prompt == prompt && event.kind == "progress" {
+		if event.prompt != prompt {
+			continue
+		}
+		switch event.kind {
+		case "progress":
 			stamped[event.node] = append(stamped[event.node], progressStamp{Value: event.value, Max: event.max, Microseconds: event.at.Sub(start).Microseconds()})
+		case "executing":
+			finishNode(event.at, event.timestamp)
+			if event.node != "" {
+				activeNode, activeStart, activeStamp = event.node, event.at, event.timestamp
+			}
+		case "execution_success":
+			finishNode(event.at, event.timestamp)
 		}
 	}
-	return stamped, nil
+	return stamped, nodeSeconds, nil
 }

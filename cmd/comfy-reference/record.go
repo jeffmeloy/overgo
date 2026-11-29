@@ -47,9 +47,14 @@ type recording struct {
 	// Progress are each node's progress events by node, as ComfyUI's websocket told them; none where the recording
 	// resumed a run the recorder posted before (Resumed), whose events it did not hear.
 	Progress map[string][]progressStamp `json:"progress,omitzero"`
-	Resumed  bool                       `json:"resumed,omitzero"`
-	Files    []recordedFile             `json:"files"`
-	Texts    map[string][]string        `json:"texts,omitzero"`
+	// NodeSeconds are each executed node's elapsed seconds, read from ComfyUI's execution events.
+	NodeSeconds map[string]float64 `json:"node_seconds,omitzero"`
+	// QuietWaitMilliseconds is how long the recorder waited for a quiet machine before posting the prompt.
+	QuietWaitMilliseconds int64               `json:"quiet_wait_milliseconds,omitzero"`
+	Resumed               bool                `json:"resumed,omitzero"`
+	Files                 []recordedFile      `json:"files"`
+	Clips                 []recordedClip      `json:"clips,omitzero"`
+	Texts                 map[string][]string `json:"texts,omitzero"`
 	// Cached are the nodes ComfyUI answered from its cache of an earlier prompt, none of whose outputs this run computed.
 	Cached []string `json:"cached,omitzero"`
 }
@@ -96,6 +101,10 @@ type recorder struct {
 	set, latents []string
 	// poll is how often ComfyUI's history and memory are read while the run lasts.
 	poll time.Duration
+	// quietMachine overrides the quiet-machine resource name in tests; empty uses quietmachine.Name.
+	quietMachine string
+	// output receives wait notices; nil writes to os.Stderr.
+	output io.Writer
 }
 
 // latentSaver is the id of the node a recording adds to save node's latent.
@@ -105,12 +114,20 @@ func latentSaver(node string) string { return "overgo-latent-" + node }
 // Its destination is admitted before anything is posted: a folder that already holds the section's recording is
 // refused. The prompt ComfyUI accepts is kept at once (<section>.accepted.json) until the recording is written, and a
 // recording of the same request that finds it resumes that prompt through ComfyUI's history, posting nothing.
-func (r recorder) record(ctx context.Context, title string) (recording, error) {
+func (r recorder) record(ctx context.Context, title string) (_ recording, err error) {
 	request, err := r.ultra.request(title)
 	if err != nil {
 		return recording{}, err
 	}
-	taken := recording{Workflow: hashOf(r.ultra.workflow), Section: title, Set: map[string]any{}, Commits: map[string]string{}, Texts: map[string][]string{}, Sigmas: map[string][]float64{}}
+	releaseQuiet, quietWaited, err := r.holdQuietMachine(ctx)
+	if err != nil {
+		return recording{}, err
+	}
+	defer func() { err = errors.Join(err, releaseQuiet()) }()
+	taken := recording{
+		Workflow: hashOf(r.ultra.workflow), Section: title, Set: map[string]any{}, Commits: map[string]string{},
+		Texts: map[string][]string{}, Sigmas: map[string][]float64{}, QuietWaitMilliseconds: quietWaited.Milliseconds(),
+	}
 	for _, setting := range r.set {
 		at, value, given := strings.Cut(setting, "=")
 		node, input, named := strings.Cut(at, ".")
@@ -198,7 +215,7 @@ func (r recorder) record(ctx context.Context, title string) (recording, error) {
 		return recording{}, fmt.Errorf("comfy-reference: %q: %w", title, err)
 	}
 	if watch != nil {
-		if taken.Progress, err = watch.stamps(ctx, taken.Prompt, socketWait); err != nil {
+		if taken.Progress, taken.NodeSeconds, err = watch.stamps(ctx, taken.Prompt, socketWait); err != nil {
 			return recording{}, err
 		}
 	}
@@ -238,11 +255,18 @@ func (r recorder) record(ctx context.Context, title string) (recording, error) {
 				continue
 			}
 			for _, file := range files {
-				written, err := r.keep(ctx, folder, node, kind, file.Filename, file.Subfolder, file.Type)
+				written, data, err := r.keep(ctx, folder, node, kind, file.Filename, file.Subfolder, file.Type)
 				if err != nil {
 					return recording{}, err
 				}
 				taken.Files = append(taken.Files, written)
+				if isClipFile(kind, written.Name) {
+					clip, err := extractClip(ctx, folder, written, data, request)
+					if err != nil {
+						return recording{}, err
+					}
+					taken.Clips = append(taken.Clips, clip)
+				}
 			}
 		}
 	}
@@ -250,6 +274,9 @@ func (r recorder) record(ctx context.Context, title string) (recording, error) {
 		if _, held := taken.Sigmas[node]; !held {
 			return recording{}, fmt.Errorf("comfy-reference: the run of %q gave no sigmas of sampler %s", title, node)
 		}
+	}
+	if err := validateRecording(taken); err != nil {
+		return recording{}, err
 	}
 	if err := jsonfile.Write(kept, taken, fixtureMode); err != nil {
 		return recording{}, err
@@ -350,22 +377,22 @@ func (r recorder) await(ctx context.Context, prompt string, before systemStats) 
 // keep fetches one output file through ComfyUI's /view and writes it into folder, named by its node, its subfolder and
 // its file name, so two files of one name a node wrote into two subfolders are kept apart (SQA-388: named by node and
 // base name alone, the second overwrote the first).
-func (r recorder) keep(ctx context.Context, folder, node, kind, name, subfolder, place string) (recordedFile, error) {
+func (r recorder) keep(ctx context.Context, folder, node, kind, name, subfolder, place string) (recordedFile, []byte, error) {
 	query := url.Values{"filename": {name}, "subfolder": {subfolder}, "type": {place}}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, r.server+"/view?"+query.Encode(), nil)
 	if err != nil {
-		return recordedFile{}, err
+		return recordedFile{}, nil, err
 	}
 	data, err := fetch(request)
 	if err != nil {
-		return recordedFile{}, err
+		return recordedFile{}, nil, err
 	}
 	flat := strings.NewReplacer(":", "-", "/", "-", `\`, "-")
 	kept := recordedFile{Node: node, Kind: kind, Type: place, Name: flat.Replace(node) + "-" + filepath.Base(name), SHA256: hashOf(data), Bytes: len(data)}
 	if subfolder != "" {
 		kept.Name = flat.Replace(node) + "-" + flat.Replace(subfolder) + "-" + filepath.Base(name)
 	}
-	return kept, os.WriteFile(filepath.Join(folder, kept.Name), data, fixtureMode)
+	return kept, data, os.WriteFile(filepath.Join(folder, kept.Name), data, fixtureMode)
 }
 
 // call sends body, JSON where given, to ComfyUI at path and decodes its JSON answer into answer.

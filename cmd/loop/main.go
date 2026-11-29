@@ -152,6 +152,11 @@ func run(args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	// No flag reads an argument that stands alone. Rows given to -preflight or -land with spaces between them were
+	// read as the first row and the rest dropped unsaid, so a commit of three rows made one (2026-11-28).
+	if flags.NArg() != 0 {
+		return fmt.Errorf("loop: %q is read by no flag: a flag takes one value, and -preflight takes its rows joined by commas", flags.Args())
+	}
 	// A close-out is never a removal: with -closeout a place or a run's directory is refused as it is without -leftovers.
 	if err := removalFlags(*leftovers && !*closeout, *deletePlace, *withdrawRun, *confirmToken); err != nil {
 		return err

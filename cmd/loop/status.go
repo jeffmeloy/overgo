@@ -150,7 +150,7 @@ func writeStatus(root string, said io.Writer) error {
 		}
 	}
 	for _, item := range status.Worklist {
-		if _, err := fmt.Fprintf(said, "refused by %s: %d (%d said its edit); latest: %s\n", item.By, item.Refusals, item.Edits, item.Latest); err != nil {
+		if _, err := fmt.Fprintf(said, "refused by %s: %d (%d in dry runs, %d said its edit); latest: %s\n", item.By, item.Refusals, item.DryRuns, item.Edits, item.Latest); err != nil {
 			return err
 		}
 	}

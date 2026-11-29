@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -34,6 +35,14 @@ type Refusal struct {
 	// Cause is the first line of the refusal's text past the gate's prefix, cut to causeBytes: what each plan review
 	// counts refusals by, to find the brittle ones, where the class names only the stage (refusal-causes, 2026-11-11).
 	Cause string `json:"cause,omitzero"`
+	// DryRun says a dry run made the refusal and no commit attempt (check-refusals/do). A change is tried in dry runs
+	// before its commit, so what refuses changes most refuses them there: on 2026-11-28 five rule failures were all a
+	// dry run's, and the worklist, which counted attempts alone, showed none of them.
+	DryRun bool `json:"dry_run,omitzero"`
+	// By names what made the refusal, read from its whole text as it is classed (madeBy): the worklist counts by it.
+	// The cause keeps one line cut to causeBytes, which ended inside the failed tests' names and holds the first alone
+	// of the several stages a dry run goes on through.
+	By []string `json:"by,omitzero"`
 }
 
 // causeBytes bounds a refusal's cause in the record, which keeps every refusal: its first line says why.
@@ -102,7 +111,70 @@ func Classify(reference, refusal string) Refusal {
 			}
 		}
 	}
+	classified.By = madeBy(refusal)
 	return classified
+}
+
+// styleKinds are the kinds of the style findings a line of the rules stage lists, each said as a word of its file,
+// its line, its kind and what it names with colons between (internal/p/p.go:57:export-doc:Samples).
+func styleKinds(said string) []string {
+	var kinds []string
+	for word := range strings.FieldsSeq(said) {
+		parts := strings.Split(word, ":")
+		if len(parts) < 4 || !strings.HasSuffix(parts[0], ".go") {
+			continue
+		}
+		if _, err := strconv.Atoi(parts[1]); err == nil {
+			kinds = append(kinds, parts[2])
+		}
+	}
+	return kinds
+}
+
+// madeBy names what made a refusal, from every line of its text that a stage opens: of the rules stage each rule it
+// names, a style finding by its kind (style export-doc); of a stage whose run failed tests each of them, as "package:
+// test"; and a stage that names neither by its own name. A dry run that went on past a failure has a line for each
+// stage that failed, and each is read.
+func madeBy(refusal string) []string {
+	var by []string
+	add := func(name string) {
+		if !slices.Contains(by, name) {
+			by = append(by, name)
+		}
+	}
+	stages := (&landing{}).checks()
+	for line := range strings.Lines(refusal) {
+		_, said, found := strings.Cut(line, stagePrefix)
+		if !found {
+			continue
+		}
+		at := slices.IndexFunc(stages, func(check check) bool { return strings.HasPrefix(said, check.name+":") })
+		if at < 0 {
+			continue
+		}
+		named := len(by)
+		if stages[at].name == "rules" {
+			for _, kind := range styleKinds(said) {
+				add("style " + kind)
+			}
+			for _, rule := range stageRules {
+				if strings.Contains(said, rule.phrase) && !(rule.name == "style" && len(by) > named) {
+					add(rule.name)
+				}
+			}
+		}
+		if _, failed, tests := strings.Cut(said, testevidence.FailedTests); tests {
+			for name := range strings.SplitSeq(strings.TrimSpace(failed), ", ") {
+				if strings.Contains(name, ": Test") {
+					add(name)
+				}
+			}
+		}
+		if len(by) == named {
+			add(stages[at].name)
+		}
+	}
+	return by
 }
 
 // editSaid opens the edit a refusal says, which leads its cause.
@@ -158,7 +230,7 @@ func RecordRefusal(root string, refusal Refusal) (Refusal, error) {
 		return refusal, err
 	}
 	for _, past := range earlier {
-		if past.Class == refusal.Class && (refusal.External != "" || past.Reference == refusal.Reference) {
+		if past.DryRun == refusal.DryRun && past.Class == refusal.Class && (refusal.External != "" || past.Reference == refusal.Reference) {
 			refusal.Recurrences++
 		}
 	}
@@ -170,8 +242,10 @@ func RecordRefusal(root string, refusal Refusal) (Refusal, error) {
 type WorkItem struct {
 	By       string `json:"by"`
 	Refusals int    `json:"refusals"`
-	Edits    int    `json:"edits,omitzero"`
-	Latest   string `json:"latest"`
+	// DryRuns are those of the refusals a dry run made.
+	DryRuns int    `json:"dry_runs,omitzero"`
+	Edits   int    `json:"edits,omitzero"`
+	Latest  string `json:"latest"`
 }
 
 // Worklist lists the refusals the record at root keeps a cause for by what made each, most first: a refusal of the
@@ -194,6 +268,9 @@ func Worklist(root string) ([]WorkItem, error) {
 				list, at = append(list, WorkItem{By: by}), len(list)
 			}
 			list[at].Refusals++
+			if refusal.DryRun {
+				list[at].DryRuns++
+			}
 			list[at].Latest = refusal.Cause
 			if strings.HasPrefix(refusal.Cause, editSaid) {
 				list[at].Edits++
@@ -206,6 +283,9 @@ func Worklist(root string) ([]WorkItem, error) {
 
 // refusedBy names what made a refusal: its rules, else each test it names failed, else its stage.
 func refusedBy(refusal Refusal) []string {
+	if len(refusal.By) > 0 {
+		return refusal.By
+	}
 	if len(refusal.Rules) > 0 {
 		return refusal.Rules
 	}

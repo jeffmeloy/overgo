@@ -347,7 +347,12 @@ func preflightCommand(reference string) error {
 	}
 	refusal, err := (&execRowWorld{preflight: true}).Gate(reference, "")
 	if err == nil && refusal != "" {
-		err = fmt.Errorf("%s fails its preflight: %s", reference, refusal)
+		// A dry run's refusal is recorded as a commit attempt's is, marked as a dry run's, so the worklist counts what
+		// refused the change there (check-refusals/do).
+		classed := landing.Classify(reference, refusal)
+		classed.DryRun = true
+		_, recorded := landing.RecordRefusal(loopWorktree, classed)
+		err = errors.Join(fmt.Errorf("%s fails its preflight: %s", reference, refusal), recorded)
 	}
 	return err
 }

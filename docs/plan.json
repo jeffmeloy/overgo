@@ -3,22 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "check-refusals",
-      "title": "Every check is ranked by how often it has refused a commit",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A command lists each check skill.md cites and each repo-rule test with the commit attempts and dry runs it refused, from the commit tool's own records",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestChecksAreRankedByWhatTheyRefused$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing"
-          ],
-          "rationale": "skill.md holds 227 rule lines that each cite a check, and nothing says which checks refuse changes often, which never have, and which name a test the tree no longer holds. A check that refuses often is one a program could do in the change's place (fix-rewrites, comment-rule, quiet-failure are the first three, found by hand on 2026-11-28); one that has never refused holds nothing or is never broken. The commit tool keeps what each attempt and dry run spent and where it ended (internal/landing, spent records, and the Measured by the gate line of each commit). The work: a command reads those records and prints each check with its refusals, most first."
-        }
-      ]
-    },
-    {
       "id": "card-shared",
       "title": "Runs that only check a result share the graphics card while their memory fits",
       "steps": [

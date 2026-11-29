@@ -3,27 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "linux-comfyui-wire",
-      "title": "The Linux ComfyUI install is wired to overgo's data root, discovered without Windows paths, and verified to hold every node the four official Wan 2.1 1.3B workflows need",
-      "steps": [
-        {
-          "id": "smoke",
-          "title": "A live check against the Linux ComfyUI server confirms /system_stats reports the GPU, git commit provenance reads cleanly from the install, and /object_info provides every node class used by the four official Wan 2.1 1.3B workflows",
-          "verify": "go test -tags modeltest ./cmd/comfy-reference -count=1 -run '^TestLinuxComfyUIHoldsEveryWanWorkflowNode$'",
-          "files": [
-            "cmd/comfy-reference",
-            "fixtures/comfy"
-          ],
-          "needs_card": true,
-          "rationale": "Before running the one-sitting Wan 2.1 1.3B recordings (wan-references/record), confirm end-to-end on this Linux host that /home/ai/ComfyUI (started on loopback, e.g. 127.0.0.1:8189) answers /system_stats with the GPU, that cmd/comfy-reference reads the install's and custom nodes' Git commits cleanly on Linux, and that /object_info includes every node class named by the four official Wan 2.1 1.3B workflow templates kept under fixtures/comfy/wan-official (with no missing custom-node pack). Common component: cmd/comfy-reference HTTP/object_info reader and fixture parser. Check: the modeltest verifies /system_stats, git commit provenance, extra_model_paths visibility of the fetched Wan files, and every node class of all four workflows.",
-          "depends_on": [
-            "linux-comfyui-wire/paths",
-            "wan-files/fetch"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-references",
       "title": "The four official workflows' reference is whole before overgo is changed: ComfyUI's runs recorded on this machine in one sitting, one block captured for each, and each pass split by part",
       "steps": [

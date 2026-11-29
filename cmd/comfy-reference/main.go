@@ -35,7 +35,8 @@ func run() error {
 	section := flag.String("section", "", "print the API request of this section of the fixture's workflow")
 	record := flag.String("record", "", "run this section of the fixture's workflow in the ComfyUI at -server, and keep its recording and files in -out")
 	checkPaths := flag.Bool("check-paths", false, "verify the resolved ComfyUI install's extra_model_paths.yaml maps overgo's data root models directory")
-	server := flag.String("server", "http://127.0.0.1:8189", "with -record: the ComfyUI the section runs in, listening on the machine only")
+	smoke := flag.Bool("smoke", false, "verify a live ComfyUI at -server reports a GPU, git commits, every node class in -fixture's workflows, and every model in -recipe")
+	server := flag.String("server", "http://127.0.0.1:8189", "with -record or -smoke: the ComfyUI listening on the machine only")
 	install := flag.String("install", "", "with -record or -check-paths: that ComfyUI's folder (defaults to OVERGO_COMFYUI_DIR or ~/ComfyUI)")
 	out := flag.String("out", "", "with -record: the folder the recording and its files are kept in")
 	recipe := flag.String("recipe", filepath.Join("internal", "modelrecipe", "moss_ultra_import.json"), "with -record: the import recipe pinning the model files the workflow loads, which the recording names by their SHA-256")
@@ -59,6 +60,27 @@ func run() error {
 			return err
 		}
 		return validateExtraModelPaths(installDir, roots.StoreModels)
+	}
+	if *smoke {
+		installDir, err := resolveInstallDir(*install)
+		if err != nil {
+			return err
+		}
+		pinned, err := modelartifact.ReadLocalImport(*recipe)
+		if err != nil {
+			return err
+		}
+		workflows, err := filepath.Glob(filepath.Join(*fixture, "*.json"))
+		if err != nil {
+			return err
+		}
+		report, err := smokeCheck(context.Background(), *server, installDir, workflows, pinned)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Printf("comfy-reference: smoke ok ComfyUI %s (%d GiB VRAM, %d classes, %d nodes, %d models)\n",
+			report.Version, report.DeviceVRAM>>30, report.ObjectClasses, report.CheckedNodes, report.CheckedModels)
+		return err
 	}
 	if *record == "" {
 		return act(*fixture, *workflow, *objectInfo, *saved, *section)

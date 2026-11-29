@@ -52,26 +52,6 @@
       ]
     },
     {
-      "id": "media-common",
-      "title": "The pieces MOSS's campaign built for itself are common components a video workflow uses as they are: the workflow clock and the floors a recording is held by",
-      "steps": [
-        {
-          "id": "floors",
-          "title": "One comparison holds a drawn latent, picture or clip frame to its recording's floor, the floor set from the recording's own spread",
-          "verify": "go test ./internal/testutil ./internal/latentimage -count=1 -run '^(TestAFloorIsSetFromItsRecordingsOwnSpread|TestAFrameIsHeldToItsFloorAsAPictureIs|TestAReferenceOfNoSignalIsRefused)$'",
-          "files": [
-            "internal/testutil",
-            "internal/latentimage",
-            "internal/adaptiveparity"
-          ],
-          "rationale": "Read at 7e417691c. MOSS's sections are held to ComfyUI's by holdGoldenFloors, a helper inside one test file (internal/latentimage/golden_floor_windows_model_test.go:198), and Wan's own clip by a second comparison over squares (internal/adaptiveparity, own_generation.json). The MOSS campaign made the helper sound (card-checks-sound/floors, 39ffd57e1, and /sharpened, b0dc71f35): the floors are read before a section is drawn, each section is held as it is read, a reference of no signal is refused, and two pictures that must differ are held apart by their pixels. A clip is many pictures; a third comparison would be a copy and would have to learn those four again. Common component: one floor comparison in internal/testutil, for a latent, a picture and each frame of a clip, with the floor declared before anything is drawn and set from how far the reference's own passes and seeds stand apart. The change: the helper moves to internal/testutil with those four properties and takes frames; MOSS's floors test calls it unchanged in what it holds. Check: MOSS's floors hold through the shared helper, a clip's frames are held frame by frame by the same code, and a clip of flat frames is refused as a reference.",
-          "depends_on": [
-            "linux-host-controls/media-tests"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-comfy-files",
       "title": "Wan's text encoder, decoder and networks load from ComfyUI's repackaged files through the loaders overgo's own files use, and the prompt's conditioning and a decoded frame are held to the recording",
       "steps": [

@@ -3,13 +3,11 @@
 package latentimage
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -23,6 +21,7 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 // goldenFloorMargin is how far below its first measured run a section's floor is set (moss-ultra-compare/golden-floor),
@@ -192,23 +191,22 @@ func undeclaredFloors(cases []goldenCase, floors map[string]goldenFloor) []strin
 }
 
 // holdGoldenFloors draws each case as its recording asks it, and with its input changed, on the root, and holds its
-// final latent and finished picture to its floors, its changed draw's latent below. Every case's floor is read before
-// any case is drawn, and each case is held as soon as it is read (SQA-410: a missing floor had cost five draws, and a
-// later case's failure had hidden an earlier case's reading).
+// final latent and finished picture to its floors through internal/testutil (media-common/floors).
 func holdGoldenFloors(t *testing.T, root string, profile Profile, cases []goldenCase, floors map[string]goldenFloor) {
 	t.Helper()
-	if missing := undeclaredFloors(cases, floors); len(missing) > 0 {
-		t.Fatalf("%v declare no floor", missing)
+	names := make([]string, len(cases))
+	shared := make(map[string]testutil.MediaFloor, len(floors))
+	for i, golden := range cases {
+		names[i] = golden.name
 	}
+	for name, floor := range floors {
+		shared[name] = testutil.MediaFloor{Latent: floor.latent, Picture: floor.picture}
+	}
+	testcheck.NoError(t, testutil.CheckFloors(names, shared))
 	for _, golden := range cases {
-		reading, floor := readGoldenCase(t, root, profile, golden), floors[golden.name]
-		if !(reading.latent >= floor.latent) || !(reading.picture >= floor.picture) {
-			t.Errorf("%s keeps %.2f dB in its latent and %.2f dB in its picture; want at least its floors, %.2f and %.2f dB",
-				golden.name, reading.latent, reading.picture, floor.latent, floor.picture)
-		}
-		if reading.control >= floor.latent {
-			t.Errorf("%s with its input changed keeps %.2f dB in its latent, its floor %.2f dB or more, so the floor does not hold the input's part",
-				golden.name, reading.control, floor.latent)
+		reading := readGoldenCase(t, root, profile, golden)
+		if err := testutil.HoldFloor(golden.name, testutil.MediaReading{Latent: reading.latent, Picture: reading.picture, ControlLatent: reading.control}, shared[golden.name]); err != nil {
+			t.Error(err)
 		}
 	}
 }
@@ -338,48 +336,8 @@ func (s comfySection) picture(t *testing.T, node string) []byte {
 	return nil
 }
 
-// pictureDecibels is how far a picture agrees with another, both PNGs of one size, in dB over the means of each colour
-// in squares of pictureSquare pixels: the peak level over the root mean square of the means' differences.
+// pictureDecibels delegates to internal/testutil.PictureDecibels (media-common/floors).
 func pictureDecibels(t *testing.T, got, want []byte) float64 {
 	t.Helper()
-	// Two pictures of different sizes are refused before they are scored (SQA-410): squareColourMeans drops a picture's
-	// partial squares, so one a column wider had held as many means and agreed.
-	gotSize, wantSize := testcheck.Must(png.DecodeConfig(bytes.NewReader(got)))(t), testcheck.Must(png.DecodeConfig(bytes.NewReader(want)))(t)
-	if gotSize.Width != wantSize.Width || gotSize.Height != wantSize.Height {
-		t.Fatalf("the pictures are %dx%d and %dx%d; want one size", gotSize.Width, gotSize.Height, wantSize.Width, wantSize.Height)
-	}
-	gotMeans, wantMeans := squareColourMeans(t, got), squareColourMeans(t, want)
-	if len(gotMeans) != len(wantMeans) || len(wantMeans) == 0 {
-		t.Fatalf("the pictures hold %d and %d square means; want one size", len(gotMeans), len(wantMeans))
-	}
-	var squared float64
-	for index, mean := range gotMeans {
-		apart := mean - wantMeans[index]
-		squared += apart * apart
-	}
-	return 20 * math.Log10(math.MaxUint8/math.Sqrt(squared/float64(len(wantMeans))))
-}
-
-// squareColourMeans is a PNG's mean red, green and blue level in each square of pictureSquare pixels, row by row.
-func squareColourMeans(t *testing.T, data []byte) []float64 {
-	t.Helper()
-	decoded := testcheck.Must(png.Decode(bytes.NewReader(data)))(t)
-	bounds := decoded.Bounds()
-	var means []float64
-	for top := bounds.Min.Y; top+pictureSquare <= bounds.Max.Y; top += pictureSquare {
-		for left := bounds.Min.X; left+pictureSquare <= bounds.Max.X; left += pictureSquare {
-			var sums [3]float64
-			for y := top; y < top+pictureSquare; y++ {
-				for x := left; x < left+pictureSquare; x++ {
-					// The pictures are opaque, so the levels RGBA gives are the colours' own, in 16 bits.
-					r, g, b, _ := decoded.At(x, y).RGBA()
-					sums[0], sums[1], sums[2] = sums[0]+float64(r>>8), sums[1]+float64(g>>8), sums[2]+float64(b>>8)
-				}
-			}
-			for _, sum := range sums {
-				means = append(means, sum/(pictureSquare*pictureSquare))
-			}
-		}
-	}
-	return means
+	return testcheck.Must(testutil.PictureDecibels(got, want, pictureSquare))(t)
 }

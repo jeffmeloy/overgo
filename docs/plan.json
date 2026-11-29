@@ -34,38 +34,6 @@
           "rationale": "Every program that opens the card takes the card's turn where its context is made (internal/cuda/driver/driver_windows.go), and one program with the programs it starts holds the card at a time, whether its work is timed or not (internal/processcontrol/turn.go). The machine's card has 48 GB. A timed reading needs the card alone, and so do two runs whose memory does not fit together; a run that only checks a result needs neither while it fits. The store records each recipe's peak card memory from past runs (serving observations, PeakDeviceBytes). The work: a taker states a claim in bytes or asks for the card alone; takers with claims hold the card together while the claims fit the card less a reserve; a taker with no recorded peak takes it alone, which measures it; a timed run (a measurement run's phases, a benchmark) takes it alone. Both checkouts run the same rule before either relies on it, since a program on the old rule would take the card beside those sharing it."
         }
       ]
-    },
-    {
-      "id": "page-close",
-      "title": "The README shows the page as it now is, in pictures the capture walk made",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The README shows the page in a desktop and a phone picture the capture walk made, and the page-open record's last line stands beside its first",
-          "verify": "grep -qE '^!\\[The overgo page' README.md \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestReadmeNamesEveryModelAndItsSamples$' \u0026\u0026 go test ./internal/webuilane -count=1 -run '^TestDesignDocumentMatchesStylesheet$'",
-          "files": [
-            "README.md",
-            "assets",
-            "docs/workbench_design.json",
-            "docs/verification"
-          ],
-          "rationale": "The README links the page (README.md:31) and shows none of it. The campaign changes no model code, so it closes with a commit and not a full measurement run; the slow tests its commits reach run as each is made. The closing commit: the capture walk at the last commit; a desktop and a phone picture of the conversation and of the Generate tab kept under assets, each named by the SHA-256 of its bytes, the rule TestReadmeNamesEveryModelAndItsSamples holds for every picture the README links; the design record derived again from the stylesheet (internal/webuilane/design.go:19); and the README's line on the page open written from the record's first and last lines by the program that keeps it. The Wan campaign follows, its forms drawn by the builder and its page steps built from the parts.",
-          "depends_on": [
-            "page-parts/actions",
-            "page-parts/states",
-            "page-style/accent",
-            "page-rail/fit",
-            "page-speed/cache",
-            "page-speed/events",
-            "page-structure/shell",
-            "page-structure/composer",
-            "page-voice/converse",
-            "page-teach/caption-pictures",
-            "page-pictures/describe",
-            "page-data/forecast"
-          ]
-        }
-      ]
     }
   ],
   "decisions": [

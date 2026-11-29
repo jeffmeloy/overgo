@@ -69,13 +69,129 @@ func cardClaim() (uint64, error) {
 	return claim, nil
 }
 
-// cardHold is this process's hold of a card it takes through TakeCard: the holds taken on it and how the place is
-// given up once none is left.
+// cardPlace is a process's place on a card (takeCardPlace).
+type cardPlace struct {
+	// give gives the place up, and is nil where the place is the holder's that started this process.
+	give func() error
+	// parts are the parts of the card the process holds itself, nil where it holds none.
+	parts *cardParts
+	// shared says the place is a share, the process's own or its starter's, so the process's memory is held to the
+	// parts it holds itself (HoldCardMemory).
+	shared bool
+}
+
+// cardHold is this process's hold of a card it takes through TakeCard: the holds taken on it, its place, and the
+// card's size as its taker gave it.
 type cardHold struct {
-	holds int
-	taken chan struct{}
-	give  func() error
-	err   error
+	holds    int
+	taken    chan struct{}
+	err      error
+	capacity uint64
+	// memory orders the takings of parts for the process's memory and the giving up of its place.
+	memory sync.Mutex
+	gone   bool
+	cardPlace
+}
+
+// giveUp gives the hold's parts back and then its place up.
+func (hold *cardHold) giveUp() error {
+	hold.memory.Lock()
+	defer hold.memory.Unlock()
+	hold.gone = true
+	var result error
+	if hold.parts != nil {
+		result = hold.parts.release()
+	}
+	if hold.give != nil {
+		result = errors.Join(result, hold.give())
+	}
+	return result
+}
+
+// cardParts are the parts of a card one process holds, on the thread that took them (holdCardParts).
+type cardParts struct {
+	asks    chan cardAsk
+	leaving chan struct{}
+	// release gives every part back.
+	release func() error
+}
+
+// cardAsk asks the thread that holds a process's parts to hold want of them in all, and cardAnswer is how many it
+// holds once it has taken those that were free.
+type (
+	cardAsk struct {
+		want   int
+		answer chan cardAnswer
+	}
+	cardAnswer struct {
+		held int
+		err  error
+	}
+)
+
+// hold takes the free parts the process lacks of want, at once and with no wait, and answers how many it holds: want
+// or more, or as many as before where those it lacks are other runs', since it takes all it lacks or none.
+func (parts *cardParts) hold(want int) (int, error) {
+	answer := make(chan cardAnswer, 1)
+	select {
+	case parts.asks <- cardAsk{want: want, answer: answer}:
+		got := <-answer
+		return got.held, got.err
+	case <-parts.leaving:
+		return 0, errors.New("processcontrol: the parts of the card were given back")
+	}
+}
+
+// ErrCardShare is the refusal of memory past a share of the card: the parts it would take are other runs'.
+var ErrCardShare = errors.New("the card's other runs hold the memory")
+
+// HoldCardMemory holds this process's place on the card named to live bytes of the card's memory, before the process
+// allocates up to them (card-held/grow). A process that holds a share, or that a share's holder started, holds live in
+// whole parts and one to spare: it takes the free parts it lacks at once, with no wait, and is refused (ErrCardShare)
+// and takes none where they are other runs', so no share takes memory another counts on and no claim has to be right.
+// The parts stay the process's own until it gives its place up, so what it reached once it can reach again. A process
+// that holds the whole card, or rides its holder's place, is held to nothing here.
+func HoldCardMemory(name string, live uint64) error {
+	cardMu.Lock()
+	hold := cardHolds[name]
+	cardMu.Unlock()
+	if hold == nil {
+		return nil
+	}
+	select {
+	case <-hold.taken:
+	default:
+		return nil
+	}
+	unit := hold.capacity / cardUnits
+	if hold.err != nil || !hold.shared || unit == 0 || live == 0 {
+		return nil
+	}
+	want := cardUnits
+	if whole := (live-1)/unit + 2; whole < cardUnits {
+		want = int(whole)
+	}
+	hold.memory.Lock()
+	defer hold.memory.Unlock()
+	if hold.gone {
+		return nil
+	}
+	if hold.parts == nil {
+		// A process its share's holder started takes the first parts of its own.
+		parts, err := holdCardParts(name, 0, io.Discard)
+		if err != nil {
+			return err
+		}
+		hold.parts = parts
+	}
+	held, err := hold.parts.hold(want)
+	if err != nil {
+		return err
+	}
+	if held < want {
+		return fmt.Errorf("%d bytes of the card %s are %d of its %d parts and this process holds %d: %w", live, name, want, cardUnits, held, ErrCardShare)
+	}
+	return nil
 }
 
 var (
@@ -107,7 +223,8 @@ func TakeCard(name string, capacity uint64, purpose string, output io.Writer) (f
 	hold.holds++
 	cardMu.Unlock()
 	if !placed {
-		hold.give, hold.err = takeCardPlace(name, cardNeed(claim, capacity), purpose, output)
+		hold.capacity = capacity
+		hold.cardPlace, hold.err = takeCardPlace(name, cardNeed(claim, capacity), purpose, output)
 		close(hold.taken)
 	}
 	<-hold.taken
@@ -127,42 +244,51 @@ func TakeCard(name string, capacity uint64, purpose string, output io.Writer) (f
 		return nil, hold.err
 	}
 	return sync.OnceValue(func() error {
-		if !leave() || hold.give == nil {
+		if !leave() {
 			return nil
 		}
-		return hold.give()
+		return hold.giveUp()
 	}), nil
 }
 
+// shareTurn names, among the turns a process hands to those it starts (TurnEnvironment), that its place on the card
+// named is a share: a process that rides the place reads so that its memory is held to parts it takes itself, where
+// one that rides a holder of the whole card is held to nothing.
+func shareTurn(name string) string { return name + "#share" }
+
 // takeCardPlace gives this process its place on a card: its holder's, where the holder started it, and
 // nothing to give up, else need parts of the card, taken while it holds the turn.
-func takeCardPlace(name string, need int, purpose string, output io.Writer) (give func() error, err error) {
+func takeCardPlace(name string, need int, purpose string, output io.Writer) (cardPlace, error) {
 	if rides, err := ridesTurn(name); err != nil || rides {
-		return nil, err
+		held := heldTurns()
+		return cardPlace{shared: rides && held[shareTurn(name)] == held[name]}, err
 	}
 	gate, err := TakeTurn(name, purpose, output)
 	if err != nil {
-		return nil, err
+		return cardPlace{}, err
 	}
 	parts, err := holdCardParts(name, need, output)
 	if err != nil {
-		return nil, errors.Join(err, gate())
+		return cardPlace{}, errors.Join(err, gate())
 	}
 	if need >= cardUnits {
-		return func() error { return errors.Join(parts(), gate()) }, nil
+		return cardPlace{give: gate, parts: parts}, nil
 	}
 	// A share gives the turn back and stays on record where the turn's holder is: its children ride it, and a reader
 	// of the card's holders finds it.
 	if err := gate(); err != nil {
-		return nil, errors.Join(err, parts())
+		return cardPlace{}, errors.Join(err, parts.release())
 	}
 	record := turnRecord{Name: name, Process: uint32(os.Getpid()), Purpose: purpose + ", sharing the card", Since: time.Now()}
 	_, unrecord, err := recordTurn(name, record)
 	if err != nil {
-		return nil, errors.Join(err, parts())
+		return cardPlace{}, errors.Join(err, parts.release())
 	}
-	if err := setHeldTurn(name, true); err != nil {
-		return nil, errors.Join(err, unrecord(), parts())
+	give := func() error {
+		return errors.Join(setHeldTurn(shareTurn(name), false), setHeldTurn(name, false), unrecord())
 	}
-	return func() error { return errors.Join(setHeldTurn(name, false), unrecord(), parts()) }, nil
+	if err := errors.Join(setHeldTurn(name, true), setHeldTurn(shareTurn(name), true)); err != nil {
+		return cardPlace{}, errors.Join(err, give(), parts.release())
+	}
+	return cardPlace{give: give, parts: parts, shared: true}, nil
 }

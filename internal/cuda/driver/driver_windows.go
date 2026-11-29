@@ -690,6 +690,14 @@ func (l *Library) MemAlloc(bytes uint64) (DevicePtr, error) {
 			return &ResultError{Operation: "physical GPU memory admission", Code: cudaErrorOutOfMemory,
 				Name: "insufficient device capacity", Message: fmt.Sprintf("requested %d bytes; available %d", bytes, free)}
 		}
+		// A process that shares the card holds its memory in parts of the card, and takes more only of those that are
+		// free (processcontrol.HoldCardMemory): past them the allocation is out of memory, as on a card that is full.
+		if err := processcontrol.HoldCardMemory(CardTurn(uuid), processCurrentBytes.Load()+bytes); errors.Is(err, processcontrol.ErrCardShare) {
+			return &ResultError{Operation: "shared GPU memory admission", Code: cudaErrorOutOfMemory,
+				Name: "insufficient share of the device", Message: fmt.Sprintf("requested %d bytes; %v", bytes, err)}
+		} else if err != nil {
+			return err
+		}
 		// Windows charges a card allocation to the machine's commit as it does a pinned one.
 		l.handOver(bytes)
 		result, _, _ := l.cuMemAlloc.Call(uintptr(unsafe.Pointer(&pointer)), uintptr(bytes))

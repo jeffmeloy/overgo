@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
@@ -22,114 +23,168 @@ const (
 	cardWaitFailed    = 0xFFFFFFFF
 )
 
-// holdCardParts holds need of the parts of the card whose turn is named until release runs, on a thread of its own:
-// each part is a lock of the system's, so its holder's end gives it back. It takes every part that is free, and where
-// those are too few says so once and waits for any other to be given back, with no clock, until it holds need. Its
-// caller holds the card's turn meanwhile (TakeCard), so no other taker takes parts beside it and what it waits for is
-// only given back.
-func holdCardParts(name string, need int, output io.Writer) (release func() error, err error) {
-	entered, leaving, left := make(chan error, 1), make(chan struct{}), make(chan error, 1)
+// partsThread is the thread that holds a process's parts of a card: each part is a lock of the system's that only
+// the thread that took it gives back, and that its holder's end gives back for it.
+type partsThread struct {
+	name    string
+	handles []uintptr
+	held    []bool
+	count   int
+}
+
+// open opens every part of the card.
+func (thread *partsThread) open() error {
+	thread.held = make([]bool, cardUnits)
+	for part := range cardUnits {
+		encoded, err := syscall.UTF16PtrFromString("Global\\" + resourceObjectName(thread.name) + ".Part" + strconv.Itoa(part))
+		if err != nil {
+			return err
+		}
+		handle, _, callErr := procCreateResourceMutex.Call(0, 0, uintptr(unsafe.Pointer(encoded)))
+		if handle == 0 {
+			return fmt.Errorf("processcontrol: create a part of the card %q: %w", thread.name, callErr)
+		}
+		thread.handles = append(thread.handles, handle)
+	}
+	return nil
+}
+
+// close closes the parts the thread opened.
+func (thread *partsThread) close() {
+	for _, handle := range thread.handles {
+		_ = syscall.CloseHandle(syscall.Handle(handle))
+	}
+}
+
+// takeFree takes parts that are free, with no wait, until the thread holds want of them or no other is free.
+func (thread *partsThread) takeFree(want int) error {
+	for part, handle := range thread.handles {
+		if thread.count >= want {
+			return nil
+		}
+		if thread.held[part] {
+			continue
+		}
+		switch result, _, callErr := procWaitResourceMutex.Call(handle, 0); result {
+		case 0, resourceWaitAbandoned:
+			thread.held[part] = true
+			thread.count++
+		case resourceWaitTimeout:
+		default:
+			return fmt.Errorf("processcontrol: take a part of the card %q: %w", thread.name, callErr)
+		}
+	}
+	return nil
+}
+
+// awaitOne waits, with no clock, for any part the thread does not hold to be given back, and takes it.
+func (thread *partsThread) awaitOne() error {
+	var others []uintptr
+	var parts []int
+	for part, handle := range thread.handles {
+		if !thread.held[part] {
+			others, parts = append(others, handle), append(parts, part)
+		}
+	}
+	result, _, callErr := procWaitResourceMutexes.Call(uintptr(len(others)), uintptr(unsafe.Pointer(&others[0])), 0, resourceInfiniteWait)
+	if result == cardWaitFailed {
+		return fmt.Errorf("processcontrol: wait for a part of the card %q: %w", thread.name, callErr)
+	}
+	if result >= cardWaitAbandoned {
+		result -= cardWaitAbandoned
+	}
+	if int(result) >= len(parts) {
+		return fmt.Errorf("processcontrol: wait for a part of the card %q answered %d", thread.name, result)
+	}
+	thread.held[parts[result]] = true
+	thread.count++
+	return nil
+}
+
+// take holds need parts, waiting for those other runs hold: it takes every part that is free, and where those are too
+// few says so once and waits for any other to be given back until it holds need. While it waits the taker is marked
+// as the turn's waiters are, so a holder of a share that can give its parts up, an idle served model's, reads that a
+// run waits for them (TurnWaited).
+func (thread *partsThread) take(need int, output io.Writer) error {
+	unmark := func() error { return nil }
+	for said := false; ; said = true {
+		if err := thread.takeFree(need); err != nil {
+			return errors.Join(err, unmark())
+		}
+		if thread.count >= need {
+			return unmark()
+		}
+		if !said {
+			marked, err := markTurnWaiter(thread.name)
+			if err != nil {
+				return err
+			}
+			unmark = marked
+			fmt.Fprintf(output, "%s waits for %d of the %d parts of the card %s, of which %d are free: runs that share it hold the rest\n",
+				processLabel(uint32(os.Getpid())), need, cardUnits, thread.name, thread.count)
+		}
+		if err := thread.awaitOne(); err != nil {
+			return errors.Join(err, unmark())
+		}
+	}
+}
+
+// giveBack gives back the parts the thread holds but those kept, which are none where kept is nil.
+func (thread *partsThread) giveBack(kept []bool) error {
+	var failed error
+	for part, holds := range thread.held {
+		if !holds || kept != nil && kept[part] {
+			continue
+		}
+		if ok, _, releaseErr := procReleaseResourceMutex.Call(thread.handles[part]); ok == 0 {
+			failed = errors.Join(failed, fmt.Errorf("processcontrol: give back a part of the card %q: %w", thread.name, releaseErr))
+		}
+		thread.held[part] = false
+		thread.count--
+	}
+	return failed
+}
+
+// holdCardParts holds need of the parts of the card whose turn is named, on a thread of its own, until they are
+// released, waiting for those that other runs hold (partsThread.take); a need of none holds none and waits for
+// nothing. Its caller holds the card's turn while it waits (TakeCard), so no other taker waits for parts beside it.
+// The parts it answers take free parts for the process's memory as it grows, with no wait (cardParts.hold).
+func holdCardParts(name string, need int, output io.Writer) (*cardParts, error) {
+	parts := &cardParts{asks: make(chan cardAsk), leaving: make(chan struct{})}
+	entered, left := make(chan error, 1), make(chan error, 1)
 	go func() {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		handles := make([]uintptr, 0, cardUnits)
-		defer func() {
-			for _, handle := range handles {
-				_ = syscall.CloseHandle(syscall.Handle(handle))
-			}
-		}()
-		for part := range cardUnits {
-			encoded, err := syscall.UTF16PtrFromString("Global\\" + resourceObjectName(name) + ".Part" + strconv.Itoa(part))
-			if err != nil {
-				entered <- err
-				return
-			}
-			handle, _, callErr := procCreateResourceMutex.Call(0, 0, uintptr(unsafe.Pointer(encoded)))
-			if handle == 0 {
-				entered <- fmt.Errorf("processcontrol: create a part of the card %q: %w", name, callErr)
-				return
-			}
-			handles = append(handles, handle)
+		thread := &partsThread{name: name}
+		defer thread.close()
+		if err := thread.open(); err != nil {
+			entered <- err
+			return
 		}
-		held := make([]bool, cardUnits)
-		giveBack := func() error {
-			var failed error
-			for part, holds := range held {
-				if !holds {
-					continue
-				}
-				if ok, _, releaseErr := procReleaseResourceMutex.Call(handles[part]); ok == 0 {
-					failed = errors.Join(failed, fmt.Errorf("processcontrol: give back a part of the card %q: %w", name, releaseErr))
-				}
-				held[part] = false
-			}
-			return failed
-		}
-		// While it waits for parts the taker is marked as the turn's waiters are, so a holder of a share that can give
-		// its parts up, an idle served model's, reads that a run waits for them (TurnWaited).
-		count, said, unmark := 0, false, func() error { return nil }
-		defer func() { _ = unmark() }()
-		for count < need {
-			for part, handle := range handles {
-				if held[part] || count == need {
-					continue
-				}
-				switch result, _, callErr := procWaitResourceMutex.Call(handle, 0); result {
-				case 0, resourceWaitAbandoned:
-					held[part] = true
-					count++
-				case resourceWaitTimeout:
-				default:
-					entered <- errors.Join(fmt.Errorf("processcontrol: take a part of the card %q: %w", name, callErr), giveBack())
-					return
-				}
-			}
-			if count == need {
-				break
-			}
-			if !said {
-				said = true
-				marked, err := markTurnWaiter(name)
-				if err != nil {
-					entered <- errors.Join(err, giveBack())
-					return
-				}
-				unmark = marked
-				fmt.Fprintf(output, "%s waits for %d of the %d parts of the card %s, of which %d are free: runs that share it hold the rest\n",
-					processLabel(uint32(os.Getpid())), need, cardUnits, name, count)
-			}
-			var others []uintptr
-			var parts []int
-			for part, handle := range handles {
-				if !held[part] {
-					others, parts = append(others, handle), append(parts, part)
-				}
-			}
-			result, _, callErr := procWaitResourceMutexes.Call(uintptr(len(others)), uintptr(unsafe.Pointer(&others[0])), 0, resourceInfiniteWait)
-			if result == cardWaitFailed {
-				entered <- errors.Join(fmt.Errorf("processcontrol: wait for a part of the card %q: %w", name, callErr), giveBack())
-				return
-			}
-			if result >= cardWaitAbandoned {
-				result -= cardWaitAbandoned
-			}
-			if int(result) >= len(parts) {
-				entered <- errors.Join(fmt.Errorf("processcontrol: wait for a part of the card %q answered %d", name, result), giveBack())
-				return
-			}
-			held[parts[result]] = true
-			count++
-		}
-		if err := unmark(); err != nil {
-			entered <- errors.Join(err, giveBack())
+		if err := thread.take(need, output); err != nil {
+			entered <- errors.Join(err, thread.giveBack(nil))
 			return
 		}
 		entered <- nil
-		<-leaving
-		left <- giveBack()
+		for {
+			select {
+			case ask := <-parts.asks:
+				// All it lacks or none: parts taken toward a count the free ones do not reach go back at once.
+				before := slices.Clone(thread.held)
+				err := thread.takeFree(ask.want)
+				if err == nil && thread.count < ask.want {
+					err = thread.giveBack(before)
+				}
+				ask.answer <- cardAnswer{held: thread.count, err: err}
+			case <-parts.leaving:
+				left <- thread.giveBack(nil)
+				return
+			}
+		}
 	}()
 	if err := <-entered; err != nil {
 		return nil, err
 	}
-	return sync.OnceValue(func() error { close(leaving); return <-left }), nil
+	parts.release = sync.OnceValue(func() error { close(parts.leaving); return <-left })
+	return parts, nil
 }

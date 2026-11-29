@@ -3,31 +3,29 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "card-claims",
-      "title": "Runs state the card memory they hold, so they share the card",
+      "id": "card-held",
+      "title": "A process that shares the card never holds more of its memory than its parts",
       "steps": [
         {
           "id": "served",
-          "title": "A served model's launcher states the model's recorded peak of card memory as its claim, once the machine says every checkout holds the sharing code",
-          "verify": "go test ./internal/modelswap -count=1 -run '^TestAServedModelClaimsItsRecordedPeak$'",
+          "title": "A served model's process shares the card: its launcher states the least claim, and a claim counts only on a card the machine marks as shared",
+          "verify": "go test ./internal/modelswap ./internal/processcontrol -count=1 -run '^(TestAServedModelStatesTheLeastClaim|TestAClaimCountsOnlyOnACardMarkedShared)$'",
           "files": [
             "internal/modelswap",
-            "internal/server",
             "internal/processcontrol",
-            "cmd/server",
             "cmd/loop"
           ],
-          "rationale": "card-shared/do reads a claim from OVERGO_CARD_CLAIM and nothing writes it. The store records each recipe's peak of card memory from the runs it served (serving observations, PeakDeviceBytes; internal/server/resident_fit.go reads them for training). The work: the launcher of a served model's process (internal/modelswap, ServerLauncher) reads the greatest peak the store records for the model's active recipe and sets it as the process's claim; a model the store records no peak for is launched with none and takes the card alone, and its first run records the peak the next launch claims. A program from before card-shared/do holds the card's turn and no part, and would stand beside a share, so a claim is stated only where the machine says the card is shared: one mark beside the turns' files that every program reads alike, set by a command of the loop's once every checkout that uses the card holds the code, and read by nothing in a program's own environment."
+          "rationale": "A served model's process is not timed: a person is using it. With card-held/grow its share grows with what it loads, so its launcher (internal/modelswap, ServerLauncher) states the least claim. A program from before card-shared/do holds the card's turn and no part, and would run beside a share believing it had the card alone; the trunk's checkout holds no sharing code until this clone is merged into it. So the taking of the card (processcontrol.TakeCard) counts a claim only where the machine marks the card as shared: one file beside the turn's own, which every program reads alike, written and removed by a command of the loop's. Where the mark is absent every taker holds the whole card, as now. The mark is the owner's to set once every checkout that uses the card holds this code."
         },
         {
           "id": "lanes",
-          "title": "A lane on the card states the peak of card memory its last run recorded, so a commit's card tests run beside a served model",
-          "verify": "go test ./internal/landing -count=1 -run '^TestALaneClaimsThePeakItsLastRunRecorded$'",
+          "title": "A commit's tests on the card share it, a shared lane that fails runs again alone before its failure counts, and timed work keeps the card alone",
+          "verify": "go test ./internal/landing -count=1 -run '^TestACommitsCardLanesShareTheCard$'",
           "files": [
             "internal/landing",
-            "internal/cuda"
+            "internal/processcontrol"
           ],
-          "rationale": "A lane on the card states no claim and takes the whole card (internal/landing/lanes.go, takeLaneTurn), so a commit's card tests still wait for a served model to give the card up, and it for them. A lane's tests check results and are not timed. The work: a lane's processes report the peak of card memory their allocators reached as they end, the lane's run records the greatest, and its next run claims it where the machine says the card is shared (card-claims/served); a lane with no recorded peak takes the card alone. A measurement run's phases and a benchmark state none and keep the card alone."
+          "rationale": "A commit takes the whole card for its lanes and its benchmark (internal/landing/lanes.go, holdCard), so its card tests wait for a served model to give the card up, and for another checkout's commit to end. A lane's tests check results and are not timed; the scorecard's benchmark and a measurement run's phases are. The work: where the card is marked shared (card-held/served), a commit holds a share while its lanes run, its test processes riding it and each growing with what it loads (card-held/grow), and takes the whole card for its benchmark; a measurement run's phases take the whole card as they do. A test in a shared lane can be refused memory that another run holds, which says nothing of the change, so a shared lane that fails runs again with the whole card and only that result counts."
         }
       ]
     }

@@ -5,6 +5,7 @@ package processcontrol
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,13 +18,27 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// cardProbe is one process's part of TestRunsWhosePeaksFitShareTheCard: it takes the card named for a card of the
-// capacity given, says so, and answers its parent's lines; as a child (Ride) it says whether it rode its holder's
-// place or had to wait.
+// cardProbe is one process's part of the card's tests: it takes the card named for a card of the capacity given, says
+// so, and answers its parent's lines; as a child (Ride) it says whether it rode its holder's place or had to wait,
+// and whether it was let hold the bytes of the card's memory it was given to hold (Hold).
 type cardProbe struct {
 	Name     string
 	Capacity uint64
 	Ride     bool
+	Hold     uint64
+}
+
+// heldSaid is what a probe says of holding bytes of the card's memory: that it holds them, or that it was refused
+// them as a share is.
+func heldSaid(name string, bytes uint64) string {
+	switch err := HoldCardMemory(name, bytes); {
+	case err == nil:
+		return "held"
+	case errors.Is(err, ErrCardShare):
+		return "refused"
+	default:
+		return err.Error()
+	}
 }
 
 // cardProbeEnvironment carries a card probe to a process of this test binary (TestCardProcess).
@@ -55,10 +70,18 @@ func TestCardProcess(t *testing.T) {
 		said := make(chan string, 1)
 		go func() {
 			release, err := TakeCard(probe.Name, probe.Capacity, "a card probe's child", waitSaid(said))
-			if err == nil {
-				err = release()
+			if err != nil {
+				said <- err.Error()
+				return
 			}
-			said <- map[bool]string{true: "rode", false: fmt.Sprint(err)}[err == nil]
+			rode := "rode"
+			if probe.Hold > 0 {
+				rode += " " + heldSaid(probe.Name, probe.Hold)
+			}
+			if err := release(); err != nil {
+				rode = err.Error()
+			}
+			said <- rode
 		}()
 		fmt.Println(<-said)
 		return
@@ -67,12 +90,20 @@ func TestCardProcess(t *testing.T) {
 	fmt.Println("taken")
 	input := bufio.NewScanner(os.Stdin)
 	for input.Scan() {
-		switch input.Text() {
+		// A line's number, where it has one, is a count of gibibytes of the card's memory.
+		said, count, _ := strings.Cut(input.Text(), " ")
+		bytes := uint64(0)
+		if count != "" {
+			bytes = testcheck.Must(strconv.ParseUint(count, 10, 64))(t) << 30
+		}
+		switch said {
 		case "child":
-			child := cardCommand(t, cardProbe{Name: probe.Name, Capacity: probe.Capacity, Ride: true})
+			child := cardCommand(t, cardProbe{Name: probe.Name, Capacity: probe.Capacity, Ride: true, Hold: bytes})
 			child.Stderr = os.Stderr
-			said, _, _ := strings.Cut(string(testcheck.Must(child.Output())(t)), "\n")
-			fmt.Println("child " + strings.TrimSpace(said))
+			answered, _, _ := strings.Cut(string(testcheck.Must(child.Output())(t)), "\n")
+			fmt.Println("child " + strings.TrimSpace(answered))
+		case "hold":
+			fmt.Println("hold " + count + " " + heldSaid(probe.Name, bytes))
 		case "give":
 			testcheck.NoError(t, release())
 			fmt.Println("given")
@@ -119,6 +150,16 @@ func (taker *cardTaker) until(want string) []string {
 func (taker *cardTaker) says(line string) {
 	taker.t.Helper()
 	testcheck.Must(io.WriteString(taker.input, line+"\n"))(taker.t)
+}
+
+// asked sends the probe a line and answers the next line it says.
+func (taker *cardTaker) asked(line string) string {
+	taker.t.Helper()
+	taker.says(line)
+	if !taker.lines.Scan() {
+		taker.t.Fatalf("the probe ended without an answer to %q", line)
+	}
+	return taker.lines.Text()
 }
 
 // TestRunsWhosePeaksFitShareTheCard holds the sharing of a card between runs whose memory fits (card-shared/do), a
@@ -188,4 +229,54 @@ func TestRunsWhosePeaksFitShareTheCard(t *testing.T) {
 	holder.says("give")
 	holder.until("given")
 	waiter.until("taken")
+}
+
+// TestAShareGrowsByFreePartsOrIsRefused holds a process that shares the card to the parts it holds (card-held/grow), a
+// process for each run and no clock: each probe answers at once whether it was let hold a count of gibibytes of a
+// card of 48, whose parts are a gibibyte each. A share holds memory within the parts its claim took, and past them
+// takes parts that are free; a process it started holds memory in parts of its own, and is refused more than are
+// free; a share is refused memory whose parts another holds and takes none of those that were free, keeps what it
+// reached, and takes the parts another gives back. A holder of the whole card and a process it started are held to
+// nothing.
+func TestAShareGrowsByFreePartsOrIsRefused(t *testing.T) {
+	t.Parallel()
+	const capacity = 48 << 30
+	claim := func(gibibytes int) string { return CardClaimEnvironment + "=" + strconv.Itoa(gibibytes<<30) }
+	card := CardTurnPrefix + "test-held-" + strconv.Itoa(os.Getpid())
+	// A claim of 12 holds 13 parts and one of 30 holds 31, which leaves 4 of the card's 48 free.
+	small, large := takeCard(t, card, capacity, claim(12)), takeCard(t, card, capacity, claim(30))
+	small.until("taken")
+	large.until("taken")
+	alone := takeCard(t, CardTurnPrefix+"test-held-alone-"+strconv.Itoa(os.Getpid()), capacity)
+	alone.until("taken")
+	for _, step := range []struct {
+		taker       *cardTaker
+		asked, want string
+	}{
+		{small, "hold 10", "hold 10 held"},
+		// A share refused takes none of the parts that were free: ten more than its 31 are not there, and the four
+		// that are stay free for the other.
+		{large, "hold 40", "hold 40 refused"},
+		// Past its 13 parts the other takes two of the four.
+		{small, "hold 14", "hold 14 held"},
+		// A process the share started holds its memory in parts of its own: five are more than the two free.
+		{small, "child 4", "child rode refused"},
+		{small, "child 1", "child rode held"},
+		// The child's end gave its parts back, and the share takes them: no part is free now.
+		{small, "hold 16", "hold 16 held"},
+		{small, "hold 17", "hold 17 refused"},
+		{large, "hold 30", "hold 30 held"},
+		{large, "hold 31", "hold 31 refused"},
+		// What a share reached it can reach again, and it takes the parts another gives back.
+		{small, "hold 16", "hold 16 held"},
+		{large, "give", "given"},
+		{small, "hold 40", "hold 40 held"},
+		// The whole card's holder, and a process it started, are held to nothing.
+		{alone, "hold 47", "hold 47 held"},
+		{alone, "child 47", "child rode held"},
+	} {
+		if got := step.taker.asked(step.asked); got != step.want {
+			t.Fatalf("a probe asked %q answered %q, want %q", step.asked, got, step.want)
+		}
+	}
 }

@@ -24,26 +24,6 @@
       ]
     },
     {
-      "id": "wan-files",
-      "title": "The four official Wan 2.1 1.3B workflows are kept as data, their files are in place and named by size and SHA-256, and what each file holds has been read",
-      "steps": [
-        {
-          "id": "inventory",
-          "title": "What each fetched file holds is read and recorded: whether the text-to-video network is the model overgo serves, each conditioned network's input channels and branches, and which encoder tensors equal the ones overgo holds",
-          "verify": "go test -tags modeltest ./internal/latentvideo -count=1 -run '^TestTheWanFilesAreReadAsPublished$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/modelrecipe",
-            "internal/safetensors"
-          ],
-          "rationale": "Read at 7e417691c. This reads headers and tensors, no card, as soon as the files arrive, and settles the campaign's unknowns before any code is written on a guess. One: whether wan2.1_t2v_1.3B_fp16's tensors equal the authors' Wan2.1-T2V-1.3B rounded to 16 bits; if they do, every gap found later is overgo's and overgo reads no second copy. Two: each conditioned network's input channels. By ComfyUI's conditioning nodes (comfy_extras/nodes_wan.py, read 2026-11-25) the picture-to-video network takes a 16-channel conditioning latent and a 4-channel mask beside the 16 of noise, the control network two 16-channel latents, and the camera network a conditioning latent, a mask and a camera embedding; the file states the true number, and overgo's denoiser today refuses any but the latent's 16 (internal/latentvideo/production.go:200). Three: whether each network has the image branch that reads CLIP vision, which every conditioning node takes as optional, and which tensors carry the camera embedding. Four: whether the 8-bit text encoder and the decoder, decoded, equal tensor for tensor the ones overgo holds from the authors. Common component: overgo's safetensors reader, which reads 8-bit float tensors already (internal/safetensors/source.go:629, internal/tensor/dtype/fp8.go). The change: a test reads the files and records each reading in the import record. It gives wan-conditioning/input-width its numbers and says whether wan-conditioning/clip-vision is worked or retired. Check: the record's readings equal the files'.",
-          "depends_on": [
-            "wan-files/fetch"
-          ]
-        }
-      ]
-    },
-    {
       "id": "comfy-recorder-clips",
       "title": "The one ComfyUI recorder records any workflow's folder, and a workflow that ends in a clip: each node's seconds, the sampler's sigmas and steps, named latents, and the clip's frames",
       "steps": [

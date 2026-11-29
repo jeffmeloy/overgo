@@ -1,0 +1,88 @@
+{
+  "import": "wan_official_import.json",
+  "diffusion_models": [
+    {
+      "path": "diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors",
+      "tensor_prefix": "model.diffusion_model.",
+      "tensors": 825,
+      "blocks": 30,
+      "dtypes": ["F16", "F32"],
+      "in_dim": 16,
+      "patch_embedding_shape": [1536, 16, 1, 2, 2],
+      "has_image_branch": false,
+      "camera_tensors": [],
+      "matches_authors_t2v_cast_f16": true,
+      "authors_t2v_f32_exact": 2,
+      "authors_t2v_f16_exact": 823
+    },
+    {
+      "path": "diffusion_models/wan2.1_fun_inp_1.3B_bf16.safetensors",
+      "tensor_prefix": "",
+      "tensors": 983,
+      "blocks": 30,
+      "dtypes": ["BF16"],
+      "in_dim": 36,
+      "patch_embedding_shape": [1536, 36, 1, 2, 2],
+      "has_image_branch": true,
+      "camera_tensors": []
+    },
+    {
+      "path": "diffusion_models/wan2.1_fun_control_1.3B_bf16.safetensors",
+      "tensor_prefix": "",
+      "tensors": 983,
+      "blocks": 30,
+      "dtypes": ["BF16"],
+      "in_dim": 48,
+      "patch_embedding_shape": [1536, 48, 1, 2, 2],
+      "has_image_branch": true,
+      "camera_tensors": []
+    },
+    {
+      "path": "diffusion_models/wan2.1_fun_camera_v1.1_1.3B_bf16.safetensors",
+      "tensor_prefix": "",
+      "tensors": 989,
+      "blocks": 30,
+      "dtypes": ["BF16"],
+      "in_dim": 32,
+      "patch_embedding_shape": [1536, 32, 1, 2, 2],
+      "has_image_branch": true,
+      "camera_tensors": [
+        "control_adapter.conv.bias",
+        "control_adapter.conv.weight",
+        "control_adapter.residual_blocks.0.conv1.bias",
+        "control_adapter.residual_blocks.0.conv1.weight",
+        "control_adapter.residual_blocks.0.conv2.bias",
+        "control_adapter.residual_blocks.0.conv2.weight"
+      ]
+    }
+  ],
+  "text_encoder": {
+    "path": "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+    "tensors": 412,
+    "blocks": 24,
+    "dtypes": ["F16", "F32", "F8_E4M3", "U8"],
+    "fp8_weight_tensors": 168,
+    "f16_weight_tensors": 74,
+    "has_scaled_fp8_marker": true,
+    "spiece_model_bytes": 4548313,
+    "spiece_model_matches_authors": true,
+    "all_weights_map_to_authors": true,
+    "f16_exact_vs_authors_bf16": false,
+    "fp8_dequant_max_rel_l2_bound": 0.03
+  },
+  "vae": {
+    "path": "vae/wan_2.1_vae.safetensors",
+    "tensors": 194,
+    "dtypes": ["BF16"],
+    "matches_authors_vae_cast_bf16": true
+  },
+  "clip_vision": {
+    "path": "clip_vision/clip_vision_h.safetensors",
+    "tensors": 521,
+    "layers": 32,
+    "dtypes": ["F16", "I64"],
+    "patch_embedding_shape": [1280, 3, 14, 14],
+    "position_embedding_shape": [257, 1280],
+    "projection_shape": [1024, 1280]
+  }
+}

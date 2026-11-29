@@ -7,15 +7,6 @@
       "title": "A session learns in seconds what the gate would refuse in minutes: one preflight runs every cheap check for both systems and names who holds the card, any step's check runs by name, and the gate's minutes are measured by stage",
       "steps": [
         {
-          "id": "verify-any-step",
-          "title": "go run ./cmd/plan -verify \u003citem\u003e/\u003cstep\u003e runs that step's check, as the top open step's",
-          "verify": "go test ./cmd/plan -count=1 -run '^TestVerifyRunsANamedStepsCheck$'",
-          "files": [
-            "cmd/plan"
-          ],
-          "rationale": "plan -verify refuses an explicit step (cmd/plan/dispatch.go: only -prompt accepts one explicit item/step), while cmd/loop -land and cmd/gate -plan take one, so a session checking the step it is about to land, or a later one it prepared, cannot name it. Running a check is read-only and changes no dispatch: a worker still lands only its dispatched step."
-        },
-        {
           "id": "stage-walls",
           "title": "go run ./cmd/loop -status prints each gate stage's wall over the day's landings, the changes that reach no card or browser package apart, so the stage to cut is read from the record",
           "verify": "go test ./cmd/loop ./internal/landing -count=1 -run '^TestStatusPrintsEachStagesWall$'",

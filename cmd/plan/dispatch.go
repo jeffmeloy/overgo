@@ -105,14 +105,28 @@ func recordStopControlCommand(root string, c cli, args []string, output io.Write
 
 // Inspection and executable prompts share one typed dispatch and stop projection.
 func printDispatch(c cli, args []string, output io.Writer) error {
-	if len(args) > 1 || len(args) != 0 && !c.prompt {
-		return errors.New("plan: only -prompt accepts one explicit item/step")
+	if len(args) > 1 || len(args) != 0 && !c.prompt && !c.verify {
+		return errors.New("plan: only -prompt and -verify accept one explicit item/step")
 	}
 	reference := ""
 	if len(args) == 1 {
 		reference = args[0]
 	}
 	document, loadErr := loadCommandPlan()
+	if c.verify && reference != "" {
+		if loadErr != nil {
+			return loadErr
+		}
+		itemID, stepID, ok := strings.Cut(reference, "/")
+		if !ok || itemID == "" || stepID == "" || strings.Contains(stepID, "/") {
+			return fmt.Errorf("plan: %q is not an item/step reference", reference)
+		}
+		it, st, found := locateStep(document, plan.Dispatch{Item: itemID, Step: stepID})
+		if !found {
+			return fmt.Errorf("plan: open step %q not found", reference)
+		}
+		return runVerify(it, st)
+	}
 	err := loadErr
 	var dispatch plan.Dispatch
 	if err != nil {

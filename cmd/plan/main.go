@@ -56,7 +56,7 @@ func main() {
 	flag.CommandLine.Init(os.Args[0], flag.ContinueOnError)
 	next := flag.Bool("next", false, "print the top open action")
 	prompt := flag.Bool("prompt", false, "print the current step's task: -prompt [-json] [item/step]")
-	verify := flag.Bool("verify", false, "run the top open step's verify command; exit code is pass/fail")
+	verify := flag.Bool("verify", false, "run the top open step's verify command, or a named open step's: -verify [item/step]; exit code is pass/fail")
 	status := flag.Bool("status", false, "one line per item")
 	decisions := flag.Bool("decisions", false, "the decisions still open, outside the system's authority, with how long each has waited")
 	answer := flag.Bool("answer", false, "record the answer to a decision: -answer <decision-id> -title <one of its options>, or -answer -reason <the answer> <decision-id> for one that is none of them")

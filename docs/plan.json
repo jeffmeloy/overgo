@@ -3,21 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "comment-rule",
-      "title": "A comment over a block of constants that names each one describes it",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The exported-comment rule takes a block's comment that names each constant, where it wanted a comment of its own over each",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestABlocksCommentThatNamesEachConstantDescribesIt$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "On 2026-11-28 the style rules refused internal/speechactivity's PageMemoryBytes and PageSamples, two constants in one block under a comment that said what each is, because PageSamples had no comment that opens with its own name (internal/repoanalysis/style.go, export-doc). The rule's purpose, that every exported name is described, was met. The work: a block's comment that names a constant of the block describes it."
-        }
-      ]
-    },
-    {
       "id": "quiet-failure",
       "title": "The page ignores a failure through one helper that takes the reason",
       "steps": [

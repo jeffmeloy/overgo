@@ -442,11 +442,20 @@ func (l *Library) ContextCreate(device Device, flags uint32) (Context, error) {
 		return 0, err
 	}
 	var created Context
+	var total uint64
 	uuid, err := func() (string, error) {
 		l.contextMu.Lock()
 		defer l.contextMu.Unlock()
 		if l.dll == nil {
 			return "", errors.New("CUDA library is closed")
+		}
+		// The card's size is what a claim is counted in parts of, where the card is shared (processcontrol.TakeCard);
+		// a size that cannot be read is none, and the card is taken alone.
+		var sized runtime.Pinner
+		sized.Pin(&total)
+		defer sized.Unpin()
+		if result, _, _ := l.cuDeviceTotalMem.Call(uintptr(unsafe.Pointer(&total)), uintptr(device)); result != 0 {
+			total = 0
 		}
 		return l.DeviceUUID(device)
 	}()
@@ -454,7 +463,7 @@ func (l *Library) ContextCreate(device Device, flags uint32) (Context, error) {
 		return 0, err
 	}
 	// The wait for the turn holds no lock of the library's.
-	release, err := processcontrol.TakeTurn(CardTurn(uuid), processcontrol.CommandPurpose(), os.Stderr)
+	release, err := processcontrol.TakeCard(CardTurn(uuid), total, processcontrol.CommandPurpose(), os.Stderr)
 	if err != nil {
 		return 0, err
 	}

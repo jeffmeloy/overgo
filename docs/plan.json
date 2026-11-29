@@ -3,19 +3,31 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "card-shared",
-      "title": "Runs that only check a result share the graphics card while their memory fits",
+      "id": "card-claims",
+      "title": "Runs state the card memory they hold, so they share the card",
       "steps": [
         {
-          "id": "do",
-          "title": "A run that claims its recorded peak of card memory is admitted beside others while the claims fit the card, and a timed run takes the card alone",
-          "verify": "go test ./internal/processcontrol -count=1 -run '^TestRunsWhosePeaksFitShareTheCard$'",
+          "id": "served",
+          "title": "A served model's launcher states the model's recorded peak of card memory as its claim, once the machine says every checkout holds the sharing code",
+          "verify": "go test ./internal/modelswap -count=1 -run '^TestAServedModelClaimsItsRecordedPeak$'",
           "files": [
+            "internal/modelswap",
+            "internal/server",
             "internal/processcontrol",
-            "internal/cuda/driver",
-            "internal/landing"
+            "cmd/server",
+            "cmd/loop"
           ],
-          "rationale": "Every program that opens the card takes the card's turn where its context is made (internal/cuda/driver/driver_windows.go), and one program with the programs it starts holds the card at a time, whether its work is timed or not (internal/processcontrol/turn.go). The machine's card has 48 GB. A timed reading needs the card alone, and so do two runs whose memory does not fit together; a run that only checks a result needs neither while it fits. The store records each recipe's peak card memory from past runs (serving observations, PeakDeviceBytes). The work: a taker states a claim in bytes or asks for the card alone; takers with claims hold the card together while the claims fit the card less a reserve; a taker with no recorded peak takes it alone, which measures it; a timed run (a measurement run's phases, a benchmark) takes it alone. Both checkouts run the same rule before either relies on it, since a program on the old rule would take the card beside those sharing it."
+          "rationale": "card-shared/do reads a claim from OVERGO_CARD_CLAIM and nothing writes it. The store records each recipe's peak of card memory from the runs it served (serving observations, PeakDeviceBytes; internal/server/resident_fit.go reads them for training). The work: the launcher of a served model's process (internal/modelswap, ServerLauncher) reads the greatest peak the store records for the model's active recipe and sets it as the process's claim; a model the store records no peak for is launched with none and takes the card alone, and its first run records the peak the next launch claims. A program from before card-shared/do holds the card's turn and no part, and would stand beside a share, so a claim is stated only where the machine says the card is shared: one mark beside the turns' files that every program reads alike, set by a command of the loop's once every checkout that uses the card holds the code, and read by nothing in a program's own environment."
+        },
+        {
+          "id": "lanes",
+          "title": "A lane on the card states the peak of card memory its last run recorded, so a commit's card tests run beside a served model",
+          "verify": "go test ./internal/landing -count=1 -run '^TestALaneClaimsThePeakItsLastRunRecorded$'",
+          "files": [
+            "internal/landing",
+            "internal/cuda"
+          ],
+          "rationale": "A lane on the card states no claim and takes the whole card (internal/landing/lanes.go, takeLaneTurn), so a commit's card tests still wait for a served model to give the card up, and it for them. A lane's tests check results and are not timed. The work: a lane's processes report the peak of card memory their allocators reached as they end, the lane's run records the greatest, and its next run claims it where the machine says the card is shared (card-claims/served); a lane with no recorded peak takes the card alone. A measurement run's phases and a benchmark state none and keep the card alone."
         }
       ]
     }

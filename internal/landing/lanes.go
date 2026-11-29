@@ -463,7 +463,9 @@ func takeLaneTurn(purpose string, output io.Writer) (func() error, error) {
 	if err != nil {
 		return nil, err
 	}
-	return processcontrol.TakeTurn(name, purpose, output)
+	// The whole card: a lane and a measurement run's phase state no claim, and where the card is shared hold every
+	// part of it (processcontrol.TakeCard).
+	return processcontrol.TakeCard(name, 0, purpose, output)
 }
 
 // HoldLaneTurn runs work in the host's lane turn for purpose: a measurement run's phases that use the device hold it, so a

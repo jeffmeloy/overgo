@@ -47,6 +47,9 @@ type spent struct {
 	// Fall is the greatest fall of free space the run saw, so far where it has not ended (WatchFall): what the next
 	// run's space floor reads, where it landed.
 	Fall uint64 `json:"space_fall,omitzero"`
+	// RefusalRecorded marks that this run's non-landing outcome has already been
+	// appended to landing_refusals.json so sweeping killed runs never duplicates it.
+	RefusalRecorded bool `json:"refusal_recorded,omitzero"`
 }
 
 // The kinds of a run.

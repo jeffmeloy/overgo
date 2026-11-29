@@ -10,10 +10,12 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/testevidence"
 )
@@ -43,6 +45,9 @@ type Refusal struct {
 	// The cause keeps one line cut to causeBytes, which ended inside the failed tests' names and holds the first alone
 	// of the several stages a dry run goes on through.
 	By []string `json:"by,omitzero"`
+	// RunStarted identifies the gate run (spent.Started) that produced this refusal
+	// so loop and kill-sweeps never append a duplicate row for the same run.
+	RunStarted time.Time `json:"run_started,omitzero"`
 }
 
 // causeBytes bounds a refusal's cause in the record, which keeps every refusal: its first line says why.
@@ -223,11 +228,19 @@ func stateRecords[Record any](root, name string) (record string, earlier []Recor
 }
 
 // RecordRefusal adds the refusal, its recurrences counted, to the record of
-// the checkout at root.
+// the checkout at root. A refusal carrying a RunStarted already recorded for
+// the same reference is returned as recorded without adding a duplicate.
 func RecordRefusal(root string, refusal Refusal) (Refusal, error) {
 	record, earlier, err := stateRecords[Refusal](root, refusalRecord)
 	if err != nil {
 		return refusal, err
+	}
+	if !refusal.RunStarted.IsZero() {
+		for _, past := range earlier {
+			if past.Reference == refusal.Reference && past.RunStarted.Equal(refusal.RunStarted) {
+				return past, nil
+			}
+		}
 	}
 	for _, past := range earlier {
 		if past.DryRun == refusal.DryRun && past.Class == refusal.Class && (refusal.External != "" || past.Reference == refusal.Reference) {
@@ -235,6 +248,52 @@ func RecordRefusal(root string, refusal Refusal) (Refusal, error) {
 		}
 	}
 	return refusal, jsonfile.Write(record, append(earlier, refusal), clioptions.PrivateFileMode)
+}
+
+// SweepKilledRefusals promotes any unclosed run in landing_waits.json whose
+// process has exited without finishing (killed or interrupted) into
+// landing_refusals.json with the stage it had reached, and marks the run
+// recorded so later sweeps do not duplicate it.
+func SweepKilledRefusals(root string) error {
+	record, runs, err := stateRecords[spent](root, spentRecord)
+	if err != nil || len(runs) == 0 {
+		return err
+	}
+	changed := false
+	for index := range runs {
+		run := &runs[index]
+		if !run.Ended.IsZero() || run.RefusalRecorded || processcontrol.Running(run.Process, run.Began) {
+			continue
+		}
+		stage := cmp.Or(run.Outcome, gateClass)
+		cause := fmt.Sprintf("%s: landing process %d ended without finishing (interrupted or killed)", stage, run.Process)
+		refusal := Refusal{
+			Reference:  run.Reference,
+			Class:      stage,
+			Cause:      cause,
+			DryRun:     run.Kind == kindPreflight,
+			By:         []string{stage},
+			RunStarted: run.Started,
+		}
+		if _, err := RecordRefusal(root, refusal); err != nil {
+			return err
+		}
+		run.Ended = cmp.Or(run.Heard, run.Started)
+		run.RefusalRecorded = true
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return jsonfile.Write(record, runs, clioptions.PrivateFileMode)
+}
+
+// ReadRefusals sweeps killed landing runs and returns all recorded refusals for
+// the checkout at root.
+func ReadRefusals(root string) ([]Refusal, error) {
+	_ = SweepKilledRefusals(root)
+	_, refusals, err := stateRecords[Refusal](root, refusalRecord)
+	return refusals, err
 }
 
 // WorkItem is a rule or test on the worklist: the refusals it made, how many of them said the edit that clears them,
@@ -253,7 +312,7 @@ type WorkItem struct {
 // its refusals prevented: if nothing, it goes; otherwise its fix moves into the fix stage (the owner's review,
 // 2026-11-12). The record kept no cause before session-leftovers/ended-session, so those refusals are not listed.
 func Worklist(root string) ([]WorkItem, error) {
-	_, refusals, err := stateRecords[Refusal](root, refusalRecord)
+	refusals, err := ReadRefusals(root)
 	if err != nil {
 		return nil, err
 	}

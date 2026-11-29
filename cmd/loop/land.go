@@ -289,6 +289,7 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 			return err
 		}
 	}
+	beforeRefusals, _ := landing.ReadRefusals(loopWorktree)
 	outcome, err := landRow(&execRowWorld{message: message}, reference, messageFile)
 	if err == nil && outcome.Outcome == outcomeReady {
 		// The commit landed whatever the lanes do: a runner that does not start is said, and fails the command.
@@ -302,7 +303,7 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 		}
 	}
 	if outcome.Detail != "" {
-		refusal, recordErr := landing.RecordRefusal(loopWorktree, landing.Classify(reference, outcome.Detail))
+		refusal, recordErr := recordLoopRefusal(loopWorktree, reference, outcome.Detail, false, len(beforeRefusals))
 		outcome.Refusal, err = &refusal, errors.Join(err, recordErr)
 		if refusal.External != "" {
 			outcome.Outcome = outcomeExternal
@@ -350,16 +351,32 @@ func preflightCommand(reference string) error {
 	if err := commitReady(loopWorktree); err != nil {
 		return err
 	}
+	beforeRefusals, _ := landing.ReadRefusals(loopWorktree)
 	refusal, err := (&execRowWorld{preflight: true}).Gate(reference, "")
 	if err == nil && refusal != "" {
 		// A dry run's refusal is recorded as a commit attempt's is, marked as a dry run's, so the worklist counts what
 		// refused the change there (check-refusals/do).
-		classed := landing.Classify(reference, refusal)
-		classed.DryRun = true
-		_, recorded := landing.RecordRefusal(loopWorktree, classed)
+		_, recorded := recordLoopRefusal(loopWorktree, reference, refusal, true, len(beforeRefusals))
 		err = errors.Join(fmt.Errorf("%s fails its preflight: %s", reference, refusal), recorded)
 	}
 	return err
+}
+
+// recordLoopRefusal ensures a failed landing or preflight is recorded once in
+// landing_refusals.json: if the gate itself already recorded it (or a killed
+// gate sweep promoted it), that entry is returned without duplicating; otherwise
+// (such as a checker build failure before landing.Run began) it is classified
+// and appended here.
+func recordLoopRefusal(root, reference, detail string, dryRun bool, beforeCount int) (landing.Refusal, error) {
+	if after, err := landing.ReadRefusals(root); err == nil && len(after) > beforeCount {
+		last := after[len(after)-1]
+		if last.Reference == reference && last.DryRun == dryRun {
+			return last, nil
+		}
+	}
+	classed := landing.Classify(reference, detail)
+	classed.DryRun = dryRun
+	return landing.RecordRefusal(root, classed)
 }
 
 // withheldFromLandings are the settings a landing's tools never inherit from the session that starts them: each lane

@@ -7,16 +7,6 @@
       "title": "Every landing that does not land leaves its stage, its cause and the paths it left out where the loop reads them, and leaves the checkout as it found it",
       "steps": [
         {
-          "id": "every-refusal",
-          "title": "A landing refused, interrupted or killed at any stage appends its stage and cause to the refusal record",
-          "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^(TestAKilledLandingIsRecordedWithItsStage|TestEveryStageRefusalIsRecorded)$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop"
-          ],
-          "rationale": "On 2026-11-29 about eight landing attempts of linux-host-controls/quiet-and-card, linux-host-controls/media-tests and linux-comfyui-wire/paths failed in the test and lanes stages or were stopped and run again, and .overgo-runtime/landing_refusals.json holds none of them: its 12 rows are all older. skill.md says a refused landing is a failure carrying its cause, classified, its recurrence counted and the day's report saying the attempt failed; Worklist (internal/landing/refusal.go) and the day's Delivery (refused_by_stage) read this record, so the failures the loop learns from, and the gate times fast-feedback/stage-walls reads, are missing. First reproduce on Linux which ending of an attempt (a stage's failure, an interrupt, a killed process, a re-launch over a running one) passes RecordRefusal by, then record each."
-        },
-        {
           "id": "aborted-restores",
           "title": "A landing that ends before its commit leaves every file it wrote into the checkout as the checkout held it",
           "verify": "go test ./internal/landing -count=1 -run '^TestAnAbortedLandingLeavesTheCheckoutAsItFoundIt$'",

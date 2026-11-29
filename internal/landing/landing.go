@@ -34,11 +34,13 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"overgo/internal/authoritylock"
@@ -223,6 +225,11 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 			}
 		}
 	}()
+	ctx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	// Sweep any earlier killed landing before recording this run so its stage and cause
+	// are preserved in landing_refusals.json.
+	_ = SweepKilledRefusals(options.Repo)
 	// Where the run's time went is recorded as it starts, as each stage starts, and as it ends however it ends; a run
 	// ended from outside is read from where it was last heard (settled).
 	l.spent = spent{Reference: options.Ref, Started: time.Now(), Outcome: gateClass, Kind: runKind(options.Preflight), Stages: map[string]time.Duration{},
@@ -231,6 +238,20 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	l.writeSpent()
 	defer func() {
 		l.spent.Ended = time.Now()
+		if err != nil && landed == "" {
+			refusal := Classify(options.Ref, err.Error())
+			if refusal.Class == gateClass && l.spent.Outcome != "" && l.spent.Outcome != outcomeLanded && l.spent.Outcome != outcomePreflight {
+				refusal.Class = l.spent.Outcome
+				if len(refusal.By) == 0 {
+					refusal.By = []string{l.spent.Outcome}
+				}
+			}
+			refusal.DryRun = options.Preflight
+			refusal.RunStarted = l.spent.Started
+			if _, recErr := RecordRefusal(l.Repo, refusal); recErr == nil {
+				l.spent.RefusalRecorded = true
+			}
+		}
 		l.writeSpent()
 	}()
 	// What the run needs free is watched from its start to its end, before the record closes, so the next run's space

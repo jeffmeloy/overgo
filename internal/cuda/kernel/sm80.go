@@ -4,10 +4,10 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
-	"os"
 	"strings"
 
 	"overgo/internal/cuda/driver"
+	"overgo/internal/envsetting"
 )
 
 // Ampere (compute_80 / sm_80) PTX modules for GPUs with compute capability 8.0-8.8
@@ -36,7 +36,7 @@ var strataNativeSM80PTX []byte
 // L4, H100). Returns false on Ampere (sm_80 A100, sm_86 RTX 30xx) or when
 // OVERGO_PTX_ARCH=sm80 forces the compute_80 compatibility path.
 func SupportsSM89(lib *driver.Library) bool {
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("OVERGO_PTX_ARCH")), "sm80") {
+	if strings.EqualFold(strings.TrimSpace(envsetting.Result("OVERGO_PTX_ARCH")), "sm80") {
 		return false
 	}
 	if lib == nil {
@@ -60,7 +60,7 @@ func SelectPTX(lib *driver.Library, ptx89 []byte) ([]byte, error) {
 	if SupportsSM89(lib) {
 		return ptx89, nil
 	}
-	if lib != nil && !strings.EqualFold(strings.TrimSpace(os.Getenv("OVERGO_PTX_ARCH")), "sm80") {
+	if lib != nil && !strings.EqualFold(strings.TrimSpace(envsetting.Result("OVERGO_PTX_ARCH")), "sm80") {
 		if device, err := lib.CurrentDevice(); err == nil {
 			if major, minor, ccErr := lib.ComputeCapability(device); ccErr == nil && major < 8 {
 				return nil, fmt.Errorf("CUDA device compute capability %d.%d is below Overgo's Ampere (8.0) floor; select an A100, L4, or H100 GPU", major, minor)

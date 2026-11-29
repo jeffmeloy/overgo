@@ -340,8 +340,15 @@ func sameFiles(left, right string) bool {
 	if left == "" || right == "" {
 		return false
 	}
-	left, right = filepath.Clean(left), filepath.Clean(right)
-	return strings.EqualFold(left, right) || strings.EqualFold(filepath.Dir(left), right) || strings.EqualFold(left, filepath.Dir(right))
+	normalize := func(raw string) string { return strings.TrimSuffix(strings.ReplaceAll(filepath.ToSlash(raw), "\\", "/"), "/") }
+	parent := func(p string) string {
+		if index := strings.LastIndexByte(p, '/'); index > 0 {
+			return p[:index]
+		}
+		return p
+	}
+	left, right = normalize(left), normalize(right)
+	return strings.EqualFold(left, right) || strings.EqualFold(parent(left), right) || strings.EqualFold(left, parent(right))
 }
 
 // baseOf is the base a trained model's training recorded it was trained from, or none for a model no training made.

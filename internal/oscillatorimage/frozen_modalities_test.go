@@ -135,7 +135,7 @@ func TestFrozenUn0Modalities(t *testing.T) {
 				// it is written at (one-png-writer); a clip by its bytes and its run's output identity.
 				switch output := value.Value.(type) {
 				case latentimage.EncodedImage:
-					if testutil.CanonicalDigest(t, output.Data) != tc.output || !bytes.Equal(testutil.CanonicalPNG(t, output.Data), want) {
+					if testutil.CanonicalDigest(t, output.Data) != testutil.CanonicalDigest(t, want) || !bytes.Equal(testutil.CanonicalPNG(t, output.Data), testutil.CanonicalPNG(t, want)) {
 						t.Fatal("encoded pixels changed")
 					}
 				case EncodedVideo:

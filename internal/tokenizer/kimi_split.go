@@ -59,7 +59,7 @@ func kimiNewUncased(r rune) bool {
 	if r < hfUnicodeDeltaL[0][0] {
 		return false
 	}
-	return rxHFDelta("L", r) && !kimiNewUpper(r) && !kimiNewLower(r)
+	return inRuneSpans(hfUnicodeDeltaL[:], r) && !kimiNewUpper(r) && !kimiNewLower(r)
 }
 
 func kimiUpper(r rune) bool {

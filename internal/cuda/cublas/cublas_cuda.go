@@ -119,8 +119,8 @@ func LibrarySearchDirs() []string {
 		}
 		return dirs
 	}
-	for _, env := range []string{"CUDA_PATH", "CUDA_HOME"} {
-		if base := envsetting.Result(env); base != "" {
+	for _, base := range []string{envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME")} {
+		if base != "" {
 			add(filepath.Join(base, "lib64"))
 			add(filepath.Join(base, "lib"))
 		}

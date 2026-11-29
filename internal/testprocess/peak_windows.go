@@ -40,7 +40,7 @@ func retainPeak(process *os.Process) (peakHandle, error) {
 }
 
 // read answers the process's peak working set from its memory counters.
-func (p peakHandle) read() (uint64, error) { return processmeasure.PeakWorkingSet(p.handle) }
+func (p peakHandle) read(*os.ProcessState) (uint64, error) { return processmeasure.PeakWorkingSet(p.handle) }
 
 // close releases the retained handle.
 func (p peakHandle) close() error { return syscall.CloseHandle(p.handle) }

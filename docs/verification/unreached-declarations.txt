@@ -99,9 +99,9 @@ surface: outside
 declarations: 6
 lines: 64
 members: internal/controllertrain/promotion.go
-members: internal/controllertrain/train_cuda_windows.go
+members: internal/controllertrain/train_cuda.go
 schemas: internal/controllertrain/promotion.go overgo/controller-promotion/v1
-reason: It is a champion and challenger decision record over several seeds, and all four conditions hold, since its evaluator and budget authority are identities made from strings, the live route trains one seed and judges it itself (cmd/train/route_controller_windows.go:91), and its test runs three CUDA trainings to feed it.
+reason: It is a champion and challenger decision record over several seeds, and all four conditions hold, since its evaluator and budget authority are identities made from strings, the live route trains one seed and judges it itself (cmd/train/route_controller_gpu.go:91), and its test runs three CUDA trainings to feed it.
 reason: The lead keeps it as a prototype, since the review of 2026-10-12 holds the records and operators of composition, the controller and mixture routing to be model prototypes, and the reason above is what the sort read.
 
 group host-orthogonalization
@@ -148,21 +148,21 @@ class: prototype
 surface: outside
 declarations: 48
 lines: 1834
-members: internal/devicemath/gated_delta_mix_cuda_windows.go
-members: internal/devicemath/gated_delta_net_cuda_windows.go
-members: internal/devicemath/gated_mlp_resident_cuda_windows.go
-members: internal/devicemath/hybrid_layer_backward_cuda_windows.go
-members: internal/devicemath/hybrid_layer_forward_cuda_windows.go
-members: internal/devicemath/hybrid_layer_resident_cuda_windows.go
-members: internal/devicemath/l2norm_cuda_windows.go
-members: internal/devicemath/mha_forward_resident_cuda_windows.go
-members: internal/devicemath/mha_resident_cuda_windows.go
-members: internal/devicemath/rmsnorm_cuda_windows.go
-members: internal/devicemath/rope_cuda_windows.go
-members: internal/devicemath/short_conv_cuda_windows.go
-members: internal/devicemath/silu_cuda_windows.go SiLUGateForward
-members: internal/devicemath/linear_cuda_windows.go hostW devW linWeight.resolve linWeight.allocateGradient linearForwardTW linearBackwardTW
-members: internal/hybridtrain/hybrid_train_device_cuda_windows.go
+members: internal/devicemath/gated_delta_mix_cuda.go
+members: internal/devicemath/gated_delta_net_cuda.go
+members: internal/devicemath/gated_mlp_resident_cuda.go
+members: internal/devicemath/hybrid_layer_backward_cuda.go
+members: internal/devicemath/hybrid_layer_forward_cuda.go
+members: internal/devicemath/hybrid_layer_resident_cuda.go
+members: internal/devicemath/l2norm_cuda.go
+members: internal/devicemath/mha_forward_resident_cuda.go
+members: internal/devicemath/mha_resident_cuda.go
+members: internal/devicemath/rmsnorm_cuda.go
+members: internal/devicemath/rope_cuda.go
+members: internal/devicemath/short_conv_cuda.go
+members: internal/devicemath/silu_cuda.go SiLUGateForward
+members: internal/devicemath/linear_cuda.go hostW devW linWeight.resolve linWeight.allocateGradient linearForwardTW linearBackwardTW
+members: internal/hybridtrain/hybrid_train_device_cuda.go
 members: internal/hybridtrain/stack.go Model.matrixPlans layerMatrixPlan.slots validateMatrixTiling
 members: internal/hybridtrain/artifact.go
 reason: It is the trainer of the Qwen3.5 hybrid family that runs the layer forward and backward on the device, and no route of cmd/train serves it, because the two live lanes run that math on the host (internal/hostmath/hybrid_stack.go:10) and only Muon on the device.
@@ -336,7 +336,7 @@ surface: outside
 declarations: 2
 lines: 55
 members: internal/routedlm/flowterminal.go
-reason: They are the host reference of the live device peripheral session (internal/routedlm/flowperipheral_cuda_windows.go:188, :282), and the SenseNova generation tests compose them around the device body.
+reason: They are the host reference of the live device peripheral session (internal/routedlm/flowperipheral_cuda.go:188, :282), and the SenseNova generation tests compose them around the device body.
 reason: They stay, because the test that composes them is a device test of internal/sensenovarecipe (generation_leadership_cuda_windows_test.go), which sees no test file of internal/routedlm, and they read unexported helpers of internal/routedlm, so no test-support package can hold them.
 
 group runner-test-instruments
@@ -458,7 +458,7 @@ members: internal/benchmarkrecord/comparison.go BenchmarkComparisonRecord.Batch 
 members: internal/controllertrain/corpus.go Corpus.PublicationBatch Corpus.Split
 members: internal/densecausal/frozen.go Model.WeightBytes
 members: internal/densecausal/train.go Model.Train
-members: internal/devicemath/cuda_scope_windows.go cudaScope.functions
+members: internal/devicemath/cuda_scope_gpu.go cudaScope.functions
 members: internal/diffusionimage/resident_forward.go ResidentForward.Execute ResidentForward.Stats
 members: internal/evaluation/heldout_verdict.go heldoutVerdict.Content
 members: internal/evaluation/suite.go CompiledSuite.Plan
@@ -466,16 +466,16 @@ members: internal/hostoptimizer/optimizer.go Optimizer.Momentum
 members: internal/hybridtrain/stack.go builder.mat builder.randn
 members: internal/latentimage/denoiser.go Denoiser.Forward Denoiser.attention Denoiser.fusionBlock Denoiser.headRMSAndRope Denoiser.ropeTable Denoiser.swiGLU Denoiser.textConditioning Denoiser.timestepConditioning Denoiser.w dense geluTanh rmsNormZeroCentered sigmoidF64 siluF64
 members: internal/latentimage/denoiser_program.go DenoiserProgram.Forward DenoiserProgram.hostFeeds
-members: internal/latentimage/resident_pipeline_cuda_windows.go ResidentImagePipeline.Latent ResidentImagePipeline.ResidentBytes
+members: internal/latentimage/resident_pipeline_cuda.go ResidentImagePipeline.Latent ResidentImagePipeline.ResidentBytes
 members: internal/latentvideo/denoiser.go DenoiserProgram.Denoise DenoiserProgram.Forward DenoiserProgram.ProjectContext DenoiserProgram.weightFeeds DenoiserWeights.decoded graphRunnerBackend.ForwardHead graphRunnerBackend.ProjectBranchContexts
 members: internal/latentvideo/denoiser_session.go DenoiserCUDASession.Denoise
-members: internal/latentvideo/reference_edit_denoiser_session_windows.go referenceEditDenoiserCUDASession.ExecutionStats
+members: internal/latentvideo/reference_edit_denoiser_session_gpu.go referenceEditDenoiserCUDASession.ExecutionStats
 members: internal/latentvideo/vae_session.go vaeDecoderCUDASession.Profile
 members: internal/modelswap/catalog.go CatalogResolver.Progress
 members: internal/overgodb/blobs.go blobStore.has
 members: internal/peft/peft.go Adapter.Delta
 members: internal/plan/batch_flush.go BatchFlush.Advance
-members: internal/routedlm/generationstack_cuda_windows.go DeviceGenerationSession.Stats
+members: internal/routedlm/generationstack_cuda.go DeviceGenerationSession.Stats
 members: internal/runrecord/causal_context.go CausalContext.Derive NewCausalRoot
 members: internal/runrecord/generation.go GenerationRecord.ValidateIdentity
 members: internal/runrecord/model_verification.go ModelVerification.Content
@@ -483,8 +483,8 @@ members: internal/runrecord/publication_key.go uniquePublicationKey
 members: internal/runrecord/record.go Evaluation.Batch
 members: internal/runrecord/stimulus_followup.go StimulusFollowupAuthority.Admit
 members: internal/scratchmodel/construction.go Construction.Parameters Construction.Weights Construction.weightView
-members: internal/scratchtrain/resident_cuda_windows.go ResidentTrainer.Lifecycle
-members: internal/sensenovarecipe/runtime_cuda_windows.go Generator.Stats
+members: internal/scratchtrain/resident_cuda.go ResidentTrainer.Lifecycle
+members: internal/sensenovarecipe/runtime_cuda.go Generator.Stats
 members: internal/seriesforecast/train.go Trainer.Loss Trainer.ParameterCount
 members: internal/speechactivity/boundary.go BoundaryPolicy.Process BoundaryPolicy.advance BoundaryPolicy.end BoundaryPolicy.smooth BoundaryPolicy.validate
 members: internal/speechrecognition/profile.go ExecutionProfile.Batch

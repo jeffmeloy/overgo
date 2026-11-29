@@ -236,7 +236,8 @@ func EntryAuthorityRules() []EntryAuthorityRule {
 			Domain: EntryAuthorityGoOnly,
 			Owner:  "compiled Go registrations are the only runtime authority: no Go plugin loading, no embedded script interpreters, no dynamic library loading outside the enumerated OS-ABI owners, no runtime script invocation, and no harness-configuration discovery outside the protection guard",
 			Exceptions: map[string]string{
-				"internal/cuda/driver/driver_windows.go":             "OS-ABI owner: loads the NVIDIA driver library through the Windows ABI",
+				"internal/cuda/driver/commit_windows.go":             "OS-ABI owner: reads Windows commit charge via kernel32 GlobalMemoryStatusEx",
+				"internal/cuda/dynlib/dynlib_windows.go":             "OS-ABI owner: loads CUDA, cuBLAS, and cuDNN libraries through the Windows ABI",
 				"internal/fsatomic/replace_windows.go":               "OS-ABI owner: kernel32 MoveFileExW for durable atomic replace; ntdll lists the processes holding a file",
 				"internal/hostexpert/cores_windows.go":               "OS-ABI owner: kernel32 processor topology and thread group affinity for the expert pool's pinned workers",
 				"internal/landing/space_windows.go":                  "OS-ABI owner: kernel32 GetDiskFreeSpaceExW for the free-space floor of a commit's checks",

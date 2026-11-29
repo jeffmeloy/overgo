@@ -52,7 +52,7 @@ func TestArtifactThreadCountAndShapeResources(t *testing.T) {
 		image, err := model.decode(t.Context(), features)
 		// The picture is held by its pixels, its canonical PNG the frozen one, whatever level it is written at
 		// (one-png-writer).
-		if err != nil || !bytes.Equal(testutil.CanonicalPNG(t, image.Data), wantImage) {
+		if err != nil || !bytes.Equal(testutil.CanonicalPNG(t, image.Data), testutil.CanonicalPNG(t, wantImage)) {
 			t.Fatalf("thread count %d changed the frozen image: %v", threads, err)
 		}
 		for index, request := range requests {

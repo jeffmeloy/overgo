@@ -9,6 +9,7 @@ package landing
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -93,12 +94,12 @@ func TestReachInvariants(t *testing.T) {
 		{"internal/landing/landing.go", deviceLanes, true, "", "the gate chooses the lanes; no lane runs the gate"},
 		{"internal/loop/driver.go", deviceLanes, true, "", "the loop driver dispatches rows; no speech model or CUDA suite runs it"},
 		{"internal/scorecard/scorecard.go", deviceLanes, true, "", "the scorecard reads recorded evidence; it measures nothing on the device"},
-		{"internal/devicegrad/windowed_attention_backward_cuda_windows.go", servingLanes, false, "", "devicegrad holds kernels only trainers call, and no serving package links a trainer"},
+		{"internal/devicegrad/windowed_attention_backward_cuda.go", servingLanes, false, "", "devicegrad holds kernels only trainers call, and no serving package links a trainer"},
 		{"internal/devicegrad/windowed_attention_backward_cuda_windows_test.go", servingLanes, false, "", "a trainer kernel's test compiles only into devicegrad's own test binary"},
-		{"internal/densecausaltrain/train_resident_cuda_windows.go", servingLanes, false, "", "the device dense-causal trainer is imported only by the commands that train"},
-		{"internal/scratchtrain/resident_cuda_windows.go", servingLanes, false, "", "the device scratch trainer is imported only by trainers, never by the model builder the server links"},
+		{"internal/densecausaltrain/train_resident_cuda.go", servingLanes, false, "", "the device dense-causal trainer is imported only by the commands that train"},
+		{"internal/scratchtrain/resident_cuda.go", servingLanes, false, "", "the device scratch trainer is imported only by trainers, never by the model builder the server links"},
 		{"internal/e4btrain/model.go", servingLanes, false, "", "E4B training is a trainer; serving E4B never links it"},
-		{"internal/devicemath/cuda_scope_windows.go", servingLanes, false, "", "no serving path calls devicemath; the served-model lanes link only host training"},
+		{"internal/devicemath/cuda_scope_gpu.go", servingLanes, false, "", "no serving path calls devicemath; the served-model lanes link only host training"},
 		{"internal/audioparity/vad_acceptance_test.go", gateLanes, false, "audio", "the speech acceptances serve the recorded models against the reference store"},
 		{"cmd/server/main.go", gateLanes, false, "model-journey", "the served-model journeys build the server command and serve real models"},
 		{"internal/server/webui_browser_firstrun_test.go", deviceLanes, false, "model-journey", "the first-run journey serves real models through the swap proxy"},
@@ -108,7 +109,7 @@ func TestReachInvariants(t *testing.T) {
 		{"internal/latentvideo/runtime_cuda_windows_test.go", gateLanes, false, "models", "Wan's runtime and reference edit open Wan2.1-T2V-1.3B beside the data"},
 		{"internal/quant/quantize_weighted_windows_test.go", gateLanes, false, "models", "the quantizer's pinned check reads the reference build beside the data"},
 		{"internal/diffusionimage/resident_sampling_cuda_windows_test.go", gateLanes, false, "models", "every device test of diffusionimage samples the real SimpleDiffusion checkpoint"},
-		{"internal/mediacapability/video_cuda_windows_test.go", gateLanes, false, "models", "media capability activates real Wan, LiveEdit, Krea and RxBrain checkpoints"},
+		{"internal/mediacapability/video_cuda_test.go", gateLanes, false, "models", "media capability activates real Wan, LiveEdit, Krea and RxBrain checkpoints"},
 		{"internal/mediacapability/image_embedding_test.go", gateLanes, false, "models", "the image embedding capability loads the real DINO checkpoint"},
 		{"internal/sensenovarecipe/runtime_cuda_windows_test.go", gateLanes, false, "models", "SenseNova generates from the real 8B checkpoint"},
 		{"internal/sensenovarecipe/activate_model_test.go", gateLanes, false, "models", "SenseNova's activation derives from the real 8B checkpoint"},
@@ -171,6 +172,9 @@ func TestReachInvariants(t *testing.T) {
 	for _, row := range rows {
 		if _, err := os.Stat(filepath.Join(repo, filepath.FromSlash(row.path))); err != nil {
 			t.Errorf("row %s holds nothing; point it at a path that still carries the boundary: %v", row.path, err)
+			continue
+		}
+		if runtime.GOOS != "windows" && (strings.HasSuffix(row.path, "_windows_test.go") || strings.Contains(row.path, "_windows_model_test.go")) {
 			continue
 		}
 		if moved := slices.IndexFunc(cycleLanes, func(candidate lane) bool { return candidate.name == row.cycle }); row.cycle != "" && (moved < 0 || cycleReaches(cycleLanes[moved], []string{row.path}).by == "") {

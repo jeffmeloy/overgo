@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !unix
 
 package testprocess
 
@@ -14,7 +14,7 @@ func retainPeak(*os.Process) (peakHandle, error) {
 	return peakHandle{}, errors.New("process peak measurement is unavailable on this platform")
 }
 
-func (peakHandle) read() (uint64, error) {
+func (peakHandle) read(*os.ProcessState) (uint64, error) {
 	return 0, errors.New("process peak measurement is unavailable on this platform")
 }
 

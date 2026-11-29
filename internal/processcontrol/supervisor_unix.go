@@ -11,11 +11,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 )
 
 const unixResourcePrefix = "overgo-res-"
@@ -85,41 +85,28 @@ func claimResource(name string) error {
 }
 
 func shareResource(name string) (func() error, error) {
-	path, err := unixLockPath(name, ".res.lock")
-	if err != nil {
-		return nil, err
-	}
-	f, err := openFlockFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("processcontrol: open shared resource lock %q: %w", name, err)
-	}
-	if err := flockRetry(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
-		_ = f.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
-			return nil, &ResourceBusyError{Name: name}
-		}
-		return nil, fmt.Errorf("processcontrol: lock shared resource %q: %w", name, err)
-	}
-	return sync.OnceValue(func() error {
-		return errors.Join(syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
-	}), nil
+	return lockResource(name, syscall.LOCK_SH|syscall.LOCK_NB, "shared")
 }
 
 func holdResource(name string) (func() error, error) {
+	return lockResource(name, syscall.LOCK_EX|syscall.LOCK_NB, "exclusive")
+}
+
+func lockResource(name string, mode int, kind string) (func() error, error) {
 	path, err := unixLockPath(name, ".res.lock")
 	if err != nil {
 		return nil, err
 	}
 	f, err := openFlockFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("processcontrol: open exclusive resource lock %q: %w", name, err)
+		return nil, fmt.Errorf("processcontrol: open %s resource lock %q: %w", kind, name, err)
 	}
-	if err := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := flockRetry(int(f.Fd()), mode); err != nil {
 		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
 			return nil, &ResourceBusyError{Name: name}
 		}
-		return nil, fmt.Errorf("processcontrol: lock exclusive resource %q: %w", name, err)
+		return nil, fmt.Errorf("processcontrol: lock %s resource %q: %w", kind, name, err)
 	}
 	return sync.OnceValue(func() error {
 		return errors.Join(syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
@@ -201,7 +188,33 @@ func (t processTree) terminate() error {
 	if err != nil && !errors.Is(err, syscall.ESRCH) {
 		return err
 	}
+	// Wait until the kernel has transitioned every member of the killed process group out of live state.
+	for syscall.Kill(-t.pgid, 0) == nil {
+		if !processGroupAlive(t.pgid) {
+			break
+		}
+		runtime.Gosched()
+	}
 	return nil
+}
+
+// processGroupAlive reports whether any non-zombie process still belongs to pgid.
+func processGroupAlive(pgid int) bool {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil || pid <= 0 {
+			continue
+		}
+		memberPgid, err := syscall.Getpgid(pid)
+		if err == nil && memberPgid == pgid && ProcessAlive(pid) {
+			return true
+		}
+	}
+	return false
 }
 
 func (t processTree) close() error { return nil }
@@ -269,24 +282,24 @@ func (w *releaseWaiter) wait(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ticker := time.NewTicker(25 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		f, err := openFlockFile(path)
-		if err == nil {
-			probeErr := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-			if probeErr == nil {
-				_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-				_ = f.Close()
-				return nil
-			}
-			_ = f.Close()
+	f, err := openFlockFile(path)
+	if err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() {
+		lockErr := flockRetry(int(f.Fd()), syscall.LOCK_EX)
+		if lockErr == nil {
+			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		}
-		select {
-		case <-ctx.Done():
-			return context.Cause(ctx)
-		case <-ticker.C:
-		}
+		_ = f.Close()
+		done <- lockErr
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return context.Cause(ctx)
 	}
 }
 

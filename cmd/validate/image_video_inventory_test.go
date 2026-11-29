@@ -118,12 +118,20 @@ func checkImageVideoReference(root string, reference imageVideoReference) error 
 	if err != nil || len(want) != sha256.Size || reference.Path == "" {
 		return errors.New("media inventory: invalid reference identity")
 	}
-	path := reference.Path
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(root, path)
+	var file *os.File
+	for _, candidate := range artifact.LocalLocationCandidates(reference.Path) {
+		target := candidate
+		if !filepath.IsAbs(target) && !isExternalPath(target) {
+			target = filepath.Join(root, target)
+		}
+		if opened, openErr := os.Open(target); openErr == nil {
+			file, err = opened, nil
+			break
+		} else if err == nil {
+			err = openErr
+		}
 	}
-	file, err := os.Open(path)
-	if err != nil {
+	if file == nil {
 		return err
 	}
 	hash := sha256.New()

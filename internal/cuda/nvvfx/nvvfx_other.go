@@ -22,6 +22,9 @@ type Runtime struct{}
 
 // Open reports that NVIDIA Video Effects is only supported on Windows.
 func Open() (*Runtime, error) {
+	if _, err := Found(); err != nil {
+		return nil, errors.Join(errUnsupported, err)
+	}
 	return nil, errUnsupported
 }
 

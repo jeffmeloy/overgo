@@ -82,8 +82,7 @@ func run() error {
 			args = append(args, "-ccbin", compiler)
 		}
 		args = append(args, "-o", filepath.FromSlash(item.output), filepath.FromSlash(item.source))
-		cmd := exec.Command(nvcc, args...)
-		if out, err := cmd.CombinedOutput(); err != nil {
+		if out, err := runToolOutput(nvcc, args...); err != nil {
 			return fmt.Errorf("nvcc %s: %v: %s", item.source, err, strings.TrimSpace(string(out)))
 		}
 		if err := normalizePTX(filepath.FromSlash(item.output)); err != nil {
@@ -98,12 +97,16 @@ func run() error {
 		{"run", "./cmd/kernel-manifest", "-update"}, {"generate", "./internal/cuda/executor"}, {"run", "./cmd/kernel-manifest"},
 		{"run", "./cmd/sbom", "-update"},
 	} {
-		if out, err := exec.Command("go", args...).CombinedOutput(); err != nil {
+		if out, err := runToolOutput("go", args...); err != nil {
 			return fmt.Errorf("go %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 		}
 	}
 	fmt.Println("kernel manifest updated, bindings regenerated and both verified, SBOM updated")
 	return nil
+}
+
+func runToolOutput(name string, args ...string) ([]byte, error) {
+	return exec.Command(name, args...).CombinedOutput()
 }
 
 func buildSM80(nvcc, compiler string) error {
@@ -162,7 +165,7 @@ func buildSM80(nvcc, compiler string) error {
 			sourcePath = staged
 		}
 		args = append(args, "-o", outPath, sourcePath)
-		if out, err := exec.Command(nvcc, args...).CombinedOutput(); err != nil {
+		if out, err := runToolOutput(nvcc, args...); err != nil {
 			return fmt.Errorf("nvcc (compute_80) %s: %v: %s", item.source, err, strings.TrimSpace(string(out)))
 		}
 		if err := normalizePTX(outPath); err != nil {
@@ -170,7 +173,7 @@ func buildSM80(nvcc, compiler string) error {
 		}
 		if _, err := os.Stat(ptxas); err == nil {
 			tmpCubin := outPath + ".sm80.cubin"
-			if out, err := exec.Command(ptxas, "-arch=sm_80", outPath, "-o", tmpCubin).CombinedOutput(); err != nil {
+			if out, err := runToolOutput(ptxas, "-arch=sm_80", outPath, "-o", tmpCubin); err != nil {
 				_ = os.Remove(tmpCubin)
 				return fmt.Errorf("ptxas -arch=sm_80 %s: %v: %s", outPath, err, strings.TrimSpace(string(out)))
 			}

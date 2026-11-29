@@ -203,6 +203,7 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 			t.Fatal("changed file-link target retained credit")
 		}
 		testcheck.NoError(t, os.Remove(link))
+		testcheck.NoError(t, os.Remove(linked))
 	}
 	directoryModel = creditModel(t, store, weights, beside)
 	acquire(proof())

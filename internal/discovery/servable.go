@@ -255,6 +255,11 @@ func moved(recorded string, descriptor artifact.Descriptor, identities map[strin
 	if _, err := os.Stat(recorded); err == nil {
 		return ""
 	}
+	for _, candidate := range artifact.LocalLocationCandidates(recorded) {
+		if candidate != recorded && holds(candidate, descriptor, identities, memo) {
+			return candidate
+		}
+	}
 	roots, err := dataroot.ResolveCurrent()
 	if err != nil {
 		return ""

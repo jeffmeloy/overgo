@@ -2,6 +2,7 @@ package repoanalysis
 
 import (
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,18 @@ func reachedByNothing(t *testing.T, root string, outside map[string]bool) []stri
 	for _, function := range reach.functions {
 		if !reach.entered[function.at] {
 			nothing = append(nothing, function.key)
+		}
+	}
+	// On non-Windows hosts, declarations tested only in *_windows*_test.go files are still reached by tests.
+	if len(nothing) > 0 && runtime.GOOS != "windows" {
+		if winReach, err := reachTypesEnv(t.Context(), root, outside, true, []string{"GOOS=windows", "CGO_ENABLED=0"}); err == nil {
+			reachedOnWindows := map[string]bool{}
+			for _, function := range winReach.functions {
+				if winReach.entered[function.at] {
+					reachedOnWindows[function.key] = true
+				}
+			}
+			nothing = slices.DeleteFunc(nothing, func(key string) bool { return reachedOnWindows[key] })
 		}
 	}
 	slices.Sort(nothing)

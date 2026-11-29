@@ -40,7 +40,7 @@ func Measure(command *exec.Cmd) (Result, error) {
 	if peakErr != nil {
 		return result, errors.Join(waitErr, clockErr, fmt.Errorf("process measure: peak unavailable: %w", peakErr))
 	}
-	result.PeakWorkingSetByte, peakErr = peak.read()
+	result.PeakWorkingSetByte, peakErr = peak.read(command.ProcessState)
 	closeErr := peak.close()
 	if peakErr != nil {
 		return result, errors.Join(waitErr, clockErr, closeErr, fmt.Errorf("process measure: peak unavailable: %w", peakErr))

@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 
+	"overgo/internal/envsetting"
 	"overgo/internal/pathidentity"
 )
 
@@ -133,16 +136,48 @@ func AvailablePath(ctx context.Context, reader Reader, id ID, kind LocationKind)
 		return "", err
 	}
 	for _, location := range locations {
-		path := location.Value
+		raw := location.Value
 		if kind == LocationDirectory && location.Kind == LocationFile {
-			path = filepath.Dir(path)
+			raw = parentLocationPath(raw)
 		} else if location.Kind != kind {
 			continue
 		}
-		canonical, canonicalErr := CanonicalLocalLocation(id, kind, path)
-		if canonicalErr == nil {
-			return canonical.Value, nil
+		for _, candidate := range LocalLocationCandidates(raw) {
+			canonical, canonicalErr := CanonicalLocalLocation(id, kind, candidate)
+			if canonicalErr == nil {
+				return canonical.Value, nil
+			}
 		}
 	}
 	return "", fmt.Errorf("artifact: %s has no available %s", id, kind)
+}
+
+// parentLocationPath returns the parent directory of raw, splitting Windows backslashes even on Unix hosts.
+func parentLocationPath(raw string) string {
+	if runtime.GOOS != "windows" && len(raw) >= 3 && raw[1] == ':' && (raw[2] == '\\' || raw[2] == '/') {
+		return path.Dir(strings.ReplaceAll(raw, "\\", "/"))
+	}
+	return filepath.Dir(raw)
+}
+
+// LocalLocationCandidates returns local filesystem paths to probe for a recorded location value, mapping Windows
+// drive-rooted store locations to this host's data root or mounted Windows volume when running off Windows.
+func LocalLocationCandidates(raw string) []string {
+	candidates := []string{raw}
+	if runtime.GOOS == "windows" || len(raw) < 3 || raw[1] != ':' || (raw[2] != '\\' && raw[2] != '/') {
+		return candidates
+	}
+	slashed := strings.ReplaceAll(raw, "\\", "/")
+	lower := strings.ToLower(slashed)
+	if dataRoot := strings.TrimSpace(envsetting.Neutral("OVERGO_DATA_ROOT", "maps recorded store locations onto this host's data root")); dataRoot != "" {
+		if _, after, ok := strings.Cut(lower, "/overgo_data/"); ok {
+			rel := slashed[len(slashed)-len(after):]
+			candidates = append(candidates, filepath.Join(dataRoot, filepath.FromSlash(rel)))
+		}
+	}
+	// Check standard Linux mount point for the Windows system drive when present.
+	if rest := strings.TrimPrefix(slashed[2:], "/"); rest != "" {
+		candidates = append(candidates, filepath.Join("/mnt/windows", filepath.FromSlash(rest)))
+	}
+	return candidates
 }

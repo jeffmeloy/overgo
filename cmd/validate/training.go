@@ -163,11 +163,19 @@ func validateTrainingSpecification(root string, specification verificationSpecif
 	return nil
 }
 
+// isExternalPath reports whether path is absolute on the current OS or a Windows drive-rooted path.
+func isExternalPath(path string) bool {
+	if filepath.IsAbs(path) {
+		return true
+	}
+	return len(path) >= 3 && (path[0] >= 'A' && path[0] <= 'Z' || path[0] >= 'a' && path[0] <= 'z') && path[1] == ':' && (path[2] == '/' || path[2] == '\\')
+}
+
 func referencedFileIDs(root string, paths []string, kind artifact.Kind, claimed map[artifact.ID]bool, allowExternal bool) (map[artifact.ID]bool, error) {
 	result := make(map[artifact.ID]bool, len(paths))
 	seen := make(map[string]bool, len(paths))
 	for _, path := range paths {
-		if allowExternal && filepath.IsAbs(path) {
+		if allowExternal && isExternalPath(path) {
 			continue
 		}
 		full, err := repositoryFile(root, path)

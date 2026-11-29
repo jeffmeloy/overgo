@@ -13,7 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
-	"time"
+
+	"overgo/internal/fsatomic"
 )
 
 const (
@@ -113,7 +114,7 @@ func recordTurn(name string, record turnRecord) (func(turnRecord) error, func() 
 		if err := os.WriteFile(tmp, data, 0o666); err != nil {
 			return fmt.Errorf("processcontrol: write turn %q: %w", name, err)
 		}
-		if err := os.Rename(tmp, recordPath); err != nil {
+		if err := fsatomic.Replace(tmp, recordPath); err != nil {
 			_ = os.Remove(tmp)
 			return fmt.Errorf("processcontrol: commit turn %q: %w", name, err)
 		}
@@ -148,31 +149,6 @@ func turnHolder(name string) (turnRecord, bool, error) {
 		return turnRecord{}, false, nil
 	}
 	return record, isUnixTurnLive(name, record.Process), nil
-}
-
-func watchTurn(name string, onChange func(turnRecord)) (func(), error) {
-	done := make(chan struct{})
-	var last turnRecord
-	if rec, held, err := turnHolder(name); err == nil && held {
-		last = rec
-	}
-	go func() {
-		ticker := time.NewTicker(50 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-ticker.C:
-				rec, held, err := turnHolder(name)
-				if err == nil && held && rec != last {
-					last = rec
-					onChange(rec)
-				}
-			}
-		}
-	}()
-	return sync.OnceFunc(func() { close(done) }), nil
 }
 
 func turnUsers(name string) ([]uint32, error) {

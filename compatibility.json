@@ -1159,12 +1159,12 @@
    "evidence": [
     {
      "contains": "func LoadGenerator(",
-     "path": "internal/sensenovarecipe/runtime_cuda_windows.go",
+     "path": "internal/sensenovarecipe/runtime_cuda.go",
      "role": "source"
     },
     {
      "contains": "modelrecipe.ModuleRoutedImagePrepare:     routed,",
-     "path": "internal/mediacapability/image_cuda_windows.go",
+     "path": "internal/mediacapability/image_cuda.go",
      "role": "source"
     },
     {

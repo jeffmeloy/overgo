@@ -46,9 +46,18 @@ var exportFlags = []string{"-deps", "-export"}
 
 // goList runs go list with flags in root over patterns and returns the packages it lists, in its order.
 func goList(ctx context.Context, root string, flags []string, patterns ...string) ([]listedPackage, error) {
+	return goListEnv(ctx, root, nil, flags, patterns...)
+}
+
+// goListEnv runs go list with optional extra environment variables.
+func goListEnv(ctx context.Context, root string, env, flags []string, patterns ...string) ([]listedPackage, error) {
 	var listed, failure bytes.Buffer
 	arguments := slices.Concat([]string{"list", listFields}, flags, patterns)
-	receipt, err := processcontrol.Run(ctx, processcontrol.Command{Path: "go", Args: arguments, Dir: root, Stdout: &listed, Stderr: &failure})
+	command := processcontrol.Command{Path: "go", Args: arguments, Dir: root, Stdout: &listed, Stderr: &failure}
+	if len(env) > 0 {
+		command.Env = append(os.Environ(), env...)
+	}
+	receipt, err := processcontrol.Run(ctx, command)
 	if err == nil && receipt.ExitCode != 0 {
 		err = fmt.Errorf("exit %d: %s", receipt.ExitCode, strings.TrimSpace(failure.String()))
 	}
@@ -266,11 +275,15 @@ type moduleLoad struct {
 // loadModule lists the module at root and type-checks its packages, each from its source, against the export data of
 // what lies outside it.
 func loadModule(ctx context.Context, root string) (*moduleLoad, error) {
+	return loadModuleEnv(ctx, root, nil)
+}
+
+func loadModuleEnv(ctx context.Context, root string, env []string) (*moduleLoad, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
 	}
-	listed, err := goList(ctx, root, exportFlags, "./cmd/...", "./internal/...")
+	listed, err := goListEnv(ctx, root, env, exportFlags, "./cmd/...", "./internal/...")
 	if err != nil {
 		return nil, err
 	}
@@ -381,7 +394,11 @@ func loadModule(ctx context.Context, root string) (*moduleLoad, error) {
 //   - functions = the functions and methods of linked packages outside generated files, less test support
 //   - everyTest = every test of the module is a root too, as every lane were: the walk then says what no command and no test reaches
 func reachTypes(ctx context.Context, root string, outside map[string]bool, everyTest bool) (typedReach, error) {
-	load, err := loadModule(ctx, root)
+	return reachTypesEnv(ctx, root, outside, everyTest, nil)
+}
+
+func reachTypesEnv(ctx context.Context, root string, outside map[string]bool, everyTest bool, env []string) (typedReach, error) {
+	load, err := loadModuleEnv(ctx, root, env)
 	if err != nil {
 		return typedReach{}, err
 	}
@@ -431,7 +448,7 @@ func reachTypes(ctx context.Context, root string, outside map[string]bool, every
 		if err != nil {
 			return typedReach{}, err
 		}
-		tagged, err := goList(ctx, root, []string{"-tags", tags}, "./cmd/...", "./internal/...")
+		tagged, err := goListEnv(ctx, root, env, []string{"-tags", tags}, "./cmd/...", "./internal/...")
 		if err != nil {
 			return typedReach{}, err
 		}
@@ -455,7 +472,7 @@ func reachTypes(ctx context.Context, root string, outside map[string]bool, every
 		}
 	}
 	if len(testImports) > 0 {
-		more, err := goList(ctx, root, exportFlags, testImports...)
+		more, err := goListEnv(ctx, root, env, exportFlags, testImports...)
 		if err != nil {
 			return typedReach{}, err
 		}

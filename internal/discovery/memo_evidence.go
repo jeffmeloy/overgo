@@ -121,24 +121,29 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 }
 
 func mapWindowsMemoPath(recorded string, entry memoEntry, roots []string) string {
+	matches := func(candidate string) bool {
+		info, err := os.Stat(candidate)
+		if err != nil {
+			return false
+		}
+		if info.IsDir() {
+			sig, sigErr := directorySignature(candidate)
+			return sigErr == nil && sig.Size() == entry.size && sig.ModTime().Equal(entry.modified)
+		}
+		return info.Size() == entry.size && info.ModTime().Equal(entry.modified)
+	}
+	for _, candidate := range artifact.LocalLocationCandidates(recorded) {
+		if candidate != recorded && matches(candidate) {
+			return candidate
+		}
+	}
 	normalized := strings.ReplaceAll(recorded, "\\", "/")
 	parts := strings.Split(filepath.ToSlash(filepath.Clean(normalized)), "/")
 	for first := range parts {
 		tail := filepath.Join(parts[first:]...)
 		for _, root := range roots {
 			candidate := filepath.Join(root, tail)
-			info, err := os.Stat(candidate)
-			if err != nil {
-				continue
-			}
-			if info.IsDir() {
-				if sig, sigErr := directorySignature(candidate); sigErr == nil &&
-					sig.Size() == entry.size && sig.ModTime().Equal(entry.modified) {
-					return candidate
-				}
-				continue
-			}
-			if info.Size() == entry.size && info.ModTime().Equal(entry.modified) {
+			if matches(candidate) {
 				return candidate
 			}
 		}

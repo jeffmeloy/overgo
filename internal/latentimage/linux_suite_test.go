@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
+	"overgo/internal/workflowclock"
 )
 
 // TestLinuxBuildsVideoAndImageSuites verifies that the cross-platform CUDA/image workflow-clock and floor test suite
@@ -16,7 +17,7 @@ func TestLinuxBuildsVideoAndImageSuites(t *testing.T) {
 	t.Setenv(quietmachine.HeldEnvironment, "1")
 	var out strings.Builder
 	ran := false
-	_, err := timedQuietly(t.Context(), "overgo-test-linux-suite", &out, func(work func() error) error {
+	_, err := workflowclock.TimedQuietly(t.Context(), "overgo-test-linux-suite", &out, func(work func() error) error {
 		return work()
 	}, func() error {
 		ran = true

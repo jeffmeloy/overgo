@@ -16,6 +16,7 @@ import (
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
+	"overgo/internal/workflowclock"
 )
 
 // workflowSection is one of the MOSS Ultra workflow's sections as the workflow orders them: its recordings' folder name
@@ -74,42 +75,11 @@ func workflowSections(t *testing.T) []workflowSection {
 	}
 }
 
-// workflowRecordVariable names the file a timing of the workflow appends its figures to, one JSON line a timing
-// (docs/verification/moss-workflow-time.jsonl, moss-workflow-clock), relative to the repository; a timing not given
-// one writes none.
-const workflowRecordVariable = "OVERGO_WORKFLOW_RECORD"
-
-// sectionUse reads what this process has spent by now (processmeasure.ReadUse), failing the test where it is not
-// measured.
-func sectionUse(t *testing.T) processmeasure.Use {
-	t.Helper()
-	use, measured, err := processmeasure.ReadUse()
-	if err != nil || !measured {
-		t.Fatalf("the process's use read %+v (measured %t): %v; want it measured", use, measured, err)
-	}
-	return use
-}
-
 // TestTheUltraWorkflowIsTimedInItsOrder reads the MOSS Ultra workflow's whole time on overgo against ComfyUI's
-// (moss-workflow-time, moss-workflow-clock): its six sections, each asked as ComfyUI's run asked it, run in the
-// workflow's order from one session as the served image capability keeps one (a session per picture extent, reset for
-// each request), twice, each section's wall from its request to its picture beside its recording's milliseconds, the
-// first run beside ComfyUI's first (pass-1) and the second beside its second (pass-2), and each section's sampling a
-// pass at a time. Each section's parts are read beside its wall (moss-first-run/quiet): the session's load or reset,
-// the prompt's preparation, the sampling and the decode, each with the processor time and the bytes read from files it
-// took, so the first run's time is split where it goes. The campaign's number is the second run's whole against
-// ComfyUI's pass-2, appended to the record workflowRecordVariable names with the commit and changed paths read as the
-// timing starts, and refused where the checkout's commit moved while it ran (appendWorkflowTiming). A timing that
-// records holds the machine quiet while it times (timedQuietly): the quiet machine alone, then the card's turn and the
-// test turn, which every lane's step takes, so no commit, workload or lane runs beside it and no wait is timed; one that
-// records nothing runs in its runner's turns as any test does. Each section draws a picture.
+// through internal/workflowclock (moss-workflow-time, moss-workflow-clock, media-common/clock).
 func TestTheUltraWorkflowIsTimedInItsOrder(t *testing.T) {
 	cudatest.Require(t)
-	path, repository := os.Getenv(workflowRecordVariable), testutil.RepoRoot(t)
-	var source workflowSource
-	if path != "" {
-		source = testcheck.Must(readWorkflowSource(repository, path))(t)
-	}
+	path, repository := os.Getenv(workflowclock.RecordEnv), testutil.RepoRoot(t)
 	ctx := t.Context()
 	root := ultraModelRoot(t)
 	ultraDepth(t, root)
@@ -121,88 +91,63 @@ func TestTheUltraWorkflowIsTimedInItsOrder(t *testing.T) {
 			closeReporting(t, context.WithoutCancel(ctx), generator)
 		}
 	}()
-	var timing workflowTiming
-	runs := func() error {
-		timing.At = time.Now().UTC().Format(time.RFC3339)
-		for run, recorded := range []string{"pass-1", "pass-2"} {
-			times := workflowRunTime{Recorded: recorded}
-			var overgo, comfy time.Duration
-			for _, section := range sections {
-				recording := readComfySection(t, recorded, section.slug)
-				request := section.request(t, recording)
-				if section.slug == "depth-control" && (request.Control == nil || request.Control.Picture == "" || request.Control.Map != "") {
-					t.Fatal("depth control is asked with a map made before it; want it from its picture, as ComfyUI's run asked it")
-				}
-				// A section is read on one ledger (served-parts, SQA-471): its parts, the load or reset, the prompt's
-				// preparation, the sampling and the decode, and the parts its code names inside them, each with its own
-				// wall, processor time and bytes read, all on one clock. The decode's own parts had been read on the
-				// ledger beside the others' by time.Now, so they summed past it.
-				staged, stages := processmeasure.WithStages(ctx)
-				clock, use := processmeasure.NewStopwatch(), sectionUse(t)
-				loading := processmeasure.Stage(staged, "load")
-				if generator == nil || generator.Reset(staged, request) != nil {
-					if generator != nil {
-						closeReporting(t, context.WithoutCancel(ctx), generator)
-					}
-					generator = testcheck.Must(LoadGenerator(staged, root, profile, request))(t)
-				}
-				loading()
-				preparing := processmeasure.Stage(staged, "prepare")
-				session := testcheck.Must(generator.prepare(staged, request))(t)
-				preparing()
-				before := testcheck.Must(generator.rotary.runtime.Stats(ctx))(t).Execution.HostToDeviceBytes
-				sampling, sampleClock := processmeasure.Stage(staged, "sampling"), processmeasure.NewStopwatch()
-				testcheck.Must(generator.integrate(staged, session))(t)
-				sampled := time.Duration(testcheck.Must(sampleClock.Elapsed())(t))
-				sampling()
-				copied := testcheck.Must(generator.rotary.runtime.Stats(ctx))(t).Execution.HostToDeviceBytes - before
-				decoding := processmeasure.Stage(staged, "decode")
-				picture := testcheck.Must(generator.decode(staged, session))(t)
-				decoding()
-				wall, spent := time.Duration(testcheck.Must(clock.Elapsed())(t)), sectionUse(t)
-				var parts []workflowPart
-				for _, part := range testcheck.Must(stages.Parts())(t) {
-					if part.Use == nil {
-						t.Fatalf("the part %s read no processor time or bytes; want them measured", part.Name)
-					}
-					parts = append(parts, workflowPart{Part: part.Name, Milliseconds: part.Wall.Milliseconds(), CPUMs: part.Use.CPU.Milliseconds(), ReadBytes: part.Use.ReadBytes})
-				}
-				if len(picture.Data) == 0 {
-					t.Fatalf("run %d: %s drew no picture", run+1, section.slug)
-				}
-				passes := generator.request.Steps
-				if generator.rotary.guidance != 1 {
-					passes *= 2
-				}
-				recordedWall := time.Duration(recording.Milliseconds) * time.Millisecond
-				overgo, comfy = overgo+wall, comfy+recordedWall
-				times.Sections = append(times.Sections, workflowSectionTime{Section: section.slug, Milliseconds: wall.Milliseconds(),
-					SamplingMs: sampled.Milliseconds(), Passes: passes, PlacedBytes: copied, ComfyMs: recordedWall.Milliseconds(),
-					CPUMs: (spent.CPU - use.CPU).Milliseconds(), ReadBytes: spent.ReadBytes - use.ReadBytes, Parts: parts})
-				t.Logf("run %d, %s: %v from request to picture (sampling %v with %.2f GiB placed on the card, %d passes at %v a pass), ComfyUI's %s %v",
-					run+1, section.slug, wall.Round(time.Millisecond), sampled.Round(time.Millisecond), float64(copied)/(1<<30), passes,
-					(sampled / time.Duration(max(passes, 1))).Round(time.Millisecond), recorded, recordedWall)
-				for _, each := range parts {
-					t.Logf("run %d, %s, %s: %v, %v of processor time, %.2f GiB read", run+1, section.slug, each.Part,
-						time.Duration(each.Milliseconds)*time.Millisecond, time.Duration(each.CPUMs)*time.Millisecond, float64(each.ReadBytes)/(1<<30))
-				}
+	const purpose = "the workflow's timing (moss-workflow-clock)"
+	turns := func(work func() error) error {
+		return landing.HoldTestTurnEach(purpose, func(inner func() error) error { return landing.HoldLaneTurn(purpose, inner) }, []func() error{work})
+	}
+	timing, waited, err := workflowclock.MeasureAndAppend(ctx, repository, path, quietmachine.Name, os.Stderr, turns, []string{"pass-1", "pass-2"}, func(recorded string) ([]workflowclock.SectionSpec, error) {
+		specs := make([]workflowclock.SectionSpec, 0, len(sections))
+		for _, section := range sections {
+			recording := readComfySection(t, recorded, section.slug)
+			request := section.request(t, recording)
+			if section.slug == "depth-control" && (request.Control == nil || request.Control.Picture == "" || request.Control.Map != "") {
+				t.Fatal("depth control is asked with a map made before it; want it from its picture, as ComfyUI's run asked it")
 			}
-			times.Milliseconds, times.ComfyMs = overgo.Milliseconds(), comfy.Milliseconds()
-			timing.Runs = append(timing.Runs, times)
-			t.Logf("run %d: the workflow's six sections took %v on overgo, ComfyUI's %s %v", run+1, overgo.Round(time.Millisecond), recorded, comfy)
+			recordedWall := time.Duration(recording.Milliseconds) * time.Millisecond
+			specs = append(specs, workflowclock.SectionSpec{
+				Name: section.slug,
+				Run: func(staged context.Context) (workflowclock.SectionResult, error) {
+					loading := processmeasure.Stage(staged, "load")
+					if generator == nil || generator.Reset(staged, request) != nil {
+						if generator != nil {
+							closeReporting(t, context.WithoutCancel(ctx), generator)
+						}
+						generator = testcheck.Must(LoadGenerator(staged, root, profile, request))(t)
+					}
+					loading()
+					preparing := processmeasure.Stage(staged, "prepare")
+					session := testcheck.Must(generator.prepare(staged, request))(t)
+					preparing()
+					before := testcheck.Must(generator.rotary.runtime.Stats(ctx))(t).Execution.HostToDeviceBytes
+					sampling, sampleClock := processmeasure.Stage(staged, "sampling"), processmeasure.NewStopwatch()
+					testcheck.Must(generator.integrate(staged, session))(t)
+					sampled := time.Duration(testcheck.Must(sampleClock.Elapsed())(t))
+					sampling()
+					copied := testcheck.Must(generator.rotary.runtime.Stats(ctx))(t).Execution.HostToDeviceBytes - before
+					decoding := processmeasure.Stage(staged, "decode")
+					picture := testcheck.Must(generator.decode(staged, session))(t)
+					decoding()
+					if len(picture.Data) == 0 {
+						t.Fatalf("%s (%s) drew no picture", section.slug, recorded)
+					}
+					passes := generator.request.Steps
+					if generator.rotary.guidance != 1 {
+						passes *= 2
+					}
+					return workflowclock.SectionResult{Sampling: sampled, Passes: passes, PlacedBytes: copied, ComfyWall: recordedWall}, nil
+				},
+			})
 		}
-		return nil
+		return specs, nil
+	})
+	testcheck.NoError(t, err)
+	for run, times := range timing.Runs {
+		for _, sec := range times.Sections {
+			t.Logf("run %d, %s: %dms (sampling %dms, %d passes), ComfyUI's %s %dms", run+1, sec.Section, sec.Milliseconds, sec.SamplingMs, sec.Passes, times.Recorded, sec.ComfyMs)
+		}
+		t.Logf("run %d: the workflow's six sections took %dms on overgo, ComfyUI's %s %dms", run+1, times.Milliseconds, times.Recorded, times.ComfyMs)
 	}
 	if path != "" {
-		const purpose = "the workflow's timing (moss-workflow-clock)"
-		turns := func(work func() error) error {
-			return landing.HoldTestTurnEach(purpose, func(inner func() error) error { return landing.HoldLaneTurn(purpose, inner) }, []func() error{work})
-		}
-		waited := testcheck.Must(timedQuietly(ctx, quietmachine.Name, os.Stderr, turns, runs))(t)
-		t.Logf("the timing waited %v for the quiet machine, which it then held alone with the card's turn and the test turn", waited.Round(time.Millisecond))
-		testcheck.NoError(t, appendWorkflowTiming(repository, path, source, timing))
-		t.Logf("appended the timing of %s to %s", source.commit, path)
-	} else {
-		testcheck.NoError(t, runs())
+		t.Logf("the timing waited %v and appended %s to %s", waited.Round(time.Millisecond), timing.Commit, path)
 	}
 }

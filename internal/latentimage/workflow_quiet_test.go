@@ -3,10 +3,8 @@
 package latentimage
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strings"
@@ -17,30 +15,8 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
+	"overgo/internal/workflowclock"
 )
-
-// timedQuietly runs timing as a timing of the workflow runs (moss-first-run/quiet): on the quiet machine named alone,
-// waiting for its shared holders (a commit's checks, overgo's workloads) to end and saying on output that it waits, and
-// inside hold, the turns the timing takes after the machine (the card's, then the test turn every lane's step and a
-// commit's tests take), so no wait of its own is timed and nothing of overgo's runs beside it on the host or the card.
-// The machine comes first, as a landing and a workload take it before the card's turn, so no holder of a turn waits
-// for the timing while the timing waits for that holder. A timing its holder started (quietmachine.HeldEnvironment)
-// takes neither the machine nor the turns, which its holder holds for it: a process riding its holder's test turn that
-// gave it up (landing.HoldTestTurnEach) would wait for the turn's waiters, a commit among them that waits for its
-// holder. It returns how long it waited for the machine.
-func timedQuietly(ctx context.Context, machine string, output io.Writer, hold func(work func() error) error, timing func() error) (waited time.Duration, err error) {
-	if os.Getenv(quietmachine.HeldEnvironment) != "" {
-		return 0, timing()
-	}
-	release, waited, err := quietmachine.Await(ctx, machine, true, func() {
-		fmt.Fprintln(output, "the workflow's timing waits for the commit or the workload running on this machine to finish")
-	})
-	if err != nil {
-		return 0, fmt.Errorf("the quiet machine: %w", err)
-	}
-	defer func() { err = errors.Join(err, release()) }()
-	return waited, hold(timing)
-}
 
 // spoken is an output that says when it is first written to: first closes then.
 type spoken struct {
@@ -99,7 +75,7 @@ func TestAWorkflowTimingHoldsTheMachineQuietAlone(t *testing.T) {
 	var waited time.Duration
 	go func() {
 		var err error
-		waited, err = timedQuietly(ctx, machine, output, turns, timing)
+		waited, err = workflowclock.TimedQuietly(ctx, machine, output, turns, timing)
 		done <- err
 	}()
 	select {
@@ -125,7 +101,7 @@ func TestAWorkflowTimingHoldsTheMachineQuietAlone(t *testing.T) {
 	t.Setenv(quietmachine.HeldEnvironment, "1")
 	taken = nil
 	ridden := &strings.Builder{}
-	if _, err := timedQuietly(ctx, machine, ridden, turns, func() error {
+	if _, err := workflowclock.TimedQuietly(ctx, machine, ridden, turns, func() error {
 		taken = append(taken, "timing")
 		return nil
 	}); err != nil || ridden.Len() != 0 || !slices.Equal(taken, []string{"timing"}) {

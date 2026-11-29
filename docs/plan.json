@@ -56,22 +56,6 @@
       "title": "The pieces MOSS's campaign built for itself are common components a video workflow uses as they are: the workflow clock and the floors a recording is held by",
       "steps": [
         {
-          "id": "clock",
-          "title": "One workflow clock times a picture workflow or a clip workflow against its recording and appends one form of record",
-          "verify": "go test ./internal/workflowclock ./internal/latentimage -count=1 -run '^(TestAWorkflowTimingRefusesASourceThatMovedWhileItRan|TestTheWorkflowClockRefusesARecordItCannotWrite|TestAWorkflowTimingSaysWhetherItRanItsCommitsCode|TestAWorkflowTimingHoldsTheMachineQuietAlone|TestTheWorkflowClockTimesAnyWorkflowsSections)$'",
-          "files": [
-            "internal/workflowclock",
-            "internal/latentimage",
-            "internal/processmeasure"
-          ],
-          "rationale": "Read at 7e417691c. The clock that found MOSS's time lives in three test files of internal/latentimage: workflow_source_test.go (workflowTiming :59, readWorkflowSource :86, appendWorkflowTiming :118), workflow_quiet_windows_test.go (the quiet machine) and workflow_time_windows_model_test.go (TestTheUltraWorkflowIsTimedInItsOrder :106: the first and warm runs, each section's parts beside ComfyUI's). The MOSS campaign finished it: it refuses a record path outside the repository before it draws and reads a recorded step over its step numbers (reference-tools/clock, 284509ade), and it reads each section's parts from the one ledger every served request writes, seconds with processor time and bytes read (served-parts/do, a30831fd6; internal/processmeasure Stages, Part, Use), which the video requests already write (internal/latentvideo production.go, runtime.go, wan_form.go). A video workflow would otherwise copy the clock. Common component: internal/workflowclock, a package holding the source check, the record-path refusal, the quiet-machine hold, the run and part forms and the append, used by MOSS's clock test and by the Wan clocks; a part is read from the ledger, as now. The change: the clock's code moves out of the test files into the package, MOSS's tests call it, and docs/verification/moss-workflow-time.jsonl keeps its form (commit, changed, committed, at, and each run's seconds beside ComfyUI's with its sections). Check: MOSS's four clock tests pass on the package, and a stand-in workflow of two sections is timed and appended by it.",
-          "depends_on": [
-            "linux-host-controls/quiet-and-card",
-            "linux-host-controls/process-metrics",
-            "linux-host-controls/media-tests"
-          ]
-        },
-        {
           "id": "floors",
           "title": "One comparison holds a drawn latent, picture or clip frame to its recording's floor, the floor set from the recording's own spread",
           "verify": "go test ./internal/testutil ./internal/latentimage -count=1 -run '^(TestAFloorIsSetFromItsRecordingsOwnSpread|TestAFrameIsHeldToItsFloorAsAPictureIs|TestAReferenceOfNoSignalIsRefused)$'",

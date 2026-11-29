@@ -862,6 +862,10 @@ func (l *landing) fix(ctx context.Context) error {
 				return err
 			}
 		}
+		// The test files the change wrote say what two rules would refuse (rewriteTests), as go fix is applied.
+		if err := l.recordWrites(directories, l.rewriteTests); err != nil {
+			return err
+		}
 		// A renamed test's citations follow it (followRenames), as go fix is applied.
 		if err := l.followRenames(ctx); err != nil {
 			return err

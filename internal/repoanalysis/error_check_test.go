@@ -19,52 +19,9 @@ import (
 // device lane in full, and those whose init spans lines or assigns an err declared before it.
 const threeLineCheckCeiling = 1907
 
-// threeLineChecks counts the checks of a test file that say in three lines what testcheck.NoError says in one: an if
-// whose condition is err != nil, with no else and no else-if before it, and whose body is t.Fatal(err), tb's or b's,
-// bare or after an init that assigns err from one call.
-func threeLineChecks(file *ast.File) int {
-	elseIf := map[*ast.IfStmt]bool{}
-	count := 0
-	ast.Inspect(file, func(node ast.Node) bool {
-		statement, isIf := node.(*ast.IfStmt)
-		if !isIf {
-			return true
-		}
-		if nested, isNested := statement.Else.(*ast.IfStmt); isNested {
-			elseIf[nested] = true
-		}
-		if elseIf[statement] || statement.Else != nil || len(statement.Body.List) != 1 {
-			return true
-		}
-		condition, isBinary := statement.Cond.(*ast.BinaryExpr)
-		if !isBinary || condition.Op != token.NEQ || !isNamed(condition.X, "err") || !isNamed(condition.Y, "nil") {
-			return true
-		}
-		if statement.Init != nil {
-			assign, isAssign := statement.Init.(*ast.AssignStmt)
-			if !isAssign || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 || !isNamed(assign.Lhs[0], "err") {
-				return true
-			}
-			if _, isCall := assign.Rhs[0].(*ast.CallExpr); !isCall {
-				return true
-			}
-		}
-		expression, isExpression := statement.Body.List[0].(*ast.ExprStmt)
-		if !isExpression {
-			return true
-		}
-		call, isCall := expression.X.(*ast.CallExpr)
-		if !isCall || len(call.Args) != 1 || !isNamed(call.Args[0], "err") {
-			return true
-		}
-		selector, isSelector := call.Fun.(*ast.SelectorExpr)
-		if isSelector && selector.Sel.Name == "Fatal" && (isNamed(selector.X, "t") || isNamed(selector.X, "tb") || isNamed(selector.X, "b")) {
-			count++
-		}
-		return true
-	})
-	return count
-}
+// threeLineChecks counts the checks of a test file that say in three lines what testcheck.NoError says in one
+// (ThreeLineChecks).
+func threeLineChecks(file *ast.File) int { return len(ThreeLineChecks(file)) }
 
 // testFileCount is what count reads in the module's test files outside testdata, each parsed from its syntax alone.
 func testFileCount(t *testing.T, count func(*ast.File) int) int {
@@ -88,11 +45,6 @@ func testFileCount(t *testing.T, count func(*ast.File) int) int {
 		}))
 	}
 	return total
-}
-
-func isNamed(expression ast.Expr, name string) bool {
-	ident, isIdent := expression.(*ast.Ident)
-	return isIdent && ident.Name == name
 }
 
 // TestATestChecksAnErrorInOneCall holds the module's tests to threeLineCheckCeiling three-line error checks, so a test

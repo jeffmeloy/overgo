@@ -185,3 +185,22 @@ func TestAnExportedCommentMayEndWithItsExample(t *testing.T) {
 		t.Error("a comment that does not begin with its name was taken")
 	}
 }
+
+// TestABlocksCommentThatNamesEachConstantDescribesIt holds the exported-comment rule to its purpose over a block of
+// declarations (comment-rule/do): a name with no comment of its own is described where a sentence of the block's
+// comment opens with it, and is a finding where none does. On 2026-11-28 two constants under one comment that said
+// what each is were refused, for the second had no comment that opens with its own name. A declaration that stands
+// alone is held to a comment that opens with its name, as before.
+func TestABlocksCommentThatNamesEachConstantDescribesIt(t *testing.T) {
+	t.Parallel()
+	prior := testcheck.Must((gosyntax.Snapshot{}).Overlay(map[string][]byte{"p/a.go": []byte("// Package p is a fixture.\npackage p\n")}))(t)
+	current := testcheck.Must((gosyntax.Snapshot{}).Overlay(map[string][]byte{"p/a.go": []byte(
+		"// Package p is a fixture.\npackage p\n\n// First is the lesser. Second is the greater,\n// twice the first.\nconst (\n\tFirst  = 1\n\tSecond = 2\n\tThird  = 3\n)\n\n// It is alone. Alone is not what opens it.\nconst Alone = 4\n")}))(t)
+	err := ValidateGoStyleDelta(current, prior)
+	if err == nil || !strings.Contains(err.Error(), "export-doc:Third ") || !strings.Contains(err.Error(), "export-doc:Alone ") {
+		t.Fatalf("the findings %v do not name the constant its block's comment leaves out, and the one that stands alone under a comment that opens with another word", err)
+	}
+	if strings.Contains(err.Error(), "export-doc:First") || strings.Contains(err.Error(), "export-doc:Second") {
+		t.Fatalf("a constant its block's comment describes was a finding: %v", err)
+	}
+}

@@ -3,23 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "fix-rewrites",
-      "title": "The commit tool writes what two of its rules refuse",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The fix stage rewrites a three-line error check as one call and gives a server test its parallel line, so neither refuses a change",
-          "verify": "go test ./internal/landing -count=1 -run '^TestTheFixStageWritesWhatARuleRefused$'",
-          "files": [
-            "internal/landing",
-            "internal/repoanalysis",
-            "internal/testutil"
-          ],
-          "rationale": "Two of the five repo rules a change tripped on 2026-11-28 have one right answer a program can write: an error check of three lines that testcheck.NoError says in one (internal/repoanalysis TestATestChecksAnErrorInOneCall, a ceiling of 1907), and a test of a listed suite that does not begin with t.Parallel() or the serial mark (internal/testutil TestSuitesRunInParallel). The fix stage already rewrites what go fix can and regenerates derived files (internal/landing/landing.go, fix). The work: the stage rewrites the first form in the changed test files and inserts the parallel line where the body changes no process-wide state and has no serial mark, as the rule's own reader decides; each rule stays as the count of what is left."
-        }
-      ]
-    },
-    {
       "id": "comment-rule",
       "title": "A comment over a block of constants that names each one describes it",
       "steps": [

@@ -271,11 +271,14 @@ func inspectStyleDeclaration(report *goStyleReport, source gosyntax.File, declar
 		case *ast.ValueSpec:
 			names, doc = value.Names, value.Doc
 		}
+		// A name with no comment of its own is described by its block's, where one of that comment's sentences opens
+		// with the name.
+		block := doc == nil && declaration.Lparen.IsValid()
 		if doc == nil {
 			doc = declaration.Doc
 		}
 		for _, name := range names {
-			if ast.IsExported(name.Name) && !validDoc(doc, name.Name) {
+			if ast.IsExported(name.Name) && !validDoc(doc, name.Name) && !(block && sentenceOpens(doc, name.Name)) {
 				report.add(source, goStyleExportDoc, name.Pos(), name.Name, "exported declaration needs a name-led sentence")
 			}
 			if bad := nonCanonicalInitialism(name.Name); bad != "" {
@@ -384,6 +387,13 @@ func receiverTypeName(expression ast.Expr) string {
 // validDoc says an exported name's comment begins with the name, as go doc reads it. Its last character is not judged
 // (style-vetoes/doc-period, SQA-499): the whole comment had been held to end with a period, where skill.md describes
 // its first line, so a comment that closed with an indented example was refused while its first sentence alone passed.
+// sentenceOpens says a sentence of the comment after its first opens with name: a comment over a block of
+// declarations describes each one it names so (comment-rule/do). Two constants under one comment that said what each
+// is were refused for the second's want of a comment of its own, which would have said the same again.
+func sentenceOpens(group *ast.CommentGroup, name string) bool {
+	return group != nil && strings.Contains(strings.Join(strings.Fields(group.Text()), " "), ". "+name+" ")
+}
+
 func validDoc(group *ast.CommentGroup, name string) bool {
 	if group == nil {
 		return false

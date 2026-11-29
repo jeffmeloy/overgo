@@ -7,19 +7,6 @@
       "title": "The session guard and the loop's hooks run on Linux and for a session under any agent harness, and what they tell a session is also printed by the commands it runs",
       "steps": [
         {
-          "id": "hook-binaries",
-          "title": "The hook scripts find or build guard and loophook under one name on every system, and a hook that cannot run says so instead of admitting everything",
-          "verify": "go test ./cmd/loophook ./cmd/guard -count=1 -run '^(TestTheHooksFindOrBuildTheirBinariesOnEverySystem|TestAHookWithoutItsBinarySaysSo)$'",
-          "files": [
-            "scripts",
-            "cmd/loophook",
-            "cmd/guard",
-            "overgo_gui.sh",
-            "overgo_gui.bat"
-          ],
-          "rationale": ".claude/settings.json wires the session's hooks: UserPromptSubmit (scripts/overgo_next_task.sh), PreToolUse (scripts/guard.sh), PostToolUse (scripts/overgo_post_commit_dispatch.sh) and Stop (scripts/overgo_stop_gate.sh). The scripts call bin/guard.exe (5 places) and bin/loophook.exe (13 places); on this Linux checkout bin/ holds overgo-server, overgo-swap and overgo-train, and guard.sh exits 0 when its binary is missing, so on Linux the guard admits every command and the loop's hooks print nothing, even for a harness that reads the settings. The hook builds its binary when it is missing (go build, seconds) and, when it cannot, prints one line saying the guard is off, so fail-open stays (a build gap never bricks a session) but is never silent. First because it turns back on deterministic code that already exists."
-        },
-        {
           "id": "next-says-it",
           "title": "go run ./cmd/plan -next prints what the hooks tell a session: the step with its preflight and land commands, a measurement run in progress, the holders of the card and the quiet machine, and the open decisions",
           "verify": "go test ./cmd/plan -count=1 -run '^TestNextSaysWhatTheHooksSay$'",

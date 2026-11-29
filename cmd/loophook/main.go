@@ -32,6 +32,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -792,6 +793,19 @@ func buildRevision() (string, bool) {
 	return "", false
 }
 
+// hookBinaryName returns the platform executable name for a hook binary under bin/.
+func hookBinaryName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
+}
+
+// hookBinaryPath returns the relative path to a hook binary under bin/.
+func hookBinaryPath(name string) string {
+	return "bin/" + hookBinaryName(name)
+}
+
 // staleBuildNotice names the rebuild when the plan could not be read by a
 // hook built before the tree's sources changed: a stale hook mis-reads newer
 // plan records, so its failure is its own, not the plan's.
@@ -799,5 +813,5 @@ func staleBuildNotice(revision string, sourcesChanged bool, err error) string {
 	if revision == "" || !sourcesChanged {
 		return ""
 	}
-	return fmt.Sprintf("loophook: this build (%.12s) predates the tree's sources and cannot read the current plan (%v); rebuild it: go build -o bin/loophook.exe ./cmd/loophook", revision, err)
+	return fmt.Sprintf("loophook: this build (%.12s) predates the tree's sources and cannot read the current plan (%v); rebuild it: go build -o %s ./cmd/loophook", revision, err, hookBinaryPath("loophook"))
 }

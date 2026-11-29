@@ -9,9 +9,6 @@ if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
   project="$(cd "$CLAUDE_PROJECT_DIR" 2>/dev/null && pwd || echo)"
   [ "$project" = "$here" ] || exit 0
 fi
-cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 0
-# Rebuild first (see overgo_stop_gate.sh); a tree that does not compile
-# keeps the last good binary.
-go build -o bin/loophook.exe ./cmd/loophook 2>/dev/null
-[ -x bin/loophook.exe ] && exec bin/loophook.exe post-commit
-exec go run ./cmd/loophook post-commit
+cd "$here" || exit 0
+. "$here/scripts/hook_binary.sh"
+overgo_hook_exec "$here" loophook ./cmd/loophook post-commit 1

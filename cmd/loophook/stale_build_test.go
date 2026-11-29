@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,11 @@ func TestHookRefusesStaleBuild(t *testing.T) {
 	t.Parallel()
 	decode := errors.New(`strict decode: unknown field "class"`)
 	notice := staleBuildNotice("0123456789abcdef", true, decode)
-	for _, part := range []string{"go build -o bin/loophook.exe ./cmd/loophook", "0123456789ab", `unknown field "class"`} {
+	wantBin := "bin/loophook"
+	if runtime.GOOS == "windows" {
+		wantBin += ".exe"
+	}
+	for _, part := range []string{"go build -o " + wantBin + " ./cmd/loophook", "0123456789ab", `unknown field "class"`} {
 		if !strings.Contains(notice, part) {
 			t.Errorf("stale-build notice lacks %q: %s", part, notice)
 		}

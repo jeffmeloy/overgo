@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -17,7 +18,11 @@ import (
 // the test of this name in cmd/loop.
 func TestAnEndedSessionsScratchIsFinished(t *testing.T) {
 	t.Parallel()
-	built := filepath.Join(t.TempDir(), "loophook.exe")
+	name := "loophook"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	built := filepath.Join(t.TempDir(), name)
 	if output, err := exec.Command("go", "build", "-o", built, ".").CombinedOutput(); err != nil {
 		t.Fatalf("building the hook: %v: %s", err, output)
 	}

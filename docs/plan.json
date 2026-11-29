@@ -1,7 +1,262 @@
 {
-  "campaign": "Wan 2.1 1.3B video in overgo does what ComfyUI's four official 1.3B workflows do, a clip from text, a clip from a start and an end picture, a clip that follows a control clip, and a clip with a camera move, each held to ComfyUI's recording, and one page makes, compares and edits the clips it holds",
+  "campaign": "Wan 2.1 1.3B video in overgo does what ComfyUI's four official 1.3B workflows do, a clip from text, a clip from a start and an end picture, a clip that follows a control clip, and a clip with a camera move, each held to ComfyUI's recording, and one page makes, compares and edits the clips it holds; and overgo's guardrails live in deterministic code on Linux, Windows and Colab with fast cross-OS preflight before every landing",
   "lane": "master-lead",
   "items": [
+    {
+      "id": "harness-neutral",
+      "title": "The session guard and the loop's hooks run on Linux and for a session under any agent harness, and what they tell a session is also printed by the commands it runs",
+      "steps": [
+        {
+          "id": "hook-binaries",
+          "title": "The hook scripts find or build guard and loophook under one name on every system, and a hook that cannot run says so instead of admitting everything",
+          "verify": "go test ./cmd/loophook ./cmd/guard -count=1 -run '^(TestTheHooksFindOrBuildTheirBinariesOnEverySystem|TestAHookWithoutItsBinarySaysSo)$'",
+          "files": [
+            "scripts",
+            "cmd/loophook",
+            "cmd/guard",
+            "overgo_gui.sh",
+            "overgo_gui.bat"
+          ],
+          "rationale": ".claude/settings.json wires the session's hooks: UserPromptSubmit (scripts/overgo_next_task.sh), PreToolUse (scripts/guard.sh), PostToolUse (scripts/overgo_post_commit_dispatch.sh) and Stop (scripts/overgo_stop_gate.sh). The scripts call bin/guard.exe (5 places) and bin/loophook.exe (13 places); on this Linux checkout bin/ holds overgo-server, overgo-swap and overgo-train, and guard.sh exits 0 when its binary is missing, so on Linux the guard admits every command and the loop's hooks print nothing, even for a harness that reads the settings. The hook builds its binary when it is missing (go build, seconds) and, when it cannot, prints one line saying the guard is off, so fail-open stays (a build gap never bricks a session) but is never silent. First because it turns back on deterministic code that already exists."
+        },
+        {
+          "id": "next-says-it",
+          "title": "go run ./cmd/plan -next prints what the hooks tell a session: the step with its preflight and land commands, a measurement run in progress, the holders of the card and the quiet machine, and the open decisions",
+          "verify": "go test ./cmd/plan -count=1 -run '^TestNextSaysWhatTheHooksSay$'",
+          "files": [
+            "cmd/plan",
+            "internal/plan",
+            "cmd/loophook"
+          ],
+          "rationale": "On 2026-11-29 the lead session ran under a harness that reads no .claude/settings.json, so it never received the next-task prompt, the measurement-run notice cmd/loophook prints from .overgo-runtime/measurement_run.json (plan.ReadMeasurementRun), or the stop gate's continuation. Its own review says it checked ps by hand for a background validate -run -lanes -reached holding the quiet machine, did not know cmd/gate -plan \u003citem\u003e/\u003cstep\u003e -preflight already runs the cheap stages, and learned several rules by tripping on them. Three commits on linux-colab that day carry no Landed-Row trailer (8d4882953, b6b9a7ba9, 895c2f073), against never a raw commit, with the PreToolUse guard absent. plan -next is the command every session already runs (AGENTS.md), so printing there what a hook would say reaches a session under any harness; the hooks call the same code."
+        }
+      ]
+    },
+    {
+      "id": "landing-records",
+      "title": "Every landing that does not land leaves its stage, its cause and the paths it left out where the loop reads them, and leaves the checkout as it found it",
+      "steps": [
+        {
+          "id": "every-refusal",
+          "title": "A landing refused, interrupted or killed at any stage appends its stage and cause to the refusal record",
+          "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^(TestAKilledLandingIsRecordedWithItsStage|TestEveryStageRefusalIsRecorded)$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop"
+          ],
+          "rationale": "On 2026-11-29 about eight landing attempts of linux-host-controls/quiet-and-card, linux-host-controls/media-tests and linux-comfyui-wire/paths failed in the test and lanes stages or were stopped and run again, and .overgo-runtime/landing_refusals.json holds none of them: its 12 rows are all older. skill.md says a refused landing is a failure carrying its cause, classified, its recurrence counted and the day's report saying the attempt failed; Worklist (internal/landing/refusal.go) and the day's Delivery (refused_by_stage) read this record, so the failures the loop learns from, and the gate times fast-feedback/stage-walls reads, are missing. First reproduce on Linux which ending of an attempt (a stage's failure, an interrupt, a killed process, a re-launch over a running one) passes RecordRefusal by, then record each."
+        },
+        {
+          "id": "aborted-restores",
+          "title": "A landing that ends before its commit leaves every file it wrote into the checkout as the checkout held it",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAnAbortedLandingLeavesTheCheckoutAsItFoundIt$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "On 2026-11-29 an aborted quiet-and-card landing left internal/repoanalysis/error_check_test.go with threeLineCheckCeiling lowered from 1906 to 1905 by lowerCeilings (internal/landing/ceilings.go), and the lead restored it by hand before the gate could run again; its review names this as friction. ceilings.go keeps the checkout whole on a refusal and not on an interrupt. gate-shape-counts removes lowerCeilings under its recommended answer; this step holds whatever else a landing writes into the checkout (regenerated claims, manifests, the plan) under any answer."
+        },
+        {
+          "id": "left-out-filed",
+          "title": "A change a landing leaves out of its step's files is filed as a finding naming its paths, never dropped",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAPathLeftOutOfAStepIsFiledAsAFinding$'",
+          "files": [
+            "internal/landing",
+            "internal/finding",
+            "cmd/loop"
+          ],
+          "rationale": "linux-host-controls/media-tests said the tabular and series training routes stop treating Linux as host-only. On 2026-11-29 the lead wrote that change in cmd/train, reverted it so the undo check stayed inside the step's verify, and the step landed and left the plan with cmd/train/route_tabular.go:128 and cmd/train/route_seriesforecast_objective.go:73 unchanged. The undo check was right to refuse an unexercised edit; what is missing is the edit's afterlife. The landing already names each changed path it leaves out; filing those paths through cmd/finding with the step that left them makes them work the loop reads, so a promised fix is either landed or open."
+        }
+      ]
+    },
+    {
+      "id": "fast-feedback",
+      "title": "A session learns in seconds what the gate would refuse in minutes: one preflight runs every cheap check for both systems and names who holds the card, any step's check runs by name, and the gate's minutes are measured by stage",
+      "steps": [
+        {
+          "id": "both-systems",
+          "title": "The gate's cheap stages, and so its preflight, vet the tree for the other system as well as this one",
+          "verify": "go test ./internal/landing -count=1 -run '^TestTheGateVetsTheOtherSystem$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "On 2026-11-29 the lead ran GOOS=windows CGO_ENABLED=0 go build ./... by hand after each Linux change, and its review names a Windows compile error found only when someone builds on Windows as the worse case. A cheap stage after vet runs go vet with GOOS set to the other of windows and linux and the gate's checked tags, so cmd/gate -preflight and every landing refuse it in seconds. skill.md's judgement: a hand step is a system defect."
+        },
+        {
+          "id": "preflight-holders",
+          "title": "cmd/gate -plan \u003citem\u003e/\u003cstep\u003e -preflight names any measurement run, card turn or quiet-machine hold in progress and what the landing's lanes will wait on",
+          "verify": "go test ./internal/landing ./cmd/gate -count=1 -run '^TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine$'",
+          "files": [
+            "internal/landing",
+            "cmd/gate",
+            "internal/plan"
+          ],
+          "rationale": "The preflight already runs space, format, fix, vet, rules, form, the step's verify with its undo evidence, the invariant tests and the touched packages' suites (internal/landing/landing.go checks), which is the 5-second check the lead's review asks for, and which it did not know of. What the review adds is the holders: when an item closes, cmd/loop starts validate -run -lanes -reached in the background, and the lead checked ps by hand before landings and ComfyUI recordings. The preflight reads the same records the hooks do (plan.ReadMeasurementRun, the card turn, the quiet-machine hold) and says who holds what, so contention is seen before a landing waits on it."
+        },
+        {
+          "id": "verify-any-step",
+          "title": "go run ./cmd/plan -verify \u003citem\u003e/\u003cstep\u003e runs that step's check, as the top open step's",
+          "verify": "go test ./cmd/plan -count=1 -run '^TestVerifyRunsANamedStepsCheck$'",
+          "files": [
+            "cmd/plan"
+          ],
+          "rationale": "plan -verify refuses an explicit step (cmd/plan/dispatch.go: only -prompt accepts one explicit item/step), while cmd/loop -land and cmd/gate -plan take one, so a session checking the step it is about to land, or a later one it prepared, cannot name it. Running a check is read-only and changes no dispatch: a worker still lands only its dispatched step."
+        },
+        {
+          "id": "stage-walls",
+          "title": "go run ./cmd/loop -status prints each gate stage's wall over the day's landings, the changes that reach no card or browser package apart, so the stage to cut is read from the record",
+          "verify": "go test ./cmd/loop ./internal/landing -count=1 -run '^TestStatusPrintsEachStagesWall$'",
+          "files": [
+            "cmd/loop",
+            "internal/landing"
+          ],
+          "rationale": "The lead's review puts a landing at 3 to 7 minutes for a small step and names the incentive it makes to bundle work into larger steps to amortize the gate. Its own reports show stages 1 to 7 passing in 3 to 6 seconds and a landing that reached no lane skipping them in 312 ms, so the minutes are the candidate, the whole-tree test, the lanes and the scorecard slice, in shares no record states. Delivery (internal/landing/delivery.go) already sums the gate's hours and waits; this splits them by stage and by reach so the cut is a measured row, as skill.md asks (measure whole attempts), not a guess. skill.md already lets measured gains of one row land as one landing.",
+          "depends_on": [
+            "landing-records/every-refusal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "os-homes",
+      "title": "Code that differs by operating system stands in a few named homes, and a device test or device path asks for the card and not the system",
+      "steps": [
+        {
+          "id": "host-from-stepper",
+          "title": "The tabular and series training routes record where they trained from the stepper that ran, never from the operating system",
+          "verify": "go test ./cmd/train -count=1 -run '^TestTabularAndSeriesRoutesRecordTheStepperThatRan$'",
+          "files": [
+            "cmd/train"
+          ],
+          "rationale": "cmd/train/route_tabular.go:128 and cmd/train/route_seriesforecast_objective.go:73 set Host: runtime.GOOS != \"windows\", and their comment names stepper_windows.go, which is now internal/optimizer/stepper_gpu.go built for windows || linux. On Linux the routes record a card run as a host run, so their records and scorecard rows say host. This is the change linux-host-controls/media-tests promised and left out (landing-records/left-out-filed). First because it is a wrong record today and the smallest step of the row."
+        },
+        {
+          "id": "drive-paths",
+          "title": "A Windows drive path is recognized and mapped in internal/artifact alone",
+          "verify": "go test ./internal/artifact ./internal/repoanalysis -count=1 -run '^(TestADrivePathIsMappedInOnePlace|TestNoOtherPackageReadsADriveLetter)$'",
+          "files": [
+            "internal/artifact",
+            "cmd/validate",
+            "internal/guard",
+            "internal/discovery",
+            "internal/scorecard",
+            "internal/repoanalysis"
+          ],
+          "rationale": "The drive-letter test is written five times: internal/artifact/location.go:157 and :167, cmd/validate/census.go:169, internal/guard/checkout.go:94 and internal/discovery/memo_evidence.go:90. On 2026-11-29 the lead fixed drive mapping and backslashes separately in internal/artifact/location.go, cmd/validate/inventory.go and internal/scorecard/scorecard.go, the same defect in three places, and its review lists roots.StoreModels against roots.Models among the path rules learned by tripping. The store's Windows paths are external text on Linux and Colab, so they belong normalized at the boundary in one package."
+        },
+        {
+          "id": "device-tests",
+          "title": "A test file whose only reason for an operating-system build tag is the card carries none, and testutil.Require skips it where no card is admitted",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestADeviceTestNamesNoOperatingSystem$'",
+          "files": [
+            "cmd",
+            "internal"
+          ],
+          "rationale": "About 470 test files carry a windows build tag (317 windows alone, 129 windows || linux, the rest joined with modeltest, pairtest or integration), and 11 of them call a Windows API. internal/cuda/testutil.Require already skips a device test unless OVERGO_CUDA_TEST=1, and internal/cuda/dynlib loads the driver on Linux and Windows, so the tag only hides a test from a system that has a card. On 2026-11-29 the device lane found no tests to run on Linux until 10 files in internal/optimizer, internal/speechrecognition and internal/inference were retagged, and the Wan campaign adds device tests each day: landed before the campaign's device steps, every new test is written untagged. The check reads each tagged test file's syntax: a build tag naming a system with no call into syscall, golang.org/x/sys or an os-homes home refuses, naming the file. Mechanical and the largest file count of the row, so it lands as one change; under gate-shape-counts' recommended answer re-enabled tests are not charged as new lines.",
+          "depends_on": [
+            "gate-shape-counts/added-lines"
+          ]
+        },
+        {
+          "id": "device-code",
+          "title": "Production code outside the homes asks the driver or a declared capability, never runtime.GOOS or a system build tag",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestProductionAsksTheDeviceNotTheSystem$'",
+          "files": [
+            "cmd",
+            "internal"
+          ],
+          "rationale": "Outside the homes, runtime.GOOS branches stand in cmd/build-kernels, cmd/device-lane/admission.go, cmd/loop/land.go, cmd/loop/lanes_on_close.go, cmd/server/main.go, cmd/swap/main.go, cmd/validate/census.go, internal/clioptions/command.go, internal/cuda/cublas, internal/cuda/cudnn, internal/cuda/driver, internal/inferencesurface/identity.go, internal/landing/scorecard.go, internal/media/clip_runtimes.go, internal/quietmachine/quietmachine.go and internal/webuilane/browser.go, and about 100 production files are tagged windows or windows || linux while calling no system API. A branch that asks whether a card is there asks the driver; a library's file name belongs to internal/cuda/dynlib; an executable's name (.exe) to one function of a home; the recorded environment (internal/runrecord, OS and Arch) stays a fact a record holds, not a branch.",
+          "depends_on": [
+            "os-homes/device-tests"
+          ]
+        },
+        {
+          "id": "homes-held",
+          "title": "An operating-system build tag, filename suffix or runtime.GOOS stands only in the named homes",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOperatingSystemCodeLivesInItsHomes$'",
+          "files": [
+            "internal/repoanalysis",
+            "skill.md"
+          ],
+          "rationale": "The homes are existing packages, as skill.md asks (existing homes only): internal/cuda/dynlib (libraries), internal/processlock and internal/processcontrol (locks, turns, supervision, file watch), internal/processmeasure and internal/testprocess (process counters), internal/fsatomic (atomic replace), internal/quietmachine (the quiet machine) and internal/artifact (paths). The test holds the list, each home with what it holds, as internal/repoanalysis/no_clock_test.go holds clockOwners; a new home is a reviewed edit of that list. With it, code that differs by system is roughly 35 to 50 files instead of about 600, a GOOS branch like cmd/train's cannot land again, and dropping a system later (windows-target) deletes the homes' files of that system. With fast-feedback/both-systems every preflight builds both. skill.md gains one rule line citing this check.",
+          "depends_on": [
+            "os-homes/device-tests",
+            "os-homes/device-code",
+            "os-homes/drive-paths"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gate-shape-counts",
+      "title": "The code-shape checks refuse a new instance in the lines a change adds, hold no stored count, and no landing rewrites a file to lower one",
+      "steps": [
+        {
+          "id": "added-lines",
+          "title": "The eight repoanalysis shape checks and the seven web-page refactor counts judge the lines a change adds, the whole-tree counts print in the landing's message and refuse nothing, and lowerCeilings goes",
+          "verify": "go test ./internal/repoanalysis ./internal/landing ./internal/webuilane -count=1 -run '^(TestShapeChecksJudgeTheLinesAChangeAdds|TestALandingWritesNoCount)$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/landing",
+            "internal/webuilane",
+            "skill.md"
+          ],
+          "rationale": "The counts: valueThenCheckCeiling 174 (call_value_test.go), threeLineCheckCeiling 1884 (error_check_test.go), threeLineStoreCeiling 1 (store_opening_test.go), forwarderCeiling 1057 (local_forwarders_test.go), repeatCeiling 296, parameterCeiling 1762, surfaceRepeatCeiling 111 and surfaceParameterCeiling 1386 (production_repeats_test.go), and internal/webuilane/refactor_census_test.go's seven. internal/landing/ceilings.go lowers each after a landing. The checks find real defects: on 2026-11-29 production_repeats_test.go caught a duplicated Close() body written across internal/latentvideo/production_cuda.go and wan_student_cuda.go in seconds. The stored counts are what cost: skill.md says never time budgets, ratchets or a second selector; in the 30 days to 2026-11-29, 239 commit messages name a ceiling or a ratchet; that day retagging existing Windows tests for Linux raised valueThenCheck and the lead rewrote 12 working checks only to hold 174; and an aborted landing left a lowered ceiling in the checkout. Judging the lines a change adds keeps every catch of a new defect (a duplicated body is new lines), drops the stored number, its rewriting and its dirty files, and never charges a change for code it only re-enables. Thresholds of what a user gets that are named ceilings (wanOvergoDenoiseCeiling, clipCodecCeiling, liveEditLatentNRMSCeiling, navigationCeiling) are measurements and stay. skill.md's home term cites TestRepeatedProductionBodiesStayUnderTheirCeiling; its citation moves to the new check. Written for shape-counts' first option."
+        }
+      ]
+    },
+    {
+      "id": "python-check",
+      "title": "The Python rule refuses Go that runs Python, and a path naming a Python file to find or read it is not a run",
+      "steps": [
+        {
+          "id": "runs-not-names",
+          "title": "TestEntryAuthoritiesHoldOverTheTree refuses an exec of python or of a .py path, literal or built, and admits a constant naming a script, and cmd/comfy-reference finds the ComfyUI install by its main.py again",
+          "verify": "go test ./internal/repoanalysis ./cmd/comfy-reference -count=1 -run '^(TestEntryAuthoritiesHoldOverTheTree|TestAPathNamingAScriptIsNotARun|TestTheComfyUIInstallIsFoundByItsEntryScript)$'",
+          "files": [
+            "internal/repoanalysis",
+            "cmd/comfy-reference"
+          ],
+          "rationale": "internal/repoanalysis/entry_authority_test.go holds const command = \"execute.py\" as a violation, so a constant that names a .py file is refused whatever the code does with it. On 2026-11-29 cmd/comfy-reference/install.go found the ComfyUI install by its main.py; the check refused it and the probe became any directory holding custom_nodes, which other tools' folders hold too, and the lead's review lists no literal .py filenames in Go strings among the rules learned by tripping on them. skill.md's rules are that Go owns runtime and that the gate and the Go code never run the Python scripts: an exec of python or of a .py path is what breaks them, and the check's script-invocation cases, which the review credits with stopping stray script calls, already hold that and stay. Narrowing a check is a weakened acceptance, so it is the owner's (python-check-scope). Written for python-check-scope's first option."
+        }
+      ]
+    },
+    {
+      "id": "one-toolchain",
+      "title": "Every machine builds overgo with the one Go toolchain go.mod names",
+      "steps": [
+        {
+          "id": "pinned",
+          "title": "go.mod names one toolchain, colab/bootstrap.sh and the launchers read it from go.mod, and the tokenizer holds one Unicode delta",
+          "verify": "go test ./internal/repoanalysis ./internal/tokenizer -count=1 -run '^(TestEveryLauncherBuildsWithTheModulesToolchain|TestUpstreamTokenizerCorpus)$'",
+          "files": [
+            "go.mod",
+            "colab",
+            "overgo_gui.sh",
+            "overgo_gui.bat",
+            "internal/tokenizer",
+            "internal/repoanalysis"
+          ],
+          "rationale": "go.mod says go 1.26 and names no toolchain. This Linux machine builds with go1.27.4, colab/bootstrap.sh installs 1.26.2 (its OVERGO_GO_VERSION default), and Windows builds with whatever it has. Go's unicode tables differ between them: on 2026-11-29 the lead added a Unicode 17 exclusion delta to internal/tokenizer/rxbrain_split.go so that Linux tokenizes as Windows did, and a tokenizer pinned to llama.cpp and the upstream corpus should not depend on the machine's Go. Fetching a named toolchain is a download, a boundary the owner sets, so the version is go-toolchain's answer. Written for go-toolchain's first option; under the second, the tokenizer's delta is the one for Go 1.26's tables."
+        }
+      ]
+    },
+    {
+      "id": "liveedit-clips",
+      "title": "A clip overgo made or was given is prepared for the editor at the size and length it was trained on, or refused with the reason before a model loads",
+      "steps": [
+        {
+          "id": "prepare",
+          "title": "A clip overgo made or was given is prepared for the editor at the size and length it was trained on, or refused with the reason before a model loads",
+          "verify": "go test ./internal/latentvideo ./internal/mediacapability -count=1 -run '^TestAnyHeldClipIsPreparedForTheEditorOrRefused$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "internal/media"
+          ],
+          "rationale": "Read at 7e417691c. The editor was trained on 832 x 480 clips, three latent frames to a chunk and 21 frames of local attention (internal/latentvideo/edit_profiles.json), and a session is compiled for one clip's shape (internal/mediacapability/video_cuda_windows.go:97-100). The clips overgo makes differ: Wan's 81 frames and the official workflow's 33 at 832 x 480, picture to video's 81 at 480 x 768, the control clip's 77 at 960 x 544. Common components: the clip reader the editor's form already uses (media.DecodeEncodedVideoCovering, edit_form.go:310) and ComfyUI's sizing in internal/media (comfy_scale.go). The change: a held clip is fitted to a shape the editor serves, the fitting stated in the run's record, or refused by name before any model is loaded. The editor is already measured where it edits: the scorecard's row reads 42.7 s for 33 frames at 832 x 480 (read 2026-11-25), and the README's sample is a source clip and its edit at that size (readme-liveedit/do, 7e417691c). Check: clips of each shape overgo makes are prepared or refused, none loads a model first."
+        }
+      ]
+    },
     {
       "id": "wan-references",
       "title": "The four official workflows' reference is whole before overgo is changed: ComfyUI's runs recorded on this machine in one sitting, one block captured for each, and each pass split by part",
@@ -161,27 +416,6 @@
           "depends_on": [
             "video-step-cures/guidance-pair",
             "media-common/clock"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "video-held-files",
-      "title": "Every video model's files are hashed once and held open for the session by the holder pictures use, the tokenizer's among them, and no size-and-time memo answers for model bytes",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Every video model's files are hashed once and held open for the session by the holder pictures use, the tokenizer's among them, and no size-and-time memo answers for model bytes",
-          "verify": "go test ./internal/latentvideo ./internal/mediacapability ./internal/discovery -count=1 -run '^(TestVideoFilesAreHashedOnceASession|TestNoModelBytesAreNamedByTheirSizeAndTime)$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/discovery",
-            "internal/heldfile"
-          ],
-          "rationale": "Read at 7e417691c. Two steps for this were retired on 2026-11-23 as outside MOSS's aim; video work now resumes them. The tokenizer's two files are hashed at every request (internal/latentvideo/prompt_encoder.go:137-138), the text pipeline's identity is loaded and published at every request (wan_form.go), and the text encoder's checkpoint is named by a memo keyed by size and modification time (internal/discovery/memo.go:46). Common component: internal/heldfile, which hashes each of a picture model's files once and holds it open, sharing reads only (image_cuda_windows.go:204). Integrity outranks speed: a file held open cannot change under its digest, and a memo of size and time can be wrong. Done before the first of the three new models is served, so each is added on this and none is moved to it later. Check: a second request of a session hashes no model file, and no model file is named by size and time.",
-          "depends_on": [
-            "linux-host-controls/media-tests"
           ]
         }
       ]
@@ -359,23 +593,6 @@
       ]
     },
     {
-      "id": "liveedit-clips",
-      "title": "A clip overgo made or was given is prepared for the editor at the size and length it was trained on, or refused with the reason before a model loads",
-      "steps": [
-        {
-          "id": "prepare",
-          "title": "A clip overgo made or was given is prepared for the editor at the size and length it was trained on, or refused with the reason before a model loads",
-          "verify": "go test ./internal/latentvideo ./internal/mediacapability -count=1 -run '^TestAnyHeldClipIsPreparedForTheEditorOrRefused$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/media"
-          ],
-          "rationale": "Read at 7e417691c. The editor was trained on 832 x 480 clips, three latent frames to a chunk and 21 frames of local attention (internal/latentvideo/edit_profiles.json), and a session is compiled for one clip's shape (internal/mediacapability/video_cuda_windows.go:97-100). The clips overgo makes differ: Wan's 81 frames and the official workflow's 33 at 832 x 480, picture to video's 81 at 480 x 768, the control clip's 77 at 960 x 544. Common components: the clip reader the editor's form already uses (media.DecodeEncodedVideoCovering, edit_form.go:310) and ComfyUI's sizing in internal/media (comfy_scale.go). The change: a held clip is fitted to a shape the editor serves, the fitting stated in the run's record, or refused by name before any model is loaded. The editor is already measured where it edits: the scorecard's row reads 42.7 s for 33 frames at 832 x 480 (read 2026-11-25), and the README's sample is a source clip and its edit at that size (readme-liveedit/do, 7e417691c). Check: clips of each shape overgo makes are prepared or refused, none loads a model first."
-        }
-      ]
-    },
-    {
       "id": "video-page",
       "title": "The generation page plays, compares, makes and edits clips with the components it shows pictures by: a clip from text, from pictures or from a held clip, and an edit of any clip it holds",
       "steps": [
@@ -497,6 +714,108 @@
       ]
     },
     {
+      "id": "doctrine-to-code",
+      "title": "Rules the code does not yet hold are held by it: a step's files are the ones it started with, a lane the trunk's checker cannot run here is run by the system, and an unattended run ends at its flag's limit",
+      "steps": [
+        {
+          "id": "files-frozen",
+          "title": "A landing reads its step's files from the plan of the commit it builds on, and a widened list lands as a plan change naming the old list and the new",
+          "verify": "go test ./internal/landing ./cmd/plan -count=1 -run '^(TestAStepsFilesAreTheOnesItStartedWith|TestSetFilesWritesTheOldAndNewList)$'",
+          "files": [
+            "internal/landing",
+            "cmd/plan"
+          ],
+          "rationale": "skill.md: freeze acceptance before the work, and changing a row's check or a consolidation's count writes old and new in the commit. On 2026-11-29 the lead widened linux-host-controls/quiet-and-card's files in docs/plan.json inside the change that landed it. The widening was needed (ten device tests had to change), so the remedy is not a refusal of wider lists but a record: the list a step is judged by is the one it started with, and a wider one is its own plan landing whose message says both."
+        },
+        {
+          "id": "trunk-cannot-run",
+          "title": "A landing whose lanes the trunk's checker refuses to run on this system runs them with the candidate's checker and says so in its message",
+          "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^TestALaneTheTrunkCannotRunIsRunByTheCandidate$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop",
+            "cmd/gate"
+          ],
+          "rationale": "linux-host-controls/quiet-and-card replaced the Linux stub that refused card turns (processcontrol: turns require Windows), so the trunk's checker could not run that landing's lanes, and the lead ran go run ./cmd/gate -plan by hand to land it; its review asks for an explicit path for self-hosting fixes. Only a refusal for the system (the stub's error) takes the candidate's checker, never a test the trunk's checker ran and failed, so a change still cannot weaken the check that judges it. skill.md's judgement: a hand step is a system defect."
+        },
+        {
+          "id": "unattended-limit",
+          "title": "An unattended step, lane or cycle phase ends at the limit its driver's flag sets, none by default, and the Colab launcher sets one",
+          "verify": "go test ./cmd/loop ./internal/repoanalysis -count=1 -run '^(TestAnUnattendedStepEndsAtItsFlagsLimit|TestNoClockEndsWorkInsideTheMachine)$'",
+          "files": [
+            "cmd/loop",
+            "internal/loop",
+            "internal/clioptions",
+            "internal/repoanalysis",
+            "colab"
+          ],
+          "rationale": "Nothing in cmd/loop or internal/landing ends work by a clock, as skill.md asks, so a hung test, card call or ComfyUI request waits until a person sees it. The next campaign runs on Colab unattended, spending compute units while it waits. The rule admits a limit a flag of the user's sets (internal/clioptions/limit.go, listed in no_clock_test.go's limitSetters): the driver takes one per step, lane and phase, none by default, colab/bootstrap.sh and the notebook set it, and an ended attempt is recorded as an external refusal with its stage (landing-records/every-refusal). Needed before the Colab campaign starts."
+        }
+      ]
+    },
+    {
+      "id": "doctrine-on-checks",
+      "title": "A rule the code holds is written once, on its check, said by its check when it refuses, and skill.md holds what no check holds",
+      "steps": [
+        {
+          "id": "rule-on-check",
+          "title": "Each rule line skill.md cites a check for is the first doc-comment line of its first check",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryRuleLivesOnItsCheck$'",
+          "files": [
+            "cmd",
+            "internal",
+            "skill.md"
+          ],
+          "rationale": "227 of skill.md's 252 rule lines cite a check, and 24 judgement lines cite none. skill-source-form (asked 2026-11-15) found 45 first checks with no doc comment and the rest stating what their test holds rather than the rule that cites it, so the rule's words must move onto the check before skill.md can be read from the checks. This step is the same under either option of doctrine-slim and of skill-source-form."
+        },
+        {
+          "id": "refusal-says-rule",
+          "title": "A check that fails prints its rule from its doc comment and the edit that clears it",
+          "verify": "go test ./internal/landing ./internal/testevidence -count=1 -run '^TestARefusedCheckSaysItsRule$'",
+          "files": [
+            "internal/landing",
+            "internal/testevidence"
+          ],
+          "rationale": "skill.md already says a rules refusal names the edit that clears it, as a command where one does. The lead's review calls internal/repoanalysis tribal knowledge: well enforced, but learned by tripping over each rule rather than from one place. When every refusal prints the rule it holds and its fix, and the preflight (fast-feedback) runs those checks in seconds, a session learns a rule at the moment it breaks it, and no longer needs every rule read before its work begins.",
+          "depends_on": [
+            "doctrine-on-checks/rule-on-check"
+          ]
+        },
+        {
+          "id": "skill-holds-judgement",
+          "title": "skill.md holds the intent, the terms, the working loop's commands, the sources of truth and the judgement lines, and go run ./cmd/validate -rules prints every rule from its check",
+          "verify": "go test ./internal/repoanalysis ./cmd/validate ./cmd/loop -count=1 -run '^(TestTheDoctrineHoldsOnlyWhatNoCheckHolds|TestRulesPrintsEveryRuleFromItsCheck|TestTheSessionPromptReadsTheShortDoctrine)$'",
+          "files": [
+            "skill.md",
+            "internal/repoanalysis",
+            "internal/landing",
+            "internal/finding",
+            "internal/plan",
+            "cmd/validate",
+            "cmd/loop",
+            "cmd/loophook"
+          ],
+          "rationale": "skill.md is 50,658 bytes, about 12,000 tokens that every session reads at its start (cmd/loop/session_prompt.go, cmd/loophook/doctrine.go) before any work, though the gate refuses a broken rule whether or not it was read. With the rules on their checks skill.md is about a tenth of that, and the full list stays one command away. Its readers (internal/landing/citations.go, internal/repoanalysis/citations.go, style.go and memory_pointer.go, internal/finding/document.go, internal/plan/plan.go, cmd/loop/init_config.go) read the rules from the checks. Written for doctrine-slim's first option, which is skill-source-form's second.",
+          "depends_on": [
+            "doctrine-on-checks/rule-on-check",
+            "doctrine-on-checks/refusal-says-rule"
+          ]
+        },
+        {
+          "id": "no-system-in-doctrine",
+          "title": "No doctrine line names an operating system, and a measured cost of one system stands in the comment of the code it tunes",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^(TestTheDoctrineNamesNoOperatingSystem|TestTuningValuesNameTheirCost)$'",
+          "files": [
+            "skill.md",
+            "internal/cuda/executor",
+            "internal/modeldevice",
+            "internal/repoanalysis"
+          ],
+          "rationale": "Two Speed work lines give Windows' cost of clearing new device memory as their reason (about 100 ms at 2.8 GB, and about 220 ms added to a first token). Those are measurements of one system, which skill.md's tuning-value rule puts in the comment of the code whose value they set. The rules keep what to do (round a buffer up before it grows; lend memory between two uses rather than free and allocate it) and the numbers move to the arena and release code, named as measured on Windows until a Linux measurement stands beside them."
+        }
+      ]
+    },
+    {
       "id": "wan-campaign-close",
       "title": "The Wan campaign closes with a full measurement run, its scorecard, and the README written from it, with a clip made from a picture, a redraw of it and an edit of it",
       "steps": [
@@ -524,21 +843,6 @@
     }
   ],
   "decisions": [
-    {
-      "id": "skill-source-form",
-      "question": "skill.md's 227 rule lines each cite a check. Read at 3ba4de8c7: the first check of 181 has a doc comment and of 45 has none, and the comments state what their test holds, not the rule that cites it (\"purpose = recursive self-improvement ...\" cites TestCycleFilesDeclinesAndAcceptsNothing, whose comment is the cycle's comparisons; \"scorecard columns = ...\" cites TestScorecardRowsEveryServableModel, whose comment is rows and dashes). Writing skill.md from the comments as they stand changes what it says. Which form does skill.md take?",
-      "options": [
-        "Each rule line moves onto its first check as a doc-comment line of its own, and skill.md is generated from those lines and its judgement section, so it says what it says now, each rule written once on its check",
-        "skill.md holds its terms and judgement lines alone; the rule lines go, each check saying its rule when it refuses",
-        "skill.md is written from the tests' doc comments as they stand, its wording changing to theirs"
-      ],
-      "recommendation": "Each rule line moves onto its first check as a doc-comment line of its own, and skill.md is generated from those lines and its judgement section, so it says what it says now, each rule written once on its check",
-      "blocks": [
-        "single-source"
-      ],
-      "asked": "2026-11-15",
-      "doctrine": true
-    },
     {
       "id": "memory-refuses",
       "question": "skill.md says session memory beyond its one pointer line is sorted into skill.md or code, and its check is the session-start scan, which prints the files and refuses nothing. Read on 2026-11-28: the main checkout's memory holds four files beyond its index, and this clone's held four notes, since moved out. Is a commit refused while its checkout's session memory holds more than the pointer?",

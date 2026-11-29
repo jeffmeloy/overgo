@@ -8,12 +8,14 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/heldfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/latentvideo"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/oscillatorimage"
 	"overgo/internal/recipe"
+	"overgo/internal/strictjson"
 )
 
 // Wan's text encoder, kept on the card for every session that reads it, is given back with the idle sessions.
@@ -22,11 +24,11 @@ func init() {
 }
 
 func videoCapability() Capability {
-	// Both read the base model's text encoder and tokenizer, which no
-	// inventory holds, so their answers are kept under those files too.
-	wan := capabilityruntime.Reading(generationExecutor(sessionExecutor(wanSessions()), sessionExecutor(studentSessions())), capabilityruntime.PathNaming(latentvideo.TextPipelineIdentity))
-
-	edit := capabilityruntime.Reading(editExecutor(editSessions()), capabilityruntime.PathNaming(latentvideo.TextPipelineIdentity))
+	// Both read the base model's text encoder and tokenizer, which no inventory
+	// holds, so their answers are kept under those files through heldfile.Session:
+	// hashed once and held open while the session owns their directory.
+	wan := wanVideoExecutor(generationExecutor(sessionExecutor(wanSessions()), sessionExecutor(studentSessions())), heldfile.Session)
+	edit := editVideoExecutor(editExecutor(editSessions()), heldfile.Session)
 	oscillator := capabilityruntime.JSONScalar[oscillatorimage.VideoRequest, *oscillatorimage.Model, oscillatorimage.EncodedVideo](
 		"video-gen", oscillatorimage.ValidateVideoRequest,
 		func(_ context.Context, _ artifact.Repository, path string, _ recipe.Program, _ oscillatorimage.VideoRequest) (*oscillatorimage.Model, error) {
@@ -42,6 +44,44 @@ func videoCapability() Capability {
 			modelrecipe.ModuleOscillatorVideoPrepare: oscillator,
 		}.Execute,
 	}
+}
+
+// wanVideoExecutor wraps a Wan or Wan-student executor so prompt-form requests
+// name and hold their text pipeline files through held (heldfile.Session).
+func wanVideoExecutor(execute capabilityruntime.Executor, held *heldfile.Set) capabilityruntime.Executor {
+	return capabilityruntime.Reading(execute, capabilityruntime.Contents(held, wanVideoFiles))
+}
+
+// editVideoExecutor wraps a LiveEdit executor so clip-form requests name and
+// hold their base model's text pipeline files through held (heldfile.Session).
+func editVideoExecutor(execute capabilityruntime.Executor, held *heldfile.Set) capabilityruntime.Executor {
+	return capabilityruntime.Reading(execute, capabilityruntime.Contents(held, editVideoFiles))
+}
+
+// wanVideoFiles lists the files a Wan or Wan-student request reads beside its
+// model's inventory; an invalid or tensor-form request names none.
+func wanVideoFiles(_ context.Context, _ artifact.Repository, path string, _ modelrecipe.CapabilityEvidenceSelection, raw string) ([]string, error) {
+	var request latentvideo.WanRequest
+	if strictjson.DecodeBytes([]byte(raw), &request) != nil {
+		return nil, nil
+	}
+	if err := latentvideo.ValidateWanRequestForm(request); err != nil {
+		return nil, nil
+	}
+	return request.Beside(path)
+}
+
+// editVideoFiles lists the files a LiveEdit request reads beside its model's
+// inventory; an invalid or resolved tensor-form request names none.
+func editVideoFiles(_ context.Context, _ artifact.Repository, path string, _ modelrecipe.CapabilityEvidenceSelection, raw string) ([]string, error) {
+	var request latentvideo.ReferenceEditRequest
+	if strictjson.DecodeBytes([]byte(raw), &request) != nil {
+		return nil, nil
+	}
+	if request.ClipForm() && (request.Seed < 0 || request.Format.Validate() != nil) {
+		return nil, nil
+	}
+	return request.Beside(path)
 }
 
 // wanDirector directs sessions of a Wan model.

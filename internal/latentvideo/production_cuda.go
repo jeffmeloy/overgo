@@ -29,6 +29,7 @@ type WanRuntime struct {
 	occupancy editNoiseStream
 	memo      wanConditioning
 	pass      *promptPass
+	held      func() error
 	runs      int
 }
 
@@ -62,6 +63,10 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 	if identity, counted := inferencesurface.Execution(reflect.TypeFor[WanRuntime]().PkgPath()); counted {
 		text.Common, text.Kept, text.KeptUnder = referenceNegativePrompt, store, identity
 	}
+	release, err := ownModelDirectories(nil, path)
+	if err != nil {
+		return nil, err
+	}
 	var pass *promptPass
 	if request.PromptForm() {
 		pass = beginPromptPass(ctx, func(ctx context.Context) error {
@@ -69,7 +74,7 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 			return err
 		})
 	}
-	return loadedBeside(ctx, pass, func() (*WanRuntime, error) {
+	runtime, err := loadedBeside(ctx, pass, func() (*WanRuntime, error) {
 		ordinal := device.DefaultOrdinal()
 		generator, err := NewGenerator(GeneratorConfig{
 			ModelDirectory: path, Policy: profile.Policy, LatentStats: profile.LatentStats,
@@ -88,9 +93,13 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 		}
 		return &WanRuntime{
 			generator: generator, profile: profile,
-			text: text, occupancy: occupancy, pass: pass,
+			text: text, occupancy: occupancy, pass: pass, held: release,
 		}, nil
 	})
+	if err != nil {
+		return nil, errors.Join(err, release())
+	}
+	return runtime, nil
 }
 
 // resolve completes a request against the resident runtime: the profile's
@@ -206,12 +215,12 @@ func (r *WanRuntime) Close(context.Context) error {
 		return nil
 	}
 	r.pass.end()
-	if r.generator == nil {
-		return nil
+	var err error
+	if r.generator != nil {
+		err = r.generator.Close()
+		r.generator = nil
 	}
-	err := r.generator.Close()
-	r.generator = nil
-	return err
+	return errors.Join(err, releaseHeld(&r.held))
 }
 
 func RegisterWanRuntime(runtime *workflowruntime.Runtime, modelID artifact.ID, model *WanRuntime) error {
@@ -225,6 +234,7 @@ func RegisterWanRuntime(runtime *workflowruntime.Runtime, modelID artifact.ID, m
 type LiveEditRuntime struct {
 	runtime *referenceEditRuntime
 	profile Profile
+	held    func() error
 	runs    int
 }
 
@@ -235,6 +245,10 @@ func LoadLiveEditRuntime(ctx context.Context, store artifact.Reader, path string
 	}
 	wanDirectory, editCheckpoint := LiveEditArtifacts(path)
 	base, err := LoadDenoiserConfig(wanDirectory, profile.Policy)
+	if err != nil {
+		return nil, err
+	}
+	release, err := ownModelDirectories(nil, path, wanDirectory)
 	if err != nil {
 		return nil, err
 	}
@@ -249,9 +263,9 @@ func LoadLiveEditRuntime(ctx context.Context, store artifact.Reader, path string
 		Layers: base.NumLayers, DeviceOrdinal: device.DefaultOrdinal(), CodecLibrary: true,
 	})
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, release())
 	}
-	return &LiveEditRuntime{runtime: runtime, profile: profile}, nil
+	return &LiveEditRuntime{runtime: runtime, profile: profile, held: release}, nil
 }
 
 func (r *LiveEditRuntime) Reset(context.Context, ReferenceEditRequest) error {
@@ -298,12 +312,28 @@ func (r *LiveEditRuntime) PeakDeviceBytes() (uint64, error) {
 }
 
 func (r *LiveEditRuntime) Close(context.Context) error {
-	if r == nil || r.runtime == nil {
+	if r == nil {
 		return nil
 	}
-	err := r.runtime.Close()
-	r.runtime = nil
-	return err
+	return closeHeldRuntime(&r.runtime, &r.held)
+}
+
+func closeHeldRuntime(runtime **referenceEditRuntime, held *func() error) error {
+	var err error
+	if *runtime != nil {
+		err = (*runtime).Close()
+		*runtime = nil
+	}
+	return errors.Join(err, releaseHeld(held))
+}
+
+func releaseHeld(held *func() error) error {
+	if *held == nil {
+		return nil
+	}
+	release := *held
+	*held = nil
+	return release()
 }
 
 func RegisterLiveEditRuntime(runtime *workflowruntime.Runtime, modelID artifact.ID, model *LiveEditRuntime) error {

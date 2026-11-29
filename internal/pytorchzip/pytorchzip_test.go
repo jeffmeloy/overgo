@@ -4,14 +4,13 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"overgo/internal/heldfile"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
@@ -146,15 +145,16 @@ func TestSyntheticCheckpointRoundTrip(t *testing.T) {
 	}
 }
 
-// TestRecordNamesWhatAnArchiveRecords binds reuse to full archive bytes under admission.
-// Writes are refused while an immutable admission is held, and changed bytes name another record after release.
+// TestRecordNamesWhatAnArchiveRecords binds archive identity to full bytes
+// through heldfile.Set: identical values name the same identity, changed
+// payload bytes under the same file size name another identity, and a
+// non-archive file is refused by ReadCatalog.
 func TestRecordNamesWhatAnArchiveRecords(t *testing.T) {
 	values := []float32{-2.5, 0, 1.25, 255, -0.375, 8}
+	held := &heldfile.Set{}
 	record := func(path string) string {
 		t.Helper()
-		admission := testcheck.Must(Admit(path, nil))(t)
-		testcheck.NoError(t, admission.File.Close())
-		return admission.Identity
+		return testcheck.Must(held.Identity(path))(t).String()
 	}
 	first, _ := syntheticCheckpoint(t, values)
 	again, _ := syntheticCheckpoint(t, values)
@@ -164,26 +164,10 @@ func TestRecordNamesWhatAnArchiveRecords(t *testing.T) {
 		t.Fatalf("the checkpoint of another value is not the length of the first: %v", err)
 	}
 	if record(again) != record(first) || record(other) == record(first) {
-		t.Fatalf("the same values written again have the first's record: %t; another value has it too: %t", record(again) == record(first), record(other) == record(first))
+		t.Fatalf("same=%t other=%t", record(again) == record(first), record(other) == record(first))
 	}
 
-	admitted := testcheck.Must(Admit(first, nil))(t)
-	if admitted.Immutable {
-		writer, err := os.OpenFile(first, os.O_WRONLY, 0)
-		if err == nil {
-			writer.Close()
-			t.Error("admitted archive allowed a writer")
-		}
-	}
-	if admitted.Identity != record(first) {
-		t.Fatal("admission identity differs")
-	}
-	kept := func(string) (string, bool) { return "kept", true }
-	if named, err := Admit(again, kept); err != nil || named.Identity != "kept" || named.File.Close() != nil {
-		t.Fatalf("an admission did not take the name kept for its bytes: %v", err)
-	}
-	testcheck.NoError(t, admitted.File.Close())
-	// The last value, 8, where it lies in the file, made 4 with the directory untouched.
+	// Mutate the last stored value in place while keeping file length and ZIP directory identical.
 	stored := make([]byte, 2)
 	binary.LittleEndian.PutUint16(stored, dtype.Float32ToBF16(8))
 	at := bytes.Index(raw, stored)
@@ -198,17 +182,13 @@ func TestRecordNamesWhatAnArchiveRecords(t *testing.T) {
 	defer reader.Close()
 	got := testcheck.Must(reader.ReadBinding(bindings[0]))(t)
 	if record(first) == record(again) || got[len(got)-1] != 4 {
-		t.Fatalf("a value changed in place: the record moved: %t, and the reader gives %g; want changed payload identity and 4 read", record(first) != record(again), got[len(got)-1])
+		t.Fatalf("in-place mutation: moved=%t read=%g; want moved and 4", record(first) != record(again), got[len(got)-1])
 	}
 
 	plain := filepath.Join(t.TempDir(), "plain.pth")
 	testcheck.NoError(t, os.WriteFile(plain, []byte("no archive"), 0o644))
-	if admitted, err := Admit(plain, kept); err == nil {
-		admitted.File.Close()
-		t.Fatalf("a file that is no archive was admitted")
-	}
-	if _, err := Admit(filepath.Join(t.TempDir(), "absent.pth"), nil); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("a checkpoint that is not there = %v, want it refused as not there", err)
+	if _, err := ReadCatalog(plain); err == nil {
+		t.Fatal("a file that is no archive was admitted by ReadCatalog")
 	}
 }
 

@@ -7,10 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 
-	"overgo/internal/artifact"
-	"overgo/internal/discovery"
+	"overgo/internal/heldfile"
 	"overgo/internal/media"
-	"overgo/internal/overgodb"
 	"overgo/internal/processmeasure"
 	"overgo/internal/sampling"
 )
@@ -39,40 +37,81 @@ const (
 	tokenizerRoles = "special_tokens_map.json"
 )
 
-// TextPipelineIdentity names the bytes of the files a video model's text
-// pipeline reads that the model's inventory does not hold: the umT5 encoder
-// checkpoint and the tokenizer's two files, in the Wan directory the model
-// conditions through, which is its own or, for a LiveEdit model, the base
-// beside it (TextConditioningSpec.content). A stored answer is kept under it
-// as well as under the model (capabilityruntime.Reading), so a changed
-// encoder or tokenizer asks again. A file that is not there is named so,
-// since a request that brings its own contexts is served without it. The
-// checkpoint is named through the store's identity memo, which keeps what a
-// process reads of it for the next (6.6 to 11.2 s of a LiveEdit first output
-// when every process read it).
-func TextPipelineIdentity(ctx context.Context, store artifact.Repository, modelDirectory string) (string, error) {
+// textPipelineDirectory returns the Wan model directory holding the text
+// pipeline that modelDirectory conditions through: its own, its base beside it
+// for a LiveEdit model, or its resolved base for a Wan student.
+func textPipelineDirectory(modelDirectory string) (string, error) {
 	if IsLiveEdit(modelDirectory) {
-		modelDirectory, _ = LiveEditArtifacts(modelDirectory)
+		wan, _ := LiveEditArtifacts(modelDirectory)
+		return wan, nil
 	}
 	if IsWanStudent(modelDirectory) {
 		student, err := resolveWanStudent(modelDirectory)
 		if err != nil {
 			return "", err
 		}
-		modelDirectory = student.base
+		return student.base, nil
 	}
-	var names *discovery.Memo
-	if store != nil {
-		names = discovery.LoadMemo(ctx, store)
-	}
-	identity, _, err := WanTextConditioningSpec(modelDirectory, 1).content(true, names)
+	return modelDirectory, nil
+}
+
+// TextPipelineFiles lists the files a video model's text pipeline reads beside
+// its model's inventory: the umT5 encoder checkpoint and the tokenizer's table
+// and special-token map in the Wan directory it conditions through.
+func TextPipelineFiles(modelDirectory string) ([]string, error) {
+	directory, err := textPipelineDirectory(modelDirectory)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if err := discovery.PublishMemo(ctx, store, names); err != nil && !errors.Is(err, overgodb.ErrReadOnly) {
-		return "", err
+	return WanTextConditioningSpec(directory, 1).files(), nil
+}
+
+// Beside lists the files a Wan or Wan-student request reads beside its model's
+// inventory: the text pipeline's checkpoint and tokenizer for a prompt-form
+// request, and none for a tensor-form request that brings its own contexts.
+func (request WanRequest) Beside(modelDirectory string) ([]string, error) {
+	if !request.PromptForm() {
+		return nil, nil
 	}
-	return identity, nil
+	return TextPipelineFiles(modelDirectory)
+}
+
+// Beside lists the files a LiveEdit request reads beside its model's inventory:
+// the base model's text pipeline for a clip-form request, and none for a
+// resolved request that brings its own context.
+func (request ReferenceEditRequest) Beside(modelDirectory string) ([]string, error) {
+	if !request.ClipForm() {
+		return nil, nil
+	}
+	return TextPipelineFiles(modelDirectory)
+}
+
+// ownModelDirectories acquires heldfile ownership over each non-empty directory
+// in directories through held (heldfile.Session where nil), releasing every
+// acquired directory on failure or when the returned release runs.
+func ownModelDirectories(held *heldfile.Set, directories ...string) (func() error, error) {
+	if held == nil {
+		held = heldfile.Session
+	}
+	var releases []func() error
+	releaseAll := func() error {
+		var err error
+		for _, release := range slices.Backward(releases) {
+			err = errors.Join(err, release())
+		}
+		return err
+	}
+	for _, directory := range directories {
+		if directory == "" {
+			continue
+		}
+		release, err := held.Own(directory)
+		if err != nil {
+			return nil, errors.Join(err, releaseAll())
+		}
+		releases = append(releases, release)
+	}
+	return releaseAll, nil
 }
 
 // WanTextConditioningSpec locates the text pipeline inside a Wan model
@@ -175,7 +214,7 @@ type wanConditioning struct {
 // and the pipeline's own for the others, which the cache then holds.
 func (memo *wanConditioning) contexts(ctx context.Context, spec TextConditioningSpec, request WanRequest) (cond, uncond []float32, err error) {
 	naming := processmeasure.Stage(ctx, "text pipeline named")
-	content, _, err := spec.content(false, nil)
+	content, _, err := spec.content(nil, false)
 	naming()
 	if err != nil {
 		return nil, nil, err

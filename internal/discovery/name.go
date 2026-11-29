@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -25,8 +26,8 @@ func LocationName(location string) string {
 	if last := segments[len(segments)-1]; strings.HasSuffix(strings.ToLower(last), ".gguf") {
 		return strings.TrimSuffix(last, filepath.Ext(last))
 	}
-	for index := len(segments) - 1; index >= 0; index-- {
-		segment := segments[index]
+	for _, segment := range slices.Backward(segments) {
+
 		lower := strings.ToLower(segment)
 		if strings.HasSuffix(lower, ".safetensors") || strings.HasSuffix(lower, ".pt") || genericSegments[lower] {
 			continue

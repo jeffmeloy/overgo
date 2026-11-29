@@ -31,6 +31,7 @@ type WanStudentRuntime struct {
 	projection      projectionWeights
 	projectionBytes int64
 	memo            wanConditioning
+	held            func() error
 	runs            int
 	// attention is the NAG the student's blocks were compiled with, which a request asks through its nag preset;
 	// a request asking other is refused at Reset, so its director loads a runtime for it.
@@ -66,11 +67,15 @@ func LoadWanStudentRuntime(ctx context.Context, store artifact.Repository, path 
 	if err != nil {
 		return nil, err
 	}
-	text := WanTextConditioningSpec(student.base, config.TextLen)
-	text.Card = true
-	named, _, err := text.content(false, nil)
+	release, err := ownModelDirectories(nil, path, student.base)
 	if err != nil {
 		return nil, err
+	}
+	text := WanTextConditioningSpec(student.base, config.TextLen)
+	text.Card = true
+	named, _, err := text.content(nil, false)
+	if err != nil {
+		return nil, errors.Join(err, release())
 	}
 	runtime, err := NewReferenceEditRuntime(ReferenceEditRuntimeConfig{
 		WanDirectory: student.base, EditCheckpoint: student.checkpoint, Policy: profile.Policy, LatentStats: profile.LatentStats,
@@ -80,16 +85,16 @@ func LoadWanStudentRuntime(ctx context.Context, store artifact.Repository, path 
 		Layers: config.NumLayers, DeviceOrdinal: device.DefaultOrdinal(), CodecLibrary: true, Attention: request.Guidance.Attention,
 	})
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, release())
 	}
 	projection, projectionBytes, err := runtime.checkpoint.loadTextProjection()
 	if err != nil {
-		return nil, errors.Join(err, runtime.Close())
+		return nil, errors.Join(err, runtime.Close(), release())
 	}
 	// The student's projection is not the base's, so its contexts are kept under its checkpoint too.
 	return &WanStudentRuntime{
 		runtime: runtime, profile: profile, text: text, encoder: named + "\x00" + student.checkpoint,
-		projection: projection, projectionBytes: projectionBytes, attention: request.Guidance.Attention,
+		projection: projection, projectionBytes: projectionBytes, attention: request.Guidance.Attention, held: release,
 	}, nil
 }
 
@@ -212,9 +217,7 @@ func (r *WanStudentRuntime) Close(context.Context) error {
 	if r == nil {
 		return nil
 	}
-	held := r.runtime
-	r.runtime = nil
-	return held.Close()
+	return closeHeldRuntime(&r.runtime, &r.held)
 }
 
 // RegisterWanStudentRuntime binds the student's generation to the stages of the generation definition Wan has; a

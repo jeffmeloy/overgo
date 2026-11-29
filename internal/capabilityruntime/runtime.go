@@ -84,14 +84,6 @@ func Reading(execute Executor, beside Beside) Executor {
 	}
 }
 
-// PathNaming is a Beside that names from the model's path alone, as name does, and holds nothing.
-func PathNaming(name func(ctx context.Context, store artifact.Repository, path string) (string, error)) Beside {
-	return func(ctx context.Context, store artifact.Repository, path string, _ modelrecipe.CapabilityEvidenceSelection, _ string) (string, func() error, error) {
-		named, err := name(ctx, store, path)
-		return named, func() error { return nil }, err
-	}
-}
-
 // besideName is how Contents names file beside the model at path: by its path from the model's, where it lies under
 // it, so a naming moves with its model, else by its own. A file is named by its name beside its content, so two files
 // of one content read as each other's are told apart (SQA-469).

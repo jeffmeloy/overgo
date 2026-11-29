@@ -9,9 +9,7 @@ package pytorchzip
 
 import (
 	"archive/zip"
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +17,7 @@ import (
 	"math/bits"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"sync"
 	"unsafe"
@@ -69,46 +68,6 @@ func ReadCatalog(filename string) (Catalog, error) {
 		}
 	}
 	return Catalog{}, fmt.Errorf("pytorchzip: data.pkl not found in %s", filename)
-}
-
-// Admission binds an archive's full bytes while its file remains open.
-// Immutable means the operating system refuses writes and replacement until Close.
-type Admission struct {
-	File      *os.File
-	Identity  string
-	Immutable bool
-}
-
-// Admit reads every archive byte once and holds the platform's read-only admission.
-// Platforms without enforced immutability require a fresh admission before reuse.
-// known, where given, is asked while the file is held for a name it keeps for these
-// bytes (a digest validated by their size and modification time); the bytes are read
-// only where it has none.
-func Admit(filename string, known func(path string) (string, bool)) (*Admission, error) {
-	file, immutable, err := openAdmission(filename)
-	if err != nil {
-		return nil, err
-	}
-	fail := func(err error) (*Admission, error) { return nil, errors.Join(err, file.Close()) }
-	info, err := file.Stat()
-	if err != nil {
-		return fail(err)
-	}
-	if _, err := zip.NewReader(file, info.Size()); err != nil {
-		return fail(err)
-	}
-	if known != nil {
-		if name, ok := known(filename); ok {
-			return &Admission{File: file, Identity: name, Immutable: immutable}, nil
-		}
-	}
-	digest := sha256.New()
-	if n, err := io.Copy(digest, io.NewSectionReader(file, 0, info.Size())); err != nil {
-		return fail(err)
-	} else if n != info.Size() {
-		return fail(io.ErrUnexpectedEOF)
-	}
-	return &Admission{File: file, Identity: hex.EncodeToString(digest.Sum(nil)), Immutable: immutable}, nil
 }
 
 const (
@@ -571,14 +530,14 @@ func compileTensorIdentity(meta TensorMeta) (TensorIdentity, error) {
 		return identity, fmt.Errorf("pytorchzip binding: %s stride rank=%d shape rank=%d", meta.Name, len(meta.Stride), len(meta.Shape))
 	}
 	expected := int64(1)
-	for dim := len(meta.Shape) - 1; dim >= 0; dim-- {
-		if meta.Shape[dim] > 1 && meta.Stride[dim] != expected {
+	for dim, v := range slices.Backward(meta.Shape) {
+		if v > 1 && meta.Stride[dim] != expected {
 			return identity, fmt.Errorf("pytorchzip binding: %s is not contiguous at dimension %d", meta.Name, dim)
 		}
-		if meta.Shape[dim] != 0 && expected > math.MaxInt64/meta.Shape[dim] {
+		if v != 0 && expected > math.MaxInt64/v {
 			return identity, fmt.Errorf("pytorchzip binding: %s stride extent overflows", meta.Name)
 		}
-		expected *= meta.Shape[dim]
+		expected *= v
 	}
 	return identity, nil
 }

@@ -14,8 +14,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/binaryschema"
 	"overgo/internal/checked"
-	"overgo/internal/discovery"
-	"overgo/internal/pathidentity"
+	"overgo/internal/heldfile"
 	"overgo/internal/processmeasure"
 	"overgo/internal/pytorchzip"
 )
@@ -119,23 +118,27 @@ type promptEncoderKey struct {
 	normEps                     float64
 }
 
-// content names the admitted checkpoint and the current tokenizer bytes.
-// The canonical checkpoint path keeps subsequent reads on the admitted file. names keeps
-// the checkpoint's digest under its size and modification time (discovery.FileIdentity),
-// so a process admits it without reading eleven gigabytes; nil reads it.
-func (spec TextConditioningSpec) content(admitAbsent bool, names *discovery.Memo) (identity, checkpoint string, err error) {
-	named := sha256.New()
-	archive, err := admitCheckpoint(spec.EncoderCheckpoint, names)
-	if admitAbsent && errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintln(named, "absent")
-	} else if err != nil {
-		return "", "", err
-	} else {
-		fmt.Fprintln(named, archive.Identity)
-		checkpoint = archive.File.Name()
+// files lists the files a text pipeline reads beside its model's inventory: the
+// encoder checkpoint and the tokenizer's table and special-token map.
+func (spec TextConditioningSpec) files() []string {
+	return []string{
+		spec.EncoderCheckpoint,
+		filepath.Join(spec.TokenizerDir, tokenizerTable),
+		filepath.Join(spec.TokenizerDir, tokenizerRoles),
 	}
-	for _, name := range []string{tokenizerTable, tokenizerRoles} {
-		id, err := artifact.IdentifyFile(artifact.KindFile, filepath.Join(spec.TokenizerDir, name))
+}
+
+// content names the encoder checkpoint and the tokenizer's two files by their
+// bytes through held (heldfile.Session where nil). A file held by an active
+// owner (heldfile.Set.Own) is opened and hashed once and read from its held
+// identity thereafter; an unowned file is opened, hashed and closed.
+func (spec TextConditioningSpec) content(held *heldfile.Set, admitAbsent bool) (identity, checkpoint string, err error) {
+	if held == nil {
+		held = heldfile.Session
+	}
+	named := sha256.New()
+	for index, path := range spec.files() {
+		id, err := held.Identity(path)
 		if admitAbsent && errors.Is(err, fs.ErrNotExist) {
 			fmt.Fprintln(named, "absent")
 			continue
@@ -144,42 +147,17 @@ func (spec TextConditioningSpec) content(admitAbsent bool, names *discovery.Memo
 			return "", "", err
 		}
 		fmt.Fprintln(named, id)
+		if index == 0 {
+			checkpoint = path
+		}
 	}
 	return hex.EncodeToString(named.Sum(nil)), checkpoint, nil
 }
 
-// admitCheckpoint keeps immutable archives with the process's existing prompt cache.
-// A platform without write exclusion admits the archive again before each reuse.
-func admitCheckpoint(path string, names *discovery.Memo) (*pytorchzip.Admission, error) {
-	canonical, err := pathidentity.Canonical(path)
-	if err != nil {
-		return nil, err
-	}
-	promptEncoders.Lock()
-	defer promptEncoders.Unlock()
-	if held := promptEncoders.archives[canonical]; held != nil {
-		return held, nil
-	}
-	admitted, err := pytorchzip.Admit(canonical, func(path string) (string, bool) {
-		id, ok := discovery.FileIdentity(path, artifact.KindFile, names)
-		return id.DigestHex(), ok
-	})
-	if err != nil {
-		return nil, err
-	}
-	if admitted.Immutable {
-		promptEncoders.archives[canonical] = admitted
-	} else if err := admitted.File.Close(); err != nil {
-		return nil, err
-	}
-	return admitted, nil
-}
-
 var promptEncoders = struct {
 	sync.Mutex
-	byKey    map[promptEncoderKey]*promptEncoder
-	archives map[string]*pytorchzip.Admission
-}{byKey: map[promptEncoderKey]*promptEncoder{}, archives: map[string]*pytorchzip.Admission{}}
+	byKey map[promptEncoderKey]*promptEncoder
+}{byKey: map[promptEncoderKey]*promptEncoder{}}
 
 // promptEncoderFor gives the encoder of a text pipeline, reading its
 // tokenizer and compiling its checkpoint's plan the first time it is asked
@@ -188,7 +166,7 @@ func promptEncoderFor(spec TextConditioningSpec) (*promptEncoder, error) {
 	if !checked.PositiveInts(spec.SequenceLength) {
 		return nil, fmt.Errorf("text conditioning: positive sequence length required")
 	}
-	content, checkpoint, err := spec.content(false, nil)
+	content, checkpoint, err := spec.content(nil, false)
 	if err != nil {
 		return nil, err
 	}

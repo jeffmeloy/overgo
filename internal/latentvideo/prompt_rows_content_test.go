@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/overgodbtest"
@@ -141,11 +140,9 @@ func TestPromptRowsFollowTheBytesTheyAreMadeFrom(t *testing.T) {
 	writeSyntheticTokenizer(t, spec.TokenizerDir)
 	testcheck.NoError(t, os.WriteFile(spec.EncoderCheckpoint, syntheticEncoder(t, 1), 0o644))
 	square, row := arithmeticFloat32Sequence(-0.5, 0.0625, 16), arithmeticFloat32Sequence(0.25, -0.125, 4)
-	if err := safetensors.Save(filepath.Join(directory, "diffusion_pytorch_model.safetensors"),
+	testcheck.NoError(t, safetensors.Save(filepath.Join(directory, "diffusion_pytorch_model.safetensors"),
 		map[string][]float32{projectionTensorNames[0]: square, projectionTensorNames[1]: row, projectionTensorNames[2]: square, projectionTensorNames[3]: row},
-		map[string][]int{projectionTensorNames[0]: {4, 4}, projectionTensorNames[1]: {4}, projectionTensorNames[2]: {4, 4}, projectionTensorNames[3]: {4}}, nil); err != nil {
-		t.Fatal(err)
-	}
+		map[string][]int{projectionTensorNames[0]: {4, 4}, projectionTensorNames[1]: {4}, projectionTensorNames[2]: {4, 4}, projectionTensorNames[3]: {4}}, nil))
 	store := overgodbtest.Open(t, t.TempDir())
 	spec.Common, spec.Kept, spec.KeptUnder = "world", store, "identity"
 	request := WanRequest{Prompt: "hello world", NegativePrompt: spec.Common}
@@ -166,7 +163,8 @@ func TestPromptRowsFollowTheBytesTheyAreMadeFrom(t *testing.T) {
 	}
 	named := func() string {
 		t.Helper()
-		name := testcheck.Must(TextPipelineIdentity(t.Context(), nil, directory))(t)
+		name, _, err := WanTextConditioningSpec(directory, 1).content(nil, true)
+		testcheck.NoError(t, err)
 		return name
 	}
 	// kept reports whether the store holds the common prompt's rows under the name the files as they stand give.
@@ -192,23 +190,6 @@ func TestPromptRowsFollowTheBytesTheyAreMadeFrom(t *testing.T) {
 		now := other(was)
 		if len(now) != len(was) || bytes.Equal(now, was) {
 			t.Fatalf("%s: %d other bytes for %d, the same bytes: %t; want other bytes of the same length", filepath.Base(path), len(now), len(was), bytes.Equal(now, was))
-		}
-		if path == spec.EncoderCheckpoint {
-			promptEncoders.Lock()
-			for key, held := range promptEncoders.archives {
-				if held.Immutable {
-					writer, err := os.OpenFile(path, os.O_WRONLY, 0)
-					if err == nil {
-						writer.Close()
-						t.Error("admitted checkpoint allowed a writer")
-					}
-				}
-				if err := held.File.Close(); err != nil {
-					t.Error(err)
-				}
-				delete(promptEncoders.archives, key)
-			}
-			promptEncoders.Unlock()
 		}
 		testcheck.NoError(t, os.WriteFile(path, now, 0o644))
 		testcheck.NoError(t, os.Chtimes(path, before.ModTime(), before.ModTime()))
@@ -309,56 +290,20 @@ func TestPromptRowsFollowTheBytesTheyAreMadeFrom(t *testing.T) {
 
 	// A pipeline with a file missing, and a checkpoint that is no archive.
 	absent := WanTextConditioningSpec(t.TempDir(), length)
-	if name, err := TextPipelineIdentity(t.Context(), nil, filepath.Dir(absent.EncoderCheckpoint)); err != nil || name == "" || name == named() {
+	if name, _, err := absent.content(nil, true); err != nil || name == "" || name == named() {
 		t.Fatalf("a model with no text pipeline is named %q (%v); want a name of its own, for a request that brings its contexts", name, err)
 	}
-	if _, _, err := absent.content(false, nil); !errors.Is(err, fs.ErrNotExist) {
+	if _, _, err := absent.content(nil, false); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("rows asked of a pipeline that is not there = %v, want it refused as not there", err)
 	}
 	forget()
 	testcheck.NoError(t, os.WriteFile(spec.EncoderCheckpoint, []byte("no archive"), 0o644))
-	if name, err := TextPipelineIdentity(t.Context(), nil, directory); err == nil {
-		t.Fatalf("a checkpoint that is no archive is named %q; want no name, and so no answer kept under one", name)
+	if _, err := promptEncoderFor(spec); err == nil {
+		t.Fatal("a checkpoint that is no archive was admitted by promptEncoderFor; want refusal")
 	}
 }
 
-// TestTextPipelineNamesItsCheckpointThroughTheStore names the encoder
-// checkpoint through the store's identity memo: the next process takes the
-// digest kept for the checkpoint's size and modification time without reading
-// it, which other bytes kept at that size and time show, and reads it again
-// once either moves.
-func TestTextPipelineNamesItsCheckpointThroughTheStore(t *testing.T) {
-	// Not parallel: the admissions this process keeps are this test's to forget.
-	directory := t.TempDir()
-	spec := WanTextConditioningSpec(directory, 1)
-	testcheck.NoError(t, os.MkdirAll(spec.TokenizerDir, 0o755))
-	writeSyntheticTokenizer(t, spec.TokenizerDir)
-	testcheck.NoError(t, os.WriteFile(spec.EncoderCheckpoint, syntheticEncoder(t, 1), 0o644))
-	store := overgodbtest.Open(t, t.TempDir())
-	// named is what a process names the pipeline, with the store or without one, before it ends and lets the checkpoint go.
-	named := func(store artifact.Repository) string {
-		t.Helper()
-		name, err := TextPipelineIdentity(t.Context(), store, directory)
-		forgetPromptEncoders(t)
-		testcheck.NoError(t, err)
-		return name
-	}
-	first := named(store)
-	before := testcheck.Must(os.Stat(spec.EncoderCheckpoint))(t)
-	testcheck.NoError(t, os.WriteFile(spec.EncoderCheckpoint, syntheticEncoder(t, 2), 0o644))
-	testcheck.NoError(t, os.Chtimes(spec.EncoderCheckpoint, before.ModTime(), before.ModTime()))
-	read := named(nil)
-	if kept := named(store); kept != first || read == first {
-		t.Fatalf("other bytes at the kept size and time: the next process keeps the first name %t, and reading them names them anew %t", kept == first, read != first)
-	}
-	later := before.ModTime().Add(time.Second)
-	testcheck.NoError(t, os.Chtimes(spec.EncoderCheckpoint, later, later))
-	if moved := named(store); moved != read {
-		t.Fatal("a checkpoint whose modification time moved is named by the digest kept for the old time, not read again")
-	}
-}
-
-// forgetPromptEncoders releases the process-owned admissions and cached rows for a cold fixture.
+// forgetPromptEncoders releases the process's cached prompt encoders for a cold fixture.
 func forgetPromptEncoders(t *testing.T) {
 	t.Helper()
 	// An encoder a test opened on the card gives its context back before it is forgotten.
@@ -368,10 +313,4 @@ func forgetPromptEncoders(t *testing.T) {
 	promptEncoders.Lock()
 	defer promptEncoders.Unlock()
 	clear(promptEncoders.byKey)
-	for _, held := range promptEncoders.archives {
-		if err := held.File.Close(); err != nil {
-			t.Error(err)
-		}
-	}
-	clear(promptEncoders.archives)
 }

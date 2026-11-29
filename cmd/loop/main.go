@@ -149,8 +149,12 @@ func run(args []string) error {
 	confirmToken := flags.String("confirm", "", "with -leftovers -delete or -withdraw: the token the listing printed; removes or withdraws exactly the entries that listing showed, a line each, appended to a receipt in the trunk checkout's process state, and is refused when the listing is no longer the same")
 	closeout := flags.Bool("closeout", false, "the campaign's close-out check: list every place files accumulate, without sizes, write the listing to the trunk checkout's process state, and fail while an entry of a line whose action is delete is finished; removes nothing, and takes no -delete and no -withdraw")
 	lanesDueRun := flags.Bool("lanes-due", false, "run the cycle's lanes at the newest commit that closed a row, which its landing names and starts this run for, in the lanes checkout under the trunk's process state, and again at the newest commit that closed one while they ran, until none is newer; runs nothing where another run holds the lanes")
+	shareCardSetting := flags.String("share-card", "", "the owner's command: with on, mark this machine's card as shared, so a run that states a claim (a served model, a commit's card tests) holds it beside others whose memory fits; with off, as one run's at a time. Set it on once every checkout that uses the card holds the sharing code")
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if *shareCardSetting != "" {
+		return shareCard(*shareCardSetting, landing.ShareCard, os.Stdout)
 	}
 	// No flag reads an argument that stands alone. Rows given to -preflight or -land with spaces between them were
 	// read as the first row and the rest dropped unsaid, so a commit of three rows made one (2026-11-28).

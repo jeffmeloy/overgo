@@ -7,17 +7,6 @@
       "title": "A process that shares the card never holds more of its memory than its parts",
       "steps": [
         {
-          "id": "served",
-          "title": "A served model's process shares the card: its launcher states the least claim, and a claim counts only on a card the machine marks as shared",
-          "verify": "go test ./internal/modelswap ./internal/processcontrol -count=1 -run '^(TestAServedModelStatesTheLeastClaim|TestAClaimCountsOnlyOnACardMarkedShared)$'",
-          "files": [
-            "internal/modelswap",
-            "internal/processcontrol",
-            "cmd/loop"
-          ],
-          "rationale": "A served model's process is not timed: a person is using it. With card-held/grow its share grows with what it loads, so its launcher (internal/modelswap, ServerLauncher) states the least claim. A program from before card-shared/do holds the card's turn and no part, and would run beside a share believing it had the card alone; the trunk's checkout holds no sharing code until this clone is merged into it. So the taking of the card (processcontrol.TakeCard) counts a claim only where the machine marks the card as shared: one file beside the turn's own, which every program reads alike, written and removed by a command of the loop's. Where the mark is absent every taker holds the whole card, as now. The mark is the owner's to set once every checkout that uses the card holds this code."
-        },
-        {
           "id": "lanes",
           "title": "A commit's tests on the card share it, a shared lane that fails runs again alone before its failure counts, and timed work keeps the card alone",
           "verify": "go test ./internal/landing -count=1 -run '^TestACommitsCardLanesShareTheCard$'",
@@ -56,6 +45,17 @@
       "recommendation": "A commit is refused while its checkout's session memory holds more than the pointer",
       "asked": "2026-11-28",
       "doctrine": true
+    },
+    {
+      "id": "card-share-on",
+      "question": "Mark this machine's card as shared, so a served model and a commit's card tests hold it together? The command is go run ./cmd/loop -share-card on, and -share-card off takes it back. Until this clone is merged into the trunk, a program built from the trunk's checkout holds the card's turn and no part of it, and would run beside a share believing it had the card alone.",
+      "options": [
+        "on, once the trunk's checkout holds the sharing code",
+        "leave it off: every run holds the whole card, as now"
+      ],
+      "recommendation": "on, once the trunk's checkout holds the sharing code",
+      "asked": "2026-11-29",
+      "owners_act": true
     }
   ]
 }

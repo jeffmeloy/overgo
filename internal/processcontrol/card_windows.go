@@ -23,6 +23,44 @@ const (
 	cardWaitFailed    = 0xFFFFFFFF
 )
 
+// A card's file beside its turn's own that says whether the machine shares the card, what it holds where it does,
+// and the mode it is written with.
+const (
+	cardSharedFile     = ".shared"
+	cardSharedMark     = "shared"
+	cardSharedFileMode = 0o600
+)
+
+// CardShared says whether the machine marks the card named as shared between runs (ShareCard). Every program reads
+// the one mark alike, from no setting of its own, so no two of them take the card at odds: where it is absent a claim
+// counts for nothing and every taker holds the whole card.
+func CardShared(name string) (bool, error) {
+	path, err := turnFile(name, cardSharedFile)
+	if err != nil {
+		return false, err
+	}
+	held, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil && string(held) == cardSharedMark, err
+}
+
+// ShareCard marks the card named as shared between runs that state a claim, or as one run's at a time. It is set once
+// every program that takes the card holds the code that shares it: one from before holds the card's turn and no part,
+// and would run beside a share believing it had the card alone.
+func ShareCard(name string, shared bool) error {
+	path, err := turnFile(name, cardSharedFile)
+	if err != nil {
+		return err
+	}
+	mark := ""
+	if shared {
+		mark = cardSharedMark
+	}
+	return os.WriteFile(path, []byte(mark), cardSharedFileMode)
+}
+
 // partsThread is the thread that holds a process's parts of a card: each part is a lock of the system's that only
 // the thread that took it gives back, and that its holder's end gives back for it.
 type partsThread struct {

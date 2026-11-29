@@ -19,9 +19,14 @@ import (
 // none and holds the card alone, which is how its peak comes to be measured. Whether a taker shares depends on its
 // claim alone and on no setting of the taking: every taker holds its parts of the card, the whole card's among them,
 // so two programs of this code never hold the card at odds. A program from before this code holds the turn and no
-// part, and would stand beside a share; so nothing states a claim until every checkout that uses the card holds this
-// code (card-claims).
+// part, and would stand beside a share; so a claim counts only on a card the machine marks as shared (CardShared),
+// which the owner sets once every checkout that uses the card holds this code (card-held/served).
 const CardClaimEnvironment = "OVERGO_CARD_CLAIM"
+
+// ShareSetting is the setting, for the environment of a process to be started, by which the process shares the card:
+// the least claim, which holds the least of the card's parts. A share grows with what its process loads
+// (HoldCardMemory), so a starter that knows no peak of the process states this one.
+func ShareSetting() string { return CardClaimEnvironment + "=1" }
 
 // cardUnits is how many parts a shared card's memory is held in, each a lock of the system's that its holder's end
 // gives back: a claim is held as whole parts, and the card alone as all of them. It is under the 64 locks the system
@@ -213,6 +218,16 @@ func TakeCard(name string, capacity uint64, purpose string, output io.Writer) (f
 	claim, err := cardClaim()
 	if err != nil {
 		return nil, err
+	}
+	// A claim counts only on a card the machine marks as shared: on any other every taker holds the whole card.
+	if claim != 0 {
+		shared, err := CardShared(name)
+		if err != nil {
+			return nil, err
+		}
+		if !shared {
+			claim = 0
+		}
 	}
 	cardMu.Lock()
 	hold, placed := cardHolds[name]

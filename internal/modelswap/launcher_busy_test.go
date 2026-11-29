@@ -34,6 +34,13 @@ func TestMain(m *testing.M) {
 				}
 				return errors.New("arguments recorded")
 			}
+			if mode == "claim" {
+				// Records the claim on the card the child was started with, then fails like an unloadable model.
+				if err := os.WriteFile(os.Getenv("OVERGO_TEST_ARGUMENT_RECORD"), []byte(os.Getenv(processcontrol.CardClaimEnvironment)), clioptions.PrivateFileMode); err != nil {
+					return err
+				}
+				return errors.New("claim recorded")
+			}
 			return errors.New("invalid model bytes")
 		})
 		return

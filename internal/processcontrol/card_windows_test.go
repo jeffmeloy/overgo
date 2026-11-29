@@ -113,6 +113,15 @@ func TestCardProcess(t *testing.T) {
 	}
 }
 
+// sharedCard names a card of this test's own that the machine marks as shared until the test ends.
+func sharedCard(t *testing.T, label string) string {
+	t.Helper()
+	card := CardTurnPrefix + "test-" + label + "-" + strconv.Itoa(os.Getpid())
+	testcheck.NoError(t, ShareCard(card, true))
+	t.Cleanup(func() { _ = ShareCard(card, false) })
+	return card
+}
+
 // cardTaker is a running card probe: its input, and its output read a line at a time.
 type cardTaker struct {
 	t     *testing.T
@@ -183,7 +192,7 @@ func TestRunsWhosePeaksFitShareTheCard(t *testing.T) {
 		t.Errorf("a claim on a card of no known size needs %d parts, want all %d", got, cardUnits)
 	}
 	quarter, most := CardClaimEnvironment+"="+strconv.Itoa(12<<30), CardClaimEnvironment+"="+strconv.Itoa(30<<30)
-	card := CardTurnPrefix + "test-shared-" + strconv.Itoa(os.Getpid())
+	card := sharedCard(t, "shared")
 
 	// Two quarters at once, and a child of the first rides its place.
 	first, second := takeCard(t, card, capacity, quarter), takeCard(t, card, capacity, quarter)
@@ -231,6 +240,52 @@ func TestRunsWhosePeaksFitShareTheCard(t *testing.T) {
 	waiter.until("taken")
 }
 
+// TestAClaimCountsOnlyOnACardMarkedShared holds a claim to counting only on a card the machine marks as shared
+// (card-held/served), a process for each run and no clock. On a card with no mark two runs that each claim a quarter
+// hold it one after the other, as every taker did before the card was shared: a program from before the sharing code
+// holds the turn and no part, so nothing may share until the machine says every program holds the code. On the card
+// once marked the two hold it together. With the mark taken back, a run that comes while a share is still held waits
+// for the whole card. The setting a starter gives a process that is to share is a claim, the least.
+func TestAClaimCountsOnlyOnACardMarkedShared(t *testing.T) {
+	t.Parallel()
+	const capacity = 48 << 30
+	quarter := CardClaimEnvironment + "=" + strconv.Itoa(12<<30)
+	card := CardTurnPrefix + "test-marked-" + strconv.Itoa(os.Getpid())
+	if shared := testcheck.Must(CardShared(card))(t); shared {
+		t.Fatalf("the card %s is marked shared before anything marked it", card)
+	}
+	first := takeCard(t, card, capacity, quarter)
+	first.until("taken")
+	second := takeCard(t, card, capacity, quarter)
+	second.until("waits for the turn " + card)
+	first.says("give")
+	first.until("given")
+	second.until("taken")
+	second.says("give")
+	second.until("given")
+
+	testcheck.NoError(t, ShareCard(card, true))
+	t.Cleanup(func() { _ = ShareCard(card, false) })
+	if shared := testcheck.Must(CardShared(card))(t); !shared {
+		t.Fatalf("the card %s is not marked shared once it was marked", card)
+	}
+	third, fourth := takeCard(t, card, capacity, quarter), takeCard(t, card, capacity, ShareSetting())
+	third.until("taken")
+	fourth.until("taken")
+
+	testcheck.NoError(t, ShareCard(card, false))
+	fifth := takeCard(t, card, capacity, quarter)
+	fifth.until("waits for 48 of the 48 parts")
+	third.says("give")
+	third.until("given")
+	fourth.says("give")
+	fourth.until("given")
+	fifth.until("taken")
+	if name, least, found := strings.Cut(ShareSetting(), "="); !found || name != CardClaimEnvironment || cardNeed(testcheck.Must(strconv.ParseUint(least, 10, 64))(t), capacity) != 2 {
+		t.Errorf("the setting by which a process shares the card is %q, want the least claim, of two parts", ShareSetting())
+	}
+}
+
 // TestAShareGrowsByFreePartsOrIsRefused holds a process that shares the card to the parts it holds (card-held/grow), a
 // process for each run and no clock: each probe answers at once whether it was let hold a count of gibibytes of a
 // card of 48, whose parts are a gibibyte each. A share holds memory within the parts its claim took, and past them
@@ -242,7 +297,7 @@ func TestAShareGrowsByFreePartsOrIsRefused(t *testing.T) {
 	t.Parallel()
 	const capacity = 48 << 30
 	claim := func(gibibytes int) string { return CardClaimEnvironment + "=" + strconv.Itoa(gibibytes<<30) }
-	card := CardTurnPrefix + "test-held-" + strconv.Itoa(os.Getpid())
+	card := sharedCard(t, "held")
 	// A claim of 12 holds 13 parts and one of 30 holds 31, which leaves 4 of the card's 48 free.
 	small, large := takeCard(t, card, capacity, claim(12)), takeCard(t, card, capacity, claim(30))
 	small.until("taken")

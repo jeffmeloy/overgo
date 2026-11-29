@@ -74,7 +74,7 @@ func clientJavaScript(t *testing.T) map[string]string {
 	t.Helper()
 	client := os.DirFS(filepath.Join("..", "..", filepath.FromSlash(path.Dir(StylesheetPath))))
 	sources := map[string]string{}
-	if err := fs.WalkDir(client, ".", func(name string, entry fs.DirEntry, err error) error {
+	testcheck.NoError(t, fs.WalkDir(client, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -86,9 +86,7 @@ func clientJavaScript(t *testing.T) map[string]string {
 			sources[name] = string(data)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if len(sources) == 0 {
 		t.Fatalf("%s holds no JavaScript source", path.Dir(StylesheetPath))
 	}
@@ -142,4 +140,34 @@ func TestWebUIReviewRatchet(t *testing.T) {
 		}
 	}
 	t.Logf("review ratchet: %+v largest=%d", review, largest)
+}
+
+// TestAnIgnoredFailureSaysWhy holds the page to swallowing a failure in one place, its helper quiet, which takes the
+// reason as an argument (quiet-failure/do). The review counts a catch that swallows a failure unless a comment that
+// begins reviewed stands straight after its closing parenthesis; on 2026-11-28 a catch whose reason stood after the
+// semicolon was counted and its change refused. The page's scripts now hold one such comment, the helper's own, so
+// there is no place left to put one wrongly; and each call of the helper gives its reason as words written there.
+func TestAnIgnoredFailureSaysWhy(t *testing.T) {
+	t.Parallel()
+	reviewed, calls := 0, 0
+	for name, source := range clientJavaScript(t) {
+		for line := range strings.SplitSeq(source, "\n") {
+			if strings.Contains(line, "/* reviewed:") {
+				if reviewed++; name != "boot.js" || !strings.Contains(line, "return promise.catch(() => null)") {
+					t.Errorf("%s swallows a failure outside the helper: %s", name, strings.TrimSpace(line))
+				}
+			}
+		}
+		for _, call := range strings.Split(source, "overgo.quiet(")[1:] {
+			calls++
+			// The reason is the call's last argument, a string written at the call, before the parenthesis that closes it.
+			end := strings.Index(call, "\");")
+			if end < 0 || strings.LastIndex(call[:end], "\"") <= 0 || strings.TrimSpace(call[strings.LastIndex(call[:end], "\"")+1:end]) == "" {
+				t.Errorf("%s calls the helper with no reason written at the call: overgo.quiet(%.80s", name, call)
+			}
+		}
+	}
+	if reviewed != 1 || calls < 2 {
+		t.Fatalf("the page's scripts hold %d reviewed catches and %d calls of the helper, want the helper's one catch and the calls that go through it", reviewed, calls)
+	}
 }

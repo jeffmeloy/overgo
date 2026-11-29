@@ -534,8 +534,16 @@
     window.visualViewport.addEventListener("resize", resize); resize();
     window.addEventListener("resize", resize);
   }
+  // quiet: a promise whose failure is not acted on where it is made, answered as null where it fails; why says who
+  // meets the failure, or why none need (quiet-failure/do). It is the one place the page swallows a failure: the
+  // review of the page's scripts counts a bare catch anywhere else, and a call that gives no reason is refused, so
+  // the reason is an argument and no comment a reviewer has to place.
+  function quiet(promise, why) {
+    if (typeof why !== "string" || !why.trim()) throw new Error("quiet: say why the failure is not acted on");
+    return promise.catch(() => null) /* reviewed: the page's one swallowed failure, its reason given by each caller */;
+  }
   window.overgo = {
-    api, el, clear, errorBanner, friendlyError, failure, cancelOperation, registerTab, artifactLink, contentURL, openArtifact, focusedArtifact, downloadBlob, headerRow, tableRow, table,
+    api, el, clear, errorBanner, friendlyError, failure, quiet, cancelOperation, registerTab, artifactLink, contentURL, openArtifact, focusedArtifact, downloadBlob, headerRow, tableRow, table,
     sseEvents, errors,
     getKey, setKey, modelInfo,
     displayToken, stat, turnTrend, fold, field, section, sectionsInto, heading, absent, empty: emptyState, refused, action, icon, latest, workspace, viewsOf, requestedView,

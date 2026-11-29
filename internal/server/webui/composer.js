@@ -703,7 +703,7 @@
           const chunk = (recorded) => {
             if (!(taking.live && taking.live.carried) && !(taking.hears && taking.hears.on())) return;
             const stored = overgo.api.upload("/artifacts/intake", new File([recorded.wav], "dictation.wav", { type: "audio/wav" }), { signal: taking.request.signal }).then((kept) => kept.id);
-            stored.catch(() => {}) /* reviewed: each that awaits the stored chunk meets its failure itself; this keeps one nobody awaits yet from being reported as unhandled */;
+            overgo.quiet(stored, "each that awaits the stored chunk meets its failure itself");
             if (taking.live) taking.live.chunk(recorded, stored);
             if (taking.hears) taking.hears.chunk(recorded, stored);
           };

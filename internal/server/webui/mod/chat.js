@@ -1073,7 +1073,8 @@
           const request = { model: modelID, input: branch ? branch.input : responsesInput(text, parts), stream: true, store: true };
           if (lastResponseID) request.previous_response_id = lastResponseID;
           turnSettings(request);
-          const count = await overgo.api.post("/v1/responses/input_tokens", request, { signal: controller.signal }).catch(() => null) /* reviewed: a hosted model's provider tokenizes, the count route refuses, and the meter stays empty by design */;
+          const count = await overgo.quiet(overgo.api.post("/v1/responses/input_tokens", request, { signal: controller.signal }),
+            "a hosted model's provider tokenizes, the count route refuses, and the meter stays empty by design");
           controller.signal.throwIfAborted();
           activeTurn = { response: "", model: modelID, previous: lastResponseID, assistant, users, branch, prompt: { text, attachments }, submitted: sent };
           renderFacts(count ? count.input_tokens : null, null, null);

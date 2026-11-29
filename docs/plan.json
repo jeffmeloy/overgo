@@ -3,22 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "quiet-failure",
-      "title": "The page ignores a failure through one helper that takes the reason",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A promise whose failure another awaits is marked through one helper with its reason, and the page holds no bare catch for the review to count",
-          "verify": "go test ./internal/webuilane -count=1 -run '^TestAnIgnoredFailureSaysWhy$'",
-          "files": [
-            "internal/server/webui",
-            "internal/webuilane"
-          ],
-          "rationale": "The page's review counts a catch that swallows a failure unless a comment that begins reviewed stands straight after its closing parenthesis (internal/webuilane/census_test.go, SilentFallbacks). On 2026-11-28 a catch with its reason in a comment after the semicolon was counted, and the change was refused. The work: one helper of the page takes the promise and the reason as its arguments, the two catches the page holds go through it, and the review counts a catch outside it, so the form the review wants is the only one there is to write."
-        }
-      ]
-    },
-    {
       "id": "check-refusals",
       "title": "Every check is ranked by how often it has refused a commit",
       "steps": [

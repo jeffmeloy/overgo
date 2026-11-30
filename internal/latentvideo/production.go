@@ -634,12 +634,28 @@ type ReferenceEditCondition struct {
 	ClipFinish
 }
 
+// SourceFitting records how a held source clip was cropped, scaled, or trimmed
+// to fit the editor's trained geometry and chunk policy.
+type SourceFitting struct {
+	SourceWidth   int `json:"source_width"`
+	SourceHeight  int `json:"source_height"`
+	SourceFrames  int `json:"source_frames"`
+	CropLeft      int `json:"crop_left,omitzero"`
+	CropTop       int `json:"crop_top,omitzero"`
+	CroppedWidth  int `json:"cropped_width,omitzero"`
+	CroppedHeight int `json:"cropped_height,omitzero"`
+	Width         int `json:"width"`
+	Height        int `json:"height"`
+	Frames        int `json:"frames"`
+}
+
 type SourceVideo struct {
-	Pixels   []float32 `json:"pixels"`
-	Channels int       `json:"channels"`
-	Frames   int       `json:"frames"`
-	Height   int       `json:"height"`
-	Width    int       `json:"width"`
+	Pixels   []float32      `json:"pixels"`
+	Channels int            `json:"channels"`
+	Frames   int            `json:"frames"`
+	Height   int            `json:"height"`
+	Width    int            `json:"width"`
+	Fitted   *SourceFitting `json:"fitted,omitzero"`
 }
 
 // ReferenceEditRequest carries the reference edit in one of two forms: the
@@ -731,11 +747,12 @@ type editConditionRecord struct {
 }
 
 type sourceVideoRecord struct {
-	Pixels   tensorRecord `json:"pixels"`
-	Channels int          `json:"channels"`
-	Frames   int          `json:"frames"`
-	Height   int          `json:"height"`
-	Width    int          `json:"width"`
+	Pixels   tensorRecord   `json:"pixels"`
+	Channels int            `json:"channels"`
+	Frames   int            `json:"frames"`
+	Height   int            `json:"height"`
+	Width    int            `json:"width"`
+	Fitted   *SourceFitting `json:"fitted,omitzero"`
 }
 
 type tensorRecord struct {
@@ -764,7 +781,7 @@ func (c ReferenceEditCondition) Record() editConditionRecord {
 
 // Record names a source clip exactly without holding its pixels.
 func (s SourceVideo) Record() sourceVideoRecord {
-	return sourceVideoRecord{Pixels: recordTensor(s.Pixels), Channels: s.Channels, Frames: s.Frames, Height: s.Height, Width: s.Width}
+	return sourceVideoRecord{Pixels: recordTensor(s.Pixels), Channels: s.Channels, Frames: s.Frames, Height: s.Height, Width: s.Width, Fitted: s.Fitted}
 }
 
 type wanPlan struct{ request WanRequest }

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -373,6 +374,59 @@ const (
 // before they are published or exported.
 func OpensAsMP4(data []byte) bool {
 	return len(data) >= mp4FileTypeEnd && string(data[mp4FileTypeEnd-len(mp4FileType):mp4FileTypeEnd]) == mp4FileType
+}
+
+// MP4Dimensions reads the first video track's coded display width and height
+// from an ISO-BMFF MP4 payload (moov -> trak -> tkhd) without launching FFmpeg.
+func MP4Dimensions(data []byte) (width, height int, ok bool) {
+	if !OpensAsMP4(data) {
+		return 0, 0, false
+	}
+	var walk func(buf []byte) (int, int, bool)
+	walk = func(buf []byte) (int, int, bool) {
+		for len(buf) >= 8 {
+			size := uint64(binary.BigEndian.Uint32(buf[:4]))
+			kind := string(buf[4:8])
+			header := uint64(8)
+			switch size {
+			case 0:
+				size = uint64(len(buf))
+			case 1:
+				if len(buf) < 16 {
+					return 0, 0, false
+				}
+				size = binary.BigEndian.Uint64(buf[8:16])
+				header = 16
+			}
+			if size < header || size > uint64(len(buf)) {
+				return 0, 0, false
+			}
+			payload := buf[header:size]
+			switch kind {
+			case "moov", "trak":
+				if w, h, found := walk(payload); found {
+					return w, h, true
+				}
+			case "tkhd":
+				if len(payload) >= 84 {
+					offset := 76
+					if payload[0] == 1 {
+						offset = 88
+					}
+					if len(payload) >= offset+8 {
+						w := int(binary.BigEndian.Uint32(payload[offset:offset+4]) >> 16)
+						h := int(binary.BigEndian.Uint32(payload[offset+4:offset+8]) >> 16)
+						if w > 0 && h > 0 {
+							return w, h, true
+						}
+					}
+				}
+			}
+			buf = buf[size:]
+		}
+		return 0, 0, false
+	}
+	return walk(data)
 }
 
 // Encoding is the program a clip's bytes were written by, so the clip names what would write it again: the

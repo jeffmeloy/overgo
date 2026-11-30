@@ -169,7 +169,7 @@ func TestSourceFramesKeepEveryPixel(t *testing.T) {
 		"a frame cut short":   content.Data[:len(content.Data)-1],
 		"frames of two sizes": append(append([]byte(nil), content.Data...), small.Data...),
 	} {
-		if _, err := sourceVideoFromFrames(data); err == nil {
+		if _, err := sourceVideoFromFrames(data, editPolicy{}, Profile{}); err == nil {
 			t.Errorf("%s: read as a source clip", name)
 		}
 	}
@@ -213,7 +213,7 @@ func TestSourceVideoFromGIFRoundTrips(t *testing.T) {
 		testcheck.NoError(t, encoder.Add(frame, frameValues, height, width))
 	}
 	video := testcheck.Must(encoder.Finish())(t)
-	source := testcheck.Must(sourceVideoFromGIF(video.Data))(t)
+	source := testcheck.Must(sourceVideoFromGIF(video.Data, editPolicy{}, Profile{}))(t)
 	if source.Channels != media.RGBChannels || source.Frames != frames || source.Height != height || source.Width != width || len(source.Pixels) != len(want) {
 		t.Fatalf("source shape = %dx%dx%dx%d pixels=%d", source.Channels, source.Frames, source.Height, source.Width, len(source.Pixels))
 	}
@@ -249,15 +249,13 @@ func TestSourceVideoFromGIFDisposesItsPartialFrames(t *testing.T) {
 		return picture
 	}
 	var encoded bytes.Buffer
-	if err := gif.EncodeAll(&encoded, &gif.GIF{
+	testcheck.NoError(t, gif.EncodeAll(&encoded, &gif.GIF{
 		Image:    []*image.Paletted{part(0, 2, 1, 1), part(0, 1, 2), part(1, 2, 3), part(0, 1, 2)},
 		Delay:    []int{1, 1, 1, 1},
 		Disposal: []byte{gif.DisposalNone, gif.DisposalBackground, gif.DisposalPrevious, gif.DisposalNone},
 		Config:   image.Config{ColorModel: palette, Width: width, Height: height},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	source := testcheck.Must(sourceVideoFromGIF(encoded.Bytes()))(t)
+	}))
+	source := testcheck.Must(sourceVideoFromGIF(encoded.Bytes(), editPolicy{}, Profile{}))(t)
 	// Each row is a colour and each pair in it a frame: red and red, green and
 	// red, black and blue, green and red.
 	want := []float32{
@@ -274,7 +272,7 @@ func TestSourceVideoFromGIFDisposesItsPartialFrames(t *testing.T) {
 				index, index/(frames*width), index/width%frames, index%width, source.Pixels[index], want[index], source.Pixels, want)
 		}
 	}
-	if refused, err := sourceVideoFromGIF([]byte("not a GIF")); err == nil {
+	if refused, err := sourceVideoFromGIF([]byte("not a GIF"), editPolicy{}, Profile{}); err == nil {
 		t.Fatalf("bytes that are no GIF were read as a source clip of %d frames", refused.Frames)
 	}
 }

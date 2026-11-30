@@ -153,12 +153,12 @@ func validateReferenceEditRequestForm(request ReferenceEditRequest) error {
 // without centering it), and a source centered on zero is a clip it was
 // never shown. Each plane is then smoothed over the reach of a palette's
 // dither (smoothDither).
-func sourceVideoFromGIF(data []byte) (SourceVideo, error) {
+func sourceVideoFromGIF(data []byte, policy editPolicy, profile Profile) (SourceVideo, error) {
 	frames, err := media.DecodeGIF(bytes.NewReader(data), math.MaxInt)
 	if err != nil {
 		return SourceVideo{}, err
 	}
-	source, err := planarSource(frames)
+	source, err := fitEditFrames(frames, policy, profile, true)
 	if err != nil {
 		return SourceVideo{}, err
 	}
@@ -242,7 +242,7 @@ func SourceFramesContent(source SourceVideo) (artifact.Content, error) {
 // another, into the planar source video the reference edit consumes, its
 // values from 0 to 1 as sourceVideoFromGIF gives them. Nothing is smoothed:
 // the frames hold no dither. Every frame is the size of the first.
-func sourceVideoFromFrames(data []byte) (SourceVideo, error) {
+func sourceVideoFromFrames(data []byte, policy editPolicy, profile Profile) (SourceVideo, error) {
 	reader := bytes.NewReader(data)
 	var frames []image.Image
 	for reader.Len() > 0 {
@@ -252,7 +252,84 @@ func sourceVideoFromFrames(data []byte) (SourceVideo, error) {
 		}
 		frames = append(frames, frame)
 	}
-	return planarSource(frames)
+	return fitEditFrames(frames, policy, profile, false)
+}
+
+// fitEditFrames prepares decoded frames for the editor under policy and profile:
+// when a chunk policy and temporal stride are declared, clips shorter than two
+// chunks are refused by name and longer or non-chunk-aligned clips are trimmed
+// to the most admitted frames; when scaleSpatial is true and dimensions differ
+// from the editor's trained size, each frame is centre-cropped and Lanczos-scaled
+// through media.ScaleLikeComfyUI, recording the fitting on the resulting SourceVideo.
+func fitEditFrames(frames []image.Image, policy editPolicy, profile Profile, scaleSpatial bool) (SourceVideo, error) {
+	first, ok := checked.First(frames)
+	if !ok {
+		return SourceVideo{}, errors.New("latent video: the source clip carries no frames")
+	}
+	origHeight, origWidth := first.Bounds().Dy(), first.Bounds().Dx()
+	if !checked.PositiveInts(origWidth, origHeight) {
+		return SourceVideo{}, fmt.Errorf("latent video: source clip has invalid %dx%d frame size", origWidth, origHeight)
+	}
+	for index, picture := range frames[1:] {
+		if picture.Bounds().Dy() != origHeight || picture.Bounds().Dx() != origWidth {
+			return SourceVideo{}, fmt.Errorf("latent video: source frame %d is %dx%d where the first is %dx%d",
+				index+1, picture.Bounds().Dx(), picture.Bounds().Dy(), origWidth, origHeight)
+		}
+	}
+	origFrames := len(frames)
+	stride := profile.Policy.VAEStride[0]
+	if policy.FramesPerChunk > 0 && stride > 0 {
+		kept := policy.admittedFrames(origFrames, stride)
+		if kept == 0 {
+			minFrames := (2*policy.FramesPerChunk-1)*stride + 1
+			return SourceVideo{}, fmt.Errorf("latent video: source clip has %d frames; LiveEdit requires at least %d frames (chunks of %d latent frames)",
+				origFrames, minFrames, policy.FramesPerChunk)
+		}
+		frames = frames[:kept]
+	}
+	var source SourceVideo
+	var err error
+	var fitting *SourceFitting
+	if scaleSpatial && policy.SourceWidth > 0 && policy.SourceHeight > 0 && (origWidth != policy.SourceWidth || origHeight != policy.SourceHeight) {
+		left, top, croppedW, croppedH, cropErr := media.CropLikeComfyUI(origWidth, origHeight, policy.SourceWidth, policy.SourceHeight)
+		if cropErr != nil {
+			return SourceVideo{}, fmt.Errorf("latent video: fit %dx%d clip to %dx%d: %w", origWidth, origHeight, policy.SourceWidth, policy.SourceHeight, cropErr)
+		}
+		targetW, targetH := policy.SourceWidth, policy.SourceHeight
+		plane := targetW * targetH
+		pixels := make([]float32, media.RGBChannels*len(frames)*plane)
+		for index, frame := range frames {
+			rgb, scaleErr := media.ScaleLikeComfyUI(frame, targetW, targetH)
+			if scaleErr != nil {
+				return SourceVideo{}, fmt.Errorf("latent video: scale source frame %d: %w", index, scaleErr)
+			}
+			for pixel := range plane {
+				at := pixel * media.RGBChannels
+				pixels[(0*len(frames)+index)*plane+pixel] = media.U8ToUnitF32(rgb[at])
+				pixels[(1*len(frames)+index)*plane+pixel] = media.U8ToUnitF32(rgb[at+1])
+				pixels[(2*len(frames)+index)*plane+pixel] = media.U8ToUnitF32(rgb[at+2])
+			}
+		}
+		source = SourceVideo{Pixels: pixels, Channels: media.RGBChannels, Frames: len(frames), Height: targetH, Width: targetW}
+		fitting = &SourceFitting{
+			SourceWidth: origWidth, SourceHeight: origHeight, SourceFrames: origFrames,
+			CropLeft: left, CropTop: top, CroppedWidth: croppedW, CroppedHeight: croppedH,
+			Width: targetW, Height: targetH, Frames: len(frames),
+		}
+	} else {
+		source, err = planarSource(frames)
+		if err != nil {
+			return SourceVideo{}, err
+		}
+		if origFrames != len(frames) {
+			fitting = &SourceFitting{
+				SourceWidth: origWidth, SourceHeight: origHeight, SourceFrames: origFrames,
+				Width: source.Width, Height: source.Height, Frames: source.Frames,
+			}
+		}
+	}
+	source.Fitted = fitting
+	return source, nil
 }
 
 // planarSource lays a clip's pictures out as the planar source video the
@@ -298,7 +375,7 @@ func (policy editPolicy) admittedFrames(count, stride int) int {
 // sourceVideoFromMP4 decodes an MP4 source clip through FFmpeg into the
 // planar source video the reference edit consumes, its values from 0 to 1.
 //   - frames are sampled at the profile's rate, scaled to cover the size the editor was trained at and cut to its middle (media.DecodeVideoFileCovering)
-//   - the clip is cut to the most frames the policy admits, because an MP4 is a recording of any length and the editor takes a bounded one
+//   - the clip is cut to the most frames the policy admits, or refused by name when shorter than two chunks
 //   - nothing is smoothed, because an MP4 frame holds no palette dither
 func sourceVideoFromMP4(ctx context.Context, data []byte, policy editPolicy, profile Profile) (SourceVideo, error) {
 	ffmpeg, err := media.FFmpeg()
@@ -307,37 +384,106 @@ func sourceVideoFromMP4(ctx context.Context, data []byte, policy editPolicy, pro
 	}
 	stride := profile.Policy.VAEStride[0]
 	most := policy.admittedFrames(math.MaxInt, stride)
-	frames, err := media.DecodeEncodedVideoCovering(ctx, data, ffmpeg, float64(profile.SampleFPS), most, policy.SourceWidth, policy.SourceHeight)
+	if most == 0 {
+		return SourceVideo{}, errors.New("latent video: edit policy admits no frames")
+	}
+	origWidth, origHeight, probed := media.MP4Dimensions(data)
+	frames, err := media.DecodeEncodedVideoCovering(ctx, data, ffmpeg, float64(profile.SampleFPS), most+1, policy.SourceWidth, policy.SourceHeight)
 	if err != nil {
 		return SourceVideo{}, err
 	}
-	if kept := policy.admittedFrames(len(frames), stride); kept > 0 {
-		frames = frames[:kept]
+	origFrames := len(frames)
+	kept := policy.admittedFrames(origFrames, stride)
+	if kept == 0 {
+		minFrames := (2*policy.FramesPerChunk-1)*stride + 1
+		return SourceVideo{}, fmt.Errorf("latent video: source clip has %d frames; LiveEdit requires at least %d frames (chunks of %d latent frames)",
+			origFrames, minFrames, policy.FramesPerChunk)
 	}
-	return planarSource(frames)
+	frames = frames[:kept]
+	source, err := planarSource(frames)
+	if err != nil {
+		return SourceVideo{}, err
+	}
+	if !probed {
+		origWidth, origHeight = source.Width, source.Height
+	}
+	if origWidth != source.Width || origHeight != source.Height || origFrames != source.Frames {
+		fitting := &SourceFitting{
+			SourceWidth: origWidth, SourceHeight: origHeight, SourceFrames: origFrames,
+			Width: source.Width, Height: source.Height, Frames: source.Frames,
+		}
+		if origWidth != source.Width || origHeight != source.Height {
+			if left, top, croppedW, croppedH, cropErr := media.CropLikeComfyUI(origWidth, origHeight, source.Width, source.Height); cropErr == nil {
+				fitting.CropLeft, fitting.CropTop, fitting.CroppedWidth, fitting.CroppedHeight = left, top, croppedW, croppedH
+			}
+		}
+		source.Fitted = fitting
+	}
+	return source, nil
 }
 
 // sourceVideoFromContent decodes a source clip by the form it arrives in: PNG
-// frames as they are, a GIF smoothed over its dither, or an MP4 cut for the
-// editor.
+// frames as they are, a GIF fitted and smoothed over its dither, or an MP4 cut
+// and fitted for the editor.
 func sourceVideoFromContent(ctx context.Context, content artifact.Content, policy editPolicy, profile Profile) (SourceVideo, error) {
 	switch content.Descriptor.MediaType {
 	case media.PNGFramesMediaType:
-		return sourceVideoFromFrames(content.Data)
+		return sourceVideoFromFrames(content.Data, policy, profile)
 	case media.GIFMediaType:
-		return sourceVideoFromGIF(content.Data)
+		return sourceVideoFromGIF(content.Data, policy, profile)
 	case media.MP4MediaType:
 		return sourceVideoFromMP4(ctx, content.Data, policy, profile)
 	}
 	return SourceVideo{}, fmt.Errorf("latent video: source clip %s is %s, not a GIF, an MP4 or PNG frames", content.Descriptor.ID, content.Descriptor.MediaType)
 }
 
+// PrepareEditClip reads a held source clip artifact and fits it to the LiveEdit
+// model directory's trained geometry and chunk policy, or refuses it by name
+// before any model weights or text encoder are loaded.
+func PrepareEditClip(ctx context.Context, reader artifact.Reader, modelDirectory string, sourceID artifact.ID) (SourceVideo, error) {
+	policy, err := resolveEditPolicy(modelDirectory)
+	if err != nil {
+		return SourceVideo{}, err
+	}
+	wanDirectory, _ := LiveEditArtifacts(modelDirectory)
+	profile, err := ResolveProfile(wanDirectory)
+	if err != nil {
+		return SourceVideo{}, err
+	}
+	if !sourceID.Valid() {
+		return SourceVideo{}, errors.New("latent video: source clip artifact id is missing")
+	}
+	content, found, err := artifact.ReadContent(ctx, reader, sourceID)
+	if err != nil {
+		return SourceVideo{}, err
+	}
+	if !found {
+		return SourceVideo{}, fmt.Errorf("latent video: source clip %s is absent", sourceID)
+	}
+	source, err := sourceVideoFromContent(ctx, content, policy, profile)
+	if err != nil {
+		return SourceVideo{}, err
+	}
+	heightUnit, widthUnit := profile.Policy.VAEStride[1]*tensor.PairedExtent, profile.Policy.VAEStride[2]*tensor.PairedExtent
+	if source.Height%heightUnit != 0 || source.Width%widthUnit != 0 {
+		return SourceVideo{}, fmt.Errorf("latent video: source clip %dx%d must be divisible by %dx%d for LiveEdit", source.Width, source.Height, widthUnit, heightUnit)
+	}
+	volume, err := media.DownsampledVolume(source.Frames, source.Height, source.Width, profile.Policy.VAEStride)
+	if err != nil {
+		return SourceVideo{}, err
+	}
+	if err := policy.admitLatentFrames(volume.Frames); err != nil {
+		return SourceVideo{}, err
+	}
+	return source, nil
+}
+
 // ResolveClipRequest completes a clip-form request against the model
-// directory and the store: the source clip decodes from its artifact, PNG
-// frames as they are, a GIF smoothed over its dither or an MP4 cut for the
-// editor, the text context comes from the base model's text pipeline over the
-// prompt, and the condition follows the declared edit policy with sigmas
-// compiled for its timesteps, the request's seed and its clip format.
+// directory and the store: the source clip decodes and fits to the editor's
+// geometry and chunk policy before any model loads, the text context comes from
+// the base model's text pipeline over the prompt, and the condition follows the
+// declared edit policy with sigmas compiled for its timesteps, the request's
+// seed and its clip format.
 func ResolveClipRequest(ctx context.Context, reader artifact.Reader, modelDirectory string, request ReferenceEditRequest) (ReferenceEditRequest, error) {
 	if !request.ClipForm() {
 		return ReferenceEditRequest{}, errors.New("latent video: request is not a clip form")
@@ -345,38 +491,22 @@ func ResolveClipRequest(ctx context.Context, reader artifact.Reader, modelDirect
 	if err := validateReferenceEditRequestForm(request); err != nil {
 		return ReferenceEditRequest{}, err
 	}
-	// The policy and the profile say what a source clip is cut to, so they are read with it.
 	read := processmeasure.Stage(ctx, "source clip read")
-	policy, err := resolveEditPolicy(modelDirectory)
-	if err != nil {
-		return ReferenceEditRequest{}, err
-	}
-	wanDirectory, _ := LiveEditArtifacts(modelDirectory)
-	profile, err := ResolveProfile(wanDirectory)
-	if err != nil {
-		return ReferenceEditRequest{}, err
-	}
-	content, found, err := artifact.ReadContent(ctx, reader, request.SourceArtifact)
-	if err != nil {
-		return ReferenceEditRequest{}, err
-	}
-	if !found {
-		return ReferenceEditRequest{}, fmt.Errorf("latent video: source clip %s is absent", request.SourceArtifact)
-	}
-	source, err := sourceVideoFromContent(ctx, content, policy, profile)
+	source, err := PrepareEditClip(ctx, reader, modelDirectory, request.SourceArtifact)
 	read()
 	if err != nil {
 		return ReferenceEditRequest{}, err
 	}
 	defer processmeasure.Stage(ctx, "edit checkpoint compiled")()
-	volume, err := media.DownsampledVolume(source.Frames, source.Height, source.Width, profile.Policy.VAEStride)
+	policy, err := resolveEditPolicy(modelDirectory)
 	if err != nil {
 		return ReferenceEditRequest{}, err
 	}
-	if err := policy.admitLatentFrames(volume.Frames); err != nil {
+	wanDirectory, checkpointPath := LiveEditArtifacts(modelDirectory)
+	profile, err := ResolveProfile(wanDirectory)
+	if err != nil {
 		return ReferenceEditRequest{}, err
 	}
-	_, checkpointPath := LiveEditArtifacts(modelDirectory)
 	condition, err := chunkCausalCondition(ctx, wanDirectory, checkpointPath, policy, profile, request.Prompt)
 	if err != nil {
 		return ReferenceEditRequest{}, err

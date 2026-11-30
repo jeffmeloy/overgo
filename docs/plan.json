@@ -3,23 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "liveedit-clips",
-      "title": "A clip overgo made or was given is prepared for the editor at the size and length it was trained on, or refused with the reason before a model loads",
-      "steps": [
-        {
-          "id": "prepare",
-          "title": "A clip overgo made or was given is prepared for the editor at the size and length it was trained on, or refused with the reason before a model loads",
-          "verify": "go test ./internal/latentvideo ./internal/mediacapability -count=1 -run '^TestAnyHeldClipIsPreparedForTheEditorOrRefused$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/media"
-          ],
-          "rationale": "Read at 7e417691c. The editor was trained on 832 x 480 clips, three latent frames to a chunk and 21 frames of local attention (internal/latentvideo/edit_profiles.json), and a session is compiled for one clip's shape (internal/mediacapability/video_cuda_windows.go:97-100). The clips overgo makes differ: Wan's 81 frames and the official workflow's 33 at 832 x 480, picture to video's 81 at 480 x 768, the control clip's 77 at 960 x 544. Common components: the clip reader the editor's form already uses (media.DecodeEncodedVideoCovering, edit_form.go:310) and ComfyUI's sizing in internal/media (comfy_scale.go). The change: a held clip is fitted to a shape the editor serves, the fitting stated in the run's record, or refused by name before any model is loaded. The editor is already measured where it edits: the scorecard's row reads 42.7 s for 33 frames at 832 x 480 (read 2026-11-25), and the README's sample is a source clip and its edit at that size (readme-liveedit/do, 7e417691c). Check: clips of each shape overgo makes are prepared or refused, none loads a model first."
-        }
-      ]
-    },
-    {
       "id": "wan-references",
       "title": "The four official workflows' reference is whole before overgo is changed: ComfyUI's runs recorded on this machine in one sitting, one block captured for each, and each pass split by part",
       "steps": [

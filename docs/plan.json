@@ -7,20 +7,6 @@
       "title": "Code that differs by operating system stands in a few named homes, and a device test or device path asks for the card and not the system",
       "steps": [
         {
-          "id": "drive-paths",
-          "title": "A Windows drive path is recognized and mapped in internal/artifact alone",
-          "verify": "go test ./internal/artifact ./internal/repoanalysis -count=1 -run '^(TestADrivePathIsMappedInOnePlace|TestNoOtherPackageReadsADriveLetter)$'",
-          "files": [
-            "internal/artifact",
-            "cmd/validate",
-            "internal/guard",
-            "internal/discovery",
-            "internal/scorecard",
-            "internal/repoanalysis"
-          ],
-          "rationale": "The drive-letter test is written five times: internal/artifact/location.go:157 and :167, cmd/validate/census.go:169, internal/guard/checkout.go:94 and internal/discovery/memo_evidence.go:90. On 2026-11-29 the lead fixed drive mapping and backslashes separately in internal/artifact/location.go, cmd/validate/inventory.go and internal/scorecard/scorecard.go, the same defect in three places, and its review lists roots.StoreModels against roots.Models among the path rules learned by tripping. The store's Windows paths are external text on Linux and Colab, so they belong normalized at the boundary in one package."
-        },
-        {
           "id": "device-tests",
           "title": "A test file whose only reason for an operating-system build tag is the card carries none, and testutil.Require skips it where no card is admitted",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestADeviceTestNamesNoOperatingSystem$'",

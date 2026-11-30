@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -155,32 +153,9 @@ func checkCapabilityCensus(ctx context.Context, store *overgodb.Store, value cap
 // registered identities, availability and task/recipe sets, in order.
 func sameCensusModels(expected, actual []censusModel) bool {
 	return slices.EqualFunc(expected, actual, func(expected, actual censusModel) bool {
-		return expected.Model == actual.Model && sameCensusLocation(expected.Location, actual.Location) && expected.Present == actual.Present &&
+		return expected.Model == actual.Model && artifact.SameRecordedLocation(expected.Location, actual.Location) && expected.Present == actual.Present &&
 			slices.Equal(expected.Capabilities, actual.Capabilities)
 	})
-}
-
-// sameCensusLocation reports whether two recorded model locations name the same file or directory, accounting for
-// cross-OS path spelling when a Windows-recorded census is verified on Linux.
-func sameCensusLocation(expected, actual string) bool {
-	if expected == actual {
-		return true
-	}
-	if runtime.GOOS == "windows" || len(expected) < 3 || expected[1] != ':' || (expected[2] != '\\' && expected[2] != '/') {
-		return false
-	}
-	slashed := strings.ReplaceAll(expected, "\\", "/")
-	lowerExpected := strings.ToLower(slashed)
-	lowerActual := strings.ToLower(filepath.ToSlash(actual))
-	if rest := strings.TrimPrefix(lowerExpected[2:], "/"); rest != "" && strings.HasSuffix(lowerActual, "/"+rest) {
-		return true
-	}
-	for _, marker := range []string{"/models/", "/checkpoints/", "/datasets/", "/references/"} {
-		if _, suffix, ok := strings.Cut(lowerExpected, marker); ok && strings.HasSuffix(lowerActual, marker+suffix) {
-			return true
-		}
-	}
-	return false
 }
 
 type censusVerification struct {

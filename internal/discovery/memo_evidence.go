@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -86,16 +85,8 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 	}
 	memo.mu.Lock()
 	defer memo.mu.Unlock()
-	var linuxRoots []string
-	if runtime.GOOS != "windows" {
-		if roots, rootErr := dataroot.ResolveCurrent(); rootErr == nil {
-			for _, root := range append(roots.ModelRoots(), roots.Checkpoints) {
-				if root != "" {
-					linuxRoots = append(linuxRoots, root)
-				}
-			}
-		}
-	}
+	var localRoots []string
+	rootsResolved := false
 	for _, row := range evidence.Rows {
 		entry := memoEntry{
 			identity: fileIdentity{id: row.Digest, size: row.Size, present: true},
@@ -103,12 +94,22 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 			modified: time.Unix(0, row.ModifiedNS),
 		}
 		memo.entries[row.Path+"\x00"+row.Kind] = entry
-		// When reading a Windows-recorded memo on Linux/Unix, map matching
-		// Windows paths to their resolved local data-root locations if the
-		// live stat matches size and modification time, avoiding re-hashing
-		// hundreds of gigabytes of unchanged weights on startup.
-		if len(linuxRoots) > 0 && strings.ContainsRune(row.Path, '\\') {
-			if mapped := mapWindowsMemoPath(row.Path, entry, linuxRoots); mapped != "" {
+		// When reading a Windows-recorded memo on a non-Windows host, map
+		// matching Windows drive paths to their resolved local data-root
+		// locations if the live stat matches size and modification time,
+		// avoiding re-hashing hundreds of gigabytes of unchanged weights.
+		if artifact.IsWindowsDrivePath(row.Path) && !filepath.IsAbs(row.Path) {
+			if !rootsResolved {
+				rootsResolved = true
+				if roots, rootErr := dataroot.ResolveCurrent(); rootErr == nil {
+					for _, root := range append(roots.ModelRoots(), roots.Checkpoints) {
+						if root != "" {
+							localRoots = append(localRoots, root)
+						}
+					}
+				}
+			}
+			if mapped := mapWindowsMemoPath(row.Path, entry, localRoots); mapped != "" {
 				key := mapped + "\x00" + row.Kind
 				if _, exists := memo.entries[key]; !exists {
 					memo.entries[key] = entry
@@ -137,7 +138,7 @@ func mapWindowsMemoPath(recorded string, entry memoEntry, roots []string) string
 			return candidate
 		}
 	}
-	normalized := strings.ReplaceAll(recorded, "\\", "/")
+	normalized := artifact.NormalizeSlashes(recorded)
 	parts := strings.Split(filepath.ToSlash(filepath.Clean(normalized)), "/")
 	for first := range parts {
 		tail := filepath.Join(parts[first:]...)

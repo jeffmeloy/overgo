@@ -10,7 +10,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -340,7 +339,7 @@ func sameFiles(left, right string) bool {
 	if left == "" || right == "" {
 		return false
 	}
-	normalize := func(raw string) string { return strings.TrimSuffix(strings.ReplaceAll(filepath.ToSlash(raw), "\\", "/"), "/") }
+	normalize := func(raw string) string { return strings.TrimSuffix(artifact.NormalizeSlashes(raw), "/") }
 	parent := func(p string) string {
 		if index := strings.LastIndexByte(p, '/'); index > 0 {
 			return p[:index]

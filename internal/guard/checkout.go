@@ -7,10 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"unicode"
 
+	"overgo/internal/artifact"
 	"overgo/internal/gitauthority"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
@@ -79,20 +78,10 @@ func written(call ToolCall, root string) []string {
 		if name == "" || harmlessSink(name) || strings.HasPrefix(name, "-") || strings.ContainsAny(name, "$`*?") {
 			continue
 		}
-		if name = drivePath(name); !filepath.IsAbs(name) {
+		if name = artifact.POSIXDriveToWindows(name); !filepath.IsAbs(name) {
 			name = filepath.Join(cmp.Or(call.Directory, root), name)
 		}
 		paths = append(paths, filepath.Clean(name))
 	}
 	return paths
-}
-
-// drivePath reads a POSIX shell's spelling of a Windows drive, /c/Users, as the drive's own, c:/Users.
-func drivePath(name string) string {
-	rest, rooted := strings.CutPrefix(name, "/")
-	drive, after, nested := strings.Cut(rest, "/")
-	if runtime.GOOS != "windows" || !rooted || !nested || len(drive) != 1 || !unicode.IsLetter(rune(drive[0])) {
-		return name
-	}
-	return drive + ":/" + after
 }

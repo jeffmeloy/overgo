@@ -165,10 +165,7 @@ func validateTrainingSpecification(root string, specification verificationSpecif
 
 // isExternalPath reports whether path is absolute on the current OS or a Windows drive-rooted path.
 func isExternalPath(path string) bool {
-	if filepath.IsAbs(path) {
-		return true
-	}
-	return len(path) >= 3 && (path[0] >= 'A' && path[0] <= 'Z' || path[0] >= 'a' && path[0] <= 'z') && path[1] == ':' && (path[2] == '/' || path[2] == '\\')
+	return filepath.IsAbs(path) || artifact.IsWindowsDrivePath(path)
 }
 
 func referencedFileIDs(root string, paths []string, kind artifact.Kind, claimed map[artifact.ID]bool, allowExternal bool) (map[artifact.ID]bool, error) {

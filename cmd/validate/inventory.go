@@ -154,10 +154,10 @@ func buildInventory(directories []modelDirectory, cells []ModelValidation, conve
 		entry := DirectoryInventory{
 			Directory: filepath.ToSlash(directory.Path), ModelType: directory.ModelType,
 		}
-		prefix := strings.ToLower(strings.ReplaceAll(filepath.ToSlash(directory.Path), "\\", "/")) + "/"
+		prefix := strings.ToLower(artifact.NormalizeSlashes(directory.Path)) + "/"
 		tied := map[artifact.ID]int{}
 		located := func(cell ModelValidation) bool {
-			return strings.HasPrefix(strings.ToLower(strings.ReplaceAll(filepath.ToSlash(cell.Location), "\\", "/"))+"/", prefix)
+			return strings.HasPrefix(strings.ToLower(artifact.NormalizeSlashes(cell.Location))+"/", prefix)
 		}
 		trained := slices.ContainsFunc(cells, func(cell ModelValidation) bool { return cell.Trained && located(cell) })
 		for _, cell := range cells {

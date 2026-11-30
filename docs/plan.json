@@ -12,13 +12,40 @@
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOperatingSystemCodeLivesInItsHomes$'",
           "files": [
             "internal/repoanalysis",
-            "skill.md"
+            "internal/landing",
+            "internal/processcontrol",
+            "internal/fsatomic",
+            "internal/mediacapability",
+            "internal/quant",
+            "internal/overgodb",
+            "skill.md",
+            "docs/sqa_findings.json"
           ],
-          "rationale": "The homes are existing packages, as skill.md asks (existing homes only): internal/cuda/dynlib (libraries), internal/processlock and internal/processcontrol (locks, turns, supervision, file watch), internal/processmeasure and internal/testprocess (process counters), internal/fsatomic (atomic replace), internal/quietmachine (the quiet machine) and internal/artifact (paths). The test holds the list, each home with what it holds, as internal/repoanalysis/no_clock_test.go holds clockOwners; a new home is a reviewed edit of that list. With it, code that differs by system is roughly 35 to 50 files instead of about 600, a GOOS branch like cmd/train's cannot land again, and dropping a system later (windows-target) deletes the homes' files of that system. With fast-feedback/both-systems every preflight builds both. skill.md gains one rule line citing this check.",
+          "rationale": "The homes are existing packages, as skill.md asks (existing homes only): internal/cuda/dynlib (libraries), internal/cuda/nvvfx (Windows Video Effects DLL), internal/cuda/driver/commit_ (Windows VirtualAlloc commit reservation), internal/processlock and internal/processcontrol (locks, turns, supervision, process list, file watch), internal/processmeasure and internal/testprocess (process counters), internal/fsatomic (atomic replace and volume free space), internal/heldfile (Windows share-locked file handles), internal/hostexpert/cores_ (Windows thread affinity), internal/modeldevice/shard_file_ (Windows unbuffered shard reads), internal/quietmachine (the quiet machine) and internal/artifact (paths and executable suffix). Also closes SQA-535 by retiring device_tests_test.go and device_code_test.go into one unified osHomes check over all production and test Go files with no import-escape loophole, moving internal/landing OS mechanics into internal/processcontrol and internal/fsatomic, and adding one rule line to skill.md citing this check.",
           "depends_on": [
             "os-homes/device-tests",
             "os-homes/device-code",
             "os-homes/drive-paths"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "skill-terms-citations",
+      "title": "skill.md citation enforcement covers rule lines only so Terms definitions never cite unrelated tests (SQA-537)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Skip ## Terms definitions in TestEverySkillLineOutsideJudgementCitesItsCheck and remove the unrelated shape-count citation from skill.md",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEverySkillLineOutsideJudgementCitesItsCheck$'",
+          "files": [
+            "internal/repoanalysis",
+            "skill.md",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "SQA-537: TestEverySkillLineOutsideJudgementCitesItsCheck forced plain definitions in ## Terms to carry test citations, leaving skill.md:29 citing TestShapeChecksJudgeTheLinesAChangeAdds for what a home is. Narrow the check to rule lines outside ## Terms and ## Judgement and clean the Terms definitions.",
+          "depends_on": [
+            "tracked-doc-reach/do"
           ]
         }
       ]
@@ -537,6 +564,24 @@
       ]
     },
     {
+      "id": "process-launch-boundary",
+      "title": "Process launches go through internal/processcontrol with runtime Python refusal, replacing the syntax scan and os/exec outside process homes (SQA-536)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Route production process execution through internal/processcontrol with runtime refusal of Python/.py (plus an explicit named offline reference helper), forbid os/exec outside process homes, and remove the syntax scan",
+          "verify": "go test ./internal/processcontrol ./internal/repoanalysis -count=1 -run '^(TestProcessControlRefusesPythonAtRuntime|TestOSExecLivesOnlyInProcessHomes)$'",
+          "files": [
+            "cmd",
+            "internal",
+            "skill.md",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "SQA-536: The syntax scan in internal/repoanalysis/entry_authority_rules_test.go guesses whether Go executes Python from string literals and same-file bindings, misses runtime values, and required a workaround in cmd/comfy-reference/install.go. Centralizing process launches in internal/processcontrol with a runtime refusal for Python interpreters or .py entries (except one explicit offline reference helper) makes the boundary airtight and deletes the syntax scan and exception map."
+        }
+      ]
+    },
+    {
       "id": "wan-campaign-close",
       "title": "The Wan campaign closes with a full measurement run, its scorecard, and the README written from it, with a clip made from a picture, a redraw of it and an edit of it",
       "steps": [
@@ -564,17 +609,6 @@
     }
   ],
   "decisions": [
-    {
-      "id": "memory-refuses",
-      "question": "skill.md says session memory beyond its one pointer line is sorted into skill.md or code, and its check is the session-start scan, which prints the files and refuses nothing. Read on 2026-11-28: the main checkout's memory holds four files beyond its index, and this clone's held four notes, since moved out. Is a commit refused while its checkout's session memory holds more than the pointer?",
-      "options": [
-        "A commit is refused while its checkout's session memory holds more than the pointer",
-        "The scan goes on naming the files and refuses nothing"
-      ],
-      "recommendation": "A commit is refused while its checkout's session memory holds more than the pointer",
-      "asked": "2026-11-28",
-      "doctrine": true
-    },
     {
       "id": "card-share-on",
       "question": "Mark this machine's card as shared, so a served model and a commit's card tests hold it together? The command is go run ./cmd/loop -share-card on, and -share-card off takes it back. Until this clone is merged into the trunk, a program built from the trunk's checkout holds the card's turn and no part of it, and would run beside a share believing it had the card alone.",

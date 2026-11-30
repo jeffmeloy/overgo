@@ -241,6 +241,43 @@ func TestNoTrackedDocumentIsUnread(t *testing.T) {
 	}
 }
 
+// TestFixtureBareReadmeDoesNotReachEntryDocuments verifies SQA-538: a model or
+// data fixture under fixtures/ carrying a bare "README.md" filename does not
+// create a reference to the repository's root README.md, so editing skill.md or
+// README.md does not transitively reach browser or CUDA lane packages.
+func TestFixtureBareReadmeDoesNotReachEntryDocuments(t *testing.T) {
+	t.Parallel()
+	texts := map[string]string{
+		"README.md":                      "see skill.md for doctrine",
+		"skill.md":                       "doctrine",
+		"fixtures/model/checkpoint.json": `{"files":[{"path":"README.md"}]}`,
+	}
+	census := []TrackedDocument{
+		{Path: "README.md", Readers: []string{"cmd/validate"}},
+		{Path: "fixtures/model/checkpoint.json", Readers: []string{"internal/server", "cmd/train"}},
+		{Path: "skill.md", Readers: []string{"internal/repoanalysis"}},
+	}
+	testcheck.NoError(t, DocumentReferences(census, func(document string) ([]byte, error) {
+		return []byte(texts[document]), nil
+	}))
+	for _, doc := range census {
+		if doc.Path == "README.md" && slices.Contains(doc.ReferencedBy, "fixtures/model/checkpoint.json") {
+			t.Fatalf("fixture checkpoint.json wrongly referenced root README.md: %v", doc.ReferencedBy)
+		}
+	}
+	live := testcheck.Must(CheckoutDocuments(t.Context(), checkoutRoot))(t)
+	for _, doc := range live {
+		if doc.Path != "README.md" && doc.Path != "skill.md" {
+			continue
+		}
+		for _, referrer := range doc.ReferencedBy {
+			if strings.HasPrefix(referrer, "fixtures/") {
+				t.Errorf("%s wrongly referenced by fixture %s", doc.Path, referrer)
+			}
+		}
+	}
+}
+
 // unwrapFindings returns the findings one joined error carries.
 func unwrapFindings(err error) []error {
 	joined, isJoined := err.(interface{ Unwrap() []error })

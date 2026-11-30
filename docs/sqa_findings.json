@@ -86,6 +86,34 @@
         "action": "implemented",
         "answered": "632beab18f37",
         "note": "Retired doctrine-on-checks and consolidated skill.md in one pass (consolidate-skill/do) without adding tests, generators, or commands."
+      },
+      "SQA-535": {
+        "action": "planned",
+        "answered": "8cebeacb53f1",
+        "plan_row": "os-homes/homes-held",
+        "note": "Folded into os-homes/homes-held: retire device_tests_test.go and device_code_test.go into one unified osHomes check over all Go files with no import-escape loophole."
+      },
+      "SQA-536": {
+        "action": "planned",
+        "answered": "9cfa71c0c8a4",
+        "plan_row": "process-launch-boundary/do",
+        "note": "Filed process-launch-boundary/do to centralize process launch in internal/processcontrol with runtime Python refusal and remove the syntax scan."
+      },
+      "SQA-537": {
+        "action": "planned",
+        "answered": "d9e51f4c1688",
+        "plan_row": "skill-terms-citations/do",
+        "note": "Filed skill-terms-citations/do to narrow TestEverySkillLineOutsideJudgementCitesItsCheck to rule lines outside ## Terms and clean skill.md definitions."
+      },
+      "SQA-538": {
+        "action": "implemented",
+        "answered": "e71cf9c6d453",
+        "note": "Fixed in tracked-doc-reach/do: DocumentReferences ignores bare root entry-document filenames inside fixtures/ so skill.md and README.md never trigger browser or CUDA lanes."
+      },
+      "SQA-539": {
+        "action": "implemented",
+        "answered": "e488b0fd06f1",
+        "note": "Resolved in tracked-doc-reach/do: lead answered memory-refuses as 'The scan goes on naming the files and refuses nothing' to keep the gate a judgement of the tree alone (skill.md:58) and removed the decision."
       }
     }
   },

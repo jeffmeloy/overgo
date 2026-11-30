@@ -357,6 +357,12 @@ func DocumentReferences(census []TrackedDocument, read func(document string) ([]
 			if target == referrer.Path {
 				continue
 			}
+			// A fixture under fixtures/ listing a bare root entry filename (such as a
+			// model checkpoint's own README.md) does not reference the repository's
+			// root entry document (SQA-538).
+			if slices.Contains(entryDocuments, target) && strings.HasPrefix(referrer.Path, "fixtures/") {
+				continue
+			}
 			relative, beneath := strings.CutPrefix(target, directory)
 			digest := contentDigest(target)
 			if digest != "" && carriesDigest(text, digest) ||

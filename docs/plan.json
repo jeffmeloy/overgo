@@ -3,26 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "one-toolchain",
-      "title": "Every machine builds overgo with the one Go toolchain go.mod names",
-      "steps": [
-        {
-          "id": "pinned",
-          "title": "go.mod names one toolchain, colab/bootstrap.sh and the launchers read it from go.mod, and the tokenizer holds one Unicode delta",
-          "verify": "go test ./internal/repoanalysis ./internal/tokenizer -count=1 -run '^(TestEveryLauncherBuildsWithTheModulesToolchain|TestRxBrainUnicodeClassesMatchReference|TestKimiDeclaredSplit|TestNFCUnicode16Conformance)$'",
-          "files": [
-            "go.mod",
-            "colab",
-            "overgo_gui.sh",
-            "overgo_gui.bat",
-            "internal/tokenizer",
-            "internal/repoanalysis"
-          ],
-          "rationale": "go.mod says go 1.26 and names no toolchain. This Linux machine builds with go1.27.4, colab/bootstrap.sh installs 1.26.2 (its OVERGO_GO_VERSION default), and Windows builds with whatever it has. Go's unicode tables differ between them: on 2026-11-29 the lead added a Unicode 17 exclusion delta to internal/tokenizer/rxbrain_split.go so that Linux tokenizes as Windows did, and a tokenizer pinned to llama.cpp and the upstream corpus should not depend on the machine's Go. Fetching a named toolchain is a download, a boundary the owner sets, so the version is go-toolchain's answer. Written for go-toolchain's first option; under the second, the tokenizer's delta is the one for Go 1.26's tables."
-        }
-      ]
-    },
-    {
       "id": "os-homes",
       "title": "Code that differs by operating system stands in a few named homes, and a device test or device path asks for the card and not the system",
       "steps": [

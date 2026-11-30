@@ -21,6 +21,7 @@ if "%~1"=="" goto :launch
 set "WORKSPACES=%WORKSPACES% %~1"
 goto :workspaces
 :launch
+for /f "tokens=1,2" %%A in (go.mod) do if "%%A"=="toolchain" set "GOTOOLCHAIN=%%B"
 
 echo Building the overgo server and swap proxy...
 go build -o bin\overgo-server.exe .\cmd\server || goto :error

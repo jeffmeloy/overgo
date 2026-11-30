@@ -2,6 +2,8 @@ module overgo
 
 go 1.26
 
+toolchain go1.27.4
+
 require (
 	github.com/dlclark/regexp2/v2 v2.5.2
 	github.com/mewkiz/flac v1.0.14

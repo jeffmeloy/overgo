@@ -36,41 +36,26 @@ func kimiHan(r rune) bool {
 	return false
 }
 
-// Go's Unicode 15 tables miss these Unicode 16 cased letters. The other
-// pinned HF letter deltas are uncased and belong to both Kimi intersections.
-// Categories are from Unicode 16 UnicodeData.txt.
-func kimiNewUpper(r rune) bool {
-	switch r {
-	case '\u1C89', '\uA7CB', '\uA7CC', '\uA7DA', '\uA7DC':
-		return true
-	}
-	return false
-}
-
-func kimiNewLower(r rune) bool {
-	switch r {
-	case '\u1C8A', '\uA7CD', '\uA7DB':
-		return true
-	}
-	return false
-}
-
-func kimiNewUncased(r rune) bool {
-	if r < hfUnicodeDeltaL[0][0] {
+func kimiUpper(r rune) bool {
+	if kimiHan(r) {
 		return false
 	}
-	return inRuneSpans(hfUnicodeDeltaL[:], r) && !kimiNewUpper(r) && !kimiNewLower(r)
-}
-
-func kimiUpper(r rune) bool {
-	return !kimiHan(r) && (unicode.Is(unicode.Lu, r) || unicode.Is(unicode.Lt, r) ||
-		unicode.Is(unicode.Lm, r) || unicode.Is(unicode.Lo, r) || rxMark(r) ||
-		kimiNewUpper(r) || kimiNewUncased(r))
+	if rxMark(r) {
+		return true
+	}
+	return !inRuneSpans(hfUnicodeExcludeL[:], r) && (unicode.Is(unicode.Lu, r) || unicode.Is(unicode.Lt, r) ||
+		unicode.Is(unicode.Lm, r) || unicode.Is(unicode.Lo, r))
 }
 
 func kimiLower(r rune) bool {
-	return !kimiHan(r) && (unicode.Is(unicode.Ll, r) || unicode.Is(unicode.Lm, r) ||
-		unicode.Is(unicode.Lo, r) || rxMark(r) || kimiNewLower(r) || kimiNewUncased(r))
+	if kimiHan(r) {
+		return false
+	}
+	if rxMark(r) {
+		return true
+	}
+	return !inRuneSpans(hfUnicodeExcludeL[:], r) && (unicode.Is(unicode.Ll, r) || unicode.Is(unicode.Lm, r) ||
+		unicode.Is(unicode.Lo, r))
 }
 
 func kimiWord(v []rune, start int, firstAlternative bool) int {

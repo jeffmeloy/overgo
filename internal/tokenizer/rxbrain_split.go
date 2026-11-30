@@ -2,8 +2,8 @@ package tokenizer
 
 import "unicode"
 
-// These Unicode 16 additions and Unicode 17 exclusions pin the regex classes
-// against Hugging Face tokenizers 0.22.2 across Go 1.26 (Unicode 15) and Go 1.27 (Unicode 17).
+// This single Unicode 17 exclusion delta pins the regex classes against
+// Hugging Face tokenizers 0.22.2 (Unicode 16) under the module's pinned Go 1.27 toolchain.
 func inRuneSpans(spans [][2]rune, r rune) bool {
 	for _, span := range spans {
 		if span[0] <= r && r <= span[1] {
@@ -13,15 +13,15 @@ func inRuneSpans(spans [][2]rune, r rune) bool {
 	return false
 }
 
-func rxClass(r rune, table *unicode.RangeTable, exclude, delta [][2]rune) bool {
-	return unicode.Is(table, r) && !inRuneSpans(exclude, r) || inRuneSpans(delta, r)
+func rxClass(r rune, table *unicode.RangeTable, exclude [][2]rune) bool {
+	return unicode.Is(table, r) && !inRuneSpans(exclude, r)
 }
 
-func rxLetter(r rune) bool { return rxClass(r, unicode.L, hfUnicodeExcludeL[:], hfUnicodeDeltaL[:]) }
-func rxMark(r rune) bool   { return rxClass(r, unicode.M, hfUnicodeExcludeM[:], hfUnicodeDeltaM[:]) }
-func rxNumber(r rune) bool { return rxClass(r, unicode.N, hfUnicodeExcludeN[:], hfUnicodeDeltaN[:]) }
-func rxPunct(r rune) bool  { return rxClass(r, unicode.P, hfUnicodeExcludeP[:], hfUnicodeDeltaP[:]) }
-func rxSymbol(r rune) bool { return rxClass(r, unicode.S, hfUnicodeExcludeS[:], hfUnicodeDeltaS[:]) }
+func rxLetter(r rune) bool { return rxClass(r, unicode.L, hfUnicodeExcludeL[:]) }
+func rxMark(r rune) bool   { return rxClass(r, unicode.M, hfUnicodeExcludeM[:]) }
+func rxNumber(r rune) bool { return rxClass(r, unicode.N, hfUnicodeExcludeN[:]) }
+func rxPunct(r rune) bool  { return rxClass(r, unicode.P, hfUnicodeExcludeP[:]) }
+func rxSymbol(r rune) bool { return rxClass(r, unicode.S, hfUnicodeExcludeS[:]) }
 func rxWhite(r rune) bool  { return unicode.IsSpace(r) }
 
 var rxCJKRanges = parseRuneRanges(rxCJKClass)

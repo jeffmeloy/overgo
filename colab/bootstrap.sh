@@ -2,7 +2,6 @@
 # bootstrap.sh: Set up and build Overgo on Google Colab (A100 / L4 / H100) or any Linux CUDA machine.
 set -euo pipefail
 
-GO_VERSION="${OVERGO_GO_VERSION:-1.26.2}"
 REPO_URL="${OVERGO_REPO_URL:-https://github.com/jeffmeloy/overgo.git}"
 REPO_BRANCH="${OVERGO_REPO_BRANCH:-linux-colab}"
 WORKDIR="${OVERGO_WORKDIR:-/content/overgo}"
@@ -20,27 +19,7 @@ if [ -n "$MAJOR" ] && [ "$MAJOR" -lt 8 ]; then
   echo "WARNING: Detected compute capability $COMPUTE_CAP (< 8.0). Overgo requires Ampere (A100 sm_80), Ada (L4 sm_89), or Hopper (H100 sm_90)." >&2
 fi
 
-echo "=== 2. Ensuring Go >= 1.26 is installed ==="
-NEED_GO=1
-if command -v go >/dev/null 2>&1; then
-  CUR_GO="$(go version | awk '{print $3}' | sed 's/^go//')"
-  CUR_MINOR="$(echo "$CUR_GO" | awk -F. '{print $1*100 + $2}')"
-  if [ "${CUR_MINOR:-0}" -ge 126 ]; then
-    echo "Using existing Go $CUR_GO ($(command -v go))"
-    NEED_GO=0
-  fi
-fi
-if [ "$NEED_GO" -eq 1 ]; then
-  echo "Installing Go ${GO_VERSION} to /usr/local/go..."
-  curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o /tmp/go.tar.gz
-  rm -rf /usr/local/go
-  tar -C /usr/local -xzf /tmp/go.tar.gz
-  rm -f /tmp/go.tar.gz
-  export PATH="/usr/local/go/bin:$PATH"
-  echo "Installed $(go version)"
-fi
-
-echo "=== 3. Preparing Overgo repository at $WORKDIR ==="
+echo "=== 2. Preparing Overgo repository at $WORKDIR ==="
 if [ ! -d "$WORKDIR/.git" ]; then
   if [ -d "$WORKDIR" ] && [ -f "$WORKDIR/go.mod" ]; then
     echo "Using existing Overgo source directory at $WORKDIR"
@@ -50,6 +29,32 @@ if [ ! -d "$WORKDIR/.git" ]; then
 else
   echo "Repository already present at $WORKDIR"
 fi
+
+echo "=== 3. Ensuring Go toolchain declared by go.mod is installed ==="
+GO_TOOLCHAIN="$(awk '$1 == "toolchain" { print $2; exit }' "$WORKDIR/go.mod")"
+if [ -z "$GO_TOOLCHAIN" ]; then
+  echo "ERROR: $WORKDIR/go.mod declares no toolchain directive." >&2
+  exit 1
+fi
+GO_VERSION="${OVERGO_GO_VERSION:-${GO_TOOLCHAIN#go}}"
+NEED_GO=1
+if command -v go >/dev/null 2>&1; then
+  CUR_GO="$(go version | awk '{print $3}')"
+  if [ "$CUR_GO" = "$GO_TOOLCHAIN" ]; then
+    echo "Using existing Go $CUR_GO ($(command -v go))"
+    NEED_GO=0
+  fi
+fi
+if [ "$NEED_GO" -eq 1 ]; then
+  echo "Installing Go ${GO_VERSION} (${GO_TOOLCHAIN}) to /usr/local/go..."
+  curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o /tmp/go.tar.gz
+  rm -rf /usr/local/go
+  tar -C /usr/local -xzf /tmp/go.tar.gz
+  rm -f /tmp/go.tar.gz
+  export PATH="/usr/local/go/bin:$PATH"
+  echo "Installed $(go version)"
+fi
+export GOTOOLCHAIN="$GO_TOOLCHAIN"
 
 mkdir -p "$DATA_ROOT/overgodb-store" "$DATA_ROOT/models" "$DATA_ROOT/datasets" "$DATA_ROOT/checkpoints"
 export OVERGO_DATA_ROOT="$DATA_ROOT"

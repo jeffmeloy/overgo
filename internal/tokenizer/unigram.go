@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"overgo/internal/jsonfile"
@@ -177,8 +178,8 @@ func (t *Unigram) Encode(text string) ([]int, error) {
 		revChunks = append(revChunks, pieceIDs[j])
 	}
 	var out []int
-	for i := len(revChunks) - 1; i >= 0; i-- {
-		out = append(out, revChunks[i]...)
+	for _, revChunk := range slices.Backward(revChunks) {
+		out = append(out, revChunk...)
 	}
 	return out, nil
 }

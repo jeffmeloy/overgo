@@ -24,6 +24,11 @@ EXTRA_FLAGS=("$@")
 
 LISTEN="${OVERGO_LISTEN:-127.0.0.1:8080}"
 
+GO_TOOLCHAIN="$(awk '$1 == "toolchain" { print $2; exit }' go.mod)"
+if [ -n "$GO_TOOLCHAIN" ]; then
+  export GOTOOLCHAIN="$GO_TOOLCHAIN"
+fi
+
 echo "Building overgo server, swap proxy, and trainer..."
 mkdir -p bin
 go build -o bin/overgo-server ./cmd/server

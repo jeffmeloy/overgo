@@ -50,24 +50,6 @@
       ]
     },
     {
-      "id": "gate-shape-counts",
-      "title": "The code-shape checks refuse a new instance in the lines a change adds, hold no stored count, and no landing rewrites a file to lower one",
-      "steps": [
-        {
-          "id": "added-lines",
-          "title": "The eight repoanalysis shape checks and the seven web-page refactor counts judge the lines a change adds, the whole-tree counts print in the landing's message and refuse nothing, and lowerCeilings goes",
-          "verify": "go test ./internal/repoanalysis ./internal/landing ./internal/webuilane -count=1 -run '^(TestShapeChecksJudgeTheLinesAChangeAdds|TestALandingWritesNoCount)$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/landing",
-            "internal/webuilane",
-            "skill.md"
-          ],
-          "rationale": "The counts: valueThenCheckCeiling 174 (call_value_test.go), threeLineCheckCeiling 1884 (error_check_test.go), threeLineStoreCeiling 1 (store_opening_test.go), forwarderCeiling 1057 (local_forwarders_test.go), repeatCeiling 296, parameterCeiling 1762, surfaceRepeatCeiling 111 and surfaceParameterCeiling 1386 (production_repeats_test.go), and internal/webuilane/refactor_census_test.go's seven. internal/landing/ceilings.go lowers each after a landing. The checks find real defects: on 2026-11-29 production_repeats_test.go caught a duplicated Close() body written across internal/latentvideo/production_cuda.go and wan_student_cuda.go in seconds. The stored counts are what cost: skill.md says never time budgets, ratchets or a second selector; in the 30 days to 2026-11-29, 239 commit messages name a ceiling or a ratchet; that day retagging existing Windows tests for Linux raised valueThenCheck and the lead rewrote 12 working checks only to hold 174; and an aborted landing left a lowered ceiling in the checkout. Judging the lines a change adds keeps every catch of a new defect (a duplicated body is new lines), drops the stored number, its rewriting and its dirty files, and never charges a change for code it only re-enables. Thresholds of what a user gets that are named ceilings (wanOvergoDenoiseCeiling, clipCodecCeiling, liveEditLatentNRMSCeiling, navigationCeiling) are measurements and stay. skill.md's home term cites TestRepeatedProductionBodiesStayUnderTheirCeiling; its citation moves to the new check. Written for shape-counts' first option."
-        }
-      ]
-    },
-    {
       "id": "python-check",
       "title": "The Python rule refuses Go that runs Python, and a path naming a Python file to find or read it is not a run",
       "steps": [

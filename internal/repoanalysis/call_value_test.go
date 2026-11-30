@@ -7,18 +7,14 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
+	"overgo/internal/testevidence"
 )
 
-// valueThenCheckCeiling is the most value-then-check pairs the module's tests may keep: what compact-tests/call-checks
-// left, where the pair's err is read again or declared there and used again, where a comment stands between its two
-// statements, in the tests a pinned record of docs/verification binds whole, which change with a verification of their
-// own, and in the tests whose change runs the device lane in full.
-const valueThenCheckCeiling = 174
-
-// valueThenChecks counts the pairs of a test file that take a call's value and check its error in two statements,
-// v, err := f() then testcheck.NoError(t, err), which testcheck.Must says in one expression.
-func valueThenChecks(file *ast.File) int {
-	count := 0
+// valueThenCheckLines returns the line numbers of pairs in a test file that
+// take a call's value and check its error in two statements, v, err := f() then
+// testcheck.NoError(t, err), which testcheck.Must says in one expression.
+func valueThenCheckLines(fset *token.FileSet, file *ast.File) []int {
+	var lines []int
 	ast.Inspect(file, func(node ast.Node) bool {
 		block, isBlock := node.(*ast.BlockStmt)
 		if !isBlock {
@@ -41,19 +37,18 @@ func valueThenChecks(file *ast.File) int {
 				continue
 			}
 			if selector, isSelector := call.Fun.(*ast.SelectorExpr); isSelector && isNamed(selector.X, "testcheck") && selector.Sel.Name == "NoError" {
-				count++
+				lines = append(lines, fset.Position(assign.Pos()).Line)
 				index++
 			}
 		}
 		return true
 	})
-	return count
+	return lines
 }
 
-// TestATestTakesACallsValueInOneExpression holds the module's tests to valueThenCheckCeiling value-then-check pairs,
-// so a test takes a call's value and checks its error in one expression, testcheck.Must(f())(t), and the two-statement
-// form does not come back. A fixture pins the reading: a defined and an assigned pair count, and a pair whose check is
-// another's, a call that returns err alone and a value taken from no call do not.
+// TestATestTakesACallsValueInOneExpression refuses any new value-then-check
+// pair added by a change, while logging the whole-tree count without failing on
+// pre-existing lines.
 func TestATestTakesACallsValueInOneExpression(t *testing.T) {
 	t.Parallel()
 	const fixture = `package p
@@ -71,14 +66,14 @@ func checked(t *testing.T) {
 	testcheck.NoError(t, err)
 }
 `
-	parsed, err := parser.ParseFile(token.NewFileSet(), "p_test.go", fixture, parser.SkipObjectResolution)
-	testcheck.NoError(t, err)
-	if got := valueThenChecks(parsed); got != 2 {
+	fset := token.NewFileSet()
+	parsed := testcheck.Must(parser.ParseFile(fset, "p_test.go", fixture, parser.SkipObjectResolution))(t)
+	if got := len(valueThenCheckLines(fset, parsed)); got != 2 {
 		t.Fatalf("the fixture holds %d value-then-check pairs, want the defined and the assigned one", got)
 	}
-	total := testFileCount(t, valueThenChecks)
-	if total > valueThenCheckCeiling {
-		t.Errorf("the module's tests hold %d value-then-check pairs, over the ceiling of %d, so take each value in one expression with testcheck.Must", total, valueThenCheckCeiling)
+	total, added := scanTestFiles(t, checkoutRoot, readAddedLines(t, checkoutRoot), valueThenCheckLines)
+	t.Logf("%svalue_then_check=%d", testevidence.ShapeCountPrefix, total)
+	for _, site := range added {
+		t.Errorf("%s:%d: takes a call's value and checks its error in two statements; use testcheck.Must", site.file, site.line)
 	}
-	fellUnder(t, "call_value_test.go", "valueThenCheckCeiling", valueThenCheckCeiling, total)
 }

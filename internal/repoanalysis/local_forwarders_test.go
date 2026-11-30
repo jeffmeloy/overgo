@@ -1,6 +1,7 @@
 package repoanalysis
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/types"
@@ -11,17 +12,20 @@ import (
 // forwarderMost is the most calls a local forwarder may have: past it a name stands for enough code to keep.
 const forwarderMost = 3
 
-// forwarderCeiling is the most syntax nodes the local forwarders of production outside the inference surface may
-// declare: what compact-production/inline-forwarders left, names that read better than their call, which binds a flag,
-// a literal, a key's format or a formula, entries that tests call many times by name, and speech recognition's profile
-// readers, whose callers' file a compatibility claim binds.
-const forwarderCeiling = 1057
+// localForwarder records one local one-call forwarder function, its source line
+// span, and its summary line.
+type localForwarder struct {
+	file      string
+	startLine int
+	endLine   int
+	summary   string
+}
 
 // localForwarders reads the local forwarders of the loaded module's linked packages outside generated files and outside
 // inside: functions, not methods, whose body is one statement that makes one call, a conversion aside, called from
 // production code of their own package alone, at least once and at most forwarderMost times, and never used as a value.
 // It returns each with where it stands and its nodes, and their nodes in all.
-func localForwarders(load *moduleLoad, linked map[string]bool, inside func(directory string) bool) ([]string, int) {
+func localForwarders(load *moduleLoad, linked map[string]bool, inside func(directory string) bool) ([]localForwarder, int) {
 	calls, values := map[types.Object]int{}, map[types.Object]bool{}
 	callers := map[types.Object]map[*types.Package]bool{}
 	for _, checked := range load.module {
@@ -58,7 +62,7 @@ func localForwarders(load *moduleLoad, linked map[string]bool, inside func(direc
 			callers[object][checked.pkg] = true
 		}
 	}
-	var found []string
+	var found []localForwarder
 	total := 0
 	for importPath, checked := range load.module {
 		directory, _ := filepath.Rel(load.root, checked.listed.Dir)
@@ -97,13 +101,20 @@ func localForwarders(load *moduleLoad, linked map[string]bool, inside func(direc
 					})
 				}
 				place := load.fset.Position(function.Pos())
+				endPlace := load.fset.Position(function.End())
 				relative, _ := filepath.Rel(load.root, place.Filename)
-				found = append(found, fmt.Sprintf("%s:%d %s %d nodes, %d calls", filepath.ToSlash(relative), place.Line, function.Name.Name, nodes, calls[object]))
+				relSlash := filepath.ToSlash(relative)
+				found = append(found, localForwarder{
+					file:      relSlash,
+					startLine: place.Line,
+					endLine:   endPlace.Line,
+					summary:   fmt.Sprintf("%s:%d %s %d nodes, %d calls", relSlash, place.Line, function.Name.Name, nodes, calls[object]),
+				})
 				total += nodes
 			}
 		}
 	}
-	slices.Sort(found)
+	slices.SortFunc(found, func(a, b localForwarder) int { return cmp.Compare(a.summary, b.summary) })
 	return found, total
 }
 

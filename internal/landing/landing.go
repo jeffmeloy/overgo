@@ -103,8 +103,9 @@ type landing struct {
 	left              []string
 	scoped, leftNamed bool
 	// derived are the generators' files derive wrote from the candidate, the only copies of them a commit takes (held).
-	derived  []string
-	measured []string
+	derived     []string
+	measured    []string
+	shapeCounts []string
 	// details say what a stage measured beyond its time: the packages the
 	// test stage ran rather than replayed, what the scorecard slice found.
 	details map[string]string
@@ -966,14 +967,14 @@ func (l *landing) vet(ctx context.Context) error {
 
 // test runs every package; go test's cache replays a package whose inputs
 // did not change. No timeout is imposed: a test that must bound its own
-// wait does so. A ceiling the invariant packages, among them, say a count fell
-// under is lowered in the commit (lowerCeilings).
+// wait does so.
 func (l *landing) test(ctx context.Context) error {
 	output, err := l.goTests(ctx, "test", []string{"./..."})
 	if err != nil {
 		return err
 	}
-	return l.lowerCeilings(ctx, output)
+	l.collectShapeCounts(output)
+	return nil
 }
 
 // invariantPackages are the packages whose tests hold the repository to its
@@ -1006,14 +1007,36 @@ func (l *landing) invariants(ctx context.Context) error {
 		return err
 	}
 	if !l.Preflight {
-		_, err := l.goTests(ctx, "invariants", whole)
+		output, err := l.goTests(ctx, "invariants", whole)
+		if err == nil {
+			l.collectShapeCounts(output)
+		}
 		return err
 	}
 	output, err := l.goTests(ctx, "invariants", held, whole)
 	if err != nil {
 		return err
 	}
-	return l.lowerCeilings(ctx, output)
+	l.collectShapeCounts(output)
+	return nil
+}
+
+// collectShapeCounts extracts whole-tree code-shape count lines logged by
+// invariant suites (testevidence.ShapeCountPrefix) for inclusion in the
+// landing's commit message without rewriting any file in the checkout.
+func (l *landing) collectShapeCounts(output string) {
+	for line := range strings.Lines(output) {
+		var event struct{ Output string }
+		_ = json.Unmarshal([]byte(line), &event)
+		_, rest, found := strings.Cut(event.Output, testevidence.ShapeCountPrefix)
+		if !found {
+			continue
+		}
+		if metric := strings.TrimSpace(rest); metric != "" && !slices.Contains(l.shapeCounts, metric) {
+			l.shapeCounts = append(l.shapeCounts, metric)
+		}
+	}
+	slices.Sort(l.shapeCounts)
 }
 
 // testFailure is a failed run's refusal: the tests and packages it failed, from go test's -json output or from the line
@@ -1278,7 +1301,11 @@ func (l *landing) message() string {
 		costLine, costTrailers = spent.said()
 		trailers = append(trailers, costTrailers...)
 	}
-	return composed + l.section(undoSection, l.undone) + "\n\n" + costLine + "\n\n" + measuredLine + strings.Join(l.measured, ", ") +
+	shapeSection := ""
+	if len(l.shapeCounts) > 0 {
+		shapeSection = "\n\nShape counts: " + strings.Join(l.shapeCounts, ", ")
+	}
+	return composed + l.section(undoSection, l.undone) + "\n\n" + costLine + shapeSection + "\n\n" + measuredLine + strings.Join(l.measured, ", ") +
 		"\n\n" + strings.Join(trailers, "\n") + "\n"
 }
 

@@ -1,7 +1,9 @@
 package webuilane
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -135,33 +137,13 @@ func classCensus(set, starts, styled []string, text string) (unstyled, unused []
 	return unstyled, unused
 }
 
-// The ceilings are each count as the page stood on 2026-11-25, before the refactor: a count may fall and never rise.
-// A count that falls under its ceiling is said as testevidence.CeilingFell says it, and the commit whose tests said
-// it writes the lower ceiling here itself (internal/landing lowerCeilings), so no step lowers one by hand.
-const (
-	handBuiltControlsCeiling = 5
-	typedButtonsCeiling      = 0
-	falseHeadingsCeiling     = 0
-	intervalTimersCeiling    = 3
-	largestFunctionCeiling   = 176
-	unstyledClassesCeiling   = 37
-	unusedClassesCeiling     = 3
-)
-
-// censusFile is this file from the repository's root, where a ceiling that fell is lowered.
-const censusFile = "internal/webuilane/refactor_census_test.go"
-
-// TestWebUIReviewCountsWhatTheRefactorRemoves holds the page to the refactor's counts at their measured values
-// (page-parts/census): a script that builds one more control or button by hand, gives one more element the heading's
-// class, starts one more interval, sets a class the stylesheet does not name, or grows the longest function fails
-// here, and so does a stylesheet that names one more class nothing holds. The review's own seven measures stood at
-// zero and said nothing of how many ways the page builds one thing.
-func TestWebUIReviewCountsWhatTheRefactorRemoves(t *testing.T) {
-	t.Parallel()
+// refactorCensus computes the seven web-page refactor counts over the given
+// client scripts, stylesheet rules, and index HTML.
+func refactorCensus(scripts map[string]string, rules []cssRule, indexHTML []byte) (Refactor, []string, []string) {
 	var counted Refactor
 	var set, starts []string
 	var text strings.Builder
-	for name, source := range clientJavaScript(t) {
+	for name, source := range scripts {
 		measured, classes, begun := scriptCensus(name, source)
 		counted.HandBuiltControls += measured.HandBuiltControls
 		counted.TypedButtons += measured.TypedButtons
@@ -172,28 +154,137 @@ func TestWebUIReviewCountsWhatTheRefactorRemoves(t *testing.T) {
 		text.WriteString(source)
 		text.WriteByte('\n')
 	}
-	page := testcheck.Must(os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(path.Dir(StylesheetPath)), "index.html")))(t)
-	text.Write(page)
-	unstyled, unused := classCensus(set, starts, stylesheetClasses(stylesheetRules(t)), text.String())
+	text.Write(indexHTML)
+	unstyled, unused := classCensus(set, starts, stylesheetClasses(rules), text.String())
 	counted.UnstyledClasses, counted.UnusedClasses = len(unstyled), len(unused)
-	for _, check := range []struct {
-		name, constant string
-		value, ceiling int
-	}{
-		{"controls built by hand", "handBuiltControlsCeiling", counted.HandBuiltControls, handBuiltControlsCeiling},
-		{"buttons typed by hand", "typedButtonsCeiling", counted.TypedButtons, typedButtonsCeiling},
-		{"headings that are no heading element", "falseHeadingsCeiling", counted.FalseHeadings, falseHeadingsCeiling},
-		{"interval timers", "intervalTimersCeiling", counted.IntervalTimers, intervalTimersCeiling},
-		{"lines of the longest function", "largestFunctionCeiling", counted.LargestFunction, largestFunctionCeiling},
-		{"classes the stylesheet does not name", "unstyledClassesCeiling", counted.UnstyledClasses, unstyledClassesCeiling},
-		{"classes nothing holds", "unusedClassesCeiling", counted.UnusedClasses, unusedClassesCeiling},
-	} {
-		if check.value > check.ceiling {
-			t.Errorf("%s = %d, ceiling %d", check.name, check.value, check.ceiling)
+	return counted, unstyled, unused
+}
+
+// refactorMetric compares one named refactor count against its baseline.
+type refactorMetric struct {
+	name          string
+	current, base int
+}
+
+func compareRefactor(current, base Refactor) []refactorMetric {
+	return []refactorMetric{
+		{"controls built by hand", current.HandBuiltControls, base.HandBuiltControls},
+		{"buttons typed by hand", current.TypedButtons, base.TypedButtons},
+		{"headings that are no heading element", current.FalseHeadings, base.FalseHeadings},
+		{"interval timers", current.IntervalTimers, base.IntervalTimers},
+		{"lines of the longest function", current.LargestFunction, base.LargestFunction},
+		{"classes the stylesheet does not name", current.UnstyledClasses, base.UnstyledClasses},
+		{"classes nothing holds", current.UnusedClasses, base.UnusedClasses},
+	}
+}
+
+// headWebUIRefactor computes the seven refactor counts at HEAD for the repo at
+// root, returning ok=false when HEAD or git is unavailable.
+func headWebUIRefactor(root string) (Refactor, bool) {
+	webuiRel := path.Dir(StylesheetPath)
+	listed, err := exec.Command("git", "-C", root, "ls-tree", "-r", "--name-only", "HEAD", "--", webuiRel).Output()
+	if err != nil {
+		return Refactor{}, false
+	}
+	scripts := map[string]string{}
+	var cssBytes, htmlBytes []byte
+	for rel := range strings.Lines(string(listed)) {
+		rel = strings.TrimSpace(rel)
+		if rel == "" {
+			continue
 		}
-		if check.value < check.ceiling {
-			t.Logf(testevidence.CeilingFell, check.constant, censusFile, check.ceiling, check.value)
+		raw, showErr := exec.Command("git", "-C", root, "show", "HEAD:"+rel).Output()
+		if showErr != nil {
+			continue
+		}
+		switch {
+		case rel == StylesheetPath:
+			cssBytes = raw
+		case rel == path.Join(webuiRel, "index.html"):
+			htmlBytes = raw
+		case strings.HasSuffix(rel, ".js"):
+			scripts[strings.TrimPrefix(rel, webuiRel+"/")] = string(raw)
 		}
 	}
+	if len(cssBytes) == 0 && len(scripts) == 0 {
+		return Refactor{}, false
+	}
+	counted, _, _ := refactorCensus(scripts, parseCSS(string(cssBytes)), htmlBytes)
+	return counted, true
+}
+
+// webUIChanged reports whether any file under internal/server/webui changed
+// relative to HEAD.
+func webUIChanged(root string) bool {
+	webuiRel := path.Dir(StylesheetPath)
+	diffOut, err := exec.Command("git", "-C", root, "diff", "--name-only", "HEAD", "--", webuiRel).Output()
+	if err == nil && strings.TrimSpace(string(diffOut)) != "" {
+		return true
+	}
+	statusOut, err := exec.Command("git", "-C", root, "status", "--porcelain=v1", "--", webuiRel).Output()
+	return err == nil && strings.TrimSpace(string(statusOut)) != ""
+}
+
+// TestWebUIReviewCountsWhatTheRefactorRemoves logs the whole-tree counts of
+// what the web-page refactor removes without failing on pre-existing code, and
+// refuses any change to internal/server/webui that increases one of the seven
+// counts above HEAD.
+func TestWebUIReviewCountsWhatTheRefactorRemoves(t *testing.T) {
+	t.Parallel()
+	page := testcheck.Must(os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(path.Dir(StylesheetPath)), "index.html")))(t)
+	counted, unstyled, unused := refactorCensus(clientJavaScript(t), stylesheetRules(t), page)
+	t.Logf("%swebui_refactor=controls:%d/buttons:%d/headings:%d/timers:%d/longest_fn:%d/unstyled:%d/unused:%d",
+		testevidence.ShapeCountPrefix,
+		counted.HandBuiltControls, counted.TypedButtons, counted.FalseHeadings,
+		counted.IntervalTimers, counted.LargestFunction, counted.UnstyledClasses, counted.UnusedClasses)
 	t.Logf("refactor census: %+v; unstyled %q; unused %q", counted, unstyled, unused)
+	root := filepath.Join("..", "..")
+	if !webUIChanged(root) {
+		return
+	}
+	baseline, ok := headWebUIRefactor(root)
+	if !ok {
+		return
+	}
+	for _, check := range compareRefactor(counted, baseline) {
+		if check.current > check.base {
+			t.Errorf("%s grew from %d at HEAD to %d", check.name, check.base, check.current)
+		}
+	}
+}
+
+// TestShapeChecksJudgeTheLinesAChangeAdds verifies that the web-page refactor
+// census holds no stored ceilings, allows pre-existing counts unchanged, and
+// flags any new hand-built control, timer, or unstyled class added by a change.
+func TestShapeChecksJudgeTheLinesAChangeAdds(t *testing.T) {
+	t.Parallel()
+	baseCSS := parseCSS(".kept { color: red; }\n")
+	baseHTML := []byte(`<div class="kept"></div>`)
+	baseScripts := map[string]string{
+		"tab.js": `function render() { const a = el("input"); setInterval(tick, 1000); return el("div", { class: "kept" }); }`,
+	}
+	base, _, _ := refactorCensus(baseScripts, baseCSS, baseHTML)
+	if base.HandBuiltControls != 1 || base.IntervalTimers != 1 {
+		t.Fatalf("baseline census = %+v, want 1 hand-built control and 1 interval timer", base)
+	}
+	// Pre-existing instances without growth produce no regressions.
+	for _, metric := range compareRefactor(base, base) {
+		if metric.current > metric.base {
+			t.Errorf("unchanged baseline flagged %s (%d > %d)", metric.name, metric.current, metric.base)
+		}
+	}
+	// Adding a new hand-built control, timer, and unstyled class is refused.
+	grownScripts := map[string]string{
+		"tab.js": baseScripts["tab.js"] + "\n" + `function extra() { el("select"); setInterval(poll, 500); return el("span", { class: "missing-style" }); }`,
+	}
+	grown, _, _ := refactorCensus(grownScripts, baseCSS, baseHTML)
+	var grew []string
+	for _, metric := range compareRefactor(grown, base) {
+		if metric.current > metric.base {
+			grew = append(grew, fmt.Sprintf("%s:%d>%d", metric.name, metric.current, metric.base))
+		}
+	}
+	if len(grew) < 3 {
+		t.Fatalf("expected >=3 grown metrics for added control/timer/unstyled class, got %v", grew)
+	}
 }

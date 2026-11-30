@@ -7,18 +7,15 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
+	"overgo/internal/testevidence"
 )
 
-// threeLineStoreCeiling is the most three-line store openings the module's tests may keep: what compact-tests/store-
-// helper and compact-tests/call-checks left, a helper's whose deferred close falls at its own return and whose err it
-// reads again, which neither one call nor one expression takes.
-const threeLineStoreCeiling = 1
-
-// threeLineStores counts the store openings of a test file that say in three lines what overgodbtest says in one: a
-// store and err assigned from overgodb's Open, Create or OpenReadOnly, the err checked by testcheck.NoError, and the
-// store closed by a defer or a cleanup of the test.
-func threeLineStores(file *ast.File) int {
-	count := 0
+// threeLineStoreLines returns the line numbers of store openings in a test file
+// that say in three lines what overgodbtest says in one: a store and err
+// assigned from overgodb's Open, Create or OpenReadOnly, the err checked by
+// testcheck.NoError, and the store closed by a defer or a cleanup of the test.
+func threeLineStoreLines(fset *token.FileSet, file *ast.File) []int {
+	var lines []int
 	ast.Inspect(file, func(node ast.Node) bool {
 		block, isBlock := node.(*ast.BlockStmt)
 		if !isBlock {
@@ -50,13 +47,13 @@ func threeLineStores(file *ast.File) int {
 				continue
 			}
 			if closesAtTheEnd(block.List[index+2], store.Name) {
-				count++
+				lines = append(lines, fset.Position(assign.Pos()).Line)
 				index += 2
 			}
 		}
 		return true
 	})
-	return count
+	return lines
 }
 
 // closesAtTheEnd reports whether statement closes store when its function or its test ends: defer store.Close(), or a
@@ -95,10 +92,9 @@ func closesAtTheEnd(statement ast.Stmt, store string) bool {
 	return false
 }
 
-// TestATestOpensItsStoreInOneCall holds the module's tests to threeLineStoreCeiling three-line store openings, so a
-// test opens its throwaway store in one overgodbtest call, which checks the open and closes the store when the test
-// ends, and the three-line form does not come back. A fixture pins the reading: an opening closed by a defer and one
-// closed by a cleanup count, and one left open, one whose check is another's and another package's opener do not.
+// TestATestOpensItsStoreInOneCall refuses any new three-line store opening
+// added by a change, while logging the whole-tree count without failing on
+// pre-existing lines.
 func TestATestOpensItsStoreInOneCall(t *testing.T) {
 	t.Parallel()
 	const fixture = `package p
@@ -123,13 +119,14 @@ func opened(t *testing.T) {
 	defer file.Close()
 }
 `
-	parsed := testcheck.Must(parser.ParseFile(token.NewFileSet(), "p_test.go", fixture, parser.SkipObjectResolution))(t)
-	if got := threeLineStores(parsed); got != 2 {
+	fset := token.NewFileSet()
+	parsed := testcheck.Must(parser.ParseFile(fset, "p_test.go", fixture, parser.SkipObjectResolution))(t)
+	if got := len(threeLineStoreLines(fset, parsed)); got != 2 {
 		t.Fatalf("the fixture holds %d three-line store openings, want the deferred close's and the cleanup's", got)
 	}
-	total := testFileCount(t, threeLineStores)
-	if total > threeLineStoreCeiling {
-		t.Errorf("the module's tests hold %d three-line store openings, over the ceiling of %d, so open each with overgodbtest", total, threeLineStoreCeiling)
+	total, added := scanTestFiles(t, checkoutRoot, readAddedLines(t, checkoutRoot), threeLineStoreLines)
+	t.Logf("%sthree_line_store=%d", testevidence.ShapeCountPrefix, total)
+	for _, site := range added {
+		t.Errorf("%s:%d: opens a throwaway store in three lines; use overgodbtest", site.file, site.line)
 	}
-	fellUnder(t, "store_opening_test.go", "threeLineStoreCeiling", threeLineStoreCeiling, total)
 }

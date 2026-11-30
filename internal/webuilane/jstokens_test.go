@@ -128,8 +128,8 @@ func isIdentifierByte(character byte) bool {
 // regexAllowed: a slash opens a regular expression unless the token before
 // it ends an expression (a name, a literal, a closing bracket).
 func regexAllowed(tokens []jsToken) bool {
-	for index := len(tokens) - 1; index >= 0; index-- {
-		previous := tokens[index]
+	for _, previous := range slices.Backward(tokens) {
+
 		switch previous.kind {
 		case jsComment:
 			continue

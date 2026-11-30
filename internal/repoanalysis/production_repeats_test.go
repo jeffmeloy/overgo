@@ -12,36 +12,16 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
+	"overgo/internal/testevidence"
 )
 
 // repeatLeast is the fewest syntax nodes a body holds for its repeats to count: a body smaller than that is an idiom,
 // which a helper would not shorten.
 const repeatLeast = 20
 
-// repeatCeiling is the most syntax nodes the production bodies outside the inference surface may repeat beyond one
-// copy of each: what compact-production/exact-folds-outside left, less the biased linear surface-folds gave a home in
-// hostmath, repeats of types a helper would not unite.
-const repeatCeiling = 296
-
 // parameterLeast is the most values two bodies of one skeleton may differ in and still be one repeat with those values
 // as its parameters.
 const parameterLeast = 3
-
-// parameterCeiling is the most syntax nodes the production bodies outside the inference surface may repeat beyond one
-// copy of each, among bodies that differ in a value or more and at most parameterLeast: what
-// compact-production/param-folds-outside left, repeats over different types or report fields, which a helper would
-// not shorten.
-const parameterCeiling = 1733
-
-// surfaceRepeatCeiling and surfaceParameterCeiling are the most syntax nodes the production bodies inside the inference
-// surface may repeat beyond one copy of each, alike and differing in at most parameterLeast values: what
-// compact-production/surface-folds, consolidate/release-storages and consolidate/cell-step-reads left, repeats on a
-// per-token path, which no fold takes without a benchmark, and typed accessors and constructors over different types,
-// which a helper would not shorten.
-const (
-	surfaceRepeatCeiling    = 111
-	surfaceParameterCeiling = 1386
-)
 
 // bodyShape reads a body as the checker resolves it: its skeleton, each node's kind and each operator, with each local
 // variable named by the order it first appears and each literal and each other name a hole; and the values that fill
@@ -92,11 +72,21 @@ func bodyShape(body ast.Node, info *types.Info) (skeleton string, values []strin
 	return out.String(), values, nodes
 }
 
-// bodySite is one body of repeatLeast nodes or more: where it stands, its nodes and the values its skeleton holds.
+// bodySite is one body of repeatLeast nodes or more: where it stands, its line span, its nodes and the values its skeleton holds.
 type bodySite struct {
-	at     string
-	nodes  int
-	values []string
+	at        string
+	file      string
+	startLine int
+	endLine   int
+	nodes     int
+	values    []string
+}
+
+// bodyRepeatGroup is one group of repeated bodies along with its sites and node count.
+type bodyRepeatGroup struct {
+	nodes int
+	sites []bodySite
+	at    []string
 }
 
 // linkedPackages loads the module at root and the import paths of the packages its commands link.
@@ -140,8 +130,13 @@ func productionBodies(load *moduleLoad, linked map[string]bool, inside func(dire
 				}
 				if skeleton, values, nodes := bodyShape(body, checked.info); nodes >= repeatLeast {
 					place := load.fset.Position(body.Pos())
+					endPlace := load.fset.Position(body.End())
 					relative, _ := filepath.Rel(load.root, place.Filename)
-					skeletons[skeleton] = append(skeletons[skeleton], bodySite{fmt.Sprintf("%s:%d", filepath.ToSlash(relative), place.Line), nodes, values})
+					relSlash := filepath.ToSlash(relative)
+					skeletons[skeleton] = append(skeletons[skeleton], bodySite{
+						at: fmt.Sprintf("%s:%d", relSlash, place.Line), file: relSlash,
+						startLine: place.Line, endLine: endPlace.Line, nodes: nodes, values: values,
+					})
 				}
 				return true
 			})
@@ -161,13 +156,11 @@ func differing(left, right []string) int {
 	return count
 }
 
-// bodyRepeats groups the bodies of each skeleton into repeats: with most = 0 those of one list of values, and with most
-// above it those whose values differ from the first of their group's in a value or more and at most most, a group
-// whose values are all one counted with no parameter. Each skeleton's bodies are read in the order of where they
-// stand, since the distance is not transitive and the first of a group decides who joins it. It returns each repeat
-// with where its bodies stand, and the nodes repeated beyond one copy of each.
-func bodyRepeats(skeletons map[string][]bodySite, most int) ([][]string, int) {
-	var groups [][]string
+// bodyRepeatGroups groups the bodies of each skeleton into repeats, returning
+// each group with its sites and line spans, and the total repeated nodes beyond
+// one copy of each group.
+func bodyRepeatGroups(skeletons map[string][]bodySite, most int) ([]bodyRepeatGroup, int) {
+	var groups []bodyRepeatGroup
 	repeated := 0
 	for _, sites := range skeletons {
 		sites = slices.SortedFunc(slices.Values(sites), func(a, b bodySite) int { return strings.Compare(a.at, b.at) })
@@ -186,29 +179,43 @@ func bodyRepeats(skeletons map[string][]bodySite, most int) ([][]string, int) {
 				continue
 			}
 			repeated += (len(group) - 1) * group[0].nodes
-			named := []string{strconv.Itoa(group[0].nodes)}
-			for _, site := range group {
-				named = append(named, site.at)
+			sortedSites := slices.Clone(group)
+			slices.SortFunc(sortedSites, func(a, b bodySite) int { return strings.Compare(a.at, b.at) })
+			at := make([]string, len(sortedSites))
+			for index, site := range sortedSites {
+				at[index] = site.at
 			}
-			slices.Sort(named[1:])
-			groups = append(groups, named)
+			groups = append(groups, bodyRepeatGroup{nodes: group[0].nodes, sites: sortedSites, at: at})
 		}
 	}
-	slices.SortFunc(groups, func(a, b []string) int { return strings.Compare(a[1], b[1]) })
+	slices.SortFunc(groups, func(a, b bodyRepeatGroup) int { return strings.Compare(a.at[0], b.at[0]) })
 	return groups, repeated
 }
 
-// holdCeiling refuses repeated nodes of the production code where over the ceiling the constant name holds, and
-// lowers it under it, since a ceiling only falls (fellUnder), logging each repeat.
-func holdCeiling(t *testing.T, where, kind string, groups [][]string, repeated, ceiling int, name string) {
+// bodyRepeats returns the string-slice view of bodyRepeatGroups.
+func bodyRepeats(skeletons map[string][]bodySite, most int) ([][]string, int) {
+	groups, repeated := bodyRepeatGroups(skeletons, most)
+	formatted := make([][]string, len(groups))
+	for index, group := range groups {
+		formatted[index] = append([]string{strconv.Itoa(group.nodes)}, group.at...)
+	}
+	return formatted, repeated
+}
+
+// judgeAddedRepeats logs the whole-tree repeated-node count for metric without
+// failing on pre-existing code, and refuses any repeat group that contains a
+// body overlapping lines added by the change.
+func judgeAddedRepeats(t *testing.T, where, kind, metric string, groups []bodyRepeatGroup, repeated int, added addedLineSet) {
 	t.Helper()
+	t.Logf("%s%s=%d", testevidence.ShapeCountPrefix, metric, repeated)
 	for _, group := range groups {
-		t.Logf("%s nodes x%d: %s", group[0], len(group)-1, strings.Join(group[1:], " "))
+		touchesAdded := slices.ContainsFunc(group.sites, func(site bodySite) bool {
+			return added.hasAny(site.file, site.startLine, site.endLine)
+		})
+		if touchesAdded {
+			t.Errorf("added production code %s repeats %d nodes (%s): %s; fold the copy into one body", where, group.nodes, kind, strings.Join(group.at, " "))
+		}
 	}
-	if repeated > ceiling {
-		t.Errorf("production %s repeats %d nodes beyond one copy of each %s, over the ceiling of %d, so fold the copy into the body it repeats", where, repeated, kind, ceiling)
-	}
-	fellUnder(t, "production_repeats_test.go", name, ceiling, repeated)
 }
 
 // repeatFixture is a module of bodies of one skeleton: A and B differ only in their locals' names, C from A in one
@@ -227,20 +234,13 @@ func repeatFixture(t *testing.T) string {
 	})
 }
 
-// TestRepeatedProductionBodiesStayUnderTheirCeiling holds the repeats and local forwarders of production code to their
-// ceilings, reading the checkout once, so a copy folded into one place does not come back. Outside the inference
-// surface a function or closure body of repeatLeast nodes or more that another has, once their locals' names are set
-// aside, counts its nodes for each copy beyond the first toward repeatCeiling, and bodies of one skeleton whose
-// literals and names other than their locals differ in a value or more and at most parameterLeast, which one body with
-// those values as its parameters would hold, count toward parameterCeiling. Inside the surface the same two readings
-// hold to surfaceRepeatCeiling and surfaceParameterCeiling. Outside it, a one-call function its package could say in
-// place holds to forwarderCeiling. The module's tests hold to testRepeatMost bodies of one skeleton, alike or differing
-// in at most parameterLeast values, so a body a third case repeats is folded into one the cases share, except the group
-// testParameterHeld names, which must still stand. A fixture module pins each reading: two bodies that differ in their locals' names
-// are one repeat, a body that differs from another in one literal is a parameter repeat of it, read in either order,
-// and one that differs in four, or one too small, is none; a function that returns one call, called from its package,
-// is a forwarder, and one that makes two calls, one that passes a function literal, one called from another package,
-// one used as a value and one called past forwarderMost times are none.
+// TestRepeatedProductionBodiesStayUnderTheirCeiling logs whole-tree repeat and
+// local-forwarder counts without failing on pre-existing code, and refuses any
+// new repeated production body (exact or differing in at most parameterLeast
+// values, outside or inside the inference surface) or local forwarder added by
+// the current change. The module's tests hold to testRepeatMost bodies of one
+// skeleton, alike or differing in at most parameterLeast values, except the
+// group testParameterHeld names. A fixture module pins each reading.
 func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 	t.Parallel()
 	repeats, repeatsLinked := linkedPackages(t, repeatFixture(t))
@@ -261,19 +261,20 @@ func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 	}
 	load, linked := linkedPackages(t, checkoutRoot)
 	inside := surfaceDirectories(t)
+	added := readAddedLines(t, checkoutRoot)
 	t.Run("outside the inference surface", func(t *testing.T) {
 		outside := productionBodies(load, linked, func(directory string) bool { return inside[directory] })
-		groups, repeated := bodyRepeats(outside, 0)
-		holdCeiling(t, "outside the inference surface", "body", groups, repeated, repeatCeiling, "repeatCeiling")
-		groups, repeated = bodyRepeats(outside, parameterLeast)
-		holdCeiling(t, "outside the inference surface", "parameterised body", groups, repeated, parameterCeiling, "parameterCeiling")
+		groups, repeated := bodyRepeatGroups(outside, 0)
+		judgeAddedRepeats(t, "outside the inference surface", "body", "outside_repeat", groups, repeated, added)
+		groups, repeated = bodyRepeatGroups(outside, parameterLeast)
+		judgeAddedRepeats(t, "outside the inference surface", "parameterised body", "outside_param_repeat", groups, repeated, added)
 	})
 	t.Run("inside the inference surface", func(t *testing.T) {
 		surface := productionBodies(load, linked, func(directory string) bool { return !inside[directory] })
-		groups, repeated := bodyRepeats(surface, 0)
-		holdCeiling(t, "inside the inference surface", "body", groups, repeated, surfaceRepeatCeiling, "surfaceRepeatCeiling")
-		groups, repeated = bodyRepeats(surface, parameterLeast)
-		holdCeiling(t, "inside the inference surface", "parameterised body", groups, repeated, surfaceParameterCeiling, "surfaceParameterCeiling")
+		groups, repeated := bodyRepeatGroups(surface, 0)
+		judgeAddedRepeats(t, "inside the inference surface", "body", "surface_repeat", groups, repeated, added)
+		groups, repeated = bodyRepeatGroups(surface, parameterLeast)
+		judgeAddedRepeats(t, "inside the inference surface", "parameterised body", "surface_param_repeat", groups, repeated, added)
 	})
 	t.Run("local forwarders", func(t *testing.T) {
 		fixture := fixtureModule(t, map[string]string{
@@ -290,17 +291,16 @@ func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 		})
 		forwarders, forwardersLinked := linkedPackages(t, fixture)
 		found, total := localForwarders(forwarders, forwardersLinked, func(string) bool { return false })
-		if len(found) != 2 || !strings.Contains(found[0], " twice ") || !strings.Contains(found[1], " apply ") || total == 0 {
-			t.Fatalf("the fixture's forwarders are %q (%d nodes), want twice and apply alone", found, total)
+		if len(found) != 2 || !strings.Contains(found[0].summary, " twice ") || !strings.Contains(found[1].summary, " apply ") || total == 0 {
+			t.Fatalf("the fixture's forwarders are %v (%d nodes), want twice and apply alone", found, total)
 		}
 		found, total = localForwarders(load, linked, func(directory string) bool { return inside[directory] })
+		t.Logf("%slocal_forwarders=%d", testevidence.ShapeCountPrefix, total)
 		for _, forwarder := range found {
-			t.Log(forwarder)
+			if added.hasAny(forwarder.file, forwarder.startLine, forwarder.endLine) {
+				t.Errorf("added production code declares local forwarder %s; inline the call", forwarder.summary)
+			}
 		}
-		if total > forwarderCeiling {
-			t.Errorf("production outside the inference surface declares %d local forwarders of %d nodes, over the ceiling of %d, so say each call in place", len(found), total, forwarderCeiling)
-		}
-		fellUnder(t, "local_forwarders_test.go", "forwarderCeiling", forwarderCeiling, total)
 	})
 	tests := testBodies(t, load)
 	t.Run("test bodies", func(t *testing.T) {

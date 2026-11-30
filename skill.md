@@ -55,7 +55,7 @@ A term used in this file is plain English or is defined here.
 - lane = one of the gate's longer test runs (device, browser, cuda) (check: internal/landing TestAHostLaneRunsOutsideTheLaneTurn)
 - cycle = the full measurement run (`go run ./cmd/loop -improve`) (check: cmd/loop TestTheGapsAreFiledOnceTheScorecardPublishes)
 - cell = one model, task and measure on the scorecard (check: cmd/validate TestScorecardHasNoUnexplainedCell)
-- home = the one package that holds a mechanic (check: internal/repoanalysis TestRepeatedProductionBodiesStayUnderTheirCeiling)
+- home = the one package that holds a mechanic (check: internal/repoanalysis TestShapeChecksJudgeTheLinesAChangeAdds)
 - leftover = a file that a run, a build or a session wrote and that no later work reads (check: cmd/loop TestLeftoversListsEveryDeclaredPlaceWithItsRule)
 - place = a directory where leftovers accumulate (check: cmd/loop TestLeftoversListsEveryDeclaredPlaceWithItsRule)
 

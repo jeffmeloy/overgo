@@ -1,48 +1,22 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "SQA-538 is fixed: a skill.md landing now reaches no device, browser or CUDA lane, and the reach invariants pin it. SQA-540 is fixed only in the lead's uncommitted tree, and that change shows the OS-homes check bans a spelling rather than the question (SQA-542). The API manifest still records the last host's system (SQA-541)."
+    "No landing since 01:53 (over five hours); the lead's uncommitted tree is now working on SQA-544, still the one P1. SQA-542 to SQA-547 are untriaged, and the one open decision, card-share-on, waits on the owner though it is none of the owner's acts (SQA-547)."
   ],
   "branch": "linux-colab",
   "findings": [
     {
-      "id": "SQA-540",
-      "severity": "P2",
+      "id": "SQA-544",
+      "severity": "P1",
       "files": [
-        "internal/repoanalysis/os_homes_test.go",
-        "skill.md",
-        "internal/landing/reach_invariants_wholetree_test.go",
-        "cmd/train/route_seq2seq_test.go"
+        "internal/landing/lanes.go",
+        "internal/repoanalysis/tracked_documents.go",
+        "internal/rae/decoder_model_test.go",
+        "fixtures/rae/decoder.json"
       ],
-      "input": "skill.md:83 has runtime.GOOS branches stand only in the OS homes and has tests ask the driver or a capability, citing TestOperatingSystemCodeLivesInItsHomes. That check's osHomeViolation (internal/repoanalysis/os_homes_test.go:125) applies its runtime.GOOS clause to non-test files only, with internal/landing/landing.go named as a further exception. 18 test files outside the homes compare runtime.GOOS (grep -rlE 'runtime\\.GOOS *(==|!=)' --include=*_test.go cmd internal, less the homes and os_homes_test.go's own fixtures); among them cmd/train/route_seq2seq_test.go:28 asks for the card only on Windows or Linux. internal/landing/reach_invariants_wholetree_test.go:178 skips, on every host but Windows, each row whose path contains _windows_model_test.go. Since ceb6ae834 the 69 such files outside the homes carry only a modeltest tag and build on Linux (git ls-files '*_windows_model_test.go'), so the row at :121 for internal/latentimage/krea_checkpoint_cuda_windows_model_test.go is never checked on Linux.",
-      "expected": "No test file outside the homes branches on runtime.GOOS, the check holds test files to the same rule as production so skill.md:83 says what its check holds, and the reach invariants check every row on Linux and Windows alike.",
-      "actual": "The OS-homes check passes 18 test files outside the homes that branch on the host, and the reach invariant skips a model-test row on Linux by a filename that no longer restricts the file to Windows."
-    },
-    {
-      "id": "SQA-541",
-      "severity": "P2",
-      "files": [
-        "cmd/api-manifest/main.go",
-        "docs/api_manifest.json",
-        "internal/gosource/build.go"
-      ],
-      "input": "cmd/api-manifest/main.go:106 takes the build context from gosource.HostBuildSelection and writes it as the manifest's only build context (:135-137) and into every binary's build_contexts (:197, :210). docs/api_manifest.json named windows/amd64 through 0d40a7161 (2026-11-28) and linux/amd64 from 895c2f073 (2026-11-29) on, and at HEAD all 62 binaries list linux/amd64 alone, though every landing in the window vets both linux and windows. In a HEAD export, cmd/api-manifest built once and run with -check reports the manifest current, and the same binary run with GOOS=windows in its environment reports it stale with 339 changes (62 binary and 275 document contract changes, and the build context removed and added).",
-      "expected": "docs/api_manifest.json comes out the same whichever supported system regenerates it, naming the systems the commands build for rather than the host that last wrote it.",
-      "actual": "The committed API manifest says every command builds only for linux/amd64, and regenerating it on Windows rewrites 339 entries, so a host fact stands in the record as the public contract."
-    },
-    {
-      "id": "SQA-542",
-      "severity": "P2",
-      "files": [
-        "internal/repoanalysis/os_homes_test.go",
-        "internal/landing/landing.go",
-        "internal/landing/vet_other_system_test.go",
-        "cmd/validate/cell_credit_test.go",
-        "cmd/loop/leftovers_test.go"
-      ],
-      "input": "TestOperatingSystemCodeLivesInItsHomes judges a spelling: hasNonFactRuntimeGOOS (internal/repoanalysis/os_homes_test.go:198) flags only a runtime.GOOS selector outside an OS: key-value, and :125 exempts internal/landing/landing.go by name because its vet stage computes otherSystem(runtime.GOOS) (landing.go:948-964). The working tree's SQA-540 change (git diff HEAD) passes the widened check by re-spelling the same host questions: internal/landing/vet_other_system_test.go:19 takes the host from runrecord.CurrentEnvironment(\"cpu\", \"host\").OS, and cmd/validate/cell_credit_test.go:213 decides to make a Windows junction by exec.LookPath(\"cmd\"). The symbolic-link-else-junction fixture (cmd /c mklink /J) is written by hand outside the homes at cmd/loop/leftovers_test.go:650 and cmd/validate/cell_credit_test.go:211-219, and again in internal/fsatomic/remove_tree_test.go:47.",
-      "expected": "No code outside the OS homes asks which system it runs on by any spelling: the gate vets each supported system from one list held in a home, so nothing computes the other system and the landing.go exception goes, and a directory link for a fixture is made by one helper in the filesystem home. The check then names no file exception and skill.md:83 holds with nothing routed around it.",
-      "actual": "The check bans a token rather than the question, so the fix for SQA-540 moves host branches behind a record field and a PATH lookup that it passes, and one production file is exempted by name."
+      "input": "50f5fafe0 made documentReaders (internal/landing/lanes.go:1094-1110) return each document's direct census Readers only, dropping the walk over ReferencedBy that let a manifest lend its readers to the files it names. Lane reach for a changed data file reads that map (readBy, lanes.go:934-960) in both the gate's lanes (:644, :734) and CycleLanesReached (:371). At HEAD 41 of 780 tracked documents have no reader though a document naming them does (compare census Readers with the old ReferencedBy walk over repoanalysis.CheckoutDocuments in a clone), among them all 8 tensors under fixtures/rae/raw/ named by fixtures/rae/{decoder,dit,generation,round_trip}.json, fixtures/krea/goldens_manifest.json and fixtures/sensenova/generation_native_256.json. internal/rae/decoder_model_test.go:25 reads fixtures/rae/decoder.json and then the raw latent it names. A scratch program calling landing.CycleLanesReached on a clone with every CycleLanes() lane changed by fixtures/rae/raw/decoder_latent.f32le reaches 0 lanes at f66405c84 and reaches audio and models (models including ./internal/rae) at abf95e4b0. LiveDocuments (internal/repoanalysis/tracked_documents.go:383-399), which holds skill.md:85's fixture-reader rule, still counts those references, so the two notions of reader now disagree.",
+      "expected": "A change to a file that a fixture or data manifest names reruns the lanes whose tests read that manifest, while a prose mention (README.md naming an asset) still lends no reader. Lane reach and fixture hygiene take reader from one definition in the census, so a file cannot be live for hygiene and unreached for lanes.",
+      "actual": "Changing a golden tensor that a manifest names runs no lane, so the models lane's kept pass for internal/rae stays current over a changed reference, the failure SQA-415 had closed."
     },
     {
       "id": "SQA-536",
@@ -57,6 +31,22 @@
       "actual": "Whether Go runs Python is judged by a syntax scan that guesses from literals and local bindings. It refused working code once and still misses a path that arrives through a call or a field."
     },
     {
+      "id": "SQA-542",
+      "severity": "P2",
+      "files": [
+        "internal/repoanalysis/os_homes_test.go",
+        "internal/landing/landing.go",
+        "internal/landing/vet_other_system_test.go",
+        "cmd/validate/cell_credit_test.go",
+        "cmd/loop/leftovers_test.go",
+        "internal/capabilityruntime/reuse_test.go",
+        "internal/overgodb/transaction_writer_test.go"
+      ],
+      "input": "TestOperatingSystemCodeLivesInItsHomes judges a spelling: hasNonFactRuntimeGOOS (internal/repoanalysis/os_homes_test.go:197) flags only a runtime.GOOS selector outside an OS: key-value, and :124 exempts internal/landing/landing.go by name because its vet stage computes otherSystem(runtime.GOOS) (landing.go:948-964). 4144d8ee2 passed the widened check by re-spelling the same host questions: internal/landing/vet_other_system_test.go:19 takes the host from runrecord.CurrentEnvironment(\"cpu\", \"host\").OS, cmd/validate/cell_credit_test.go:213 decides to make a Windows junction by exec.LookPath(\"cmd\"), and internal/capabilityruntime/reuse_test.go:66-75 and internal/overgodb/transaction_writer_test.go:113-122 each build an in-test probe of whether the host refuses a write to a held file or a rename under an open one, behavior internal/heldfile and internal/fsatomic own. The symbolic-link-else-junction fixture (cmd /c mklink /J) is written by hand outside the homes at cmd/loop/leftovers_test.go:650 and cmd/validate/cell_credit_test.go:211-219, and again in internal/fsatomic/remove_tree_test.go:47.",
+      "expected": "No code outside the OS homes asks which system it runs on by any spelling: the gate vets each supported system from one list held in a home, so nothing computes the other system and the landing.go exception goes; a home states whether a held or open file refuses writers, and a directory link for a fixture is made by one helper in the filesystem home. The check then names no file exception and skill.md:83 holds with nothing routed around it.",
+      "actual": "The check bans a token rather than the question, so the SQA-540 fix moved host branches behind a record field, a PATH lookup and two hand-built probes that it passes, and one production file is exempted by name."
+    },
+    {
       "id": "SQA-543",
       "severity": "P2",
       "files": [
@@ -67,6 +57,59 @@
       "input": "88a3df23a fixed TestModelJourneyLibraryValidation on Linux by publishing the environment record at internal/libraryintake/intake.go:440-449 before evaluation.BindExact; its message says a store with no prior Linux environment record failed plan lineage, so on Windows the binding had passed only on a record another flow had published. evaluation.ExactAuthorities.Environment is a bare artifact.ID (internal/evaluation/plan.go:121), and each caller publishes the record itself under its own key before naming it: 17 sites in 15 non-test files, 8 through Environment.Batch and 9 through Content plus artifact.Publish (git grep -nE '[eE]nvironment\\.(Content\\(\\)|Batch\\()' -- 'cmd/*.go' 'internal/*.go' | grep -v _test.go), under keys such as serving/environment/, recipe/exact-environment/ and library/environment/.",
       "expected": "A plan can name only an environment that is in the store: binding takes the environment itself and records it, or takes a handle that only publishing returns, so no caller publishes it by hand and none can forget.",
       "actual": "Every caller must remember to publish the environment before binding to its ID; library validation forgot and passed on Windows only through a record another flow had left behind."
+    },
+    {
+      "id": "SQA-545",
+      "severity": "P2",
+      "files": [
+        "cmd/loop/push.go",
+        "internal/guard/guard.go",
+        "cmd/loop/push_test.go"
+      ],
+      "input": "cmd/loop/push.go:23 writes credential.helper=manager into every -push, its comment at :19 naming Git Credential Manager, and the guard (internal/guard/guard.go:370-373) refuses a raw git push and sends the owner to -push. On this Linux host git's exec path (/usr/lib/git-core) holds credential-cache, credential-store and credential-libsecret but no credential-manager, origin is an https GitHub URL and the checkout configures no helper. printf 'protocol=https\\nhost=example.invalid\\n\\n' | GCM_INTERACTIVE=Never setsid git -c credential.helper=manager credential fill prints that credential-manager is not a git command and then could not read Username: No such device or address. The push test (cmd/loop/push_test.go:15-22) pushes to a bare directory remote, so no credential is asked and it passes on Linux.",
+      "expected": "go run ./cmd/loop -push authenticates on Linux as on Windows: it uses the host's configured helper, or a home states each system's helper, so no Windows default is written into the push command, and the guard's refusal names a path that works on the host it runs on.",
+      "actual": "On Linux the owner's one permitted push path asks for a helper the host does not have and then fails for want of a terminal, so a push from this machine can only go around the command the guard sends it to."
+    },
+    {
+      "id": "SQA-546",
+      "severity": "P2",
+      "files": [
+        "skill.md",
+        "cmd/loophook/main.go",
+        "internal/landing/turn.go",
+        "cmd/api-manifest/main.go",
+        "docs/plan.json"
+      ],
+      "input": "trunkOf (internal/landing/turn.go:64-70) takes the trunk from the branch the repository's main worktree has checked out, and the integration test names its fixture's trunk trunk (internal/landing/integrate_test.go:45). In /home/ai/Projects/overgo that branch is linux-colab; master stops at 6b0face0b (2026-11-28), 88 commits and 1074 changed files behind it (git rev-list --count master..HEAD; git diff --name-only master HEAD | wc -l). Yet skill.md:13 names master as the branch that receives landings, heldNotice (cmd/loophook/main.go:454) tells a second implementing session to add its worktree at master, and cmd/api-manifest/main.go:147 writes release master into docs/api_manifest.json. A worktree behind the trunk that changes a file the trunk changed since is refused (internal/landing/integrate_test.go:31-33). The card-share-on decision in docs/plan.json uses trunk for master, the opposite of the code's meaning.",
+      "expected": "The trunk has one name, read where the landing reads it: the held-worktree notice and the API manifest take the branch trunkOf returns, skill.md:13 names the trunk by its role rather than as master, and a session sent to a worktree starts on the commit it will land onto.",
+      "actual": "In this clone a second session that follows the notice starts 1074 files behind the trunk and is refused on any file it shares with those changes, and skill.md:13 names a branch that takes no landings here."
+    },
+    {
+      "id": "SQA-547",
+      "severity": "P2",
+      "files": [
+        "docs/plan.json",
+        "internal/plan/plan.go",
+        "cmd/loop/main.go",
+        "internal/processcontrol/card_unix.go",
+        "internal/processcontrol/card_windows.go"
+      ],
+      "input": "go run ./cmd/plan -decisions lists one open decision, card-share-on (asked 2026-11-29, owners_act true in docs/plan.json, blocking no row): whether to run go run ./cmd/loop -share-card on, marking this machine's card as shared so a served model and a commit's card tests hold it together. internal/plan/plan.go:199-202 defines OwnersAct as an act only the owner takes and lists them: a store migration, deleting a model or data, activating or publishing a model, or a push. Marking the card shared is none of these, yet cmd/loop/main.go:152 calls -share-card the owner's command. The recommended option's condition (every checkout that takes the card holds the sharing code) is met on this host: the mark is a file per card in the resource directory (internal/processcontrol/card_unix.go:23-48), separate from the Windows mark (card_windows.go:34-63), and git worktree list shows only the one clone and its three .overgo-runtime worktrees, at f66405c84 and 4144d8ee2, both descending from da2e9f45d, which added the Linux sharing code (git merge-base --is-ancestor da2e9f45d 4144d8ee2).",
+      "expected": "The lead answers card-share-on from the evidence, as it is inside the lead's authority, and owners_act names which of plan.go's listed owner acts a decision is, so a decision outside that list cannot be marked the owner's.",
+      "actual": "A machine setting that the code's own definition leaves to the lead waits on the owner, with its precondition already met on this host, so every run keeps holding the whole card. Any decision can be marked the owner's because owners_act is a bare flag."
+    },
+    {
+      "id": "SQA-548",
+      "severity": "P2",
+      "files": [
+        "cmd/loop/main.go",
+        "docs/plan.json",
+        "internal/processcontrol",
+        "internal/landing"
+      ],
+      "input": "docs/plan.json decision card-share-on (asked 2026-11-29, owners_act) and the -share-card flag's help in cmd/loop/main.go both make sharing the graphics card a switch only the owner sets. The sharing code landed on this checkout in da2e9f45d (linux-host-controls/quiet-and-card) with its safeguards: a timed run takes the card alone, a shared lane that fails reruns alone before its failure counts, and an allocation past a share is refused as out of memory. On 2026-11-30 the owner stated the rule: when the card is in use and work needs doing, share it; when the card is free, do not. That is a rule code can apply, not a choice.",
+      "expected": "No owner decision or switch governs card sharing. A run that finds the card free holds it whole, as now. A run that finds it held by another run shares it instead of waiting when its claim fits beside the holder's, and waits when it does not. Timed work always holds the card alone. A holder running without the sharing code is detected and the card is held alone while it runs. The decision leaves the plan with its answer said in the commit that removes it.",
+      "actual": "Sharing waits on an owner's switch that has stood open since 2026-11-29, so work that arrives while a served model or another run holds the card waits for the whole card even when its claim would fit beside it."
     }
   ],
   "master_lead_triage": {
@@ -122,11 +165,40 @@
       "SQA-541": {
         "action": "implemented",
         "answered": "93f302445a69",
-        "note": "Closed in sqa-api-manifest/do: added gosource.TargetBuildSelection, compiled both linux/amd64 and windows/amd64 build contexts deterministically in cmd/api-manifest, and regenerated docs/api_manifest.json."
+        "note": "Closed in api-manifest-systems/do: added gosource.TargetBuildSelection, compiled both linux/amd64 and windows/amd64 build contexts deterministically in cmd/api-manifest, and regenerated docs/api_manifest.json."
+      },
+      "SQA-542": {
+        "action": "planned",
+        "answered": "54739a743af5",
+        "plan_row": "os-home-capabilities/do",
+        "note": "Filed os-home-capabilities/do to move dual-OS vet target list, held/open file lock semantics, and directory-link fixture helper into OS homes and drop the landing.go exception."
+      },
+      "SQA-543": {
+        "action": "planned",
+        "answered": "661826c22c9c",
+        "plan_row": "bind-published-environment/do",
+        "note": "Filed bind-published-environment/do so evaluation plans bind a published runrecord.Environment handle instead of a bare artifact.ID."
+      },
+      "SQA-544": {
+        "action": "implemented",
+        "answered": "845cc670442e",
+        "note": "Closed in manifest-reach/do: added unified repoanalysis.DocumentReaders walking structured .json/.jsonl manifests (never prose), excluded top-level code roots (cmd, internal, kernels) from bare directory matching, shared DocumentReaders between LiveDocuments and internal/landing/lanes.go, and pinned fixtures/rae/raw/decoder_latent.f32le -> models in TestReachInvariants."
+      },
+      "SQA-545": {
+        "action": "planned",
+        "answered": "20a9f76e8e7b",
+        "plan_row": "linux-push-auth/do",
+        "note": "Filed linux-push-auth/do so cmd/loop -push uses the host's configured credential helper instead of hardcoding Windows credential.helper=manager."
+      },
+      "SQA-546": {
+        "action": "planned",
+        "answered": "c5f1d8088beb",
+        "plan_row": "trunk-name-single-source/do",
+        "note": "Filed trunk-name-single-source/do to derive the active trunk branch from trunkOf across cmd/loophook, cmd/api-manifest, and skill.md."
       }
     }
   },
-  "next_finding_number": 544,
+  "next_finding_number": 549,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

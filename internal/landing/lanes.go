@@ -1084,13 +1084,11 @@ func discover(repo string, candidates ...lane) (func(lane, []string) reach, erro
 	}, nil
 }
 
-// documentReaders are, for each document of the checkout at repo, the package
-// directories the document census finds directly reading it
-// (repoanalysis.CheckoutDocuments). Mentions of a document inside another
-// document's prose or recorded data do not lend that document's readers to
-// lane discovery (SQA-538). A file the checkout no longer holds is in no
-// census, and a directory that is no checkout, as a test's fixture module,
-// tracks no document.
+// documentReaders returns, for each document of the checkout at repo, the
+// package directories that read it directly or through a structured data
+// manifest (repoanalysis.DocumentReaders). A file the checkout no longer holds
+// is in no census, and a directory that is no checkout, as a test's fixture
+// module, tracks no document.
 func documentReaders(repo string) (map[string][]string, error) {
 	if _, err := os.Stat(filepath.Join(repo, ".git")); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -1099,13 +1097,7 @@ func documentReaders(repo string) (map[string][]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	readers := map[string][]string{}
-	for _, document := range census {
-		found := slices.Clone(document.Readers)
-		slices.Sort(found)
-		readers[document.Path] = slices.Compact(found)
-	}
-	return readers, nil
+	return repoanalysis.DocumentReaders(census), nil
 }
 
 // calledTests lists, for each directory a test file of the lane's tests

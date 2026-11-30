@@ -276,15 +276,14 @@ var _ = "corpus.json"
 		t.Errorf("skill.md wrongly matched bare stem in another package: %v", got)
 	}
 	live := testcheck.Must(CheckoutDocuments(t.Context(), checkoutRoot))(t)
-	for _, doc := range live {
-		if doc.Path != "skill.md" {
-			continue
+	readers := DocumentReaders(live)
+	for _, reader := range readers["skill.md"] {
+		if reader == "internal/server" || reader == "internal/webuilane" || reader == "cmd/train" || reader == "internal/densecausal" || reader == "internal/trainingworkflow" {
+			t.Errorf("skill.md wrongly lists %s as a reader", reader)
 		}
-		for _, reader := range doc.Readers {
-			if reader == "internal/server" || reader == "internal/webuilane" || reader == "cmd/train" || reader == "internal/densecausal" || reader == "internal/trainingworkflow" {
-				t.Errorf("skill.md wrongly lists %s as a reader", reader)
-			}
-		}
+	}
+	if !slices.Contains(readers["fixtures/rae/raw/decoder_latent.f32le"], "internal/rae") {
+		t.Errorf("fixtures/rae/raw/decoder_latent.f32le readers = %v, want internal/rae via fixtures/rae/decoder.json", readers["fixtures/rae/raw/decoder_latent.f32le"])
 	}
 }
 

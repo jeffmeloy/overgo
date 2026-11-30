@@ -158,6 +158,7 @@ func TestReachInvariants(t *testing.T) {
 		{"internal/vitencoder/encoder_test.go", gateLanes, false, "models", "the DINO reference loads installed weights"},
 		{"internal/seriesforecast/native_declaration_test.go", gateLanes, false, "models", "forecast declaration parity loads installed weights"},
 		{"internal/rae/autoencoder_test.go", gateLanes, false, "models", "autoencoder parity loads the installed encoder and decoder"},
+		{"fixtures/rae/raw/decoder_latent.f32le", nil, false, "models", "a manifest-named golden tensor reaches the models lane that tests its manifest (SQA-544)"},
 		{"internal/seq2seq/upstream_calls_model_test.go", gateLanes, false, "needle-reference", "the needle reference compares 400 cases without selecting training experiments"},
 	}
 	gateReaches := testcheck.Must(discover(repo, gates...))(t)

@@ -283,11 +283,20 @@ func scopedBasename(pkg, document string) bool {
 	return strings.HasPrefix(document, fixturesRoot+"/") || strings.HasPrefix(document, pkg+"/") || contentDigest(document) != ""
 }
 
+// manifestExtensions are the structured data document extensions whose text
+// references represent machine-read manifests (such as fixture JSON naming raw
+// golden tensors), as opposed to human prose links (.md, .txt, .svg).
+var manifestExtensions = []string{".json", ".jsonl"}
+
 // namesDocument reports whether one literal in pkg names the document: by its
 // repository path, by a pattern it matches, by a directory above it, or -- for
-// fixtures and package-local files -- by its bare file name.
+// fixtures, package-local files, and SHA-256 content-addressed files -- by its
+// bare file name.
 func namesDocument(pkg, name, document string) bool {
 	if scopedBasename(pkg, document) && name == path.Base(document) {
+		return true
+	}
+	if path.Join(pkg, name) == document {
 		return true
 	}
 	if carriesPath(name, document) {
@@ -378,10 +387,43 @@ func DocumentReferences(census []TrackedDocument, read func(document string) ([]
 	return nil
 }
 
+// DocumentReaders returns, for each tracked document in census, the packages
+// that read it directly or read a structured data manifest (.json/.jsonl,
+// excluding WorkRecords) whose text names it (SQA-544). Prose mentions inside
+// markdown or text files lend no code reader. Both lane reach and fixture
+// hygiene consume this single definition.
+func DocumentReaders(census []TrackedDocument) map[string][]string {
+	byPath := map[string]TrackedDocument{}
+	for _, document := range census {
+		byPath[document.Path] = document
+	}
+	readers := map[string][]string{}
+	for _, document := range census {
+		seen, pending, found := map[string]bool{document.Path: true}, []string{document.Path}, []string(nil)
+		for len(pending) > 0 {
+			named := byPath[pending[0]]
+			pending = pending[1:]
+			found = append(found, named.Readers...)
+			for _, referrer := range named.ReferencedBy {
+				if seen[referrer] || slices.Contains(WorkRecords, referrer) || !slices.Contains(manifestExtensions, path.Ext(referrer)) {
+					continue
+				}
+				seen[referrer] = true
+				pending = append(pending, referrer)
+			}
+		}
+		slices.Sort(found)
+		readers[document.Path] = slices.Compact(found)
+	}
+	return readers
+}
+
 // LiveDocuments returns the documents something reads: an entry document or a
-// license notice a person opens, one a package names, embeds or writes, and --
-// to a fixed point -- one that a live document other than a work record names.
+// license notice a person opens, one a package reads (directly or through a
+// structured data manifest, via DocumentReaders) or writes, and -- to a fixed
+// point -- one that a live document other than a work record names.
 func LiveDocuments(census []TrackedDocument) map[string]bool {
+	readers := DocumentReaders(census)
 	live := map[string]bool{}
 	for grew := true; grew; {
 		grew = false
@@ -390,7 +432,7 @@ func LiveDocuments(census []TrackedDocument) map[string]bool {
 				continue
 			}
 			if slices.Contains(entryDocuments, document.Path) || strings.HasPrefix(document.Path, licensesRoot) ||
-				len(document.Writers)+len(document.Readers) > 0 ||
+				len(document.Writers)+len(readers[document.Path]) > 0 ||
 				slices.ContainsFunc(document.ReferencedBy, func(referrer string) bool {
 					return live[referrer] && !slices.Contains(WorkRecords, referrer)
 				}) {

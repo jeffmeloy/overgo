@@ -566,6 +566,84 @@
       ]
     },
     {
+      "id": "os-home-capabilities",
+      "title": "Resolve SQA-542: move dual-OS vet list, held/open file lock semantics, and directory-link fixture helper into OS homes and drop landing.go exception",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-542: move dual-OS vet list, held/open file lock semantics, and directory-link fixture helper into OS homes and drop landing.go exception",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestOperatingSystemCodeLivesInItsHomes$'",
+          "files": [
+            "internal/repoanalysis/os_homes_test.go",
+            "internal/landing",
+            "internal/fsatomic",
+            "internal/heldfile",
+            "cmd/validate/cell_credit_test.go",
+            "cmd/loop/leftovers_test.go",
+            "internal/capabilityruntime/reuse_test.go",
+            "internal/overgodb/transaction_writer_test.go",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bind-published-environment",
+      "title": "Resolve SQA-543: bind published runrecord.Environment directly in evaluation plans so callers cannot forget to publish it",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-543: bind published runrecord.Environment directly in evaluation plans so callers cannot forget to publish it",
+          "verify": "go test -count=1 ./internal/evaluation ./internal/libraryintake ./internal/runrecord",
+          "files": [
+            "internal/evaluation",
+            "internal/libraryintake",
+            "internal/runrecord",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "linux-push-auth",
+      "title": "Resolve SQA-545: use host-appropriate git credential helper in cmd/loop -push instead of hardcoding Windows credential.helper=manager",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-545: use host-appropriate git credential helper in cmd/loop -push instead of hardcoding Windows credential.helper=manager",
+          "verify": "go test -count=1 ./cmd/loop -run 'Push'",
+          "files": [
+            "cmd/loop/push.go",
+            "cmd/loop/push_test.go",
+            "internal/guard/guard.go",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trunk-name-single-source",
+      "title": "Resolve SQA-546: derive active trunk branch from trunkOf in cmd/loophook, cmd/api-manifest, and skill.md",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-546: derive active trunk branch from trunkOf in cmd/loophook, cmd/api-manifest, and skill.md",
+          "verify": "go test -count=1 ./cmd/loophook ./cmd/api-manifest ./internal/landing -run 'Held|Manifest|Trunk'",
+          "files": [
+            "skill.md",
+            "cmd/loophook/main.go",
+            "cmd/api-manifest/main.go",
+            "internal/landing/turn.go",
+            "docs/api_manifest.json",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
       "id": "wan-campaign-close",
       "title": "The Wan campaign closes with a full measurement run, its scorecard, and the README written from it, with a clip made from a picture, a redraw of it and an edit of it",
       "steps": [

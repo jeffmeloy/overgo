@@ -38,9 +38,10 @@ const (
 	lanesCheckout = "lanes"
 	lanesLock     = lanesCheckout + ".lock"
 	// lanesDueFile keeps the newest commit that closed a row, the commit the lanes run at next, which a closing landing
-	// writes, and lanesBeganFile the commit a runner last began them at, which only the runner holding the lock writes.
-	lanesDueFile   = "lanes_due.json"
-	lanesBeganFile = "lanes_began.json"
+	// writes, and lanesVerdictFile the commit a runner last completed with a verdict, which only the runner holding the
+	// lock writes after the run ends (pass or fail). A run killed before reaching a verdict leaves the commit due.
+	lanesDueFile     = "lanes_due.json"
+	lanesVerdictFile = "lanes_verdict.json"
 	// lanesLogFile is where a runner says what it runs and how each run ended.
 	lanesLogFile = "lanes.log"
 	// lanesRunnerPrefix begins the directory each runner's program is built into.
@@ -175,15 +176,21 @@ func runLanesDue(root string, output io.Writer, run func(checkout string) error,
 	if err != nil {
 		return err
 	}
-	due, began, err := lanesRecords(state)
-	if err == nil && due.Commit != began.Commit {
-		// The commit is begun once its checkout is set up, so a setup that fails leaves it due for the next runner
-		// (SQA-496: begun before its setup, a commit whose local-models.json was missing read as run once repaired, and
-		// no lane ran it).
+	lockClosed := false
+	defer func() {
+		if !lockClosed {
+			_ = lock.Close()
+		}
+	}()
+	due, completed, err := lanesRecords(state)
+	if err == nil && due.Commit != completed.Commit {
+		// The commit is marked completed only after its run reaches a verdict (pass or fail), so both a failed setup
+		// (SQA-496) and a runner killed mid-run (SQA-551) leave it due for the next runner.
 		err = runLanesAt(root, checkout, due, lanesRunnerBuild(), output, run, func() error {
-			return jsonfile.Write(filepath.Join(state, lanesBeganFile), due, clioptions.PrivateFileMode)
+			return jsonfile.Write(filepath.Join(state, lanesVerdictFile), due, clioptions.PrivateFileMode)
 		})
 	}
+	lockClosed = true
 	if err = errors.Join(err, lock.Close()); err != nil {
 		return err
 	}
@@ -221,14 +228,14 @@ func holdingTheLanes(root string, output io.Writer, work, next func() error) err
 	return errors.Join(work(), lock.Close(), laterDue(state, output, next))
 }
 
-// lanesRecords reads the commit due and the one a runner last began the lanes at, none where none began: a runner
-// started as another let the lock go, after it ran the commit due, ran it again where it kept what it ran to itself.
-func lanesRecords(state string) (due, began lanesDue, err error) {
+// lanesRecords reads the commit due and the one a runner last completed with a verdict, none where none completed:
+// a runner started as another let the lock go, after it ran the commit due, does not run it again once its verdict is recorded.
+func lanesRecords(state string) (due, completed lanesDue, err error) {
 	err = jsonfile.Decode(filepath.Join(state, lanesDueFile), &due)
-	if beganErr := jsonfile.Decode(filepath.Join(state, lanesBeganFile), &began); !errors.Is(beganErr, fs.ErrNotExist) {
-		err = errors.Join(err, beganErr)
+	if verdictErr := jsonfile.Decode(filepath.Join(state, lanesVerdictFile), &completed); !errors.Is(verdictErr, fs.ErrNotExist) {
+		err = errors.Join(err, verdictErr)
 	}
-	return due, began, err
+	return due, completed, err
 }
 
 // lanesRunnerBuild is the build of the runner supervising the lanes, as its first line names it: the commit it was
@@ -273,17 +280,13 @@ func describeBuild(built string, info *debug.BuildInfo) string {
 
 // runLanesAt moves checkout to the commit due with the data roots (moveWithRoots) and runs the lanes there with run,
 // saying when they began, under the runner's build (lanesRunnerBuild), and how they ended; only a checkout that cannot
-// be moved fails it. A run ends without a failure where every test it took passed or it yielded to a newer commit due
-// between packages, each test it ran kept as it ended (lanes-record), as its own output says. begun, where given,
-// records the run begun once the checkout is set up, before the lanes run.
-func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Writer, run func(checkout string) error, begun func() error) error {
+// be moved or a verdict record that cannot be written fails it. A run ends without a failure where every test it took
+// passed or it yielded to a newer commit due between packages, each test it ran kept as it ended (lanes-record), as its
+// own output says. completed, where given, records the commit after the run finishes with a verdict (pass or fail), so
+// a run interrupted before reaching a verdict remains due (SQA-551).
+func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Writer, run func(checkout string) error, completed func() error) error {
 	if err := moveWithRoots(root, checkout, due.Commit); err != nil {
 		return err
-	}
-	if begun != nil {
-		if err := begun(); err != nil {
-			return err
-		}
 	}
 	began := time.Now()
 	fmt.Fprintf(output, "loop: %s the cycle's lanes run at %.12s, which closed %s, under the runner built at %s\n",
@@ -293,5 +296,8 @@ func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Wr
 		verdict = "did not pass: " + err.Error()
 	}
 	fmt.Fprintf(output, "loop: %s the lanes at %.12s %s after %s\n", time.Now().Format(time.DateTime), due.Commit, verdict, time.Since(began).Round(time.Second))
+	if completed != nil {
+		return completed()
+	}
 	return nil
 }

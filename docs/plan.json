@@ -644,6 +644,67 @@
       ]
     },
     {
+      "id": "dynamic-card-share",
+      "title": "Make GPU card sharing dynamic: hold exclusive when the GPU is free and share only when another GPU user is active (SQA-548)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Hold the card exclusively when free, share dynamically when busy and a claim fits, keep timed runs exclusive, and remove the manual owner switch",
+          "verify": "go test -count=1 ./internal/processcontrol ./internal/landing ./cmd/loop -run 'Share|Card'",
+          "files": [
+            "internal/processcontrol",
+            "internal/landing",
+            "cmd/loop"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "whole-path-fixtures",
+      "title": "Replace bare-word fixture stem guess with whole-path fixtures/ literals (SQA-549)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Replace bare-word fixture stem guess with whole-path fixtures/ literals (SQA-549)",
+          "verify": "go test -tags=wholetree -count=1 ./internal/repoanalysis ./internal/landing ./internal/testutil -run 'TestReachInvariants|TestDocsHoldNothingSupersededOrDangling'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/testutil",
+            "internal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "owners-act-enum",
+      "title": "Constrain Decision.OwnersAct to listed owner-only acts (SQA-547)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Constrain Decision.OwnersAct to listed owner-only acts (SQA-547)",
+          "verify": "go test -count=1 ./internal/plan ./cmd/plan",
+          "files": [
+            "internal/plan",
+            "cmd/plan"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "skill-undo-guarantee",
+      "title": "Align skill.md undo-evidence wording with Undo-Evidence: none behavior (SQA-552)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Align skill.md undo-evidence wording with Undo-Evidence: none behavior (SQA-552)",
+          "verify": "go test -count=1 ./internal/repoanalysis -run TestEverySkillLineOutsideJudgementCitesItsCheck",
+          "files": [
+            "skill.md"
+          ]
+        }
+      ]
+    },
+    {
       "id": "wan-campaign-close",
       "title": "The Wan campaign closes with a full measurement run, its scorecard, and the README written from it, with a clip made from a picture, a redraw of it and an edit of it",
       "steps": [
@@ -668,19 +729,6 @@
           ]
         }
       ]
-    }
-  ],
-  "decisions": [
-    {
-      "id": "card-share-on",
-      "question": "Mark this machine's card as shared, so a served model and a commit's card tests hold it together? The command is go run ./cmd/loop -share-card on, and -share-card off takes it back. Until this clone is merged into the trunk, a program built from the trunk's checkout holds the card's turn and no part of it, and would run beside a share believing it had the card alone.",
-      "options": [
-        "on, once the trunk's checkout holds the sharing code",
-        "leave it off: every run holds the whole card, as now"
-      ],
-      "recommendation": "on, once the trunk's checkout holds the sharing code",
-      "asked": "2026-11-29",
-      "owners_act": true
     }
   ]
 }

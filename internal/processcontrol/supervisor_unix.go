@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+
+	"overgo/internal/envsetting"
 )
 
 const unixResourcePrefix = "overgo-res-"
@@ -163,9 +165,110 @@ type processTree struct {
 }
 
 // detach starts command in a session of its own, which its starter's terminal and process group do not reach.
+// When the current process runs inside a systemd scope or user service cgroup whose teardown kills every
+// member left in it, detach launches command inside its own transient user scope via systemd-run and waits
+// until the process has left the starter's cgroup, refusing the start if it cannot leave.
 func detach(command *exec.Cmd) error {
+	if command.Err != nil {
+		return command.Err
+	}
+	parentCgroup, err := processCgroup(0)
+	if err == nil && inSystemdScope(parentCgroup) {
+		systemdRun, lookErr := exec.LookPath("systemd-run")
+		if lookErr != nil {
+			return fmt.Errorf("processcontrol: the scope this process runs in admits no process leaving it: %w", lookErr)
+		}
+		origPath := command.Path
+		var origArgs []string
+		if len(command.Args) > 1 {
+			origArgs = command.Args[1:]
+		}
+		args := make([]string, 0, 7+len(origArgs))
+		args = append(args, systemdRun, "--user", "--scope", "--quiet", "--slice=background.slice", "--", origPath)
+		args = append(args, origArgs...)
+		command.Path = systemdRun
+		command.Args = args
+		if command.Env != nil {
+			command.Env = withSystemdSessionEnv(command.Env)
+		}
+		command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err := command.Start(); err != nil {
+			return err
+		}
+		return waitLeftCgroup(command.Process.Pid, parentCgroup)
+	}
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return command.Start()
+}
+
+func processCgroup(pid int) (string, error) {
+	path := "/proc/self/cgroup"
+	if pid > 0 {
+		path = fmt.Sprintf("/proc/%d/cgroup", pid)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+		if after, ok := strings.CutPrefix(line, "0::"); ok {
+			return strings.TrimSpace(after), nil
+		}
+	}
+	return strings.TrimSpace(string(data)), nil
+}
+
+func inSystemdScope(cgroup string) bool {
+	return strings.HasSuffix(cgroup, ".scope") || (strings.Contains(cgroup, "/user@") && strings.Contains(cgroup, ".service/"))
+}
+
+func withSystemdSessionEnv(env []string) []string {
+	out := append([]string(nil), env...)
+	session := [][2]string{
+		{"XDG_RUNTIME_DIR", envsetting.Neutral("XDG_RUNTIME_DIR", "connects systemd-run to the user manager when detaching a process out of a systemd scope")},
+		{"DBUS_SESSION_BUS_ADDRESS", envsetting.Neutral("DBUS_SESSION_BUS_ADDRESS", "connects systemd-run to the user manager when detaching a process out of a systemd scope")},
+	}
+	for _, pair := range session {
+		if pair[1] == "" {
+			continue
+		}
+		prefix := pair[0] + "="
+		present := false
+		for _, entry := range out {
+			if strings.HasPrefix(entry, prefix) {
+				present = true
+				break
+			}
+		}
+		if !present {
+			out = append(out, prefix+pair[1])
+		}
+	}
+	return out
+}
+
+func waitLeftCgroup(pid int, parentCgroup string) error {
+	for {
+		cg, err := processCgroup(pid)
+		if err == nil && cg != "" && cg != parentCgroup {
+			return nil
+		}
+		var status syscall.WaitStatus
+		wpid, werr := syscall.Wait4(pid, &status, syscall.WNOHANG, nil)
+		if wpid == pid {
+			if status.Exited() && status.ExitStatus() == 0 {
+				return nil
+			}
+			if status.Exited() {
+				return fmt.Errorf("processcontrol: the scope this process runs in admits no process leaving it (systemd-run exit %d)", status.ExitStatus())
+			}
+			return fmt.Errorf("processcontrol: the scope this process runs in admits no process leaving it (signal %v)", status.Signal())
+		}
+		if werr != nil && !errors.Is(werr, syscall.EINTR) {
+			return fmt.Errorf("processcontrol: wait for detached process %d to leave scope: %w", pid, werr)
+		}
+		runtime.Gosched()
+	}
 }
 
 func configureSysProc(command *exec.Cmd) {

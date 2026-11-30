@@ -132,3 +132,44 @@ func TestARowsClosingRunsTheLanesAtItsCommit(t *testing.T) {
 		t.Fatalf("a runner with no newer commit due said:\n%s\nwant nothing run", output.String())
 	}
 }
+
+// TestAnInterruptedLanesRunRemainsDue holds runLanesDue to SQA-551: a runner that aborts before reaching a verdict
+// leaves the commit due so the next runner executes it again, whereas once a run reaches a verdict it is not rerun.
+func TestAnInterruptedLanesRunRemainsDue(t *testing.T) {
+	t.Parallel()
+	root, commitPlan := closingFixture(t, `{"models": "C:/fixture/models"}`)
+	commitPlan("kept", "closing")
+	closed := commitPlan("kept")
+	testcheck.Must(lanesOnClose(root, "closing/do", closed, func() error { return nil }))(t)
+
+	// Simulate a runner killed mid-run before returning a verdict.
+	var panicked any
+	func() {
+		defer func() { panicked = recover() }()
+		_ = runLanesDue(root, io.Discard, func(string) error {
+			panic("simulated scope teardown")
+		}, func() error { return nil })
+	}()
+	if panicked == nil {
+		t.Fatal("simulated abort did not interrupt runLanesDue")
+	}
+
+	// Because the interrupted run reached no verdict, the next runner must run the commit again.
+	runs := 0
+	testcheck.NoError(t, runLanesDue(root, io.Discard, func(string) error {
+		runs++
+		return nil
+	}, func() error { return nil }))
+	if runs != 1 {
+		t.Fatalf("next runner ran %d times after interrupted run; want 1", runs)
+	}
+
+	// Once a verdict is recorded, a subsequent runner does nothing for the same commit.
+	testcheck.NoError(t, runLanesDue(root, io.Discard, func(string) error {
+		runs++
+		return nil
+	}, func() error { return nil }))
+	if runs != 1 {
+		t.Fatalf("runner reran commit %d times after verdict; want 1 total", runs)
+	}
+}

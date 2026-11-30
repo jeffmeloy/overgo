@@ -9,7 +9,7 @@
         {
           "id": "pinned",
           "title": "go.mod names one toolchain, colab/bootstrap.sh and the launchers read it from go.mod, and the tokenizer holds one Unicode delta",
-          "verify": "go test ./internal/repoanalysis ./internal/tokenizer -count=1 -run '^(TestEveryLauncherBuildsWithTheModulesToolchain|TestUpstreamTokenizerCorpus)$'",
+          "verify": "go test ./internal/repoanalysis ./internal/tokenizer -count=1 -run '^(TestEveryLauncherBuildsWithTheModulesToolchain|TestRxBrainUnicodeClassesMatchReference|TestKimiDeclaredSplit|TestNFCUnicode16Conformance)$'",
           "files": [
             "go.mod",
             "colab",

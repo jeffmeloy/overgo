@@ -98,21 +98,34 @@ func writeChanged(file string, data []byte) (bool, error) {
 	return true, clioptions.WriteOutputFile(file, data)
 }
 
+// supportedContexts are the target platforms overgo commands build for,
+// independent of the host OS that regenerates docs/api_manifest.json (SQA-541).
+var supportedContexts = []apimanifest.BuildContext{
+	{ID: "linux/amd64", GOOS: "linux", GOARCH: "amd64"},
+	{ID: "windows/amd64", GOOS: "windows", GOARCH: "amd64"},
+}
+
 func compile(root string) (apimanifest.Manifest, error) {
 	snapshot, err := gosyntax.DiscoverGo(root, "cmd", "internal")
 	if err != nil {
 		return apimanifest.Manifest{}, err
 	}
-	selection, err := gosource.HostBuildSelection(root, "./cmd/...", "./internal/...")
-	if err != nil {
-		return apimanifest.Manifest{}, err
+	selections := make([]gosource.BuildSelection, 0, len(supportedContexts))
+	contextIDs := make([]string, 0, len(supportedContexts))
+	for _, target := range supportedContexts {
+		selection, err := gosource.TargetBuildSelection(root, target.GOOS, target.GOARCH, "./cmd/...", "./internal/...")
+		if err != nil {
+			return apimanifest.Manifest{}, err
+		}
+		selections = append(selections, selection)
+		contextIDs = append(contextIDs, target.ID)
 	}
-	declarations, err := apimanifest.DocumentDeclarations(snapshot, []gosource.BuildSelection{selection})
+	declarations, err := apimanifest.DocumentDeclarations(snapshot, selections)
 	if err != nil {
 		return apimanifest.Manifest{}, err
 	}
 	documents := compileDocuments(declarations)
-	binaries, err := commandBinaries(root, selection.Context)
+	binaries, err := commandBinaries(root, contextIDs)
 	if err != nil {
 		return apimanifest.Manifest{}, err
 	}
@@ -130,16 +143,14 @@ func compile(root string) (apimanifest.Manifest, error) {
 		}
 	}
 	return apimanifest.New(apimanifest.Manifest{
-		Version: 1,
-		Release: "master",
-		BuildContexts: []apimanifest.BuildContext{{
-			ID: selection.Context, GOOS: hostPart(selection.Context, 0), GOARCH: hostPart(selection.Context, 1),
-		}},
-		Binaries:    binaries,
-		Routes:      server.APIManifestRoutes(),
-		Documents:   documents,
-		Protocols:   protocols,
-		Authorities: authorities,
+		Version:       1,
+		Release:       "master",
+		BuildContexts: slices.Clone(supportedContexts),
+		Binaries:      binaries,
+		Routes:        server.APIManifestRoutes(),
+		Documents:     documents,
+		Protocols:     protocols,
+		Authorities:   authorities,
 	})
 }
 
@@ -157,14 +168,6 @@ func compileDocuments(declarations []apimanifest.DocumentDeclaration) []apimanif
 	return documents
 }
 
-func hostPart(context string, index int) string {
-	parts := strings.Split(context, "/")
-	if index < len(parts) {
-		return parts[index]
-	}
-	return context
-}
-
 // holdsGoSource reports whether a command directory holds Go source: one a
 // fold emptied can keep a store's lock and log, and is no command.
 func holdsGoSource(directory string) bool {
@@ -177,7 +180,7 @@ func holdsGoSource(directory string) bool {
 	})
 }
 
-func commandBinaries(root, context string) ([]apimanifest.Binary, error) {
+func commandBinaries(root string, contexts []string) ([]apimanifest.Binary, error) {
 	entries, err := os.ReadDir(filepath.Join(root, "cmd"))
 	if err != nil {
 		return nil, err
@@ -194,7 +197,7 @@ func commandBinaries(root, context string) ([]apimanifest.Binary, error) {
 		name := entry.Name()
 		if descriptor, discovered := declared[name]; discovered {
 			binary, err := apimanifest.ProjectCommandBinary(apimanifest.CommandDescriptor{
-				Name: name, Package: "overgo/cmd/" + name, BuildContexts: []string{context},
+				Name: name, Package: "overgo/cmd/" + name, BuildContexts: slices.Clone(contexts),
 				Purpose: descriptor.Command.Purpose, Audience: descriptor.Command.Audience,
 				Classification: apimanifest.Classification(descriptor.Classification),
 			})
@@ -207,7 +210,7 @@ func commandBinaries(root, context string) ([]apimanifest.Binary, error) {
 		binaries = append(binaries, apimanifest.Binary{
 			Name:          name,
 			Package:       "overgo/cmd/" + name,
-			BuildContexts: []string{context},
+			BuildContexts: slices.Clone(contexts),
 		})
 	}
 	sort.Slice(binaries, func(i, j int) bool { return binaries[i].Name < binaries[j].Name })

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -29,37 +30,42 @@ type BuildSelection struct {
 	BuildDependencies map[string][]string
 }
 
-// HostBuildSelection derives file membership through the Go toolchain so build
-// tags, legacy tags, filename constraints, cgo, tests, and external tests share
-// one repository owner: the files of the packages patterns name, their tests and
-// the files their constraints leave out.
-func HostBuildSelection(root string, patterns ...string) (BuildSelection, error) {
-	return hostBuild(root, false, patterns)
+// TargetBuildSelection selects the repository Go files for an explicit target
+// GOOS/GOARCH context (with CGO_ENABLED=0), or for the host build context when
+// targetOS and targetArch are empty.
+func TargetBuildSelection(root, targetOS, targetArch string, patterns ...string) (BuildSelection, error) {
+	if targetOS == "" && targetArch == "" {
+		return buildSelection(root, false, nil, "", patterns)
+	}
+	env := append(os.Environ(), "GOOS="+targetOS, "GOARCH="+targetArch, "CGO_ENABLED=0")
+	return buildSelection(root, false, env, targetOS+"/"+targetArch, patterns)
 }
 
-// HostBuildClosure is HostBuildSelection over the closure of the packages patterns
+// HostBuildClosure is TargetBuildSelection over the closure of the packages patterns
 // name: the compiled repository Go sources of each and of everything it imports;
 // -test adds the requested test variants. Module, native and runtime inputs are
 // separate.
 func HostBuildClosure(root string, patterns ...string) (BuildSelection, error) {
-	return hostBuild(root, true, patterns)
+	return buildSelection(root, true, nil, "", patterns)
 }
 
-// hostBuild selects the files of the package graph ListGraph gives for patterns.
-func hostBuild(root string, dependencies bool, patterns []string) (BuildSelection, error) {
+// buildSelection selects the files of the package graph listGraphEnv gives for patterns.
+func buildSelection(root string, dependencies bool, env []string, contextID string, patterns []string) (BuildSelection, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return BuildSelection{}, err
 	}
-	graph, err := ListGraph(context.Background(), root, dependencies, patterns...)
+	graph, err := listGraphEnv(context.Background(), root, dependencies, env, patterns...)
 	if err != nil {
 		return BuildSelection{}, err
 	}
 	selection := BuildSelection{
-		Root: root, Files: map[string]bool{}, Packages: map[string]string{}, Dependencies: map[string][]string{}, BuildDependencies: map[string][]string{},
+		Context: contextID, Root: root, Files: map[string]bool{}, Packages: map[string]string{}, Dependencies: map[string][]string{}, BuildDependencies: map[string][]string{},
 	}
-	if target, err := goOutput(context.Background(), root, "env", "GOOS", "GOARCH"); err == nil {
-		selection.Context = strings.Join(strings.Fields(string(target)), "/")
+	if selection.Context == "" {
+		if target, err := goOutputEnv(context.Background(), root, env, "env", "GOOS", "GOARCH"); err == nil {
+			selection.Context = strings.Join(strings.Fields(string(target)), "/")
+		}
 	}
 	for _, pkg := range graph {
 		if dependencies {
@@ -127,10 +133,10 @@ func recordBuildFile(root, directory, packagePath, name string, selected bool, s
 	return nil
 }
 
-func goOutput(ctx context.Context, root string, args ...string) ([]byte, error) {
+func goOutputEnv(ctx context.Context, root string, env []string, args ...string) ([]byte, error) {
 	var output, diagnostic bytes.Buffer
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
-		Path: "go", Args: args, Dir: root, Stdout: &output, Stderr: &diagnostic,
+		Path: "go", Args: args, Dir: root, Env: env, Stdout: &output, Stderr: &diagnostic,
 	})
 	if err == nil && receipt.ExitCode != 0 {
 		err = fmt.Errorf("go %s: exit %d: %s", strings.Join(args, " "), receipt.ExitCode, strings.TrimSpace(diagnostic.String()))

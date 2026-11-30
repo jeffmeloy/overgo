@@ -36,7 +36,7 @@ func TestHostDependencySourceSelection(t *testing.T) {
 	if err != nil || len(production.Files) != 2 || production.Files["client/client_test.go"] {
 		t.Fatalf("producer selection: %+v, %v", production, err)
 	}
-	legacy, err := HostBuildSelection(root, "./reader")
+	legacy, err := TargetBuildSelection(root, "", "", "./reader")
 	if err != nil || !legacy.Files["reader/reader_test.go"] {
 		t.Fatalf("AST census lost test membership: %+v, %v", legacy, err)
 	}

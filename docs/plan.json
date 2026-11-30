@@ -3,23 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "sqa-api-manifest",
-      "title": "Resolve SQA-541: emit both linux/amd64 and windows/amd64 build contexts deterministically in cmd/api-manifest and regenerate docs/api_manifest.json",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-541: emit both linux/amd64 and windows/amd64 build contexts deterministically in cmd/api-manifest and regenerate docs/api_manifest.json",
-          "verify": "go run ./cmd/api-manifest -check \u0026\u0026 GOOS=windows go run ./cmd/api-manifest -check",
-          "files": [
-            "cmd/api-manifest/main.go",
-            "internal/gosource/build.go",
-            "docs/api_manifest.json",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-references",
       "title": "The four official workflows' reference is whole before overgo is changed: ComfyUI's runs recorded on this machine in one sitting, one block captured for each, and each pass split by part",
       "steps": [

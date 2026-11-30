@@ -26,11 +26,15 @@ type Package struct {
 // Every code identity is a query over one: the inference surface's digest and its execution identities, the cycle's
 // trigger and the lanes' reach (HostBuildClosure).
 func ListGraph(ctx context.Context, root string, deps bool, arguments ...string) ([]Package, error) {
+	return listGraphEnv(ctx, root, deps, nil, arguments...)
+}
+
+func listGraphEnv(ctx context.Context, root string, deps bool, env []string, arguments ...string) ([]Package, error) {
 	flags := []string{"list", "-e", "-json"}
 	if deps {
 		flags = append(flags, "-deps")
 	}
-	output, err := goOutput(ctx, root, append(flags, arguments...)...)
+	output, err := goOutputEnv(ctx, root, env, append(flags, arguments...)...)
 	if err != nil {
 		return nil, err
 	}

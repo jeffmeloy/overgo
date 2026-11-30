@@ -1,7 +1,7 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "SQA-535, SQA-537 and SQA-539 are fixed. What matters most now: the new OS-homes check exempts every test, so 18 tests outside the homes still branch on the host and a reach-invariant row goes unchecked on Linux, and the API manifest records whichever system last regenerated it. skill.md landings still pay over 4 minutes of browser and CUDA lanes because documents are matched by base name and reach passes through any text that mentions them."
+    "SQA-538 is fixed: a skill.md landing now reaches no device, browser or CUDA lane, and the reach invariants pin it. SQA-540 is fixed only in the lead's uncommitted tree, and that change shows the OS-homes check bans a spelling rather than the question (SQA-542). The API manifest still records the last host's system (SQA-541)."
   ],
   "branch": "linux-colab",
   "findings": [
@@ -14,7 +14,7 @@
         "internal/landing/reach_invariants_wholetree_test.go",
         "cmd/train/route_seq2seq_test.go"
       ],
-      "input": "skill.md:83 has runtime.GOOS branches stand only in the OS homes and has tests ask the driver or a capability, citing TestOperatingSystemCodeLivesInItsHomes. That check's osHomeViolation (internal/repoanalysis/os_homes_test.go:125) applies its runtime.GOOS clause to non-test files only, with internal/landing/landing.go named as a further exception. 18 test files outside the homes compare runtime.GOOS (grep -rlE 'runtime\\.GOOS *(==|!=)' --include=*_test.go cmd internal, less the homes and os_homes_test.go's own fixtures); among them cmd/train/route_seq2seq_test.go:28 asks for the card only on Windows or Linux. internal/landing/reach_invariants_wholetree_test.go:177 skips, on every host but Windows, each row whose path contains _windows_model_test.go. Since ceb6ae834 the 70 such files outside the homes carry only a modeltest tag and build on Linux (git ls-files '*_windows_model_test.go'), so the row at :120 for internal/latentimage/krea_checkpoint_cuda_windows_model_test.go is never checked on Linux.",
+      "input": "skill.md:83 has runtime.GOOS branches stand only in the OS homes and has tests ask the driver or a capability, citing TestOperatingSystemCodeLivesInItsHomes. That check's osHomeViolation (internal/repoanalysis/os_homes_test.go:125) applies its runtime.GOOS clause to non-test files only, with internal/landing/landing.go named as a further exception. 18 test files outside the homes compare runtime.GOOS (grep -rlE 'runtime\\.GOOS *(==|!=)' --include=*_test.go cmd internal, less the homes and os_homes_test.go's own fixtures); among them cmd/train/route_seq2seq_test.go:28 asks for the card only on Windows or Linux. internal/landing/reach_invariants_wholetree_test.go:178 skips, on every host but Windows, each row whose path contains _windows_model_test.go. Since ceb6ae834 the 69 such files outside the homes carry only a modeltest tag and build on Linux (git ls-files '*_windows_model_test.go'), so the row at :121 for internal/latentimage/krea_checkpoint_cuda_windows_model_test.go is never checked on Linux.",
       "expected": "No test file outside the homes branches on runtime.GOOS, the check holds test files to the same rule as production so skill.md:83 says what its check holds, and the reach invariants check every row on Linux and Windows alike.",
       "actual": "The OS-homes check passes 18 test files outside the homes that branch on the host, and the reach invariant skips a model-test row on Linux by a filename that no longer restricts the file to Windows."
     },
@@ -31,6 +31,20 @@
       "actual": "The committed API manifest says every command builds only for linux/amd64, and regenerating it on Windows rewrites 339 entries, so a host fact stands in the record as the public contract."
     },
     {
+      "id": "SQA-542",
+      "severity": "P2",
+      "files": [
+        "internal/repoanalysis/os_homes_test.go",
+        "internal/landing/landing.go",
+        "internal/landing/vet_other_system_test.go",
+        "cmd/validate/cell_credit_test.go",
+        "cmd/loop/leftovers_test.go"
+      ],
+      "input": "TestOperatingSystemCodeLivesInItsHomes judges a spelling: hasNonFactRuntimeGOOS (internal/repoanalysis/os_homes_test.go:198) flags only a runtime.GOOS selector outside an OS: key-value, and :125 exempts internal/landing/landing.go by name because its vet stage computes otherSystem(runtime.GOOS) (landing.go:948-964). The working tree's SQA-540 change (git diff HEAD) passes the widened check by re-spelling the same host questions: internal/landing/vet_other_system_test.go:19 takes the host from runrecord.CurrentEnvironment(\"cpu\", \"host\").OS, and cmd/validate/cell_credit_test.go:213 decides to make a Windows junction by exec.LookPath(\"cmd\"). The symbolic-link-else-junction fixture (cmd /c mklink /J) is written by hand outside the homes at cmd/loop/leftovers_test.go:650 and cmd/validate/cell_credit_test.go:211-219, and again in internal/fsatomic/remove_tree_test.go:47.",
+      "expected": "No code outside the OS homes asks which system it runs on by any spelling: the gate vets each supported system from one list held in a home, so nothing computes the other system and the landing.go exception goes, and a directory link for a fixture is made by one helper in the filesystem home. The check then names no file exception and skill.md:83 holds with nothing routed around it.",
+      "actual": "The check bans a token rather than the question, so the fix for SQA-540 moves host branches behind a record field and a PATH lookup that it passes, and one production file is exempted by name."
+    },
+    {
       "id": "SQA-536",
       "severity": "P2",
       "files": [
@@ -43,18 +57,16 @@
       "actual": "Whether Go runs Python is judged by a syntax scan that guesses from literals and local bindings. It refused working code once and still misses a path that arrives through a call or a field."
     },
     {
-      "id": "SQA-538",
+      "id": "SQA-543",
       "severity": "P2",
       "files": [
-        "internal/repoanalysis/tracked_documents.go",
-        "internal/landing/lanes.go",
-        "kernels/README.md",
-        "internal/guard/testdata/corpus.json",
-        "docs/assets/overgo_graphic.json"
+        "internal/libraryintake/intake.go",
+        "internal/evaluation/plan.go",
+        "internal/runrecord/environment.go"
       ],
-      "input": "846d6376b changed only skill.md, internal/repoanalysis/skill_lines_test.go and docs/sqa_findings.json, after both reach fixes (3c0f8f1de, 0d74028f8), and its lanes line reads webui passed 3m49.569s for skill.md read by internal/webuilane and cuda passed 4m22.056s for skill.md read by cmd/train (gate 9m38s). namesDocument (internal/repoanalysis/tracked_documents.go:280) takes a literal equal to a file's base name as naming that file, so the README.md in internal/webuilane/page_open_test.go:35 also names kernels/README.md, colab/README.md and internal/parity/testdata/README.md, and the temporary corpus.json in cmd/train/route_controller_test.go:28 names internal/guard/testdata/corpus.json. documentReaders (internal/landing/lanes.go:1092-1122) then hands skill.md the readers of every document whose text holds its name, transitively: kernels/README.md:4 mentions skill.md in prose, internal/guard/testdata/corpus.json:211 records a grep over skill.md, and docs/assets/overgo_graphic.json:181 lists skill.md and is named by README.md. A census on a HEAD export (repoanalysis.CheckoutDocuments) gives skill.md five direct readers (cmd/loophook, internal/commanddoc, internal/landing, internal/loop, internal/repoanalysis) and reaches internal/webuilane, cmd/train and internal/trainingworkflow through those three files. The two fixes added special cases for fixtures/ referrers and entry documents (tracked_documents.go:131, :363) on top of the same matching.",
-      "expected": "A literal names a document only when it resolves to that document's path, and a mention inside another document's text or recorded data passes on none of that document's readers. A change to skill.md reaches only the packages that read the repository's skill.md, a skill.md-only landing runs no browser or CUDA lane, and the fixtures/ and entry-document special cases are gone.",
-      "actual": "A landing that edits skill.md still waits over 4 minutes for the browser and CUDA lanes, now through kernels/README.md, a recorded command in the guard corpus and the README's graphic."
+      "input": "88a3df23a fixed TestModelJourneyLibraryValidation on Linux by publishing the environment record at internal/libraryintake/intake.go:440-449 before evaluation.BindExact; its message says a store with no prior Linux environment record failed plan lineage, so on Windows the binding had passed only on a record another flow had published. evaluation.ExactAuthorities.Environment is a bare artifact.ID (internal/evaluation/plan.go:121), and each caller publishes the record itself under its own key before naming it: 17 sites in 15 non-test files, 8 through Environment.Batch and 9 through Content plus artifact.Publish (git grep -nE '[eE]nvironment\\.(Content\\(\\)|Batch\\()' -- 'cmd/*.go' 'internal/*.go' | grep -v _test.go), under keys such as serving/environment/, recipe/exact-environment/ and library/environment/.",
+      "expected": "A plan can name only an environment that is in the store: binding takes the environment itself and records it, or takes a handle that only publishing returns, so no caller publishes it by hand and none can forget.",
+      "actual": "Every caller must remember to publish the environment before binding to its ID; library validation forgot and passed on Windows only through a record another flow had left behind."
     }
   ],
   "master_lead_triage": {
@@ -106,10 +118,15 @@
         "action": "implemented",
         "answered": "0fe54b8bf0c7",
         "note": "Closed in os-homes-tests/do: removed the !isTest exemption from TestOperatingSystemCodeLivesInItsHomes, replaced all 19 non-home test runtime.GOOS branches with artifact.ExecutableName, runrecord.CurrentEnvironment, self-reexec helpers, and filesystem capability probes, and removed the _windows_model_test.go skip in TestReachInvariants."
+      },
+      "SQA-541": {
+        "action": "implemented",
+        "answered": "93f302445a69",
+        "note": "Closed in sqa-api-manifest/do: added gosource.TargetBuildSelection, compiled both linux/amd64 and windows/amd64 build contexts deterministically in cmd/api-manifest, and regenerated docs/api_manifest.json."
       }
     }
   },
-  "next_finding_number": 542,
+  "next_finding_number": 544,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

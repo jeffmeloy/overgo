@@ -75,7 +75,7 @@ const outputSchemaFixture = "overgo/example/v1"
 func TestRepositoryDocumentDeclarationsResolveKnownAuthorities(t *testing.T) {
 	root := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
 	snapshot := testcheck.Must(gosyntax.DiscoverGo(root, "internal", "cmd"))(t)
-	selection := testcheck.Must(gosource.HostBuildSelection(root, "./internal/...", "./cmd/..."))(t)
+	selection := testcheck.Must(gosource.TargetBuildSelection(root, "", "", "./internal/...", "./cmd/..."))(t)
 	declarations := testcheck.Must(DocumentDeclarations(snapshot, []gosource.BuildSelection{selection}))(t)
 	want := map[string]bool{
 		"overgo/api-manifest/v1":        false,

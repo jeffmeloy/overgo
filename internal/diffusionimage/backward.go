@@ -5,6 +5,7 @@ package diffusionimage
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"overgo/internal/hostmath"
 	"overgo/internal/tensor/dtype"
@@ -620,8 +621,8 @@ func (lv *level) backward(m *Model, grads Grads, trace levelTrace, dOut []float3
 		return nil, fmt.Errorf("diffusionimage: %s trace inputs=%d blocks=%d", lv.name, len(trace.blockInputs), len(lv.blocks))
 	}
 	d := append([]float32(nil), dOut...)
-	for i := len(lv.blocks) - 1; i >= 0; i-- {
-		d = lv.blocks[i].backward(m, trace.blockInputs[i], d, batch, trace.channels, trace.h, trace.width, grads)
+	for i, v := range slices.Backward(lv.blocks) {
+		d = v.backward(m, trace.blockInputs[i], d, batch, trace.channels, trace.h, trace.width, grads)
 	}
 	return d, nil
 }

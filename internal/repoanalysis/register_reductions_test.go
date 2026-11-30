@@ -24,7 +24,7 @@ var reductionsDisplaced = map[string]map[string][]string{
 		"internal/modelcli/flashnext_tensor_cores_model_test.go": {"func TestFlashNextServesPromptTensorCores("},
 		"internal/modelcli/dense_tensor_cores_model_test.go":     {"TestFlashNextServesPromptTensorCores"},
 	},
-	"SQA-237": {"internal/inference/sampled_top_k_windows_test.go": {"func TestSampledToolRequestDrawsFromTheTopKUntilItsTrigger("}},
+	"SQA-237": {"internal/inference/sampled_top_k_test.go": {"func TestSampledToolRequestDrawsFromTheTopKUntilItsTrigger("}},
 	"SQA-236": {
 		"internal/evaluation/attention_cells_heldout_windows_model_test.go":     {"signTest("},
 		"internal/evaluation/qwen35_cells_heldout_windows_model_test.go":        {"signTest("},
@@ -39,7 +39,7 @@ var reductionsDisplaced = map[string]map[string][]string{
 		"skill.md":                        {"TestOneModelsCellsOfOneValidationAreMeasuredAlone"},
 	},
 	"SQA-216": {"internal/modelartifact/tensor_budget_test.go": {"openGGUF("}},
-	"SQA-207": {"internal/inference/speculating_frames_windows_test.go": {"func TestPromptCachedRequestsReplayTheirFrames("}},
+	"SQA-207": {"internal/inference/speculating_frames_test.go": {"func TestPromptCachedRequestsReplayTheirFrames("}},
 	"SQA-222": {"internal/scorecard/captioned_generation_test.go": {"func TestADeclaredNotApplicableQualityIsNotWorkToDefine("}},
 	"SQA-225": {"internal/latentvideo/reference_edit_runtime_cuda_test.go": {"priorFrameHash"}},
 	"SQA-252": {

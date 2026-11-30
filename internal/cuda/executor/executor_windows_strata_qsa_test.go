@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -12,6 +10,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor"
+	"overgo/internal/testcheck"
 )
 
 // TestQSAKernelsMatchStrata holds the ported QSA kernels (kernels/cuda/strata_qsa.cu) to Strata's own parity
@@ -1164,9 +1163,7 @@ func (d *strataDevice) run(t *testing.T, launch func(*device.State, functionSet)
 
 func (d *strataDevice) do(t *testing.T, work func(*device.State) error) {
 	t.Helper()
-	if err := d.cuda.worker.Do(t.Context(), work); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, d.cuda.worker.Do(t.Context(), work))
 }
 
 func (d *strataDevice) release(t *testing.T) {

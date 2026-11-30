@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -10,6 +8,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 // expertLayout is one of Flash-Next's routed layers' bank formats, at a size its fixture computes in seconds.
@@ -48,9 +47,7 @@ func (layout expertLayout) hostCase(t *testing.T) (moePinnedCase, uint64) {
 	limit := uint64(len(shapes)) * c.experts * pointerBytes
 	for index, shape := range shapes {
 		expert, err := shape.Bytes(layout.banks[3-len(shapes)+index])
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		limit += (expert + slotAlignment - 1) / slotAlignment * slotAlignment
 	}
 	return c, limit
@@ -76,9 +73,7 @@ func TestPromptHostExpertsComputeOnTheCPU(t *testing.T) {
 			_, want := c.run(t, newFixtureExecutor(t), dtype.F32)
 			cuda := newFixtureExecutor(t)
 			trace := &device.LaunchTrace{}
-			if err := cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }))
 			c.offload, c.limit, c.reference = true, limit, false
 			got, _ := c.run(t, cuda, dtype.F32)
 			difference, at := maxAbsDifference(t, got, want)

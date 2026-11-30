@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
@@ -164,8 +165,8 @@ func (s *FrozenSession) Run(ctx context.Context, tokens []int, trained []bool, p
 		return 0, nil, err
 	}
 	gradient := s.outputGradient
-	for index := len(s.layers) - 1; index >= 0; index-- {
-		if gradient, err = s.layers[index].Backward(gradient); err != nil {
+	for _, v := range slices.Backward(s.layers) {
+		if gradient, err = v.Backward(gradient); err != nil {
 			return 0, nil, err
 		}
 	}

@@ -1,4 +1,4 @@
-//go:build windows && (models || modeltest)
+//go:build models || modeltest
 
 package inference
 

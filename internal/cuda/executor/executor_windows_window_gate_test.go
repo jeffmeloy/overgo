@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -9,6 +7,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 // TestGatedDeltaWindowStepGatesBySiLU holds a gated-delta verify window's recurrence to the host's, its outputs normed
@@ -36,9 +35,7 @@ func TestGatedDeltaWindowStepGatesBySiLU(t *testing.T) {
 			z := input("z", 13, 0.2, 0.1, width, valueHeads, tokens)
 			gamma := input("gamma", 17, 0.03, 1, width)
 			output := builder.GatedDeltaWindowStep(state, rows, gate, beta, z, gamma, nil, keyHeads, valueHeads, epsilon, silu)
-			if err := builder.Err(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, builder.Err())
 			checkCUDAGraph(t, feeds, graphOutputCheck{output: output, tolerance: 2e-5})
 		})
 	}

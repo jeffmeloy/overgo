@@ -202,8 +202,8 @@ func (t *ModalityTransformerTrainer) lossAndGradients(hidden []float32, mask []i
 		return 0, 0, err
 	}
 	t.pack.ClearGradients()
-	for layer := len(activations) - 1; layer >= 0; layer-- {
-		dOutput = t.layerBackward(layer, activations[layer], mask, dOutput)
+	for layer, activation := range slices.Backward(activations) {
+		dOutput = t.layerBackward(layer, activation, mask, dOutput)
 	}
 	return loss, t.pack.GradientL2(), nil
 }

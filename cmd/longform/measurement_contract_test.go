@@ -155,7 +155,7 @@ func TestCampaignMeasurementContract(t *testing.T) {
 			published++
 			return artifact.ID{}, nil
 		}
-		err := runTargets(t.Context(), io.Discard, options{Publish: true, ModelBudget: time.Millisecond}, []target{{}, {}}, record.Commit, record.Surface, measure, publish)
+		err := runTargets(t.Context(), io.Discard, options{Publish: true, ModelBudget: 25 * time.Millisecond}, []target{{}, {}}, record.Commit, record.Surface, measure, publish)
 		if !errors.Is(err, context.DeadlineExceeded) || calls != 2 || published != 1 {
 			t.Fatalf("calls=%d published=%d err=%v", calls, published, err)
 		}

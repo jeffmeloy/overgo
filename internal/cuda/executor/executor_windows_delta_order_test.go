@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -10,6 +8,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 // TestThePromptDeltaRecurrenceMatchesStratas holds the key-head recurrence a prompt takes to the bits of Strata's order
@@ -30,9 +29,7 @@ func TestThePromptDeltaRecurrenceMatchesStratas(t *testing.T) {
 	beta := builder.Input("beta", dtype.F32, tensor.MustShape(1, heads, tokens, 1))
 	state := builder.Input("state", dtype.F32, tensor.MustShape(width, width, heads, 1))
 	output := builder.GatedDeltaNet(q, k, v, gate, beta, state)
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	feeds := map[*tensor.Tensor]reference.Value{
 		q:     patternedValue(q.Shape, 7, 0.008, -0.015),
 		k:     patternedValue(k.Shape, 11, 0.006, -0.01),
@@ -42,9 +39,7 @@ func TestThePromptDeltaRecurrenceMatchesStratas(t *testing.T) {
 		state: patternedValue(state.Shape, 17, 0.004, -0.007),
 	}
 	got, err := newFixtureExecutor(t).Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{output}, feeds)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	// fused is one rounding of a*b+c, exact before it.
 	fused := func(a, b, c float32) float32 {
 		product := new(big.Float).SetPrec(big.MaxPrec).Mul(big.NewFloat(float64(a)), big.NewFloat(float64(b)))

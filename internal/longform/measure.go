@@ -7,6 +7,7 @@ package longform
 
 import (
 	"encoding/binary"
+	"slices"
 )
 
 // DistinctNGramRatio reports the distinct n-grams of the token sequence
@@ -41,9 +42,9 @@ func LongestRepeatedSpan(tokens []int32) int {
 	// previous i's value (the prefix length at i+1, j+1) when row[j] is
 	// computed, and row[len] stays zero as the end of the sequence.
 	row := make([]int, len(tokens)+1)
-	for i := len(tokens) - 1; i >= 0; i-- {
+	for i, token := range slices.Backward(tokens) {
 		for j := i + 1; j < len(tokens); j++ {
-			if tokens[i] == tokens[j] {
+			if token == tokens[j] {
 				row[j] = row[j+1] + 1
 				longest = max(longest, row[j])
 			} else {

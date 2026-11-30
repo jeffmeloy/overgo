@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -17,9 +15,7 @@ import (
 func BenchmarkDecodeAttention(b *testing.B) {
 	cudatest.Require(b)
 	device, err := driver.Open()
-	if err != nil {
-		b.Fatal(err)
-	}
+	testcheck.NoError(b, err)
 	defer device.Close()
 	testcheck.NoError(b, device.Init())
 	for _, geometry := range []struct{ width, queryHeads, keyHeads uint64 }{{64, 14, 2}, {128, 16, 2}, {256, 4, 1}} {
@@ -35,9 +31,7 @@ func BenchmarkDecodeAttention(b *testing.B) {
 				b.Run(fmt.Sprintf("capacity=%d/active=%d", capacity, active), func(b *testing.B) {
 					output, feeds := decodeGuardGraph(b, geometry.width, geometry.queryHeads, geometry.keyHeads, capacity, active)
 					compiled, err := Compile(output)
-					if err != nil {
-						b.Fatal(err)
-					}
+					testcheck.NoError(b, err)
 					cuda := newFixtureExecutor(b)
 					ctx := b.Context()
 					inputs := residentDecodeInputs(b, cuda, compiled, feeds)
@@ -45,9 +39,7 @@ func BenchmarkDecodeAttention(b *testing.B) {
 						b.Fatal(err)
 					}
 					before, err := cuda.worker.ExecutionStats(ctx)
-					if err != nil {
-						b.Fatal(err)
-					}
+					testcheck.NoError(b, err)
 					b.ResetTimer()
 					for b.Loop() {
 						if _, err := cuda.ExecuteCompiled(ctx, compiled, nil, inputs); err != nil {
@@ -55,9 +47,7 @@ func BenchmarkDecodeAttention(b *testing.B) {
 						}
 					}
 					after, err := cuda.worker.ExecutionStats(ctx)
-					if err != nil {
-						b.Fatal(err)
-					}
+					testcheck.NoError(b, err)
 					b.ReportMetric(float64(before.HostToDeviceBytes), "setup-upload-B")
 					b.ReportMetric(float64(after.HostToDeviceBytes-before.HostToDeviceBytes)/float64(b.N), "upload-B/op")
 					b.ReportMetric(float64(after.DeviceToHostBytes-before.DeviceToHostBytes)/float64(b.N), "download-B/op")

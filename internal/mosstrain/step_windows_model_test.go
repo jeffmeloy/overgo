@@ -1,4 +1,4 @@
-//go:build windows && modeltest
+//go:build modeltest
 
 package mosstrain
 
@@ -67,12 +67,10 @@ func TestMOSSAdapterStepOnTheCheckpoint(t *testing.T) {
 		applied := time.Since(started)
 		after := testcheck.Must(trainer.Loss(t.Context(), example, noised, target, 500))(t)
 		var peak uint64
-		if err := trainer.worker.Do(t.Context(), func(state *device.State) error {
+		testcheck.NoError(t, trainer.worker.Do(t.Context(), func(state *device.State) error {
 			peak = state.Driver.MemoryStats().PeakBytes
 			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		t.Logf("picture %d square: forward and backward %.2fs, apply %.2fs, loss %.5f then %.5f, gradient %.4g, peak %.2f GiB", extent*16, forwardBackward.Seconds(), applied.Seconds(), loss, after, norm, float64(peak)/(1<<30))
 	}
 }

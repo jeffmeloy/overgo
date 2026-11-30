@@ -7,19 +7,6 @@
       "title": "Code that differs by operating system stands in a few named homes, and a device test or device path asks for the card and not the system",
       "steps": [
         {
-          "id": "device-tests",
-          "title": "A test file whose only reason for an operating-system build tag is the card carries none, and testutil.Require skips it where no card is admitted",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestADeviceTestNamesNoOperatingSystem$'",
-          "files": [
-            "cmd",
-            "internal"
-          ],
-          "rationale": "About 470 test files carry a windows build tag (317 windows alone, 129 windows || linux, the rest joined with modeltest, pairtest or integration), and 11 of them call a Windows API. internal/cuda/testutil.Require already skips a device test unless OVERGO_CUDA_TEST=1, and internal/cuda/dynlib loads the driver on Linux and Windows, so the tag only hides a test from a system that has a card. On 2026-11-29 the device lane found no tests to run on Linux until 10 files in internal/optimizer, internal/speechrecognition and internal/inference were retagged, and the Wan campaign adds device tests each day: landed before the campaign's device steps, every new test is written untagged. The check reads each tagged test file's syntax: a build tag naming a system with no call into syscall, golang.org/x/sys or an os-homes home refuses, naming the file. Mechanical and the largest file count of the row, so it lands as one change; under gate-shape-counts' recommended answer re-enabled tests are not charged as new lines.",
-          "depends_on": [
-            "gate-shape-counts/added-lines"
-          ]
-        },
-        {
           "id": "device-code",
           "title": "Production code outside the homes asks the driver or a declared capability, never runtime.GOOS or a system build tag",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestProductionAsksTheDeviceNotTheSystem$'",

@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -11,6 +9,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 // TestGatedDeltaKernelsMatchTheComposedKernels runs Flash-Next's gated-delta preparation on the card both ways for a
@@ -62,13 +61,9 @@ func TestGatedDeltaKernelsMatchTheComposedKernels(t *testing.T) {
 					afters = append(afters, b.GroupSlice(convInput, after+1, kernel-1, tensor.SingletonExtent, kernel-1))
 				}
 				outputs = append(outputs, afters...)
-				if err := b.Err(); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, b.Err())
 				got, err := newFixtureExecutor(t).Execute(context.WithoutCancel(t.Context()), outputs, feeds)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				layout := tensor.GatedDeltaConvLayout{StateWidth: width, KeyHeads: keyHeads, ValueHeads: valueHeads, Kernel: kernel, Tokens: tokens}
 				packed, gated := got[conv].Data, got[gates].Data
 				compareBits(t, packed[:layout.Key()], got[query].Data)
@@ -121,13 +116,9 @@ func TestGatedDeltaPromptConvMatchesTheComposedKernels(t *testing.T) {
 				value := b.GroupSlice(convolved, 2*keyDimension, width, valueHeads, width)
 				last := b.GroupSlice(convInput, tokens, kernel-1, tensor.SingletonExtent, kernel-1)
 				conv := b.GatedDeltaPromptConv(state, qkv, weights, uint32(width), uint32(keyHeads), uint32(valueHeads), epsilon)
-				if err := b.Err(); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, b.Err())
 				got, err := newFixtureExecutor(t).Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{query, key, value, last, conv}, feeds)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				layout := tensor.GatedDeltaConvLayout{StateWidth: width, KeyHeads: keyHeads, ValueHeads: valueHeads, Kernel: kernel, Tokens: tokens, LastWindow: true}
 				packed := got[conv].Data
 				if uint64(len(packed)) != layout.Elements() {

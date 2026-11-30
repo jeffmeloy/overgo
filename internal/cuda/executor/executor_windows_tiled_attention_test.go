@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -58,20 +56,14 @@ func TestExecutorBF16AttentionMatchesRoundedReference(t *testing.T) {
 			} else {
 				attention = builder.AttentionWithOptions(roundedQuery, roundedKey, roundedValue, tensor.AttentionOptions{Scale: testCase.scale, Causal: false})
 			}
-			if err := builder.Err(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, builder.Err())
 			compiled, err := Compile(attention)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if fusion := compiled.nodes[compiled.orderIndexes[attention]].fusion; fusion == nil || fusion.kind != compiledFusionBF16Attention {
 				t.Fatalf("bf16 attention fusion did not apply: %+v", fusion)
 			}
 			keyElements, err := key.Shape.Elements()
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if want := keyElements * 4; compiled.attentionScoreBytes != want {
 				t.Fatalf("bf16 attention staging=%d want=%d", compiled.attentionScoreBytes, want)
 			}
@@ -89,17 +81,11 @@ func TestExecutorBF16AttentionMatchesRoundedReference(t *testing.T) {
 			}
 			outputs := []*tensor.Tensor{attention}
 			want, err := reference.Execute(outputs, feeds)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			got, err := cuda.ExecuteCompiled(context.WithoutCancel(t.Context()), compiled, feeds, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			replay, err := cuda.ExecuteCompiled(context.WithoutCancel(t.Context()), compiled, feeds, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			replayWorst, replayAt := maxAbsDifference(t, replay[attention].Data, got[attention].Data)
 			if replayWorst != 0 {
 				t.Fatalf("replay max abs diff %.6g at=%d", replayWorst, replayAt)
@@ -151,9 +137,7 @@ func TestExecutorTiledAttentionMatchesReference(t *testing.T) {
 			} else {
 				attention = builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Scale: testCase.scale, Causal: false})
 			}
-			if err := builder.Err(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, builder.Err())
 			feeds := map[*tensor.Tensor]reference.Value{
 				query: patternedValue(query.Shape, 1, 0.11, 0),
 				key:   patternedValue(key.Shape, 2, 0.09, 0),
@@ -168,9 +152,7 @@ func TestExecutorTiledAttentionMatchesReference(t *testing.T) {
 			}
 			outputs := []*tensor.Tensor{attention}
 			want, err := reference.Execute(outputs, feeds)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			compiled := testcheck.Must(Compile(outputs...))(t)
 			if testCase.needBlas && !compiled.needBlas {
 				t.Fatal("masked attention did not request BLAS")

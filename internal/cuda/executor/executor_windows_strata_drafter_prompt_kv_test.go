@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -14,6 +12,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/quant"
 	"overgo/internal/tensor"
+	"overgo/internal/testcheck"
 )
 
 // The batched pass's fixture: prompt cells past one batch, so a batch boundary and a short last batch are both read, a
@@ -182,15 +181,11 @@ func TestDrafterPromptKVBatchedAsItsRows(t *testing.T) {
 	for index := range next {
 		next[index] = int32(random.IntN(strataBatchedVocabRows))
 	}
-	if err := e.prefillStrataDrafterGroups(t.Context(), groups, rows, next, 0, 0); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.prefillStrataDrafterGroups(t.Context(), groups, rows, next, 0, 0))
 	if !batched.draftBatched() {
 		t.Fatal("the drafter's Q8_0 projections and BF16 hyper-connection do not take the batched pass")
 	}
-	if err := e.prefillStrataDrafterBatch(t.Context(), batched, rows, next, 0, 0); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.prefillStrataDrafterBatch(t.Context(), batched, rows, next, 0, 0))
 	// cells reads a drafter's K or V rows, every cell's every head dequantized from its codes and its groups' scales.
 	cells := func(d *StrataDrafter, values bool) []float32 {
 		codes, scales := d.pools.key, d.pools.keyScale
@@ -201,11 +196,9 @@ func TestDrafterPromptKVBatchedAsItsRows(t *testing.T) {
 		poolRows := uint64(d.slots) * heads * page
 		codeBytes := make([]byte, poolRows*width)
 		scaleBytes := make([]byte, poolRows*groupsPerRow*strataKVScaleBytes)
-		if err := e.worker.Do(t.Context(), func(state *device.State) error {
+		testcheck.NoError(t, e.worker.Do(t.Context(), func(state *device.State) error {
 			return errors.Join(state.Driver.MemcpyDtoH(codeBytes, codes), state.Driver.MemcpyDtoH(scaleBytes, scales))
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		out := make([]float32, 0, strataBatchedCells*kv)
 		for cell := range uint64(strataBatchedCells) {
 			for head := range heads {

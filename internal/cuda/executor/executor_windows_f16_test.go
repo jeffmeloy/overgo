@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -8,6 +6,7 @@ import (
 	"overgo/internal/quant"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 // TestExecutorF16MulMatMatchesReference: native-F16 residency serves matmul
@@ -19,12 +18,8 @@ func TestExecutorF16MulMatMatchesReference(t *testing.T) {
 	leftShape := tensor.MustShape(64, 19)
 	leftValue := patternedValue(leftShape, 11, 0.03, -0.1)
 	storage, err := quant.Quantize(dtype.F16, leftValue.Data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	dequantized, err := quant.Dequantize(dtype.F16, storage, uint64(len(leftValue.Data)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	checkResidentMulMat(t, dtype.F16, leftShape, storage, dequantized)
 }

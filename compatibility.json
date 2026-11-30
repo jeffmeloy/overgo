@@ -408,7 +408,7 @@
     },
     {
      "contains": "func TestQwen35RealTraining(",
-     "path": "internal/adaptiveparity/qwen35_training_cuda_windows_test.go",
+     "path": "internal/adaptiveparity/qwen35_training_cuda_test.go",
      "role": "artifact"
     }
    ],
@@ -426,7 +426,7 @@
     },
     {
      "contains": "func TestGemmaE4BRealTraining(",
-     "path": "internal/adaptiveparity/e4b_training_cuda_windows_test.go",
+     "path": "internal/adaptiveparity/e4b_training_cuda_test.go",
      "role": "artifact"
     }
    ],
@@ -449,7 +449,7 @@
     },
     {
      "contains": "func TestMultimodalTrainingMatrix(",
-     "path": "internal/adaptiveparity/multimodal_training_cuda_windows_test.go",
+     "path": "internal/adaptiveparity/multimodal_training_cuda_test.go",
      "role": "artifact"
     }
    ],
@@ -578,7 +578,7 @@
     },
     {
      "contains": "func TestRxBrainProductionParity(",
-     "path": "cmd/validate/parity_vqa_recipe_verify_windows_test.go",
+     "path": "cmd/validate/parity_vqa_recipe_verify_test.go",
      "role": "artifact"
     }
    ],
@@ -648,7 +648,7 @@
     },
     {
      "contains": "func TestWorkerMemoryRoundTrip(",
-     "path": "internal/cuda/device/worker_windows_test.go",
+     "path": "internal/cuda/device/worker_device_test.go",
      "role": "artifact"
     }
    ],
@@ -1169,7 +1169,7 @@
     },
     {
      "contains": "func TestSenseNovaProductionImageGeneration(",
-     "path": "internal/sensenovarecipe/runtime_cuda_windows_test.go",
+     "path": "internal/sensenovarecipe/runtime_cuda_test.go",
      "role": "artifact"
     }
    ],

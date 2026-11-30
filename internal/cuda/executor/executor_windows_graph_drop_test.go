@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -10,6 +8,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 // A replayed exec carries kernel parameters by value, so once device memory
@@ -23,9 +22,7 @@ func TestExecutorDropsGraphExecsBeforeFreedMemoryReplays(t *testing.T) {
 	input := builder.Input("input", dtype.F32, shape)
 	output := builder.Scale(input, 2)
 	compiled, err := Compile(output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	cuda := newFixtureExecutor(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: {Shape: shape, Data: []float32{1, 2, 3, 4, 5, 6, 7, 8}},
@@ -43,29 +40,21 @@ func TestExecutorDropsGraphExecsBeforeFreedMemoryReplays(t *testing.T) {
 	execute()
 	execute()
 	before, err := cuda.Metrics(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if before.GraphCaptures != 1 || before.GraphCacheHits != 1 || before.GraphCacheEntries != 1 {
 		t.Fatalf("steady replay metrics = %+v", before)
 	}
-	if err := cuda.worker.Do(ctx, func(state *device.State) error {
+	testcheck.NoError(t, cuda.worker.Do(ctx, func(state *device.State) error {
 		return cuda.DropGraphExecs(state)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	dropped, err := cuda.Metrics(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if dropped.GraphDrops != 1 || dropped.GraphCacheEntries != 0 {
 		t.Fatalf("drop metrics = %+v", dropped)
 	}
 	execute()
 	after, err := cuda.Metrics(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if after.GraphCaptures != 2 || after.GraphCacheHits != 1 || after.GraphCacheEntries != 1 {
 		t.Fatalf("post-drop metrics = %+v", after)
 	}

@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -179,9 +177,7 @@ func TestDecodeStepReplaysAsOneGraph(t *testing.T) {
 			continue
 		}
 		bank, err := moePinnedQuantize(node.Type, "decode-graph/"+name, data)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		encoded[name] = bank
 		fileBanks = append(fileBanks, gguf.TensorData{Name: name, Shape: node.Shape.Slice(), Type: node.Type, Data: bytes.NewReader(bank)})
 		expert := uint64(len(bank)) / g.experts
@@ -203,17 +199,11 @@ func TestDecodeStepReplaysAsOneGraph(t *testing.T) {
 	replayed := newFixtureExecutor(t)
 	replayedData := upload(replayed, values)
 	var file bytes.Buffer
-	if err := gguf.Write(&file, nil, fileBanks, gguf.WriteOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, gguf.Write(&file, nil, fileBanks, gguf.WriteOptions{}))
 	parsed, err := gguf.Parse(bytes.NewReader(file.Bytes()), uint64(file.Len()), gguf.DefaultOptions())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	weights, err := modeldevice.NewDeviceWeights(replayed.worker)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		if err := errors.Join(replayed.SetExpertBanks(nil), weights.Close()); err != nil {
 			t.Error(err)
@@ -226,13 +216,9 @@ func TestDecodeStepReplaysAsOneGraph(t *testing.T) {
 	}
 	loader := modeldevice.NewLoader(parsed)
 	loader.Experts(weights, parsed.Tensors, limit)
-	if err := loader.Load(t.Context(), nil); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, loader.Load(t.Context(), nil))
 	homeFixtureExperts(t, replayed.worker, weights)
-	if err := replayed.SetExpertBanks(weights); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, replayed.SetExpertBanks(weights))
 	for name := range encoded {
 		if _, replayedData[name], err = weights.Input(tensor.NewBuilder(), name); err != nil {
 			t.Fatal(err)
@@ -243,9 +229,7 @@ func TestDecodeStepReplaysAsOneGraph(t *testing.T) {
 	// The runtime attributes point at values each token rewrites, as a decode session's do.
 	attributes := g.compiled.NewRuntimeAttributes()
 	set := func(node *tensor.Tensor, value tensor.Attributes) {
-		if err := attributes.Set(node, value); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, attributes.Set(node, value))
 	}
 	rows := g.embedded.Attrs.(tensor.GetRowsAttributes)
 	rows.Rows = []uint32{0}

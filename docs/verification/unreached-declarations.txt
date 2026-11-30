@@ -140,7 +140,7 @@ surface: inside
 declarations: 1
 lines: 11
 members: internal/hostmath/mad_transformer.go
-reason: MADNormBackward is the host reference that the device test of the resident MAD norm holds the live device gradient to (internal/devicemath/madnorm_cuda_windows_test.go:34).
+reason: MADNormBackward is the host reference that the device test of the resident MAD norm holds the live device gradient to (internal/devicemath/madnorm_cuda_test.go:34).
 reason: It stays, because it reads the unexported madForwardRows and madBackwardRows of internal/hostmath, so no test-support package can hold it, and that device test sees no test file of internal/hostmath.
 
 group hybrid-device-resident-lane
@@ -345,7 +345,7 @@ surface: inside
 declarations: 2
 lines: 20
 members: internal/inference/sampling_vocab.go
-reason: No command calls Runner.ExecutionMetrics or Runner.ResetDeviceMemoryPeak, and two device tests of live recovery read through them, TestE4BResourceRecovery (cmd/longform/e4b_recovery_windows_test.go) the retained bytes of the buffer pool against its limit and TestE4BMediaResourceRecovery (internal/server/e4b_resource_windows_test.go) the peak device memory of each request alone.
+reason: No command calls Runner.ExecutionMetrics or Runner.ResetDeviceMemoryPeak, and two device tests of live recovery read through them, TestE4BResourceRecovery (cmd/longform/e4b_recovery_test.go) the retained bytes of the buffer pool against its limit and TestE4BMediaResourceRecovery (internal/server/e4b_resource_test.go) the peak device memory of each request alone.
 reason: They stay, because Runner.DeviceMemory (internal/inference/sampling_vocab.go:50) reports neither the retained bytes of the pool nor a peak, so either test would lose what it holds.
 
 group speech-activity-stream
@@ -406,7 +406,7 @@ declarations: 5
 lines: 118
 members: internal/trainingdata/image.go
 reason: SelectStructuredImageCrops builds the corpus of one real-checkpoint test of the live diffusion trainer, and Image decodes the examples of the live image processor for the multimodal training matrix test.
-reason: Each stays where it is, because SelectStructuredImageCrops is called by a test of internal/diffusionimage and reads the unexported normalizedCHW, and Image is called by internal/adaptiveparity/multimodal_training_cuda_windows_test.go, which the claim repodb-multimodal-training-objective-matrix of compatibility.json binds whole to a device test.
+reason: Each stays where it is, because SelectStructuredImageCrops is called by a test of internal/diffusionimage and reads the unexported normalizedCHW, and Image is called by internal/adaptiveparity/multimodal_training_cuda_test.go, which the claim repodb-multimodal-training-objective-matrix of compatibility.json binds whole to a device test.
 
 group typed-test-held-inside
 class: test-held

@@ -121,7 +121,7 @@ func TestAcceptedSpecializedTaskEvidence(t *testing.T) {
 	testskip.Short(t)
 	root := testutil.RepoRoot(t)
 	var coverage acceptedCoverage
-	requireAcceptedDocument(t, root, "docs/verification/specialized-coverage.json", "053283b431804fcd03db9fd4f3d046fdeb948de5bc43ef9d72d2ae97ab8c9ef5", &coverage)
+	requireAcceptedDocument(t, root, "docs/verification/specialized-coverage.json", "db320e63f97b015e304360af6e3b9ab464c525a328a6240ef2345a41da9b4d13", &coverage)
 	requireAcceptedCoverage(t, root, coverage, recipe.TaskForecast, recipe.TaskTabular, recipe.TaskSeq2Seq, recipe.TaskSpeech, recipe.TaskTranscription, recipe.TaskGeneration, recipe.TaskAlignment, recipe.TaskDiarization, recipe.TaskActivityDetection, recipe.TaskAudioConversion, recipe.TaskAudioGeneration)
 }
 

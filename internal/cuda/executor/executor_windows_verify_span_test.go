@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -48,9 +46,7 @@ func TestVerifySpanReplaysCaptured(t *testing.T) {
 			continue
 		}
 		bank, err := moePinnedQuantize(node.Type, "verify-span/"+name, data)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		values[name] = bank
 	}
 	upload := func(cuda *Executor) map[string]driver.DevicePtr {
@@ -68,9 +64,7 @@ func TestVerifySpanReplaysCaptured(t *testing.T) {
 	// The runtime attributes point at values each span rewrites, as a decode session's do.
 	attributes := g.compiled.NewRuntimeAttributes()
 	set := func(node *tensor.Tensor, value tensor.Attributes) {
-		if err := attributes.Set(node, value); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, attributes.Set(node, value))
 	}
 	rows := g.embedded.Attrs.(tensor.GetRowsAttributes)
 	rows.Rows = []uint32{0, 0, 0}
@@ -179,9 +173,7 @@ func TestExecutorSpanDecodeAttentionMatchesReference(t *testing.T) {
 						output := builder.AttentionWithOptions(builder.Reshape(query, width, queryHeads, uint64(count)),
 							builder.AppendCache(pastKey, newKey, 2), builder.AppendCache(pastValue, newValue, 2),
 							tensor.AttentionOptions{Scale: 0.5, Softcap: softcap, Causal: true, QueryStart: position, Window: window})
-						if err := builder.Err(); err != nil {
-							t.Fatal(err)
-						}
+						testcheck.NoError(t, builder.Err())
 						// The span's queries and keys, and the past keys, are one sequence of positions, so a later
 						// one-query step at a span position reads the keys the span appended before it as its past.
 						tokens := func(seed int, heads, first, count uint32) reference.Value {
@@ -202,20 +194,14 @@ func TestExecutorSpanDecodeAttentionMatchesReference(t *testing.T) {
 					}
 					run := func(output *tensor.Tensor, feeds map[*tensor.Tensor]reference.Value) []float32 {
 						program, err := tensor.CompileProgram(output)
-						if err != nil {
-							t.Fatal(err)
-						}
+						testcheck.NoError(t, err)
 						got, err := cuda.ExecuteProgram(context.WithoutCancel(t.Context()), program, feeds)
-						if err != nil {
-							t.Fatal(err)
-						}
+						testcheck.NoError(t, err)
 						return got[output].Data
 					}
 					output, feeds := attention(geometry.active, queries)
 					want, err := reference.Execute([]*tensor.Tensor{output}, feeds)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					got := run(output, feeds)
 					compare(t, got, want[output].Data, 3e-5)
 					rowWidth := uint32(width * queryHeads)

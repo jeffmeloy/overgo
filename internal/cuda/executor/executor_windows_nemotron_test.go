@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -10,6 +8,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 const nemotronFixtureTokens = 2
@@ -52,9 +51,7 @@ func TestExecutorNemotronHRecurrentBlockMatchesReference(t *testing.T) {
 			PastKey: convState, PastValue: ssmState, Recurrent: true,
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := make(map[*tensor.Tensor]reference.Value)
 	for index, node := range []*tensor.Tensor{
 		input, convState, ssmState, weights.AttentionNorm, weights.SSMInput, weights.SSMConv1D,
@@ -119,9 +116,7 @@ func TestExecutorNemotronHMoEBlockMatchesReference(t *testing.T) {
 		Spec: spec, Weights: weights,
 		Context: model.CachedBlockContext{Builder: builder, Input: input, Positions: positions},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, inputSeed, inputScale, 0),
 		weights.AttentionNorm: patternedValue(
@@ -180,9 +175,7 @@ func TestExecutorNemotronHAttentionBlockMatchesReference(t *testing.T) {
 		Spec: spec, Weights: weights,
 		Context: model.CachedBlockContext{Builder: builder, Input: input, Positions: positions},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, inputSeed, inputScale, 0),
 		weights.AttentionNorm: patternedValue(

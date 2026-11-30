@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -112,13 +110,9 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 				feeds[options.KeyBias] = reference.Value{Shape: options.KeyBias.Shape, Data: bias}
 			}
 			attention := builder.AttentionWithOptions(query, key, value, options)
-			if err := builder.Err(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, builder.Err())
 			compiled, err := Compile(attention)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if testCase.f32 && !compiled.needBlas {
 				t.Fatal("causal prefill attention did not request BLAS")
 			}
@@ -126,13 +120,9 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 				t.Fatalf("prompt attention on tensor cores reserved %d bytes of score staging", compiled.attentionScoreBytes)
 			}
 			want, err := reference.Execute([]*tensor.Tensor{attention}, feeds)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			got, err := cuda.ExecuteCompiled(context.WithoutCancel(t.Context()), compiled, feeds, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			tolerance := prefillAttentionTolerance
 			if !testCase.f32 {
 				tolerance = flashAttentionTolerance

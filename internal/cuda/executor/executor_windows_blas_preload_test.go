@@ -1,11 +1,10 @@
-//go:build windows
-
 package executor
 
 import (
 	"testing"
 
 	"overgo/internal/cuda/device"
+	"overgo/internal/testcheck"
 )
 
 // TestAnExecutorPreparesBLASBesideItsUpload holds an executor asked to preload cuBLAS, as a load of a model whose decode
@@ -17,12 +16,10 @@ func TestAnExecutorPreparesBLASBesideItsUpload(t *testing.T) {
 	executor := newFixtureExecutorWithWorker(t, newFixtureWorker(t))
 	executor.PreloadBLAS()
 	<-executor.preloaded
-	if err := executor.worker.Do(t.Context(), func(*device.State) error {
+	testcheck.NoError(t, executor.worker.Do(t.Context(), func(*device.State) error {
 		if executor.resources.blas == nil || executor.resources.blas.library == nil || executor.resources.modules[0] == 0 {
 			t.Error("the executor's preload left cuBLAS or its modules for the first request")
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 }

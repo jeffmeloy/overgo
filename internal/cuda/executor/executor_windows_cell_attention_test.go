@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -75,13 +73,9 @@ func cellAttentionParity(t *testing.T, cuda *Executor, width, heads, kvHeads, wi
 	devicePointers := make([]driver.DevicePtr, len(kinds))
 	for index, part := range kinds {
 		elements, err := part.shape.Elements()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		bytes, err := part.shape.Bytes(part.kind)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		hostState[index] = reference.Value{Shape: part.shape, Data: make([]float32, elements)}
 		devicePointers[index] = buffers.zeros(t, int(bytes))
 	}

@@ -1,4 +1,4 @@
-//go:build (windows || linux) && modeltest
+//go:build modeltest
 
 package latentvideo
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"unsafe"
 
 	"overgo/internal/checked"
@@ -328,8 +329,8 @@ func (s *cudaScope) finish(downloads ...cudaDownload) error {
 
 func (s *cudaScope) close() error {
 	var result error
-	for index := len(s.allocations) - 1; index >= 0; index-- {
-		result = errors.Join(result, s.state.Driver.MemFree(s.allocations[index]))
+	for _, v := range slices.Backward(s.allocations) {
+		result = errors.Join(result, s.state.Driver.MemFree(v))
 	}
 	if s.moduleOwned && s.module != 0 {
 		result = errors.Join(result, s.state.Driver.ModuleUnload(s.module))

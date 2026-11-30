@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -13,6 +11,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/quant"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 // TestStrataNativeMMVQMatchesStrata holds Strata's native MMVQ projections (strata_native_mmvq.cuh, from
@@ -56,9 +55,7 @@ func TestStrataNativeMMVQMatchesStrata(t *testing.T) {
 	} {
 		weights := strataRandomWeights(t, draws, s.storage, s.nIn, s.nOut, weightScale)
 		reference, err := quant.Dequantize(s.storage, weights, uint64(s.nIn)*uint64(s.nOut))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		x := make([]float32, int(s.nIn)*columns)
 		for index := range x {
 			x[index] = float32(draws.NormFloat64()) * activationScale

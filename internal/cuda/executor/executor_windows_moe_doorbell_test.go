@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -12,6 +10,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 // TestDecodeHostExpertsRingTheDoorbell holds a captured decode step's experts
@@ -61,9 +60,7 @@ func TestDecodeHostExpertsRingTheDoorbell(t *testing.T) {
 			limit := uint64(len(shapes)) * c.experts * pointerBytes
 			for index, shape := range shapes {
 				expert, err := shape.Bytes(banks[3-len(shapes)+index])
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				limit += (expert + slotAlignment - 1) / slotAlignment * slotAlignment
 			}
 			c.reference = true
@@ -72,26 +69,18 @@ func TestDecodeHostExpertsRingTheDoorbell(t *testing.T) {
 			c.offload, c.limit, c.reference = true, limit, false
 			output, host, device, _ := c.prepare(t, cuda, dtype.F32)
 			compiled, inputs, err := compileDeviceFeeds([]*tensor.Tensor{output}, device)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			var got []float32
 			for run := range 2 {
 				// The ringing run reads its output back too, whose pinned memory it takes before its launch: taken
 				// after, it waited for the card, which waited for the ring the worker had not reached.
 				if run == 1 {
-					if err := compiled.ReadBack(output); err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, compiled.ReadBack(output))
 				}
 				retained, err := cuda.ExecuteRetainedCompiled(t.Context(), compiled, host, inputs, nil, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				value, copyErr := retained.CopyToHost(t.Context(), output)
-				if err := retained.Release(t.Context()); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, retained.Release(t.Context()))
 				if copyErr != nil {
 					t.Fatal(copyErr)
 				}
@@ -150,13 +139,9 @@ func TestRunsOfNoExpertApplyTheLastRoutes(t *testing.T) {
 	cuda := newFixtureExecutor(t)
 	output, host, device, _ := c.prepare(t, cuda, dtype.F32)
 	banks := &countedBanks{ExpertBanks: cuda.resources.experts}
-	if err := cuda.SetExpertBanks(banks); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, cuda.SetExpertBanks(banks))
 	compiled, inputs, err := compileDeviceFeeds([]*tensor.Tensor{output}, device)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	builder := tensor.NewBuilder()
 	input := builder.Input("input", dtype.F32, tensor.MustShape(4))
 	plain := builder.Scale(input, 2)
@@ -170,9 +155,7 @@ func TestRunsOfNoExpertApplyTheLastRoutes(t *testing.T) {
 			_, err = cuda.executeWithDeviceFeeds(t.Context(), []*tensor.Tensor{plain},
 				map[*tensor.Tensor]reference.Value{input: {Shape: input.Shape, Data: []float32{1, 2, 3, 4}}}, nil)
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if banks.advances != run.advances {
 			t.Fatalf("run %d (experts %t): %d advances, want %d", step, run.experts, banks.advances, run.advances)
 		}

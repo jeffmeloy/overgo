@@ -109,11 +109,11 @@ func openJudgedSession(ctx context.Context, store *overgodb.Store, value manifes
 			return nil, nil, errors.Join(err, vision.Close(), runner.Close())
 		}
 		return judgedRuntime{
-				projectionRuntime: runtime,
-				model:             modelID, recipe: activation.Definition.ID, store: store,
-			}, func(context.Context) error {
-				return errors.Join(vision.Close(), runner.Close())
-			}, nil
+			projectionRuntime: runtime,
+			model:             modelID, recipe: activation.Definition.ID, store: store,
+		}, func(context.Context) error {
+			return errors.Join(vision.Close(), runner.Close())
+		}, nil
 	})
 	if err != nil {
 		return nil, err

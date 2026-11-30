@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -12,6 +10,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 // The native tensor-core policy multiplies an F16 weight in F16 with the
@@ -25,21 +24,13 @@ func TestExecutorF16NativeTensorCoreMulMatMatchesRoundedReference(t *testing.T) 
 			leftValue := patternedValue(leftShape, 11, 0.03, -0.1)
 			rightValue := patternedValue(rightShape, 7, 0.05, 0.02)
 			leftStorage, err := quant.Quantize(weightType, leftValue.Data)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			leftRounded, err := quant.Dequantize(weightType, leftStorage, uint64(len(leftValue.Data)))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			rightStorage, err := quant.Quantize(weightType, rightValue.Data)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			rightRounded, err := quant.Dequantize(weightType, rightStorage, uint64(len(rightValue.Data)))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			referenceBuilder := tensor.NewBuilder()
 			referenceLeft := referenceBuilder.Input("left", dtype.F32, leftShape)
 			referenceRight := referenceBuilder.Input("right", dtype.F32, rightShape)
@@ -51,9 +42,7 @@ func TestExecutorF16NativeTensorCoreMulMatMatchesRoundedReference(t *testing.T) 
 					referenceRight: {Shape: rightShape, Data: rightRounded},
 				},
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			builder := tensor.NewBuilder()
 			builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
 			left := builder.Input("left", weightType, leftShape)
@@ -72,9 +61,7 @@ func TestExecutorF16NativeTensorCoreMulMatMatchesRoundedReference(t *testing.T) 
 				map[*tensor.Tensor]reference.Value{right: rightValue},
 				map[*tensor.Tensor]driver.DevicePtr{left: pointer},
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			compare(t, got[output].Data, want[referenceOutput].Data, accuracyProjection)
 		})
 	}

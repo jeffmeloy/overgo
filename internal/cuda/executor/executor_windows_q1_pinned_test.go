@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -14,6 +12,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 // q1PinnedOutputs: SHA-256 of each case's output bytes as the per-element
@@ -166,17 +165,13 @@ func (c q1PinnedCase) run(t *testing.T, cuda *Executor) []float32 {
 		input = builder.Input("input", dtype.F32, tensor.MustShape(c.inner, c.groups, c.columns))
 		output = builder.GroupedMulMat(weight, input)
 	}
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	result, err := cuda.executeWithDeviceFeeds(
 		context.WithoutCancel(t.Context()), []*tensor.Tensor{output},
 		map[*tensor.Tensor]reference.Value{input: {Shape: input.Shape, Data: activation}},
 		map[*tensor.Tensor]driver.DevicePtr{weight: copyFixtureDeviceBytes(t, cuda.worker, storage)},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	got := result[output].Data
 	outputs := c.rows * matrices * c.columns
 	if uint64(len(got)) != outputs {

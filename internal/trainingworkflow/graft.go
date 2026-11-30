@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
@@ -145,8 +146,8 @@ func runGraftViability(config GraftConfig, targetID, donorID artifact.ID) (resul
 	}
 	leases := make([]*capabilityruntime.SessionLease[viabilityResource], 0, len(resources.Components))
 	defer func() {
-		for index := len(leases) - 1; index >= 0; index-- {
-			err = errors.Join(err, leases[index].Release())
+		for _, lease := range slices.Backward(leases) {
+			err = errors.Join(err, lease.Release())
 		}
 		err = errors.Join(err, sessions.Close(context.Background()))
 	}()

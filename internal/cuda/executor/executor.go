@@ -240,8 +240,8 @@ func ReleaseDeviceBuffers(ctx context.Context, buffers ...*DeviceBuffer) error {
 		buffer.mu.Lock()
 	}
 	defer func() {
-		for index := len(active) - 1; index >= 0; index-- {
-			active[index].mu.Unlock()
+		for _, a := range slices.Backward(active) {
+			a.mu.Unlock()
 		}
 	}()
 	var executor *Executor

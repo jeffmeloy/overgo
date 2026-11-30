@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 package driver
 
 import "testing"

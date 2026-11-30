@@ -1,4 +1,4 @@
-//go:build windows && modeltest
+//go:build modeltest
 
 package inference
 
@@ -44,12 +44,10 @@ func TestCarbonColdLifecyclePhases(t *testing.T) {
 	storePath := filepath.Join(t.TempDir(), "repodb")
 	store := testcheck.Must(overgodb.Create(storePath))(t)
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Carbon-500M-f16-ropefix.gguf")
-	if err := servingtest.PublishActiveGGUFWithPolicy(
+	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(
 		context.Background(), store, modelPath, recipe.PlacementHybrid,
 		modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	testcheck.NoError(t, store.Close())
 	t.Setenv("OVERGO_CARBON_REPODB", storePath)
 	probe, err := os.ReadFile(carbonReferenceProbe)

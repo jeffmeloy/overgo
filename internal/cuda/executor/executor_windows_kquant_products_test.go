@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -13,6 +11,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 // TestKQuantSpansReadEachWeightOnce holds the K-quant products of one to eight columns to Strata's native MMVQ
@@ -58,18 +57,12 @@ func TestKQuantSpansReadEachWeightOnce(t *testing.T) {
 			weightInput := builder.Input("weights", storage, tensor.MustShape(nIn, nOut))
 			input := builder.Input("input", dtype.F32, tensor.MustShape(nIn, uint64(columns)))
 			product := builder.MulMat(weightInput, input)
-			if err := builder.Err(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, builder.Err())
 			value, err := reference.NewValue(input.Shape, x[:nIn*columns])
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			results, err := cuda.executeWithDeviceFeeds(context.WithoutCancel(t.Context()), []*tensor.Tensor{product},
 				map[*tensor.Tensor]reference.Value{input: value}, map[*tensor.Tensor]driver.DevicePtr{weightInput: weights})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			got := results[product].Data
 			for column := range columns {
 				row, want := got[column*nOut:(column+1)*nOut], alone[column]

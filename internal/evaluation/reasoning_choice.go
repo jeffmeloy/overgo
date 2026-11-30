@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -207,7 +208,7 @@ func lastAnswerIs(text string, letters []string) (int, bool) {
 // lastChoiceLetter reads the last standalone option letter in text.
 func lastChoiceLetter(text string, candidates []string) (int, bool) {
 	runes := []rune(text)
-	for position := len(runes) - 1; position >= 0; position-- {
+	for position := range slices.Backward(runes) {
 		if index, matched := choiceLetterAt(runes, position, candidates); matched {
 			return index, true
 		}

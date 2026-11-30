@@ -1,4 +1,4 @@
-//go:build (windows || linux) && integration
+//go:build integration
 
 package latentvideo
 

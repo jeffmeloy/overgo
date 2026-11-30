@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -14,6 +12,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/quant"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 // TestStrataNativeExpertGroupedMatchesStrata holds Strata's grouped native experts (strata_iq_experts.cuh, from
@@ -59,9 +58,7 @@ func TestStrataNativeExpertGroupedMatchesStrata(t *testing.T) {
 		{dtype.IQ3S, dtype.IQ4NL}, {dtype.IQ4XS, dtype.IQ4NL}, {dtype.IQ3S, dtype.Q8_0},
 	} {
 		layout, err := strataNativeExpertLayoutOf(formats.gu, formats.down, embedding, ff)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		// Each group's entries: one a token, at most, its tokens in order; destinations a permutation.
 		var grpStart, entTok []int32
 		for range groups {

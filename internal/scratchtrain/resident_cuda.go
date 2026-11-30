@@ -535,9 +535,9 @@ func (t *ResidentTrainer) backwardWithOps(ops *devicemath.ResidentOps, graph scr
 		return 0, err
 	}
 
-	for layer := len(graph.Layers) - 1; layer >= 0; layer-- {
+	for layer, cache := range slices.Backward(graph.Layers) {
 		layerMark := arena.Mark()
-		cache := graph.Layers[layer]
+
 		prefix := fmt.Sprintf("l%d.", layer)
 		attentionOutput, err := pointer(cache.AttentionOutput)
 		if err != nil {

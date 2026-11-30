@@ -16,8 +16,8 @@ func (t *tape) node(data float64) *value { return &value{data: data} }
 func (t *tape) append(backward func())   { t.backward = append(t.backward, backward) }
 func (t *tape) run(root *value) {
 	root.grad = 1
-	for index := len(t.backward) - 1; index >= 0; index-- {
-		t.backward[index]()
+	for _, v := range slices.Backward(t.backward) {
+		v()
 	}
 }
 

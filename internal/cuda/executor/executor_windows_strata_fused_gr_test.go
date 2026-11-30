@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -13,6 +11,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/quant"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 // TestStrataFusedGRReadMatchesStrata holds Strata's hyper-connection read over the GGUF's Q8_0 projections
@@ -58,13 +57,9 @@ func TestStrataFusedGRReadMatchesStrata(t *testing.T) {
 	down := strataRandomWeights(t, draws, dtype.Q8_0, int32(d), int32(lr), weightScale)
 	up := strataRandomWeights(t, draws, dtype.Q8_0, int32(lr), int32(d), weightScale)
 	downValues, err := quant.Dequantize(dtype.Q8_0, down, uint64(lr*d))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	upValues, err := quant.Dequantize(dtype.Q8_0, up, uint64(d*lr))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	injectBF16 := make([]uint16, hc*d)
 	injectValues := make([]float64, hc*d)
 	for index, value := range gauss(hc*d, weightScale) {

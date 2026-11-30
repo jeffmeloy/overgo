@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -14,6 +12,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 // TestSharedExpertFusionsMatchTheComposedKernels runs Flash-Next's gated shared expert, Add(routed, Multiply(down ·
@@ -35,9 +34,7 @@ func TestSharedExpertFusionsMatchTheComposedKernels(t *testing.T) {
 			}
 			stored := func(count uint64) []byte {
 				bytes, err := quant.Quantize(dtype.Q8_0, values(count, 3/float32(math.Sqrt(width))))
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				return bytes
 			}
 			gateRows, upRows, downRows := stored(width*hidden), stored(width*hidden), stored(hidden*width)
@@ -62,14 +59,10 @@ func TestSharedExpertFusionsMatchTheComposedKernels(t *testing.T) {
 				if composed {
 					outputs = append(outputs, gateProduct, upProduct, shared)
 				}
-				if err := b.Err(); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, b.Err())
 				if !composed {
 					compiled, err := Compile(outputs...)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					for node, kind := range map[*tensor.Tensor]compiledFusionKind{output: compiledFusionQ8GatedAdd, upProduct: compiledFusionQ8Pair, gateProduct: compiledFusionQ8PairPeer} {
 						if fusion := compiled.nodes[compiled.orderIndexes[node]].fusion; fusion == nil || fusion.kind != kind {
 							t.Fatalf("node %d takes fusion %+v, want kind %d", node.ID, fusion, kind)
@@ -82,9 +75,7 @@ func TestSharedExpertFusionsMatchTheComposedKernels(t *testing.T) {
 						routerInput: {Shape: routerInput.Shape, Data: router},
 					},
 					map[*tensor.Tensor]driver.DevicePtr{gate: weights[0], up: weights[1], down: weights[2]})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				return got[output].Data
 			}
 			compareBits(t, run(false), run(true))

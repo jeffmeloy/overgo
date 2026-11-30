@@ -1,4 +1,4 @@
-//go:build windows && modeltest
+//go:build modeltest
 
 package thoughtbank
 

@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -11,6 +9,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 // decodeGuardGraph uses the same resident-cache layout as the inherited
@@ -29,9 +28,7 @@ func decodeGuardGraph(t testing.TB, width, queryHeads, keyHeads uint64, capacity
 	output := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{
 		Scale: float32(1 / math.Sqrt(float64(width))), Causal: true, QueryStart: active,
 	})
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	return output, map[*tensor.Tensor]reference.Value{
 		query: patternedValue(query.Shape, 1, 0.2, 0), pastKey: patternedValue(pastKey.Shape, 2, 0.15, 0),
 		newKey: patternedValue(newKey.Shape, 3, 0.15, 0), pastValue: patternedValue(pastValue.Shape, 4, 0.2, 0),
@@ -44,9 +41,7 @@ func residentDecodeInputs(t testing.TB, cuda *Executor, compiled *CompiledGraph,
 	inputs := compiled.NewDeviceInputs()
 	for node, value := range feeds {
 		pointer := copyFixtureDeviceBytes(t, cuda.worker, driver.Bytes(value.Data))
-		if err := inputs.Set(node, pointer); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, inputs.Set(node, pointer))
 	}
 	return inputs
 }
@@ -68,27 +63,17 @@ func TestDecodeGuardRegression(t *testing.T) {
 			t.Run(fmt.Sprintf("width=%d/capacity=%d/active=%d", geometry.width, shape.capacity, shape.active), func(t *testing.T) {
 				output, feeds := decodeGuardGraph(t, geometry.width, geometry.queryHeads, geometry.keyHeads, shape.capacity, shape.active)
 				want, err := reference.Execute([]*tensor.Tensor{output}, feeds)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				compiled, err := Compile(output)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				cuda := newFixtureExecutor(t)
 				inputs := residentDecodeInputs(t, cuda, compiled, feeds)
 				before, err := cuda.worker.ExecutionStats(t.Context())
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				got, err := cuda.ExecuteCompiled(t.Context(), compiled, nil, inputs)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				after, err := cuda.worker.ExecutionStats(t.Context())
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				// Uploading even one capacity-sized cache invalidates resident
 				// timing. Scalar runtime attributes remain legitimate traffic.
 				cacheBytes := uint64(shape.capacity) * geometry.width * geometry.keyHeads * scalarBytes

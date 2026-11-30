@@ -1,4 +1,4 @@
-//go:build windows && modeltest && pairtest
+//go:build modeltest && pairtest
 
 package evaluation
 

@@ -1,4 +1,4 @@
-//go:build windows && modeltest
+//go:build modeltest
 
 // Package inference_test verifies compiled serving against external evidence.
 package inference_test

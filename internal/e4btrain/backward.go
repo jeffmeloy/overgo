@@ -63,7 +63,7 @@ func (m *Model) differentiate(attention attentionVJP) (float64, error) {
 	keyGradients := make([][]float32, len(g.layers))
 	valueGradients := make([][]float32, len(g.layers))
 	sides := make([][]float32, len(g.layers))
-	for index := len(g.layers) - 1; index >= 0; index-- {
+	for index := range slices.Backward(g.layers) {
 		if dx, err = m.layerBackward(index, tr, dx, attention, keyGradients, valueGradients, sides); err != nil {
 			return 0, err
 		}

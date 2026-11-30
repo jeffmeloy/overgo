@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -10,6 +8,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor"
+	"overgo/internal/testcheck"
 )
 
 // The prefill's fixture: the drafter's widest window, the prompt cells it reads, and the bytes the executor's stream
@@ -104,11 +103,9 @@ func TestPrefillStrataDrafterWritesEveryCell(t *testing.T) {
 		}
 	})
 	next := make([]int32, strataPrefillCells-1)
-	if err := e.PrefillStrataDrafter(t.Context(), d, rows, next, 0); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, e.PrefillStrataDrafter(t.Context(), d, rows, next, 0))
 	codes := make([]byte, width)
-	if err := e.worker.Do(t.Context(), func(state *device.State) error {
+	testcheck.NoError(t, e.worker.Do(t.Context(), func(state *device.State) error {
 		for cell := range uint64(len(next)) {
 			for head := range heads {
 				row := ((cell/page)*heads+head)*page + cell%page
@@ -121,7 +118,5 @@ func TestPrefillStrataDrafterWritesEveryCell(t *testing.T) {
 			}
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 }

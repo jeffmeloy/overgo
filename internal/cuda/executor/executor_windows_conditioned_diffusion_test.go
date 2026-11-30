@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -10,6 +8,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 // TestExecutorConditionedDiffusionBlockMatchesReference: the adaptive-
@@ -61,13 +60,9 @@ func TestExecutorConditionedDiffusionBlockMatchesReference(t *testing.T) {
 		},
 	}
 	program, err := model.CompileConditionedDiffusionProgram(options)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	crossKey, crossValue, err := program.BuildCrossContext(builder, contextInput, crossWeights)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	blockWeights := model.ConditionedDiffusionBlockWeights{
 		Modulation:      weightInput("modulation", 6*dim),
 		SelfAttention:   selfWeights,
@@ -82,19 +77,13 @@ func TestExecutorConditionedDiffusionBlockMatchesReference(t *testing.T) {
 	result, err := program.BuildBlock(
 		builder, input, conditioning, crossKey, crossValue, blockWeights,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	head, err := program.BuildHead(
 		builder, result.Output, headConditioning,
 		weightInput("head_mod", 2*dim), weightInput("head_w", dim, 8), weightInput("head_b", 8),
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, builder.Err())
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:            patternedValue(input.Shape, 1, 0.21, 0),
 		conditioning:     patternedValue(conditioning.Shape, 2, 0.07, 0),
@@ -161,14 +150,10 @@ func TestExecutorConditionedDiffusionBlockMatchesReference(t *testing.T) {
 		"output", "head",
 	}
 	want, err := reference.Execute(outputs, feeds)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	cuda := newFixtureExecutor(t)
 	got, err := cuda.Execute(context.WithoutCancel(t.Context()), outputs, feeds)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	failed := false
 	for index, output := range outputs {
 		maxDiff, at := maxAbsDifference(t, got[output].Data, want[output].Data)

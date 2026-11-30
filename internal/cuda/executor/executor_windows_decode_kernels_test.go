@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -16,6 +14,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 // TestDecodeKernelsMatchTheirReferences runs the decode kernels of Qwen3.8-Flash-Next's top products on its
@@ -33,9 +32,7 @@ func TestDecodeKernelsMatchTheirReferences(t *testing.T) {
 	word, scalar := binary.LittleEndian.Uint64, binary.LittleEndian.Uint32
 	traced := func(t *testing.T, cuda *Executor) *device.LaunchTrace {
 		trace := &device.LaunchTrace{}
-		if err := cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }))
 		return trace
 	}
 	// run multiplies a weight stored as storage by columns input columns and returns the
@@ -69,9 +66,7 @@ func TestDecodeKernelsMatchTheirReferences(t *testing.T) {
 		want, err := reference.Execute([]*tensor.Tensor{referenceOutput}, map[*tensor.Tensor]reference.Value{
 			referenceLeft: {Shape: leftShape, Data: used}, referenceRight: {Shape: rightShape, Data: referenceInput},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		builder := tensor.NewBuilder()
 		builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
 		left := builder.Input("left", storage, leftShape)
@@ -84,9 +79,7 @@ func TestDecodeKernelsMatchTheirReferences(t *testing.T) {
 		got, err := cuda.executeWithDeviceFeeds(context.WithoutCancel(t.Context()), []*tensor.Tensor{output},
 			map[*tensor.Tensor]reference.Value{right: {Shape: rightShape, Data: input}},
 			map[*tensor.Tensor]driver.DevicePtr{left: pointer})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return got[output].Data, want[referenceOutput].Data, trace.Data()
 	}
 

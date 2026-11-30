@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -12,6 +10,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/quant"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 // TestStrataRoundElementwiseMatchesStrata holds the decode round's elementwise kernels (strata_round_elementwise.cuh)
@@ -33,9 +32,7 @@ func TestStrataRoundElementwiseMatchesStrata(t *testing.T) {
 	draws := rand.New(rand.NewPCG(43, 47))
 	table := strataRandomWeights(t, draws, dtype.Q8_0, embedding, vocabulary, 1)
 	rows, err := quant.Dequantize(dtype.Q8_0, table, uint64(embedding*vocabulary))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	tokens := []int32{3, 7, 49, 0}
 	tableBuffer, tokenBuffer := buffers.upload(t, table), buffers.upload(t, int32Bytes(tokens))
 	gathered := buffers.zeros(t, 4*embedding*len(tokens))

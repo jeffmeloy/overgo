@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -10,6 +8,7 @@ import (
 	"overgo/internal/tensor/dtype"
 
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 
 	"testing"
 )
@@ -52,9 +51,7 @@ func TestExecutorDenseSmolLM3NoRoPEBlockMatchesReference(t *testing.T) {
 		nil,
 		3,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
@@ -117,9 +114,7 @@ func TestExecutorDenseMiniCPMBlockMatchesReference(t *testing.T) {
 		nil,
 		0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
@@ -191,9 +186,7 @@ func TestExecutorDenseGraniteNoRoPEBlockMatchesReference(t *testing.T) {
 		nil,
 		0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
@@ -253,9 +246,7 @@ func TestExecutorDenseMaincoderBlockMatchesReference(t *testing.T) {
 		nil,
 		0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
@@ -319,9 +310,7 @@ func TestExecutorDenseMistral3BlockMatchesReference(t *testing.T) {
 		nil,
 		0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
@@ -389,9 +378,7 @@ func TestExecutorDenseOrionBlockMatchesReference(t *testing.T) {
 		nil,
 		0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
@@ -459,9 +446,7 @@ func TestExecutorDenseStarCoder2BlockMatchesReference(t *testing.T) {
 		nil,
 		0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
@@ -503,9 +488,7 @@ func TestExecutorCachedAttentionMatchesReference(t *testing.T) {
 	key := builder.Concat(pastKey, newKey, 2)
 	value := builder.Concat(pastValue, newValue, 2)
 	output := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Scale: 0.5, Causal: true, QueryStart: 3})
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	feeds := map[*tensor.Tensor]reference.Value{
 		query:     patternedValue(query.Shape, 1, 0.2, 0),
 		pastKey:   patternedValue(pastKey.Shape, 2, 0.15, 0),
@@ -538,9 +521,7 @@ func TestExecutorBatchedCachedAttentionMatchesReference(t *testing.T) {
 	key := builder.Concat(pastKey, newKey, 2)
 	value := builder.Concat(pastValue, newValue, 2)
 	output := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Scale: 0.5, Causal: true, QueryStart: pastTokens})
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	feeds := map[*tensor.Tensor]reference.Value{
 		query:     patternedValue(query.Shape, 1, 0.2, 0),
 		pastKey:   patternedValue(pastKey.Shape, 2, 0.15, 0),
@@ -581,9 +562,7 @@ func TestExecutorWindowedDecodeAttentionMatchesReference(t *testing.T) {
 		output := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{
 			Scale: 0.5, Softcap: softcap, Causal: true, QueryStart: active, Window: window,
 		})
-		if err := builder.Err(); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, builder.Err())
 		feeds := map[*tensor.Tensor]reference.Value{
 			query:     patternedValue(query.Shape, 1, 0.2, 0),
 			pastKey:   patternedValue(pastKey.Shape, 2, 0.15, 0),
@@ -622,9 +601,7 @@ func TestExecutorDecodeAttentionPastTheTileMatchesReference(t *testing.T) {
 			output := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{
 				Scale: 0.5, Softcap: softcap, Causal: true, QueryStart: active, Window: window,
 			})
-			if err := builder.Err(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, builder.Err())
 			feeds := map[*tensor.Tensor]reference.Value{
 				query:     patternedValue(query.Shape, 1, 0.2, 0),
 				pastKey:   patternedValue(pastKey.Shape, 2, 0.15, 0),
@@ -643,9 +620,7 @@ func TestExecutorNonCausalAttentionMatchesReference(t *testing.T) {
 	key := builder.Input("key", dtype.F32, tensor.MustShape(4, 1, 3))
 	value := builder.Input("value", dtype.F32, tensor.MustShape(4, 1, 3))
 	output := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Scale: 0.5, Causal: false})
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	feeds := map[*tensor.Tensor]reference.Value{
 		query: patternedValue(query.Shape, 31, 0.4, 0),
 		key:   patternedValue(key.Shape, 37, 0.3, 0),
@@ -664,9 +639,7 @@ func TestExecutorWindowAttentionBlockMaskMatchesReference(t *testing.T) {
 	output := builder.AttentionWithOptions(
 		query, key, value, tensor.AttentionOptions{BlockIDs: blocks, Scale: 0.5, Causal: true, QueryStart: 0, Window: 3})
 
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	feeds := map[*tensor.Tensor]reference.Value{
 		query:  patternedValue(query.Shape, 131, 0.4, 0),
 		key:    patternedValue(key.Shape, 137, 0.3, 0),
@@ -683,9 +656,7 @@ func TestExecutorAttentionSinksMatchReference(t *testing.T) {
 	value := builder.Input("value", dtype.F32, tensor.MustShape(4, 1, 3))
 	sinks := builder.Input("sinks", dtype.F32, tensor.MustShape(2))
 	output := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Sinks: sinks, Scale: 0.5, Causal: true, QueryStart: 1, Window: 2})
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	feeds := map[*tensor.Tensor]reference.Value{
 		query: patternedValue(query.Shape, 53, 0.4, 0),
 		key:   patternedValue(key.Shape, 59, 0.3, 0),
@@ -724,9 +695,7 @@ func TestExecutorMiMo2BlockMatchesReference(t *testing.T) {
 	result, err := buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1}, nil, nil, 1,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                         patternedValue(input.Shape, 3, 0.2, 0),
 		weights.AttentionNorm:         patternedValue(weights.AttentionNorm.Shape, 5, 0.03, 1),
@@ -785,9 +754,7 @@ func TestExecutorStep35BlockMatchesReference(t *testing.T) {
 	result, err := buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1}, nil, nil, 0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                         patternedValue(input.Shape, 3, 0.2, 0),
 		weights.AttentionNorm:         patternedValue(weights.AttentionNorm.Shape, 5, 0.03, 1),
@@ -832,9 +799,7 @@ func TestExecutorEuroBERTBlockMatchesReference(t *testing.T) {
 	result, err := buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                   patternedValue(input.Shape, 3, 0.2, 0),
 		weights.AttentionNorm:   patternedValue(weights.AttentionNorm.Shape, 5, 0.03, 1),
@@ -878,9 +843,7 @@ func TestExecutorBERTBlockMatchesReference(t *testing.T) {
 	result, err := buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQKV, weights.AttentionQKVBias, weights.AttentionOutput,
@@ -921,9 +884,7 @@ func TestExecutorNeoBERTBlockMatchesReference(t *testing.T) {
 	result, err := buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                   patternedValue(input.Shape, 3, 0.2, 0),
 		weights.AttentionNorm:   patternedValue(weights.AttentionNorm.Shape, 5, 0.03, 1),
@@ -964,9 +925,7 @@ func TestExecutorLlamaEmbedBlockMatchesReference(t *testing.T) {
 	result, err := buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV, weights.AttentionOutput,
@@ -1007,9 +966,7 @@ func TestExecutorPanguEmbeddedBlockMatchesReference(t *testing.T) {
 	result, err := buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV, weights.AttentionOutput,
@@ -1052,9 +1009,7 @@ func TestExecutorModernBERTBlockMatchesReference(t *testing.T) {
 	result, err := buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2, 3, 4}, nil, nil, 1,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQKV, weights.AttentionOutput, weights.FeedForwardUp, weights.FeedForwardDown,
@@ -1103,9 +1058,7 @@ func TestExecutorGemmaEmbeddingBlockMatchesReference(t *testing.T) {
 	result, err := buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2, 3, 4}, nil, nil, 0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV,
@@ -1154,9 +1107,7 @@ func TestExecutorTalkieBlockMatchesReference(t *testing.T) {
 	result, err := buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2, 3}, nil, nil, 0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                  patternedValue(input.Shape, 3, 0.2, 0),
 		weights.EmbeddingSkip:  patternedValue(weights.EmbeddingSkip.Shape, 5, 0.18, 0),
@@ -1203,9 +1154,7 @@ func TestExecutorNomicBERTBlockMatchesReference(t *testing.T) {
 	result, err := buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQKV, weights.AttentionOutput, weights.AttentionPostNorm,
@@ -1252,9 +1201,7 @@ func TestExecutorJinaBERTV2BlockMatchesReference(t *testing.T) {
 	result, err := buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQKV, weights.AttentionQNorm, weights.AttentionQNormBias,
@@ -1300,9 +1247,7 @@ func TestExecutorJinaBERTV3BlockMatchesReference(t *testing.T) {
 	result, err := buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQKV, weights.AttentionOutput, weights.AttentionPostNorm,
@@ -1345,9 +1290,7 @@ func TestExecutorNomicBERTMoEBlockMatchesReference(t *testing.T) {
 		FeedForwardPostNormBias: builder.Input("ffn_post_norm_bias", dtype.F32, tensor.MustShape(8)),
 	}
 	result, err := buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQKV, weights.AttentionOutput, weights.AttentionPostNorm,

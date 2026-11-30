@@ -1439,8 +1439,8 @@ func (c *expertResidency) release(ctx context.Context) error {
 	}
 	chosen, found := expertChunk{}, false
 	var cost *list.Element
-	for at := len(c.cards) - 1; at >= 0; at-- {
-		chunk := c.cards[at]
+	for _, chunk := range slices.Backward(c.cards) {
+
 		if chunk.lent != nil {
 			continue
 		}

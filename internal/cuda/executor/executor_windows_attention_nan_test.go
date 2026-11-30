@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -13,6 +11,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 // nanAttentionCase is a geometry that routes attention to one kernel: past tokens with a capacity take the decode kernels,
@@ -76,9 +75,7 @@ func (c nanAttentionCase) build(t *testing.T) (*tensor.Tensor, *tensor.Tensor, m
 			TensorCores: c.tensorCores, MemoryEfficientF32: c.memorySaving, ScoresInRegisters: c.registers,
 		})
 	}
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	return attention, query, feeds
 }
 
@@ -104,12 +101,10 @@ var nanAttentionCases = []nanAttentionCase{
 func TestAttentionWritesEveryRowOnNaN(t *testing.T) {
 	cuda := newFixtureExecutor(t)
 	census := map[string]int{}
-	if err := cuda.worker.Do(t.Context(), func(state *device.State) error {
+	testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error {
 		state.Trace = &device.LaunchTrace{Census: census}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	t.Cleanup(func() {
 		_ = cuda.worker.Do(context.WithoutCancel(t.Context()), func(state *device.State) error {
 			state.Trace = nil
@@ -125,9 +120,7 @@ func TestAttentionWritesEveryRowOnNaN(t *testing.T) {
 			feeds[query] = poisoned
 			clear(census)
 			got, err := cuda.Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{attention}, feeds)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if census[c.kernel] == 0 {
 				t.Fatalf("%s did not run: %v", c.kernel, census)
 			}

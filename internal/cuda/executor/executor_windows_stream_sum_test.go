@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -13,6 +11,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 // TestExecutorStreamSumMatchesTheUnfusedGraph runs a mix's reduction of 4
@@ -45,13 +44,9 @@ func TestExecutorStreamSumMatchesTheUnfusedGraph(t *testing.T) {
 	projectionShape := tensor.MustShape(width, 5)
 	projection := patternedValue(projectionShape, 13, 0.03, -0.1)
 	storage, err := quant.Quantize(dtype.Q8_0, projection.Data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	dequantized, err := quant.Dequantize(dtype.Q8_0, storage, uint64(len(projection.Data)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	const inputQuantizedDecodeTolerance = 8e-2
 	checkResidentBinaryGraph(t, dtype.Q8_0, projectionShape, storage, dequantized,
 		patternedValue(tensor.MustShape(width*streams, 1), 7, 0.05, 0.02),
@@ -69,9 +64,7 @@ func TestExecutorQ8EmissionKeepsASpansColumns(t *testing.T) {
 	const width, streams, rank, span = 64, 4, 32, 2
 	quantized := func(shape tensor.Shape, seed int) []byte {
 		storage, err := quant.Quantize(dtype.Q8_0, patternedValue(shape, seed, 0.03, -0.1).Data)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return storage
 	}
 	downShape, upShape := tensor.MustShape(width*streams, rank), tensor.MustShape(rank, width)
@@ -90,9 +83,7 @@ func TestExecutorQ8EmissionKeepsASpansColumns(t *testing.T) {
 		downNode, upNode := builder.Input("down", dtype.Q8_0, downShape), builder.Input("up", dtype.Q8_0, upShape)
 		normalized, _, lowNode, highNode := hyperNorms(builder, input, weight, downNode, upNode)
 		compiled, err := Compile(highNode)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if descriptor := compiled.nodes[compiled.orderIndexes[normalized]].fusion; descriptor == nil || !descriptor.emitQ8 {
 			t.Fatalf("%d columns: the normalization writes no Q8_0 blocks", tokens)
 		}
@@ -100,9 +91,7 @@ func TestExecutorQ8EmissionKeepsASpansColumns(t *testing.T) {
 		got, err := cuda.executeWithDeviceFeeds(t.Context(), []*tensor.Tensor{lowNode, highNode},
 			map[*tensor.Tensor]reference.Value{input: {Shape: input.Shape, Data: columns}, weight: weights},
 			map[*tensor.Tensor]driver.DevicePtr{downNode: down, upNode: up})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		return got[lowNode].Data, got[highNode].Data
 	}
 	spanLow, spanHigh := run(0, span)
@@ -169,13 +158,9 @@ func TestExecutorHyperNormsMatchTheUnfusedGraph(t *testing.T) {
 	projectionShape := tensor.MustShape(width, 5)
 	projection := patternedValue(projectionShape, 13, 0.03, -0.1)
 	storage, err := quant.Quantize(dtype.Q8_0, projection.Data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	dequantized, err := quant.Dequantize(dtype.Q8_0, storage, uint64(len(projection.Data)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	const inputQuantizedDecodeTolerance = 8e-2
 	checkResidentBinaryGraph(t, dtype.Q8_0, projectionShape, storage, dequantized,
 		patternedValue(tensor.MustShape(width, 1), 7, 0.5, 0.02),
@@ -191,8 +176,6 @@ func matchesUnfused(t *testing.T, feeds map[*tensor.Tensor]reference.Value, outp
 	t.Helper()
 	fused := checkCUDAGraph(t, feeds, graphOutputCheck{output: output, tolerance: accuracyProjection})
 	unfused, err := newFixtureExecutor(t).Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{output, kept}, feeds)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	compareBits(t, fused[output].Data, unfused[output].Data)
 }

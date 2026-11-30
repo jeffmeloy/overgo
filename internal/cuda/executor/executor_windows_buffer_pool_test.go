@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -8,6 +6,7 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/testcheck"
 )
 
 // TestDeviceBufferPoolReusesClasses: capacity requests of many distinct
@@ -23,12 +22,8 @@ func TestDeviceBufferPoolReusesClasses(t *testing.T) {
 		for index := range 200 {
 			size := uint64(1<<20) + uint64(100_000+index*9_500)
 			buffer, err := cuda.AllocateDeviceBuffer(ctx, size)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := buffer.Release(ctx); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, buffer.Release(ctx))
 		}
 		cuda.mu.RLock()
 		allocations := len(cuda.resources.buffers.allocations)
@@ -103,9 +98,7 @@ func TestDeviceBufferPoolLendsItsFreeBuffers(t *testing.T) {
 		pool.reclaim = nil
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 }
 
 // TestFixedDeviceBufferKeepsItsSize: a buffer kept for the runner's life takes its aligned size where a pooled one of
@@ -122,15 +115,11 @@ func TestFixedDeviceBufferKeepsItsSize(t *testing.T) {
 		{func() (*DeviceBuffer, error) { return cuda.AllocateFixedDeviceBuffer(ctx, request) }, 9<<20 + 256},
 	} {
 		buffer, err := testCase.allocate()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if buffer.lease.size != testCase.want {
 			t.Errorf("a request of %d bytes took %d, want %d", request, buffer.lease.size, testCase.want)
 		}
-		if err := buffer.Release(ctx); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, buffer.Release(ctx))
 	}
 }
 

@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -16,6 +14,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 func TestExecutorWavTokenizerDecoderMatchesReference(t *testing.T) {
@@ -72,9 +71,7 @@ func TestExecutorWavTokenizerDecoderMatchesReference(t *testing.T) {
 	embeddings := input(tensor.MustShape(2, 4), 0.1, -0.2)
 	program := fixture.modelPlan(spec)
 	output, err := program.SequenceOutput().Build(builder, embeddings, weights)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	fixture.requireMatch([]*tensor.Tensor{output}, 1e-3)
 }
 
@@ -109,14 +106,10 @@ func TestExecutorDFlashPipelineMatchesReference(t *testing.T) {
 		FeedForwardDown: input("down", tensor.MustShape(6, 4), 0.03, -0.1),
 	}
 	key, value, err := program.CacheProjection().Build(builder, fused, weights, []uint32{0, 1}, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	noise := input("noise", tensor.MustShape(4, 3), 0.08, -0.1)
 	result, err := buildFixtureDenseBlockCachedForLayer(builder, noise, spec, weights, []uint32{2, 3, 4}, key, value, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	outputs := []*tensor.Tensor{result.Output, result.Key, result.Value}
 	fixture.requireMatch(outputs, 1e-3)
 }
@@ -239,20 +232,14 @@ func TestExecutorGemma3nActiveStageMatchesReference(t *testing.T) {
 	}
 	current := input("current", tensor.MustShape(4, 3), 0.08, -0.1)
 	program, err := compileFixtureLayerProgram(spec, 0, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	stage, err := program.BuildActivationProjection(model.CachedBlockContext{
 		Builder: builder, Input: current, Positions: []uint32{0, 1, 2}, Layer: 0,
 	}, weights)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	activated := builder.Multiply(builder.GELU(stage.Gate), stage.Up)
 	output, err := program.BuildActivatedOutput(builder, stage.Residual, activated, weights)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	outputs := []*tensor.Tensor{output, stage.Key, stage.Value}
 	fixture.requireMatch(outputs, 2e-3)
 }
@@ -275,9 +262,7 @@ func TestExecutorUsesPersistentDeviceFeed(t *testing.T) {
 		map[*tensor.Tensor]reference.Value{right: rightValue},
 		map[*tensor.Tensor]driver.DevicePtr{left: pointer},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	compare(t, got[output].Data, []float32{11, 22, 33, 44}, 0)
 }
 
@@ -304,9 +289,7 @@ func TestExecutorQ8DeviceEmbeddingAndMulMat(t *testing.T) {
 	dynamicRows := builder.GatherLast(weights, indices)
 	input := builder.Input("input", dtype.F32, tensor.MustShape(q8FixtureBlockSize, inputRows))
 	product := builder.MulMat(weights, input)
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	inputData := make([]float32, q8FixtureBlockSize*inputRows)
 	for row := range inputRows {
 		for column := range q8FixtureBlockSize {
@@ -323,9 +306,7 @@ func TestExecutorQ8DeviceEmbeddingAndMulMat(t *testing.T) {
 		},
 		map[*tensor.Tensor]driver.DevicePtr{weights: pointer},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	compare(t, results[rows].Data, []float32{
 		1, 1, 1, 1, 1, 1, 1, 1,
 		1, 1, 1, 1, 1, 1, 1, 1,
@@ -362,9 +343,7 @@ func TestExecutorQ6KDeviceEmbeddingAndMulMat(t *testing.T) {
 	rows := builder.GetRows(weights, []uint32{1})
 	input := builder.Input("input", dtype.F32, tensor.MustShape(256, 1))
 	product := builder.MulMat(weights, input)
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	ones := make([]float32, 256)
 	for index := range ones {
 		ones[index] = 1
@@ -376,9 +355,7 @@ func TestExecutorQ6KDeviceEmbeddingAndMulMat(t *testing.T) {
 		map[*tensor.Tensor]reference.Value{input: inputValue},
 		map[*tensor.Tensor]driver.DevicePtr{weights: pointer},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	wantRow := make([]float32, 256)
 	for index := range wantRow {
 		wantRow[index] = -32
@@ -492,9 +469,7 @@ func testExecutorSmallQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Type)
 		}
 	}
 	expected, err := quant.Dequantize(dataType, storage, traits.BlockSize*2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 
 	worker := newFixtureWorker(t)
 	pointer := copyFixtureDeviceBytes(t, worker, storage)
@@ -506,9 +481,7 @@ func testExecutorSmallQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Type)
 	rows := builder.GetRows(weights, []uint32{1})
 	input := builder.Input("input", dtype.F32, tensor.MustShape(width, 1))
 	product := builder.MulMat(weights, input)
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	ones := make([]float32, int(width))
 	for index := range ones {
 		ones[index] = 1
@@ -520,9 +493,7 @@ func testExecutorSmallQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Type)
 		map[*tensor.Tensor]reference.Value{input: inputValue},
 		map[*tensor.Tensor]driver.DevicePtr{weights: pointer},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	compare(t, results[rows].Data, expected[width:], 1e-5)
 	wantProduct := []float32{0, 0}
 	for row := range 2 {
@@ -572,9 +543,7 @@ func testExecutorClassicQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Typ
 		}
 	}
 	expected, err := quant.Dequantize(dataType, storage, 64)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 
 	worker := newFixtureWorker(t)
 	pointer := copyFixtureDeviceBytes(t, worker, storage)
@@ -585,9 +554,7 @@ func testExecutorClassicQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Typ
 	rows := builder.GetRows(weights, []uint32{1})
 	input := builder.Input("input", dtype.F32, tensor.MustShape(32, 1))
 	product := builder.MulMat(weights, input)
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	ones := make([]float32, 32)
 	for index := range ones {
 		ones[index] = 1
@@ -599,9 +566,7 @@ func testExecutorClassicQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Typ
 		map[*tensor.Tensor]reference.Value{input: inputValue},
 		map[*tensor.Tensor]driver.DevicePtr{weights: pointer},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	compare(t, results[rows].Data, expected[32:], 1e-5)
 	wantProduct := []float32{0, 0}
 	for row := range 2 {
@@ -715,9 +680,7 @@ func testExecutorKQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Type) {
 		}
 	}
 	expected, err := quant.Dequantize(dataType, storage, 512)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 
 	worker := newFixtureWorker(t)
 	pointer := copyFixtureDeviceBytes(t, worker, storage)
@@ -728,9 +691,7 @@ func testExecutorKQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Type) {
 	rows := builder.GetRows(weights, []uint32{1})
 	input := builder.Input("input", dtype.F32, tensor.MustShape(256, 1))
 	product := builder.MulMat(weights, input)
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	ones := make([]float32, 256)
 	for index := range ones {
 		ones[index] = 1
@@ -742,9 +703,7 @@ func testExecutorKQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Type) {
 		map[*tensor.Tensor]reference.Value{input: inputValue},
 		map[*tensor.Tensor]driver.DevicePtr{weights: pointer},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	compare(t, results[rows].Data, expected[256:], 1e-5)
 	wantProduct := []float32{0, 0}
 	var magnitude float64

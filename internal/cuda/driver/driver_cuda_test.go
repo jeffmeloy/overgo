@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 // Package driver_test verifies the public CUDA driver boundary.
 package driver_test
 
@@ -9,38 +7,29 @@ import (
 
 	"overgo/internal/cuda/driver"
 	cudatest "overgo/internal/cuda/testutil"
+	"overgo/internal/testcheck"
 )
 
 func TestDriverIntegration(t *testing.T) {
 	cudatest.Require(t)
 
 	lib, err := driver.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer lib.Close()
 
-	if err := lib.Init(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, lib.Init())
 	version, err := lib.DriverVersion()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if version <= 0 {
 		t.Fatalf("invalid driver version %d", version)
 	}
 	count, err := lib.DeviceCount()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if count < 1 {
 		t.Fatal("no CUDA devices found")
 	}
 	info, err := lib.DeviceInfo(0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if info.Name == "" || info.TotalMemoryBytes == 0 {
 		t.Fatalf("incomplete device info: %+v", info)
 	}
@@ -56,48 +45,32 @@ func TestStreamQueryReportsCompletedWork(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	lib, err := driver.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer lib.Close()
-	if err := lib.Init(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, lib.Init())
 	device, err := lib.Device(0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	context, err := lib.ContextCreate(device, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer lib.ContextDestroy(context)
 	stream, err := lib.StreamCreate(0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer lib.StreamDestroy(stream)
 	if done, err := lib.StreamQuery(stream); !done || err != nil {
 		t.Fatalf("an idle stream's query = %t, %v; want completed", done, err)
 	}
 	const bytes = 1 << 20
 	buffer, err := lib.MemAlloc(bytes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer lib.MemFree(buffer)
-	if err := lib.MemcpyHtoDAsync(buffer, make([]byte, bytes), stream); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, lib.MemcpyHtoDAsync(buffer, make([]byte, bytes), stream))
 	if _, err := lib.StreamQuery(stream); err != nil {
 		t.Fatalf("a working stream's query: %v", err)
 	}
 	// A mark of the copy releases with the wait that consumes it, and one no stream waits for releases on its own.
 	for _, wait := range []bool{true, false} {
 		mark, err := lib.RecordEvent(stream)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		release := lib.ReleaseEvent
 		if wait {
 			release = func(event driver.Event) error { return lib.WaitEvent(stream, event) }
@@ -106,9 +79,7 @@ func TestStreamQueryReportsCompletedWork(t *testing.T) {
 			t.Fatalf("releasing a mark (waited %t): %v", wait, err)
 		}
 	}
-	if err := lib.StreamSynchronize(stream); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, lib.StreamSynchronize(stream))
 	if done, err := lib.StreamQuery(stream); !done || err != nil {
 		t.Fatalf("a synchronized stream's query = %t, %v; want completed", done, err)
 	}

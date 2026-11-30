@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/fsatomic"
 	"overgo/internal/testcheck"
 )
 
@@ -28,6 +29,9 @@ func TestBlobRetryPersistsTheNameItFinds(t *testing.T) {
 	destination := testcheck.Must(blobs.path(id))(t)
 	testcheck.NoError(t, os.Chmod(destination, 0o444))
 	t.Cleanup(func() { _ = os.Chmod(destination, 0o644) })
+	if err := fsatomic.SyncFile(destination); err == nil {
+		t.Fatal("read-only blob flushed on Windows")
+	}
 	if err := blobs.prepare(id, payload); err == nil {
 		t.Fatal("a retry passed without persisting the name it found")
 	}

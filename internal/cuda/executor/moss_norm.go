@@ -34,8 +34,8 @@ const (
 // before a rounding inside it is met. A norm with no step after it stays the rounded norm rounded-elementwise launches.
 func applyMOSSNormRewrite(context *rewriteContext) {
 	compiled := context.compiled
-	for at := len(context.order) - 1; at >= 0; at-- {
-		node := context.order[at]
+	for _, node := range slices.Backward(context.order) {
+
 		if _, skipped := compiled.skipped[node]; skipped || node.Op != tensor.OpBF16Round || len(node.Inputs) != 1 || compiled.fusions[node] != nil || node.Shape.Rank < 1 {
 			continue
 		}

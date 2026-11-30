@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -9,6 +7,7 @@ import (
 	"overgo/internal/quant"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 // TestExecutorQuantizedTensorCoreMulMatMatchesReference: past the column
@@ -35,9 +34,7 @@ func TestExecutorQuantizedTensorCoreMulMatMatchesReference(t *testing.T) {
 				// the same bytes.
 				var err error
 				storage, err = quant.Quantize(dataType, patternedValue(leftShape, 11, 0.03, -0.1).Data)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 			} else {
 				// Every byte pattern is a valid K-quant or IQ4 block; random
 				// blocks exercise the scale, minimum and group-scale unpacking. The block's
@@ -45,9 +42,7 @@ func TestExecutorQuantizedTensorCoreMulMatMatchesReference(t *testing.T) {
 				// dequantized weights stay of order one and the absolute
 				// tolerance reads as a relative one.
 				bytes, err := leftShape.Bytes(dataType)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				storage = make([]byte, bytes)
 				for index := range storage {
 					storage[index] = byte(rng.IntN(256))
@@ -61,9 +56,7 @@ func TestExecutorQuantizedTensorCoreMulMatMatchesReference(t *testing.T) {
 				}
 			}
 			dequantized, err := quant.Dequantize(dataType, storage, inner*rows)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			build := func(builder *tensor.Builder, left, right *tensor.Tensor) *tensor.Tensor {
 				return builder.MulMat(left, right)
 			}

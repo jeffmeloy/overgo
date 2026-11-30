@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 package cublas
 
 import (
@@ -7,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,8 +90,8 @@ func (m *fixtureMemory) copy(storage []byte) (driver.DevicePtr, error) {
 
 func (m *fixtureMemory) close() error {
 	var result error
-	for index := len(m.pointers) - 1; index >= 0; index-- {
-		result = errors.Join(result, m.driver.MemFree(m.pointers[index]))
+	for _, v := range slices.Backward(m.pointers) {
+		result = errors.Join(result, m.driver.MemFree(v))
 	}
 	return result
 }

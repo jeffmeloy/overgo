@@ -178,8 +178,7 @@ func conversationRecords(ctx context.Context, store *overgodb.Store, source arti
 		if err == nil {
 			err = learnable(tokens, segments)
 		}
-		var unusable unusableConversation
-		if errors.As(err, &unusable) {
+		if _, ok := errors.AsType[unusableConversation](err); ok {
 			skipped = append(skipped, SkippedConversation{File: filepath.Base(file), Reason: err.Error()})
 			continue
 		}

@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -8,6 +6,7 @@ import (
 	"overgo/internal/quant"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 // TestExecutorSpanColumns pins the span kernel contract: up to eight
@@ -22,13 +21,9 @@ func TestExecutorSpanColumns(t *testing.T) {
 			leftShape := tensor.MustShape(512, 19)
 			leftValue := patternedValue(leftShape, 11, 0.03, -0.1)
 			storage, err := quant.Quantize(storageType, leftValue.Data)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			dequantized, err := quant.Dequantize(storageType, storage, uint64(len(leftValue.Data)))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			const inputQuantizedDecodeTolerance = 8e-2
 			for _, testCase := range []residentProjectionCase{
 				{name: "span2", rightRows: 2, tolerance: inputQuantizedDecodeTolerance},

@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -12,6 +10,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 const (
@@ -142,9 +141,7 @@ func TestExecutorFp8TensorCoreMulMatMatchesReference(t *testing.T) {
 		t.Fatal("fixture shape does not take the FP8 tensor-core path")
 	}
 	rightValue, err := reference.NewValue(right.Shape, activation)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	worker := newFixtureWorker(t)
 	pointer := copyFixtureDeviceBytes(t, worker, storage)
 	cuda := newFixtureExecutorWithWorker(t, worker)
@@ -154,9 +151,7 @@ func TestExecutorFp8TensorCoreMulMatMatchesReference(t *testing.T) {
 		map[*tensor.Tensor]reference.Value{right: rightValue},
 		map[*tensor.Tensor]driver.DevicePtr{left: pointer},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var magnitude, quantizedError, exactError, accumulationRatio, roundingRatio float64
 	for at, value := range got[output].Data {
 		quantizedDifference := math.Abs(float64(value) - wantQuantized[at])

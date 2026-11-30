@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -261,9 +259,7 @@ func (c moePinnedCase) run(t *testing.T, cuda *Executor, bankType dtype.Type) (g
 			t.Fatal(resetErr)
 		}
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(bankValues) == 0 {
 		return result[output].Data, nil
 	}
@@ -272,9 +268,7 @@ func (c moePinnedCase) run(t *testing.T, cuda *Executor, bankType dtype.Type) (g
 		bank.Type = dtype.F32
 	}
 	expected, err := reference.Execute([]*tensor.Tensor{output}, host)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return result[output].Data, expected[output].Data
 }
 
@@ -315,15 +309,11 @@ func (c moePinnedCase) prepare(t testing.TB, cuda *Executor, bankType dtype.Type
 			storage = driver.Bytes(bits)
 		case storageType != dtype.F32:
 			quantized, err := moePinnedQuantize(storageType, fmt.Sprintf("%s/%d", c.name, ordinal), values)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			storage = quantized
 			if withReference {
 				values, err = quant.Dequantize(storageType, storage, elements)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 			}
 		}
 		if c.offload {
@@ -385,22 +375,14 @@ func (c moePinnedCase) prepare(t testing.TB, cuda *Executor, bankType dtype.Type
 		options.SelectedExperts = node
 	}
 	output := builder.MoEWithOptions(input, router, up, down, options)
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	if c.offload {
 		var encoded bytes.Buffer
-		if err := gguf.Write(&encoded, nil, fileBanks, gguf.WriteOptions{}); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, gguf.Write(&encoded, nil, fileBanks, gguf.WriteOptions{}))
 		file, err := gguf.Parse(bytes.NewReader(encoded.Bytes()), uint64(encoded.Len()), gguf.DefaultOptions())
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		weights, err := modeldevice.NewDeviceWeights(cuda.worker)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		t.Cleanup(func() {
 			if err := cuda.SetExpertBanks(nil); err != nil {
 				t.Error(err)
@@ -411,21 +393,15 @@ func (c moePinnedCase) prepare(t testing.TB, cuda *Executor, bankType dtype.Type
 		})
 		loader := modeldevice.NewLoader(file)
 		loader.Experts(weights, file.Tensors, c.limit)
-		if err := loader.Load(t.Context(), nil); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, loader.Load(t.Context(), nil))
 		homeFixtureExperts(t, cuda.worker, weights)
-		if err := cuda.SetExpertBanks(weights); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, cuda.SetExpertBanks(weights))
 		for _, bank := range []*tensor.Tensor{options.Gate, up, down} {
 			if bank == nil {
 				continue
 			}
 			_, pointer, err := weights.Input(builder, bank.Name)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			device[bank] = pointer
 		}
 	}
@@ -450,9 +426,7 @@ func TestExecutorMoENativeCompute(t *testing.T) {
 						t.Run(map[bool]string{false: "resident", true: "indexed"}[offload], func(t *testing.T) {
 							cuda := newFixtureExecutor(t)
 							trace := &device.LaunchTrace{}
-							if err := cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }); err != nil {
-								t.Fatal(err)
-							}
+							testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }))
 							c.offload = offload
 							got, reference := c.run(t, cuda, dtype.F32)
 							if !offload {
@@ -530,9 +504,7 @@ func TestExecutorMoEExpertsUseBlockDots(t *testing.T) {
 			}{{"resident", false, false}, {"shifted", false, true}, {"indexed", true, false}} {
 				cuda := newFixtureExecutor(t)
 				trace := &device.LaunchTrace{}
-				if err := cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }))
 				c.offload = variant.offload
 				output, host, pointers, bankValues := c.prepare(t, cuda, dtype.F32)
 				input := output.Inputs[0]
@@ -545,13 +517,9 @@ func TestExecutorMoEExpertsUseBlockDots(t *testing.T) {
 					delete(feeds, input)
 				}
 				retained, err := cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, feeds, pointers)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				value, copyErr := retained.CopyToHost(t.Context(), output)
-				if err := errors.Join(copyErr, retained.Release(t.Context())); err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
 				raw := trace.Data()
 				inputs, hidden := raw[moeDecodeRecords:], raw[moeDecodeRecords+moeQuantizeRecord:]
 				activations, down := hidden[hiddenRecord:], hidden[hiddenRecord+moeQuantizeRecord:]
@@ -582,9 +550,7 @@ func TestExecutorMoEExpertsUseBlockDots(t *testing.T) {
 						bank.Type = dtype.F32
 					}
 					expected, err := reference.Execute([]*tensor.Tensor{output}, host)
-					if err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, err)
 					want = expected[output].Data
 					compareRelativeRMS(t, value.Data, want, accuracyQ8Experts)
 				}
@@ -610,20 +576,14 @@ func TestExecutorMoESpanRepeatedRoutes(t *testing.T) {
 	}
 	cuda := newFixtureExecutor(t)
 	trace := &device.LaunchTrace{}
-	if err := cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }))
 	output, host, pointers, _ := c.prepare(t, cuda, dtype.F32)
 	input := output.Inputs[0]
 	host[input] = reference.Value{Shape: input.Shape, Data: moeFullMantissas(host[input].Data)}
 	retained, err := cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	value, copyErr := retained.CopyToHost(t.Context(), output)
-	if err := errors.Join(copyErr, retained.Release(t.Context())); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
 	if kernel := binary.LittleEndian.Uint64(trace.Data()[moeDecodeRecords+moeQuantizeRecord:]); kernel != uint64(kernelMoeHiddenSpanQ8F32) {
 		t.Fatalf("hidden launch %d, want the span kernel %d", kernel, kernelMoeHiddenSpanQ8F32)
 	}
@@ -645,9 +605,7 @@ func TestExecutorMoEQ8SlotsPastSpanBits(t *testing.T) {
 	}
 	cuda := newFixtureExecutor(t)
 	trace := &device.LaunchTrace{}
-	if err := cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }))
 	got, want := c.run(t, cuda, dtype.F32)
 	if kernel := binary.LittleEndian.Uint64(trace.Data()[moeDecodeRecords+moeQuantizeRecord:]); kernel != uint64(kernelMoeHiddenQ8F32) {
 		t.Fatalf("hidden launch %d, want the q8 kernel %d", kernel, kernelMoeHiddenQ8F32)
@@ -727,13 +685,9 @@ func moeTokensAlone(t *testing.T, c moePinnedCase, span map[string][]float32) []
 			}
 		}
 		retained, err := cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		value, copyErr := retained.CopyToHost(t.Context(), output)
-		if err := errors.Join(copyErr, retained.Release(t.Context())); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
 		outputs = append(outputs, driver.Bytes(value.Data)...)
 	}
 	return outputs
@@ -790,9 +744,7 @@ func TestPromptExpertsMultiplyEncodedWeights(t *testing.T) {
 			Gate: builder.Input("gate", dtype.IQ3S, tensor.MustShape(hidden, intermediate, experts)),
 			TopK: 10, Scale: 1, Routing: tensor.MoERoutingSoftmax, Activation: tensor.MoEActivationSiLU, ExpertIndexDivisor: 1,
 		})
-		if err := builder.Err(); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, builder.Err())
 		if group, _, err := moeScratchGroup(node); err != nil || group != c.group {
 			t.Fatalf("%d Flash-Next tokens: group %d (%v), want %d", c.tokens, group, err, c.group)
 		}
@@ -838,9 +790,7 @@ func TestPromptExpertsMultiplyEncodedWeights(t *testing.T) {
 			hostLimit := uint64(len(banks)) * c.experts * pointerBytes
 			for index, shape := range banks {
 				expert, err := shape.Bytes(fixture.banks[3-len(banks)+index])
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				hostLimit += (expert + slotAlignment - 1) / slotAlignment * slotAlignment
 			}
 			for _, run := range []struct {
@@ -854,9 +804,7 @@ func TestPromptExpertsMultiplyEncodedWeights(t *testing.T) {
 					direct, want := c.run(t, newFixtureExecutor(t), dtype.F32)
 					cuda := newFixtureExecutor(t)
 					trace := &device.LaunchTrace{}
-					if err := cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }); err != nil {
-						t.Fatal(err)
-					}
+					testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }))
 					c.offload, c.limit = true, run.limit
 					got, _ := c.run(t, cuda, dtype.F32)
 					firstProduct := kernelLogits + routeRecord
@@ -939,9 +887,7 @@ func TestPromptHeaderTakesTheGroupedProducts(t *testing.T) {
 			c.limit = uint64(len(banks)) * c.experts * pointerBytes
 			for index, shape := range []tensor.Shape{tensor.MustShape(c.hidden, c.intermediate), tensor.MustShape(c.hidden, c.intermediate), tensor.MustShape(c.intermediate, c.hidden)} {
 				expert, err := shape.Bytes(banks[index])
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				c.limit += (expert + slotAlignment - 1) / slotAlignment * slotAlignment
 			}
 			c.offload = false
@@ -949,9 +895,7 @@ func TestPromptHeaderTakesTheGroupedProducts(t *testing.T) {
 			c.offload = true
 			cuda := newFixtureExecutor(t)
 			trace := &device.LaunchTrace{}
-			if err := cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }))
 			got, _ := c.run(t, cuda, dtype.F32)
 			hidden := trace.Data()[kernelLogits+routeRecord:]
 			word := binary.LittleEndian.Uint64
@@ -993,21 +937,15 @@ func TestPromptGroupMarksItsRoutedExperts(t *testing.T) {
 			cuda := newFixtureExecutor(t)
 			output, host, pointers, _ := c.prepare(t, cuda, dtype.F32)
 			retained, err := cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := retained.Release(t.Context()); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
+			testcheck.NoError(t, retained.Release(t.Context()))
 			var flags []byte
 			banks := output.Inputs[moeFirstBankInput : moeFirstBankInput+3]
-			if err := cuda.worker.Do(t.Context(), func(state *device.State) error {
+			testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error {
 				_, routed, err := cuda.resources.experts.ExpertRoutes(state, banks)
 				flags = bytes.Clone(routed)
 				return err
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			// prepare's selection: token t's slot s takes expert (t + 3s) mod the experts.
 			want := make([]byte, c.experts)
 			for token := range tokens {
@@ -1061,9 +999,7 @@ func TestPromptExpertsOnTensorCoresMatchTheGroupedKernels(t *testing.T) {
 						tensor.MustShape(c.hidden, c.intermediate), tensor.MustShape(c.hidden, c.intermediate), tensor.MustShape(c.intermediate, c.hidden),
 					} {
 						expert, err := shape.Bytes(fixture.banks[index])
-						if err != nil {
-							t.Fatal(err)
-						}
+						testcheck.NoError(t, err)
 						c.limit += (expert + slotAlignment - 1) / slotAlignment * slotAlignment
 					}
 				}
@@ -1107,9 +1043,7 @@ func TestPromptExpertCopiesOverlapCompute(t *testing.T) {
 	var expertBytes uint64
 	for _, storage := range banks {
 		size, err := tensor.MustShape(c.hidden, c.intermediate).Bytes(storage)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		size = (size + slotAlignment - 1) / slotAlignment * slotAlignment
 		c.limit += size
 		expertBytes += size
@@ -1168,9 +1102,7 @@ func TestExecutorMoEMissedExpertsKeepResidentBits(t *testing.T) {
 	var smallest uint64
 	for _, storage := range banks {
 		expert, err := tensor.MustShape(c.hidden, c.intermediate).Bytes(storage)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		c.limit += (expert + slotAlignment - 1) / slotAlignment * slotAlignment
 		smallest = min(cmp.Or(smallest, expert), expert)
 	}
@@ -1246,9 +1178,7 @@ func moeRunOnce(t *testing.T, cuda *Executor, output *tensor.Tensor, host map[*t
 // Compilation, quantization, upload and warm-up precede the timed loop.
 func BenchmarkMoEGroupedMatrices(b *testing.B) {
 	library, err := driver.Open()
-	if err != nil {
-		b.Fatal(err)
-	}
+	testcheck.NoError(b, err)
 	defer library.Close()
 	testcheck.NoError(b, library.Init())
 	for _, tokens := range []uint64{1, 4, 128} {
@@ -1271,9 +1201,7 @@ func BenchmarkMoEGroupedMatrices(b *testing.B) {
 					a.Compute = mode
 					output.Attrs = a
 					compiled, inputs, err := compileDeviceFeeds([]*tensor.Tensor{output}, pointers)
-					if err != nil {
-						b.Fatal(err)
-					}
+					testcheck.NoError(b, err)
 					if _, err = cuda.ExecuteCompiled(b.Context(), compiled, nil, inputs); err != nil {
 						b.Fatal(err)
 					}

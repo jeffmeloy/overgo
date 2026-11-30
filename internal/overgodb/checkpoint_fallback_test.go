@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -100,9 +101,9 @@ func newestCheckpoints(t *testing.T, root string) string {
 	t.Helper()
 	parent := filepath.Join(root, checkpointDirectory)
 	entries := testcheck.Must(os.ReadDir(parent))(t)
-	for index := len(entries) - 1; index >= 0; index-- {
-		if entries[index].IsDir() {
-			return filepath.Join(parent, entries[index].Name())
+	for _, entrie := range slices.Backward(entries) {
+		if entrie.IsDir() {
+			return filepath.Join(parent, entrie.Name())
 		}
 	}
 	t.Fatalf("store %s holds no checkpoint generation", root)

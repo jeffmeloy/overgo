@@ -25,7 +25,7 @@ func TestRSIStorageClassContract(t *testing.T) {
 		filepath.Join("root", blobDirectory, "run", "ab", "abcd"):                 ClassImmutableBlob,
 		filepath.Join("root", checkpointDirectory, "aliases"+checkpointExtension): ClassRebuildableProjection,
 		filepath.Join("root", snapshotDirectory, "x.snapshot"):                    ClassRebuildableProjection,
-		writerLockPath("root"):                                                    ClassOperationalSignal,
+		writerLockPath("root"): ClassOperationalSignal,
 	}
 	for path, expected := range layout {
 		if class := LayoutStorageClass(path); class != expected {

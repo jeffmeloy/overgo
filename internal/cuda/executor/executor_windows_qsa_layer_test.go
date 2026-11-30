@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -62,14 +60,10 @@ func TestQSALayerMatchesStrata(t *testing.T) {
 	defer buffers.release(t)
 	for index, shape := range shapes {
 		elements, err := shape.shape.Elements()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		hostState[index] = reference.Value{Shape: shape.shape, Data: make([]float32, elements)}
 		bytes, err := shape.shape.Bytes(shape.kind)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		devicePointers[index] = buffers.zeros(t, int(bytes))
 	}
 	copy(hostState[qsaInputPageTable-qsaInputKeyCodes].Data, table)
@@ -278,19 +272,13 @@ func TestQSAWindowStepIsCaptured(t *testing.T) {
 			output = builder.QSAAttentionInPlace(query, key, value, indexerKey, indexerQuery, indexerNorm, tail, spare, snapshot,
 				qsaState, attributes)
 		}
-		if err := builder.Err(); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, builder.Err())
 		compiled, err := Compile(output)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		runtime := compiled.NewRuntimeAttributes()
 		next := output.Attrs.(tensor.QSAAttentionAttributes)
 		next.Cells = []uint32{7, 8}
-		if err := runtime.Set(output, next); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, runtime.Set(output, next))
 		if runtime.launchArguments == inPlace {
 			t.Fatalf("in place %t: the step's next cells reach its kernels as launch arguments: %t", inPlace, runtime.launchArguments)
 		}

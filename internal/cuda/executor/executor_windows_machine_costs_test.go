@@ -1,5 +1,3 @@
-//go:build windows
-
 package executor
 
 import (
@@ -9,6 +7,7 @@ import (
 
 	"overgo/internal/hostexpert"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 // The measurement's fixture: Flash-Next's expert widths and formats (IQ3_S gate and up, IQ4_NL down), and the bounds a
@@ -31,9 +30,7 @@ func TestLoadMeasuresTheMachineCosts(t *testing.T) {
 	random := rand.New(rand.NewPCG(3, 5))
 	bank := func(kind dtype.Type, rows, width uint64) []byte {
 		bytes, err := kind.StorageBytes(rows*width, width)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		data := make([]byte, bytes)
 		for index := range data {
 			data[index] = byte(random.IntN(1 << 8))
@@ -49,9 +46,7 @@ func TestLoadMeasuresTheMachineCosts(t *testing.T) {
 	started := time.Now()
 	costs, err := e.MeasureHostExpertCosts(t.Context(), expert, formats, machineFixtureHidden, machineFixtureIntermediate)
 	took := time.Since(started)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	bytes := uint64(len(expert.Gate) + len(expert.Up) + len(expert.Down))
 	limit := costs.hostSlotLimit(bytes)
 	t.Logf("link %.2f GB/s (the expert's %d bytes in %v), CPU %v a call and %v a slot: the CPU's up to %d slots; measured in %v",

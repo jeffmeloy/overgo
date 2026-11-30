@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"overgo/internal/gguf"
 	"overgo/internal/tensor"
@@ -105,8 +106,8 @@ func (p ModelPlan) HyperDraftProgram() (CompiledLayerProgram, error) {
 	if p.spec.HyperConnectionCount < tensor.PairedExtent {
 		return CompiledLayerProgram{}, errors.New("model plan has no hyper-connection trunk to draft for")
 	}
-	for index := len(p.layers) - 1; index >= 0; index-- {
-		plan := p.layers[index]
+	for _, plan := range slices.Backward(p.layers) {
+
 		if plan.Recurrent {
 			continue
 		}

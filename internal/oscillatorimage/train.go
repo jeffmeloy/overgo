@@ -2,6 +2,7 @@ package oscillatorimage
 
 import (
 	"fmt"
+	"slices"
 
 	"overgo/internal/hostmath"
 )
@@ -71,10 +72,10 @@ func (m *Model) backwardInto(trace trainingTrace, drive, dImage []float32, g Gra
 	dx, dW, dB := conv2dSame3x3Backward(trace.decoder.rows[len(m.Blocks)], m.ToOutW, dPre, b, cin, cfg.OutChannels, h, w)
 	g.add(m.tensorName("to_out.weight"), dW)
 	g.add(m.tensorName("to_out.bias"), dB)
-	for i := len(m.Blocks) - 1; i >= 0; i-- {
+	for i, v := range slices.Backward(m.Blocks) {
 		bc, bh, bw := trace.decoder.dims[i][0], trace.decoder.dims[i][1], trace.decoder.dims[i][2]
 		var dW1, dB1, dW2, dB2 []float32
-		dx, dW1, dB1, dW2, dB2 = resizeConvBlockBackward(trace.decoder.rows[i], m.Blocks[i].W1, m.Blocks[i].B1, m.Blocks[i].W2, m.Blocks[i].B2, dx, b, bc, m.Blocks[i].Cout, bh, bw, m.Slope)
+		dx, dW1, dB1, dW2, dB2 = resizeConvBlockBackward(trace.decoder.rows[i], v.W1, v.B1, v.W2, v.B2, dx, b, bc, v.Cout, bh, bw, m.Slope)
 		g.add(m.blockTensorName(i, "w1"), dW1)
 		g.add(m.blockTensorName(i, "b1"), dB1)
 		g.add(m.blockTensorName(i, "w2"), dW2)

@@ -3,6 +3,78 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "lane-models",
+      "title": "Fix Linux models-lane failures (cross-device link fallback, dataroot resolution, filepath.Join, CanonicalPNG reference, Wan denoiser order, retire Windows-only TestFractaleProcessLeadership)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Fix Linux models-lane failures (cross-device link fallback, dataroot resolution, filepath.Join, CanonicalPNG reference, Wan denoiser order, retire Windows-only TestFractaleProcessLeadership)",
+          "verify": "go test -tags=modeltest -count=1 ./internal/diffusionimage -run '^TestRealCheckpointPublishesReferencePNG$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo/source_codec_session_test.go",
+            "internal/latentvideo/denoiser_stream_test.go",
+            "internal/mediacapability/video_cuda_test.go",
+            "internal/diffusionimage/real_publication_test.go",
+            "internal/thoughtbank/process_leadership_windows_model_test.go"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sqa-doc-reach",
+      "title": "Resolve SQA-538: match document paths without bare-basename or prose-mention propagation and remove fixtures/ and entry-document special cases",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-538: match document paths without bare-basename or prose-mention propagation and remove fixtures/ and entry-document special cases",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^(TestEveryTrackedFileHasAReader|TestEveryFixtureHasAReader|TestTrackedDocumentCensusFollowsTheName|TestNoTrackedDocumentIsUnread)$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestReachInvariants$'",
+          "files": [
+            "internal/repoanalysis/tracked_documents.go",
+            "internal/repoanalysis/tracked_documents_test.go",
+            "internal/landing/lanes.go",
+            "internal/landing/reach_invariants_wholetree_test.go",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sqa-os-homes-tests",
+      "title": "Resolve SQA-540: apply os-homes runtime.GOOS check to test files, clean non-home test GOOS branches, and drop _windows_model_test.go reach skip",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-540: apply os-homes runtime.GOOS check to test files, clean non-home test GOOS branches, and drop _windows_model_test.go reach skip",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestOperatingSystemCodeLivesInItsHomes$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestReachInvariants$'",
+          "files": [
+            "internal/repoanalysis/os_homes_test.go",
+            "internal/landing/reach_invariants_wholetree_test.go",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sqa-api-manifest",
+      "title": "Resolve SQA-541: emit both linux/amd64 and windows/amd64 build contexts deterministically in cmd/api-manifest and regenerate docs/api_manifest.json",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-541: emit both linux/amd64 and windows/amd64 build contexts deterministically in cmd/api-manifest and regenerate docs/api_manifest.json",
+          "verify": "go run ./cmd/api-manifest -check \u0026\u0026 GOOS=windows go run ./cmd/api-manifest -check",
+          "files": [
+            "cmd/api-manifest/main.go",
+            "internal/gosource/build.go",
+            "docs/api_manifest.json",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
       "id": "wan-references",
       "title": "The four official workflows' reference is whole before overgo is changed: ComfyUI's runs recorded on this machine in one sitting, one block captured for each, and each pass split by part",
       "steps": [
@@ -513,6 +585,55 @@
             "docs/sqa_findings.json"
           ],
           "rationale": "SQA-536: The syntax scan in internal/repoanalysis/entry_authority_rules_test.go guesses whether Go executes Python from string literals and same-file bindings, misses runtime values, and required a workaround in cmd/comfy-reference/install.go. Centralizing process launches in internal/processcontrol with a runtime refusal for Python interpreters or .py entries (except one explicit offline reference helper) makes the boundary airtight and deletes the syntax scan and exception map."
+        }
+      ]
+    },
+    {
+      "id": "plan-next-rules",
+      "title": "Print the skill.md rules whose checks cover the dispatched step's files in cmd/plan -next",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Print the skill.md rules whose checks cover the dispatched step's files in cmd/plan -next",
+          "verify": "go test -count=1 ./cmd/plan",
+          "files": [
+            "cmd/plan",
+            "internal/plan"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compact-plan-rows",
+      "title": "Keep open rows in docs/plan.json concise (ID, title, check, files) with historical rationale in git and findings",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Keep open rows in docs/plan.json concise (ID, title, check, files) with historical rationale in git and findings",
+          "verify": "go test -count=1 ./internal/plan ./cmd/plan",
+          "files": [
+            "docs/plan.json",
+            "internal/plan"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "landing-token-costs",
+      "title": "Record worker token usage per landing and refused attempt in landing cost trailers and cmd/loop -costs",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Record worker token usage per landing and refused attempt in landing cost trailers and cmd/loop -costs",
+          "verify": "go test -count=1 ./internal/landing ./cmd/loop -run 'Cost|Token'",
+          "files": [
+            "internal/landing/costs.go",
+            "internal/landing/costs_test.go",
+            "cmd/loop/costs.go",
+            "cmd/loop/costs_test.go",
+            "cmd/loop/local_worker.go"
+          ]
         }
       ]
     },

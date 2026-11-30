@@ -1,11 +1,17 @@
 package modelartifact
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"overgo/internal/artifact"
@@ -119,7 +125,6 @@ func registrationInventory(ctx context.Context, root string, specification model
 		}{
 			{[]string{"rev-parse", "HEAD"}, specification.SourceCommit},
 			{[]string{"remote", "get-url", "origin"}, specification.SourceRepository},
-			{[]string{"diff", "--no-ext-diff", "--no-textconv", "--quiet", "HEAD", "--"}, ""},
 		} {
 			arguments := append([]string{"--no-replace-objects", "-C", directory}, check.arguments...)
 			var output strings.Builder
@@ -127,6 +132,9 @@ func registrationInventory(ctx context.Context, root string, specification model
 			if err != nil || receipt.ExitCode != 0 || strings.TrimSpace(output.String()) != check.expected {
 				return empty, noLicense, errors.New("source repository, commit or tracked bytes differ")
 			}
+		}
+		if err := verifyGitTrackedBytes(ctx, directory); err != nil {
+			return empty, noLicense, errors.New("source repository, commit or tracked bytes differ")
 		}
 	}
 	var inventory Inventory
@@ -179,4 +187,100 @@ func registrationInventory(ctx context.Context, root string, specification model
 		return empty, noLicense, errors.New("license is absent from the verified source")
 	}
 	return inventory, license, ctx.Err()
+}
+
+const maxGitLFSPointerBytes = 1024
+
+// verifyGitTrackedBytes verifies that every tracked file in directory matches
+// HEAD. Where a checkout was cloned on another OS (Windows CRLF text or
+// materialized Git LFS payloads read without git-lfs installed), each file
+// reported dirty by git diff is verified against its HEAD blob directly:
+// LFS pointers by exact byte size and SHA-256, and text blobs after CRLF
+// normalization.
+func verifyGitTrackedBytes(ctx context.Context, directory string) error {
+	var diffOut bytes.Buffer
+	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
+		Path: "git",
+		Args: []string{"--no-replace-objects", "-C", directory, "-c", "core.filemode=false",
+			"diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "HEAD", "--"},
+		Env: gitauthority.ReaderEnvironment(), Stdout: &diffOut,
+	})
+	if err != nil || receipt.ExitCode != 0 {
+		return errors.New("git diff failed")
+	}
+	if diffOut.Len() == 0 {
+		return nil
+	}
+	for entry := range bytes.SplitSeq(diffOut.Bytes(), []byte{0}) {
+		if len(entry) == 0 {
+			continue
+		}
+		relative := string(entry)
+		if !filepath.IsLocal(relative) {
+			return errors.New("tracked path escapes repository")
+		}
+		target := filepath.Join(directory, filepath.FromSlash(relative))
+		contained, err := pathidentity.Contains(directory, target)
+		if err != nil || !contained {
+			return errors.New("tracked path escapes repository")
+		}
+		var blob bytes.Buffer
+		blobReceipt, err := processcontrol.Run(ctx, processcontrol.Command{
+			Path: "git",
+			Args: []string{"--no-replace-objects", "-C", directory, "cat-file", "blob", "HEAD:" + relative},
+			Env:  gitauthority.ReaderEnvironment(), Stdout: &blob,
+		})
+		if err != nil || blobReceipt.ExitCode != 0 {
+			return errors.New("read HEAD blob failed")
+		}
+		if digest, size, ok := parseGitLFSPointer(blob.Bytes()); ok {
+			file, err := os.Open(target)
+			if err != nil {
+				return err
+			}
+			hasher := sha256.New()
+			written, copyErr := io.Copy(hasher, file)
+			closeErr := file.Close()
+			if copyErr != nil || closeErr != nil || written != size || hex.EncodeToString(hasher.Sum(nil)) != digest {
+				return errors.New("LFS payload differs from pointer")
+			}
+			continue
+		}
+		if bytes.IndexByte(blob.Bytes(), 0) >= 0 {
+			return errors.New("binary tracked file differs")
+		}
+		working, err := os.ReadFile(target)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(bytes.ReplaceAll(working, []byte("\r\n"), []byte("\n")), blob.Bytes()) {
+			return errors.New("text tracked file differs")
+		}
+	}
+	return nil
+}
+
+func parseGitLFSPointer(blob []byte) (digest string, size int64, ok bool) {
+	if len(blob) == 0 || len(blob) > maxGitLFSPointerBytes || !bytes.HasPrefix(blob, []byte("version https://git-lfs.github.com/spec/v1\n")) {
+		return "", 0, false
+	}
+	size = -1
+	for line := range strings.SplitSeq(string(blob), "\n") {
+		if value, found := strings.CutPrefix(line, "oid sha256:"); found {
+			digest = value
+		} else if value, found := strings.CutPrefix(line, "size "); found {
+			parsed, err := strconv.ParseInt(value, 10, 64)
+			if err != nil || parsed < 0 {
+				return "", 0, false
+			}
+			size = parsed
+		}
+	}
+	if len(digest) != 64 || size < 0 {
+		return "", 0, false
+	}
+	if _, err := hex.DecodeString(digest); err != nil {
+		return "", 0, false
+	}
+	return strings.ToLower(digest), size, true
 }

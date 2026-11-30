@@ -66,3 +66,37 @@ func TestExecutionDirectoryPrefersTheMostSpecificLiveDirectory(t *testing.T) {
 		t.Errorf("a model recorded only at a dead directory runs from %q", directory)
 	}
 }
+
+func TestExecutionDirectoryResolvesCrossOSLocation(t *testing.T) {
+	// Serial: sets OVERGO_DATA_ROOT to map a Windows-recorded model path onto this host.
+	dataRoot := t.TempDir()
+	modelDir := filepath.Join(dataRoot, "models", "tabfm-1.0.0-pytorch")
+	testcheck.NoError(t, os.MkdirAll(modelDir, 0o700))
+	t.Setenv("OVERGO_DATA_ROOT", dataRoot)
+	recorded := `C:\Users\jeffm\overgo_data\models\tabfm-1.0.0-pytorch`
+	if len(artifact.LocalLocationCandidates(recorded)) == 1 {
+		return
+	}
+	ctx := t.Context()
+	store := overgodbtest.Open(t, t.TempDir())
+	component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte("tabfm"))
+	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
+		Role: artifact.ComponentWeights, Name: "weights", Artifact: component,
+	}}))(t)
+	if _, err := store.Commit(ctx, artifact.Batch{
+		Key:       "fixture/discovery/execution-directory/cross-os",
+		Artifacts: []artifact.Descriptor{{ID: component, Size: uint64(len("tabfm"))}},
+		Manifests: []artifact.Manifest{manifest},
+		Locations: []artifact.LocationEvent{{
+			Location: artifact.Location{Artifact: manifest.ID, Kind: artifact.LocationDirectory, Value: recorded},
+			Action:   artifact.LocationAdd,
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := testcheck.Must(ExecutionDirectory(ctx, store, manifest.ID))(t)
+	want := testcheck.Must(pathidentity.Canonical(modelDir))(t)
+	if got != want {
+		t.Fatalf("ExecutionDirectory(%q) = %q, want %q", recorded, got, want)
+	}
+}

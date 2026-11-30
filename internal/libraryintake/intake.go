@@ -437,6 +437,16 @@ func validate(ctx context.Context, repository *overgodb.Store, reporter operatio
 	if err != nil {
 		return operation.Completion{}, err
 	}
+	environmentContent, err := environment.Content()
+	if err != nil {
+		return operation.Completion{}, err
+	}
+	if _, err := artifact.Publish(ctx, repository, artifact.Batch{
+		Key:      "library/environment/" + environment.ID.String(),
+		Contents: []artifact.Content{environmentContent},
+	}); err != nil {
+		return operation.Completion{}, err
+	}
 	evaluationPlan, err := evaluation.BindExact(exactPlan, evaluation.ExactAuthorities{
 		ModelDefinition: candidate.Resolved.Document.ID, RuntimeRecipe: candidate.Definition.ID,
 		CodeCommit: revision, Environment: environment.ID,

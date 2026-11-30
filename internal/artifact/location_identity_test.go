@@ -1,10 +1,12 @@
 package artifact
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/pathidentity"
 	"overgo/internal/testcheck"
 )
 
@@ -37,4 +39,39 @@ func identifyLocationFixture(t *testing.T, kind Kind, filename string) ID {
 	id, _, err := Identify(kind, file)
 	testcheck.NoError(t, err)
 	return id
+}
+
+type staticLocationsReader struct {
+	Reader
+	locations []Location
+}
+
+func (r staticLocationsReader) Locations(context.Context, ID) ([]Location, error) {
+	return r.locations, nil
+}
+
+func TestAvailablePathPrefersRecordedDirectory(t *testing.T) {
+	root := t.TempDir()
+	nested := filepath.Join(root, "classification")
+	testcheck.NoError(t, os.Mkdir(nested, 0o700))
+	weights := filepath.Join(nested, "model.safetensors")
+	testcheck.NoError(t, os.WriteFile(weights, []byte("weights"), 0o600))
+	id := identifyLocationFixture(t, KindModel, weights)
+	reader := staticLocationsReader{locations: []Location{
+		{Artifact: id, Kind: LocationFile, Value: weights},
+		{Artifact: id, Kind: LocationDirectory, Value: root},
+	}}
+	got := testcheck.Must(AvailablePath(t.Context(), reader, id, LocationDirectory))(t)
+	want := testcheck.Must(pathidentity.Canonical(root))(t)
+	if got != want {
+		t.Fatalf("AvailablePath(LocationDirectory) = %q, want recorded directory %q", got, want)
+	}
+	fallbackOnly := staticLocationsReader{locations: []Location{
+		{Artifact: id, Kind: LocationFile, Value: weights},
+	}}
+	gotFallback := testcheck.Must(AvailablePath(t.Context(), fallbackOnly, id, LocationDirectory))(t)
+	wantFallback := testcheck.Must(pathidentity.Canonical(nested))(t)
+	if gotFallback != wantFallback {
+		t.Fatalf("AvailablePath fallback = %q, want file parent %q", gotFallback, wantFallback)
+	}
 }

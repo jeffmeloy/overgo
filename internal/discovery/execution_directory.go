@@ -22,21 +22,33 @@ func ExecutionDirectory(ctx context.Context, reader artifact.Reader, model artif
 		return "", err
 	}
 	directory := ""
-	for _, location := range locations {
-		path := location.Value
-		if location.Kind == artifact.LocationFile {
-			path = filepath.Dir(path)
-		} else if location.Kind != artifact.LocationDirectory {
-			continue
+	for _, fallback := range []bool{false, true} {
+		if fallback && directory != "" {
+			break
 		}
-		live, err := artifact.CanonicalLocalLocation(model, artifact.LocationDirectory, path)
-		if err != nil {
-			continue
-		}
-		if directory == "" {
-			directory = live.Value
-		} else if nested, _ := pathidentity.Contains(directory, live.Value); nested {
-			directory = live.Value
+		for _, location := range locations {
+			if fallback {
+				if location.Kind != artifact.LocationFile {
+					continue
+				}
+			} else if location.Kind != artifact.LocationDirectory {
+				continue
+			}
+			for _, candidate := range artifact.LocalLocationCandidates(location.Value) {
+				if location.Kind == artifact.LocationFile {
+					candidate = filepath.Dir(candidate)
+				}
+				live, err := artifact.CanonicalLocalLocation(model, artifact.LocationDirectory, candidate)
+				if err != nil {
+					continue
+				}
+				if directory == "" {
+					directory = live.Value
+				} else if nested, _ := pathidentity.Contains(directory, live.Value); nested {
+					directory = live.Value
+				}
+				break
+			}
 		}
 	}
 	if directory == "" {

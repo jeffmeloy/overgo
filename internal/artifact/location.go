@@ -123,6 +123,9 @@ func CanonicalLocalLocation(id ID, kind LocationKind, path string) (Location, er
 }
 
 // AvailablePath returns the first recorded live file or directory.
+// For a directory query, an explicit recorded directory wins over a
+// file's parent directory so component files in subdirectories never
+// shadow the model's root directory.
 func AvailablePath(ctx context.Context, reader Reader, id ID, kind LocationKind) (string, error) {
 	if ctx == nil || reader == nil || !id.Valid() || kind != LocationFile && kind != LocationDirectory {
 		return "", errors.New("artifact: invalid available-path query")
@@ -131,17 +134,25 @@ func AvailablePath(ctx context.Context, reader Reader, id ID, kind LocationKind)
 	if err != nil {
 		return "", err
 	}
-	for _, location := range locations {
-		raw := location.Value
-		if kind == LocationDirectory && location.Kind == LocationFile {
-			raw = parentLocationPath(raw)
-		} else if location.Kind != kind {
-			continue
+	for _, fallback := range []bool{false, true} {
+		if fallback && kind != LocationDirectory {
+			break
 		}
-		for _, candidate := range LocalLocationCandidates(raw) {
-			canonical, canonicalErr := CanonicalLocalLocation(id, kind, candidate)
-			if canonicalErr == nil {
-				return canonical.Value, nil
+		for _, location := range locations {
+			raw := location.Value
+			if fallback {
+				if location.Kind != LocationFile {
+					continue
+				}
+				raw = parentLocationPath(raw)
+			} else if location.Kind != kind {
+				continue
+			}
+			for _, candidate := range LocalLocationCandidates(raw) {
+				canonical, canonicalErr := CanonicalLocalLocation(id, kind, candidate)
+				if canonicalErr == nil {
+					return canonical.Value, nil
+				}
 			}
 		}
 	}

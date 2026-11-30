@@ -11,8 +11,13 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// skillJudgement is the section of skill.md whose lines no code can hold, each saying why.
-const skillJudgement = "## Judgement"
+// skillJudgement and skillTerms are the sections of skill.md whose lines are
+// not rule lines enforced by code checks (Judgement states why; Terms defines
+// vocabulary).
+const (
+	skillJudgement = "## Judgement"
+	skillTerms     = "## Terms"
+)
 
 // skillRule says a line of skill.md is a rule: a point of a list, or a numbered step.
 func skillRule(line string) bool {
@@ -21,10 +26,10 @@ func skillRule(line string) bool {
 	return strings.HasPrefix(text, "- ") || numbered && number != "" && strings.TrimFunc(number, unicode.IsDigit) == ""
 }
 
-// TestEverySkillLineOutsideJudgementCitesItsCheck holds skill.md to rules a check holds: every line outside Judgement,
-// its definitions and aims among them, cites as "(check: <package> <test>, ...)" tests that exist in the packages it
-// names, so a weaker model reads the whole guidance as what the code does. A line no check holds is judgement, saying
-// why, or it goes to code, data or a command's help.
+// TestEverySkillLineOutsideJudgementCitesItsCheck holds skill.md's rule lines
+// outside Judgement and Terms to cite existing tests as
+// "(check: <package> <test>, ...)", and validates any citation that a Terms
+// definition chooses to include.
 func TestEverySkillLineOutsideJudgementCitesItsCheck(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join("..", "..")
@@ -52,6 +57,9 @@ func TestEverySkillLineOutsideJudgementCitesItsCheck(t *testing.T) {
 		where := "skill.md:" + strconv.Itoa(number+1)
 		_, cited, citing := strings.Cut(line, "(check: ")
 		if !citing {
+			if section == skillTerms {
+				continue
+			}
 			t.Errorf("%s cites no check: %s", where, line)
 			continue
 		}

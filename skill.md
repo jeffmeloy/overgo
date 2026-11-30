@@ -20,20 +20,20 @@ description: The rules for Overgo development, written as one logical statement 
 
 A term used in this file is plain English or is defined here.
 
-- lead = the session holding the main checkout, ranking the plan and keeping this doctrine current (check: cmd/loophook TestOnlyAnImplementingSessionTakesTheHold)
-- row and step = a work item in `docs/plan.json` and one landing's slice of it with a `verify` check (check: internal/plan TestOpenStepRequiresVerifier, internal/landing TestLandingCompletesSeveralSteps)
-- run step = a step with `-run` and `-record` that the driver executes and lands with no worker (check: internal/loop TestARunStepRunsWithoutAWorker)
-- code step = a step listing `-files` whose landing commits only those paths, the plan and regenerated outputs while leaving and naming any other dirty path (check: internal/landing TestALandingCommitsOnlyItsStepsFiles)
-- worker = the driver's six-tool shell-free session (`go run ./cmd/loop -tools`) held to its step's files, escalating down loop.json's worker list before filing a finding (check: cmd/loop TestTheWorkerHasOnlyItsTools, internal/loop TestAStepMovesUpTheWorkersBeforeItIsSetAside)
-- gate, landing, lane, cycle and cell = the automated commit checks, a commit landed through them, a longer test run (device, browser, cuda), the measurement run (`go run ./cmd/loop -improve`) and one scorecard measure (check: cmd/gate TestSmallGateLandsAChange, internal/landing TestAHostLaneRunsOutsideTheLaneTurn)
-- home = the one package owning a mechanic (check: internal/repoanalysis TestShapeChecksJudgeTheLinesAChangeAdds)
-- leftover and place = an unreferenced run or build file and a declared directory where leftovers accumulate (check: cmd/loop TestLeftoversListsEveryDeclaredPlaceWithItsRule)
+- lead = the session holding the main checkout, ranking the plan and keeping this doctrine current
+- row and step = a work item in `docs/plan.json` and one landing's slice of it with a `verify` check
+- run step = a step with `-run` and `-record` that the driver executes and lands with no worker
+- code step = a step listing `-files` whose landing commits only those paths, the plan and regenerated outputs while leaving and naming any other dirty path
+- worker = the driver's six-tool shell-free session (`go run ./cmd/loop -tools`) held to its step's files, escalating down loop.json's worker list before filing a finding
+- gate, landing, lane, cycle and cell = the automated commit checks, a commit landed through them, a longer test run (device, browser, cuda), the measurement run (`go run ./cmd/loop -improve`) and one scorecard measure
+- home = the one package owning a mechanic
+- leftover and place = an unreferenced run or build file and a declared directory where leftovers accumulate
 
-Notation: `A => B` (if A then B), `A <=> B` (A iff B), `A -> B` (A then B), `A = B` (A is B), `A != B` (A is not B), `A > B` (prefer A over B), `never A`, `A because B`, `A except B`. Rules outside Judgement cite `(check: <package> <test>, ...)`.
+Notation: `A => B` (if A then B), `A <=> B` (A iff B), `A -> B` (A then B), `A = B` (A is B), `A != B` (A is not B), `A > B` (prefer A over B), `never A`, `A because B`, `A except B`. Rules outside Terms and Judgement cite `(check: <package> <test>, ...)`.
 
 ## Writing
 
-- every rule outside Judgement cites its checks, every Judgement line states `because <reason>`, and no rule uses a semicolon, a date, a commit id or a duplicate line (check: internal/repoanalysis TestEverySkillLineOutsideJudgementCitesItsCheck, internal/repoanalysis TestAJudgementLineSaysWhyNoCodeHoldsIt, internal/repoanalysis TestTheDoctrineHoldsItsOwnForm)
+- every rule outside Terms and Judgement cites its checks, every Judgement line states `because <reason>`, and no rule uses a semicolon, a date, a commit id or a duplicate line (check: internal/repoanalysis TestEverySkillLineOutsideJudgementCitesItsCheck, internal/repoanalysis TestAJudgementLineSaysWhyNoCodeHoldsIt, internal/repoanalysis TestTheDoctrineHoldsItsOwnForm)
 - doc comment's first line = `Name <verb> ...`, one plain sentence (check: internal/repoanalysis TestGoStyleCensus)
 
 ## Fewer components

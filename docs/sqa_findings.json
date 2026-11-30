@@ -99,10 +99,9 @@
         "note": "Filed process-launch-boundary/do to centralize process launch in internal/processcontrol with runtime Python refusal and remove the syntax scan."
       },
       "SQA-537": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "d9e51f4c1688",
-        "plan_row": "skill-terms-citations/do",
-        "note": "Filed skill-terms-citations/do to narrow TestEverySkillLineOutsideJudgementCitesItsCheck to rule lines outside ## Terms and clean skill.md definitions."
+        "note": "Closed in skill-terms-citations/do: TestEverySkillLineOutsideJudgementCitesItsCheck covers rule lines outside ## Terms and ## Judgement (validating any optional Terms citation), and skill.md Terms definitions drop unrelated check citations."
       },
       "SQA-538": {
         "action": "implemented",

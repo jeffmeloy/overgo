@@ -3,26 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "skill-terms-citations",
-      "title": "skill.md citation enforcement covers rule lines only so Terms definitions never cite unrelated tests (SQA-537)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Skip ## Terms definitions in TestEverySkillLineOutsideJudgementCitesItsCheck and remove the unrelated shape-count citation from skill.md",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEverySkillLineOutsideJudgementCitesItsCheck$'",
-          "files": [
-            "internal/repoanalysis",
-            "skill.md",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "SQA-537: TestEverySkillLineOutsideJudgementCitesItsCheck forced plain definitions in ## Terms to carry test citations, leaving skill.md:29 citing TestShapeChecksJudgeTheLinesAChangeAdds for what a home is. Narrow the check to rule lines outside ## Terms and ## Judgement and clean the Terms definitions.",
-          "depends_on": [
-            "tracked-doc-reach/do"
-          ]
-        }
-      ]
-    },
-    {
       "id": "liveedit-clips",
       "title": "A clip overgo made or was given is prepared for the editor at the size and length it was trained on, or refused with the reason before a model loads",
       "steps": [

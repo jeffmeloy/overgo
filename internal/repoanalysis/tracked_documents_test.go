@@ -271,8 +271,15 @@ func TestFixtureBareReadmeDoesNotReachEntryDocuments(t *testing.T) {
 			continue
 		}
 		for _, referrer := range doc.ReferencedBy {
-			if strings.HasPrefix(referrer, "fixtures/") {
-				t.Errorf("%s wrongly referenced by fixture %s", doc.Path, referrer)
+			if strings.HasPrefix(referrer, "fixtures/") || slices.Contains(entryDocuments, referrer) {
+				t.Errorf("%s wrongly referenced by %s", doc.Path, referrer)
+			}
+		}
+		if doc.Path == "skill.md" {
+			for _, reader := range doc.Readers {
+				if reader == "internal/server" || reader == "internal/webuilane" || reader == "cmd/train" || reader == "internal/densecausal" {
+					t.Errorf("skill.md wrongly matched bare-stem reader %s", reader)
+				}
 			}
 		}
 	}

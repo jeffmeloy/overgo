@@ -128,7 +128,7 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 			switch {
 			case slices.ContainsFunc(written, names):
 				census[index].Writers = append(census[index].Writers, pkg)
-			case slices.ContainsFunc(named, names) || stems[pkg][strings.TrimSuffix(path.Base(document), path.Ext(document))]:
+			case slices.ContainsFunc(named, names) || (!slices.Contains(entryDocuments, document) && stems[pkg][strings.TrimSuffix(path.Base(document), path.Ext(document))]):
 				census[index].Readers = append(census[index].Readers, pkg)
 			}
 		}
@@ -357,10 +357,10 @@ func DocumentReferences(census []TrackedDocument, read func(document string) ([]
 			if target == referrer.Path {
 				continue
 			}
-			// A fixture under fixtures/ listing a bare root entry filename (such as a
-			// model checkpoint's own README.md) does not reference the repository's
-			// root entry document (SQA-538).
-			if slices.Contains(entryDocuments, target) && strings.HasPrefix(referrer.Path, "fixtures/") {
+			// A fixture listing a bare root entry filename (such as a checkpoint's own
+			// README.md) or another entry document linking prose between README.md and
+			// skill.md does not make code readers of one entry document read another (SQA-538).
+			if slices.Contains(entryDocuments, target) && (strings.HasPrefix(referrer.Path, "fixtures/") || slices.Contains(entryDocuments, referrer.Path)) {
 				continue
 			}
 			relative, beneath := strings.CutPrefix(target, directory)

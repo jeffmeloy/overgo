@@ -24,21 +24,9 @@ func TestAReplacedAdapterIsReadAgain(t *testing.T) {
 	model := t.TempDir()
 	adapter, estimator := filepath.Join(model, "adapters", "turbo.safetensors"), filepath.Join(model, "depth", "depth_anything_v2_vits.pth")
 	installed := time.Now().Add(-time.Hour)
-	install := func(file, bytes string) {
-		t.Helper()
-		// Each file is installed under the one time, as a copy keeping its source's time installs it.
-		testcheck.NoError(t, os.MkdirAll(filepath.Dir(file), 0o755))
-		testcheck.NoError(t, os.WriteFile(file, []byte(bytes), 0o600))
-		testcheck.NoError(t, os.Chtimes(file, installed, installed))
-	}
+	install := func(file, bytes string) { installHeldFixture(t, file, bytes, installed) }
 	naming := capabilityruntime.Contents(nil, pictureFiles)
-	name := func(request string) string {
-		t.Helper()
-		named, release, err := naming(t.Context(), nil, model, modelrecipe.CapabilityEvidenceSelection{}, request)
-		testcheck.NoError(t, err)
-		testcheck.NoError(t, release())
-		return named
-	}
+	name := func(request string) string { return nameHeldFixture(t, naming, model, request) }
 	const named = `{"prompt":"a lighthouse at dusk","width":64,"height":64,"seed":7,"adapters":[{"name":"turbo"}]}`
 
 	install(adapter, "the first adapter's weights")

@@ -1,4 +1,6 @@
-package landing
+//go:build windows
+
+package processcontrol
 
 import (
 	"errors"

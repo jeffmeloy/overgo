@@ -1,6 +1,6 @@
 //go:build linux
 
-package landing
+package processcontrol
 
 import (
 	"bytes"

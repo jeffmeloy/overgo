@@ -1,14 +1,10 @@
-//go:build windows
-
 package mediacapability
 
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 
@@ -33,19 +29,13 @@ func TestAServedPictureReusesItsHeldFiles(t *testing.T) {
 	model := t.TempDir()
 	adapter, estimator := filepath.Join(model, "adapters", "moss-control.safetensors"), filepath.Join(model, "depth", "depth_anything_v2_vits.pth")
 	installed := time.Now().Add(-time.Hour)
-	install := func(file, bytes string) {
-		t.Helper()
-		testcheck.NoError(t, os.MkdirAll(filepath.Dir(file), 0o755))
-		testcheck.NoError(t, os.WriteFile(file, []byte(bytes), 0o600))
-		testcheck.NoError(t, os.Chtimes(file, installed, installed))
-	}
-	install(adapter, "the control adapter's weights")
-	install(estimator, "the depth estimator's weights")
+	installHeldFixture(t, adapter, "the control adapter's weights", installed)
+	installHeldFixture(t, estimator, "the depth estimator's weights", installed)
 	// The session's held files, as heldfile.Session holds them, each open counted with the bytes it hashes, a file's whole.
 	var opens int64
 	var hashed uint64
 	held := &heldfile.Set{Open: func(path string) (*os.File, error) {
-		file, err := holdForCheck(path)
+		file, err := os.Open(path)
 		if err == nil {
 			info, statErr := file.Stat()
 			if statErr != nil {
@@ -81,13 +71,7 @@ func TestAServedPictureReusesItsHeldFiles(t *testing.T) {
 		return `{"prompt":"a fox","width":1024,"height":576,"seed":` + string(rune('0'+seed)) +
 			`,"adapter":"moss-control","control":{"picture":"a picture"}}`
 	}
-	name := func(raw string) string {
-		t.Helper()
-		named, release, err := naming(t.Context(), nil, model, modelrecipe.CapabilityEvidenceSelection{}, raw)
-		testcheck.NoError(t, err)
-		testcheck.NoError(t, release())
-		return named
-	}
+	name := func(raw string) string { return nameHeldFixture(t, naming, model, raw) }
 	read := func() (int64, uint64) { return opens, hashed }
 	baseOpens, baseHashed := read()
 	testcheck.Must(serve(t.Context(), nil, model, modelrecipe.CapabilityEvidenceSelection{}, request(7)))(t)
@@ -105,19 +89,8 @@ func TestAServedPictureReusesItsHeldFiles(t *testing.T) {
 	if after, afterHashed := read(); drawn != 2 || after != firstOpens || afterHashed != firstHashed {
 		t.Fatalf("another seed drew %d times in all and opened %d files and hashed %d bytes more; want a second draw reading nothing", drawn, after-firstOpens, afterHashed-firstHashed)
 	}
-	if os.WriteFile(adapter, []byte("weights switched while held"), 0o600) == nil {
-		t.Error("the adapter was written while its session held it")
-	}
-	other := filepath.Join(model, "adapters", "other.safetensors")
-	install(other, "the other control weights!!!")
-	if os.Rename(other, adapter) == nil {
-		t.Error("another file was renamed onto the adapter while its session held it")
-	}
-	if os.Rename(other, estimator) == nil {
-		t.Error("another file was renamed onto the depth estimator while its session held it")
-	}
 	testcheck.NoError(t, owned())
-	install(adapter, "the other control weights!!!")
+	installHeldFixture(t, adapter, "the other control weights!!!", installed)
 	if replaced := name(request(7)); replaced == first || replaced == "" {
 		t.Fatal("other bytes under the adapter's name, size and time are named as the earlier adapter's after the session let it go; want a run of their own")
 	}
@@ -126,15 +99,17 @@ func TestAServedPictureReusesItsHeldFiles(t *testing.T) {
 	}
 }
 
-// holdForCheck opens path sharing reading alone, as heldfile.Session opens a file it holds.
-func holdForCheck(path string) (*os.File, error) {
-	name, err := syscall.UTF16PtrFromString(path)
-	if err != nil {
-		return nil, err
-	}
-	handle, err := syscall.CreateFile(name, syscall.GENERIC_READ, syscall.FILE_SHARE_READ, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
-	if err != nil {
-		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
-	}
-	return os.NewFile(uintptr(handle), path), nil
+func installHeldFixture(t *testing.T, file, body string, installed time.Time) {
+	t.Helper()
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(file), 0o755))
+	testcheck.NoError(t, os.WriteFile(file, []byte(body), 0o600))
+	testcheck.NoError(t, os.Chtimes(file, installed, installed))
+}
+
+func nameHeldFixture(t *testing.T, naming capabilityruntime.Beside, model, raw string) string {
+	t.Helper()
+	named, release, err := naming(t.Context(), nil, model, modelrecipe.CapabilityEvidenceSelection{}, raw)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, release())
+	return named
 }

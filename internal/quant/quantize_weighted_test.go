@@ -1,4 +1,4 @@
-//go:build windows && integration
+//go:build integration
 
 package quant
 
@@ -6,10 +6,10 @@ import (
 	"bytes"
 	"os"
 	"runtime"
-	"syscall"
 	"testing"
 	"unsafe"
 
+	"overgo/internal/cuda/dynlib"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
@@ -18,10 +18,11 @@ import (
 func TestQuantizeWeightedMatchesPinnedGGML(t *testing.T) {
 	path := os.Getenv("OVERGO_GGML_BASE_ORACLE")
 	if path == "" {
-		testskip.NotApplicable(t, "set OVERGO_GGML_BASE_ORACLE to pinned ggml-base.dll")
+		testskip.NotApplicable(t, "set OVERGO_GGML_BASE_ORACLE to pinned ggml-base shared library")
 	}
-	library := syscall.NewLazyDLL(path)
-	initialize := library.NewProc("ggml_quantize_init")
+	library := testcheck.Must(dynlib.Open(path))(t)
+	defer library.Close()
+	initialize := testcheck.Must(library.Find("ggml_quantize_init"))(t)
 	values := quantizeOracleValues(256)
 	weights := make([]float32, len(values))
 	for index := range weights {
@@ -29,13 +30,13 @@ func TestQuantizeWeightedMatchesPinnedGGML(t *testing.T) {
 	}
 	for _, dataType := range []dtype.Type{dtype.IQ2XXS, dtype.IQ2XS, dtype.IQ1S, dtype.IQ1M} {
 		t.Run(dataType.String(), func(t *testing.T) {
-			if result, _, callErr := initialize.Call(uintptr(dataType)); result != 0 {
-				t.Fatalf("ggml_quantize_init result/error = %d/%v", result, callErr)
+			if result := initialize.Call(uintptr(dataType)); result != 0 {
+				t.Fatalf("ggml_quantize_init result = %d", result)
 			}
 			got := testcheck.Must(QuantizeWeighted(dataType, values, weights))(t)
 			want := make([]byte, len(got))
-			function := library.NewProc("quantize_" + dataType.String())
-			written, _, callErr := function.Call(
+			function := testcheck.Must(library.Find("quantize_" + dataType.String()))(t)
+			written := function.Call(
 				uintptr(unsafe.Pointer(&values[0])),
 				uintptr(unsafe.Pointer(&want[0])),
 				1,
@@ -46,7 +47,7 @@ func TestQuantizeWeightedMatchesPinnedGGML(t *testing.T) {
 			runtime.KeepAlive(weights)
 			runtime.KeepAlive(want)
 			if int(written) != len(want) {
-				t.Fatalf("oracle bytes/error = %d/%v, want %d", written, callErr, len(want))
+				t.Fatalf("oracle bytes = %d, want %d", written, len(want))
 			}
 			if !bytes.Equal(got, want) {
 				t.Fatalf("weighted bytes differ\n got: %x\nwant: %x", got, want)

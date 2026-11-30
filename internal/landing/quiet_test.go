@@ -111,19 +111,19 @@ func TestTimedWorkExcludesCompetingWork(t *testing.T) {
 	t.Parallel()
 	const machine, self = quietTestMachine + "-competing", 13
 	running := []Process{
-		{"System Idle Process", 0, 0}, {"explorer.exe", 1, 0},
+		{Name: "System Idle Process", ID: 0, Parent: 0}, {Name: "explorer.exe", ID: 1, Parent: 0},
 		// The measurement's own run: a go command ran the loop, which ran the go command of this process.
-		{"go.exe", 10, 1}, {"loop.exe", 11, 10}, {"go.exe", 12, 11}, {"validate.exe", self, 12},
+		{Name: "go.exe", ID: 10, Parent: 1}, {Name: "loop.exe", ID: 11, Parent: 10}, {Name: "go.exe", ID: 12, Parent: 11}, {Name: "validate.exe", ID: self, Parent: 12},
 		// What this process started: a go command that waits on a test binary.
-		{"go.exe", 60, self}, {"recipe.test.exe", 61, 60},
+		{Name: "go.exe", ID: 60, Parent: self}, {Name: "recipe.test.exe", ID: 61, Parent: 60},
 		// A server started with go run, and an editor's language server.
-		{"go.exe", 50, 1}, {"server.exe", 51, 50}, {"gopls.exe", 70, 1},
+		{Name: "go.exe", ID: 50, Parent: 1}, {Name: "server.exe", ID: 51, Parent: 50}, {Name: "gopls.exe", ID: 70, Parent: 1},
 	}
 	// Another session's work: a build's tools under a go command that waits on them, a test binary
 	// under another, and a go command with no child yet.
 	working := append(slices.Clone(running),
-		Process{"go.exe", 20, 1}, Process{"compile.exe", 21, 20}, Process{"compile.exe", 23, 20}, Process{"link.exe", 22, 20},
-		Process{"go.exe", 30, 1}, Process{"scorecard.test.exe", 31, 30}, Process{"GO.EXE", 40, 1})
+		Process{Name: "go.exe", ID: 20, Parent: 1}, Process{Name: "compile.exe", ID: 21, Parent: 20}, Process{Name: "compile.exe", ID: 23, Parent: 20}, Process{Name: "link.exe", ID: 22, Parent: 20},
+		Process{Name: "go.exe", ID: 30, Parent: 1}, Process{Name: "scorecard.test.exe", ID: 31, Parent: 30}, Process{Name: "GO.EXE", ID: 40, Parent: 1})
 	if got := competing(running, self); len(got) != 0 {
 		t.Fatalf("with only its own run, a waiting go command and a server beside it the measurement saw %q competing, want none", got)
 	}

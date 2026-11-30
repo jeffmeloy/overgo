@@ -3,14 +3,16 @@ package landing
 import (
 	"slices"
 	"strings"
+
+	"overgo/internal/processcontrol"
 )
 
 // Process is one process that runs on this machine, by its image name, its
 // id and the id of the process that started it.
-type Process struct {
-	Name       string
-	ID, Parent int
-}
+type Process = processcontrol.Process
+
+// Processes lists every process that runs on this machine.
+var Processes = processcontrol.Processes
 
 // goCommand and testBinary are how a go command and a test binary are named,
 // in lower case and without executableSuffix. A test binary's name ends with

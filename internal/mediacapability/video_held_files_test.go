@@ -30,12 +30,7 @@ func TestVideoFilesAreHashedOnceASession(t *testing.T) {
 	table := filepath.Join(spec.TokenizerDir, "tokenizer.json")
 	roles := filepath.Join(spec.TokenizerDir, "special_tokens_map.json")
 	installed := time.Now().Add(-time.Hour).Truncate(time.Second)
-	install := func(file, body string) {
-		t.Helper()
-		testcheck.NoError(t, os.MkdirAll(filepath.Dir(file), 0o755))
-		testcheck.NoError(t, os.WriteFile(file, []byte(body), 0o600))
-		testcheck.NoError(t, os.Chtimes(file, installed, installed))
-	}
+	install := func(file, body string) { installHeldFixture(t, file, body, installed) }
 	install(spec.EncoderCheckpoint, "synthetic umt5 encoder weights v1")
 	install(table, `{"model":"unigram-table-v1"}`)
 	install(roles, `{"eos_token":"</s>"}`)
@@ -112,13 +107,7 @@ func TestVideoFilesAreHashedOnceASession(t *testing.T) {
 	// Release ownership and verify tensor-form requests open nothing, while replacing
 	// a tokenizer file with equal size and timestamp produces a distinct naming.
 	naming := capabilityruntime.Contents(held, wanVideoFiles)
-	nameOf := func(raw string) string {
-		t.Helper()
-		named, release, err := naming(t.Context(), nil, wanDir, modelrecipe.CapabilityEvidenceSelection{}, raw)
-		testcheck.NoError(t, err)
-		testcheck.NoError(t, release())
-		return named
-	}
+	nameOf := func(raw string) string { return nameHeldFixture(t, naming, wanDir, raw) }
 	beforeReplace := nameOf(promptReq(1))
 	testcheck.NoError(t, owned())
 	owned = func() error { return nil }

@@ -176,9 +176,7 @@ func YieldTurn(name string, release func() error) error {
 	defer stop()
 	var ended sync.WaitGroup
 	for _, pid := range waiters {
-		if waiter, found := os.FindProcess(int(pid)); found == nil {
-			ended.Go(func() { _, _ = waiter.Wait() })
-		}
+		ended.Go(func() { waitProcessExit(pid, passed) })
 	}
 	go func() { ended.Wait(); pass() }()
 	if err := release(); err != nil {

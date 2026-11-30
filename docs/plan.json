@@ -3,34 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "os-homes",
-      "title": "Code that differs by operating system stands in a few named homes, and a device test or device path asks for the card and not the system",
-      "steps": [
-        {
-          "id": "homes-held",
-          "title": "An operating-system build tag, filename suffix or runtime.GOOS stands only in the named homes",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOperatingSystemCodeLivesInItsHomes$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/landing",
-            "internal/processcontrol",
-            "internal/fsatomic",
-            "internal/mediacapability",
-            "internal/quant",
-            "internal/overgodb",
-            "skill.md",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "The homes are existing packages, as skill.md asks (existing homes only): internal/cuda/dynlib (libraries), internal/cuda/nvvfx (Windows Video Effects DLL), internal/cuda/driver/commit_ (Windows VirtualAlloc commit reservation), internal/processlock and internal/processcontrol (locks, turns, supervision, process list, file watch), internal/processmeasure and internal/testprocess (process counters), internal/fsatomic (atomic replace and volume free space), internal/heldfile (Windows share-locked file handles), internal/hostexpert/cores_ (Windows thread affinity), internal/modeldevice/shard_file_ (Windows unbuffered shard reads), internal/quietmachine (the quiet machine) and internal/artifact (paths and executable suffix). Also closes SQA-535 by retiring device_tests_test.go and device_code_test.go into one unified osHomes check over all production and test Go files with no import-escape loophole, moving internal/landing OS mechanics into internal/processcontrol and internal/fsatomic, and adding one rule line to skill.md citing this check.",
-          "depends_on": [
-            "os-homes/device-tests",
-            "os-homes/device-code",
-            "os-homes/drive-paths"
-          ]
-        }
-      ]
-    },
-    {
       "id": "skill-terms-citations",
       "title": "skill.md citation enforcement covers rule lines only so Terms definitions never cite unrelated tests (SQA-537)",
       "steps": [

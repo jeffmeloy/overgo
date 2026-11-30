@@ -5,6 +5,7 @@ package processcontrol
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync"
 	"syscall"
@@ -97,4 +98,10 @@ func closeTurnWatch(directory syscall.Handle, events []uintptr) {
 		}
 	}
 	_ = syscall.CloseHandle(directory)
+}
+
+func waitProcessExit(pid uint32, _ <-chan struct{}) {
+	if waiter, err := os.FindProcess(int(pid)); err == nil {
+		_, _ = waiter.Wait()
+	}
 }

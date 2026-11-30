@@ -1,6 +1,14 @@
 package landing
 
-import "sync"
+import (
+	"sync"
+
+	"overgo/internal/processcontrol"
+)
+
+// VolumeFree reads how many bytes this process may still write on the volume
+// that holds directory.
+var VolumeFree = processcontrol.VolumeFree
 
 // WatchFall reads the free space of the volume that holds directory as the watch starts, each time the volume
 // reports a change, and as it stops, and keeps the greatest fall below where it stood at the start: what a run needed
@@ -25,7 +33,7 @@ func WatchFall(directory string, free func(string) (uint64, error)) (fall func()
 		defer mu.Unlock()
 		return start - least
 	}
-	end, err := watchChanges(directory, read)
+	end, err := processcontrol.WatchChanges(directory, read)
 	if err != nil {
 		return nil, nil, err
 	}

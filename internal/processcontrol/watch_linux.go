@@ -1,6 +1,6 @@
 //go:build linux
 
-package landing
+package processcontrol
 
 import (
 	"errors"
@@ -9,9 +9,9 @@ import (
 	"syscall"
 )
 
-// watchChanges calls changed each time directory reports a write, creation, move, or removal through Linux inotify,
+// WatchChanges calls changed each time directory reports a write, creation, move, or removal through Linux inotify,
 // waking immediately on events or stop via select with no timer; stop waits for the watch to end.
-func watchChanges(directory string, changed func()) (stop func() error, err error) {
+func WatchChanges(directory string, changed func()) (stop func() error, err error) {
 	fd, err := syscall.InotifyInit1(syscall.IN_NONBLOCK | syscall.IN_CLOEXEC)
 	if err != nil {
 		return nil, fmt.Errorf("watch the changes of %s: %w", directory, err)

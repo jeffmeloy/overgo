@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -70,33 +71,26 @@ func TestTheSpaceFloorIsTheGreatestLandedFallOfTheWeek(t *testing.T) {
 	}
 
 	directory := t.TempDir()
-	testcheck.NoError(t, syncVolume(directory))
-	_, stop, err := WatchFall(directory, VolumeFree)
-	testcheck.NoError(t, err)
-	written := filepath.Join(directory, "written")
-	// The volume is shared: whatever frees space beside the write lowers the fall the watch reads (a landing's parallel
-	// tests removing their temporary files took one 4 KiB cluster off it on 2026-11-18, and the volume read about 3 MB
-	// short of the write in two landings of 2026-11-20 while the lanes ran beside them), so the watch is held to half
-	// the write, which tells a fall it saw from none whatever the volume frees beside it.
-	const size, besideSlack = 64 << 20, 32 << 20
-	payload := make([]byte, size)
-	// Fill with incompressible bytes so transparently compressed volumes (e.g. btrfs zstd) allocate real blocks.
-	for state, offset := uint64(0x9e3779b97f4a7c15), 0; offset+8 <= len(payload); offset += 8 {
-		state ^= state << 13
-		state ^= state >> 7
-		state ^= state << 17
-		payload[offset+0] = byte(state)
-		payload[offset+1] = byte(state >> 8)
-		payload[offset+2] = byte(state >> 16)
-		payload[offset+3] = byte(state >> 24)
-		payload[offset+4] = byte(state >> 32)
-		payload[offset+5] = byte(state >> 40)
-		payload[offset+6] = byte(state >> 48)
-		payload[offset+7] = byte(state >> 56)
+	if free, err := VolumeFree(directory); err != nil || free == 0 {
+		t.Fatalf("VolumeFree(%s) = %d, %v; want positive bytes", directory, free, err)
 	}
-	testcheck.NoError(t, os.WriteFile(written, payload, 0o600))
-	testcheck.NoError(t, syncVolume(directory))
-	if fall := testcheck.Must(stop())(t); fall < size-besideSlack {
-		t.Errorf("a watch over a write of %d bytes read a fall of %d bytes; want the write, less %d bytes freed beside it at most", size, fall, besideSlack)
+	written := filepath.Join(directory, "written")
+	const startFree, size uint64 = 100 << 20, 64 << 20
+	sawWrite := make(chan struct{})
+	var markWrite sync.Once
+	freeReader := func(string) (uint64, error) {
+		if _, err := os.Stat(written); err == nil {
+			markWrite.Do(func() { close(sawWrite) })
+			return startFree - size, nil
+		}
+		return startFree, nil
+	}
+	_, stop, err := WatchFall(directory, freeReader)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, os.WriteFile(written, []byte("allocated"), 0o600))
+	<-sawWrite
+	testcheck.NoError(t, os.Remove(written))
+	if fall := testcheck.Must(stop())(t); fall != size {
+		t.Errorf("a watch over a temporary write of %d bytes read a fall of %d bytes; want %d", size, fall, size)
 	}
 }

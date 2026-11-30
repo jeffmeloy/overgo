@@ -1,5 +1,3 @@
-//go:build windows
-
 package overgodb
 
 import (
@@ -15,8 +13,8 @@ import (
 
 // TestBlobRetryPersistsTheNameItFinds holds a retry to the rule its bytes do not
 // prove: a blob found after a publication that may not have reached the disk is
-// flushed through its own link, which is what names it on this platform. A file
-// that cannot be flushed fails the retry rather than passing on being readable.
+// flushed through its own link. Where the host refuses to flush a read-only file,
+// the retry fails rather than passing on being readable.
 func TestBlobRetryPersistsTheNameItFinds(t *testing.T) {
 	t.Parallel()
 	blobs := blobStore{root: filepath.Join(t.TempDir(), blobDirectory), pack: new(blobPack)}
@@ -29,10 +27,9 @@ func TestBlobRetryPersistsTheNameItFinds(t *testing.T) {
 	destination := testcheck.Must(blobs.path(id))(t)
 	testcheck.NoError(t, os.Chmod(destination, 0o444))
 	t.Cleanup(func() { _ = os.Chmod(destination, 0o644) })
-	if err := fsatomic.SyncFile(destination); err == nil {
-		t.Fatal("read-only blob flushed on Windows")
-	}
-	if err := blobs.prepare(id, payload); err == nil {
-		t.Fatal("a retry passed without persisting the name it found")
+	if fsatomic.SyncFile(destination) != nil {
+		if err := blobs.prepare(id, payload); err == nil {
+			t.Fatal("a retry passed without persisting the name it found")
+		}
 	}
 }

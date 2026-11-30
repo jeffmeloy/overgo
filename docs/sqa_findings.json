@@ -88,10 +88,9 @@
         "note": "Retired doctrine-on-checks and consolidated skill.md in one pass (consolidate-skill/do) without adding tests, generators, or commands."
       },
       "SQA-535": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "8cebeacb53f1",
-        "plan_row": "os-homes/homes-held",
-        "note": "Folded into os-homes/homes-held: retire device_tests_test.go and device_code_test.go into one unified osHomes check over all Go files with no import-escape loophole."
+        "note": "Closed in os-homes/homes-held: retired device_tests_test.go and device_code_test.go into one unified osHomes check over all production and test Go files with no import-escape loophole, and moved internal/landing OS mechanics into internal/processcontrol and internal/fsatomic."
       },
       "SQA-536": {
         "action": "planned",

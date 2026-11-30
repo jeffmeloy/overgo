@@ -1,6 +1,6 @@
 //go:build !windows && !linux
 
-package landing
+package processcontrol
 
 import "errors"
 

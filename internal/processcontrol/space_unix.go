@@ -1,6 +1,6 @@
 //go:build !windows
 
-package landing
+package processcontrol
 
 import (
 	"fmt"

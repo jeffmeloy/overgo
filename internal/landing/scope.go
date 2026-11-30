@@ -155,13 +155,10 @@ func (l *landing) fileLeftOut(ctx context.Context, landed string) {
 	if len(paths) == 0 {
 		return
 	}
+	slices.Sort(paths)
 	storeRoot := l.findingStoreRoot()
 	if storeRoot == "" {
-		return
-	}
-	document, batch, err := finding.NewLeftOutBatch(l.Ref, paths, landed)
-	if err != nil {
-		fmt.Fprintf(l.Log, "land: could not prepare finding for left-out paths (%s): %v\n", strings.Join(paths, ", "), err)
+		fmt.Fprintf(l.Log, "land: no OvergoDB store found for %s; could not file left-out paths: %s\n", l.Repo, strings.Join(paths, ", "))
 		return
 	}
 	store, err := overgodb.Open(storeRoot)
@@ -170,11 +167,22 @@ func (l *landing) fileLeftOut(ctx context.Context, landed string) {
 		return
 	}
 	defer store.Close()
-	if _, err := store.Commit(ctx, batch); err != nil {
-		fmt.Fprintf(l.Log, "land: could not commit finding for left-out paths (%s): %v\n", strings.Join(paths, ", "), err)
-		return
+	for _, left := range paths {
+		document, batch, alreadyOpen, err := finding.NewLeftOutBatch(ctx, store, l.Ref, left, landed)
+		if err != nil {
+			fmt.Fprintf(l.Log, "land: could not prepare finding for left-out path %s: %v\n", left, err)
+			continue
+		}
+		if alreadyOpen {
+			fmt.Fprintf(l.Log, "land: left-out path %s already has open finding %s\n", left, document.ID)
+			continue
+		}
+		if _, err := store.Commit(ctx, batch); err != nil {
+			fmt.Fprintf(l.Log, "land: could not commit finding for left-out path %s: %v\n", left, err)
+			continue
+		}
+		fmt.Fprintf(l.Log, "land: filed finding %s for path left outside %s: %s\n", document.ID, l.Ref, left)
 	}
-	fmt.Fprintf(l.Log, "land: filed finding %s for paths left outside %s: %s\n", document.ID, l.Ref, strings.Join(paths, ", "))
 }
 
 // findingStoreRoot locates the OvergoDB store belonging to l.Repo, preferring a

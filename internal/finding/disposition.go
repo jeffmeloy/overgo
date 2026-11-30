@@ -21,6 +21,11 @@ const GateAdvisoriesTitle = "Actionable gate advisories"
 // advisory documents are history, not open findings.
 const GateAdvisoriesAlias = "finding/active/gate-advisories"
 
+// LeftOutAliasPrefix binds each path left outside a scoped landing to its
+// latest finding so repeated landings do not file duplicate findings while the
+// path remains open (SQA-533).
+const LeftOutAliasPrefix = "finding/active/left-out/"
+
 // NewDispositionBatch closes, refutes, or defers a parked finding: the superseding
 // document keeps the finding's title, severity, owners, closure path, and
 // check, cites the original and the resolution text as evidence, and binds

@@ -7,6 +7,7 @@
 package finding
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -128,33 +129,64 @@ func NewTextBatch(title string, severity Severity, ownerSurfaces, evidence []str
 	return document, batch, err
 }
 
-// NewLeftOutBatch builds a typed open finding for changed paths a scoped
-// landing left outside stepRef's commit, naming each path as an owner surface
-// and the step and commit as evidence so out-of-scope edits are never silently
-// dropped.
-func NewLeftOutBatch(stepRef string, paths []string, commit string) (Document, artifact.Batch, error) {
-	cleaned := make([]string, 0, len(paths))
-	for _, entry := range paths {
-		if trimmed := strings.TrimSpace(entry); trimmed != "" && !slices.Contains(cleaned, trimmed) {
-			cleaned = append(cleaned, trimmed)
+// NewLeftOutBatch builds a typed open finding for one changed path a scoped
+// landing left outside stepRef's commit, under a cross-OS failable check that
+// fails while the path stays dirty and passes once clean (SQA-533). If an open
+// finding is already bound to path's active alias, it returns that finding with
+// alreadyOpen=true so repeated landings do not mint duplicate findings.
+func NewLeftOutBatch(ctx context.Context, reader artifact.Reader, stepRef, rawPath, commit string) (Document, artifact.Batch, bool, error) {
+	cleaned := strings.TrimSpace(strings.ReplaceAll(rawPath, "\\", "/"))
+	if cleaned == "" {
+		return Document{}, artifact.Batch{}, false, errors.New("finding: left-out finding requires a path")
+	}
+	aliasName := LeftOutAliasPrefix + cleaned
+	previous, hadAlias, err := artifact.ResolveAlias(ctx, reader, aliasName)
+	if err != nil {
+		return Document{}, artifact.Batch{}, false, err
+	}
+	if hadAlias {
+		_, disposed, err := Disposition(ctx, reader, previous)
+		if err != nil {
+			return Document{}, artifact.Batch{}, false, err
+		}
+		if !disposed {
+			return Document{ID: previous}, artifact.Batch{}, true, nil
 		}
 	}
-	if len(cleaned) == 0 {
-		return Document{}, artifact.Batch{}, errors.New("finding: left-out finding requires at least one path")
-	}
-	slices.Sort(cleaned)
 	ref := strings.TrimSpace(stepRef)
 	shortCommit := strings.TrimSpace(commit)
 	if len(shortCommit) > 12 {
 		shortCommit = shortCommit[:12]
 	}
-	title := fmt.Sprintf("Paths left outside %s: %s", ref, strings.Join(cleaned, ", "))
+	title := fmt.Sprintf("Path left outside a scoped landing: %s", cleaned)
 	evidence := []string{
-		fmt.Sprintf("step %s landed as %s leaving out: %s", ref, shortCommit, strings.Join(cleaned, ", ")),
+		fmt.Sprintf("step %s landed as %s leaving out %s", ref, shortCommit, cleaned),
 	}
-	closure := fmt.Sprintf("Land the left-out changes (%s) under their own plan step or revert them intentionally and close this finding.", strings.Join(cleaned, ", "))
-	check := fmt.Sprintf("git status --porcelain -- %s | grep -q .", strings.Join(cleaned, " "))
-	return NewTextBatch(title, SeverityMedium, cleaned, evidence, closure, check)
+	closure := fmt.Sprintf("Land the left-out changes to %s under their own plan step or revert them intentionally and close this finding.", cleaned)
+	check := fmt.Sprintf("go run ./cmd/finding -clean %s", cleaned)
+	owners, ownerContents, err := textContents(artifact.KindFile, []string{cleaned})
+	if err != nil {
+		return Document{}, artifact.Batch{}, false, err
+	}
+	evidenceIDs, evidenceContents, err := textContents(artifact.KindEvidence, evidence)
+	if err != nil {
+		return Document{}, artifact.Batch{}, false, err
+	}
+	document, err := New(title, SeverityMedium, StatusOpen, owners, evidenceIDs, closure, check)
+	if err != nil {
+		return Document{}, artifact.Batch{}, false, err
+	}
+	content, err := document.Content()
+	if err != nil {
+		return Document{}, artifact.Batch{}, false, err
+	}
+	alias := artifact.AliasBinding{Name: aliasName, Target: document.ID}
+	if hadAlias {
+		alias = artifact.AliasMove(aliasName, document.ID, previous)
+	}
+	contents := append(append(ownerContents, evidenceContents...), content)
+	batch, err := artifact.NewDocumentBatch("finding/"+document.ID.String(), contents, document.Lineage(), []artifact.AliasBinding{alias})
+	return document, batch, false, err
 }
 
 func textContents(kind artifact.Kind, values []string) ([]artifact.ID, []artifact.Content, error) {

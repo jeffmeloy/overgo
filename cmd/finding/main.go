@@ -16,6 +16,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/finding"
+	"overgo/internal/gitauthority"
 	"overgo/internal/overgodb"
 )
 
@@ -33,6 +34,7 @@ func runArgs(args []string, output io.Writer) error {
 	closeID := flags.String("close", "", "dispose a parked finding by id: publish its closed (or -status refuted|deferred) disposition citing -resolution")
 	status := flags.String("status", string(finding.StatusClosed), "disposition status for -close: closed, refuted, or deferred")
 	resolution := flags.String("resolution", "", "what resolved, refuted, or defers the finding (commit, owner decision, or measurement) for -close")
+	cleanPath := flags.String("clean", "", "fail while this checkout path has uncommitted changes, pass once clean (cross-OS check for left-out findings)")
 	var owners, evidence []string
 	flags.Func("owner", "repeatable owner surface", func(value string) error { owners = append(owners, value); return nil })
 	flags.Func("evidence", "repeatable observed evidence: free text kept as a content-addressed anchor, or an artifact id bound as itself", func(value string) error { evidence = append(evidence, value); return nil })
@@ -43,6 +45,7 @@ func runArgs(args []string, output io.Writer) error {
 		Constraints: []string{
 			"create requires -title, -severity, at least one -owner and -evidence, -closure and -check",
 			"disposition requires -close <finding-id> and -resolution, with -status closed|refuted|deferred",
+			"clean check (-clean <path>) opens no store, fails while path is dirty, and passes once clean",
 			"help opens no store and writes no finding",
 		},
 	}
@@ -50,7 +53,21 @@ func runArgs(args []string, output io.Writer) error {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("usage: finding -title <text> -severity <low|medium|high> -owner <surface> -evidence <observation> -closure <path> -check <failable-check> [-repo <path>] | finding -close <finding-id> -resolution <text> [-status closed|refuted|deferred] [-repo <path>]")
+		return errors.New("usage: finding -title <text> -severity <low|medium|high> -owner <surface> -evidence <observation> -closure <path> -check <failable-check> [-repo <path>] | finding -close <finding-id> -resolution <text> [-status closed|refuted|deferred] [-repo <path>] | finding -clean <path>")
+	}
+	if target := strings.TrimSpace(*cleanPath); target != "" {
+		dir, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		out, err := gitauthority.Query(context.Background(), dir, "status", "--porcelain", "--", target)
+		if err != nil {
+			return fmt.Errorf("finding: inspect %s: %w", target, err)
+		}
+		if dirty := strings.TrimSpace(string(out)); dirty != "" {
+			return fmt.Errorf("finding: %s still has uncommitted changes:\n%s", target, dirty)
+		}
+		return nil
 	}
 	root, err := dataroot.StoreRoot(*repository)
 	if err != nil {

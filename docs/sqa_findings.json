@@ -45,9 +45,20 @@
     }
   ],
   "master_lead_triage": {
-    "at": "2026-11-28",
-    "head": "a66caf7b6637c85d91512773a0fedbcd8089b624",
-    "findings": {}
+    "at": "2026-11-29",
+    "head": "7ad9652ccbd38f664d983910490287b7547b7b4b",
+    "findings": {
+      "SQA-532": {
+        "action": "implemented",
+        "answered": "265c77085b21",
+        "note": "Landed as 7ad9652ccbd3 (landing-restore-guard/do): restoreWrites records gate-written bytes and skips restoring any file edited after the gate wrote it."
+      },
+      "SQA-533": {
+        "action": "implemented",
+        "answered": "0348895f8f10",
+        "note": "Addressed by left-out-finding-contract/do: per-path active-alias deduplication, cross-OS cmd/finding -clean failable check, and explicit missing-store log."
+      }
+    }
   },
   "next_finding_number": 535,
   "repository": "/home/ai/Projects/overgo",

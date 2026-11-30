@@ -3,16 +3,15 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "left-out-finding-contract",
-      "title": "SQA-533: Fix left-out finding check direction, cross-OS portability, deduplication, and missing-store log",
+      "id": "consolidate-skill",
+      "title": "SQA-534: Consolidate skill.md in one pass (retire doctrine-on-checks)",
       "steps": [
         {
           "id": "do",
-          "title": "SQA-533: Fix left-out finding check direction, cross-OS portability, deduplication, and missing-store log",
-          "verify": "go test ./internal/finding ./internal/landing -run 'TestLeftOut|TestNewLeftOutBatch'",
+          "title": "SQA-534: Consolidate skill.md in one pass (retire doctrine-on-checks)",
+          "verify": "go test ./internal/repoanalysis ./internal/commanddoc -count=1 -run '^(TestEverySkillLineOutsideJudgementCitesItsCheck|TestAJudgementLineSaysWhyNoCodeHoldsIt|TestNoRuleCitesACheckThatDoesNotProveIt|TestTheDoctrineHoldsItsOwnForm|TestDoctrineHoldsNoRetiredClaim|TestRootDocumentsNameExistingCommands)$'",
           "files": [
-            "internal/finding",
-            "internal/landing"
+            "skill.md"
           ]
         }
       ]
@@ -574,68 +573,6 @@
             "colab"
           ],
           "rationale": "Nothing in cmd/loop or internal/landing ends work by a clock, as skill.md asks, so a hung test, card call or ComfyUI request waits until a person sees it. The next campaign runs on Colab unattended, spending compute units while it waits. The rule admits a limit a flag of the user's sets (internal/clioptions/limit.go, listed in no_clock_test.go's limitSetters): the driver takes one per step, lane and phase, none by default, colab/bootstrap.sh and the notebook set it, and an ended attempt is recorded as an external refusal with its stage (landing-records/every-refusal). Needed before the Colab campaign starts."
-        }
-      ]
-    },
-    {
-      "id": "doctrine-on-checks",
-      "title": "A rule the code holds is written once, on its check, said by its check when it refuses, and skill.md holds what no check holds",
-      "steps": [
-        {
-          "id": "rule-on-check",
-          "title": "Each rule line skill.md cites a check for is the first doc-comment line of its first check",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryRuleLivesOnItsCheck$'",
-          "files": [
-            "cmd",
-            "internal",
-            "skill.md"
-          ],
-          "rationale": "227 of skill.md's 252 rule lines cite a check, and 24 judgement lines cite none. skill-source-form (asked 2026-11-15) found 45 first checks with no doc comment and the rest stating what their test holds rather than the rule that cites it, so the rule's words must move onto the check before skill.md can be read from the checks. This step is the same under either option of doctrine-slim and of skill-source-form."
-        },
-        {
-          "id": "refusal-says-rule",
-          "title": "A check that fails prints its rule from its doc comment and the edit that clears it",
-          "verify": "go test ./internal/landing ./internal/testevidence -count=1 -run '^TestARefusedCheckSaysItsRule$'",
-          "files": [
-            "internal/landing",
-            "internal/testevidence"
-          ],
-          "rationale": "skill.md already says a rules refusal names the edit that clears it, as a command where one does. The lead's review calls internal/repoanalysis tribal knowledge: well enforced, but learned by tripping over each rule rather than from one place. When every refusal prints the rule it holds and its fix, and the preflight (fast-feedback) runs those checks in seconds, a session learns a rule at the moment it breaks it, and no longer needs every rule read before its work begins.",
-          "depends_on": [
-            "doctrine-on-checks/rule-on-check"
-          ]
-        },
-        {
-          "id": "skill-holds-judgement",
-          "title": "skill.md holds the intent, the terms, the working loop's commands, the sources of truth and the judgement lines, and go run ./cmd/validate -rules prints every rule from its check",
-          "verify": "go test ./internal/repoanalysis ./cmd/validate ./cmd/loop -count=1 -run '^(TestTheDoctrineHoldsOnlyWhatNoCheckHolds|TestRulesPrintsEveryRuleFromItsCheck|TestTheSessionPromptReadsTheShortDoctrine)$'",
-          "files": [
-            "skill.md",
-            "internal/repoanalysis",
-            "internal/landing",
-            "internal/finding",
-            "internal/plan",
-            "cmd/validate",
-            "cmd/loop",
-            "cmd/loophook"
-          ],
-          "rationale": "skill.md is 50,658 bytes, about 12,000 tokens that every session reads at its start (cmd/loop/session_prompt.go, cmd/loophook/doctrine.go) before any work, though the gate refuses a broken rule whether or not it was read. With the rules on their checks skill.md is about a tenth of that, and the full list stays one command away. Its readers (internal/landing/citations.go, internal/repoanalysis/citations.go, style.go and memory_pointer.go, internal/finding/document.go, internal/plan/plan.go, cmd/loop/init_config.go) read the rules from the checks. Written for doctrine-slim's first option, which is skill-source-form's second.",
-          "depends_on": [
-            "doctrine-on-checks/rule-on-check",
-            "doctrine-on-checks/refusal-says-rule"
-          ]
-        },
-        {
-          "id": "no-system-in-doctrine",
-          "title": "No doctrine line names an operating system, and a measured cost of one system stands in the comment of the code it tunes",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^(TestTheDoctrineNamesNoOperatingSystem|TestTuningValuesNameTheirCost)$'",
-          "files": [
-            "skill.md",
-            "internal/cuda/executor",
-            "internal/modeldevice",
-            "internal/repoanalysis"
-          ],
-          "rationale": "Two Speed work lines give Windows' cost of clearing new device memory as their reason (about 100 ms at 2.8 GB, and about 220 ms added to a first token). Those are measurements of one system, which skill.md's tuning-value rule puts in the comment of the code whose value they set. The rules keep what to do (round a buffer up before it grows; lend memory between two uses rather than free and allocate it) and the numbers move to the arena and release code, named as measured on Windows until a Linux measurement stands beside them."
         }
       ]
     },

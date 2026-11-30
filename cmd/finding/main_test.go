@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,6 +13,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 func TestRecordFindingRequiresVerifierAndUsesTypedStore(t *testing.T) {
@@ -48,5 +52,39 @@ func TestRecordFindingRequiresVerifierAndUsesTypedStore(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("typed finding not stored")
+	}
+}
+
+func TestLeftOutCleanCheckFailsWhenDirtyAndPassesWhenClean(t *testing.T) {
+	repo := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	runGit("init", "-q")
+	testutil.WriteTextFile(t, repo, "tracked.go", "package p\n")
+	runGit("add", "tracked.go")
+	runGit("commit", "-q", "-m", "init")
+	t.Chdir(repo)
+
+	if err := runArgs([]string{"-clean", "tracked.go"}, &bytes.Buffer{}); err != nil {
+		t.Fatalf("clean tracked file failed -clean: %v", err)
+	}
+	testutil.WriteTextFile(t, repo, "tracked.go", "package p\n// dirty\n")
+	if err := runArgs([]string{"-clean", "tracked.go"}, &bytes.Buffer{}); err == nil {
+		t.Fatal("dirty tracked file passed -clean; want failure while dirty")
+	}
+	testutil.WriteTextFile(t, repo, "untracked.go", "package p\n")
+	if err := runArgs([]string{"-clean", "untracked.go"}, &bytes.Buffer{}); err == nil {
+		t.Fatal("untracked file passed -clean; want failure while dirty")
+	}
+	testcheck.NoError(t, os.Remove(filepath.Join(repo, "untracked.go")))
+	if err := runArgs([]string{"-clean", "untracked.go"}, &bytes.Buffer{}); err != nil {
+		t.Fatalf("removed untracked file failed -clean: %v", err)
 	}
 }

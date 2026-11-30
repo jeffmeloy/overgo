@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 // Package devicemath holds GPU (CUDA, cgo-free) counterparts to internal/hostmath
 // -- the device backward operators the training loop composes. Each is gated
 // against the host by a finite-difference grad-check, matching adaptive_new's

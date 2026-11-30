@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 package cublas
 
 import (
@@ -61,11 +59,7 @@ type Binding struct {
 }
 
 func cublasNames() ([]string, []string) {
-	if runtime.GOOS == "windows" {
-		return []string{"cublas64_12.dll"}, []string{"cublasLt64_12.dll"}
-	}
-	return []string{"libcublas.so.13", "libcublas.so.12", "libcublas.so"},
-		[]string{"libcublasLt.so.13", "libcublasLt.so.12", "libcublasLt.so"}
+	return dynlib.CuBLASNames()
 }
 
 func Open() (*Library, error) {
@@ -107,34 +101,7 @@ func LoadAny(names []string, bindings []Binding) (*dynlib.Library, error) {
 
 // LibrarySearchDirs returns platform search directories for CUDA toolkit shared libraries.
 func LibrarySearchDirs() []string {
-	var dirs []string
-	add := func(d string) {
-		if d != "" {
-			dirs = append(dirs, d)
-		}
-	}
-	if runtime.GOOS == "windows" {
-		if cudaPath := envsetting.Result("CUDA_PATH"); cudaPath != "" {
-			add(filepath.Join(cudaPath, "bin"))
-		}
-		return dirs
-	}
-	for _, base := range []string{envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME")} {
-		if base != "" {
-			add(filepath.Join(base, "lib64"))
-			add(filepath.Join(base, "lib"))
-		}
-	}
-	for _, standard := range []string{
-		"/opt/cuda/lib64",
-		"/usr/local/cuda/lib64",
-		"/usr/lib/x86_64-linux-gnu",
-		"/usr/lib64",
-		"/usr/lib",
-	} {
-		add(standard)
-	}
-	return dirs
+	return dynlib.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME"))
 }
 
 // Load loads a CUDA toolkit shared library from the search path or

@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
+	"overgo/internal/artifact"
 	"overgo/internal/processcontrol"
 )
 
@@ -21,10 +21,7 @@ func executableStep(ctx context.Context, root, buildDir string, step []string) (
 	if !found || strings.ContainsRune(program, ' ') {
 		return step, nil
 	}
-	binary := filepath.Join(buildDir, filepath.Base(program))
-	if runtime.GOOS == "windows" {
-		binary += ".exe"
-	}
+	binary := filepath.Join(buildDir, artifact.ExecutableName(filepath.Base(program)))
 	var stdout, stderr bytes.Buffer
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path: "go", Args: []string{"build", "-o", binary, program}, Dir: root, Env: os.Environ(),

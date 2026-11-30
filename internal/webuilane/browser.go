@@ -20,7 +20,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,11 +73,9 @@ func FindBrowser(explicit string) (string, error) {
 			return path, nil
 		}
 	}
-	if runtime.GOOS == "windows" {
-		for _, candidate := range windowsBrowserCandidates() {
-			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-				return candidate, nil
-			}
+	for _, candidate := range windowsBrowserCandidates() {
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return candidate, nil
 		}
 	}
 	return "", errors.New("webui lane: Chrome, Chromium, or Edge is required")

@@ -7,19 +7,6 @@
       "title": "Code that differs by operating system stands in a few named homes, and a device test or device path asks for the card and not the system",
       "steps": [
         {
-          "id": "device-code",
-          "title": "Production code outside the homes asks the driver or a declared capability, never runtime.GOOS or a system build tag",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestProductionAsksTheDeviceNotTheSystem$'",
-          "files": [
-            "cmd",
-            "internal"
-          ],
-          "rationale": "Outside the homes, runtime.GOOS branches stand in cmd/build-kernels, cmd/device-lane/admission.go, cmd/loop/land.go, cmd/loop/lanes_on_close.go, cmd/server/main.go, cmd/swap/main.go, cmd/validate/census.go, internal/clioptions/command.go, internal/cuda/cublas, internal/cuda/cudnn, internal/cuda/driver, internal/inferencesurface/identity.go, internal/landing/scorecard.go, internal/media/clip_runtimes.go, internal/quietmachine/quietmachine.go and internal/webuilane/browser.go, and about 100 production files are tagged windows or windows || linux while calling no system API. A branch that asks whether a card is there asks the driver; a library's file name belongs to internal/cuda/dynlib; an executable's name (.exe) to one function of a home; the recorded environment (internal/runrecord, OS and Arch) stays a fact a record holds, not a branch.",
-          "depends_on": [
-            "os-homes/device-tests"
-          ]
-        },
-        {
           "id": "homes-held",
           "title": "An operating-system build tag, filename suffix or runtime.GOOS stands only in the named homes",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOperatingSystemCodeLivesInItsHomes$'",

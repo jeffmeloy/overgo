@@ -3,15 +3,14 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 
+	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 )
 
@@ -140,10 +139,7 @@ func buildSM80(nvcc, compiler string) error {
 		return err
 	}
 
-	ptxas := filepath.Join(filepath.Dir(nvcc), "ptxas")
-	if runtime.GOOS == "windows" {
-		ptxas += ".exe"
-	}
+	ptxas := filepath.Join(filepath.Dir(nvcc), artifact.ExecutableName("ptxas"))
 	for _, item := range kernels {
 		outPath := filepath.Join(outDir, filepath.Base(item.output))
 		args := item.flagsForArch("compute_80")
@@ -185,34 +181,32 @@ func buildSM80(nvcc, compiler string) error {
 }
 
 func toolchain() (nvcc, compiler string, err error) {
-	if runtime.GOOS != "windows" {
-		var candidates []string
-		for _, env := range []string{"CUDA_PATH", "CUDA_HOME"} {
-			if root := strings.TrimSpace(os.Getenv(env)); root != "" {
-				candidates = append(candidates, filepath.Join(root, "bin", "nvcc"))
-			}
+	nvccName := artifact.ExecutableName("nvcc")
+	var candidates []string
+	for _, env := range []string{"CUDA_PATH", "CUDA_HOME"} {
+		if root := strings.TrimSpace(os.Getenv(env)); root != "" {
+			candidates = append(candidates, filepath.Join(root, "bin", nvccName))
 		}
-		candidates = append(candidates, "/opt/cuda/bin/nvcc", "/usr/local/cuda/bin/nvcc")
-		if found, lookErr := exec.LookPath("nvcc"); lookErr == nil {
-			candidates = append(candidates, found)
-		}
-		for _, candidate := range candidates {
-			if _, statErr := os.Stat(candidate); statErr == nil {
-				nvcc = candidate
-				break
-			}
-		}
-		if nvcc == "" {
-			return "", "", fmt.Errorf("nvcc not found (set CUDA_PATH or install CUDA toolkit)")
-		}
-		compiler = strings.TrimSpace(os.Getenv("CXX"))
-		return nvcc, compiler, nil
 	}
-	cudaRoot := strings.TrimSpace(os.Getenv("CUDA_PATH"))
-	cudaRoot = cmp.Or(cudaRoot, `C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9`)
-	nvcc = filepath.Join(cudaRoot, "bin", "nvcc.exe")
-	if _, statErr := os.Stat(nvcc); statErr != nil {
-		return "", "", fmt.Errorf("nvcc not found at %s (set CUDA_PATH)", nvcc)
+	candidates = append(candidates,
+		filepath.Join("/opt/cuda/bin", nvccName),
+		filepath.Join("/usr/local/cuda/bin", nvccName),
+		filepath.Join(`C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9`, "bin", nvccName),
+	)
+	if found, lookErr := exec.LookPath(nvccName); lookErr == nil {
+		candidates = append(candidates, found)
+	}
+	for _, candidate := range candidates {
+		if _, statErr := os.Stat(candidate); statErr == nil {
+			nvcc = candidate
+			break
+		}
+	}
+	if nvcc == "" {
+		return "", "", fmt.Errorf("nvcc not found (set CUDA_PATH or install CUDA toolkit)")
+	}
+	if cxx := strings.TrimSpace(os.Getenv("CXX")); cxx != "" {
+		return nvcc, cxx, nil
 	}
 	for _, candidate := range []string{
 		`C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Tools\MSVC`,
@@ -226,7 +220,12 @@ func toolchain() (nvcc, compiler string, err error) {
 			return nvcc, candidate, nil
 		}
 	}
-	return "", "", fmt.Errorf("no CUDA-compatible MSVC x64 compiler found")
+	for _, hostCompiler := range []string{"g++", "c++", "clang++"} {
+		if _, lookErr := exec.LookPath(hostCompiler); lookErr == nil {
+			return nvcc, "", nil
+		}
+	}
+	return "", "", fmt.Errorf("no CUDA-compatible host C++ compiler found")
 }
 
 // normalizePTX rewrites a generated PTX file with Unix line ends, which the pins hash whatever nvcc wrote.

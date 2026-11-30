@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 package driver
 
 import (
@@ -158,16 +156,7 @@ type Library struct {
 }
 
 func driverLibraryCandidates() []string {
-	if runtime.GOOS == "windows" {
-		return []string{libraryName}
-	}
-	return []string{
-		"libcuda.so.1",
-		"libcuda.so",
-		"/usr/lib/libcuda.so.1",
-		"/usr/lib/x86_64-linux-gnu/libcuda.so.1",
-		"/usr/lib64/libcuda.so.1",
-	}
+	return dynlib.DriverCandidates()
 }
 
 // Open: loads the CUDA driver library (nvcuda.dll on Windows, libcuda.so.1 on Linux) and resolves required entry points

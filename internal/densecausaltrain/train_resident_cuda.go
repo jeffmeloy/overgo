@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 // Package densecausaltrain trains a dense-causal model resident on the
 // device. It holds the device path densecausal's host trainer does not need,
 // so the serving packages that link densecausal never reach devicemath; only

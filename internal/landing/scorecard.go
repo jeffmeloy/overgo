@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
+	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/gitauthority"
 	"overgo/internal/processcontrol"
@@ -71,10 +71,7 @@ func (l *landing) scorecard(ctx context.Context) error {
 		return err
 	}
 	defer os.RemoveAll(directory)
-	binary := filepath.Join(directory, "benchmark")
-	if runtime.GOOS == "windows" {
-		binary += ".exe"
-	}
+	binary := filepath.Join(directory, artifact.ExecutableName("benchmark"))
 	if _, err := l.runIn(ctx, l.stageRoot(), nil, "go", "build", "-o", binary, "./cmd/benchmark"); err != nil {
 		l.details["scorecard"] = "failed: the benchmark does not build"
 		return nil

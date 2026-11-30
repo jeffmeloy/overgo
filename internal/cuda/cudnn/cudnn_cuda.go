@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 package cudnn
 
 import (
@@ -22,15 +20,19 @@ import (
 // libraries beside overgo's data (dataroot Roots.Libraries). A machine that
 // holds it in none of these returns ErrAbsent with each place's failure.
 func load(bindings []cublas.Binding) (*dynlib.Library, error) {
-	if runtime.GOOS != "windows" {
-		linuxNames := []string{"libcudnn.so.9", "libcudnn.so"}
-		if dll, err := cublas.LoadAny(linuxNames, bindings); err == nil {
+	names := dynlib.CuDNNNames()
+	parts := dynlib.CuDNNParts()
+	if len(names) == 0 {
+		return nil, ErrAbsent
+	}
+	if len(parts) == 0 {
+		if dll, err := cublas.LoadAny(names, bindings); err == nil {
 			return dll, nil
 		}
 		failed := ErrAbsent
 		if roots, err := dataroot.ResolveCurrent(); err == nil {
 			libDir := roots.Libraries()
-			for _, name := range linuxNames {
+			for _, name := range names {
 				if dll, loadErr := cublas.Load(filepath.Join(libDir, name), bindings); loadErr == nil {
 					return dll, nil
 				} else {
@@ -40,17 +42,17 @@ func load(bindings []cublas.Binding) (*dynlib.Library, error) {
 		}
 		return nil, failed
 	}
-	if searched, err := dynlib.Open(Files[0]); err == nil {
-		dll, err := cublas.Load(Files[0], bindings)
+	if searched, err := dynlib.Open(names[0]); err == nil {
+		dll, err := cublas.Load(names[0], bindings)
 		return dll, errors.Join(err, searched.Close())
 	}
-	directories := []string{filepath.Join(envsetting.Result("CUDA_PATH"), "bin")}
+	directories := dynlib.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME"))
 	if roots, err := dataroot.ResolveCurrent(); err == nil {
 		directories = append(directories, roots.Libraries())
 	}
 	failed := ErrAbsent
 	for _, directory := range directories {
-		dll, err := loadWhole(directory, bindings)
+		dll, err := loadWhole(directory, names[0], parts, bindings)
 		if err == nil {
 			return dll, nil
 		}
@@ -66,18 +68,18 @@ func load(bindings []cublas.Binding) (*dynlib.Library, error) {
 // the one it is given. So a directory with a file missing is refused before
 // anything is loaded from it. The parts stay loaded for the life of the
 // process, as the library keeps them.
-func loadWhole(directory string, bindings []cublas.Binding) (*dynlib.Library, error) {
-	for _, file := range Files {
+func loadWhole(directory, primary string, parts []string, bindings []cublas.Binding) (*dynlib.Library, error) {
+	for _, file := range append([]string{primary}, parts...) {
 		if _, err := os.Stat(filepath.Join(directory, file)); err != nil {
 			return nil, err
 		}
 	}
-	for _, part := range Files[1:] {
+	for _, part := range parts {
 		if _, err := dynlib.OpenGlobal(filepath.Join(directory, part)); err != nil {
 			return nil, err
 		}
 	}
-	return cublas.Load(filepath.Join(directory, Files[0]), bindings)
+	return cublas.Load(filepath.Join(directory, primary), bindings)
 }
 
 // Library is the dynamically loaded cuDNN library and one context of it.

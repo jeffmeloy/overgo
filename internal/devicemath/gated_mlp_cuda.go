@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 package devicemath
 
 // GatedMLPGrads holds the gradients of a SwiGLU/gated-MLP block.

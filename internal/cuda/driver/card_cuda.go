@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 package driver
 
 import (
@@ -44,12 +42,8 @@ var cardQueries = []cardQuery{
 // nvcuda.dll, started once for the process's life; nil when it is absent or
 // does not start.
 var nvml = sync.OnceValue(func() *dynlib.Library {
-	candidates := []string{"libnvidia-ml.so.1", "libnvidia-ml.so"}
-	if runtime.GOOS == "windows" {
-		candidates = []string{"nvml.dll"}
-	}
 	var dll *dynlib.Library
-	for _, candidate := range candidates {
+	for _, candidate := range dynlib.NVMLCandidates() {
 		if loaded, err := dynlib.Open(candidate); err == nil {
 			dll = loaded
 			break

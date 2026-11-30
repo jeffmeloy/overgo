@@ -5,6 +5,7 @@
 package dynlib
 
 import (
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"unsafe"
@@ -96,4 +97,39 @@ func ReadCString(pointer uintptr, limit int) string {
 	)
 	runtime.KeepAlive(data)
 	return string(data)
+}
+
+// DriverCandidates returns the candidate shared library names for the CUDA driver.
+func DriverCandidates() []string { return []string{"nvcuda.dll"} }
+
+// NVMLCandidates returns the candidate shared library names for NVML.
+func NVMLCandidates() []string { return []string{"nvml.dll"} }
+
+// CuBLASNames returns the candidate shared library names for cuBLAS and cuBLASLt.
+func CuBLASNames() (blas, blasLt []string) {
+	return []string{"cublas64_12.dll"}, []string{"cublasLt64_12.dll"}
+}
+
+// CuDNNNames returns the candidate primary shared library names for cuDNN.
+func CuDNNNames() []string { return []string{"cudnn64_9.dll"} }
+
+// CuDNNParts returns the sidecar cuDNN library files that must be preloaded on this host.
+func CuDNNParts() []string {
+	return []string{
+		"cudnn_graph64_9.dll", "cudnn_ops64_9.dll", "cudnn_cnn64_9.dll",
+		"cudnn_engines_precompiled64_9.dll", "cudnn_heuristic64_9.dll", "cudnn_engines_runtime_compiled64_9.dll",
+	}
+}
+
+// ToolkitSearchDirs returns platform search directories for CUDA toolkit shared libraries.
+func ToolkitSearchDirs(cudaPath, _ string) []string {
+	if cudaPath == "" {
+		return nil
+	}
+	return []string{filepath.Join(cudaPath, "bin")}
+}
+
+// IdentityLibraries returns the external device shared library names counted in execution identity.
+func IdentityLibraries() []string {
+	return append([]string{"nvcuda.dll", "cublas64_12.dll", "cublasLt64_12.dll"}, append(CuDNNNames(), CuDNNParts()...)...)
 }

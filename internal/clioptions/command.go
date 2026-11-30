@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -256,14 +255,12 @@ func POSIXShell() (string, error) {
 	if shell, err := exec.LookPath("sh"); err == nil {
 		return shell, nil
 	}
-	if runtime.GOOS == "windows" {
-		for _, path := range []string{
-			`C:\Program Files\Git\bin\bash.exe`,
-			`C:\Program Files\Git\usr\bin\bash.exe`,
-		} {
-			if info, err := os.Stat(filepath.Clean(path)); err == nil && !info.IsDir() {
-				return path, nil
-			}
+	for _, path := range []string{
+		`C:\Program Files\Git\bin\bash.exe`,
+		`C:\Program Files\Git\usr\bin\bash.exe`,
+	} {
+		if info, err := os.Stat(filepath.Clean(path)); err == nil && !info.IsDir() {
+			return path, nil
 		}
 	}
 	return "", errors.New("POSIX shell unavailable")

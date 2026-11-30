@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 package e4btrain
 
 import (

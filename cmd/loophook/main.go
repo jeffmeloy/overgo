@@ -32,13 +32,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"overgo/internal/artifact"
 	"overgo/internal/gitauthority"
 	"overgo/internal/guard"
 	"overgo/internal/landing"
@@ -786,17 +786,9 @@ func buildRevision() (string, bool) {
 	return "", false
 }
 
-// hookBinaryName returns the platform executable name for a hook binary under bin/.
-func hookBinaryName(name string) string {
-	if runtime.GOOS == "windows" {
-		return name + ".exe"
-	}
-	return name
-}
-
 // hookBinaryPath returns the relative path to a hook binary under bin/.
 func hookBinaryPath(name string) string {
-	return "bin/" + hookBinaryName(name)
+	return "bin/" + artifact.ExecutableName(name)
 }
 
 // staleBuildNotice names the rebuild when the plan could not be read by a

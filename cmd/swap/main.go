@@ -16,9 +16,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"time"
 
+	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/libraryintake"
@@ -38,11 +38,7 @@ func main() {
 func run() (err error) {
 	listen := flag.String("listen", "127.0.0.1:8080", "proxy listen address")
 	store := flag.String("repo", "", "OvergoDB root the children serve over; empty resolves through the data root")
-	defaultServerBinary := "bin/overgo-server"
-	if runtime.GOOS == "windows" {
-		defaultServerBinary += ".exe"
-	}
-	binary := flag.String("server", defaultServerBinary, "built overgo server binary the supervisor launches")
+	binary := flag.String("server", artifact.ExecutableName("bin/overgo-server"), "built overgo server binary the supervisor launches")
 	idle := flag.Duration("idle", 0, "stop an unreferenced child after this idle time; 0 keeps it resident")
 	catalogLimit := flag.Int("catalog-limit", 256, "servable catalog listing bound")
 	defaultModel := flag.String("default", "", "model served for model-less requests before any child runs")

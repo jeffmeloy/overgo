@@ -1,47 +1,71 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "An aborted landing's new restore can overwrite edits the lead makes while a landing waits on its lanes, which the checkout-free workflow invites; that matters most. The new left-out finding records point their check the wrong way and repeat on every landing, so the finding store's left-out entries cannot be trusted as written."
+    "The three earlier findings are fixed. What matters most now: the new device-test ban already admits any test that imports internal/artifact, and the os-homes item is on course for three overlapping OS bans where one home list would do. The Python check is the same kind of case, a syntax guess that one launch API would replace, and every skill.md or README.md landing also pays 3 to 6 minutes of browser and CUDA lanes because of a fixture's bare README.md."
   ],
   "branch": "linux-colab",
   "findings": [
     {
-      "id": "SQA-532",
-      "severity": "P1",
-      "files": [
-        "internal/landing/snapshot.go",
-        "internal/landing/landing.go",
-        "internal/landing/checkout_free_test.go",
-        "internal/landing/candidate.go",
-        "internal/landing/citations.go"
-      ],
-      "input": "internal/landing/landing.go:242-247 calls restoreWrites whenever err != nil && landed == \"\"; internal/landing/snapshot.go:68-87 writes each backup's pre-landing bytes (os.WriteFile at :83) or removes the file (:74) without checking that the file still holds the bytes the gate wrote. Backups cover Go files the fix/rewrite stages changed (snapshot.go:115-131 via landing.go:871, :895, :903), derived outputs (candidate.go:146) and skill.md/README.md citation rewrites (citations.go:62). internal/landing/checkout_free_test.go:31-36 documents that the checkout is let go once host stages pass and the lead then edits the file the landing ships, while the lane waits on the turn for hours; that test covers only the landed outcome.",
-      "expected": "An aborted, refused or interrupted landing restores a file only while it still holds the bytes the gate wrote; a file edited after the gate's write is left as edited and named in the log.",
-      "actual": "A landing refused in its lanes after the checkout was freed overwrites, with the pre-landing bytes, any gate-written file the lead edited during the wait, so those edits are lost without notice."
-    },
-    {
-      "id": "SQA-533",
+      "id": "SQA-535",
       "severity": "P2",
       "files": [
-        "internal/finding/document.go",
-        "internal/landing/scope.go",
-        "internal/landing/landing.go",
-        "cmd/finding/main.go"
+        "internal/repoanalysis/device_tests_test.go",
+        "internal/repoanalysis/device_code_test.go",
+        "docs/plan.json"
       ],
-      "input": "internal/finding/document.go:156 sets the left-out finding's failable check to `git status --porcelain -- <paths> | grep -q .`; cmd/finding/main.go:32 defines -check as a command that fails while the finding remains true. document.go:153 puts the landed commit in the evidence, and the finding id is content-addressed (codec Encode/Identity, document.go:49-59), so internal/landing/landing.go:426 files a new finding on every landing that leaves the same dirty path out. l.left (scope.go:66-102) is every changed path outside the step's scope, including other sessions' and pre-existing edits. scope.go:159-161 returns with no log line when findingStoreRoot finds no store.",
-      "expected": "A left-out path is filed once per path while it stays out, under a check that fails while the path is still left out and runs on Windows and Linux without a shell pipe or grep, and a landing that cannot file it says so.",
-      "actual": "The filed check succeeds while the paths are still dirty and fails once they are clean, the opposite of its contract, and needs a POSIX shell with grep. Each later landing files another finding for the same paths, and with no store found nothing is filed and nothing is logged."
+      "input": "internal/repoanalysis/device_tests_test.go:137 admits an OS-tagged or OS-suffixed test file outside the homes when it imports any package in osHomeImportPaths (:44-55), which includes overgo/internal/artifact, the artifact package that 1,006 of the 3,125 test files under cmd/ and internal/ import directly (grep -rlE '\"overgo/internal/artifact\"' --include=*_test.go cmd internal | wc -l). The same file keeps a second copy of the home list as path prefixes (osTestHomePrefixes, :27-40). The two open os-homes steps in docs/plan.json each add another ban on an OS tag or runtime.GOOS outside the homes (the first is in the working tree as internal/repoanalysis/device_code_test.go and reuses osTestHomePrefixes; the second's rationale has its own test hold the home list), and neither retires this one.",
+      "expected": "One check over every Go file, test or production, holds operating-system code to one list of homes, and no file outside a home is admitted because of what it imports. The separate device-test ban and its second home list are gone.",
+      "actual": "A test file outside every home can carry //go:build windows and pass just by importing internal/artifact for an ID, and the os-homes item is on course to end with three overlapping OS bans."
     },
     {
-      "id": "SQA-534",
+      "id": "SQA-536",
+      "severity": "P2",
+      "files": [
+        "internal/repoanalysis/entry_authority_rules_test.go",
+        "internal/processcontrol/supervisor.go",
+        "cmd/comfy-reference/install.go"
+      ],
+      "input": "Commit 4d8dd0227 records that the Python check refused cmd/comfy-reference/install.go's main.py probe, that the probe had been rewritten to a weaker custom_nodes test to get past it, and that narrowing the check was then put to the owner as a decision. The narrowed check (internal/repoanalysis/entry_authority_rules_test.go:249-335) reads string literals, concatenations and same-file identifier bindings at os/exec and processcontrol.Command call sites; exprNamesScriptOrPython (:350-370) sees only literals and those bindings, never a function result, a struct field or a value from another file, and :249 keeps an exception map for the offline CTC generator. 17 production files import os/exec, 11 of them outside internal/processcontrol and internal/testprocess (grep -rln '\"os/exec\"' --include=*.go cmd internal | grep -v _test.go), for example cmd/train/main.go, internal/media/clip_runtimes.go and internal/webuilane/browser.go.",
+      "expected": "Processes start through one launch API that refuses a Python interpreter or a .py entry when it runs, the offline reference generator's run being an explicit named call. os/exec stands only in the process homes, and the source scan for Python names and its exception map are removed.",
+      "actual": "Whether Go runs Python is judged by a syntax scan that guesses from literals and local bindings. It refused working code once and still misses a path that arrives through a call or a field."
+    },
+    {
+      "id": "SQA-537",
       "severity": "P2",
       "files": [
         "skill.md",
-        "docs/plan.json"
+        "internal/repoanalysis/skill_lines_test.go",
+        "internal/repoanalysis/shape_added_lines_test.go"
       ],
-      "input": "skill.md is 50,648 bytes and 340 lines; 227 rule lines cite checks, and 111 of them share their first-cited test with another rule line (one test is cited by 9 lines); the 458 citations name only 289 distinct tests. The plan's doctrine-on-checks row shrinks it in four steps that add five new tests, a generated skill.md, a new cmd/validate -rules command, and a doc-comment rule line on about 200 existing tests.",
-      "expected": "skill.md shrinks by one consolidation rewrite: rule lines that cite the same check become one line, lines a design now holds are removed, operating-system-specific reasoning goes, the wording is plain, and every remaining line still cites its check under the existing citation test. No test, generator or command is added to do it, and the row that would add them is retired.",
-      "actual": "The planned route adds checks, a generator and a command to shrink one document, the kind of rule and machinery the owner wants removed, while skill.md stays unchanged and every session still reads all of it."
+      "input": "TestEverySkillLineOutsideJudgementCitesItsCheck (internal/repoanalysis/skill_lines_test.go) exempts only the Judgement section, so every definition in skill.md's Terms section (skill.md:23-30) has to cite a test. skill.md:29 defines a home and cites internal/repoanalysis TestShapeChecksJudgeTheLinesAChangeAdds, which (shape_added_lines_test.go:15-19) checks that the code-shape checks keep no stored ceilings and refuse new instances in a diff. Commit 435e0bd83 moved that citation there by hand from another shape-count test only so the line would still cite something. skill.md:28 defines gate, landing, lane, cycle and cell by citing a gate fixture test and a lane-turn test.",
+      "expected": "A definition in skill.md either cites no check or cites one that holds what it defines. The citation rule covers rule lines only, and skill.md:29 no longer names a shape-count test.",
+      "actual": "The citation rule forces definitions to cite tests, so skill.md:29 tells every session that a shape-count test holds what a home is, and a landing that removes a test has to point a definition at some other test."
+    },
+    {
+      "id": "SQA-538",
+      "severity": "P2",
+      "files": [
+        "internal/repoanalysis/tracked_documents.go",
+        "internal/landing/lanes.go",
+        "fixtures/moss/checkpoint.json",
+        "fixtures/wan/g0_config.json"
+      ],
+      "input": "DocumentReferences (internal/repoanalysis/tracked_documents.go:345-369) counts any text that carries the bare string README.md as naming the repository's README.md, and documentReaders (internal/landing/lanes.go:1092-1122) gives a changed document the readers of every document that names it, transitively. fixtures/moss/checkpoint.json:17 lists the MOSS checkpoint's own README.md (8,703 bytes; the repository's is 29,664) and fixtures/wan/g0_config.json:47 lists Wan's, so skill.md reaches internal/server, cmd/train and internal/densecausal through README.md. In a census run on a HEAD export, skill.md's direct readers are only cmd/loophook, internal/commanddoc, internal/landing, internal/loop and internal/repoanalysis. Lane lines show the cost: ba25c530a (skill.md, plan and register only) ran webui for 3m27s 'for skill.md read by internal/server' and cuda for 23s 'for skill.md read by cmd/train', and 11 README.md landings since 2026-11-24 (bafb54af7, ab55e884d, 968410664, 1e2648a4c, c34da2721, 21fbd5e1e, 7e417691c, 5f5d4db92, 98e69a4ac, 93180ff80, 01f1fbe63) each ran webui for about 3 minutes and, where the card allowed, cuda for 2 to 6 minutes, by the same reach.",
+      "expected": "A change to skill.md or README.md reaches only the packages that read the repository's own file, or a document that names it by its repository path. A model file listed by name inside a fixture reaches nothing, and a doctrine-only landing runs no browser or CUDA lane.",
+      "actual": "Every landing that edits skill.md or README.md waits about 3 to 6 minutes for the browser and CUDA lanes, because two model fixtures list a model's README.md."
+    },
+    {
+      "id": "SQA-539",
+      "severity": "P2",
+      "files": [
+        "docs/plan.json",
+        "cmd/loophook/deadrefs.go",
+        "cmd/loophook/main.go",
+        "skill.md"
+      ],
+      "input": "go run ./cmd/plan -decisions shows memory-refuses (asked 2026-11-28, marked doctrine), which asks whether a commit is refused while the checkout's session memory holds more than the pointer and recommends yes. Doctrine is none of the owner's items (scope and goal, budgets and stops, pushes, downloads, deleting models or data, store migrations, activating or publishing a model). The memory it would judge lies outside the tree, under ~/.claude/projects/<checkout path>/memory (cmd/loophook/deadrefs.go:23-36), which only a Claude Code session writes, and this machine holds no such folder for /home/ai/Projects/overgo (ls ~/.claude/projects | grep -i overgo prints nothing). skill.md:58 has the gate judge the tree alone. No row in docs/plan.json waits on the decision.",
+      "expected": "The lead answers memory-refuses itself with an answer that keeps the gate a judgement of the tree, removes the decision, and says in the commit what was decided.",
+      "actual": "The decision has waited two days on the owner although it lies inside the lead's authority. Its recommended answer would make a commit depend on one tool's files in the home directory, which a lead working in another tool never writes."
     }
   ],
   "master_lead_triage": {
@@ -65,7 +89,7 @@
       }
     }
   },
-  "next_finding_number": 535,
+  "next_finding_number": 540,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

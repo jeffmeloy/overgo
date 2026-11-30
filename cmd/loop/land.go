@@ -11,10 +11,10 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
+	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
@@ -208,11 +208,7 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(directory)
-	gateName := "gate"
-	if runtime.GOOS == "windows" {
-		gateName += ".exe"
-	}
-	gate := filepath.Join(directory, gateName)
+	gate := filepath.Join(directory, artifact.ExecutableName("gate"))
 	refusal, err := buildChecker(loopWorktree, gate, "./cmd/gate", func(arguments ...string) (string, error) {
 		return w.tool(io.Discard, io.Discard, arguments...)
 	})

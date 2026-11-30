@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -99,11 +98,9 @@ func ffmpegCandidates(recorded ClipRuntimes, record string) ([]string, error) {
 	if path, err := exec.LookPath("ffmpeg"); err == nil {
 		found = append(found, path)
 	}
-	if runtime.GOOS == "windows" {
-		if programFiles := envsetting.Result("ProgramFiles"); programFiles != "" {
-			if helper := filepath.Join(programFiles, "DownloadHelper CoApp", "ffmpeg.exe"); fileExists(helper) {
-				found = append(found, helper)
-			}
+	if programFiles := envsetting.Result("ProgramFiles"); programFiles != "" {
+		if helper := filepath.Join(programFiles, "DownloadHelper CoApp", "ffmpeg.exe"); fileExists(helper) {
+			found = append(found, helper)
 		}
 	}
 	return found, nil

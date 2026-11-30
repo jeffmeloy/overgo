@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 // Package devicegrad holds the device kernels only trainers call, so an edit
 // here reaches only the lanes that build a trainer, never the serving lanes
 // devicemath reaches. It imports devicemath; devicemath never imports it.

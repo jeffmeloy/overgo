@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 // Package scratchtrain trains a scratch model resident on the device: the
 // compiled forward runs on the executor and the loss VJP and Muon step on
 // resident buffers. It holds the device path scratchmodel's host trainer

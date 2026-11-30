@@ -1,5 +1,3 @@
-//go:build windows || linux
-
 // Package mosstrain trains low-rank adapters of a MOSS-Image transformer on the
 // device. The base weights stay frozen and resident in F32; the factors of the
 // adapters are host masters in one optimizer pack, uploaded whole after each

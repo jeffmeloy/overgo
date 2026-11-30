@@ -66,7 +66,9 @@ func TestWebUIBrowserFrontSurfaces(t *testing.T) {
   document.querySelector('.send-button').click();
   return true;
 })()`)
-	settle(`[...document.querySelectorAll('.msg')].some(message => message.textContent.includes('Front answer'))`)
+	// Wait for the committed turn (inspect button renders once the stream closes and response ID is stored),
+	// not just the first streamed text delta, before querying /interactions.
+	settle(`[...document.querySelectorAll('.msg')].some(message => message.textContent.includes('Front answer')) && [...document.querySelectorAll('.msg button.link-button')].some(button => button.textContent === 'inspect')`)
 	var listed conversationListResponse
 	if err := json.Unmarshal(serveTestRequest(handler, http.MethodGet, "/interactions", "").Body.Bytes(), &listed); err != nil || len(listed.Conversations) != 1 {
 		t.Fatalf("conversations = %+v, %v", listed, err)

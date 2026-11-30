@@ -25,13 +25,17 @@ func TestWebUIBrowserAudioInput(t *testing.T) {
 			held := make(chan struct{})
 			var first atomic.Bool
 			release := sync.OnceFunc(func() { close(held) })
+			var manifestCount atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/workspace/manifest" && first.CompareAndSwap(false, true) {
-					close(initial)
-					select {
-					case <-held:
-					case <-r.Context().Done():
-						return
+				if r.URL.Path == "/workspace/manifest" {
+					manifestCount.Add(1)
+					if first.CompareAndSwap(false, true) {
+						close(initial)
+						select {
+						case <-held:
+						case <-r.Context().Done():
+							return
+						}
 					}
 				}
 				handler.ServeHTTP(w, r)
@@ -62,9 +66,9 @@ func TestWebUIBrowserAudioInput(t *testing.T) {
 				check(`!document.querySelector('#panels').textContent.includes('Start the server') && !document.querySelector('#panels').textContent.includes('no server at')`)
 				enterKey()
 			}
-			settle(`!!document.querySelector('.task-model-selector select') && !!document.querySelector('[aria-label="Transcription options"] input')`)
+			settle(`!!document.querySelector('.task-model-selector select') && !!document.querySelector('[aria-label="Transcription options"] input') && !!document.querySelector('.composer input[type=file][aria-label=attach]')`)
 			check(`!document.querySelector('.composer select[aria-label="mode"]') && overgo.capabilities().modes.filter(mode=>mode.enabled).every(mode=>mode.id==='transcription')`)
-			settle(`(()=>{const welcome=document.querySelector('.front-empty');const ask=[...welcome.querySelectorAll('button')].find(button=>button.textContent==='Ask a question');return welcome.querySelector('h3').textContent==='Transcribe audio' && ask.hidden && !laneShown(ask);})()`)
+			settle(`(()=>{const welcome=document.querySelector('.front-empty');const ask=[...welcome.querySelectorAll('button')].find(button=>button.textContent==='Ask a question');return welcome.querySelector('h3').textContent==='Transcribe audio' && ask.hidden && !laneShown(ask) && !!document.querySelector('.composer input[type=file][aria-label=attach]');})()`)
 			check(`(()=>{window.asrFetch=window.fetch;window.fetch=async function(url,options){if(String(url).includes('/artifacts/intake')&&!window.asrHeld){window.asrHeld=true;window.asrSignal=options.signal;const response=await window.asrFetch(url,options);window.asrOldID=(await response.clone().json()).id;return new Promise(resolve=>{window.releaseASR=()=>resolve(response);});}return window.asrFetch(url,options);};return true;})()`)
 			check(`(()=>{const bytes=Uint8Array.from(atob(` + strconv.Quote(base64.StdEncoding.EncodeToString(fixture.wave)) + `),c=>c.charCodeAt(0)),file=new File([bytes.map((value,index)=>index===bytes.length-1?value^1:value)],'older.wav',{type:'audio/wav'}),transfer=new DataTransfer();transfer.items.add(file);const picker=document.querySelector('.composer input[type=file][aria-label=attach]');picker.files=transfer.files;picker.dispatchEvent(new Event('change'));return true;})()`)
 			settle(`!!window.releaseASR`)
@@ -90,6 +94,9 @@ func TestWebUIBrowserAudioInput(t *testing.T) {
 				}
 			}
 			check(`asrSubmitted.task==='transcription' && asrSubmitted.input.audio===asrSelected && document.querySelector('.task-model-selector select').value===asrSubmitted.recipe`)
+			if got := manifestCount.Load(); got != 2 {
+				t.Fatalf("manifest fetches = %d, want 2 (initial pre-key + single post-key bootstrap without racing remount)", got)
+			}
 			webuilane.Leg(t, "audio input leg", "one declared ASR task, WAV attachment intake and native recipe execution produce fixture transcript x without chat model properties; fixture encoder only, not production ASR quality")
 		})
 	}

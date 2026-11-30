@@ -737,6 +737,7 @@
     tab.life = null;
     tab.mounted = false;
     tab.building = null;
+    tab.mountAttempt = {};
     if (life) life.release();
     tab.panel.replaceChildren();
     tab.panel.removeAttribute("aria-busy");
@@ -820,6 +821,7 @@
   window.overgo.capabilities = capabilities;
 
   let shellLoading = null;
+  let keyGeneration = 0;
   function initShell() {
     if (!shellLoading) shellLoading = initializeShell().finally(() => { shellLoading = null; });
     return shellLoading;
@@ -827,28 +829,39 @@
   async function initializeShell() {
     const sectionBar = document.getElementById("sections");
     const panels = document.getElementById("panels");
-    try {
-      workspaceManifest = await api.get("/workspace/manifest");
-      capabilityDocument = workspaceManifest.model || null;
-    } catch (err) {
-      if (err.status === 401) {
-        clear(panels);
-        panels.appendChild(el("div", { class: "center tall" }, failure(err,
-          action("quiet", { text: "Open Settings", onclick: () => document.getElementById("settings-toggle").click() }))));
-      } else window.overgo.offlineCard(panels, "no server at " + location.origin + " (" + friendlyError(err) + ")");
-      return;
-    }
-    window.overgo.offlineEnded();
-    clear(panels);
-    clear(sectionBar);
-    sectionButtons.length = 0;
-    try {
-      await loadWorkspaceModules(workspaceManifest);
-      bindWorkspaceManifest(workspaceManifest);
-    } catch (err) {
-      // No tab stands yet, so the page itself is what reloads.
-      panels.appendChild(failure(err, action("quiet", { text: "Reload the page", onclick: () => location.reload() })));
-      return;
+    // A key entered while the initial manifest or modules are in flight restarts
+    // bootstrap under the new key before mounting any tab, avoiding a second
+    // remount racing the first tab mount.
+    for (;;) {
+      const startedKey = keyGeneration;
+      try {
+        workspaceManifest = await api.get("/workspace/manifest");
+        capabilityDocument = workspaceManifest.model || null;
+      } catch (err) {
+        if (keyGeneration !== startedKey) continue;
+        if (err.status === 401) {
+          clear(panels);
+          panels.appendChild(el("div", { class: "center tall" }, failure(err,
+            action("quiet", { text: "Open Settings", onclick: () => document.getElementById("settings-toggle").click() }))));
+        } else window.overgo.offlineCard(panels, "no server at " + location.origin + " (" + friendlyError(err) + ")");
+        return;
+      }
+      if (keyGeneration !== startedKey) continue;
+      window.overgo.offlineEnded();
+      clear(panels);
+      clear(sectionBar);
+      sectionButtons.length = 0;
+      try {
+        await loadWorkspaceModules(workspaceManifest);
+        if (keyGeneration !== startedKey) continue;
+        bindWorkspaceManifest(workspaceManifest);
+      } catch (err) {
+        if (keyGeneration !== startedKey) continue;
+        // No tab stands yet, so the page itself is what reloads.
+        panels.appendChild(failure(err, action("quiet", { text: "Reload the page", onclick: () => location.reload() })));
+        return;
+      }
+      break;
     }
     for (const section of sectionsPresent()) {
       const button = action("plain", { class: "section", onclick: () => selectSection(section.id) }, section.label);
@@ -878,9 +891,9 @@
     const start = location.hash.slice(1);
     applyCapabilities();
     // A hash names a tab or one of a tab's views: opening the page at a view lands on it, not on the first tab.
-    // A hash names a tab or one of a tab's views: opening the page at a view lands on it, not on the first tab.
+    // workspaceManifest was just read under the current key, so activation uses it directly without a second fetch.
     const named = !!routeOf(start).tab;
-    if (named || capabilityDocument) activate(named ? start : (tabs[0] && tabs[0].id));
+    if (named || capabilityDocument) activate(named ? start : (tabs[0] && tabs[0].id), true);
     syncColdStart();
     window.overgo.refreshStatus();
     window.overgo.refreshConversations();
@@ -896,9 +909,10 @@
   keyRemember.checked = keyWasPersisted;
   keyRemember.addEventListener("change", () => { setKey(keyInput.value.trim(), keyRemember.checked); });
   keyInput.addEventListener("change", () => {
+    keyGeneration++;
     setKey(keyInput.value.trim(), keyRemember.checked);
     invalidateModel(); // the cached model was fetched under the old key
-    const refresh = shellWired ? remountActive() : initShell().then(() => shellWired ? remountActive() : initShell());
+    const refresh = shellWired ? remountActive() : initShell();
     refresh.catch(err => {
       document.getElementById("connection-alert").hidden = false;
       // One key-change failure shows at a time; the next attempt replaces it.

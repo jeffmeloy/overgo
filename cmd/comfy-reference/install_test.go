@@ -57,3 +57,25 @@ func TestComfyUIExtraModelPathsMapsOvergoModels(t *testing.T) {
 	testutil.WriteTextFile(t, installDir, "extra_model_paths.yaml", complete, 0o600)
 	testcheck.NoError(t, validateExtraModelPaths(installDir, modelsRoot))
 }
+
+// TestTheComfyUIInstallIsFoundByItsEntryScript verifies that default install
+// discovery under ~/ComfyUI requires ComfyUI's main.py entry script rather than
+// an arbitrary custom_nodes directory.
+func TestTheComfyUIInstallIsFoundByItsEntryScript(t *testing.T) {
+	// Serial: overrides HOME/USERPROFILE and OVERGO_COMFYUI_DIR.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv(comfyInstallEnv, "")
+
+	candidate := filepath.Join(home, "ComfyUI")
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(candidate, "custom_nodes"), 0o755))
+	if got, err := resolveInstallDir(""); err == nil {
+		t.Fatalf("resolveInstallDir admitted ~/ComfyUI without main.py as %q", got)
+	}
+
+	testutil.WriteTextFile(t, candidate, "main.py", "# ComfyUI entry\n", 0o600)
+	if got := testcheck.Must(resolveInstallDir(""))(t); got != candidate {
+		t.Fatalf("resolveInstallDir with main.py = %q, want %q", got, candidate)
+	}
+}

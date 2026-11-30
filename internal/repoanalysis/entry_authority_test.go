@@ -23,16 +23,49 @@ func TestEntryAuthorityScriptSuffixIsData(t *testing.T) {
 	}{
 		{"file classification", `import ("path/filepath"; "strings"); func classify(path string) bool { return strings.EqualFold(filepath.Ext(path), ".py") }`, false},
 		{"source inventory", `func source(module string) string { return module + ".py" }`, false},
-		{"named script", `const command = "execute.py"`, true},
-		{"raw script name", "const command = `execute.py`", true},
+		{"named script constant", `const entryScript = "main.py"`, false},
+		{"raw script constant", "const entryScript = `main.py`", false},
 		{"script invocation", `import "os/exec"; func run() { _ = exec.Command("python", "execute.py").Run() }`, true},
+		{"python3 invocation", `import "os/exec"; func run(arg string) { _ = exec.Command("python3", arg).Run() }`, true},
 		{"extension invocation", `import runner "os/exec"; func run() { _ = runner.Command(".py").Run() }`, true},
 		{"assembled script invocation", `import "os/exec"; func run(name string) { _ = exec.Command(name+".py").Run() }`, true},
+		{"constant script invocation", `import "os/exec"; const script = "execute.py"; func run() { _ = exec.Command(script).Run() }`, true},
+		{"processcontrol python invocation", `import "overgo/internal/processcontrol"; func run() { _ = processcontrol.Command{Path: "python3", Args: []string{"main.py"}} }`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			file := testcheck.Must(parser.ParseFile(token.NewFileSet(), "case.go", "package fixture\n"+tc.source, 0))(t)
 			if got := rule.Detect(file) > 0; got != tc.refuse {
 				t.Fatalf("script classification=%v, want refusal=%v", got, tc.refuse)
+			}
+		})
+	}
+}
+
+// TestAPathNamingAScriptIsNotARun verifies that the go-only entry authority
+// refuses executing Python or a .py path (literal, assembled, or bound to a
+// constant) while admitting constants and stat probes that merely name a .py
+// file to locate or read it.
+func TestAPathNamingAScriptIsNotARun(t *testing.T) {
+	t.Parallel()
+	rule, found := EntryAuthorityRuleFor(EntryAuthorityGoOnly)
+	if !found {
+		t.Fatal("missing Go-only rule")
+	}
+	for _, tc := range []struct {
+		name, source string
+		refuse       bool
+	}{
+		{"stat entry script", `import ("os"; "path/filepath"); const entry = "main.py"; func probe(dir string) bool { _, err := os.Stat(filepath.Join(dir, entry)); return err == nil }`, false},
+		{"exec python literal", `import "os/exec"; func run() { _ = exec.Command("python", "-c", "pass") }`, true},
+		{"exec py literal", `import "os/exec"; func run() { _ = exec.Command("/usr/bin/env", "main.py") }`, true},
+		{"exec py constant", `import "os/exec"; const entry = "main.py"; func run() { _ = exec.Command("tool", entry) }`, true},
+		{"exec assembled py path", `import ("os/exec"; "path/filepath"); func run(dir string) { _ = exec.Command(filepath.Join(dir, "run.py")) }`, true},
+		{"processcontrol py path", `import "overgo/internal/processcontrol"; func run() { _ = processcontrol.Command{Path: "python", Args: []string{"script.py"}} }`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file := testcheck.Must(parser.ParseFile(token.NewFileSet(), "case.go", "package fixture\n"+tc.source, 0))(t)
+			if got := rule.Detect(file) > 0; got != tc.refuse {
+				t.Fatalf("%s: detected=%v, want refuse=%v", tc.name, got, tc.refuse)
 			}
 		})
 	}

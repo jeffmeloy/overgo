@@ -14,8 +14,11 @@ const comfyInstallEnv = "OVERGO_COMFYUI_DIR"
 // requiredOvergoModelKeys are the ComfyUI extra_model_paths.yaml model categories overgo's Wan workflows need mapped.
 var requiredOvergoModelKeys = []string{"diffusion_models", "text_encoders", "vae", "clip_vision"}
 
+// comfyEntryScript names ComfyUI's root entry script used to identify an install directory.
+const comfyEntryScript = "main.py"
+
 // resolveInstallDir resolves the local ComfyUI install directory from an explicit flag, OVERGO_COMFYUI_DIR, or the
-// standard ~/ComfyUI location when it holds a custom_nodes directory.
+// standard ~/ComfyUI location when it holds ComfyUI's main.py entry script.
 func resolveInstallDir(explicit string) (string, error) {
 	if trimmed := strings.TrimSpace(explicit); trimmed != "" {
 		return filepath.Clean(trimmed), nil
@@ -26,7 +29,7 @@ func resolveInstallDir(explicit string) (string, error) {
 	home, err := os.UserHomeDir()
 	if err == nil {
 		candidate := filepath.Join(home, "ComfyUI")
-		if info, statErr := os.Stat(filepath.Join(candidate, "custom_nodes")); statErr == nil && info.IsDir() {
+		if info, statErr := os.Stat(filepath.Join(candidate, comfyEntryScript)); statErr == nil && !info.IsDir() {
 			return candidate, nil
 		}
 	}

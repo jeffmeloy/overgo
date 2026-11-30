@@ -3,6 +3,26 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "one-toolchain",
+      "title": "Every machine builds overgo with the one Go toolchain go.mod names",
+      "steps": [
+        {
+          "id": "pinned",
+          "title": "go.mod names one toolchain, colab/bootstrap.sh and the launchers read it from go.mod, and the tokenizer holds one Unicode delta",
+          "verify": "go test ./internal/repoanalysis ./internal/tokenizer -count=1 -run '^(TestEveryLauncherBuildsWithTheModulesToolchain|TestUpstreamTokenizerCorpus)$'",
+          "files": [
+            "go.mod",
+            "colab",
+            "overgo_gui.sh",
+            "overgo_gui.bat",
+            "internal/tokenizer",
+            "internal/repoanalysis"
+          ],
+          "rationale": "go.mod says go 1.26 and names no toolchain. This Linux machine builds with go1.27.4, colab/bootstrap.sh installs 1.26.2 (its OVERGO_GO_VERSION default), and Windows builds with whatever it has. Go's unicode tables differ between them: on 2026-11-29 the lead added a Unicode 17 exclusion delta to internal/tokenizer/rxbrain_split.go so that Linux tokenizes as Windows did, and a tokenizer pinned to llama.cpp and the upstream corpus should not depend on the machine's Go. Fetching a named toolchain is a download, a boundary the owner sets, so the version is go-toolchain's answer. Written for go-toolchain's first option; under the second, the tokenizer's delta is the one for Go 1.26's tables."
+        }
+      ]
+    },
+    {
       "id": "os-homes",
       "title": "Code that differs by operating system stands in a few named homes, and a device test or device path asks for the card and not the system",
       "steps": [
@@ -46,42 +66,6 @@
             "os-homes/device-code",
             "os-homes/drive-paths"
           ]
-        }
-      ]
-    },
-    {
-      "id": "python-check",
-      "title": "The Python rule refuses Go that runs Python, and a path naming a Python file to find or read it is not a run",
-      "steps": [
-        {
-          "id": "runs-not-names",
-          "title": "TestEntryAuthoritiesHoldOverTheTree refuses an exec of python or of a .py path, literal or built, and admits a constant naming a script, and cmd/comfy-reference finds the ComfyUI install by its main.py again",
-          "verify": "go test ./internal/repoanalysis ./cmd/comfy-reference -count=1 -run '^(TestEntryAuthoritiesHoldOverTheTree|TestAPathNamingAScriptIsNotARun|TestTheComfyUIInstallIsFoundByItsEntryScript)$'",
-          "files": [
-            "internal/repoanalysis",
-            "cmd/comfy-reference"
-          ],
-          "rationale": "internal/repoanalysis/entry_authority_test.go holds const command = \"execute.py\" as a violation, so a constant that names a .py file is refused whatever the code does with it. On 2026-11-29 cmd/comfy-reference/install.go found the ComfyUI install by its main.py; the check refused it and the probe became any directory holding custom_nodes, which other tools' folders hold too, and the lead's review lists no literal .py filenames in Go strings among the rules learned by tripping on them. skill.md's rules are that Go owns runtime and that the gate and the Go code never run the Python scripts: an exec of python or of a .py path is what breaks them, and the check's script-invocation cases, which the review credits with stopping stray script calls, already hold that and stay. Narrowing a check is a weakened acceptance, so it is the owner's (python-check-scope). Written for python-check-scope's first option."
-        }
-      ]
-    },
-    {
-      "id": "one-toolchain",
-      "title": "Every machine builds overgo with the one Go toolchain go.mod names",
-      "steps": [
-        {
-          "id": "pinned",
-          "title": "go.mod names one toolchain, colab/bootstrap.sh and the launchers read it from go.mod, and the tokenizer holds one Unicode delta",
-          "verify": "go test ./internal/repoanalysis ./internal/tokenizer -count=1 -run '^(TestEveryLauncherBuildsWithTheModulesToolchain|TestUpstreamTokenizerCorpus)$'",
-          "files": [
-            "go.mod",
-            "colab",
-            "overgo_gui.sh",
-            "overgo_gui.bat",
-            "internal/tokenizer",
-            "internal/repoanalysis"
-          ],
-          "rationale": "go.mod says go 1.26 and names no toolchain. This Linux machine builds with go1.27.4, colab/bootstrap.sh installs 1.26.2 (its OVERGO_GO_VERSION default), and Windows builds with whatever it has. Go's unicode tables differ between them: on 2026-11-29 the lead added a Unicode 17 exclusion delta to internal/tokenizer/rxbrain_split.go so that Linux tokenizes as Windows did, and a tokenizer pinned to llama.cpp and the upstream corpus should not depend on the machine's Go. Fetching a named toolchain is a download, a boundary the owner sets, so the version is go-toolchain's answer. Written for go-toolchain's first option; under the second, the tokenizer's delta is the one for Go 1.26's tables."
         }
       ]
     },

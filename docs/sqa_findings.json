@@ -56,7 +56,12 @@
       "SQA-533": {
         "action": "implemented",
         "answered": "0348895f8f10",
-        "note": "Addressed by left-out-finding-contract/do: per-path active-alias deduplication, cross-OS cmd/finding -clean failable check, and explicit missing-store log."
+        "note": "Landed as 7e0f91f68b76 (left-out-finding-contract/do): per-path active-alias deduplication, cross-OS cmd/finding -clean failable check, and explicit missing-store log."
+      },
+      "SQA-534": {
+        "action": "implemented",
+        "answered": "632beab18f37",
+        "note": "Retired doctrine-on-checks and consolidated skill.md in one pass (consolidate-skill/do) without adding tests, generators, or commands."
       }
     }
   },

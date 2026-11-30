@@ -3,20 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "consolidate-skill",
-      "title": "SQA-534: Consolidate skill.md in one pass (retire doctrine-on-checks)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "SQA-534: Consolidate skill.md in one pass (retire doctrine-on-checks)",
-          "verify": "go test ./internal/repoanalysis ./internal/commanddoc -count=1 -run '^(TestEverySkillLineOutsideJudgementCitesItsCheck|TestAJudgementLineSaysWhyNoCodeHoldsIt|TestNoRuleCitesACheckThatDoesNotProveIt|TestTheDoctrineHoldsItsOwnForm|TestDoctrineHoldsNoRetiredClaim|TestRootDocumentsNameExistingCommands)$'",
-          "files": [
-            "skill.md"
-          ]
-        }
-      ]
-    },
-    {
       "id": "os-homes",
       "title": "Code that differs by operating system stands in a few named homes, and a device test or device path asks for the card and not the system",
       "steps": [

@@ -90,6 +90,7 @@ func TestReachInvariants(t *testing.T) {
 		cycle        string
 		reason       string
 	}{
+		{"skill.md", gateLanes, false, "", "skill.md is read only by governance and landing checks; editing it runs no device, browser or CUDA lane"},
 		{"internal/plan/plan.go", deviceLanes, true, "", "the plan is the loop's work list; editing it runs no model or kernel"},
 		{"internal/landing/landing.go", deviceLanes, true, "", "the gate chooses the lanes; no lane runs the gate"},
 		{"internal/loop/driver.go", deviceLanes, true, "", "the loop driver dispatches rows; no speech model or CUDA suite runs it"},

@@ -94,8 +94,8 @@
       },
       "SQA-538": {
         "action": "implemented",
-        "answered": "e71cf9c6d453",
-        "note": "Fixed in tracked-doc-reach/do: DocumentReferences ignores bare root entry-document filenames inside fixtures/ so skill.md and README.md never trigger browser or CUDA lanes."
+        "answered": "4f7e066c2fa4",
+        "note": "Closed in sqa-doc-reach/do: scoped bare-basename and stem matching in tracked_documents.go to fixtures/ and package-local files, stopped transitive prose-mention reader propagation in internal/landing/lanes.go documentReaders, removed the fixtures/ and entryDocuments special cases, linked colab/README.md from README.md, and pinned skill.md mustNotReach gateLanes in TestReachInvariants."
       },
       "SQA-539": {
         "action": "implemented",

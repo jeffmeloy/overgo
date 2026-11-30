@@ -17,8 +17,8 @@ verification, and activation.
 
 ## Quick start
 
-The runtime target is Windows amd64 with Go 1.26. GPU execution requires an
-NVIDIA CUDA driver; bundled kernels target compute capability 8.9 or newer (see
+The runtime target is Windows and Linux amd64 with Go 1.27 (see [Colab](colab/README.md) for Google Colab GPU setup). GPU execution requires an
+NVIDIA CUDA driver; bundled kernels target compute capability 8.0/8.9 or newer (see
 [kernels](kernels/README.md)).
 
 ```powershell

@@ -124,11 +124,11 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 		}
 		for index := range census {
 			document := census[index].Path
-			names := func(name string) bool { return namesDocument(name, document) }
+			names := func(name string) bool { return namesDocument(pkg, name, document) }
 			switch {
 			case slices.ContainsFunc(written, names):
 				census[index].Writers = append(census[index].Writers, pkg)
-			case slices.ContainsFunc(named, names) || (!slices.Contains(entryDocuments, document) && stems[pkg][strings.TrimSuffix(path.Base(document), path.Ext(document))]):
+			case slices.ContainsFunc(named, names) || (scopedBasename(pkg, document) && stems[pkg][strings.TrimSuffix(path.Base(document), path.Ext(document))]):
 				census[index].Readers = append(census[index].Readers, pkg)
 			}
 		}
@@ -274,10 +274,20 @@ func callsFileWriter(callee ast.Expr, imports map[string]string) bool {
 	return slices.ContainsFunc(fileWriterCalls, func(prefix string) bool { return strings.HasPrefix(name, prefix) })
 }
 
-// namesDocument reports whether one literal names the document: by its path,
-// by its file name alone, by a pattern it matches, or by a directory above it.
-func namesDocument(name, document string) bool {
-	if name == path.Base(document) {
+// scopedBasename reports whether pkg may name document by its bare file name
+// or stem alone: a fixture under fixtures/ (opened via FixturePath), a file
+// living beneath pkg's own directory (such as pkg/testdata/ or //go:embed), or
+// a content-addressed file whose stem is a 64-hex SHA-256 digest.
+// Other documents require a path that resolves to them.
+func scopedBasename(pkg, document string) bool {
+	return strings.HasPrefix(document, fixturesRoot+"/") || strings.HasPrefix(document, pkg+"/") || contentDigest(document) != ""
+}
+
+// namesDocument reports whether one literal in pkg names the document: by its
+// repository path, by a pattern it matches, by a directory above it, or -- for
+// fixtures and package-local files -- by its bare file name.
+func namesDocument(pkg, name, document string) bool {
+	if scopedBasename(pkg, document) && name == path.Base(document) {
 		return true
 	}
 	if carriesPath(name, document) {
@@ -355,12 +365,6 @@ func DocumentReferences(census []TrackedDocument, read func(document string) ([]
 		for index := range census {
 			target := census[index].Path
 			if target == referrer.Path {
-				continue
-			}
-			// A fixture listing a bare root entry filename (such as a checkpoint's own
-			// README.md) or another entry document linking prose between README.md and
-			// skill.md does not make code readers of one entry document read another (SQA-538).
-			if slices.Contains(entryDocuments, target) && (strings.HasPrefix(referrer.Path, "fixtures/") || slices.Contains(entryDocuments, referrer.Path)) {
 				continue
 			}
 			relative, beneath := strings.CutPrefix(target, directory)

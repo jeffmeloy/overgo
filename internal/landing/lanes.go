@@ -1084,11 +1084,13 @@ func discover(repo string, candidates ...lane) (func(lane, []string) reach, erro
 	}, nil
 }
 
-// documentReaders are, for each document of the checkout at repo, the package directories the document census finds
-// reading it (repoanalysis.CheckoutDocuments) or reading a document whose text names it, as a manifest names its
-// tensors; the work's records name documents without reading them (repoanalysis.WorkRecords) and lend no reader. A file
-// the checkout no longer holds is in no census, and a directory that is no checkout, as a test's fixture module, tracks
-// no document.
+// documentReaders are, for each document of the checkout at repo, the package
+// directories the document census finds directly reading it
+// (repoanalysis.CheckoutDocuments). Mentions of a document inside another
+// document's prose or recorded data do not lend that document's readers to
+// lane discovery (SQA-538). A file the checkout no longer holds is in no
+// census, and a directory that is no checkout, as a test's fixture module,
+// tracks no document.
 func documentReaders(repo string) (map[string][]string, error) {
 	if _, err := os.Stat(filepath.Join(repo, ".git")); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -1097,24 +1099,9 @@ func documentReaders(repo string) (map[string][]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	byPath := map[string]repoanalysis.TrackedDocument{}
-	for _, document := range census {
-		byPath[document.Path] = document
-	}
 	readers := map[string][]string{}
 	for _, document := range census {
-		seen, pending, found := map[string]bool{document.Path: true}, []string{document.Path}, []string(nil)
-		for len(pending) > 0 {
-			named := byPath[pending[0]]
-			pending = pending[1:]
-			found = append(found, named.Readers...)
-			for _, referrer := range named.ReferencedBy {
-				if !seen[referrer] && !slices.Contains(repoanalysis.WorkRecords, referrer) {
-					seen[referrer] = true
-					pending = append(pending, referrer)
-				}
-			}
-		}
+		found := slices.Clone(document.Readers)
 		slices.Sort(found)
 		readers[document.Path] = slices.Compact(found)
 	}

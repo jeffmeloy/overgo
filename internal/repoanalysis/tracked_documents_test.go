@@ -241,45 +241,48 @@ func TestNoTrackedDocumentIsUnread(t *testing.T) {
 	}
 }
 
-// TestFixtureBareReadmeDoesNotReachEntryDocuments verifies SQA-538: a model or
-// data fixture under fixtures/ carrying a bare "README.md" filename does not
-// create a reference to the repository's root README.md, so editing skill.md or
-// README.md does not transitively reach browser or CUDA lane packages.
-func TestFixtureBareReadmeDoesNotReachEntryDocuments(t *testing.T) {
+// TestDocumentNamesAreScopedToTheirPath verifies SQA-538: bare basenames and
+// stems only resolve to fixtures or package-local files (never files in another
+// package such as kernels/README.md or internal/guard/testdata/corpus.json),
+// and skill.md's direct readers include no browser or CUDA lane packages.
+func TestDocumentNamesAreScopedToTheirPath(t *testing.T) {
 	t.Parallel()
-	texts := map[string]string{
-		"README.md":                      "see skill.md for doctrine",
-		"skill.md":                       "doctrine",
-		"fixtures/model/checkpoint.json": `{"files":[{"path":"README.md"}]}`,
-	}
-	census := []TrackedDocument{
-		{Path: "README.md", Readers: []string{"cmd/validate"}},
-		{Path: "fixtures/model/checkpoint.json", Readers: []string{"internal/server", "cmd/train"}},
-		{Path: "skill.md", Readers: []string{"internal/repoanalysis"}},
-	}
-	testcheck.NoError(t, DocumentReferences(census, func(document string) ([]byte, error) {
-		return []byte(texts[document]), nil
-	}))
+	snapshot := testcheck.Must(gosyntax.Snapshot{}.Overlay(map[string][]byte{
+		"internal/webuilane/page_test.go": []byte(`package webuilane
+var _ = "README.md"
+`),
+		"cmd/train/route_test.go": []byte(`package main
+var _ = "corpus.json"
+var _ = "skill"
+`),
+		"internal/guard/guard_test.go": []byte(`package guard
+var _ = "corpus.json"
+`),
+	}))(t)
+	census := testcheck.Must(TrackedDocumentCensus(snapshot, []string{
+		"README.md", "skill.md", "kernels/README.md", "internal/guard/testdata/corpus.json",
+	}))(t)
+	byPath := map[string]TrackedDocument{}
 	for _, doc := range census {
-		if doc.Path == "README.md" && slices.Contains(doc.ReferencedBy, "fixtures/model/checkpoint.json") {
-			t.Fatalf("fixture checkpoint.json wrongly referenced root README.md: %v", doc.ReferencedBy)
-		}
+		byPath[doc.Path] = doc
+	}
+	if got := byPath["kernels/README.md"].Readers; len(got) != 0 {
+		t.Errorf("kernels/README.md wrongly matched bare README.md in another package: %v", got)
+	}
+	if got := byPath["internal/guard/testdata/corpus.json"].Readers; !slices.Equal(got, []string{"internal/guard"}) {
+		t.Errorf("internal/guard/testdata/corpus.json readers = %v, want [internal/guard]", got)
+	}
+	if got := byPath["skill.md"].Readers; len(got) != 0 {
+		t.Errorf("skill.md wrongly matched bare stem in another package: %v", got)
 	}
 	live := testcheck.Must(CheckoutDocuments(t.Context(), checkoutRoot))(t)
 	for _, doc := range live {
-		if doc.Path != "README.md" && doc.Path != "skill.md" {
+		if doc.Path != "skill.md" {
 			continue
 		}
-		for _, referrer := range doc.ReferencedBy {
-			if strings.HasPrefix(referrer, "fixtures/") || slices.Contains(entryDocuments, referrer) {
-				t.Errorf("%s wrongly referenced by %s", doc.Path, referrer)
-			}
-		}
-		if doc.Path == "skill.md" {
-			for _, reader := range doc.Readers {
-				if reader == "internal/server" || reader == "internal/webuilane" || reader == "cmd/train" || reader == "internal/densecausal" {
-					t.Errorf("skill.md wrongly matched bare-stem reader %s", reader)
-				}
+		for _, reader := range doc.Readers {
+			if reader == "internal/server" || reader == "internal/webuilane" || reader == "cmd/train" || reader == "internal/densecausal" || reader == "internal/trainingworkflow" {
+				t.Errorf("skill.md wrongly lists %s as a reader", reader)
 			}
 		}
 	}

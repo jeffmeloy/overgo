@@ -3,33 +3,14 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "sqa-doc-reach",
-      "title": "Resolve SQA-538: match document paths without bare-basename or prose-mention propagation and remove fixtures/ and entry-document special cases",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-538: match document paths without bare-basename or prose-mention propagation and remove fixtures/ and entry-document special cases",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^(TestEveryTrackedFileHasAReader|TestEveryFixtureHasAReader|TestTrackedDocumentCensusFollowsTheName|TestNoTrackedDocumentIsUnread)$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestReachInvariants$'",
-          "files": [
-            "internal/repoanalysis/tracked_documents.go",
-            "internal/repoanalysis/tracked_documents_test.go",
-            "internal/landing/lanes.go",
-            "internal/landing/reach_invariants_wholetree_test.go",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "sqa-os-homes-tests",
+      "id": "os-homes-tests",
       "title": "Resolve SQA-540: apply os-homes runtime.GOOS check to test files, clean non-home test GOOS branches, and drop _windows_model_test.go reach skip",
       "class": "consolidation",
       "steps": [
         {
           "id": "do",
           "title": "Resolve SQA-540: apply os-homes runtime.GOOS check to test files, clean non-home test GOOS branches, and drop _windows_model_test.go reach skip",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestOperatingSystemCodeLivesInItsHomes$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestReachInvariants$'",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestOperatingSystemCodeLivesInItsHomes$' \u0026\u0026 go test -tags=wholetree -count=1 ./internal/landing -run '^TestReachInvariants$'",
           "files": [
             "internal/repoanalysis/os_homes_test.go",
             "internal/landing/reach_invariants_wholetree_test.go",

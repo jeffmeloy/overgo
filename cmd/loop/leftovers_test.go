@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -296,7 +295,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 	snapshot := func(t *testing.T) map[string]int64 {
 		t.Helper()
 		seen := map[string]int64{}
-		if err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		testcheck.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
@@ -309,9 +308,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 				seen[relative(path)] = info.Size()
 			}
 			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		for _, arguments := range [][]string{{"worktree", "list", "--porcelain"}, {"branch", "--list"}, {"stash", "list"}} {
 			seen["git "+strings.Join(arguments, " ")+"\n"+gitFixture(t, repo, arguments...)] = 0
 		}
@@ -795,7 +792,7 @@ func TestTmpEntryBelongsToAnOpenRowOrIsFinished(t *testing.T) {
 	snapshot := func(t *testing.T) map[string]int64 {
 		t.Helper()
 		seen := map[string]int64{}
-		if err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		testcheck.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
@@ -808,9 +805,7 @@ func TestTmpEntryBelongsToAnOpenRowOrIsFinished(t *testing.T) {
 				seen[path] = info.Size()
 			}
 			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		for _, repository := range []string{repo, second} {
 			for _, arguments := range [][]string{{"log", "--all", "--format=%H"}, {"branch", "--list"}} {
 				seen[repository+" git "+strings.Join(arguments, " ")+"\n"+gitFixture(t, repository, arguments...)] = 0
@@ -1332,8 +1327,9 @@ func TestLeftoversDeletesOnlyWhatItsTableMarksFinished(t *testing.T) {
 			}
 			return fsatomic.RemoveTree(path)
 		}
+		openBlocksRemove := openFileBlocksTreeRemoval(t)
 		left := []string{"data/experiments/kept/runs"}
-		if runtime.GOOS == "windows" {
+		if openBlocksRemove {
 			busy := testcheck.Must(os.Open(s.at("data/experiments/busy/weights/step.bin")))(t)
 			defer busy.Close()
 			left = append(left, "data/experiments/busy/weights")
@@ -1354,7 +1350,7 @@ func TestLeftoversDeletesOnlyWhatItsTableMarksFinished(t *testing.T) {
 		}
 		ruled(lines, "data/experiments/kept/runs", "left", "the disk refused")
 		gone := []string{"data/experiments/done/weights", "data/experiments/idle/run"}
-		if runtime.GOOS != "windows" {
+		if !openBlocksRemove {
 			gone = append(gone, "data/experiments/busy/weights")
 		}
 		untouched(t, first, registered, gone...)
@@ -2083,8 +2079,8 @@ func TestHelperCopyIsRemovedOnceItsCommitIsOnTheTrunk(t *testing.T) {
 		// A remover that reports success and leaves the directory: git is not asked to clear the
 		// registration, since git would then remove the directory itself, following what it holds.
 		failed(func(string) error { return nil }, "is still there")
-		if runtime.GOOS == "windows" {
-			// A file held open in one copy: Windows refuses the remover that follows no link.
+		if openFileBlocksTreeRemoval(t) {
+			// A file held open in one copy: host refuses the remover that follows no link.
 			busy := testcheck.Must(os.Open(filepath.Join(landed, "source", "tracked.txt")))(t)
 			defer busy.Close()
 			lines := failed(func(path string) error {
@@ -2095,7 +2091,7 @@ func TestHelperCopyIsRemovedOnceItsCommitIsOnTheTrunk(t *testing.T) {
 			}, "the disk refused")
 			for _, fields := range lines {
 				if fields[3] == landed && strings.Contains(fields[4], "the disk refused") {
-					t.Errorf("the copy with a file held open reads %q, want it left by Windows's own refusal", fields)
+					t.Errorf("the copy with a file held open reads %q, want it left by the host filesystem's own refusal", fields)
 				}
 			}
 		}
@@ -2832,4 +2828,15 @@ func TestWithdrawalTakesOnlyARunsCheckpointRegistrations(t *testing.T) {
 			}
 		})
 	})
+}
+
+func openFileBlocksTreeRemoval(t *testing.T) bool {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "probe")
+	testcheck.NoError(t, os.Mkdir(dir, 0o700))
+	file := filepath.Join(dir, "open.bin")
+	testcheck.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+	handle := testcheck.Must(os.Open(file))(t)
+	defer handle.Close()
+	return fsatomic.RemoveTree(dir) != nil
 }

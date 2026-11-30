@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -210,11 +209,13 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	link = filepath.Join(directory, "linked-directory")
 	target := t.TempDir()
 	linkErr := os.Symlink(target, link)
-	if linkErr != nil && runtime.GOOS == "windows" {
-		output, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput()
-		linkErr = err
-		if err != nil {
-			t.Logf("junction fixture: %s", output)
+	if linkErr != nil {
+		if cmdPath, lookErr := exec.LookPath("cmd"); lookErr == nil {
+			output, err := exec.Command(cmdPath, "/c", "mklink", "/J", link, target).CombinedOutput()
+			linkErr = err
+			if err != nil {
+				t.Logf("junction fixture: %s", output)
+			}
 		}
 	}
 	if linkErr != nil {

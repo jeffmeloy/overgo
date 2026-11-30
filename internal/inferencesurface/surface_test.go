@@ -8,7 +8,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -224,13 +223,8 @@ func removedEmbed(root, changed, key string, patterns []embedPattern) (bool, err
 	return false, nil
 }
 
-// surfaceKey is the one form a path is compared in: slash-separated and
-// clean, either separator accepted, and case-folded where the filesystem
-// folds case, so a spelling cannot evade the surface.
+// surfaceKey is the one form a path is compared in: slash-separated, clean, and
+// case-folded, either separator accepted, so a spelling cannot evade the surface.
 func surfaceKey(path string) string {
-	key := filepath.ToSlash(filepath.Clean(strings.ReplaceAll(path, `\`, "/")))
-	if runtime.GOOS == "windows" {
-		key = strings.ToLower(key)
-	}
-	return key
+	return strings.ToLower(filepath.ToSlash(filepath.Clean(strings.ReplaceAll(path, `\`, "/"))))
 }

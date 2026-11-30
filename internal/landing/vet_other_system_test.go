@@ -2,11 +2,11 @@ package landing
 
 import (
 	"fmt"
-	"runtime"
 	"strings"
 	"testing"
 
 	"overgo/internal/plan"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 )
 
@@ -16,10 +16,7 @@ import (
 // only on the other system while passing valid cross-OS files.
 func TestTheGateVetsTheOtherSystem(t *testing.T) {
 	t.Parallel()
-	other := "windows"
-	if runtime.GOOS == "windows" {
-		other = "linux"
-	}
+	other := otherSystem(testcheck.Must(runrecord.CurrentEnvironment("cpu", "host"))(t).OS)
 	const base = "// Package p is a fixture.\npackage p\n"
 	fixture := newRowFixture(t, map[string]string{
 		"p/p.go": base,

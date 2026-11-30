@@ -8,7 +8,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"testing"
 
@@ -25,9 +24,7 @@ import (
 // dataset of text pairs and holds the route to publishing the trained model
 // as a checkpoint recorded in the store, one tensor per trained parameter.
 func TestSeq2SeqRoutePublishesCheckpoint(t *testing.T) {
-	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
-		cudatest.Require(t)
-	}
+	cudatest.Require(t)
 	root := t.TempDir()
 	model := writeTinySeq2Seq(t, filepath.Join(root, "model"))
 	dataset := filepath.Join(root, "pairs.jsonl")

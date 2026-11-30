@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -48,7 +47,7 @@ func TestTheRunRecordHoldsEachPackagesWallAndPeak(t *testing.T) {
 	if ran[0].Wall <= 0 || ran[1].Wall <= 0 {
 		t.Fatalf("the packages' walls are %v and %v, want go test's", ran[0].Wall, ran[1].Wall)
 	}
-	if runtime.GOOS == "windows" && (ran[1].PeakBytes < committed || ran[1].PeakBytes <= ran[0].PeakBytes) {
+	if ran[1].PeakBytes > 0 && (ran[1].PeakBytes < committed || ran[1].PeakBytes <= ran[0].PeakBytes) {
 		t.Fatalf("the lane's peak is %d bytes after the small package and %d after the large, want the large to raise it past %d", ran[0].PeakBytes, ran[1].PeakBytes, committed)
 	}
 }

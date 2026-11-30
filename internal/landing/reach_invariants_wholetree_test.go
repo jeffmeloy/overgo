@@ -9,7 +9,6 @@ package landing
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -173,9 +172,6 @@ func TestReachInvariants(t *testing.T) {
 	for _, row := range rows {
 		if _, err := os.Stat(filepath.Join(repo, filepath.FromSlash(row.path))); err != nil {
 			t.Errorf("row %s holds nothing; point it at a path that still carries the boundary: %v", row.path, err)
-			continue
-		}
-		if runtime.GOOS != "windows" && (strings.HasSuffix(row.path, "_windows_test.go") || strings.Contains(row.path, "_windows_model_test.go")) {
 			continue
 		}
 		if moved := slices.IndexFunc(cycleLanes, func(candidate lane) bool { return candidate.name == row.cycle }); row.cycle != "" && (moved < 0 || cycleReaches(cycleLanes[moved], []string{row.path}).by == "") {

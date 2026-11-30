@@ -6,10 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -41,10 +41,7 @@ func TestTheHooksFindOrBuildTheirBinariesOnEverySystem(t *testing.T) {
 		}
 	}
 
-	wantPath := "bin/loophook"
-	if runtime.GOOS == "windows" {
-		wantPath = "bin/loophook.exe"
-	}
+	wantPath := artifact.ExecutableName("bin/loophook")
 	notice := staleBuildNotice("0123456789abcdef", true, errors.New("boom"))
 	if !strings.Contains(notice, "go build -o "+wantPath+" ./cmd/loophook") {
 		t.Fatalf("staleBuildNotice = %q; want %q", notice, wantPath)

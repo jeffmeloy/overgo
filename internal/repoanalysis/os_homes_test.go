@@ -116,13 +116,12 @@ func TestOperatingSystemCodeLivesInItsHomes(t *testing.T) {
 }
 
 func osHomeViolation(rel string, source []byte) (home, reason string) {
-	isTest := strings.HasSuffix(rel, "_test.go")
 	osTag := hasOSBuildConstraint(source)
 	osSuffix := hasOSFilenameSuffix(rel)
-	// Test files outside homes may still record/compare host GOOS for environment
-	// evidence (e.g. skipped baseline receipts); production files may only record
-	// OS: runtime.GOOS facts (or run dual-OS go vet in internal/landing/landing.go).
-	osBranch := !isTest && rel != "internal/landing/landing.go" && hasNonFactRuntimeGOOS(rel, source)
+	// Production and test files outside osHomes may only record OS: runtime.GOOS
+	// facts (not branch on runtime.GOOS); internal/landing/landing.go is the lone
+	// dual-OS go vet driver.
+	osBranch := rel != "internal/landing/landing.go" && hasNonFactRuntimeGOOS(rel, source)
 	hasOS := osTag || osSuffix || osBranch
 	for prefix := range osHomes {
 		if strings.HasPrefix(rel, prefix) {

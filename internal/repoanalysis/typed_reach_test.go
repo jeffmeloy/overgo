@@ -17,7 +17,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -679,9 +678,6 @@ func testTags(ctx context.Context, root string, module map[string]*checkedPackag
 	return strings.Join(tags, ","), nil
 }
 
-// hostTwin is the file suffix of the build-tag twin the host builds in the fixture rows.
-var hostTwin = map[bool]string{true: "windows", false: "unix"}[runtime.GOOS == "windows"]
-
 // TestTheReachWalkReadsTypes holds the walk from the commands to the types the checker resolves: a method is reached as
 // the type checker selects it, so a name two types share reaches the one called alone; an interface needs the method of
 // each reached type it holds; a function that takes a testing.TB is test support wherever it is declared; and a lane
@@ -700,9 +696,9 @@ func TestTheReachWalkReadsTypes(t *testing.T) {
 		}, []string{"internal/lib/lib.go Video.Forward"}},
 		{"the walk reads the host's build, and each twin is listed by its file", map[string]string{
 			"internal/lib/lib.go":          "package lib\n\nfunc Use() int { return free() }\n",
-			"internal/lib/free_windows.go": "//go:build windows\n\npackage lib\n\nfunc free() int { return 1 }\n\nfunc spare() {}\n",
-			"internal/lib/free_unix.go":    "//go:build !windows\n\npackage lib\n\nfunc free() int { return 2 }\n\nfunc spare() {}\n",
-		}, []string{"internal/lib/free_" + hostTwin + ".go spare"}},
+			"internal/lib/free_alt.go":     "//go:build fixture_alt\n\npackage lib\n\nfunc free() int { return 1 }\n\nfunc spare() {}\n",
+			"internal/lib/free_default.go": "//go:build !fixture_alt\n\npackage lib\n\nfunc free() int { return 2 }\n\nfunc spare() {}\n",
+		}, []string{"internal/lib/free_default.go spare"}},
 		{"a package variable reaches the function it holds, called or not", map[string]string{
 			"internal/lib/lib.go": "package lib\n\nvar held = map[string]func(){\"start\": start}\n\nfunc Use() {}\n\nfunc start() {}\n\nfunc idle() {}\n",
 		}, []string{"internal/lib/lib.go idle"}},

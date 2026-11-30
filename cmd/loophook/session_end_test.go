@@ -4,10 +4,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/guard"
 	"overgo/internal/processlock"
 )
@@ -18,11 +18,7 @@ import (
 // the test of this name in cmd/loop.
 func TestAnEndedSessionsScratchIsFinished(t *testing.T) {
 	t.Parallel()
-	name := "loophook"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	built := filepath.Join(t.TempDir(), name)
+	built := filepath.Join(t.TempDir(), artifact.ExecutableName("loophook"))
 	if output, err := exec.Command("go", "build", "-o", built, ".").CombinedOutput(); err != nil {
 		t.Fatalf("building the hook: %v: %s", err, output)
 	}

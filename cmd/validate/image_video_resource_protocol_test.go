@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -89,9 +88,6 @@ func TestImageVideoResourceProtocolAcceptance(t *testing.T) {
 
 	// Query metadata only. Discovery holds no device reservation and does not
 	// imply that any model's live ranges fit the values observed here.
-	if runtime.GOOS != "windows" {
-		t.Fatal("UNAVAILABLE: this campaign's current hardware discovery requires Windows")
-	}
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	var stdout, stderr bytes.Buffer
 	command := processcontrol.Command{

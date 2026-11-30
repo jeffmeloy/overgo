@@ -5,10 +5,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -57,10 +57,7 @@ func main() {
 	if !strings.Contains(stderr.String(), "BLOCKED by guard") {
 		t.Fatalf("guard.sh stderr = %q; want BLOCKED by guard", stderr.String())
 	}
-	wantBin := "bin/guard"
-	if runtime.GOOS == "windows" {
-		wantBin = "bin/guard.exe"
-	}
+	wantBin := artifact.ExecutableName("bin/guard")
 	if _, err := os.Stat(filepath.Join(sandbox, filepath.FromSlash(wantBin))); err != nil {
 		t.Fatalf("expected guard.sh to build %s: %v", wantBin, err)
 	}

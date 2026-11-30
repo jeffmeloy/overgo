@@ -6,7 +6,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"overgo/internal/inference"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/sampling"
 	"overgo/internal/servingtest"
 	"overgo/internal/strictjson"
@@ -77,8 +77,9 @@ func TestGemma4FP8Leadership(t *testing.T) {
 		evidence.Environment.GPU == "" || evidence.Environment.Driver == "" || len(evidence.InputIDs) == 0 || len(evidence.OutputIDs) == 0 || len(evidence.Runs) < 5 {
 		t.Fatal("adaptive Gemma4 FP8 evidence fingerprint differs")
 	}
-	if evidence.Environment.Go != runtime.Version() || evidence.Environment.OSArch != runtime.GOOS+"/"+runtime.GOARCH {
-		testskip.NotApplicable(t, "adaptive Gemma4 FP8 evidence was recorded on "+evidence.Environment.OSArch+" ("+evidence.Environment.Go+"), not "+runtime.GOOS+"/"+runtime.GOARCH+" ("+runtime.Version()+")")
+	host := testcheck.Must(runrecord.CurrentEnvironment("cuda:0", "cuda"))(t)
+	if evidence.Environment.Go != host.Runtime || evidence.Environment.OSArch != host.OS+"/"+host.Arch {
+		testskip.NotApplicable(t, "adaptive Gemma4 FP8 evidence was recorded on "+evidence.Environment.OSArch+" ("+evidence.Environment.Go+"), not "+host.OS+"/"+host.Arch+" ("+host.Runtime+")")
 	}
 	if cudatest.MeasurementProcess(t, 0) {
 		return

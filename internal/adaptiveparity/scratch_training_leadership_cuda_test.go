@@ -16,6 +16,7 @@ import (
 
 	"overgo/internal/adaptiveparity"
 	cudatest "overgo/internal/cuda/testutil"
+	"overgo/internal/runrecord"
 	"overgo/internal/scratchmodel"
 	"overgo/internal/scratchmodeltest"
 	"overgo/internal/scratchtrain"
@@ -78,11 +79,12 @@ func TestScratchTrainingLeadership(t *testing.T) {
 		evidence.OracleSHA256 != hex.EncodeToString(oracleDigest[:]) || len(evidence.Runs) < 5 {
 		t.Fatal("adaptive scratch performance evidence fingerprint differs")
 	}
-	if evidence.Environment.Go != runtime.Version() || evidence.Environment.OSArch != runtime.GOOS+"/"+runtime.GOARCH ||
+	hostEnv := testcheck.Must(runrecord.CurrentEnvironment("cuda:0", "cuda"))(t)
+	if evidence.Environment.Go != hostEnv.Runtime || evidence.Environment.OSArch != hostEnv.OS+"/"+hostEnv.Arch ||
 		evidence.Environment.LogicalProcessors != runtime.NumCPU() {
 		testskip.NotApplicable(t, fmt.Sprintf("adaptive scratch performance evidence was recorded on %s (%s, %d CPUs), not %s (%s, %d CPUs)",
 			evidence.Environment.OSArch, evidence.Environment.Go, evidence.Environment.LogicalProcessors,
-			runtime.GOOS+"/"+runtime.GOARCH, runtime.Version(), runtime.NumCPU()))
+			hostEnv.OS+"/"+hostEnv.Arch, hostEnv.Runtime, runtime.NumCPU()))
 	}
 	if cudatest.MeasurementProcess(t, 0) {
 		return

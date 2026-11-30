@@ -101,6 +101,11 @@
         "action": "implemented",
         "answered": "e488b0fd06f1",
         "note": "Resolved in tracked-doc-reach/do: lead answered memory-refuses as 'The scan goes on naming the files and refuses nothing' to keep the gate a judgement of the tree alone (skill.md:58) and removed the decision."
+      },
+      "SQA-540": {
+        "action": "implemented",
+        "answered": "0fe54b8bf0c7",
+        "note": "Closed in os-homes-tests/do: removed the !isTest exemption from TestOperatingSystemCodeLivesInItsHomes, replaced all 19 non-home test runtime.GOOS branches with artifact.ExecutableName, runrecord.CurrentEnvironment, self-reexec helpers, and filesystem capability probes, and removed the _windows_model_test.go skip in TestReachInvariants."
       }
     }
   },

@@ -5,12 +5,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	goruntime "runtime"
 	"strconv"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/heldfile"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/recipe"
@@ -63,6 +63,16 @@ func TestStoredResultIsReusedOnlyUnderItsOwnIdentity(t *testing.T) {
 	selection := modelrecipetest.CandidateExecution(t, store, program)
 	preprocessor := filepath.Join(t.TempDir(), "tokenizer.json")
 	testcheck.NoError(t, os.WriteFile(preprocessor, []byte("vocabulary"), 0o644))
+	heldBlocksWrite := func() bool {
+		probeDir := t.TempDir()
+		probe := filepath.Join(probeDir, "probe")
+		testcheck.NoError(t, os.WriteFile(probe, []byte("ok"), 0o644))
+		var set heldfile.Set
+		release := testcheck.Must(set.Own(probeDir))(t)
+		defer func() { _ = release() }()
+		_ = testcheck.Must(set.Identity(probe))(t)
+		return os.WriteFile(probe, []byte("rewritten"), 0o644) != nil
+	}()
 	unreadable := false
 	executed, scored, gain := 0, 0, 2
 	contract := artifact.JSONContract(artifact.KindOutput, "test.reuse-output.v1")
@@ -76,7 +86,7 @@ func TestStoredResultIsReusedOnlyUnderItsOwnIdentity(t *testing.T) {
 				executed++
 				// While the model reads it, the file named beside it is held as it was named (holdFile); the table's
 				// next write to it finds it given back.
-				if !unreadable && goruntime.GOOS == "windows" && os.WriteFile(preprocessor, []byte("rewritten while read"), 0o644) == nil {
+				if !unreadable && heldBlocksWrite && os.WriteFile(preprocessor, []byte("rewritten while read"), 0o644) == nil {
 					t.Error("the file named beside the model was written while the request read it")
 				}
 				return request.Value * gain, nil

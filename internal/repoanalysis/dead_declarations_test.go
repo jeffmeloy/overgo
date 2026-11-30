@@ -2,7 +2,6 @@ package repoanalysis
 
 import (
 	"path"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -20,16 +19,20 @@ func reachedByNothing(t *testing.T, root string, outside map[string]bool) []stri
 			nothing = append(nothing, function.key)
 		}
 	}
-	// On non-Windows hosts, declarations tested only in *_windows*_test.go files are still reached by tests.
-	if len(nothing) > 0 && runtime.GOOS != "windows" {
-		if winReach, err := reachTypesEnv(t.Context(), root, outside, true, []string{"GOOS=windows", "CGO_ENABLED=0"}); err == nil {
-			reachedOnWindows := map[string]bool{}
-			for _, function := range winReach.functions {
-				if winReach.entered[function.at] {
-					reachedOnWindows[function.key] = true
+	// Declarations reached only in platform-tagged tests on the other supported
+	// system (windows or linux) are still reached by tests.
+	for _, targetOS := range []string{"windows", "linux"} {
+		if len(nothing) == 0 {
+			break
+		}
+		if otherReach, err := reachTypesEnv(t.Context(), root, outside, true, []string{"GOOS=" + targetOS, "CGO_ENABLED=0"}); err == nil {
+			reached := map[string]bool{}
+			for _, function := range otherReach.functions {
+				if otherReach.entered[function.at] {
+					reached[function.key] = true
 				}
 			}
-			nothing = slices.DeleteFunc(nothing, func(key string) bool { return reachedOnWindows[key] })
+			nothing = slices.DeleteFunc(nothing, func(key string) bool { return reached[key] })
 		}
 	}
 	slices.Sort(nothing)

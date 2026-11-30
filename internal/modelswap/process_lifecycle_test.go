@@ -1,7 +1,7 @@
 package modelswap
 
 import (
-	"runtime"
+	"os"
 	"testing"
 	"time"
 
@@ -13,11 +13,15 @@ import (
 // the shared supervisor: a long-running child under containment is
 // terminated and reaped by Stop, tree included.
 func TestExternalProcessLifecycle(t *testing.T) {
-	path, args := "sh", []string{"-c", "sleep 60"}
-	if runtime.GOOS == "windows" {
-		path, args = "cmd", []string{"/c", "ping -n 60 127.0.0.1 >nul"}
+	if os.Getenv("OVERGO_MODELSWAP_SLEEP_HELPER") == "1" {
+		select {}
 	}
-	supervised := testcheck.Must(processcontrol.Start(t.Context(), processcontrol.Command{Path: path, Args: args}))(t)
+	self := testcheck.Must(os.Executable())(t)
+	supervised := testcheck.Must(processcontrol.Start(t.Context(), processcontrol.Command{
+		Path: self,
+		Args: []string{"-test.run=^TestExternalProcessLifecycle$"},
+		Env:  append(os.Environ(), "OVERGO_MODELSWAP_SLEEP_HELPER=1"),
+	}))(t)
 	exited := make(chan error, 1)
 	go func() {
 		_, waitErr := supervised.Wait(t.Context())

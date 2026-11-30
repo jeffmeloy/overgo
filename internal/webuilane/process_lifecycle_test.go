@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"overgo/internal/processcontrol"
@@ -37,11 +36,15 @@ func TestBrowserCloseReportsCleanupFailure(t *testing.T) {
 // browser that exits before publishing its DevTools port: the exit is
 // observed through the supervisor, not a poll of a raw process.
 func TestExternalProcessLifecycle(t *testing.T) {
-	path, args := "sh", []string{"-c", "exit 0"}
-	if runtime.GOOS == "windows" {
-		path, args = "cmd", []string{"/c", "exit 0"}
+	if os.Getenv("OVERGO_WEBUILANE_EXIT_HELPER") == "1" {
+		return
 	}
-	supervised := testcheck.Must(processcontrol.Start(t.Context(), processcontrol.Command{Path: path, Args: args}))(t)
+	self := testcheck.Must(os.Executable())(t)
+	supervised := testcheck.Must(processcontrol.Start(t.Context(), processcontrol.Command{
+		Path: self,
+		Args: []string{"-test.run=^TestExternalProcessLifecycle$"},
+		Env:  append(os.Environ(), "OVERGO_WEBUILANE_EXIT_HELPER=1"),
+	}))(t)
 	if _, err := waitDevToolsPort(t.Context(), processcontrol.WatchLine(nil, devToolsAnnouncement), supervised); err == nil {
 		t.Fatal("exited browser reported a DevTools port")
 	}

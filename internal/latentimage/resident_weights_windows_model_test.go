@@ -157,7 +157,7 @@ func mirroredModel(t *testing.T, root, changeable string) string {
 			}
 			return os.WriteFile(target, data, 0o600)
 		default:
-			return os.Link(path, target)
+			return linkOrSymlink(path, target)
 		}
 	}))
 	return mirror

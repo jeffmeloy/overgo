@@ -3,25 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "lane-models",
-      "title": "Fix Linux models-lane failures (cross-device link fallback, dataroot resolution, filepath.Join, CanonicalPNG reference, Wan denoiser order, retire Windows-only TestFractaleProcessLeadership)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Fix Linux models-lane failures (cross-device link fallback, dataroot resolution, filepath.Join, CanonicalPNG reference, Wan denoiser order, retire Windows-only TestFractaleProcessLeadership)",
-          "verify": "go test -tags=modeltest -count=1 ./internal/diffusionimage -run '^TestRealCheckpointPublishesReferencePNG$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo/source_codec_session_test.go",
-            "internal/latentvideo/denoiser_stream_test.go",
-            "internal/mediacapability/video_cuda_test.go",
-            "internal/diffusionimage/real_publication_test.go",
-            "internal/thoughtbank/process_leadership_windows_model_test.go"
-          ]
-        }
-      ]
-    },
-    {
       "id": "sqa-doc-reach",
       "title": "Resolve SQA-538: match document paths without bare-basename or prose-mention propagation and remove fixtures/ and entry-document special cases",
       "class": "consolidation",

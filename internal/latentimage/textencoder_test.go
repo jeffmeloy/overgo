@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -263,7 +264,7 @@ func TestEncoderDerivesFromRealCheckpoint(t *testing.T) {
 // (the ones Denoiser.textConditioning consumes) so the fusion runs with bounded
 // residency -- the full 12.82B-param transformer is never materialized.
 func loadFusionStore(dir string) (map[string][]float32, error) {
-	src, err := safetensors.OpenSource(dir + `\transformer`)
+	src, err := safetensors.OpenSource(filepath.Join(dir, "transformer"))
 	if err != nil {
 		return nil, err
 	}

@@ -41,13 +41,13 @@ func sftModelRoot(t *testing.T) string {
 		if entry.IsDir() {
 			return os.MkdirAll(filepath.Join(root, relative), 0o700)
 		}
-		return os.Link(path, filepath.Join(root, relative))
+		return linkOrSymlink(path, filepath.Join(root, relative))
 	}))
 	testcheck.NoError(t, os.Mkdir(filepath.Join(root, "adapters"), 0o700))
 	for _, name := range []string{sftControlAdapter, sftTurboAdapter} {
-		testcheck.NoError(t, os.Link(filepath.Join(ultra, "adapters", name+".safetensors"), filepath.Join(root, "adapters", name+".safetensors")))
+		testcheck.NoError(t, linkOrSymlink(filepath.Join(ultra, "adapters", name+".safetensors"), filepath.Join(root, "adapters", name+".safetensors")))
 	}
-	testcheck.NoError(t, os.Link(testutil.ModelArtifactDir(t, "Qwen3.5-9B-Q8_0.gguf"), filepath.Join(root, enhancerDirectory)))
+	testcheck.NoError(t, linkOrSymlink(testutil.ModelArtifactDir(t, "Qwen3.5-9B-Q8_0.gguf"), filepath.Join(root, enhancerDirectory)))
 	return root
 }
 

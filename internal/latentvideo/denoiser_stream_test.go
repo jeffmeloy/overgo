@@ -19,10 +19,10 @@ import (
 // decoding every tensor before the upload grew it by 5,440,901,120 bytes for 5,641,371,904 of weights.
 func TestADenoiserLoadHoldsOneTensorOnTheHost(t *testing.T) {
 	cudatest.Require(t)
+	dir := wanModelDir(t)
 	if cudatest.MeasurementProcess(t, 0) {
 		return
 	}
-	dir := wanModelDir(t)
 	profile := testcheck.Must(ResolveProfile(dir))(t)
 	config := testcheck.Must(LoadDenoiserConfig(dir, profile.Policy))(t)
 	geometry := testcheck.Must(config.CompileLatentGeometry(geometryFrames, geometrySide, geometrySide))(t)

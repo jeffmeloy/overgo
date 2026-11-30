@@ -3,7 +3,6 @@
 package latentvideo
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
@@ -81,7 +80,8 @@ func loadRealSourceCrops(t testing.TB, shape SourceVideoShape) []float32 {
 	t.Helper()
 	// The gate binds the original data root while source runs in a candidate.
 	// This retained capture is data, not an output to regenerate in that tree.
-	base := cmp.Or(os.Getenv(dataroot.Env), testutil.RepoRoot(t))
+	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	base := filepath.Dir(roots.Store)
 	path := filepath.Join(base, "build", "latentvideo", "current_prod50", "frame_00.f32le")
 	raw, err := os.ReadFile(path)
 	if err != nil {

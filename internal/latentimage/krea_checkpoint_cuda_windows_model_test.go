@@ -34,7 +34,7 @@ func TestEncoderMaskedResidentRealCheckpoint(t *testing.T) {
 		t.Fatalf("Derive: %v", err)
 	}
 	e := spec.TextEncoder
-	tok, err := hfbpe.Load(dir + `\tokenizer`)
+	tok, err := hfbpe.Load(filepath.Join(dir, "tokenizer"))
 	if err != nil {
 		t.Fatalf("load Qwen2 tokenizer: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestEncoderResidentRealCheckpoint(t *testing.T) {
 		t.Fatalf("Derive: %v", err)
 	}
 	e := spec.TextEncoder
-	tok, err := hfbpe.Load(dir + `\tokenizer`)
+	tok, err := hfbpe.Load(filepath.Join(dir, "tokenizer"))
 	if err != nil {
 		t.Fatalf("load Qwen2 tokenizer: %v", err)
 	}
@@ -254,7 +254,7 @@ func TestFusionResidentRealCheckpoint(t *testing.T) {
 	if tspec.ModFields == 0 {
 		tspec.ModFields = 6
 	}
-	tok, err := hfbpe.Load(dir + `\tokenizer`)
+	tok, err := hfbpe.Load(filepath.Join(dir, "tokenizer"))
 	if err != nil {
 		t.Fatalf("load Qwen2 tokenizer: %v", err)
 	}

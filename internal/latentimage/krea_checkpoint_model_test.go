@@ -5,6 +5,7 @@ package latentimage
 import (
 	"crypto/sha256"
 	"math"
+	"path/filepath"
 	"testing"
 
 	"overgo/internal/hfbpe"
@@ -77,7 +78,7 @@ func TestEncoderRealCheckpointTelemetry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Derive: %v", err)
 	}
-	tok, err := hfbpe.Load(dir + `\tokenizer`)
+	tok, err := hfbpe.Load(filepath.Join(dir, "tokenizer"))
 	if err != nil {
 		t.Fatalf("load Qwen2 tokenizer: %v", err)
 	}

@@ -57,7 +57,7 @@ func TestDenoiserResidentG2Distribution(t *testing.T) {
 	rd := newResidentFixture(t, ctx, "test denoiser", filepath.Join(dir, "transformer"), prog.weightInputs, outputs...)
 	t.Logf("resident weights uploaded: %.2f GiB", float64(rd.runtime.StaticBytes())/(1<<30))
 
-	src, err := safetensors.OpenSource(dir + `\transformer`)
+	src, err := safetensors.OpenSource(filepath.Join(dir, "transformer"))
 	if err != nil {
 		t.Fatalf("open transformer: %v", err)
 	}

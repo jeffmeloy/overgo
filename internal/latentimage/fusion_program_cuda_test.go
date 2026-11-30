@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"math"
+	"path/filepath"
 	"testing"
 
 	"overgo/internal/cuda/executor"
@@ -72,7 +73,7 @@ func TestFusionProgramCUDAMatchesReference(t *testing.T) {
 // host f64 textConditioning reference is tractable CPU-only.
 func loadFusionStoreF32(t *testing.T, dir string, spec TransformerSpec) map[string][]float32 {
 	t.Helper()
-	src, err := safetensors.OpenSource(dir + `\transformer`)
+	src, err := safetensors.OpenSource(filepath.Join(dir, "transformer"))
 	if err != nil {
 		t.Fatalf("open transformer: %v", err)
 	}

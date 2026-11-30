@@ -100,7 +100,7 @@ func TestThePictureSectionsHoldWhatTheirSourcesSay(t *testing.T) {
 		t.Error("the sections kept a depth model read from other bytes than their checkpoint holds")
 	}
 	testcheck.NoError(t, os.Remove(checkpoint))
-	testcheck.NoError(t, os.Link(filepath.Join(testutil.ModelArtifactDir(t, "depth-anything-v2-small"), depthCheckpoint), checkpoint))
+	testcheck.NoError(t, linkOrSymlink(filepath.Join(testutil.ModelArtifactDir(t, "depth-anything-v2-small"), depthCheckpoint), checkpoint))
 	same("restored", controlled("restored"), first)
 	if sections.depth == nil || sections.depth == depth {
 		t.Error("the checkpoint restored was not read again; want a depth model read from its bytes")

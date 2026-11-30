@@ -31,6 +31,17 @@
       "input": "internal/finding/document.go:156 sets the left-out finding's failable check to `git status --porcelain -- <paths> | grep -q .`; cmd/finding/main.go:32 defines -check as a command that fails while the finding remains true. document.go:153 puts the landed commit in the evidence, and the finding id is content-addressed (codec Encode/Identity, document.go:49-59), so internal/landing/landing.go:426 files a new finding on every landing that leaves the same dirty path out. l.left (scope.go:66-102) is every changed path outside the step's scope, including other sessions' and pre-existing edits. scope.go:159-161 returns with no log line when findingStoreRoot finds no store.",
       "expected": "A left-out path is filed once per path while it stays out, under a check that fails while the path is still left out and runs on Windows and Linux without a shell pipe or grep, and a landing that cannot file it says so.",
       "actual": "The filed check succeeds while the paths are still dirty and fails once they are clean, the opposite of its contract, and needs a POSIX shell with grep. Each later landing files another finding for the same paths, and with no store found nothing is filed and nothing is logged."
+    },
+    {
+      "id": "SQA-534",
+      "severity": "P2",
+      "files": [
+        "skill.md",
+        "docs/plan.json"
+      ],
+      "input": "skill.md is 50,648 bytes and 340 lines; 227 rule lines cite checks, and 111 of them share their first-cited test with another rule line (one test is cited by 9 lines); the 458 citations name only 289 distinct tests. The plan's doctrine-on-checks row shrinks it in four steps that add five new tests, a generated skill.md, a new cmd/validate -rules command, and a doc-comment rule line on about 200 existing tests.",
+      "expected": "skill.md shrinks by one consolidation rewrite: rule lines that cite the same check become one line, lines a design now holds are removed, operating-system-specific reasoning goes, the wording is plain, and every remaining line still cites its check under the existing citation test. No test, generator or command is added to do it, and the row that would add them is retired.",
+      "actual": "The planned route adds checks, a generator and a command to shrink one document, the kind of rule and machinery the owner wants removed, while skill.md stays unchanged and every session still reads all of it."
     }
   ],
   "master_lead_triage": {
@@ -38,7 +49,7 @@
     "head": "a66caf7b6637c85d91512773a0fedbcd8089b624",
     "findings": {}
   },
-  "next_finding_number": 534,
+  "next_finding_number": 535,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

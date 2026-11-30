@@ -3,20 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "landing-restore-guard",
-      "title": "SQA-532: Guard restoreWrites so aborted landings never overwrite post-gate edits",
-      "steps": [
-        {
-          "id": "do",
-          "title": "SQA-532: Guard restoreWrites so aborted landings never overwrite post-gate edits",
-          "verify": "go test ./internal/landing -run 'TestRestoreWritesLeavesLaterEditsAlone|TestCheckoutFree|TestLandingRestoresCheckoutOnAbort'",
-          "files": [
-            "internal/landing"
-          ]
-        }
-      ]
-    },
-    {
       "id": "left-out-finding-contract",
       "title": "SQA-533: Fix left-out finding check direction, cross-OS portability, deduplication, and missing-store log",
       "steps": [

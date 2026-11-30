@@ -16,11 +16,31 @@ import (
 )
 
 // fileBackup holds the exact state of a checkout file before a landing stage
-// modifies it so an aborted or refused landing restores the checkout as found.
+// modifies it, plus the bytes the gate last wrote, so an aborted or refused
+// landing restores only files that still hold the gate's bytes and never
+// overwrites later edits made after the checkout was freed (SQA-532).
 type fileBackup struct {
-	existed bool
-	mode    fs.FileMode
-	data    []byte
+	existed      bool
+	mode         fs.FileMode
+	data         []byte
+	writtenKnown bool
+	written      []byte
+}
+
+// recordGateWritten records the bytes a landing stage just wrote into rel so
+// restoreWrites can verify on abort that nobody edited rel in the meantime.
+func (l *landing) recordGateWritten(rel string, data []byte) {
+	rel = filepath.ToSlash(rel)
+	if l.backups == nil {
+		return
+	}
+	entry, ok := l.backups[rel]
+	if !ok {
+		return
+	}
+	entry.writtenKnown = true
+	entry.written = slices.Clone(data)
+	l.backups[rel] = entry
 }
 
 // gateWrote says the gate's own stages wrote path into the checkout after the landing's first capture: gofmt or go fix
@@ -64,12 +84,24 @@ func (l *landing) backupPath(rel string) {
 }
 
 // restoreWrites restores every file the landing wrote into l.Repo back to the
-// bytes (or absence) the checkout held before the landing began.
+// bytes (or absence) the checkout held before the landing began, provided the
+// file still holds the bytes the gate wrote. A file edited after the gate's
+// write (for example while a landing waited on a lane after freeing the
+// checkout) is left as edited and named in l.Log (SQA-532).
 func (l *landing) restoreWrites() error {
 	var err error
 	for _, rel := range slices.Sorted(maps.Keys(l.backups)) {
 		orig := l.backups[rel]
 		full := filepath.Join(l.Repo, filepath.FromSlash(rel))
+		if orig.writtenKnown {
+			current, readErr := os.ReadFile(full)
+			if readErr != nil || !bytes.Equal(current, orig.written) {
+				if l.Log != nil {
+					fmt.Fprintf(l.Log, "land: %s changed after the gate wrote it, so leaving it as edited instead of restoring pre-landing bytes\n", rel)
+				}
+				continue
+			}
+		}
 		if !orig.existed {
 			if rmErr := os.Remove(full); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
 				err = errors.Join(err, rmErr)
@@ -128,6 +160,7 @@ func (l *landing) recordWrites(directories []string, stage func() error) error {
 					l.backups[name] = fileBackup{existed: false}
 				}
 			}
+			l.recordGateWritten(name, after.data)
 			l.noteWrite(name)
 		}
 	}

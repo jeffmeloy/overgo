@@ -147,6 +147,7 @@ func (l *landing) derive(ctx context.Context, generators []generator) error {
 			if err := os.WriteFile(filepath.Join(l.Repo, filepath.FromSlash(name)), derived, clioptions.OutputFileMode); err != nil {
 				return err
 			}
+			l.recordGateWritten(name, derived)
 		}
 	}
 	return nil

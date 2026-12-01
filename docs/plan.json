@@ -408,22 +408,6 @@
       ]
     },
     {
-      "id": "dynamic-card-share",
-      "title": "Make GPU card sharing dynamic: hold exclusive when the GPU is free and share only when another GPU user is active (SQA-548)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Hold the card exclusively when free, share dynamically when busy and a claim fits, keep timed runs exclusive, and remove the manual owner switch",
-          "verify": "go test -count=1 ./internal/processcontrol ./internal/landing ./cmd/loop -run 'Share|Card'",
-          "files": [
-            "internal/processcontrol",
-            "internal/landing",
-            "cmd/loop"
-          ]
-        }
-      ]
-    },
-    {
       "id": "whole-path-fixtures",
       "title": "Replace bare-word fixture stem guess with whole-path fixtures/ literals (SQA-549)",
       "steps": [

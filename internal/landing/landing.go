@@ -129,7 +129,7 @@ type landing struct {
 	quietMachine string
 	// card gives back the card's turn while the landing holds it, from its first stage on the card to its end
 	// (holdCard), and cardShared says the landing holds a share of the card and not the whole of it, as it does for
-	// its lanes on a machine that marks the card as shared (shareCard).
+	// its untimed lanes (takeCard).
 	card       func() error
 	cardShared bool
 	// candidate is the tree the checks validate and the commit publishes.

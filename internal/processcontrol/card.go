@@ -15,12 +15,10 @@ import (
 
 // CardClaimEnvironment carries, to a process and the processes it starts, the card memory in bytes the process
 // claims while it holds the card: its recorded peak (card-shared/do). A taker of the card that states a claim holds
-// the card beside others while their claims fit it. A run that is timed, or whose peak nobody has recorded, states
-// none and holds the card alone, which is how its peak comes to be measured. Whether a taker shares depends on its
-// claim alone and on no setting of the taking: every taker holds its parts of the card, the whole card's among them,
-// so two programs of this code never hold the card at odds. A program from before this code holds the turn and no
-// part, and would stand beside a share; so a claim counts only on a card the machine marks as shared (CardShared),
-// which the owner sets once every checkout that uses the card holds this code (card-held/served).
+// the card beside others while their claims fit it, and when no other run holds parts it can grow up to the whole card.
+// A run that is timed, or whose peak nobody has recorded, states none and holds the card alone, which is how its peak
+// comes to be measured. A legacy holder running without the parts protocol holds the card's turn until it exits, so
+// newer takers wait on the turn while it runs.
 const CardClaimEnvironment = "OVERGO_CARD_CLAIM"
 
 // ShareSetting is the setting, for the environment of a process to be started, by which the process shares the card:
@@ -224,16 +222,6 @@ func TakeCard(name string, capacity uint64, purpose string, output io.Writer) (f
 	if err != nil {
 		return nil, err
 	}
-	// A claim counts only on a card the machine marks as shared: on any other every taker holds the whole card.
-	if claim != 0 {
-		shared, err := CardShared(name)
-		if err != nil {
-			return nil, err
-		}
-		if !shared {
-			claim = 0
-		}
-	}
 	release, _, err := holdCard(name, capacity, cardNeed(claim, capacity), purpose, output)
 	return release, err
 }
@@ -245,24 +233,16 @@ const leastParts = 2
 // TakeCardShare takes a share of the card named for a holder whose work on it nothing times and runs in processes it
 // starts, a commit's tests on the card (card-held/lanes): it holds the least of the card's parts, and each process it
 // starts holds the memory it loads in parts of its own (HoldCardMemory), so the work runs beside a served model and
-// beside another commit's tests. On a card the machine does not mark as shared (CardShared) it takes the whole card,
-// as TakeCard does for a taker that states no claim, and where its own starter holds the card it rides that place.
-// It says whether the place is a share of its own: the holder of one reads whether a process under it was refused
-// memory (CardRefused), which says nothing of the work, and runs the work again with the whole card.
+// beside another commit's tests while another GPU user is active, and grows freely up to the whole card when no other
+// run holds parts. Timed or exclusive runs hold the card's turn and all parts alone. Where its own starter holds the
+// card it rides that place. It says whether the place is a share of its own: the holder of one reads whether a process
+// under it was refused memory (CardRefused), which says nothing of the work, and runs the work again with the whole card.
 func TakeCardShare(name, purpose string, output io.Writer) (release func() error, shared bool, err error) {
 	if !strings.HasPrefix(name, CardTurnPrefix) {
 		release, err := TakeTurn(name, purpose, output)
 		return release, false, err
 	}
-	marked, err := CardShared(name)
-	if err != nil {
-		return nil, false, err
-	}
-	need := cardUnits
-	if marked {
-		need = leastParts
-	}
-	return holdCard(name, 0, need, purpose, output)
+	return holdCard(name, 0, leastParts, purpose, output)
 }
 
 // heldCard is this process's hold of the card named once it is taken, nil where it holds none.

@@ -14,37 +14,9 @@ import (
 )
 
 const (
-	unixCardSharedSuffix = ".shared"
-	unixCardSharedMark   = "shared"
-	unixCardFileMode     = 0o600
-	unixCardWakeSuffix   = ".part.wake"
+	unixCardFileMode   = 0o600
+	unixCardWakeSuffix = ".part.wake"
 )
-
-// CardShared reports whether the machine marks the card named as shared between runs (ShareCard).
-func CardShared(name string) (bool, error) {
-	path, err := unixLockPath(name, unixCardSharedSuffix)
-	if err != nil {
-		return false, err
-	}
-	held, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	return err == nil && string(held) == unixCardSharedMark, err
-}
-
-// ShareCard marks the card named as shared between runs that state a claim, or as one run's at a time.
-func ShareCard(name string, shared bool) error {
-	path, err := unixLockPath(name, unixCardSharedSuffix)
-	if err != nil {
-		return err
-	}
-	mark := ""
-	if shared {
-		mark = unixCardSharedMark
-	}
-	return os.WriteFile(path, []byte(mark), unixCardFileMode)
-}
 
 func unixRefusalPath(name string, holder uint32) (string, error) {
 	return unixLockPath(name, ".refused."+strconv.FormatUint(uint64(holder), 10))

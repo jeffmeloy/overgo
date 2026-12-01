@@ -28,6 +28,8 @@ type cardProbe struct {
 	Hold     uint64
 	// Share has the probe take the card as a holder does whose work runs in processes it starts (TakeCardShare).
 	Share bool
+	// LegacyTurn has the probe take only TakeTurn directly, simulating a pre-sharing holder.
+	LegacyTurn bool
 }
 
 // heldSaid is what a probe says of holding bytes of the card's memory: that it holds them, or that it was refused
@@ -89,7 +91,9 @@ func TestCardProcess(t *testing.T) {
 		return
 	}
 	take := func() (func() error, error) { return TakeCard(probe.Name, probe.Capacity, "a card probe", os.Stdout) }
-	if probe.Share {
+	if probe.LegacyTurn {
+		take = func() (func() error, error) { return TakeTurn(probe.Name, "a legacy card holder", os.Stdout) }
+	} else if probe.Share {
 		take = func() (func() error, error) {
 			release, _, err := TakeCardShare(probe.Name, "a card probe", os.Stdout)
 			return release, err
@@ -124,13 +128,10 @@ func TestCardProcess(t *testing.T) {
 	}
 }
 
-// sharedCard names a card of this test's own that the machine marks as shared until the test ends.
+// sharedCard names a card of this test's own (no manual share mark needed; sharing is dynamic).
 func sharedCard(t *testing.T, label string) string {
 	t.Helper()
-	card := CardTurnPrefix + "test-" + label + "-" + t.Name() + "-" + strconv.Itoa(os.Getpid())
-	testcheck.NoError(t, ShareCard(card, true))
-	t.Cleanup(func() { _ = ShareCard(card, false) })
-	return card
+	return CardTurnPrefix + "test-" + label + "-" + t.Name() + "-" + strconv.Itoa(os.Getpid())
 }
 
 // cardTaker is a running card probe: its input, and its output read a line at a time.
@@ -163,13 +164,29 @@ func (taker *cardTaker) until(want string) []string {
 	taker.t.Helper()
 	var before []string
 	for taker.lines.Scan() {
-		if strings.Contains(taker.lines.Text(), want) {
+		line := taker.lines.Text()
+		if strings.Contains(line, want) {
 			return before
 		}
-		before = append(before, taker.lines.Text())
+		before = append(before, line)
 	}
 	taker.t.Fatalf("the probe ended without a line that holds %q, having said %q", want, before)
 	return nil
+}
+
+// untilTakenNoWait reads until "taken" and fails immediately if the probe reports waiting.
+func (taker *cardTaker) untilTakenNoWait() {
+	taker.t.Helper()
+	for taker.lines.Scan() {
+		line := taker.lines.Text()
+		if strings.Contains(line, "taken") {
+			return
+		}
+		if strings.Contains(line, "waits for") {
+			taker.t.Fatalf("expected taken without waiting, got %q", line)
+		}
+	}
+	taker.t.Fatal("the probe ended without taken")
 }
 
 // says sends the probe a line.
@@ -212,9 +229,10 @@ func TestRunsWhosePeaksFitShareTheCard(t *testing.T) {
 	card := sharedCard(t, "shared")
 
 	// Two quarters at once, and a child of the first rides its place.
-	first, second := takeCard(t, card, capacity, quarter), takeCard(t, card, capacity, quarter)
+	first := takeCard(t, card, capacity, quarter)
 	first.until("taken")
-	second.until("taken")
+	second := takeCard(t, card, capacity, quarter)
+	second.untilTakenNoWait()
 	first.says("child")
 	first.until("child rode")
 	second.says("waited")
@@ -257,47 +275,42 @@ func TestRunsWhosePeaksFitShareTheCard(t *testing.T) {
 	waiter.until("taken")
 }
 
-// TestAClaimCountsOnlyOnACardMarkedShared holds a claim to counting only on a card the machine marks as shared
-// (card-held/served), a process for each run and no clock. On a card with no mark two runs that each claim a quarter
-// hold it one after the other, as every taker did before the card was shared: a program from before the sharing code
-// holds the turn and no part, so nothing may share until the machine says every program holds the code. On the card
-// once marked the two hold it together. With the mark taken back, a run that comes while a share is still held waits
-// for the whole card. The setting a starter gives a process that is to share is a claim, the least.
-func TestAClaimCountsOnlyOnACardMarkedShared(t *testing.T) {
+// TestDynamicCardShareWithoutManualMark holds SQA-548: no manual switch governs card sharing.
+// Runs whose claims fit share the card dynamically without any mark, an unshared run or a legacy
+// holder holding TakeTurn without the parts protocol keeps the card alone while it runs, and
+// ShareSetting states the least claim of two parts.
+func TestDynamicCardShareWithoutManualMark(t *testing.T) {
 	t.Parallel()
 	const capacity = 48 << 30
 	quarter := CardClaimEnvironment + "=" + strconv.Itoa(12<<30)
-	card := CardTurnPrefix + "test-marked-" + strconv.Itoa(os.Getpid())
-	if shared := testcheck.Must(CardShared(card))(t); shared {
-		t.Fatalf("the card %s is marked shared before anything marked it", card)
-	}
+	card := sharedCard(t, "dynamic")
+
+	// Two shareable runs share dynamically with no manual mark.
 	first := takeCard(t, card, capacity, quarter)
 	first.until("taken")
-	second := takeCard(t, card, capacity, quarter)
-	second.until("waits for the turn " + card)
+	second := takeCard(t, card, capacity, ShareSetting())
+	second.untilTakenNoWait()
 	first.says("give")
 	first.until("given")
-	second.until("taken")
 	second.says("give")
 	second.until("given")
 
-	testcheck.NoError(t, ShareCard(card, true))
-	t.Cleanup(func() { _ = ShareCard(card, false) })
-	if shared := testcheck.Must(CardShared(card))(t); !shared {
-		t.Fatalf("the card %s is not marked shared once it was marked", card)
-	}
-	third, fourth := takeCard(t, card, capacity, quarter), takeCard(t, card, capacity, ShareSetting())
-	third.until("taken")
-	fourth.until("taken")
+	// A legacy holder holding TakeTurn directly keeps the card alone: shareable runs wait on the turn.
+	legacy := startCard(t, cardProbe{Name: card, Capacity: capacity, LegacyTurn: true})
+	legacy.until("taken")
+	waitingClaim := takeCard(t, card, capacity, quarter)
+	waitingClaim.until("waits for the turn " + card)
+	waitingShare := startCard(t, cardProbe{Name: card, Capacity: capacity, Share: true})
+	waitingShare.until("waits for the turn " + card)
+	legacy.says("give")
+	legacy.until("given")
+	waitingClaim.until("taken")
+	waitingShare.until("taken")
+	waitingClaim.says("give")
+	waitingClaim.until("given")
+	waitingShare.says("give")
+	waitingShare.until("given")
 
-	testcheck.NoError(t, ShareCard(card, false))
-	fifth := takeCard(t, card, capacity, quarter)
-	fifth.until("waits for 48 of the 48 parts")
-	third.says("give")
-	third.until("given")
-	fourth.says("give")
-	fourth.until("given")
-	fifth.until("taken")
 	if name, least, found := strings.Cut(ShareSetting(), "="); !found || name != CardClaimEnvironment || cardNeed(testcheck.Must(strconv.ParseUint(least, 10, 64))(t), capacity) != 2 {
 		t.Errorf("the setting by which a process shares the card is %q, want the least claim, of two parts", ShareSetting())
 	}
@@ -307,9 +320,8 @@ func TestAClaimCountsOnlyOnACardMarkedShared(t *testing.T) {
 // (card-held/lanes), a process for each run and no clock. Such a holder holds the least of the card's parts, so a
 // second run holds the card beside it, and a process it started holds its memory in parts of its own. A process
 // refused memory under the share says so to its holder, which reads it once: the refusal is of memory another run
-// held and says nothing of the work, so the holder runs the work again with the whole card. A holder on a card the
-// machine does not mark as shared holds the whole card, a process it started is held to nothing, and it reads no
-// refusal.
+// held and says nothing of the work, so the holder runs the work again with the whole card. An exclusive holder
+// (stating no claim) holds the whole card, a process it started is held to nothing, and it reads no refusal.
 func TestAHolderReadsThatAProcessUnderItsShareWasRefused(t *testing.T) {
 	t.Parallel()
 	const capacity = 48 << 30
@@ -317,8 +329,9 @@ func TestAHolderReadsThatAProcessUnderItsShareWasRefused(t *testing.T) {
 	holder := startCard(t, cardProbe{Name: card, Capacity: capacity, Share: true})
 	holder.until("taken")
 	beside := takeCard(t, card, capacity, CardClaimEnvironment+"="+strconv.Itoa(40<<30))
-	beside.until("taken")
-	alone := startCard(t, cardProbe{Name: CardTurnPrefix + "test-holder-alone-" + strconv.Itoa(os.Getpid()), Capacity: capacity, Share: true})
+	beside.untilTakenNoWait()
+	aloneCard := sharedCard(t, "holder-alone")
+	alone := takeCard(t, aloneCard, capacity)
 	alone.until("taken")
 	for _, step := range []struct {
 		taker       *cardTaker
@@ -332,7 +345,7 @@ func TestAHolderReadsThatAProcessUnderItsShareWasRefused(t *testing.T) {
 		// The refusal is read once.
 		{holder, "refused", "refused true"},
 		{holder, "refused", "refused false"},
-		// No mark: the holder has the whole card, nothing under it is refused, and no second run holds it beside.
+		// Exclusive holder (no claim): has the whole card, nothing under it is refused, and no second run holds it beside.
 		{alone, "child 47", "child rode held"},
 		{alone, "refused", "refused false"},
 	} {
@@ -340,7 +353,7 @@ func TestAHolderReadsThatAProcessUnderItsShareWasRefused(t *testing.T) {
 			t.Fatalf("a probe asked %q answered %q, want %q", step.asked, got, step.want)
 		}
 	}
-	second := takeCard(t, CardTurnPrefix+"test-holder-alone-"+strconv.Itoa(os.Getpid()), capacity, ShareSetting())
+	second := takeCard(t, aloneCard, capacity, ShareSetting())
 	second.until("waits for the turn")
 	alone.says("give")
 	alone.until("given")
@@ -360,10 +373,11 @@ func TestAShareGrowsByFreePartsOrIsRefused(t *testing.T) {
 	claim := func(gibibytes int) string { return CardClaimEnvironment + "=" + strconv.Itoa(gibibytes<<30) }
 	card := sharedCard(t, "held")
 	// A claim of 12 holds 13 parts and one of 30 holds 31, which leaves 4 of the card's 48 free.
-	small, large := takeCard(t, card, capacity, claim(12)), takeCard(t, card, capacity, claim(30))
+	small := takeCard(t, card, capacity, claim(12))
 	small.until("taken")
-	large.until("taken")
-	alone := takeCard(t, CardTurnPrefix+"test-held-alone-"+strconv.Itoa(os.Getpid()), capacity)
+	large := takeCard(t, card, capacity, claim(30))
+	large.untilTakenNoWait()
+	alone := takeCard(t, sharedCard(t, "held-alone"), capacity)
 	alone.until("taken")
 	for _, step := range []struct {
 		taker       *cardTaker

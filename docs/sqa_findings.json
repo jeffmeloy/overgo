@@ -373,10 +373,10 @@
         "note": "Removed card-share-on from docs/plan.json with its answer recorded in the commit message, and filed owners-act-enum/do to constrain Decision.OwnersAct to listed owner-only acts."
       },
       "SQA-548": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "d41f968f4c9b",
         "plan_row": "dynamic-card-share/do",
-        "note": "Removed card-share-on and filed dynamic-card-share/do to hold the card exclusively when free, share dynamically when busy and a claim fits, keep timed runs exclusive, and drop the manual owner switch."
+        "note": "Removed manual -share-card flag, cmd/loop/share_card.go, landing.ShareCard, and processcontrol.ShareCard/CardShared. Card sharing is now dynamic: shareable runs hold their claimed parts (growing up to all 48 parts freely when alone and sharing beside active runs when parts fit), timed/exclusive runs hold all 48 parts and the turn alone, and legacy TakeTurn holders keep newer takers waiting on the turn."
       },
       "SQA-549": {
         "action": "planned",

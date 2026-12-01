@@ -6,19 +6,20 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"overgo/internal/testcheck"
 )
 
-// TestUnixLocksMeetAcrossDifferentTMPDIR holds SQA-553: Unix machine-wide resource locks, turns, and card share
-// marks live in one fixed machine-wide directory rather than os.TempDir(), so processes launched with distinct
-// TMPDIR values meet the same locks, holders, and share marks.
+// TestUnixLocksMeetAcrossDifferentTMPDIR holds SQA-553: Unix machine-wide resource locks, turns, and card parts
+// live in one fixed machine-wide directory rather than os.TempDir(), so processes launched with distinct
+// TMPDIR values meet the same locks and holders.
 func TestUnixLocksMeetAcrossDifferentTMPDIR(t *testing.T) {
 	pid := os.Getpid()
 	resourceName := fmt.Sprintf("overgo-test-tmpdir-res-%d", pid)
 	turnName := fmt.Sprintf("overgo-test-tmpdir-turn-%d", pid)
-	cardName := fmt.Sprintf("overgo-test-tmpdir-card-%d", pid)
+	cardName := fmt.Sprintf("%stest-tmpdir-card-%d", CardTurnPrefix, pid)
 
 	dirA := t.TempDir()
 	dirB := t.TempDir()
@@ -30,8 +31,12 @@ func TestUnixLocksMeetAcrossDifferentTMPDIR(t *testing.T) {
 	releaseTurn := testcheck.Must(TakeTurn(turnName, "holder-in-tmpdir-a", nil))(t)
 	t.Cleanup(func() { _ = releaseTurn() })
 
-	testcheck.NoError(t, ShareCard(cardName, true))
-	t.Cleanup(func() { _ = ShareCard(cardName, false) })
+	releaseCard, shared, err := TakeCardShare(cardName, "card-holder-in-tmpdir-a", nil)
+	testcheck.NoError(t, err)
+	if !shared {
+		t.Fatal("TakeCardShare did not take a dynamic share")
+	}
+	t.Cleanup(func() { _ = releaseCard() })
 
 	// Switch TMPDIR to a completely different directory as an independent session/command sees.
 	t.Setenv("TMPDIR", dirB)
@@ -48,8 +53,8 @@ func TestUnixLocksMeetAcrossDifferentTMPDIR(t *testing.T) {
 		t.Fatalf("turnHolder under second TMPDIR returned (%+v, held=%t, err=%v); want purpose holder-in-tmpdir-a", holder, held, err)
 	}
 
-	shared := testcheck.Must(CardShared(cardName))(t)
-	if !shared {
-		t.Fatal("CardShared under second TMPDIR returned false; want true")
+	cardHolder, cardHeld, err := turnHolder(cardName)
+	if err != nil || !cardHeld || !strings.Contains(cardHolder.Purpose, "card-holder-in-tmpdir-a") {
+		t.Fatalf("turnHolder(%s) under second TMPDIR returned (%+v, held=%t, err=%v); want card-holder-in-tmpdir-a", cardName, cardHolder, cardHeld, err)
 	}
 }

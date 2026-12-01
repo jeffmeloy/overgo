@@ -457,17 +457,6 @@ func (candidate lane) arguments(changed string) []string {
 // for them all, where each test had waited out a picture (card-handover/lane-turn); a test names its own.
 var laneTurn = func() (string, error) { return driver.CardTurnOf(0) }
 
-// ShareCard marks this machine's card as shared between runs that state a claim, or as one run's at a time
-// (processcontrol.ShareCard), and answers the card's turn: the owner's switch, set once every checkout that uses the
-// card holds the code that shares it (card-held/served).
-func ShareCard(shared bool) (string, error) {
-	name, err := laneTurn()
-	if err != nil {
-		return "", err
-	}
-	return name, processcontrol.ShareCard(name, shared)
-}
-
 // takeLaneTurn takes the lane turn for purpose, saying on output, once, whom it waits for and how long it waited: the
 // whole card, or where share is asked a share of it, for work nothing times (processcontrol.TakeCardShare). It says
 // whether what it took is a share.

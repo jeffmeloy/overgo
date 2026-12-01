@@ -340,7 +340,7 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 /* A picture too small to read at its own size is drawn larger, each of its pixels a square (page-close/real-use). */
 .workbench-output-small { width:12rem; image-rendering:pixelated; }
 .clip-figures { margin:0 0 var(--s2); }
-.held-clips { display:grid; gap:var(--s1); margin:var(--s2) 0; }
+.held-clips { display:grid; gap:var(--s1); margin:var(--s2) 0; padding:var(--s2); background:var(--bg1); border:1px solid var(--line); border-radius:var(--radius-s); }
 .held-clips-list { list-style:none; margin:0; padding:0; display:grid; gap:var(--s1); }
 .held-clip-item { font-size:var(--t-xs); color:var(--dim); }
 .ab-compare { display:grid; gap:var(--s2); margin:var(--s2) 0; max-width:48rem; }
@@ -349,6 +349,11 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 .ab-frame .ab-b { position:absolute; inset:0; width:100%; height:100%; object-fit:fill; }
 /* The divide is a finger's control, not the browser's 16 px default slider (moss-page/audit). */
 .ab-divide { width:100%; height:32px; margin:0; accent-color:var(--acc); cursor:ew-resize; }
+.ab-clip-pair { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:var(--s2); }
+.ab-clip-pane { min-width:0; }
+.ab-clip-video, .ab-clip-image { display:block; width:100%; height:auto; max-height:22rem; border:1px solid var(--line); border-radius:var(--radius-s); }
+.ab-clip-controls { align-items:center; flex-wrap:nowrap; }
+.ab-scrub { flex:1 1 auto; min-width:0; }
 .intake-strip { display:flex; flex-wrap:wrap; gap:var(--s1); }
 /* A picture slot is chosen, never typed: the chosen picture's thumbnail, Upload, a file dropped on it, the recent ones. */
 .picture-chooser { display:grid; gap:var(--s2); padding:var(--s2); border:1px dashed var(--line); border-radius:var(--radius-s); min-width:0; }

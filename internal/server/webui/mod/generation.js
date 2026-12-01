@@ -60,27 +60,97 @@
   function heldByKind(kind) { return heldMedia.filter((item) => item.kind === kind); }
   window.overgo.heldMedia = () => heldMedia.map((item) => ({ ...item }));
 
-  // abCompare: two pictures, B over A to a divide a slider moves, as the MOSS Ultra workflow's image comparers show a
-  // section's picture against the one it started from (rgthree's Image Comparer, nodes 611 and 669).
-  function abCompare(overgo, a, b) {
+  // abCompare: two pictures (B over A to a divide a slider moves) or two clips (side by side, in step, under one scrub
+  // bar and play/pause control), sharing one component across pictures and clips (video-page/compare).
+  function abCompare(overgo, a, b, kind) {
     const { el, contentURL } = overgo;
-    const pictures = heldByKind("image");
+    const mediaKind = kind || "image";
+    const items = heldByKind(mediaKind);
+    const noun = mediaKind === "video" ? "clip" : "picture";
     const choose = (label, chosen) => overgo.controlInput({ type: "pick", label: label, attrs: { class: "text w-auto" } },
-      ...pictures.map((picture) => el("option", { value: picture.id, text: picture.label, selected: picture.id === chosen })));
-    const under = choose("A picture", a), over = choose("B picture", b);
-    const divide = overgo.controlInput({ type: "range", label: "A/B divide", attrs: { type: "range", min: "0", max: "100", value: "50", class: "ab-divide" } });
-    const frame = el("div", { class: "ab-frame" });
-    const cut = () => { const top = frame.querySelector(".ab-b"); if (top) top.style.clipPath = "inset(0 0 0 " + divide.value + "%)"; };
+      ...items.map((item) => el("option", { value: item.id, text: item.label, selected: item.id === chosen })));
+    const under = choose("A " + noun, a), over = choose("B " + noun, b);
+    if (mediaKind !== "video") {
+      const divide = overgo.controlInput({ type: "range", label: "A/B divide", attrs: { type: "range", min: "0", max: "100", value: "50", class: "ab-divide" } });
+      const frame = el("div", { class: "ab-frame" });
+      const cut = () => { const top = frame.querySelector(".ab-b"); if (top) top.style.clipPath = "inset(0 0 0 " + divide.value + "%)"; };
+      const draw = () => {
+        frame.replaceChildren(el("img", { src: contentURL(under.value), alt: "A", class: "ab-a" }), el("img", { src: contentURL(over.value), alt: "B", class: "ab-b" }));
+        cut();
+      };
+      under.addEventListener("change", draw);
+      over.addEventListener("change", draw);
+      divide.addEventListener("input", cut);
+      draw();
+      return el("section", { class: "ab-compare", "aria-label": "A/B compare" },
+        el("div", { class: "row" }, el("span", { class: "tag", text: "A" }), under, el("span", { class: "tag", text: "B" }), over), frame, divide);
+    }
+    const pair = el("div", { class: "ab-clip-pair" });
+    const scrub = overgo.controlInput({ type: "range", label: "Clip scrub", attrs: { type: "range", min: "0", max: "1000", value: "0", class: "ab-divide ab-scrub" } });
+    const toggle = overgo.action("secondary", { type: "button", text: "Play", "aria-label": "Play or pause A/B clips" });
+    let videos = [];
+    const syncButton = () => {
+      const playing = videos.some((video) => !video.paused);
+      toggle.textContent = playing ? "Pause" : "Play";
+    };
+    const seekAll = () => {
+      const fraction = Number(scrub.value) / 1000;
+      for (const video of videos) {
+        if (Number.isFinite(video.duration) && video.duration > 0) video.currentTime = fraction * video.duration;
+      }
+    };
+    toggle.addEventListener("click", async () => {
+      const playing = videos.some((video) => !video.paused);
+      if (playing) {
+        for (const video of videos) video.pause();
+      } else {
+        const anchor = videos[0] ? videos[0].currentTime : 0;
+        for (const video of videos) {
+          if (Number.isFinite(video.duration) && video.duration > 0) video.currentTime = Math.min(anchor, video.duration);
+          try { await video.play(); }
+          catch (err) { if (err.name !== "NotAllowedError" && err.name !== "AbortError") throw err; }
+        }
+      }
+      syncButton();
+    });
+    scrub.addEventListener("input", seekAll);
+    const makePane = (slot, id) => {
+      const meta = items.find((item) => item.id === id);
+      const isImage = meta && meta.mime && meta.mime.startsWith("image/");
+      if (isImage) {
+        return el("div", { class: "ab-clip-pane" }, el("img", { src: contentURL(id), alt: slot + " clip", class: "ab-clip-image" }));
+      }
+      const video = el("video", { src: contentURL(id), class: "ab-clip-video", "aria-label": slot + " clip", muted: "", loop: "", playsinline: "" });
+      video.muted = true; video.loop = true; video.playsInline = true;
+      const done = overgo.awaited();
+      video.addEventListener("loadeddata", done, { once: true });
+      video.addEventListener("error", done, { once: true });
+      video.addEventListener("abort", done, { once: true });
+      video.addEventListener("play", syncButton);
+      video.addEventListener("pause", syncButton);
+      videos.push(video);
+      return el("div", { class: "ab-clip-pane" }, video);
+    };
     const draw = () => {
-      frame.replaceChildren(el("img", { src: contentURL(under.value), alt: "A", class: "ab-a" }), el("img", { src: contentURL(over.value), alt: "B", class: "ab-b" }));
-      cut();
+      videos = [];
+      pair.replaceChildren(makePane("A", under.value), makePane("B", over.value));
+      scrub.value = "0";
+      if (videos[0]) {
+        videos[0].addEventListener("timeupdate", () => {
+          if (Number.isFinite(videos[0].duration) && videos[0].duration > 0) {
+            scrub.value = String(Math.round((videos[0].currentTime / videos[0].duration) * 1000));
+          }
+        });
+      }
+      syncButton();
     };
     under.addEventListener("change", draw);
     over.addEventListener("change", draw);
-    divide.addEventListener("input", cut);
     draw();
     return el("section", { class: "ab-compare", "aria-label": "A/B compare" },
-      el("div", { class: "row" }, el("span", { class: "tag", text: "A" }), under, el("span", { class: "tag", text: "B" }), over), frame, divide);
+      el("div", { class: "row" }, el("span", { class: "tag", text: "A" }), under, el("span", { class: "tag", text: "B" }), over),
+      pair,
+      el("div", { class: "row ab-clip-controls" }, toggle, scrub));
   }
 
   // promptsUsed: what a run's picture was drawn from, as the MOSS Ultra workflow shows it beside each section's picture
@@ -256,8 +326,10 @@
       const elapsedMS = (runDetail && runDetail.measured_ns ? Number(runDetail.measured_ns) / 1e6 : 0) || (completed.progress && completed.progress.elapsed_ms) || 0;
       const input = sent || await recordedInput(completed, overgo);
       const sourceClips = [input.source_artifact, input.control_video].filter(Boolean);
+      const priorClips = heldByKind("video");
       for (const id of sourceClips) remember(id, "source · " + fmt.shortID(id), "video", {});
       const parts = [];
+      const produced = [];
       for (const id of outputs) {
         const listed = await overgo.api.get("/artifacts?id=" + encodeURIComponent(id));
         const item = (listed.artifacts && listed.artifacts[0]) || null;
@@ -267,6 +339,7 @@
         const label = "run " + fmt.shortID(completed.run || id) + " · " + fmt.shortID(id);
         if (kind === "image" || kind === "video") {
           remember(id, label, "video", { mime, clip: shape, elapsed_ms: elapsedMS, figures });
+          produced.push({ id, kind });
           const mediaEl = kind === "image" ? picture(overgo, id, "Generated clip") : played(overgo, "video", id);
           const figureNote = el("div", { class: "note clip-figures", "data-clip-id": id, text: figures });
           if (!shape) {
@@ -281,8 +354,18 @@
           parts.push(el("p", { text: await (await overgo.api.blob(contentURL(id))).text() }));
         }
       }
+      const last = produced[produced.length - 1];
+      const compatible = (item) => {
+        if (!last || outputs.includes(item.id)) return false;
+        const itemKind = item.mime && item.mime.startsWith("image/") ? "image" : "video";
+        return itemKind === last.kind;
+      };
+      const sourceMatch = sourceClips.find((id) => !outputs.includes(id));
+      const beforeClip = priorClips.find(compatible);
+      const compareA = sourceMatch || (beforeClip && beforeClip.id);
+      const compare = compareA && last ? abCompare(overgo, compareA, last.id, "video") : null;
       const held = heldClipsSection(overgo);
-      host.replaceChildren(...parts, ...(held ? [held] : []), el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id))));
+      host.replaceChildren(...parts, ...(compare ? [compare] : []), ...(held ? [held] : []), el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id))));
       return;
     }
     // A clip, a recording and an answer in words are each shown as what they are, where a made clip had stood as a

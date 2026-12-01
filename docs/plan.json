@@ -361,19 +361,6 @@
       "title": "The generation page plays, compares, makes and edits clips with the components it shows pictures by: a clip from text, from pictures or from a held clip, and an edit of any clip it holds",
       "steps": [
         {
-          "id": "compare",
-          "title": "The page's A/B compare takes two clips as it takes two pictures: side by side, in step, under one scrub bar",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserVideoComparesTwoClips$' -leg video-compare",
-          "files": [
-            "internal/server",
-            "internal/webuilane"
-          ],
-          "rationale": "Pictures have an A/B compare (abCompare, generation.js:62); clips have none, and a video reading means little until two clips are seen side by side. Common component: abCompare, given two media of one kind; for clips the two play together, started, paused and scrubbed as one. Check: the browser scrubs two clips to one frame, and the picture compare's own check still passes.",
-          "depends_on": [
-            "video-page/player"
-          ]
-        },
-        {
           "id": "made-from",
           "title": "Each clip shows what made it, its prompt, its pictures or source clip, seed and preset, each offered back to the form, also for a run followed again after a reload",
           "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserVideoShowsWhatMadeAClip$' -leg video-made-from",

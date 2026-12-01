@@ -1,0 +1,166 @@
+package server
+
+import (
+	"net/http/httptest"
+	"testing"
+
+	"overgo/internal/artifact"
+	"overgo/internal/latentvideo"
+	"overgo/internal/media"
+	"overgo/internal/operation"
+	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
+	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
+	"overgo/internal/webuilane"
+)
+
+func syntheticPlayableMP4Variant(t *testing.T, width, height, frames, fps int, invert bool) []byte {
+	t.Helper()
+	ffmpeg := testcheck.Must(media.FFmpeg())(t)
+	encoder := testcheck.Must(latentvideo.NewMP4Encoder(t.Context(), ffmpeg, fps, latentvideo.UnitPixels))(t)
+	defer func() { _ = encoder.Close() }()
+	plane := width * height
+	buf := make([]float32, 3*plane)
+	for frame := range frames {
+		phase := float32(frame) / float32(max(1, frames-1))
+		if invert {
+			phase = 1 - phase
+		}
+		for y := range height {
+			for x := range width {
+				idx := y*width + x
+				buf[idx] = phase
+				buf[plane+idx] = float32(x) / float32(max(1, width-1))
+				buf[2*plane+idx] = float32(y) / float32(max(1, height-1))
+			}
+		}
+		testcheck.NoError(t, encoder.Add(frame, buf, height, width))
+	}
+	encoded := testcheck.Must(encoder.Finish())(t)
+	return encoded.Data
+}
+
+// TestWebUIBrowserVideoComparesTwoClips holds video-page/compare: the workbench's shared A/B compare renders
+// two clips side by side, plays and pauses them together, scrubs both to the same frame under one scrub bar,
+// and passes the layout audit at desktop and phone viewports.
+func TestWebUIBrowserVideoComparesTwoClips(t *testing.T) {
+	t.Parallel()
+	requireWebUILane(t, "video-page/compare runs in Chromium through cmd/webui-lane")
+	mediaHandler, workspace, _, _ := nativeMediaProtocolFixture(t)
+	store := mediaHandler.config.Repository
+
+	clipAData := syntheticPlayableMP4Variant(t, 160, 120, 16, 16, false)
+	clipBData := syntheticPlayableMP4Variant(t, 160, 120, 16, 16, true)
+	clipAID := testutil.ArtifactBytesID(t, artifact.KindOutput, clipAData)
+	clipBID := testutil.ArtifactBytesID(t, artifact.KindOutput, clipBData)
+	videoRecipe := testutil.ArtifactID(t, artifact.KindRecipe, "video-compare-recipe")
+	env := testcheck.Must(runrecord.CurrentEnvironment("cpu", "host"))(t)
+	envContent := testcheck.Must(env.Content())(t)
+
+	runA := testcheck.Must(runrecord.NewBoundRun(videoRecipe, runrecord.OutcomeSucceeded, nil, []artifact.ID{clipAID}, "", "0123456789abcdef0123456789abcdef01234567", env.ID, 1_000_000_000, nil))(t)
+	runB := testcheck.Must(runrecord.NewBoundRun(videoRecipe, runrecord.OutcomeSucceeded, nil, []artifact.ID{clipBID}, "", "0123456789abcdef0123456789abcdef01234567", env.ID, 1_200_000_000, nil))(t)
+	runAContent := testcheck.Must(runA.Content())(t)
+	runBContent := testcheck.Must(runB.Content())(t)
+
+	testcheck.Must(store.Commit(t.Context(), artifact.Batch{
+		Key:       "video-compare/fixture",
+		Artifacts: []artifact.Descriptor{{ID: videoRecipe}},
+		Contents: []artifact.Content{
+			envContent,
+			{Descriptor: artifact.Descriptor{ID: clipAID, Size: uint64(len(clipAData)), MediaType: media.MP4MediaType}, Data: clipAData},
+			{Descriptor: artifact.Descriptor{ID: clipBID, Size: uint64(len(clipBData)), MediaType: media.MP4MediaType}, Data: clipBData},
+			runAContent,
+			runBContent,
+		},
+		Lineage: append(runA.Lineage(), runB.Lineage()...),
+	}))(t)
+
+	workspace.capabilities = []WorkflowCapability{{
+		Task:    recipe.TaskVideoGen,
+		Recipe:  videoRecipe,
+		Name:    "fixture-video",
+		Outputs: []recipe.Output{{Name: "video", Data: recipe.DataVideo}},
+		Stages:  []recipe.Stage{{Node: recipe.Node{ID: "generate", Module: "test.video"}}},
+		Controls: []workflowControl{
+			{Name: "prompt", Type: workflowControlText, Required: true},
+		},
+	}}
+	setCompletion := func(runID, outputID artifact.ID) {
+		workspace.mu.Lock()
+		defer workspace.mu.Unlock()
+		workspace.completion[recipe.TaskVideoGen] = operation.Completion{Run: runID, Outputs: []artifact.ID{outputID}}
+	}
+	setCompletion(runA.ID, clipAID)
+
+	server := httptest.NewServer(mediaHandler)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#generation")
+	defer browser.Close()
+
+	settle(webuilane.TabBuilt("generation") + ` && !!document.querySelector('#panel-generation [aria-label="capability"] option')`)
+	runClip := func(prompt string) {
+		t.Helper()
+		check(`(() => {
+  const panel = document.querySelector('#panel-generation');
+  const input = panel.querySelector('.control-grid textarea[required], .control-grid input.text[required]');
+  input.value = ` + "`" + prompt + "`" + `;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Run').click();
+  return true;
+})()`)
+	}
+
+	// First run holds clip A alone.
+	runClip("clip one")
+	settle(`(() => {
+  const v = document.querySelector('#panel-generation .workbench-outputs video[aria-label="Generated clip"]');
+  return !!v && v.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+})()`)
+
+	// Second run produces clip B and opens the A/B clip compare with A and B side by side.
+	setCompletion(runB.ID, clipBID)
+	runClip("clip two")
+	settle(`(() => {
+  const videos = [...document.querySelectorAll('#panel-generation .ab-compare .ab-clip-video')];
+  return videos.length === 2 && videos.every((v) => v.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && Number.isFinite(v.duration) && v.duration > 0);
+})()`)
+
+	// Play and pause both clips in step.
+	testcheck.NoError(t, browser.Call(ctx, "Runtime.evaluate", map[string]any{
+		"expression":  `(() => { document.querySelector('#panel-generation .ab-compare button[aria-label="Play or pause A/B clips"]').click(); return true; })()`,
+		"userGesture": true,
+	}, nil))
+	settle(`(() => {
+  const videos = [...document.querySelectorAll('#panel-generation .ab-compare .ab-clip-video')];
+  const btn = document.querySelector('#panel-generation .ab-compare button[aria-label="Play or pause A/B clips"]');
+  return videos.every((v) => !v.paused) && btn.textContent === 'Pause';
+})()`)
+	check(`(() => {
+  document.querySelector('#panel-generation .ab-compare button[aria-label="Play or pause A/B clips"]').click();
+  const videos = [...document.querySelectorAll('#panel-generation .ab-compare .ab-clip-video')];
+  const btn = document.querySelector('#panel-generation .ab-compare button[aria-label="Play or pause A/B clips"]');
+  return videos.every((v) => v.paused) && btn.textContent === 'Play';
+})()`)
+
+	// Scrubbing the shared scrub bar moves both clips to the same frame (midpoint).
+	check(`(() => {
+  const scrub = document.querySelector('#panel-generation .ab-compare .ab-scrub');
+  scrub.value = '500';
+  scrub.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()`)
+	settle(`(() => {
+  const [a, b] = [...document.querySelectorAll('#panel-generation .ab-compare .ab-clip-video')];
+  return Math.abs(a.currentTime - 0.5) < 0.08 && Math.abs(b.currentTime - 0.5) < 0.08 && Math.abs(a.currentTime - b.currentTime) < 0.05;
+})()`)
+
+	// Side-by-side clip compare passes the layout audit at desktop and phone sizes.
+	for _, viewport := range webuilane.ScreenViewports {
+		testcheck.NoError(t, webuilane.SettleViewport(ctx, browser, viewport))
+		for _, finding := range testcheck.Must(browser.LayoutAudit(ctx))(t) {
+			t.Errorf("%s: video compare layout: %s", viewport.Name, finding)
+		}
+	}
+	webuilane.Leg(t, "video-compare", "A/B compare played, paused, and scrubbed two clips in step side by side and passed layout audits")
+}

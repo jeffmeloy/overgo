@@ -1,22 +1,46 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "No P1 stands. Seven real-model test files sit in packages no cycle lane runs, and the reach check rewritten in 4885c50c0 exempts exactly them (SQA-580). Since 2e75e2f19 the gate rewrites every pin itself, so the pin refusal, its tests and the acceptance digest checks can no longer refuse anything and can go (SQA-579); the owner-act list still leaves out downloads, budgets and scope (SQA-578)."
+    "No P1 stands. The Wan reference checks landed in this window run in no cycle lane (SQA-580). The SQA-582 fix missed the gate's own copy of local-models.json into the candidate, and the SQA-560 fix added about 28 s to TestReachInvariants, which runs twice per change, so those two cost the most avoidable non-model minutes (SQA-582, SQA-583)."
   ],
   "branch": "master",
   "findings": [
     {
+      "id": "SQA-580",
+      "severity": "P2",
+      "files": [
+        "internal/landing/lanes.go",
+        "internal/landing/reach_invariants_wholetree_test.go",
+        "cmd/comfy-reference/wan_recordings_modeltest_test.go",
+        "cmd/comfy-reference/wan_block_modeltest_test.go",
+        "internal/modelrecipe/wan_official_import_modeltest_test.go"
+      ],
+      "input": "Eight tracked test files built only under the modeltest tag sit in packages no cycle lane runs: cmd/comfy-reference/recordings_modeltest_test.go and smoke_modeltest_test.go, the two Wan campaign checks landed in this window, cmd/comfy-reference/wan_recordings_modeltest_test.go (11054da61, TestTheWanRecordingsAgreeAndParseStrictly) and wan_block_modeltest_test.go (e57c094d5, TestTheWanBlockCapturesParseStrictly), internal/gemma4convert/published_projector_model_test.go, internal/modelcli/dense_tensor_cores_model_test.go, and internal/modelrecipe/moss_ultra_import_modeltest_test.go and wan_official_import_modeltest_test.go (git grep -l '^//go:build .*modeltest' -- '*_test.go', set against the packages cycleLanes names at internal/landing/lanes.go:155-212, the models lane through the hand-kept modelPackages at :312-320). The gate's go test builds without modeltest, so each runs only while a step's verify names it. The derived check 4885c50c0 put into TestReachInvariants demands a cycle lane only for a file whose package cycleLanes already lists (cycleOwned, internal/landing/reach_invariants_wholetree_test.go:146-153 and :175), so it passes exactly these files. The cuda lane already finds its packages from the tree (find: cudaLanePackages, lanes.go:127 and :254).",
+      "expected": "The models lane finds its packages from where modeltest-only test files are, less those another cycle lane runs, as the cuda lane does, so a real-model test cannot land outside every lane; the hand-kept modelPackages list and the cycleOwned filter go.",
+      "actual": "A real-model test whose package is missing from a hand-kept list is run by no cycle once its row lands, as the Wan reference checks landed in this window are, and the reach check written to replace hand-kept lists exempts exactly those files."
+    },
+    {
       "id": "SQA-582",
       "severity": "P2",
       "files": [
-        "internal/atomicfile/write.go",
-        "internal/jsonfile/decode.go",
         "internal/landing/candidate.go",
+        "internal/atomicfile/write.go"
+      ],
+      "input": "1925dd0e2 made atomicfile.Write leave a file whose bytes and mode already match untouched (internal/atomicfile/write.go:25-48), which covers jsonfile.Write and its callers. The copy this finding led with does not go through it: moveTree writes the checkout's local-models.json into the candidate with os.WriteFile on every move (internal/landing/candidate.go:98-107), and every preflight and every landing moves the candidate, so the file each data-root test opens has a new modification time at each gate run. Go's test cache keys an opened file on its size and modification time and will not cache a run that read a file changed in the last two seconds. Reproduced in a scratch export of a0d73b4fd: go test ./internal/tabularicl -run '^TestPredictParity$' ran 21.5s, then (cached), then after local-models.json was rewritten with identical bytes ran again in 11.8s. No landing has run since 1925dd0e2, so the gate's records cannot yet show the writer change's effect.",
+      "expected": "The candidate's copy of local-models.json goes through the same writer, one call, or goes entirely once nested checkouts take resolved roots (SQA-570), so an unchanged config keeps its modification time across gate runs and a package that reads it reruns only when the roots really change. Nothing is added.",
+      "actual": "atomicfile.Write now skips identical writes, but the gate's own copy of local-models.json into the candidate still rewrites it on every preflight and landing, so the tests that read it still rerun from scratch."
+    },
+    {
+      "id": "SQA-583",
+      "severity": "P2",
+      "files": [
+        "internal/landing/reach_invariants_wholetree_test.go",
+        "internal/landing/lanes.go",
         "internal/landing/landing.go"
       ],
-      "input": "internal/atomicfile/write.go Write always replaces the file, even with identical bytes, and jsonfile.Write and 51 production callers go through it. internal/landing/candidate.go:107 rewrites local-models.json into the candidate on every landing, and the derive generators (internal/landing/landing.go:933-934, cmd/api-manifest -update and cmd/validate -claims -write) rewrite their documents on every landing. Go's test cache invalidates a package when a file its tests opened has a new modification time. Reproduced in a scratch export of a0d73b4fd: go test ./internal/tabularicl -run '^TestPredictParity$' ran 21.5s, then (cached), then after local-models.json was rewritten with identical bytes ran again in 11.8s. The gate's own records: cmd/validate's tests reran on 10 of the last 12 landings (19 to 44s each); dd9b7faf8 and 0c3f00cdc, which changed only docs/plan.json, docs/sqa_findings.json and two lines of skill.md, reran 41 and 19 packages (test stage 2m05s and 4m24s, internal/trainingworkflow 114 to 120s, internal/capabilityruntime 81s).",
-      "expected": "atomicfile.Write leaves a file whose bytes and mode already match untouched, one comparison in the one writer every caller uses, so an unchanged config, generated document or record keeps its modification time and Go's test cache; a package reruns only when an input really changed. Nothing else changes and no machinery is added. The card's wake file does not use this writer, so no signal depends on a rewrite. The config copy itself goes once nested checkouts take resolved roots (SQA-570).",
-      "actual": "Every landing rewrites files many tests read, with the same bytes, so Go reruns those packages from scratch even when nothing they depend on changed; a landing that only edits the plan and the doctrine spends minutes rerunning training and capability tests."
+      "input": "Each commit's 'Measured by the gate:' line: TestReachInvariants took 34 to 40 s in the 12 landings from 3007f92b8 to debf4492e and 63 to 71 s in all five from 4885c50c0 (the SQA-560 fix, which changed only this test and deleted another) to 1925dd0e2. The invariants stage runs in every preflight and again in every landing (internal/landing/landing.go:1030-1052; .overgo-runtime/landing_waits.json: wan-references/budget preflight invariants 85.2 s, then its landing 64.8 s on the same change), so the added block costs about 28 s twice per landed change, plus once per refused preflight that reaches it, all outside model work. The block (internal/landing/reach_invariants_wholetree_test.go:141-181) calls gateReaches and cycleReaches once per file for the 260 modeltest-only test files, and each call rebuilds the lane's closure from the whole build listing (lanes.go:951-985). Its device-gate half cannot fail: a test file reaches a lane only when that lane's build compiles it (lanes.go:995-1000), the same test refuses any gate lane built with CycleTags (reach_invariants_wholetree_test.go:78-81), and no gate lane prefix (kernels/, cmd/device-lane/, the webui prefixes) holds a modeltest file. Its cycle half is the cycleOwned check SQA-580 covers.",
+      "expected": "The device-gate half goes, since the reach rule and the tag check already hold it; the cycle half goes once the models lane takes its packages from where modeltest-only files are (SQA-580). TestReachInvariants returns to its earlier 35 to 40 s, about 55 s less non-model gate time for each landed change. This only deletes code.",
+      "actual": "The check that replaced 59 hand-kept rows nearly doubled the gate's slowest invariant, which runs twice per change, and half of what it checks cannot fail."
     },
     {
       "id": "SQA-581",
@@ -30,19 +54,6 @@
       "input": "go run ./cmd/loop -status stage walls rose from the day to 846d6376b (2026-11-29) to the day to 4885c50c0 (2026-12-01): test 1.4 to 2.7 and invariants 0.26 to 0.69 minutes a landing for landings reaching no card or browser lane, and lanes 4.5 to 11.3, test 1.9 to 3.9 and verify 0.06 to 0.57 for card or browser landings. Those averages mix the work's own model inference and training with the process's overhead and the machine's load, so they cannot say whether the process got slower. internal/landing/spent.go records each stage's time, the queue, measurement, turn and device waits, and the lanes a change reached, but keeps the lanes stage as one duration, so a model lane's minutes cannot be told from a browser or kernel lane's; landing_refusals.json classes refusals by stage, not by whether a model result caused them.",
       "expected": "The development system's cost is read from what does not scale with the work: the gate's minutes outside model inference and training (every stage and lane that runs no model, plus waits and whole refused or rerun attempts), and the refusals and reruns not caused by a model result (rules, flakes, environment, contention, stale records, hand steps). A landing's record keeps each lane's minutes apart and each refusal marked as model-caused or not, which is the one field this adds; per-landing averages that include model work are no longer read as the gate's speed, and a gate change states its overhead minutes on a fixed set of past landings before and after.",
       "actual": "The only measure of the gate's speed is a day's average that includes model compute and load, so a doubling may be the process, the work or the machine, and no gate change can show it saved anything."
-    },
-    {
-      "id": "SQA-580",
-      "severity": "P2",
-      "files": [
-        "internal/landing/lanes.go",
-        "internal/landing/reach_invariants_wholetree_test.go",
-        "cmd/comfy-reference/recordings_modeltest_test.go",
-        "internal/modelrecipe/wan_official_import_modeltest_test.go"
-      ],
-      "input": "Six tracked test files built only under the modeltest tag sit in packages no cycle lane runs: cmd/comfy-reference/recordings_modeltest_test.go and smoke_modeltest_test.go, internal/gemma4convert/published_projector_model_test.go, internal/modelcli/dense_tensor_cores_model_test.go, internal/modelrecipe/moss_ultra_import_modeltest_test.go and wan_official_import_modeltest_test.go (git grep -l '^//go:build modeltest' -- '*_test.go', set against the packages cycleLanes names at internal/landing/lanes.go:155-212, the models lane through the hand-kept modelPackages at :314-320). The lead's working tree adds a seventh, cmd/comfy-reference/wan_recordings_modeltest_test.go. The gate's go test builds without modeltest, so each runs only while a step's verify names it. The derived check 4885c50c0 put into TestReachInvariants demands a cycle lane only for a file whose package cycleLanes already lists (cycleOwned, internal/landing/reach_invariants_wholetree_test.go:146-154 and :175), so it passes exactly these files. The cuda lane already finds its packages from the tree (find: cudaLanePackages, lanes.go:127).",
-      "expected": "The models lane finds its packages from where modeltest-only test files are, less those another cycle lane runs, as the cuda lane does, so a real-model test cannot land outside every lane; the hand-kept modelPackages list and the cycleOwned filter go.",
-      "actual": "A real-model test whose package is missing from a hand-kept list is run by no cycle once its row lands, and the reach check written to replace hand-kept lists exempts exactly those files."
     },
     {
       "id": "SQA-579",
@@ -63,6 +74,19 @@
       "actual": "The gate keeps two layers of digests in step with the tree on every landing, and still keeps a refusal and its tests for a stale pin that its own fix stage has already rewritten, so no pin can refuse anything."
     },
     {
+      "id": "SQA-574",
+      "severity": "P2",
+      "files": [
+        "internal/plan/step_fields_test.go",
+        "internal/plan/plan.go",
+        "cmd/loop/improve.go",
+        "cmd/plan/main.go"
+      ],
+      "input": "3b71d999e caps each open step's rationale at 512 bytes with a test over the committed docs/plan.json (TestLivePlanStepsStayConcise, internal/plan/step_fields_test.go:45-62). Nothing that writes the plan checks the cap: plan.Save (internal/plan/plan.go:270) and the Validate it calls (:294) do not, cmd/plan -add and -addstep take any rationale and -note appends to one (cmd/plan/main.go:546-550), and the measurement run's Propose (cmd/loop/improve.go:357-360) writes each gap's Detail plus a fixed suffix of about 210 bytes. Of the 80 distinct gap rows the loop has filed into docs/plan.json (git log -S'Serves: measure and find the gap' -- docs/plan.json, every version read), 72 had rationales over 512 bytes, the longest 2790 (scorecard-regressed-82d99de4d4606223 at ce63df7b1). The campaign's closing step in docs/plan.json is a full measurement run. A new incident in this window: the lead's own row retire-auto-rewritten-pins/do grew to a 552-byte rationale in the working tree and was found only by a preflight's invariants stage (.overgo-runtime/landing_refusals.json, run started 2026-12-01T09:20:57, the attempt 2m29s by landing_waits.json), after which the session shortened the row by hand.",
+      "expected": "A plan with a rationale over the cap cannot be written: the cap is checked where plan.Save validates, so -add, -note and Propose are refused at the write rather than at a later landing, and Propose files gap rows inside the cap, leaving the detail to the scorecard its verifier reads. TestLivePlanStepsStayConcise then goes.",
+      "actual": "The cap is held only by a test of the committed plan, so the rows the measurement run writes, nine in ten of them over it, are found when a later landing's tests refuse them, and a session must shorten by hand text the loop wrote."
+    },
+    {
       "id": "SQA-578",
       "severity": "P2",
       "files": [
@@ -73,19 +97,6 @@
       "input": "fa4d2d024 made Decision.OwnersAct a typed act held to ValidOwnersActs (internal/plan/plan.go:169-189): store-migration, delete-data, publish-model and push, enforced by MarkOwnersAct (:192-196) and Validate (:308-309). skill.md:15 names scope, budgets, stops and downloads as set from outside the loop. Stops have their own owner path (cmd/plan -stop), but no act names a download, a run budget, or a change of scope or goal, and the only other hand-answered mark is Doctrine, which answeredByHand and its comment (:241-244) give to the lead. Nothing else holds a download for the owner: git grep -i download HEAD -- internal/guard finds nothing, and cmd/hf-hub/main.go downloads with no approval step.",
       "expected": "The act list is the owner's whole boundary as skill.md:15 states it: a decision whose answer downloads a model or data, sets a run budget, or changes scope or goal can be marked the owner's and waits for the owner, and none of them is taken under its recommendation or answered by the lead.",
       "actual": "A decision to download a model or to raise a run budget cannot be marked the owner's, so it is either taken unattended under its recommendation or, marked doctrine, answered by the lead."
-    },
-    {
-      "id": "SQA-574",
-      "severity": "P2",
-      "files": [
-        "internal/plan/step_fields_test.go",
-        "internal/plan/plan.go",
-        "cmd/loop/improve.go",
-        "cmd/plan/main.go"
-      ],
-      "input": "3b71d999e caps each open step's rationale at 512 bytes with a test over the committed docs/plan.json (TestLivePlanStepsStayConcise, internal/plan/step_fields_test.go:45-62). Nothing that writes the plan checks the cap: plan.Save (internal/plan/plan.go:270) and the Validate it calls (:294) do not, cmd/plan -add and -addstep take any rationale and -note appends to one (cmd/plan/main.go:546-550), and the measurement run's Propose (cmd/loop/improve.go:357-360) writes each gap's Detail plus a fixed suffix of about 210 bytes. Of the 80 distinct gap rows the loop has filed into docs/plan.json (git log -S'Serves: measure and find the gap' -- docs/plan.json, every version read), 72 had rationales over 512 bytes, the longest 2790 (scorecard-regressed-82d99de4d4606223 at ce63df7b1). The campaign's closing step in docs/plan.json is a full measurement run.",
-      "expected": "A plan with a rationale over the cap cannot be written: the cap is checked where plan.Save validates, so -add, -note and Propose are refused at the write rather than at a later landing, and Propose files gap rows inside the cap, leaving the detail to the scorecard its verifier reads. TestLivePlanStepsStayConcise then goes.",
-      "actual": "The cap is held only by a test of the committed plan, so the rows the measurement run writes, nine in ten of them over it, are found when a later landing's tests refuse them, and a session must shorten by hand text the loop wrote."
     },
     {
       "id": "SQA-567",
@@ -467,10 +478,10 @@
         "note": "Removed Release from apimanifest.Manifest, its diff case in internal/apimanifest/diff.go, and the landing.TrunkBranch call in cmd/api-manifest/main.go; regenerated docs/api_manifest.json and pinned absence of header release in TestManifestChangesOnlyWithTheInterface."
       },
       "SQA-578": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "0cd7fbfbeb38",
         "plan_row": "owners-act-scope-boundary/do",
-        "note": "Filed owners-act-scope-boundary/do to expand ValidOwnersActs with download, run-budget, and scope-change so the full owner boundary in skill.md:15 can be marked owners_act."
+        "note": "Expanded ValidOwnersActs in internal/plan/plan.go and cmd/plan -reserved help with download, budget, and scope-change to cover the full skill.md:15 owner boundary."
       },
       "SQA-579": {
         "action": "planned",
@@ -498,7 +509,7 @@
       }
     }
   },
-  "next_finding_number": 583,
+  "next_finding_number": 584,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

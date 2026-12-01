@@ -204,6 +204,12 @@ func TestADecisionTakesItsDefaultUnlessItIsTheOwners(t *testing.T) {
 			t.Fatalf("Parse rejected listed owners_act %q: %v", listed, err)
 		}
 	}
+	for _, boundary := range []OwnersAct{"download", "budget", "scope-change"} {
+		marked := testcheck.Must(MarkOwnersAct(decisionFixture(), "choose", boundary))(t)
+		if marked.Decisions[0].OwnersAct != boundary {
+			t.Fatalf("MarkOwnersAct(%q) stored %q", boundary, marked.Decisions[0].OwnersAct)
+		}
+	}
 	owners := testcheck.Must(MarkOwnersAct(decisionFixture(), "choose", OwnersActPush))(t)
 	if _, err := MarkOwnersAct(owners, "unknown", OwnersActPush); err == nil {
 		t.Fatal("an unknown decision was marked")

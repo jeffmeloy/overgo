@@ -60,7 +60,7 @@ func main() {
 	status := flag.Bool("status", false, "one line per item")
 	decisions := flag.Bool("decisions", false, "the decisions still open, outside the system's authority, with how long each has waited")
 	answer := flag.Bool("answer", false, "record the answer to a decision: -answer <decision-id> -title <one of its options>, or -answer -reason <the answer> <decision-id> for one that is none of them")
-	reserved := flag.String("reserved", "", "mark a decision whose answer is one of the listed owner-only acts (store-migration, delete-data, publish-model, push), so its rows wait for that answer while the others run: -reserved <act> <decision-id>")
+	reserved := flag.String("reserved", "", "mark a decision whose answer is one of the listed owner-only acts (store-migration, delete-data, publish-model, push, download, budget, scope-change), so its rows wait for that answer while the others run: -reserved <act> <decision-id>")
 	doctrine := flag.Bool("doctrine", false, "mark a decision as changing a standing rule, so its rows wait for the answer: -doctrine <decision-id>")
 	add := flag.Bool("add", false, "inject a new top-priority task owned by -role: -add <item-id> -title <t> [-before <id>] [-vcmd <cmd>] [-files <a,b>]; or file a document's rows: -add -from <document> [-before <id>]")
 	from := flag.String("from", "", "with -add: a plan-shaped JSON document, or - to read it from standard input so a draft needs no file; every row and decision of it is filed, a row it assigns to no role assigned to -role, an id the plan holds is refused, and no row the plan holds changes")

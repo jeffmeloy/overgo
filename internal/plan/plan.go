@@ -178,6 +178,12 @@ const (
 	OwnersActPublishModel OwnersAct = "publish-model"
 	// OwnersActPush marks a decision whose answer pushes commits to a remote.
 	OwnersActPush OwnersAct = "push"
+	// OwnersActDownload marks a decision whose answer downloads a model or dataset.
+	OwnersActDownload OwnersAct = "download"
+	// OwnersActBudget marks a decision whose answer sets or raises a run budget.
+	OwnersActBudget OwnersAct = "budget"
+	// OwnersActScopeChange marks a decision whose answer changes campaign scope or goal.
+	OwnersActScopeChange OwnersAct = "scope-change"
 )
 
 // ValidOwnersActs are the only acts for which a decision may wait on the owner.
@@ -186,6 +192,9 @@ var ValidOwnersActs = []OwnersAct{
 	OwnersActDeleteData,
 	OwnersActPublishModel,
 	OwnersActPush,
+	OwnersActDownload,
+	OwnersActBudget,
+	OwnersActScopeChange,
 }
 
 // MarkOwnersAct records which listed owner-only act a decision's answer is.

@@ -370,21 +370,22 @@
           "files": [
             "internal/landing",
             "cmd/validate",
-            "docs/verification"
+            "docs/verification",
+            "internal/repoanalysis",
+            "internal/speechsynth"
           ],
-          "rationale": "SQA-579: since landing.fix rewrites every pin automatically, remove bytePins, computePinUpdates, refreshPins, stalePins, pinsRefusal, Updated pins, coverage Inputs digests, and dead pin tests; read acceptance input history from git log."
+          "rationale": "SQA-579: landing.fix rewrites every pin automatically, so remove bytePins, computePinUpdates, refreshPins, stalePins, pinsRefusal, Updated pins, coverage Inputs digests, boundTests pin reader, and dead pin tests; fold exposed speechsynth test closure."
         }
       ]
     },
     {
       "id": "derive-models-lane-packages",
       "title": "Derive models cycle lane packages from modeltest-only test files (SQA-580)",
-      "class": "consolidation",
       "steps": [
         {
           "id": "do",
           "title": "Discover models lane packages from //go:build modeltest files and remove modelPackages and cycleOwned (SQA-580)",
-          "verify": "go test ./internal/landing -count=1 -run '^TestReachInvariants$'",
+          "verify": "go test -tags wholetree ./internal/landing -count=1 -run '^TestReachInvariants$'",
           "files": [
             "internal/landing"
           ],
@@ -418,7 +419,8 @@
           "verify": "go test -count=1 ./cmd/webui-lane",
           "files": [
             "cmd/webui-lane",
-            "docs/plan.json"
+            "docs/plan.json",
+            "internal/repoanalysis"
           ]
         }
       ]
@@ -668,22 +670,6 @@
             "cmd/evaluate",
             "cmd/recipe",
             "cmd/validate",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "owners-act-scope-boundary",
-      "title": "Resolve SQA-578: include download, run-budget, and scope-change in ValidOwnersActs to cover skill.md owner boundary",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-578: include download, run-budget, and scope-change in ValidOwnersActs to cover skill.md owner boundary",
-          "verify": "go test -count=1 ./internal/plan ./cmd/plan",
-          "files": [
-            "internal/plan",
-            "cmd/plan",
             "docs/sqa_findings.json"
           ]
         }

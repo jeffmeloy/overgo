@@ -22,8 +22,8 @@ const testRepeatMost = 2
 // runs the device lane in full, as any change to them does.
 var testRepeatDeferred = []string{"internal/cuda/driver", "internal/cuda/executor"}
 
-// boundTests are the test files a claim of compatibility.json names as its evidence or a record of docs/verification
-// pins by digest: each changes with a verification of its own, so a fold leaves it.
+// boundTests are the test files a claim of compatibility.json names as its
+// evidence: each changes with a verification of its own, so a fold leaves it.
 func boundTests(t *testing.T, root string) map[string]bool {
 	t.Helper()
 	bound := map[string]bool{}
@@ -39,18 +39,6 @@ func boundTests(t *testing.T, root string) map[string]bool {
 	for _, claim := range manifest.Claims {
 		for _, evidence := range claim.Evidence {
 			bound[evidence.Path] = true
-		}
-	}
-	records := testcheck.Must(filepath.Glob(filepath.Join(root, "docs", "verification", "*.json")))(t)
-	for _, record := range records {
-		data := testcheck.Must(os.ReadFile(record))(t)
-		var pinned struct {
-			Inputs map[string]string `json:"Inputs"`
-		}
-		if json.Unmarshal(data, &pinned) == nil {
-			for input := range pinned.Inputs {
-				bound[filepath.ToSlash(input)] = true
-			}
 		}
 	}
 	return bound

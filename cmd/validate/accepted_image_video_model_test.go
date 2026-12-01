@@ -24,9 +24,7 @@ func TestAcceptedImageVideoEvidence(t *testing.T) {
 	testskip.Short(t)
 	root := testutil.RepoRoot(t)
 	var coverage imageVideoCoverage
-	// The digest is written here and not through a constant: the commit checks read a pin only
-	// from a call that names its document and its digest as literals (internal/landing pins).
-	requireAcceptedDocument(t, root, "docs/verification/image-video-coverage.json", "86a3feca56ba741b43d36ebd841c1b01b14c3c6777a13856a6b3e59128e3f233", &coverage)
+	requireAcceptedDocument(t, root, "docs/verification/image-video-coverage.json", &coverage)
 	var protocol imageVideoProtocol
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, imageVideoProtocolPath), &protocol))
 	testcheck.NoError(t, checkAcceptedMediaCases(protocol, coverage))

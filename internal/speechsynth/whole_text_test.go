@@ -71,13 +71,7 @@ func (run wholeTextRun) execute(ctx context.Context, t *testing.T, request Synth
 func TestWholeTextBinding(t *testing.T) {
 	directory := t.TempDir()
 	store := testcheck.Must(overgodb.Create(directory))(t)
-	defer func() {
-		if store != nil {
-			if err := store.Close(); err != nil {
-				t.Error(err)
-			}
-		}
-	}()
+	defer closeSpeechTestStore(t, &store)
 	run := newWholeTextRun(t, store, "speech-whole-text-binding-fixture")
 	const (
 		rate = 24000

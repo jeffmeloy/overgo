@@ -359,26 +359,6 @@
       ]
     },
     {
-      "id": "retire-auto-rewritten-pins",
-      "title": "Retire dead byte-pin checks and digests now that landing.fix rewrites every pin (SQA-579)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove bytePins, computePinUpdates, refreshPins, stalePins, pinsRefusal, Updated pins, and acceptance Inputs digests (SQA-579)",
-          "verify": "go test ./internal/landing -count=1 -run '^TestEveryRuleRefusalFixesOrPrintsItsEdit$'",
-          "files": [
-            "internal/landing",
-            "cmd/validate",
-            "docs/verification",
-            "internal/repoanalysis",
-            "internal/speechsynth"
-          ],
-          "rationale": "SQA-579: landing.fix rewrites every pin automatically, so remove bytePins, computePinUpdates, refreshPins, stalePins, pinsRefusal, Updated pins, coverage Inputs digests, boundTests pin reader, and dead pin tests; fold exposed speechsynth test closure."
-        }
-      ]
-    },
-    {
       "id": "derive-models-lane-packages",
       "title": "Derive models cycle lane packages from modeltest-only test files (SQA-580)",
       "steps": [

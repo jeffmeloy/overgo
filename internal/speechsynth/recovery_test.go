@@ -15,46 +15,40 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/workflowruntime"
 )
+
+func closeSpeechTestStore(t *testing.T, store **overgodb.Store) {
+	t.Helper()
+	if *store != nil {
+		if err := (*store).Close(); err != nil {
+			t.Error(err)
+		}
+	}
+}
 
 func TestSpeechRecovery(t *testing.T) {
 	synth := loadArtifactSynthesizer(t)
 	directory := t.TempDir()
 	store, err := overgodb.Open(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if store != nil {
-			if err := store.Close(); err != nil {
-				t.Error(err)
-			}
-		}
-	}()
+	testcheck.NoError(t, err)
+	defer closeSpeechTestStore(t, &store)
 	model := testutil.ArtifactID(t, artifact.KindModel, "speech-recovery-identity-fixture")
 	testutil.PublishArtifact(t, store, model)
 	definition, err := modelrecipe.CapabilityDefinition(recipe.TaskSpeech, model)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	program, err := modelrecipe.CompileCapability(definition)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	seen := map[artifact.ID]bool{}
 	execute := func(request SynthesisRequest, stop bool) (Audio, artifact.ID) {
 		t.Helper()
 		content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.speech-input.v1"), request)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		key := capabilityruntime.RunKeyOf[*Synthesizer](definition, content)
 		operation, err := workflowruntime.ExecutionID(definition.ID, key)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		ctx, cancel := context.WithCancelCause(t.Context())
 		defer cancel(nil)
 		if stop {
@@ -68,9 +62,7 @@ func TestSpeechRecovery(t *testing.T) {
 			}
 			return output, operation
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		receipt, found, err := runrecord.ResolveStageReceipt(t.Context(), store, operation, "generate")
 		if err != nil || !found || receipt.Attempt != 1 {
 			t.Fatalf("native generation replayed: found=%v receipt=%+v error=%v", found, receipt, err)
@@ -82,9 +74,7 @@ func TestSpeechRecovery(t *testing.T) {
 	variants[1].Text = "This is a different sentence."
 	variants[2].Seed++
 	voices, err := ListVoices(artifactDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, voice := range voices {
 		if voice != "alba" {
 			variants[3].Voice = voice
@@ -99,14 +89,10 @@ func TestSpeechRecovery(t *testing.T) {
 			FrameRate float64 `json:"frame_rate"`
 		} `json:"mimi"`
 	}
-	if err := jsonfile.Decode(filepath.Join(artifactDir(t), "pockettts_config.json"), &config); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(artifactDir(t), "pockettts_config.json"), &config))
 	completeRequest := SynthesisRequest{Text: "Hello. This speech was generated locally.", Voice: "alba", Seed: 7}
 	tokens, err := synth.tokenizer.Encode(completeRequest.Text)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	// Same pinned reference budget as the native completion fixture; this is
 	// test input, not a production document-duration policy.
 	completeRequest.MaxFrames = int(math.Ceil((float64(len(tokens))/3 + 2) * config.Mimi.FrameRate))
@@ -120,14 +106,10 @@ func TestSpeechRecovery(t *testing.T) {
 		if first.Complete != (index == len(variants)-1) {
 			t.Fatalf("unexpected completion for variant %d: %v", index, first.Complete)
 		}
-		if err := store.Close(); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, store.Close())
 		store = nil
 		store, err = overgodb.Open(directory)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		replay, replayed := execute(request, false)
 		if replayed != operation || !reflect.DeepEqual(first, replay) {
 			t.Fatal("exact replay changed native output")
@@ -168,36 +150,20 @@ func testSpeechRecoveryAfterGenerationCancellation(t *testing.T) {
 	synth := loadArtifactSynthesizer(t)
 	directory := t.TempDir()
 	store, err := overgodb.Open(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if store != nil {
-			if err := store.Close(); err != nil {
-				t.Error(err)
-			}
-		}
-	}()
+	testcheck.NoError(t, err)
+	defer closeSpeechTestStore(t, &store)
 	model := testutil.ArtifactID(t, artifact.KindModel, "speech-cancel-after-generation-fixture")
 	testutil.PublishArtifact(t, store, model)
 	definition, err := modelrecipe.CapabilityDefinition(recipe.TaskSpeech, model)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	program, err := modelrecipe.CompileCapability(definition)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	request := SynthesisRequest{Text: "Green always green.", Voice: "alba", MaxFrames: 2, Seed: 7}
 	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.speech-input.v1"), request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	key := capabilityruntime.RunKeyOf[*Synthesizer](definition, content)
 	operation, err := workflowruntime.ExecutionID(definition.ID, key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	execute := func(ctx context.Context, repository artifact.Repository) (Audio, error) {
 		input := definition.Inputs[0]
 		output, _, err := capabilityruntime.ExecuteMeasured[Audio](ctx, repository, model, program, key, map[recipe.PortName]workflowruntime.Value{input.Name: workflowruntime.ArtifactValue(input.Data, request, content)}, func(runtime *workflowruntime.Runtime) error { return RegisterRuntime(runtime, model, synth) })
@@ -213,14 +179,10 @@ func testSpeechRecoveryAfterGenerationCancellation(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || len(output.PCM) != 0 {
 		t.Fatalf("cancelled native decoding returned audio: %v", err)
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, store.Close())
 	store = nil
 	store, err = overgodb.Open(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	output, err = execute(t.Context(), store)
 	if err != nil || len(output.PCM) == 0 {
 		t.Fatalf("retry failed: %v", err)

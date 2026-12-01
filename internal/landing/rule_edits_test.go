@@ -3,23 +3,20 @@ package landing
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"os/exec"
 	"strings"
 	"testing"
 
-	"overgo/internal/clioptions"
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
 
 // TestEveryRuleRefusalFixesOrPrintsItsEdit holds each refusal of the rules stage to the edit that clears it: from Oct
-// 31 to Nov 7 a refusal said what was wrong and left the fix to be guessed. A refusal whose edit is a command is cleared
-// by running it in the checkout; one whose edit is a change to write names the line and the words, and is cleared by
-// writing them; one the fixture cannot apply names its edit. A feature row's growth past its count is recorded, not
-// refused; a consolidation's is refused with what it must remove.
+// 31 to Nov 7 a refusal said what was wrong and left the fix to be guessed. A refusal whose edit is a change to write
+// names the line and the words, and is cleared by writing them; one the fixture cannot apply names its edit. A feature
+// row's growth past its count is recorded, not refused; a consolidation's is refused with what it must remove. Coverage
+// documents no longer pin bytes in the rules stage (SQA-579).
 func TestEveryRuleRefusalFixesOrPrintsItsEdit(t *testing.T) {
 	t.Parallel()
-	shell := testcheck.Must(clioptions.POSIXShell())(t)
 	// refused takes the fixture's dirty tree as row/do's landing and returns its rules refusal, which names an edit.
 	refused := func(fixture *sliceFixture, want string) string {
 		t.Helper()
@@ -29,26 +26,14 @@ func TestEveryRuleRefusalFixesOrPrintsItsEdit(t *testing.T) {
 		}
 		return err.Error()
 	}
-	// cleared runs the refusal's command in the checkout, the text from "edit: " up to stop, and holds the rules to it.
-	cleared := func(fixture *sliceFixture, refusal, stop string) {
-		t.Helper()
-		_, edit, _ := strings.Cut(refusal, "edit: ")
-		edit, _, _ = strings.Cut(edit, stop)
-		command := exec.Command(shell, "-c", edit)
-		command.Dir = fixture.repo
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("the edit %q: %v: %s", edit, err, output)
-		}
-		testcheck.NoError(t, fixture.candidate().rules(t.Context()))
-	}
 
-	pinned := newRowFixture(t, map[string]string{"a.txt": "base\n"})
+	unpinned := newRowFixture(t, map[string]string{"a.txt": "base\n"})
 	digest := sha256.Sum256([]byte("base\n"))
-	pinned.write("docs/verification/a-coverage.json", `{"inputs": {"a.txt": "`+hex.EncodeToString(digest[:])+`"}}`+"\n")
-	pinned.git("add", "-A")
-	pinned.git("commit", "-q", "-m", "a pin")
-	pinned.write("a.txt", "changed\n")
-	cleared(pinned, refused(pinned, "pinned by docs/verification/a-coverage.json"), ", or else")
+	unpinned.write("docs/verification/a-coverage.json", `{"inputs": {"a.txt": "`+hex.EncodeToString(digest[:])+`"}}`+"\n")
+	unpinned.git("add", "-A")
+	unpinned.git("commit", "-q", "-m", "a coverage document")
+	unpinned.write("a.txt", "changed\n")
+	testcheck.NoError(t, unpinned.candidate().rules(t.Context()))
 
 	text := newRowFixture(t, map[string]string{"internal/p/p.go": emptyPackage})
 	text.write("internal/p/p.go", emptyPackage+"\nimport \"errors\"\n\nfunc failed() error { return errors.New(\"Failed\") }\n")

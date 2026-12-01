@@ -12,7 +12,7 @@
           "Proofs": [
             "modality-verification/specialized-native-generation#acceptance-tabular"
           ],
-          "Scope": "Four native classification/regression cases, max absolute error \u003c= 1e-3, plus malformed-input refusal; current activation names the classification artifact."
+          "Scope": "Four native classification/regression cases, max absolute error <= 1e-3, plus malformed-input refusal; current activation names the classification artifact."
         }
       ]
     },
@@ -26,7 +26,7 @@
           "Proofs": [
             "modality-verification/specialized-native-generation#acceptance-seq2seq"
           ],
-          "Scope": "Native encoder/logit relative RMS \u003c= 8e-3/5e-3, exact native argmax, exact incremental/full recomputation and a grounded weather tool call. Non-finite or missing vectors fail."
+          "Scope": "Native encoder/logit relative RMS <= 8e-3/5e-3, exact native argmax, exact incremental/full recomputation and a grounded weather tool call. Non-finite or missing vectors fail."
         }
       ]
     },
@@ -54,7 +54,7 @@
           "Proofs": [
             "modality-verification/specialized-native-generation#acceptance-forecast"
           ],
-          "Scope": "Two native full-stack cases, 128 horizons and ten outputs per horizon; max absolute error \u003c= 1e-2."
+          "Scope": "Two native full-stack cases, 128 horizons and ten outputs per horizon; max absolute error <= 1e-2."
         }
       ]
     },
@@ -177,37 +177,8 @@
       "Result": "evidence:sha256:e6cda1c5cfd7bcaa7068de0aba0761b76202b8f001ca4f0c634b2677f029589b"
     }
   ],
-  "Inputs": {
-    "docs/verification/rxbrain-vqa-retained.json": "9410388415f20784dfbed90079f902e99d255013fb095f3a3988a716bf38f16e",
-    "docs/verification/unlimited-ocr-training.json": "90b02a76a81e8f399212d8035392b1e76621830b6a9291d63cdcc87fde06c0e7",
-    "fixtures/needle_forward_oracle.json": "3bf4214e92d34a26872c0cf9a21001670534d0a7b6fed0872313f7a1ded69eb6",
-    "fixtures/pockettts/_go_generated.wav": "ceed9147f6bb3430a75dfef097300148905a9c801bae2d17529d2e072876fea5",
-    "fixtures/pockettts/g1_tokenizer.json": "a9bae4ef8a1eea7914222a34644c682a30695ec83b6a2947de5eac9fcd91557c",
-    "fixtures/pockettts/g4_e2e.json": "b1b36895f66eaba0a52fc0f0a24b6eb78c790679a4901da5586e1838c55a7012",
-    "fixtures/pockettts/g6_backbone.json": "6c9847ed20492c482c72ec3a7fdfcff0e5784f51a3e95b2297c1062b05229e2b",
-    "fixtures/pockettts/g7_generation.json": "1658f8b442d25adcbe7ed1b9306d333ba2cc81d7e7647ac6a48252c8a437eee1",
-    "fixtures/tabfm_predict_golden.json": "c3d7c0c4d9b5f5cf04074d810a07756bc040e9e1e2e48a00270e0512aa79e9f9",
-    "fixtures/timesfm_golden.json": "4ea782a5ac1173f7dfa829f9e618615e8cccd0faf3b06a3ade40a50cd5f0ff17",
-    "internal/audioparity/cpu_asr_test.go": "2c712cf40b1dac77e0d27c781195c2d479b3d0878c5469c5f49c8fd300960a96",
-    "internal/audioparity/recognizer_reference_test.go": "75348c247ba06895e903d53e29d9a2f09f980eac7defcd49aeddf6d673300514",
-    "internal/audioparity/resident_test.go": "4398e2fd8aaf5da62bd821ec086a928da2e3d9274ba2f4aa063148cfb3401d29",
-    "internal/audioparity/second_asr_test.go": "c7d8fd2c06626e221f7cab9b2c2c9ecfe3b004b1c71e34ed325cdb3a1e440a35",
-    "internal/seq2seq/oracle_golden_test.go": "39c905fc39f1b3d3eef714088d1de5059814060015c79ae02794fb4809e59939",
-    "internal/seq2seq/real_text_model_test.go": "b2868c3f7120caf79db9c7dc89ec04f24cc99731fcf79bbeeace51439c515290",
-    "internal/seriesforecast/forward_golden_test.go": "3ec243b5fe5988d235b4ebd79b5b287e377cc1fa73d15b5a88bc3b47c65d3712",
-    "internal/seriesforecast/forward_model_test.go": "f1cfb64f7ffd5d35fd9b6aa8e426e4acd7d1d32d85785321320524a509134cbe",
-    "internal/seriesforecast/native_declaration_test.go": "88daf926bc8f7084e0dbd863f29c1c8e69f610197d32bdec0bbaaa88fbe136f5",
-    "internal/seriesforecast/testdata/timesfm3_golden.json": "edc23bd3e05c912c176eb6e8fe1df68058af9c9ef0828a51b4ced401f5ddf82f",
-    "internal/speechsynth/cancellation_test.go": "1732aff0dd147f5bd74f6e116220cf34ea6cd6a7247732a5a8bb88350098e980",
-    "internal/speechsynth/codec_golden_test.go": "82f14e2f5fb066d8ae92d804cd1bb72e2245b5524a8f9cf6c39ae3432c514dbe",
-    "internal/speechsynth/completion_test.go": "1e0881c8c154da8e4896a137b5f27d376468624a1addf15bdcd9209fe1b84256",
-    "internal/speechsynth/document_test.go": "7c1e76e557568b423e496139fdb6aad62aeb77d450032dc7103f24a6a7cbf3c2",
-    "internal/speechsynth/generate_golden_test.go": "e87753eee9e80a5a528342fb42a64fbce0575ab2556dc389ca7433d89595fa42",
-    "internal/speechsynth/golden_test.go": "dce15ac86a1a53fd543f6f802efaa8ac7ac0b7f1f592c12fdb1af679ef90b967",
-    "internal/speechsynth/recovery_test.go": "44ddd75b1558474b285699d37b7f1b08fcbe0970b842b44ce66223407aeef1f7",
-    "internal/tabularicl/predict_golden_test.go": "95d72119d955f10d5e6e2e21ddcccbe80149cec859b73a5a42b37e7ddee1b5b9",
-    "internal/thoughtbank/incremental_leadership_model_test.go": "15d0b4d00cb51cc44ee8b3db77e961715f857fb4ed96ff8524d2ae8f31e26198",
-    "internal/thoughtbank/load_model_test.go": "2808beec12403ccd8ad83a7b0731379a391bf06e280cfc622f7d0be11e9d147c",
-    "internal/thoughtbank/process_probe_model_test.go": "030553eec9968602d2c9d61653eb9717ae720d4fa16abbeb7c9f3a4a7a74d8f8"
-  }
+  "Protocols": [
+    "docs/verification/rxbrain-vqa-retained.json",
+    "docs/verification/unlimited-ocr-training.json"
+  ]
 }

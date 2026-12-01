@@ -20,26 +20,19 @@ import (
 	"overgo/internal/repoanalysis"
 )
 
-// rules compares the changed files with HEAD: no bytes a record pins move,
-// no new style finding, no new legacy form go fix leaves, and, for a
-// consolidation, no more production code than its count. A CUDA-gated test is
-// no refusal: the cuda lane finds every package that holds one
-// (cudaLanePackages). A number written inline and an export its own package alone uses
-// are no refusal: those rules refused 24 of the 30 refusals that named their
-// rule by 2026-11-11 and guarded little (fewer-refusals/trim-rules). Each
-// refusal prints the edit that clears it. It reads the candidate (checkOut),
-// and names an ignored document the checkout holds outside its homes
-// (strayDocuments) without refusing: git ignores it, so no commit holds it, and
-// on 2026-11-08 another session's document stopped every landing. It says what
-// the change adds of each kind of written code, which a landed consolidation's count takes.
+// rules compares the changed files with HEAD: no new style finding, no new
+// legacy form go fix leaves, and, for a consolidation, no more production code
+// than its count. A CUDA-gated test is no refusal: the cuda lane finds every
+// package that holds one (cudaLanePackages). A number written inline and an
+// export its own package alone uses are no refusal: those rules refused 24 of
+// the 30 refusals that named their rule by 2026-11-11 and guarded little
+// (fewer-refusals/trim-rules). Each refusal prints the edit that clears it. It
+// reads the candidate (checkOut), and names an ignored document the checkout
+// holds outside its homes (strayDocuments) without refusing: git ignores it, so
+// no commit holds it, and on 2026-11-08 another session's document stopped
+// every landing. It says what the change adds of each kind of written code,
+// which a landed consolidation's count takes.
 func (l *landing) rules(ctx context.Context) error {
-	stale, err := stalePins(l.stageRoot(), l.paths)
-	if err != nil {
-		return err
-	}
-	if len(stale) != 0 {
-		return errors.New(pinsRefusal(stale))
-	}
 	candidate, base, err := l.changedSource(ctx)
 	if err != nil {
 		return err

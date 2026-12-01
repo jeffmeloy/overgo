@@ -484,10 +484,10 @@
         "note": "Expanded ValidOwnersActs in internal/plan/plan.go and cmd/plan -reserved help with download, budget, and scope-change to cover the full skill.md:15 owner boundary."
       },
       "SQA-579": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "fe3e8a5761f4",
         "plan_row": "retire-auto-rewritten-pins/do",
-        "note": "Filed consolidation row retire-auto-rewritten-pins/do to delete auto-rewritten byte pins, acceptance Inputs digests, dead pin refusal/tests, and Updated pins."
+        "note": "Deleted internal/landing/pins.go and pins_test.go, removed refreshPins, updatedPinsSection, stalePins, pinsRefusal, Updated pins, acceptance document digests, coverage Inputs maps (keeping plain Protocols paths), and boundTests pin reader; folded exposed speechsynth test store-close closure."
       },
       "SQA-580": {
         "action": "planned",

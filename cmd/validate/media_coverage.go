@@ -137,21 +137,16 @@ func projectModalityCoverage(ctx context.Context, root string, store *overgodb.S
 		if document.Version != artifact.InitialDocumentVersion || document.Scope == "" {
 			return nil, errors.New("coverage: missing scope")
 		}
-		for input, digest := range document.Inputs {
+		for _, input := range document.Protocols {
 			if !filepath.IsLocal(input) {
-				return nil, errors.New("coverage: nonlocal input")
+				return nil, errors.New("coverage: nonlocal protocol")
 			}
 			data, err := os.ReadFile(filepath.Join(root, input))
 			if err != nil {
 				return nil, err
 			}
-			if fmt.Sprintf("%x", sha256.Sum256(data)) != digest {
-				return nil, fmt.Errorf("coverage: input changed: %s", input)
-			}
-			if filepath.Ext(input) == ".json" {
-				if err := collectModalityProtocols(ctx, store, data, document.Models, protocols); err != nil {
-					return nil, fmt.Errorf("coverage: %s: %w", input, err)
-				}
+			if err := collectModalityProtocols(ctx, store, data, document.Models, protocols); err != nil {
+				return nil, fmt.Errorf("coverage: %s: %w", input, err)
 			}
 		}
 		data, err := os.ReadFile(filepath.Join(root, path))
@@ -393,11 +388,11 @@ func writeModalityCoverage(output *bytes.Buffer, value *modalityCoverageProjecti
 // This join reuses committed acceptance, not model execution or a new evaluator.
 // Original protocol scopes do not confer current-source or performance credit.
 type acceptedCoverage struct {
-	Version uint16
-	Scope   string
-	Models  []acceptedModel
-	Proofs  []acceptedGateProof
-	Inputs  map[string]string
+	Version   uint16
+	Scope     string
+	Models    []acceptedModel
+	Proofs    []acceptedGateProof
+	Protocols []string `json:",omitempty"`
 }
 
 type acceptedModel struct {

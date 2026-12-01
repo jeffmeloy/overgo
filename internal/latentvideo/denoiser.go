@@ -50,11 +50,33 @@ type DenoiserConfig struct {
 }
 
 // LoadDenoiserConfig: config.json plus the patch geometry carried by the
-// patch embedding tensor shape.
+// patch embedding tensor shape, or, for a single repackaged .safetensors file
+// carrying no config.json beside it, derived directly from its tensor shapes.
 func LoadDenoiserConfig(dir string, policy DenoiserPolicy) (DenoiserConfig, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	source, err := openDenoiserSource(dir)
 	if err != nil {
 		return DenoiserConfig{}, err
+	}
+	defer source.Close()
+	patch, ok := source.Tensors["patch_embedding.weight"]
+	if !ok {
+		return DenoiserConfig{}, fmt.Errorf("denoiser config: patch_embedding.weight rank-5 tensor is absent")
+	}
+	patchShape, err := safetensors.HostShape(patch, tensor.MaxDimensions+tensor.SingletonExtent)
+	if err != nil {
+		return DenoiserConfig{}, fmt.Errorf("denoiser config: patch embedding: %w", err)
+	}
+	patchSize := [tensor.TripleExtent]int{
+		patchShape[tensor.PairedExtent],
+		patchShape[tensor.TripleExtent],
+		patchShape[tensor.MaxDimensions],
+	}
+	raw, readErr := os.ReadFile(filepath.Join(dir, "config.json"))
+	if readErr != nil {
+		if !isSafetensorsPath(dir) {
+			return DenoiserConfig{}, readErr
+		}
+		return deriveDenoiserConfigFromTensors(source, patchShape, patchSize, policy)
 	}
 	var parsed struct {
 		Dim       int     `json:"dim"`
@@ -70,36 +92,60 @@ func LoadDenoiserConfig(dir string, policy DenoiserPolicy) (DenoiserConfig, erro
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return DenoiserConfig{}, err
 	}
-	source, err := safetensors.OpenSource(dir)
-	if err != nil {
-		return DenoiserConfig{}, err
-	}
-	defer source.Close()
-	patch, ok := source.Tensors["patch_embedding.weight"]
-	if !ok {
-		return DenoiserConfig{}, fmt.Errorf("denoiser config: patch_embedding.weight rank-5 tensor is absent")
-	}
-	patchShape, err := safetensors.HostShape(patch, tensor.MaxDimensions+tensor.SingletonExtent)
-	if err != nil {
-		return DenoiserConfig{}, fmt.Errorf("denoiser config: patch embedding: %w", err)
-	}
 	cfg := DenoiserConfig{
 		Dim: parsed.Dim, FFNDim: parsed.FFNDim, FreqDim: parsed.FreqDim,
 		InDim: parsed.InDim, OutDim: parsed.OutDim,
 		NumHeads: parsed.NumHeads, NumLayers: parsed.NumLayers,
 		TextLen: parsed.TextLen, Eps: parsed.Eps,
-		PatchSize: [tensor.TripleExtent]int{
-			patchShape[tensor.PairedExtent],
-			patchShape[tensor.TripleExtent],
-			patchShape[tensor.MaxDimensions],
-		},
-		Policy: policy,
+		PatchSize: patchSize,
+		Policy:    policy,
 	}
 	if !checked.Equal(cfg.Dim, patchShape[tensor.FirstOffset]) {
 		return DenoiserConfig{}, fmt.Errorf("denoiser config: patch embedding shape %v incompatible with dim=%d", patch.Shape, cfg.Dim)
 	}
 	if !checked.Equal(cfg.InDim, patchShape[tensor.SingletonExtent]) {
 		return DenoiserConfig{}, fmt.Errorf("denoiser config: patch embedding shape %v incompatible with dim=%d in_dim=%d", patch.Shape, cfg.Dim, cfg.InDim)
+	}
+	return cfg, cfg.validate()
+}
+
+// deriveDenoiserConfigFromTensors reconstructs Wan's DenoiserConfig from a
+// single-file safetensors checkpoint's tensor shapes (no config.json beside it).
+func deriveDenoiserConfigFromTensors(source *safetensors.Source, patchShape []int, patchSize [tensor.TripleExtent]int, policy DenoiserPolicy) (DenoiserConfig, error) {
+	dim, inDim := patchShape[tensor.FirstOffset], patchShape[tensor.SingletonExtent]
+	const wanHeadDim, wanTextLen, wanEps = 128, 512, 1e-6
+	numHeads, ok := checked.DivExactInt(dim, wanHeadDim)
+	if !ok {
+		return DenoiserConfig{}, fmt.Errorf("denoiser config: dim %d not divisible by head dim %d", dim, wanHeadDim)
+	}
+	ffn, ok := source.Tensors["blocks.0.ffn.0.weight"]
+	if !ok || len(ffn.Shape) != tensor.PairedExtent {
+		return DenoiserConfig{}, errors.New("denoiser config: blocks.0.ffn.0.weight missing or not 2-d")
+	}
+	time0, ok := source.Tensors["time_embedding.0.weight"]
+	if !ok || len(time0.Shape) != tensor.PairedExtent {
+		return DenoiserConfig{}, errors.New("denoiser config: time_embedding.0.weight missing or not 2-d")
+	}
+	head, ok := source.Tensors["head.head.weight"]
+	if !ok || len(head.Shape) != tensor.PairedExtent {
+		return DenoiserConfig{}, errors.New("denoiser config: head.head.weight missing or not 2-d")
+	}
+	patchVol := patchSize[0] * patchSize[1] * patchSize[2]
+	outDim, ok := checked.DivExactInt(int(head.Shape[0]), patchVol)
+	if !ok {
+		return DenoiserConfig{}, fmt.Errorf("denoiser config: head.head.weight rows %d not divisible by patch volume %d", head.Shape[0], patchVol)
+	}
+	layers := 0
+	for {
+		if _, exists := source.Tensors[denoiserBlockPrefix(layers)+"modulation"]; !exists {
+			break
+		}
+		layers++
+	}
+	cfg := DenoiserConfig{
+		Dim: dim, FFNDim: int(ffn.Shape[0]), FreqDim: int(time0.Shape[1]),
+		InDim: inDim, OutDim: outDim, NumHeads: numHeads, NumLayers: layers,
+		TextLen: wanTextLen, Eps: wanEps, PatchSize: patchSize, Policy: policy,
 	}
 	return cfg, cfg.validate()
 }
@@ -304,7 +350,7 @@ func LoadDenoiserWeights(dir string, c DenoiserConfig) (*DenoiserWeights, error)
 // timestep conditioning's; each other tensor is decoded as it is taken, from
 // the source the set keeps open until Close.
 func openDenoiserWeights(dir string, c DenoiserConfig) (_ *DenoiserWeights, err error) {
-	source, err := safetensors.OpenSource(dir)
+	source, err := openDenoiserSource(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -320,8 +366,8 @@ func openDenoiserWeights(dir string, c DenoiserConfig) (_ *DenoiserWeights, err 
 		if !ok {
 			return nil, fmt.Errorf("denoiser weights: tensor %s is absent", name)
 		}
-		if payload.DType != "F32" || payload.Elements() != uint64(want) {
-			return nil, fmt.Errorf("denoiser weights: tensor %s dtype=%s elements=%d, want F32 %d", name, payload.DType, payload.Elements(), want)
+		if (payload.DType != "F32" && payload.DType != "F16" && payload.DType != "BF16") || payload.Elements() != uint64(want) {
+			return nil, fmt.Errorf("denoiser weights: tensor %s dtype=%s elements=%d, want F32/F16/BF16 %d", name, payload.DType, payload.Elements(), want)
 		}
 		weights.Bytes += payload.Size()
 		if !slices.Contains(timestepTensors, name) {

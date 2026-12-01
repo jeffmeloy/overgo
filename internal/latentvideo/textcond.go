@@ -111,7 +111,7 @@ func textConditioningsWithWeights(ctx context.Context, spec TextConditioningSpec
 
 func loadProjectionWeights(dir string) (projectionWeights, int64, error) {
 	var w projectionWeights
-	source, err := safetensors.OpenSource(dir)
+	source, err := openDenoiserSource(dir)
 	if err != nil {
 		return w, 0, err
 	}
@@ -149,10 +149,11 @@ func projectCompactTextConditioning(context []float32, contextTokens, textLen, t
 // fixedUnigramTokenizer: fixed-length encode policy (truncate to length-1,
 // append EOS, pad; mask marks active rows) over the shared unigram table.
 type fixedUnigramTokenizer struct {
-	table  *tokenizer.Unigram
-	length int
-	padID  int
-	endID  int
+	table         *tokenizer.Unigram
+	length        int
+	padID         int
+	endID         int
+	preserveWidth bool
 }
 
 func loadFixedUnigramTokenizer(dir string, length int) (*fixedUnigramTokenizer, error) {
@@ -207,7 +208,9 @@ func (t *fixedUnigramTokenizer) EncodeWithMask(text string) ([]int, []int, error
 	if t == nil || t.table == nil {
 		return nil, nil, fmt.Errorf("fixed unigram tokenizer is nil")
 	}
-	text = tokenizer.NormalizeEscapedWidthWhitespace(text)
+	if !t.preserveWidth {
+		text = tokenizer.NormalizeEscapedWidthWhitespace(text)
+	}
 	var pieces []int
 	var err error
 	if checked.Nonzero(text) {

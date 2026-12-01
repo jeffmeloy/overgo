@@ -57,7 +57,7 @@ func (d *umt5Device) encode(ctx context.Context, tokens []int) ([]float32, error
 	if d == nil || d.session == nil || len(tokens) == 0 {
 		return nil, errors.New("umt5 device: no encoder or no tokens")
 	}
-	reader, err := pytorchzip.Open(d.checkpoint)
+	reader, err := openWanCheckpoint(d.checkpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +86,7 @@ func (d *umt5Device) encode(ctx context.Context, tokens []int) ([]float32, error
 
 // programFor is the program of seq tokens: the one compiled before, or one compiled now, its weights bound from the
 // checkpoint where the session holds none of that name yet.
-func (d *umt5Device) programFor(ctx context.Context, reader *pytorchzip.Reader, seq int) (umt5Resident, error) {
+func (d *umt5Device) programFor(ctx context.Context, reader wanCheckpoint, seq int) (umt5Resident, error) {
 	if resident, held := d.programs[seq]; held {
 		return resident, nil
 	}
@@ -112,7 +112,7 @@ func (d *umt5Device) programFor(ctx context.Context, reader *pytorchzip.Reader, 
 }
 
 // umt5Payload is a tensor's bytes in the storage its graph input reads: a matrix's BF16 as stored, anything else as F32.
-func umt5Payload(reader *pytorchzip.Reader, binding pytorchzip.TensorBinding, storage dtype.Type) ([]byte, error) {
+func umt5Payload(reader wanCheckpoint, binding pytorchzip.TensorBinding, storage dtype.Type) ([]byte, error) {
 	if storage == dtype.BF16 {
 		values, err := reader.ReadBF16(binding, nil)
 		data := make([]byte, len(values)*binaryschema.Uint16Bytes)

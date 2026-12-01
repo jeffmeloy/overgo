@@ -136,7 +136,7 @@ func newVAECUDASession(checkpoint string, plan vaePlanCore, ordinal int) (sessio
 }
 
 func (s *vaeDecoderCUDASession) uploadWeights(checkpoint string) error {
-	reader, err := pytorchzip.Open(checkpoint)
+	reader, err := openWanCheckpoint(checkpoint)
 	if err != nil {
 		return err
 	}

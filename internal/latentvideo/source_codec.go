@@ -111,7 +111,7 @@ func encodeSourceVideo(ctx context.Context, checkpoint string, graph vaeEncoderP
 	if err := validateSourceCodecPlan(plan); err != nil {
 		return nil, err
 	}
-	reader, err := pytorchzip.Open(checkpoint)
+	reader, err := openWanCheckpoint(checkpoint)
 	if err != nil {
 		return nil, err
 	}

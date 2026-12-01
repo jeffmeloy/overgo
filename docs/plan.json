@@ -3,29 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "wan-comfy-files",
-      "title": "Wan's text encoder, decoder and networks load from ComfyUI's repackaged files through the loaders overgo's own files use, and the prompt's conditioning and a decoded frame are held to the recording",
-      "steps": [
-        {
-          "id": "load",
-          "title": "Wan's text encoder, decoder and networks load from ComfyUI's repackaged files through the loaders overgo's own files use, and the prompt's conditioning and a decoded frame are held to the recording",
-          "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/latentvideo -count=1 -run '^TestThePublishedWanFilesConditionAndDecodeAsComfyUIDoes$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/modelrecipe",
-            "internal/safetensors",
-            "internal/tensor"
-          ],
-          "rationale": "Load ComfyUI repackaged Wan files (umt5_xxl_fp8_e4m3fn_scaled.safetensors via internal/tensor/dtype fp8, wan_2.1_vae.safetensors, and the 3 Fun DiTs) through the shared Wan loaders, sharing equal tensors without duplicate loads. Check: prompt conditioning and decoded frame match the recording.",
-          "depends_on": [
-            "wan-references/record",
-            "wan-files/inventory",
-            "media-common/floors"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-t2v-run",
       "title": "overgo runs the official text-to-video workflow: its files as published, uni_pc on the simple schedule, and its settings by one preset, its clip held to ComfyUI's recording",
       "steps": [

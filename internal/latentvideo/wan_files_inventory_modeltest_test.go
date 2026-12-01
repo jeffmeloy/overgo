@@ -151,40 +151,6 @@ func roundFloat32ToF16Bits(v float32) uint16 {
 	return sign | (hExp << 10) | hMant
 }
 
-func mapUMT5KeyToAuthors(key string) (string, bool) {
-	switch key {
-	case "shared.weight":
-		return "token_embedding.weight", true
-	case "encoder.final_layer_norm.weight":
-		return "norm.weight", true
-	}
-	rest, ok := strings.CutPrefix(key, "encoder.block.")
-	if !ok {
-		return "", false
-	}
-	block, suffix, ok := strings.Cut(rest, ".")
-	if !ok {
-		return "", false
-	}
-	table := map[string]string{
-		"layer.0.layer_norm.weight":                            "norm1.weight",
-		"layer.0.SelfAttention.q.weight":                       "attn.q.weight",
-		"layer.0.SelfAttention.k.weight":                       "attn.k.weight",
-		"layer.0.SelfAttention.v.weight":                       "attn.v.weight",
-		"layer.0.SelfAttention.o.weight":                       "attn.o.weight",
-		"layer.0.SelfAttention.relative_attention_bias.weight": "pos_embedding.embedding.weight",
-		"layer.1.layer_norm.weight":                            "norm2.weight",
-		"layer.1.DenseReluDense.wi_0.weight":                   "ffn.gate.0.weight",
-		"layer.1.DenseReluDense.wi_1.weight":                   "ffn.fc1.weight",
-		"layer.1.DenseReluDense.wo.weight":                     "ffn.fc2.weight",
-	}
-	mapped, found := table[suffix]
-	if !found {
-		return "", false
-	}
-	return "blocks." + block + "." + mapped, true
-}
-
 // TestTheWanFilesAreReadAsPublished reads all seven official Wan 2.1 1.3B safetensors files through overgo's
 // safetensors reader and confirms every recorded architectural and tensor-parity fact in wan_official_inventory.json
 // (wan-files/inventory): T2V exact match against authors' rounded to F16, each conditioned network's input width,

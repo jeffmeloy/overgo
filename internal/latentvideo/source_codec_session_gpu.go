@@ -137,10 +137,8 @@ func (s *vaeEncoderCUDASession) Encode(ctx context.Context, plan sourceCodecPlan
 }
 
 func (s *vaeEncoderCUDASession) Close() error {
-	if s == nil || s.codec == nil {
+	if s == nil {
 		return nil
 	}
-	err := s.codec.Close()
-	s.codec = nil
-	return err
+	return closeField(&s.codec)
 }

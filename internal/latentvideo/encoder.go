@@ -334,7 +334,7 @@ func encodeSequencesStreamed(ctx context.Context, checkpoint string, plan encode
 	if err := plan.validateRuntimeBindings(); err != nil {
 		return nil, stats, err
 	}
-	reader, err := pytorchzip.Open(checkpoint)
+	reader, err := openWanCheckpoint(checkpoint)
 	if err != nil {
 		return nil, stats, err
 	}
@@ -421,7 +421,7 @@ func encodeSequencesStreamed(ctx context.Context, checkpoint string, plan encode
 
 // loadEncoderBlockWeights reads one block: its matrices as stored, into the
 // storage kept from the block before, and its three small tensors widened.
-func loadEncoderBlockWeights(reader *pytorchzip.Reader, bindings []pytorchzip.TensorBinding, kept *[len(blockMatrices)][]uint16) (encoderBlockWeights, error) {
+func loadEncoderBlockWeights(reader wanCheckpoint, bindings []pytorchzip.TensorBinding, kept *[len(blockMatrices)][]uint16) (encoderBlockWeights, error) {
 	if len(bindings) != blockTensorCount {
 		return encoderBlockWeights{}, fmt.Errorf("encoder block bindings=%d want=%d", len(bindings), blockTensorCount)
 	}

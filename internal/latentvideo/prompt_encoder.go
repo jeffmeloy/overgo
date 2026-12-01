@@ -16,7 +16,6 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/heldfile"
 	"overgo/internal/processmeasure"
-	"overgo/internal/pytorchzip"
 )
 
 // keptPrompts bounds the prompts whose rows one encoder keeps. A prompt's
@@ -119,8 +118,13 @@ type promptEncoderKey struct {
 }
 
 // files lists the files a text pipeline reads beside its model's inventory: the
-// encoder checkpoint and the tokenizer's table and special-token map.
+// encoder checkpoint and, when an external tokenizer directory is given, the
+// tokenizer's table and special-token map. A repackaged safetensors checkpoint
+// with an embedded spiece_model leaves TokenizerDir empty.
 func (spec TextConditioningSpec) files() []string {
+	if spec.TokenizerDir == "" || spec.TokenizerDir == spec.EncoderCheckpoint {
+		return []string{spec.EncoderCheckpoint}
+	}
 	return []string{
 		spec.EncoderCheckpoint,
 		filepath.Join(spec.TokenizerDir, tokenizerTable),
@@ -179,15 +183,20 @@ func promptEncoderFor(spec TextConditioningSpec) (*promptEncoder, error) {
 	if encoder, ok := promptEncoders.byKey[key]; ok {
 		return encoder, nil
 	}
-	table, err := loadFixedUnigramTokenizer(spec.TokenizerDir, spec.SequenceLength)
+	var table *fixedUnigramTokenizer
+	if spec.TokenizerDir == "" || spec.TokenizerDir == checkpoint {
+		table, err = loadEmbeddedSentencePieceTokenizer(checkpoint, spec.SequenceLength)
+	} else {
+		table, err = loadFixedUnigramTokenizer(spec.TokenizerDir, spec.SequenceLength)
+	}
 	if err != nil {
 		return nil, err
 	}
-	catalog, err := pytorchzip.ReadCatalog(checkpoint)
+	metas, err := readWanCatalog(checkpoint)
 	if err != nil {
 		return nil, err
 	}
-	plan, err := CompileEncoderPlan(catalog.Tensors, encoderConfig{RelativeMaxDistance: spec.RelativeMaxDistance, NormEps: spec.NormEps})
+	plan, err := CompileEncoderPlan(metas, encoderConfig{RelativeMaxDistance: spec.RelativeMaxDistance, NormEps: spec.NormEps})
 	if err != nil {
 		return nil, err
 	}

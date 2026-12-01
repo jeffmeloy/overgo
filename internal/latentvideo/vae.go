@@ -555,7 +555,7 @@ func timeInterleaveInto(out, convolved []float32, c, frames, spatial int) error 
 
 type vaeLoadedWeights = media.CodecBindings[[]float32]
 
-func loadVAEOps(reader *pytorchzip.Reader, plan vaePlanCore, scope string) ([]vaeLoadedWeights, error) {
+func loadVAEOps(reader wanCheckpoint, plan vaePlanCore, scope string) ([]vaeLoadedWeights, error) {
 	weights := make([]vaeLoadedWeights, len(plan.Operations))
 	for index, op := range plan.Operations {
 		values, err := reader.ReadBindingValues(op.BindingValues())

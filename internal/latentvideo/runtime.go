@@ -9,7 +9,6 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/processmeasure"
-	"overgo/internal/pytorchzip"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 )
@@ -107,11 +106,10 @@ func NewGenerator(config GeneratorConfig) (generator *Generator, err error) {
 		}
 	}()
 	checkpoint := AutoencoderWeights(config.ModelDirectory)
-	catalog, err := pytorchzip.ReadCatalog(checkpoint)
+	metadata, err := readWanCatalog(checkpoint)
 	if err != nil {
 		return generator, err
 	}
-	metadata := catalog.Tensors
 	plan, err := CompileVAEDecoderPlan(metadata)
 	if err != nil {
 		return generator, err

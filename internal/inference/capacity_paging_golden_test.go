@@ -35,7 +35,7 @@ type servingGolden struct {
 func TestServingGoldenRegression(t *testing.T) {
 	requireIntegration(t)
 	cudatest.Require(t)
-	fixturePath := testutil.FixturePath(t, "qwen35_4b_serving_golden.json")
+	fixturePath := testutil.FixturePath(t, "fixtures/qwen35_4b_serving_golden.json")
 	var golden servingGolden
 	testcheck.NoError(t, jsonfile.Decode(fixturePath, &golden))
 	if len(golden.Cases) == 0 {

@@ -252,12 +252,12 @@ func callsFileWriter(callee ast.Expr, imports map[string]string) bool {
 }
 
 // scopedBasename reports whether pkg may name document by its bare file name
-// alone: a fixture under fixtures/ (until cmd callers move to whole paths), a
-// file living beneath pkg's own directory (such as pkg/testdata/ or
+// alone: a file living beneath pkg's own directory (such as pkg/testdata/ or
 // //go:embed), or a content-addressed file whose stem is a 64-hex SHA-256
-// digest. Other documents require a path that resolves to them.
+// digest. Other documents, fixtures included, require a path that resolves to
+// them.
 func scopedBasename(pkg, document string) bool {
-	return strings.HasPrefix(document, fixturesRoot+"/") || strings.HasPrefix(document, pkg+"/") || contentDigest(document) != ""
+	return strings.HasPrefix(document, pkg+"/") || contentDigest(document) != ""
 }
 
 // manifestExtensions are the structured data document extensions whose text

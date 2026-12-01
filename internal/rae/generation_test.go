@@ -33,7 +33,7 @@ func TestSeededNoiseMatchesReference(t *testing.T) {
 	t.Parallel()
 	fixtures := filepath.Join(testutil.RepoRoot(t), "fixtures", "rae")
 	var reference generationReference
-	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(fixtures, "generation.json"), &reference))
+	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join("..", "..", filepath.FromSlash("fixtures/rae/generation.json")), &reference))
 	want := loadReference(t, fixtures, reference.Noise)
 	got := testcheck.Must(torchrng.CPUNormal(int64(reference.Seed), len(want)))(t)
 	worst, scale := compareReference(t, got, want)

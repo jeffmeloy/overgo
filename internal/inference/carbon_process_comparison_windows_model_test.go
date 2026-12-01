@@ -73,7 +73,7 @@ func TestCarbonColdLifecyclePhases(t *testing.T) {
 	t.Setenv("ADAPTIVE_MODEL_STORE_REDIRECT_FROM", filepath.Join(filepath.Dir(adaptiveModel), "docs", "repodb"))
 	t.Setenv("ADAPTIVE_MODEL_STORE_REDIRECT_TO", adaptiveStore)
 	t.Setenv("OVERGO_CARBON_ADAPTIVE_MODEL", adaptiveModel)
-	t.Setenv("OVERGO_CARBON_GOLDEN", testutil.FixturePath(t, "carbon_serving_golden.json"))
+	t.Setenv("OVERGO_CARBON_GOLDEN", testutil.FixturePath(t, "fixtures/carbon_serving_golden.json"))
 	temporary := t.TempDir()
 	candidateBinary := filepath.Join(temporary, "overgo-carbon.test.exe")
 	referenceBinary := filepath.Join(temporary, "adaptive-carbon.test.exe")

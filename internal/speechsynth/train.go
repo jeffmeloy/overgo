@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"slices"
 
 	"overgo/internal/hostmath"
 	"overgo/internal/tensor"
@@ -377,7 +378,7 @@ func (m *Model) LossAndGrads(textIDs []int, z []float32, frames int, noiseSeed i
 	// out_norm VJP over the full stream, then the backbone walk.
 	dStream := make([]float32, T*d)
 	hostmath.LayerNormBackward(dStream, hostmath.GradientSlot(g, "flow_lm.out_norm.weight", d), hostmath.GradientSlot(g, "flow_lm.out_norm.bias", d), final, m.outNormW, dCondFull, T, d, m.Normalization.TransformerLayer, false)
-	for li := len(m.layers) - tensor.SingletonExtent; li >= tensor.FirstOffset; li-- {
+	for li := range slices.Backward(m.layers) {
 		dStream = m.layerBackward(li, states[li], dStream, T, g)
 	}
 	// Stream inputs (embed table, input_linear) are frozen: dStream discarded.

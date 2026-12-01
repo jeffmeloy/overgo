@@ -39,7 +39,7 @@ func TestCarbonSpeculativeChain(t *testing.T) {
 		t.Skipf("UNAVAILABLE: converted Carbon artifact absent at %s", modelPath)
 	}
 	var golden evaluation.ExactSuite
-	testcheck.NoError(t, jsonfile.Decode(testutil.FixturePath(t, "carbon_serving_golden.json"), &golden))
+	testcheck.NoError(t, jsonfile.Decode(testutil.FixturePath(t, "fixtures/carbon_serving_golden.json"), &golden))
 	// The 96-base corpus prompt: sixteen full 6-mers, k-aligned by
 	// construction, so the text boundary crossing is exact.
 	prompt := ""

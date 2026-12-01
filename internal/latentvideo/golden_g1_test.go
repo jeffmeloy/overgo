@@ -48,7 +48,7 @@ type g1Golden struct {
 
 func loadG1(t *testing.T) (g1Golden, string) {
 	t.Helper()
-	dir := testutil.FixturePath(t, "wan")
+	dir := testutil.FixturePath(t, "fixtures/wan")
 	raw, err := os.ReadFile(filepath.Join(dir, "g1_text_conditioning.json"))
 	if err != nil {
 		t.Fatalf("missing required golden manifest: %v", err)

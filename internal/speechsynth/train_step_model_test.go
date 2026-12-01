@@ -30,7 +30,7 @@ func testRealArtifactJointMuonTraining(t *testing.T, host bool) {
 	}
 	m := testcheck.Must(Load(dir))(t)
 	tokenizer := testcheck.Must(LoadTokenizer(filepath.Join(dir, "tokenizer.model")))(t)
-	golden := loadFixture[g7Golden](t, "g7_generation.json")
+	golden := loadFixture[g7Golden](t, "fixtures/pockettts/g7_generation.json")
 	ids := testcheck.Must(tokenizer.Encode(golden.Text))(t)
 	frames := len(golden.QuantizerCalls)
 	latents := make([]float32, 0, frames*m.Dims.LatentDim)

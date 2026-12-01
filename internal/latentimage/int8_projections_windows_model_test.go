@@ -77,7 +77,7 @@ func TestMOSSMultipliesInEightBitsAsComfyKitchen(t *testing.T) {
 func holdInt8Layers(t *testing.T, transformer string) {
 	ctx := t.Context()
 	var capture int8LayerCapture
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testutil.FixturePath(t, "comfy", "moss-ultra", "int8_linear.json")))(t), &capture))
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/comfy/moss-ultra/int8_linear.json")))(t), &capture))
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
 	defer func() { testcheck.NoError(t, runtime.Close(context.WithoutCancel(ctx))) }()
 	for _, captured := range capture.Cases {

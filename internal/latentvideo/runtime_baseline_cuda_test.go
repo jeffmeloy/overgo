@@ -47,7 +47,7 @@ func BenchmarkWanRealArtifactLeadership(b *testing.B) {
 	program := testcheck.Must(compileDenoiserProgram(config, weights, geometry, DenoiserPrecision{
 		MatmulWeights: dtype.BF16, RoundAttentionStorage: true,
 	}, denoiserHistory{}, sampling.NormalizedAttention{}))(b)
-	fixtureDir := testutil.FixturePath(b, "wan")
+	fixtureDir := testutil.FixturePath(b, "fixtures/wan")
 	contextElements := config.TextLen * config.Dim
 	cond := loadRawContext(b, fixtureDir, "raw/g1_cond_context.f32le", contextElements)
 	uncond := loadRawContext(b, fixtureDir, "raw/g1_uncond_context.f32le", contextElements)

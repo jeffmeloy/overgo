@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -59,7 +58,7 @@ func (s recordingScorer) ScoreContinuations(_ context.Context, prompt string, ca
 // own five given as the grouped-choice kind gives a case its demonstrations.
 func TestMMLUProAsksAsLMEvalDoes(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "fixtures", "lm_eval", "leaderboard_mmlu_pro_requests.json"))
+	raw, err := os.ReadFile(testutil.FixturePath(t, "fixtures/lm_eval/leaderboard_mmlu_pro_requests.json"))
 	if err != nil {
 		t.Fatalf("%v; write the fixture with %s", err, mmluProRequestsScript)
 	}

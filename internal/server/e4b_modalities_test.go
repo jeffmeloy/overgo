@@ -244,8 +244,7 @@ type e4bServingCase struct {
 
 func prepareE4BServingCases(t *testing.T, ctx context.Context, corpusDirectory string) ([]e4bServingCase, []byte) {
 	t.Helper()
-	oracleBytes, err := os.ReadFile(testutil.FixturePath(t, "e4b_multimodal_golden.json"))
-	testcheck.NoError(t, err)
+	oracleBytes := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/e4b_multimodal_golden.json")))(t)
 	var oracle struct {
 		Cases []struct {
 			Name      string
@@ -253,10 +252,8 @@ func prepareE4BServingCases(t *testing.T, ctx context.Context, corpusDirectory s
 			Outputs   []string            `json:"accepted_outputs"`
 		}
 	}
-	if err = json.Unmarshal(oracleBytes, &oracle); err != nil {
-		t.Fatal(err)
-	}
-	imageBytes := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "e4b_vision", "gemma4_mm_image.png")))(t)
+	testcheck.NoError(t, json.Unmarshal(oracleBytes, &oracle))
+	imageBytes := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")))(t)
 	if got := fmt.Sprintf("%x", sha256.Sum256(imageBytes)); got != "996fea5cea787f3abb6d1377fc88642ade6bdb8dc9a7b9e6ad909e58687b776e" {
 		t.Fatal("image differs from native oracle")
 	}

@@ -45,7 +45,7 @@ func TestRealResidentGenerationLeadership(t *testing.T) {
 	hostMedian, warmMedian := hostDurations[1], warmDurations[1]
 	pixelDiff := testutil.MaxAbsDiff(devicePixels, hostPixels)
 	encoded := testcheck.Must(model.decode(t.Context(), sampleFeatures{pixels: devicePixels, height: size, width: size}))(t)
-	referencePath := testutil.FixturePath(t, "simplediffusion", "uvit_direct_seed7_steps2_64.png")
+	referencePath := testutil.FixturePath(t, "fixtures/simplediffusion/uvit_direct_seed7_steps2_64.png")
 	reference, err := os.ReadFile(referencePath)
 	if err != nil {
 		t.Fatalf("UNAVAILABLE: reference image %s: %v", referencePath, err)

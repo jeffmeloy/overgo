@@ -66,7 +66,7 @@ type passageLoss struct {
 // randomly seeded banks beside the loss from zeros, and the test says how far
 // apart they are: what the difference in seeding is worth to the reading.
 func TestPassageLossMatchesUpstream(t *testing.T) {
-	raw, err := os.ReadFile(testutil.FixturePath(t, "fractale_passage_loss.json"))
+	raw, err := os.ReadFile(testutil.FixturePath(t, "fixtures/fractale_passage_loss.json"))
 	if err != nil {
 		t.Fatalf("the upstream losses are absent (%v); write them with %s", err, passageLossScript)
 	}

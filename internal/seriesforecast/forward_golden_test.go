@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
@@ -29,15 +30,13 @@ type goldenFile struct {
 
 func readGolden(t *testing.T) *goldenFile {
 	t.Helper()
-	path := testutil.FixturePath(t, "timesfm_golden.json")
+	path := testutil.FixturePath(t, "fixtures/timesfm_golden.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Skipf("UNAVAILABLE: forward golden absent at %s; parity NOT verified", path)
 	}
 	var g goldenFile
-	if err := json.Unmarshal(raw, &g); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(raw, &g))
 	if g.Schema != "timesfm_golden/v1" {
 		t.Fatalf("golden schema %q", g.Schema)
 	}

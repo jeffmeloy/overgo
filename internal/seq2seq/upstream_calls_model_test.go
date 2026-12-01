@@ -51,7 +51,7 @@ type upstreamCalls struct {
 // code's constrained decoding, which a served request here does not do; the
 // test says how many answers that changes too.
 func TestNeedleCallsMatchUpstreamOnEvaluationCases(t *testing.T) {
-	raw, err := os.ReadFile(testutil.FixturePath(t, "needle_upstream_calls.json"))
+	raw, err := os.ReadFile(testutil.FixturePath(t, "fixtures/needle_upstream_calls.json"))
 	if err != nil {
 		t.Fatalf("the upstream calls are absent (%v); write them with %s", err, upstreamCallsScript)
 	}

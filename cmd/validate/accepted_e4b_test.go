@@ -70,13 +70,13 @@ func TestAcceptedE4BModalitiesNameTheServedDefinition(t *testing.T) {
 		}
 	}
 	mask := testcheck.Must(runrecord.VerifyGateRun(t.Context(), store, projection.Definition.ID, spec.MaskGate, spec.MaskRun))(t)
-	nativeHidden := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "e4b_vision", "hidden_mask_golden.json")))(t)
+	nativeHidden := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/e4b_vision/hidden_mask_golden.json")))(t)
 	wantMask := fmt.Sprintf("native_hidden_sha256=%x;policies=2;interventions=2;layers=2", sha256.Sum256(nativeHidden))
 	if mask.Gate.CodeCommit != spec.CodeCommit || len(mask.Gate.Steps) != 1 || mask.Gate.Steps[0].Name != "image-mask-causality" ||
 		mask.Gate.Steps[0].Outcome != runrecord.StepSucceeded || mask.Gate.Steps[0].Evidence != wantMask {
 		t.Fatal("E4B mask evidence differs from clean source and native capture")
 	}
-	oracle := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "e4b_multimodal_golden.json")))(t)
+	oracle := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/e4b_multimodal_golden.json")))(t)
 	for _, cell := range spec.Cells {
 		if (strings.HasPrefix(cell.Name, "protocol/") || strings.HasPrefix(cell.Name, "resources/")) && cell.OracleSHA256 != fmt.Sprintf("%x", sha256.Sum256(oracle)) {
 			t.Fatal("protocol proof differs from the pinned native oracle")

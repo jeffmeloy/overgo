@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/tensor"
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
@@ -34,11 +35,11 @@ func generateFromConditioning(m *Model, ctx context.Context, voiceCond []float32
 // calls 2..2+frames-1, mirroring the reference port's gate.
 func TestGenerationGolden(t *testing.T) {
 	m := loadArtifactModel(t)
-	g6 := loadFixture[g6Golden](t, "g6_backbone.json")
-	g7 := loadFixture[g7Golden](t, "g7_generation.json")
+	g6 := loadFixture[g6Golden](t, "fixtures/pockettts/g6_backbone.json")
+	g7 := loadFixture[g7Golden](t, "fixtures/pockettts/g7_generation.json")
 	g1 := loadFixture[struct {
 		IDs []int `json:"ids"`
-	}](t, "g1_tokenizer.json")
+	}](t, "fixtures/pockettts/g1_tokenizer.json")
 
 	voiceCond := f32of(g6.TransformerCalls[0].In.Values)
 	tv := g6.TransformerCalls[0].In.Shape[1]
@@ -56,9 +57,7 @@ func TestGenerationGolden(t *testing.T) {
 		EOSThreshold: math.Inf(1),
 		NoiseAt:      func(step int, dst []float32) { copy(dst, noises[step]) },
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if latents.Frames != nFrames {
 		t.Fatalf("generated %d frames, want %d", latents.Frames, nFrames)
 	}

@@ -19,7 +19,7 @@ import (
 // moss-control adapter and no skipped block; and no preset's settings name a prompt, a seed or a field it leaves unset.
 func TestAPresetChoiceCarriesItsSettings(t *testing.T) {
 	t.Parallel()
-	root := testutil.ExtractTarGzip(t, testutil.FixturePath(t, "moss", "generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+	root := testutil.ExtractTarGzip(t, testutil.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
 	controls, refusal := Controls(modelrecipe.ModuleLatentImagePrepare, root)
 	if refusal != "" {
 		t.Fatal(refusal)

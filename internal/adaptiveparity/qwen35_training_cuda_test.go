@@ -45,7 +45,7 @@ func TestQwen35RealTraining(t *testing.T) {
 	if got := qwenFileSHA256(t, checkpoint); got != qwen35CheckpointSHA {
 		t.Fatalf("Qwen3.5 checkpoint identity=%s, want %s", got, qwen35CheckpointSHA)
 	}
-	if got := qwenFileSHA256(t, filepath.Join(root, "fixtures", "qwen35_hybrid_grad_golden.json")); got != qwen35GradientSHA {
+	if got := qwenFileSHA256(t, filepath.Join(root, filepath.FromSlash("fixtures/qwen35_hybrid_grad_golden.json"))); got != qwen35GradientSHA {
 		t.Fatalf("Qwen3.5 gradient oracle identity=%s, want %s", got, qwen35GradientSHA)
 	}
 	servingPath := filepath.Join(root, "fixtures", "qwen35_4b_serving_golden.json")

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"overgo/internal/checked"
 	"overgo/internal/hostmath"
@@ -145,8 +146,8 @@ func (d *vitDecoder) backward(trace decoderTrace, dPixels []float32, gradients *
 	dBranch := make([]float32, sequence*d.hidden)
 	dAttended := make([]float32, sequence*d.hidden)
 	dq, dk, dv := make([]float32, sequence*d.hidden), make([]float32, sequence*d.hidden), make([]float32, sequence*d.hidden)
-	for index := len(d.layers) - 1; index >= 0; index-- {
-		l, step, g := d.layers[index], trace.layers[index], gradients.layers[index]
+	for index, v := range slices.Backward(d.layers) {
+		l, step, g := v, trace.layers[index], gradients.layers[index]
 		// The feed-forward branch: the stream's gradient reaches it whole,
 		// and what it sends back through its norm joins the stream's.
 		hostmath.LinearBackward(dActivated, g.down, g.downBias, step.activated, l.down, dHidden, sequence, d.intermediate, d.hidden, false)

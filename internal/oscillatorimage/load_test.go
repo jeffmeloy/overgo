@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"testing"
 
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
@@ -48,36 +49,26 @@ func TestArtifactLoadDerivesDims(t *testing.T) {
 func TestArtifactPublishesReferenceGIF(t *testing.T) {
 	m := loadArtifactModel(t)
 	plan, err := m.prepareVideo(t.Context(), VideoRequest{Class: 1, Seed: 202, Frames: 6, Scale: 8})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	features, err := m.integrateVideo(t.Context(), plan)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	encoded, err := m.decodeVideo(t.Context(), features)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if encoded.MediaType != "image/gif" || encoded.Frames != 6 || encoded.Channels != 3 || encoded.Height != 64 || encoded.Width != 64 || encoded.ChangedPixels <= 0 {
 		t.Fatalf("encoded video = %+v", encoded)
 	}
 	decoded, err := gif.DecodeAll(bytes.NewReader(encoded.Data))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(decoded.Image) != encoded.Frames || decoded.Image[0].Bounds().Dx() != encoded.Width || decoded.Image[0].Bounds().Dy() != encoded.Height {
 		t.Fatalf("decoded GIF frames=%d bounds=%v", len(decoded.Image), decoded.Image[0].Bounds())
 	}
-	referencePath := testutil.FixturePath(t, "un0", "un0_video_direct_seed202_frames6.gif")
+	referencePath := testutil.FixturePath(t, "fixtures/un0/un0_video_direct_seed202_frames6.gif")
 	reference, err := os.ReadFile(referencePath)
 	if err != nil {
 		t.Fatalf("UNAVAILABLE: reference video %s: %v", referencePath, err)
 	}
 	original, err := gif.DecodeAll(bytes.NewReader(reference))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	// The frozen campaign protocol corrects cumulative GIF timing. Preserve
 	// every other native field, including all frame pixels, order and palette.
 	original.Delay = decoded.Delay
@@ -103,9 +94,7 @@ func TestArtifactGenerateDeterministicAndClassSensitive(t *testing.T) {
 	m := loadArtifactModel(t)
 	cfg := m.Cfg
 	img, err := generatePlanar(t, m, Request{Class: 1, Seed: 42})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(img) != cfg.OutChannels*cfg.OutH()*cfg.OutW() {
 		t.Fatalf("image len %d != %d*%d*%d", len(img), cfg.OutChannels, cfg.OutH(), cfg.OutW())
 	}
@@ -117,13 +106,9 @@ func TestArtifactGenerateDeterministicAndClassSensitive(t *testing.T) {
 		}
 	}
 	again, err := generatePlanar(t, m, Request{Class: 1, Seed: 42})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	other, err := generatePlanar(t, m, Request{Class: 2, Seed: 42})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	diff := false
 	for i := range img {
 		if img[i] != again[i] {
@@ -142,25 +127,17 @@ func TestArtifactGenerateDeterministicAndClassSensitive(t *testing.T) {
 func TestArtifactPublishesReferencePNG(t *testing.T) {
 	m := loadArtifactModel(t)
 	plan, err := m.prepare(t.Context(), Request{Class: 1, Seed: 42})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	features, err := m.integrate(t.Context(), plan)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	encoded, err := m.decode(t.Context(), features)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if encoded.MediaType != "image/png" || encoded.Channels != 3 || encoded.Height != m.Cfg.OutH() || encoded.Width != m.Cfg.OutW() || len(encoded.Data) == 0 {
 		t.Fatalf("encoded image=%+v", encoded)
 	}
 	got, err := png.Decode(bytes.NewReader(encoded.Data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	referencePath := testutil.FixturePath(t, "un0", "un0_direct_seed42.png")
+	testcheck.NoError(t, err)
+	referencePath := testutil.FixturePath(t, "fixtures/un0/un0_direct_seed42.png")
 	referenceFile, err := os.Open(referencePath)
 	if err != nil {
 		t.Fatalf("UNAVAILABLE: reference image %s: %v", referencePath, err)

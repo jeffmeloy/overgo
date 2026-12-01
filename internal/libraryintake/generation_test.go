@@ -18,7 +18,7 @@ import (
 )
 
 func TestMOSSGenerationRegistration(t *testing.T) {
-	root := testutil.ExtractTarGzip(t, testutil.FixturePath(t, "moss", "generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+	root := testutil.ExtractTarGzip(t, testutil.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
 	store := overgodbtest.Open(t, t.TempDir())
 	var err error
 	python := []byte("# Source metadata reuse fixture\n")

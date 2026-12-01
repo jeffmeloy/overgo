@@ -88,7 +88,7 @@ func declaration(t *testing.T, steps ...map[string]any) json.RawMessage {
 // a declaration that is not a Sequence.
 func TestConverterRefusesADeclarationItsRuleDoesNotCut(t *testing.T) {
 	t.Parallel()
-	raw := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "fixtures", "pre_tokenizer", "deepseek-v3.json")))(t)
+	raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/pre_tokenizer/deepseek-v3.json")))(t)
 	var reference struct {
 		PreTokenizer json.RawMessage `json:"pre_tokenizer"`
 	}

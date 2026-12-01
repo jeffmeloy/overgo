@@ -48,7 +48,7 @@ const (
 // implementation on tables with no categorical column; the held-out table is
 // mostly categorical.
 func TestRequestLogitsMatchUpstream(t *testing.T) {
-	raw, err := os.ReadFile(testutil.FixturePath(t, "tabfm_request_logits.json"))
+	raw, err := os.ReadFile(testutil.FixturePath(t, "fixtures/tabfm_request_logits.json"))
 	if err != nil {
 		t.Fatalf("the upstream outputs are absent (%v); write them with %s", err, requestLogitsScript)
 	}

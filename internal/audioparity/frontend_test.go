@@ -95,7 +95,7 @@ func TestFrontendIntermediateParity(t *testing.T) {
 	var config audiodsp.FrontendConfig
 	testcheck.NoError(t, json.Unmarshal(encoded, &config))
 	t.Run("resample", func(t *testing.T) {
-		encoded := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "pockettts", "g9_resample.json")))(t)
+		encoded := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/pockettts/g9_resample.json")))(t)
 		digest := sha256.Sum256(bytes.ReplaceAll(encoded, []byte("\r\n"), []byte("\n")))
 		if hex.EncodeToString(digest[:]) != fixture.ResampleFixtureSHA256 {
 			t.Fatal("resampling oracle fixture changed")

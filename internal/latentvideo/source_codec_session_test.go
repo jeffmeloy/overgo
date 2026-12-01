@@ -65,7 +65,7 @@ func TestLiveEditSourceCodec(t *testing.T) {
 
 func loadSourceCodecStats(t testing.TB) VAELatentStats {
 	t.Helper()
-	raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "wan", "g0_config.json")))(t)
+	raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/wan/g0_config.json")))(t)
 	var fixture struct {
 		Stats struct {
 			Mean []float32 `json:"mean"`

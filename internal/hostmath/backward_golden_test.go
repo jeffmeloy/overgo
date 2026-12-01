@@ -44,7 +44,7 @@ func TestRMSNormBackwardMatchesGolden(t *testing.T) {
 		GradX        []float64 `json:"grad_x"`
 		GradScale    []float64 `json:"grad_scale"`
 	}
-	readFixture(t, "timesfm_rmsnorm_grad_golden.json", &g)
+	readFixture(t, "fixtures/timesfm_rmsnorm_grad_golden.json", &g)
 	dx := make([]float32, g.D)
 	dscale := make([]float32, g.D)
 	// The reference eps for this fixture family is the artifact's rms eps.
@@ -61,7 +61,7 @@ func TestRotaryHalfBackwardMatchesGolden(t *testing.T) {
 		Dout    []float64 `json:"dout"`
 		GradV   []float64 `json:"grad_v"`
 	}
-	readFixture(t, "timesfm_rope_grad_golden.json", &g)
+	readFixture(t, "fixtures/timesfm_rope_grad_golden.json", &g)
 	dx := f64To32(g.Dout)
 	RotaryHalfBackward(dx, RopeInvFreq(10000, g.HeadDim), g.Pos)
 	checkClose(t, "grad_v", dx, g.GradV)
@@ -79,7 +79,7 @@ func TestCausalAttentionBackwardMatchesGolden(t *testing.T) {
 		GradK []float64 `json:"grad_k"`
 		GradV []float64 `json:"grad_v"`
 	}
-	readFixture(t, "timesfm_attncore_grad_golden.json", &g)
+	readFixture(t, "fixtures/timesfm_attncore_grad_golden.json", &g)
 	q, k, v := f64To32(g.Q), f64To32(g.K), f64To32(g.V)
 	dq := make([]float32, len(q))
 	dk := make([]float32, len(k))

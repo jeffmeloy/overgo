@@ -84,7 +84,7 @@ type standInPictures struct {
 func newStandInPictures(t *testing.T, opened func(artifact.Repository) latentimage.EnhancerOpener) *standInPictures {
 	t.Helper()
 	pictures := &standInPictures{t: t}
-	pictures.root = testutil.ExtractTarGzip(t, testutil.FixturePath(t, "moss", "generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+	pictures.root = testutil.ExtractTarGzip(t, testutil.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
 	source := testcheck.Must(Catalog[recipe.TaskImageGen].Resolve(t.Context(), pictures.root))(t)
 	definition, facts, err := source.Define(source.Inventory.Manifest.ID)
 	testcheck.NoError(t, err)

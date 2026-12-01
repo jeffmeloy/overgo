@@ -53,7 +53,7 @@ func TestE4BImageMaskCausality(t *testing.T) {
 			Perturbed   map[string][]float64 `json:"perturbed"`
 		} `json:"results"`
 	}
-	data := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "e4b_vision", "hidden_mask_golden.json")))(t)
+	data := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/e4b_vision/hidden_mask_golden.json")))(t)
 	testcheck.NoError(t, json.Unmarshal(data, &golden))
 	if len(golden.Results) != 2 || len(golden.Results[0].Deltas) != 2 || len(golden.Results[1].Deltas) != 2 || golden.Results[0].Declaration != nil || golden.Results[1].Declaration == nil || *golden.Results[1].Declaration != "vision" ||
 		golden.Results[0].Deltas["0"] != 0 || golden.Results[0].Deltas["5"] != 0 || golden.Results[1].Deltas["0"] <= 0 {
@@ -88,7 +88,7 @@ func TestE4BImageMaskCausality(t *testing.T) {
 	}
 	projection := testcheck.Must(projector.OpenSession(t.Context(), projectorPath, projector.OpenOptions{CUDA: true, MediaPreprocess: &bound}))(t)
 	defer projection.Close()
-	imageBytes := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "e4b_vision", "gemma4_mm_image.png")))(t)
+	imageBytes := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")))(t)
 	if fmt.Sprintf("%x", sha256.Sum256(imageBytes)) != golden.ImageSHA {
 		t.Fatal("image differs from native capture")
 	}

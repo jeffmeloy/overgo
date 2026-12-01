@@ -92,7 +92,7 @@ func holdMergedSections(t *testing.T, root string, cases []goldenCase) {
 func holdLoRAMerge(t *testing.T, root string) {
 	ctx := t.Context()
 	var capture loraMergeCapture
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testutil.FixturePath(t, "comfy", "moss-ultra", "lora_merge.json")))(t), &capture))
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/comfy/moss-ultra/lora_merge.json")))(t), &capture))
 	if len(capture.Weights) == 0 {
 		t.Fatal("the capture holds no merged weight")
 	}

@@ -19,7 +19,7 @@ func TestEachImageModelOffersEightBitAttentionOnItsReadings(t *testing.T) {
 	record := testcheck.Must(presetReadings())(t)
 	krea := t.TempDir()
 	testutil.WriteImageProfileFixture(t, krea)
-	moss := testutil.ExtractTarGzip(t, testutil.FixturePath(t, "moss", "generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+	moss := testutil.ExtractTarGzip(t, testutil.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
 	for model, directory := range map[string]string{"Krea-2-Turbo": krea, "MOSS-Image-SFT": moss} {
 		reading, read := record.Readings[model][speedPreset]
 		if !read {

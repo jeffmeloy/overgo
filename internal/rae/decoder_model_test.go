@@ -22,7 +22,7 @@ func TestRAEDecoderMatchesReference(t *testing.T) {
 	root := testutil.RepoRoot(t)
 	fixtures := filepath.Join(root, "fixtures", "rae")
 	var reference decoderReference
-	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(fixtures, "decoder.json"), &reference))
+	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, filepath.FromSlash("fixtures/rae/decoder.json")), &reference))
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	collection := roots.ResolveModelPath("RAE-collections")
 	encoder := roots.ResolveModelPath("dinov2-with-registers-base")
@@ -51,7 +51,7 @@ func TestRepresentationAutoencoderGeneration(t *testing.T) {
 	root := testutil.RepoRoot(t)
 	fixtures := filepath.Join(root, "fixtures", "rae")
 	var reference generationReference
-	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(fixtures, "generation.json"), &reference))
+	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join("..", "..", filepath.FromSlash("fixtures/rae/generation.json")), &reference))
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	collection := roots.ResolveModelPath("RAE-collections")
 	encoder := roots.ResolveModelPath("dinov2-with-registers-base")

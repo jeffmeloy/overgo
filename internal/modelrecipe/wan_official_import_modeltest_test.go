@@ -31,15 +31,14 @@ func TestTheWanImportNamesItsFiles(t *testing.T) {
 		byBase[filepath.Base(file.Path)] = file
 	}
 
-	root := testutil.RepoRoot(t)
 	workflows := []string{
-		"text_to_video_wan.json",
-		"wan2.1_fun_inp.json",
-		"wan2.1_fun_control.json",
-		"video_wan2.1_fun_camera_v1.1_1.3B.json",
+		"fixtures/comfy/wan-official/text_to_video_wan.json",
+		"fixtures/comfy/wan-official/wan2.1_fun_inp.json",
+		"fixtures/comfy/wan-official/wan2.1_fun_control.json",
+		"fixtures/comfy/wan-official/video_wan2.1_fun_camera_v1.1_1.3B.json",
 	}
 	for _, name := range workflows {
-		raw := testcheck.Must(os.ReadFile(filepath.Join(root, "fixtures", "comfy", "wan-official", name)))(t)
+		raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, name)))(t)
 		var doc struct {
 			Nodes []struct {
 				Type          string `json:"type"`
@@ -63,7 +62,7 @@ func TestTheWanImportNamesItsFiles(t *testing.T) {
 		}
 	}
 
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	for _, file := range declared.Files {
 		fullPath := filepath.Join(roots.StoreModels, declared.Name, filepath.FromSlash(file.Path))
 		info := testcheck.Must(os.Stat(fullPath))(t)

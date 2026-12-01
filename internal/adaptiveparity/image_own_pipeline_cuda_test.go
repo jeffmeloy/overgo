@@ -8,7 +8,6 @@ import (
 	"image"
 	"image/png"
 	"math"
-	"path/filepath"
 	"testing"
 
 	"overgo/internal/capabilityruntime"
@@ -147,7 +146,7 @@ func TestServedPictureMatchesTheModelsOwnPipeline(t *testing.T) {
 	cudatest.Require(t)
 	directory := modeltest.Directory(t, "Krea-2-Turbo")
 	var own ownPictures
-	if err := jsonfile.DecodeStrict(filepath.Join(testutil.RepoRoot(t), "fixtures", "krea", "own_picture.json"), &own); err != nil {
+	if err := jsonfile.DecodeStrict(testutil.FixturePath(t, "fixtures/krea/own_picture.json"), &own); err != nil {
 		t.Fatalf("the model's own picture is absent (%v); write it with %s", err, ownPictureScript)
 	}
 	if cudatest.MeasurementProcess(t, 0) {

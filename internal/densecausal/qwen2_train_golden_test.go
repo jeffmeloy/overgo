@@ -13,7 +13,7 @@ import (
 
 func readQwen2Golden(t *testing.T) *tinyGolden {
 	t.Helper()
-	return readGolden(t, "qwen2_train_golden.json", "qwen2_train_golden/v1")
+	return readGolden(t, "fixtures/qwen2_train_golden.json", "qwen2_train_golden/v1")
 }
 
 func TestTinyQwen2LossAndGradsMatchGolden(t *testing.T) {

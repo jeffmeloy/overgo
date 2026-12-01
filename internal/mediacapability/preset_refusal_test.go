@@ -19,7 +19,7 @@ import (
 // request stating no size, so with 1024 by 576 stated the request went on and was refused for its missing picture.
 func TestAnUndeclaredPresetIsRefusedAtAnySize(t *testing.T) {
 	t.Parallel()
-	root := testutil.ExtractTarGzip(t, testutil.FixturePath(t, "moss", "generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+	root := testutil.ExtractTarGzip(t, testutil.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
 	store := overgodbtest.Open(t, t.TempDir())
 	absent := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("never stored")))(t)
 	reached := 0

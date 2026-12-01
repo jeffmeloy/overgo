@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"overgo/internal/media"
+	"overgo/internal/testcheck"
 )
 
 // Codec-ladder tolerances: the reference port's committed gates
@@ -56,7 +57,7 @@ func pcmRMS(pcm []float32) float64 {
 func TestMimiDecodeStagesGolden(t *testing.T) {
 	m := loadArtifactModel(t)
 	c := m.Codec
-	g := loadFixture[g5Golden](t, "g5_mimi_decode_stages.json")
+	g := loadFixture[g5Golden](t, "fixtures/pockettts/g5_mimi_decode_stages.json")
 
 	if len(g.LatentIn.Shape) != 3 || g.LatentIn.Shape[1] != c.outerDim {
 		t.Fatalf("unexpected latent shape %v", g.LatentIn.Shape)
@@ -79,16 +80,12 @@ func TestMimiDecodeStagesGolden(t *testing.T) {
 	if decStage.In == nil {
 		t.Fatal("g5 decoder stage missing input tensor")
 	}
-	if err := newCodecState(c).transform(t.Context(), up, upT); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, newCodecState(c).transform(t.Context(), up, upT))
 	requireWithin(t, "decoder transformer", up, decStage.In.Values, tolCodecTr)
 
 	// Stage 3: SEANet conv stack -> PCM, from the golden stage input.
 	pcm, err := newCodecState(c).seanet(t.Context(), f32of(decStage.In.Values), upT)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(pcm) != decStage.Out.Shape[2] {
 		t.Fatalf("pcm length %d want %d", len(pcm), decStage.Out.Shape[2])
 	}
@@ -96,9 +93,7 @@ func TestMimiDecodeStagesGolden(t *testing.T) {
 
 	// End-to-end: latent -> pcm, gated on the pcm head slice + rms.
 	full, err := newCodecState(c).decode(t.Context(), latent, T)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(full) != g.PCM.Numel {
 		t.Fatalf("e2e length %d want %d", len(full), g.PCM.Numel)
 	}
@@ -118,15 +113,15 @@ func TestMimiDecodeStagesGolden(t *testing.T) {
 // written as a real WAV in this test's directory.
 func TestSpeakE2EProducesReferenceAudio(t *testing.T) {
 	m := loadArtifactModel(t)
-	g6 := loadFixture[g6Golden](t, "g6_backbone.json")
-	g7 := loadFixture[g7Golden](t, "g7_generation.json")
+	g6 := loadFixture[g6Golden](t, "fixtures/pockettts/g6_backbone.json")
+	g7 := loadFixture[g7Golden](t, "fixtures/pockettts/g7_generation.json")
 	g1 := loadFixture[struct {
 		IDs []int `json:"ids"`
-	}](t, "g1_tokenizer.json")
+	}](t, "fixtures/pockettts/g1_tokenizer.json")
 	g4 := loadFixture[struct {
 		SampleRate int           `json:"sample_rate"`
 		PCM        goldenSummary `json:"pcm"`
-	}](t, "g4_e2e.json")
+	}](t, "fixtures/pockettts/g4_e2e.json")
 
 	voiceCond := f32of(g6.TransformerCalls[0].In.Values)
 	tv := g6.TransformerCalls[0].In.Shape[1]
@@ -142,15 +137,11 @@ func TestSpeakE2EProducesReferenceAudio(t *testing.T) {
 		EOSThreshold: math.Inf(1),
 		NoiseAt:      func(step int, dst []float32) { copy(dst, noises[step]) },
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	backboneWall := time.Since(wallStart)
 	codecStart := time.Now()
 	pcm, err := m.LatentsToPCM(t.Context(), latents)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	codecWall := time.Since(codecStart)
 
 	if len(pcm) != len(g7.PCM.Values) {
@@ -176,14 +167,12 @@ func TestSpeakE2EProducesReferenceAudio(t *testing.T) {
 	}
 
 	// Committed reference WAV: adaptive's generated audio, PCM16-quantized.
-	raw, err := os.ReadFile(fixturePath(t, "_go_generated.wav"))
+	raw, err := os.ReadFile(fixturePath(t, "fixtures/pockettts/_go_generated.wav"))
 	if err != nil {
 		t.Skipf("UNAVAILABLE: reference wav absent; e2e audio parity NOT verified: %v", err)
 	}
 	refAudio, _, err := media.DecodeAudio(t.Context(), raw, uint64(len(raw)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if refAudio.Format.SampleRate != uint64(m.Codec.SampleRate) || refAudio.Format.Channels != 1 {
 		t.Fatalf("reference wav format %+v != mono codec %d Hz", refAudio.Format, m.Codec.SampleRate)
 	}
@@ -199,13 +188,9 @@ func TestSpeakE2EProducesReferenceAudio(t *testing.T) {
 
 	// Real audio artifact: encode + write the synthesized WAV.
 	encoded, err := media.EncodeWAVPCM16(pcm, m.Codec.SampleRate)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	outPath := filepath.Join(t.TempDir(), e2eTempWavName)
-	if err := os.WriteFile(outPath, encoded, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(outPath, encoded, 0o644))
 	seconds := float64(len(pcm)) / float64(m.Codec.SampleRate)
 	t.Logf("e2e audio: %s (%d bytes), %.3fs @ %d Hz, rms %.6f; wall backbone %.2fs codec %.2fs",
 		outPath, len(encoded), seconds, m.Codec.SampleRate, rms,
@@ -241,11 +226,9 @@ func TestResamplePolyMatchesSciPy(t *testing.T) {
 		Taps []float64 `json:"taps"`
 		X    []float64 `json:"x"`
 		Y    []float64 `json:"y"`
-	}](t, "g9_resample.json")
+	}](t, "fixtures/pockettts/g9_resample.json")
 	got, err := media.ResamplePoly(t.Context(), nil, f32of(g.X), g.Up, g.Down, g.Taps)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	const ulp32 = 1.0 / (1 << 23)
 	tol := 4 * ulp32 * math.Sqrt(float64(len(g.Taps)))
 	requireWithin(t, "resample_poly", got, g.Y, tol)

@@ -37,7 +37,7 @@ func TestRAEDiTVelocityMatchesReference(t *testing.T) {
 	root := testutil.RepoRoot(t)
 	fixtures := filepath.Join(root, "fixtures", "rae")
 	var reference ditReference
-	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(fixtures, "dit.json"), &reference))
+	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join("..", "..", filepath.FromSlash("fixtures/rae/dit.json")), &reference))
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	checkpoint := filepath.Join(roots.ResolveModelPath("RAE-collections"), filepath.FromSlash(reference.Checkpoint))
 	if _, err := os.Stat(checkpoint); err != nil {

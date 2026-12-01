@@ -70,14 +70,14 @@ func RepoRoot(t testing.TB) string {
 	}
 }
 
-// FixturePath resolves a repository fixture path, taking a whole "fixtures/..."
-// path or path elements beneath fixtures/.
-func FixturePath(t testing.TB, elements ...string) string {
+// FixturePath resolves one repository fixture named by its whole path under
+// fixtures/ (for example "fixtures/rae/decoder.json").
+func FixturePath(t testing.TB, fixture string) string {
 	t.Helper()
-	if len(elements) == 1 && strings.HasPrefix(elements[0], "fixtures/") {
-		return filepath.Join(RepoRoot(t), filepath.FromSlash(elements[0]))
+	if !strings.HasPrefix(fixture, "fixtures/") {
+		t.Fatalf("testutil.FixturePath: fixture %q must start with \"fixtures/\"", fixture)
 	}
-	return filepath.Join(append([]string{RepoRoot(t), "fixtures"}, elements...)...)
+	return filepath.Join(RepoRoot(t), filepath.FromSlash(fixture))
 }
 
 // WriteTextFile writes a repository-relative text fixture, creating parents.

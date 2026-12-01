@@ -23,7 +23,7 @@ func TestPocketTTSLanguageContract(t *testing.T) {
 			IDs            []int
 			FramesAfterEnd int `json:"frames_after_end"`
 		}
-	}](t, "german_contract.json")
+	}](t, "fixtures/pockettts/german_contract.json")
 	var config artifactConfig
 	testcheck.NoError(t, json.Unmarshal(fixture.Config, &config))
 	dims := testcheck.Must(deriveDims(fixture.Shapes, config))(t)

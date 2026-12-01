@@ -21,7 +21,7 @@ func TestLoadDerivesDimsAndMatchesManifest(t *testing.T) {
 	manifest := loadFixture[map[string]struct {
 		DType string  `json:"dtype"`
 		Shape []int64 `json:"shape"`
-	}](t, "g0_tensors.json")
+	}](t, "fixtures/pockettts/g0_tensors.json")
 
 	source := testcheck.Must(safetensors.OpenSource(artifactDir(t)))(t)
 	defer source.Close()
@@ -53,7 +53,7 @@ func TestLoadDerivesDimsAndMatchesManifest(t *testing.T) {
 		t.Fatalf("derived dims inconsistent: %+v", d)
 	}
 
-	g6 := loadFixture[g6Golden](t, "g6_backbone.json")
+	g6 := loadFixture[g6Golden](t, "fixtures/pockettts/g6_backbone.json")
 	requireWithin(t, "emb_mean (load)", m.EmbMean, g6.EmbMean.Values, tolTextEmbed)
 	requireWithin(t, "emb_std (load)", m.EmbStd, g6.EmbStd.Values, tolTextEmbed)
 	requireWithin(t, "bos_emb (load)", m.BosEmb, g6.BosEmb.Values, tolTextEmbed)

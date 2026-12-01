@@ -61,7 +61,7 @@ func TestGemma4FP8Leadership(t *testing.T) {
 	testskip.Short(t)
 	root := testutil.RepoRoot(t)
 	var evidence gemma4FP8PerformanceEvidence
-	evidencePath := filepath.Join(root, "fixtures", "adaptive_gemma4_fp8_performance.json")
+	evidencePath := filepath.Join(root, filepath.FromSlash("fixtures/adaptive_gemma4_fp8_performance.json"))
 	evidenceBytes := testcheck.Must(os.ReadFile(evidencePath))(t)
 	testcheck.NoError(t, strictjson.DecodeBytes(evidenceBytes, &evidence))
 	if evidence.Schema != "overgo/adaptive-gemma4-fp8-performance/v1" || evidence.SourceCommit == "" ||

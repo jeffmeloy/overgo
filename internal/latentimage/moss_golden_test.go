@@ -21,29 +21,32 @@ import (
 const mossReferenceCommit = "797fa8e678b4f0a766271bf5103e6cd7a2faa999"
 const mossReferenceSource = "1dac1aca9feb1bfdfc727a401e4b67d61a505d3190706d1b7d2d784f88678b31"
 
-func mossFixtureBytes(t *testing.T, name, digest string) []byte {
+func mossFixtureBytes(t *testing.T, fixture, digest string) []byte {
 	t.Helper()
-	data := testcheck.Must(os.ReadFile(filepath.Join("..", "..", "fixtures", "moss", name)))(t)
+	if !strings.HasPrefix(fixture, "fixtures/") {
+		fixture = "fixtures/moss/" + fixture
+	}
+	data := testcheck.Must(os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(fixture))))(t)
 	actual := sha256.Sum256(data)
 	if hex.EncodeToString(actual[:]) != digest {
-		t.Fatalf("fixture %s changed identity", name)
+		t.Fatalf("fixture %s changed identity", fixture)
 	}
 	return data
 }
 
 func mossGolden(t *testing.T, name string) *safetensors.Source {
 	t.Helper()
-	digest := ""
+	fixture, digest := "", ""
 	switch name {
 	case "primitives":
-		digest = "f55669402c6d12d20d047a461e90fa9e2da3f8bdb7b3d55cc189cc85f84b2160"
+		fixture, digest = "fixtures/moss/primitives.safetensors", "f55669402c6d12d20d047a461e90fa9e2da3f8bdb7b3d55cc189cc85f84b2160"
 	case "tokenizer":
-		digest = "78cb6fb6b261f4cb61405bace3a19815f0a535a0ece4a34e4183a905fb8563aa"
+		fixture, digest = "fixtures/moss/tokenizer.safetensors", "78cb6fb6b261f4cb61405bace3a19815f0a535a0ece4a34e4183a905fb8563aa"
 	default:
 		t.Fatalf("unknown golden %q", name)
 	}
-	mossFixtureBytes(t, name+".safetensors", digest)
-	source := testcheck.Must(safetensors.OpenFile(filepath.Join("..", "..", "fixtures", "moss", name+".safetensors")))(t)
+	mossFixtureBytes(t, fixture, digest)
+	source := testcheck.Must(safetensors.OpenFile(filepath.Join("..", "..", filepath.FromSlash(fixture))))(t)
 	t.Cleanup(func() {
 		if err := source.Close(); err != nil {
 			t.Error(err)
@@ -91,7 +94,7 @@ func TestMOSSGoldenProvenance(t *testing.T) {
 			Bytes int64  `json:"bytes"`
 		} `json:"files"`
 	}
-	data := mossFixtureBytes(t, "checkpoint.json", "0d9b600f6232957565c26e86c9f9b0d19411b87fe97d665bbe7b93bd7770a9db")
+	data := mossFixtureBytes(t, "fixtures/moss/checkpoint.json", "0d9b600f6232957565c26e86c9f9b0d19411b87fe97d665bbe7b93bd7770a9db")
 	testcheck.NoError(t, json.Unmarshal(data, &receipt))
 	if receipt.Source != "https://www.modelscope.cn/openmoss/MOSS-Image-SFT.git" || receipt.Revision != mossReferenceCommit || len(receipt.Files) != 37 {
 		t.Fatal("incomplete checkpoint inventory")

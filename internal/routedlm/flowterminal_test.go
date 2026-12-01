@@ -263,7 +263,7 @@ func TestRopePatch2DSmallCase(t *testing.T) {
 // Fixture-derivable module checks: the oracle's request reproduces the
 // schedule knots, the z geometry, and the derived noise sigma.
 func TestSenseNovaFlowScheduleMatchesGenerationOracle(t *testing.T) {
-	raw, err := os.ReadFile(testutil.FixturePath(t, "sensenova", "generation_oracle_256.json"))
+	raw, err := os.ReadFile(testutil.FixturePath(t, "fixtures/sensenova/generation_oracle_256.json"))
 	if err != nil {
 		t.Skipf("UNAVAILABLE: fixture absent: %v", err)
 	}

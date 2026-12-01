@@ -53,7 +53,7 @@ func TestEveryFixtureHasAReader(t *testing.T) {
 	const fixtures = "fixtures/"
 	snapshot := testcheck.Must(gosyntax.Snapshot{}.Overlay(map[string][]byte{
 		"internal/golden/golden_test.go": []byte(`package golden
-func TestGolden(t *testing.T) { load("latent.f32le"); open("fixtures/model/manifest.json"); join("fixtures/joined", row.Name) }
+func TestGolden(t *testing.T) { load("fixtures/model/latent.f32le"); open("fixtures/model/manifest.json"); join("fixtures/joined", row.Name); bare := "stray.sum"; _ = bare }
 `),
 		"internal/prose/prose.go": []byte("package prose\nvar roots = []string{\"cmd/\", \"fixtures/\"}\n"),
 	}))(t)

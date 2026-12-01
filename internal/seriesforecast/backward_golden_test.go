@@ -56,7 +56,7 @@ func TestResidualBlockBackwardMatchesGolden(t *testing.T) {
 		GradResidualWeight  []float64 `json:"grad_residual_weight"`
 		GradResidualBias    []float64 `json:"grad_residual_bias"`
 	}
-	readGrad(t, "timesfm_resblock_grad_golden.json", &g)
+	readGrad(t, "fixtures/timesfm_resblock_grad_golden.json", &g)
 	model := &Model{
 		Shapes: map[string][]int{
 			"blk.hidden_layer.weight":   {g.H, g.In},
@@ -91,7 +91,7 @@ func TestRevinBackwardMatchesGolden(t *testing.T) {
 		GradMu    float64   `json:"grad_mu"`
 		GradSigma float64   `json:"grad_sigma"`
 	}
-	readGrad(t, "timesfm_revin_grad_golden.json", &g)
+	readGrad(t, "fixtures/timesfm_revin_grad_golden.json", &g)
 	dx, dMu, dSigma := revinBackward(f32(g.Dnormed), f32(g.X), g.Mu, g.Sigma)
 	closeTo(t, "grad_x", dx, g.GradX, wiredTol)
 	if math.Abs(dMu-g.GradMu) > wiredTol || math.Abs(dSigma-g.GradSigma) > wiredTol {
@@ -111,7 +111,7 @@ func TestPatchStatsBackwardMatchesGolden(t *testing.T) {
 		DSigma     []float64 `json:"d_sigma"`
 		GradSeries []float64 `json:"grad_series"`
 	}
-	readGrad(t, "timesfm_patchstats_grad_golden.json", &g)
+	readGrad(t, "fixtures/timesfm_patchstats_grad_golden.json", &g)
 	series, masks := f32(g.Series), f32(g.Mask)
 	mu := make([]float64, g.NP)
 	sigma := make([]float64, g.NP)
@@ -143,7 +143,7 @@ func TestPatchEmbedBackwardMatchesGolden(t *testing.T) {
 		GradHiddenWeight []float64 `json:"grad_hidden_weight"`
 		GradOutputWeight []float64 `json:"grad_output_weight"`
 	}
-	readGrad(t, "timesfm_patchembed_grad_golden.json", &g)
+	readGrad(t, "fixtures/timesfm_patchembed_grad_golden.json", &g)
 	model := &Model{
 		Dims: Dims{PatchLen: g.PatchLen, Hidden: g.OutDim},
 		Shapes: map[string][]int{
@@ -187,7 +187,7 @@ func TestAttentionLayerBackwardMatchesGolden(t *testing.T) {
 		GradQLN, GradKLN, GradPds []float64
 	}
 	raw := map[string]json.RawMessage{}
-	readGrad(t, "timesfm_attnlayer_grad_golden.json", &raw)
+	readGrad(t, "fixtures/timesfm_attnlayer_grad_golden.json", &raw)
 	for key, dst := range map[string]any{
 		"n": &g.N, "hid": &g.Hid, "nh": &g.NH, "hd": &g.HD,
 		"qkvW": &g.QkvW, "qLN": &g.QLN, "kLN": &g.KLN, "pds": &g.Pds, "outW": &g.OutW,
@@ -231,7 +231,7 @@ func TestAttentionLayerBackwardMatchesGolden(t *testing.T) {
 
 func TestDecoderLayerBackwardMatchesGolden(t *testing.T) {
 	raw := map[string]json.RawMessage{}
-	readGrad(t, "timesfm_decoderlayer_grad_golden.json", &raw)
+	readGrad(t, "fixtures/timesfm_decoderlayer_grad_golden.json", &raw)
 	var n, hid, nh, hd int
 	get := func(key string, dst any) {
 		if err := json.Unmarshal(raw[key], dst); err != nil {

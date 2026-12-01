@@ -5,7 +5,6 @@ package adaptiveparity
 import (
 	"image"
 	"math"
-	"path/filepath"
 	"testing"
 
 	cudatest "overgo/internal/cuda/testutil"
@@ -72,7 +71,7 @@ func TestServedInfographicMatchesTheModelsOwnCode(t *testing.T) {
 	cudatest.Require(t)
 	directory := modeltest.Directory(t, "SenseNova-U1-8B-MoT-Infographic-V3")
 	var own ownCodePictures
-	if err := jsonfile.DecodeStrict(filepath.Join(testutil.RepoRoot(t), "fixtures", "sensenova", "own_picture.json"), &own); err != nil {
+	if err := jsonfile.DecodeStrict(testutil.FixturePath(t, "fixtures/sensenova/own_picture.json"), &own); err != nil {
 		t.Fatalf("the model's own picture is absent (%v); write it with %s", err, ownCodePictureScript)
 	}
 	if cudatest.MeasurementProcess(t, 0) {
@@ -137,7 +136,7 @@ func TestServedSampleMatchesTheUpstreamSampler(t *testing.T) {
 	cudatest.Require(t)
 	directory := modeltest.Directory(t, "SimpleDiffusion-TensorProductAttentionRope")
 	var upstream upstreamSample
-	if err := jsonfile.DecodeStrict(filepath.Join(testutil.RepoRoot(t), "fixtures", "simplediffusion", "upstream_sample.json"), &upstream); err != nil {
+	if err := jsonfile.DecodeStrict(testutil.FixturePath(t, "fixtures/simplediffusion/upstream_sample.json"), &upstream); err != nil {
 		t.Fatalf("the upstream sampler's picture is absent (%v); write it with %s", err, upstreamSampleScript)
 	}
 	if cudatest.MeasurementProcess(t, 0) {

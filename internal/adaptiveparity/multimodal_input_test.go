@@ -28,6 +28,7 @@ import (
 	"overgo/internal/sampling"
 	"overgo/internal/servingtest"
 	"overgo/internal/tensor"
+	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
@@ -106,9 +107,7 @@ func TestMultimodalInputMatrix(t *testing.T) {
 func testGemma4InputParity(t *testing.T) {
 	root := testutil.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	fixtureRoot := filepath.Join(filepath.Dir(roots.Models), "fixtures")
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-12B-it-fp8-mmproj-bf16.gguf")
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-12B-it-fp8-native.gguf")
@@ -136,23 +135,17 @@ func testGemma4InputParity(t *testing.T) {
 	decodeJSONEvidence(t, imageGoldenPath, &imageGolden)
 	decodeJSONEvidence(t, audioGoldenPath, &audioGolden)
 	file, err := os.Open(imagePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	imageSource, decodeErr := png.Decode(file)
 	closeErr := file.Close()
 	if decodeErr != nil || closeErr != nil {
 		t.Fatal(errors.Join(decodeErr, closeErr))
 	}
 	store, err := overgodb.OpenReadOnly(roots.Store)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	candidate, err := modelintake.PrepareProjectionCandidate(t.Context(), store, modelPath, projectorPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	runner, err := projector.OpenAs[*projector.Gemma4Runner](t.Context(), projectorPath, projector.OpenOptions{CUDA: true, MediaPreprocess: candidate.Processor})
 	if err != nil {
 		t.Fatalf("UNAVAILABLE: Gemma4 projector or CUDA absent; parity NOT verified: %v", err)
@@ -161,20 +154,14 @@ func testGemma4InputParity(t *testing.T) {
 	loaded, err := servingtest.ResolveActiveGGUFWithPolicy(
 		modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyDeviceNative,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	language, err := inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer language.Close()
 	imagePrompt, err := mustProjectorSession(t, runner).BuildImagePrompt(
 		t.Context(), language, imageSource, "", "What color dominates this image? One word.", false,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if !slices.Equal(imagePrompt.TokenIDs, imageGolden.InputIDs) {
 		t.Fatalf("Gemma4 image prompt IDs = %d, want %d", len(imagePrompt.TokenIDs), len(imageGolden.InputIDs))
 	}
@@ -186,9 +173,7 @@ func testGemma4InputParity(t *testing.T) {
 	audioPrompt, err := mustProjectorSession(t, runner).BuildAudioPrompt(
 		t.Context(), language, wave, "", "What note do you hear? One word.",
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if !slices.Equal(audioPrompt.TokenIDs, audioGolden.InputIDs) {
 		t.Fatalf("Gemma4 audio prompt IDs = %d, want %d", len(audioPrompt.TokenIDs), len(audioGolden.InputIDs))
 	}
@@ -201,17 +186,13 @@ func testGemma4InputParity(t *testing.T) {
 		[]projector.MediaInput{projector.NewImageMediaInput(imageSource), projector.NewAudioMediaInput(wave)},
 		[]string{"Image: ", " Audio: ", " Compare them."},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	audioImage, err := mustProjectorSession(t, runner).BuildMediaHistoryPrompt(
 		t.Context(), language,
 		[]projector.MediaInput{projector.NewAudioMediaInput(wave), projector.NewImageMediaInput(imageSource)},
 		[]string{"Audio: ", " Image: ", " Compare them."},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	imageElements, audioElements := len(imagePrompt.Embeddings), len(audioPrompt.Embeddings)
 	if len(imageAudio.Embeddings) != imageElements+audioElements ||
 		!slices.Equal(imageAudio.Embeddings[:imageElements], imagePrompt.Embeddings) ||
@@ -236,15 +217,11 @@ func testGemma4InputParity(t *testing.T) {
 	forward, err := mustProjectorSession(t, runner).BuildVideoPrompt(
 		t.Context(), language, []image.Image{imageSource, second}, "", "Describe the motion.", 2, false,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	reverse, err := mustProjectorSession(t, runner).BuildVideoPrompt(
 		t.Context(), language, []image.Image{second, imageSource}, "", "Describe the motion.", 2, false,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(forward.AttentionBlocks) != 2 || !slices.Equal(forward.TokenIDs, reverse.TokenIDs) {
 		t.Fatalf("Gemma4 video prompt contract = blocks %v/%v", forward.AttentionBlocks, reverse.AttentionBlocks)
 	}
@@ -261,28 +238,20 @@ func testGemma4InputParity(t *testing.T) {
 func mustProjectorSession(t *testing.T, source projector.Projector) projector.Session {
 	t.Helper()
 	session, err := projector.NewSession(source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return session
 }
 
 func generatePromptFirstToken(t *testing.T, runner *inference.Runner, prompt projector.MultimodalPrompt) tokenizer.TokenID {
 	t.Helper()
 	ids, projected, err := inference.CompileProjectedInputs(prompt, runner.Spec().EmbeddingLength)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	greedy, err := sampling.New(sampling.Config{Temperature: 0, TopK: 1, TopP: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	generated, _, err := runner.Generate(t.Context(), "", inference.GenerateOptions{
 		MaxNewTokens: 1, Sampler: greedy, PromptTokenIDs: ids, ProjectedInputs: &projected,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(generated) != len(ids)+1 {
 		t.Fatalf("multimodal generation returned %d tokens, want %d", len(generated), len(ids)+1)
 	}
@@ -292,9 +261,7 @@ func generatePromptFirstToken(t *testing.T, runner *inference.Runner, prompt pro
 func testQwen35ImageVideoParity(t *testing.T) {
 	root := testutil.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen3.5-4B-mmproj-bf16-facts-v2.gguf")
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen3.5-4B-f16.gguf")
 	imagePath := filepath.Join(roots.Models, "..", "fixtures", "qwen35_mm_image.png")
@@ -309,9 +276,7 @@ func testQwen35ImageVideoParity(t *testing.T) {
 	decodeJSONEvidence(t, imageGoldenPath, &imageGolden)
 	decodeJSONEvidence(t, videoGoldenPath, &videoGolden)
 	imageFile, err := os.Open(imagePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	imageSource, decodeErr := png.Decode(imageFile)
 	closeErr := imageFile.Close()
 	if decodeErr != nil || closeErr != nil {
@@ -331,42 +296,30 @@ func testQwen35ImageVideoParity(t *testing.T) {
 	loaded, err := servingtest.ResolveActiveGGUFWithPolicy(
 		modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyDeviceF32,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	language, err := inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer language.Close()
 	processedImage, err := projector.PreprocessQwen3VLFrames([]image.Image{imageSource}, vision.Spec(), processor.Image)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	assertQwen35Grid(t, "image", processedImage, imageGolden.Grid)
 	assertQwen35Probe(t, "image pixels", processedImage.PixelValues, imageGolden.Pixels, 0.15, 0)
 	imagePrompt, err := mustProjectorSession(t, vision).BuildImagePrompt(
 		t.Context(), language, imageSource, "", "What color dominates this image? One word.", true,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	assertQwen35Prompt(t, "image", imagePrompt, imageGolden.InputIDs, imageGolden.Tokens, imageGolden.Intermediates.Merger)
 	assertQwen35FirstToken(t, language, imagePrompt, imageGolden.GeneratedTokenID)
 
 	frames := qwen35GoldenFrames()
 	processedVideo, err := projector.PreprocessQwen3VLFrames(frames, vision.Spec(), processor.Video)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	assertQwen35Grid(t, "video", processedVideo, videoGolden.Grid)
 	assertQwen35Probe(t, "video pixels", processedVideo.PixelValues, videoGolden.Pixels, 0.15, 0)
 	videoPrompt, err := mustProjectorSession(t, vision).BuildVideoPrompt(
 		t.Context(), language, frames, "", videoGolden.Question, 24, true,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if got := projector.Qwen35VideoPromptText("", videoGolden.Question, processedVideo.GridT,
 		(processedVideo.GridH/vision.Spec().MergeSize)*(processedVideo.GridW/vision.Spec().MergeSize), 24, true); got != videoGolden.PromptText {
 		t.Fatal("Qwen3.5 video prompt text differs from Python oracle")
@@ -380,12 +333,8 @@ func testQwen35ImageVideoParity(t *testing.T) {
 func decodeJSONEvidence(t *testing.T, path string, destination any) {
 	t.Helper()
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(raw, destination); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, json.Unmarshal(raw, destination))
 }
 
 func assertQwen35Grid(t *testing.T, label string, input projector.Qwen3VLImage, want []int) {
@@ -441,19 +390,13 @@ func assertQwen35FirstToken(t *testing.T, runner *inference.Runner, prompt proje
 		t.Fatal("Qwen3.5 generated-token oracle is empty")
 	}
 	ids, projected, err := inference.CompileProjectedInputs(prompt, runner.Spec().EmbeddingLength)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	greedy, err := sampling.New(sampling.Config{Temperature: 0, TopK: 1, TopP: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	generated, _, err := runner.Generate(t.Context(), "", inference.GenerateOptions{
 		MaxNewTokens: 1, Sampler: greedy, PromptTokenIDs: ids, ProjectedInputs: &projected,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(generated) != len(ids)+1 || generated[len(ids)] != want[0] {
 		t.Fatalf("Qwen3.5 first token = %v, want %d", generated[len(ids):], want[0])
 	}
@@ -479,13 +422,11 @@ func qwen35GoldenFrames() []image.Image {
 func testGemmaE4BImageLanguageParity(t *testing.T) {
 	root := testutil.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")
-	imagePath := testutil.FixturePath(t, "e4b_vision", "gemma4_mm_image.png")
-	goldenPath := testutil.FixturePath(t, "e4b_vision", "image_language.json")
+	imagePath := testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")
+	goldenPath := testutil.FixturePath(t, "fixtures/e4b_vision/image_language.json")
 	assertSHA256(t, projectorPath, "185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e")
 	assertSHA256(t, modelPath, "cd4ada4703c2b76a84a10da94f09b9199b6d4dad7e3dcabbe79d8cee745f4501")
 	assertSHA256(t, imagePath, "996fea5cea787f3abb6d1377fc88642ade6bdb8dc9a7b9e6ad909e58687b776e")
@@ -495,13 +436,9 @@ func testGemmaE4BImageLanguageParity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UNAVAILABLE: E4B image-language golden absent; parity NOT verified: %v", err)
 	}
-	if err := json.Unmarshal(goldenRaw, &golden); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(goldenRaw, &golden))
 	imageFile, err := os.Open(imagePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	source, decodeErr := png.Decode(imageFile)
 	closeErr := imageFile.Close()
 	if decodeErr != nil || closeErr != nil {
@@ -539,18 +476,12 @@ func testGemmaE4BImageLanguageParity(t *testing.T) {
 	loaded, err := servingtest.ResolveActiveGGUFWithPolicy(
 		modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyHybridNative,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	languageRunner, err := inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer languageRunner.Close()
 	greedy, err := sampling.New(sampling.Config{Temperature: 0})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var evaluation inference.PromptEvaluation
 	ids, _, err := languageRunner.Generate(t.Context(), "", inference.GenerateOptions{
 		MaxNewTokens:   1,
@@ -565,9 +496,7 @@ func testGemmaE4BImageLanguageParity(t *testing.T) {
 		},
 		OnPromptEvaluated: func(got inference.PromptEvaluation) { evaluation = got },
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(ids) != len(promptIDs)+1 || ids[len(ids)-1] != golden.NextToken {
 		t.Fatalf("E4B image-language next token = %v, want %d (%s)", ids[len(promptIDs):], golden.NextToken, golden.NextPiece)
 	}
@@ -578,13 +507,11 @@ func testGemmaE4BImageLanguageParity(t *testing.T) {
 func testGemmaE4BAudioParity(t *testing.T) {
 	root := testutil.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
-	featurePath := testutil.FixturePath(t, "e4b_audio", "input_features.f32")
-	goldenPath := testutil.FixturePath(t, "e4b_audio", "g_audio_f32.json")
-	wavePath := testutil.FixturePath(t, "e4b_audio", "wave.f32")
+	featurePath := testutil.FixturePath(t, "fixtures/e4b_audio/input_features.f32")
+	goldenPath := testutil.FixturePath(t, "fixtures/e4b_audio/g_audio_f32.json")
+	wavePath := testutil.FixturePath(t, "fixtures/e4b_audio/wave.f32")
 	assertSHA256(t, projectorPath, "185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e")
 	assertSHA256(t, featurePath, "6faf97d1bf73ab3631f38332bf0539d43ebd0eddaf76865728288032dc939fca")
 	assertSHA256(t, goldenPath, "9de625447fbc7ab1f12d2de6c73700aa2daa9e476f3e4790e6632a4623371bbb")
@@ -594,9 +521,7 @@ func testGemmaE4BAudioParity(t *testing.T) {
 		t.Fatalf("UNAVAILABLE: E4B audio golden absent; parity NOT verified: %v", err)
 	}
 	var golden e4bAudioGolden
-	if err := json.Unmarshal(goldenRaw, &golden); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(goldenRaw, &golden))
 	if len(golden.InputShape) != 3 || golden.InputShape[0] != 1 {
 		t.Fatalf("E4B audio golden input shape = %v", golden.InputShape)
 	}
@@ -608,16 +533,12 @@ func testGemmaE4BAudioParity(t *testing.T) {
 	}
 	defer runner.Close()
 	profile, err := projector.NewAudioProjectionProfile(10000)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	start := time.Now()
 	output, trace, err := runner.EncodeAudioTrace(
 		t.Context(), wave, runner.Spec().Audio.SampleRate, profile,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	frontend, ok := trace.Stages["frontend"]
 	if !ok {
 		t.Fatal("E4B audio trace lacks frontend")
@@ -685,12 +606,10 @@ func readFloat32Evidence(t *testing.T, path, label string) []float32 {
 func testGemmaE4BImageParity(t *testing.T) {
 	root := testutil.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
-	imagePath := testutil.FixturePath(t, "e4b_vision", "gemma4_mm_image.png")
-	goldenPath := testutil.FixturePath(t, "e4b_vision", "g_vision_f32.json")
+	imagePath := testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")
+	goldenPath := testutil.FixturePath(t, "fixtures/e4b_vision/g_vision_f32.json")
 	assertSHA256(t, projectorPath, "185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e")
 	assertSHA256(t, imagePath, "996fea5cea787f3abb6d1377fc88642ade6bdb8dc9a7b9e6ad909e58687b776e")
 	assertSHA256(t, goldenPath, "f0b1c6f15a5432f5d4e3fcfd6c95c9292c58b0e29a3e8c4b63ff2a9f9ea3c35b")
@@ -699,18 +618,14 @@ func testGemmaE4BImageParity(t *testing.T) {
 		t.Fatalf("UNAVAILABLE: E4B vision golden absent; parity NOT verified: %v", err)
 	}
 	var golden e4bVisionGolden
-	if err := json.Unmarshal(goldenRaw, &golden); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(goldenRaw, &golden))
 	imageFile, err := os.Open(imagePath)
 	if err != nil {
 		t.Fatalf("UNAVAILABLE: E4B image corpus absent; parity NOT verified: %v", err)
 	}
 	source, err := png.Decode(imageFile)
 	closeErr := imageFile.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if closeErr != nil {
 		t.Fatal(closeErr)
 	}
@@ -724,14 +639,10 @@ func testGemmaE4BImageParity(t *testing.T) {
 		}
 	}()
 	input, err := projector.PreprocessVisionTowerImage(source, runner.Spec().Vision)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	start := time.Now()
 	output, trace, err := runner.EncodeVisionPatchesTrace(t.Context(), input.PixelValues, input.Positions)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	wall := time.Since(start)
 	if wall > 2*time.Second {
 		t.Fatalf("E4B resident vision wall = %s, limit 2s", wall)
@@ -778,12 +689,10 @@ func testGemmaE4BImageParity(t *testing.T) {
 func testGemmaE4BResizeParity(t *testing.T) {
 	root := testutil.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
-	imagePath := testutil.FixturePath(t, "e4b_vision", "gemma4_mm_resize_image.png")
-	goldenPath := testutil.FixturePath(t, "e4b_vision", "gemma4_mm_resize_golden.json")
+	imagePath := testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_resize_image.png")
+	goldenPath := testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_resize_golden.json")
 	assertSHA256(t, imagePath, "f7ee41858ae2238bbd2cb41220852c9316c08d4f8b7d027c7da4e0308f3d5274")
 	assertSHA256(t, goldenPath, "265db1d122923064cb36484bd73285a231277a7d7a8985c442c4a87957fa9335")
 	var golden struct {
@@ -795,16 +704,10 @@ func testGemmaE4BResizeParity(t *testing.T) {
 		} `json:"resized_uint8"`
 	}
 	raw, err := os.ReadFile(goldenPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(raw, &golden); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, json.Unmarshal(raw, &golden))
 	file, err := os.Open(imagePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	source, decodeErr := png.Decode(file)
 	closeErr := file.Close()
 	if decodeErr != nil {
@@ -814,14 +717,10 @@ func testGemmaE4BResizeParity(t *testing.T) {
 		t.Fatal(closeErr)
 	}
 	runner, err := projector.OpenAs[*projector.Gemma4TowerRunner](t.Context(), projectorPath, projector.OpenOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer runner.Close()
 	input, err := projector.PreprocessVisionTowerImage(source, runner.Spec().Vision)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(golden.ResizeOutHW) != 2 || input.GridH*runner.Spec().Vision.PatchSize != golden.ResizeOutHW[0] ||
 		input.GridW*runner.Spec().Vision.PatchSize != golden.ResizeOutHW[1] ||
 		len(input.PixelValues)/(runner.Spec().Vision.PatchSize*runner.Spec().Vision.PatchSize*3)/9 != golden.NumSoftTokens {
@@ -865,15 +764,11 @@ func gemmaE4BInputCHW(input projector.Gemma4VisionTowerInput, patchSize int) []f
 func testGemmaE4BVideoOrder(t *testing.T) {
 	root := testutil.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
-	imagePath := testutil.FixturePath(t, "e4b_vision", "gemma4_mm_image.png")
+	imagePath := testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")
 	file, err := os.Open(imagePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	first, decodeErr := png.Decode(file)
 	closeErr := file.Close()
 	if decodeErr != nil {
@@ -884,18 +779,12 @@ func testGemmaE4BVideoOrder(t *testing.T) {
 	}
 	second := flipHorizontal(first)
 	runner, err := projector.OpenAs[*projector.Gemma4TowerRunner](t.Context(), projectorPath, projector.OpenOptions{CUDA: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer runner.Close()
 	forward, err := runner.EncodeVisionFrames(t.Context(), []image.Image{first, second})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	reverse, err := runner.EncodeVisionFrames(t.Context(), []image.Image{second, first})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if forward.Frames != 2 || forward.TokensPerFrame != runner.Spec().Vision.MaxVideoTokens ||
 		reverse.TokensPerFrame != forward.TokensPerFrame {
 		t.Fatalf("E4B video contract forward=%+v reverse=%+v", forward, reverse)

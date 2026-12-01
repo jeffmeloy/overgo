@@ -31,7 +31,7 @@ func TestForecastLossMatchesReference(t *testing.T) {
 			Grad     [][]float32 `json:"grad"`
 		} `json:"loss_reference"`
 	}
-	readGrad(t, "timesfm_golden.json", &raw)
+	readGrad(t, "fixtures/timesfm_golden.json", &raw)
 	ref.Case, ref.Target = raw.LossReference.Case, raw.LossReference.Target
 	ref.MSE, ref.Quant, ref.Total = raw.LossReference.MSE, raw.LossReference.Quantile, raw.LossReference.Total
 	ref.Grad = raw.LossReference.Grad
@@ -69,7 +69,7 @@ func TestPerDimScaleBackwardMatchesGolden(t *testing.T) {
 		GradQ   []float64 `json:"grad_q"`
 		GradPds []float64 `json:"grad_pds"`
 	}
-	readGrad(t, "timesfm_perdimscale_grad_golden.json", &g)
+	readGrad(t, "fixtures/timesfm_perdimscale_grad_golden.json", &g)
 	factor := math.Log2E / math.Sqrt(float64(g.HD))
 	if math.Abs(factor-g.Factor) > 1e-9 {
 		t.Fatalf("factor %g, want %g (log2(e)/sqrt(hd) is the derivation)", factor, g.Factor)

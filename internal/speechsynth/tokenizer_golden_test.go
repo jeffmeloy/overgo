@@ -49,7 +49,7 @@ func fixtureUnigram(t *testing.T, g8 *g8Golden) *Unigram {
 // sentencepiece encodings (g1 + every g8 raw/prepared case, byte-fallback
 // included). Committed goldens: fail-not-skip once the fixture loads.
 func TestTokenizerGoldenCases(t *testing.T) {
-	g8 := loadFixture[g8Golden](t, "g8_tokenizer.json")
+	g8 := loadFixture[g8Golden](t, "fixtures/pockettts/g8_tokenizer.json")
 	if len(g8.Pieces) != g8.VocabSize {
 		t.Fatalf("fixture pieces %d != vocab_size %d", len(g8.Pieces), g8.VocabSize)
 	}
@@ -58,7 +58,7 @@ func TestTokenizerGoldenCases(t *testing.T) {
 	g1 := loadFixture[struct {
 		Text string `json:"text"`
 		IDs  []int  `json:"ids"`
-	}](t, "g1_tokenizer.json")
+	}](t, "fixtures/pockettts/g1_tokenizer.json")
 	assertIDs := func(text string, want []int) {
 		t.Helper()
 		got, err := tok.Encode(text)
@@ -93,7 +93,7 @@ func TestTokenizerModelFileMatchesFixture(t *testing.T) {
 	}
 	pieces, unkID, err := tokenizer.ReadSentencePieceModel(path)
 	testcheck.NoError(t, err)
-	g8 := loadFixture[g8Golden](t, "g8_tokenizer.json")
+	g8 := loadFixture[g8Golden](t, "fixtures/pockettts/g8_tokenizer.json")
 	if len(pieces) != len(g8.Pieces) || unkID != g8.UnkID {
 		t.Fatalf("model file pieces=%d unk=%d, fixture pieces=%d unk=%d", len(pieces), unkID, len(g8.Pieces), g8.UnkID)
 	}
@@ -110,7 +110,7 @@ func TestTokenizerModelFileMatchesFixture(t *testing.T) {
 	g1 := loadFixture[struct {
 		Text string `json:"text"`
 		IDs  []int  `json:"ids"`
-	}](t, "g1_tokenizer.json")
+	}](t, "fixtures/pockettts/g1_tokenizer.json")
 	got := testcheck.Must(tok.Encode(g1.Text))(t)
 	if len(got) != len(g1.IDs) {
 		t.Fatalf("g1 via model file: got %v want %v", got, g1.IDs)

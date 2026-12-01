@@ -38,7 +38,7 @@ func TestInferenceTextAndStructuredMatrix(t *testing.T) {
 
 func textStructuredSnapshot(t *testing.T) Snapshot {
 	t.Helper()
-	raw, err := os.ReadFile(testutil.FixturePath(t, "adaptive_text_structured_snapshot.json"))
+	raw, err := os.ReadFile(testutil.FixturePath(t, "fixtures/adaptive_text_structured_snapshot.json"))
 	if err != nil {
 		t.Fatalf("UNAVAILABLE: text/structured snapshot absent; parity NOT verified: %v", err)
 	}

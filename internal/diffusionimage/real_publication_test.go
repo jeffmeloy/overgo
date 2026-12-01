@@ -16,7 +16,7 @@ func TestRealCheckpointPublishesReferencePNG(t *testing.T) {
 	plan := testcheck.Must(model.prepare(t.Context(), Request{Seed: 7, Steps: 2, Height: 64, Width: 64}))(t)
 	features := testcheck.Must(model.integrate(t.Context(), plan))(t)
 	encoded := testcheck.Must(model.decode(t.Context(), features))(t)
-	referencePath := testutil.FixturePath(t, "simplediffusion", "uvit_direct_seed7_steps2_64.png")
+	referencePath := testutil.FixturePath(t, "fixtures/simplediffusion/uvit_direct_seed7_steps2_64.png")
 	reference, err := os.ReadFile(referencePath)
 	if err != nil {
 		t.Fatalf("UNAVAILABLE: reference image %s: %v", referencePath, err)

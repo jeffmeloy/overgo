@@ -24,7 +24,7 @@ const normalizerScript = "scripts/python_golden_references/whisper_english_norma
 // titles, and the removal of symbols and diacritics.
 func TestTextMatchesUpstream(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile(testutil.FixturePath(t, "whisper_english_normalizer.json"))
+	raw, err := os.ReadFile(testutil.FixturePath(t, "fixtures/whisper_english_normalizer.json"))
 	if err != nil {
 		t.Fatalf("the normalizer's own output is absent (%v); write it with %s", err, normalizerScript)
 	}

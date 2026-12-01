@@ -30,7 +30,7 @@ const spokenTextScript = "scripts/python_golden_references/pockettts_spoken_text
 // five after a text of four words or fewer.
 func TestSpokenTextMatchesUpstream(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile(testutil.FixturePath(t, "pockettts_spoken_text.json"))
+	raw, err := os.ReadFile(testutil.FixturePath(t, "fixtures/pockettts_spoken_text.json"))
 	if err != nil {
 		t.Fatalf("the upstream spoken texts are absent (%v); write them with %s", err, spokenTextScript)
 	}

@@ -42,7 +42,7 @@ func TestCarbonServingProcessProbe(t *testing.T) {
 	root := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	var golden carbonProcessGolden
-	testcheck.NoError(t, jsonfile.Decode(testutil.FixturePath(t, "carbon_serving_golden.json"), &golden))
+	testcheck.NoError(t, jsonfile.Decode(testutil.FixturePath(t, "fixtures/carbon_serving_golden.json"), &golden))
 	if len(golden.Cases) == 0 {
 		t.Fatal("Carbon serving evidence has no cases")
 	}

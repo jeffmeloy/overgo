@@ -72,7 +72,7 @@ func TestE4BProjectedTranscription(t *testing.T) {
 			Outputs   []string `json:"accepted_outputs"`
 		} `json:"cases"`
 	}
-	data := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "e4b_audio_validation_golden.json")))(t)
+	data := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/e4b_audio_validation_golden.json")))(t)
 	if err = json.Unmarshal(data, &oracle); err != nil {
 		t.Fatal(err)
 	}

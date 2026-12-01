@@ -55,7 +55,7 @@ func readGolden(t *testing.T, file, schema string) *tinyGolden {
 
 func readTinyGolden(t *testing.T) *tinyGolden {
 	t.Helper()
-	return readGolden(t, "llama_train_golden.json", "llama_train_golden/v1")
+	return readGolden(t, "fixtures/llama_train_golden.json", "llama_train_golden/v1")
 }
 
 func modelFromGolden(t *testing.T, g *tinyGolden) *Model {

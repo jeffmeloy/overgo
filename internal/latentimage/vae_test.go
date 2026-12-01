@@ -143,7 +143,7 @@ func TestVAEExactFinalLatentIsHookGap(t *testing.T) {
 	}
 	// The 8-bit image is on file beside its record, which names it and its digest: the bytes are
 	// held to that digest, so the image the record calls bit-exact is the one the tree carries.
-	image, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "krea", "raw", "g3_decoded_rgb_u8.bin"))
+	image, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash("fixtures/krea/raw/g3_decoded_rgb_u8.bin")))
 	if digest := sha256.Sum256(image); err != nil || len(image) != g.DecodedImage.Height*g.DecodedImage.Width*g.DecodedImage.Channels || hex.EncodeToString(digest[:]) != g.DecodedImage.RawU8SHA256 {
 		t.Fatalf("the 8-bit g3 image on file is %d bytes with the digest %x (%v), want the %dx%dx%d bytes its record gives the digest %s", len(image), digest, err, g.DecodedImage.Height, g.DecodedImage.Width, g.DecodedImage.Channels, g.DecodedImage.RawU8SHA256)
 	}

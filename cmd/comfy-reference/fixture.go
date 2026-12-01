@@ -17,7 +17,7 @@ import (
 )
 
 // ultraFixture is where MOSS Ultra's workflow and ComfyUI's requests for it are kept.
-var ultraFixture = filepath.Join("fixtures", "comfy", "moss-ultra")
+var ultraFixture = filepath.FromSlash("fixtures/comfy/moss-ultra")
 
 // The files of a fixture: the workflow as saved, the hash it was saved with, the node definitions it uses, its sections
 // by title, and ComfyUI's own request for each section.

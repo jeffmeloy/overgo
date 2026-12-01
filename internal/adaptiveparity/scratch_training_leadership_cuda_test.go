@@ -67,10 +67,10 @@ func TestScratchTrainingLeadership(t *testing.T) {
 		return
 	}
 	cudatest.Require(t)
-	oracleBytes := testcheck.Must(os.ReadFile(filepath.Join("..", "..", "fixtures", "adaptive_scratch_oracle.json")))(t)
+	oracleBytes := testcheck.Must(os.ReadFile(filepath.Join("..", "..", filepath.FromSlash("fixtures/adaptive_scratch_oracle.json"))))(t)
 	oracle, _, err := adaptiveparity.NormalizeScratchOracle(oracleBytes)
 	testcheck.NoError(t, err)
-	evidenceBytes := testcheck.Must(os.ReadFile(filepath.Join("..", "..", "fixtures", "adaptive_scratch_performance.json")))(t)
+	evidenceBytes := testcheck.Must(os.ReadFile(filepath.Join("..", "..", filepath.FromSlash("fixtures/adaptive_scratch_performance.json"))))(t)
 	var evidence scratchPerformanceEvidence
 	testcheck.NoError(t, strictjson.DecodeBytes(evidenceBytes, &evidence))
 	oracleDigest := sha256.Sum256(oracleBytes)

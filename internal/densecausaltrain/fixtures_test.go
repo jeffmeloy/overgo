@@ -72,7 +72,7 @@ type qwen2Golden struct {
 
 func readQwen2Golden(t *testing.T) *qwen2Golden {
 	t.Helper()
-	path := testutil.FixturePath(t, "qwen2_train_golden.json")
+	path := testutil.FixturePath(t, "fixtures/qwen2_train_golden.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Skipf("UNAVAILABLE: %s absent; training parity NOT verified", path)

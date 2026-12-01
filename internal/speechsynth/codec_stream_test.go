@@ -42,7 +42,7 @@ type codecFixture struct {
 func readCodecFixture(t *testing.T) (codecFixture, map[string][]int, func(string, ...int) ([]float32, error)) {
 	t.Helper()
 	var fixture codecFixture
-	testcheck.NoError(t, jsonfile.Decode(fixturePath(t, "streaming_codec.json"), &fixture))
+	testcheck.NoError(t, jsonfile.Decode(fixturePath(t, "fixtures/pockettts/streaming_codec.json"), &fixture))
 	shapes := make(map[string][]int)
 	for name, value := range fixture.Tensors {
 		shapes[name] = value.Shape

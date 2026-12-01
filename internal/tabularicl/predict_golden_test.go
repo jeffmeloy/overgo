@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 )
@@ -43,15 +44,13 @@ const predictTolerance = 1e-3
 
 func readGolden(t *testing.T) *goldenFile {
 	t.Helper()
-	path := testutil.FixturePath(t, "tabfm_predict_golden.json")
+	path := testutil.FixturePath(t, "fixtures/tabfm_predict_golden.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Skipf("UNAVAILABLE: predict golden absent at %s; parity NOT verified", path)
 	}
 	var g goldenFile
-	if err := json.Unmarshal(raw, &g); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(raw, &g))
 	if g.Schema != "tabfm_predict_golden/v1" {
 		t.Fatalf("golden schema %q", g.Schema)
 	}
@@ -63,9 +62,7 @@ func readGolden(t *testing.T) *goldenFile {
 func headDir(t *testing.T, task string) string {
 	t.Helper()
 	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	dir := roots.ResolveModelPath(filepath.Join("tabfm-1.0.0-pytorch", task))
 	if _, err := os.Stat(filepath.Join(dir, "model.safetensors")); err != nil {
 		t.Skipf("UNAVAILABLE: tabfm %s head absent at %s; parity NOT verified", task, dir)
@@ -95,9 +92,7 @@ func TestPredictParity(t *testing.T) {
 	}
 	for _, task := range Tasks() {
 		head, err := LoadHead(headDir(t, task))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if head.Dims != wantDims[task] {
 			t.Fatalf("%s derived dims = %+v, want %+v", task, head.Dims, wantDims[task])
 		}

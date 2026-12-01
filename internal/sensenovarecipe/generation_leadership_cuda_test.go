@@ -55,7 +55,7 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 	}
 	checkGenerationSource(t, oracle)
 	var adaptive generationAdaptiveOracle
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join("..", "..", "fixtures", "sensenova", "generation_body_adaptive.json"), &adaptive))
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join("..", "..", filepath.FromSlash("fixtures/sensenova/generation_body_adaptive.json")), &adaptive))
 	if adaptive.Schema != "overgo.sensenova-generation-adaptive/v1" {
 		t.Fatalf("adaptive generation schema=%q", adaptive.Schema)
 	}
@@ -64,7 +64,7 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 		t.Fatal("SenseNova lifecycle performance envelope is incomplete")
 	}
 	var prefixGold prefixOracle
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join("..", "..", "fixtures", "sensenova", "prefix_oracle.json"), &prefixGold))
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join("..", "..", filepath.FromSlash("fixtures/sensenova/prefix_oracle.json")), &prefixGold))
 	binding := routedlm.SenseNovaBinding()
 	flowBinding := testcheck.Must(routedlm.InspectFlowProfile(senseNovaModelDir))(t)
 	cfg := testcheck.Must(routedlm.LoadConfig(senseNovaModelDir, binding))(t)

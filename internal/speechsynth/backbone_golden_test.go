@@ -15,7 +15,7 @@ import (
 // inputs first, so the stream is fully cross-checked.
 func TestBackboneStreamGolden(t *testing.T) {
 	m := loadArtifactModel(t)
-	g := loadFixture[g6Golden](t, "g6_backbone.json")
+	g := loadFixture[g6Golden](t, "fixtures/pockettts/g6_backbone.json")
 	if len(g.TransformerCalls) != 3 {
 		t.Fatalf("want 3 transformer calls, got %d", len(g.TransformerCalls))
 	}
@@ -28,7 +28,7 @@ func TestBackboneStreamGolden(t *testing.T) {
 	// Text embedding gate: g1 ids -> conditioner rows.
 	g1 := loadFixture[struct {
 		IDs []int `json:"ids"`
-	}](t, "g1_tokenizer.json")
+	}](t, "fixtures/pockettts/g1_tokenizer.json")
 	textEmb := make([]float32, len(g1.IDs)*d)
 	testcheck.NoError(t, m.TextEmbedInto(textEmb, g1.IDs))
 	requireWithin(t, "text embeddings", textEmb, g.TextEmbeddings.Values, tolTextEmbed)
@@ -67,7 +67,7 @@ func TestBackboneStreamGolden(t *testing.T) {
 
 	// g3 boundary summaries corroborate the same tensors through the
 	// reference's forward hooks; bounds derive from the elementwise gates.
-	g3 := loadFixture[g3Golden](t, "g3_stage_traces.json")
+	g3 := loadFixture[g3Golden](t, "fixtures/pockettts/g3_stage_traces.json")
 	assertSummary(t, "g3 conditioner", g3.Traces["conditioner"], textEmb, tolTextEmbed)
 	assertSummary(t, "g3 transformer", g3.Traces["transformer"], stream[:tv*d], tolTransformer)
 }
@@ -103,7 +103,7 @@ func assertSummary(t *testing.T, name string, want goldenSummary, got []float32,
 // one-step latent is exactly noise + F.
 func TestFlowOneStepGolden(t *testing.T) {
 	m := loadArtifactModel(t)
-	g := loadFixture[g6Golden](t, "g6_backbone.json")
+	g := loadFixture[g6Golden](t, "fixtures/pockettts/g6_backbone.json")
 
 	cond := f32of(g.FlowStep.Cond.Values)
 	noise := f32of(g.FlowStep.NoiseIn.Values)
@@ -119,7 +119,7 @@ func TestFlowOneStepGolden(t *testing.T) {
 	}
 
 	// g3 flow_net boundary summary corroborates the same call.
-	g3 := loadFixture[g3Golden](t, "g3_stage_traces.json")
+	g3 := loadFixture[g3Golden](t, "fixtures/pockettts/g3_stage_traces.json")
 	assertSummary(t, "g3 flow_net", g3.Traces["flow_net"], out, tolFlowOut)
 }
 

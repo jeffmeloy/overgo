@@ -48,7 +48,7 @@ func f32(v []float64) []float32 {
 // against the torch autograd golden, for both mix variants. This is the
 // cross-implementation parity backing the FD self-check.
 func TestHybridDecoderLayerGradParity(t *testing.T) {
-	path := testutil.FixturePath(t, "qwen35_hybrid_grad_golden.json")
+	path := testutil.FixturePath(t, "fixtures/qwen35_hybrid_grad_golden.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Skipf("UNAVAILABLE: %s absent; grad parity NOT verified (the committed torch-oracle capture is the fixture authority)", path)

@@ -11,7 +11,7 @@ import (
 )
 
 func TestScratchOracleBundle(t *testing.T) {
-	raw := testcheck.Must(os.ReadFile(filepath.Join("..", "..", "fixtures", "adaptive_scratch_oracle.json")))(t)
+	raw := testcheck.Must(os.ReadFile(filepath.Join("..", "..", filepath.FromSlash("fixtures/adaptive_scratch_oracle.json"))))(t)
 	oracle, canonical, err := NormalizeScratchOracle(raw)
 	testcheck.NoError(t, err)
 	if oracle.ID.Kind() != artifact.KindEvidence || oracle.SourceCommit != "214950b3b0316bcdcab38a3b95127a927c0ab5be" {

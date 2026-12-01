@@ -7,6 +7,7 @@ import (
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/testcheck"
 	"overgo/internal/workflowruntime"
 	"slices"
 	"testing"
@@ -14,19 +15,15 @@ import (
 
 func TestSpeechFrameCancellation(t *testing.T) {
 	m := loadArtifactModel(t)
-	g6 := loadFixture[g6Golden](t, "g6_backbone.json")
-	g7 := loadFixture[g7Golden](t, "g7_generation.json")
+	g6 := loadFixture[g6Golden](t, "fixtures/pockettts/g6_backbone.json")
+	g7 := loadFixture[g7Golden](t, "fixtures/pockettts/g7_generation.json")
 	g1 := loadFixture[struct {
 		IDs []int `json:"ids"`
-	}](t, "g1_tokenizer.json")
+	}](t, "fixtures/pockettts/g1_tokenizer.json")
 	path, err := ResolveVoicePath(artifactDir(t), "alba")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	voice, err := LoadVoiceState(path, m.Dims)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	entries := map[string]func(context.Context, GenerateParams) (LatentBatch, []float64, error){
 		"conditioning": func(ctx context.Context, p GenerateParams) (LatentBatch, []float64, error) {
 			return generateFromConditioning(m, ctx, f32of(g6.TransformerCalls[0].In.Values), g6.TransformerCalls[0].In.Shape[1], g1.IDs, p)
@@ -39,9 +36,7 @@ func TestSpeechFrameCancellation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			normal := GenerateParams{MaxFrames: g7.NQuantizerCalls, EOSThreshold: math.Inf(1), NoiseAt: func(step int, dst []float32) { copy(dst, f32of(g7.FlowCalls[2+step].Noise.Values)) }}
 			baseline, baselineEOS, err := generate(t.Context(), normal)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			for _, before := range []bool{true, false} {
 				ctx, cancel := context.WithCancelCause(t.Context())
 				cause := errors.New("stop this speech request")
@@ -60,9 +55,7 @@ func TestSpeechFrameCancellation(t *testing.T) {
 				}
 			}
 			recovered, recoveredEOS, err := generate(t.Context(), normal)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if recovered.Frames != baseline.Frames || !slices.Equal(recovered.Values, baseline.Values) || !slices.Equal(recoveredEOS, baselineEOS) {
 				t.Fatal("cancellation changed a later generation using the same model and voice state")
 			}
@@ -86,9 +79,7 @@ func TestSpeechCodecCancellation(t *testing.T) {
 func TestSpeechPipelineCancellation(t *testing.T) {
 	synthesizer := loadArtifactSynthesizer(t)
 	capability := modelrecipetest.NewCapability(t, "speech-cancellation-fixture", recipe.TaskSpeech)
-	if err := RegisterRuntime(capability.Runtime, capability.Model, synthesizer); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, RegisterRuntime(capability.Runtime, capability.Model, synthesizer))
 	definition := capability.Program.Definition()
 	input := definition.Inputs[0]
 	request := SynthesisRequest{Text: "Green always green.", Voice: "alba", MaxFrames: 2, Seed: 7}
@@ -100,9 +91,7 @@ func TestSpeechPipelineCancellation(t *testing.T) {
 				cancel(context.Canceled)
 			}
 			execution, err := workflowruntime.ExecutionID(definition.ID, key)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			result, err := capability.Runtime.ExecuteProgram(ctx, key, execution, nil, capability.Program, map[recipe.PortName]workflowruntime.Value{
 				input.Name: {Kind: input.Data, Items: []workflowruntime.Datum{{Value: request}}},
 			})
@@ -111,9 +100,7 @@ func TestSpeechPipelineCancellation(t *testing.T) {
 					t.Fatalf("cancelled result: %+v err=%v", result, err)
 				}
 			} else {
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				audio := modelrecipetest.Output[Audio](t, result, definition.Outputs[0].Name)
 				if result.Run.Outcome != runrecord.OutcomeSucceeded || len(audio.PCM) == 0 || audio.SampleRate <= 0 {
 					t.Fatal("same runtime failed to recover after cancellation")

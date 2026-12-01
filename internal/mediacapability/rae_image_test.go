@@ -52,7 +52,7 @@ func TestRAEImageCapabilityGenerates(t *testing.T) {
 	root := testutil.RepoRoot(t)
 	fixtures := filepath.Join(root, "fixtures", "rae")
 	var reference raeGeneration
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixtures, "generation.json"), &reference))
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join("..", "..", filepath.FromSlash("fixtures/rae/generation.json")), &reference))
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	directory := roots.ResolveModelPath("RAE-collections")
 	collection, held, err := rae.ResolveCollection(directory)

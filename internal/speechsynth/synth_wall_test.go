@@ -25,11 +25,11 @@ func TestSynthWall(t *testing.T) {
 	m := loadArtifactModel(t)
 	t.Logf("load %.3fs", time.Since(loadStart).Seconds())
 
-	g6 := loadFixture[g6Golden](t, "g6_backbone.json")
-	g7 := loadFixture[g7Golden](t, "g7_generation.json")
+	g6 := loadFixture[g6Golden](t, "fixtures/pockettts/g6_backbone.json")
+	g7 := loadFixture[g7Golden](t, "fixtures/pockettts/g7_generation.json")
 	g1 := loadFixture[struct {
 		IDs []int `json:"ids"`
-	}](t, "g1_tokenizer.json")
+	}](t, "fixtures/pockettts/g1_tokenizer.json")
 
 	voiceCond := f32of(g6.TransformerCalls[0].In.Values)
 	tv := g6.TransformerCalls[0].In.Shape[1]

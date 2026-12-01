@@ -88,7 +88,7 @@ func TestRepresentationRoundTripMatchesReference(t *testing.T) {
 	root := testutil.RepoRoot(t)
 	fixtures := filepath.Join(root, "fixtures", "rae")
 	var reference roundTripReference
-	if err := jsonfile.DecodeStrict(filepath.Join(fixtures, "round_trip.json"), &reference); err != nil {
+	if err := jsonfile.DecodeStrict(filepath.Join("..", "..", filepath.FromSlash("fixtures/rae/round_trip.json")), &reference); err != nil {
 		t.Fatalf("the reference round trip is absent (%v); write it with %s", err, roundTripScript)
 	}
 	roots := testcheck.Must(dataroot.Resolve(root))(t)

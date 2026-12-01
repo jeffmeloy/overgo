@@ -25,12 +25,11 @@ func TestLinuxComfyUIHoldsEveryWanWorkflowNode(t *testing.T) {
 	testcheck.NoError(t, validateExtraModelPaths(installDir, roots.StoreModels))
 
 	recipe := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
-	wanDir := filepath.Join(root, "fixtures", "comfy", "wan-official")
 	workflows := []string{
-		filepath.Join(wanDir, "text_to_video_wan.json"),
-		filepath.Join(wanDir, "wan2.1_fun_inp.json"),
-		filepath.Join(wanDir, "wan2.1_fun_control.json"),
-		filepath.Join(wanDir, "video_wan2.1_fun_camera_v1.1_1.3B.json"),
+		testutil.FixturePath(t, "fixtures/comfy/wan-official/text_to_video_wan.json"),
+		testutil.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_inp.json"),
+		testutil.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_control.json"),
+		testutil.FixturePath(t, "fixtures/comfy/wan-official/video_wan2.1_fun_camera_v1.1_1.3B.json"),
 	}
 	server := cmp.Or(os.Getenv("OVERGO_COMFYUI_SERVER"), "http://127.0.0.1:8189")
 	report := testcheck.Must(smokeCheck(t.Context(), server, installDir, workflows, recipe))(t)

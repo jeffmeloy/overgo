@@ -10,7 +10,6 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -18,7 +17,7 @@ import (
 // TestCPUNormalGolden checks independent Torch outputs across seed and fill boundaries.
 func TestCPUNormalGolden(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(testutil.RepoRoot(t), "fixtures", "torchrng", "cpu-normal.safetensors")
+	path := testutil.FixturePath(t, "fixtures/torchrng/cpu-normal.safetensors")
 	raw := testcheck.Must(os.ReadFile(path))(t)
 	if hash := fmt.Sprintf("%x", sha256.Sum256(raw)); hash != "3c98167f1812b016c241bfad8db14765689b03fbca9a24691d357cfa611a5cf4" {
 		t.Fatalf("reference identity differs: %s", hash)
@@ -68,7 +67,7 @@ func TestCPUNormalRefusesInvalidCount(t *testing.T) {
 }
 
 func TestCPUNormalScalarGolden(t *testing.T) {
-	path := testutil.FixturePath(t, "torchrng", "cpu-short-normal.safetensors")
+	path := testutil.FixturePath(t, "fixtures/torchrng/cpu-short-normal.safetensors")
 	b := testcheck.Must(os.ReadFile(path))(t)
 	if fmt.Sprintf("%x", sha256.Sum256(b)) != "0c11dea5db75d3aeaba0fd0d019da7514a1bb37b0ffe7d76fcbd4141118a3f4c" {
 		t.Fatal("native short noise identity")

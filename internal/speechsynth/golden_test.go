@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 )
@@ -93,7 +94,7 @@ type g3Golden struct {
 
 func fixturePath(t *testing.T, name string) string {
 	t.Helper()
-	return testutil.FixturePath(t, "pockettts", name)
+	return testutil.FixturePath(t, name)
 }
 
 // loadFixture decodes a committed golden; absence skips LOUDLY.
@@ -138,9 +139,7 @@ func loadArtifactModel(t *testing.T) *Model {
 		t.Skip(testskip.ShortIntegration)
 	}
 	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	dir := roots.ResolveModelPath("pocket-tts")
 	if _, err := os.Stat(filepath.Join(dir, configFileName)); err != nil {
 		t.Skipf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)
@@ -164,8 +163,6 @@ func loadArtifactSynthesizer(t *testing.T) *Synthesizer {
 		t.Skip(testskip.ShortIntegration)
 	}
 	synth, err := LoadSynthesizer(artifactDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return synth
 }

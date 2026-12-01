@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 )
@@ -42,15 +43,13 @@ const (
 
 func readOracle(t *testing.T) *oracleFile {
 	t.Helper()
-	path := testutil.FixturePath(t, "needle_forward_oracle.json")
+	path := testutil.FixturePath(t, "fixtures/needle_forward_oracle.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Skipf("UNAVAILABLE: forward oracle absent at %s; parity NOT verified", path)
 	}
 	var oracle oracleFile
-	if err := json.Unmarshal(raw, &oracle); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(raw, &oracle))
 	if len(oracle.Src) == 0 || len(oracle.Tgt) == 0 {
 		t.Fatalf("oracle has empty src/tgt")
 	}
@@ -65,17 +64,13 @@ func loadArtifactModel(t *testing.T) *Model {
 		t.Skip(testskip.ShortIntegration + ": loads the full artifact")
 	}
 	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	dir := roots.ResolveModelPath("needle")
 	if _, err := os.Stat(filepath.Join(dir, "model.safetensors")); err != nil {
 		t.Skipf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)
 	}
 	model, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	return model
 }
 
@@ -145,9 +140,7 @@ func TestEncoderMatchesOracle(t *testing.T) {
 	oracle := readOracle(t)
 	model := loadArtifactModel(t)
 	encoded, err := model.Encode(oracle.Src)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(encoded) != len(oracle.EncoderOutF32) {
 		t.Fatalf("encoder output %d values, oracle %d", len(encoded), len(oracle.EncoderOutF32))
 	}
@@ -166,19 +159,13 @@ func TestIncrementalDecodeMatchesOracle(t *testing.T) {
 	oracle := readOracle(t)
 	model := loadArtifactModel(t)
 	memory, err := model.Encode(oracle.Src)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	session, err := model.NewDecoder(memory, len(oracle.Src), len(oracle.Tgt))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	vocab := model.Dims.Vocab
 	logits := make([]float32, len(oracle.Tgt)*vocab)
 	for pos, token := range oracle.Tgt {
-		if err := session.Advance(logits[pos*vocab:(pos+1)*vocab], token); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, session.Advance(logits[pos*vocab:(pos+1)*vocab], token))
 	}
 	if len(logits) != len(oracle.LogitsF32) {
 		t.Fatalf("logits %d values, oracle %d", len(logits), len(oracle.LogitsF32))
@@ -205,23 +192,15 @@ func TestIncrementalMatchesFullDecode(t *testing.T) {
 	oracle := readOracle(t)
 	model := loadArtifactModel(t)
 	memory, err := model.Encode(oracle.Src)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	full, err := model.DecodeFull(memory, len(oracle.Src), oracle.Tgt)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	session, err := model.NewDecoder(memory, len(oracle.Src), len(oracle.Tgt))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	vocab := model.Dims.Vocab
 	incremental := make([]float32, len(oracle.Tgt)*vocab)
 	for pos, token := range oracle.Tgt {
-		if err := session.Advance(incremental[pos*vocab:(pos+1)*vocab], token); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, session.Advance(incremental[pos*vocab:(pos+1)*vocab], token))
 	}
 	for i := range incremental {
 		if incremental[i] != full[i] {
@@ -250,9 +229,7 @@ func TestGreedyGenerationStable(t *testing.T) {
 	oracle := readOracle(t)
 	model := loadArtifactModel(t)
 	first, err := executeGenerationStages(model, oracle.Src, 8)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(first) > 8 {
 		t.Fatalf("generation produced %d tokens beyond the limit", len(first))
 	}
@@ -262,9 +239,7 @@ func TestGreedyGenerationStable(t *testing.T) {
 		}
 	}
 	second, err := executeGenerationStages(model, oracle.Src, 8)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(second) != len(first) {
 		t.Fatalf("greedy generation nondeterministic: %v vs %v", first, second)
 	}

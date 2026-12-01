@@ -69,7 +69,7 @@ type carriedGain struct {
 // first documents, the two losses it reads from four seedings, and the test
 // says what the mean gain is each way.
 func TestCarriedNotesGainOnTheNextChunk(t *testing.T) {
-	raw, err := os.ReadFile(testutil.FixturePath(t, "fractale_carried_gain.json"))
+	raw, err := os.ReadFile(testutil.FixturePath(t, "fixtures/fractale_carried_gain.json"))
 	if err != nil {
 		t.Fatalf("the upstream deferred turns are absent (%v); write them with %s", err, carriedGainScript)
 	}

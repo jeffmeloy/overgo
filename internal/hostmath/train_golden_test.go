@@ -24,7 +24,7 @@ func TestCausalAttentionGQAMatchesGolden(t *testing.T) {
 		GradK   []float64 `json:"grad_k"`
 		GradV   []float64 `json:"grad_v"`
 	}
-	readFixture(t, "llama_attn_gqa_grad_golden.json", &g)
+	readFixture(t, "fixtures/llama_attn_gqa_grad_golden.json", &g)
 	// The golden applies score scale 1/sqrt(hd); hostmath's contract folds
 	// the scale into q, so scale here and unscale dq below.
 	scale := 1.0 / math.Sqrt(float64(g.HeadDim))
@@ -58,7 +58,7 @@ func TestRotaryInterleavedMatchesGolden(t *testing.T) {
 		Dout    []float64 `json:"dout"`
 		GradX   []float64 `json:"grad_x"`
 	}
-	readFixture(t, "llama_rope_interleaved_grad_golden.json", &g)
+	readFixture(t, "fixtures/llama_rope_interleaved_grad_golden.json", &g)
 	inv := RopeInvFreq(g.Theta, g.HeadDim)
 	x := f64To32(g.X)
 	ApplyRotaryInterleaved(x, inv, g.Pos)
@@ -76,7 +76,7 @@ func TestRotaryInterleavedMatchesGolden(t *testing.T) {
 			GradX        []float64 `json:"grad_x"`
 		}
 	}
-	readFixture(t, "pockettts_rotary_f32.json", &speech)
+	readFixture(t, "fixtures/pockettts_rotary_f32.json", &speech)
 	for _, sample := range speech.Cases {
 		frequencies := RopeInvFreqF32(sample.Theta, sample.HeadDim)
 		for i, reference := range sample.Frequencies {
@@ -111,7 +111,7 @@ func TestGatedMLPMatchesGolden(t *testing.T) {
 		GradWUp   []float64 `json:"grad_w_up"`
 		GradWDown []float64 `json:"grad_w_down"`
 	}
-	readFixture(t, "llama_gatedmlp_grad_golden.json", &g)
+	readFixture(t, "fixtures/llama_gatedmlp_grad_golden.json", &g)
 	x, wg, wu, wd := f64To32(g.X), f64To32(g.WGate), f64To32(g.WUp), f64To32(g.WDown)
 	rows, d, inter := g.Rows, g.Dim, g.Inter
 	gate := make([]float32, rows*inter)
@@ -151,7 +151,7 @@ func TestSoftmaxCrossEntropyMatchesGolden(t *testing.T) {
 		Loss       float64   `json:"loss"`
 		GradLogits []float64 `json:"grad_logits"`
 	}
-	readFixture(t, "llama_softmaxce_grad_golden.json", &g)
+	readFixture(t, "fixtures/llama_softmaxce_grad_golden.json", &g)
 	logits := f64To32(g.Logits)
 	dLogits := make([]float32, len(logits))
 	loss := SoftmaxCrossEntropy(dLogits, logits, g.Targets, g.Rows, g.Classes)

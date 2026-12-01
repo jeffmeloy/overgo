@@ -48,7 +48,7 @@ func TestLiveEditRetainedDenoiser(t *testing.T) {
 		Channels: 2 * base.InDim, LatentFrames: 1, LatentHeight: 2, LatentWidth: 4,
 		Grid: [3]int{1, 1, 2}, Seq: 2,
 	}
-	context := readRetainedDenoiserF32(t, testutil.FixturePath(t, "wan", "raw", "g1_cond_context.f32le"), base.TextLen*base.Dim)
+	context := readRetainedDenoiserF32(t, testutil.FixturePath(t, "fixtures/wan/raw/g1_cond_context.f32le"), base.TextLen*base.Dim)
 	started := time.Now()
 	session, err := newReferenceEditDenoiserCUDASession(t.Context(), checkpoint, geometry, 2, 1, 1, 2, 0, sampling.NormalizedAttention{})
 	if err == nil {
@@ -135,7 +135,7 @@ func TestLiveEditRetainedDenoiserReplaysExactly(t *testing.T) {
 		Grid: [3]int{3, 16, 32}, Seq: 3 * 16 * 32,
 	}
 	layers := 2
-	context := readRetainedDenoiserF32(t, testutil.FixturePath(t, "wan", "raw", "g1_cond_context.f32le"), base.TextLen*base.Dim)
+	context := readRetainedDenoiserF32(t, testutil.FixturePath(t, "fixtures/wan/raw/g1_cond_context.f32le"), base.TextLen*base.Dim)
 	session, err := newReferenceEditDenoiserCUDASession(t.Context(), checkpoint, geometry, layers, 3, 21, 21, 0, sampling.NormalizedAttention{})
 	if err == nil {
 		err = session.projectContexts(context, nil)
@@ -202,7 +202,7 @@ func encodeRetainedDenoiserSource(t testing.TB, models string) []float32 {
 
 func loadRetainedDenoiserCurrent(t testing.TB) []float32 {
 	t.Helper()
-	raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "wan", "g4_denoise.json")))(t)
+	raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/wan/g4_denoise.json")))(t)
 	var manifest struct {
 		Final struct {
 			Values []float32 `json:"values"`

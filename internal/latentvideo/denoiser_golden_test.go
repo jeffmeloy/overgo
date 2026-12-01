@@ -94,7 +94,7 @@ type goldenDenoiseManifest struct {
 
 func loadDenoiseManifest(t *testing.T, name string) (goldenDenoiseManifest, string) {
 	t.Helper()
-	dir := testutil.FixturePath(t, "wan")
+	dir := testutil.FixturePath(t, "fixtures/wan")
 	raw, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
 		t.Fatalf("missing required golden manifest: %v", err)
@@ -222,14 +222,12 @@ func TestNormalNoiseGoldenG3(t *testing.T) {
 	manifest, dir := loadDenoiseManifest(t, "g3_denoise.json")
 	want := manifest.trace(t, dir, "step_00_sample_in")
 	got := make([]float32, len(want))
-	if err := sampling.FillCounterNormalNoise(got, sampling.CounterNoisePlan{
+	testcheck.NoError(t, sampling.FillCounterNormalNoise(got, sampling.CounterNoisePlan{
 		Seed:   uint64(manifest.NoisePlan.Seed),
 		Grid:   manifest.NoisePlan.Grid,
 		Block:  manifest.NoisePlan.Block,
 		Unroll: manifest.NoisePlan.Unroll,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	exact := 0
 	var maxULP uint32
 	for i := range want {
@@ -252,7 +250,7 @@ func TestNormalNoiseGoldenG3(t *testing.T) {
 // the real weights vs the g2 host capture (same engine class; tolerance 0).
 func TestTimestepConditioningGoldenG2(t *testing.T) {
 	testskip.Short(t, "loads the 5.7GB denoiser weight set")
-	dir := testutil.FixturePath(t, "wan")
+	dir := testutil.FixturePath(t, "fixtures/wan")
 	raw, err := os.ReadFile(filepath.Join(dir, "g2_timestep_conditioning.json"))
 	if err != nil {
 		t.Fatalf("missing required golden manifest: %v", err)

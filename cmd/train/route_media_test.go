@@ -76,7 +76,7 @@ func writeTinyDiffusionImage(t *testing.T, directory string) string {
 		WeightKeys   []string
 		WeightShapes map[string][]int
 	}
-	testcheck.NoError(t, jsonfile.Decode(testutil.FixturePath(t, "simplediffusion", "udit_tiny.json"), &fixture))
+	testcheck.NoError(t, jsonfile.Decode(testutil.FixturePath(t, "fixtures/simplediffusion/udit_tiny.json"), &fixture))
 	// The golden generator's pattern: value i of key k is
 	// ((i+(k+1)*7)%29-14)/128.
 	const offsetStride, period, center, scale = 7, 29, 14, 128

@@ -59,10 +59,10 @@ func packedFloats(t *testing.T, packed string) []float32 {
 // normal values from its seed with Go's generator, and that code with torch's.
 func TestServedSpeechMatchesUpstream(t *testing.T) {
 	t.Run("English preset and prepared voice", func(t *testing.T) {
-		testServedSpeech(t, "pockettts_served_speech.json", artifactDir(t), true)
+		testServedSpeech(t, "fixtures/pockettts_served_speech.json", artifactDir(t), true)
 	})
 	t.Run("German preset", func(t *testing.T) {
-		testServedSpeech(t, "pockettts_german_speech.json", filepath.Join(artifactDir(t), "languages", "german"), false)
+		testServedSpeech(t, "fixtures/pockettts_german_speech.json", filepath.Join(artifactDir(t), "languages", "german"), false)
 	})
 }
 

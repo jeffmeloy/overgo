@@ -99,7 +99,7 @@ func TestFlowNetGradCheck(t *testing.T) {
 		X, Alpha, Bias, RMS, Layer, Plain []float32
 		RMSEpsilon                        float64 `json:"rms_epsilon"`
 		LayerEpsilon                      float64 `json:"layer_epsilon"`
-	}](t, "normalization.json")
+	}](t, "fixtures/pockettts/normalization.json")
 	values := make([]float32, len(normalization.X))
 	te := timeEmbed{alpha: normalization.Alpha}
 	te.normalizeTime(values, normalization.X, normalization.RMSEpsilon)

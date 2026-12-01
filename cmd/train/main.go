@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
+	"overgo/internal/processcontrol"
 	"overgo/internal/quietmachine"
 	"overgo/internal/strictjson"
 	"overgo/internal/trainingprogram"
@@ -49,9 +49,16 @@ func measureTrained(store string, output, errors io.Writer) {
 	if store == "" {
 		return
 	}
-	command := exec.Command("go", "run", "./cmd/validate", "-trained", "-repo", store)
-	command.Stdout, command.Stderr = output, errors
-	if err := command.Run(); err != nil {
+	receipt, err := processcontrol.Run(context.Background(), processcontrol.Command{
+		Path:   "go",
+		Args:   []string{"run", "./cmd/validate", "-trained", "-repo", store},
+		Stdout: output,
+		Stderr: errors,
+	})
+	if err == nil && receipt.ExitCode != 0 {
+		err = fmt.Errorf("exit status %d", receipt.ExitCode)
+	}
+	if err != nil {
 		fmt.Fprintf(errors, "train: the first measurement did not finish (%v); the model is listed, and the next run of validate takes it up\n", err)
 	}
 }

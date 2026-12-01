@@ -3,15 +3,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/processcontrol"
 )
 
 // deviceArch: pinned compatibility target.
@@ -105,7 +106,7 @@ func run() error {
 }
 
 func runToolOutput(name string, args ...string) ([]byte, error) {
-	return exec.Command(name, args...).CombinedOutput()
+	return processcontrol.CombinedOutput(context.Background(), processcontrol.Command{Path: name, Args: args})
 }
 
 func buildSM80(nvcc, compiler string) error {
@@ -193,7 +194,7 @@ func toolchain() (nvcc, compiler string, err error) {
 		filepath.Join("/usr/local/cuda/bin", nvccName),
 		filepath.Join(`C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9`, "bin", nvccName),
 	)
-	if found, lookErr := exec.LookPath(nvccName); lookErr == nil {
+	if found, lookErr := processcontrol.LookPath(nvccName); lookErr == nil {
 		candidates = append(candidates, found)
 	}
 	for _, candidate := range candidates {
@@ -221,7 +222,7 @@ func toolchain() (nvcc, compiler string, err error) {
 		}
 	}
 	for _, hostCompiler := range []string{"g++", "c++", "clang++"} {
-		if _, lookErr := exec.LookPath(hostCompiler); lookErr == nil {
+		if _, lookErr := processcontrol.LookPath(hostCompiler); lookErr == nil {
 			return nvcc, "", nil
 		}
 	}

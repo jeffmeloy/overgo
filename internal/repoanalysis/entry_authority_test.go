@@ -1,15 +1,71 @@
 package repoanalysis
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"overgo/internal/gosyntax"
 	"overgo/internal/testcheck"
 )
+
+// TestOSExecLivesOnlyInProcessHomes holds SQA-536: production Go code imports
+// os/exec only inside the enumerated process homes (internal/processcontrol and
+// internal/testprocess), so every production process launch flows through
+// internal/processcontrol's runtime Python/.py guard; and
+// RunOfflineReferencePython is called only from offline reference generators.
+func TestOSExecLivesOnlyInProcessHomes(t *testing.T) {
+	t.Parallel()
+	allowedExecHomes := []string{
+		"internal/processcontrol/",
+		"internal/testprocess/",
+	}
+	allowedOfflinePython := map[string]bool{
+		"internal/trainingprogram/ctcoracle/main.go": true,
+	}
+	for _, tree := range []string{"cmd", "internal"} {
+		testcheck.NoError(t, filepath.WalkDir(filepath.Join(checkoutRoot, tree), func(file string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") || strings.Contains(filepath.ToSlash(file), "/testdata/") {
+				return err
+			}
+			rel := filepath.ToSlash(testcheck.Must(filepath.Rel(checkoutRoot, file))(t))
+			source := testcheck.Must(os.ReadFile(file))(t)
+			parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution)
+			if err != nil {
+				return err
+			}
+			inHome := false
+			for _, prefix := range allowedExecHomes {
+				if strings.HasPrefix(rel, prefix) {
+					inHome = true
+					break
+				}
+			}
+			if !inHome {
+				for _, spec := range parsed.Imports {
+					if spec.Path != nil && spec.Path.Value == `"os/exec"` {
+						t.Errorf("%s imports os/exec outside the process homes (%v); route process launches through internal/processcontrol", rel, allowedExecHomes)
+					}
+				}
+			}
+			if !strings.HasPrefix(rel, "internal/processcontrol/") && !allowedOfflinePython[rel] {
+				ast.Inspect(parsed, func(n ast.Node) bool {
+					if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "RunOfflineReferencePython" {
+						t.Errorf("%s calls RunOfflineReferencePython outside enumerated offline reference generators", rel)
+					}
+					return true
+				})
+			}
+			return nil
+		}))
+	}
+}
 
 func TestEntryAuthorityScriptSuffixIsData(t *testing.T) {
 	t.Parallel()
@@ -25,47 +81,13 @@ func TestEntryAuthorityScriptSuffixIsData(t *testing.T) {
 		{"source inventory", `func source(module string) string { return module + ".py" }`, false},
 		{"named script constant", `const entryScript = "main.py"`, false},
 		{"raw script constant", "const entryScript = `main.py`", false},
-		{"script invocation", `import "os/exec"; func run() { _ = exec.Command("python", "execute.py").Run() }`, true},
-		{"python3 invocation", `import "os/exec"; func run(arg string) { _ = exec.Command("python3", arg).Run() }`, true},
-		{"extension invocation", `import runner "os/exec"; func run() { _ = runner.Command(".py").Run() }`, true},
-		{"assembled script invocation", `import "os/exec"; func run(name string) { _ = exec.Command(name+".py").Run() }`, true},
-		{"constant script invocation", `import "os/exec"; const script = "execute.py"; func run() { _ = exec.Command(script).Run() }`, true},
-		{"processcontrol python invocation", `import "overgo/internal/processcontrol"; func run() { _ = processcontrol.Command{Path: "python3", Args: []string{"main.py"}} }`, true},
+		{"shell script literal", `const hook = "run.sh"`, true},
+		{"harness config literal", `const cfg = ".claude/settings.json"`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			file := testcheck.Must(parser.ParseFile(token.NewFileSet(), "case.go", "package fixture\n"+tc.source, 0))(t)
 			if got := rule.Detect(file) > 0; got != tc.refuse {
 				t.Fatalf("script classification=%v, want refusal=%v", got, tc.refuse)
-			}
-		})
-	}
-}
-
-// TestAPathNamingAScriptIsNotARun verifies that the go-only entry authority
-// refuses executing Python or a .py path (literal, assembled, or bound to a
-// constant) while admitting constants and stat probes that merely name a .py
-// file to locate or read it.
-func TestAPathNamingAScriptIsNotARun(t *testing.T) {
-	t.Parallel()
-	rule, found := EntryAuthorityRuleFor(EntryAuthorityGoOnly)
-	if !found {
-		t.Fatal("missing Go-only rule")
-	}
-	for _, tc := range []struct {
-		name, source string
-		refuse       bool
-	}{
-		{"stat entry script", `import ("os"; "path/filepath"); const entry = "main.py"; func probe(dir string) bool { _, err := os.Stat(filepath.Join(dir, entry)); return err == nil }`, false},
-		{"exec python literal", `import "os/exec"; func run() { _ = exec.Command("python", "-c", "pass") }`, true},
-		{"exec py literal", `import "os/exec"; func run() { _ = exec.Command("/usr/bin/env", "main.py") }`, true},
-		{"exec py constant", `import "os/exec"; const entry = "main.py"; func run() { _ = exec.Command("tool", entry) }`, true},
-		{"exec assembled py path", `import ("os/exec"; "path/filepath"); func run(dir string) { _ = exec.Command(filepath.Join(dir, "run.py")) }`, true},
-		{"processcontrol py path", `import "overgo/internal/processcontrol"; func run() { _ = processcontrol.Command{Path: "python", Args: []string{"script.py"}} }`, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			file := testcheck.Must(parser.ParseFile(token.NewFileSet(), "case.go", "package fixture\n"+tc.source, 0))(t)
-			if got := rule.Detect(file) > 0; got != tc.refuse {
-				t.Fatalf("%s: detected=%v, want refuse=%v", tc.name, got, tc.refuse)
 			}
 		})
 	}

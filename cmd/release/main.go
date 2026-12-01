@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -21,6 +20,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/inferencesurface"
+	"overgo/internal/processcontrol"
 	"overgo/internal/runrecord"
 	"overgo/internal/textcheck"
 )
@@ -113,22 +113,19 @@ func buildRelease(root, output string, verify bool) error {
 	if foreign != "" {
 		return fmt.Errorf("release: non-executable file in bin: %s", foreign)
 	}
-	kernelCheck := exec.Command("go", "run", "./cmd/kernel-manifest")
-	kernelCheck.Dir = root
-	kernelCheck.Env = releaseEnvironment()
-	if output, err := kernelCheck.CombinedOutput(); err != nil {
+	if output, err := processcontrol.CombinedOutput(context.Background(), processcontrol.Command{
+		Path: "go", Args: []string{"run", "./cmd/kernel-manifest"}, Dir: root, Env: releaseEnvironment(),
+	}); err != nil {
 		return fmt.Errorf("release: kernel manifest verification failed: %w\n%s", err, output)
 	}
-	sbomCheck := exec.Command("go", "run", "./cmd/sbom", "-check")
-	sbomCheck.Dir = root
-	sbomCheck.Env = releaseEnvironment()
-	if output, err := sbomCheck.CombinedOutput(); err != nil {
+	if output, err := processcontrol.CombinedOutput(context.Background(), processcontrol.Command{
+		Path: "go", Args: []string{"run", "./cmd/sbom", "-check"}, Dir: root, Env: releaseEnvironment(),
+	}); err != nil {
 		return fmt.Errorf("release: SBOM verification failed: %w\n%s", err, output)
 	}
-	compatibilityCheck := exec.Command("go", "run", "./cmd/validate", "-claims")
-	compatibilityCheck.Dir = root
-	compatibilityCheck.Env = releaseEnvironment()
-	if output, err := compatibilityCheck.CombinedOutput(); err != nil {
+	if output, err := processcontrol.CombinedOutput(context.Background(), processcontrol.Command{
+		Path: "go", Args: []string{"run", "./cmd/validate", "-claims"}, Dir: root, Env: releaseEnvironment(),
+	}); err != nil {
 		return fmt.Errorf("release: compatibility claims verification failed: %w\n%s", err, output)
 	}
 	first, err := buildArchive(root)
@@ -176,18 +173,20 @@ func buildArchive(root string) ([]byte, error) {
 	entries := make([]archiveEntry, 0, len(releaseCommands)+len(releaseDocuments)+1)
 	for _, name := range releaseCommands {
 		output := filepath.Join(binaryDirectory, name+".exe")
-		command := exec.Command(
-			"go", "build",
-			"-trimpath",
-			"-buildvcs=false",
-			"-ldflags=-s -w -buildid= "+identities,
-			"-o", output,
-			"./cmd/"+name,
-		)
-		command.Dir = root
-		command.Env = releaseEnvironment()
-		if output, buildErr := command.CombinedOutput(); buildErr != nil {
-			return nil, fmt.Errorf("release: build %s: %w\n%s", name, buildErr, output)
+		if built, buildErr := processcontrol.CombinedOutput(context.Background(), processcontrol.Command{
+			Path: "go",
+			Args: []string{
+				"build",
+				"-trimpath",
+				"-buildvcs=false",
+				"-ldflags=-s -w -buildid= " + identities,
+				"-o", output,
+				"./cmd/" + name,
+			},
+			Dir: root,
+			Env: releaseEnvironment(),
+		}); buildErr != nil {
+			return nil, fmt.Errorf("release: build %s: %w\n%s", name, buildErr, built)
 		}
 		data, readErr := os.ReadFile(output)
 		if readErr != nil {

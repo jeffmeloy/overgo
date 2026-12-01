@@ -18,7 +18,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -69,7 +68,7 @@ func FindBrowser(explicit string) (string, error) {
 		return "", errors.New("webui lane: explicit browser executable is unavailable")
 	}
 	for _, name := range []string{"chrome", "chrome.exe", "chromium", "chromium.exe", "msedge", "msedge.exe"} {
-		if path, err := exec.LookPath(name); err == nil {
+		if path, err := processcontrol.LookPath(name); err == nil {
 			return path, nil
 		}
 	}

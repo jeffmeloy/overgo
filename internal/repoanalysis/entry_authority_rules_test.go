@@ -245,11 +245,9 @@ func EntryAuthorityRules() []EntryAuthorityRule {
 				"internal/processlock/lock_windows.go":               "OS-ABI owner: kernel32 LockFileEx for the exclusive process lock",
 				"internal/processmeasure/peak_windows.go":            "OS-ABI owner: psapi peak-memory measurement",
 				"internal/protection/protection.go":                  "protection guard names the harness configuration directory, and its tests verify the hook configuration; it grants no capability from it",
-				"internal/trainingprogram/ctcoracle/main.go":         "offline CTC golden-fixture generator: runs an explicitly selected Python interpreter on demand; never linked into runtime or gate commands",
 			},
 			Detect: func(file *ast.File) int {
 				sites := 0
-				source := productionAuthoritySource{Imports: map[string]string{}}
 				for _, spec := range file.Imports {
 					if spec.Path == nil {
 						continue
@@ -257,66 +255,19 @@ func EntryAuthorityRules() []EntryAuthorityRule {
 					if spec.Path.Value == `"plugin"` || embeddedInterpreterImport(spec.Path.Value) {
 						sites++
 					}
-					if imported, ok := stringLiteral(spec.Path); ok {
-						alias := path.Base(imported)
-						if spec.Name != nil {
-							alias = spec.Name.Name
-						}
-						source.Imports[alias] = imported
-					}
 				}
 				sites += selectorSites(file, func(selector *ast.SelectorExpr) bool {
 					name := selector.Sel.Name
 					return name == "NewLazyDLL" || strings.HasPrefix(name, "LoadLibrary")
 				})
-				scriptBindings := map[string]bool{}
 				ast.Inspect(file, func(node ast.Node) bool {
-					switch typed := node.(type) {
-					case *ast.ValueSpec:
-						for index, name := range typed.Names {
-							if index < len(typed.Values) && exprNamesScriptOrPython(typed.Values[index], nil) {
-								scriptBindings[name.Name] = true
-							}
-						}
-					case *ast.AssignStmt:
-						for index, lhs := range typed.Lhs {
-							if ident, ok := lhs.(*ast.Ident); ok && index < len(typed.Rhs) && exprNamesScriptOrPython(typed.Rhs[index], scriptBindings) {
-								scriptBindings[ident.Name] = true
-							}
-						}
-					}
-					return true
-				})
-				ast.Inspect(file, func(node ast.Node) bool {
-					if call, ok := node.(*ast.CallExpr); ok && authorityCallFromImport(source, call.Fun, "os/exec", "Command", "CommandContext") {
-						for _, argument := range call.Args {
-							if exprNamesScriptOrPython(argument, scriptBindings) {
-								sites++
-							}
-						}
-					}
-					if lit, ok := node.(*ast.CompositeLit); ok && compositeTypeFromImport(source, lit.Type, "overgo/internal/processcontrol", "Command") {
-						for _, elt := range lit.Elts {
-							kv, ok := elt.(*ast.KeyValueExpr)
-							if !ok {
-								continue
-							}
-							key, ok := kv.Key.(*ast.Ident)
-							if !ok || (key.Name != "Path" && key.Name != "Args") {
-								continue
-							}
-							if exprNamesScriptOrPython(kv.Value, scriptBindings) {
-								sites++
-							}
-						}
-					}
 					literal, ok := node.(*ast.BasicLit)
 					if !ok {
 						return true
 					}
 					value, valid := stringLiteral(literal)
-					// Naming a Python file as data (e.g. locating an external install's main.py) is not a run;
-					// only executing Python or a script path, or referencing shell/harness files, is refused.
+					// Shell/harness scripts remain forbidden; Python/.py process launches are
+					// refused at runtime inside internal/processcontrol (TestOSExecLivesOnlyInProcessHomes).
 					if valid && (strings.Contains(value, ".claude/") || nonPythonScriptSuffix(value) && value != path.Ext(value)) {
 						sites++
 					}
@@ -329,44 +280,8 @@ func EntryAuthorityRules() []EntryAuthorityRule {
 	}
 }
 
-func scriptEntrySuffix(value string) bool {
-	return slices.Contains([]string{".sh", ".ps1", ".bat", ".py"}, strings.ToLower(path.Ext(value)))
-}
-
 func nonPythonScriptSuffix(value string) bool {
 	return slices.Contains([]string{".sh", ".ps1", ".bat"}, strings.ToLower(path.Ext(value)))
-}
-
-func isPythonExecutable(value string) bool {
-	base := strings.ToLower(path.Base(strings.ReplaceAll(strings.TrimSpace(value), "\\", "/")))
-	if base == "" || base == "." || base == "/" {
-		return false
-	}
-	base = strings.TrimSuffix(base, ".exe")
-	return base == "python" || base == "python3" || base == "py" || strings.HasPrefix(base, "python3.")
-}
-
-func exprNamesScriptOrPython(expr ast.Expr, bindings map[string]bool) bool {
-	found := false
-	ast.Inspect(expr, func(part ast.Node) bool {
-		if found {
-			return false
-		}
-		switch typed := part.(type) {
-		case *ast.BasicLit:
-			if value, valid := stringLiteral(typed); valid && (scriptEntrySuffix(value) || isPythonExecutable(value)) {
-				found = true
-				return false
-			}
-		case *ast.Ident:
-			if bindings != nil && bindings[typed.Name] {
-				found = true
-				return false
-			}
-		}
-		return true
-	})
-	return found
 }
 
 func compositeTypeFromImport(source productionAuthoritySource, expr ast.Expr, importPath, typeName string) bool {

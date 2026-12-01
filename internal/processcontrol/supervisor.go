@@ -32,6 +32,9 @@ type Command struct {
 	Stderr io.Writer
 	// bounded reads the tree's bound in boundOf's place, so a test bounds one tree without bounding another.
 	bounded func(*exec.Cmd) (jobBound, error)
+	// allowOfflineReferencePython is set only by RunOfflineReferencePython for
+	// explicit offline reference fixture generators.
+	allowOfflineReferencePython bool
 }
 
 // Receipt is the terminal evidence of one supervised execution: how it
@@ -85,6 +88,11 @@ type Supervised struct {
 func Start(ctx context.Context, command Command) (*Supervised, error) {
 	if ctx == nil || command.Path == "" {
 		return nil, errors.New("processcontrol: nil context or empty command path")
+	}
+	if !command.allowOfflineReferencePython {
+		if err := validateNoPython(command.Path, command.Args); err != nil {
+			return nil, err
+		}
 	}
 	if err := inheritedResources(); err != nil {
 		return nil, fmt.Errorf("processcontrol: inherited physical resources: %w", err)
@@ -318,6 +326,9 @@ func Run(ctx context.Context, command Command) (Receipt, error) {
 // reads no input, and its output goes to the files Stdout and Stderr name, or nowhere, since no process is left here to
 // drain a pipe. It returns the process's id.
 func StartDetached(command Command) (int, error) {
+	if err := validateNoPython(command.Path, command.Args); err != nil {
+		return 0, err
+	}
 	if command.Stdin != nil {
 		return 0, errors.New("processcontrol: a detached process reads no input")
 	}

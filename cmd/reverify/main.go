@@ -13,16 +13,17 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
+	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 )
 
@@ -153,9 +154,11 @@ func normalizeSuite(content []byte) ([]byte, bool) {
 }
 
 func verify(repository, modelPath string, suite []byte) (verifyResult, error) {
-	execution := exec.Command("go", "run", "./cmd/recipe", "verify", "-repo", repository, "-input", "-", modelPath)
-	execution.Stdin = strings.NewReader(string(suite))
-	output, err := execution.CombinedOutput()
+	output, err := processcontrol.CombinedOutput(context.Background(), processcontrol.Command{
+		Path:  "go",
+		Args:  []string{"run", "./cmd/recipe", "verify", "-repo", repository, "-input", "-", modelPath},
+		Stdin: strings.NewReader(string(suite)),
+	})
 	if err != nil {
 		return verifyResult{}, fmt.Errorf("reverify: verify: %w\n%s", err, strings.TrimSpace(string(output)))
 	}
@@ -179,8 +182,7 @@ func activate(repository, modelPath, reason string, verified verifyResult) error
 }
 
 func command(name string, arguments ...string) ([]byte, error) {
-	execution := exec.Command(name, arguments...)
-	output, err := execution.CombinedOutput()
+	output, err := processcontrol.CombinedOutput(context.Background(), processcontrol.Command{Path: name, Args: arguments})
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w\n%s", name, strings.Join(arguments, " "), err, strings.TrimSpace(string(output)))
 	}

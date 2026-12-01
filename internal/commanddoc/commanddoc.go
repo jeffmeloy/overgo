@@ -117,6 +117,10 @@ var Declared = map[string]Descriptor{
 		"a worker whose change moves the declared API surface"),
 	"swap": operator("swap", "serve every servable model in the store from one endpoint, swapping the running server",
 		"an operator serving several models"),
+	"advisories": operator("advisories", "derive regression thresholds from store evaluation history and commit directional advisories",
+		"an operator auditing metric regressions in the store"),
+	"reverify": operator("reverify", "replay a model's stored golden inference suite through recipe verify and reactivate it after a schema migration",
+		"an operator re-establishing model activation after a schema migration"),
 	"training-objective": operator("training-objective", "bind a training objective's contract identities and evidence note, or list the modality pairs that have one",
 		"an operator declaring a training objective"),
 }

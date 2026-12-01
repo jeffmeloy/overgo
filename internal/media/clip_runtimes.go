@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -95,7 +94,7 @@ func ffmpegCandidates(recorded ClipRuntimes, record string) ([]string, error) {
 		}
 		found = append(found, recorded.FFmpeg)
 	}
-	if path, err := exec.LookPath("ffmpeg"); err == nil {
+	if path, err := processcontrol.LookPath("ffmpeg"); err == nil {
 		found = append(found, path)
 	}
 	if programFiles := envsetting.Result("ProgramFiles"); programFiles != "" {

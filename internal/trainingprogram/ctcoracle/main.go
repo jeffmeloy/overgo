@@ -40,7 +40,7 @@ func run() error {
 	if *trainingShard != "" {
 		args = append(args, *trainingShard, *tokenizer)
 	}
-	receipt, err := processcontrol.Run(context.Background(), processcontrol.Command{
+	receipt, err := processcontrol.RunOfflineReferencePython(context.Background(), processcontrol.Command{
 		Path: *python, Args: args,
 		Env:    append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1"),
 		Stdout: os.Stdout, Stderr: os.Stderr,

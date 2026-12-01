@@ -2,6 +2,7 @@ package clioptions
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -9,7 +10,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -243,16 +243,18 @@ func (w *TailWriter) Tail() string {
 
 // CombinedOutputIn runs one command from an explicit working directory.
 func CombinedOutputIn(directory string, env []string, name string, args ...string) (string, error) {
-	command := exec.Command(name, args...)
-	command.Dir = directory
-	command.Env = env
-	output, err := command.CombinedOutput()
+	output, err := processcontrol.CombinedOutput(context.Background(), processcontrol.Command{
+		Path: name,
+		Args: args,
+		Dir:  directory,
+		Env:  env,
+	})
 	return string(output), err
 }
 
 // POSIXShell resolves the repository command shell on supported hosts.
 func POSIXShell() (string, error) {
-	if shell, err := exec.LookPath("sh"); err == nil {
+	if shell, err := processcontrol.LookPath("sh"); err == nil {
 		return shell, nil
 	}
 	for _, path := range []string{

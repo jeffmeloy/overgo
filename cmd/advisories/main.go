@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 
@@ -27,6 +26,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/finding"
 	"overgo/internal/overgodb"
+	"overgo/internal/processcontrol"
 	"overgo/internal/runrecord"
 )
 
@@ -240,10 +240,7 @@ func planCalibration(observations int, budget float64) calibrationPlan {
 	// With n exchangeable calibration scores, the smallest resolvable upper
 	// tail is 1/(n+1). The budget therefore owns the history requirement; the
 	// detector's minimum valid window minimizes evidence consumption.
-	required := int(math.Ceil(1/budget)) - 1
-	if required < 2 {
-		required = 2
-	}
+	required := max(int(math.Ceil(1/budget))-1, 2)
 	window := runrecord.MinAdvisoryWindow
 	block := window + 1
 	latestStart := observations - block
@@ -290,10 +287,7 @@ func empiricalQuantile(values []float64, q float64) float64 {
 	}
 	ordered := append([]float64(nil), values...)
 	slices.Sort(ordered)
-	index := int(math.Ceil(q*float64(len(ordered)))) - 1
-	if index < 0 {
-		index = 0
-	}
+	index := max(int(math.Ceil(q*float64(len(ordered))))-1, 0)
 	if index >= len(ordered) {
 		index = len(ordered) - 1
 	}
@@ -304,7 +298,7 @@ func empiricalQuantile(values []float64, q float64) float64 {
 // decision document; identical budget+reason recommits idempotently.
 func recordBudgetDecision(ctx context.Context, store *overgodb.Store, metric string, budget float64, reason string) error {
 	decider := "unknown"
-	if out, err := exec.Command("git", "rev-parse", "HEAD").Output(); err == nil {
+	if out, err := processcontrol.Output(ctx, processcontrol.Command{Path: "git", Args: []string{"rev-parse", "HEAD"}}); err == nil {
 		decider = strings.TrimSpace(string(out))
 	}
 	payload := []byte(fmt.Sprintf(

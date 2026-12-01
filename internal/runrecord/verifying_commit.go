@@ -1,12 +1,14 @@
 package runrecord
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"runtime/debug"
 	"strings"
 	"sync"
+
+	"overgo/internal/processcontrol"
 )
 
 // ExecutableCodeCommit resolves the source revision embedded by the Go tool.
@@ -61,7 +63,7 @@ var RunningCommit = sync.OnceValue(func() string {
 // requirement; callers that must bind to committed source use
 // VerifyingCommit instead.
 func HeadCommit(root string) (string, error) {
-	head, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	head, err := processcontrol.Output(context.Background(), processcontrol.Command{Path: "git", Args: []string{"-C", root, "rev-parse", "HEAD"}})
 	if err != nil {
 		return "", fmt.Errorf("resolve HEAD commit: %w", err)
 	}
@@ -73,14 +75,14 @@ func HeadCommit(root string) (string, error) {
 // executed source or fixture bytes. Every capability claim carries this
 // commit; the discipline lives beside the claims it protects.
 func VerifyingCommit(root string) (string, error) {
-	status, err := exec.Command("git", "-C", root, "status", "--porcelain=v1", "--untracked-files=all").Output()
+	status, err := processcontrol.Output(context.Background(), processcontrol.Command{Path: "git", Args: []string{"-C", root, "status", "--porcelain=v1", "--untracked-files=all"}})
 	if err != nil {
 		return "", fmt.Errorf("inspect verifying worktree: %w", err)
 	}
 	if len(status) != 0 {
 		return "", errors.New("verifying worktree is dirty; commit or remove every change before recording a claim")
 	}
-	head, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	head, err := processcontrol.Output(context.Background(), processcontrol.Command{Path: "git", Args: []string{"-C", root, "rev-parse", "HEAD"}})
 	if err != nil {
 		return "", fmt.Errorf("resolve verifying commit: %w", err)
 	}

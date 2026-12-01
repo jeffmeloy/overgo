@@ -30,7 +30,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -564,15 +563,18 @@ func runPrompt(hookJSON string) {
 	if run := plan.MeasurementRunNotice("."); run != "" {
 		fmt.Println(run)
 	}
-	command := exec.Command("go", "run", "./cmd/plan", "-prompt")
-	command.Stdout, command.Stderr = os.Stdout, os.Stderr
-	_ = command.Run()
+	_, _ = processcontrol.Run(context.Background(), processcontrol.Command{
+		Path:   "go",
+		Args:   []string{"run", "./cmd/plan", "-prompt"},
+		Stdout: os.Stdout,
+		Stderr: os.Stderr,
+	})
 }
 
 // --- IO helpers (git + plan + marker), thin wrappers around the pure verdict ---
 
 func gitHead() string {
-	out, err := exec.Command("git", "rev-parse", "HEAD").Output()
+	out, err := processcontrol.Output(context.Background(), processcontrol.Command{Path: "git", Args: []string{"rev-parse", "HEAD"}})
 	if err != nil {
 		return "none"
 	}
@@ -590,7 +592,7 @@ type dirtyFact struct {
 
 // currentDirtyFacts binds path, index state, and worktree bytes.
 func currentDirtyFacts() ([]dirtyFact, error) {
-	out, err := exec.Command("git", "status", "--porcelain=v1", "-z", "--untracked-files=all").Output()
+	out, err := processcontrol.Output(context.Background(), processcontrol.Command{Path: "git", Args: []string{"status", "--porcelain=v1", "-z", "--untracked-files=all"}})
 	if err != nil {
 		return nil, err
 	}
@@ -600,7 +602,7 @@ func currentDirtyFacts() ([]dirtyFact, error) {
 	}
 	facts := make([]dirtyFact, 0, len(paths))
 	for _, path := range paths {
-		index, _ := exec.Command("git", "ls-files", "--stage", "--", path.Path).Output()
+		index, _ := processcontrol.Output(context.Background(), processcontrol.Command{Path: "git", Args: []string{"ls-files", "--stage", "--", path.Path}})
 		facts = append(facts, dirtyFact{
 			Path: path.Path, OriginalPath: path.OriginalPath,
 			IndexStatus: path.IndexStatus, WorktreeStatus: path.WorktreeStatus,
@@ -748,10 +750,10 @@ func workIdentity(path string) string {
 // retry valve staying intact (reopen if a compile-window block ever wedges).
 func gateProcessRunning() bool {
 	// go run ./cmd/gate builds a temp exe named gate.exe; match it.
-	if out, err := exec.Command("tasklist").Output(); err == nil {
+	if out, err := processcontrol.Output(context.Background(), processcontrol.Command{Path: "tasklist"}); err == nil {
 		return strings.Contains(strings.ToLower(string(out)), "gate.exe")
 	}
-	if out, err := exec.Command("pgrep", "-f", "gate.exe").Output(); err == nil {
+	if out, err := processcontrol.Output(context.Background(), processcontrol.Command{Path: "pgrep", Args: []string{"-f", "gate.exe"}}); err == nil {
 		return strings.TrimSpace(string(out)) != ""
 	}
 	return false

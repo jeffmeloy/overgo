@@ -104,6 +104,25 @@ func landingCosts(ctx context.Context, root, since string) (costs []workerCost, 
 	return costs, unsaid, nil
 }
 
+// parseWorkerTokens extracts prompt and completion token counts emitted by a worker's stdout/stderr log.
+func parseWorkerTokens(output string) (prompt, completion int) {
+	for line := range strings.SplitSeq(output, "\n") {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), localTokenLinePrefix)
+		if !ok {
+			continue
+		}
+		for field := range strings.FieldsSeq(rest) {
+			if value, ok := strings.CutPrefix(field, "prompt="); ok {
+				prompt += atoi(value)
+			}
+			if value, ok := strings.CutPrefix(field, "completion="); ok {
+				completion += atoi(value)
+			}
+		}
+	}
+	return prompt, completion
+}
+
 // atoi is a trailer's whole number, zero where it holds none.
 func atoi(value string) int {
 	number, _ := strconv.Atoi(strings.TrimSpace(value))

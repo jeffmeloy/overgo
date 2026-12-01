@@ -408,23 +408,6 @@
       ]
     },
     {
-      "id": "landing-token-costs",
-      "title": "Record worker token usage per landing and refused attempt in landing cost trailers and cmd/loop -costs",
-      "steps": [
-        {
-          "id": "wire-runworker",
-          "title": "Record parsed worker token usage from RunWorker stdout into worker_attempts.json",
-          "verify": "go test -count=1 ./cmd/loop -run 'Cost|Token'",
-          "files": [
-            "cmd/loop/main.go",
-            "cmd/loop/costs.go",
-            "cmd/loop/costs_test.go"
-          ],
-          "rationale": "Wire parseWorkerTokens into execWorld.RunWorker so worker_attempts.json receives prompt and completion token counts on worker exit."
-        }
-      ]
-    },
-    {
       "id": "os-home-capabilities",
       "title": "Resolve SQA-542: move dual-OS vet list, held/open file lock semantics, and directory-link fixture helper into OS homes and drop landing.go exception",
       "class": "consolidation",

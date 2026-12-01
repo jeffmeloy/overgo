@@ -537,6 +537,7 @@ func (w *execWorld) RunWorker(step loop.Step, prompt, feedback string) (string, 
 	}
 	defer func() {
 		attempt.Wall = time.Since(attempt.Started)
+		attempt.PromptTokens, attempt.CompletionTokens = parseWorkerTokens(combined.String())
 		if err := landing.RecordAttempt(root, attempt); err != nil {
 			fmt.Printf("loop: the end of the attempt at %s is not recorded: %v\n", step.Key(), err)
 		}

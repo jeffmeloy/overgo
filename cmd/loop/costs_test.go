@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/loop"
 	"overgo/internal/testcheck"
 )
 
@@ -165,5 +167,43 @@ func TestLoopCostsReadsTokenTrailersRefusalsAndLocalWorkerUsage(t *testing.T) {
 		if !strings.Contains(report, want) {
 			t.Errorf("report missing %q:\n%s", want, report)
 		}
+	}
+}
+
+const tokenHelperEmitEnv = "OVERGO_TEST_EMIT_TOKENS"
+
+// TestRunWorkerRecordsEmittedTokenUsage verifies that execWorld.RunWorker parses structured token usage
+// lines from worker stdout and persists them to worker_attempts.json when the worker exits.
+func TestRunWorkerRecordsEmittedTokenUsage(t *testing.T) {
+	if os.Getenv(tokenHelperEmitEnv) == "1" {
+		fmt.Println("local worker: tokens prompt=420 completion=85")
+		return
+	}
+	root := t.TempDir()
+	self := testcheck.Must(os.Executable())(t)
+	t.Setenv(tokenHelperEmitEnv, "1")
+	world := &execWorld{
+		root: root,
+		config: config{
+			Name:   "token-worker",
+			Worker: []string{self, "-test.run=^TestRunWorkerRecordsEmittedTokenUsage$"},
+		},
+	}
+	testcheck.Must(world.RunWorker(loop.Step{Item: "demo", ID: "do"}, "prompt", ""))(t)
+
+	var attempts []map[string]any
+	raw := testcheck.Must(os.ReadFile(filepath.Join(root, ".overgo-runtime", "worker_attempts.json")))(t)
+	testcheck.NoError(t, json.Unmarshal(raw, &attempts))
+	var gotPrompt, gotCompletion int
+	for _, entry := range attempts {
+		if p, ok := entry["prompt_tokens"].(float64); ok && int(p) > gotPrompt {
+			gotPrompt = int(p)
+		}
+		if c, ok := entry["completion_tokens"].(float64); ok && int(c) > gotCompletion {
+			gotCompletion = int(c)
+		}
+	}
+	if gotPrompt != 420 || gotCompletion != 85 {
+		t.Fatalf("recorded tokens = (%d, %d), want (420, 85); raw=%s", gotPrompt, gotCompletion, raw)
 	}
 }

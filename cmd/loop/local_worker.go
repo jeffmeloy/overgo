@@ -59,10 +59,20 @@ type chatCall struct {
 	} `json:"function"`
 }
 
-// localWork is what a local worker did with a step: its replies and the tool calls it made.
+// localWork is what a local worker did with a step: its replies, tool calls, and token usage.
 type localWork struct {
-	Turns, Calls int
-	Answer       string
+	Turns, Calls                   int
+	PromptTokens, CompletionTokens int
+	Answer                         string
+}
+
+// localTokenLinePrefix prefixes the structured token summary logged when a local worker ends.
+const localTokenLinePrefix = "local worker: tokens "
+
+// chatUsage holds OpenAI-compatible chat completion token counts.
+type chatUsage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
 }
 
 // workerModel is the model a local worker is served: its name, and whether it thinks before each reply. Thinking is off
@@ -80,16 +90,23 @@ func workLocally(ctx context.Context, server string, model workerModel, prompt s
 	listing := toolListing(tools)
 	messages := []chatMessage{{Role: "system", Content: localInstruction}, {Role: "user", Content: prompt}}
 	var work localWork
+	defer func() {
+		if work.PromptTokens > 0 || work.CompletionTokens > 0 {
+			fmt.Fprintf(log, "%sprompt=%d completion=%d\n", localTokenLinePrefix, work.PromptTokens, work.CompletionTokens)
+		}
+	}()
 	// A reading call the model made before, its name and arguments alike, is not run again while no edit has changed
 	// the checkout: its result stands above. A model drawn greedily that repeats a call repeats it until its replies run
 	// out (Qwen3.8-27B searched the same four texts over 50 times on one step, 2026-11-09), so localRepeatedReplies
 	// replies of repeats alone end the attempt, and the next attempt or worker takes the step.
 	asked, repeating := map[string]bool{}, 0
 	for work.Turns < localWorkerTurns {
-		reply, err := askChat(ctx, server, model, messages, listing)
+		reply, _, usage, err := askChatEnded(ctx, server, model, messages, listing)
 		if err != nil {
 			return work, err
 		}
+		work.PromptTokens += usage.PromptTokens
+		work.CompletionTokens += usage.CompletionTokens
 		work.Turns++
 		messages = append(messages, reply)
 		if len(reply.ToolCalls) == 0 {
@@ -138,12 +155,6 @@ func workLocally(ctx context.Context, server string, model workerModel, prompt s
 	return work, fmt.Errorf("loop: the local worker spent its %d replies on the step", localWorkerTurns)
 }
 
-// askChat sends the conversation to overgo's chat route and returns the model's reply.
-func askChat(ctx context.Context, server string, model workerModel, messages []chatMessage, tools []map[string]any) (chatMessage, error) {
-	reply, _, err := askChatEnded(ctx, server, model, messages, tools)
-	return reply, err
-}
-
 // toolListing is the tools as the chat route is told of them.
 func toolListing(tools []workerTool) []map[string]any {
 	listing := make([]map[string]any, len(tools))
@@ -163,7 +174,7 @@ const probeTask = "Read your task: call show_step."
 func probeWorker(ctx context.Context, server string, model workerModel) error {
 	listing := toolListing(workerTools("", workerStep{show: func() (string, error) { return probeTask, nil }}))
 	messages := []chatMessage{{Role: "system", Content: localInstruction}, {Role: "user", Content: probeTask}}
-	reply, ended, err := askChatEnded(ctx, server, model, messages, listing)
+	reply, ended, _, err := askChatEnded(ctx, server, model, messages, listing)
 	if err != nil {
 		return fmt.Errorf("the first request at the worker's settings failed: %w", err)
 	}
@@ -173,8 +184,9 @@ func probeWorker(ctx context.Context, server string, model workerModel) error {
 	return nil
 }
 
-// askChatEnded is askChat with why the reply ended, as the route says it (stop, length, tool_calls).
-func askChatEnded(ctx context.Context, server string, model workerModel, messages []chatMessage, tools []map[string]any) (chatMessage, string, error) {
+// askChatEnded sends the conversation to overgo's chat route and returns the model's reply, why it ended
+// (stop, length, tool_calls), and token usage when reported.
+func askChatEnded(ctx context.Context, server string, model workerModel, messages []chatMessage, tools []map[string]any) (chatMessage, string, chatUsage, error) {
 	// With thinking off the worker draws greedily with no penalty: a model's recipe may add one (Qwen3.8's presence
 	// penalty of 1.5 with thinking off), which turns a model away from tokens it has written, as code repeats its names,
 	// and keeps the server off its greedy draw, which asks a tool call's grammar about the model's likeliest token alone:
@@ -192,30 +204,31 @@ func askChatEnded(ctx context.Context, server string, model workerModel, message
 	asked["chat_template_kwargs"] = kwargs
 	body, err := json.Marshal(asked)
 	if err != nil {
-		return chatMessage{}, "", err
+		return chatMessage{}, "", chatUsage{}, err
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(server, "/")+"/v1/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return chatMessage{}, "", err
+		return chatMessage{}, "", chatUsage{}, err
 	}
 	request.Header.Set("Content-Type", "application/json")
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
-		return chatMessage{}, "", fmt.Errorf("loop: the chat route did not answer: %w", err)
+		return chatMessage{}, "", chatUsage{}, fmt.Errorf("loop: the chat route did not answer: %w", err)
 	}
 	defer response.Body.Close()
 	answer, err := io.ReadAll(response.Body)
 	if err != nil || response.StatusCode != http.StatusOK {
-		return chatMessage{}, "", fmt.Errorf("loop: the chat route answered %s (%v): %.500s", response.Status, err, answer)
+		return chatMessage{}, "", chatUsage{}, fmt.Errorf("loop: the chat route answered %s (%v): %.500s", response.Status, err, answer)
 	}
 	var parsed struct {
 		Choices []struct {
 			Message      chatMessage `json:"message"`
 			FinishReason string      `json:"finish_reason"`
 		} `json:"choices"`
+		Usage chatUsage `json:"usage"`
 	}
 	if err := json.Unmarshal(answer, &parsed); err != nil || len(parsed.Choices) == 0 {
-		return chatMessage{}, "", fmt.Errorf("loop: the chat route's answer holds no reply (%v): %.500s", err, answer)
+		return chatMessage{}, "", chatUsage{}, fmt.Errorf("loop: the chat route's answer holds no reply (%v): %.500s", err, answer)
 	}
-	return parsed.Choices[0].Message, parsed.Choices[0].FinishReason, nil
+	return parsed.Choices[0].Message, parsed.Choices[0].FinishReason, parsed.Usage, nil
 }

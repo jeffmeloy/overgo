@@ -18,18 +18,29 @@ import (
 const unrecordedWorker = "no recorded attempt"
 
 // workerCost is what one worker's landings landed and cost: the steps, the landings, the attempts at them, the
-// workers' wall and the gate's.
+// workers' wall, the gate's wall, and token usage. A refused row summarizes refused attempts' token usage.
 type workerCost struct {
-	worker           string
-	landings, steps  int
-	attempts         int
-	workerWall, gate time.Duration
+	worker                         string
+	landings, steps                int
+	attempts                       int
+	workerWall, gate               time.Duration
+	promptTokens, completionTokens int
+	refused                        bool
 }
 
 // landingCosts reads the cost and benefit of each landing since the date from its trailers (landing's Cost line), by
-// the worker that ran its last attempt, and counts the landings from before landings said their cost.
+// the worker that ran its last attempt, counts landings from before landings said their cost, and appends a summary
+// row for refused attempts that recorded worker token usage.
 func landingCosts(ctx context.Context, root, since string) (costs []workerCost, unsaid int, err error) {
-	fields := []string{landedRowTrailer, landing.WorkerAttemptsTrailer, landing.WorkerWallTrailer, landing.GateWallTrailer, landing.WorkerTrailer}
+	fields := []string{
+		landedRowTrailer,
+		landing.WorkerAttemptsTrailer,
+		landing.WorkerWallTrailer,
+		landing.GateWallTrailer,
+		landing.WorkerTrailer,
+		landing.WorkerPromptTokensTrailer,
+		landing.WorkerCompletionTokensTrailer,
+	}
 	var format strings.Builder
 	format.WriteString("--format=%H")
 	for _, field := range fields {
@@ -51,6 +62,7 @@ func landingCosts(ctx context.Context, root, since string) (costs []workerCost, 
 		read := func(field string) string { return values[slices.Index(fields, field)] }
 		steps, attempts, workerWall := read(landedRowTrailer), read(landing.WorkerAttemptsTrailer), read(landing.WorkerWallTrailer)
 		gate, workers := read(landing.GateWallTrailer), read(landing.WorkerTrailer)
+		promptTok, completionTok := read(landing.WorkerPromptTokensTrailer), read(landing.WorkerCompletionTokensTrailer)
 		if strings.TrimSpace(steps) == "" {
 			continue
 		}
@@ -73,11 +85,22 @@ func landingCosts(ctx context.Context, root, since string) (costs []workerCost, 
 		cost.attempts += atoi(attempts)
 		cost.workerWall += time.Duration(atoi(workerWall)) * time.Second
 		cost.gate += time.Duration(atoi(gate)) * time.Second
+		cost.promptTokens += atoi(promptTok)
+		cost.completionTokens += atoi(completionTok)
 	}
 	for _, worker := range order {
 		costs = append(costs, *by[worker])
 	}
 	slices.SortStableFunc(costs, func(a, b workerCost) int { return b.steps - a.steps })
+	if refusedCount, refusedPrompt, refusedCompletion, readErr := landing.RefusedAttemptTokens(root); readErr == nil && refusedCount > 0 {
+		costs = append(costs, workerCost{
+			worker:           "refused attempts",
+			attempts:         refusedCount,
+			promptTokens:     refusedPrompt,
+			completionTokens: refusedCompletion,
+			refused:          true,
+		})
+	}
 	return costs, unsaid, nil
 }
 
@@ -87,12 +110,21 @@ func atoi(value string) int {
 	return number
 }
 
-// printCosts prints, for each worker, the steps its landings landed against what they cost, and how many landings
-// before landings said their cost are not counted.
+// printCosts prints, for each worker, the steps its landings landed against what they cost, any refused attempts'
+// token usage, and how many landings before landings said their cost are not counted.
 func printCosts(out io.Writer, costs []workerCost, unsaid int) {
 	for _, cost := range costs {
-		fmt.Fprintf(out, "%s: landed %d steps in %d landings, %d worker attempts in %s of their wall, the gate %s\n",
-			cost.worker, cost.steps, cost.landings, cost.attempts, cost.workerWall, cost.gate)
+		if cost.refused {
+			fmt.Fprintf(out, "refused attempts: %d refusals, %d prompt / %d completion tokens\n",
+				cost.attempts, cost.promptTokens, cost.completionTokens)
+			continue
+		}
+		tokens := ""
+		if cost.promptTokens > 0 || cost.completionTokens > 0 {
+			tokens = fmt.Sprintf(", %d prompt / %d completion tokens", cost.promptTokens, cost.completionTokens)
+		}
+		fmt.Fprintf(out, "%s: landed %d steps in %d landings, %d worker attempts in %s of their wall, the gate %s%s\n",
+			cost.worker, cost.steps, cost.landings, cost.attempts, cost.workerWall, cost.gate, tokens)
 	}
 	if unsaid > 0 {
 		fmt.Fprintf(out, "%d landings from before landings said their cost are not counted\n", unsaid)

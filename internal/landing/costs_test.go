@@ -60,3 +60,38 @@ func TestALandingRecordsItsFullCost(t *testing.T) {
 		t.Errorf("a landing the driver recorded no attempt at says:\n%s", interactive)
 	}
 }
+
+// TestWorkerTokensRecordedInLandingTrailers verifies that worker prompt and completion tokens
+// recorded in worker_attempts.json flow into landing cost trailers and the Cost summary line
+// without double-counting start/end attempt records or including unrelated steps.
+func TestWorkerTokensRecordedInLandingTrailers(t *testing.T) {
+	t.Parallel()
+	fixture := newRowFixture(t, map[string]string{"p/p.go": undoneValue})
+	l := fixture.candidate()
+	l.spent.Started = time.Now().Add(-30 * time.Second)
+	state := filepath.Join(fixture.repo, ".overgo-runtime")
+	testcheck.NoError(t, os.MkdirAll(state, 0o700))
+
+	first := time.Now().Add(-10 * time.Minute)
+	second := time.Now().Add(-4 * time.Minute)
+	attempts := []map[string]any{
+		{"step": "row/do", "worker": "local qwen", "started": first},
+		{"step": "row/do", "worker": "local qwen", "started": first, "wall": 60 * time.Second, "prompt_tokens": 1000, "completion_tokens": 200},
+		{"step": "row/do", "worker": "local qwen", "started": second},
+		{"step": "row/do", "worker": "local qwen", "started": second, "wall": 90 * time.Second, "prompt_tokens": 1500, "completion_tokens": 300},
+		{"step": "other/step", "worker": "elsewhere", "started": first, "wall": 30 * time.Second, "prompt_tokens": 9999, "completion_tokens": 999},
+	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(state, "worker_attempts.json"), testcheck.Must(json.Marshal(attempts))(t), 0o600))
+
+	l.composed = "subject\n\nChange:\n- a change\n"
+	message := l.message()
+	for _, want := range []string{
+		"2500 prompt / 500 completion tokens",
+		"\nWorker-Prompt-Tokens: 2500\n",
+		"\nWorker-Completion-Tokens: 500\n",
+	} {
+		if !strings.Contains(message, want) {
+			t.Errorf("landing message missing %q:\n%s", want, message)
+		}
+	}
+}

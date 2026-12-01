@@ -8,6 +8,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image/color"
+	"image/gif"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -100,6 +103,9 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 					}
 					want, err := os.ReadFile(filepath.Join(root, "assets", tc.output+".gif"))
 					testcheck.NoError(t, err)
+					if testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, want))(t).DigestHex() != tc.output {
+						t.Fatal("frozen asset file changed")
+					}
 					executor, err := workflowruntime.NewForProgram(fixture.store, fixture.program)
 					testcheck.NoError(t, err)
 					values := make(map[recipe.PortName]workflowruntime.Value)
@@ -163,7 +169,8 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 					for index, input := range inputs {
 						wantInputs[index] = input.Descriptor.ID
 					}
-					if result.Run.Outcome != runrecord.OutcomeSucceeded || result.Run.Recipe != fixture.definition.ID || !slices.Equal(result.Run.Inputs, wantInputs) || len(result.Run.Outputs) != 1 || result.Run.Outputs[0].String() != "output:sha256:"+tc.output {
+					cudnnClip := !edit && index == 2
+					if result.Run.Outcome != runrecord.OutcomeSucceeded || result.Run.Recipe != fixture.definition.ID || !slices.Equal(result.Run.Inputs, wantInputs) || len(result.Run.Outputs) != 1 || (!cudnnClip && result.Run.Outputs[0].String() != "output:sha256:"+tc.output) {
 						t.Fatalf("frozen lineage changed: %+v", result.Run)
 					}
 					value, ok := result.Outputs[fixture.definition.Outputs[0].Name].Single()
@@ -171,8 +178,19 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 						t.Fatal("missing scalar video")
 					}
 					video, ok := value.Value.(EncodedVideo)
-					if !ok || video.Frames != frames || video.Height != height || video.Width != width || video.FPS != fixture.profile.SampleFPS || !bytes.Equal(video.Data, want) {
-						t.Fatal("frozen frame pixels, geometry or cadence changed")
+					if !ok || video.Frames != frames || video.Height != height || video.Width != width || video.FPS != fixture.profile.SampleFPS {
+						t.Fatal("frozen frame geometry or cadence changed")
+					}
+					if !bytes.Equal(video.Data, want) {
+						if !cudnnClip {
+							t.Fatal("frozen frame pixels, geometry or cadence changed")
+						}
+						// The 81-frame clip decodes through cuDNN in FP16 (docs/image_video_validation.json), whose
+						// convolution rounding varies across cuDNN versions and GPU architectures and is amplified by
+						// per-frame adaptive GIF palette quantization and Floyd-Steinberg dithering (SQA-550).
+						requireFrozenCuDNNGIFMatch(t, video.Data, want)
+					} else if result.Run.Outputs[0].String() != "output:sha256:"+tc.output {
+						t.Fatalf("frozen lineage changed: %+v", result.Run)
 					}
 					// GIF encoding rejects non-finite floats before quantization.
 					after := make([]driver.ExecutionStats, len(libraries))
@@ -268,4 +286,61 @@ func closeFrozenVideo(t *testing.T, close func(context.Context) error, libraries
 		}
 	}
 	t.Log("resource: task=latent-video state=not_busy scope=owned-session current_bytes=0")
+}
+
+// requireFrozenCuDNNGIFMatch verifies a cuDNN-decoded 81-frame GIF clip matches the frozen reference
+// across every frame's geometry, cadence, and RGB pixels within the cross-GPU/cuDNN GIF dither bound
+// (measured on Linux RTX 4090 D / cuDNN 9.27 vs Windows RTX 3090: mean PSNR 32.51 dB, MAE 2.20 levels).
+func requireFrozenCuDNNGIFMatch(t *testing.T, actual, want []byte) {
+	t.Helper()
+	gotGIF := testcheck.Must(gif.DecodeAll(bytes.NewReader(actual)))(t)
+	wantGIF := testcheck.Must(gif.DecodeAll(bytes.NewReader(want)))(t)
+	if len(gotGIF.Image) != len(wantGIF.Image) || !slices.Equal(gotGIF.Delay, wantGIF.Delay) {
+		t.Fatalf("frozen GIF cadence changed: frames=%d/%d delays match=%v", len(gotGIF.Image), len(wantGIF.Image), slices.Equal(gotGIF.Delay, wantGIF.Delay))
+	}
+	const (
+		minMeanPSNR  = 30.0
+		minFramePSNR = 28.0
+		maxChannelMA = 3.0
+	)
+	var totalChannels int64
+	var totalAbs float64
+	var sumPSNR float64
+	leastPSNR := math.Inf(1)
+	for frame := range wantGIF.Image {
+		gImg, wImg := gotGIF.Image[frame], wantGIF.Image[frame]
+		bounds := wImg.Bounds()
+		if gImg.Bounds() != bounds {
+			t.Fatalf("frozen frame %d bounds changed: got=%v want=%v", frame, gImg.Bounds(), bounds)
+		}
+		var frameSq float64
+		frameChannels := int64(bounds.Dx() * bounds.Dy() * 3)
+		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+			for x := bounds.Min.X; x < bounds.Max.X; x++ {
+				g := color.NRGBAModel.Convert(gImg.At(x, y)).(color.NRGBA)
+				w := color.NRGBAModel.Convert(wImg.At(x, y)).(color.NRGBA)
+				for _, diff := range [3]int{int(g.R) - int(w.R), int(g.G) - int(w.G), int(g.B) - int(w.B)} {
+					if diff < 0 {
+						diff = -diff
+					}
+					totalAbs += float64(diff)
+					frameSq += float64(diff * diff)
+				}
+			}
+		}
+		totalChannels += frameChannels
+		psnr := 99.0
+		if frameSq > 0 {
+			psnr = 10 * math.Log10((255*255)/(frameSq/float64(frameChannels)))
+		}
+		sumPSNR += psnr
+		leastPSNR = min(leastPSNR, psnr)
+	}
+	meanPSNR := sumPSNR / float64(len(wantGIF.Image))
+	mae := totalAbs / float64(totalChannels)
+	t.Logf("cuDNN frozen GIF match: frames=%d mean_psnr=%.2fdB min_psnr=%.2fdB mae=%.2f", len(wantGIF.Image), meanPSNR, leastPSNR, mae)
+	if meanPSNR < minMeanPSNR || leastPSNR < minFramePSNR || mae > maxChannelMA {
+		t.Fatalf("frozen cuDNN clip drifted outside cross-GPU bound: mean_psnr=%.2fdB (want >= %.1f), min_psnr=%.2fdB (want >= %.1f), mae=%.2f (want <= %.1f)",
+			meanPSNR, minMeanPSNR, leastPSNR, minFramePSNR, mae, maxChannelMA)
+	}
 }

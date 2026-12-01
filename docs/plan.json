@@ -3,25 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "linux-frozen-pins",
-      "title": "Investigate and resolve Linux models-lane frozen Wan 81-frame and SimpleDiffusion pins (SQA-550)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Investigate and resolve Linux models-lane frozen Wan 81-frame and SimpleDiffusion pins (SQA-550)",
-          "verify": "OVERGO_CUDA_TEST=1 OVERGO_WAN_FULL=1 go test -tags=modeltest -count=1 ./internal/diffusionimage ./internal/latentvideo -run '^(TestFrozenDiffusionGeneration|TestFrozenLatentVideoGeneration)$'",
-          "files": [
-            "internal/latentvideo/frozen_generation_cuda_test.go",
-            "internal/diffusionimage/frozen_generation_cuda_test.go",
-            "docs/verification/image-video-coverage.json",
-            "cmd/validate/accepted_image_video_model_test.go",
-            "docs/sqa_findings.json"
-          ],
-          "needs_card": true
-        }
-      ]
-    },
-    {
       "id": "wan-references",
       "title": "The four official workflows' reference is whole before overgo is changed: ComfyUI's runs recorded on this machine in one sitting, one block captured for each, and each pass split by part",
       "steps": [

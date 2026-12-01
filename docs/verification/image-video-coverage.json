@@ -179,8 +179,8 @@
     "docs/image_video_routed_images.json": "70456dd2c5a3c7dbfd5800ed4f32b3b1bee1a78e65460569f0035c8043c0b7c7",
     "docs/image_video_validation.json": "3a17ed182dd4baa5b56bdbd269d4263e470cd55cf4a3d486aafd43c1b4a5fbda",
     "docs/image_video_wan.json": "559c811d0a7f10d6ca90c4088805250435d78eb57736a95175e7d86a0c68157a",
-    "internal/diffusionimage/frozen_generation_cuda_test.go": "e20acfbbc812acbe958f2d6f5020fdee12f39d693628e1155d04fb9e9a10708a",
-    "internal/latentvideo/frozen_generation_cuda_test.go": "51af29ebb4f53a01e9fdbbf70d8bcd4698bbd49000db6f03180f67b4e7cd1a01",
+    "internal/diffusionimage/frozen_generation_cuda_test.go": "0b8634297ba00d231a1cd50b923a7580b2c8feed6b93dbcdd361d47e10ca4d1d",
+    "internal/latentvideo/frozen_generation_cuda_test.go": "6892e80a40b69a14e840f018901abcdac9f68919099a936dda314ff3c9b9e676",
     "internal/mediacapability/frozen_krea_cuda_test.go": "27f6f3c69fe6ec8b3985d4d35158fbc95ba78732530183048c2005a9ef2696ff",
     "internal/oscillatorimage/frozen_modalities_test.go": "719b816e3d5632fd01df8c9710f4f23614aa76f0be81a826dc4918788e7f1951",
     "internal/sensenovarecipe/frozen_generation_cuda_test.go": "70320128fe1158deb988ad79403593319d79efa3441c70b457bd60b3c8411247"

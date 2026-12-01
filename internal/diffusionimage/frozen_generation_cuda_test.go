@@ -94,6 +94,9 @@ func TestFrozenDiffusionGeneration(t *testing.T) {
 			}
 			want, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "assets", tc.output+".png"))
 			testcheck.NoError(t, err)
+			if testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, want))(t).DigestHex() != tc.output {
+				t.Fatal("frozen asset file changed")
+			}
 			operation, err := workflowruntime.ExecutionID(definition.ID, t.Name())
 			testcheck.NoError(t, err)
 			before, err := generator.forward.Stats(t.Context())
@@ -115,10 +118,12 @@ func TestFrozenDiffusionGeneration(t *testing.T) {
 				t.Fatal("missing scalar image")
 			}
 			image, ok := value.Value.(latentimage.EncodedImage)
-			// The picture is held by its pixels, its canonical PNG the frozen one (testutil.CanonicalPNG), whatever level it
-			// is written at (one-png-writer).
-			if !ok || image.Width != tc.request.Width || image.Height != tc.request.Height || testutil.CanonicalDigest(t, image.Data) != tc.output ||
-				!bytes.Equal(testutil.CanonicalPNG(t, image.Data), want) {
+			// The picture is held by its pixels, comparing both the generated PNG and the frozen asset through
+			// testutil.CanonicalPNG so deflate bitstream changes across Go toolchains or compression levels
+			// never reject bit-identical pixels (SQA-550, one-png-writer).
+			if !ok || image.Width != tc.request.Width || image.Height != tc.request.Height ||
+				testutil.CanonicalDigest(t, image.Data) != testutil.CanonicalDigest(t, want) ||
+				!bytes.Equal(testutil.CanonicalPNG(t, image.Data), testutil.CanonicalPNG(t, want)) {
 				t.Fatal("frozen image pixels or geometry changed")
 			}
 			// EncodePlanarPNG rejects every non-finite float before quantization.

@@ -361,19 +361,6 @@
       "title": "The generation page plays, compares, makes and edits clips with the components it shows pictures by: a clip from text, from pictures or from a held clip, and an edit of any clip it holds",
       "steps": [
         {
-          "id": "made-from",
-          "title": "Each clip shows what made it, its prompt, its pictures or source clip, seed and preset, each offered back to the form, also for a run followed again after a reload",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserVideoShowsWhatMadeAClip$' -leg video-made-from",
-          "files": [
-            "internal/server",
-            "internal/webuilane"
-          ],
-          "rationale": "A picture shows the prompts it was drawn from, each offered back to the form (promptsUsed, generation.js:86), and a run followed again after a reload reads its recorded request (recordedInput, :108), the pictures it started from being the ones sent and not the form's as the run ends (SQA-463). Common component: the same two functions, reading any run's recorded request. Check: the browser reloads during a video run and the finished clip still shows its request and offers it back.",
-          "depends_on": [
-            "video-page/player"
-          ]
-        },
-        {
           "id": "edit-clip",
           "title": "Any clip the page holds, made now, made by an earlier run or uploaded, is sent to LiveEdit with an instruction, and the edit plays beside its source",
           "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserVideoEditsAClipItHolds$' -leg video-edit-clip",

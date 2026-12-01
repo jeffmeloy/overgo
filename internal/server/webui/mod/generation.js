@@ -153,24 +153,81 @@
       el("div", { class: "row ab-clip-controls" }, toggle, scrub));
   }
 
-  // promptsUsed: what a run's picture was drawn from, as the MOSS Ultra workflow shows it beside each section's picture
-  // ("Prompt used", "Negative prompt used"), each offered back as the manual prompt: the prompt mode text, which shows
-  // and sends the prompt as written and no layout (choiceShows), so the next run draws the text as written
-  // (moss-prompts-used, moss-prompt-mode).
-  function promptsUsed(host, used, overgo) {
-    const { el } = overgo;
-    const field = (name) => [...(host.closest(".panel") || document).querySelectorAll("label.control")]
+  // promptsUsed: what a run's output was made from, each value offered back to the form: for a picture, the prompt and
+  // negative prompt its run published beside it (moss-prompts-used, moss-prompt-mode); for a clip, its recorded
+  // request's prompt, pictures or source clip, seed and preset (video-page/made-from).
+  function promptsUsed(host, used, overgo, capability) {
+    const { el, contentURL } = overgo;
+    const panel = host.closest(".panel") || document;
+    const field = (name) => [...panel.querySelectorAll("label.control")]
       .find((label) => label.querySelector("span")?.textContent === name)?.querySelector("input,select,textarea");
-    const set = (input, value) => { if (input) { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); } };
-    const manual = () => set(field("prompt mode"), "text");
-    const shownText = (title, text, label, name) => {
-      const offer = overgo.action("secondary", { type: "button", text: label });
-      offer.addEventListener("click", () => { manual(); set(field(name), text); });
-      return el("div", { class: "prompt-used" }, overgo.heading("section", title), el("pre", { class: "mono", text: text || "(none)" }), offer);
+    const set = (input, value) => {
+      if (!input) return;
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
     };
-    return el("section", { class: "prompts-used", "aria-label": "prompts used" },
-      shownText("Prompt used", used.prompt, "Use as the prompt", "prompt"),
-      shownText("Negative prompt used", used.negative_prompt, "Use as the negative prompt", "negative prompt"));
+    if (!capability || capability.task !== "video-gen") {
+      const manual = () => set(field("prompt mode"), "text");
+      const shownText = (title, text, label, name) => {
+        const offer = overgo.action("secondary", { type: "button", text: label });
+        offer.addEventListener("click", () => { manual(); set(field(name), text); });
+        return el("div", { class: "prompt-used" }, overgo.heading("section", title), el("pre", { class: "mono", text: text || "(none)" }), offer);
+      };
+      return el("section", { class: "prompts-used", "aria-label": "prompts used" },
+        shownText("Prompt used", used.prompt, "Use as the prompt", "prompt"),
+        shownText("Negative prompt used", used.negative_prompt, "Use as the negative prompt", "negative prompt"));
+    }
+    const controls = capability.controls || [];
+    const controlFor = (key) => controls.find((control) => control.name === key);
+    const controlLabel = (key, fallback) => {
+      const control = controlFor(key);
+      return control ? (control.label || control.role || control.name.replace(/_/g, " ")) : fallback;
+    };
+    const titled = (text) => text ? text[0].toUpperCase() + text.slice(1) : "";
+    const entries = [];
+    const addValue = (key, title, shownValue, rawValue, offerLabel, preview) => {
+      const target = controlLabel(key, key.replace(/_/g, " "));
+      const offer = overgo.action("secondary", { type: "button", text: offerLabel });
+      offer.addEventListener("click", () => set(field(target), String(rawValue)));
+      entries.push(el("div", { class: "prompt-used", "data-made-from": key },
+        overgo.heading("section", title),
+        ...(preview ? [preview] : []),
+        el("pre", { class: "mono", text: String(shownValue) }),
+        offer));
+    };
+    if (used.prompt) addValue("prompt", "Prompt", used.prompt, used.prompt, "Use as the prompt");
+    if (used.negative_prompt) addValue("negative_prompt", "Negative prompt", used.negative_prompt, used.negative_prompt, "Use as the negative prompt");
+    const mediaKeys = [];
+    for (const control of controls) {
+      if (control.type === "artifact" && used[control.name]) mediaKeys.push(control.name);
+    }
+    for (const key of ["start_image", "end_image", "image", "source_artifact", "control_video"]) {
+      if (used[key] && !mediaKeys.includes(key)) mediaKeys.push(key);
+    }
+    const fallbackMediaLabels = { start_image: "start image", end_image: "end image", image: "picture", source_artifact: "source clip", control_video: "control video" };
+    for (const key of mediaKeys) {
+      const control = controlFor(key);
+      const label = controlLabel(key, fallbackMediaLabels[key] || key.replace(/_/g, " "));
+      const isPicture = (control && control.media === "image") || key === "start_image" || key === "end_image" || key === "image";
+      const preview = isPicture ? el("img", { src: contentURL(used[key]), alt: titled(label), class: "picture-thumb" }) : null;
+      addValue(key, titled(label), used[key], used[key], "Use as " + label, preview);
+    }
+    if (used.seed !== undefined && used.seed !== null && used.seed !== "") {
+      addValue("seed", "Seed", used.seed, used.seed, "Use this seed");
+    }
+    if (used.preset) {
+      const control = controlFor("preset");
+      const shownPreset = (control && control.names && control.names[used.preset]) || used.preset;
+      addValue("preset", "Preset", shownPreset, used.preset, "Use this preset");
+    }
+    if (used.camera_pose) {
+      const control = controlFor("camera_pose");
+      const shownPose = (control && control.names && control.names[used.camera_pose]) || used.camera_pose;
+      addValue("camera_pose", "Camera pose", shownPose, used.camera_pose, "Use this camera pose");
+    }
+    if (!entries.length) return null;
+    return el("section", { class: "prompts-used", "aria-label": "What made this clip" }, ...entries);
   }
 
   // promptEnhancementSchema is the stored schema of a prompt enhancement record, the server's (prompt_enhance.go).
@@ -179,9 +236,13 @@
   // recordedInput: the request a completed run's record keeps, its first JSON input that is no prompt enhancement; none
   // where the run has no record.
   // A request kept as its digest (one above a mebibyte) names no picture, so no source is offered for it.
-  async function recordedInput(completed, overgo) {
-    if (!completed.run) return {};
-    const run = await overgo.api.get("/runs?id=" + encodeURIComponent(completed.run));
+  async function recordedInput(completed, overgo, runDetail) {
+    if (!completed.run && !runDetail) return {};
+    let run = runDetail;
+    if (!run) {
+      try { run = await overgo.api.get("/runs?id=" + encodeURIComponent(completed.run)); }
+      catch (err) { if (err.status === 404) return {}; throw err; }
+    }
     // A prompt enhancement the page accepted is a source the run cites beside its request, told apart by its stored
     // schema (prompt_enhance.go promptEnhancementSchema), whichever sorts first (SQA-470).
     const schemas = run.input_schemas || {};
@@ -324,7 +385,7 @@
         catch (err) { if (err.status !== 404) throw err; }
       }
       const elapsedMS = (runDetail && runDetail.measured_ns ? Number(runDetail.measured_ns) / 1e6 : 0) || (completed.progress && completed.progress.elapsed_ms) || 0;
-      const input = sent || await recordedInput(completed, overgo);
+      const input = sent || await recordedInput(completed, overgo, runDetail);
       const sourceClips = [input.source_artifact, input.control_video].filter(Boolean);
       const priorClips = heldByKind("video");
       for (const id of sourceClips) remember(id, "source · " + fmt.shortID(id), "video", {});
@@ -364,8 +425,9 @@
       const beforeClip = priorClips.find(compatible);
       const compareA = sourceMatch || (beforeClip && beforeClip.id);
       const compare = compareA && last ? abCompare(overgo, compareA, last.id, "video") : null;
+      const made = promptsUsed(host, input, overgo, capability || { task: "video-gen", controls: [] });
       const held = heldClipsSection(overgo);
-      host.replaceChildren(...parts, ...(compare ? [compare] : []), ...(held ? [held] : []), el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id))));
+      host.replaceChildren(...parts, ...(made ? [made] : []), ...(compare ? [compare] : []), ...(held ? [held] : []), el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id))));
       return;
     }
     // A clip, a recording and an answer in words are each shown as what they are, where a made clip had stood as a

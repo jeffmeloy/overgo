@@ -3,25 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "wan-references",
-      "title": "The four official workflows' reference is whole before overgo is changed: ComfyUI's runs recorded on this machine in one sitting, one block captured for each, and each pass split by part",
-      "steps": [
-        {
-          "id": "budget",
-          "title": "Each recorded pass is split by part, the prompt, the conditioning, each sampler step, the decode and the clip written, as the budget overgo's pass is read against",
-          "verify": "go test ./cmd/comfy-reference -count=1 -run '^TestTheWanPassBudgetAddsUpToItsRecording$'",
-          "files": [
-            "cmd/comfy-reference",
-            "fixtures/comfy"
-          ],
-          "rationale": "Split each recorded workflow pass into prompt, conditioning, sampler steps, decode, and clip write in the pass_budget form; parts must sum to the recorded whole within pass-1/pass-2 spread.",
-          "depends_on": [
-            "wan-references/record"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-comfy-files",
       "title": "Wan's text encoder, decoder and networks load from ComfyUI's repackaged files through the loaders overgo's own files use, and the prompt's conditioning and a decoded frame are held to the recording",
       "steps": [

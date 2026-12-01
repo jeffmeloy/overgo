@@ -1,0 +1,1004 @@
+{
+  "measured": "2026-12-01: ComfyUI 0.46.0 (892d255e7ad4) alone on RTX 4090 D (48 GiB) under quiet-machine hold; all four official Wan 2.1 1.3B workflows recorded in one sitting (pass-1, seed-2, pass-2) with per-node timings and KSampler step progress.",
+  "workflows": [
+    {
+      "variant": "t2v-33f",
+      "workflow": "t2v",
+      "workflow_file": "text_to_video_wan.json",
+      "pass1_recording": "fixtures/comfy/wan-official/recordings/pass-1/t2v-33f.json",
+      "pass2_recording": "fixtures/comfy/wan-official/recordings/pass-2/t2v-33f.json",
+      "steps": 30,
+      "pass1_ms": 41175,
+      "pass2_ms": 37179,
+      "spread_ms": 3996,
+      "comfy_cold_ms": 40057.13,
+      "comfy_warm_ms": 36068.45,
+      "comfy_step_ms": 1136.25,
+      "parts": [
+        {
+          "part": "prompt",
+          "nodes": [
+            "38",
+            "6",
+            "7"
+          ],
+          "pass1_ms": 2995.43,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "conditioning",
+          "nodes": [
+            "37",
+            "39",
+            "40",
+            "48"
+          ],
+          "pass1_ms": 96.96,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "sampler",
+          "nodes": [
+            "3"
+          ],
+          "pass1_ms": 34783.49,
+          "pass2_ms": 34087.6
+        },
+        {
+          "part": "decode",
+          "nodes": [
+            "8"
+          ],
+          "pass1_ms": 1955.59,
+          "pass2_ms": 1772.12
+        },
+        {
+          "part": "clip",
+          "nodes": [
+            "49",
+            "50"
+          ],
+          "pass1_ms": 225.66,
+          "pass2_ms": 208.73
+        },
+        {
+          "part": "instrumentation",
+          "nodes": [
+            "overgo-latent-3",
+            "overgo-save-frames-png",
+            "overgo-save-init",
+            "overgo-save-neg",
+            "overgo-save-pos",
+            "overgo-sigma-floats-3",
+            "overgo-sigma-text-3",
+            "overgo-sigmas-3"
+          ],
+          "pass1_ms": 1115.74,
+          "pass2_ms": 1106.64
+        }
+      ],
+      "step_ms": [
+        81.77,
+        1137.77,
+        1140.93,
+        1130.76,
+        1130.21,
+        1130.57,
+        1131.31,
+        1134.39,
+        1132.89,
+        1132.08,
+        1135.73,
+        1134.01,
+        1133.99,
+        1133.11,
+        1133.08,
+        1133.5,
+        1132.62,
+        1135.67,
+        1135.87,
+        1133.24,
+        1133.7,
+        1135.15,
+        1135.29,
+        1134.6,
+        1132.92,
+        1135.81,
+        1135.69,
+        1136.0,
+        1134.74,
+        2250.2
+      ]
+    },
+    {
+      "variant": "t2v-81f",
+      "workflow": "t2v",
+      "workflow_file": "text_to_video_wan.json",
+      "pass1_recording": "fixtures/comfy/wan-official/recordings/pass-1/t2v-81f.json",
+      "pass2_recording": "fixtures/comfy/wan-official/recordings/pass-2/t2v-81f.json",
+      "steps": 50,
+      "pass1_ms": 212967,
+      "pass2_ms": 230695,
+      "spread_ms": 17728,
+      "comfy_cold_ms": 211533.2,
+      "comfy_warm_ms": 229230.02,
+      "comfy_step_ms": 4491.91,
+      "parts": [
+        {
+          "part": "prompt",
+          "nodes": [
+            "38",
+            "6",
+            "7"
+          ],
+          "pass1_ms": 0.0,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "conditioning",
+          "nodes": [
+            "37",
+            "39",
+            "40",
+            "48"
+          ],
+          "pass1_ms": 0.89,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "sampler",
+          "nodes": [
+            "3"
+          ],
+          "pass1_ms": 206917.57,
+          "pass2_ms": 224595.74
+        },
+        {
+          "part": "decode",
+          "nodes": [
+            "8"
+          ],
+          "pass1_ms": 4272.42,
+          "pass2_ms": 4278.17
+        },
+        {
+          "part": "clip",
+          "nodes": [
+            "49",
+            "50"
+          ],
+          "pass1_ms": 342.32,
+          "pass2_ms": 356.11
+        },
+        {
+          "part": "instrumentation",
+          "nodes": [
+            "overgo-latent-3",
+            "overgo-save-frames-png",
+            "overgo-save-init",
+            "overgo-save-neg",
+            "overgo-save-pos",
+            "overgo-sigma-floats-3",
+            "overgo-sigma-text-3",
+            "overgo-sigmas-3"
+          ],
+          "pass1_ms": 1431.77,
+          "pass2_ms": 1460.94
+        }
+      ],
+      "step_ms": [
+        128.89,
+        4122.2,
+        4121.1,
+        4132.66,
+        4136.51,
+        7509.6,
+        8635.65,
+        8087.29,
+        7269.16,
+        6727.08,
+        4132.76,
+        4136.89,
+        4140.44,
+        4142.5,
+        4139.46,
+        4138.55,
+        4140.35,
+        4140.85,
+        4140.18,
+        4142.97,
+        4141.71,
+        4143.43,
+        4144.48,
+        4144.48,
+        4141.45,
+        4141.15,
+        4142.47,
+        4143.7,
+        4141.31,
+        4143.01,
+        4142.26,
+        4139.57,
+        4141.6,
+        4139.5,
+        4144.63,
+        4138.87,
+        4141.43,
+        4144.01,
+        4138.66,
+        4140.91,
+        4141.13,
+        4140.54,
+        4137.99,
+        4140.06,
+        4139.36,
+        4138.07,
+        4136.56,
+        4135.96,
+        4137.23,
+        8245.12
+      ]
+    },
+    {
+      "variant": "inp-published",
+      "workflow": "inp",
+      "workflow_file": "wan2.1_fun_inp.json",
+      "pass1_recording": "fixtures/comfy/wan-official/recordings/pass-1/inp-published.json",
+      "pass2_recording": "fixtures/comfy/wan-official/recordings/pass-2/inp-published.json",
+      "steps": 20,
+      "pass1_ms": 110400,
+      "pass2_ms": 105523,
+      "spread_ms": 4877,
+      "comfy_cold_ms": 108307.9,
+      "comfy_warm_ms": 103501.23,
+      "comfy_step_ms": 4963.87,
+      "parts": [
+        {
+          "part": "prompt",
+          "nodes": [
+            "38",
+            "6",
+            "7"
+          ],
+          "pass1_ms": 199.88,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "conditioning",
+          "nodes": [
+            "37",
+            "39",
+            "49",
+            "51",
+            "52",
+            "65",
+            "66",
+            "67",
+            "68",
+            "72",
+            "76"
+          ],
+          "pass1_ms": 3691.12,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "sampler",
+          "nodes": [
+            "3"
+          ],
+          "pass1_ms": 100155.58,
+          "pass2_ms": 99277.49
+        },
+        {
+          "part": "decode",
+          "nodes": [
+            "8"
+          ],
+          "pass1_ms": 3938.13,
+          "pass2_ms": 3938.39
+        },
+        {
+          "part": "clip",
+          "nodes": [
+            "79",
+            "80"
+          ],
+          "pass1_ms": 323.19,
+          "pass2_ms": 285.35
+        },
+        {
+          "part": "instrumentation",
+          "nodes": [
+            "overgo-latent-3",
+            "overgo-save-clipv",
+            "overgo-save-cond-neg",
+            "overgo-save-cond-pos",
+            "overgo-save-frames-png",
+            "overgo-save-init",
+            "overgo-save-neg",
+            "overgo-save-pos",
+            "overgo-sigma-floats-3",
+            "overgo-sigma-text-3",
+            "overgo-sigmas-3"
+          ],
+          "pass1_ms": 2088.96,
+          "pass2_ms": 2011.35
+        }
+      ],
+      "step_ms": [
+        3762.66,
+        3881.91,
+        5369.38,
+        5378.57,
+        5386.26,
+        5390.86,
+        5392.86,
+        5390.03,
+        5391.78,
+        5393.81,
+        5395.69,
+        5394.3,
+        5392.22,
+        5395.43,
+        5393.98,
+        5391.74,
+        5158.64,
+        3673.8,
+        3670.32,
+        3673.25
+      ]
+    },
+    {
+      "variant": "inp-start-only",
+      "workflow": "inp",
+      "workflow_file": "wan2.1_fun_inp.json",
+      "pass1_recording": "fixtures/comfy/wan-official/recordings/pass-1/inp-start-only.json",
+      "pass2_recording": "fixtures/comfy/wan-official/recordings/pass-2/inp-start-only.json",
+      "steps": 20,
+      "pass1_ms": 107582,
+      "pass2_ms": 105093,
+      "spread_ms": 2489,
+      "comfy_cold_ms": 105948.3,
+      "comfy_warm_ms": 103477.42,
+      "comfy_step_ms": 4961.68,
+      "parts": [
+        {
+          "part": "prompt",
+          "nodes": [
+            "38",
+            "6",
+            "7"
+          ],
+          "pass1_ms": 0.0,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "conditioning",
+          "nodes": [
+            "37",
+            "39",
+            "49",
+            "51",
+            "52",
+            "65",
+            "66",
+            "67",
+            "68",
+            "72",
+            "76"
+          ],
+          "pass1_ms": 2472.44,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "sampler",
+          "nodes": [
+            "3"
+          ],
+          "pass1_ms": 99279.28,
+          "pass2_ms": 99233.53
+        },
+        {
+          "part": "decode",
+          "nodes": [
+            "8"
+          ],
+          "pass1_ms": 3940.09,
+          "pass2_ms": 3931.21
+        },
+        {
+          "part": "clip",
+          "nodes": [
+            "79",
+            "80"
+          ],
+          "pass1_ms": 256.49,
+          "pass2_ms": 312.68
+        },
+        {
+          "part": "instrumentation",
+          "nodes": [
+            "overgo-latent-3",
+            "overgo-save-clipv",
+            "overgo-save-cond-neg",
+            "overgo-save-cond-pos",
+            "overgo-save-frames-png",
+            "overgo-save-init",
+            "overgo-save-neg",
+            "overgo-save-pos",
+            "overgo-sigma-floats-3",
+            "overgo-sigma-text-3",
+            "overgo-sigmas-3"
+          ],
+          "pass1_ms": 1632.13,
+          "pass2_ms": 1609.75
+        }
+      ],
+      "step_ms": [
+        3761.58,
+        3883.7,
+        5368.09,
+        5378.24,
+        5384.96,
+        5387.25,
+        5388.67,
+        5391.06,
+        5389.21,
+        5385.96,
+        5390.87,
+        5391.19,
+        5390.32,
+        5389.08,
+        5390.06,
+        5390.42,
+        5157.14,
+        3675.51,
+        3670.34,
+        3669.88
+      ]
+    },
+    {
+      "variant": "inp-guidance-off",
+      "workflow": "inp",
+      "workflow_file": "wan2.1_fun_inp.json",
+      "pass1_recording": "fixtures/comfy/wan-official/recordings/pass-1/inp-guidance-off.json",
+      "pass2_recording": "fixtures/comfy/wan-official/recordings/pass-2/inp-guidance-off.json",
+      "steps": 20,
+      "pass1_ms": 82249,
+      "pass2_ms": 79714,
+      "spread_ms": 2535,
+      "comfy_cold_ms": 80182.28,
+      "comfy_warm_ms": 77693.68,
+      "comfy_step_ms": 3673.59,
+      "parts": [
+        {
+          "part": "prompt",
+          "nodes": [
+            "38",
+            "6",
+            "7"
+          ],
+          "pass1_ms": 0.0,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "conditioning",
+          "nodes": [
+            "37",
+            "39",
+            "49",
+            "51",
+            "52",
+            "67",
+            "72",
+            "76"
+          ],
+          "pass1_ms": 2467.78,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "sampler",
+          "nodes": [
+            "3"
+          ],
+          "pass1_ms": 73489.72,
+          "pass2_ms": 73471.7
+        },
+        {
+          "part": "decode",
+          "nodes": [
+            "8"
+          ],
+          "pass1_ms": 3937.17,
+          "pass2_ms": 3935.68
+        },
+        {
+          "part": "clip",
+          "nodes": [
+            "79",
+            "80"
+          ],
+          "pass1_ms": 287.61,
+          "pass2_ms": 286.3
+        },
+        {
+          "part": "instrumentation",
+          "nodes": [
+            "overgo-latent-3",
+            "overgo-save-clipv",
+            "overgo-save-cond-neg",
+            "overgo-save-cond-pos",
+            "overgo-save-frames-png",
+            "overgo-save-init",
+            "overgo-save-neg",
+            "overgo-save-pos",
+            "overgo-sigma-floats-3",
+            "overgo-sigma-text-3",
+            "overgo-sigmas-3"
+          ],
+          "pass1_ms": 2065.19,
+          "pass2_ms": 2015.28
+        }
+      ],
+      "step_ms": [
+        1177.12,
+        3661.7,
+        3656.38,
+        3662.22,
+        3664.2,
+        3665.38,
+        3669.93,
+        3667.65,
+        3671.58,
+        3671.45,
+        3671.02,
+        3671.68,
+        3672.76,
+        3674.63,
+        3671.72,
+        3672.97,
+        3670.61,
+        3669.19,
+        3669.94,
+        6259.57
+      ]
+    },
+    {
+      "variant": "control-published",
+      "workflow": "control",
+      "workflow_file": "wan2.1_fun_control.json",
+      "pass1_recording": "fixtures/comfy/wan-official/recordings/pass-1/control-published.json",
+      "pass2_recording": "fixtures/comfy/wan-official/recordings/pass-2/control-published.json",
+      "steps": 20,
+      "pass1_ms": 177892,
+      "pass2_ms": 172072,
+      "spread_ms": 5820,
+      "comfy_cold_ms": 175122.01,
+      "comfy_warm_ms": 169796.36,
+      "comfy_step_ms": 8200.97,
+      "parts": [
+        {
+          "part": "prompt",
+          "nodes": [
+            "38",
+            "6",
+            "7"
+          ],
+          "pass1_ms": 464.09,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "conditioning",
+          "nodes": [
+            "37",
+            "39",
+            "49",
+            "51",
+            "52",
+            "55",
+            "65",
+            "66",
+            "67",
+            "68",
+            "71",
+            "80",
+            "81"
+          ],
+          "pass1_ms": 3895.18,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "sampler",
+          "nodes": [
+            "3"
+          ],
+          "pass1_ms": 164980.91,
+          "pass2_ms": 164019.39
+        },
+        {
+          "part": "decode",
+          "nodes": [
+            "8"
+          ],
+          "pass1_ms": 5361.26,
+          "pass2_ms": 5364.85
+        },
+        {
+          "part": "clip",
+          "nodes": [
+            "78",
+            "79"
+          ],
+          "pass1_ms": 420.57,
+          "pass2_ms": 412.12
+        },
+        {
+          "part": "instrumentation",
+          "nodes": [
+            "overgo-latent-3",
+            "overgo-save-canny",
+            "overgo-save-clipv",
+            "overgo-save-cond-neg",
+            "overgo-save-cond-pos",
+            "overgo-save-frames-png",
+            "overgo-save-init",
+            "overgo-save-neg",
+            "overgo-save-pos",
+            "overgo-sigma-floats-3",
+            "overgo-sigma-text-3",
+            "overgo-sigmas-3"
+          ],
+          "pass1_ms": 2766.87,
+          "pass2_ms": 2256.99
+        }
+      ],
+      "step_ms": [
+        6161.63,
+        6334.44,
+        8888.86,
+        8905.36,
+        8909.73,
+        8908.77,
+        8913.28,
+        8912.16,
+        8914.08,
+        8908.12,
+        8909.84,
+        8907.95,
+        8904.55,
+        8904.36,
+        8907.85,
+        8908.08,
+        8618.05,
+        6069.78,
+        6067.18,
+        6065.32
+      ]
+    },
+    {
+      "variant": "control-guidance-off",
+      "workflow": "control",
+      "workflow_file": "wan2.1_fun_control.json",
+      "pass1_recording": "fixtures/comfy/wan-official/recordings/pass-1/control-guidance-off.json",
+      "pass2_recording": "fixtures/comfy/wan-official/recordings/pass-2/control-guidance-off.json",
+      "steps": 20,
+      "pass1_ms": 130262,
+      "pass2_ms": 129630,
+      "spread_ms": 632,
+      "comfy_cold_ms": 127109.69,
+      "comfy_warm_ms": 127262.81,
+      "comfy_step_ms": 6075.08,
+      "parts": [
+        {
+          "part": "prompt",
+          "nodes": [
+            "38",
+            "6",
+            "7"
+          ],
+          "pass1_ms": 0.0,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "conditioning",
+          "nodes": [
+            "37",
+            "39",
+            "49",
+            "51",
+            "52",
+            "55",
+            "67",
+            "71",
+            "80",
+            "81"
+          ],
+          "pass1_ms": 0.73,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "sampler",
+          "nodes": [
+            "3"
+          ],
+          "pass1_ms": 121364.77,
+          "pass2_ms": 121501.61
+        },
+        {
+          "part": "decode",
+          "nodes": [
+            "8"
+          ],
+          "pass1_ms": 5332.1,
+          "pass2_ms": 5346.76
+        },
+        {
+          "part": "clip",
+          "nodes": [
+            "78",
+            "79"
+          ],
+          "pass1_ms": 412.09,
+          "pass2_ms": 414.44
+        },
+        {
+          "part": "instrumentation",
+          "nodes": [
+            "overgo-latent-3",
+            "overgo-save-canny",
+            "overgo-save-clipv",
+            "overgo-save-cond-neg",
+            "overgo-save-cond-pos",
+            "overgo-save-frames-png",
+            "overgo-save-init",
+            "overgo-save-neg",
+            "overgo-save-pos",
+            "overgo-sigma-floats-3",
+            "overgo-sigma-text-3",
+            "overgo-sigmas-3"
+          ],
+          "pass1_ms": 3148.8,
+          "pass2_ms": 2359.93
+        }
+      ],
+      "step_ms": [
+        1912.66,
+        6025.33,
+        6051.68,
+        6065.74,
+        6069.7,
+        6077.95,
+        6076.54,
+        6077.91,
+        6082.79,
+        6079.27,
+        6076.66,
+        6075.29,
+        6074.06,
+        6070.15,
+        6072.4,
+        6068.49,
+        6066.33,
+        6069.26,
+        6066.83,
+        10342.57
+      ]
+    },
+    {
+      "variant": "camera-zoom-in",
+      "workflow": "camera",
+      "workflow_file": "video_wan2.1_fun_camera_v1.1_1.3B.json",
+      "pass1_recording": "fixtures/comfy/wan-official/recordings/pass-1/camera-zoom-in.json",
+      "pass2_recording": "fixtures/comfy/wan-official/recordings/pass-2/camera-zoom-in.json",
+      "steps": 20,
+      "pass1_ms": 97438,
+      "pass2_ms": 94984,
+      "spread_ms": 2454,
+      "comfy_cold_ms": 95081.23,
+      "comfy_warm_ms": 93239.18,
+      "comfy_step_ms": 4430.34,
+      "parts": [
+        {
+          "part": "prompt",
+          "nodes": [
+            "38",
+            "6",
+            "7"
+          ],
+          "pass1_ms": 400.41,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "conditioning",
+          "nodes": [
+            "37",
+            "39",
+            "48",
+            "49",
+            "51",
+            "52",
+            "54",
+            "56",
+            "57"
+          ],
+          "pass1_ms": 775.74,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "sampler",
+          "nodes": [
+            "3"
+          ],
+          "pass1_ms": 89288.89,
+          "pass2_ms": 88606.84
+        },
+        {
+          "part": "decode",
+          "nodes": [
+            "8"
+          ],
+          "pass1_ms": 4269.8,
+          "pass2_ms": 4267.83
+        },
+        {
+          "part": "clip",
+          "nodes": [
+            "58",
+            "59"
+          ],
+          "pass1_ms": 346.39,
+          "pass2_ms": 364.51
+        },
+        {
+          "part": "instrumentation",
+          "nodes": [
+            "overgo-latent-3",
+            "overgo-save-camera",
+            "overgo-save-clipv",
+            "overgo-save-cond-neg",
+            "overgo-save-cond-pos",
+            "overgo-save-frames-png",
+            "overgo-save-init",
+            "overgo-save-neg",
+            "overgo-save-pos",
+            "overgo-sigma-floats-3",
+            "overgo-sigma-text-3",
+            "overgo-sigmas-3"
+          ],
+          "pass1_ms": 2354.24,
+          "pass2_ms": 1738.86
+        }
+      ],
+      "step_ms": [
+        1608.15,
+        4397.03,
+        4408.3,
+        4411.68,
+        4417.21,
+        4421.89,
+        4426.16,
+        4427.69,
+        4429.54,
+        4429.26,
+        4429.89,
+        4430.68,
+        4426.0,
+        4431.06,
+        4432.78,
+        4430.74,
+        4427.69,
+        4427.59,
+        4426.35,
+        7367.15
+      ]
+    },
+    {
+      "variant": "camera-pan-right",
+      "workflow": "camera",
+      "workflow_file": "video_wan2.1_fun_camera_v1.1_1.3B.json",
+      "pass1_recording": "fixtures/comfy/wan-official/recordings/pass-1/camera-pan-right.json",
+      "pass2_recording": "fixtures/comfy/wan-official/recordings/pass-2/camera-pan-right.json",
+      "steps": 20,
+      "pass1_ms": 96542,
+      "pass2_ms": 94962,
+      "spread_ms": 1580,
+      "comfy_cold_ms": 93990.08,
+      "comfy_warm_ms": 93243.94,
+      "comfy_step_ms": 4430.93,
+      "parts": [
+        {
+          "part": "prompt",
+          "nodes": [
+            "38",
+            "6",
+            "7"
+          ],
+          "pass1_ms": 0.0,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "conditioning",
+          "nodes": [
+            "37",
+            "39",
+            "48",
+            "49",
+            "51",
+            "52",
+            "54",
+            "56",
+            "57"
+          ],
+          "pass1_ms": 661.18,
+          "pass2_ms": 0.0
+        },
+        {
+          "part": "sampler",
+          "nodes": [
+            "3"
+          ],
+          "pass1_ms": 88724.77,
+          "pass2_ms": 88618.6
+        },
+        {
+          "part": "decode",
+          "nodes": [
+            "8"
+          ],
+          "pass1_ms": 4260.63,
+          "pass2_ms": 4262.62
+        },
+        {
+          "part": "clip",
+          "nodes": [
+            "58",
+            "59"
+          ],
+          "pass1_ms": 343.5,
+          "pass2_ms": 362.72
+        },
+        {
+          "part": "instrumentation",
+          "nodes": [
+            "overgo-latent-3",
+            "overgo-save-camera",
+            "overgo-save-clipv",
+            "overgo-save-cond-neg",
+            "overgo-save-cond-pos",
+            "overgo-save-frames-png",
+            "overgo-save-init",
+            "overgo-save-neg",
+            "overgo-save-pos",
+            "overgo-sigma-floats-3",
+            "overgo-sigma-text-3",
+            "overgo-sigmas-3"
+          ],
+          "pass1_ms": 2548.72,
+          "pass2_ms": 1712.59
+        }
+      ],
+      "step_ms": [
+        1609.37,
+        4401.55,
+        4410.58,
+        4416.32,
+        4421.69,
+        4425.56,
+        4427.73,
+        4427.69,
+        4432.3,
+        4426.4,
+        4427.75,
+        4428.08,
+        4431.02,
+        4426.67,
+        4426.84,
+        4430.73,
+        4426.2,
+        4427.71,
+        4428.76,
+        7365.65
+      ]
+    }
+  ]
+}

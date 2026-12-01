@@ -414,8 +414,19 @@
         {
           "id": "do",
           "title": "Replace bare-word fixture stem guess with whole-path fixtures/ literals (SQA-549)",
-          "verify": "go test -tags=wholetree -count=1 ./internal/repoanalysis ./internal/landing ./internal/testutil -run 'TestReachInvariants|TestDocsHoldNothingSupersededOrDangling'",
+          "verify": "go test -tags=wholetree -count=1 ./internal/repoanalysis ./internal/landing -run 'TestReachInvariants|TestDocsHoldNothingSupersededOrDangling' \u0026\u0026 go test -count=1 ./internal/testutil -run '^TestFixturePath'",
           "files": [
+            "internal/repoanalysis",
+            "internal/testutil",
+            "internal"
+          ]
+        },
+        {
+          "id": "tighten-helper",
+          "title": "Tighten FixturePath to whole paths and drop fixtures/ basename fallback (SQA-549)",
+          "verify": "go test -tags=wholetree -count=1 ./internal/repoanalysis ./internal/testutil -run 'TestEveryFixtureHasAReader|TestTrackedDocumentCensusFollowsTheName|TestDocumentNamesAreScopedToTheirPath|TestFixturePath'",
+          "files": [
+            "cmd",
             "internal/repoanalysis",
             "internal/testutil",
             "internal"
@@ -433,7 +444,8 @@
           "verify": "go test -count=1 ./internal/plan ./cmd/plan",
           "files": [
             "internal/plan",
-            "cmd/plan"
+            "cmd/plan",
+            "cmd/loop"
           ]
         }
       ]
@@ -749,6 +761,29 @@
             "internal/plan/session_notice.go",
             "cmd/plan/plan_next_rules_test.go",
             "cmd/plan/dispatch.go",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "remove-bare-environment-id",
+      "title": "Resolve SQA-543: remove bare ExactAuthorities.Environment ID so all callers bind runrecord.Environment",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-543: remove bare ExactAuthorities.Environment ID so all callers bind runrecord.Environment",
+          "verify": "go test -count=1 ./internal/evaluation ./internal/libraryintake ./cmd/recipe ./cmd/evaluate",
+          "files": [
+            "internal/evaluation",
+            "internal/audioparity",
+            "internal/libraryintake",
+            "internal/scorecard",
+            "internal/server",
+            "cmd/evaluate",
+            "cmd/recipe",
+            "cmd/validate",
             "docs/sqa_findings.json"
           ]
         }

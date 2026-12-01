@@ -121,7 +121,6 @@ type Authority struct {
 // binaries, routes, documents, modules, protocols, workspaces, and authorities.
 type Manifest struct {
 	Version       uint16         `json:"version"`
-	Release       string         `json:"release"`
 	BuildContexts []BuildContext `json:"build_contexts"`
 	Binaries      []Binary       `json:"binaries,omitempty"`
 	Routes        []Route        `json:"routes,omitempty"`
@@ -196,7 +195,7 @@ func canonicalize(value *Manifest) error {
 }
 
 func validate(value Manifest) error {
-	if value.Version != artifact.InitialDocumentVersion || !validText(value.Release) || len(value.BuildContexts) == 0 || len(value.Authorities) == 0 {
+	if value.Version != artifact.InitialDocumentVersion || len(value.BuildContexts) == 0 || len(value.Authorities) == 0 {
 		return errors.New("API manifest header is invalid")
 	}
 	contexts := map[string]bool{}

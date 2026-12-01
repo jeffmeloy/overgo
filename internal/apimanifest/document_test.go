@@ -18,7 +18,7 @@ var fixtureContract = ContractRef{
 func fixtureManifest(t *testing.T) Manifest {
 	t.Helper()
 	value := testcheck.Must(New(Manifest{
-		Version: artifact.InitialDocumentVersion, Release: "fixture",
+		Version:       artifact.InitialDocumentVersion,
 		BuildContexts: []BuildContext{{ID: "windows-amd64", GOOS: "windows", GOARCH: "amd64"}},
 		Documents: []Document{{
 			Name: "fixture", Owner: "internal/fixture", VersionOwner: "internal/fixture.fixtureVersion",

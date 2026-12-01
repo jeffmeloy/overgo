@@ -5,7 +5,6 @@ package main
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"flag"
@@ -20,7 +19,6 @@ import (
 	"overgo/internal/commanddoc"
 	"overgo/internal/gosource"
 	"overgo/internal/gosyntax"
-	"overgo/internal/landing"
 	"overgo/internal/server"
 )
 
@@ -138,7 +136,7 @@ func compile(root string) (apimanifest.Manifest, error) {
 		}
 	}
 	return apimanifest.New(apimanifest.Manifest{
-		Version: 1, Release: landing.TrunkBranch(context.Background(), root),
+		Version:       1,
 		BuildContexts: slices.Clone(supportedContexts), Binaries: binaries,
 		Routes: server.APIManifestRoutes(), Documents: documents,
 		Protocols: protocols, Authorities: authorities,

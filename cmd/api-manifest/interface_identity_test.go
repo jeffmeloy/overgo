@@ -27,6 +27,9 @@ func TestManifestChangesOnlyWithTheInterface(t *testing.T) {
 	if _, carried := header["source_identity"]; carried {
 		t.Fatal("the manifest carries an identity of the whole source tree again")
 	}
+	if _, carried := header["release"]; carried {
+		t.Fatal("the manifest carries a local branch release name again (SQA-577)")
+	}
 	if len(manifest.Documents) == 0 {
 		t.Fatal("the manifest declares no documents")
 	}

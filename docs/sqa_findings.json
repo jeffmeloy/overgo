@@ -1,7 +1,7 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "No P1 stands. The new 512-byte rationale cap is held only by a test while the measurement run's own gap rows have exceeded it 72 times in 80, so the campaign-closing run will leave a later landing refused (SQA-574), and the Colab branch fix the plan holds would clone a branch no push updates (SQA-575). Browser undo runs recorded as proof without an assertion (SQA-554) and the owner's push path failing on Linux (SQA-545) remain the oldest wrong-result defects."
+    "No P1 stands. Since 4cda6f4bf the API manifest records each clone's trunk name, so its own test and -check fail on any checkout whose trunk is not master, Colab's planned clone included (SQA-577). Browser undo runs recorded as proof without an assertion (SQA-554) and a rationale cap held only by a test that the measurement run's own rows exceed (SQA-574) remain the defects that record wrong results or refuse a later landing."
   ],
   "branch": "master",
   "findings": [
@@ -18,16 +18,18 @@
       "actual": "A browser check's undo run that only failed to compile is recorded as proof that the check catches the change's absence, so 9 landings read as undo-proven that were not, and no browser check's undo line tells an assertion from a build failure."
     },
     {
-      "id": "SQA-545",
+      "id": "SQA-577",
       "severity": "P2",
       "files": [
-        "cmd/loop/push.go",
-        "internal/guard/guard.go",
-        "cmd/loop/push_test.go"
+        "cmd/api-manifest/main.go",
+        "internal/landing/turn.go",
+        "cmd/api-manifest/interface_identity_test.go",
+        "internal/apimanifest/diff.go",
+        "docs/api_manifest.json"
       ],
-      "input": "cmd/loop/push.go:23 writes credential.helper=manager into every -push, its comment at :19 naming Git Credential Manager, and the guard (internal/guard/guard.go:370-373) refuses a raw git push and sends the owner to -push. On this Linux host git's exec path (/usr/lib/git-core) holds credential-cache, credential-store and credential-libsecret but no credential-manager, origin is an https GitHub URL and the checkout configures no helper. printf 'protocol=https\\nhost=example.invalid\\n\\n' | GCM_INTERACTIVE=Never setsid git -c credential.helper=manager credential fill prints that credential-manager is not a git command and then could not read Username: No such device or address. The push test (cmd/loop/push_test.go:15-22) pushes to a bare directory remote, so no credential is asked and it passes on Linux.",
-      "expected": "go run ./cmd/loop -push authenticates on Linux as on Windows: it uses the host's configured helper, or a home states each system's helper, so no Windows default is written into the push command, and the guard's refusal names a path that works on the host it runs on.",
-      "actual": "On Linux the owner's one permitted push path asks for a helper the host does not have and then fails for want of a terminal, so a push from this machine can only go around the command the guard sends it to."
+      "input": "4cda6f4bf set the manifest's Release to landing.TrunkBranch(context.Background(), root) (cmd/api-manifest/main.go:141), which reads git config overgo.trunk, else the branch the main worktree has checked out, else HEAD (internal/landing/turn.go:65-69, :77-88). The committed docs/api_manifest.json says release master, and TestManifestChangesOnlyWithTheInterface (cmd/api-manifest/interface_identity_test.go:38-40) and api-manifest -check require the file to equal what compiles on the machine at hand. In an export of HEAD (git archive HEAD | tar -x), go test -count=1 -run TestManifestChangesOnlyWithTheInterface ./cmd/api-manifest fails with docs/api_manifest.json is not what the source compiles to; after git init -b main in that export, go run ./cmd/api-manifest -check refuses with changed evidence-only release main. A clone of origin checks out main, its default branch, as Colab will once colab-single-loop-launcher/do lands, and there the gate's api-manifest generator (internal/landing/landing.go:933) rewrites the file's release.",
+      "expected": "The committed manifest is the same on every checkout of a commit: it names no branch, so the Release field, its diff case (internal/apimanifest/diff.go:51-52) and the TrunkBranch call in cmd/api-manifest go, and the manifest test passes in any clone or export.",
+      "actual": "Since 4cda6f4bf the release-interface manifest records the local git configuration, so its own test and -check fail on any checkout whose trunk is not master, a clone of the remote's default branch and a scratch export among them."
     },
     {
       "id": "SQA-574",
@@ -62,9 +64,9 @@
         "colab/README.md",
         "cmd/loop/push.go"
       ],
-      "input": "Colab's clone branch is typed in three places: colab/bootstrap.sh:6 defaults REPO_BRANCH to linux-colab, the notebook's setup cell sets REPO_BRANCH = \"linux-colab\" and clones with --branch, and colab/README.md:10 tells the owner to push a linux-colab branch; origin/linux-colab stops at 8d4882953 (2026-11-29). 3b71d999e retargeted the row filed for SQA-568 to default Colab to master. cmd/loop -push publishes only to the remote's main (cmd/loop/push.go:17, pushedBranch refs/heads/main), the guard refuses every other push (internal/guard/guard.go:370-373), and git ls-remote --symref origin HEAD names refs/heads/main as the remote's default branch, so neither linux-colab nor master on the remote moves when a push is made.",
+      "input": "Colab's clone branch is typed in three places: colab/bootstrap.sh:6 defaults REPO_BRANCH to linux-colab, the notebook's setup cell sets REPO_BRANCH = \"linux-colab\" and clones with --branch, and colab/README.md:10 tells the owner to push a linux-colab branch; origin/linux-colab stops at 8d4882953 (2026-11-29). cmd/loop -push publishes only to the remote's main (cmd/loop/push.go:19, pushedBranch refs/heads/main), the guard refuses every other push (internal/guard/guard.go:370-373), and git ls-remote --symref origin HEAD names refs/heads/main as the remote's default branch, so linux-colab on the remote does not move when a push is made. 3007f92b8 rewrote the colab-single-loop-launcher/do row to clone the remote's default branch with no branch named; the three places are unchanged at HEAD.",
       "expected": "Colab clones the branch -push publishes, taken from one place rather than typed in three: a clone that names no branch takes the remote's default, which is that branch, so the REPO_BRANCH default, the notebook's branch parameter and the README's push-your-branch step go.",
-      "actual": "A fresh Colab runtime starts from linux-colab, which no push updates, and the planned fix points it at master, which -push does not publish either, so Colab runs and measures code without the landings pushed since."
+      "actual": "A fresh Colab runtime starts from linux-colab, which no push updates, so Colab runs and measures code without the landings pushed since."
     },
     {
       "id": "SQA-576",
@@ -92,22 +94,6 @@
       "actual": "A landing and a background lane that record together can each start from the same map, and the later write drops the other's passes, so those tests run again."
     },
     {
-      "id": "SQA-542",
-      "severity": "P2",
-      "files": [
-        "internal/repoanalysis/os_homes_test.go",
-        "internal/landing/landing.go",
-        "internal/landing/vet_other_system_test.go",
-        "cmd/validate/cell_credit_test.go",
-        "cmd/loop/leftovers_test.go",
-        "internal/capabilityruntime/reuse_test.go",
-        "internal/overgodb/transaction_writer_test.go"
-      ],
-      "input": "TestOperatingSystemCodeLivesInItsHomes judges a spelling: hasNonFactRuntimeGOOS (internal/repoanalysis/os_homes_test.go:197) flags only a runtime.GOOS selector outside an OS: key-value, and :124 exempts internal/landing/landing.go by name because its vet stage computes otherSystem(runtime.GOOS) (landing.go:943-961). 4144d8ee2 passed the widened check by re-spelling the same host questions: internal/landing/vet_other_system_test.go:19 takes the host from runrecord.CurrentEnvironment(\"cpu\", \"host\").OS, cmd/validate/cell_credit_test.go:213 decides to make a Windows junction by exec.LookPath(\"cmd\"), and internal/capabilityruntime/reuse_test.go:66-75 and internal/overgodb/transaction_writer_test.go:113-122 each build an in-test probe of whether the host refuses a write to a held file or a rename under an open one, behavior internal/heldfile and internal/fsatomic own. The symbolic-link-else-junction fixture (cmd /c mklink /J) is written by hand outside the homes at cmd/loop/leftovers_test.go:650 and cmd/validate/cell_credit_test.go:211-219, and again in internal/fsatomic/remove_tree_test.go:47.",
-      "expected": "No code outside the OS homes asks which system it runs on by any spelling: the gate vets each supported system from one list held in a home, so nothing computes the other system and the landing.go exception goes; a home states whether a held or open file refuses writers, and a directory link for a fixture is made by one helper in the filesystem home. The check then names no file exception and skill.md:83 holds with nothing routed around it.",
-      "actual": "The check bans a token rather than the question, so the SQA-540 fix moved host branches behind a record field, a PATH lookup and two hand-built probes that it passes, and one production file is exempted by name."
-    },
-    {
       "id": "SQA-549",
       "severity": "P2",
       "files": [
@@ -121,30 +107,17 @@
       "actual": "Any test word that equals a fixture's stem makes its package a reader, so a change to the rae decoder's golden tensor reruns the audio lane and seven model-test packages beside internal/rae on the card. The fixture-reader check counts such a word as a read, so it cannot refuse an unread fixture whose stem is a common word such as decoder or config."
     },
     {
-      "id": "SQA-546",
-      "severity": "P2",
-      "files": [
-        "skill.md",
-        "cmd/loophook/main.go",
-        "internal/landing/turn.go",
-        "cmd/api-manifest/main.go",
-        "scripts/githooks/reference-transaction"
-      ],
-      "input": "The landing reads the trunk from git config overgo.trunk, else from the branch the main worktree has checked out (trunkOf, internal/landing/turn.go:65-76), and the reference-transaction hook does the same in shell (scripts/githooks/reference-transaction:8-14). Three places write master by hand instead: skill.md:13 names it as the branch that takes landings, heldNotice tells a second session to run git worktree add --detach <directory> master (cmd/loophook/main.go:453), and cmd/api-manifest/main.go:147 writes release master. While overgo.trunk named refs/heads/linux-colab (2026-11-30 until 3b71d999e), landings went to linux-colab, master did not resolve in this clone, and the manifest still said master. 3b71d999e set overgo.trunk back to refs/heads/master, so the names agree again only because the config does.",
-      "expected": "The trunk has one name, read where the landing reads it: the held-worktree notice and the API manifest take the branch trunkOf returns, skill.md:13 names the trunk by its role rather than as master, and a session sent to a worktree starts on the commit it will land onto.",
-      "actual": "Moving the trunk leaves the held-worktree notice naming a ref that may not exist and the manifest naming a branch that takes no landings, as happened for a day; nothing ties the three hand-written names to the one the landing reads."
-    },
-    {
       "id": "SQA-543",
       "severity": "P2",
       "files": [
-        "internal/libraryintake/intake.go",
         "internal/evaluation/plan.go",
-        "internal/runrecord/environment.go"
+        "cmd/recipe/inference_verify.go",
+        "cmd/evaluate/transcription.go",
+        "internal/libraryintake/intake.go"
       ],
-      "input": "88a3df23a fixed TestModelJourneyLibraryValidation on Linux by publishing the environment record at internal/libraryintake/intake.go:440-449 before evaluation.BindExact; its message says a store with no prior Linux environment record failed plan lineage, so on Windows the binding had passed only on a record another flow had published. evaluation.ExactAuthorities.Environment is a bare artifact.ID (internal/evaluation/plan.go:121), and each caller publishes the record itself under its own key before naming it: 17 sites in 15 non-test files, 8 through Environment.Batch and 9 through Content plus artifact.Publish (git grep -nE '[eE]nvironment\\.(Content\\(\\)|Batch\\()' -- 'cmd/*.go' 'internal/*.go' | grep -v _test.go), under keys such as serving/environment/, recipe/exact-environment/ and library/environment/.",
-      "expected": "A plan can name only an environment that is in the store: binding takes the environment itself and records it, or takes a handle that only publishing returns, so no caller publishes it by hand and none can forget.",
-      "actual": "Every caller must remember to publish the environment before binding to its ID; library validation forgot and passed on Windows only through a record another flow had left behind."
+      "input": "3007f92b8 added ExactAuthorities.EnvironmentRecord (internal/evaluation/plan.go:123-126), which the plan's authority batch now publishes, and moved two callers to it (internal/libraryintake/intake.go, internal/evaluation/campaign.go:132). The bare ExactAuthorities.Environment artifact.ID stays beside it (plan.go:122), and binding gained a refusal of a mismatch between the two fields (plan.go:278-289). cmd/recipe/inference_verify.go:451-467 still binds environment.ID and then publishes the record by hand under recipe/exact-environment/ only where the store lacks it, and cmd/evaluate/transcription.go:101 and :183 bind manifest.Environment, an ID read from a file. A plan naming an ID the store lacks is found only when its authority batch fails lineage, as in the incident 88a3df23a fixed.",
+      "expected": "A plan can name only an environment that is in the store: binding takes the environment record and the bare ID field goes, so no caller publishes it by hand, none can forget, and the mismatch refusal between the two fields goes with it.",
+      "actual": "Two callers no longer publish by hand, but the bare ID remains a second way in, so a caller can still bind an environment it has not published, and the recipe verifier still publishes after binding."
     },
     {
       "id": "SQA-570",
@@ -317,7 +290,7 @@
         "internal/landing/undo.go",
         "internal/landing/landing.go"
       ],
-      "input": "skill.md:49 holds that every landing shows its behaviour change matters by restoring the old production Go and seeing the step's check fail on an assertion. The undo run (internal/landing/undo.go:120-187) treats a check whose tests do not build without the change as no evidence and lands it anyway with the trailer Undo-Evidence: none (internal/landing/landing.go:1283); the comment at undo.go:179-182 records that the owner's review of 2026-11-14 chose not to refuse such landings. Since 2026-11-23, 44 of the 201 commits carrying a Landed-Row trailer also carry Undo-Evidence: none (git log --since=2026-11-23 --format='%(trailers:key=Landed-Row,valueonly,separator=;)|%(trailers:key=Undo-Evidence,valueonly)', counted per commit), among them e18f2ca7b, the P1 SQA-544 fix, and 4eb002778 (liveedit-clips/prepare). The way round it the lead gave when answering SQA-447 (land a check's harness in its own step first, so the check builds at its base) is written in neither skill.md nor code.",
+      "input": "skill.md:49 holds that every landing shows its behaviour change matters by restoring the old production Go and seeing the step's check fail on an assertion. The undo run (internal/landing/undo.go:120-187) treats a check whose tests do not build without the change as no evidence and lands it anyway with the trailer Undo-Evidence: none (internal/landing/landing.go:1272); the comment at undo.go:179-182 records that the owner's review of 2026-11-14 chose not to refuse such landings. Since 2026-11-23, 45 of the 225 commits carrying a Landed-Row trailer also carry Undo-Evidence: none (git log --since=2026-11-23 --format='%(trailers:key=Landed-Row,valueonly,separator=;)|%(trailers:key=Undo-Evidence,valueonly)', counted per commit), among them e18f2ca7b, the P1 SQA-544 fix, and 4eb002778 (liveedit-clips/prepare). The way round it the lead gave when answering SQA-447 (land a check's harness in its own step first, so the check builds at its base) is written in neither skill.md nor code.",
       "expected": "skill.md:49 states the landing's guarantee as the code keeps it: a check that does not build without the change lands unproven and is marked Undo-Evidence: none, so no reader takes such a landing for an undo-proven one.",
       "actual": "The doctrine says every behaviour change is proven by its undo run, while about one landing in five, the last P1 fix among them, lands with no undo evidence."
     },
@@ -349,10 +322,10 @@
         "note": "Moved supported vet systems list (fsatomic.SupportedSystems), open-file rename refusal (fsatomic.OpenFileRefusesRename), held-file write refusal (heldfile.RefusesWriters), and directory-link fixture helper (fsatomictest.LinkDirectory) into OS homes, deleted otherSystem and the internal/landing/landing.go exception from TestOperatingSystemCodeLivesInItsHomes."
       },
       "SQA-543": {
-        "action": "implemented",
-        "answered": "661826c22c9c",
-        "plan_row": "bind-published-environment/do",
-        "note": "Added ExactAuthorities.EnvironmentRecord so evaluation plans carry and atomically publish runrecord.Environment in publishPlanAuthorities; removed manual environment publication from internal/libraryintake/intake.go and campaign.publishEnvironment from internal/evaluation/campaign.go."
+        "action": "planned",
+        "answered": "904b9aa672d0",
+        "plan_row": "remove-bare-environment-id/do",
+        "note": "Filed remove-bare-environment-id/do to delete bare ExactAuthorities.Environment and its mismatch check so all callers bind runrecord.Environment directly."
       },
       "SQA-545": {
         "action": "implemented",
@@ -381,8 +354,8 @@
       "SQA-549": {
         "action": "planned",
         "answered": "7bec58f63c1c",
-        "plan_row": "whole-path-fixtures/do",
-        "note": "Filed whole-path-fixtures/do to replace bare-word fixture stem guessing with whole-path fixtures/ literals across tests."
+        "plan_row": "whole-path-fixtures/tighten-helper",
+        "note": "whole-path-fixtures/do deletes bareWords/stems, adds whole-path FixturePath support, migrates simplediffusion and denoise/image-to-image to whole paths, and pins fixtures/rae/raw/decoder_latent.f32le off serving/audio lanes; whole-path-fixtures/tighten-helper finishes migrating remaining callers and drops fixtures/ from scopedBasename."
       },
       "SQA-552": {
         "action": "planned",
@@ -525,10 +498,16 @@
         "answered": "33c3d38f4ff7",
         "plan_row": "drop-dispatch-skill-reprint/do",
         "note": "Filed drop-dispatch-skill-reprint/do to delete MatchingSkillRules, SessionNotice.Rules, and TestPlanNextPrintsMatchingSkillRules so dispatch stays concise."
+      },
+      "SQA-577": {
+        "action": "implemented",
+        "answered": "4f3931cc6336",
+        "plan_row": "manifest-drop-branch-release/do",
+        "note": "Removed Release from apimanifest.Manifest, its diff case in internal/apimanifest/diff.go, and the landing.TrunkBranch call in cmd/api-manifest/main.go; regenerated docs/api_manifest.json and pinned absence of header release in TestManifestChangesOnlyWithTheInterface."
       }
     }
   },
-  "next_finding_number": 577,
+  "next_finding_number": 578,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

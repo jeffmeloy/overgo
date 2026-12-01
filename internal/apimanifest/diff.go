@@ -16,8 +16,7 @@ const (
 	ChangeRemove ChangeClass = "removal"
 	// ChangeContract marks an interface entry whose content changed.
 	ChangeContract ChangeClass = "contract-change"
-	// ChangeEvidence marks a changed evidence-only entry, such as an
-	// authority or the release identity.
+	// ChangeEvidence marks a changed evidence-only entry, such as an authority.
 	ChangeEvidence ChangeClass = "evidence-only"
 	// ChangeBuildSelection marks a changed build context.
 	ChangeBuildSelection ChangeClass = "build-selection"
@@ -48,9 +47,6 @@ func Compare(previous, current Manifest) ([]Change, error) {
 	changes = append(changes, compareEntries("protocol", ChangeContract, previous.Protocols, current.Protocols, func(value Protocol) string { return value.Name })...)
 	changes = append(changes, compareEntries("workspace", ChangeContract, previous.Workspaces, current.Workspaces, func(value Workspace) string { return value.Name })...)
 	changes = append(changes, compareEntries("authority", ChangeEvidence, previous.Authorities, current.Authorities, func(value Authority) string { return value.Name })...)
-	if previous.Release != current.Release {
-		changes = append(changes, Change{Class: ChangeEvidence, Kind: "release", Key: current.Release})
-	}
 	slices.SortFunc(changes, func(left, right Change) int {
 		return cmp.Or(cmp.Compare(left.Kind, right.Kind), cmp.Compare(left.Key, right.Key))
 	})

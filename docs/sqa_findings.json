@@ -491,10 +491,10 @@
         "note": "Filed gate-overhead-split/do to split per-lane durations in spent.go and mark refusals model-caused or process overhead in cmd/loop -status."
       },
       "SQA-582": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "ff60a6bf8e3d",
         "plan_row": "atomicfile-skip-unchanged/do",
-        "note": "Filed atomicfile-skip-unchanged/do so atomicfile.Write leaves existing files with matching bytes and mode untouched to preserve mtime and Go test cache."
+        "note": "Skipped atomic replacement in atomicfile.Write when the target is already a regular file with matching bytes and permission bits, preserving mtime and Go's test cache."
       }
     }
   },

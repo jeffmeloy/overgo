@@ -2,6 +2,7 @@
 package atomicfile
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"os"
@@ -14,12 +15,17 @@ import (
 // temporary file and replacement move are durable before success. Unix gives
 // atomic rename visibility; Windows gives MoveFileEx replacement semantics,
 // whose write-through contract is durable but does not promise portable Unix
-// reader-visibility semantics.
+// reader-visibility semantics. If path is already a regular file with the
+// requested bytes and permission bits, Write leaves it untouched so its
+// modification time is preserved.
 func Write(path string, data []byte, mode fs.FileMode) error {
 	return write(path, data, mode, fsatomic.Replace)
 }
 
 func write(path string, data []byte, mode fs.FileMode, replace func(string, string) error) error {
+	if matchesExisting(path, data, mode) {
+		return nil
+	}
 	directory := filepath.Dir(path)
 	temporaryPath, err := prepare(directory, ".atomic-write-*", data, mode)
 	if err != nil {
@@ -30,6 +36,15 @@ func write(path string, data []byte, mode fs.FileMode, replace func(string, stri
 		return err
 	}
 	return nil
+}
+
+func matchesExisting(path string, data []byte, mode fs.FileMode) bool {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != mode.Perm() || info.Size() != int64(len(data)) {
+		return false
+	}
+	existing, err := os.ReadFile(path)
+	return err == nil && bytes.Equal(existing, data)
 }
 
 func prepare(directory, pattern string, data []byte, mode fs.FileMode) (path string, err error) {

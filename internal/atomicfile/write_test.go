@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"overgo/internal/testcheck"
 )
@@ -37,5 +38,36 @@ func TestWriteRequiresExistingParent(t *testing.T) {
 	}
 	if _, err := os.Stat(directory); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("parent directory state = %v, want absent", err)
+	}
+}
+
+func TestWriteLeavesUnchangedFileUntouched(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "document")
+	content := []byte("unchanged")
+	testcheck.NoError(t, Write(path, content, 0o600))
+	older := time.Now().Add(-2 * time.Hour).Truncate(time.Second)
+	testcheck.NoError(t, os.Chtimes(path, older, older))
+	before := testcheck.Must(os.Lstat(path))(t).ModTime()
+
+	replaced := false
+	err := write(path, content, 0o600, func(string, string) error {
+		replaced = true
+		return errors.New("unexpected replace")
+	})
+	if err != nil || replaced {
+		t.Fatalf("unchanged write err=%v replaced=%v, want nil/false", err, replaced)
+	}
+	after := testcheck.Must(os.Lstat(path))(t).ModTime()
+	if !after.Equal(before) {
+		t.Fatalf("unchanged write changed mtime from %v to %v", before, after)
+	}
+
+	modeChanged := errors.New("replace called for mode change")
+	if err := write(path, content, 0o644, func(string, string) error { return modeChanged }); !errors.Is(err, modeChanged) {
+		t.Fatalf("mode-changing write err = %v, want %v", err, modeChanged)
+	}
+	contentChanged := errors.New("replace called for content change")
+	if err := write(path, []byte("modified!"), 0o600, func(string, string) error { return contentChanged }); !errors.Is(err, contentChanged) {
+		t.Fatalf("content-changing write err = %v, want %v", err, contentChanged)
 	}
 }

@@ -359,21 +359,6 @@
       ]
     },
     {
-      "id": "atomicfile-skip-unchanged",
-      "title": "Leave unchanged files untouched in atomicfile.Write to preserve mtime and Go test cache (SQA-582)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Skip atomic replacement in atomicfile.Write when existing bytes and mode already match (SQA-582)",
-          "verify": "go test ./internal/atomicfile -count=1",
-          "files": [
-            "internal/atomicfile"
-          ],
-          "rationale": "SQA-582: leave an existing file untouched in atomicfile.Write when its bytes and mode already match so unchanged local-models.json and generated documents preserve mtime and Go's test cache."
-        }
-      ]
-    },
-    {
       "id": "retire-auto-rewritten-pins",
       "title": "Retire dead byte-pin checks and digests now that landing.fix rewrites every pin (SQA-579)",
       "class": "consolidation",

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/fsatomic"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 	"overgo/internal/testprocess"
@@ -110,17 +111,7 @@ func TestTransactionWriter(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err = ReplaceStore(t.Context(), live, candidate, original.String())
-		openBlocksRename := func() bool {
-			probeRoot := t.TempDir()
-			dirA, dirB := filepath.Join(probeRoot, "a"), filepath.Join(probeRoot, "b")
-			testcheck.NoError(t, os.Mkdir(dirA, 0o700))
-			probeFile := filepath.Join(dirA, "open.bin")
-			testcheck.NoError(t, os.WriteFile(probeFile, []byte("x"), 0o600))
-			handle := testcheck.Must(os.Open(probeFile))(t)
-			defer handle.Close()
-			return os.Rename(dirA, dirB) != nil
-		}()
-		if openBlocksRename {
+		if fsatomic.OpenFileRefusesRename {
 			// Host filesystem refuses renaming an open journal; neither store may move.
 			if err == nil {
 				t.Fatal("replacement moved an open journal")

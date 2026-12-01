@@ -8,6 +8,9 @@ import (
 	"syscall"
 )
 
+// RefusesWriters reports whether a held file blocks concurrent writers on this host.
+const RefusesWriters = true
+
 // open opens path for reading, sharing reading alone: until it is closed no process writes, replaces or removes
 // the file, which the system refuses, and every process may still read it.
 func open(path string) (*os.File, error) {

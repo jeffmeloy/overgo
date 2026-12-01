@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 )
 
+// OpenFileRefusesRename reports whether an open file inside a directory prevents renaming that directory on this host.
+const OpenFileRefusesRename = false
+
 // Replace moves oldPath over newPath on the same filesystem and persists both
 // affected directory entries before returning.
 func Replace(oldPath, newPath string) error {

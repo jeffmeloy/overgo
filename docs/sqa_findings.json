@@ -267,6 +267,54 @@
       "input": "cmd/loop/leftovers.go:155 deletes every local branch but the trunk that is wholly in the trunk and checked out in no worktree (removeBranch, git branch -d). With overgo.trunk set to refs/heads/linux-colab, local master (6b0face0b, tracking origin/master, which origin/HEAD names) qualified. .overgo-runtime/leftovers-removed.txt shows four attempts refused while the reference-transaction hook hard-coded master, then line 106 removed refs/heads/master at 6b0face0b after 630a66ebd (SQA-557, 2026-11-30 23:29) made the hook guard only the configured trunk. The hook's hard-coded name had been the only thing keeping the cleanup off the project's main branch.",
       "expected": "The cleanup deletes only branches the system itself made (a helper copy's branch, a branch with no upstream), never a branch that tracks a remote, so the project's main branch and any branch the owner keeps survive whatever the trunk is; local master is restored from origin/master once that holds, and the commit that restores it says so.",
       "actual": "Any merged local branch counts as debris, so moving the trunk to a side branch deleted the local main branch without anyone deciding it; nothing was lost because origin/master holds the same commit."
+    },
+    {
+      "id": "SQA-570",
+      "severity": "P2",
+      "files": [
+        "internal/landing/candidate.go",
+        "cmd/loop/replay.go",
+        "cmd/loop/improve.go",
+        "internal/dataroot"
+      ],
+      "input": "internal/landing/candidate.go:98-106 copies the main checkout's local-models.json into the landing's worktree, and cmd/loop/replay.go giveRoots (moveWithRoots) copies it into the replay, lanes and cycle checkouts; its comment cites two incidents where a nested checkout found no roots (lanes-roots, cycle-roots at efa59bd59). cmd/loop/improve.go validateTo already binds resolved absolute roots for its child through dataroot.ResolveEnvironment. A relative path in the copied file would resolve against the nested checkout, not the main one; this machine's file holds absolute paths, so today the failure is latent.",
+      "expected": "Every process started in a nested checkout (landing, replay, lanes, cycle) receives the main checkout's resolved absolute roots the way validateTo passes them, so a run's store and models cannot depend on its working directory; the config-file copies, and any test that checks a copy was made, go.",
+      "actual": "Two code paths copy a config file into nested checkouts and a third binds resolved roots, so what store a run uses depends on which path started it, and the copy path has already left checkouts with no roots twice."
+    },
+    {
+      "id": "SQA-571",
+      "severity": "P2",
+      "files": [
+        "internal/server/run_ledger.go",
+        "internal/operation/runtime.go"
+      ],
+      "input": "internal/server/run_ledger.go keeps numbered submissions in an in-memory map capped at 256 (ledgerCapacity) with its own eviction order and waiter channels; internal/operation/runtime.go NewManager draws a random salt per process, so an operation's identity differs after a restart.",
+      "expected": "A numbered submission's request number and fingerprint are bound atomically to a durable operation record before it executes, so a retry after a lost response finds or recovers that same operation across a server restart; the in-memory ledger's capacity and eviction bookkeeping shrink to what the durable record does not already give.",
+      "actual": "If a response is lost and the server restarts, a retry with the same request number starts a second generation, because nothing that survives the restart remembers the first."
+    },
+    {
+      "id": "SQA-572",
+      "severity": "P2",
+      "files": [
+        "internal/server/generation_store_workspace.go",
+        "internal/server/webui/mod/generation.js",
+        "cmd/validate/samples.go"
+      ],
+      "input": "internal/server/generation_store_workspace.go:393-397 knows the run's request (recordedInput) but appends its ID to the same inputs list as the run's sources. internal/server/webui/mod/generation.js recordedInput takes the first JSON input that is not a prompt enhancement, while cmd/validate/samples.go runRequest takes the first application/json input of any kind. Because the request is appended after the sources, a run whose sources hold a JSON prompt-enhancement record gives the sample exporter the enhancement, not the request.",
+      "expected": "The run record names its request explicitly; the workbench and the sample exporter read that reference, and the lookup for runs recorded before it exists lives in one reader both use. Neither consumer guesses from input order or media type.",
+      "actual": "Two consumers guess which input is the request by different rules, so they can disagree, and the exporter's rule can pick a prompt enhancement."
+    },
+    {
+      "id": "SQA-573",
+      "severity": "P2",
+      "files": [
+        "internal/plan/test_passes.go",
+        "internal/landing/landing.go",
+        "cmd/validate/run.go"
+      ],
+      "input": "internal/plan/test_passes.go RecordTestResults reads the whole results map, sets its entries and writes the map back, with no lock around the read and the write; internal/landing/landing.go (after a commit lands) and cmd/validate/run.go resultKeeper (background lanes, which run beside landings) both call it on the same file.",
+      "expected": "The receipt writer serializes its own read, merge and write under the state directory's lock, so two writers that start together each keep their results and no valid pass disappears; callers change nothing.",
+      "actual": "A landing and a background lane that record together can each start from the same map, and the later write drops the other's passes, so those tests run again."
     }
   ],
   "master_lead_triage": {
@@ -278,10 +326,10 @@
         "note": "Closed in process-launch-boundary/do: routed all production process launches through internal/processcontrol with runtime Python/.py refusal (plus RunOfflineReferencePython for ctcoracle), enforced TestOSExecLivesOnlyInProcessHomes, and removed the fragile AST Python scan and ctcoracle exception."
       },
       "SQA-542": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "54739a743af5",
         "plan_row": "os-home-capabilities/do",
-        "note": "Filed os-home-capabilities/do to move dual-OS vet target list, held/open file lock semantics, and directory-link fixture helper into OS homes and drop the landing.go exception."
+        "note": "Moved supported vet systems list (fsatomic.SupportedSystems), open-file rename refusal (fsatomic.OpenFileRefusesRename), held-file write refusal (heldfile.RefusesWriters), and directory-link fixture helper (fsatomictest.LinkDirectory) into OS homes, deleted otherSystem and the internal/landing/landing.go exception from TestOperatingSystemCodeLivesInItsHomes."
       },
       "SQA-543": {
         "action": "planned",
@@ -421,7 +469,7 @@
       }
     }
   },
-  "next_finding_number": 570,
+  "next_finding_number": 574,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

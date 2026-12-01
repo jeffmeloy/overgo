@@ -6,7 +6,6 @@ import (
 	"errors"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/fsatomic/fsatomictest"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/pathidentity"
@@ -208,17 +208,7 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	acquire(proof())
 	link = filepath.Join(directory, "linked-directory")
 	target := t.TempDir()
-	linkErr := os.Symlink(target, link)
-	if linkErr != nil {
-		if cmdPath, lookErr := exec.LookPath("cmd"); lookErr == nil {
-			output, err := exec.Command(cmdPath, "/c", "mklink", "/J", link, target).CombinedOutput()
-			linkErr = err
-			if err != nil {
-				t.Logf("junction fixture: %s", output)
-			}
-		}
-	}
-	if linkErr != nil {
+	if linkErr := fsatomictest.LinkDirectory(target, link); linkErr != nil {
 		t.Logf("directory-link coverage unavailable: %v", linkErr)
 	} else {
 		acquire(proof())

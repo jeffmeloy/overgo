@@ -5,18 +5,17 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/fsatomic"
 	"overgo/internal/plan"
-	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 )
 
 // TestTheGateVetsTheOtherSystem verifies that the gate's cheap vet stage
-// (and therefore its preflight) vets the tree for the other of windows and
-// linux as well as the host, refusing compile and vet errors in files built
-// only on the other system while passing valid cross-OS files.
+// (and therefore its preflight) vets the tree for every supported operating
+// system from fsatomic.SupportedSystems, refusing compile and vet errors in
+// OS-specific files while passing valid cross-OS files.
 func TestTheGateVetsTheOtherSystem(t *testing.T) {
 	t.Parallel()
-	other := otherSystem(testcheck.Must(runrecord.CurrentEnvironment("cpu", "host"))(t).OS)
 	const base = "// Package p is a fixture.\npackage p\n"
 	fixture := newRowFixture(t, map[string]string{
 		"p/p.go": base,
@@ -56,25 +55,27 @@ func TestOtherFilePresent(t *testing.T) {
 		return log.String(), err
 	}
 
-	// A file built only for the other OS with a compile error must be refused at vet.
-	fixture.write("p/p_other.go", fmt.Sprintf("//go:build %s\n\npackage p\n\n// Broken fails only on the other system.\nfunc Broken() int { return missingSymbol }\n", other))
-	if _, err := preflight(); err == nil || !strings.Contains(err.Error(), stagePrefix+"vet:") || !strings.Contains(err.Error(), "GOOS="+other) {
-		t.Fatalf("compile error on %s ended as %v, want vet refusal naming GOOS=%s", other, err, other)
-	}
+	for _, system := range fsatomic.SupportedSystems {
+		// A file built only for system with a compile error must be refused (at fix on the host or vet for cross-OS).
+		fixture.write("p/p_other.go", fmt.Sprintf("//go:build %s\n\npackage p\n\n// Broken fails only on %s.\nfunc Broken() int { return missingSymbol }\n", system, system))
+		if _, err := preflight(); err == nil || !strings.Contains(err.Error(), "missingSymbol") {
+			t.Fatalf("compile error on %s ended as %v, want refusal naming missingSymbol", system, err)
+		}
 
-	// A file built only for the other OS with a go vet error must also be refused at vet.
-	fixture.write("p/p_other.go", fmt.Sprintf("//go:build %s\n\npackage p\n\nimport \"fmt\"\n\n// Misformatted fails vet only on the other system.\nfunc Misformatted() { fmt.Printf(\"%%d\", \"text\") }\n", other))
-	if _, err := preflight(); err == nil || !strings.Contains(err.Error(), stagePrefix+"vet:") || !strings.Contains(err.Error(), "GOOS="+other) {
-		t.Fatalf("vet error on %s ended as %v, want vet refusal naming GOOS=%s", other, err, other)
-	}
+		// A file built only for system with a go vet error must also be refused at vet.
+		fixture.write("p/p_other.go", fmt.Sprintf("//go:build %s\n\npackage p\n\nimport \"fmt\"\n\n// Misformatted fails vet only on %s.\nfunc Misformatted() { fmt.Printf(\"%%d\", \"text\") }\n", system, system))
+		if _, err := preflight(); err == nil || !strings.Contains(err.Error(), stagePrefix+"vet:") || !strings.Contains(err.Error(), "GOOS="+system) {
+			t.Fatalf("vet error on %s ended as %v, want vet refusal naming GOOS=%s", system, err, system)
+		}
 
-	// A valid file built only for the other OS passes preflight.
-	fixture.write("p/p_other.go", fmt.Sprintf("//go:build %s\n\npackage p\n\n// Ready builds and vets cleanly on the other system.\nfunc Ready() int { return 1 }\n", other))
-	log, err := preflight()
-	if err != nil {
-		t.Fatalf("valid %s file failed preflight: %v\nlog:\n%s", other, err, log)
-	}
-	if !strings.Contains(log, other) {
-		t.Fatalf("preflight log did not note vetting %s:\n%s", other, log)
+		// A valid file built only for system passes preflight.
+		fixture.write("p/p_other.go", fmt.Sprintf("//go:build %s\n\npackage p\n\n// Ready builds and vets cleanly on %s.\nfunc Ready() int { return 1 }\n", system, system))
+		log, err := preflight()
+		if err != nil {
+			t.Fatalf("valid %s file failed preflight: %v\nlog:\n%s", system, err, log)
+		}
+		if !strings.Contains(log, system) {
+			t.Fatalf("preflight log did not note vetting %s:\n%s", system, log)
+		}
 	}
 }

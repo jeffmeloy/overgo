@@ -33,8 +33,8 @@ var osHomes = map[string]string{
 	"internal/cuda/driver/commit_":     "Windows VirtualAlloc commit reservation beside the CUDA driver",
 	"internal/cuda/dynlib/":            "native shared-library loading and platform CUDA library names and search paths",
 	"internal/cuda/nvvfx/":             "NVIDIA Video Effects Windows library binding",
-	"internal/fsatomic/":               "atomic file replacement, file/volume sync, and volume free space",
-	"internal/heldfile/":               "Windows share-locked file handles",
+	"internal/fsatomic/":               "atomic file replacement, file/volume sync, volume free space, open-file rename semantics, supported systems list, and directory-link test fixtures",
+	"internal/heldfile/":               "Windows share-locked file handles and write-refusal capability",
 	"internal/hostexpert/cores_":       "Windows physical-core topology and thread affinity",
 	"internal/modeldevice/shard_file_": "Windows unbuffered shard reads",
 	"internal/processcontrol/":         "process supervision, turns, process listing, and directory change watches",
@@ -44,11 +44,11 @@ var osHomes = map[string]string{
 	"internal/testprocess/":            "test-child process counters",
 }
 
-// TestOperatingSystemCodeLivesInItsHomes verifies os-homes/homes-held and
-// SQA-535: every Go file (production or test) outside osHomes carries no
-// operating-system build tag, no OS filename suffix, and no runtime.GOOS branch
-// (recording an OS fact field and dual-OS vet excepted), with no import-based
-// exemption. Every declared home must hold OS-specific code.
+// TestOperatingSystemCodeLivesInItsHomes verifies os-homes/homes-held,
+// SQA-535, and SQA-542: every Go file (production or test) outside osHomes
+// carries no operating-system build tag, no OS filename suffix, and no
+// runtime.GOOS branch (recording an OS fact field excepted), with no file or
+// import exemption. Every declared home must hold OS-specific code.
 func TestOperatingSystemCodeLivesInItsHomes(t *testing.T) {
 	t.Parallel()
 	const (
@@ -72,6 +72,9 @@ func TestOperatingSystemCodeLivesInItsHomes(t *testing.T) {
 	}
 	if _, reason := osHomeViolation("internal/foo/bar.go", []byte(badGOOS)); reason == "" {
 		t.Fatal("production fixture branching on runtime.GOOS was not refused")
+	}
+	if _, reason := osHomeViolation("internal/landing/landing.go", []byte(badGOOS)); reason == "" {
+		t.Fatal("internal/landing/landing.go branching on runtime.GOOS was not refused")
 	}
 	if _, reason := osHomeViolation("internal/foo/bar.go", []byte(goodFact)); reason != "" {
 		t.Fatalf("fixture recording OS: runtime.GOOS fact was wrongly refused: %s", reason)
@@ -118,10 +121,8 @@ func TestOperatingSystemCodeLivesInItsHomes(t *testing.T) {
 func osHomeViolation(rel string, source []byte) (home, reason string) {
 	osTag := hasOSBuildConstraint(source)
 	osSuffix := hasOSFilenameSuffix(rel)
-	// Production and test files outside osHomes may only record OS: runtime.GOOS
-	// facts (not branch on runtime.GOOS); internal/landing/landing.go is the lone
-	// dual-OS go vet driver.
-	osBranch := rel != "internal/landing/landing.go" && hasNonFactRuntimeGOOS(rel, source)
+	// Production and test files outside osHomes may only record OS: runtime.GOOS facts.
+	osBranch := hasNonFactRuntimeGOOS(rel, source)
 	hasOS := osTag || osSuffix || osBranch
 	for prefix := range osHomes {
 		if strings.HasPrefix(rel, prefix) {

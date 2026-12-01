@@ -408,29 +408,6 @@
       ]
     },
     {
-      "id": "os-home-capabilities",
-      "title": "Resolve SQA-542: move dual-OS vet list, held/open file lock semantics, and directory-link fixture helper into OS homes and drop landing.go exception",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-542: move dual-OS vet list, held/open file lock semantics, and directory-link fixture helper into OS homes and drop landing.go exception",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestOperatingSystemCodeLivesInItsHomes$'",
-          "files": [
-            "internal/repoanalysis/os_homes_test.go",
-            "internal/landing",
-            "internal/fsatomic",
-            "internal/heldfile",
-            "cmd/validate/cell_credit_test.go",
-            "cmd/loop/leftovers_test.go",
-            "internal/capabilityruntime/reuse_test.go",
-            "internal/overgodb/transaction_writer_test.go",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
       "id": "bind-published-environment",
       "title": "Resolve SQA-543: bind published runrecord.Environment directly in evaluation plans so callers cannot forget to publish it",
       "class": "consolidation",

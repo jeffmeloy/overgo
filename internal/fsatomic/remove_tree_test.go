@@ -1,13 +1,14 @@
-package fsatomic
+// Package fsatomic_test verifies fsatomic's public directory-tree removal behavior.
+package fsatomic_test
 
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
 
+	"overgo/internal/fsatomic"
+	"overgo/internal/fsatomic/fsatomictest"
 	"overgo/internal/testcheck"
 )
 
@@ -18,7 +19,7 @@ func treeFixture(t *testing.T, root string) (string, []string) {
 	tree := filepath.Join(root, "tree")
 	files := []string{filepath.Join(tree, "document"), filepath.Join(tree, "inner", "weights"), filepath.Join(tree, "inner", "deeper", "state")}
 	for _, file := range files {
-		testcheck.NoError(t, os.MkdirAll(filepath.Dir(file), DirectoryMode))
+		testcheck.NoError(t, os.MkdirAll(filepath.Dir(file), fsatomic.DirectoryMode))
 		testcheck.NoError(t, os.WriteFile(file, []byte("content of "+filepath.Base(file)), 0o600))
 	}
 	return tree, files
@@ -33,8 +34,6 @@ func treeFixture(t *testing.T, root string) (string, []string) {
 // junction, which needs no privilege, where it does not. Nothing is left
 // beside where the tree stood, so the name it is renamed to on the way is
 // gone too. A path that is not there is no error.
-//
-// What only one system does is held by removeTreeHere.
 func TestRemoveTreeLeavesWhatALinkNames(t *testing.T) {
 	t.Parallel()
 	root, outside := t.TempDir(), t.TempDir()
@@ -42,18 +41,12 @@ func TestRemoveTreeLeavesWhatALinkNames(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(kept, []byte("outside the tree"), 0o600))
 	tree, _ := treeFixture(t, root)
 	link := filepath.Join(tree, "inner", "link")
-	kind, err := "symbolic link", os.Symlink(outside, link)
-	if err != nil && runtime.GOOS == "windows" {
-		kind, err = "junction", exec.Command("cmd", "/c", "mklink", "/J", link, outside).Run()
-	}
-	if err != nil {
+	if err := fsatomictest.LinkDirectory(outside, link); err != nil {
 		t.Logf("this host makes no link (%v): the tree is removed without one", err)
 	} else if _, err := os.Stat(filepath.Join(link, "kept")); err != nil {
-		t.Fatalf("the %s does not reach the folder it names: %v", kind, err)
-	} else {
-		t.Logf("the tree holds a %s to the folder outside it", kind)
+		t.Fatalf("the directory link does not reach the folder it names: %v", err)
 	}
-	testcheck.NoError(t, RemoveTree(tree))
+	testcheck.NoError(t, fsatomic.RemoveTree(tree))
 	left, err := os.ReadDir(root)
 	if err != nil || len(left) != 0 {
 		t.Fatalf("after the tree was removed its parent holds %v (%v), want nothing", left, err)
@@ -61,11 +54,10 @@ func TestRemoveTreeLeavesWhatALinkNames(t *testing.T) {
 	if content, err := os.ReadFile(kept); err != nil || string(content) != "outside the tree" {
 		t.Fatalf("the file a link in the tree named reads %q (%v), want it as it was", content, err)
 	}
-	if err := RemoveTree(tree); err != nil {
+	if err := fsatomic.RemoveTree(tree); err != nil {
 		t.Fatalf("removing a tree that is not there = %v, want no error", err)
 	}
-	if err := RemoveTree(filepath.Join(root, "never", "made")); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := fsatomic.RemoveTree(filepath.Join(root, "never", "made")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("removing a path under a folder that is not there = %v", err)
 	}
-	removeTreeHere(t)
 }

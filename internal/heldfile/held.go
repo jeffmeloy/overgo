@@ -41,9 +41,12 @@ var Session = &Set{}
 // returns runs: a picture session owns its model's directory from its load to its close, and a request the files it
 // names until it is served. A file stays held while any owner's directory holds it, and is let go with the last.
 func (s *Set) Own(directory string) (func() error, error) {
-	key, err := ownedKey(directory)
-	if err != nil {
-		return nil, err
+	key := ""
+	if directory != "" {
+		var err error
+		if key, err = filepath.Abs(directory); err != nil {
+			return nil, err
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -66,14 +69,6 @@ func (s *Set) Own(directory string) (func() error, error) {
 		}
 		return err
 	}), nil
-}
-
-// ownedKey is the key an owned directory is kept under: its absolute path, "" for every file.
-func ownedKey(directory string) (string, error) {
-	if directory == "" {
-		return "", nil
-	}
-	return filepath.Abs(directory)
 }
 
 // owned says an owner holds the directory path lies in, under s.mu.

@@ -37,7 +37,6 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,6 +45,7 @@ import (
 
 	"overgo/internal/authoritylock"
 	"overgo/internal/clioptions"
+	"overgo/internal/fsatomic"
 	"overgo/internal/gitauthority"
 	"overgo/internal/plan"
 	"overgo/internal/planverify"
@@ -940,24 +940,13 @@ func (l *landing) generators() []generator {
 	return held
 }
 
-// otherSystem returns the other supported operating system vetted alongside the host.
-func otherSystem(host string) string {
-	if host == "windows" {
-		return "linux"
-	}
-	return "windows"
-}
-
 func (l *landing) vet(ctx context.Context) error {
-	if _, err := l.runIn(ctx, l.stageRoot(), nil, "go", "vet", "-tags", checkedTags, "./..."); err != nil {
-		return err
+	for _, system := range fsatomic.SupportedSystems {
+		if _, err := l.runIn(ctx, l.stageRoot(), append(os.Environ(), "GOOS="+system), "go", "vet", "-tags", checkedTags, "./..."); err != nil {
+			return fmt.Errorf("GOOS=%s: %w", system, err)
+		}
 	}
-	other := otherSystem(runtime.GOOS)
-	env := append(os.Environ(), "GOOS="+other, "CGO_ENABLED=0")
-	if _, err := l.runIn(ctx, l.stageRoot(), env, "go", "vet", "-tags", checkedTags, "./..."); err != nil {
-		return fmt.Errorf("GOOS=%s: %w", other, err)
-	}
-	l.details["vet"] = runtime.GOOS + ", " + other
+	l.details["vet"] = strings.Join(fsatomic.SupportedSystems, ", ")
 	return nil
 }
 

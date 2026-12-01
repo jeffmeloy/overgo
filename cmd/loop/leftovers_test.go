@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -20,6 +19,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/authoritylock"
 	"overgo/internal/fsatomic"
+	"overgo/internal/fsatomic/fsatomictest"
 	"overgo/internal/guard"
 	"overgo/internal/hostoptimizer"
 	"overgo/internal/landing"
@@ -647,7 +647,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 // fixtureLink makes a link a recursive delete could follow, a symbolic link, or a junction where
 // that needs a privilege, and reports whether this machine made one.
 func fixtureLink(target, name string) bool {
-	return os.Symlink(target, name) == nil || exec.Command("cmd", "/c", "mklink", "/J", name, target).Run() == nil
+	return fsatomictest.LinkDirectory(target, name) == nil
 }
 
 // TestTmpEntryBelongsToAnOpenRowOrIsFinished builds, under a temporary directory, a repository whose

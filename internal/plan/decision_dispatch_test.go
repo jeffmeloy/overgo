@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -230,4 +231,24 @@ func TestADecisionTakesItsDefaultUnlessItIsTheOwners(t *testing.T) {
 	if dispatch := testcheck.Must(selectDispatch(answered, ""))(t); dispatch.Item != "first" {
 		t.Fatalf("answered, dispatch = %+v; want first", dispatch)
 	}
+}
+
+func TestSaveRefusesDroppedOpenDecision(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "plan.json")
+	withOpen := decisionFixture()
+	testcheck.NoError(t, Save(path, withOpen))
+
+	dropped := withOpen
+	dropped.Decisions = nil
+	if err := Save(path, dropped); err == nil || !strings.Contains(err.Error(), "choose") {
+		t.Fatalf("Save accepted dropping open decision: err=%v", err)
+	}
+
+	answered := testcheck.Must(Answer(withOpen, "choose", "a"))(t)
+	testcheck.NoError(t, Save(path, answered))
+
+	cleared := answered
+	cleared.Decisions, cleared.Answered = nil, nil
+	testcheck.NoError(t, Save(path, cleared))
 }

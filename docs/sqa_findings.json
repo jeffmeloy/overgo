@@ -406,9 +406,9 @@
         "plan_row": "landing-measure-own-bytes/do"
       },
       "SQA-566": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "00a457f09bb7",
-        "note": "Filed plan-save-forbids-dropped-decisions/do to make plan.Save refuse dropping an open decision without a recorded answer.",
+        "note": "Enforced forbidDroppedDecisions in internal/plan.Save so an open decision on disk cannot be removed without a recorded answer in Answered, pinned by TestSaveRefusesDroppedOpenDecision.",
         "plan_row": "plan-save-forbids-dropped-decisions/do"
       },
       "SQA-567": {

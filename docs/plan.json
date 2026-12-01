@@ -360,7 +360,7 @@
     },
     {
       "id": "nested-checkout-resolved-roots",
-      "title": "Resolve SQA-570: pass resolved absolute dataroot env to nested landing/replay/lanes/cycle checkouts and remove local-models.json copies",
+      "title": "Resolve SQA-570 and SQA-582: pass resolved absolute dataroot env to nested landing/replay/lanes/cycle checkouts and remove local-models.json copies",
       "class": "consolidation",
       "steps": [
         {
@@ -368,12 +368,12 @@
           "title": "Resolve SQA-570: pass resolved absolute dataroot env to nested landing/replay/lanes/cycle checkouts and remove local-models.json copies",
           "verify": "go test -count=1 ./internal/landing ./cmd/loop ./internal/dataroot",
           "files": [
-            "internal/landing/candidate.go",
-            "cmd/loop/replay.go",
-            "cmd/loop/improve.go",
+            "internal/landing",
+            "cmd/loop",
             "internal/dataroot",
             "docs/sqa_findings.json"
-          ]
+          ],
+          "rationale": "SQA-570, SQA-582: pass resolved absolute dataroot env via dataroot.ResolveEnvironment to nested landing/replay/lanes/cycle checkouts and remove local-models.json copies so unchanged mtime and test cache stay intact."
         }
       ]
     },
@@ -448,20 +448,6 @@
           "verify": "go test -count=1 ./internal/landing -run 'Space|Fall'",
           "files": [
             "internal/landing"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "plan-save-forbids-dropped-decisions",
-      "title": "Refuse plan.Save when an open decision is dropped without a recorded answer (SQA-566)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Enforce in internal/plan/plan.go that open decisions leave docs/plan.json only through recorded answers (SQA-566)",
-          "verify": "go test -count=1 ./internal/plan",
-          "files": [
-            "internal/plan"
           ]
         }
       ]

@@ -296,7 +296,34 @@ func Save(path string, d Plan) error {
 		return err
 	}
 	path = cmp.Or(path, Path)
+	if err := forbidDroppedDecisions(path, d); err != nil {
+		return err
+	}
 	return jsonfile.Write(filepath.FromSlash(path), d, 0o644)
+}
+
+// forbidDroppedDecisions refuses to overwrite an existing plan file when an
+// open decision on disk disappears without a recorded answer in d.Answered (SQA-566).
+func forbidDroppedDecisions(path string, next Plan) error {
+	existing, err := Load(path)
+	if err != nil {
+		return nil
+	}
+	kept := map[string]bool{}
+	for _, decision := range next.Decisions {
+		kept[decision.ID] = true
+	}
+	for _, decision := range next.Answered {
+		if decision.Answer != "" {
+			kept[decision.ID] = true
+		}
+	}
+	for _, prior := range existing.Decisions {
+		if prior.Answer == "" && !kept[prior.ID] {
+			return fmt.Errorf("plan: open decision %q cannot be dropped without a recorded answer", prior.ID)
+		}
+	}
+	return nil
 }
 
 // Validate checks retained plan state.

@@ -7,6 +7,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/overgodbtest"
+	runrecord "overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -111,5 +112,59 @@ func publishPlanFixtureAuthorities(t testing.TB, repository artifact.Repository,
 		Key: "evaluation/fixture-authorities/" + plan.identity.String(), Artifacts: descriptors,
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBindExactPublishesEnvironmentRecordAtomically(t *testing.T) {
+	t.Parallel()
+	exact := testcheck.Must(CompileExact(exactFixture()))(t)
+	env := testcheck.Must(runrecord.CurrentEnvironment("cpu", "host"))(t)
+	modelID := planID(t, artifact.KindModelDefinition, "model-env-record")
+	recipeID := planID(t, artifact.KindRecipe, "recipe-env-record")
+
+	bound := testcheck.Must(BindExact(exact, ExactAuthorities{
+		ModelDefinition:   modelID,
+		RuntimeRecipe:     recipeID,
+		CodeCommit:        planTestCommit,
+		EnvironmentRecord: &env,
+		Execution:         ExecutionPolicy{Lifecycle: LifecycleResident},
+	}))(t)
+	if bound.body.Environment != env.ID {
+		t.Fatalf("bound environment = %s, want %s", bound.body.Environment, env.ID)
+	}
+
+	// Publish into a fresh store that has only model + recipe (no pre-published environment).
+	store := overgodbtest.Open(t, t.TempDir())
+	testcheck.Must(store.Commit(t.Context(), artifact.Batch{
+		Key:       "fixture/parents",
+		Artifacts: []artifact.Descriptor{{ID: modelID}, {ID: recipeID}},
+	}))(t)
+	testcheck.NoError(t, publishAuthorities(t.Context(), store, exact, bound))
+
+	stored := testcheck.Must(runrecord.RequireEnvironment(t.Context(), store, env.ID))(t)
+	if stored.ID != env.ID || stored.Host != env.Host || stored.OS != env.OS {
+		t.Fatalf("stored environment = %+v, want %+v", stored, env)
+	}
+
+	// Mismatched Environment ID and invalid EnvironmentRecord must be refused.
+	if _, err := BindExact(exact, ExactAuthorities{
+		ModelDefinition:   modelID,
+		RuntimeRecipe:     recipeID,
+		CodeCommit:        planTestCommit,
+		Environment:       planID(t, artifact.KindEvidence, "different-env"),
+		EnvironmentRecord: &env,
+		Execution:         ExecutionPolicy{Lifecycle: LifecycleResident},
+	}); err == nil {
+		t.Fatal("mismatched Environment ID and EnvironmentRecord accepted")
+	}
+	badEnv := runrecord.Environment{Host: "invalid-without-id"}
+	if _, err := BindExact(exact, ExactAuthorities{
+		ModelDefinition:   modelID,
+		RuntimeRecipe:     recipeID,
+		CodeCommit:        planTestCommit,
+		EnvironmentRecord: &badEnv,
+		Execution:         ExecutionPolicy{Lifecycle: LifecycleResident},
+	}); err == nil {
+		t.Fatal("invalid EnvironmentRecord accepted")
 	}
 }

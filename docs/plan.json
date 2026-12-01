@@ -408,24 +408,6 @@
       ]
     },
     {
-      "id": "bind-published-environment",
-      "title": "Resolve SQA-543: bind published runrecord.Environment directly in evaluation plans so callers cannot forget to publish it",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-543: bind published runrecord.Environment directly in evaluation plans so callers cannot forget to publish it",
-          "verify": "go test -count=1 ./internal/evaluation ./internal/libraryintake ./internal/runrecord",
-          "files": [
-            "internal/evaluation",
-            "internal/libraryintake",
-            "internal/runrecord",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
       "id": "linux-push-auth",
       "title": "Resolve SQA-545: use host-appropriate git credential helper in cmd/loop -push instead of hardcoding Windows credential.helper=manager",
       "steps": [
@@ -688,11 +670,11 @@
     },
     {
       "id": "colab-single-loop-launcher",
-      "title": "Resolve SQA-568: default Colab branch to master, put unattended loop limits in the notebook once, and run overgo-loop -init before starting",
+      "title": "Resolve SQA-568 and SQA-575: clone remote default branch in Colab (no REPO_BRANCH), keep unattended loop limits in the notebook once, and run overgo-loop -init",
       "steps": [
         {
           "id": "do",
-          "title": "Resolve SQA-568: default Colab branch to master, put unattended loop limits in the notebook once, and run overgo-loop -init before starting",
+          "title": "Resolve SQA-568 and SQA-575: clone remote default branch in Colab (no REPO_BRANCH), keep unattended loop limits in the notebook once, and run overgo-loop -init",
           "verify": "go test -count=1 ./cmd/loop -run '^TestAnUnattendedStepEndsAtItsFlagsLimit$'",
           "files": [
             "colab/bootstrap.sh",
@@ -714,6 +696,112 @@
           "files": [
             "cmd/loop/leftovers.go",
             "cmd/loop/leftovers_test.go",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nested-checkout-resolved-roots",
+      "title": "Resolve SQA-570: pass resolved absolute dataroot env to nested landing/replay/lanes/cycle checkouts and remove local-models.json copies",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-570: pass resolved absolute dataroot env to nested landing/replay/lanes/cycle checkouts and remove local-models.json copies",
+          "verify": "go test -count=1 ./internal/landing ./cmd/loop ./internal/dataroot",
+          "files": [
+            "internal/landing/candidate.go",
+            "cmd/loop/replay.go",
+            "cmd/loop/improve.go",
+            "internal/dataroot",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "durable-submission-ledger",
+      "title": "Resolve SQA-571: bind numbered submission identity and fingerprint to a durable operation record across server restarts",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-571: bind numbered submission identity and fingerprint to a durable operation record across server restarts",
+          "verify": "go test -count=1 ./internal/server ./internal/operation",
+          "files": [
+            "internal/server/run_ledger.go",
+            "internal/operation/runtime.go",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "explicit-run-request-ref",
+      "title": "Resolve SQA-572: name the request explicitly on generation run records and share one fallback reader between workbench and samples",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-572: name the request explicitly on generation run records and share one fallback reader between workbench and samples",
+          "verify": "go test -count=1 ./internal/server ./cmd/validate -run 'Sample|Generation|Request'",
+          "files": [
+            "internal/server/generation_store_workspace.go",
+            "internal/server/webui/mod/generation.js",
+            "cmd/validate/samples.go",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lock-test-passes-writes",
+      "title": "Resolve SQA-573: serialize RecordTestResults read-merge-write under the state directory lock",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-573: serialize RecordTestResults read-merge-write under the state directory lock",
+          "verify": "go test -count=1 ./internal/plan -run 'TestPass|RecordTest'",
+          "files": [
+            "internal/plan/test_passes.go",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "plan-save-caps-rationale",
+      "title": "Resolve SQA-574: enforce step rationale cap in plan.Save/Validate and keep loop Propose gap rows concise; drop TestLivePlanStepsStayConcise",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-574: enforce step rationale cap in plan.Save/Validate and keep loop Propose gap rows concise; drop TestLivePlanStepsStayConcise",
+          "verify": "go test -count=1 ./internal/plan ./cmd/plan ./cmd/loop -run 'Plan|Rationale|Propose|Concise|Gap'",
+          "files": [
+            "internal/plan/plan.go",
+            "internal/plan/step_fields_test.go",
+            "cmd/loop/improve.go",
+            "cmd/loop/improve_test.go",
+            "cmd/plan/main.go",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "drop-dispatch-skill-reprint",
+      "title": "Resolve SQA-576: remove skill.md rule reprinting from cmd/plan -next and SessionNotice, leaving doctrine to skill.md",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-576: remove skill.md rule reprinting from cmd/plan -next and SessionNotice, leaving doctrine to skill.md",
+          "verify": "go test -count=1 ./internal/plan ./cmd/plan ./cmd/loophook",
+          "files": [
+            "internal/plan/skill_rules.go",
+            "internal/plan/session_notice.go",
+            "cmd/plan/plan_next_rules_test.go",
+            "cmd/plan/dispatch.go",
             "docs/sqa_findings.json"
           ]
         }

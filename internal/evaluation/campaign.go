@@ -126,9 +126,10 @@ func (campaign *Campaign) Authorities() ExactAuthorities {
 	if campaign.prompting == PromptingReasoning {
 		execution.Reasoning = exploratoryReasoning()
 	}
+	environment := campaign.environment
 	return ExactAuthorities{
 		ModelDefinition: campaign.identity.Definition, RuntimeRecipe: campaign.identity.Recipe,
-		CodeCommit: campaign.commit, Environment: campaign.environment.ID,
+		CodeCommit: campaign.commit, Environment: environment.ID, EnvironmentRecord: &environment,
 		Execution: execution, AnswerScope: campaign.answered,
 	}
 }
@@ -147,9 +148,6 @@ func (campaign *Campaign) Evaluate(ctx context.Context, suite CompiledSuite) (Ca
 			return CampaignResult{}, errors.Join(ctx.Err(), err)
 		}
 		return campaign.finishEvaluation(ctx, suite, suiteResult{}, ctx.Err(), measured)
-	}
-	if err := campaign.publishEnvironment(ctx); err != nil {
-		return CampaignResult{}, err
 	}
 	if suite.plan.body.Media == nil {
 		for _, content := range suite.plan.authorities {
@@ -212,24 +210,6 @@ func (campaign *Campaign) publishPlan(ctx context.Context, suite CompiledSuite) 
 		return err
 	}
 	return publishPlanAuthorities(ctx, campaign.repository, suite.plan, nil)
-}
-
-func (campaign *Campaign) publishEnvironment(ctx context.Context) error {
-	if _, found, err := campaign.repository.Artifact(ctx, campaign.environment.ID); err != nil || found {
-		return err
-	}
-	content, err := campaign.environment.Content()
-	if err != nil {
-		return err
-	}
-	batch, err := artifact.NewDocumentBatch(
-		"evaluation/environment/"+campaign.environment.ID.String(), []artifact.Content{content}, nil, nil,
-	)
-	if err != nil {
-		return err
-	}
-	_, err = artifact.CommitBatch(ctx, campaign.repository, batch)
-	return err
 }
 
 func (campaign *Campaign) publishSuccess(

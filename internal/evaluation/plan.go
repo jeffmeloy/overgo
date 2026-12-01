@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/gitauthority"
+	runrecord "overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 )
 
@@ -119,7 +120,11 @@ type ExactAuthorities struct {
 	RuntimeRecipe   artifact.ID
 	CodeCommit      string
 	Environment     artifact.ID
-	Execution       ExecutionPolicy
+	// EnvironmentRecord, when set, binds the typed environment directly and
+	// carries its document into the plan's authority batch so callers never
+	// publish it by hand before binding.
+	EnvironmentRecord *runrecord.Environment
+	Execution         ExecutionPolicy
 	// AnswerScope names the code a case's answer is kept under where the
 	// build counted an identity for it (AnsweredBy); empty keeps an answer
 	// under CodeCommit. It is no part of a plan's identity.
@@ -218,19 +223,10 @@ func BindAgentTrajectoryPlan(base Plan, trajectories, advisoryJudges []artifact.
 }
 
 func BindExact(exact ExactPlan, authorities ExactAuthorities) (Plan, error) {
-	if !exact.identity.Valid() || exact.dataset.Kind() != artifact.KindDataset ||
-		exact.split.Kind() != artifact.KindDatasetShard ||
-		authorities.ModelDefinition.Kind() != artifact.KindModelDefinition ||
-		authorities.RuntimeRecipe.Kind() != artifact.KindRecipe ||
-		authorities.Environment.Kind() != artifact.KindEvidence ||
-		!validCommit(authorities.CodeCommit) {
+	if !exact.identity.Valid() {
 		return Plan{}, errors.New("evaluation: invalid exact authorities")
 	}
-	scorer := struct {
-		Version uint16 `json:"version"`
-		Kind    string `json:"kind"`
-	}{Version: artifact.InitialDocumentVersion, Kind: "exact-generation"}
-	return bindPlan(exact.dataset, exact.split, exact.identity, exact.suite, scorer, authorities)
+	return bindKindPlan(exact.dataset, exact.split, exact.identity, exact.suite, "exact-generation", authorities)
 }
 
 // bindKindPlan binds a compiled suite whose scorer document carries
@@ -277,11 +273,27 @@ func bindAsked[C, S any](
 	if err != nil {
 		return Plan{}, err
 	}
+	environmentID := authorities.Environment
+	var environmentContent *artifact.Content
+	if authorities.EnvironmentRecord != nil {
+		if err := authorities.EnvironmentRecord.ValidateIdentity(); err != nil {
+			return Plan{}, err
+		}
+		if environmentID.Valid() && environmentID != authorities.EnvironmentRecord.ID {
+			return Plan{}, errors.New("evaluation: environment id does not match environment record")
+		}
+		content, err := authorities.EnvironmentRecord.Content()
+		if err != nil {
+			return Plan{}, err
+		}
+		environmentID = authorities.EnvironmentRecord.ID
+		environmentContent = &content
+	}
 	if dataset.Kind() != artifact.KindDataset || split.Kind() != artifact.KindDatasetShard ||
 		caseProfileID.Kind() != artifact.KindProfile ||
 		authorities.ModelDefinition.Kind() != artifact.KindModelDefinition ||
 		authorities.RuntimeRecipe.Kind() != artifact.KindRecipe ||
-		authorities.Environment.Kind() != artifact.KindEvidence || !validCommit(authorities.CodeCommit) {
+		environmentID.Kind() != artifact.KindEvidence || !validCommit(authorities.CodeCommit) {
 		return Plan{}, errors.New("evaluation: invalid plan authorities")
 	}
 	if !authorities.Execution.valid() {
@@ -292,7 +304,7 @@ func bindAsked[C, S any](
 		ModelDefinition: authorities.ModelDefinition, RuntimeRecipe: authorities.RuntimeRecipe,
 		Dataset: dataset, Split: split, CaseProfile: caseProfileID,
 		Scorer: scorerContent.Descriptor.ID, Execution: executionContent.Descriptor.ID, CodeCommit: authorities.CodeCommit,
-		Environment: authorities.Environment, Media: authorities.media,
+		Environment: environmentID, Media: authorities.media,
 	}
 	identity, err := artifact.JSONID(artifact.KindProfile, body)
 	if err != nil {
@@ -302,6 +314,9 @@ func bindAsked[C, S any](
 		identity: identity, body: body,
 		authorities: []artifact.Content{caseContent, scorerContent, executionContent},
 		answered:    authorities.AnswerScope, reasoning: authorities.Execution.Reasoning,
+	}
+	if environmentContent != nil {
+		bound.authorities = append(bound.authorities, *environmentContent)
 	}
 	if authorities.media != nil {
 		bound.authorities = append(bound.authorities, authorities.mediaProfile)

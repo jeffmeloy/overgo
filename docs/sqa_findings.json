@@ -1,9 +1,9 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "No P1 stands: 630a66ebd closed SQA-557, and the hook now guards the configured trunk. Most pressing now: browser undo runs recorded as proof without an assertion (SQA-554), and triage answers whose hand-typed digests match no finding text, which voided the lead's closure of SQA-557 and sent it back to dispatch (SQA-567). The unattended Colab command df4618090 offers cannot start in a fresh runtime (SQA-568)."
+    "No P1 stands. The new 512-byte rationale cap is held only by a test while the measurement run's own gap rows have exceeded it 72 times in 80, so the campaign-closing run will leave a later landing refused (SQA-574), and the Colab branch fix the plan holds would clone a branch no push updates (SQA-575). Browser undo runs recorded as proof without an assertion (SQA-554) and the owner's push path failing on Linux (SQA-545) remain the oldest wrong-result defects."
   ],
-  "branch": "linux-colab",
+  "branch": "master",
   "findings": [
     {
       "id": "SQA-554",
@@ -18,17 +18,6 @@
       "actual": "A browser check's undo run that only failed to compile is recorded as proof that the check catches the change's absence, so 9 landings read as undo-proven that were not, and no browser check's undo line tells an assertion from a build failure."
     },
     {
-      "id": "SQA-567",
-      "severity": "P2",
-      "files": [
-        "docs/sqa_findings.json",
-        "internal/plan/findings_fall_through.go"
-      ],
-      "input": "All 11 answers that 630a66ebd added to master_lead_triage (SQA-556 to SQA-566) name an answered digest that matches no text any of those findings has had in git: the first 12 hex digits of the SHA-256 that answeredAs takes of input, expected and actual (internal/plan/findings_fall_through.go:40-43), checked against every version of the register committed since 2026-11-20. The 11 older answers each match a version. Minutes after 630a66ebd landed hook-guards-trunk/do and answered SQA-557 implemented with 1b50a9277974, go run ./cmd/plan -next led with an instruction to first file SQA-557 [answer 0bb65c82ecb5] as a row, as a P1 finding no row names. The digest is copied by hand from the [answer d] text a dispatch line prints (:129), and after this review began the lead retyped 17 digests by hand in the working tree.",
-      "expected": "No one types a digest: an answer is stamped with the digest of the finding as the commit that records the answer holds it, so an answer cannot name a text the finding never had, and the [answer d] copy text in dispatch lines goes. A planned answer needs nothing more while its row names the finding.",
-      "actual": "An implemented, deferred or declined answer whose hand-typed digest is wrong counts for nothing, so a finding the lead has closed is dispatched to it again as unfiled, as SQA-557 was, ahead of the next step."
-    },
-    {
       "id": "SQA-545",
       "severity": "P2",
       "files": [
@@ -41,30 +30,66 @@
       "actual": "On Linux the owner's one permitted push path asks for a helper the host does not have and then fails for want of a terminal, so a push from this machine can only go around the command the guard sends it to."
     },
     {
-      "id": "SQA-546",
+      "id": "SQA-574",
       "severity": "P2",
       "files": [
-        "skill.md",
-        "cmd/loophook/main.go",
-        "internal/landing/turn.go",
-        "cmd/api-manifest/main.go"
+        "internal/plan/step_fields_test.go",
+        "internal/plan/plan.go",
+        "cmd/loop/improve.go",
+        "cmd/plan/main.go"
       ],
-      "input": "trunkOf (internal/landing/turn.go:65-76) now takes the trunk from git config overgo.trunk, which .git/config sets to refs/heads/linux-colab, else from the branch the main worktree has checked out, and every landing goes there. This clone has no local master any more (git rev-parse --verify master fails); origin/master stops at 6b0face0b, 99 commits and 1093 changed files behind HEAD (git rev-list --count 6b0face0b..HEAD; git diff --name-only 6b0face0b HEAD | wc -l). Yet skill.md:13 names master as the branch that receives landings, heldNotice (cmd/loophook/main.go:454) tells a second implementing session to run git worktree add --detach <directory> master, a ref that no longer resolves here, and cmd/api-manifest/main.go:147 writes release master into docs/api_manifest.json.",
-      "expected": "The trunk has one name, read where the landing reads it: the held-worktree notice and the API manifest take the branch trunkOf returns, skill.md:13 names the trunk by its role rather than as master, and a session sent to a worktree starts on the commit it will land onto.",
-      "actual": "In this clone a second session that follows the notice runs a command naming a ref that does not exist, and skill.md:13 names a branch that takes no landings here."
+      "input": "3b71d999e caps each open step's rationale at 512 bytes with a test over the committed docs/plan.json (TestLivePlanStepsStayConcise, internal/plan/step_fields_test.go:45-62). Nothing that writes the plan checks the cap: plan.Save (internal/plan/plan.go:233) and the Validate it calls (:257) do not, cmd/plan -add takes any rationale and -note appends to one (cmd/plan/main.go:543-546), and the measurement run's Propose (cmd/loop/improve.go:357-360) writes each gap's Detail plus a fixed suffix of about 210 bytes. Of the 80 distinct gap rows the loop has filed into docs/plan.json (git log -S'Serves: measure and find the gap' -- docs/plan.json, every version read), 72 had rationales over 512 bytes, the longest 2790 (scorecard-regressed-82d99de4d4606223 at ce63df7b1). The campaign's closing step in docs/plan.json is a full measurement run.",
+      "expected": "A plan with a rationale over the cap cannot be written: the cap is checked where plan.Save validates, so -add, -note and Propose are refused at the write rather than at a later landing, and Propose files gap rows inside the cap, leaving the detail to the scorecard its verifier reads. TestLivePlanStepsStayConcise then goes.",
+      "actual": "The cap is held only by a test of the committed plan, so the rows the measurement run writes, nine in ten of them over it, are found when a later landing's tests refuse them, and a session must shorten by hand text the loop wrote."
     },
     {
-      "id": "SQA-549",
+      "id": "SQA-567",
       "severity": "P2",
       "files": [
-        "internal/repoanalysis/tracked_documents.go",
-        "internal/testutil/fixture.go",
-        "internal/hfbpe/kimi_literal_test.go",
-        "skill.md"
+        "docs/sqa_findings.json",
+        "internal/plan/findings_fall_through.go"
       ],
-      "input": "TrackedDocumentCensus (internal/repoanalysis/tracked_documents.go:104-113 and :131) makes a package a reader of a fixture whenever any of its test files holds a string literal without a dot, slash or space (bareWords, :146-156) equal to the fixture's file name without its extension, and every file under fixtures/ qualifies (scopedBasename, :283). At e18f2ca7b, rerunning the census in a clone with that clause at :131 removed drops 239 reader edges over 82 documents; in 135 of those edges the package's tests never write the fixture's directory name as a literal. fixtures/rae/decoder.json has 13 readers, and only internal/rae and internal/repoanalysis remain without the guess; the others include internal/hfbpe, through the JSON key \"decoder\" at internal/hfbpe/kimi_literal_test.go:46, internal/hfconvert, internal/hfrepo, internal/audioparity and internal/speechsynth. DocumentReaders now passes a manifest's readers on to the files it names, so landing.CycleLanesReached in that clone reaches the audio lane and the models lane over 8 packages for a change to fixtures/rae/raw/decoder_latent.f32le, and the models lane over ./internal/rae alone once the guess is removed. The guess is needed because tests join a table stem to an extension and pass the pieces to testutil.FixturePath (internal/testutil/fixture.go:73), which takes variadic path elements: 12 documents, among them 10 fixtures/simplediffusion/*.json, have readers only through it.",
-      "expected": "A test names each fixture it opens by its whole path under fixtures/ in one literal (the fixture helper takes that path, and tables hold whole file names), so the census reads exact readers and the bare-word stem guess goes. A fixture then has a reader only when a test names it, the fixture-reader rule at skill.md:85 refuses an unread fixture whatever its name, and a change to a tensor a manifest names reruns only the packages whose tests open that manifest.",
-      "actual": "Any test word that equals a fixture's stem makes its package a reader, so a change to the rae decoder's golden tensor reruns the audio lane and seven model-test packages beside internal/rae on the card. The fixture-reader check counts such a word as a read, so it cannot refuse an unread fixture whose stem is a common word such as decoder or config."
+      "input": "All 11 answers that 630a66ebd added to master_lead_triage (SQA-556 to SQA-566) name an answered digest that matches no text any of those findings has had in git: the first 12 hex digits of the SHA-256 that answeredAs takes of input, expected and actual (internal/plan/findings_fall_through.go:40-43), checked against every version of the register committed since 2026-11-20. The 11 older answers each match a version. Minutes after 630a66ebd landed hook-guards-trunk/do and answered SQA-557 implemented with 1b50a9277974, go run ./cmd/plan -next led with an instruction to first file SQA-557 [answer 0bb65c82ecb5] as a row, as a P1 finding no row names. The digest is copied by hand from the [answer d] text a dispatch line prints (:129), and after this review began the lead retyped 17 digests by hand in the working tree.",
+      "expected": "No one types a digest: an answer is stamped with the digest of the finding as the commit that records the answer holds it, so an answer cannot name a text the finding never had, and the [answer d] copy text in dispatch lines goes. A planned answer needs nothing more while its row names the finding.",
+      "actual": "An implemented, deferred or declined answer whose hand-typed digest is wrong counts for nothing, so a finding the lead has closed is dispatched to it again as unfiled, as SQA-557 was, ahead of the next step."
+    },
+    {
+      "id": "SQA-575",
+      "severity": "P2",
+      "files": [
+        "colab/bootstrap.sh",
+        "colab/overgo_colab.ipynb",
+        "colab/README.md",
+        "cmd/loop/push.go"
+      ],
+      "input": "Colab's clone branch is typed in three places: colab/bootstrap.sh:6 defaults REPO_BRANCH to linux-colab, the notebook's setup cell sets REPO_BRANCH = \"linux-colab\" and clones with --branch, and colab/README.md:10 tells the owner to push a linux-colab branch; origin/linux-colab stops at 8d4882953 (2026-11-29). 3b71d999e retargeted the row filed for SQA-568 to default Colab to master. cmd/loop -push publishes only to the remote's main (cmd/loop/push.go:17, pushedBranch refs/heads/main), the guard refuses every other push (internal/guard/guard.go:370-373), and git ls-remote --symref origin HEAD names refs/heads/main as the remote's default branch, so neither linux-colab nor master on the remote moves when a push is made.",
+      "expected": "Colab clones the branch -push publishes, taken from one place rather than typed in three: a clone that names no branch takes the remote's default, which is that branch, so the REPO_BRANCH default, the notebook's branch parameter and the README's push-your-branch step go.",
+      "actual": "A fresh Colab runtime starts from linux-colab, which no push updates, and the planned fix points it at master, which -push does not publish either, so Colab runs and measures code without the landings pushed since."
+    },
+    {
+      "id": "SQA-576",
+      "severity": "P2",
+      "files": [
+        "internal/plan/skill_rules.go",
+        "internal/plan/session_notice.go",
+        "cmd/plan/plan_next_rules_test.go",
+        "cmd/loophook/main.go"
+      ],
+      "input": "27b308bed makes every dispatch notice reprint skill.md lines: MatchingSkillRules (internal/plan/skill_rules.go:12-52) takes a rule when a step's file equals a cited check's package, lies under it or is a parent of it, or when the step lists skill.md and the check's test name contains Skill (:54-72). The notice is printed by go run ./cmd/plan -next (cmd/plan/dispatch.go:159) and at every session start beside the doctrine pointer (runDoctrine, cmd/loophook/main.go:465-497). For the step dispatched now it printed 29 of skill.md's 41 rule lines (go run ./cmd/plan -next | grep -c '^rule: '); a step listing internal or cmd, as two open rows do, matches 40 of 41; a step that edits only skill.md gets the 2 rules whose test names contain Skill, not the line it edits. The commit deleted nothing (production +456 nodes).",
+      "expected": "The dispatch notice names the step and how to preflight and land it, and leaves the doctrine to skill.md, which the session-start hook and the worker prompt already point every session to; MatchingSkillRules, the notice's Rules field and TestPlanNextPrintsMatchingSkillRules go.",
+      "actual": "Every dispatch and every session start reprints most of the doctrine the session already holds, chosen by path prefixes and a test-name guess that pick nearly every rule for a wide step and the wrong ones for a skill.md step."
+    },
+    {
+      "id": "SQA-573",
+      "severity": "P2",
+      "files": [
+        "internal/plan/test_passes.go",
+        "internal/landing/landing.go",
+        "cmd/validate/run.go"
+      ],
+      "input": "internal/plan/test_passes.go RecordTestResults reads the whole results map, sets its entries and writes the map back, with no lock around the read and the write; internal/landing/landing.go (after a commit lands) and cmd/validate/run.go resultKeeper (background lanes, which run beside landings) both call it on the same file.",
+      "expected": "The receipt writer serializes its own read, merge and write under the state directory's lock, so two writers that start together each keep their results and no valid pass disappears; callers change nothing.",
+      "actual": "A landing and a background lane that record together can each start from the same map, and the later write drops the other's passes, so those tests run again."
     },
     {
       "id": "SQA-542",
@@ -83,16 +108,31 @@
       "actual": "The check bans a token rather than the question, so the SQA-540 fix moved host branches behind a record field, a PATH lookup and two hand-built probes that it passes, and one production file is exempted by name."
     },
     {
-      "id": "SQA-536",
+      "id": "SQA-549",
       "severity": "P2",
       "files": [
-        "internal/repoanalysis/entry_authority_rules_test.go",
-        "internal/processcontrol/supervisor.go",
-        "cmd/comfy-reference/install.go"
+        "internal/repoanalysis/tracked_documents.go",
+        "internal/testutil/fixture.go",
+        "internal/hfbpe/kimi_literal_test.go",
+        "skill.md"
       ],
-      "input": "Commit 4d8dd0227 records that the Python check refused cmd/comfy-reference/install.go's main.py probe, that the probe had been rewritten to a weaker custom_nodes test to get past it, and that narrowing the check was then put to the owner as a decision. The narrowed check (internal/repoanalysis/entry_authority_rules_test.go:248-334) reads string literals, concatenations and same-file identifier bindings at os/exec and processcontrol.Command call sites; exprNamesScriptOrPython (:349-370) sees only literals and those bindings, never a function result, a struct field or a value from another file, and :248 keeps an exception map for the offline CTC generator. 17 production files import os/exec, 11 of them outside internal/processcontrol and internal/testprocess (grep -rln '\"os/exec\"' --include=*.go cmd internal | grep -v _test.go), for example cmd/train/main.go, internal/media/clip_runtimes.go and internal/webuilane/browser.go.",
-      "expected": "Processes start through one launch API that refuses a Python interpreter or a .py entry when it runs, the offline reference generator's run being an explicit named call. os/exec stands only in the process homes, and the source scan for Python names and its exception map are removed.",
-      "actual": "Whether Go runs Python is judged by a syntax scan that guesses from literals and local bindings. It refused working code once and still misses a path that arrives through a call or a field."
+      "input": "TrackedDocumentCensus (internal/repoanalysis/tracked_documents.go:104-113 and :131) makes a package a reader of a fixture whenever any of its test files holds a string literal without a dot, slash or space (bareWords, :146-156) equal to the fixture's file name without its extension, and every file under fixtures/ qualifies (scopedBasename, :283). At e18f2ca7b, rerunning the census in a clone with that clause at :131 removed drops 239 reader edges over 82 documents; in 135 of those edges the package's tests never write the fixture's directory name as a literal. fixtures/rae/decoder.json has 13 readers, and only internal/rae and internal/repoanalysis remain without the guess; the others include internal/hfbpe, through the JSON key \"decoder\" at internal/hfbpe/kimi_literal_test.go:46, internal/hfconvert, internal/hfrepo, internal/audioparity and internal/speechsynth. DocumentReaders now passes a manifest's readers on to the files it names, so landing.CycleLanesReached in that clone reaches the audio lane and the models lane over 8 packages for a change to fixtures/rae/raw/decoder_latent.f32le, and the models lane over ./internal/rae alone once the guess is removed. The guess is needed because tests join a table stem to an extension and pass the pieces to testutil.FixturePath (internal/testutil/fixture.go:73), which takes variadic path elements: 12 documents, among them 10 fixtures/simplediffusion/*.json, have readers only through it.",
+      "expected": "A test names each fixture it opens by its whole path under fixtures/ in one literal (the fixture helper takes that path, and tables hold whole file names), so the census reads exact readers and the bare-word stem guess goes. A fixture then has a reader only when a test names it, the fixture-reader rule at skill.md:85 refuses an unread fixture whatever its name, and a change to a tensor a manifest names reruns only the packages whose tests open that manifest.",
+      "actual": "Any test word that equals a fixture's stem makes its package a reader, so a change to the rae decoder's golden tensor reruns the audio lane and seven model-test packages beside internal/rae on the card. The fixture-reader check counts such a word as a read, so it cannot refuse an unread fixture whose stem is a common word such as decoder or config."
+    },
+    {
+      "id": "SQA-546",
+      "severity": "P2",
+      "files": [
+        "skill.md",
+        "cmd/loophook/main.go",
+        "internal/landing/turn.go",
+        "cmd/api-manifest/main.go",
+        "scripts/githooks/reference-transaction"
+      ],
+      "input": "The landing reads the trunk from git config overgo.trunk, else from the branch the main worktree has checked out (trunkOf, internal/landing/turn.go:65-76), and the reference-transaction hook does the same in shell (scripts/githooks/reference-transaction:8-14). Three places write master by hand instead: skill.md:13 names it as the branch that takes landings, heldNotice tells a second session to run git worktree add --detach <directory> master (cmd/loophook/main.go:453), and cmd/api-manifest/main.go:147 writes release master. While overgo.trunk named refs/heads/linux-colab (2026-11-30 until 3b71d999e), landings went to linux-colab, master did not resolve in this clone, and the manifest still said master. 3b71d999e set overgo.trunk back to refs/heads/master, so the names agree again only because the config does.",
+      "expected": "The trunk has one name, read where the landing reads it: the held-worktree notice and the API manifest take the branch trunkOf returns, skill.md:13 names the trunk by its role rather than as master, and a session sent to a worktree starts on the commit it will land onto.",
+      "actual": "Moving the trunk leaves the held-worktree notice naming a ref that may not exist and the manifest naming a branch that takes no landings, as happened for a day; nothing ties the three hand-written names to the one the landing reads."
     },
     {
       "id": "SQA-543",
@@ -105,6 +145,19 @@
       "input": "88a3df23a fixed TestModelJourneyLibraryValidation on Linux by publishing the environment record at internal/libraryintake/intake.go:440-449 before evaluation.BindExact; its message says a store with no prior Linux environment record failed plan lineage, so on Windows the binding had passed only on a record another flow had published. evaluation.ExactAuthorities.Environment is a bare artifact.ID (internal/evaluation/plan.go:121), and each caller publishes the record itself under its own key before naming it: 17 sites in 15 non-test files, 8 through Environment.Batch and 9 through Content plus artifact.Publish (git grep -nE '[eE]nvironment\\.(Content\\(\\)|Batch\\()' -- 'cmd/*.go' 'internal/*.go' | grep -v _test.go), under keys such as serving/environment/, recipe/exact-environment/ and library/environment/.",
       "expected": "A plan can name only an environment that is in the store: binding takes the environment itself and records it, or takes a handle that only publishing returns, so no caller publishes it by hand and none can forget.",
       "actual": "Every caller must remember to publish the environment before binding to its ID; library validation forgot and passed on Windows only through a record another flow had left behind."
+    },
+    {
+      "id": "SQA-570",
+      "severity": "P2",
+      "files": [
+        "internal/landing/candidate.go",
+        "cmd/loop/replay.go",
+        "cmd/loop/improve.go",
+        "internal/dataroot"
+      ],
+      "input": "internal/landing/candidate.go:98-106 copies the main checkout's local-models.json into the landing's worktree, and cmd/loop/replay.go giveRoots (moveWithRoots) copies it into the replay, lanes and cycle checkouts; its comment cites two incidents where a nested checkout found no roots (lanes-roots, cycle-roots at efa59bd59). cmd/loop/improve.go validateTo already binds resolved absolute roots for its child through dataroot.ResolveEnvironment. A relative path in the copied file would resolve against the nested checkout, not the main one; this machine's file holds absolute paths, so today the failure is latent.",
+      "expected": "Every process started in a nested checkout (landing, replay, lanes, cycle) receives the main checkout's resolved absolute roots the way validateTo passes them, so a run's store and models cannot depend on its working directory; the config-file copies, and any test that checks a copy was made, go.",
+      "actual": "Two code paths copy a config file into nested checkouts and a third binds resolved roots, so what store a run uses depends on which path started it, and the copy path has already left checkouts with no roots twice."
     },
     {
       "id": "SQA-563",
@@ -199,17 +252,6 @@
       "actual": "Any decision can be marked the owner's, as card-share-on was from 2026-11-29 until 907ec1b19, and it then waits on the owner with no recommendation standing in."
     },
     {
-      "id": "SQA-565",
-      "severity": "P2",
-      "files": [
-        "internal/landing/space_record_test.go",
-        "internal/landing"
-      ],
-      "input": "go run ./cmd/loop -status on 2026-11-30 counted 3 refusals by TestTheSpaceFloorIsTheGreatestLandedFallOfTheWeek, the latest at internal/landing/space_record_test.go:106: a watch over a write of 67108864 bytes read a fall of 0 bytes. The test reads the fall in a volume's free space, which other processes move and which on this machine is a btrfs volume mounted compress=zstd:3 or a tmpfs.",
-      "expected": "The space a landing uses is counted from the bytes the landing itself writes, so another process or the filesystem's compression cannot make the measure read zero or too much; the flake and its reruns go.",
-      "actual": "A check of the landing's disk use reads the whole volume's free space and failed three landings on this machine."
-    },
-    {
       "id": "SQA-561",
       "severity": "P2",
       "files": [
@@ -232,6 +274,29 @@
       "input": "df4618090 configured Colab for unattended runs. colab/bootstrap.sh:91-101 sets and exports OVERGO_COLAB_STEP_LIMIT, OVERGO_COLAB_LANE_LIMIT and OVERGO_COLAB_PHASE_LIMIT (45m, 90m, 90m) and echoes the loop command, and the notebook's last code cell sets the same three values again in its own form and builds the command from them. The notebook runs bootstrap.sh as a child bash (subprocess.run), so its exports end with it, and nothing else reads them (grep -rn OVERGO_COLAB_ finds only bootstrap.sh and connect_local.sh's API key variable). Neither file runs overgo-loop -init, and overgo-loop without it stops at load config (cmd/loop/main.go:327-330): loop.json is written only by -init (cmd/loop/init_config.go:53-71), which also refuses a clone whose git holds no name and email (setUpClone, :108-140).",
       "expected": "A fresh Colab runtime starts the unattended loop from the notebook's one command: the clone's setup runs before it, with what -init asks for given by the notebook, and the limits are stated once, in the notebook's form, so bootstrap.sh's limit block and its echoed command go.",
       "actual": "The command the commit offers for an unattended Colab run fails at its first step in a fresh runtime, and its limits are written in two places, one of which nothing reads."
+    },
+    {
+      "id": "SQA-571",
+      "severity": "P2",
+      "files": [
+        "internal/server/run_ledger.go",
+        "internal/operation/runtime.go"
+      ],
+      "input": "internal/server/run_ledger.go keeps numbered submissions in an in-memory map capped at 256 (ledgerCapacity) with its own eviction order and waiter channels; internal/operation/runtime.go NewManager draws a random salt per process, so an operation's identity differs after a restart.",
+      "expected": "A numbered submission's request number and fingerprint are bound atomically to a durable operation record before it executes, so a retry after a lost response finds or recovers that same operation across a server restart; the in-memory ledger's capacity and eviction bookkeeping shrink to what the durable record does not already give.",
+      "actual": "If a response is lost and the server restarts, a retry with the same request number starts a second generation, because nothing that survives the restart remembers the first."
+    },
+    {
+      "id": "SQA-572",
+      "severity": "P2",
+      "files": [
+        "internal/server/generation_store_workspace.go",
+        "internal/server/webui/mod/generation.js",
+        "cmd/validate/samples.go"
+      ],
+      "input": "internal/server/generation_store_workspace.go:393-397 knows the run's request (recordedInput) but appends its ID to the same inputs list as the run's sources. internal/server/webui/mod/generation.js recordedInput takes the first JSON input that is not a prompt enhancement, while cmd/validate/samples.go runRequest takes the first application/json input of any kind. Because the request is appended after the sources, a run whose sources hold a JSON prompt-enhancement record gives the sample exporter the enhancement, not the request.",
+      "expected": "The run record names its request explicitly; the workbench and the sample exporter read that reference, and the lookup for runs recorded before it exists lives in one reader both use. Neither consumer guesses from input order or media type.",
+      "actual": "Two consumers guess which input is the request by different rules, so they can disagree, and the exporter's rule can pick a prompt enhancement."
     },
     {
       "id": "SQA-559",
@@ -267,54 +332,6 @@
       "input": "cmd/loop/leftovers.go:155 deletes every local branch but the trunk that is wholly in the trunk and checked out in no worktree (removeBranch, git branch -d). With overgo.trunk set to refs/heads/linux-colab, local master (6b0face0b, tracking origin/master, which origin/HEAD names) qualified. .overgo-runtime/leftovers-removed.txt shows four attempts refused while the reference-transaction hook hard-coded master, then line 106 removed refs/heads/master at 6b0face0b after 630a66ebd (SQA-557, 2026-11-30 23:29) made the hook guard only the configured trunk. The hook's hard-coded name had been the only thing keeping the cleanup off the project's main branch.",
       "expected": "The cleanup deletes only branches the system itself made (a helper copy's branch, a branch with no upstream), never a branch that tracks a remote, so the project's main branch and any branch the owner keeps survive whatever the trunk is; local master is restored from origin/master once that holds, and the commit that restores it says so.",
       "actual": "Any merged local branch counts as debris, so moving the trunk to a side branch deleted the local main branch without anyone deciding it; nothing was lost because origin/master holds the same commit."
-    },
-    {
-      "id": "SQA-570",
-      "severity": "P2",
-      "files": [
-        "internal/landing/candidate.go",
-        "cmd/loop/replay.go",
-        "cmd/loop/improve.go",
-        "internal/dataroot"
-      ],
-      "input": "internal/landing/candidate.go:98-106 copies the main checkout's local-models.json into the landing's worktree, and cmd/loop/replay.go giveRoots (moveWithRoots) copies it into the replay, lanes and cycle checkouts; its comment cites two incidents where a nested checkout found no roots (lanes-roots, cycle-roots at efa59bd59). cmd/loop/improve.go validateTo already binds resolved absolute roots for its child through dataroot.ResolveEnvironment. A relative path in the copied file would resolve against the nested checkout, not the main one; this machine's file holds absolute paths, so today the failure is latent.",
-      "expected": "Every process started in a nested checkout (landing, replay, lanes, cycle) receives the main checkout's resolved absolute roots the way validateTo passes them, so a run's store and models cannot depend on its working directory; the config-file copies, and any test that checks a copy was made, go.",
-      "actual": "Two code paths copy a config file into nested checkouts and a third binds resolved roots, so what store a run uses depends on which path started it, and the copy path has already left checkouts with no roots twice."
-    },
-    {
-      "id": "SQA-571",
-      "severity": "P2",
-      "files": [
-        "internal/server/run_ledger.go",
-        "internal/operation/runtime.go"
-      ],
-      "input": "internal/server/run_ledger.go keeps numbered submissions in an in-memory map capped at 256 (ledgerCapacity) with its own eviction order and waiter channels; internal/operation/runtime.go NewManager draws a random salt per process, so an operation's identity differs after a restart.",
-      "expected": "A numbered submission's request number and fingerprint are bound atomically to a durable operation record before it executes, so a retry after a lost response finds or recovers that same operation across a server restart; the in-memory ledger's capacity and eviction bookkeeping shrink to what the durable record does not already give.",
-      "actual": "If a response is lost and the server restarts, a retry with the same request number starts a second generation, because nothing that survives the restart remembers the first."
-    },
-    {
-      "id": "SQA-572",
-      "severity": "P2",
-      "files": [
-        "internal/server/generation_store_workspace.go",
-        "internal/server/webui/mod/generation.js",
-        "cmd/validate/samples.go"
-      ],
-      "input": "internal/server/generation_store_workspace.go:393-397 knows the run's request (recordedInput) but appends its ID to the same inputs list as the run's sources. internal/server/webui/mod/generation.js recordedInput takes the first JSON input that is not a prompt enhancement, while cmd/validate/samples.go runRequest takes the first application/json input of any kind. Because the request is appended after the sources, a run whose sources hold a JSON prompt-enhancement record gives the sample exporter the enhancement, not the request.",
-      "expected": "The run record names its request explicitly; the workbench and the sample exporter read that reference, and the lookup for runs recorded before it exists lives in one reader both use. Neither consumer guesses from input order or media type.",
-      "actual": "Two consumers guess which input is the request by different rules, so they can disagree, and the exporter's rule can pick a prompt enhancement."
-    },
-    {
-      "id": "SQA-573",
-      "severity": "P2",
-      "files": [
-        "internal/plan/test_passes.go",
-        "internal/landing/landing.go",
-        "cmd/validate/run.go"
-      ],
-      "input": "internal/plan/test_passes.go RecordTestResults reads the whole results map, sets its entries and writes the map back, with no lock around the read and the write; internal/landing/landing.go (after a commit lands) and cmd/validate/run.go resultKeeper (background lanes, which run beside landings) both call it on the same file.",
-      "expected": "The receipt writer serializes its own read, merge and write under the state directory's lock, so two writers that start together each keep their results and no valid pass disappears; callers change nothing.",
-      "actual": "A landing and a background lane that record together can each start from the same map, and the later write drops the other's passes, so those tests run again."
     }
   ],
   "master_lead_triage": {
@@ -327,15 +344,15 @@
       },
       "SQA-542": {
         "action": "implemented",
-        "answered": "54739a743af5",
+        "answered": "d433295e879e",
         "plan_row": "os-home-capabilities/do",
         "note": "Moved supported vet systems list (fsatomic.SupportedSystems), open-file rename refusal (fsatomic.OpenFileRefusesRename), held-file write refusal (heldfile.RefusesWriters), and directory-link fixture helper (fsatomictest.LinkDirectory) into OS homes, deleted otherSystem and the internal/landing/landing.go exception from TestOperatingSystemCodeLivesInItsHomes."
       },
       "SQA-543": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "661826c22c9c",
         "plan_row": "bind-published-environment/do",
-        "note": "Filed bind-published-environment/do so evaluation plans bind a published runrecord.Environment handle instead of a bare artifact.ID."
+        "note": "Added ExactAuthorities.EnvironmentRecord so evaluation plans carry and atomically publish runrecord.Environment in publishPlanAuthorities; removed manual environment publication from internal/libraryintake/intake.go and campaign.publishEnvironment from internal/evaluation/campaign.go."
       },
       "SQA-545": {
         "action": "planned",
@@ -466,10 +483,52 @@
         "answered": "e37045d4af69",
         "plan_row": "leftovers-keep-tracked-branches/do",
         "note": "Restored local master fast-forwarded to HEAD (tracking origin/master), pointed overgo.trunk to refs/heads/master, retired local linux-colab per owner directive, and filed leftovers-keep-tracked-branches/do so leftovers cleanup never deletes remote-tracking branches."
+      },
+      "SQA-575": {
+        "action": "planned",
+        "answered": "fac85c3a67a7",
+        "plan_row": "colab-single-loop-launcher/do",
+        "note": "Updated colab-single-loop-launcher/do to drop REPO_BRANCH and --branch so Colab clones the remote default branch (main, which cmd/loop -push publishes)."
+      },
+      "SQA-570": {
+        "action": "planned",
+        "answered": "687f630fb7bb",
+        "plan_row": "nested-checkout-resolved-roots/do",
+        "note": "Filed nested-checkout-resolved-roots/do to pass resolved absolute roots via dataroot.ResolveEnvironment instead of copying local-models.json."
+      },
+      "SQA-571": {
+        "action": "planned",
+        "answered": "fbf67b2e1736",
+        "plan_row": "durable-submission-ledger/do",
+        "note": "Filed durable-submission-ledger/do to persist submission request identity and fingerprint durably across restarts."
+      },
+      "SQA-572": {
+        "action": "planned",
+        "answered": "142cd96c9da4",
+        "plan_row": "explicit-run-request-ref/do",
+        "note": "Filed explicit-run-request-ref/do to record the request artifact explicitly and share one legacy reader across workbench and sample exporter."
+      },
+      "SQA-573": {
+        "action": "planned",
+        "answered": "10ba129e4ca4",
+        "plan_row": "lock-test-passes-writes/do",
+        "note": "Filed lock-test-passes-writes/do to serialize RecordTestResults read-merge-write under the state directory lock."
+      },
+      "SQA-574": {
+        "action": "planned",
+        "answered": "b546e4051253",
+        "plan_row": "plan-save-caps-rationale/do",
+        "note": "Filed plan-save-caps-rationale/do to enforce the rationale byte cap in plan.Save/Validate, keep Propose gap rows concise, and retire TestLivePlanStepsStayConcise."
+      },
+      "SQA-576": {
+        "action": "planned",
+        "answered": "33c3d38f4ff7",
+        "plan_row": "drop-dispatch-skill-reprint/do",
+        "note": "Filed drop-dispatch-skill-reprint/do to delete MatchingSkillRules, SessionNotice.Rules, and TestPlanNextPrintsMatchingSkillRules so dispatch stays concise."
       }
     }
   },
-  "next_finding_number": 574,
+  "next_finding_number": 577,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

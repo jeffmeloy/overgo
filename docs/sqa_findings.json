@@ -334,15 +334,15 @@
       },
       "SQA-552": {
         "action": "implemented",
-        "answered": "eec49b9d763d",
+        "answered": "4e955321659e",
         "plan_row": "skill-undo-guarantee/do",
         "note": "Updated skill.md:49 to state accurately that a check that does not build without the change lands unproven with Undo-Evidence: none."
       },
       "SQA-554": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "e252cc3ab429",
         "plan_row": "undo-browser-evidence/do",
-        "note": "Filed undo-browser-evidence/do so browser undo runs distinguish assertion failures from compile/discovery failures without exempting by command spelling."
+        "note": "Removed runsGoTest command-spelling exemption from internal/landing/undo.go and taught internal/planverify/verify.go to classify reported \"failed tests/packages: \" lines (such as cmd/webui-lane) as ErrAssertion only when a named test failed, leaving discovery/build failures as ErrFailed and Undo-Evidence: none."
       },
       "SQA-555": {
         "action": "implemented",

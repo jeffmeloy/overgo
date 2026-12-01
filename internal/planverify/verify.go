@@ -86,6 +86,11 @@ func ExecuteShowing(ctx context.Context, directory, command string, overrides []
 			if named, _, _ := strings.Cut(failures, "\n"); strings.Contains(named, ": ") {
 				failed = ErrAssertion
 			}
+		} else if named := reportedFailedTests(first); named != "" {
+			detail = testevidence.FailedTests + named
+			if strings.Contains(named, ": ") {
+				failed = ErrAssertion
+			}
 		}
 		return "", fmt.Errorf("%w: %v: %s", failed, err, detail)
 	}
@@ -159,6 +164,20 @@ func (progress *progressLines) show(line []byte) {
 	if len(bytes.TrimSpace(line)) > 0 {
 		fmt.Fprintf(progress.shown, "verify: %s\n", line)
 	}
+}
+
+// reportedFailedTests returns the summary line a test-running command such as
+// cmd/webui-lane prints after testevidence.FailedTests, or empty when none was
+// printed (for example a discovery or build failure before any test ran).
+func reportedFailedTests(output string) string {
+	for line := range strings.Lines(output) {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), testevidence.FailedTests); ok {
+			if trimmed := strings.TrimSpace(rest); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return ""
 }
 
 // handsAShellAString says a segment runs a shell on a command string (sh -c, bash -c): what the string runs, a go

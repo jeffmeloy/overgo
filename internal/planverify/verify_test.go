@@ -1,6 +1,7 @@
 package planverify
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,6 +43,34 @@ func TestMixedVerifierRepeatEvidence(t *testing.T) {
 			}
 			if err != nil || verdict != runrecord.VerdictBitwiseDeterministic {
 				t.Fatalf("verdict=%s error=%v", verdict, err)
+			}
+		})
+	}
+}
+
+// TestExecuteClassifiesReportedTestFailuresAsAssertions pins SQA-554: a
+// test-running command such as cmd/webui-lane reports failed tests on a
+// "failed tests/packages: " line; named test failures classify as ErrAssertion
+// while package-only build failures and discovery errors stay ErrFailed alone.
+func TestExecuteClassifiesReportedTestFailuresAsAssertions(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name          string
+		line          string
+		wantAssertion bool
+	}{
+		{"browser assertion", "failed tests/packages: overgo/internal/server: TestBrowserPage, overgo/internal/server", true},
+		{"package build failure", "failed tests/packages: overgo/internal/server", false},
+		{"discovery build failure", "webui-lane: browser test discovery exited 1", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Execute(t.Context(), dir, "printf '%s\\n' '"+tc.line+"' && false", nil)
+			if !errors.Is(err, ErrFailed) {
+				t.Fatalf("err = %v; want ErrFailed", err)
+			}
+			if got := errors.Is(err, ErrAssertion); got != tc.wantAssertion {
+				t.Fatalf("errors.Is(err, ErrAssertion) = %v, want %v (err=%v)", got, tc.wantAssertion, err)
 			}
 		})
 	}

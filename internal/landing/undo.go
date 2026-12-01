@@ -18,7 +18,6 @@ import (
 
 	"overgo/internal/plan"
 	"overgo/internal/planverify"
-	"overgo/internal/runrecord"
 )
 
 // undoSection opens the message's account of the undo run.
@@ -113,10 +112,10 @@ func (l *landing) production(ctx context.Context) (map[string]bool, error) {
 
 // undo runs the landed steps' checks on the change with the production Go it wrote restored to the commit it builds
 // on, and its tests and the stages' own rewrites kept, whatever each check runs (undo-every-check/every-kind). A check
-// that passes there proves nothing of the change and is refused; one that fails on a test's assertion caught it, as
-// does a command that runs no go test, whose failure is its verdict; a go test that fails before any test ran, its
-// tests not building without the change, is no evidence and is said so. A consolidation, which must pass before and
-// after, and a change to no production Go take no undo run (SQA-332). What it found goes into the message.
+// that passes there proves nothing of the change and is refused; one that fails on a test's assertion caught it; any
+// check that fails before a test asserts anything, such as a package or browser discovery build failure, is no evidence
+// and is said so. A consolidation, which must pass before and after, and a change to no production Go take no undo run
+// (SQA-332). What it found goes into the message.
 func (l *landing) undo(ctx context.Context) error {
 	restored, checks, none, err := l.undoable(ctx)
 	if err != nil {
@@ -169,7 +168,7 @@ func (l *landing) undo(ctx context.Context) error {
 		case err == nil:
 			// The reason comes first, the check after it: a refusal's record keeps its first line cut to causeBytes.
 			return fmt.Errorf("land: a check passes with the change's production Go restored, so it proves nothing of the change; make it fail without the change: %q, with %s", check, said)
-		case errors.Is(err, planverify.ErrAssertion), !runsGoTest(check):
+		case errors.Is(err, planverify.ErrAssertion):
 			l.undone = append(l.undone, "with "+said+", "+check+" fails: "+failure)
 		default:
 			l.undone = append(l.undone, "with "+said+", "+check+" fails before a test asserts anything, so it is no evidence: "+failure)
@@ -216,12 +215,6 @@ func (l *landing) restoredFor(check string, restored []string) []string {
 			return path == file || strings.HasPrefix(path, strings.TrimSuffix(file, "/")+"/")
 		})
 	})
-}
-
-// runsGoTest says a check runs a go test, whose failure before any test ran is a build's, not a verdict.
-func runsGoTest(check string) bool {
-	parsed, err := runrecord.ParseVerify(check)
-	return err == nil && len(parsed.GoTests()) > 0
 }
 
 // restoredTo says which production Go the undo run restored, and to which commit.

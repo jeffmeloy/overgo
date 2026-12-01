@@ -185,3 +185,29 @@ func TestAnUndoRestoresWhatAPackageEmbeds(t *testing.T) {
 		t.Errorf("a change to an embedded file ended as %v, its message:\n%s\nprinting:\n%s", err, message, printed(l))
 	}
 }
+
+// TestUndoJudgesNonGoTestChecksFromTheirExecution holds SQA-554: a check whose
+// command text does not say "go test" (such as cmd/webui-lane) is judged from
+// what its run reported rather than its spelling. A failure before any test
+// asserts (such as browser test discovery exiting 1) records Undo-Evidence: none;
+// a failure reporting a named test assertion is recorded as undo proof.
+func TestUndoJudgesNonGoTestChecksFromTheirExecution(t *testing.T) {
+	t.Parallel()
+	changed := strings.Replace(undoneValue, "return 1", "return 2", 1)
+
+	discoveryCheck := "grep -q 'return 2' p/p.go || (printf 'webui-lane: browser test discovery exited 1\\n' && false)"
+	discovery, err := undoneBy(t, discoveryCheck, "", changed, "")
+	discovery.composed = "subject\n\nCause:\n- a cause\n\nChange:\n- a change\n"
+	if message := discovery.message(); err != nil || !strings.Contains(message, "\n"+undoEvidenceTrailer+": none\n") ||
+		!strings.Contains(message, "fails before a test asserts anything, so it is no evidence") {
+		t.Errorf("discovery failure without assertion ended as %v, message:\n%s", err, message)
+	}
+
+	assertCheck := "grep -q 'return 2' p/p.go || (printf 'failed tests/packages: overgo/internal/server: TestBrowserPage, overgo/internal/server\\n' && false)"
+	asserted, err := undoneBy(t, assertCheck, "", changed, "")
+	asserted.composed = "subject\n\nCause:\n- a cause\n\nChange:\n- a change\n"
+	if message := asserted.message(); err != nil || strings.Contains(message, undoEvidenceTrailer) ||
+		!strings.Contains(message, "FAILED on an assertion") || !strings.Contains(message, "TestBrowserPage") {
+		t.Errorf("browser assertion failure ended as %v, message:\n%s", err, message)
+	}
+}

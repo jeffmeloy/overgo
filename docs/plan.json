@@ -408,22 +408,6 @@
       ]
     },
     {
-      "id": "undo-browser-evidence",
-      "title": "Judge undo evidence from test execution rather than command spelling across webui-lane checks (SQA-554)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Judge undo evidence from test execution rather than command spelling across webui-lane checks (SQA-554)",
-          "verify": "go test -count=1 ./internal/landing ./internal/planverify ./cmd/webui-lane",
-          "files": [
-            "internal/landing",
-            "internal/planverify",
-            "cmd/webui-lane"
-          ]
-        }
-      ]
-    },
-    {
       "id": "gate-writes-stale-pins",
       "title": "Let the landing gate update stale pins it already computes rather than refusing and waiting for a manual edit (SQA-558)",
       "steps": [

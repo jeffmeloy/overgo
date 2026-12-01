@@ -53,6 +53,9 @@ type spent struct {
 	// ReachedLanes names the card or browser lanes this run's change reached
 	// (empty when the change reached no card or browser lane).
 	ReachedLanes []string `json:"reached_lanes,omitempty"`
+	// LaneWalls keeps each executed lane's duration apart (device, webui, cuda)
+	// so model/device lane compute is separated from browser and gate overhead (SQA-581).
+	LaneWalls map[string]time.Duration `json:"lane_walls,omitempty"`
 }
 
 // reachedLane reports whether the run's change reached a card or browser lane.

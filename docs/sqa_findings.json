@@ -491,21 +491,27 @@
       },
       "SQA-580": {
         "action": "implemented",
-        "answered": "0c52172e53c2",
+        "answered": "8a4d1fb38e56",
         "plan_row": "derive-models-lane-packages/do",
-        "note": "Replaced hand-kept modelPackages with modelsLanePackages discovering CycleTags-only test packages via shared walkTestPackages, and removed the cycleOwned exemption in TestReachInvariants."
+        "note": "Replaced hand-kept modelPackages with modelsLanePackages discovering CycleTags-only test packages via shared walkTestPackages, and removed the cycleOwned exemption in TestReachInvariants (landed in 1d53631d26a6)."
       },
       "SQA-581": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "97ade0c1aa7f",
         "plan_row": "gate-overhead-split/do",
-        "note": "Filed gate-overhead-split/do to split per-lane durations in spent.go and mark refusals model-caused or process overhead in cmd/loop -status."
+        "note": "Recorded per-lane durations in spent.LaneWalls, marked Refusal.ModelCaused in Classify, and reported non-model gate overhead and per-lane walls in Delivery.OverheadLine / cmd/loop -status."
       },
       "SQA-582": {
-        "action": "implemented",
-        "answered": "ff60a6bf8e3d",
-        "plan_row": "atomicfile-skip-unchanged/do",
-        "note": "Skipped atomic replacement in atomicfile.Write when the target is already a regular file with matching bytes and permission bits, preserving mtime and Go's test cache."
+        "action": "planned",
+        "answered": "73c003d725dd",
+        "plan_row": "nested-checkout-resolved-roots/do",
+        "note": "atomicfile.Write already skips unchanged files (1925dd0e251d); nested-checkout-resolved-roots/do removes the remaining candidate local-models.json os.WriteFile copy completely."
+      },
+      "SQA-583": {
+        "action": "planned",
+        "answered": "fd3837a180f6",
+        "plan_row": "trim-reach-invariants-loop/do",
+        "note": "Filed consolidation row trim-reach-invariants-loop/do to delete the redundant 260-file modeltest loop in TestReachInvariants now that modelsLanePackages derives models lane ownership directly (~55s faster per landing)."
       }
     }
   },

@@ -70,6 +70,10 @@ func TestStatusPrintsEachStagesWall(t *testing.T) {
 			"outcome":       "landed",
 			"kind":          "commit",
 			"reached_lanes": []string{"device", "webui"},
+			"lane_walls": map[string]time.Duration{
+				"device": 90 * time.Second,
+				"webui":  30 * time.Second,
+			},
 			"stages": map[string]time.Duration{
 				"test":      45 * time.Second,
 				"lanes":     2 * time.Minute,
@@ -97,6 +101,8 @@ func TestStatusPrintsEachStagesWall(t *testing.T) {
 			Reached        map[string]time.Duration `json:"reached"`
 			Unreached      map[string]time.Duration `json:"unreached"`
 		} `json:"stage_walls"`
+		OverheadHours float64                  `json:"overhead_hours"`
+		LaneWalls     map[string]time.Duration `json:"lane_walls"`
 	}
 	testcheck.NoError(t, json.Unmarshal(raw, &decoded))
 	if decoded.StageWalls.UnreachedCount != 2 || decoded.StageWalls.ReachedCount != 1 {
@@ -107,5 +113,14 @@ func TestStatusPrintsEachStagesWall(t *testing.T) {
 	}
 	if decoded.StageWalls.Reached["lanes"] != 2*time.Minute || decoded.StageWalls.Reached["scorecard"] != 50*time.Second || decoded.StageWalls.Reached["test"] != 45*time.Second {
 		t.Fatalf("reached stage walls = %v, want lanes=2m0s scorecard=50s test=45s", decoded.StageWalls.Reached)
+	}
+	if decoded.LaneWalls["device"] != 90*time.Second || decoded.LaneWalls["webui"] != 30*time.Second {
+		t.Fatalf("lane_walls = %v, want device=1m30s webui=30s", decoded.LaneWalls)
+	}
+	// Overhead excludes gpu/a's device lane (90s) and scorecard (50s), keeping
+	// cpu/a (40s) + cpu/b (60s) + gpu/a non-model (240s - 140s = 100s) + preflight (5s) = 205s.
+	wantOverhead := (205 * time.Second).Hours()
+	if diff := decoded.OverheadHours - wantOverhead; diff < -1e-6 || diff > 1e-6 {
+		t.Fatalf("overhead_hours = %.6f, want %.6f (205s)", decoded.OverheadHours, wantOverhead)
 	}
 }

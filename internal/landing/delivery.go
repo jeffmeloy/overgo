@@ -66,6 +66,11 @@ type Delivery struct {
 	// StageWalls splits each gate stage's summed wall across the day's landings
 	// between changes that reached card/browser lanes and those that reached none.
 	StageWalls StageWalls `json:"stage_walls,omitzero"`
+	// OverheadHours is gate time outside model compute (all waits, preflights,
+	// refused attempts, non-model stages, and non-model lanes such as webui),
+	// and LaneWalls keeps each executed lane's summed wall apart (SQA-581).
+	OverheadHours float64                  `json:"overhead_hours,omitempty"`
+	LaneWalls     map[string]time.Duration `json:"lane_walls,omitempty"`
 }
 
 // StageWalls sums each gate stage's wall duration across a day's landings,
@@ -114,6 +119,53 @@ func (walls StageWalls) Lines() []string {
 		lines = append(lines, formatBucket("card/browser lanes", walls.ReachedCount, walls.Reached))
 	}
 	return lines
+}
+
+// OverheadLine formats the non-model gate overhead and per-lane durations for
+// `cmd/loop -status` so process speed is read apart from model compute (SQA-581).
+func (delivery Delivery) OverheadLine() string {
+	if delivery.GateHours == 0 && len(delivery.LaneWalls) == 0 {
+		return ""
+	}
+	line := fmt.Sprintf("gate overhead: %.2fh of %.2fh (waits %.2fh)", delivery.OverheadHours, delivery.GateHours, delivery.WaitHours)
+	if len(delivery.LaneWalls) == 0 {
+		return line
+	}
+	names := make([]string, 0, len(delivery.LaneWalls))
+	for name := range delivery.LaneWalls {
+		names = append(names, name)
+	}
+	slices.SortFunc(names, func(a, b string) int {
+		if c := cmp.Compare(delivery.LaneWalls[b], delivery.LaneWalls[a]); c != 0 {
+			return c
+		}
+		return cmp.Compare(a, b)
+	})
+	parts := make([]string, 0, len(names))
+	for _, name := range names {
+		parts = append(parts, fmt.Sprintf("%s %s", name, delivery.LaneWalls[name].Round(time.Millisecond)))
+	}
+	return line + "; lanes: " + strings.Join(parts, ", ")
+}
+
+func (run spent) overheadDuration() time.Duration {
+	total := run.Ended.Sub(run.Started)
+	if total <= 0 {
+		return 0
+	}
+	if run.Outcome != outcomeLanded {
+		return total
+	}
+	model := run.Stages["scorecard"]
+	if len(run.LaneWalls) > 0 {
+		model += run.LaneWalls["device"] + run.LaneWalls["cuda"]
+	} else if run.reachedLane() {
+		model += run.Stages["lanes"]
+	}
+	if model >= total {
+		return 0
+	}
+	return total - model
 }
 
 // DayDelivery reads the delivery of the day before now in the checkout at root, its report's rows those reportFiling
@@ -216,6 +268,13 @@ func (delivery *Delivery) readRuns(root string) error {
 		}
 		delivery.GateHours += run.Ended.Sub(run.Started).Hours()
 		delivery.WaitHours += (run.Queue + run.Measurement + run.Turn + run.Device).Hours()
+		delivery.OverheadHours += run.overheadDuration().Hours()
+		for laneName, wall := range run.LaneWalls {
+			if delivery.LaneWalls == nil {
+				delivery.LaneWalls = map[string]time.Duration{}
+			}
+			delivery.LaneWalls[laneName] += wall
+		}
 		switch {
 		case run.Outcome == outcomeLanded:
 			if run.reachedLane() {

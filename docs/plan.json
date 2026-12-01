@@ -359,18 +359,37 @@
       ]
     },
     {
-      "id": "gate-overhead-split",
-      "title": "Separate gate overhead minutes and non-model refusals from model compute in spent.go and cmd/loop -status (SQA-581)",
+      "id": "trim-reach-invariants-loop",
+      "title": "Delete redundant 260-file modeltest loop in TestReachInvariants now that modelsLanePackages derives ownership (SQA-583)",
+      "class": "consolidation",
       "steps": [
         {
           "id": "do",
-          "title": "Record per-lane durations in spent.go and mark refusals model-caused or overhead (SQA-581)",
-          "verify": "go test ./internal/landing ./cmd/loop -count=1 -run 'TestStatusPrintsEachStagesWall|TestRefusalsAreListedByTheRuleThatRefusedThem'",
+          "title": "Remove redundant per-file gateReaches/cycleReaches loop from TestReachInvariants to restore 35-40s invariant runtime (SQA-583)",
+          "verify": "go test -tags wholetree ./internal/landing -count=1 -run '^TestReachInvariants$'",
           "files": [
-            "internal/landing",
-            "cmd/loop"
+            "internal/landing"
           ],
-          "rationale": "SQA-581: record per-lane minutes in spent.go and mark landing_refusals entries model-caused or process overhead so cmd/loop -status reports gate overhead apart from model compute."
+          "rationale": "SQA-583: delete the 260-file modeltest reach loop from TestReachInvariants; gate tag checks hold device exclusion and modelsLanePackages (SQA-580) derives cycle ownership directly, cutting ~55s per landing."
+        }
+      ]
+    },
+    {
+      "id": "nested-checkout-resolved-roots",
+      "title": "Resolve SQA-570: pass resolved absolute dataroot env to nested landing/replay/lanes/cycle checkouts and remove local-models.json copies",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-570: pass resolved absolute dataroot env to nested landing/replay/lanes/cycle checkouts and remove local-models.json copies",
+          "verify": "go test -count=1 ./internal/landing ./cmd/loop ./internal/dataroot",
+          "files": [
+            "internal/landing/candidate.go",
+            "cmd/loop/replay.go",
+            "cmd/loop/improve.go",
+            "internal/dataroot",
+            "docs/sqa_findings.json"
+          ]
         }
       ]
     },
@@ -506,25 +525,6 @@
           "files": [
             "cmd/loop/leftovers.go",
             "cmd/loop/leftovers_test.go",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "nested-checkout-resolved-roots",
-      "title": "Resolve SQA-570: pass resolved absolute dataroot env to nested landing/replay/lanes/cycle checkouts and remove local-models.json copies",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-570: pass resolved absolute dataroot env to nested landing/replay/lanes/cycle checkouts and remove local-models.json copies",
-          "verify": "go test -count=1 ./internal/landing ./cmd/loop ./internal/dataroot",
-          "files": [
-            "internal/landing/candidate.go",
-            "cmd/loop/replay.go",
-            "cmd/loop/improve.go",
-            "internal/dataroot",
             "docs/sqa_findings.json"
           ]
         }

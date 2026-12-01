@@ -149,6 +149,11 @@ func writeStatus(root string, said io.Writer) error {
 			return err
 		}
 	}
+	if overhead := status.Day.OverheadLine(); overhead != "" {
+		if _, err := fmt.Fprintln(said, overhead); err != nil {
+			return err
+		}
+	}
 	for _, standing := range status.Lanes {
 		if _, err := fmt.Fprintln(said, standing); err != nil {
 			return err

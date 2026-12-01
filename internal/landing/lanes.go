@@ -806,6 +806,7 @@ func (l *landing) lanes(ctx context.Context) error {
 		reached, skipped = withoutCard(reached, skipped)
 	}
 	l.spent.ReachedLanes = nil
+	l.spent.LaneWalls = nil
 	for _, candidate := range reached {
 		l.spent.ReachedLanes = append(l.spent.ReachedLanes, candidate.name)
 	}
@@ -859,6 +860,10 @@ func (l *landing) runLanes(ctx context.Context, beside, shared []lane, run func(
 		wall := time.Since(began).Round(time.Millisecond)
 		mu.Lock()
 		defer mu.Unlock()
+		if l.spent.LaneWalls == nil {
+			l.spent.LaneWalls = map[string]time.Duration{}
+		}
+		l.spent.LaneWalls[candidate.name] = wall
 		switch {
 		case err == nil:
 			entries[candidate.name] = describeLane(candidate.name, wall, output)

@@ -1,0 +1,2799 @@
+{
+  "workflow_sha256": "8c46870f82a7a4af2d24d4512ff9c07fec4ecbaf0a6530c02896dc46016c92e9",
+  "workflow_file": "wan2.1_fun_control.json",
+  "section": "control-guidance-off",
+  "request_sha256": "6e1a53190092ef73c289ca3b31f02bf02d397ea3019e7042b80ac9a58ed1e026",
+  "set": {},
+  "precision": {
+    "comfyui_dit": "bf16 (wan2.1_fun_control_1.3B_bf16)",
+    "comfyui_text_encoder": "fp8_e4m3fn_scaled (umt5_xxl_fp8_e4m3fn_scaled)",
+    "comfyui_vae": "bf16/fp16 (wan_2.1_vae)",
+    "comfyui_clip_vision": "fp16 (clip_vision_h)",
+    "overgo_profile": "bf16 weights under fp32 activations (internal/latentvideo/profiles.json)"
+  },
+  "comfyui_version": "0.46.0",
+  "commits": {
+    ".": "892d255e7ad412fb318edad0a06b4e7b667f9ccc",
+    "custom_nodes/ComfyUI-GGUF": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
+    "custom_nodes/ComfyUI-Manager": "055b9cd9b69a07d091521daf2f565e3936adbf8e"
+  },
+  "models": [
+    {
+      "node": "37",
+      "input": "unet_name",
+      "folder": "diffusion_models",
+      "name": "wan2.1_fun_control_1.3B_bf16.safetensors",
+      "sha256": "9ff6289322b41bf187206eac2a57e85ce85c9ee5bfe8bc44eabeaeb86b44129a"
+    },
+    {
+      "node": "38",
+      "input": "clip_name",
+      "folder": "text_encoders",
+      "name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+      "sha256": "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68"
+    },
+    {
+      "node": "39",
+      "input": "vae_name",
+      "folder": "vae",
+      "name": "wan_2.1_vae.safetensors",
+      "sha256": "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b"
+    },
+    {
+      "node": "49",
+      "input": "clip_name",
+      "folder": "clip_vision",
+      "name": "clip_vision_h.safetensors",
+      "sha256": "64a7ef761bfccbadbaa3da77366aac4185a6c58fa5de5f589b42a65bcc21f161"
+    }
+  ],
+  "prompt_id": "c941a201-4e93-4a66-879d-c70d42ec8829",
+  "milliseconds": 129781,
+  "peak_card_bytes": 15675003594,
+  "sigmas": {
+    "3": [
+      1,
+      0.9895833134651184,
+      0.97826087474823,
+      0.9659090638160706,
+      0.9523810148239136,
+      0.9375,
+      0.9210526347160339,
+      0.9027777910232544,
+      0.882352888584137,
+      0.859375,
+      0.8333333134651184,
+      0.8035714626312256,
+      0.7692307829856873,
+      0.7291666269302368,
+      0.6818181872367859,
+      0.625,
+      0.5555555820465088,
+      0.46875,
+      0.3571428656578064,
+      0.2083333283662796,
+      0
+    ]
+  },
+  "progress": {
+    "3": [
+      {
+        "value": 1,
+        "max": 20,
+        "us": 1820303
+      },
+      {
+        "value": 2,
+        "max": 20,
+        "us": 7850225
+      },
+      {
+        "value": 3,
+        "max": 20,
+        "us": 13907089
+      },
+      {
+        "value": 4,
+        "max": 20,
+        "us": 19978309
+      },
+      {
+        "value": 5,
+        "max": 20,
+        "us": 26052929
+      },
+      {
+        "value": 6,
+        "max": 20,
+        "us": 32134750
+      },
+      {
+        "value": 7,
+        "max": 20,
+        "us": 38219435
+      },
+      {
+        "value": 8,
+        "max": 20,
+        "us": 44302994
+      },
+      {
+        "value": 9,
+        "max": 20,
+        "us": 50379563
+      },
+      {
+        "value": 10,
+        "max": 20,
+        "us": 56458623
+      },
+      {
+        "value": 11,
+        "max": 20,
+        "us": 62540868
+      },
+      {
+        "value": 12,
+        "max": 20,
+        "us": 68624238
+      },
+      {
+        "value": 13,
+        "max": 20,
+        "us": 74698221
+      },
+      {
+        "value": 14,
+        "max": 20,
+        "us": 80768596
+      },
+      {
+        "value": 15,
+        "max": 20,
+        "us": 86839230
+      },
+      {
+        "value": 16,
+        "max": 20,
+        "us": 92910379
+      },
+      {
+        "value": 17,
+        "max": 20,
+        "us": 98979945
+      },
+      {
+        "value": 18,
+        "max": 20,
+        "us": 105047445
+      },
+      {
+        "value": 19,
+        "max": 20,
+        "us": 111114385
+      },
+      {
+        "value": 20,
+        "max": 20,
+        "us": 121462901
+      }
+    ]
+  },
+  "node_seconds": {
+    "3": 121.549993133,
+    "78": 0.459519533,
+    "79": 0.000629456,
+    "8": 5.341761356,
+    "overgo-latent-3": 0.002063937,
+    "overgo-save-frames-png": 2.419461498
+  },
+  "files": [
+    {
+      "node": "78",
+      "kind": "images",
+      "type": "output",
+      "name": "78-overgo-wan-control-guidance-off_00002_.mp4",
+      "sha256": "b584ce4dbb0e044c996fbe7d8dff14f03dc8e1a8c58622bc6661993bebe5909e",
+      "bytes": 353481
+    },
+    {
+      "node": "80",
+      "kind": "images",
+      "type": "input",
+      "name": "80-overgo_wan_control_clip.mp4",
+      "sha256": "267b47554d4342894ac8470537ed1bf15799575452b2eb700e05004907dc59e0",
+      "bytes": 141184
+    },
+    {
+      "node": "overgo-latent-3",
+      "kind": "latents",
+      "type": "output",
+      "name": "overgo-latent-3-overgo-recorder-control-guidance-off_00002_.latent",
+      "sha256": "f5ec5fe0e3da4148ea519624ce8ec7c730f9da26c7e36da719e51efb491d2e69",
+      "bytes": 10450280
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00001_.png",
+      "sha256": "e2e7a484a42653823dceea3fd7a591600ba9c0d7d2c4c454dad86fa3a354123f",
+      "bytes": 8518
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00002_.png",
+      "sha256": "cbebbccea6e177a51620496d4fa22edd4f3b2cba06ba3eb241ff231d53180a79",
+      "bytes": 8620
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00003_.png",
+      "sha256": "04270736ee0c12095d1189f1b2fe7c61bf979b053f684880d4d658fae1dfed66",
+      "bytes": 8621
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00004_.png",
+      "sha256": "88de5ed7a8f6fa777b12c7a1cb12a682533222ba409e44440b1b0625e89e446d",
+      "bytes": 8613
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00005_.png",
+      "sha256": "d4011be2cb7ad30cb91c791b415523e2196a4a17f7dadb69e7913eb381466e53",
+      "bytes": 8675
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00006_.png",
+      "sha256": "868547c225e69a8d5402f0a95873c7a8b45b18fe02b702f1730bd5008a616d5b",
+      "bytes": 8665
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00007_.png",
+      "sha256": "c9ffe4c314277e1e0229fe896956aa97692c6f224eff9cede6ba73957b91dcbd",
+      "bytes": 8711
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00008_.png",
+      "sha256": "4114c9d9485ea12818f8c4ce76b591dbbd6e949e54cfa2df523ba410657576b6",
+      "bytes": 8742
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00009_.png",
+      "sha256": "1922ddb94ac7d1fa4af83cbc8a5914c8a3166460c304f2a8e466be756c841452",
+      "bytes": 8711
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00010_.png",
+      "sha256": "8635fbfd0b083c6ee6f5f8c261924e3d2e34d3ce524e9ab0ff619f22358939ab",
+      "bytes": 8783
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00011_.png",
+      "sha256": "804d154b1d467393137a38ac27ed88a389e1a56911a83bc2f5dab86d8c503ddd",
+      "bytes": 8741
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00012_.png",
+      "sha256": "fa6c0c420f4b88c4e99abcb7a91cad8b7f6797edaf64533fce33b1b91b5d8424",
+      "bytes": 8717
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00013_.png",
+      "sha256": "7b13a6a61c6e427128e65a8b01a27968007a2d7a5b6e7984600fd4a91ac0a351",
+      "bytes": 8729
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00014_.png",
+      "sha256": "ec4b4b38b1ae409c5288dc2b71578ca954ab62ba1d4f5546864d232dcbbd29f6",
+      "bytes": 8745
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00015_.png",
+      "sha256": "57f567ecafb8a57a14fb92e895ef7e5ecb4018339ccb4401f2eeb105f8364f4b",
+      "bytes": 8740
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00016_.png",
+      "sha256": "b37bf0c43d3ae222fc14e343795c7d28cd6516de9730f40c5399714b639fc04f",
+      "bytes": 8695
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00017_.png",
+      "sha256": "4f373103f33c620b1242b1875fd03996638c35e28878ede91f4134ee081fabfa",
+      "bytes": 8708
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00018_.png",
+      "sha256": "ff6991627ffa991edfca43e970be40fe105f14f39d7f5f4f32826bfe8edc09a9",
+      "bytes": 8668
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00019_.png",
+      "sha256": "4b688e92efbdf108f4859828e09bc0ccdf3f2759ee82eacaba6452e4a390f445",
+      "bytes": 8625
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00020_.png",
+      "sha256": "23c982967512db543c1e45b00775ba84478cb3949309b7d7d1f591d6dfd4efdc",
+      "bytes": 8634
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00021_.png",
+      "sha256": "a7da044dfa72feced6e33755eed64e0a5678147549b0a6c1022f0419ae68959b",
+      "bytes": 8620
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00022_.png",
+      "sha256": "4ca307122e87789fcf42fa084f8bb86bed50fb345be84b45ead98271568b677e",
+      "bytes": 8633
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00023_.png",
+      "sha256": "97e4f647a40e1d44d072fc61740273781dbbc68cfc21525b93ccefa89f44d2f4",
+      "bytes": 8702
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00024_.png",
+      "sha256": "cc90bf701cbd7a57ff9002e2d659d8d23a5625a71536b2aad8f91697fbd0e396",
+      "bytes": 8714
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00025_.png",
+      "sha256": "784cd08ebbf66b02371a0221de6291359c8bbd67f757d9603d9bb11d606d8972",
+      "bytes": 8700
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00026_.png",
+      "sha256": "c01bbc55fab25e591f1fc6bb468391cc40842bc8344ea03d840d96d43f0fb1ef",
+      "bytes": 8645
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00027_.png",
+      "sha256": "e65e6d62b9aa392e3c1ce216e5c1c8e44dc16e0c06f61c33063ac41066f41e18",
+      "bytes": 8625
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00028_.png",
+      "sha256": "364827cf24de36a9dab75ece355d239bdf29318e9183c996acb3301a57137ec9",
+      "bytes": 8646
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00029_.png",
+      "sha256": "228b91b6b4f24bb82ee6600cda7e7870f7ab1dba6b46424728870c097c0ef169",
+      "bytes": 8686
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00030_.png",
+      "sha256": "0c9154ed174b832bf1332b02977f243dbfc220cb9b7000e641d4cfcfaf622e1f",
+      "bytes": 8700
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00031_.png",
+      "sha256": "3c570f69b97ae713c263d75f51f6a00caebd7436ea0e8d01fde957c1c02bc15b",
+      "bytes": 8704
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00032_.png",
+      "sha256": "642ed10a3afe94c2f9cdd00ccb3419042639bd2426fd0b5bec850d5734432d30",
+      "bytes": 8553
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00033_.png",
+      "sha256": "ec8dfc8d442715d0759ffd5917c72996fddf2355c3fb9a3c805c2f92ad2709aa",
+      "bytes": 8604
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00034_.png",
+      "sha256": "d6d0d5dedf9b6e266286e098d179a04d7a2c5f1af8918f212598627809fb5b59",
+      "bytes": 8654
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00035_.png",
+      "sha256": "a2482b3150483f09941eeddeb20f8801afc9b933bd27234cac69b739afcf4c1e",
+      "bytes": 8619
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00036_.png",
+      "sha256": "177a6c91968814b360221deacb48274b0d7587aec60f2819ea3085c098aa7b37",
+      "bytes": 8647
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00037_.png",
+      "sha256": "b8d5c99639c35aa2691ffb8f18a2f7fee2802d52911ac77d8ddc160c39a96351",
+      "bytes": 8674
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00038_.png",
+      "sha256": "73f80530bc0a1d803a2cfe004fb76b6da7991a064b8c6480f8ed72450c5c8922",
+      "bytes": 8735
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00039_.png",
+      "sha256": "d47767b6e2dbcb5ba88fb2c5285b6d733160cf34f26e8f2ff2b0061a196bf5d4",
+      "bytes": 8707
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00040_.png",
+      "sha256": "0a4617f3ebe2254ad05f2592018ed1a642f081128d8acb86c12c61f9f36d2f4e",
+      "bytes": 8685
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00041_.png",
+      "sha256": "b12979e0c0b20d7dc49dd9e572bf42f6e2f197bef2da7250fa3ce630e810fc8d",
+      "bytes": 8718
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00042_.png",
+      "sha256": "5a28a323d6a91f4f08bf3f3ffb072fb3d1dd3b52a5cb76ed1c327b7d1c230518",
+      "bytes": 8778
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00043_.png",
+      "sha256": "0f88f885bb13f3964d26e8476bcca59e41fa8680cc0fec2f37245de50a581fa8",
+      "bytes": 8760
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00044_.png",
+      "sha256": "36699ee4652b7a582bda50cef43f1cd425502da7c543ca3849ba1eefbb210a05",
+      "bytes": 8761
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00045_.png",
+      "sha256": "c796b3c1ef69f80433786174081c0882591ee0fe726d8132b00f0ca67a2540c6",
+      "bytes": 8570
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00046_.png",
+      "sha256": "fbc3e656bdb937ad36a09eff293868ebd7913d666a8e1568a80ad7e79b901ef8",
+      "bytes": 8728
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00047_.png",
+      "sha256": "5b64b00a32fe85207baa52ecbb14d7976e02b7d36e665878739732b8379f5a5e",
+      "bytes": 8707
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00048_.png",
+      "sha256": "7ea1562c7e9ff4e40ac9b18a4a3af980393c42dab069ffe3ee6dc03d96d00ea3",
+      "bytes": 8718
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00049_.png",
+      "sha256": "8f5b0377450ebe4030cd98e5a0f5c33157cd280fe22af98c7582110dbe147079",
+      "bytes": 8761
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00050_.png",
+      "sha256": "a53591c931a1b80203c8791854d279460abfcb7184a807af662b31fb83841005",
+      "bytes": 8780
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00051_.png",
+      "sha256": "116f3676e311d23efe74a0c2b11b035fb21b11c3179284b188920d7780685deb",
+      "bytes": 8746
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00052_.png",
+      "sha256": "159c73d7c9c2b3f53f457cef0ce798c66803729dd601f0b576330a1f6f2bc8bd",
+      "bytes": 8708
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00053_.png",
+      "sha256": "fa7ec273312187ea172dcad0aee2f6a2aec7299b6e70d5460ab3877ea1c93198",
+      "bytes": 8742
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00054_.png",
+      "sha256": "236393e5f41b1752326fb0fbc097454c392882382dc3f695e6d3d75f071880c8",
+      "bytes": 8747
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00055_.png",
+      "sha256": "a192de3a1187ededd6202ad65b3cc3a61d07e7769ed0f89e82db264661c26805",
+      "bytes": 8776
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00056_.png",
+      "sha256": "e977f6a162cb70275d5dc88ad23a3880124defbab280221aef53b6544e0d38ce",
+      "bytes": 8714
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00057_.png",
+      "sha256": "0277418f437d14851b8c3c284d58d1fe0018b3fd17ab60b5c1f00be052c8f8af",
+      "bytes": 8736
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00058_.png",
+      "sha256": "5621b74a75498db8c3905ffa0e7bced5e98b032938fa31f6a5cb0ec6676772c0",
+      "bytes": 8691
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00059_.png",
+      "sha256": "0c1941fb570eff28f20247e88627e90ddfa415ac7f893e21548f9ae5040b09a6",
+      "bytes": 8715
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00060_.png",
+      "sha256": "6fd08ff5517f14d58ca5590584a295d7d4e7ff3ef487e680a388700ad6785a43",
+      "bytes": 8676
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00061_.png",
+      "sha256": "158ea22507da983b624dd4ca6343d15fe1f3b239efee7ac54edc2c9edc53591f",
+      "bytes": 8675
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00062_.png",
+      "sha256": "6770d42ee5a999583f53c552fbb35f0e9f25eef7f65d96d0d36010ea2d827bb7",
+      "bytes": 8687
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00063_.png",
+      "sha256": "af7f3430062489a2c6bf0cecbd4caa7571f21b83f712a3ad508667259bca1ff9",
+      "bytes": 8636
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00064_.png",
+      "sha256": "e13c4ff21d6bb36dd35ac29812f2d1fd2b053d535c373a00a728de342d34e16f",
+      "bytes": 8684
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00065_.png",
+      "sha256": "b8401eab466c1ce28366ac547f786d3dd9ac8f5a94d1ae3704f32b8dd27bb6b8",
+      "bytes": 8704
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00066_.png",
+      "sha256": "8e9f4141b69af73d45d5b48341ad93defb8286b2a2bb7c7b393e287549efda35",
+      "bytes": 8609
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00067_.png",
+      "sha256": "1f60b49c14905ca58755712806ba06ebf227af5d7de4ad0a56ffd29aee842088",
+      "bytes": 8584
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00068_.png",
+      "sha256": "60bdd853094d96e4ff15c652c0cdd8c58305e0e70562171e71987d52d21069a6",
+      "bytes": 8631
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00069_.png",
+      "sha256": "65215677770b9da69c5329f13c14529b1458584ccefc2290080c20fbcba9172c",
+      "bytes": 8655
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00070_.png",
+      "sha256": "25af75131fa4446ccf8743ef7b9cf90b48c702a8a69d4a6aa3b0ea0ecc4d6155",
+      "bytes": 8681
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00071_.png",
+      "sha256": "48215151992587e6a3868ab34c65484a423a03f3c31afadc3a5cb6c4a64ee5af",
+      "bytes": 8682
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00072_.png",
+      "sha256": "312a4a97d6855d93fbf7243e0fac5acb8504bfc337ffbeefd42c74129aea4c71",
+      "bytes": 8672
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00073_.png",
+      "sha256": "c2da5853d43816e32a1389f343d749ea84b725fd48669d827db4e05e359979d2",
+      "bytes": 8696
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00074_.png",
+      "sha256": "f05e607daf0ee8c8b8ee762846a69b70a7cf7f6839b9fcd1c0a946f82fea5bef",
+      "bytes": 8749
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00075_.png",
+      "sha256": "90cc56d77a782de8ee9275428bd3b0bf920938e74255c4b3e863a171e900381d",
+      "bytes": 8751
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00076_.png",
+      "sha256": "9b7a010d5ebbc2904d11796ffa408c212e0730c47e0b64014b5d385563dacdf2",
+      "bytes": 8749
+    },
+    {
+      "node": "overgo-save-canny",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-canny-overgo-wan-control-guidance-off-canny_00077_.png",
+      "sha256": "95475fae054f7529bdad8a45b6d06f67ea6ff4c6be9d9143845ea8d278372cb0",
+      "bytes": 8708
+    },
+    {
+      "node": "overgo-save-clipv",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-clipv-overgo-wan-control-guidance-off-clipv.safetensors",
+      "sha256": "c8078ed9532e43a3a173e6e6893a24ce2a45c4e906c792ba6dc879e0b708f0ec",
+      "bytes": 2636448
+    },
+    {
+      "node": "overgo-save-cond-neg",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-cond-neg-overgo-wan-control-guidance-off-cond-neg.safetensors",
+      "sha256": "51754fd9d4ad6f398d4e809b0d3cccce2056f24219aadc075510fc68a3357870",
+      "bytes": 31915248
+    },
+    {
+      "node": "overgo-save-cond-pos",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-cond-pos-overgo-wan-control-guidance-off-cond-pos.safetensors",
+      "sha256": "c3f7bec0cb7f5ae8d39ee2e5f85c92b62ecd30f81899d4f13952acf51541df2d",
+      "bytes": 31915248
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00078_.png",
+      "sha256": "0f0e0bac61dd79b38f7c0e2c0074948eb1d8319ed6854db15502c51c151f6c56",
+      "bytes": 360385
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00079_.png",
+      "sha256": "0b24f01229a22af436a91b44a58a067219bfb3fc1c987eae770cfe8deb60dc88",
+      "bytes": 358638
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00080_.png",
+      "sha256": "8cf71d2e854dc0fee71ce8613ff75a324a510a4b3a92fdee466151078cdf53b8",
+      "bytes": 354840
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00081_.png",
+      "sha256": "1b2021a65bf54dba21e30de4b78245fe34a3799b02587d0b2ae6b4c461d5bc11",
+      "bytes": 350656
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00082_.png",
+      "sha256": "97b5513f92cbd3aa71a9349eb3855b82e5280eb71f2cc0789fb5c37895dce343",
+      "bytes": 350595
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00083_.png",
+      "sha256": "64202f938ed60966f8f750afbc9e1961969ee4dd1f5b77c8cc8388eb710cab44",
+      "bytes": 340577
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00084_.png",
+      "sha256": "efcaf28ea442dd8626238a5f0f7baaaf233bb717f5f3b3d3a03e4a51c9d2c460",
+      "bytes": 339144
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00085_.png",
+      "sha256": "f59f0ff2c3b6c7e1c947ea4e3a3eea489bb39d7701cee9f73fc1fc8ef0e1a820",
+      "bytes": 323963
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00086_.png",
+      "sha256": "39d56b11df9d4537838eb280204ef35d5ba1d9f92ea7a85e9c52c38c33dc97ac",
+      "bytes": 322868
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00087_.png",
+      "sha256": "7b75be049145e97d0d861ded2fdc55034885a2aa8605e3f467fd8c1858f8ef83",
+      "bytes": 321296
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00088_.png",
+      "sha256": "76dac4a061520bdd14330909f3f478e7379b68be928a75f9a331da7026171c88",
+      "bytes": 324818
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00089_.png",
+      "sha256": "6c8dd7c8b3df9ec6612c88e11e957cd697237f1bfedc8e404c146b6d612461c8",
+      "bytes": 316857
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00090_.png",
+      "sha256": "8f9cbd7ad67e4983bba9ffb994cad6e7ac778e4c24e9b0750de75fec0d96cfdd",
+      "bytes": 316523
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00091_.png",
+      "sha256": "c4a3878c9ef5e2ff3d1c7e427c7790319796c5db516264fdf5f3d10f951597a9",
+      "bytes": 314169
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00092_.png",
+      "sha256": "2959ea9c9bb2d53e892e627b973a814dfa94e5dc01dd28e02e6864d2f1f2b624",
+      "bytes": 315223
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00093_.png",
+      "sha256": "78b8994471b471d9886aeec59399649aebc4276471fbc37e1b601bd48893d927",
+      "bytes": 308590
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00094_.png",
+      "sha256": "948d87a5b526bdd01ae4e43f342d0fc2c001bcd9c3606580d200a2587fe84f30",
+      "bytes": 306080
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00095_.png",
+      "sha256": "833db6c3431c45d1cc4f299f8476da016d6d2000ff2e9ed9ea4a2aebe63a5414",
+      "bytes": 311081
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00096_.png",
+      "sha256": "c69fe2fddefd9364a841e33366c82e0599ffc5fe104046be960ae943132a36ed",
+      "bytes": 315506
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00097_.png",
+      "sha256": "3ea68713a2b9e24e093993ce2acb1d0902586be59ff2f5af10e6a0fd083d570d",
+      "bytes": 315079
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00098_.png",
+      "sha256": "dd945b9ea82e4e4fed5c7288dee28c68554906070e7de6e9ef760497a8df155d",
+      "bytes": 315920
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00099_.png",
+      "sha256": "02453ef9bc2ef99f9e94f2cd4abafc5642c3f4eea6055327f0ed92394f018889",
+      "bytes": 314542
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00100_.png",
+      "sha256": "8621bfb5a5c37cf5aec3d08a7c03913b5ff06cbf0577616d4894a28d31386889",
+      "bytes": 314713
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00101_.png",
+      "sha256": "ef9e1263e7d55c4f63e23bc80075ea95a4bb6d218046bf9fae9d101a7c6b1531",
+      "bytes": 311290
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00102_.png",
+      "sha256": "892e68f75a5bb63549fba3adc2c6900abdbb749d7f355c50ed503bbda68fba26",
+      "bytes": 308697
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00103_.png",
+      "sha256": "7cc1d688e4e6c780084a098854917edbbafc06e1e2d06e1b7592e6b12e9680be",
+      "bytes": 316460
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00104_.png",
+      "sha256": "a8ff848346d2ddd558b4c9f40d67e0ab83af5b2cf6c34b565431c91ec9604bb0",
+      "bytes": 318634
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00105_.png",
+      "sha256": "35764c0036b7cd8c543e2002405f92ad29fb61b93d68aff6e9ca622b3969d624",
+      "bytes": 317459
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00106_.png",
+      "sha256": "855ed1f40f2647a4b879cee4f97e3b5370c683f0a2e0c25346d47d86f3ea8dbc",
+      "bytes": 316758
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00107_.png",
+      "sha256": "f661552d11965efca39fdefbd6c71abb42c6a127a4dca3d80c98530bf2158bd3",
+      "bytes": 318427
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00108_.png",
+      "sha256": "e6dd872bda52ff9ac8bd5ff2c9e9bf1aec0329d656fbd60a2e46ebc63538ad84",
+      "bytes": 316432
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00109_.png",
+      "sha256": "dc722e150709acc9025892dd51fc0f3d7aaae7cac1f7682afac80bf23458405f",
+      "bytes": 316540
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00110_.png",
+      "sha256": "3390724617af58ac698389c4fc5a45a91417a420c76ad9c6545164f226eef6bf",
+      "bytes": 313991
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00111_.png",
+      "sha256": "44701bf06008cdbcff9af6274652bb7979d9fc7908b2c66159fd6c752a1df3a6",
+      "bytes": 320884
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00112_.png",
+      "sha256": "f6b32793e4339a7550a5ce833b2c1e5c935bb2c1cb602a821b9b117d1d9b0571",
+      "bytes": 322659
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00113_.png",
+      "sha256": "a3ee4c918064ee0deb2fb6b4ed3e7836833781654402e9cc4e33b2c717566049",
+      "bytes": 321594
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00114_.png",
+      "sha256": "c308f992b707f27de89fae6e9149e4d5c8b5c8aef5aa20ac78c1c0e97bd3f40e",
+      "bytes": 319157
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00115_.png",
+      "sha256": "4c40d8039aee781c1d6758c6b85473edad30a2976da6410d151535b9353074a0",
+      "bytes": 322435
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00116_.png",
+      "sha256": "7756d195641a1bde114960fc9fbef8568dbdc140aadc19e63b86707df77ad584",
+      "bytes": 320040
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00117_.png",
+      "sha256": "b2e4e597db9fd05bd2bc452a03e444533bb2f542e754569882a0bf0bfdc808c8",
+      "bytes": 318110
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00118_.png",
+      "sha256": "2f9b787490742883ee26ac8cbf6e7d2565452f27066f563d3cf5de5f68cf776c",
+      "bytes": 314305
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00119_.png",
+      "sha256": "634e40d7f6b23eaebe0ca5306dc4e537b2fb0d222123757b6b64bf98603e50a5",
+      "bytes": 323092
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00120_.png",
+      "sha256": "f45cc019eab462c5a7e50336e7608f2d3d78c28ad237f387801dad3fbc1a9b7d",
+      "bytes": 325370
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00121_.png",
+      "sha256": "474fa364f884c61e044a455ab740b5c558092288279aac6f237a206026cc08a8",
+      "bytes": 320497
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00122_.png",
+      "sha256": "74b8ea18b0f8549ac3ff366b100010b7ee6a5fa93b95da38f5cb9b3d86e9b41e",
+      "bytes": 319660
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00123_.png",
+      "sha256": "53055f5e41d6a89ce031cea59aedc7d521dc26e3c72c9fce77a2c7b8ae750511",
+      "bytes": 323268
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00124_.png",
+      "sha256": "29a3b9575bb598be9702d3f7124d9bb222a62e4c6742f056c6d25055254719d2",
+      "bytes": 323485
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00125_.png",
+      "sha256": "8292db44c0cf5e5aa0be83f4aa6e5511e80c41ff2eb87abf5db9e90fc7556a51",
+      "bytes": 319267
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00126_.png",
+      "sha256": "f68388da1a58b4f0a18e9c123103734d3cbd1877df527839b3f464d21426f5fb",
+      "bytes": 318888
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00127_.png",
+      "sha256": "6bbe7411c8f4615c92da1074ac5ec7b2c52cfd9a5cd3f0ca8d24d3f8466752d7",
+      "bytes": 323692
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00128_.png",
+      "sha256": "382b0bc2d606622c11227c9ee0dbca2f16608d38d41e058ec4478a6897954e33",
+      "bytes": 326792
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00129_.png",
+      "sha256": "eaacb57919032a260e92bebb492a8f11d8f4b5ae942e2d45f78e9ae5d446a7e6",
+      "bytes": 321635
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00130_.png",
+      "sha256": "6d604abd71b44a11bbfaefe6551efa2749999da48c180191e5edb270520fffe4",
+      "bytes": 320868
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00131_.png",
+      "sha256": "1faae7bd437beb2fab6ba822eb4b3efdd1eb4cf8f85a074f0b6b27d5c44aa0b8",
+      "bytes": 324304
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00132_.png",
+      "sha256": "13c34ddc0f5b028bbda51c0d0568051297205a013ac312220253719c14736cd6",
+      "bytes": 326587
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00133_.png",
+      "sha256": "e805aaaa6ed41e5e41952d17ae2ce060a31a80a25a16717973b761585784ce91",
+      "bytes": 322409
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00134_.png",
+      "sha256": "aae633369067d824f5cfb69e3f2703afaa93f12b51b4df976e9ce360b7dd18b7",
+      "bytes": 320567
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00135_.png",
+      "sha256": "90068850db7ce0d4595003b07c2853cd4c3cfe4f8bc5510ec9653f91586ad04a",
+      "bytes": 325309
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00136_.png",
+      "sha256": "d60af0bbbf9721666ce9441b2b775b0cd847d9b708f5ed32671b47a3d7fddc4d",
+      "bytes": 325611
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00137_.png",
+      "sha256": "544db076bf095c5e0cb068e96b4ac3c48cef3c3ae997cf311a2eec4bfa8394f6",
+      "bytes": 320712
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00138_.png",
+      "sha256": "420d216ea6037e59660eace578da1e35f99019110ba97a5f3da7ddd35bc9c632",
+      "bytes": 319774
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00139_.png",
+      "sha256": "2e17f29d35bea982c2dec7ae0a650e0c9622b3830e96465af95475a18376d936",
+      "bytes": 322305
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00140_.png",
+      "sha256": "51fa395c04a107e0b4b4e2b80ebc4a38d042b5ce74d16f283137b078d89dc096",
+      "bytes": 322676
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00141_.png",
+      "sha256": "d42ba0c01e40a9d6ef8984e3e3df531bd5c424721176ec672e25f347e5fdb52e",
+      "bytes": 318307
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00142_.png",
+      "sha256": "f8ee76c2cce2d410921d014476361a8e9d9c07c2a79c00b1b7b7b4503a193340",
+      "bytes": 317080
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00143_.png",
+      "sha256": "6de1b64ac0050a883aa6939f713413125e9eeeef2b5982f3f23aa390d60583a4",
+      "bytes": 323231
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00144_.png",
+      "sha256": "786c99fa4126ca10f8ca10eacfdf9aa9a7df2655b884132b805fa7ea54d68ad9",
+      "bytes": 324089
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00145_.png",
+      "sha256": "8dda9ab586015c1d0da7fe0edc4dcb88475fcd2e5ef89d1b4b57f21403ca2b54",
+      "bytes": 319379
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00146_.png",
+      "sha256": "0176ba5165afc4081b8476c39cf3476edc6ab5e47fcbf36e05d539142ff98b62",
+      "bytes": 318837
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00147_.png",
+      "sha256": "0e4a217b92b0881339c7b990ebcdd279e3a3ee5b17b88e99b6b0178dc8d7b265",
+      "bytes": 323107
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00148_.png",
+      "sha256": "5b7a6ec96b2b2017056b2107d94e0de24f4037d686367a47a7f2c6290fa9c7d9",
+      "bytes": 324340
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00149_.png",
+      "sha256": "8ae065898554aa913979572d591cca59ddcc366b1d48a73feb65a6884d67b5ed",
+      "bytes": 319058
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00150_.png",
+      "sha256": "1dbe51abcea7f878207766a669db7ec766466e57cd82b655a40e346bdd198bb9",
+      "bytes": 318907
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00151_.png",
+      "sha256": "a7a515152ba320fb5c358a80ebc0eb19de88fd6ad24e62d7a3abc954cbc49793",
+      "bytes": 321774
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00152_.png",
+      "sha256": "850af10c81614d15c6b8c651d89bf7775de6353156556528687f27a09a5b3e5e",
+      "bytes": 323101
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00153_.png",
+      "sha256": "022dd9b7da29d6720cd92b8ae6e5ea52272d3c7ee30da60347f64486c2c758d1",
+      "bytes": 319002
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-control-guidance-off-frame_00154_.png",
+      "sha256": "4643bd862f94f2f450eb284661df3cb5476df48b6aa2188b84d3e5fa1d34908b",
+      "bytes": 317481
+    },
+    {
+      "node": "overgo-save-init",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-init-overgo-wan-control-guidance-off-init.safetensors",
+      "sha256": "e377cd06ee4bc30800e4fd8477228d04bd4b9cd84b96db021eece6c4e9ade9d8",
+      "bytes": 10445048
+    },
+    {
+      "node": "overgo-save-neg",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-neg-overgo-wan-control-guidance-off-neg.safetensors",
+      "sha256": "4b0d946f186a1c67493f6f5912076f65996c401413fe70bbf010a4f780cd5b74",
+      "bytes": 8388840
+    },
+    {
+      "node": "overgo-save-pos",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-pos-overgo-wan-control-guidance-off-pos.safetensors",
+      "sha256": "02aa686aaef51f08efc3b73da47c08e8e1091137f89225f5af57ac4ffae70b09",
+      "bytes": 8388840
+    }
+  ],
+  "clips": [
+    {
+      "node": "78",
+      "kind": "images",
+      "file": "78-overgo-wan-control-guidance-off_00002_.mp4",
+      "sha256": "b584ce4dbb0e044c996fbe7d8dff14f03dc8e1a8c58622bc6661993bebe5909e",
+      "bytes": 353481,
+      "width": 960,
+      "height": 544,
+      "fps": 16,
+      "frames": [
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0000.png",
+          "sha256": "d6a03e467a99cea9c5479e562838c05e5e387f44a42bc2a2c50e17f4b67df01e",
+          "bytes": 127883
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0001.png",
+          "sha256": "7926b165143204cc75d8f813410378af647cd5ca2f71b7a489f2d9a41f0650e1",
+          "bytes": 155527
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0002.png",
+          "sha256": "ca0d8acea3da92efdfba0377bbce864ddca06de97c67666f3b840fc42e4139f5",
+          "bytes": 155281
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0003.png",
+          "sha256": "0aaf543d90efcb79d216e273bc47b4647f9022e7aff2dbf517b5954a50daa6f3",
+          "bytes": 155951
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0004.png",
+          "sha256": "5a695d800d8ae6a8ab452115442ce59f35f0f044a4d1d687c2eaa679ac18d98e",
+          "bytes": 151149
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0005.png",
+          "sha256": "f867539e1873383327101f168588a27c7b83686f4a47da0d0b6500c30e2fd7cc",
+          "bytes": 166663
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0006.png",
+          "sha256": "072fd64366a438c44aed52315d468a724492fa785f20cde9c565b1a24061ea6d",
+          "bytes": 162865
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0007.png",
+          "sha256": "869a36f3ebbbd8fca124fe6d055b072ceda48d7bd4a550b64e688fbc3be02ab8",
+          "bytes": 161396
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0008.png",
+          "sha256": "0b49b3c3bf74b3ef32d173918f37944ce7308a9e50bcca320a8eed9a78f07e6f",
+          "bytes": 156134
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0009.png",
+          "sha256": "9d804238e92cf6ec7d3f057a8a9b192290b82b1e3297bf34fb92d331bce5755b",
+          "bytes": 162675
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0010.png",
+          "sha256": "2b79741096b9294ce925ef3a743fac65fa8e8d1d5a307ed495521f641b910bdf",
+          "bytes": 161698
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0011.png",
+          "sha256": "4e990796bc5bc597c5af07599566fa95efe579c49e99946f3274b0e63cbd01f4",
+          "bytes": 160914
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0012.png",
+          "sha256": "9af353cc47c72547abc6403537aaf2523ca2bc0aa2c8e7a2e5b0e4f42d9723a4",
+          "bytes": 156277
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0013.png",
+          "sha256": "21bb29e79b5c7c8adf29007e0519c57d354804e0a1ac4dc2ac1284dedec7f23b",
+          "bytes": 164555
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0014.png",
+          "sha256": "b339657e1c2b19b0b8a2dd1ed324da1bcc79ea0ba4c4cf2b53c0f9d2ec79f18e",
+          "bytes": 162989
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0015.png",
+          "sha256": "03cb278578fc1236632207974d72713e0d26463524ee0f6dda7a42d184539117",
+          "bytes": 161490
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0016.png",
+          "sha256": "a9ae1c7335a087d6080a70a3c5a9a0dd2e46858249f03500f82ee19c76a78934",
+          "bytes": 158971
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0017.png",
+          "sha256": "af008e6b928a2b5c28b5ca8f788b65389ccdd416084462de245cba262e65929a",
+          "bytes": 165999
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0018.png",
+          "sha256": "676078b409081dc2096d40303577dde5bbcdc1d72d79ad8f84cb7dc5d090660b",
+          "bytes": 164708
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0019.png",
+          "sha256": "4ef9637391b88a59a9b624d088744110c329225316efa7747871c4a8c911a5cb",
+          "bytes": 164293
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0020.png",
+          "sha256": "5f51e990bab1c70a20a791f8f83c4ac306d32d37124c9e5223e0579a110e4ef8",
+          "bytes": 161997
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0021.png",
+          "sha256": "ae1ba2226f94f77a6fe62495342cc7f5e741d6646155df334675f6d6ab665338",
+          "bytes": 168761
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0022.png",
+          "sha256": "cfd14602e5a99f0391a215e6a1f0e0c31e231f81ac2b6c42a719d68235508fd5",
+          "bytes": 165481
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0023.png",
+          "sha256": "61811f4342f99cf6c194d99ae7e784cb082d4600bf96deaa521887858d859332",
+          "bytes": 165762
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0024.png",
+          "sha256": "73dcaf97caadc93ffa446271f15d81d5ab38bca0055f527be0506c0b438bcf8a",
+          "bytes": 163135
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0025.png",
+          "sha256": "eb3c7b9084d63ba9e34a61505500009ac5beec7960a5cf6b839b0ae1dc56e7e2",
+          "bytes": 169544
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0026.png",
+          "sha256": "7bff8ffee355d739a54156482a8c04879f1a9e3506fba5ff165dfbcfcc1a8484",
+          "bytes": 167129
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0027.png",
+          "sha256": "60a2517ecd7f858abeaf2da92441f9f7bec5092f1b27563a8d47ed4f6b3a212b",
+          "bytes": 167184
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0028.png",
+          "sha256": "c0e74d6492c35be1eb6170f79e709a76a50047b054465c06e1abffc46682a942",
+          "bytes": 164886
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0029.png",
+          "sha256": "f3d4bfd87406353393e4cc2df80cf780e0cc98abad5756a0fe693d981eacff1a",
+          "bytes": 170757
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0030.png",
+          "sha256": "d6b9dfab010b3c1fd1176fa598a81f470a59c2029f593406d7226efeab7aa281",
+          "bytes": 170394
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0031.png",
+          "sha256": "bdefb239a02e420a9a94f9a71b67b97c247684652d646e709068ab424d5d8c2b",
+          "bytes": 169053
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0032.png",
+          "sha256": "6832a00603e57ad849ca3343f4c0c6265bdb1286b46612f7a62fa45fdc98eadf",
+          "bytes": 169150
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0033.png",
+          "sha256": "5c897c048201e05dab0e12907b1cb486d900fab319e0fae817bfb64582d86d51",
+          "bytes": 172503
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0034.png",
+          "sha256": "f5021655082d2e51cacb2754386cc8af0933e4f05b87868a082673b0f60a3e20",
+          "bytes": 171739
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0035.png",
+          "sha256": "2d6e2cff9d44af7e0cd1e986a53edee6d9a79d1023f13546572eb15f1828f31c",
+          "bytes": 172118
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0036.png",
+          "sha256": "f2b4e53475a6fb5e79e58b37587cc8cd0b4d9ec6658551df369557f5d5644355",
+          "bytes": 171455
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0037.png",
+          "sha256": "8c944ff1beafdcde1a1c0cd5f787b3d95cabbc12bdf7ff254bd42c4698abdc49",
+          "bytes": 175949
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0038.png",
+          "sha256": "d4bd94964201ccc9bc4aa694f4a4a5050edca507071126e342599ee16918448f",
+          "bytes": 173233
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0039.png",
+          "sha256": "baf05302400164834d357eed591dd8866d188240c2323ccfb2c70abbbee952ff",
+          "bytes": 172473
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0040.png",
+          "sha256": "a2638d4327670fc800ef9e9d5de730a5ec0fa2f634e394cb5714d34f61761e1c",
+          "bytes": 171522
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0041.png",
+          "sha256": "140d3cc51ae6b977bec85655459a255a47c17d754269e73a8c5191e227a7271c",
+          "bytes": 175107
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0042.png",
+          "sha256": "f8497f7c3b9e2ea8708cd52dbaaabe91060b7cc47a1022cfec9053d88ce11506",
+          "bytes": 176317
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0043.png",
+          "sha256": "d6edeadfd49d73d1e36b1ac9a25603fe7c9b6ab835d71f3710ef7f0f628c3ea0",
+          "bytes": 173967
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0044.png",
+          "sha256": "fca9c4d747335a7164dea3735bb19ecd186f85094357228578c8196501ddf60a",
+          "bytes": 174522
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0045.png",
+          "sha256": "fe640bc25005cd75be6497f070db44525cb505a6b132d2c95f4bec93ea4a2858",
+          "bytes": 175226
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0046.png",
+          "sha256": "89419f26f10cead72c9a55b8a8da014e0bdcb5b438ad81eaad409c045956bbd6",
+          "bytes": 175092
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0047.png",
+          "sha256": "9cfe913dcfbd71a92cae12329312bd0f14d7931bdcd8bd8a21446f11e42ffc72",
+          "bytes": 174524
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0048.png",
+          "sha256": "3ce6a5b60cc70878725f8d13c7ba9d3ee1c914f7e68de44f574d238eb3b76255",
+          "bytes": 174846
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0049.png",
+          "sha256": "4307aa6f868cd7a31cd2c60d235a82149ed98ac4abeec1bffe69f4027a8fe685",
+          "bytes": 175751
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0050.png",
+          "sha256": "7e7ff741b7311d55ee4e2391d934210399556420d6916642f00be1bcc8b77de2",
+          "bytes": 176254
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0051.png",
+          "sha256": "4f18aef25162d4a0baa9902c1a62d41b69804a2cef6929e2dda0e3d7554b0029",
+          "bytes": 174785
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0052.png",
+          "sha256": "c99a55a53fd3c8e64388456f63aadf978689c24c0828b7b6b9d84e4a68449a82",
+          "bytes": 175252
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0053.png",
+          "sha256": "7588757bc987d90be2505dadb2e5a07da7833c27fab8361b0c4dfe72dc9a4c71",
+          "bytes": 177144
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0054.png",
+          "sha256": "a91d80cebc2f2e3db643b07bc66c5dbf50746aa09c45c118d1aeabe60f4b3fc3",
+          "bytes": 174931
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0055.png",
+          "sha256": "507098f6961a59d7595d800b8a77f5c27cb9753dd13dacbdd0d5756e18f1d21b",
+          "bytes": 172183
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0056.png",
+          "sha256": "00939756b024d4dff27d5b9f13b7983dc769f2f93ceb2aae2e3d1c2e3d442e43",
+          "bytes": 169999
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0057.png",
+          "sha256": "c8c2a92f9c58b7fd8e10808c59f5a236a38fa6f12bbf98bd75882c5aca82dafa",
+          "bytes": 174471
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0058.png",
+          "sha256": "6f5e22e876ad9709e179dcc57ada28b42d9ec210969d9a1acddb744bd587bd76",
+          "bytes": 173619
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0059.png",
+          "sha256": "60550524fa22ae06979978a49546b2bf5e66983059273bd694e3feb7fef94395",
+          "bytes": 172080
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0060.png",
+          "sha256": "c53588fd5c27c678af044b38a8b664d23d27665ca684a748cd71af194fbd78f2",
+          "bytes": 172862
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0061.png",
+          "sha256": "ca805e96a20da4faa68ab064cad0237914a8a7e5323a884f0e4f1a3e4d76dd1d",
+          "bytes": 174269
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0062.png",
+          "sha256": "6e4e8200b03d8c6216f851c2677762a144c53424421347ecc824a73dc6e113da",
+          "bytes": 172801
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0063.png",
+          "sha256": "9d1e0e5baf981bac5a613792fc821143ceaec8ff4ee39e703b21a3df769bde27",
+          "bytes": 171547
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0064.png",
+          "sha256": "5c747945a7265ccc99bc7b653f8250040cfc565439664529091ebe62c764622e",
+          "bytes": 168856
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0065.png",
+          "sha256": "6134df7dc7fd212dceeefbad237515b6a1084f4558c42f570327f6fcbc506fbe",
+          "bytes": 172747
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0066.png",
+          "sha256": "e5584061c86c2cf30804b49282184e34abf74b5a6a0507d698ab25363d018353",
+          "bytes": 170715
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0067.png",
+          "sha256": "16b6d32e9f12e37a3b523b6650f57482ff5575ac629c826f584cba8fac934096",
+          "bytes": 168453
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0068.png",
+          "sha256": "2a70f28cd3a0833eef875124cfa362471410e266e43723567d0df75029fe4322",
+          "bytes": 167284
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0069.png",
+          "sha256": "c36bc538046b0cff90580080dcde1ef5afed2489fbead7b0c2e14186ec555e39",
+          "bytes": 171366
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0070.png",
+          "sha256": "6155868e693184b02784b5270fca7c9efbb2fd47cf861331bde6bbb9a1e5d0aa",
+          "bytes": 170208
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0071.png",
+          "sha256": "9c65d5deb9937e578693e3427072250bb735e85e5913271a843442551d8841e5",
+          "bytes": 170438
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0072.png",
+          "sha256": "a325635633a0dc07169f0c2072e864b9dc1eb9b5759218fcfc8a898310eee723",
+          "bytes": 172254
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0073.png",
+          "sha256": "29291a74972491c24e9109bcae35e169df60b1721b7ff3bdc5d7937176a4940c",
+          "bytes": 173717
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0074.png",
+          "sha256": "7ab3a0f5a080c8ff9e37652f56baafcd222fc620e54c4e50c99ca98b4e6e1f34",
+          "bytes": 172159
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0075.png",
+          "sha256": "4ea4e667bcee441b2cbe04c1c97506a5a8bfdef5a72de32e18f68b563af8ea54",
+          "bytes": 172834
+        },
+        {
+          "node": "78",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "78-overgo-wan-control-guidance-off_00002_-frame-0076.png",
+          "sha256": "bd9226f55645a0f43ccb3d43135d963ac831a1bab637af1c1c10f441506247e2",
+          "bytes": 175641
+        }
+      ]
+    },
+    {
+      "node": "80",
+      "kind": "images",
+      "file": "80-overgo_wan_control_clip.mp4",
+      "sha256": "267b47554d4342894ac8470537ed1bf15799575452b2eb700e05004907dc59e0",
+      "bytes": 141184,
+      "width": 960,
+      "height": 544,
+      "fps": 16,
+      "frames": [
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0000.png",
+          "sha256": "292e9254d9b7d47ba0c78b20d47159ef4617ff0f7584405fae77fc7216597668",
+          "bytes": 93485
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0001.png",
+          "sha256": "4ca6eefaac06745cbe05e729316fa8ce9411d0510b01559ba37c6d948774c5e2",
+          "bytes": 94801
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0002.png",
+          "sha256": "cc63bd8766669e89a7b4266afe459f66605966553673380a130b0882c5cc178d",
+          "bytes": 95875
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0003.png",
+          "sha256": "b0ac6ad21b07709812bcf3c8e4e97361ea1a69e12b496204f6e46f38f6d203b8",
+          "bytes": 96639
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0004.png",
+          "sha256": "7b58c2c5ef769a615c832f1b1e37359e6f9c9a7ca5e15f7531993d71070193a1",
+          "bytes": 97816
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0005.png",
+          "sha256": "389654dad3ca66830e5b8f2050ffe80487038ea6bdca31df8ffb41331bc1374a",
+          "bytes": 98064
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0006.png",
+          "sha256": "135853638dba8a68f8940cf338ae160c3b95d59641205d6663d0485a0dc5d51a",
+          "bytes": 98198
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0007.png",
+          "sha256": "615f7214b810f98ea6639e0e4d65b5f7a1540a236376aaae1376c2f811cb12ab",
+          "bytes": 98521
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0008.png",
+          "sha256": "d655bca9b6cb996ccff89774501f3247ceb14e0575631a25a608bfa33ab55952",
+          "bytes": 98369
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0009.png",
+          "sha256": "bf37528a090e131d980784fb8e785f27f78143503f6d755c5bdb81ad70f8acce",
+          "bytes": 98175
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0010.png",
+          "sha256": "02935dcbd424ce3938a2022a9f4c9899d6830f7b7159a5998dd558ea3ce406e9",
+          "bytes": 99729
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0011.png",
+          "sha256": "73eec06f3e51b9b6bf4feac8b1c0a0ef5c853af95d8568f5ca2a9a691905ad75",
+          "bytes": 99103
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0012.png",
+          "sha256": "4d80062b521d1e54d7fa5bcbe8935fa0e6cf5b44d56dcc553b6eb75a960762fe",
+          "bytes": 100022
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0013.png",
+          "sha256": "b1f35888f443af792b5d59220d4155b7e093a6495a01db30411dad3172866b6f",
+          "bytes": 100238
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0014.png",
+          "sha256": "b9e27f21bb147876d4080773a11d0019b2b14bd822553648ba4aa00f1d4c5499",
+          "bytes": 101635
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0015.png",
+          "sha256": "fd44e0092391a953847c83617918a947049f948f62f308069aca8114b424a1c7",
+          "bytes": 100614
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0016.png",
+          "sha256": "f77957639541da291c30207409e51c3ad2cbec2332650076a4a2809be9afa6fe",
+          "bytes": 101099
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0017.png",
+          "sha256": "016dfdc1ab85099b85eabaaa737adeafe05a2b8fda04eb2925e7fe84e5912805",
+          "bytes": 101993
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0018.png",
+          "sha256": "5490b6cc73ad5a74e3f6dcfca381642161155ade750e4b27945ae53aa71e568c",
+          "bytes": 102413
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0019.png",
+          "sha256": "afaabdd53dec606be923502ab63c10b634abe8857e5764e4fe26ae08ecb0c375",
+          "bytes": 101711
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0020.png",
+          "sha256": "981df6c173a3df0cd943cb5ce58956e1d572606230be014c6df80d1369345b9c",
+          "bytes": 102544
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0021.png",
+          "sha256": "0c55570054d3debb49bd72017eb56e28222ae8f4e5a8d4f5666c0eab0a01daff",
+          "bytes": 101892
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0022.png",
+          "sha256": "2784c60afab626a4fe7405cf814a78acfb75300a99433547649b81b4a187241a",
+          "bytes": 103252
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0023.png",
+          "sha256": "743614f6b5903ce405f45f2f690d94946190a2206e3fa7dff711511f9016867f",
+          "bytes": 102022
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0024.png",
+          "sha256": "1bf0d7c74a4738915021ba34cd53d23ad3400a1555bb642c79ed972190bbf266",
+          "bytes": 102466
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0025.png",
+          "sha256": "6193b92277dd3c8ae8017837b85a615f66517fa59ece5e35a827d12c42b4899c",
+          "bytes": 102341
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0026.png",
+          "sha256": "4a7feb4a3604c49ce8094730bf420a7607f93a5edf27adac9c9ff224cc43322a",
+          "bytes": 102751
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0027.png",
+          "sha256": "dc59ba2031d414155a4686ea533c821f898630668e17a8db3ee2f8b1cda65274",
+          "bytes": 102068
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0028.png",
+          "sha256": "b47c6167ec648b5cef5433d1c4fe6817bf21426dd58641dd7fbd85688b47230d",
+          "bytes": 102282
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0029.png",
+          "sha256": "4e27003f5e01607c87982bf440f8b0ea0dd6f587c1d1288f76dd68c1266d3d30",
+          "bytes": 101329
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0030.png",
+          "sha256": "ed353dcbc6b1a2fcbe2efc91420426013f4a4e53c51e972098c92924322f2862",
+          "bytes": 103052
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0031.png",
+          "sha256": "9649d21bdc274206d217f6dfb8399e121de126c3238aa5cf5a8702895fc12d8d",
+          "bytes": 100983
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0032.png",
+          "sha256": "4cd45bcb20cac2dea1c64fc06968342668b02116485eb5b727edd5c28a521b4b",
+          "bytes": 102660
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0033.png",
+          "sha256": "478208d863519c3a3ba1194d294b6a1c61e74d4e3f896d4ebc8ec76a15e54822",
+          "bytes": 101794
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0034.png",
+          "sha256": "5d835865bd37cf51bbb8c9ce7295af9ce05c0fc8798222531011f18d9e5e18c1",
+          "bytes": 103655
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0035.png",
+          "sha256": "30fa9743c707c016171581c7571a43e944aa59bf8b2ea52a2099733c87b503c6",
+          "bytes": 101806
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0036.png",
+          "sha256": "bdb68dffab255bf5e61012e948f9b3c523306f2834e1ad73de99132ad871bf4e",
+          "bytes": 102788
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0037.png",
+          "sha256": "ec023441527621f6c5fce2a191c920ec198a448cb92aba1542163f988dba1c05",
+          "bytes": 102566
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0038.png",
+          "sha256": "cb3ec4441c416a7bab372ad7cea7ac1b5954a6b5e8043465322f0ab6157f31b8",
+          "bytes": 102212
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0039.png",
+          "sha256": "022cf5b4a0b048d3fc285276d5538c49d6945c00882d4e3e01e086c5764cc218",
+          "bytes": 102525
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0040.png",
+          "sha256": "891a6be17b68671184ca204a99de194eba7f5b3fd7683f67d47ffaeb087205be",
+          "bytes": 104426
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0041.png",
+          "sha256": "e2178d32e229d60cd7d25e50094dc70d075c7ba94f3f28058038319bf1445924",
+          "bytes": 103281
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0042.png",
+          "sha256": "dd4b31ebbf0ee29a59880ab6f9953c89f8d53dd60dbec329d41a8dce12ec7b6e",
+          "bytes": 102230
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0043.png",
+          "sha256": "dcafb408aa5c4f372ab1b25f1aa28d93fa44d583a6112b485fa3c59e8237957d",
+          "bytes": 103727
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0044.png",
+          "sha256": "fcecbd5b7b74e6c8c94578cb5885ed94aa892e7e5804950e8a293c030d9a9ec6",
+          "bytes": 103071
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0045.png",
+          "sha256": "1749422137e4c13c664f3b949600d7308dc2f44893a312286f0a8c39961c1702",
+          "bytes": 103981
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0046.png",
+          "sha256": "1a45f8a8d5dc9cbc9388bc5f77b4eb0b89b95eb28baf92f80654a350f90bdbd3",
+          "bytes": 103188
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0047.png",
+          "sha256": "bf24cff561dfbc48e766e0d0ffb139b6d06f339b595634501e6d96ad9afed9a1",
+          "bytes": 103629
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0048.png",
+          "sha256": "ad2f8def39bc066087d0c31f8471234e8a2abdf86b18f4e7f7592f08a31e4ef2",
+          "bytes": 101789
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0049.png",
+          "sha256": "8421dbac92c8b5b69ac845dde0443d4d2d87b2410f64d365a0053d4606c7d672",
+          "bytes": 103732
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0050.png",
+          "sha256": "5d2133f83b7323eaacff2754c3f0ae5d0205b8098b1a3e4fc92764845033c85e",
+          "bytes": 102466
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0051.png",
+          "sha256": "9aee14ff7cda46999975a3452a2131b13ccb6f05419e013f64d029df0d97377d",
+          "bytes": 104690
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0052.png",
+          "sha256": "bb303f93d726ea43ac0b554e5a6b60680a50982738109cb1fa68feda0130deaa",
+          "bytes": 102039
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0053.png",
+          "sha256": "4fe069fd2ec71ea6b9a4285a3f130e787ef3e7fdffac2a555fcc4637c2af7173",
+          "bytes": 103656
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0054.png",
+          "sha256": "522a080cfa4c99b4c01178bcddc6e69826ce89b551723e81cc49d3f3a6ac78ab",
+          "bytes": 103095
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0055.png",
+          "sha256": "b867f980315a8ee2f52b6524b18ebfc14823f003f52858e37e1099b049363684",
+          "bytes": 104627
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0056.png",
+          "sha256": "71ceffbe3585e91c60a935e6f2c2b94bdd5f7dd5de78def88bb7712e0494b240",
+          "bytes": 103573
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0057.png",
+          "sha256": "466b59a43122e0fa3537e28b8c28154ab4016289d16f73be4ac2158e351c94dd",
+          "bytes": 102849
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0058.png",
+          "sha256": "5c85ed766dd6f076871b8704efb6994bd95020eed119d1a7f9933316b4310b93",
+          "bytes": 104113
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0059.png",
+          "sha256": "a2ae9187fc2fdbdff65a957581e22e58e961577b6e7376654b1f17e365817208",
+          "bytes": 103439
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0060.png",
+          "sha256": "8fd2744f5059d2f2d4a9714a5d9fdef4247d18ab1b123f293ce7357b29feaa82",
+          "bytes": 103242
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0061.png",
+          "sha256": "86d4a990f34e46340206c7d9e77f005b7aadf0fea92ed67e9d5aadae7cf4224e",
+          "bytes": 103021
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0062.png",
+          "sha256": "57dae1f51167c85a5a444bbe79d51dc3db4ebdca605cfc4be7c349fd62122bb7",
+          "bytes": 104678
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0063.png",
+          "sha256": "79795d3616258a867ab5fa76b5fd9b5ec96fc662d1325067ce2133b3956c9ac0",
+          "bytes": 102262
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0064.png",
+          "sha256": "81e4c810a6663556ed9bc586dcc979ff15f254ddcf40cf3c18ad5d3a7eb73cab",
+          "bytes": 103649
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0065.png",
+          "sha256": "3b0bf46fbd60dab1a387f15ee68aa75e4c8be930c5a4cc90115713ecc6339790",
+          "bytes": 101761
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0066.png",
+          "sha256": "88c9d94f23055540cc1635e0b34da0bd68fab043c166fdfcc8650fbef10b9f61",
+          "bytes": 102719
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0067.png",
+          "sha256": "14373e59eda142e8f8f48b5e079325e96d2c3478f6520d50f1f88f45952ad73e",
+          "bytes": 101579
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0068.png",
+          "sha256": "7a3ce81e2a1906861fcac59ad97d749acc3902e1334922a099619f3a4d2bc36c",
+          "bytes": 103824
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0069.png",
+          "sha256": "f2d18855029178906065376459962156f2e5617306aa9cbc96cab666155a7fe6",
+          "bytes": 101580
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0070.png",
+          "sha256": "d68bb62e2cd8a6f51c5d5198be7303b0a29af9573ca9210f18c3e656d5b6426c",
+          "bytes": 102398
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0071.png",
+          "sha256": "fc52cf415e5f5320f79a87de466424f144d18d7ab56a0c0c2697e1d77ba9a6d2",
+          "bytes": 101551
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0072.png",
+          "sha256": "e00dcd69666f1077418024f78a38522dd70ad8b54c18987e14be1531d0df0559",
+          "bytes": 103486
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0073.png",
+          "sha256": "454cad2f2fef5643613cd518b2faeed1a985103d97423b72318f5a38e5411268",
+          "bytes": 102361
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0074.png",
+          "sha256": "f85d9a0a70dbfdbad9c8b1e0a03b143ce54247d1a9201e815ae144dab6c6ec13",
+          "bytes": 103992
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0075.png",
+          "sha256": "62a8290681715e9a4593b0d5fd0cb688f86caadd81dd1a5a6b16bcd7472118e8",
+          "bytes": 103244
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "input",
+          "name": "80-overgo_wan_control_clip-frame-0076.png",
+          "sha256": "dfefd4e66b94bc21ed8eba97d67794c645452cf4e1f5377034e2c367d29361c0",
+          "bytes": 104249
+        }
+      ]
+    }
+  ],
+  "texts": {
+    "overgo-save-clipv": [
+      "{\"image_embeds\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 1024]}, \"last_hidden_state\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"penultimate_hidden_states\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}}"
+    ],
+    "overgo-save-cond-neg": [
+      "{\"0.meta.clip_vision_output.image_embeds\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 1024]}, \"0.meta.clip_vision_output.last_hidden_state\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.clip_vision_output.penultimate_hidden_states\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.concat_latent_image\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 32, 20, 68, 120]}, \"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ],
+    "overgo-save-cond-pos": [
+      "{\"0.meta.clip_vision_output.image_embeds\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 1024]}, \"0.meta.clip_vision_output.last_hidden_state\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.clip_vision_output.penultimate_hidden_states\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.concat_latent_image\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 32, 20, 68, 120]}, \"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ],
+    "overgo-save-init": [
+      "{\"samples\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 16, 20, 68, 120]}}"
+    ],
+    "overgo-save-neg": [
+      "{\"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ],
+    "overgo-save-pos": [
+      "{\"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ]
+  },
+  "cached": [
+    "37",
+    "38",
+    "39",
+    "49",
+    "51",
+    "52",
+    "55",
+    "6",
+    "67",
+    "7",
+    "71",
+    "80",
+    "81",
+    "overgo-save-canny",
+    "overgo-save-clipv",
+    "overgo-save-cond-neg",
+    "overgo-save-cond-pos",
+    "overgo-save-init",
+    "overgo-save-neg",
+    "overgo-save-pos",
+    "overgo-sigma-floats-3",
+    "overgo-sigma-text-3",
+    "overgo-sigmas-3"
+  ]
+}

@@ -1,0 +1,1620 @@
+{
+  "workflow_sha256": "7162fba5aec377663d76c30804a623e3f4c2b3144ba7b2a53da8bed4963bdd0d",
+  "workflow_file": "video_wan2.1_fun_camera_v1.1_1.3B.json",
+  "section": "camera-pan-right",
+  "request_sha256": "ef99b80a4b9cb4dd54cea9fa9cd3abe77edeb49ef7d7bbb905988e2a29152353",
+  "set": {},
+  "precision": {
+    "comfyui_dit": "bf16 (wan2.1_fun_camera_v1.1_1.3B_bf16)",
+    "comfyui_text_encoder": "fp8_e4m3fn_scaled (umt5_xxl_fp8_e4m3fn_scaled)",
+    "comfyui_vae": "bf16/fp16 (wan_2.1_vae)",
+    "comfyui_clip_vision": "fp16 (clip_vision_h)",
+    "overgo_profile": "bf16 weights under fp32 activations (internal/latentvideo/profiles.json)"
+  },
+  "comfyui_version": "0.46.0",
+  "commits": {
+    ".": "892d255e7ad412fb318edad0a06b4e7b667f9ccc",
+    "custom_nodes/ComfyUI-GGUF": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
+    "custom_nodes/ComfyUI-Manager": "055b9cd9b69a07d091521daf2f565e3936adbf8e"
+  },
+  "models": [
+    {
+      "node": "37",
+      "input": "unet_name",
+      "folder": "diffusion_models",
+      "name": "wan2.1_fun_camera_v1.1_1.3B_bf16.safetensors",
+      "sha256": "1a648f6fbb543dd6ac9f2f9af1ca4bc1bbe460482ee4d7984d50565699e97398"
+    },
+    {
+      "node": "38",
+      "input": "clip_name",
+      "folder": "text_encoders",
+      "name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+      "sha256": "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68"
+    },
+    {
+      "node": "39",
+      "input": "vae_name",
+      "folder": "vae",
+      "name": "wan_2.1_vae.safetensors",
+      "sha256": "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b"
+    },
+    {
+      "node": "49",
+      "input": "clip_name",
+      "folder": "clip_vision",
+      "name": "clip_vision_h.safetensors",
+      "sha256": "64a7ef761bfccbadbaa3da77366aac4185a6c58fa5de5f589b42a65bcc21f161"
+    }
+  ],
+  "prompt_id": "df1d214a-e92b-4adc-92df-9283f67cbf9f",
+  "milliseconds": 94962,
+  "peak_card_bytes": 14789003994,
+  "sigmas": {
+    "3": [
+      1,
+      0.9934640526771545,
+      0.9863013625144958,
+      0.9784172773361206,
+      0.9696969985961914,
+      0.9599999785423279,
+      0.9491525292396545,
+      0.9369369745254517,
+      0.9230769276618958,
+      0.9072164297103882,
+      0.8888888955116272,
+      0.8674699068069458,
+      0.8421052694320679,
+      0.8115941882133484,
+      0.774193525314331,
+      0.7272727489471436,
+      0.6666666269302368,
+      0.5853658318519592,
+      0.47058823704719543,
+      0.29629629850387573,
+      0
+    ]
+  },
+  "progress": {
+    "3": [
+      {
+        "value": 1,
+        "max": 20,
+        "us": 1517568
+      },
+      {
+        "value": 2,
+        "max": 20,
+        "us": 5919113
+      },
+      {
+        "value": 3,
+        "max": 20,
+        "us": 10329693
+      },
+      {
+        "value": 4,
+        "max": 20,
+        "us": 14746014
+      },
+      {
+        "value": 5,
+        "max": 20,
+        "us": 19167700
+      },
+      {
+        "value": 6,
+        "max": 20,
+        "us": 23593260
+      },
+      {
+        "value": 7,
+        "max": 20,
+        "us": 28020986
+      },
+      {
+        "value": 8,
+        "max": 20,
+        "us": 32448680
+      },
+      {
+        "value": 9,
+        "max": 20,
+        "us": 36880982
+      },
+      {
+        "value": 10,
+        "max": 20,
+        "us": 41307382
+      },
+      {
+        "value": 11,
+        "max": 20,
+        "us": 45735134
+      },
+      {
+        "value": 12,
+        "max": 20,
+        "us": 50163212
+      },
+      {
+        "value": 13,
+        "max": 20,
+        "us": 54594233
+      },
+      {
+        "value": 14,
+        "max": 20,
+        "us": 59020899
+      },
+      {
+        "value": 15,
+        "max": 20,
+        "us": 63447739
+      },
+      {
+        "value": 16,
+        "max": 20,
+        "us": 67878468
+      },
+      {
+        "value": 17,
+        "max": 20,
+        "us": 72304663
+      },
+      {
+        "value": 18,
+        "max": 20,
+        "us": 76732370
+      },
+      {
+        "value": 19,
+        "max": 20,
+        "us": 81161129
+      },
+      {
+        "value": 20,
+        "max": 20,
+        "us": 88526776
+      }
+    ]
+  },
+  "node_seconds": {
+    "3": 88.618598408,
+    "58": 0.000923076,
+    "59": 0.361797819,
+    "8": 4.262618249,
+    "overgo-latent-3": 0.001657794,
+    "overgo-save-frames-png": 1.7109282179999998
+  },
+  "files": [
+    {
+      "node": "59",
+      "kind": "images",
+      "type": "output",
+      "name": "59-overgo-wan-camera-pan-right_00003_.mp4",
+      "sha256": "066fe134429cb6f2a0ea45c2889346cbe1d7e5d37292b15ae96f7bea45f700ab",
+      "bytes": 328462
+    },
+    {
+      "node": "overgo-latent-3",
+      "kind": "latents",
+      "type": "output",
+      "name": "overgo-latent-3-overgo-recorder-camera-pan-right_00003_.latent",
+      "sha256": "bdc2a70dcec649d7a8872f8cda7f4e617eb28d5a9e72cf9443a73f6baba16410",
+      "bytes": 8391848
+    },
+    {
+      "node": "overgo-save-camera",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-camera-overgo-wan-camera-pan-right-camera.safetensors",
+      "sha256": "2b923ce932fd0009babae8ead25d8612cef7f77097702d9196d3e0c703f94104",
+      "bytes": 805110008
+    },
+    {
+      "node": "overgo-save-clipv",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-clipv-overgo-wan-camera-pan-right-clipv.safetensors",
+      "sha256": "8038d147ae82801c246f13e75477aefdd1050b036fd597b60d7346efa7ef56f2",
+      "bytes": 2636448
+    },
+    {
+      "node": "overgo-save-cond-neg",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-cond-neg-overgo-wan-camera-pan-right-cond-neg.safetensors",
+      "sha256": "97e9b8e2635d7a6fbb298baf598622d4c880a66ad1daa0e95ab01a159c11a9d1",
+      "bytes": 826619104
+    },
+    {
+      "node": "overgo-save-cond-pos",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-cond-pos-overgo-wan-camera-pan-right-cond-pos.safetensors",
+      "sha256": "589a49a5890d89ba1fe52960410f2834e4a23c8dde5d94323eaa96136f509cb4",
+      "bytes": 826619104
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00163_.png",
+      "sha256": "14ac56725cd46da0520b5f6d5c10cfb40c1d0ffb2aafcea0d604e91ab0bd4377",
+      "bytes": 257210
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00164_.png",
+      "sha256": "046258591bfc2e30f9973c7a32e04934f4175d6a2bc9a9d27a3fdd35728a1a76",
+      "bytes": 246675
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00165_.png",
+      "sha256": "0f70d2fdeb9ec1c548b8266e1bf9bc0faf1c40a253921be1acf7d6cf8ccf2973",
+      "bytes": 244469
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00166_.png",
+      "sha256": "5bbdc88105a8991c8b69044a9809a4644944aef74fcd78cdcd8736fcd18fd43f",
+      "bytes": 242636
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00167_.png",
+      "sha256": "0907a22fd3239d5efdd31cecda25e756fd24f5675177fe4f58069cd8c1c61e09",
+      "bytes": 242549
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00168_.png",
+      "sha256": "cde9ef0a1533afe506101757e4466ff1535e1ae3ede195ac48f1eb0b94f6addb",
+      "bytes": 241669
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00169_.png",
+      "sha256": "461117d39dc92bec8c0e7fe3d182293be8634146b4f2a8272f461f929a7d9c47",
+      "bytes": 242819
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00170_.png",
+      "sha256": "c1717ad34b6f0974dd37f93d9cb704be21e6f31acae6fe7fcdee6ed91b491dca",
+      "bytes": 236197
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00171_.png",
+      "sha256": "9340361b618a1862e9d1902a69ea2e707abbc8b2f6d63f1b4da3d0f4ba7232ca",
+      "bytes": 235058
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00172_.png",
+      "sha256": "99ba69eb84aa191c8b5b2ffa7f8bef1b0c52864e9466e2f7db4c7a9770a7a756",
+      "bytes": 240585
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00173_.png",
+      "sha256": "3b594f3163d1a550a2fa5a8da4e114eeeab155459e1be6126487655fd1751f3a",
+      "bytes": 245274
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00174_.png",
+      "sha256": "d2393c46cc0fd7bc3f4e26867cbb85732f998f360bc6ace1d17e9f111b818ff2",
+      "bytes": 242914
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00175_.png",
+      "sha256": "e77a17d4a1f5a1cc9eafceaee8a81eb64a26a9a79351b8b42ee3916c5196f67b",
+      "bytes": 244354
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00176_.png",
+      "sha256": "38485c54a2aec4269e3c460b388fd0163217aa2356059ccb8cb8f1553ae440b8",
+      "bytes": 240463
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00177_.png",
+      "sha256": "15cb104c9ace0861f7be9f8e9788cee9e90ac1324434e7f17c2a5d45469f28aa",
+      "bytes": 238914
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00178_.png",
+      "sha256": "da1793474063172c271ce42cced04e7b38b3864ebb76e750bb4633e5d44597e5",
+      "bytes": 235944
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00179_.png",
+      "sha256": "8937fa1d31cef40756a9330059bfadae5934112fed04026a06063a276ec17c68",
+      "bytes": 233006
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00180_.png",
+      "sha256": "5e2e741b0bec6501c665c7824e95a6e129f97d212bba7c1284600500d19ef9b1",
+      "bytes": 241205
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00181_.png",
+      "sha256": "744dcd492d46a0d57990575e1be101db2e6e8d20f70fbba62eb5a1437b6631a1",
+      "bytes": 242950
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00182_.png",
+      "sha256": "53b87ae22bbe4857b0f932e7a441320ac535673842841f8ebb95498400b7fa14",
+      "bytes": 242335
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00183_.png",
+      "sha256": "8898609f5eece1ce08964f96eefe76fc17b54c39ad447719dfddb06e411039e9",
+      "bytes": 242728
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00184_.png",
+      "sha256": "49f324e6d1567854e0fd0b6bf363f9118ad7bcdd61968fc6158aa4eb78bfe010",
+      "bytes": 241134
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00185_.png",
+      "sha256": "a39f7be10ad0d2030beb5d047f2d737d9235932c98d004d1baae2ea62e9866b7",
+      "bytes": 241454
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00186_.png",
+      "sha256": "53bf620a2cee072bf28fafdb32af91d9e34f611245217ed721110b39ff5b3ede",
+      "bytes": 240282
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00187_.png",
+      "sha256": "cc8669a49b8bc6cba2879d2445214b02651b0ac15967de13e4c191415ea8f8dc",
+      "bytes": 237862
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00188_.png",
+      "sha256": "16ca79a04d29352752b4bb7db2275664103d42f2add88738cae01c0e4aa3376f",
+      "bytes": 246070
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00189_.png",
+      "sha256": "2ad31fe88e92463e66e9d95d1a996fd41f9d23f36a2c422955253bffa5c6a6f9",
+      "bytes": 247412
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00190_.png",
+      "sha256": "46864cf884b5c52f4b86ae58db7c357c58887b2be8564b149fa402bd7ace10d1",
+      "bytes": 246952
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00191_.png",
+      "sha256": "66d8e52ee7e637cfbae0670225d3a5d210e1286965c2526941c63538ae160119",
+      "bytes": 246201
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00192_.png",
+      "sha256": "b280ad942c79d6f1e85c5015be62f814646d125a8b53d306ff2cfb0650bcb753",
+      "bytes": 247029
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00193_.png",
+      "sha256": "e6511415361e73cddab6e326e823f343c13d8cc571ff4c9b4dabd54ea5ebaa27",
+      "bytes": 245909
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00194_.png",
+      "sha256": "576526763a619652afe8d7c180e10ffcc6f526622f921236c689419a1ca7ec44",
+      "bytes": 243619
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00195_.png",
+      "sha256": "10dbb47b354ce86d1fd0f48e10c0f5172bc590ee902d930b4072b847b5d3641e",
+      "bytes": 239846
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00196_.png",
+      "sha256": "cb651c5048bf6334bbba9ad5feacbbd53d76966f0d27f6eba0fd7356d5eb94a6",
+      "bytes": 249258
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00197_.png",
+      "sha256": "2b76ec7f0d9306a832099e91cd8924306235fa8c944d7bdc0250094c039247fa",
+      "bytes": 250464
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00198_.png",
+      "sha256": "daa92ffe5d597b9741d5bc0bbba6a319fe85bfb03498dafc927d205f0a37c8a8",
+      "bytes": 249131
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00199_.png",
+      "sha256": "95eb0d2288985227d06963c777b3b465282dda206368253abc352f3156ff8215",
+      "bytes": 247868
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00200_.png",
+      "sha256": "9bfa2577fc959b377318fbf43a237fef46282d2e4cea50f1d0106e70c6f56d98",
+      "bytes": 251347
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00201_.png",
+      "sha256": "78b2757150d2d8011aa5d048356ba422ecda83344d41fcec644eb2d6c7ca948c",
+      "bytes": 249718
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00202_.png",
+      "sha256": "47fa4e72077aabeb1cd22b338ac3f60856cee39a2f3cb51c7c40d1c762b90fef",
+      "bytes": 248431
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00203_.png",
+      "sha256": "9c198681bff28d81e37c1f671a9edb796c367028406e8c3d4b45f93a5b6b8305",
+      "bytes": 245863
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00204_.png",
+      "sha256": "d8ed874411fdf48acfc63b979fea09b82d414810fc7bf2b65daa0f122c2f705d",
+      "bytes": 255735
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00205_.png",
+      "sha256": "b511aad655f07e5b24eba02a2e0b1519e153ba15edeb21d99d8043ac4493d6cc",
+      "bytes": 257907
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00206_.png",
+      "sha256": "a9a8572c6199d9803481fe6904302057d11ccc2f15debad2b186b0c1bc49806e",
+      "bytes": 255341
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00207_.png",
+      "sha256": "029a6eddf0475fce2b037d6eec04c3df965d1327928d63df38abbed31b427c9a",
+      "bytes": 253916
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00208_.png",
+      "sha256": "1699cdfba76e58f774a987ff456ddac2cc5d28f8a179a6bdcf09fd4537f0749f",
+      "bytes": 257907
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00209_.png",
+      "sha256": "b9086b60a5ab07d5bd358e97c7483d9818856037c806d3db7324d1ab362d0653",
+      "bytes": 257293
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00210_.png",
+      "sha256": "c143f5aaaa4545911a77e3ce53cbfb832f513ffd3540a14dfa854c61e1e0ca39",
+      "bytes": 255468
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00211_.png",
+      "sha256": "644fc0693009f7712cfe7acbf3531d37bd94ef5f80e89faca396fb9168faca70",
+      "bytes": 254185
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00212_.png",
+      "sha256": "6edf6e2510fc6a1918a32b7433e54bbdcaf0883d75a08897515f06c2d98bd2b6",
+      "bytes": 261099
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00213_.png",
+      "sha256": "228594c2ed79bfadfd49481ece3a01e764b47f894f4dd6ebf6e81bd844402e3e",
+      "bytes": 262691
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00214_.png",
+      "sha256": "2a4c4a1d31878ab4f248f249f20b31a9dc7289f11825c927fdd95d095ad3b040",
+      "bytes": 258924
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00215_.png",
+      "sha256": "8e959cee35df9bbff5660680d56f6edba4812c0dce62b6c5398dd61ebc4a6cdf",
+      "bytes": 256828
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00216_.png",
+      "sha256": "414c6be12946a0f13f6847e82953cc3e100a0fe3898f1a4085b155f0aba6cc18",
+      "bytes": 262222
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00217_.png",
+      "sha256": "ff7e4b22c24868c82f2799e9b7aa687974cd0d1e7a9dcbc98aeee66862022f5d",
+      "bytes": 262380
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00218_.png",
+      "sha256": "0e0aae75fbcde9a7bba052ae4ecd9ea826e441979298165462a5ac7aabc097f5",
+      "bytes": 260227
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00219_.png",
+      "sha256": "ab432d12f52c4f1fad2a2e597614087bed3c57ed4350a6d56730ec9b4356ca54",
+      "bytes": 258790
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00220_.png",
+      "sha256": "1b1dd0094b2b40c825c67cb55597b7ea06808d31704def9526def0cb3c47a1b6",
+      "bytes": 265609
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00221_.png",
+      "sha256": "acd1e3fea0a50885c3747b2ba39aa0d6afe801a27f9b560cb8903690dd34ecc7",
+      "bytes": 265987
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00222_.png",
+      "sha256": "0b0b54dadf76656fb3d593e9fa3a125cd843d6753487385acd66ca057024e7b1",
+      "bytes": 261825
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00223_.png",
+      "sha256": "5aec9c84cba0b46028b2f28f8433acba1c4f7c75516687dc9ba618b2708f7f4e",
+      "bytes": 261769
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00224_.png",
+      "sha256": "1795735ae3419db67fda2e54f0c6aa1d121d4a734c6fa1c149384dbf522eeb5e",
+      "bytes": 267676
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00225_.png",
+      "sha256": "e00c36c856defb7f87549129c4bf9e7603c6039feb05263285a4223119e92f9e",
+      "bytes": 267565
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00226_.png",
+      "sha256": "ad952bf2f1e990e5b2e95f5bd43896e7738111688d1dde0d664362b768e00c69",
+      "bytes": 265274
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00227_.png",
+      "sha256": "c4b8378bbb68ef5920c8928158dd12fdb46ad9f0efe8247b94c7343fa6a44a0d",
+      "bytes": 265030
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00228_.png",
+      "sha256": "90b3e566b5b46908a708c5a85486e38dab69d2ad5a4db95e94983639c74c2026",
+      "bytes": 272181
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00229_.png",
+      "sha256": "149c5ceb48370b3b9de0ec6771ae1c9a3e14ea4840d4f3d14faa2302cc9281ec",
+      "bytes": 273024
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00230_.png",
+      "sha256": "d13c795e6aa545893d9f26f6bf13b07a8fb8881b4d1fa9c8c54cca83d18734e6",
+      "bytes": 270562
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00231_.png",
+      "sha256": "ee534ef6f1fa7f82d2943049d4b989d37e277a8e15779f63ef85ce1bb25c9d95",
+      "bytes": 269975
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00232_.png",
+      "sha256": "4add4339d633b4420b521ad6e7b994da807fa8e25d8db284b58bf80511885697",
+      "bytes": 276255
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00233_.png",
+      "sha256": "6a33724e01d1502499c74c66eb3299255a2570ebb3ca1168ffad727f7f6f5c99",
+      "bytes": 276794
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00234_.png",
+      "sha256": "bdfae730a30d33917d9a5370f4ab9dad56290bf89e319653d402027f2d089a09",
+      "bytes": 273813
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00235_.png",
+      "sha256": "80bb704a5115545fd3b412bd988aa2b036256b2532b525ded7204a31a88e3a6e",
+      "bytes": 273407
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00236_.png",
+      "sha256": "a23f02c7e1f003631d0fb918c5d9ab958a90c8997e34c75c80dc04541d3507c3",
+      "bytes": 279569
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00237_.png",
+      "sha256": "d659dcdd704433f814a2e00cab5e2101b2916e24570a087bf4f3ae2a030537be",
+      "bytes": 279434
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00238_.png",
+      "sha256": "6357d6bcee52d6dba62a21654eb9b22e3087bfe278c03cc0aed308113739a956",
+      "bytes": 277714
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00239_.png",
+      "sha256": "7402868bfb44ec524bb74a7c16b64bc1c8a0e1ab09f30542060888a852b711ec",
+      "bytes": 276811
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00240_.png",
+      "sha256": "1bc349ac109509f0b156d8176f650491b980b30a2588381ed12833c5613b4088",
+      "bytes": 283433
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00241_.png",
+      "sha256": "268e2ce137578e714d1b6ebf6020aac154eda32af1004bb3b4e691a73b5ac8cd",
+      "bytes": 284092
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00242_.png",
+      "sha256": "529e3d8bee4ae6b4925903b9353bfa2ead6b7b950923857735b0beb2aae408ba",
+      "bytes": 281698
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-pan-right-frame_00243_.png",
+      "sha256": "ba474ae3a8e2f8aeb7b3f3f8c89aaebe82904ef4e7a1556b0c9f4836bb348690",
+      "bytes": 280736
+    },
+    {
+      "node": "overgo-save-init",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-init-overgo-wan-camera-pan-right-init.safetensors",
+      "sha256": "3ca4283d518a5f1b9486a9d8de30961d9bbec3ea4a249cad04eefe2fe8a265b4",
+      "bytes": 8386800
+    },
+    {
+      "node": "overgo-save-neg",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-neg-overgo-wan-camera-pan-right-neg.safetensors",
+      "sha256": "6bbebdeb36cf4b30d45de9755e6a08d009a103918c8581278caf15f534d149da",
+      "bytes": 8388840
+    },
+    {
+      "node": "overgo-save-pos",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-pos-overgo-wan-camera-pan-right-pos.safetensors",
+      "sha256": "1c2dcbcc8d5fb98696b624b797c7ee2102aca1e1662ff90a84b51cbb8d5b115b",
+      "bytes": 8388840
+    }
+  ],
+  "clips": [
+    {
+      "node": "59",
+      "kind": "images",
+      "file": "59-overgo-wan-camera-pan-right_00003_.mp4",
+      "sha256": "066fe134429cb6f2a0ea45c2889346cbe1d7e5d37292b15ae96f7bea45f700ab",
+      "bytes": 328462,
+      "width": 832,
+      "height": 480,
+      "fps": 16,
+      "frames": [
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0000.png",
+          "sha256": "4d5765f15c53f6cfa84277d6b79f73b623eca3e8e6053d059a2b3289fa8bdf72",
+          "bytes": 85976
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0001.png",
+          "sha256": "b4f121f9f44ebfb10deaf34937d5dd8622c6ff9824b8b38607677f16d88abb7b",
+          "bytes": 101383
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0002.png",
+          "sha256": "dc1db08bc941121fc5c6b0bebc10ea8bc738d0d5850adfe92715a5714f6e9873",
+          "bytes": 98969
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0003.png",
+          "sha256": "93958524b122a0d0d57af629c56ba3c4a29e72cb130a4c6b17110af84c819424",
+          "bytes": 99136
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0004.png",
+          "sha256": "15c7d43cfb2c2eab75f70f623466b5be57356588a4228d96590740aad6e32f32",
+          "bytes": 92295
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0005.png",
+          "sha256": "cc1612331d0d89a609bdef11d878746f26e9416723a23e7a2006468ac060143d",
+          "bytes": 103140
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0006.png",
+          "sha256": "6e224d60b490db4f95ca6401f190607e199c7ee684e27c91c887922897711116",
+          "bytes": 102014
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0007.png",
+          "sha256": "7ff2187222dfff015004ce692cb34e7933248b67e8997efb2e8b023e8d33c823",
+          "bytes": 103651
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0008.png",
+          "sha256": "7ede8acc226620464c061fb1e394a198b590aded5e27c3e81a5ca130e5e1703e",
+          "bytes": 97444
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0009.png",
+          "sha256": "ac8d9046599eb456b628728d88c73e26e8f70352d612648c76ba3ea70944611d",
+          "bytes": 104271
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0010.png",
+          "sha256": "f7c59a3657bcf71e1d0798c81bb61c6c5ea2cd3116bad9a4c3c0e6577ae3effa",
+          "bytes": 104200
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0011.png",
+          "sha256": "3148c22d96842ab49b9fa83a36eced94ec1b268dcbf9166a38df51ee3ce671da",
+          "bytes": 105264
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0012.png",
+          "sha256": "3c23e96c38fe5bac8718fcc547c75384cacbb9c69a1ea55e701cc59fbc906ce1",
+          "bytes": 102712
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0013.png",
+          "sha256": "15d739397040c7b02de7fdd788ab50556aac994a0e147b2faccdfa49d74cf02d",
+          "bytes": 107530
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0014.png",
+          "sha256": "195b2e44c9dd428590b9cda006da6a8aa80b7d15684ea1e2e4ecd405c43aa939",
+          "bytes": 106683
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0015.png",
+          "sha256": "7e733307fa9bd137bec7add327b563b5323b575b7c4436d9af25d2b4dda4912e",
+          "bytes": 107748
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0016.png",
+          "sha256": "a288cd09d5430e085f887fcfa257bb07a433a4f940382d35544575d7bda26fe3",
+          "bytes": 104437
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0017.png",
+          "sha256": "583513763fd53d75f3d4c6fb851e65253f8f0aba725fd0d26ac6d2cac8264b1b",
+          "bytes": 108561
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0018.png",
+          "sha256": "72cba2815933c2125943c05740d4df3a72c637d0730e5bccc7ea47d1314ff672",
+          "bytes": 108112
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0019.png",
+          "sha256": "182bb765d0bf7e7e900da7b549370ec92b465e2d8ce074fbf0425b64054742dd",
+          "bytes": 109847
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0020.png",
+          "sha256": "0c0405d29ec8d53784539b11a3f5b7f40c4f981eb1f20d5e85a356b7c4c0e02c",
+          "bytes": 108033
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0021.png",
+          "sha256": "99aea5742dd1d91f62aa7be8a068a6b3dbe57fcc58293c5cb2428cf06c5e5887",
+          "bytes": 111925
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0022.png",
+          "sha256": "1ffb0bb34561c28d99c936d525d318032de50b1bfe71f5ec56ba11229d2c5a8e",
+          "bytes": 110707
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0023.png",
+          "sha256": "967146e251abc5c3f7a3fbcd1206716c9bdc1530ff5199445c38817a9c747f79",
+          "bytes": 112809
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0024.png",
+          "sha256": "1f89dc158d271e77cd7727f8999565256d5fb19b5f8871b1064647af2c6e0457",
+          "bytes": 111232
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0025.png",
+          "sha256": "d8a84ca84ef63702b135686c292798bdc72dae2291d052d52585086483eca171",
+          "bytes": 113106
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0026.png",
+          "sha256": "694064238dc7c0817d33d21fcfdac266670c935e90e694ca272fa085df3f2ed1",
+          "bytes": 112188
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0027.png",
+          "sha256": "d07718c38aadf9f76d32b613b1cddeba12d6950faad1bbe8dcf69277e4778d7f",
+          "bytes": 113840
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0028.png",
+          "sha256": "62bb21c12f9addf51a8485b3aa1b89678a70bf1a6b8619845f2d11eab05640c1",
+          "bytes": 111717
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0029.png",
+          "sha256": "244112deebdb76300e4d8633fe3a792d266da09bdf7ac76ea7767c0735a2deed",
+          "bytes": 115223
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0030.png",
+          "sha256": "7a656f54aff26d56e9cf4f83f23df3a0d785583bdc8b544cf2a48567bca5af1a",
+          "bytes": 114504
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0031.png",
+          "sha256": "de377fa538633377594caa54ac1d37c7e8913e02eb3e34acff6a1c64d66c4273",
+          "bytes": 114496
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0032.png",
+          "sha256": "0fbec02bf5e7410b95fb1117763e00ea538bff37ad8224c4f244b33496ba596b",
+          "bytes": 114288
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0033.png",
+          "sha256": "fd7fd03a8a096328d96b9635db8bed247b31a2c5a82c6e66ab570172ef988cfb",
+          "bytes": 115034
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0034.png",
+          "sha256": "a77a431233bb364322f66072ca1c60ef61baba3c911b1b0db634d9c583670886",
+          "bytes": 115205
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0035.png",
+          "sha256": "db99a5bd2e71bb9a8183cfae8efb802216247f75d8357d8d7fa2b706bff2a4fa",
+          "bytes": 116256
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0036.png",
+          "sha256": "e26b28a24ab858c15314b7300087bc443db935faf2b8dfd29f5544d3a5d90b58",
+          "bytes": 116855
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0037.png",
+          "sha256": "b9e16ad6af0da52921401f0b4f42a0c981f19d266ebd90e26d06d65c3d9d8a90",
+          "bytes": 120091
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0038.png",
+          "sha256": "7ca05f2c0cc3021daef8e924cdd93f65a29adc83e7896501a8f64f41d16768a7",
+          "bytes": 120454
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0039.png",
+          "sha256": "55da52a227fad0c6201a78e322d6b1e267dc16d8c3900385b149b13af370b009",
+          "bytes": 122833
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0040.png",
+          "sha256": "2b0f944f5446c3c2dbb0663cf96de3c2fae625e07701122d6775c4ab33a83e29",
+          "bytes": 122627
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0041.png",
+          "sha256": "ca057e0e34c596ed2b6911a2aef43b28957f4ab932c2bb556e6cc89083d7ccbf",
+          "bytes": 124699
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0042.png",
+          "sha256": "9f4f2b1de3dad667605d5f747128f9d90950d2ad699dbbca83c84aadfa13d883",
+          "bytes": 125796
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0043.png",
+          "sha256": "7e1340d58c22b2574963484a0295f78fb7379ecdc6d77a898d4a3ba8d9a5aadd",
+          "bytes": 127893
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0044.png",
+          "sha256": "8608cc442bde03f440fff619bb2628a655ac0a8cdf048632fcf50c6d10d93e8f",
+          "bytes": 126889
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0045.png",
+          "sha256": "81aecb4c7069960966693f60af378124ea631a0bc39d303f9524fb949dd8ee6f",
+          "bytes": 128697
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0046.png",
+          "sha256": "41e8d02f34b236d354e56857c9466edfda5d598717b4b11723fdacfd11fb01e1",
+          "bytes": 129029
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0047.png",
+          "sha256": "7fb343294ac45aa997624e6006d0248c93555bd6918beb236d0f2579a994b6b6",
+          "bytes": 130633
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0048.png",
+          "sha256": "2ae61a6737eb0664f65612cc52895145ad38b48ce9a163439bdd8e85fe8b6d7d",
+          "bytes": 131012
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0049.png",
+          "sha256": "f828b0a17a1aa7197ed251ea5f8f46332d2704979300a5c8a1d82f04d37b4810",
+          "bytes": 132606
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0050.png",
+          "sha256": "9daf411590dbf7757e2ff335b80a5bcccfe8b3497077494e564f13d3c8dc95d6",
+          "bytes": 133375
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0051.png",
+          "sha256": "94bbda230c10692174fae462c081fb4b3b391bafea808f132262287e68ab9d23",
+          "bytes": 134758
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0052.png",
+          "sha256": "958b0873c00c521f76700b7a727c924dd489abf816686984e6351384dd32119b",
+          "bytes": 133694
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0053.png",
+          "sha256": "12675d656c0b2b72e0d3a795de2468a6105d288666f67173a41c6a6a9a8d7f57",
+          "bytes": 137433
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0054.png",
+          "sha256": "14abc4e4e1a3a1c81f40b498f16a2f5fa5f6253a8ea1a7346c39c247b7ee485d",
+          "bytes": 138458
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0055.png",
+          "sha256": "353750f1092b21fab43a7461bbaf372fa41c3eea5b4b8a3dba73d67618b87025",
+          "bytes": 139374
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0056.png",
+          "sha256": "e0c9f79bd77be60de1591d7606ee71fecf7140cc47fed1e7699959e778c711f4",
+          "bytes": 138291
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0057.png",
+          "sha256": "fef1011123bda392d60bdd3a7de32695916cc7f4dbd71b46c4225b4a0fcd1027",
+          "bytes": 141032
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0058.png",
+          "sha256": "3cbf261b42008e3c5f1fe038c90787c3fe10a3893c74c206bbbd574c4a1c5979",
+          "bytes": 140997
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0059.png",
+          "sha256": "96c9f075f8ea20720c67f650f5afa3e13ac920f1be68bb3a52608850718f9196",
+          "bytes": 142700
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0060.png",
+          "sha256": "e573e7275b05737dd405a2eeb63dfef5e684dacfeb11a828a586927874b4ad58",
+          "bytes": 142661
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0061.png",
+          "sha256": "9a719629a72f38579d67e7f32fcb13b2ef415d64e9f71fb657d59c38593df315",
+          "bytes": 145830
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0062.png",
+          "sha256": "5ad276968cd1163fadd562b82d3ee3251dd190deeb0eba75f98450b0ddf0ce89",
+          "bytes": 145457
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0063.png",
+          "sha256": "ac08676df95c225bf442b4dcc9d51fb016255f4ce441b43e80071213351a5e57",
+          "bytes": 146784
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0064.png",
+          "sha256": "6705e6df47a0cecb1e76bbc9df4126afd84cf87ee63e49a0eea9a2793c7f417a",
+          "bytes": 147057
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0065.png",
+          "sha256": "dcac1daae5d9f5a02c33d0abe4bb364de22f5e4c56faea46a824fdf89eae18df",
+          "bytes": 149043
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0066.png",
+          "sha256": "4f402e069df3340852eb436d3153ffd8d5ace3e4e866c1e620237e2835044351",
+          "bytes": 151128
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0067.png",
+          "sha256": "b63195cd31bdf568079efa733bd51db9a5c0b2b4159ae757213f5e57d7dfcf0e",
+          "bytes": 151423
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0068.png",
+          "sha256": "66511b61f28fe65928a7c89e26984886fb8998de59aa772b189d71f3548183e4",
+          "bytes": 150903
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0069.png",
+          "sha256": "0a586289e770a36c47ecae48ad13b05759f22e9547178b58c6d9a1e773a7ef47",
+          "bytes": 153244
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0070.png",
+          "sha256": "af0e9f7f882780fd7256535f187febb54142efb99455a77820881733801e6cb8",
+          "bytes": 154388
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0071.png",
+          "sha256": "949ac4c22351c5328d2d25a3321853e3b32738f34806ffbe4d0af140d0fd73d3",
+          "bytes": 154333
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0072.png",
+          "sha256": "4bb05dcb962a0d7581d0b271d91174f7dcf85b56c7357850e66668c824a8198c",
+          "bytes": 154691
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0073.png",
+          "sha256": "3ddf96044537090f5240770aa6828e4ceb1ba82ab78830d2a39716003dc102b9",
+          "bytes": 156686
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0074.png",
+          "sha256": "8954d42d6e34b70eab4da66d862095b5f76d7892e2507d092f4d9343e2f28ac9",
+          "bytes": 158354
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0075.png",
+          "sha256": "ee1dd7cc827412abaa3646371c618566c239ffc996d76c2c257e347c6f1e84a1",
+          "bytes": 158166
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0076.png",
+          "sha256": "23a1239e11cc6e69ffca61c3f8191d216a7d9661d8229f62678562a53fcf45b8",
+          "bytes": 157490
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0077.png",
+          "sha256": "c3f78ca6d575062dd22b1b2a77c4935d8f2830e6141ddd970699c252b7ef9deb",
+          "bytes": 160703
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0078.png",
+          "sha256": "479673c122eadaf26835d8380e7cd16b3555dc8bf5a6208cdee14ba11b3b3d00",
+          "bytes": 161189
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0079.png",
+          "sha256": "db9f5f045b9e5b34d9faf426168c63fa5d8f764d1339b673b4abf9bf7e49b0c2",
+          "bytes": 161099
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-pan-right_00003_-frame-0080.png",
+          "sha256": "58048b277c19695a1631f9657e70982925f6b40eff0f52d4b05dd30a2334bc66",
+          "bytes": 159247
+        }
+      ]
+    }
+  ],
+  "texts": {
+    "overgo-save-camera": [
+      "{\"tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 24, 21, 480, 832]}}"
+    ],
+    "overgo-save-clipv": [
+      "{\"image_embeds\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 1024]}, \"last_hidden_state\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"penultimate_hidden_states\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}}"
+    ],
+    "overgo-save-cond-neg": [
+      "{\"0.meta.camera_conditions\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 24, 21, 480, 832]}, \"0.meta.clip_vision_output.image_embeds\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 1024]}, \"0.meta.clip_vision_output.last_hidden_state\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.clip_vision_output.penultimate_hidden_states\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.concat_latent_image\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 16, 21, 60, 104]}, \"0.meta.concat_mask\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 4, 21, 60, 104]}, \"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ],
+    "overgo-save-cond-pos": [
+      "{\"0.meta.camera_conditions\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 24, 21, 480, 832]}, \"0.meta.clip_vision_output.image_embeds\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 1024]}, \"0.meta.clip_vision_output.last_hidden_state\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.clip_vision_output.penultimate_hidden_states\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.concat_latent_image\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 16, 21, 60, 104]}, \"0.meta.concat_mask\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 4, 21, 60, 104]}, \"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ],
+    "overgo-save-init": [
+      "{\"samples\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 16, 21, 60, 104]}}"
+    ],
+    "overgo-save-neg": [
+      "{\"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ],
+    "overgo-save-pos": [
+      "{\"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ]
+  },
+  "cached": [
+    "37",
+    "38",
+    "39",
+    "49",
+    "51",
+    "52",
+    "54",
+    "56",
+    "57",
+    "6",
+    "7",
+    "overgo-save-camera",
+    "overgo-save-clipv",
+    "overgo-save-cond-neg",
+    "overgo-save-cond-pos",
+    "overgo-save-init",
+    "overgo-save-neg",
+    "overgo-save-pos",
+    "overgo-sigma-floats-3",
+    "overgo-sigma-text-3",
+    "overgo-sigmas-3"
+  ]
+}

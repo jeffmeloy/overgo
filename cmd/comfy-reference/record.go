@@ -29,17 +29,29 @@ import (
 // and of each custom-node pack, and each model file by the SHA-256 its recipe pins), how long ComfyUI says it ran and
 // each node's steps as they came, the most of the card's memory in use while it ran, each sampler's sigmas, and each
 // output: a file by its node, kind, name and SHA-256, or a node's text.
+// recordedPrecision states the weight and activation precision ComfyUI ran and
+// the target profile overgo computes under.
+type recordedPrecision struct {
+	ComfyUIDiT         string `json:"comfyui_dit"`
+	ComfyUITextEncoder string `json:"comfyui_text_encoder"`
+	ComfyUIVAE         string `json:"comfyui_vae"`
+	ComfyUICLIPVision  string `json:"comfyui_clip_vision,omitzero"`
+	OvergoProfile      string `json:"overgo_profile"`
+}
+
 type recording struct {
-	Workflow      string            `json:"workflow_sha256"`
-	Section       string            `json:"section"`
-	Request       string            `json:"request_sha256"`
-	Set           map[string]any    `json:"set,omitzero"`
-	ComfyUI       string            `json:"comfyui_version"`
-	Commits       map[string]string `json:"commits"`
-	Models        []recordedModel   `json:"models"`
-	Prompt        string            `json:"prompt_id"`
-	Milliseconds  int64             `json:"milliseconds"`
-	PeakCardBytes uint64            `json:"peak_card_bytes,omitzero"`
+	Workflow      string             `json:"workflow_sha256"`
+	WorkflowFile  string             `json:"workflow_file,omitzero"`
+	Section       string             `json:"section"`
+	Request       string             `json:"request_sha256"`
+	Set           map[string]any     `json:"set,omitzero"`
+	Precision     *recordedPrecision `json:"precision,omitzero"`
+	ComfyUI       string             `json:"comfyui_version"`
+	Commits       map[string]string  `json:"commits"`
+	Models        []recordedModel    `json:"models"`
+	Prompt        string             `json:"prompt_id"`
+	Milliseconds  int64              `json:"milliseconds"`
+	PeakCardBytes uint64             `json:"peak_card_bytes,omitzero"`
 	// ResumedPeakCardBytes is the most of the card's memory in use from a resume on, where the recording resumed a run
 	// (Resumed): its memory was read only from then, so it is not the run's peak, which stays unrecorded (SQA-388).
 	ResumedPeakCardBytes uint64               `json:"resumed_peak_card_bytes,omitzero"`
@@ -96,6 +108,9 @@ type recorder struct {
 	server  string
 	install string
 	out     string
+	// receiptOut overrides where <section>.json and <section>.accepted.json are written
+	// while media and tensor files remain in out/<section>/. Empty writes both to out.
+	receiptOut string
 	// set are inputs given over the section's own, "node.input=value", the value JSON; latents are the nodes whose
 	// first output, a latent, is saved beside the images.
 	set, latents []string
@@ -103,6 +118,8 @@ type recorder struct {
 	poll time.Duration
 	// quietMachine overrides the quiet-machine resource name in tests; empty uses quietmachine.Name.
 	quietMachine string
+	// skipQuiet skips per-request quiet-machine acquisition when the caller already holds it for a whole sitting.
+	skipQuiet bool
 	// output receives wait notices; nil writes to os.Stderr.
 	output io.Writer
 }
@@ -114,18 +131,29 @@ func latentSaver(node string) string { return "overgo-latent-" + node }
 // Its destination is admitted before anything is posted: a folder that already holds the section's recording is
 // refused. The prompt ComfyUI accepts is kept at once (<section>.accepted.json) until the recording is written, and a
 // recording of the same request that finds it resumes that prompt through ComfyUI's history, posting nothing.
-func (r recorder) record(ctx context.Context, title string) (_ recording, err error) {
+func (r recorder) record(ctx context.Context, title string) (recording, error) {
 	request, err := r.ultra.request(title)
 	if err != nil {
 		return recording{}, err
 	}
-	releaseQuiet, quietWaited, err := r.holdQuietMachine(ctx)
-	if err != nil {
-		return recording{}, err
+	return r.recordAPIRequest(ctx, title, "", hashOf(r.ultra.workflow), nil, request)
+}
+
+// recordAPIRequest executes an already-assembled ComfyUI API prompt request,
+// writing its receipt JSON into receiptOut (or out when empty) and keeping all
+// downloaded output files and decoded clip frames under out/<slug>/.
+func (r recorder) recordAPIRequest(ctx context.Context, title, workflowFile, workflowHash string, precision *recordedPrecision, request map[string]apiNode) (_ recording, err error) {
+	var quietWaited time.Duration
+	if !r.skipQuiet {
+		var releaseQuiet func() error
+		releaseQuiet, quietWaited, err = r.holdQuietMachine(ctx)
+		if err != nil {
+			return recording{}, err
+		}
+		defer func() { err = errors.Join(err, releaseQuiet()) }()
 	}
-	defer func() { err = errors.Join(err, releaseQuiet()) }()
 	taken := recording{
-		Workflow: hashOf(r.ultra.workflow), Section: title, Set: map[string]any{}, Commits: map[string]string{},
+		Workflow: workflowHash, WorkflowFile: workflowFile, Section: title, Set: map[string]any{}, Precision: precision, Commits: map[string]string{},
 		Texts: map[string][]string{}, Sigmas: map[string][]float64{}, QuietWaitMilliseconds: quietWaited.Milliseconds(),
 	}
 	for _, setting := range r.set {
@@ -156,7 +184,14 @@ func (r recorder) record(ctx context.Context, title string) (_ recording, err er
 	}
 	taken.Request = hashOf(posted)
 
-	folder, kept, acceptedPath := filepath.Join(r.out, slug(title)), filepath.Join(r.out, slug(title)+".json"), filepath.Join(r.out, slug(title)+".accepted.json")
+	receiptDir := r.receiptOut
+	if receiptDir == "" {
+		receiptDir = r.out
+	}
+	if err := os.MkdirAll(receiptDir, 0o755); err != nil {
+		return recording{}, err
+	}
+	folder, kept, acceptedPath := filepath.Join(r.out, slug(title)), filepath.Join(receiptDir, slug(title)+".json"), filepath.Join(receiptDir, slug(title)+".accepted.json")
 	if _, err := os.Stat(kept); err == nil {
 		return recording{}, fmt.Errorf("comfy-reference: %s already holds a recording of %q", kept, title)
 	} else if !errors.Is(err, os.ErrNotExist) {

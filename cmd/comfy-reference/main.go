@@ -15,7 +15,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"overgo/internal/clioptions"
@@ -34,6 +36,8 @@ func run() error {
 	saved := flag.String("import-saved", "", "the folder ComfyUI's page saved sections.json and api_prompt_<section>.json to")
 	section := flag.String("section", "", "print the API request of this section of the fixture's workflow")
 	record := flag.String("record", "", "run this section of the fixture's workflow in the ComfyUI at -server, and keep its recording and files in -out")
+	recordWan := flag.Bool("record-wan", false, "record all four official Wan 2.1 workflows, ablations, warm repeats, second seeds, and DiT block captures in one ComfyUI sitting")
+	wanFilter := flag.String("wan-variants", "", "with -record-wan: optional comma-separated subset of variant names to record")
 	checkPaths := flag.Bool("check-paths", false, "verify the resolved ComfyUI install's extra_model_paths.yaml maps overgo's data root models directory")
 	smoke := flag.Bool("smoke", false, "verify a live ComfyUI at -server reports a GPU, git commits, every node class in -fixture's workflows, and every model in -recipe")
 	server := flag.String("server", "http://127.0.0.1:8189", "with -record or -smoke: the ComfyUI listening on the machine only")
@@ -81,6 +85,31 @@ func run() error {
 		_, err = fmt.Printf("comfy-reference: smoke ok ComfyUI %s (%d GiB VRAM, %d classes, %d nodes, %d models)\n",
 			report.Version, report.DeviceVRAM>>30, report.ObjectClasses, report.CheckedNodes, report.CheckedModels)
 		return err
+	}
+	if *recordWan {
+		installDir, err := resolveInstallDir(*install)
+		if err != nil {
+			return err
+		}
+		dataOut := *out
+		if dataOut == "" {
+			roots, err := dataroot.ResolveCurrent()
+			if err != nil {
+				return err
+			}
+			dataOut = filepath.Join(roots.References(), "comfy", "wan-official")
+		}
+		pinned, err := modelartifact.ReadLocalImport(*recipe)
+		if err != nil {
+			return err
+		}
+		var filter []string
+		for name := range strings.SplitSeq(*wanFilter, ",") {
+			if trimmed := strings.TrimSpace(name); trimmed != "" {
+				filter = append(filter, trimmed)
+			}
+		}
+		return recordWanSitting(context.Background(), *fixture, dataOut, *server, installDir, pinned, filter, os.Stdout)
 	}
 	if *record == "" {
 		return act(*fixture, *workflow, *objectInfo, *saved, *section)

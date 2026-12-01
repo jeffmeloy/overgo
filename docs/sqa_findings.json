@@ -1,21 +1,66 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "No P1 stands. The owner-act list landed in fa4d2d024 leaves out downloads, run budgets and scope, so a decision on any of them is taken unattended or by the lead (SQA-578). Browser undo runs recorded as proof without an assertion (SQA-554) and stale pins the gate computes yet refuses on, now chained through docs/verification/specialized-coverage.json (SQA-558), remain the defects that record wrong results or cost landings hand edits."
+    "No P1 stands. Seven real-model test files sit in packages no cycle lane runs, and the reach check rewritten in 4885c50c0 exempts exactly them (SQA-580). Since 2e75e2f19 the gate rewrites every pin itself, so the pin refusal, its tests and the acceptance digest checks can no longer refuse anything and can go (SQA-579); the owner-act list still leaves out downloads, budgets and scope (SQA-578)."
   ],
   "branch": "master",
   "findings": [
     {
-      "id": "SQA-554",
+      "id": "SQA-582",
       "severity": "P2",
       "files": [
-        "internal/landing/undo.go",
-        "cmd/webui-lane/main.go",
-        "internal/planverify/verify.go"
+        "internal/atomicfile/write.go",
+        "internal/jsonfile/decode.go",
+        "internal/landing/candidate.go",
+        "internal/landing/landing.go"
       ],
-      "input": "The undo run counts a failure as evidence when it is an assertion or when runsGoTest (internal/landing/undo.go:222-225) finds no go test in the check's text (:172). A cmd/webui-lane check is such a check, though the lane runs go test itself (cmd/webui-lane/main.go:120 and :164). When the browser tests do not build without the change, its go test -list discovery fails and it returns browser test discovery exited 1 (:126) before any test runs. Since 2026-11-23, 15 undo lines in Landed-Row commits end in that error, and 9 single-row landings among them carry no Undo-Evidence: none trailer and record the failed build as their undo proof: 0d40a7161, 185062589, 9d829e7be, fe4b6a566, d6b8d6a14, 475350909, 30691fc67, 88c59effc, c561f031e (git log --since=2026-11-23 --grep='browser test discovery exited 1'). Of 44 webui-lane undo lines in that window, 43 fail without on an assertion, among them those of all four video-page landings of 2026-11-30 (8e50c64cd, 08e171489, 86935e1e4, d18c56ee1), because planverify finds no named failed test in the lane's output (internal/planverify/verify.go:80-88).",
-      "expected": "Whether an undo run's failure is evidence is read from the run, the same for every check: a browser check whose tests fail before any test runs is recorded as no evidence and its landing carries Undo-Evidence: none, as a go test check's does, a browser assertion is named as one, and the exemption by command spelling at undo.go:172 goes.",
-      "actual": "A browser check's undo run that only failed to compile is recorded as proof that the check catches the change's absence, so 9 landings read as undo-proven that were not, and no browser check's undo line tells an assertion from a build failure."
+      "input": "internal/atomicfile/write.go Write always replaces the file, even with identical bytes, and jsonfile.Write and 51 production callers go through it. internal/landing/candidate.go:107 rewrites local-models.json into the candidate on every landing, and the derive generators (internal/landing/landing.go:933-934, cmd/api-manifest -update and cmd/validate -claims -write) rewrite their documents on every landing. Go's test cache invalidates a package when a file its tests opened has a new modification time. Reproduced in a scratch export of a0d73b4fd: go test ./internal/tabularicl -run '^TestPredictParity$' ran 21.5s, then (cached), then after local-models.json was rewritten with identical bytes ran again in 11.8s. The gate's own records: cmd/validate's tests reran on 10 of the last 12 landings (19 to 44s each); dd9b7faf8 and 0c3f00cdc, which changed only docs/plan.json, docs/sqa_findings.json and two lines of skill.md, reran 41 and 19 packages (test stage 2m05s and 4m24s, internal/trainingworkflow 114 to 120s, internal/capabilityruntime 81s).",
+      "expected": "atomicfile.Write leaves a file whose bytes and mode already match untouched, one comparison in the one writer every caller uses, so an unchanged config, generated document or record keeps its modification time and Go's test cache; a package reruns only when an input really changed. Nothing else changes and no machinery is added. The card's wake file does not use this writer, so no signal depends on a rewrite. The config copy itself goes once nested checkouts take resolved roots (SQA-570).",
+      "actual": "Every landing rewrites files many tests read, with the same bytes, so Go reruns those packages from scratch even when nothing they depend on changed; a landing that only edits the plan and the doctrine spends minutes rerunning training and capability tests."
+    },
+    {
+      "id": "SQA-581",
+      "severity": "P2",
+      "files": [
+        "internal/landing/spent.go",
+        "internal/landing/delivery.go",
+        "cmd/loop/status.go",
+        "internal/landing/refusal.go"
+      ],
+      "input": "go run ./cmd/loop -status stage walls rose from the day to 846d6376b (2026-11-29) to the day to 4885c50c0 (2026-12-01): test 1.4 to 2.7 and invariants 0.26 to 0.69 minutes a landing for landings reaching no card or browser lane, and lanes 4.5 to 11.3, test 1.9 to 3.9 and verify 0.06 to 0.57 for card or browser landings. Those averages mix the work's own model inference and training with the process's overhead and the machine's load, so they cannot say whether the process got slower. internal/landing/spent.go records each stage's time, the queue, measurement, turn and device waits, and the lanes a change reached, but keeps the lanes stage as one duration, so a model lane's minutes cannot be told from a browser or kernel lane's; landing_refusals.json classes refusals by stage, not by whether a model result caused them.",
+      "expected": "The development system's cost is read from what does not scale with the work: the gate's minutes outside model inference and training (every stage and lane that runs no model, plus waits and whole refused or rerun attempts), and the refusals and reruns not caused by a model result (rules, flakes, environment, contention, stale records, hand steps). A landing's record keeps each lane's minutes apart and each refusal marked as model-caused or not, which is the one field this adds; per-landing averages that include model work are no longer read as the gate's speed, and a gate change states its overhead minutes on a fixed set of past landings before and after.",
+      "actual": "The only measure of the gate's speed is a day's average that includes model compute and load, so a doubling may be the process, the work or the machine, and no gate change can show it saved anything."
+    },
+    {
+      "id": "SQA-580",
+      "severity": "P2",
+      "files": [
+        "internal/landing/lanes.go",
+        "internal/landing/reach_invariants_wholetree_test.go",
+        "cmd/comfy-reference/recordings_modeltest_test.go",
+        "internal/modelrecipe/wan_official_import_modeltest_test.go"
+      ],
+      "input": "Six tracked test files built only under the modeltest tag sit in packages no cycle lane runs: cmd/comfy-reference/recordings_modeltest_test.go and smoke_modeltest_test.go, internal/gemma4convert/published_projector_model_test.go, internal/modelcli/dense_tensor_cores_model_test.go, internal/modelrecipe/moss_ultra_import_modeltest_test.go and wan_official_import_modeltest_test.go (git grep -l '^//go:build modeltest' -- '*_test.go', set against the packages cycleLanes names at internal/landing/lanes.go:155-212, the models lane through the hand-kept modelPackages at :314-320). The lead's working tree adds a seventh, cmd/comfy-reference/wan_recordings_modeltest_test.go. The gate's go test builds without modeltest, so each runs only while a step's verify names it. The derived check 4885c50c0 put into TestReachInvariants demands a cycle lane only for a file whose package cycleLanes already lists (cycleOwned, internal/landing/reach_invariants_wholetree_test.go:146-154 and :175), so it passes exactly these files. The cuda lane already finds its packages from the tree (find: cudaLanePackages, lanes.go:127).",
+      "expected": "The models lane finds its packages from where modeltest-only test files are, less those another cycle lane runs, as the cuda lane does, so a real-model test cannot land outside every lane; the hand-kept modelPackages list and the cycleOwned filter go.",
+      "actual": "A real-model test whose package is missing from a hand-kept list is run by no cycle once its row lands, and the reach check written to replace hand-kept lists exempts exactly those files."
+    },
+    {
+      "id": "SQA-579",
+      "severity": "P2",
+      "files": [
+        "internal/landing/rules.go",
+        "internal/landing/pins.go",
+        "internal/landing/refusal.go",
+        "internal/landing/landing.go",
+        "internal/landing/pins_test.go",
+        "internal/landing/rule_edits_test.go",
+        "internal/landing/refusal_rule_test.go",
+        "cmd/validate/accepted_modalities_model_test.go",
+        "docs/verification/specialized-coverage.json"
+      ],
+      "input": "2e75e2f19 made the fix stage rewrite every stale byte pin (refreshPins, internal/landing/landing.go:919 and :931-962) with the same computePinUpdates over the same l.paths that the rules stage's stalePins reads (internal/landing/pins.go:110). fix runs before rules in every gate run, a preflight included, since both are cheap stages (landing.go:468-469, filtered at :342-347), so the refusal at internal/landing/rules.go:36-41 and pinsRefusal (internal/landing/refusal.go:68) can no longer fire. Only tests that call rules() or stalePins directly reach them: TestPreflightNamesPinnedBytes and TestAPinRefusalPrintsItsWholeChain (internal/landing/pins_test.go:24 and :56), the pinned case of TestEveryRuleRefusalFixesOrPrintsItsEdit (internal/landing/rule_edits_test.go:45-51), and internal/landing/refusal_rule_test.go:39. Because every landing now rewrites each pin to the bytes it lands, the 57 Inputs digests of the three docs/verification/*-coverage.json documents (11, 15 and 31) and the document digests cmd/validate's acceptance tests pass beside a docs/ path equal the tree at every gate-landed commit, so the checks at cmd/validate/accepted_modalities_model_test.go:139 (accepted declaration changed) and :243 (reviewed acceptance assignments changed) cannot fail on any landed commit. Every commit message now carries an Updated pins: section, - none in 4885c50c0 and debf4492e.",
+      "expected": "Since the gate writes every pin itself, the pins go: the Inputs maps and the digest literals, bytePins, computePinUpdates, refreshPins, stalePins and pinsRefusal, the digest comparisons in requireAcceptedCoverage and requireAcceptedDocument, the four test sites above with TestFixRewritesStalePinChainWithoutWideningStepFiles, and the Updated pins: section. What changed under an acceptance is read from git log on its inputs.",
+      "actual": "The gate keeps two layers of digests in step with the tree on every landing, and still keeps a refusal and its tests for a stale pin that its own fix stage has already rewritten, so no pin can refuse anything."
     },
     {
       "id": "SQA-578",
@@ -92,18 +137,6 @@
       "actual": "A landing and a background lane that record together can each start from the same map, and the later write drops the other's passes, so those tests run again."
     },
     {
-      "id": "SQA-549",
-      "severity": "P2",
-      "files": [
-        "internal/repoanalysis/tracked_documents.go",
-        "internal/testutil/fixture.go",
-        "skill.md"
-      ],
-      "input": "fab775f81 removed the bare-word stem guess, but at fa4d2d024 TrackedDocumentCensus still lets any package read a fixture by its bare file name: scopedBasename (internal/repoanalysis/tracked_documents.go:259-260) admits every document under fixtures/, so a test literal such as g0_config.json names every fixture of that name in any directory. fixtures/pockettts/g0_config.json, read by nothing, passed the fixture-reader check that way through the literal internal/latentvideo holds for fixtures/wan/g0_config.json, until 3b2abae11 deleted it. testutil.FixturePath (internal/testutil/fixture.go:75) still takes path elements beneath fixtures/ as well as a whole path, which is what the fallback serves.",
-      "expected": "A test names each fixture it opens by its whole path under fixtures/ in one literal (the fixture helper takes only that path), so the census reads exact readers and no bare file name under fixtures/ counts as a read. A fixture then has a reader only when a test names it, and the fixture-reader rule at skill.md:85 refuses an unread fixture whatever its name.",
-      "actual": "A bare file name in any package's tests still counts as a read of every fixture that shares the name, so the fixture-reader check passes an unread fixture whose name another fixture has, as it passed fixtures/pockettts/g0_config.json until 3b2abae11."
-    },
-    {
       "id": "SQA-543",
       "severity": "P2",
       "files": [
@@ -137,9 +170,9 @@
         "internal/landing/landing.go",
         "internal/landing/candidate.go"
       ],
-      "input": "internal/landing/landing.go:933-934 runs generators (cmd/api-manifest -update, cmd/validate -claims -write) whose outputs reach the live checkout, and internal/landing/snapshot.go recordWrites/restoreWrites exist to put the checkout back when a landing ends early, with the SQA-532 guard added on 2026-11-29 because the restore overwrote edits. The same day the lead restored docs/api_manifest.json and three other gate-written files by hand after an aborted run.",
-      "expected": "Generators run and write only in the candidate worktree; their output reaches the live checkout only through the landed commit, which the checkout then follows. The snapshot and restore code, the restore guard and their tests go. To confirm first: that no stage needs generated files in the live checkout before the commit.",
-      "actual": "The gate writes into the checkout a session is editing, so every way a landing can end needs restore code, and that code has already lost edits once."
+      "input": "The fix stage writes into the live checkout in two places and backs each write up so it can be undone: derive, which runs the generators (internal/landing/landing.go:911-915; cmd/api-manifest -update and cmd/validate -claims -write, :981-982) and writes their output to l.Repo (internal/landing/candidate.go:146-150), and, since 2e75e2f19, refreshPins, which writes pin records to l.Repo (landing.go:952-953). Both call backupPath and recordGateWritten (internal/landing/snapshot.go:62 and :32) so restoreWrites (:91) can put the checkout back when a landing ends early, with the SQA-532 guard added on 2026-11-29 because the restore overwrote edits. The same day the lead restored docs/api_manifest.json and three other gate-written files by hand after an aborted run.",
+      "expected": "Generators and pin rewrites run and write only in the candidate worktree; their output reaches the live checkout only through the landed commit, which the checkout then follows. The backup and restore code, the restore guard and their tests go. To confirm first: that no stage needs generated files in the live checkout before the commit.",
+      "actual": "The gate writes into the checkout a session is editing, now from two stages of fix, so every way a landing can end needs restore code, and that code has already lost edits once."
     },
     {
       "id": "SQA-562",
@@ -163,30 +196,6 @@
       "input": "493 calls to testutil.Require(t) or cudatest.Require(t) stand in 350 test files, and internal/cuda/driver/host_test_reach.go:21 refuses at run time a test that reached the card without OVERGO_CUDA_TEST=1, telling its author to add the call. On 2026-11-29 cmd/train/route_seq2seq_test.go:35 tripped it in a landing.",
       "expected": "A device test cannot reach the card without its gate: the gate is applied once per device-test package (its TestMain) or by the driver itself when it runs inside a test without the lane's variable, so the per-test calls and the run-time refusal go. Packages mixing host and device tests split first.",
       "actual": "Every device test must remember one call, and forgetting it is found only when a landing's test stage reaches the card."
-    },
-    {
-      "id": "SQA-558",
-      "severity": "P2",
-      "files": [
-        "internal/landing/rules.go",
-        "internal/landing/refusal.go",
-        "cmd/validate/accepted_modalities_model_test.go",
-        "docs/verification/specialized-coverage.json"
-      ],
-      "input": "internal/landing/rules.go:41 refuses a change with pinsRefusal when it moves bytes a record pins, and the refusal prints the exact fix, a sed replacing one SHA-256 with another. The pins chain: docs/verification/specialized-coverage.json holds the SHA-256 of test files, and cmd/validate/accepted_modalities_model_test.go:124 pins the SHA-256 of that document, so an edit to a listed test file takes two hand edits. go run ./cmd/loop -status on 2026-12-01 counts 4 refusals by pins (the latest printing a sed on accepted_modalities_model_test.go) and 6 refusals whose latest printed fix is a sed on specialized-coverage.json. fa4d2d024 widened the files of the step now landing to docs/verification/specialized-coverage.json so its pins could be edited, and that step's working tree retypes 8 digests there and the one at :124 by hand for a change that only rewrites fixture path literals in test files (git diff HEAD -- docs/verification/specialized-coverage.json cmd/validate/accepted_modalities_model_test.go).",
-      "expected": "A pin whose new value the gate computes is written by the gate in the landing, as it already does for generated files, and named in the commit message; no landing is refused for a fix the tool already knows, no step widens its files to reach a pin, and the hand edit goes.",
-      "actual": "The gate knows the exact edit that clears a stale pin, refuses the landing anyway, and waits for a session to type it, twice over where the pinning record is itself pinned."
-    },
-    {
-      "id": "SQA-560",
-      "severity": "P2",
-      "files": [
-        "internal/landing/reach_invariants_wholetree_test.go",
-        "internal/repoanalysis/register_reductions_test.go"
-      ],
-      "input": "internal/landing/reach_invariants_wholetree_test.go holds 59 quoted test-file paths and internal/repoanalysis/register_reductions_test.go holds 20. On 2026-11-29 the media-tests retag broke both until the lead edited the paths by hand, and on 2026-11-30 os-homes/homes-held was refused with 'row internal/quant/quantize_weighted_windows_test.go holds nothing; point it at a path that still carries the boundary'.",
-      "expected": "The rows are derived from what the code declares (build constraints, the tracked-document census), so a renamed or retagged file cannot leave a stale row; the hand-kept path lists go.",
-      "actual": "Two tests keep 79 file paths by hand, and every rename or retag of a listed file refuses a landing until someone edits the list."
     },
     {
       "id": "SQA-566",
@@ -245,29 +254,6 @@
       "input": "internal/server/generation_store_workspace.go:393-397 knows the run's request (recordedInput) but appends its ID to the same inputs list as the run's sources. internal/server/webui/mod/generation.js recordedInput takes the first JSON input that is not a prompt enhancement, while cmd/validate/samples.go runRequest takes the first application/json input of any kind. Because the request is appended after the sources, a run whose sources hold a JSON prompt-enhancement record gives the sample exporter the enhancement, not the request.",
       "expected": "The run record names its request explicitly; the workbench and the sample exporter read that reference, and the lookup for runs recorded before it exists lives in one reader both use. Neither consumer guesses from input order or media type.",
       "actual": "Two consumers guess which input is the request by different rules, so they can disagree, and the exporter's rule can pick a prompt enhancement."
-    },
-    {
-      "id": "SQA-559",
-      "severity": "P2",
-      "files": [
-        "skill.md",
-        "internal/landing/landing.go"
-      ],
-      "input": "skill.md:48 tells a session to run go run ./cmd/validate -claims after hand edits, while the gate's derive step already runs ./cmd/validate -claims -write on every landing (internal/landing/landing.go:934).",
-      "expected": "That clause of skill.md:48 goes, since the gate already does the work; skill.md names no step a landing performs itself.",
-      "actual": "Every session reads and may perform a step the gate repeats anyway."
-    },
-    {
-      "id": "SQA-552",
-      "severity": "P2",
-      "files": [
-        "skill.md",
-        "internal/landing/undo.go",
-        "internal/landing/landing.go"
-      ],
-      "input": "skill.md:49 holds that every landing shows its behaviour change matters by restoring the old production Go and seeing the step's check fail on an assertion. The undo run (internal/landing/undo.go:120-187) treats a check whose tests do not build without the change as no evidence and lands it anyway with the trailer Undo-Evidence: none (internal/landing/landing.go:1272); the comment at undo.go:179-182 records that the owner's review of 2026-11-14 chose not to refuse such landings. Since 2026-11-23, 45 of the 225 commits carrying a Landed-Row trailer also carry Undo-Evidence: none (git log --since=2026-11-23 --format='%(trailers:key=Landed-Row,valueonly,separator=;)|%(trailers:key=Undo-Evidence,valueonly)', counted per commit), among them e18f2ca7b, the P1 SQA-544 fix, and 4eb002778 (liveedit-clips/prepare). The way round it the lead gave when answering SQA-447 (land a check's harness in its own step first, so the check builds at its base) is written in neither skill.md nor code.",
-      "expected": "skill.md:49 states the landing's guarantee as the code keeps it: a check that does not build without the change lands unproven and is marked Undo-Evidence: none, so no reader takes such a landing for an undo-proven one.",
-      "actual": "The doctrine says every behaviour change is proven by its undo run, while about one landing in five, the last P1 fix among them, lands with no undo evidence."
     },
     {
       "id": "SQA-569",
@@ -485,10 +471,34 @@
         "answered": "0cd7fbfbeb38",
         "plan_row": "owners-act-scope-boundary/do",
         "note": "Filed owners-act-scope-boundary/do to expand ValidOwnersActs with download, run-budget, and scope-change so the full owner boundary in skill.md:15 can be marked owners_act."
+      },
+      "SQA-579": {
+        "action": "planned",
+        "answered": "fe3e8a5761f4",
+        "plan_row": "retire-auto-rewritten-pins/do",
+        "note": "Filed consolidation row retire-auto-rewritten-pins/do to delete auto-rewritten byte pins, acceptance Inputs digests, dead pin refusal/tests, and Updated pins."
+      },
+      "SQA-580": {
+        "action": "planned",
+        "answered": "0c52172e53c2",
+        "plan_row": "derive-models-lane-packages/do",
+        "note": "Filed consolidation row derive-models-lane-packages/do to discover models lane packages from modeltest-only test files and remove modelPackages and cycleOwned."
+      },
+      "SQA-581": {
+        "action": "planned",
+        "answered": "97ade0c1aa7f",
+        "plan_row": "gate-overhead-split/do",
+        "note": "Filed gate-overhead-split/do to split per-lane durations in spent.go and mark refusals model-caused or process overhead in cmd/loop -status."
+      },
+      "SQA-582": {
+        "action": "planned",
+        "answered": "ff60a6bf8e3d",
+        "plan_row": "atomicfile-skip-unchanged/do",
+        "note": "Filed atomicfile-skip-unchanged/do so atomicfile.Write leaves existing files with matching bytes and mode untouched to preserve mtime and Go test cache."
       }
     }
   },
-  "next_finding_number": 579,
+  "next_finding_number": 583,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

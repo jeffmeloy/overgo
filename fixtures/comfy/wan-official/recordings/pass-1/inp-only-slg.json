@@ -1,0 +1,1609 @@
+{
+  "workflow_sha256": "fcaa86b3cd82e7a0bb808949f8a1756fc2d3525a8e71f26f80651c4373c16579",
+  "workflow_file": "wan2.1_fun_inp.json",
+  "section": "inp-only-slg",
+  "request_sha256": "fa1313ad382cedf9b255e54f9609c6c75fab1e402f9ce73513937b938c4b7cba",
+  "set": {},
+  "precision": {
+    "comfyui_dit": "bf16 (wan2.1_fun_inp_1.3B_bf16)",
+    "comfyui_text_encoder": "fp8_e4m3fn_scaled (umt5_xxl_fp8_e4m3fn_scaled)",
+    "comfyui_vae": "bf16/fp16 (wan_2.1_vae)",
+    "comfyui_clip_vision": "fp16 (clip_vision_h)",
+    "overgo_profile": "bf16 weights under fp32 activations (internal/latentvideo/profiles.json)"
+  },
+  "comfyui_version": "0.46.0",
+  "commits": {
+    ".": "892d255e7ad412fb318edad0a06b4e7b667f9ccc",
+    "custom_nodes/ComfyUI-GGUF": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
+    "custom_nodes/ComfyUI-Manager": "055b9cd9b69a07d091521daf2f565e3936adbf8e"
+  },
+  "models": [
+    {
+      "node": "37",
+      "input": "unet_name",
+      "folder": "diffusion_models",
+      "name": "wan2.1_fun_inp_1.3B_bf16.safetensors",
+      "sha256": "8495d2b1673ffb18abb548a64ff3b0e4bd367734f653096f7a8a3ad46954d511"
+    },
+    {
+      "node": "38",
+      "input": "clip_name",
+      "folder": "text_encoders",
+      "name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+      "sha256": "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68"
+    },
+    {
+      "node": "39",
+      "input": "vae_name",
+      "folder": "vae",
+      "name": "wan_2.1_vae.safetensors",
+      "sha256": "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b"
+    },
+    {
+      "node": "49",
+      "input": "clip_name",
+      "folder": "clip_vision",
+      "name": "clip_vision_h.safetensors",
+      "sha256": "64a7ef761bfccbadbaa3da77366aac4185a6c58fa5de5f589b42a65bcc21f161"
+    }
+  ],
+  "prompt_id": "aeccf9db-06fd-4230-bf32-c1c969919ef7",
+  "milliseconds": 105663,
+  "peak_card_bytes": 14702634202,
+  "sigmas": {
+    "3": [
+      1,
+      0.9895833134651184,
+      0.97826087474823,
+      0.9659090638160706,
+      0.9523810148239136,
+      0.9375,
+      0.9210526347160339,
+      0.9027777910232544,
+      0.882352888584137,
+      0.859375,
+      0.8333333134651184,
+      0.8035714626312256,
+      0.7692307829856873,
+      0.7291666269302368,
+      0.6818181872367859,
+      0.625,
+      0.5555555820465088,
+      0.46875,
+      0.3571428656578064,
+      0.2083333283662796,
+      0
+    ]
+  },
+  "progress": {
+    "3": [
+      {
+        "value": 1,
+        "max": 20,
+        "us": 3719445
+      },
+      {
+        "value": 2,
+        "max": 20,
+        "us": 7558034
+      },
+      {
+        "value": 3,
+        "max": 20,
+        "us": 12932774
+      },
+      {
+        "value": 4,
+        "max": 20,
+        "us": 18310807
+      },
+      {
+        "value": 5,
+        "max": 20,
+        "us": 23690783
+      },
+      {
+        "value": 6,
+        "max": 20,
+        "us": 29081064
+      },
+      {
+        "value": 7,
+        "max": 20,
+        "us": 34469281
+      },
+      {
+        "value": 8,
+        "max": 20,
+        "us": 39863440
+      },
+      {
+        "value": 9,
+        "max": 20,
+        "us": 45259378
+      },
+      {
+        "value": 10,
+        "max": 20,
+        "us": 50654409
+      },
+      {
+        "value": 11,
+        "max": 20,
+        "us": 56052082
+      },
+      {
+        "value": 12,
+        "max": 20,
+        "us": 61448196
+      },
+      {
+        "value": 13,
+        "max": 20,
+        "us": 66845680
+      },
+      {
+        "value": 14,
+        "max": 20,
+        "us": 72243620
+      },
+      {
+        "value": 15,
+        "max": 20,
+        "us": 77638917
+      },
+      {
+        "value": 16,
+        "max": 20,
+        "us": 83035654
+      },
+      {
+        "value": 17,
+        "max": 20,
+        "us": 88247645
+      },
+      {
+        "value": 18,
+        "max": 20,
+        "us": 91921745
+      },
+      {
+        "value": 19,
+        "max": 20,
+        "us": 95593043
+      },
+      {
+        "value": 20,
+        "max": 20,
+        "us": 99264224
+      }
+    ]
+  },
+  "node_seconds": {
+    "3": 99.313020652,
+    "65": 0.000483986,
+    "67": 0.000565566,
+    "79": 0.000709925,
+    "8": 3.932562439,
+    "80": 0.280687513,
+    "overgo-latent-3": 0.001580588,
+    "overgo-save-clipv": 0.00120042,
+    "overgo-save-cond-neg": 0.003924377,
+    "overgo-save-cond-pos": 0.002611239,
+    "overgo-save-frames-png": 2.112963804,
+    "overgo-save-init": 0.001935734,
+    "overgo-save-neg": 0.004530823,
+    "overgo-save-pos": 0.002125073,
+    "overgo-sigma-floats-3": 0.000540636,
+    "overgo-sigma-text-3": 0.000463387,
+    "overgo-sigmas-3": 0.000781324
+  },
+  "files": [
+    {
+      "node": "80",
+      "kind": "images",
+      "type": "output",
+      "name": "80-overgo-wan-inp-only-slg_00001_.mp4",
+      "sha256": "5b2ca38bcf18a74022cc91ef807777c88f32912ebd96f628b56ffcea14b058ff",
+      "bytes": 399281
+    },
+    {
+      "node": "overgo-latent-3",
+      "kind": "latents",
+      "type": "output",
+      "name": "overgo-latent-3-overgo-recorder-inp-only-slg_00001_.latent",
+      "sha256": "49027883ac29ef3bfb3cbf7ad48518a08880dec0442a7837a8c4a6d2d79cc388",
+      "bytes": 7746696
+    },
+    {
+      "node": "overgo-save-clipv",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-clipv-overgo-wan-inp-only-slg-clipv.safetensors",
+      "sha256": "3eb692ddce7a41344bd9ad6c80f35d74015cd1d338e68bc131cfdceca69b11f7",
+      "bytes": 2636448
+    },
+    {
+      "node": "overgo-save-cond-neg",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-cond-neg-overgo-wan-inp-only-slg-cond-neg.safetensors",
+      "sha256": "689a81ec05bdffa0ffa79e651418e8bf9e90333d6fe9740c78700d7128e91c95",
+      "bytes": 20702672
+    },
+    {
+      "node": "overgo-save-cond-pos",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-cond-pos-overgo-wan-inp-only-slg-cond-pos.safetensors",
+      "sha256": "27eff9cd3a2f1512c7a517309a1e4bb914512cab0103c56fec8f423bdb439aee",
+      "bytes": 20702672
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00001_.png",
+      "sha256": "767ad4b61f6230e5b29cf56682bd2bd9d2700245df555cd84531290a9b35f32d",
+      "bytes": 264978
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00002_.png",
+      "sha256": "3b7947df08e142bf0ba3f1f0987be8f105582a5737a5a22d0f63c91bcedcd969",
+      "bytes": 284431
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00003_.png",
+      "sha256": "c43afd7b9b817cbc2aaae8ec46fbdfb90383c27eef949b86a2ea7593d79cc8ea",
+      "bytes": 288839
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00004_.png",
+      "sha256": "d596affeefdddfd378f8f408ecd5646129504f70f25d00fa76700250359dd7ce",
+      "bytes": 293599
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00005_.png",
+      "sha256": "b0b82929e7cb2b2300dc5320a36a11f96b95c785cf32b66bdf9bcd3da4db4dbf",
+      "bytes": 293293
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00006_.png",
+      "sha256": "afd9f59dabb636c275d27fce2af0e77da82287e9f57497cd83a7431ba7188bda",
+      "bytes": 295526
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00007_.png",
+      "sha256": "ca34ff4b3b65c3c038e4bcd9717cbf636ed64c90b1d24690f1de3b034f6406ec",
+      "bytes": 294054
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00008_.png",
+      "sha256": "2f7d101d61e3eca53301396226084a3008d6d935b5d1abe74179f5213a9c79ca",
+      "bytes": 287164
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00009_.png",
+      "sha256": "84f72b73148ad60339828f0f7952539f46ebbfa50df5522b64caf117a7a762f7",
+      "bytes": 280510
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00010_.png",
+      "sha256": "cc6b7f98386a3bdbcba65c39a6209a8a55a97d54f5145e6637f92c84e2e39a8b",
+      "bytes": 288228
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00011_.png",
+      "sha256": "0ac1712c7f9dfa56de8dd8d16fd9025ebdca3e940373f346646522c5b7231519",
+      "bytes": 289440
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00012_.png",
+      "sha256": "dd5ac8c711f7d4c7e45f246e54d4524a5953d2f9d732d61849ba3bf160dd0be3",
+      "bytes": 288265
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00013_.png",
+      "sha256": "eea09f3887717e855822fa6873acd906cb06a6b6a7c4032e0ea1bcc6a23f569d",
+      "bytes": 285049
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00014_.png",
+      "sha256": "1d1ccbc88228724566687ebff8a6810f432c7b9c79d7ddd8249d03469ee08c2a",
+      "bytes": 292545
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00015_.png",
+      "sha256": "9a7f09d5206f5db2bb689a88533cfcbb6b708aa2650d7cb6a2e8929b3cabbee8",
+      "bytes": 291361
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00016_.png",
+      "sha256": "1fa61d8a7327a626f8546238f63563d5bf247a233aa19d17d781977536667097",
+      "bytes": 293055
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00017_.png",
+      "sha256": "1c0a7212491dc7382133444d94d15dc3b46b0b476726fde63317000eaba3781e",
+      "bytes": 289235
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00018_.png",
+      "sha256": "39cc0fa8c25e53306edf8b32edc22048bd4b3abc8421a56bfb5d063e3692af54",
+      "bytes": 294679
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00019_.png",
+      "sha256": "d92f919b70df95e20f39520f199c94f79e6773dd9d40a02edbe06795dd177103",
+      "bytes": 293698
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00020_.png",
+      "sha256": "c0aaa4dfc616c599bc64bf33189b7f443ac52b94d145b94da4967e71f17bf6ea",
+      "bytes": 294468
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00021_.png",
+      "sha256": "6512c2312d40f765d3bf88bcb4c8bf32debef3a4c72e27df5fac9bb2e3e727bc",
+      "bytes": 291456
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00022_.png",
+      "sha256": "545ee320da340d82deb3af43c0caa1c8ada05638bf126d07003b24987e318093",
+      "bytes": 297303
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00023_.png",
+      "sha256": "564ea8c262b83875cd0e7341cad14fe966881ce5bbf97e001164301925601dd9",
+      "bytes": 297094
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00024_.png",
+      "sha256": "9d73d3474bf8f8193adc38d4365f9782c02219a402e77219ba1ca56796525fef",
+      "bytes": 297022
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00025_.png",
+      "sha256": "8e83b51c9170227aeef898c2c1c08d4ed1c71cec82af2b2c40fb2b1ade9173a9",
+      "bytes": 293077
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00026_.png",
+      "sha256": "18c7ef85c620c5d002a58f462eb9d211c63be9cc9542c8847e6a0a1a2309762c",
+      "bytes": 297917
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00027_.png",
+      "sha256": "babbfccb92619114c76f52032a847b5c175a48d7d0f238f47304baf35aedd45d",
+      "bytes": 297330
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00028_.png",
+      "sha256": "c2f487a241fd80c1c6c7413cbd59483a4537124d7b2c67a18b0a92a6c3ab9a9c",
+      "bytes": 296876
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00029_.png",
+      "sha256": "0c271370a214a8095d22e843172d93841af394a2c46a6e4e528363b088b8f430",
+      "bytes": 294243
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00030_.png",
+      "sha256": "6cd0a28b664e197c0684fdd8ce65a37e61619b6e55065dce6580ab11eebda148",
+      "bytes": 300034
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00031_.png",
+      "sha256": "dabed2959e55dfa4b804dcc9bc9e6199ca36e6fc1ec512eb039678854c0a4817",
+      "bytes": 299637
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00032_.png",
+      "sha256": "c65903e32b592c21cf86ceee8d6c6afcc8e3490ac1ec94aa0d02487db28b3edd",
+      "bytes": 299457
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00033_.png",
+      "sha256": "e207b2a631d9f0ab5d40b4e9575fdbf480c054cf0efa7176aa746834b15ddf54",
+      "bytes": 296280
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00034_.png",
+      "sha256": "634d0b8488af264c5cb96f0bc0e4f334ff7bc402a3f803985c4c81191771a8e8",
+      "bytes": 301484
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00035_.png",
+      "sha256": "74240c3ce6dc75b3a0481e480c9626cf192ed107b2227c45794689348ccae838",
+      "bytes": 299986
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00036_.png",
+      "sha256": "f3a82ff6cb982eb3de1d5774abc01f04caf50d8da6d40d2a1950c0d9eea3c6ec",
+      "bytes": 300570
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00037_.png",
+      "sha256": "4cce3a5346fa126b1999f08de6bd4b467c712a668add71c3c8c7b2d2ee2776d8",
+      "bytes": 297315
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00038_.png",
+      "sha256": "9e3ee4fdbfa51e48035f18333c0df99d380c765c0dd71934a18327e8c8688e32",
+      "bytes": 299279
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00039_.png",
+      "sha256": "4fd91c82141165d1a25fffb14269f94e348d6c77a262447b8ebe7be024307232",
+      "bytes": 295529
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00040_.png",
+      "sha256": "13c6bfb59a97b6a57f13ef8f5f2bba54f15287bb6fd6a45a98062694fb3874ec",
+      "bytes": 295460
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00041_.png",
+      "sha256": "6b1aae40b0bc7dfaa30a504a3d254603d89f930bd59be2019ce25c785a595401",
+      "bytes": 291631
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00042_.png",
+      "sha256": "fce8e80f73446e449717d8e97611b361353388a1bf1dd8e9d717734b02dba1c1",
+      "bytes": 293839
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00043_.png",
+      "sha256": "e374af9a326b76ffb1b413ae4dc361d23a3014474bfc09cdfc5d8cf7c3e97182",
+      "bytes": 291963
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00044_.png",
+      "sha256": "855b8fba58784dad64bdb54b9b800e281525eb49e6a1e0556513080a9e53b51c",
+      "bytes": 291838
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00045_.png",
+      "sha256": "e9f2064daf7b2835cf7073f500b14a3052f92830870663d96984840a6a5d6d4a",
+      "bytes": 287004
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00046_.png",
+      "sha256": "58207d2cef3bc0b78cf29abfb8bb2a2eedf91b0ed40e21736ca448f619ae01ed",
+      "bytes": 292755
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00047_.png",
+      "sha256": "c1012a99736698e4e1c9736ca5085e0bf721b3eadede9f167ff8edfb6db5c694",
+      "bytes": 292490
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00048_.png",
+      "sha256": "420b2db9dc6fdeea358479dddd88612b7d5ebdea636a9c38788cce9d4a848ee3",
+      "bytes": 291401
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00049_.png",
+      "sha256": "f4b82f1f3abff509296ea187d2101c233ee41f8b242b35dc9eab27ccc5395f84",
+      "bytes": 286869
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00050_.png",
+      "sha256": "16e044299c43666e91673d60e29e7a44887f9baa03eceeebbe4a01385a1a258c",
+      "bytes": 286607
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00051_.png",
+      "sha256": "f5dca1d7c253612561c2afb412c040bcde0fdbe0fd7273434e3981dfb40ef46d",
+      "bytes": 283600
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00052_.png",
+      "sha256": "e2bf6591473e2c6601e2c9f0bbd5f6a248be344b9cca192a32c28bbc6fc74467",
+      "bytes": 279506
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00053_.png",
+      "sha256": "c22af895ef3a823049058000a2a0fdbc084efc146dc936a3044f5ff93480d2e3",
+      "bytes": 275290
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00054_.png",
+      "sha256": "194b1b65731f6a1c762ccbb2b559abe069f58f427bd01db19a3e1ed85b3fc92f",
+      "bytes": 277665
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00055_.png",
+      "sha256": "1844a62903889ea6804e5c165d91e9ff365f67907df3256eddee28e7821211b8",
+      "bytes": 274834
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00056_.png",
+      "sha256": "fa7e11ad8758e283f200f93de94429a3e7a06e0c18eed2074d2ee1cddaf58f28",
+      "bytes": 277042
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00057_.png",
+      "sha256": "fccf688888be47cc31d496ccc0df8bf3c4ee9d31a7142a04f5396fc78ac9819c",
+      "bytes": 275843
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00058_.png",
+      "sha256": "10a03977581fb4fb365dc8d2fd3dccc2761c6f3897a53760926c75cdd2b3175e",
+      "bytes": 272877
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00059_.png",
+      "sha256": "aed163cf86dec894da0b0fa36750f99a612797840e391fe602541925acb5a805",
+      "bytes": 268437
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00060_.png",
+      "sha256": "9d7e8cd1a6d328c0cd6a81f378a6225e7a12b50f260333d0175cabe55d8d5440",
+      "bytes": 264965
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00061_.png",
+      "sha256": "a4dd7317051eb03519ecbc217891449f6726e944e825b0726d3ef3b471d57518",
+      "bytes": 262072
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00062_.png",
+      "sha256": "167cf4d92eab7e867c2cf2e8d3f879b87cf09dead1c99dabf93563d5af58938f",
+      "bytes": 261629
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00063_.png",
+      "sha256": "70127a80b9016812165987df08a3fd4bf3680f7378448477daaa3cb8b008eb78",
+      "bytes": 258952
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00064_.png",
+      "sha256": "d94689e5be3922bb263631ed3d92cf0b2e009d4dbd50c495154837cbfffefd61",
+      "bytes": 259047
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00065_.png",
+      "sha256": "bd08a2e43ff2acbae7e9a768772106503071133ed5cd27d3e819eeaee2bab539",
+      "bytes": 259242
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00066_.png",
+      "sha256": "51666a10007887efebf219352c6c4db89c7f39cffb80bbbd82c0e2980410c335",
+      "bytes": 259296
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00067_.png",
+      "sha256": "f5152dbb8cea65949b8beb4b2cf2e7bd29d9879e568977f790335c542b2d413f",
+      "bytes": 257915
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00068_.png",
+      "sha256": "9ceb49768039e6832896330602d780d766702cb6082b42f0d8e2e886b951026c",
+      "bytes": 258711
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00069_.png",
+      "sha256": "f3189cc58b5e1af834785f5c4f6cba748b2f3ed3415f0a26ff41ed11c9d3812b",
+      "bytes": 257013
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00070_.png",
+      "sha256": "aaf3a1941dc4ff7faf623f50f8760291fd264452e5316c112e4f7ad326415f9e",
+      "bytes": 261673
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00071_.png",
+      "sha256": "dc6e8e4b0a07051d1dab0449ce7fbf1d2d2334568c6e7f8c77f977c1e16fd123",
+      "bytes": 260880
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00072_.png",
+      "sha256": "96615e74b2ef2cd962610f9438a36bef3d73a73a5b52650b6fd1e57c594d56b9",
+      "bytes": 262381
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00073_.png",
+      "sha256": "028e2950daa25aa5a7bf814c3d521ff8f20dc65414afeed33c6aa2d342f6d737",
+      "bytes": 261854
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00074_.png",
+      "sha256": "c68eb7b31434d67cb5447c2f26af64d475b8a311eb8081bc007856b848043690",
+      "bytes": 264913
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00075_.png",
+      "sha256": "5252be35cb8074b97e87c06223b70edfc1599674e7d6df68d670dba1d201745f",
+      "bytes": 263812
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00076_.png",
+      "sha256": "6168d24b4d45f92569d7810c3dcfea1d840cd06d54e36522316ccc1d86f9d353",
+      "bytes": 262591
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00077_.png",
+      "sha256": "a2199b79c53be5f2042fb316e2a4e725006b8831985d729a2ec04a979c0e3c48",
+      "bytes": 260856
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00078_.png",
+      "sha256": "d42e238d3b85df87758ffb8d9d0b95391b40529aba613976e1af53b1ada00541",
+      "bytes": 260696
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00079_.png",
+      "sha256": "a655c1572bf6e4edeb70aaf5b24e43e1e822be586afdf984edbf048b569e1a21",
+      "bytes": 262283
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00080_.png",
+      "sha256": "09009cfefee7ffaa6f13bf6b8e86f3917e12c82e3312014d6c46970b485614cd",
+      "bytes": 266689
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-inp-only-slg-frame_00081_.png",
+      "sha256": "e3859750123b57cd843c9e62dafa4a9c81402fd4863e9c0246933b520e0c4d78",
+      "bytes": 267128
+    },
+    {
+      "node": "overgo-save-init",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-init-overgo-wan-inp-only-slg-init.safetensors",
+      "sha256": "9421c41f94cc0bf027f00f640722c2f701f33aa8ba62699a8a70c824f045011a",
+      "bytes": 7741680
+    },
+    {
+      "node": "overgo-save-neg",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-neg-overgo-wan-inp-only-slg-neg.safetensors",
+      "sha256": "6bbebdeb36cf4b30d45de9755e6a08d009a103918c8581278caf15f534d149da",
+      "bytes": 8388840
+    },
+    {
+      "node": "overgo-save-pos",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-pos-overgo-wan-inp-only-slg-pos.safetensors",
+      "sha256": "e7ae74d23e7d13a6b4429548e8b9c96919fcff678eb6c2ea7cdbd8bf9c0d868f",
+      "bytes": 8388840
+    }
+  ],
+  "clips": [
+    {
+      "node": "80",
+      "kind": "images",
+      "file": "80-overgo-wan-inp-only-slg_00001_.mp4",
+      "sha256": "5b2ca38bcf18a74022cc91ef807777c88f32912ebd96f628b56ffcea14b058ff",
+      "bytes": 399281,
+      "width": 480,
+      "height": 768,
+      "fps": 16,
+      "frames": [
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0000.png",
+          "sha256": "4c4313dee5357e9b96b48c5d65696f4dc30e40beb87d61a6e00eb2640562743a",
+          "bytes": 103919
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0001.png",
+          "sha256": "cb5badd75320596de966785e2a5cb67b5486013b7940c043834e371e210e6503",
+          "bytes": 124258
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0002.png",
+          "sha256": "34e6013fd792271b3a3be6e2e9f403cc810a13c93ce812a3079ad94c03584e03",
+          "bytes": 124268
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0003.png",
+          "sha256": "a05a6dad062d04429c139e34991e5db7f9fe8e1d4434222e6bbf236acc9b8c9f",
+          "bytes": 127564
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0004.png",
+          "sha256": "5d2a075a60e323b8e8d3d905b5c3fbb0b8a131cbcd3f5284d5103ae9058d42b3",
+          "bytes": 115682
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0005.png",
+          "sha256": "8d8d66bb0e977abd587f2be0351befc6bec26c63a476c0cf65ee3a12054c32b7",
+          "bytes": 131205
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0006.png",
+          "sha256": "07e2319b7292091b82cbde66797a03cb9bae550afd71fcf77250f1ee9cad12ce",
+          "bytes": 124687
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0007.png",
+          "sha256": "3ffbaf5267f238c24b634b051bce464365b2fb4848a85ce9ede516f568ac8a2a",
+          "bytes": 126357
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0008.png",
+          "sha256": "a87c76433a499a78b6976c6493858605749a1ec91e9837ae9ed2303dbb8a2eef",
+          "bytes": 114761
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0009.png",
+          "sha256": "47693057b79a03ed34eaff424855154d3ad880580bebb05c45edec3c3344b2d1",
+          "bytes": 127191
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0010.png",
+          "sha256": "6776b5357ae079dff7f4d1a64e34f39e230d6946f536754e92bc16c741ca83d6",
+          "bytes": 123965
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0011.png",
+          "sha256": "668f57a14e5e6432e062f695c992ca85d03ce62ea517203eb18578bcc6546fbb",
+          "bytes": 127627
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0012.png",
+          "sha256": "d52e703c6cdfec2fb3c777ce4abaad280ef9f18901579afb8d8fcc9eb4f1fcc9",
+          "bytes": 116137
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0013.png",
+          "sha256": "9a6fc37edf3b49fa9515caf23ccf371964c0a5bfe364d9be939171f315f5167c",
+          "bytes": 127469
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0014.png",
+          "sha256": "07362a221525e79179244f8b9928815aba8d4752d03a5e6ea2b32fa6e84b503d",
+          "bytes": 125868
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0015.png",
+          "sha256": "6054a5e40f1ffa2c5eb7dc74c856f55fc7f617fa53f7bad61e82ebbf94bfcc48",
+          "bytes": 129271
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0016.png",
+          "sha256": "3b3bb3011c8d9d0823566be36ab77d7b03122dcaced3be16c3e4629823bd14d8",
+          "bytes": 118502
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0017.png",
+          "sha256": "bbfd64ccfc633a484ff34cccfb86c55ac6964def24abf9f3944cdcb391a07cf9",
+          "bytes": 129379
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0018.png",
+          "sha256": "c77d328ce875d17ef9ef0fe5954c23e5dc708e884710ddfd439c3431c276ab77",
+          "bytes": 126565
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0019.png",
+          "sha256": "58bb1d908cb0f36af4ed6b82da02eda5db561097ca4cafae20ae64cebe811e1b",
+          "bytes": 129712
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0020.png",
+          "sha256": "690d9028f920461ba7606850da821e90e1c75748cf7b4da4ba7734e88d0e81f4",
+          "bytes": 120829
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0021.png",
+          "sha256": "8f33a66d5d1d1858ad5e3cb37f4a013405bb466014db432eee4c5412c15af16d",
+          "bytes": 130127
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0022.png",
+          "sha256": "ce44abf3d1144aecabe3fdfe5b53b9f12a41262c2de0455cef377ede2eb0b444",
+          "bytes": 127667
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0023.png",
+          "sha256": "81b41fd40a3700e5599583e69fa8f346de1958c5543d040b25f568924125bd24",
+          "bytes": 129526
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0024.png",
+          "sha256": "92ca86bc4cf0224d0027c292ef0502ed044acbb3a9b51b1d6b78c50835ad8e03",
+          "bytes": 121852
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0025.png",
+          "sha256": "6ecaf11aa846fad0f1dd4ff5c63f86b16f976b5fa57102ad9cae67f12cbc13fb",
+          "bytes": 130011
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0026.png",
+          "sha256": "8e0877f1abe7e2553ef935df986ac6dc2933e2116f92a8f874a12b98a7e76cb7",
+          "bytes": 127710
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0027.png",
+          "sha256": "48f58baada49e2d29840a5bdffb117de5263904e70aa0759457d7e543f3bc2ff",
+          "bytes": 129196
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0028.png",
+          "sha256": "eb365a4592f9162947b3c282677a07bd2228cfd011ad369dbb431fac3ca03661",
+          "bytes": 120499
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0029.png",
+          "sha256": "90e8367d14af7693392efb88ea2d1e7d8269f616e2aca0b3e88912b29bbb471d",
+          "bytes": 131932
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0030.png",
+          "sha256": "117dfef9827adca9ad1aba9fc48dff162fbab505df80f10b999545cc68d1c3ae",
+          "bytes": 128142
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0031.png",
+          "sha256": "1e366280692ed5daa0baf79499fc4c7971cf1f92905a31e0588da0fb11a61d51",
+          "bytes": 129701
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0032.png",
+          "sha256": "c1d0105ea220acb125ecf866b8cf789c8e92f985d82eb9f15354e7fbd7fd63b6",
+          "bytes": 120687
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0033.png",
+          "sha256": "d0c41924df9be5770e3f8196ddd884c95980b27ee1c69ac43000a88c02055f1a",
+          "bytes": 131020
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0034.png",
+          "sha256": "2f29477d391f414b32b61a199039842993ffef9d458fc4ef0d74ca298d3d6a92",
+          "bytes": 128720
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0035.png",
+          "sha256": "e274ed89904d7dc7d175b21ecb76904d58e2a62b3795212a5b1e981179684ca6",
+          "bytes": 129788
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0036.png",
+          "sha256": "b0b02e41425e1de8657b8f98be50c941722f605816c50ccdb335e2b37b2b83d1",
+          "bytes": 122264
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0037.png",
+          "sha256": "9b83d4b48855efad3f1b3c2fe99a007ec9e87a7dd8c8b607e1a90ae94a29a1cf",
+          "bytes": 130475
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0038.png",
+          "sha256": "e4468ab6fe4e96b4856752fbf529aae2479829fab1df46ebd2a52c0d48094b06",
+          "bytes": 128130
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0039.png",
+          "sha256": "e54c7c4f493d3ca6ecd3fdeaaaf3bf3cf2447dd293b9764dc5269f8c43aaacbd",
+          "bytes": 130103
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0040.png",
+          "sha256": "57453709e29d3ddb67d3edb12086767d257ca4c40d93f63c1e5aac4e1f9c9fb1",
+          "bytes": 122194
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0041.png",
+          "sha256": "f53e5a9d6fc4b45bfcd6273854acae9a84daec6f9ef59a359ec67e19ef4e16dc",
+          "bytes": 130586
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0042.png",
+          "sha256": "f34ea5b1f95bfd25d32b9ca7bfb2b9c90b296aaf0ea40eb8b4560f6fc1909fdf",
+          "bytes": 129827
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0043.png",
+          "sha256": "9612f98534ecf4f63093e9aeec781b3d4166b45f1728cdbf3754b4e3049d88cc",
+          "bytes": 129862
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0044.png",
+          "sha256": "ddf60022c7c0163126acce9814a42800d897a18167b81986e0732b0900d534dc",
+          "bytes": 122815
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0045.png",
+          "sha256": "392266636cead984080877684ae355fbffe076edae3a3fdefcb87715afcd1b88",
+          "bytes": 130779
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0046.png",
+          "sha256": "e76f3c1c13811ce1052e7760179ca4ad4d149c1e9c3dcc27e246096cd766254f",
+          "bytes": 128787
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0047.png",
+          "sha256": "c1fa0b8113eca5630dcb16d6e0749a2e3426ca2accd0cedcfa64f515c9109409",
+          "bytes": 129230
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0048.png",
+          "sha256": "786c3edf2c19f7ce6613d715d42dbe73045f84cc012d93d2127719414a2dd861",
+          "bytes": 123101
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0049.png",
+          "sha256": "d8447e1c7a5f22e74081e91dce371cf1f8397f88a81c01f490bb890cc021f9e4",
+          "bytes": 131373
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0050.png",
+          "sha256": "165ac083cb1a1336ccf840466746f458b61d82ac59e6113211d65ac47889e2a3",
+          "bytes": 129872
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0051.png",
+          "sha256": "78f031332ff7e60c583fe4deb39485557f4bd17cce66adb11773f1a25101225a",
+          "bytes": 129339
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0052.png",
+          "sha256": "5bc205f897b21a84b1d9b9111a42eb5127c00b46bf749b9f4e43134fa34a89bc",
+          "bytes": 124769
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0053.png",
+          "sha256": "12e2824e1aa301e00fa51a1da48ea58ca8bca4d0a341a08cdc902d5a3c7e1c41",
+          "bytes": 130933
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0054.png",
+          "sha256": "308a789dd6fb3d508f0158c9649b7b87f548f5aa73e7431e852a122aae808599",
+          "bytes": 129666
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0055.png",
+          "sha256": "7013269c237c92afba4135916c82797490ce94c172df9736f15f094e214b160f",
+          "bytes": 129126
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0056.png",
+          "sha256": "6935b88f358c63cede584f32c610b08fc6ce7721746302155b5a8b43a738c160",
+          "bytes": 125801
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0057.png",
+          "sha256": "f3301f3ae9107828d3a570d104ef41b0e2a274b3b8fd14f37b1ccd1c6da70766",
+          "bytes": 130020
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0058.png",
+          "sha256": "46ec21940734a4decc2fe7276f6a724a73971e918a2a099ad239f0edd3517042",
+          "bytes": 128600
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0059.png",
+          "sha256": "8786b1c1d78f5720bf98042b1a3dd8cfa2109ec93f2a7f9b2bcb112d3f6bf68c",
+          "bytes": 127935
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0060.png",
+          "sha256": "fdcd1b68b05c5c25a2808313c2d07d521994ecd7c244148611257ef65c6c605c",
+          "bytes": 125356
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0061.png",
+          "sha256": "ef0d2122b6037f946c2ef6fb937aedeaec7a9ea62dbf375fc30a379e60d7abf8",
+          "bytes": 128588
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0062.png",
+          "sha256": "43c34a97ec263a09238ddb65010080b4f6fee05f26fc3c98b24a08c6a857a446",
+          "bytes": 128228
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0063.png",
+          "sha256": "35e6b2fba0e845e6bf6b981fc67b826f6987baf8e60f21b0e48753c82072d7a0",
+          "bytes": 129170
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0064.png",
+          "sha256": "8602976dd7aac7585fa2905e9434864be7dde5eb2a5d0df9f0f084f52c626eb1",
+          "bytes": 126368
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0065.png",
+          "sha256": "34b7578dd94fab17bd01dc3f8f9f7d07f2b45dcdee91043fc347a3814589dce3",
+          "bytes": 131503
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0066.png",
+          "sha256": "2593df917fa776e324528cfa167f76ebc95bade03442564172a6bbf09c57dfbd",
+          "bytes": 131202
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0067.png",
+          "sha256": "d0f9ae43f9bcb46f90620a073069bf0a9e2b85b3af6151c8d94b642be01fcabd",
+          "bytes": 131268
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0068.png",
+          "sha256": "7f2575b4c348244645e8d89accd1a9cb1c1e768408a66745f3c9bb9b0ae631bd",
+          "bytes": 129504
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0069.png",
+          "sha256": "b1e616c59b0d1ff860f9332786dc8a9c77fae4cb8ac6e5e48eda695a42813328",
+          "bytes": 135574
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0070.png",
+          "sha256": "972efe490633f94b86552f0c45d44a291fe666795af49dbbaeb7e404b65f0e67",
+          "bytes": 135364
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0071.png",
+          "sha256": "c2384ae9d4a2b21e7d259036c8dc5521464504b09ca0427c6b352884d7e0308d",
+          "bytes": 136595
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0072.png",
+          "sha256": "e544752cd57bae14c64b82aeafe26be8fc2e0804a33f3daa4ec34cadc3fd95b5",
+          "bytes": 133863
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0073.png",
+          "sha256": "eb9392238721e9fc28abcdda60acf3abb5bfae24aac9dade42a00aa339e84723",
+          "bytes": 139368
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0074.png",
+          "sha256": "9d7a038511688a0487a22576b5cbfdf6161636de235ea0c9eb4be044c572203d",
+          "bytes": 139393
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0075.png",
+          "sha256": "e4e768004be1092ba52056c50cec22253afcd025fac287d1be15e5a103862ed4",
+          "bytes": 138489
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0076.png",
+          "sha256": "327ce30aad8a4bb4ef92933821189d7bb5b8f99641a276c8c886c2b9bfa9abde",
+          "bytes": 135047
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0077.png",
+          "sha256": "31c51192898f9928083c0305ed93da03ec5e29fa8a4e287b84e1595959ea96af",
+          "bytes": 138639
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0078.png",
+          "sha256": "b052834041960752b0699c1b5fc9670509ff836777e7b3f80787cfef066e04fe",
+          "bytes": 137786
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0079.png",
+          "sha256": "317d6b4f515d1b4da43be2c1e8c9b51f3c232d9d7a90361cc2807798c793e5c8",
+          "bytes": 138250
+        },
+        {
+          "node": "80",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "80-overgo-wan-inp-only-slg_00001_-frame-0080.png",
+          "sha256": "bd5484bf3f9a109971e3e763f29bee30af5a9bfad84b2ac8c27742d34b3bdfd5",
+          "bytes": 125568
+        }
+      ]
+    }
+  ],
+  "texts": {
+    "overgo-save-clipv": [
+      "{\"image_embeds\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 1024]}, \"last_hidden_state\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"penultimate_hidden_states\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}}"
+    ],
+    "overgo-save-cond-neg": [
+      "{\"0.meta.clip_vision_output.image_embeds\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 1024]}, \"0.meta.clip_vision_output.last_hidden_state\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.clip_vision_output.penultimate_hidden_states\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.concat_latent_image\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 16, 21, 96, 60]}, \"0.meta.concat_mask\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 4, 21, 96, 60]}, \"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ],
+    "overgo-save-cond-pos": [
+      "{\"0.meta.clip_vision_output.image_embeds\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 1024]}, \"0.meta.clip_vision_output.last_hidden_state\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.clip_vision_output.penultimate_hidden_states\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.concat_latent_image\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 16, 21, 96, 60]}, \"0.meta.concat_mask\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 4, 21, 96, 60]}, \"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ],
+    "overgo-save-init": [
+      "{\"samples\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 16, 21, 96, 60]}}"
+    ],
+    "overgo-save-neg": [
+      "{\"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ],
+    "overgo-save-pos": [
+      "{\"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ]
+  },
+  "cached": [
+    "37",
+    "38",
+    "39",
+    "49",
+    "51",
+    "52",
+    "6",
+    "7",
+    "72",
+    "76"
+  ]
+}

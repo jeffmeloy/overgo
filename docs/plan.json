@@ -3,6 +3,25 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "linux-frozen-pins",
+      "title": "Investigate and resolve Linux models-lane frozen Wan 81-frame and SimpleDiffusion pins (SQA-550)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Investigate and resolve Linux models-lane frozen Wan 81-frame and SimpleDiffusion pins (SQA-550)",
+          "verify": "OVERGO_CUDA_TEST=1 OVERGO_WAN_FULL=1 go test -tags=modeltest -count=1 ./internal/diffusionimage ./internal/latentvideo -run '^(TestFrozenDiffusionGeneration|TestFrozenLatentVideoGeneration)$'",
+          "files": [
+            "internal/latentvideo/frozen_generation_cuda_test.go",
+            "internal/diffusionimage/frozen_generation_cuda_test.go",
+            "docs/verification/image-video-coverage.json",
+            "cmd/validate/accepted_image_video_model_test.go",
+            "docs/sqa_findings.json"
+          ],
+          "needs_card": true
+        }
+      ]
+    },
+    {
       "id": "wan-references",
       "title": "The four official workflows' reference is whole before overgo is changed: ComfyUI's runs recorded on this machine in one sitting, one block captured for each, and each pass split by part",
       "steps": [
@@ -341,16 +360,6 @@
       "id": "video-page",
       "title": "The generation page plays, compares, makes and edits clips with the components it shows pictures by: a clip from text, from pictures or from a held clip, and an edit of any clip it holds",
       "steps": [
-        {
-          "id": "player",
-          "title": "A video run's clip plays in the workbench with its size, frames, rate and seconds, where it now stands as a link, and the workbench keeps clips as it keeps pictures",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserVideoRunPlaysItsClip$' -leg video-run-plays",
-          "files": [
-            "internal/server",
-            "internal/webuilane"
-          ],
-          "rationale": "Read at 7e417691c. The workbench is one workspace for every media model (workflowWorkspace, workflow.js:676; the generation tab's, mod/generation.js:155), and its evidence view shows a completed run's pictures for image-gen alone; every other task's output stands as a link (shown, generation.js:131-134), so a clip is never seen on the page that made it. The page already has a player for a stored clip (mediaPlayer, composer.js:479). Common component: the same evidence view, its list of held pictures (generation.js pictures :53, remember :54) widened to held media, and the composer's player, not a second video page. The change: a video run's clip plays in the workbench, an MP4 as a video and a GIF as a picture, with its size, frames, rate and the seconds it took, and the clips this tab made or was given are kept, newest first. Two things the MOSS page taught hold for every step of this row. A browser check that waits on a playing clip waits on the player's own events: the lane ends a wait once the page is idle and its condition cannot come true (idle-wait/do, ef89c3241), and a playing medium is not page activity to it, which ended the microphone journeys early four runs in a row until microphone-wait/do (5b2cc8ff6). And a control added to the page leaves each journey's helper its own: the picture control became the first file input and TestModelJourneyFirstRun's attach helper took it, unseen for eight hours (journey-attach/do, 11336eb42). Check: a browser run of a text-to-video request ends with its clip playing and its figures shown."
-        },
         {
           "id": "compare",
           "title": "The page's A/B compare takes two clips as it takes two pictures: side by side, in step, under one scrub bar",

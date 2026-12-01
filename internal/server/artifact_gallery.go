@@ -1,25 +1,39 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
+	"image/gif"
 	"io"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/media"
 	"overgo/internal/overgodb"
 )
 
 var errBrowseRepositoryUnavailable = errors.New("artifact browsing is not configured")
 
+const maxClipShapeInspectBytes = 64 << 20
+
+type artifactClipShape struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+	Frames int `json:"frames"`
+	FPS    int `json:"fps"`
+}
+
 type artifactSummary struct {
 	Descriptor artifact.Descriptor `json:"descriptor"`
 	Producers  []artifact.ID       `json:"producers,omitempty"`
 	Payload    bool                `json:"payload"`
+	Clip       *artifactClipShape  `json:"clip,omitempty"`
 }
 
 type artifactGalleryResponse struct {
@@ -79,11 +93,66 @@ func (h *Handler) artifactGallery(response http.ResponseWriter, request *http.Re
 				producers = append(producers, edge.Parent)
 			}
 		}
-		items = append(items, artifactSummary{Descriptor: descriptor, Producers: producers, Payload: payload})
+		var clip *artifactClipShape
+		if query.Artifact != nil && payload {
+			clip = clipShapeOf(request.Context(), store, descriptor)
+		}
+		items = append(items, artifactSummary{Descriptor: descriptor, Producers: producers, Payload: payload, Clip: clip})
 	}
 	writeJSON(response, http.StatusOK, artifactGalleryResponse{
 		Count: result.Matched, Limit: limit, Truncated: result.Truncated, Next: next, Artifacts: items,
 	})
+}
+
+// clipShapeOf inspects stored MP4 or GIF bytes to report width, height, frame count, and frame rate.
+// Invalid or non-clip payloads return nil so artifact detail queries remain infallible.
+func clipShapeOf(ctx context.Context, store *overgodb.Store, descriptor artifact.Descriptor) *artifactClipShape {
+	if descriptor.Size == 0 || descriptor.Size > maxClipShapeInspectBytes {
+		return nil
+	}
+	if descriptor.MediaType != media.MP4MediaType && descriptor.MediaType != media.GIFMediaType {
+		return nil
+	}
+	_, reader, found, err := store.OpenContent(ctx, descriptor.ID)
+	if err != nil || !found {
+		return nil
+	}
+	if closer, ok := reader.(io.Closer); ok {
+		defer closer.Close()
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, maxClipShapeInspectBytes+1))
+	if err != nil || len(data) == 0 || len(data) > maxClipShapeInspectBytes {
+		return nil
+	}
+	switch descriptor.MediaType {
+	case media.MP4MediaType:
+		shape, err := media.DecodeMP4Shape(data)
+		if err != nil {
+			return nil
+		}
+		return &artifactClipShape{Width: shape.Width, Height: shape.Height, Frames: shape.Frames, FPS: shape.FPS}
+	case media.GIFMediaType:
+		decoded, err := gif.DecodeAll(bytes.NewReader(data))
+		if err != nil || len(decoded.Image) == 0 {
+			return nil
+		}
+		width, height := decoded.Config.Width, decoded.Config.Height
+		if width <= 0 || height <= 0 {
+			bounds := decoded.Image[0].Bounds()
+			width, height = bounds.Dx(), bounds.Dy()
+		}
+		var delaySum int
+		for _, d := range decoded.Delay {
+			delaySum += d
+		}
+		fps := 0
+		if delaySum > 0 {
+			fps = max(1, int(math.Round(100.0*float64(len(decoded.Delay))/float64(delaySum))))
+		}
+		return &artifactClipShape{Width: width, Height: height, Frames: len(decoded.Image), FPS: fps}
+	default:
+		return nil
+	}
 }
 
 func (h *Handler) artifactContent(response http.ResponseWriter, request *http.Request) {

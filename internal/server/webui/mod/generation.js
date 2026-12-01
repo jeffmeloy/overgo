@@ -48,19 +48,23 @@
     offer();
   }
 
-  // pictures are the pictures this tab's runs drew and the pictures their requests started from, newest first, each
-  // once, which the A/B compare offers.
-  const pictures = [];
-  function remember(id, label) {
-    const held = pictures.findIndex((picture) => picture.id === id);
-    if (held >= 0) pictures.splice(held, 1);
-    pictures.unshift({ id, label });
+  // heldMedia are the pictures and clips this tab's runs produced or started from, newest first, each once,
+  // shared by the picture/clip workbench, A/B compare, and reuse controls.
+  const heldMedia = [];
+  function remember(id, label, kind, meta) {
+    const mediaKind = kind || "image";
+    const held = heldMedia.findIndex((item) => item.id === id);
+    if (held >= 0) heldMedia.splice(held, 1);
+    heldMedia.unshift({ id, label, kind: mediaKind, ...(meta || {}) });
   }
+  function heldByKind(kind) { return heldMedia.filter((item) => item.kind === kind); }
+  window.overgo.heldMedia = () => heldMedia.map((item) => ({ ...item }));
 
   // abCompare: two pictures, B over A to a divide a slider moves, as the MOSS Ultra workflow's image comparers show a
   // section's picture against the one it started from (rgthree's Image Comparer, nodes 611 and 669).
   function abCompare(overgo, a, b) {
     const { el, contentURL } = overgo;
+    const pictures = heldByKind("image");
     const choose = (label, chosen) => overgo.controlInput({ type: "pick", label: label, attrs: { class: "text w-auto" } },
       ...pictures.map((picture) => el("option", { value: picture.id, text: picture.label, selected: picture.id === chosen })));
     const under = choose("A picture", a), over = choose("B picture", b);
@@ -137,8 +141,40 @@
     player.setAttribute("aria-label", kind === "video" ? "Generated clip" : "Generated sound");
     if (kind !== "video") return player;
     player.muted = true; player.loop = true; player.autoplay = true; player.playsInline = true;
+    const done = overgo.awaited();
+    player.addEventListener("loadeddata", done, { once: true });
+    player.addEventListener("error", done, { once: true });
+    player.addEventListener("abort", done, { once: true });
     player.addEventListener("loadedmetadata", () => player.classList.toggle("workbench-output-small", player.videoWidth < smallPicture && player.videoHeight < smallPicture));
     return player;
+  }
+
+  function formatSeconds(ms) {
+    if (!Number.isFinite(ms) || ms <= 0) return "";
+    const seconds = ms / 1000;
+    return (seconds >= 10 ? seconds.toFixed(1) : seconds.toFixed(2).replace(/0$/, "")) + " s";
+  }
+
+  function clipFigureText(clip, elapsedMS) {
+    const parts = [];
+    if (clip && clip.width > 0 && clip.height > 0) parts.push(clip.width + "×" + clip.height);
+    if (clip && clip.frames > 0) parts.push(clip.frames + (clip.frames === 1 ? " frame" : " frames"));
+    if (clip && clip.fps > 0) parts.push(clip.fps + " fps");
+    const elapsed = formatSeconds(elapsedMS);
+    if (elapsed) parts.push(elapsed);
+    return parts.join(" · ");
+  }
+
+  function heldClipsSection(overgo) {
+    const { el } = overgo;
+    const clips = heldByKind("video");
+    if (!clips.length) return null;
+    return el("section", { class: "held-clips", "aria-label": "Held clips" },
+      overgo.heading("section", "Held clips"),
+      el("ul", { class: "held-clips-list" },
+        ...clips.map((item) => el("li", { class: "held-clip-item", "data-clip-id": item.id },
+          el("span", { class: "mono", text: item.label }),
+          ...(item.figures ? [el("span", { class: "note", text: " · " + item.figures })] : [])))));
   }
 
   // forecastShown: a forecast drawn after the series it was asked of (page-data/forecast): the series as sent, or as
@@ -209,6 +245,46 @@
         el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id, "Stored predictions"))));
       return;
     }
+    // A video run's clip plays in the workbench (an MP4 as video, a GIF as a picture) with its size, frames, rate
+    // and seconds, and the workbench keeps clips newest first as it keeps pictures (video-page/player).
+    if (completed.task === "video-gen") {
+      let runDetail = null;
+      if (completed.run) {
+        try { runDetail = await overgo.api.get("/runs?id=" + encodeURIComponent(completed.run)); }
+        catch (err) { if (err.status !== 404) throw err; }
+      }
+      const elapsedMS = (runDetail && runDetail.measured_ns ? Number(runDetail.measured_ns) / 1e6 : 0) || (completed.progress && completed.progress.elapsed_ms) || 0;
+      const input = sent || await recordedInput(completed, overgo);
+      const sourceClips = [input.source_artifact, input.control_video].filter(Boolean);
+      for (const id of sourceClips) remember(id, "source · " + fmt.shortID(id), "video", {});
+      const parts = [];
+      for (const id of outputs) {
+        const listed = await overgo.api.get("/artifacts?id=" + encodeURIComponent(id));
+        const item = (listed.artifacts && listed.artifacts[0]) || null;
+        const mime = (item && item.descriptor && item.descriptor.media_type) || "", kind = overgo.mediaKind(mime);
+        const shape = (item && item.clip) || null;
+        const figures = clipFigureText(shape, elapsedMS);
+        const label = "run " + fmt.shortID(completed.run || id) + " · " + fmt.shortID(id);
+        if (kind === "image" || kind === "video") {
+          remember(id, label, "video", { mime, clip: shape, elapsed_ms: elapsedMS, figures });
+          const mediaEl = kind === "image" ? picture(overgo, id, "Generated clip") : played(overgo, "video", id);
+          const figureNote = el("div", { class: "note clip-figures", "data-clip-id": id, text: figures });
+          if (!shape) {
+            const updateSize = (w, h) => {
+              if (w > 0 && h > 0) figureNote.textContent = clipFigureText({ width: w, height: h }, elapsedMS);
+            };
+            if (kind === "video") mediaEl.addEventListener("loadedmetadata", () => updateSize(mediaEl.videoWidth, mediaEl.videoHeight), { once: true });
+            else mediaEl.addEventListener("load", () => updateSize(mediaEl.naturalWidth, mediaEl.naturalHeight), { once: true });
+          }
+          parts.push(el("div", { class: "workbench-outputs" }, mediaEl), figureNote);
+        } else if (mime.startsWith("text/")) {
+          parts.push(el("p", { text: await (await overgo.api.blob(contentURL(id))).text() }));
+        }
+      }
+      const held = heldClipsSection(overgo);
+      host.replaceChildren(...parts, ...(held ? [held] : []), el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id))));
+      return;
+    }
     // A clip, a recording and an answer in words are each shown as what they are, where a made clip had stood as a
     // link to it (page-close/real-use): a GIF as a picture, a video and a sound played, words as words. What the store
     // says an output is decides, and each stored output is linked beneath.
@@ -231,12 +307,13 @@
     outputs = fetched.filter((output) => output !== drawnFrom).map((output) => output.id);
     const input = sent || await recordedInput(completed, overgo);
     const started = [input.image, input.control && input.control.picture].filter(Boolean);
+    const pictures = heldByKind("image");
     const before = pictures.find((picture) => !outputs.includes(picture.id) && !started.includes(picture.id));
-    for (const id of started) remember(id, "started from · " + fmt.shortID(id));
+    for (const id of started) remember(id, "started from · " + fmt.shortID(id), "image");
     // A sharpened run's outputs are its picture as drawn, then sharpened (moss-sharpened-pair).
     const paired = outputs.length === 2;
     const roles = paired ? ["drawn · ", "sharpened · "] : ["", ""];
-    for (const [index, id] of [...outputs.entries()].reverse()) remember(id, roles[index] + "run " + fmt.shortID(completed.run || id) + " · " + fmt.shortID(id));
+    for (const [index, id] of [...outputs.entries()].reverse()) remember(id, roles[index] + "run " + fmt.shortID(completed.run || id) + " · " + fmt.shortID(id), "image");
     const a = paired ? outputs[0] : started[0] || (before && before.id);
     host.replaceChildren(
       el("div", { class: "workbench-outputs" }, ...outputs.map((id) => picture(overgo, id, "Generated picture"))),

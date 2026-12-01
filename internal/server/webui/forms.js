@@ -427,11 +427,11 @@
     return chips.length ? el("div", { class: "preset-chips", role: "group", "aria-label": "Presets" }, ...chips) : null;
   }
 
-  // choosesPicture says an artifact slot takes a picture (a MOSS picture, its depth map, a question's image), which a
-  // page has chosen, never typed (moss-page/pictures).
-  const choosesPicture = (control) => control.type === "artifact" && control.media === "image";
+  // choosesPicture says an artifact slot takes a picture or clip (a MOSS picture, its depth map, a question's image,
+  // or a video clip source), which a page has chosen, never typed (moss-page/pictures, video-page/edit-clip).
+  const choosesPicture = (control) => control.type === "artifact" && (control.media === "image" || control.media === "video");
 
-  // artifactSlot: what stands beside an artifact slot's input, a picture's chooser or the store's recent files of the
+  // artifactSlot: what stands beside an artifact slot's input, a media chooser or the store's recent files of the
   // slot's kind; nothing beside any other control.
   function artifactSlot(control, input, fields) {
     if (control.type !== "artifact") return null;
@@ -471,14 +471,16 @@
     return input;
   }
 
-  // pictureChooser: a picture slot's chooser: the chosen picture's thumbnail, a picture file uploaded or dropped on it,
-  // stored and named by its identity, and the store's recent pictures by their thumbnails (intakeStrip).
+  // pictureChooser: a picture or clip slot's chooser: the chosen media preview, a file uploaded or dropped on it,
+  // stored and named by its identity (with last-of-two race guard), and the store's recent files (intakeStrip).
   function pictureChooser(control, input, fields) {
-    const { el, api, contentURL, friendlyError } = window.overgo;
+    const { el, api, contentURL, fmt, friendlyError } = window.overgo;
+    const isImage = control.media === "image";
+    const noun = isImage ? "picture" : "clip";
     const name = controlLabel(control);
     const shown = el("div", { class: "picture-chosen" });
     const note = el("span", { class: "note", role: "status" });
-    const file = el("input", { type: "file", accept: "image/*", hidden: true, "aria-label": "Upload the " + name });
+    const file = el("input", { type: "file", accept: isImage ? "image/*" : "video/*,image/gif", hidden: true, "aria-label": "Upload the " + name });
     const choose = (id) => { input.value = id; input.dispatchEvent(new Event("change", { bubbles: true })); };
     const upload = overgo.action("secondary", { type: "button", text: "Upload", "aria-label": "Upload the " + name, onclick: () => file.click() });
     const clear = overgo.action("secondary", { type: "button", text: "Clear", "aria-label": "Clear the " + name, onclick: () => choose("") });
@@ -502,20 +504,28 @@
       } catch (err) { note.textContent = friendlyError(err); }
       finally { describing = null; describe.disabled = false; }
     } });
-    pictureReader().then((reader) => { reads = !!reader; draw(); });
+    if (isImage) pictureReader().then((reader) => { reads = !!reader; draw(); });
     const draw = () => {
       clear.hidden = !input.value;
-      describe.hidden = !input.value || !reads || !promptOf();
-      shown.replaceChildren(input.value ? el("img", { src: contentURL(input.value), alt: "The " + name + " chosen", class: "picture-thumb", title: input.value })
-        : el("span", { class: "note", text: "None chosen: upload one, drop one here, or pick a recent one" }));
+      describe.hidden = !isImage || !input.value || !reads || !promptOf();
+      if (!input.value) {
+        shown.replaceChildren(el("span", { class: "note", text: "None chosen: upload one, drop one here, or pick a recent one" }));
+        return;
+      }
+      if (isImage) {
+        shown.replaceChildren(el("img", { src: contentURL(input.value), alt: "The " + name + " chosen", class: "picture-thumb", title: input.value }));
+      } else {
+        shown.replaceChildren(el("span", { class: "mono clip-chosen", title: input.value, text: fmt.shortID(input.value) }));
+      }
     };
-    // store keeps a picture file and chooses it, unless a later choice was made in the slot while it was stored: a
-    // picture picked, which changes the slot, or another upload begun, which counts past it. The later choice stays
-    // (SQA-489: two uploads begun on one value had both read it unchanged, so the first to finish was chosen and the
-    // last dropped was not). Either way the recent pictures relist with it.
+    // store keeps an uploaded file and chooses it, unless a later choice was made in the slot while it was stored: a
+    // media item picked, which changes the slot, or another upload begun, which counts past it. The later choice stays
+    // (SQA-489, SQA-492: two uploads begun on one value had both read it unchanged, so the first to finish was chosen
+    // and the last dropped was not). Either way the recent files relist with it.
     let uploads = 0;
     const store = async (picked) => {
-      if (!picked || !picked.type.startsWith("image/")) { note.textContent = "Upload or drop a picture file"; return; }
+      const validType = picked && (isImage ? picked.type.startsWith("image/") : picked.type.startsWith("video/") || picked.type === "image/gif");
+      if (!validType) { note.textContent = isImage ? "Upload or drop a picture file" : "Upload or drop a video or GIF clip"; return; }
       note.textContent = "Storing " + picked.name + "…";
       const asked = input.value, mine = ++uploads;
       try {
@@ -523,8 +533,8 @@
         if (input.value === asked && uploads === mine) {
           note.textContent = "";
           choose(stored.id);
-        } else note.textContent = picked.name + " is stored, and the picture chosen meanwhile stays chosen";
-        input.dispatchEvent(new Event("intake"));
+        } else note.textContent = picked.name + " is stored, and the " + noun + " chosen meanwhile stays chosen";
+        input.dispatchEvent(new CustomEvent("intake", { bubbles: true, detail: { id: stored.id, media: control.media, mime: picked.type, name: picked.name } }));
       } catch (err) { note.textContent = friendlyError(err); }
     };
     file.addEventListener("change", () => { store(file.files[0]); file.value = ""; });

@@ -345,7 +345,9 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 .prompt-used pre { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .held-clips { display:grid; gap:var(--s1); margin:var(--s2) 0; padding:var(--s2); background:var(--bg1); border:1px solid var(--line); border-radius:var(--radius-s); }
 .held-clips-list { list-style:none; margin:0; padding:0; display:grid; gap:var(--s1); }
-.held-clip-item { font-size:var(--t-xs); color:var(--dim); }
+.held-clip-item { display:grid; gap:var(--s1); font-size:var(--t-xs); color:var(--dim); }
+.held-clip-actions { align-items:center; }
+.clip-chosen { font-size:var(--t-xs); color:var(--ink); }
 .ab-compare { display:grid; gap:var(--s2); margin:var(--s2) 0; max-width:48rem; }
 .ab-frame { position:relative; max-width:100%; }
 .ab-frame .ab-a { display:block; width:100%; height:auto; }

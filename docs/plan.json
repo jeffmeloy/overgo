@@ -342,21 +342,6 @@
       "title": "The generation page plays, compares, makes and edits clips with the components it shows pictures by: a clip from text, from pictures or from a held clip, and an edit of any clip it holds",
       "steps": [
         {
-          "id": "edit-clip",
-          "title": "Any clip the page holds, made now, made by an earlier run or uploaded, is sent to LiveEdit with an instruction, and the edit plays beside its source",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserVideoEditsAClipItHolds$' -leg video-edit-clip",
-          "files": [
-            "internal/server",
-            "internal/webuilane",
-            "internal/mediacapability"
-          ],
-          "rationale": "The owner, 2026-11-23: \"live edit changes to existing or newly created video clips\". LiveEdit's request names its source by a stored clip's id (SourceArtifact, label \"source clip\", internal/latentvideo/production.go:655), so a clip must today be found and its id carried by hand; the README's LiveEdit sample was made that way, its source stored first and named by its id through recipe run (readme-liveedit/do, 7e417691c). Common component: the held-media list of video-page/player, the compare, and the slot a form names a stored output by (artifactSlot, workflow.js:422). The change: \"Edit this clip\" stands under every held clip and opens LiveEdit's form with that clip as its source; the edit plays beside its source in the compare, and can itself be edited again. The source is named by its stored output's identity and is never fetched as bytes and sent again, and of two clips chosen for the one slot while both load, the one chosen last is sent: both were faults of MOSS's picture slots (SQA-492, moss-pictures/output-input 63c8edbc5 and /last-of-two 4d464b4a4). Check: the browser makes a clip, edits it by an instruction, and the two play side by side; and with two clips chosen in turn, the edit's recorded request names the second.",
-          "depends_on": [
-            "video-page/compare",
-            "liveedit-clips/prepare"
-          ]
-        },
-        {
           "id": "from-held",
           "title": "The page makes a clip from what it holds: from a picture as its start or its end, from the frame a held clip is paused on, with a camera move, and as a redraw of a held clip by its depth",
           "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserVideoStartsFromWhatThePageHolds$' -leg video-from-held",

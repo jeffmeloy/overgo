@@ -253,6 +253,25 @@
         }
         capabilitySelect.addEventListener("change", renderControls);
         renderControls();
+        const workbench = {
+          capabilities,
+          open(recipe, values) {
+            if (capabilitySelect.value !== recipe) {
+              capabilitySelect.value = recipe;
+              renderControls();
+            }
+            if (values) overgo.rememberedControls.apply(fields, values);
+            for (const [name, value] of Object.entries(values || {})) {
+              const field = fields.get(name);
+              if (field && value !== undefined) {
+                field.input.dispatchEvent(new Event("input", { bubbles: true }));
+                field.input.dispatchEvent(new Event("change", { bubbles: true }));
+              }
+            }
+            const prompt = fields.get("prompt");
+            if (prompt && prompt.input && !prompt.hidden) prompt.input.focus();
+          },
+        };
         if (definition.preview) definition.preview(previewHost, () => ({ task: selected().task, recipe: selected().recipe, input: overgo.controlValues(fields).input }), overgo);
         // The size is asked of the command route, which sizes what it admits: it shows once every required entry is in, is
         // asked again on each change, and a submission the writer would refuse shows its refusal here, before any run.
@@ -309,7 +328,7 @@
             if (keptOperation.get(definition.id) === id) keptOperation.set(definition.id, "");
             overgo.runNotice.ended(overgo.title, completed.state);
             // The run's capability, where it is still listed, says how its output is read (a forecast's levels).
-            if (completed && completed.state === "completed" && definition.renderEvidence) await definition.renderEvidence(evidence, completed, overgo, sent, capabilities.find((capability) => capability.recipe === completed.recipe) || null);
+            if (completed && completed.state === "completed" && definition.renderEvidence) await definition.renderEvidence(evidence, completed, overgo, sent, capabilities.find((capability) => capability.recipe === completed.recipe) || null, workbench);
           } catch (err) { status.replaceChildren(overgo.failure(err)); } finally { operation = null; run.disabled = false; cancel.disabled = false; cancel.hidden = true; }
         }
         // submission: the selected capability and its entries, or null after focusing the first missing one.

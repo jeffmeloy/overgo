@@ -45,6 +45,12 @@
     };
     new MutationObserver(offer).observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
     for (const name of ["input", "change"]) panel.addEventListener(name, offer);
+    panel.addEventListener("intake", (event) => {
+      const detail = event.detail;
+      if (detail && detail.media === "video" && detail.id) {
+        remember(detail.id, "uploaded · " + overgo.fmt.shortID(detail.id), "video", { mime: detail.mime || "" });
+      }
+    });
     offer();
   }
 
@@ -54,8 +60,8 @@
   function remember(id, label, kind, meta) {
     const mediaKind = kind || "image";
     const held = heldMedia.findIndex((item) => item.id === id);
-    if (held >= 0) heldMedia.splice(held, 1);
-    heldMedia.unshift({ id, label, kind: mediaKind, ...(meta || {}) });
+    const existing = held >= 0 ? heldMedia.splice(held, 1)[0] : {};
+    heldMedia.unshift({ ...existing, id, label, kind: mediaKind, ...(meta || {}) });
   }
   function heldByKind(kind) { return heldMedia.filter((item) => item.kind === kind); }
   window.overgo.heldMedia = () => heldMedia.map((item) => ({ ...item }));
@@ -296,16 +302,30 @@
     return parts.join(" · ");
   }
 
-  function heldClipsSection(overgo) {
+  function liveEditCapability(workbench) {
+    return (workbench && workbench.capabilities || []).find((capability) =>
+      capability.task === "video-gen" && !capability.refusal &&
+      (capability.controls || []).some((control) => control.name === "source_artifact"));
+  }
+
+  function heldClipsSection(overgo, workbench) {
     const { el } = overgo;
     const clips = heldByKind("video");
     if (!clips.length) return null;
+    const editor = liveEditCapability(workbench);
     return el("section", { class: "held-clips", "aria-label": "Held clips" },
       overgo.heading("section", "Held clips"),
       el("ul", { class: "held-clips-list" },
-        ...clips.map((item) => el("li", { class: "held-clip-item", "data-clip-id": item.id },
-          el("span", { class: "mono", text: item.label }),
-          ...(item.figures ? [el("span", { class: "note", text: " · " + item.figures })] : [])))));
+        ...clips.map((item) => {
+          const edit = editor ? overgo.action("secondary", {
+            type: "button", text: "Edit this clip",
+            onclick: () => workbench.open(editor.recipe, { source_artifact: item.id }),
+          }) : null;
+          return el("li", { class: "held-clip-item", "data-clip-id": item.id },
+            el("span", { class: "mono", text: item.label }),
+            ...(item.figures ? [el("span", { class: "note", text: " · " + item.figures })] : []),
+            ...(edit ? [el("div", { class: "row held-clip-actions" }, edit)] : []));
+        })));
   }
 
   // forecastShown: a forecast drawn after the series it was asked of (page-data/forecast): the series as sent, or as
@@ -346,7 +366,7 @@
   // and words shown as what they are. The pictures a request started from are the
   // ones sent, not the form's as the run ends, and for a run this page did not send (followed again after a reload)
   // the ones its recorded request names (recordedInput, SQA-463).
-  async function shown(host, completed, overgo, sent, capability) {
+  async function shown(host, completed, overgo, sent, capability, workbench) {
     const { el, contentURL, fmt } = overgo;
     let outputs = completed.outputs || [];
     if (completed.task === "forecast") return forecastShown(host, completed, overgo, sent, capability);
@@ -388,7 +408,17 @@
       const input = sent || await recordedInput(completed, overgo, runDetail);
       const sourceClips = [input.source_artifact, input.control_video].filter(Boolean);
       const priorClips = heldByKind("video");
-      for (const id of sourceClips) remember(id, "source · " + fmt.shortID(id), "video", {});
+      for (const id of sourceClips) {
+        let meta = {};
+        if (!heldMedia.some((item) => item.id === id && item.mime)) {
+          try {
+            const listed = await overgo.api.get("/artifacts?id=" + encodeURIComponent(id));
+            const found = (listed.artifacts && listed.artifacts[0]) || null;
+            if (found && found.descriptor && found.descriptor.media_type) meta = { mime: found.descriptor.media_type };
+          } catch (err) { if (err.status !== 404) throw err; }
+        }
+        remember(id, "source · " + fmt.shortID(id), "video", meta);
+      }
       const parts = [];
       const produced = [];
       for (const id of outputs) {
@@ -426,7 +456,7 @@
       const compareA = sourceMatch || (beforeClip && beforeClip.id);
       const compare = compareA && last ? abCompare(overgo, compareA, last.id, "video") : null;
       const made = promptsUsed(host, input, overgo, capability || { task: "video-gen", controls: [] });
-      const held = heldClipsSection(overgo);
+      const held = heldClipsSection(overgo, workbench);
       host.replaceChildren(...parts, ...(made ? [made] : []), ...(compare ? [compare] : []), ...(held ? [held] : []), el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id))));
       return;
     }

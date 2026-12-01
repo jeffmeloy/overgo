@@ -27,12 +27,15 @@ var (
 	unixClaimFiles = map[string]*os.File{}
 )
 
+// unixMachineResourceDir is the fixed machine-wide directory for Unix locks, turns, and card share marks
+// (SQA-553): every process on the host meets here regardless of its TMPDIR, matching Windows Global\ objects.
+const unixMachineResourceDir = "/tmp/overgo-processcontrol"
+
 func unixResourceDir() (string, error) {
-	dir := filepath.Join(os.TempDir(), "overgo-processcontrol")
-	if err := os.MkdirAll(dir, 0o777); err != nil {
+	if err := os.MkdirAll(unixMachineResourceDir, 0o777); err != nil {
 		return "", fmt.Errorf("processcontrol: create resource dir: %w", err)
 	}
-	return dir, nil
+	return unixMachineResourceDir, nil
 }
 
 func unixResourceHash(name string) string {

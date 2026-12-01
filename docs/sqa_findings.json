@@ -1,7 +1,7 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "No landing since e18f2ca7b at 07:41, and the lead's session ended at 08:14 with its plan edit uncommitted. The two P1s stand: the Windows-recorded frozen Wan and SimpleDiffusion pins fail on every Linux models-lane run (SQA-550), and the lanes runner dies with the session that started it, leaving e18f2ca7b's lanes half-run (SQA-551). Next is the bare-word fixture-stem guess (SQA-549), which a whole-path fixture design removes."
+    "The P1s: on Linux every lock the machine shares lives under each command's own TMPDIR, so a landing's tests ran beside the cycle's models lane and the card turn is not seen across sessions (SQA-553), and the Windows-recorded frozen Wan and SimpleDiffusion pins fail every Linux models lane (SQA-550). Next, the undo run takes a browser check that failed to compile as proof (SQA-554), and the bare-word fixture-stem guess still widens lane reach (SQA-549)."
   ],
   "branch": "linux-colab",
   "findings": [
@@ -18,17 +18,17 @@
       "actual": "The models lane fails in every run that reaches these tests on Linux, with the same Linux bytes each time. Either the 81-frame Wan path and SimpleDiffusion draw different pixels here than on Windows, or the pins hold one system's output, and while it stands the lane's red verdict carries no news."
     },
     {
-      "id": "SQA-551",
+      "id": "SQA-553",
       "severity": "P1",
       "files": [
-        "internal/processcontrol/supervisor.go",
         "internal/processcontrol/supervisor_unix.go",
-        "internal/processcontrol/supervisor_windows.go",
-        "cmd/loop/lanes_on_close.go"
+        "internal/processcontrol/card_unix.go",
+        "internal/processcontrol/resource_transaction_windows.go",
+        "internal/processcontrol/card_windows.go"
       ],
-      "input": "StartDetached (internal/processcontrol/supervisor.go:315-335) promises that the process leaves the tree its starter runs in, or that the start is refused. On Windows, detach breaks away from the job and refuses when the job forbids it (supervisor_windows.go:152-159). On Unix it only calls setsid (supervisor_unix.go:166-169), which leaves the process in its starter's cgroup: a setsid sleep started from a session here shows that session's t3code-*.scope in /proc/<pid>/cgroup, and systemd ends every process in a scope when the scope stops. The lanes runner a landing starts (startLanesRunner, cmd/loop/lanes_on_close.go:115-151) was killed twice this way. .overgo-runtime/lanes.log ends the f66405c84 run at 02:09:34 inside TestWanEightBitAttentionKeepsItsClipsWithinTheirBound (18m32s in the two earlier runs) with no verdict, and journalctl --user shows scope t3code-acp-bf5985c8 ending at 02:24:21. The log ends the e18f2ca7b run at 08:14:36 at the start of TestRealCheckpointStructuredImageTraining, the same second scope t3code-acp-46cf6a3a ended. runLanesDue runs only when the commit in lanes_due.json differs from the one in lanes_began.json (lanes_on_close.go:179). Both now read e18f2ca7b, so neither a later runner nor go run ./cmd/loop -lanes-due finishes those lanes until another row closes.",
-      "expected": "The lanes a landing starts end with a verdict on Linux as on Windows: the Unix home moves the runner out of the starter's scope as the Windows home moves it out of its job, or refuses the start as the contract says. A run that ended without a verdict is run again by the next runner rather than counted as begun.",
-      "actual": "On Linux the cycle's lanes die with the lead's session and leave no verdict. The lanes at e18f2ca7b have stood half-run since 08:14, and nothing will finish them until a later row closes."
+      "input": "unixResourceDir (internal/processcontrol/supervisor_unix.go:30-36) puts every Unix lock under os.TempDir(), which reads TMPDIR, and the agent harness gives each command run its own TMPDIR. At 19:29 on 2026-11-30 two processes held the machine's test turn overgo-test-turn at once: the lanes runner's validate -run (pid 205920, TMPDIR .../antigravity-tmp/ac0a3dfd6ddd/run-LmcyuW) for the cycle lane models, 31 of 669, since 19:29:45, and the video-page/compare gate (pid 495489, TMPDIR .../run-0BKpCV) for the tests of video-page/compare, since 19:29:39. Each directory's *.turn.json names only its own holder (tr '\\0' '\\n' < /proc/<pid>/environ | grep TMPDIR; cat <TMPDIR>/overgo-processcontrol/*.turn.json). The card turn overgo-card-turn:GPU-4e639a95-5a35-0f67-d134-06b107f63619 (overgo-res-7f0db1a0..., with its .part.N claims) existed only in the runner's directory, and three such directories were in use (/tmp/overgo-processcontrol and two under antigravity-tmp). The card's share mark is written to the same place (card_unix.go:23-46). The Windows home names Global\\ kernel objects (resource_transaction_windows.go:28, card_windows.go:137), which every process on the machine meets.",
+      "expected": "Every overgo process on a Linux host meets the same test turn, card turn, resource locks and share mark whatever its environment: the Unix home names one fixed machine-wide place, as the Windows home names Global\\ objects, so no environment setting can split them.",
+      "actual": "On Linux each command started with its own TMPDIR keeps its own copy of the machine-wide locks, so a landing's whole-tree tests ran beside the cycle's models lane, and neither the card turn nor the share mark set from one session is seen by a process from another."
     },
     {
       "id": "SQA-549",
@@ -42,6 +42,18 @@
       "input": "TrackedDocumentCensus (internal/repoanalysis/tracked_documents.go:104-113 and :131) makes a package a reader of a fixture whenever any of its test files holds a string literal without a dot, slash or space (bareWords, :146-156) equal to the fixture's file name without its extension, and every file under fixtures/ qualifies (scopedBasename, :283). At e18f2ca7b, rerunning the census in a clone with that clause at :131 removed drops 239 reader edges over 82 documents; in 135 of those edges the package's tests never write the fixture's directory name as a literal. fixtures/rae/decoder.json has 13 readers, and only internal/rae and internal/repoanalysis remain without the guess; the others include internal/hfbpe, through the JSON key \"decoder\" at internal/hfbpe/kimi_literal_test.go:46, internal/hfconvert, internal/hfrepo, internal/audioparity and internal/speechsynth. DocumentReaders now passes a manifest's readers on to the files it names, so landing.CycleLanesReached in that clone reaches the audio lane and the models lane over 8 packages for a change to fixtures/rae/raw/decoder_latent.f32le, and the models lane over ./internal/rae alone once the guess is removed. The guess is needed because tests join a table stem to an extension and pass the pieces to testutil.FixturePath (internal/testutil/fixture.go:73), which takes variadic path elements: 12 documents, among them 10 fixtures/simplediffusion/*.json, have readers only through it.",
       "expected": "A test names each fixture it opens by its whole path under fixtures/ in one literal (the fixture helper takes that path, and tables hold whole file names), so the census reads exact readers and the bare-word stem guess goes. A fixture then has a reader only when a test names it, the fixture-reader rule at skill.md:85 refuses an unread fixture whatever its name, and a change to a tensor a manifest names reruns only the packages whose tests open that manifest.",
       "actual": "Any test word that equals a fixture's stem makes its package a reader, so a change to the rae decoder's golden tensor reruns the audio lane and seven model-test packages beside internal/rae on the card. The fixture-reader check counts such a word as a read, so it cannot refuse an unread fixture whose stem is a common word such as decoder or config."
+    },
+    {
+      "id": "SQA-554",
+      "severity": "P2",
+      "files": [
+        "internal/landing/undo.go",
+        "cmd/webui-lane/main.go",
+        "internal/planverify/verify.go"
+      ],
+      "input": "The undo run counts a failure as evidence when it is an assertion or when runsGoTest (internal/landing/undo.go:222-225) finds no go test in the check's text (:172). A cmd/webui-lane check is such a check, though the lane runs go test itself (cmd/webui-lane/main.go:120 and :164). When the browser tests do not build without the change, its go test -list discovery fails and it returns browser test discovery exited 1 (:126) before any test runs. Since 2026-11-23, 15 undo lines in Landed-Row commits end in that error, and 9 single-row landings among them carry no Undo-Evidence: none trailer and record the failed build as their undo proof: 0d40a7161, 185062589, 9d829e7be, fe4b6a566, d6b8d6a14, 475350909, 30691fc67, 88c59effc, c561f031e (git log --since=2026-11-23 --grep='browser test discovery exited 1'). Of 40 webui-lane undo lines in that window, 39 fail without on an assertion, among them 8e50c64cd's, because planverify finds no named failed test in the lane's output (internal/planverify/verify.go:80-88).",
+      "expected": "Whether an undo run's failure is evidence is read from the run, the same for every check: a browser check whose tests fail before any test runs is recorded as no evidence and its landing carries Undo-Evidence: none, as a go test check's does, a browser assertion is named as one, and the exemption by command spelling at undo.go:172 goes.",
+      "actual": "A browser check's undo run that only failed to compile is recorded as proof that the check catches the change's absence, so 9 landings read as undo-proven that were not, and no browser check's undo line tells an assertion from a build failure."
     },
     {
       "id": "SQA-536",
@@ -113,28 +125,24 @@
       "id": "SQA-547",
       "severity": "P2",
       "files": [
-        "docs/plan.json",
         "internal/plan/plan.go",
-        "cmd/loop/main.go",
-        "internal/processcontrol/card_unix.go",
-        "internal/processcontrol/card_windows.go"
+        "docs/plan.json"
       ],
-      "input": "go run ./cmd/plan -decisions lists one open decision, card-share-on (asked 2026-11-29, owners_act true in docs/plan.json, blocking no row): whether to run go run ./cmd/loop -share-card on, marking this machine's card as shared so a served model and a commit's card tests hold it together. internal/plan/plan.go:199-202 defines OwnersAct as an act only the owner takes and lists them: a store migration, deleting a model or data, activating or publishing a model, or a push. Marking the card shared is none of these, yet cmd/loop/main.go:152 calls -share-card the owner's command. The recommended option's condition (every checkout that takes the card holds the sharing code) is met on this host: the mark is a file per card in the resource directory (internal/processcontrol/card_unix.go:23-48), separate from the Windows mark (card_windows.go:34-63), and git worktree list shows only the one clone and its three .overgo-runtime worktrees, at e18f2ca7b and f66405c84, both descending from da2e9f45d, which added the Linux sharing code (git merge-base --is-ancestor da2e9f45d f66405c84). The lead's uncommitted docs/plan.json moves it to answered with the owner's dynamic rule and files dynamic-card-share/do, the answered entry still marked owners_act.",
-      "expected": "The lead answers card-share-on from the evidence, as it is inside the lead's authority, and owners_act names which of plan.go's listed owner acts a decision is, so a decision outside that list cannot be marked the owner's.",
-      "actual": "A machine setting that the code's own definition leaves to the lead waits on the owner, with its precondition already met on this host, so every run keeps holding the whole card. Any decision can be marked the owner's because owners_act is a bare flag."
+      "input": "907ec1b19 removed decision card-share-on, which had been marked owners_act although marking the card shared is none of the owner's acts plan.go lists, and its message says what was decided. What let it be marked so remains: Decision.OwnersAct is a bare bool (internal/plan/plan.go:202) whose comment (:199-201) lists the owner's acts, a store migration, deleting a model or data, activating or publishing a model, or a push, while MarkOwnersAct (:170-171) sets it on any decision and answeredByHand (:207) then lets no recommendation stand in for it.",
+      "expected": "A decision is the owner's only by naming which listed owner act its answer is, so a decision outside that list cannot be held for the owner.",
+      "actual": "Any decision can be marked the owner's, as card-share-on was from 2026-11-29 until 907ec1b19, and it then waits on the owner with no recommendation standing in."
     },
     {
       "id": "SQA-548",
       "severity": "P2",
       "files": [
         "cmd/loop/main.go",
-        "docs/plan.json",
         "internal/processcontrol",
         "internal/landing"
       ],
-      "input": "docs/plan.json decision card-share-on (asked 2026-11-29, owners_act) and the -share-card flag's help in cmd/loop/main.go both make sharing the graphics card a switch only the owner sets. The sharing code landed on this checkout in da2e9f45d (linux-host-controls/quiet-and-card) with its safeguards: a timed run takes the card alone, a shared lane that fails reruns alone before its failure counts, and an allocation past a share is refused as out of memory. On 2026-11-30 the owner stated the rule: when the card is in use and work needs doing, share it; when the card is free, do not. That is a rule code can apply, not a choice.",
-      "expected": "No owner decision or switch governs card sharing. A run that finds the card free holds it whole, as now. A run that finds it held by another run shares it instead of waiting when its claim fits beside the holder's, and waits when it does not. Timed work always holds the card alone. A holder running without the sharing code is detected and the card is held alone while it runs. The decision leaves the plan with its answer said in the commit that removes it.",
-      "actual": "Sharing waits on an owner's switch that has stood open since 2026-11-29, so work that arrives while a served model or another run holds the card waits for the whole card even when its claim would fit beside it."
+      "input": "907ec1b19 removed decision card-share-on and records in its message the owner's rule of 2026-11-30: when the card is in use and work needs doing, share it; when the card is free, do not. The code still makes sharing a manual switch: the -share-card flag stays, its help at cmd/loop/main.go:152 calling it the owner's command, and a claim shares the card only where the per-card mark ShareCard writes is set (internal/processcontrol/card_unix.go:23-46). The sharing code and its safeguards landed in da2e9f45d (linux-host-controls/quiet-and-card): a timed run takes the card alone, a shared lane that fails reruns alone before its failure counts, and an allocation past a share is refused as out of memory.",
+      "expected": "No switch governs card sharing. A run that finds the card free holds it whole, as now. A run that finds it held by another run shares it instead of waiting when its claim fits beside the holder's, and waits when it does not. Timed work always holds the card alone. A holder running without the sharing code is detected and the card is held alone while it runs. The -share-card flag and its mark go.",
+      "actual": "The owner's rule is recorded only in a commit message, while sharing still waits on a manual mark, so work that arrives while a served model or another run holds the card waits for the whole card even when its claim would fit beside it."
     },
     {
       "id": "SQA-552",
@@ -251,20 +259,37 @@
         "plan_row": "whole-path-fixtures/do",
         "note": "Filed whole-path-fixtures/do to replace bare-word fixture stem guessing with whole-path fixtures/ literals across tests."
       },
+      "SQA-550": {
+        "action": "planned",
+        "answered": "1e1e9983e41d",
+        "plan_row": "linux-frozen-pins/do",
+        "note": "Filed linux-frozen-pins/do (needs_card: true) to measure and resolve Linux models-lane frozen Wan 81-frame and SimpleDiffusion pixel differences."
+      },
       "SQA-551": {
         "action": "implemented",
         "answered": "177293a27f97",
-        "note": "Closed in detached-lanes-scope/do: Unix detach moves processes out of systemd scopes via systemd-run --user --scope --slice=background.slice and refuses the start if it cannot leave; cmd/loop writes lanes_verdict.json only after a run reaches a verdict so interrupted runs remain due."
+        "note": "Closed in detached-lanes-scope/do (907ec1b19c1a): Unix detach moves processes out of systemd scopes via systemd-run --user --scope --slice=background.slice and refuses the start if it cannot leave; cmd/loop writes lanes_verdict.json only after a run reaches a verdict so interrupted runs remain due."
       },
       "SQA-552": {
         "action": "planned",
         "answered": "361d54d26adf",
         "plan_row": "skill-undo-guarantee/do",
         "note": "Filed skill-undo-guarantee/do to state the Undo-Evidence: none behavior accurately in skill.md."
+      },
+      "SQA-553": {
+        "action": "implemented",
+        "answered": "e748803c9daf",
+        "note": "Closed in unix-machine-locks/do: pinned unixResourceDir in internal/processcontrol/supervisor_unix.go to the fixed machine-wide /tmp/overgo-processcontrol directory independent of TMPDIR so every process meets the same resource locks, turns, and card share marks."
+      },
+      "SQA-554": {
+        "action": "planned",
+        "answered": "f8de492b61bb",
+        "plan_row": "undo-browser-evidence/do",
+        "note": "Filed undo-browser-evidence/do so browser undo runs distinguish assertion failures from compile/discovery failures without exempting by command spelling."
       }
     }
   },
-  "next_finding_number": 553,
+  "next_finding_number": 555,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

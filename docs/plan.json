@@ -408,21 +408,6 @@
       ]
     },
     {
-      "id": "plan-next-rules",
-      "title": "Print the skill.md rules whose checks cover the dispatched step's files in cmd/plan -next",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Print the skill.md rules whose checks cover the dispatched step's files in cmd/plan -next",
-          "verify": "go test -count=1 ./cmd/plan",
-          "files": [
-            "cmd/plan",
-            "internal/plan"
-          ]
-        }
-      ]
-    },
-    {
       "id": "compact-plan-rows",
       "title": "Keep open rows in docs/plan.json concise (ID, title, check, files) with historical rationale in git and findings",
       "class": "consolidation",

@@ -408,20 +408,6 @@
       ]
     },
     {
-      "id": "skill-undo-guarantee",
-      "title": "Align skill.md undo-evidence wording with Undo-Evidence: none behavior (SQA-552)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Align skill.md undo-evidence wording with Undo-Evidence: none behavior (SQA-552)",
-          "verify": "go test -count=1 ./internal/repoanalysis -run TestEverySkillLineOutsideJudgementCitesItsCheck",
-          "files": [
-            "skill.md"
-          ]
-        }
-      ]
-    },
-    {
       "id": "undo-browser-evidence",
       "title": "Judge undo evidence from test execution rather than command spelling across webui-lane checks (SQA-554)",
       "steps": [
@@ -741,6 +727,22 @@
             "cmd/evaluate",
             "cmd/recipe",
             "cmd/validate",
+            "docs/sqa_findings.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "owners-act-scope-boundary",
+      "title": "Resolve SQA-578: include download, run-budget, and scope-change in ValidOwnersActs to cover skill.md owner boundary",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-578: include download, run-budget, and scope-change in ValidOwnersActs to cover skill.md owner boundary",
+          "verify": "go test -count=1 ./internal/plan ./cmd/plan",
+          "files": [
+            "internal/plan",
+            "cmd/plan",
             "docs/sqa_findings.json"
           ]
         }

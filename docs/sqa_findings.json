@@ -1,7 +1,7 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "No P1 stands. Since 4cda6f4bf the API manifest records each clone's trunk name, so its own test and -check fail on any checkout whose trunk is not master, Colab's planned clone included (SQA-577). Browser undo runs recorded as proof without an assertion (SQA-554) and a rationale cap held only by a test that the measurement run's own rows exceed (SQA-574) remain the defects that record wrong results or refuse a later landing."
+    "No P1 stands. The owner-act list landed in fa4d2d024 leaves out downloads, run budgets and scope, so a decision on any of them is taken unattended or by the lead (SQA-578). Browser undo runs recorded as proof without an assertion (SQA-554) and stale pins the gate computes yet refuses on, now chained through docs/verification/specialized-coverage.json (SQA-558), remain the defects that record wrong results or cost landings hand edits."
   ],
   "branch": "master",
   "findings": [
@@ -18,18 +18,16 @@
       "actual": "A browser check's undo run that only failed to compile is recorded as proof that the check catches the change's absence, so 9 landings read as undo-proven that were not, and no browser check's undo line tells an assertion from a build failure."
     },
     {
-      "id": "SQA-577",
+      "id": "SQA-578",
       "severity": "P2",
       "files": [
-        "cmd/api-manifest/main.go",
-        "internal/landing/turn.go",
-        "cmd/api-manifest/interface_identity_test.go",
-        "internal/apimanifest/diff.go",
-        "docs/api_manifest.json"
+        "internal/plan/plan.go",
+        "skill.md",
+        "cmd/hf-hub/main.go"
       ],
-      "input": "4cda6f4bf set the manifest's Release to landing.TrunkBranch(context.Background(), root) (cmd/api-manifest/main.go:141), which reads git config overgo.trunk, else the branch the main worktree has checked out, else HEAD (internal/landing/turn.go:65-69, :77-88). The committed docs/api_manifest.json says release master, and TestManifestChangesOnlyWithTheInterface (cmd/api-manifest/interface_identity_test.go:38-40) and api-manifest -check require the file to equal what compiles on the machine at hand. In an export of HEAD (git archive HEAD | tar -x), go test -count=1 -run TestManifestChangesOnlyWithTheInterface ./cmd/api-manifest fails with docs/api_manifest.json is not what the source compiles to; after git init -b main in that export, go run ./cmd/api-manifest -check refuses with changed evidence-only release main. A clone of origin checks out main, its default branch, as Colab will once colab-single-loop-launcher/do lands, and there the gate's api-manifest generator (internal/landing/landing.go:933) rewrites the file's release.",
-      "expected": "The committed manifest is the same on every checkout of a commit: it names no branch, so the Release field, its diff case (internal/apimanifest/diff.go:51-52) and the TrunkBranch call in cmd/api-manifest go, and the manifest test passes in any clone or export.",
-      "actual": "Since 4cda6f4bf the release-interface manifest records the local git configuration, so its own test and -check fail on any checkout whose trunk is not master, a clone of the remote's default branch and a scratch export among them."
+      "input": "fa4d2d024 made Decision.OwnersAct a typed act held to ValidOwnersActs (internal/plan/plan.go:169-189): store-migration, delete-data, publish-model and push, enforced by MarkOwnersAct (:192-196) and Validate (:308-309). skill.md:15 names scope, budgets, stops and downloads as set from outside the loop. Stops have their own owner path (cmd/plan -stop), but no act names a download, a run budget, or a change of scope or goal, and the only other hand-answered mark is Doctrine, which answeredByHand and its comment (:241-244) give to the lead. Nothing else holds a download for the owner: git grep -i download HEAD -- internal/guard finds nothing, and cmd/hf-hub/main.go downloads with no approval step.",
+      "expected": "The act list is the owner's whole boundary as skill.md:15 states it: a decision whose answer downloads a model or data, sets a run budget, or changes scope or goal can be marked the owner's and waits for the owner, and none of them is taken under its recommendation or answered by the lead.",
+      "actual": "A decision to download a model or to raise a run budget cannot be marked the owner's, so it is either taken unattended under its recommendation or, marked doctrine, answered by the lead."
     },
     {
       "id": "SQA-574",
@@ -40,7 +38,7 @@
         "cmd/loop/improve.go",
         "cmd/plan/main.go"
       ],
-      "input": "3b71d999e caps each open step's rationale at 512 bytes with a test over the committed docs/plan.json (TestLivePlanStepsStayConcise, internal/plan/step_fields_test.go:45-62). Nothing that writes the plan checks the cap: plan.Save (internal/plan/plan.go:233) and the Validate it calls (:257) do not, cmd/plan -add takes any rationale and -note appends to one (cmd/plan/main.go:543-546), and the measurement run's Propose (cmd/loop/improve.go:357-360) writes each gap's Detail plus a fixed suffix of about 210 bytes. Of the 80 distinct gap rows the loop has filed into docs/plan.json (git log -S'Serves: measure and find the gap' -- docs/plan.json, every version read), 72 had rationales over 512 bytes, the longest 2790 (scorecard-regressed-82d99de4d4606223 at ce63df7b1). The campaign's closing step in docs/plan.json is a full measurement run.",
+      "input": "3b71d999e caps each open step's rationale at 512 bytes with a test over the committed docs/plan.json (TestLivePlanStepsStayConcise, internal/plan/step_fields_test.go:45-62). Nothing that writes the plan checks the cap: plan.Save (internal/plan/plan.go:270) and the Validate it calls (:294) do not, cmd/plan -add and -addstep take any rationale and -note appends to one (cmd/plan/main.go:546-550), and the measurement run's Propose (cmd/loop/improve.go:357-360) writes each gap's Detail plus a fixed suffix of about 210 bytes. Of the 80 distinct gap rows the loop has filed into docs/plan.json (git log -S'Serves: measure and find the gap' -- docs/plan.json, every version read), 72 had rationales over 512 bytes, the longest 2790 (scorecard-regressed-82d99de4d4606223 at ce63df7b1). The campaign's closing step in docs/plan.json is a full measurement run.",
       "expected": "A plan with a rationale over the cap cannot be written: the cap is checked where plan.Save validates, so -add, -note and Propose are refused at the write rather than at a later landing, and Propose files gap rows inside the cap, leaving the detail to the scorecard its verifier reads. TestLivePlanStepsStayConcise then goes.",
       "actual": "The cap is held only by a test of the committed plan, so the rows the measurement run writes, nine in ten of them over it, are found when a later landing's tests refuse them, and a session must shorten by hand text the loop wrote."
     },
@@ -99,12 +97,11 @@
       "files": [
         "internal/repoanalysis/tracked_documents.go",
         "internal/testutil/fixture.go",
-        "internal/hfbpe/kimi_literal_test.go",
         "skill.md"
       ],
-      "input": "TrackedDocumentCensus (internal/repoanalysis/tracked_documents.go:104-113 and :131) makes a package a reader of a fixture whenever any of its test files holds a string literal without a dot, slash or space (bareWords, :146-156) equal to the fixture's file name without its extension, and every file under fixtures/ qualifies (scopedBasename, :283). At e18f2ca7b, rerunning the census in a clone with that clause at :131 removed drops 239 reader edges over 82 documents; in 135 of those edges the package's tests never write the fixture's directory name as a literal. fixtures/rae/decoder.json has 13 readers, and only internal/rae and internal/repoanalysis remain without the guess; the others include internal/hfbpe, through the JSON key \"decoder\" at internal/hfbpe/kimi_literal_test.go:46, internal/hfconvert, internal/hfrepo, internal/audioparity and internal/speechsynth. DocumentReaders now passes a manifest's readers on to the files it names, so landing.CycleLanesReached in that clone reaches the audio lane and the models lane over 8 packages for a change to fixtures/rae/raw/decoder_latent.f32le, and the models lane over ./internal/rae alone once the guess is removed. The guess is needed because tests join a table stem to an extension and pass the pieces to testutil.FixturePath (internal/testutil/fixture.go:73), which takes variadic path elements: 12 documents, among them 10 fixtures/simplediffusion/*.json, have readers only through it.",
-      "expected": "A test names each fixture it opens by its whole path under fixtures/ in one literal (the fixture helper takes that path, and tables hold whole file names), so the census reads exact readers and the bare-word stem guess goes. A fixture then has a reader only when a test names it, the fixture-reader rule at skill.md:85 refuses an unread fixture whatever its name, and a change to a tensor a manifest names reruns only the packages whose tests open that manifest.",
-      "actual": "Any test word that equals a fixture's stem makes its package a reader, so a change to the rae decoder's golden tensor reruns the audio lane and seven model-test packages beside internal/rae on the card. The fixture-reader check counts such a word as a read, so it cannot refuse an unread fixture whose stem is a common word such as decoder or config."
+      "input": "fab775f81 removed the bare-word stem guess, but at fa4d2d024 TrackedDocumentCensus still lets any package read a fixture by its bare file name: scopedBasename (internal/repoanalysis/tracked_documents.go:259-260) admits every document under fixtures/, so a test literal such as g0_config.json names every fixture of that name in any directory. fixtures/pockettts/g0_config.json, read by nothing, passed the fixture-reader check that way through the literal internal/latentvideo holds for fixtures/wan/g0_config.json, until 3b2abae11 deleted it. testutil.FixturePath (internal/testutil/fixture.go:75) still takes path elements beneath fixtures/ as well as a whole path, which is what the fallback serves.",
+      "expected": "A test names each fixture it opens by its whole path under fixtures/ in one literal (the fixture helper takes only that path), so the census reads exact readers and no bare file name under fixtures/ counts as a read. A fixture then has a reader only when a test names it, and the fixture-reader rule at skill.md:85 refuses an unread fixture whatever its name.",
+      "actual": "A bare file name in any package's tests still counts as a read of every fixture that shares the name, so the fixture-reader check passes an unread fixture whose name another fixture has, as it passed fixtures/pockettts/g0_config.json until 3b2abae11."
     },
     {
       "id": "SQA-543",
@@ -173,11 +170,12 @@
       "files": [
         "internal/landing/rules.go",
         "internal/landing/refusal.go",
-        "cmd/validate/accepted_image_video_model_test.go"
+        "cmd/validate/accepted_modalities_model_test.go",
+        "docs/verification/specialized-coverage.json"
       ],
-      "input": "internal/landing/rules.go:41 refuses a change with pinsRefusal when it moves bytes a record pins, and the refusal prints the exact fix, a sed replacing one SHA-256 with another in a test file (five cmd/validate tests pin 64-hex digests). go run ./cmd/loop -status on 2026-11-30 counted 2 refusals by pins and 2 more by verify carrying the same sed.",
-      "expected": "A pin whose new value the gate computes is written by the gate in the landing, as it already does for generated files, and named in the commit message; no landing is refused for a fix the tool already knows, and the hand edit goes.",
-      "actual": "The gate knows the exact edit that clears a stale pin, refuses the landing anyway, and waits for a session to type it."
+      "input": "internal/landing/rules.go:41 refuses a change with pinsRefusal when it moves bytes a record pins, and the refusal prints the exact fix, a sed replacing one SHA-256 with another. The pins chain: docs/verification/specialized-coverage.json holds the SHA-256 of test files, and cmd/validate/accepted_modalities_model_test.go:124 pins the SHA-256 of that document, so an edit to a listed test file takes two hand edits. go run ./cmd/loop -status on 2026-12-01 counts 4 refusals by pins (the latest printing a sed on accepted_modalities_model_test.go) and 6 refusals whose latest printed fix is a sed on specialized-coverage.json. fa4d2d024 widened the files of the step now landing to docs/verification/specialized-coverage.json so its pins could be edited, and that step's working tree retypes 8 digests there and the one at :124 by hand for a change that only rewrites fixture path literals in test files (git diff HEAD -- docs/verification/specialized-coverage.json cmd/validate/accepted_modalities_model_test.go).",
+      "expected": "A pin whose new value the gate computes is written by the gate in the landing, as it already does for generated files, and named in the commit message; no landing is refused for a fix the tool already knows, no step widens its files to reach a pin, and the hand edit goes.",
+      "actual": "The gate knows the exact edit that clears a stale pin, refuses the landing anyway, and waits for a session to type it, twice over where the pinning record is itself pinned."
     },
     {
       "id": "SQA-560",
@@ -200,29 +198,6 @@
       "input": "On 2026-11-29 six decisions (shape-counts, python-check-scope, go-toolchain, doctrine-slim, linux-colab-to-master, windows-target) were in the working tree's docs/plan.json and absent from the first commit that held the merged plan (be086484c), whose Answered list is empty and whose message names none of their answers.",
       "expected": "A decision leaves the plan only through an answer: plan.Save refuses a plan that drops an open decision not answered, so the next landing's message always names what was decided. Editing the JSON by hand can no longer lose one.",
       "actual": "A decision can be deleted from docs/plan.json by hand, and when it is, neither the plan nor git records what was decided."
-    },
-    {
-      "id": "SQA-548",
-      "severity": "P2",
-      "files": [
-        "cmd/loop/main.go",
-        "internal/processcontrol",
-        "internal/landing"
-      ],
-      "input": "907ec1b19 removed decision card-share-on and records in its message the owner's rule of 2026-11-30: when the card is in use and work needs doing, share it; when the card is free, do not. The code still makes sharing a manual switch: the -share-card flag stays, its help at cmd/loop/main.go:152 calling it the owner's command, and a claim shares the card only where the per-card mark ShareCard writes is set (internal/processcontrol/card_unix.go:23-46). The sharing code and its safeguards landed in da2e9f45d (linux-host-controls/quiet-and-card): a timed run takes the card alone, a shared lane that fails reruns alone before its failure counts, and an allocation past a share is refused as out of memory.",
-      "expected": "No switch governs card sharing. A run that finds the card free holds it whole, as now. A run that finds it held by another run shares it instead of waiting when its claim fits beside the holder's, and waits when it does not. Timed work always holds the card alone. A holder running without the sharing code is detected and the card is held alone while it runs. The -share-card flag and its mark go.",
-      "actual": "The owner's rule is recorded only in a commit message, while sharing still waits on a manual mark, so work that arrives while a served model or another run holds the card waits for the whole card even when its claim would fit beside it."
-    },
-    {
-      "id": "SQA-547",
-      "severity": "P2",
-      "files": [
-        "internal/plan/plan.go",
-        "docs/plan.json"
-      ],
-      "input": "907ec1b19 removed decision card-share-on, which had been marked owners_act although marking the card shared is none of the owner's acts plan.go lists, and its message says what was decided. What let it be marked so remains: Decision.OwnersAct is a bare bool (internal/plan/plan.go:202) whose comment (:199-201) lists the owner's acts, a store migration, deleting a model or data, activating or publishing a model, or a push, while MarkOwnersAct (:170-171) sets it on any decision and answeredByHand (:207) then lets no recommendation stand in for it.",
-      "expected": "A decision is the owner's only by naming which listed owner act its answer is, so a decision outside that list cannot be held for the owner.",
-      "actual": "Any decision can be marked the owner's, as card-share-on was from 2026-11-29 until 907ec1b19, and it then waits on the owner with no recommendation standing in."
     },
     {
       "id": "SQA-561",
@@ -353,15 +328,15 @@
       },
       "SQA-549": {
         "action": "implemented",
-        "answered": "7bec58f63c1c",
+        "answered": "2696d7850ff3",
         "plan_row": "whole-path-fixtures/tighten-helper",
-        "note": "Removed bareWords/stems in whole-path-fixtures/do, removed fixtures/ from scopedBasename, tightened testutil.FixturePath to take a single whole \"fixtures/...\" path, migrated all internal/ and cmd/ callers to whole paths, and removed unread fixtures/pockettts/g0_config.json."
+        "note": "Landed in 6dbe35ef91e5 (whole-path-fixtures/tighten-helper): removed fixtures/ from scopedBasename, tightened testutil.FixturePath to take a single whole \"fixtures/...\" path, and migrated all remaining callers across cmd/ and internal/."
       },
       "SQA-552": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "eec49b9d763d",
         "plan_row": "skill-undo-guarantee/do",
-        "note": "Filed skill-undo-guarantee/do to state the Undo-Evidence: none behavior accurately in skill.md."
+        "note": "Updated skill.md:49 to state accurately that a check that does not build without the change lands unproven with Undo-Evidence: none."
       },
       "SQA-554": {
         "action": "planned",
@@ -504,10 +479,16 @@
         "answered": "4f3931cc6336",
         "plan_row": "manifest-drop-branch-release/do",
         "note": "Removed Release from apimanifest.Manifest, its diff case in internal/apimanifest/diff.go, and the landing.TrunkBranch call in cmd/api-manifest/main.go; regenerated docs/api_manifest.json and pinned absence of header release in TestManifestChangesOnlyWithTheInterface."
+      },
+      "SQA-578": {
+        "action": "planned",
+        "answered": "0cd7fbfbeb38",
+        "plan_row": "owners-act-scope-boundary/do",
+        "note": "Filed owners-act-scope-boundary/do to expand ValidOwnersActs with download, run-budget, and scope-change so the full owner boundary in skill.md:15 can be marked owners_act."
       }
     }
   },
-  "next_finding_number": 578,
+  "next_finding_number": 579,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

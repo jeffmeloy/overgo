@@ -359,22 +359,6 @@
       ]
     },
     {
-      "id": "trim-reach-invariants-loop",
-      "title": "Delete redundant 260-file modeltest loop in TestReachInvariants now that modelsLanePackages derives ownership (SQA-583)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove redundant per-file gateReaches/cycleReaches loop from TestReachInvariants to restore 35-40s invariant runtime (SQA-583)",
-          "verify": "go test -tags wholetree ./internal/landing -count=1 -run '^TestReachInvariants$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "SQA-583: delete the 260-file modeltest reach loop from TestReachInvariants; gate tag checks hold device exclusion and modelsLanePackages (SQA-580) derives cycle ownership directly, cutting ~55s per landing."
-        }
-      ]
-    },
-    {
       "id": "nested-checkout-resolved-roots",
       "title": "Resolve SQA-570: pass resolved absolute dataroot env to nested landing/replay/lanes/cycle checkouts and remove local-models.json copies",
       "class": "consolidation",

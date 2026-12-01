@@ -508,10 +508,10 @@
         "note": "atomicfile.Write already skips unchanged files (1925dd0e251d); nested-checkout-resolved-roots/do removes the remaining candidate local-models.json os.WriteFile copy completely."
       },
       "SQA-583": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "fd3837a180f6",
         "plan_row": "trim-reach-invariants-loop/do",
-        "note": "Filed consolidation row trim-reach-invariants-loop/do to delete the redundant 260-file modeltest loop in TestReachInvariants now that modelsLanePackages derives models lane ownership directly (~55s faster per landing)."
+        "note": "Removed the redundant 260-file modeltest reach loop from internal/landing/reach_invariants_wholetree_test.go now that modelsLanePackages derives models lane ownership directly and gate tag checks hold device exclusion."
       }
     }
   },

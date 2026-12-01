@@ -7,7 +7,6 @@
 package landing
 
 import (
-	"go/build"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +14,6 @@ import (
 	"testing"
 
 	"overgo/internal/gosource"
-	"overgo/internal/gosyntax"
 	"overgo/internal/testcheck"
 )
 
@@ -138,36 +136,5 @@ func TestReachInvariants(t *testing.T) {
 				}
 			}
 		}
-	}
-	// Derive real-model test boundaries directly from build constraints across
-	// internal/ and cmd/ (SQA-560, SQA-580): every modeltest-only test file
-	// built on this OS stays off device gate lanes and reaches at least one
-	// cycle lane with no hand-kept package list or exemption.
-	snapshot := testcheck.Must(gosyntax.DiscoverGo(repo, "internal", "cmd"))(t)
-	withModelTest, withoutModelTest := build.Default, build.Default
-	withModelTest.BuildTags, withoutModelTest.BuildTags = []string{"modeltest"}, nil
-	derived := 0
-	for _, file := range snapshot.Files {
-		if !file.Test {
-			continue
-		}
-		dir, name := filepath.Join(repo, filepath.FromSlash(filepath.Dir(file.Path))), filepath.Base(file.Path)
-		builtWith, _ := withModelTest.MatchFile(dir, name)
-		builtWithout, _ := withoutModelTest.MatchFile(dir, name)
-		if !builtWith || builtWithout {
-			continue
-		}
-		derived++
-		for _, candidate := range gates {
-			if slices.Contains(deviceLanes, candidate.name) && gateReaches(candidate, []string{file.Path}).by != "" {
-				t.Errorf("modeltest file %s reaches device gate lane %s", file.Path, candidate.name)
-			}
-		}
-		if !slices.ContainsFunc(cycles, func(candidate lane) bool { return cycleReaches(candidate, []string{file.Path}).by != "" }) {
-			t.Errorf("modeltest file %s reaches no cycle lane, so the cycle would never run it", file.Path)
-		}
-	}
-	if derived == 0 {
-		t.Fatal("derived zero modeltest files; build-constraint discovery matched nothing")
 	}
 }

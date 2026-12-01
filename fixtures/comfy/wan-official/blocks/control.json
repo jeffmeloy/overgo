@@ -1,0 +1,73 @@
+{
+  "workflow": "control",
+  "workflow_file": "wan2.1_fun_control.json",
+  "workflow_sha256": "8c46870f82a7a4af2d24d4512ff9c07fec4ecbaf0a6530c02896dc46016c92e9",
+  "recording": "fixtures/comfy/wan-official/recordings/pass-1/control-published.json",
+  "block_index": 15,
+  "call_index": 1,
+  "cond_or_uncond": [
+    1,
+    0
+  ],
+  "grid_sizes": [
+    20,
+    34,
+    60
+  ],
+  "weight_dtype": "torch.float16",
+  "safetensors_file": "control.safetensors",
+  "safetensors_sha256": "ed0c9d899b37db0ba9ef896eeeaeb727ceb99340313d96723f7a46325eeb699e",
+  "safetensors_bytes": 547892416,
+  "latent_sha256": "a7270a0093fc16c08ce804e34e7d15d5d33c80f5a3c9f07ebca9fdfb480eed04",
+  "tensors": {
+    "block_input": {
+      "orig_dtype": "torch.float16",
+      "saved_dtype": "torch.float16",
+      "shape": [
+        2,
+        40800,
+        1536
+      ]
+    },
+    "block_output": {
+      "orig_dtype": "torch.float16",
+      "saved_dtype": "torch.float16",
+      "shape": [
+        2,
+        40800,
+        1536
+      ]
+    },
+    "context": {
+      "orig_dtype": "torch.float16",
+      "saved_dtype": "torch.float16",
+      "shape": [
+        2,
+        769,
+        1536
+      ]
+    },
+    "modulation": {
+      "orig_dtype": "torch.float16",
+      "saved_dtype": "torch.float16",
+      "shape": [
+        2,
+        1,
+        6,
+        1536
+      ]
+    },
+    "rope": {
+      "orig_dtype": "torch.float32",
+      "saved_dtype": "torch.float32",
+      "shape": [
+        1,
+        40800,
+        1,
+        64,
+        2,
+        2
+      ]
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "workflow": "t2v",
+  "workflow_file": "text_to_video_wan.json",
+  "workflow_sha256": "6cfcb2bcc842926d462667f1858651a7a73d698591013e4d0370bdc2984a6fea",
+  "recording": "fixtures/comfy/wan-official/recordings/pass-1/t2v-33f.json",
+  "block_index": 15,
+  "call_index": 1,
+  "cond_or_uncond": [
+    1,
+    0
+  ],
+  "grid_sizes": [
+    9,
+    30,
+    52
+  ],
+  "weight_dtype": "torch.float16",
+  "safetensors_file": "t2v.safetensors",
+  "safetensors_sha256": "0ecf4f55d760c33e9c5340600bb36de58d913541958f220986a49b9b28f48cdc",
+  "safetensors_bytes": 190084288,
+  "latent_sha256": "05ef5644bc4643368e55b95a16f969390c6eb8550b70c1018ef5904e916880ce",
+  "tensors": {
+    "block_input": {
+      "orig_dtype": "torch.float16",
+      "saved_dtype": "torch.float16",
+      "shape": [
+        2,
+        14040,
+        1536
+      ]
+    },
+    "block_output": {
+      "orig_dtype": "torch.float16",
+      "saved_dtype": "torch.float16",
+      "shape": [
+        2,
+        14040,
+        1536
+      ]
+    },
+    "context": {
+      "orig_dtype": "torch.float16",
+      "saved_dtype": "torch.float16",
+      "shape": [
+        2,
+        512,
+        1536
+      ]
+    },
+    "modulation": {
+      "orig_dtype": "torch.float16",
+      "saved_dtype": "torch.float16",
+      "shape": [
+        2,
+        1,
+        6,
+        1536
+      ]
+    },
+    "rope": {
+      "orig_dtype": "torch.float32",
+      "saved_dtype": "torch.float32",
+      "shape": [
+        1,
+        14040,
+        1,
+        64,
+        2,
+        2
+      ]
+    }
+  }
+}

@@ -7,20 +7,6 @@
       "title": "The four official workflows' reference is whole before overgo is changed: ComfyUI's runs recorded on this machine in one sitting, one block captured for each, and each pass split by part",
       "steps": [
         {
-          "id": "block",
-          "title": "One block of the network is captured from ComfyUI for each of the four recorded requests, its input and its output kept",
-          "verify": "go test -tags modeltest ./cmd/comfy-reference -count=1 -run '^TestTheWanBlockCapturesParseStrictly$'",
-          "files": [
-            "cmd/comfy-reference",
-            "fixtures/comfy"
-          ],
-          "needs_card": true,
-          "rationale": "Capture one DiT block input/output per workflow in the same ComfyUI sitting as wan-references/record, each strict-parsed and linked to its recording.",
-          "depends_on": [
-            "wan-references/record"
-          ]
-        },
-        {
           "id": "budget",
           "title": "Each recorded pass is split by part, the prompt, the conditioning, each sampler step, the decode and the clip written, as the budget overgo's pass is read against",
           "verify": "go test ./cmd/comfy-reference -count=1 -run '^TestTheWanPassBudgetAddsUpToItsRecording$'",

@@ -1,0 +1,67 @@
+{
+  "workflow": "camera",
+  "workflow_file": "video_wan2.1_fun_camera_v1.1_1.3B.json",
+  "workflow_sha256": "7162fba5aec377663d76c30804a623e3f4c2b3144ba7b2a53da8bed4963bdd0d",
+  "recording": "fixtures/comfy/wan-official/recordings/pass-1/camera-zoom-in.json",
+  "block_index": 15,
+  "call_index": 1,
+  "cond_or_uncond": [
+    1,
+    0
+  ],
+  "weight_dtype": "torch.float16",
+  "safetensors_file": "camera.safetensors",
+  "safetensors_sha256": "62078572dd82016d0d6f2fc2c183a5c59887cc55f95b30e0ecbfa6f62bde7765",
+  "safetensors_bytes": 440863920,
+  "latent_sha256": "2479aa43f92d639fa9dfb563db951063e0f1c0c69f77d9a7f5f3c9d9d6607725",
+  "tensors": {
+    "block_input": {
+      "orig_dtype": "torch.float16",
+      "saved_dtype": "torch.float16",
+      "shape": [
+        2,
+        32760,
+        1536
+      ]
+    },
+    "block_output": {
+      "orig_dtype": "torch.float16",
+      "saved_dtype": "torch.float16",
+      "shape": [
+        2,
+        32760,
+        1536
+      ]
+    },
+    "context": {
+      "orig_dtype": "torch.float16",
+      "saved_dtype": "torch.float16",
+      "shape": [
+        2,
+        769,
+        1536
+      ]
+    },
+    "modulation": {
+      "orig_dtype": "torch.float16",
+      "saved_dtype": "torch.float16",
+      "shape": [
+        2,
+        6,
+        1536
+      ]
+    },
+    "rope": {
+      "orig_dtype": "torch.float32",
+      "saved_dtype": "torch.float32",
+      "shape": [
+        1,
+        32760,
+        1,
+        64,
+        2,
+        2
+      ]
+    }
+  }
+}

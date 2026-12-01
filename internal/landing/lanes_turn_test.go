@@ -69,18 +69,19 @@ func TestTheLanesGiveTheirTurnToAReadyCommit(t *testing.T) {
 	testcheck.NoError(t, HoldTestTurnEach("a fixture lane", func(work func() error) error { return work() }, steps))
 	testcheck.NoError(t, <-ended)
 
+	discovered := testcheck.Must(modelsLanePackages(moduleRoot()))(t)
 	index := slices.IndexFunc(CycleLanes(), func(candidate CycleLane) bool { return candidate.Name == "models" })
 	if index < 0 {
 		t.Fatal("no cycle lane is named models")
 	}
 	models := CycleLanes()[index]
-	if len(models.Each) != len(modelPackages) {
-		t.Fatalf("the models lane runs %d packages one by one; want its %d", len(models.Each), len(modelPackages))
+	if len(models.Each) != len(discovered) || len(discovered) == 0 {
+		t.Fatalf("the models lane runs %d packages one by one; want its %d", len(models.Each), len(discovered))
 	}
 	for position, arguments := range models.Each {
-		if arguments[0] != "test" || !slices.Contains(arguments, CycleTags) || !slices.Contains(arguments, "-count=1") || arguments[len(arguments)-1] != modelPackages[position] ||
-			slices.ContainsFunc(modelPackages, func(other string) bool { return other != modelPackages[position] && slices.Contains(arguments, other) }) {
-			t.Errorf("the models lane runs %s as %q; want it alone with the lane's flags and tags", modelPackages[position], arguments)
+		if arguments[0] != "test" || !slices.Contains(arguments, CycleTags) || !slices.Contains(arguments, "-count=1") || arguments[len(arguments)-1] != discovered[position] ||
+			slices.ContainsFunc(discovered, func(other string) bool { return other != discovered[position] && slices.Contains(arguments, other) }) {
+			t.Errorf("the models lane runs %s as %q; want it alone with the lane's flags and tags", discovered[position], arguments)
 		}
 	}
 }

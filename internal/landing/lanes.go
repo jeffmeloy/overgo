@@ -182,13 +182,13 @@ var cycleLanes = []lane{
 		environment: []string{testskip.StoreAcceptanceEnv + "=1", cudaTestEnvironment},
 	},
 	{
-		// The real-model suites: tests behind the cycle's tags, and the
-		// packages whose device tests all open real models. One package at a
-		// time shares the device; adaptiveparity alone runs about 11
+		// The real-model suites: every package with a CycleTags-only test file
+		// outside the other tagged cycle lanes (cycleLanesOf). One package at
+		// a time shares the device; adaptiveparity alone runs about 11
 		// minutes, past go test's default timeout.
-		name: "models", packages: modelPackages, tags: CycleTags,
+		name: "models", tags: CycleTags,
 		command: func(string) []string {
-			return append([]string{"test", "-count=1", "-p=1", "-timeout=0"}, modelPackages...)
+			return []string{"test", "-count=1", "-p=1", "-timeout=0"}
 		},
 		// The frozen Krea and SenseNova generations, Krea's runtime baselines and the Fractale leaderships run here,
 		// behind the variables their records name, where they had run nowhere (opt-in-tests/run-or-remove).
@@ -251,16 +251,13 @@ const cardPutOff = "put off with the card"
 // source quoting it is not read as calling it.
 const cudaRequirement = "cudatest" + ".Require("
 
-// cudaLanePackages are the packages the cuda lane runs: each package under internal/ or cmd/ one of whose test files,
-// as this host builds them (go/build's MatchFile, its GOOS and constraints; a file behind CycleTags is none), calls
-// cudatest.Require, but those the device lane's scopes run. The walk that held a hand-kept list complete (the
-// cuda-lanes rule) now is the list (the owner's review, 2026-11-14).
-func cudaLanePackages(repo string) ([]string, error) {
-	device := lane{packages: devicePackages()}
+// walkTestPackages walks every *_test.go file under internal/ and cmd/ in repo
+// and returns sorted "./dir" package patterns for directories where include
+// reports true.
+func walkTestPackages(repo string, skip func(directory string) bool, include func(dir, name, fullPath string) (bool, error)) ([]string, error) {
 	found := map[string]bool{}
 	for _, top := range []string{"internal", "cmd"} {
 		err := filepath.WalkDir(filepath.Join(repo, top), func(name string, entry fs.DirEntry, err error) error {
-			// A repository without the top directory holds no tests there.
 			if errors.Is(err, fs.ErrNotExist) && name == filepath.Join(repo, top) {
 				return fs.SkipDir
 			}
@@ -269,15 +266,15 @@ func cudaLanePackages(repo string) ([]string, error) {
 			}
 			relative, err := filepath.Rel(repo, filepath.Dir(name))
 			directory := filepath.ToSlash(relative)
-			if err != nil || found[directory] || device.owns(directory) {
+			if err != nil || found[directory] || skip(directory) {
 				return err
 			}
-			if built, err := build.Default.MatchFile(filepath.Dir(name), entry.Name()); err != nil || !built {
+			ok, err := include(filepath.Dir(name), entry.Name(), name)
+			if err != nil {
 				return err
 			}
-			data, err := os.ReadFile(name)
-			found[directory] = err == nil && bytes.Contains(data, []byte(cudaRequirement))
-			return err
+			found[directory] = ok
+			return nil
 		})
 		if err != nil {
 			return nil, err
@@ -292,8 +289,48 @@ func cudaLanePackages(repo string) ([]string, error) {
 	return packages, nil
 }
 
-// lanesOf are the gate's lanes as the checkout at repo holds them: each lane that finds its packages there (find) with
-// them found.
+// cudaLanePackages are the packages the cuda lane runs: each package under internal/ or cmd/ one of whose test files,
+// as this host builds them (go/build's MatchFile, its GOOS and constraints; a file behind CycleTags is none), calls
+// cudatest.Require, but those the device lane's scopes run.
+func cudaLanePackages(repo string) ([]string, error) {
+	device := lane{packages: devicePackages()}
+	return walkTestPackages(repo, device.owns, func(dir, name, fullPath string) (bool, error) {
+		if built, err := build.Default.MatchFile(dir, name); err != nil || !built {
+			return false, err
+		}
+		data, err := os.ReadFile(fullPath)
+		return err == nil && bytes.Contains(data, []byte(cudaRequirement)), err
+	})
+}
+
+// modelsLanePackages are the packages the cycle's models lane runs: every
+// package under internal/ or cmd/ with a test file built under CycleTags and
+// not under default tags, minus packages another tagged cycle lane tests.
+func modelsLanePackages(repo string) ([]string, error) {
+	owned := map[string]bool{}
+	for _, candidate := range cycleLanes {
+		if candidate.name == "models" || candidate.tags == "" {
+			continue
+		}
+		for _, arg := range candidate.command("") {
+			if after, ok := strings.CutPrefix(arg, "./"); ok {
+				owned[after] = true
+			}
+		}
+	}
+	withCycle, withoutCycle := build.Default, build.Default
+	withCycle.BuildTags, withoutCycle.BuildTags = strings.Split(CycleTags, ","), nil
+	return walkTestPackages(repo, func(dir string) bool { return owned[dir] }, func(dir, name, _ string) (bool, error) {
+		with, err := withCycle.MatchFile(dir, name)
+		if err != nil || !with {
+			return false, err
+		}
+		without, err := withoutCycle.MatchFile(dir, name)
+		return !without, err
+	})
+}
+
+// lanesOf are the gate's lanes as the checkout at repo holds them.
 func lanesOf(repo string) ([]lane, error) {
 	found := slices.Clone(lanes)
 	for index, candidate := range found {
@@ -309,15 +346,39 @@ func lanesOf(repo string) ([]lane, error) {
 	return found, nil
 }
 
-// modelPackages are the packages whose real-model tests the cycle's models
-// lane runs.
-var modelPackages = []string{
-	"./internal/thoughtbank", "./internal/latentvideo", "./internal/quant", "./internal/diffusionimage", "./internal/latentimage",
-	"./internal/mediacapability", "./internal/sensenovarecipe", "./internal/routedlm", "./internal/inference", "./internal/adaptiveparity",
-	"./internal/composition", "./internal/speechsynth", "./internal/tabularicl", "./internal/modelintake", "./internal/server",
-	"./cmd/evaluate", "./cmd/longform", "./cmd/recipe", "./cmd/train", "./cmd/validate", "./cmd/benchmark-report", "./cmd/loop",
-	"./internal/evaluation", "./internal/dataset", "./internal/rae", "./internal/vitencoder", "./internal/seriesforecast", "./internal/mosstrain",
-	"./internal/densecausaltrain", "./internal/modeldevice", "./internal/oscillatorimage", "./internal/hybridtrain", "./internal/cuda/nvvfx",
+// cycleLanesOf are the cycle's lanes as the checkout at repo holds them, with
+// the models lane's packages discovered from the tree.
+func cycleLanesOf(repo string) ([]lane, error) {
+	found := slices.Clone(cycleLanes)
+	for index := range found {
+		if found[index].name != "models" {
+			continue
+		}
+		packages, err := modelsLanePackages(repo)
+		if err != nil {
+			return nil, err
+		}
+		found[index].packages = packages
+		found[index].find = func(string) ([]string, error) { return packages, nil }
+	}
+	return found, nil
+}
+
+func moduleRoot() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "."
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "."
+		}
+		dir = parent
+	}
 }
 
 // laneEnvironment is the environment a lane's command runs in: the gate's own, what the lane adds, and the CUDA
@@ -337,16 +398,15 @@ type CycleLane struct {
 	Each        [][]string
 }
 
-// CycleLanes lists the improvement cycle's lanes, which run every cycle.
-func CycleLanes() []CycleLane {
-	var listed []CycleLane
-	for _, candidate := range cycleLanes {
-		cycle := CycleLane{Name: candidate.name, Arguments: candidate.arguments(""), Environment: candidate.environment}
-		command := candidate.command("")
-		if count := len(candidate.packages); count > 1 && command[0] == "test" && len(command) > count && slices.Equal(command[len(command)-count:], candidate.packages) {
+func cycleLanesFrom(candidates []lane) []CycleLane {
+	listed := make([]CycleLane, 0, len(candidates))
+	for _, candidate := range candidates {
+		base := candidate.arguments("")
+		cycle := CycleLane{Name: candidate.name, Arguments: base, Environment: candidate.environment}
+		if candidate.find != nil && len(candidate.packages) > 0 {
+			cycle.Arguments = append(slices.Clone(base), candidate.packages...)
 			for _, pkg := range candidate.packages {
-				alone := lane{tags: candidate.tags, command: func(string) []string { return append(slices.Clone(command[:len(command)-count]), pkg) }}
-				cycle.Each = append(cycle.Each, alone.arguments(""))
+				cycle.Each = append(cycle.Each, append(slices.Clone(base), pkg))
 			}
 		}
 		listed = append(listed, cycle)
@@ -354,26 +414,30 @@ func CycleLanes() []CycleLane {
 	return listed
 }
 
+// CycleLanes lists the improvement cycle's lanes, which run every cycle.
+func CycleLanes() []CycleLane {
+	candidates, err := cycleLanesOf(moduleRoot())
+	if err != nil {
+		candidates = cycleLanes
+	}
+	return cycleLanesFrom(candidates)
+}
+
 // CycleLanesReached are the cycle's lanes (CycleLanes) cut to what changed reaches, as a commit's lanes stage reads
 // its own (discover): changed holds, for each lane, the paths changed since its last pass; a lane they do not reach is
 // left out, a lane run package by package keeps the packages whose test closure they enter, and a lane changed holds no
-// paths for, none of its passes kept, runs whole. Every close had run all five lanes, five hours beside the day's
-// landings, the card held all day (lanes-reach, the owner's review of 2026-11-18).
+// paths for, none of its passes kept, runs whole.
 func CycleLanesReached(repo string, changed map[string][]string) ([]CycleLane, error) {
-	candidates := slices.Clone(cycleLanes)
-	for index := range candidates {
-		// A lane run package by package names the packages a change enters, as a lane that finds its packages does.
-		if candidates[index].find == nil && len(candidates[index].packages) > 1 {
-			packages := candidates[index].packages
-			candidates[index].find = func(string) ([]string, error) { return packages, nil }
-		}
+	candidates, err := cycleLanesOf(repo)
+	if err != nil {
+		return nil, err
 	}
 	reached, err := discover(repo, candidates...)
 	if err != nil {
 		return nil, err
 	}
 	var kept []CycleLane
-	for index, cycle := range CycleLanes() {
+	for index, cycle := range cycleLanesFrom(candidates) {
 		paths, known := changed[cycle.Name]
 		if !known {
 			kept = append(kept, cycle)

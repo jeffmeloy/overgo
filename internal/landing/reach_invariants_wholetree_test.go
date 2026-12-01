@@ -60,7 +60,8 @@ func TestReachInvariants(t *testing.T) {
 	// The gate lanes as a landing finds them in this checkout: the cuda lane reads its packages from the tree, so the
 	// table alone holds none of them and no row would hold an edit off it.
 	gates := testcheck.Must(lanesOf(repo))(t)
-	everyLane := slices.Concat(gates, cycleLanes)
+	cycles := testcheck.Must(cycleLanesOf(repo))(t)
+	everyLane := slices.Concat(gates, cycles)
 	for _, name := range slices.Concat(servingLanes, browserOnlyLanes) {
 		if !slices.ContainsFunc(everyLane, func(candidate lane) bool { return candidate.name == name }) {
 			t.Fatalf("no lane is named %s; the rows naming its set would hold nothing", name)
@@ -105,7 +106,7 @@ func TestReachInvariants(t *testing.T) {
 		{"fixtures/rae/raw/decoder_latent.f32le", servingLanes, false, "models", "a manifest-named golden tensor reaches only the models lane that tests its manifest, never an audio or serving lane via a bare word (SQA-544, SQA-549)"},
 	}
 	gateReaches := testcheck.Must(discover(repo, gates...))(t)
-	cycleReaches := testcheck.Must(discover(repo, cycleLanes...))(t)
+	cycleReaches := testcheck.Must(discover(repo, cycles...))(t)
 	reaches := func(candidate lane, paths []string) bool {
 		if slices.ContainsFunc(gates, func(gate lane) bool { return gate.name == candidate.name }) {
 			return gateReaches(candidate, paths).by != ""
@@ -118,7 +119,7 @@ func TestReachInvariants(t *testing.T) {
 			t.Errorf("row %s holds nothing; point it at a path that still carries the boundary: %v", row.path, err)
 			continue
 		}
-		if moved := slices.IndexFunc(cycleLanes, func(candidate lane) bool { return candidate.name == row.cycle }); row.cycle != "" && (moved < 0 || cycleReaches(cycleLanes[moved], []string{row.path}).by == "") {
+		if moved := slices.IndexFunc(cycles, func(candidate lane) bool { return candidate.name == row.cycle }); row.cycle != "" && (moved < 0 || cycleReaches(cycles[moved], []string{row.path}).by == "") {
 			t.Errorf("an edit to %s reaches no cycle lane %s, so the cycle never runs what the gate gave up: %s", row.path, row.cycle, row.reason)
 		}
 		for _, candidate := range everyLane {
@@ -138,20 +139,10 @@ func TestReachInvariants(t *testing.T) {
 			}
 		}
 	}
-	// Derive real-model test boundaries directly from build constraints and
-	// cycleLanes across internal/ and cmd/ (SQA-560): every modeltest-only test
-	// file built on this OS stays off device gate lanes, and every one in a
-	// package owned by cycleLanes reaches at least one cycle lane, so renaming
-	// or retagging a test file never leaves a hand-kept list stale.
-	cycleOwned := map[string]bool{}
-	for _, candidate := range cycleLanes {
-		if !slices.Contains(strings.Split(candidate.tags, ","), "modeltest") {
-			continue
-		}
-		for _, pkg := range candidate.packages {
-			cycleOwned[strings.TrimPrefix(pkg, "./")] = true
-		}
-	}
+	// Derive real-model test boundaries directly from build constraints across
+	// internal/ and cmd/ (SQA-560, SQA-580): every modeltest-only test file
+	// built on this OS stays off device gate lanes and reaches at least one
+	// cycle lane with no hand-kept package list or exemption.
 	snapshot := testcheck.Must(gosyntax.DiscoverGo(repo, "internal", "cmd"))(t)
 	withModelTest, withoutModelTest := build.Default, build.Default
 	withModelTest.BuildTags, withoutModelTest.BuildTags = []string{"modeltest"}, nil
@@ -172,7 +163,7 @@ func TestReachInvariants(t *testing.T) {
 				t.Errorf("modeltest file %s reaches device gate lane %s", file.Path, candidate.name)
 			}
 		}
-		if cycleOwned[filepath.ToSlash(filepath.Dir(file.Path))] && !slices.ContainsFunc(cycleLanes, func(candidate lane) bool { return cycleReaches(candidate, []string{file.Path}).by != "" }) {
+		if !slices.ContainsFunc(cycles, func(candidate lane) bool { return cycleReaches(candidate, []string{file.Path}).by != "" }) {
 			t.Errorf("modeltest file %s reaches no cycle lane, so the cycle would never run it", file.Path)
 		}
 	}

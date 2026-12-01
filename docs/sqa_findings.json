@@ -490,10 +490,10 @@
         "note": "Deleted internal/landing/pins.go and pins_test.go, removed refreshPins, updatedPinsSection, stalePins, pinsRefusal, Updated pins, acceptance document digests, coverage Inputs maps (keeping plain Protocols paths), and boundTests pin reader; folded exposed speechsynth test store-close closure."
       },
       "SQA-580": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "0c52172e53c2",
         "plan_row": "derive-models-lane-packages/do",
-        "note": "Filed consolidation row derive-models-lane-packages/do to discover models lane packages from modeltest-only test files and remove modelPackages and cycleOwned."
+        "note": "Replaced hand-kept modelPackages with modelsLanePackages discovering CycleTags-only test packages via shared walkTestPackages, and removed the cycleOwned exemption in TestReachInvariants."
       },
       "SQA-581": {
         "action": "planned",

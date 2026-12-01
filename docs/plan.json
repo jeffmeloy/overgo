@@ -359,21 +359,6 @@
       ]
     },
     {
-      "id": "derive-models-lane-packages",
-      "title": "Derive models cycle lane packages from modeltest-only test files (SQA-580)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Discover models lane packages from //go:build modeltest files and remove modelPackages and cycleOwned (SQA-580)",
-          "verify": "go test -tags wholetree ./internal/landing -count=1 -run '^TestReachInvariants$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "SQA-580: discover the models cycle lane packages from modeltest-only test files (less other cycle lanes), removing the hand-kept modelPackages list and cycleOwned exemption."
-        }
-      ]
-    },
-    {
       "id": "gate-overhead-split",
       "title": "Separate gate overhead minutes and non-model refusals from model compute in spent.go and cmd/loop -status (SQA-581)",
       "steps": [

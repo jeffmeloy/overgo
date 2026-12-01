@@ -41,3 +41,22 @@ func TestAStepHoldsItsSixFields(t *testing.T) {
 		}
 	}
 }
+
+// maxLiveStepRationaleBytes caps each open step's rationale in docs/plan.json so rows stay concise
+// (ID, title, check, files, and brief actionable parameters) while historical prose lives in git and findings.
+const maxLiveStepRationaleBytes = 512
+
+// TestLivePlanStepsStayConcise enforces that no open step in docs/plan.json carries sprawling historical
+// prose in its rationale.
+func TestLivePlanStepsStayConcise(t *testing.T) {
+	t.Parallel()
+	document := testcheck.Must(Load(filepath.Join(testutil.RepoRoot(t), filepath.FromSlash(Path))))(t)
+	for _, item := range document.Items {
+		for _, step := range item.Steps {
+			if len(step.Rationale) > maxLiveStepRationaleBytes {
+				t.Errorf("step %s/%s rationale is %d bytes (limit %d); keep historical rationale in git and findings",
+					item.ID, step.ID, len(step.Rationale), maxLiveStepRationaleBytes)
+			}
+		}
+	}
+}

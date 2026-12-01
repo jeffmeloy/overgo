@@ -255,6 +255,18 @@
       "input": "skill.md:49 holds that every landing shows its behaviour change matters by restoring the old production Go and seeing the step's check fail on an assertion. The undo run (internal/landing/undo.go:120-187) treats a check whose tests do not build without the change as no evidence and lands it anyway with the trailer Undo-Evidence: none (internal/landing/landing.go:1283); the comment at undo.go:179-182 records that the owner's review of 2026-11-14 chose not to refuse such landings. Since 2026-11-23, 44 of the 201 commits carrying a Landed-Row trailer also carry Undo-Evidence: none (git log --since=2026-11-23 --format='%(trailers:key=Landed-Row,valueonly,separator=;)|%(trailers:key=Undo-Evidence,valueonly)', counted per commit), among them e18f2ca7b, the P1 SQA-544 fix, and 4eb002778 (liveedit-clips/prepare). The way round it the lead gave when answering SQA-447 (land a check's harness in its own step first, so the check builds at its base) is written in neither skill.md nor code.",
       "expected": "skill.md:49 states the landing's guarantee as the code keeps it: a check that does not build without the change lands unproven and is marked Undo-Evidence: none, so no reader takes such a landing for an undo-proven one.",
       "actual": "The doctrine says every behaviour change is proven by its undo run, while about one landing in five, the last P1 fix among them, lands with no undo evidence."
+    },
+    {
+      "id": "SQA-569",
+      "severity": "P2",
+      "files": [
+        "cmd/loop/leftovers.go",
+        "internal/landing/trunk_hook.go",
+        "scripts/githooks/reference-transaction"
+      ],
+      "input": "cmd/loop/leftovers.go:155 deletes every local branch but the trunk that is wholly in the trunk and checked out in no worktree (removeBranch, git branch -d). With overgo.trunk set to refs/heads/linux-colab, local master (6b0face0b, tracking origin/master, which origin/HEAD names) qualified. .overgo-runtime/leftovers-removed.txt shows four attempts refused while the reference-transaction hook hard-coded master, then line 106 removed refs/heads/master at 6b0face0b after 630a66ebd (SQA-557, 2026-11-30 23:29) made the hook guard only the configured trunk. The hook's hard-coded name had been the only thing keeping the cleanup off the project's main branch.",
+      "expected": "The cleanup deletes only branches the system itself made (a helper copy's branch, a branch with no upstream), never a branch that tracks a remote, so the project's main branch and any branch the owner keeps survive whatever the trunk is; local master is restored from origin/master once that holds, and the commit that restores it says so.",
+      "actual": "Any merged local branch counts as debris, so moving the trunk to a side branch deleted the local main branch without anyone deciding it; nothing was lost because origin/master holds the same commit."
     }
   ],
   "master_lead_triage": {
@@ -400,10 +412,16 @@
         "answered": "df36dd93a999",
         "plan_row": "colab-single-loop-launcher/do",
         "note": "Filed colab-single-loop-launcher/do to consolidate Colab loop limits into the notebook cell and run -init setup before overgo-loop."
+      },
+      "SQA-569": {
+        "action": "planned",
+        "answered": "e37045d4af69",
+        "plan_row": "leftovers-keep-tracked-branches/do",
+        "note": "Restored local master fast-forwarded to HEAD (tracking origin/master), pointed overgo.trunk to refs/heads/master, retired local linux-colab per owner directive, and filed leftovers-keep-tracked-branches/do so leftovers cleanup never deletes remote-tracking branches."
       }
     }
   },
-  "next_finding_number": 569,
+  "next_finding_number": 570,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

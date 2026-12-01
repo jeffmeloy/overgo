@@ -15,7 +15,7 @@
             "fixtures/comfy"
           ],
           "needs_card": true,
-          "rationale": "Every recording of the campaign is made in one sitting of ComfyUI, the machine held quiet by the recorder (comfy-recorder-clips/do), before any of overgo's video code changes: a workflow that will not run on this machine is found on the first day, no later step waits for a recording, and ComfyUI is not opened again. Read on 2026-11-25, the install's ComfyUI (0.42.0) holds every node the four workflows name, so nothing is added to it. Settings, from the four template files. Text to video: wan2.1_t2v_1.3B_fp16, an empty latent of 832 x 480 and 33 frames, ModelSamplingSD3 shift 8, KSampler 30 steps, cfg 6, uni_pc, simple, denoise 1, CreateVideo at 16 frames a second; recorded again at the scorecard's 81 frames and 50 steps, as the reference Wan's 354 s has never had (the authors' code overgo holds its clip to uses PyTorch's standard attention: owner, 2026-11-23). Picture to video: wan2.1_fun_inp_1.3B_bf16, CLIP Vision Encode (clip_vision_h, crop none), WanFunInpaintToVideo 480 x 768, 81 frames, shift 5, 20 steps, cfg 6, uni_pc, simple, with SkipLayerGuidanceDiT (blocks 9 and 10, scale 3, from 0.01 to 0.8), CFGZeroStar and UNetTemporalAttentionMultiply (1, 1, 1.2, 1.3); recorded with a start picture alone and with a start and an end picture, and with the three guidance nodes all off, each on alone, and all on as published. Control: wan2.1_fun_control_1.3B_bf16, WanFunControlToVideo 960 x 544, 77 frames, shift 5, 20 steps, cfg 6, the same three guidance nodes, its control clip ComfyUI's Canny (0.2, 0.5) of a loaded clip; recorded as published and with the guidance off, the Canny frames kept, so overgo is held with the same control frames and ports no edge detector. Camera: wan2.1_fun_camera_v1.1_1.3B_bf16, WanCameraEmbedding (Zoom In, 81 frames, speed 1) into WanCameraImageToVideo 832 x 480, 81 frames, shift 8, 20 steps, cfg 6; recorded as published and with one other move. Every workflow loads umt5_xxl_fp8_e4m3fn_scaled, wan_2.1_vae and Wan's own negative prompt. The pictures and the clip given to ComfyUI are ones overgo made, and the prompts plain, so the fixtures hold nothing of the templates' media. Saved for each: the text conditioning, the CLIP vision output, the conditioning node's latent and mask, the camera embedding, the sampler's sigmas and latent, the decoded frames and each node's seconds. ComfyUI's files are 16-bit with an 8-bit text encoder, and overgo computes bf16 weights under 32-bit activations (internal/latentvideo/profiles.json): the record states the precision each side ran. Each is recorded as MOSS's were: two passes in one ComfyUI process, first then warm, and two seeds. Check: the recordings parse strictly, the two passes of one seed agree, and the two seeds differ.",
+          "rationale": "One quiet ComfyUI sitting: T2V (wan2.1_t2v_1.3B_fp16, 832x480x33/30 \u0026 81/50, shift 8); InP (wan2.1_fun_inp_1.3B_bf16, 480x768x81/20, shift 5, clip_vision_h crop=none, start/start+end, SLG 9-10 s3 0.01-0.8, CFGZeroStar, TempAttn 1/1/1.2/1.3); Control (wan2.1_fun_control_1.3B_bf16, 960x544x77/20, shift 5, Canny 0.2/0.5); Camera (wan2.1_fun_camera_v1.1_1.3B_bf16, 832x480x81/20, shift 8, Zoom In \u0026 2nd move); cfg 6, uni_pc/simple, umt5_xxl_fp8_e4m3fn_scaled, wan_2.1_vae, 2 passes + 2 seeds.",
           "depends_on": [
             "wan-files/fetch",
             "comfy-recorder-clips/do",
@@ -31,7 +31,7 @@
             "fixtures/comfy"
           ],
           "needs_card": true,
-          "rationale": "MOSS's port was held block by block to a capture (fixtures/comfy/moss-ultra/block.json) before a whole picture was compared, which told a wrong block from rounding. The four workflows run one network's blocks behind four input forms, so one capture tool serves them all, in the same sitting as the recordings. Check: each capture parses strictly and names the recording it belongs to.",
+          "rationale": "Capture one DiT block input/output per workflow in the same ComfyUI sitting as wan-references/record, each strict-parsed and linked to its recording.",
           "depends_on": [
             "wan-references/record"
           ]
@@ -44,7 +44,7 @@
             "cmd/comfy-reference",
             "fixtures/comfy"
           ],
-          "rationale": "MOSS's fixtures hold a pass budget (fixtures/comfy/moss-ultra/pass_budget.json) that told where its seconds went before any cure was chosen. Common component: the same budget form, for the four workflows. Check: each workflow's parts add up to its recorded whole within the recording's own spread between passes.",
+          "rationale": "Split each recorded workflow pass into prompt, conditioning, sampler steps, decode, and clip write in the pass_budget form; parts must sum to the recorded whole within pass-1/pass-2 spread.",
           "depends_on": [
             "wan-references/record"
           ]
@@ -65,7 +65,7 @@
             "internal/safetensors",
             "internal/tensor"
           ],
-          "rationale": "Read at 7e417691c. MOSS closed its gap only once the workflow's files served as published. All four official workflows load an 8-bit text encoder (umt5_xxl_fp8_e4m3fn_scaled.safetensors) and one decoder file (wan_2.1_vae.safetensors), and three load a network overgo holds no copy of. overgo runs Wan's text encoder and decoder from their authors' files (umt5_device_windows.go, umt5_program.go, vae.go). Common component: one loader for Wan's files in ComfyUI's form, 8-bit float decoded by internal/tensor/dtype (fp8.go, which the chat models' 8-bit files already use), used by all four workflows; where the inventory found a file's tensors equal to ones overgo holds, they are shared and not loaded twice. The repository also offers the text encoder as int8 in the form MOSS's files use (umt5_xxl_int8_convrot, 5.69 GB; internal/comfyquant/convrot.go reads that form); it is neither fetched nor loaded here, the 8-bit file being the one every official workflow names. Check: the recorded prompt's conditioning read by overgo from the 8-bit file is held to the recording's, and a frame decoded from the recorded latent to ComfyUI's.",
+          "rationale": "Load ComfyUI repackaged Wan files (umt5_xxl_fp8_e4m3fn_scaled.safetensors via internal/tensor/dtype fp8, wan_2.1_vae.safetensors, and the 3 Fun DiTs) through the shared Wan loaders, sharing equal tensors without duplicate loads. Check: prompt conditioning and decoded frame match the recording.",
           "depends_on": [
             "wan-references/record",
             "wan-files/inventory",
@@ -86,7 +86,7 @@
             "internal/latentvideo",
             "internal/sampling"
           ],
-          "rationale": "Read at 7e417691c. Wan is served by its flow UniPC sampler on its own shifted schedule (internal/sampling/unipc.go UniPCSchedule, flow_sampler.go UniPCSampler; profiles.json: 81 frames, 832 x 480, 50 steps). All four official workflows sample by ComfyUI's uni_pc on its simple schedule under ModelSamplingSD3's shift, 8 for text to video and the camera and 5 for the other two, at guidance 6. So this one pair is the campaign's whole sampler work. Common component: internal/sampling, which pictures and clips share; it holds no schedule named simple (schedules.go:15, 17 hold bong_tangent and beta57), and its UniPC is written from Wan's own code, so whether it lands on ComfyUI's uni_pc is not known until its sigmas and its latent are held to the recording. The change: the simple schedule as ComfyUI draws it under the shift; and, only where overgo's UniPC does not meet the floor, ComfyUI's written beside it from its paper as a sampler any model may ask for. A size the card cannot hold is refused by its free memory when the session opens, never by a figure taken from this machine. This is the row's one check that draws a whole clip, at 33 frames the shortest of the four: the steps after it hold a latent or a block to its floor, so the slow tests gain one whole clip a workflow and not one a step, and each runs again only when internal/latentvideo's inputs change (lanes-record/record). Check: the sigmas equal the recording's and the latent meets its floor against the recording.",
+          "rationale": "Add ComfyUI's simple schedule under ModelSamplingSD3 shift (8 for T2V/Camera, 5 for InP/Control) in internal/sampling, and align uni_pc with ComfyUI if overgo's UniPC misses the latent floor. Refuse sizes exceeding live free VRAM at session open. Check: sigmas equal recording and 33-frame T2V latent meets floor.",
           "depends_on": [
             "wan-comfy-files/load",
             "media-common/floors"
@@ -103,7 +103,7 @@
             "docs/verification"
           ],
           "needs_card": true,
-          "rationale": "Read at 7e417691c. Common components: the video profile's presets (internal/latentvideo/profiles.json holds cfg-zero-star, eight-bit-attention, guidance-interval and model-card) and the page's rule for offering one (internal/mediacapability/preset_readings.go offered): a preset is offered once its reading against the model's reference finds no loss beyond chance. The change: a preset that carries the official workflow's size, frames, steps, sampler, schedule, shift and guidance, and its reading on Wan's held-out measure against the model-card preset, recorded in preset_readings.json. Check: the preset's request equals the workflow's settings, and the workbench lists it once its reading admits it.",
+          "rationale": "Add a Wan T2V preset in internal/latentvideo/profiles.json carrying official settings (832x480, 33f, 30 steps, uni_pc, simple, shift 8, cfg 6) and record its held-out reading against model-card in preset_readings.json so the workbench offers it.",
           "depends_on": [
             "wan-t2v-run/sampler"
           ]
@@ -123,7 +123,7 @@
             "internal/latentvideo"
           ],
           "needs_card": true,
-          "rationale": "The campaign's progress is one number a workflow: its whole seconds beside ComfyUI's, like for like. Common components: the shared clock (media-common/clock) and the ledger every served path writes its parts on, seconds with processor time and bytes read (served-parts/do, a30831fd6), as MOSS's last timing read its sections (served-parts/clock, dcf609ad6: 45.9 s beside ComfyUI's 40.2 s for the pass-1 recording). The served preset is run twice, the machine held quiet, its whole and its parts (prompt, each step, decode, clip written) beside the recording's, at the workflow's 33 frames and 30 steps and at the scorecard's 81 frames and 50 steps, where Wan stands at 354 s with no reference beside it. It stands before the three conditioned workflows because all four run the one denoiser: a cost found here is theirs too, and it is cured once. No cure is planned ahead of this measurement. MOSS's latent held on the card, planned ahead, gained 0.3 s of 37.5; each part slower than ComfyUI's becomes a row then, cured in the shared video code or saying why not, and the workflow is timed again after each cure, as MOSS's was. Check: the record's last line names HEAD's commit and committed code, and holds the text-to-video workflow at both settings.",
+          "rationale": "Time served Wan T2V quiet, first and warm, via media-common/clock at both 33f/30 steps and scorecard 81f/50 steps (prompt, steps, decode, clip write) beside ComfyUI's recordings; append to the timing record naming HEAD.",
           "depends_on": [
             "wan-t2v-run/served",
             "media-common/clock",
@@ -143,7 +143,7 @@
           "files": [
             "internal/latentvideo"
           ],
-          "rationale": "Read at 7e417691c. A guided step runs the prompted pass and then the unprompted one (internal/latentvideo/denoiser.go:841-848), so Wan's 50 steps are 100 passes in turn, in 354 s (the scorecard's row, measured 2026-11-24), and every official workflow is guided at 6, its 20 or 30 steps being 40 or 60 passes. How much the pair saves is not known until it is timed: where wan-t2v-clock/do shows the sampling part no slower than ComfyUI's, this step is retired with that reading as its reason. Whether both passes fit is read from the card's free memory at the session's start, never assumed from this machine. It is settled before the conditioned workflows are written on the same loop. Check: a guided step makes one launch for both passes where the card holds them, two where it does not, and the clip is unchanged either way.",
+          "rationale": "Batch prompted and unprompted CFG passes in one launch in internal/latentvideo/denoiser.go when live free VRAM fits both, falling back to sequential passes when it does not, with unchanged clip output. Retire if wan-t2v-clock/do shows sampling is already at or faster than ComfyUI.",
           "depends_on": [
             "wan-t2v-clock/do"
           ]
@@ -157,7 +157,7 @@
             "internal/latentvideo"
           ],
           "needs_card": true,
-          "rationale": "A cure of a measured cost is timed after it, by the shared clock. Check: the record's last line names HEAD's commit and committed code, and holds the text-to-video workflow at both settings.",
+          "rationale": "Re-time official Wan T2V (33f/30 steps and 81f/50 steps) via the shared clock after the cure and append HEAD's timing to the record.",
           "depends_on": [
             "video-step-cures/guidance-pair",
             "media-common/clock"
@@ -177,7 +177,7 @@
             "internal/latentvideo",
             "internal/modelrecipe"
           ],
-          "rationale": "Read at 7e417691c. Common component: the Wan 2.1 1.3B denoiser overgo runs (internal/latentvideo/denoiser.go). The blocks are shared by all four networks, and only the input form is new: no second denoiser. DenoiserConfig holds the input channels (InDim, denoiser.go:63), and a profile is refused unless they equal the latent's 16 (production.go:200). The change: the profile names the latent's channels apart from the conditioning's, the input width is the one wan-files/inventory read from each file, and the three networks' weights load as Wan's do. Check: the first block's output for each captured input is held to ComfyUI's capture.",
+          "rationale": "Allow DenoiserConfig in internal/latentvideo/denoiser.go to take per-model input channels from the checkpoint inventory separately from the 16 latent channels, loading all 3 conditioned networks through the shared denoiser. Check: captured block output matches ComfyUI for each.",
           "depends_on": [
             "wan-files/inventory",
             "wan-references/block",
@@ -192,7 +192,7 @@
             "internal/latentvideo",
             "internal/media"
           ],
-          "rationale": "Read at 7e417691c. A Wan request names no picture (WanRequest, internal/latentvideo/production.go:569). ComfyUI's three conditioning nodes do one thing with different slots (comfy_extras/nodes_wan.py, read 2026-11-25): the frames given are sized by bilinear interpolation from the centre (common_upscale), set into a clip of mid grey, and encoded by Wan's encoder into a 16-channel conditioning latent, and a mask of four channels a latent frame says which frames were given. WanFunInpaintToVideo places a start picture and an end picture; WanCameraImageToVideo a start picture; WanFunControlToVideo sets a control clip's latent and a start picture's side by side, with no mask. Common components: Wan's encoder, which already runs for LiveEdit's source clips (EncodeSourceVideo, source_codec.go:84), and ComfyUI's sizing in internal/media, which holds its lanczos scale and centre crop (comfy_scale.go:41, 57) and gains the bilinear one beside them. The change: one builder with three slots, a start picture, an end picture and a control clip, used by the three conditioned workflows and by no code of one workflow's own. Check: for each recorded request the conditioning latent and mask are held to the recording's, and a picture sized bilinearly equals ComfyUI's, value for value, on sizes that do and do not divide evenly.",
+          "rationale": "Add ComfyUI centre-crop bilinear resize in internal/media/comfy_scale.go and one conditioning builder in internal/latentvideo with start-image, end-image, and control-clip slots encoding via EncodeSourceVideo into conditioning latents and 4-channel frame masks (no mask for Control). Check: matches recordings.",
           "depends_on": [
             "wan-references/record",
             "wan-comfy-files/load"
@@ -207,7 +207,7 @@
             "internal/latentvideo",
             "internal/modelrecipe"
           ],
-          "rationale": "overgo holds no CLIP vision encoder. Common component: internal/vitencoder, the vision transformer that reads the depth model for MOSS (depth_card.go); clip_vision_h is a vision transformer of another size, so it is a profile of that package and not a new one. All three conditioned workflows encode the start picture by CLIP Vision Encode with no crop, and each conditioning node takes the reading as optional and passes its last hidden states but one to the network. The inventory says which networks read it. Check: overgo's reading of the start picture is held to the recorded CLIP Vision Encode output.",
+          "rationale": "Add clip_vision_h as a profile in internal/vitencoder (crop=none, penultimate hidden states) feeding conditioned Wan networks that carry an image branch; retire if the checkpoint inventory finds no image branch. Check: output matches recorded CLIP Vision Encode.",
           "depends_on": [
             "wan-files/inventory",
             "wan-references/record"
@@ -221,7 +221,7 @@
             "internal/latentvideo",
             "internal/sampling"
           ],
-          "rationale": "Read at 7e417691c. The picture-to-video and control workflows patch the network by three of ComfyUI's own nodes: SkipLayerGuidanceDiT (blocks 9 and 10, scale 3, from 0.01 to 0.8 of the schedule), CFGZeroStar, and UNetTemporalAttentionMultiply (1, 1, 1.2, 1.3). Common components, in internal/sampling and written from their papers, not all reaching Wan: a block skipped on the unprompted pass (BlockOverride, block_override.go:13, carried by the flow sampler, flow_sampler.go:121) serves pictures alone, and CFG-Zero* (Guidance, guidance.go:16) is a Wan preset already (profiles.json cfg-zero-star). The temporal attention multiplier is in neither. Whether each of overgo's forms equals ComfyUI's node is what its recording decides, the node on alone. The change: Wan's request takes the three as the workflows set them, by the forms the picture models use and in the denoiser the video models share, so Wan, Self-Forcing and LiveEdit gain them too. Check: with each on alone, the latent meets its floor against the recording that has it on alone.",
+          "rationale": "Wire SkipLayerGuidanceDiT (blocks 9-10, scale 3, 0.01-0.8), CFGZeroStar, and UNetTemporalAttentionMultiply (1, 1, 1.2, 1.3) through shared internal/sampling forms into the shared video denoiser. Check: each guidance node on alone meets its recording's latent floor.",
           "depends_on": [
             "wan-t2v-run/sampler",
             "wan-references/record"
@@ -241,7 +241,7 @@
             "internal/latentvideo",
             "internal/sampling"
           ],
-          "rationale": "wan2.1_fun_inp.json: wan2.1_fun_inp_1.3B_bf16 at 480 x 768, 81 frames, shift 5, 20 steps of uni_pc on the simple schedule at guidance 6. Every part it needs is made before it, the loader, the sampler, the input width, the builder, the CLIP vision reading and the guidance: this step joins them and writes none. The one network gives a clip from a start picture and a clip between a start and an end picture. The CivitAI 4-step checkpoint the campaign first named, which a commenter credits to this model, is left out: it states no licence and the site refused its fetch. Check: with a start picture alone and with a start and an end picture, the guidance off and as published, each latent meets its floor against its recording, and a clip of another seed does not.",
+          "rationale": "Run wan2.1_fun_inp_1.3B_bf16 (480x768, 81f, shift 5, 20 steps, uni_pc/simple, cfg 6) using the shared loader, sampler, builder, CLIP vision, and guidance. Check: start-only and start+end, guidance off and on, match recording floors and another seed differs.",
           "depends_on": [
             "wan-conditioning/input-width",
             "wan-conditioning/builder",
@@ -261,7 +261,7 @@
             "internal/heldfile",
             "internal/capabilityruntime"
           ],
-          "rationale": "Read at 7e417691c. Common components: the session director that serves Wan, Self-Forcing and LiveEdit (capabilityruntime.ModelSessionDirector, internal/mediacapability/video_cuda_windows.go:48); the tags by which a request names a stored input (LiveEdit's source clip, production.go:655; MOSS's picture, internal/latentimage/runtime_cuda_windows.go:77), from which the workbench builds its form with no page code (mediacapability.Controls, controls.go:196); and the file holder of video-held-files. The change: the model is served as Wan2.1-Fun-1.3B-InP; its request names a prompt, a start picture and an optional end picture by their stored identities, frames, a size, a seed and a preset, the preset carrying the workflow's steps, sampler, schedule, shift and guidance. Check: a served request with the recorded pictures and seed returns the clip wan-inp-run/sample holds, the workbench's controls offer both picture slots, and a second request re-reads no model file.",
+          "rationale": "Serve Wan2.1-Fun-1.3B-InP via ModelSessionDirector and the video file holder with stored start/optional-end picture controls and official preset. Check: served request matches wan-inp-run/sample, workbench exposes both picture slots, and a second request re-reads no model file.",
           "depends_on": [
             "wan-inp-run/sample",
             "video-held-files/do"
@@ -280,7 +280,7 @@
           "files": [
             "internal/latentvideo"
           ],
-          "rationale": "wan2.1_fun_control.json: wan2.1_fun_control_1.3B_bf16 at 960 x 544, 77 frames, shift 5, 20 steps of uni_pc on the simple schedule at guidance 6, with the same three guidance nodes. It adds one thing to picture to video: the builder's control slot, a control clip's latent beside the start picture's. The recorded control frames are ComfyUI's Canny of a clip overgo made, kept in the recording, and overgo is held with those same frames, so no edge detector is ported. Check: as published and with the guidance off, the latent meets its floor against its recording.",
+          "rationale": "Run wan2.1_fun_control_1.3B_bf16 (960x544, 77f, shift 5, 20 steps, uni_pc/simple, cfg 6, three guidance nodes) using the builder's control slot fed with ComfyUI's recorded Canny frames (no edge detector ported). Check: guidance off and on meet recording floors.",
           "depends_on": [
             "wan-inp-run/sample"
           ]
@@ -296,7 +296,7 @@
             "internal/vitencoder",
             "internal/modelrecipe"
           ],
-          "rationale": "Read at 7e417691c. A person holds a clip, not a control clip. Common components: MOSS's depth model, which reads one picture's depth on the card (vitencoder DepthCard.DepthMap, depth_card.go:41) and stands behind MOSS's depth control and the page's depth preview (latentimage DepthControl, depth_control.go:35); and the served form of wan-inp-run/served. The change: the model is served as Wan2.1-Fun-1.3B-Control; its request names a stored clip, as LiveEdit's names its source, and follows that clip's depth, read frame by frame, or takes the clip as the control clip as given; a start picture is optional. Depth is the control overgo already reads, so no edge detector is ported. This is the second way to change a clip, beside LiveEdit's instruction. Check: a served request for a held clip returns a clip whose recorded request names the source clip and its depth reading, and with the recorded control frames given as the clip it returns the clip wan-control-run/sample holds.",
+          "rationale": "Serve Wan2.1-Fun-1.3B-Control taking a held source clip (depth read frame-by-frame via vitencoder DepthCard, or direct control clip) and optional start picture. Check: held-clip request records source clip + depth reading, and recorded control frames match wan-control-run/sample.",
           "depends_on": [
             "wan-control-run/sample",
             "wan-inp-run/served"
@@ -315,7 +315,7 @@
           "files": [
             "internal/latentvideo"
           ],
-          "rationale": "video_wan2.1_fun_camera_v1.1_1.3B.json: wan2.1_fun_camera_v1.1_1.3B_bf16 at 832 x 480, 81 frames, shift 8, 20 steps of uni_pc on the simple schedule at guidance 6. WanCameraEmbedding turns a named move (the template's is Zoom In) and a speed into an embedding for each frame, and WanCameraImageToVideo places the start picture as picture to video does and hands the embedding to the network. It adds one thing to picture to video: the embedding, written from ComfyUI's node and held to the recorded one, and the tensors wan-files/inventory found to carry it. Check: the embedding for each recorded move equals the recording's, and the latent meets its floor against its recording.",
+          "rationale": "Implement WanCameraEmbedding (named move + speed) and WanCameraImageToVideo for wan2.1_fun_camera_v1.1_1.3B_bf16 (832x480, 81f, shift 8, 20 steps, uni_pc/simple, cfg 6). Check: embeddings match both recorded moves and latent meets recording floor.",
           "depends_on": [
             "wan-inp-run/sample"
           ]
@@ -329,7 +329,7 @@
             "internal/latentvideo",
             "internal/modelrecipe"
           ],
-          "rationale": "Common component: the served form of wan-inp-run/served, the start picture's slot among it. The change: the model is served as Wan2.1-Fun-1.3B-Camera; its request adds a camera move and a speed, the moves named in one list the request's control reads, so the workbench offers them with no page code. Check: a served request with the recorded picture, move and seed returns the clip wan-camera-run/sample holds, and a move the list does not name is refused before a model loads.",
+          "rationale": "Serve Wan2.1-Fun-1.3B-Camera with start picture, speed, and move selected from one shared move list driving workbench controls. Check: recorded picture/move/seed matches wan-camera-run/sample, and an unlisted move is refused before loading a model.",
           "depends_on": [
             "wan-camera-run/sample",
             "wan-inp-run/served"
@@ -350,7 +350,7 @@
             "internal/webuilane",
             "internal/mediacapability"
           ],
-          "rationale": "The owner, 2026-11-23: \"a better video gui that includes image to video function\". The generation tab keeps the pictures its runs drew, the composer uploads a picture or a clip (composer.js:503) and offers a stored output back as an input (\"use as input\", composer.js:364). The three served requests already give the workbench their slots, built from each request's controls with no page code. Common component: the held-media list and those slots, as MOSS's image to image names its picture by a stored output's identity (moss-pictures/output-input, 63c8edbc5). The change is what the controls cannot give: \"Make a clip from this\" under each picture a run drew, a start or an end picture taken from the frame a held clip is paused on, and \"Redraw this clip\" under each held clip, which opens the control model's form with that clip as its source. What the page shows of a chosen picture is dropped once another is chosen, by the guard the depth preview has (madeFrom, generation.js:15-41; SQA-493, moss-pictures/stale-preview e4e257ffc). One browser check covers the three models, so the page gains one journey and not three. Check: the browser draws a picture, makes a clip from it, makes a second with a camera move, redraws the first by its depth, and each plays; and a picture chosen and then replaced leaves nothing of the first on the form.",
+          "rationale": "Extend the video workbench with 'Make a clip from this' on held pictures, start/end picture capture from a paused clip frame, and 'Redraw this clip' opening Control with that clip; clear stale selection state via the madeFrom guard. Check: one browser journey covers all 3 models and replacement clears prior state.",
           "depends_on": [
             "video-page/player",
             "wan-inp-run/served",
@@ -373,7 +373,7 @@
             "internal/latentvideo"
           ],
           "needs_card": true,
-          "rationale": "The other three workflows' numbers, read as the first's is, by the same clock into the same record, in one sitting with the machine held quiet: prompt, CLIP vision, conditioning, sampling by step, decode, clip written. One sitting, not three: the three share every part the text-to-video clock already timed and cured, so what is new to each is its conditioning alone. A part slower than ComfyUI's becomes a row then. Check: the record's last line names HEAD's commit and committed code, and holds the three workflows.",
+          "rationale": "Time InP, Control, and Camera quiet in one sitting via the shared clock (prompt, CLIP vision, conditioning, steps, decode, clip write) first and warm beside ComfyUI's recordings; append HEAD's timings to the record.",
           "depends_on": [
             "wan-inp-run/served",
             "wan-control-run/served",
@@ -397,28 +397,12 @@
             "internal/server",
             "fixtures/comfy"
           ],
-          "rationale": "MOSS's workflow was closed by a test that reads every output node and names its counterpart (TestEveryMOSSWorkflowOutputHasACounterpart, internal/server/moss_workflow_surface_test.go:96, 42 nodes). The same, beside it, holds the four Wan workflows whole: a node is answered by what overgo does (the loaders, the sampler and schedule, the conditioning, the CLIP vision reading, the guidance, the camera embedding, the decode, the clip written) or by its reason: Canny, since overgo follows a clip's depth; a preview; a note; a second clip writer the template switches off. Check: the test reads the four workflow files and fails on a node with neither.",
+          "rationale": "Add a test reading all four official Wan workflow JSONs and asserting every node maps to an overgo counterpart or an explicit exclusion reason (Canny replaced by depth, preview, note, disabled writer).",
           "depends_on": [
             "wan-t2v-run/served",
             "wan-inp-run/served",
             "wan-control-run/served",
             "wan-camera-run/served"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "compact-plan-rows",
-      "title": "Keep open rows in docs/plan.json concise (ID, title, check, files) with historical rationale in git and findings",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Keep open rows in docs/plan.json concise (ID, title, check, files) with historical rationale in git and findings",
-          "verify": "go test -count=1 ./internal/plan ./cmd/plan",
-          "files": [
-            "docs/plan.json",
-            "internal/plan"
           ]
         }
       ]
@@ -745,16 +729,33 @@
     },
     {
       "id": "colab-single-loop-launcher",
-      "title": "Start the unattended Colab loop from one notebook command with -init setup and single-source limits (SQA-568)",
+      "title": "Resolve SQA-568: default Colab branch to master, put unattended loop limits in the notebook once, and run overgo-loop -init before starting",
       "steps": [
         {
           "id": "do",
-          "title": "Remove duplicate dead OVERGO_COLAB_* exports from colab/bootstrap.sh and make colab/overgo_colab.ipynb run -init setup before launching overgo-loop with limits (SQA-568)",
+          "title": "Resolve SQA-568: default Colab branch to master, put unattended loop limits in the notebook once, and run overgo-loop -init before starting",
           "verify": "go test -count=1 ./cmd/loop -run '^TestAnUnattendedStepEndsAtItsFlagsLimit$'",
           "files": [
             "colab/bootstrap.sh",
             "colab/overgo_colab.ipynb",
-            "cmd/loop/unattended_limit_test.go"
+            "cmd/loop/unattended_limit_test.go",
+            "colab/README.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leftovers-keep-tracked-branches",
+      "title": "Resolve SQA-569: keep remote-tracking branches out of cmd/loop leftovers cleanup",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Resolve SQA-569: keep remote-tracking branches out of cmd/loop leftovers cleanup",
+          "verify": "go test -count=1 ./cmd/loop -run 'Leftover|Branch|Clean'",
+          "files": [
+            "cmd/loop/leftovers.go",
+            "cmd/loop/leftovers_test.go",
+            "docs/sqa_findings.json"
           ]
         }
       ]
@@ -773,7 +774,7 @@
             "docs"
           ],
           "needs_card": true,
-          "rationale": "The campaign closes as MOSS's did (moss-close/run): one full measurement run at its last commit, every group of slow tests whole and then every model measured, the scorecard published and the README's tables written from it. The scorecard is how the next direction is chosen (owner, 2026-11-23). What the MOSS close taught is this step's method. The run is started through cmd/loop's own measurement entry (close-launcher/do), so a restart keeps the cells it finished, and its slow-test phase holds the one lock the close's runner holds (lanes-record/one-runner): on 2026-11-25 the closing run, started by a hand launcher beside 13 commits and their slow tests, logged 132 waits and did 8 of 33 model packages in its first 5 hours, then 11 in the next 3 with the machine quiet. Nothing is committed and no model work is run by hand while it runs. A slow test that fails ends the run before any model is measured, so the tests that failed since the last run are named before it starts and the machine is kept as it was when each last passed (Flash-Next's long-context test needs 116.5 GiB of commit: flashnext-memory). The README's clips are made by overgo at the size each model serves, from a picture overgo drew and its own prompt, never from a template's media, and the models' files are named and never shipped; a sample at a size nobody asks for says nothing (LiveEdit's stood at 32 x 16 until readme-liveedit/do, 7e417691c). Check: the scorecard holds a measured video-gen row for each of the three new models and the README written from it names them; the check is one pipeline with no shell assignment, the form the commit tool takes (SQA-483).",
+          "rationale": "Close via cmd/loop's measurement entry (single lock, no concurrent commits/model runs): run slow tests and scorecard for all models including the 3 new Wan models, publish scorecard, and write README with overgo-made clips at served sizes. Check: single pipeline with no shell assignment.",
           "depends_on": [
             "wan-workflow-clock/do",
             "wan-workflows-surface/do",

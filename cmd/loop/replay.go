@@ -73,11 +73,12 @@ type replayTask struct {
 	Verify string   `json:"verify"`
 	Files  []string `json:"files"`
 	Tests  []string `json:"tests"`
+	Roots  []string `json:"roots,omitzero"`
 }
 
 // check runs the task's check in checkout, answering with its failure where it fails.
 func (task replayTask) check(ctx context.Context, checkout string) (string, error) {
-	if _, err := planverify.Execute(ctx, checkout, task.Verify, nil); err != nil {
+	if _, err := planverify.Execute(ctx, checkout, task.Verify, task.Roots); err != nil {
 		return err.Error(), err
 	}
 	return "the check passed", nil
@@ -193,27 +194,6 @@ func moveTree(root, checkout, commit string) error {
 	return errors.Join(gitWrite(checkout, "checkout", "--quiet", "--detach", "--force", commit), gitWrite(checkout, "clean", "--quiet", "-d", "--force"))
 }
 
-// moveWithRoots moves a checkout under the process state to commit (moveTree) and gives it the data roots the main
-// checkout reads, which the tests run there open models through: the replay's, and the cycle's lanes on a row's close,
-// whose replay test read the file from the lanes checkout and found none (lanes-roots).
-func moveWithRoots(root, checkout, commit string) error {
-	if err := moveTree(root, checkout, commit); err != nil {
-		return err
-	}
-	return giveRoots(root, checkout)
-}
-
-// giveRoots writes into checkout the data roots the main checkout at root reads (dataroot.ConfigFile), and is the error
-// reading them when root holds none: the replay's checkout, the lanes' on a row's close and the measurement's cycle
-// checkout, whose replay test found none at efa59bd59 (cycle-roots).
-func giveRoots(root, checkout string) error {
-	roots, err := os.ReadFile(filepath.Join(root, dataroot.ConfigFile))
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(checkout, dataroot.ConfigFile), roots, clioptions.PrivateFileMode)
-}
-
 // measurement is the records under docs/verification the landing of r wrote, which a model run on the card makes: a
 // step whose check reads one is a measurement, which the worker's tools cannot make (loop-proof/local-demonstrated's
 // vision-bridge steps failed every try of runs 2 to 4), so it is no task to replay.
@@ -256,18 +236,22 @@ func replay(ctx context.Context, root, checkout string, step replayed, worker re
 		return replayRecord{Worker: worker.name, Kind: stepKind(step.step.Files, step.step.NeedsCard), Step: step.reference, Landed: step.landed,
 			Skipped: "a measurement: its landing wrote " + strings.Join(records, ", ") + ", which a model run makes and no worker's tools can"}, err
 	}
+	_, bound, err := dataroot.ResolveEnvironment(root)
+	if err != nil {
+		return replayRecord{}, err
+	}
 	// The check runs first at the landed commit, where it passes, so its runs at the parent, the worker's among them, are
 	// held to the memory it needed there (processcontrol's job bound, kept for a command once it passes in this process):
 	// run first at the parent, it had no need recorded and ran unbounded, as empty-added-token's did there on 2026-11-15,
 	// taking 279 GB of commit (replay-bound/do).
-	if err := moveWithRoots(root, checkout, step.landed); err != nil {
+	if err := moveTree(root, checkout, step.landed); err != nil {
 		return replayRecord{}, err
 	}
-	if failure, err := (replayTask{Verify: step.step.Verify}).check(ctx, checkout); err != nil {
+	if failure, err := (replayTask{Verify: step.step.Verify, Roots: bound}).check(ctx, checkout); err != nil {
 		return replayRecord{Worker: worker.name, Kind: stepKind(step.step.Files, step.step.NeedsCard), Step: step.reference, Landed: step.landed,
 			Skipped: fmt.Sprintf("the check fails at the landed commit %.12s, so no run of it bounds its run at the parent: %s", step.landed, clioptions.Tail(failure, replayFailure))}, nil
 	}
-	if err := moveWithRoots(root, checkout, step.parent); err != nil {
+	if err := moveTree(root, checkout, step.parent); err != nil {
 		return replayRecord{}, err
 	}
 	tests, err := step.tests(ctx, root)
@@ -286,7 +270,7 @@ func replay(ctx context.Context, root, checkout string, step replayed, worker re
 			return replayRecord{}, err
 		}
 	}
-	task := replayTask{Prompt: step.prompt(), Verify: step.step.Verify, Files: step.step.Files, Tests: tests}
+	task := replayTask{Prompt: step.prompt(), Verify: step.step.Verify, Files: step.step.Files, Tests: tests, Roots: bound}
 	record := replayRecord{Worker: worker.name, Kind: stepKind(step.step.Files, step.step.NeedsCard), Step: step.reference, Landed: step.landed}
 	if _, err := task.check(ctx, checkout); err == nil {
 		record.Skipped = fmt.Sprintf("the check passes at the parent %.12s with the landing's tests in place: the step is no task there", step.parent)

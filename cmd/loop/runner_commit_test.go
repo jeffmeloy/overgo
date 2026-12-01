@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/clioptions"
-	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
@@ -54,10 +53,9 @@ func TestTheLanesRunnerIsBuiltFromTheCommitItRuns(t *testing.T) {
 }
 
 // TestACommitWhoseSetupFailedRunsOnceRepaired holds a row-close run to running a commit whose lanes checkout could not
-// be set up once the setup is repaired (SQA-496). The commit is due with the trunk's data roots missing, so the
-// checkout cannot be given them: the runner fails and runs no lane. Once the roots are there, the next runner runs the
-// commit, once. The commit had been recorded as begun before its setup, so the repaired runner found it run and ran
-// nothing.
+// be set up once the setup is repaired (SQA-496). A regular file blocks creating the lanes worktree so setup fails and
+// runs no lane; once that obstruction is removed, the next runner runs the commit once. The commit had been recorded as
+// begun before its setup, so the repaired runner found it run and ran nothing.
 func TestACommitWhoseSetupFailedRunsOnceRepaired(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -68,13 +66,15 @@ func TestACommitWhoseSetupFailedRunsOnceRepaired(t *testing.T) {
 	commit := gitFixture(t, root, "rev-parse", "HEAD")
 	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, lanesDueFile), lanesDue{Commit: commit, Rows: []string{"fixture"}}, clioptions.PrivateFileMode))
+	blocker := filepath.Join(root, processlock.StateDirectory, lanesCheckout)
+	testcheck.NoError(t, os.WriteFile(blocker, []byte("block worktree\n"), 0o600))
 	runs := 0
 	run := func(string) error { runs++; return nil }
 	none := func() error { return nil }
 	if err := runLanesDue(root, io.Discard, run, none); err == nil || runs != 0 {
-		t.Fatalf("a runner whose checkout lacked the data roots ended as %v after %d runs; want it to fail and run no lane", err, runs)
+		t.Fatalf("a runner whose checkout setup failed ended as %v after %d runs; want it to fail and run no lane", err, runs)
 	}
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, dataroot.ConfigFile), []byte(`{"models": "C:/fixture/models"}`), 0o600))
+	testcheck.NoError(t, os.Remove(blocker))
 	testcheck.NoError(t, runLanesDue(root, io.Discard, run, none))
 	testcheck.NoError(t, runLanesDue(root, io.Discard, run, none))
 	if runs != 1 {

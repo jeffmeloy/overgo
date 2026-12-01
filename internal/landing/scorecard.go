@@ -116,7 +116,7 @@ func (l *landing) runSlice(ctx context.Context, directory, binary string) (metri
 	var output, diagnostics bytes.Buffer
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path: binary, Args: []string{"-slice", sliceDocument}, Dir: l.stageRoot(),
-		Env:    append(os.Environ(), clioptions.ErrorFileEnvironment+"="+errorFile.Name()),
+		Env:    slices.Concat(os.Environ(), l.roots, []string{clioptions.ErrorFileEnvironment + "=" + errorFile.Name()}),
 		Stdout: &output, Stderr: &diagnostics,
 	})
 	if err != nil {

@@ -50,10 +50,13 @@ func TestAReplayedCheckRunsAtItsLandedCommitFirst(t *testing.T) {
 		return replayed{reference: "row/do", landed: landed, parent: parent, step: plan.Step{ID: "do", Title: "do", Verify: verify, Files: []string{"marker.txt"}}}
 	}
 
-	record := testcheck.Must(replay(ctx, root, hold.checkout, step("cat marker.txt >> '"+ran+"' && grep -q landed marker.txt"), worker, 1))(t)
+	record := testcheck.Must(replay(ctx, root, hold.checkout, step("test -n \"$OVERGO_BOUND_DATA_ROOTS\" && cat marker.txt >> '"+ran+"' && grep -q landed marker.txt"), worker, 1))(t)
 	runs := strings.Fields(string(testcheck.Must(os.ReadFile(ran))(t)))
 	if want := []string{"landed", "parent", "parent"}; !slices.Equal(runs, want) || record.Skipped != "" || record.Attempts != 1 || record.Passed {
 		t.Errorf("the replay ran its check at %v and recorded %+v; want %v, one attempt that left it failing", runs, record, want)
+	}
+	if _, err := os.Stat(filepath.Join(hold.checkout, dataroot.ConfigFile)); !os.IsNotExist(err) {
+		t.Errorf("the replay checkout copied %s (%v); want resolved roots via env instead", dataroot.ConfigFile, err)
 	}
 
 	testcheck.NoError(t, os.Remove(filepath.FromSlash(ran)))

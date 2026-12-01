@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/planverify"
 	"overgo/internal/processlock"
@@ -153,10 +154,14 @@ func mutate(ctx context.Context, root, checkout string, step replayed) (mutantRe
 		record.Skipped = "its landing wrote no comparison in production Go"
 		return record, nil
 	}
-	if err := moveWithRoots(root, checkout, step.landed); err != nil {
+	_, bound, err := dataroot.ResolveEnvironment(root)
+	if err != nil {
 		return record, err
 	}
-	if _, err := planverify.Execute(ctx, checkout, step.step.Verify, nil); err != nil {
+	if err := moveTree(root, checkout, step.landed); err != nil {
+		return record, err
+	}
+	if _, err := planverify.Execute(ctx, checkout, step.step.Verify, bound); err != nil {
 		record.Skipped = "its check fails at its landing: " + firstLine(err)
 		return record, nil
 	}
@@ -184,7 +189,7 @@ func mutate(ctx context.Context, root, checkout string, step replayed) (mutantRe
 		if err := os.WriteFile(path, changed, clioptions.PrivateFileMode); err != nil {
 			return record, err
 		}
-		_, refused := planverify.Execute(ctx, checkout, step.step.Verify, nil)
+		_, refused := planverify.Execute(ctx, checkout, step.step.Verify, bound)
 		if err := os.WriteFile(path, source, clioptions.PrivateFileMode); err != nil {
 			return record, err
 		}

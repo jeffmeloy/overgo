@@ -95,16 +95,21 @@ func (l *landing) moveTree(ctx context.Context, tree string) error {
 			return err
 		}
 	}
-	// The machine's data roots are the checkout's, in a file git ignores, so a check that reads a model resolves it in
-	// the worktree as it does there.
-	roots, err := os.ReadFile(filepath.Join(l.Repo, dataroot.ConfigFile))
-	if errors.Is(err, fs.ErrNotExist) {
+	return l.bindRoots()
+}
+
+// bindRoots freezes the main checkout's resolved absolute data roots once so
+// child processes in candidate and undo worktrees inherit them without copying
+// local-models.json (SQA-570, SQA-582).
+func (l *landing) bindRoots() error {
+	if l.roots != nil {
 		return nil
 	}
-	if err != nil {
-		return err
+	_, bound, err := dataroot.ResolveEnvironment(l.Repo)
+	if err == nil {
+		l.roots = bound
 	}
-	return os.WriteFile(filepath.Join(tree, dataroot.ConfigFile), roots, clioptions.PrivateFileMode)
+	return err
 }
 
 // derive runs the generators over the candidate, in the worktree the stages read it in, and writes what they derive

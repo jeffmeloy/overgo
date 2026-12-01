@@ -436,10 +436,10 @@
         "note": "Updated colab-single-loop-launcher/do to drop REPO_BRANCH and --branch so Colab clones the remote default branch (main, which cmd/loop -push publishes)."
       },
       "SQA-570": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "687f630fb7bb",
         "plan_row": "nested-checkout-resolved-roots/do",
-        "note": "Filed nested-checkout-resolved-roots/do to pass resolved absolute roots via dataroot.ResolveEnvironment instead of copying local-models.json."
+        "note": "Removed local-models.json copies from landing candidate.go and cmd/loop replay/lanes/cycle (deleted moveWithRoots/giveRoots); bound resolved absolute roots via dataroot.ResolveEnvironment into candidate, undo, scorecard, replay, and mutant child processes."
       },
       "SQA-571": {
         "action": "planned",
@@ -502,10 +502,10 @@
         "note": "Recorded per-lane durations in spent.LaneWalls, marked Refusal.ModelCaused in Classify, and reported non-model gate overhead and per-lane walls in Delivery.OverheadLine / cmd/loop -status."
       },
       "SQA-582": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "73c003d725dd",
         "plan_row": "nested-checkout-resolved-roots/do",
-        "note": "atomicfile.Write already skips unchanged files (1925dd0e251d); nested-checkout-resolved-roots/do removes the remaining candidate local-models.json os.WriteFile copy completely."
+        "note": "atomicfile.Write skips unchanged files (1925dd0e251d) and nested-checkout-resolved-roots/do removed the remaining candidate local-models.json os.WriteFile copy completely, passing resolved absolute roots via environment instead."
       },
       "SQA-583": {
         "action": "implemented",

@@ -99,8 +99,8 @@ func TestARowsClosingRunsTheLanesAtItsCommit(t *testing.T) {
 			t.Errorf("the lanes ran in %s; want the lanes checkout %s", at, checkout)
 		}
 		ran = append(ran, gitFixture(t, at, "rev-parse", "HEAD"))
-		if held, err := os.ReadFile(filepath.Join(at, dataroot.ConfigFile)); err != nil || string(held) != roots {
-			t.Errorf("the lanes checkout holds data roots %q, %v; want the trunk's %q", held, err, roots)
+		if _, err := os.Stat(filepath.Join(at, dataroot.ConfigFile)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the lanes checkout copied %s (%v); want resolved roots via env instead", dataroot.ConfigFile, err)
 		}
 		if len(ran) > 1 {
 			return nil

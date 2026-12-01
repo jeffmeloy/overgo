@@ -161,7 +161,7 @@ func (l *landing) undo(ctx context.Context) error {
 					said, check, (undoOverrun * wall).Round(time.Second), wall.Round(time.Second), tree)
 			})
 		}
-		_, err := planverify.ExecuteShowing(ctx, tree, check, nil, l.Log, began)
+		_, err := planverify.ExecuteShowing(ctx, tree, check, l.roots, l.Log, began)
 		stop()
 		failure, _, _ := strings.Cut(fmt.Sprint(err), "\n")
 		switch {
@@ -290,6 +290,9 @@ func (l *landing) consolidates() bool {
 // treeAt checks the commit the change builds on out in a worktree of its own, named name in the scratch, and returns
 // it and what removes it.
 func (l *landing) treeAt(ctx context.Context, name string) (string, func(), error) {
+	if err := l.bindRoots(); err != nil {
+		return "", nil, err
+	}
 	tree := filepath.Join(l.scratch, name)
 	if _, err := l.git(ctx, "worktree", "add", "--detach", tree, l.head); err != nil {
 		return "", nil, err

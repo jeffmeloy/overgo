@@ -93,6 +93,8 @@ type landing struct {
 	cardOff bool
 	// scratch holds the private index the candidate is written through.
 	scratch string
+	// roots are the main checkout's resolved absolute data-root bindings passed to nested worktree subprocesses.
+	roots   []string
 	entries []repoanalysis.DirtyPath
 	paths   []string
 	// written are the paths the change itself wrote, before the format and fix stages rewrote any (undo).
@@ -1127,7 +1129,7 @@ func (l *landing) verify(ctx context.Context) error {
 		}
 		// The check shows its progress in the landing's log as it runs, as each stage does.
 		started := time.Now()
-		if _, err := planverify.ExecuteShowing(ctx, l.stageRoot(), verifier, nil, l.Log, nil); err != nil {
+		if _, err := planverify.ExecuteShowing(ctx, l.stageRoot(), verifier, l.roots, l.Log, nil); err != nil {
 			return err
 		}
 		if l.passedWalls == nil {
@@ -1422,6 +1424,9 @@ func (l *landing) runIn(ctx context.Context, directory string, environment []str
 		environment = os.Environ()
 	}
 	environment = append(slices.Clone(environment), quietmachine.HeldEnvironment+"=1")
+	if directory != l.Repo {
+		environment = append(environment, l.roots...)
+	}
 	var output, diagnostics bytes.Buffer
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path: name, Args: arguments, Dir: directory, Env: environment, Stdout: &output, Stderr: &diagnostics,

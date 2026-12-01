@@ -359,25 +359,6 @@
       ]
     },
     {
-      "id": "nested-checkout-resolved-roots",
-      "title": "Resolve SQA-570 and SQA-582: pass resolved absolute dataroot env to nested landing/replay/lanes/cycle checkouts and remove local-models.json copies",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-570: pass resolved absolute dataroot env to nested landing/replay/lanes/cycle checkouts and remove local-models.json copies",
-          "verify": "go test -count=1 ./internal/landing ./cmd/loop ./internal/dataroot",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "internal/dataroot",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "SQA-570, SQA-582: pass resolved absolute dataroot env via dataroot.ResolveEnvironment to nested landing/replay/lanes/cycle checkouts and remove local-models.json copies so unchanged mtime and test cache stay intact."
-        }
-      ]
-    },
-    {
       "id": "webui-lane-drop-discovery",
       "title": "Drop redundant go test -list package discovery from cmd/webui-lane in favor of explicit package targeting (SQA-561)",
       "steps": [

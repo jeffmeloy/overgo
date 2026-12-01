@@ -290,14 +290,14 @@ func describeBuild(built string, info *debug.BuildInfo) string {
 	return fmt.Sprintf("%.12s", revision)
 }
 
-// runLanesAt moves checkout to the commit due with the data roots (moveWithRoots) and runs the lanes there with run,
+// runLanesAt moves checkout to the commit due (moveTree) and runs the lanes there with run,
 // saying when they began, under the runner's build (lanesRunnerBuild), and how they ended; only a checkout that cannot
 // be moved or a verdict record that cannot be written fails it. A run ends without a failure where every test it took
 // passed or it yielded to a newer commit due between packages, each test it ran kept as it ended (lanes-record), as its
 // own output says. completed, where given, records the commit after the run finishes with a verdict (pass or fail), so
 // a run interrupted before reaching a verdict remains due (SQA-551).
 func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Writer, run func(checkout string) error, completed func() error) error {
-	if err := moveWithRoots(root, checkout, due.Commit); err != nil {
+	if err := moveTree(root, checkout, due.Commit); err != nil {
 		return err
 	}
 	began := time.Now()

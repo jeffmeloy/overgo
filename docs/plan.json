@@ -414,7 +414,7 @@
         {
           "id": "do",
           "title": "Replace the 79 hand-kept test-file paths in reach_invariants_wholetree_test.go and register_reductions_test.go with derived discovery (SQA-560)",
-          "verify": "go test -count=1 ./internal/landing ./internal/repoanalysis -run '^(TestReachInvariants|TestRegisterReductions)$'",
+          "verify": "go test -tags=wholetree -count=1 ./internal/landing -run '^TestReachInvariants$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestEveryFixtureHasAReader$'",
           "files": [
             "internal/landing/reach_invariants_wholetree_test.go",
             "internal/repoanalysis/register_reductions_test.go"

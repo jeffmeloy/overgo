@@ -362,7 +362,7 @@
       },
       "SQA-558": {
         "action": "implemented",
-        "answered": "4fd031c10e67",
+        "answered": "0f09061e0d05",
         "plan_row": "gate-writes-stale-pins/do",
         "note": "Wired refreshPins into landing.fix via shared computePinUpdates so stale byte-pin chains are rewritten into the checkout, admitted via l.derived without widening step files, backed up for restore on abort/preflight, and listed under Updated pins: in the commit message."
       },

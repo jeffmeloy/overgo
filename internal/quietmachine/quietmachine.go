@@ -66,28 +66,55 @@ func Status(name string) string {
 
 // Await takes one side of the quiet machine named, waiting for the other
 // side's holders to release it: alone for a timed measurement, shared for a
-// commit's checks or a workload. It calls waiting once, when the machine is
-// found busy, so the wait is said when it starts and not only when it ends,
-// and returns how long the wait took, zero when the machine was free.
+// commit's checks or a workload. An exclusive waiter holds a turn gate
+// (name+"-exclusive") while draining active shared holders so continuous
+// shared workloads cannot starve a timed measurement; both sides take the gate
+// before name so no deadlock is possible. It calls waiting once, when the
+// machine is found busy, and returns how long the wait took, zero when free.
 func Await(ctx context.Context, name string, alone bool, waiting func()) (release func() error, waited time.Duration, err error) {
-	started, attempts := time.Now(), 0
-	err = processcontrol.AwaitResource(ctx, func() error {
-		attempts++
-		var claimed error
-		if alone {
-			release, claimed = processcontrol.HoldResource(name)
-		} else {
-			release, claimed = processcontrol.ShareResource(name)
-		}
-		if attempts == 1 && errors.Is(claimed, processcontrol.ErrResourceBusy) {
-			waiting()
-		}
-		return claimed
-	})
-	if err != nil {
-		return nil, 0, err
+	started, announced := time.Now(), false
+	gate := name + "-exclusive"
+	take := func(claim func() (func() error, error)) (func() error, error) {
+		var held func() error
+		err := processcontrol.AwaitResource(ctx, func() error {
+			var claimed error
+			held, claimed = claim()
+			if errors.Is(claimed, processcontrol.ErrResourceBusy) && !announced {
+				announced = true
+				waiting()
+			}
+			return claimed
+		})
+		return held, err
 	}
-	if attempts > 1 {
+	if alone {
+		releaseGate, err := take(func() (func() error, error) { return processcontrol.HoldResource(gate) })
+		if err != nil {
+			return nil, 0, err
+		}
+		hold, err := take(func() (func() error, error) { return processcontrol.HoldResource(name) })
+		if err != nil {
+			return nil, 0, errors.Join(err, releaseGate())
+		}
+		release = func() error { return errors.Join(hold(), releaseGate()) }
+	} else {
+		release, err = take(func() (func() error, error) {
+			releaseGate, claimed := processcontrol.ShareResource(gate)
+			if claimed != nil {
+				return nil, claimed
+			}
+			hold, claimed := processcontrol.ShareResource(name)
+			releaseErr := releaseGate()
+			if claimed != nil {
+				return nil, claimed
+			}
+			return hold, releaseErr
+		})
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	if announced {
 		waited = time.Since(started)
 	}
 	return release, waited, nil

@@ -161,6 +161,68 @@ func TestOvergoWorkloadsShareTheQuietMachine(t *testing.T) {
 	group.Wait()
 }
 
+// TestExclusiveQuietMachineWaiterIsNotStarvedBySharedWorkloads verifies that
+// once an exclusive timed measurement is waiting for an active shared workload
+// to finish, a newly arriving shared workload waits behind the measurement
+// rather than starving it.
+func TestExclusiveQuietMachineWaiterIsNotStarvedBySharedWorkloads(t *testing.T) {
+	t.Setenv(HeldEnvironment, "")
+	ctx := t.Context()
+	const machine = "overgo-test-writer-priority-machine"
+	quiet := func() *said { return &said{written: func() {}} }
+
+	inside, leave := make(chan struct{}), make(chan struct{})
+	var group sync.WaitGroup
+	group.Go(func() {
+		if err := sharing(ctx, machine, "first", quiet(), func() error {
+			close(inside)
+			<-leave
+			return nil
+		}); err != nil {
+			t.Error(err)
+		}
+	})
+	<-inside
+
+	exclusiveWaiting := make(chan struct{})
+	var exclusiveDone atomic.Bool
+	group.Go(func() {
+		release, _, err := Await(ctx, machine, true, func() { close(exclusiveWaiting) })
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		exclusiveDone.Store(true)
+		if err := release(); err != nil {
+			t.Error(err)
+		}
+	})
+	<-exclusiveWaiting
+
+	secondWaiting, secondDone := make(chan struct{}), make(chan struct{})
+	secondOut := &said{written: sync.OnceFunc(func() { close(secondWaiting) })}
+	var secondSawExclusiveDone atomic.Bool
+	group.Go(func() {
+		defer close(secondDone)
+		if err := sharing(ctx, machine, "second", secondOut, func() error {
+			secondSawExclusiveDone.Store(exclusiveDone.Load())
+			return nil
+		}); err != nil {
+			t.Error(err)
+		}
+	})
+	select {
+	case <-secondWaiting:
+	case <-secondDone:
+	}
+	close(leave)
+	group.Wait()
+
+	if !secondSawExclusiveDone.Load() {
+		t.Fatal("second shared workload cut ahead of a waiting exclusive timed measurement")
+	}
+}
+
 // TestQuietMachineHoldsOnLinuxAndWindows verifies quietmachine holds cross-process locks on both Linux and Windows.
 func TestQuietMachineHoldsOnLinuxAndWindows(t *testing.T) {
 	if !holdsOnHost() {

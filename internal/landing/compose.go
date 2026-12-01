@@ -133,8 +133,15 @@ func planChanges(before, document plan.Plan) []string {
 			changes = append(changes, fmt.Sprintf("%s's count is set to %d nodes from %d: %s", item.ID, item.Budget.Nodes, before.Items[at].Budget.Nodes, item.Budget.Reason))
 		}
 		for _, step := range item.Steps {
-			if at < 0 || !slices.ContainsFunc(before.Items[at].Steps, func(held plan.Step) bool { return held.ID == step.ID }) {
+			stepIndex := -1
+			if at >= 0 {
+				stepIndex = slices.IndexFunc(before.Items[at].Steps, func(held plan.Step) bool { return held.ID == step.ID })
+			}
+			if stepIndex < 0 {
 				changes = append(changes, item.ID+"/"+step.ID+" filed: "+step.Title)
+			} else if !slices.Equal(before.Items[at].Steps[stepIndex].Files, step.Files) {
+				changes = append(changes, fmt.Sprintf("%s/%s's files set from %s to %s",
+					item.ID, step.ID, listedFilesLabel(before.Items[at].Steps[stepIndex].Files), listedFilesLabel(step.Files)))
 			}
 		}
 	}

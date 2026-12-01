@@ -538,12 +538,12 @@ func TestAStepsFilesAreSetWithAReason(t *testing.T) {
 	held := plan.Plan{Items: []plan.Item{{ID: "row", Title: "Row", Steps: []plan.Step{openStep("first"), open}}}}
 	root, _ := editFixture(t, held)
 	output, err := planCommand(t, root, "-setfiles", "-files", "internal/media, cmd/recipe,internal/scorecard", "-reason", "The timing chain carries its cell.", "row", "do")
-	if err != nil || !strings.HasPrefix(output, "row/do: files set to internal/media, cmd/recipe, internal/scorecard; next: ") {
+	if err != nil || !strings.HasPrefix(output, "row/do: files set from internal/media to internal/media, cmd/recipe, internal/scorecard; next: ") {
 		t.Fatalf("plan -setfiles: %v\n%s", err, output)
 	}
 	step := editedPlan(t, root).Items[0].Steps[1]
 	if !slices.Equal(step.Files, []string{"internal/media", "cmd/recipe", "internal/scorecard"}) ||
-		step.Rationale != "Why it exists.\n\nNote: files set to internal/media, cmd/recipe, internal/scorecard: The timing chain carries its cell.\n\nServes: setup-steps." {
+		step.Rationale != "Why it exists.\n\nNote: files set from internal/media to internal/media, cmd/recipe, internal/scorecard: The timing chain carries its cell.\n\nServes: setup-steps." {
 		t.Fatalf("the step reads files %v and reasoning %q", step.Files, step.Rationale)
 	}
 	requireNoCheckRan(t, root)
@@ -553,4 +553,33 @@ func TestAStepsFilesAreSetWithAReason(t *testing.T) {
 	requireRefused(t, refusing, written, usage, "-setfiles", "-files", " , ", "-reason", "No files.", "row", "do")
 	requireRefused(t, refusing, written, usage, "-setfiles", "-files", "cmd/plan", "row", "do")
 	requireRefused(t, refusing, written, "not found", "-setfiles", "-files", "cmd/plan", "-reason", "No such step.", "row", "absent")
+}
+
+// TestSetFilesWritesTheOldAndNewList holds doctrine-to-code/files-frozen on cmd/plan -setfiles:
+// setting a step's files records both the old list (or "none" when previously open) and the new list
+// in both stdout and the step's rationale note.
+func TestSetFilesWritesTheOldAndNewList(t *testing.T) {
+	t.Parallel()
+	narrow := openStep("narrow")
+	narrow.Files, narrow.Rationale = []string{"cmd/a"}, "Starts narrow."
+	open := openStep("open")
+	open.Rationale = "Starts open."
+	held := plan.Plan{Items: []plan.Item{{ID: "row", Title: "Row", Steps: []plan.Step{narrow, open}}}}
+	root, _ := editFixture(t, held)
+
+	out1 := testcheck.Must(planCommand(t, root, "-setfiles", "-files", "cmd/a,internal/b", "-reason", "Needs b.", "row", "narrow"))(t)
+	if !strings.Contains(out1, "row/narrow: files set from cmd/a to cmd/a, internal/b;") {
+		t.Fatalf("narrow output = %q; want old and new list", out1)
+	}
+	out2 := testcheck.Must(planCommand(t, root, "-setfiles", "-files", "internal/c", "-reason", "Bound to c.", "row", "open"))(t)
+	if !strings.Contains(out2, "row/open: files set from none to internal/c;") {
+		t.Fatalf("open output = %q; want none -> internal/c", out2)
+	}
+	after := editedPlan(t, root).Items[0].Steps
+	if !strings.Contains(after[0].Rationale, "Note: files set from cmd/a to cmd/a, internal/b: Needs b.") {
+		t.Fatalf("narrow rationale = %q", after[0].Rationale)
+	}
+	if !strings.Contains(after[1].Rationale, "Note: files set from none to internal/c: Bound to c.") {
+		t.Fatalf("open rationale = %q", after[1].Rationale)
+	}
 }

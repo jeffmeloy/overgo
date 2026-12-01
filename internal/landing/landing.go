@@ -741,11 +741,7 @@ func (l *landing) row(ctx context.Context) error {
 				return err
 			}
 		} else {
-			// The step's files are those the landing's scope takes for it (scope.go): the trunk's list and the one the
-			// change's plan gives it, or every file where the trunk's lists none.
-			if written, held := plan.ExactStep(document, row.item, row.step); held && len(step.Files) > 0 {
-				step.Files = slices.Concat(step.Files, written.Files)
-			}
+			// The step's files are frozen to the plan of the commit this landing builds on (doctrine-to-code/files-frozen).
 			l.judgeBy(step)
 		}
 		if l.advanced, err = plan.Advance(l.advanced, row.item, row.step); err != nil {

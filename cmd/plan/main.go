@@ -169,7 +169,7 @@ func run(c cli, args []string) error {
 	case c.setcount:
 		return editPlan(role, c, args, fmt.Sprintf("count set to %d nodes", c.nodes))
 	case c.setfiles:
-		return editPlan(role, c, args, "files set to "+strings.Join(strings.Fields(strings.ReplaceAll(c.files, ",", " ")), ", "))
+		return editPlan(role, c, args, "")
 	case c.addstep:
 		if err := verifyRefusal(c.verifyCmd); err != nil {
 			return err
@@ -502,6 +502,27 @@ func editPlan(role string, c cli, args []string, did string) error {
 	if c.retire {
 		did += ": " + words
 	}
+	if c.setfiles {
+		newList := strings.Join(files, ", ")
+		return withPlanMutation(commandWorktree, func(document plan.Plan) error {
+			item, step, err := stepAt(document, itemID, stepID, named)
+			if err != nil {
+				return err
+			}
+			prior := "none"
+			if old := document.Items[item].Steps[step].Files; len(old) > 0 {
+				prior = strings.Join(old, ", ")
+			}
+			document.Items[item].Steps[step].Files = files
+			addNote(&document.Items[item].Steps[step].Rationale, "files set from "+prior+" to "+newList+": "+words)
+			if err := savePlanMutation(commandWorktree, document); err != nil {
+				return err
+			}
+			action, _ := nextAction(document, role)
+			fmt.Printf("%s: files set from %s to %s; next: %s\n", reference, prior, newList, action)
+			return nil
+		})
+	}
 	return mutatePlan(commandWorktree, role, reference+": "+did, func(document plan.Plan) (plan.Plan, error) {
 		// A new step is placed by -before; every other edit by the step it names.
 		place, placed := stepID, named
@@ -518,10 +539,6 @@ func editPlan(role string, c cli, args []string, did string) error {
 			return document, fmt.Errorf("plan: %s is no consolidation, and only a consolidation carries a count, the one a landing holds it to", itemID)
 		case c.setcount:
 			row.Budget.Nodes, row.Budget.Reason = c.nodes, words
-		case c.setfiles:
-			// A step's files change before its work begins: the change that does it is judged by the ones it began with.
-			row.Steps[step].Files = files
-			addNote(&row.Steps[step].Rationale, "files set to "+strings.Join(files, ", ")+": "+words)
 		case c.addstep:
 			row.Steps = slices.Insert(row.Steps, step, plan.Step{ID: stepID, Title: c.title, Verify: c.verifyCmd, Run: c.runCmd, Record: c.record,
 				Files: files, NeedsCard: c.needsCard, Rationale: words})

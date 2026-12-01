@@ -412,16 +412,6 @@
       "title": "Rules the code does not yet hold are held by it: a step's files are the ones it started with, a lane the trunk's checker cannot run here is run by the system, and an unattended run ends at its flag's limit",
       "steps": [
         {
-          "id": "files-frozen",
-          "title": "A landing reads its step's files from the plan of the commit it builds on, and a widened list lands as a plan change naming the old list and the new",
-          "verify": "go test ./internal/landing ./cmd/plan -count=1 -run '^(TestAStepsFilesAreTheOnesItStartedWith|TestSetFilesWritesTheOldAndNewList)$'",
-          "files": [
-            "internal/landing",
-            "cmd/plan"
-          ],
-          "rationale": "skill.md: freeze acceptance before the work, and changing a row's check or a consolidation's count writes old and new in the commit. On 2026-11-29 the lead widened linux-host-controls/quiet-and-card's files in docs/plan.json inside the change that landed it. The widening was needed (ten device tests had to change), so the remedy is not a refusal of wider lists but a record: the list a step is judged by is the one it started with, and a wider one is its own plan landing whose message says both."
-        },
-        {
           "id": "trunk-cannot-run",
           "title": "A landing whose lanes the trunk's checker refuses to run on this system runs them with the candidate's checker and says so in its message",
           "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^TestALaneTheTrunkCannotRunIsRunByTheCandidate$'",

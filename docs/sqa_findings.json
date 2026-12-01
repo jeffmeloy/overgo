@@ -261,7 +261,7 @@
       },
       "SQA-550": {
         "action": "implemented",
-        "answered": "86935e1e4b83",
+        "answered": "1e1e9983e41d",
         "note": "Measured and resolved in linux-frozen-pins/do: SimpleDiffusion produces 0/65,536 changed pixels on Linux (bit-identical) and only failed because Go 1.27 compress/flate writes different PNG deflate bytes than pre-1.27 assets, fixed by canonicalizing both sides through testutil.CanonicalPNG (as oscillatorimage already does); Wan 81-frame case-3 routes through cuDNN FP16 convolution (varying across cuDNN 9.27/Ada vs Windows/Ampere and amplified by per-frame median-cut + Floyd-Steinberg GIF dithering to 32.51 dB PSNR / 2.20 MAE across all 81 frames while all 4 kernel-decoded cases stay byte-exact), verified by exact cadence + >=30 dB mean PSNR / >=28 dB min frame PSNR / <=3.0 MAE when raw bytes differ."
       },
       "SQA-551": {

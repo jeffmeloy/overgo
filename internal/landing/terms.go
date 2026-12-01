@@ -3,6 +3,7 @@ package landing
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"overgo/internal/plan"
 )
@@ -11,12 +12,21 @@ import (
 const (
 	changedCheckTrailer = "Changed-Check"
 	changedCountTrailer = "Changed-Count"
+	changedFilesTrailer = "Changed-Files"
 	retiredRowTrailer   = "Retired-Row"
 )
 
-// termsChanged writes each row's check and count a change alters, old and new, so a weakened check or a raised count reads
-// in the commit: a plan-only commit is judged by the plan it carries, and a change may raise its own count. A row the change
-// adds or removes has no term to set beside its own.
+// listedFilesLabel formats a step's file list for commit trailers and plan change notes, naming an open list explicitly.
+func listedFilesLabel(files []string) string {
+	if len(files) == 0 {
+		return "none"
+	}
+	return strings.Join(files, ", ")
+}
+
+// termsChanged writes each row's check, count and file list a change alters, old and new, so a weakened check, a raised
+// count or a widened file list reads in the commit: a plan-only commit is judged by the plan it carries, and a change
+// may raise its own count. A row the change adds or removes has no term to set beside its own.
 func termsChanged(before, after plan.Plan) []string {
 	var changed []string
 	for _, item := range after.Items {
@@ -32,6 +42,9 @@ func termsChanged(before, after plan.Plan) []string {
 			index := slices.IndexFunc(held.Steps, func(old plan.Step) bool { return old.ID == step.ID })
 			if index >= 0 && held.Steps[index].Verify != step.Verify {
 				changed = append(changed, fmt.Sprintf("%s: %s/%s: %q -> %q", changedCheckTrailer, item.ID, step.ID, held.Steps[index].Verify, step.Verify))
+			}
+			if index >= 0 && !slices.Equal(held.Steps[index].Files, step.Files) {
+				changed = append(changed, fmt.Sprintf("%s: %s/%s: %q -> %q", changedFilesTrailer, item.ID, step.ID, listedFilesLabel(held.Steps[index].Files), listedFilesLabel(step.Files)))
 			}
 		}
 	}

@@ -139,8 +139,65 @@ func TestAFailedLandingNamesThePathsItLeftOut(t *testing.T) {
 		t.Fatalf("the landing ended as %v, want it refused naming internal/y/y.go and %s", err, command)
 	}
 	editPlan(t, fixture, func(document *plan.Plan) { document.Items[0].Steps[0].Files = []string{"cmd/x", "internal/y"} })
+	fixture.git("add", plan.Path)
+	fixture.git("commit", "-q", "-m", "widen row/do files")
 	landed := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Message: message, Log: io.Discard}))(t)
 	if !strings.Contains(fixture.git("show", landed+":internal/y/y.go"), "func Name") {
 		t.Fatal("once the plan listed internal/y, the landing did not take it")
+	}
+}
+
+// TestAStepsFilesAreTheOnesItStartedWith holds doctrine-to-code/files-frozen: a landing reads its
+// step's files from the plan of the commit it builds on, so widening docs/plan.json inside the same
+// change does not widen commitScope; instead the widened list lands first as its own plan change
+// naming both the old list and the new in its commit message and Changed-Files trailer, after which
+// the step's landing takes the newly listed file.
+func TestAStepsFilesAreTheOnesItStartedWith(t *testing.T) {
+	t.Parallel()
+	fixture := newCheckedFixture(t, map[string]string{
+		"go.mod":          "module overgo\n\ngo 1.26\n",
+		"cmd/x/x.go":      "package main\n\nfunc main() {}\n",
+		"internal/y/y.go": "package y\n",
+	}, "grep -q Name internal/y/y.go")
+	editPlan(t, fixture, func(document *plan.Plan) {
+		document.Items[0].Steps[0].Files = []string{"cmd/x"}
+		document.Items = append(document.Items, plan.Item{
+			ID: "widen", Title: "Widen row/do files",
+			Steps: []plan.Step{{ID: "do", Title: "Widen row/do files", Verify: "grep -q internal/y docs/plan.json", Files: []string{plan.Path}}},
+		})
+	})
+	fixture.git("add", "-A")
+	fixture.git("commit", "-q", "-m", "initial frozen files")
+
+	// Widening row/do's files in uncommitted docs/plan.json inside the same landing must NOT admit internal/y/y.go.
+	fixture.write("internal/y/y.go", "package y\n\n// Name is what x prints.\nfunc Name() string { return \"y\" }\n")
+	fixture.write("cmd/x/x.go", "package main\n\nimport \"overgo/internal/y\"\n\nfunc main() { println(y.Name()) }\n")
+	editPlan(t, fixture, func(document *plan.Plan) {
+		document.Items[0].Steps[0].Files = []string{"cmd/x", "internal/y"}
+	})
+	message := []byte("Change the fixture\n\nCause: the fixture needs internal/y.\nPredicted effect: first-output holds.\n")
+	if _, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Message: message, Log: io.Discard, Preflight: true}); err == nil || !strings.Contains(err.Error(), "left out internal/y/y.go") {
+		t.Fatalf("widening files inside the same landing gave %v; want refusal leaving out internal/y/y.go", err)
+	}
+
+	// Landing the widened list as its own plan change records both old and new lists in the commit message and trailer.
+	planCommit := testcheck.Must(Run(t.Context(), Options{
+		Repo: fixture.repo, Ref: "widen/do", Log: io.Discard,
+		Message: []byte("Widen row/do files\n\nCause: row/do needs internal/y.\nPredicted effect: row/do takes internal/y.\n"),
+	}))(t)
+	planMsg := fixture.git("log", "-1", "--format=%B", planCommit)
+	for _, want := range []string{
+		`row/do's files set from cmd/x to cmd/x, internal/y`,
+		`Changed-Files: row/do: "cmd/x" -> "cmd/x, internal/y"`,
+	} {
+		if !strings.Contains(planMsg, want) {
+			t.Fatalf("plan landing message missing %q:\n%s", want, planMsg)
+		}
+	}
+
+	// Now that the trunk holds the widened list, row/do lands with internal/y/y.go cleanly.
+	landed := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Message: message, Log: io.Discard}))(t)
+	if !strings.Contains(fixture.git("show", landed+":internal/y/y.go"), "func Name") {
+		t.Fatal("after landing the widened plan change, row/do did not take internal/y/y.go")
 	}
 }

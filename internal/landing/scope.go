@@ -19,14 +19,13 @@ import (
 
 // commitScope is what a landing commits: the files its named steps list, the plan and the findings register a review
 // left; what the repository's generators derive enters only as derive wrote it from the candidate, or as a step that
-// lists it wrote it (held). A listed directory holds everything under it, tests and fixtures among them. The lists are
-// the trunk's plan's and the change's plan's: plan -setfiles widens a list with its reason noted, which is how a
-// landing that left out a path its change needs is widened (leftOut); seven steps were retired and filed again on
-// 2026-11-08 for a short list. A step the change itself
-// adds is read from the plan it holds. A step that lists nothing, a merge, or a plan that cannot be read leaves the
-// scope open: the whole tree, as every landing took before. On 2026-11-08 another session's untracked document in the
-// lead's checkout stopped every landing for forty minutes, since the landing took the whole folder though each step
-// names what it may change.
+// lists it wrote it (held). A listed directory holds everything under it, tests and fixtures among them. The list a
+// step is judged by is the one the commit it builds on holds (doctrine-to-code/files-frozen): widening a step's files
+// lands first as its own plan change naming old and new, rather than widening inside the same landing. A step the
+// change itself adds is read from the plan it holds. A step that lists nothing, a merge, or a plan that cannot be read
+// leaves the scope open: the whole tree, as every landing took before. On 2026-11-08 another session's untracked
+// document in the lead's checkout stopped every landing for forty minutes, since the landing took the whole folder
+// though each step names what it may change.
 func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 	named, err := rows(l.Ref)
 	if err != nil || len(l.merging) > 0 {
@@ -42,17 +41,13 @@ func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 	var listed []string
 	for _, row := range named {
 		step, found := plan.ExactStep(terms, row.item, row.step)
-		written, held := plan.ExactStep(document, row.item, row.step)
 		if !found {
-			step, found = written, held
+			step, found = plan.ExactStep(document, row.item, row.step)
 		}
 		if !found || len(step.Files) == 0 {
 			return nil, nil
 		}
 		listed = append(listed, step.Files...)
-		if held {
-			listed = append(listed, written.Files...)
-		}
 	}
 	return append(listed, plan.Path, findingsRegister), nil
 }
@@ -115,9 +110,19 @@ func (l *landing) leftOut() string {
 		return ""
 	}
 	said := fmt.Sprintf("land: the commit left out %s, which %s does not list", strings.Join(l.left, ", "), l.Ref)
-	document, err := plan.Load(filepath.Join(l.Repo, filepath.FromSlash(plan.Path)))
-	step, found := plan.ExactStep(document, named[0].item, named[0].step)
-	if err != nil || !found {
+	var step plan.Step
+	var found bool
+	if held, readErr := gitauthority.Query(context.Background(), l.Repo, "cat-file", "blob", l.builtOn()+":"+plan.Path); readErr == nil {
+		if terms, parseErr := plan.Parse(held); parseErr == nil {
+			step, found = plan.ExactStep(terms, named[0].item, named[0].step)
+		}
+	}
+	if !found {
+		if document, loadErr := plan.Load(filepath.Join(l.Repo, filepath.FromSlash(plan.Path))); loadErr == nil {
+			step, found = plan.ExactStep(document, named[0].item, named[0].step)
+		}
+	}
+	if !found {
 		return said
 	}
 	files, added := slices.Clone(step.Files), []string(nil)
@@ -131,7 +136,7 @@ func (l *landing) leftOut() string {
 		}
 		files, added = append(files, entry), append(added, entry)
 	}
-	return fmt.Sprintf("%s; if the change needs them, list them and land again: go run ./cmd/plan -setfiles -files %s -reason %q %s %s",
+	return fmt.Sprintf("%s; if the change needs them, widen the list and land that plan change before landing again: go run ./cmd/plan -setfiles -files %s -reason %q %s %s",
 		said, strings.Join(files, ","), "the change needs "+strings.Join(added, ", "), named[0].item, named[0].step)
 }
 

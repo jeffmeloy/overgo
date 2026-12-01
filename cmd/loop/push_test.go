@@ -1,9 +1,15 @@
 package main
 
 import (
-	"slices"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"overgo/internal/testcheck"
 )
 
 // TestPushPushesTheNamedCommitOnlyWhenAsked holds the owner's push to what it says: the commit
@@ -25,11 +31,6 @@ func TestPushPushesTheNamedCommitOnlyWhenAsked(t *testing.T) {
 	git(repository, "commit", "-q", "--allow-empty", "-m", "later")
 	later := git(repository, "rev-parse", "HEAD")
 	remoteMain := func() string { return git(remote, "rev-parse", "main") }
-
-	// The push goes through the credential manager, with no prompt, since the checkout configures no helper.
-	if got := pushArguments("origin", named); !slices.Equal(got, []string{"-c", pushCredentialHelper, "push", "origin", named + ":" + pushedBranch}) {
-		t.Fatalf("the push's arguments = %v, want the credential manager named before push", got)
-	}
 
 	// Without the confirmation, from a worker, or with a name that is no commit, nothing is pushed.
 	for name, push := range map[string]func() (string, error){
@@ -63,5 +64,58 @@ func TestPushPushesTheNamedCommitOnlyWhenAsked(t *testing.T) {
 	git(repository, "fetch", "-q", "origin")
 	if _, err := pushNamed(repository, later, "origin", true, false); err == nil || !strings.Contains(err.Error(), "fast-forwards") || remoteMain() != unrelated {
 		t.Fatalf("pushing over a main the named commit does not contain = %v, remote main %s; want a refusal and the remote left at %s", err, remoteMain(), unrelated)
+	}
+}
+
+// TestPushUsesHostCredentialHelper verifies SQA-545: pushNamed uses a configured git credential
+// helper without injecting an unavailable credential.helper=manager on hosts that lack Git
+// Credential Manager.
+func TestPushUsesHostCredentialHelper(t *testing.T) {
+	t.Parallel()
+	sawAuth := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("service") == "git-upload-pack" {
+			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+			_, _ = w.Write([]byte("001e# service=git-upload-pack\n00000000"))
+			return
+		}
+		if r.Header.Get("Authorization") == "" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="overgo-test"`)
+			http.Error(w, "auth required", http.StatusUnauthorized)
+			return
+		}
+		sawAuth = true
+		http.Error(w, "auth received", http.StatusForbidden)
+	}))
+	t.Cleanup(server.Close)
+
+	repository := t.TempDir()
+	git := func(arguments ...string) string { return gitFixture(t, repository, arguments...) }
+	git("init", "-q", "-b", "master")
+	git("config", "protocol.version", "0")
+	// Keep git from opening /dev/tty if an older binary omits GIT_TERMINAL_PROMPT=0.
+	git("config", "core.askPass", "echo")
+	git("commit", "-q", "--allow-empty", "-m", "first")
+	head := git("rev-parse", "HEAD")
+	git("remote", "add", "origin", server.URL+"/repo.git")
+
+	// With no helper configured, push must never fail claiming credential-manager is not a git command.
+	if _, err := pushNamed(repository, head, "origin", true, false); err == nil {
+		t.Fatal("push to unauthorized mock remote succeeded unexpectedly")
+	} else if strings.Contains(err.Error(), "credential-manager") {
+		t.Fatalf("push invoked missing credential-manager helper: %v", err)
+	}
+
+	// With a configured credential.helper, push authenticates through it cleanly without calling manager.
+	parsed := testcheck.Must(url.Parse(server.URL))(t)
+	credFile := filepath.Join(t.TempDir(), "git-credentials")
+	testcheck.NoError(t, os.WriteFile(credFile, []byte("http://testuser:testpass@"+parsed.Host+"\n"), 0o600))
+	git("config", "credential.helper", "store --file="+filepath.ToSlash(credFile))
+	if _, err := pushNamed(repository, head, "origin", true, false); err == nil {
+		t.Fatal("push to 403 mock remote succeeded unexpectedly")
+	} else if strings.Contains(err.Error(), "credential-manager") {
+		t.Fatalf("push with configured helper still invoked credential-manager: %v", err)
+	} else if !sawAuth {
+		t.Fatalf("push did not authenticate using the repository's configured credential.helper: %v", err)
 	}
 }

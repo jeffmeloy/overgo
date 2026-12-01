@@ -369,7 +369,7 @@ func ruleVerdict(command string) string {
 	}
 	if any(func(run shellCommand) bool { return gitVerb(run, "push") }) {
 		return "a push publishes only on the owner's word and only fast-forwards origin's main: run " +
-			"'go run ./cmd/loop -push <commit> -confirm-push', which goes through the credential manager"
+			"'go run ./cmd/loop -push <commit> -confirm-push', which uses the host's git credentials"
 	}
 	if any(changesSecurity) {
 		return "a session never changes the machine's security settings (Defender, the firewall, UAC): give the owner " +

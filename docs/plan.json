@@ -408,23 +408,6 @@
       ]
     },
     {
-      "id": "linux-push-auth",
-      "title": "Resolve SQA-545: use host-appropriate git credential helper in cmd/loop -push instead of hardcoding Windows credential.helper=manager",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-545: use host-appropriate git credential helper in cmd/loop -push instead of hardcoding Windows credential.helper=manager",
-          "verify": "go test -count=1 ./cmd/loop -run 'Push'",
-          "files": [
-            "cmd/loop/push.go",
-            "cmd/loop/push_test.go",
-            "internal/guard/guard.go",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
       "id": "trunk-name-single-source",
       "title": "Resolve SQA-546: derive active trunk branch from trunkOf in cmd/loophook, cmd/api-manifest, and skill.md",
       "class": "consolidation",

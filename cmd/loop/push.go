@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"overgo/internal/gitauthority"
+	"overgo/internal/processcontrol"
 	"overgo/internal/quietmachine"
 )
 
@@ -16,17 +18,48 @@ import (
 // name is the staging copy of it, so a listing of leftovers holds it however far the trunk is past it.
 const pushedBranch = "refs/heads/main"
 
-// The push names Git Credential Manager as its helper and keeps it from prompting: the checkout configures no helper
-// and the loop runs with no terminal, so a push with neither asked for a username and failed, and pushes went around
-// this command through a raw git push, which the guard now refuses.
-const (
-	pushCredentialHelper = "credential.helper=manager"
-	pushPromptless       = "GCM_INTERACTIVE=Never"
-)
+// pushPromptlessEnv disables interactive credential prompts when pushing unattended: Git Credential
+// Manager honors GCM_INTERACTIVE=Never and Git itself honors GIT_TERMINAL_PROMPT=0.
+var pushPromptlessEnv = []string{"GCM_INTERACTIVE=Never", "GIT_TERMINAL_PROMPT=0"}
 
-// pushArguments are git's arguments that publish commit to remote's main through the credential manager.
-func pushArguments(remote, commit string) []string {
-	return []string{"-c", pushCredentialHelper, "push", remote, commit + ":" + pushedBranch}
+// pushCredentialHelper is used only when the host configures no credential.helper and
+// git-credential-manager is actually installed on the host.
+const pushCredentialHelper = "credential.helper=manager"
+
+// pushArguments returns git's arguments to publish commit to remote's main. It honors any
+// credential.helper configured on the host or repository, and falls back to credential.helper=manager
+// only when no helper is configured and git-credential-manager is installed.
+func pushArguments(ctx context.Context, root, remote, commit string) []string {
+	return pushArgumentsWith(remote, commit, hasConfiguredCredentialHelper(ctx, root), hasGitCredentialManager(ctx, root))
+}
+
+func pushArgumentsWith(remote, commit string, configuredHelper, hasManager bool) []string {
+	if !configuredHelper && hasManager {
+		return []string{"-c", pushCredentialHelper, "push", remote, commit + ":" + pushedBranch}
+	}
+	return []string{"push", remote, commit + ":" + pushedBranch}
+}
+
+func hasConfiguredCredentialHelper(ctx context.Context, root string) bool {
+	output, err := gitauthority.Query(ctx, root, "config", "--get-all", "credential.helper")
+	return err == nil && strings.TrimSpace(string(output)) != ""
+}
+
+func hasGitCredentialManager(ctx context.Context, root string) bool {
+	if _, err := processcontrol.LookPath("git-credential-manager"); err == nil {
+		return true
+	}
+	execPath, err := gitauthority.Query(ctx, root, "--exec-path")
+	if err != nil {
+		return false
+	}
+	dir := strings.TrimSpace(string(execPath))
+	for _, name := range []string{"git-credential-manager", "git-credential-manager.exe"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // pushNamed publishes the commit the owner names to the remote's main, which only the owner
@@ -61,8 +94,8 @@ func pushNamed(root, name, remote string, confirmed, worker bool) (string, error
 	}
 	push := func() error {
 		var output bytes.Buffer
-		arguments := append([]string{"git", "-C", root}, gitauthority.WriterArguments(pushArguments(remote, commit)...)...)
-		if err := runToolEnv(append(gitauthority.RepositoryEnvironment(), pushPromptless), nil, &output, &output, arguments...); err != nil {
+		arguments := append([]string{"git", "-C", root}, gitauthority.WriterArguments(pushArguments(ctx, root, remote, commit)...)...)
+		if err := runToolEnv(append(gitauthority.RepositoryEnvironment(), pushPromptlessEnv...), nil, &output, &output, arguments...); err != nil {
 			return fmt.Errorf("git push: %w: %s", err, strings.TrimSpace(output.String()))
 		}
 		return nil

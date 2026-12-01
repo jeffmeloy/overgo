@@ -355,10 +355,10 @@
         "note": "Added ExactAuthorities.EnvironmentRecord so evaluation plans carry and atomically publish runrecord.Environment in publishPlanAuthorities; removed manual environment publication from internal/libraryintake/intake.go and campaign.publishEnvironment from internal/evaluation/campaign.go."
       },
       "SQA-545": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "20a9f76e8e7b",
         "plan_row": "linux-push-auth/do",
-        "note": "Filed linux-push-auth/do so cmd/loop -push uses the host's configured credential helper instead of hardcoding Windows credential.helper=manager."
+        "note": "Updated cmd/loop -push to honor any configured git credential.helper, fall back to credential.helper=manager only when git-credential-manager is installed on the host, set GIT_TERMINAL_PROMPT=0 alongside GCM_INTERACTIVE=Never, and updated internal/guard/guard.go push refusal wording."
       },
       "SQA-546": {
         "action": "planned",

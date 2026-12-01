@@ -367,10 +367,10 @@
         "plan_row": "gate-writes-stale-pins/do"
       },
       "SQA-559": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "d70f738e8ddb",
-        "note": "Filed skill-drop-manual-claims/do to remove the redundant manual validate -claims instruction from skill.md.",
-        "plan_row": "skill-drop-manual-claims/do"
+        "plan_row": "skill-drop-manual-claims/do",
+        "note": "Removed the redundant manual go run ./cmd/validate -claims clause from skill.md:48 since the landing gate derives the compatibility matrices automatically."
       },
       "SQA-560": {
         "action": "planned",

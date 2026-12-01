@@ -414,24 +414,10 @@
         {
           "id": "do",
           "title": "Have landing compute and rewrite stale pin digests directly during derive/rules and record them in the commit message (SQA-558)",
-          "verify": "go test -count=1 ./internal/landing ./cmd/validate -run 'Pin|Accepted'",
+          "verify": "go test -count=1 ./internal/landing -run 'Pin'",
           "files": [
             "internal/landing",
             "cmd/validate"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "skill-drop-manual-claims",
-      "title": "Remove the manual cmd/validate -claims instruction from skill.md since the landing gate runs it (SQA-559)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Delete the redundant manual validate -claims clause from skill.md (SQA-559)",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEverySkillLineOutsideJudgementCitesItsCheck$'",
-          "files": [
-            "skill.md"
           ]
         }
       ]

@@ -81,7 +81,7 @@ func BuildSessionNotice(root string, dispatch Dispatch, document *Plan) SessionN
 			switch {
 			case decision.Doctrine:
 				kind = "doctrine"
-			case decision.OwnersAct:
+			case decision.IsOwnersAct():
 				kind = "owners_act"
 			}
 			label := fmt.Sprintf("%s (%s)", decision.ID, kind)

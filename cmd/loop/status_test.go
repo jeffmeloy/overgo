@@ -37,10 +37,10 @@ func TestTheDriverWritesItsStatus(t *testing.T) {
 		t.Fatalf("the week's pace = %+v; want 2 commits over 7 days, 1 of 3 attempts refused and %.2f idle hours", pace, idle)
 	}
 	document := plan.Plan{Decisions: []plan.Decision{
-		{ID: "push", Question: "Push the release?", OwnersAct: true},
+		{ID: "push", Question: "Push the release?", OwnersAct: plan.OwnersActPush},
 		{ID: "rule", Question: "Change the rule?", Doctrine: true},
 		{ID: "loader", Question: "Which loader?", Recommendation: "the view"},
-		{ID: "delete", Question: "Delete the duplicate?", OwnersAct: true, Answer: "keep it"},
+		{ID: "delete", Question: "Delete the duplicate?", OwnersAct: plan.OwnersActDeleteData, Answer: "keep it"},
 	}}
 	status := statusOf(now, "row / do: the work", "abc123 a commit", document, pace)
 	if want := []string{"push: Push the release?"}; !slices.Equal(status.WaitingForOwner, want) || status.Week != pace || status.Dispatched != "row / do: the work" {

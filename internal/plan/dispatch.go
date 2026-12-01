@@ -294,7 +294,7 @@ func selectDispatch(document Plan, reference string) (Dispatch, error) {
 	for _, item := range document.Items {
 		if decision, holding := holdingDecision(document, item.ID); holding {
 			held = append(held, item.ID+" is held by decision "+decision.ID+": "+decision.holds())
-			if decision.Answer == "" && decision.Doctrine && !decision.OwnersAct && !slices.Contains(answer, decision.ID) {
+			if decision.Answer == "" && decision.Doctrine && !decision.IsOwnersAct() && !slices.Contains(answer, decision.ID) {
 				answer = append(answer, decision.ID)
 			}
 		}
@@ -489,7 +489,7 @@ func parkedNote(document Plan) []string {
 // holds says why a holding decision holds its rows.
 func (decision Decision) holds() string {
 	switch {
-	case decision.Answer == "" && decision.OwnersAct:
+	case decision.Answer == "" && decision.IsOwnersAct():
 		return "its answer is an act only the owner takes, so it waits for the owner's answer while other rows run"
 	case decision.Answer == "":
 		// The lead answers it, never the owner (owner 2026-11-13, "don't wait for answers from me"): a session read "waits

@@ -340,10 +340,10 @@
         "note": "Exported landing.TrunkBranch from internal/landing/turn.go (delegating to trunkOf), replaced hardcoded master in cmd/loophook/main.go heldNotice and cmd/api-manifest/main.go Release with landing.TrunkBranch, and updated skill.md:13 to refer to the configured trunk."
       },
       "SQA-547": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "2dd413ef0c40",
         "plan_row": "owners-act-enum/do",
-        "note": "Removed card-share-on from docs/plan.json with its answer recorded in the commit message, and filed owners-act-enum/do to constrain Decision.OwnersAct to listed owner-only acts."
+        "note": "Replaced bare bool Decision.OwnersAct with typed OwnersAct enum (store-migration, delete-data, publish-model, push), enforced ValidOwnersActs in MarkOwnersAct and plan.Validate, updated cmd/plan -reserved to take the act name, and updated cmd/loop/status.go."
       },
       "SQA-548": {
         "action": "implemented",

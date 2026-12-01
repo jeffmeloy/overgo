@@ -166,9 +166,42 @@ func MarkDoctrine(document Plan, id string) (Plan, error) {
 	return markDecision(document, id, func(decision *Decision) { decision.Doctrine = true })
 }
 
-// MarkOwnersAct records that a decision's answer is an act only the owner takes.
-func MarkOwnersAct(document Plan, id string) (Plan, error) {
-	return markDecision(document, id, func(decision *Decision) { decision.OwnersAct = true })
+// OwnersAct names the listed owner-only act a decision's answer performs.
+type OwnersAct string
+
+const (
+	// OwnersActStoreMigration marks a decision whose answer migrates the store.
+	OwnersActStoreMigration OwnersAct = "store-migration"
+	// OwnersActDeleteData marks a decision whose answer deletes a model or data.
+	OwnersActDeleteData OwnersAct = "delete-data"
+	// OwnersActPublishModel marks a decision whose answer activates or publishes a model.
+	OwnersActPublishModel OwnersAct = "publish-model"
+	// OwnersActPush marks a decision whose answer pushes commits to a remote.
+	OwnersActPush OwnersAct = "push"
+)
+
+// ValidOwnersActs are the only acts for which a decision may wait on the owner.
+var ValidOwnersActs = []OwnersAct{
+	OwnersActStoreMigration,
+	OwnersActDeleteData,
+	OwnersActPublishModel,
+	OwnersActPush,
+}
+
+// MarkOwnersAct records which listed owner-only act a decision's answer is.
+func MarkOwnersAct(document Plan, id string, act OwnersAct) (Plan, error) {
+	if !slices.Contains(ValidOwnersActs, act) {
+		return document, fmt.Errorf("plan: owners_act %q is not one of the listed owner-only acts (%s)", act, ownersActList())
+	}
+	return markDecision(document, id, func(decision *Decision) { decision.OwnersAct = act })
+}
+
+func ownersActList() string {
+	names := make([]string, len(ValidOwnersActs))
+	for i, act := range ValidOwnersActs {
+		names[i] = string(act)
+	}
+	return strings.Join(names, ", ")
 }
 
 // markDecision is the plan with mark applied to the decision id names.
@@ -196,15 +229,19 @@ type Decision struct {
 	// Doctrine marks a decision that changes a standing rule: no unattended
 	// run takes its recommendation, and its rows wait for the lead's answer.
 	Doctrine bool `json:"doctrine,omitzero"`
-	// OwnersAct marks a decision whose answer is an act only the owner takes: a store migration, deleting a model or
-	// data, activating or publishing a model, or a push. Its rows wait for the owner's answer while the others run, and
-	// no recommendation stands in for it.
-	OwnersAct bool `json:"owners_act,omitzero"`
+	// OwnersAct names which listed owner-only act the decision's answer is:
+	// store-migration, delete-data, publish-model, or push. Its rows wait for
+	// the owner's answer while the others run, and no recommendation stands in
+	// for it.
+	OwnersAct OwnersAct `json:"owners_act,omitzero"`
 }
+
+// IsOwnersAct reports whether decision names an act only the owner takes.
+func (decision Decision) IsOwnersAct() bool { return decision.OwnersAct != "" }
 
 // answeredByHand says no recommendation stands in for the decision's answer: it changes a standing rule, which the lead
 // answers, or is an act only the owner takes.
-func (decision Decision) answeredByHand() bool { return decision.Doctrine || decision.OwnersAct }
+func (decision Decision) answeredByHand() bool { return decision.Doctrine || decision.IsOwnersAct() }
 
 // Load reads the plan from path (Path when empty).
 func Load(path string) (Plan, error) {
@@ -267,6 +304,9 @@ func Validate(d Plan) error {
 			decision.Question == "" || len(decision.Options) < decisionOptions || !slices.Contains(decision.Options, decision.Recommendation) ||
 			slices.ContainsFunc(decision.Blocks, func(item string) bool { return !worklease.ValidPlanID(item) }) {
 			return fmt.Errorf("plan decision %q needs a unique id, a question, two or more options, one of them recommended, the day it was asked, and item names for what it blocks", decision.ID)
+		}
+		if decision.OwnersAct != "" && !slices.Contains(ValidOwnersActs, decision.OwnersAct) {
+			return fmt.Errorf("plan decision %q has invalid owners_act %q; want one of %s", decision.ID, decision.OwnersAct, ownersActList())
 		}
 		seen[decision.ID] = true
 	}

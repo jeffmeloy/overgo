@@ -137,7 +137,7 @@ func TestADoctrineDecisionIsNeverTakenByRecommendation(t *testing.T) {
 	}
 	act := decisionFixture()
 	act.Items = act.Items[:1]
-	act.Decisions[0].OwnersAct = true
+	act.Decisions[0].OwnersAct = OwnersActPush
 	if dispatch, err := selectDispatch(act, ""); err != nil || dispatch.Waiting == "" || len(dispatch.Answer) != 0 {
 		t.Fatalf("with an owner's act unanswered, dispatch = %+v, %v; want it waiting, named for no lead's answer", dispatch, err)
 	}
@@ -185,8 +185,27 @@ func TestADecisionTakesItsDefaultUnlessItIsTheOwners(t *testing.T) {
 	if dispatch := testcheck.Must(selectDispatch(ordinary, ""))(t); dispatch.Item != "first" || len(dispatch.Decided) != 1 {
 		t.Fatalf("under an unanswered ordinary decision, dispatch = %+v; want its row at the recommendation", dispatch)
 	}
-	owners := testcheck.Must(MarkOwnersAct(decisionFixture(), "choose"))(t)
-	if _, err := MarkOwnersAct(owners, "unknown"); err == nil {
+	if _, err := MarkOwnersAct(decisionFixture(), "choose", "card-share"); err == nil {
+		t.Fatal("an unlisted act was accepted as an owner's act")
+	}
+	invalid := decisionFixture()
+	invalid.Decisions[0].OwnersAct = "card-share"
+	if err := Validate(invalid); err == nil {
+		t.Fatal("Validate accepted a decision with an unlisted owners_act")
+	}
+	if _, err := Parse([]byte(`{"campaign":"x","decisions":[{"id":"d","question":"q","options":["a","b"],"recommendation":"a","asked":"2026-11-30","owners_act":true}]}`)); err == nil {
+		t.Fatal("Parse accepted bare bool owners_act")
+	}
+	if _, err := Parse([]byte(`{"campaign":"x","decisions":[{"id":"d","question":"q","options":["a","b"],"recommendation":"a","asked":"2026-11-30","owners_act":"card-share"}]}`)); err == nil {
+		t.Fatal("Parse accepted unlisted string owners_act")
+	}
+	for _, listed := range ValidOwnersActs {
+		if _, err := Parse([]byte(`{"campaign":"x","decisions":[{"id":"d","question":"q","options":["a","b"],"recommendation":"a","asked":"2026-11-30","owners_act":"` + string(listed) + `"}]}`)); err != nil {
+			t.Fatalf("Parse rejected listed owners_act %q: %v", listed, err)
+		}
+	}
+	owners := testcheck.Must(MarkOwnersAct(decisionFixture(), "choose", OwnersActPush))(t)
+	if _, err := MarkOwnersAct(owners, "unknown", OwnersActPush); err == nil {
 		t.Fatal("an unknown decision was marked")
 	}
 	if dispatch := testcheck.Must(selectDispatch(owners, ""))(t); dispatch.Item != "second" {

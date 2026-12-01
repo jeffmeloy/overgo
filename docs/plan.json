@@ -419,23 +419,8 @@
             "cmd",
             "internal/repoanalysis",
             "internal/testutil",
-            "internal"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "owners-act-enum",
-      "title": "Constrain Decision.OwnersAct to listed owner-only acts (SQA-547)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Constrain Decision.OwnersAct to listed owner-only acts (SQA-547)",
-          "verify": "go test -count=1 ./internal/plan ./cmd/plan",
-          "files": [
-            "internal/plan",
-            "cmd/plan",
-            "cmd/loop"
+            "internal",
+            "docs/verification/specialized-coverage.json"
           ]
         }
       ]

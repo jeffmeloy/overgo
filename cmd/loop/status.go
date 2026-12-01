@@ -92,7 +92,7 @@ func (standing laneStanding) String() string {
 func statusOf(read time.Time, dispatched, lastCommit string, document plan.Plan, pace landing.Pace) workStatus {
 	status := workStatus{Read: read, Dispatched: dispatched, LastCommit: lastCommit, Week: pace}
 	for _, decision := range document.Decisions {
-		if decision.Answer == "" && decision.OwnersAct {
+		if decision.Answer == "" && decision.IsOwnersAct() {
 			status.WaitingForOwner = append(status.WaitingForOwner, decision.ID+": "+decision.Question)
 		}
 	}

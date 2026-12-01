@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -69,9 +70,13 @@ func RepoRoot(t testing.TB) string {
 	}
 }
 
-// FixturePath: repository fixture path.
+// FixturePath resolves a repository fixture path, taking a whole "fixtures/..."
+// path or path elements beneath fixtures/.
 func FixturePath(t testing.TB, elements ...string) string {
 	t.Helper()
+	if len(elements) == 1 && strings.HasPrefix(elements[0], "fixtures/") {
+		return filepath.Join(RepoRoot(t), filepath.FromSlash(elements[0]))
+	}
 	return filepath.Join(append([]string{RepoRoot(t), "fixtures"}, elements...)...)
 }
 

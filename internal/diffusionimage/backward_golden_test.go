@@ -22,8 +22,8 @@ type uditGradFixture struct {
 // golden — every tensor class (res/attn blocks, transitions, projections,
 // scalars incl. both uses of the shared middle residual scale) is sampled.
 func TestTinyModelBackwardMatchesTorch(t *testing.T) {
-	fx := loadGolden[uditTinyFixture](t, "udit_tiny")
-	oracle := loadGolden[uditGradFixture](t, "udit_tiny_grad")
+	fx := loadGolden[uditTinyFixture](t, "fixtures/simplediffusion/udit_tiny.json")
+	oracle := loadGolden[uditGradFixture](t, "fixtures/simplediffusion/udit_tiny_grad.json")
 	m := compileTiny(t, fx)
 	_, trace, err := m.forward(fx.X, fx.B, fx.H, fx.W, true)
 	testcheck.NoError(t, err)
@@ -76,7 +76,7 @@ func TestXATGLUBackwardFiniteDiff(t *testing.T) {
 		Alpha     float64   `json:"alpha"`
 		Projected []float32 `json:"projected"`
 		Out       []float32 `json:"out"`
-	}](t, "xatglu")
+	}](t, "fixtures/simplediffusion/xatglu.json")
 	dOut := constGrad(fx.Rows*fx.OutDim, 3)
 	dProjected := make([]float32, len(fx.Projected))
 	dAlpha := xatgluBackward(dProjected, fx.Projected, dOut, fx.Alpha, fx.Rows, fx.OutDim)
@@ -107,7 +107,7 @@ func TestCPFactorBackwardFiniteDiff(t *testing.T) {
 		QRank  int       `json:"q_rank"`
 		AQ     []float32 `json:"A_q"`
 		BQ     []float32 `json:"B_q"`
-	}](t, "cplinear")
+	}](t, "fixtures/simplediffusion/cplinear.json")
 	dOut := constGrad(fx.Tokens*fx.NHead*fx.HeadD, 5)
 	dA := make([]float32, len(fx.AQ))
 	dB := make([]float32, len(fx.BQ))
@@ -132,7 +132,7 @@ func TestGroupNormBackwardFiniteDiff(t *testing.T) {
 		Weight []float32 `json:"weight"`
 		Bias   []float32 `json:"bias"`
 		X      []float32 `json:"x"`
-	}](t, "groupnorm")
+	}](t, "fixtures/simplediffusion/groupnorm.json")
 	dOut := constGrad(len(fx.X), 7)
 	dx := make([]float32, len(fx.X))
 	dW := make([]float32, fx.C)
@@ -149,7 +149,7 @@ func TestGroupNormBackwardFiniteDiff(t *testing.T) {
 }
 
 func TestProjectionLeafOpsBackwardFiniteDiff(t *testing.T) {
-	fx := loadGolden[projectionOpsFixture](t, "projection_ops")
+	fx := loadGolden[projectionOpsFixture](t, "fixtures/simplediffusion/projection_ops.json")
 	for _, tc := range []struct {
 		name string
 		fx   convProjectionFixture
@@ -179,7 +179,7 @@ func TestProjectionLeafOpsBackwardFiniteDiff(t *testing.T) {
 }
 
 func TestResBlockBackwardFiniteDiff(t *testing.T) {
-	fx := loadGolden[resBlockFixture](t, "resblock")
+	fx := loadGolden[resBlockFixture](t, "fixtures/simplediffusion/resblock.json")
 	m := fx.model()
 	blk := fx.block()
 	dOut := constGrad(len(fx.X), 17)
@@ -208,7 +208,7 @@ func TestResBlockBackwardFiniteDiff(t *testing.T) {
 }
 
 func TestTransformerBlockBackwardFiniteDiff(t *testing.T) {
-	fx := loadGolden[transformerBlockFixture](t, "transformerblock")
+	fx := loadGolden[transformerBlockFixture](t, "fixtures/simplediffusion/transformerblock.json")
 	m := fx.model()
 	blk := fx.block()
 	dOut := constGrad(len(fx.X), 19)

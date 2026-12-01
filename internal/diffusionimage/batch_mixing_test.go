@@ -17,7 +17,7 @@ import (
 // reference backend, must give each image what the host gives it.
 func TestABatchIsMixedAsTheAuthorsTransformerBlockMixesIt(t *testing.T) {
 	t.Parallel()
-	m := compileTiny(t, loadGolden[uditTinyFixture](t, "udit_tiny"))
+	m := compileTiny(t, loadGolden[uditTinyFixture](t, "fixtures/simplediffusion/udit_tiny.json"))
 	if len(m.middle) == 0 {
 		t.Fatal("the tiny model has no transformer block in its middle")
 	}

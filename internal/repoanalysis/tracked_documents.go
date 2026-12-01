@@ -81,11 +81,9 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 	// what it writes -- a golden file it refreshes -- makes no writer. A test
 	// names a file or a pattern, never a directory: it joins a directory to a
 	// file name from its own table, the file name is what it reads, and the
-	// directory alone would pass off every stray beneath it as read. A test's
-	// bare word names the document whose file name it is without the
-	// extension, the stem a fixture table joins to one. A go:embed pattern
-	// reads what it matches, relative to its package.
-	packages, literals, stems := map[string][]*ast.File{}, map[string][]string{}, map[string]map[string]bool{}
+	// directory alone would pass off every stray beneath it as read. A go:embed
+	// pattern reads what it matches, relative to its package.
+	packages, literals := map[string][]*ast.File{}, map[string][]string{}
 	for _, file := range snapshot.Files {
 		syntax, err := file.Syntax()
 		if err != nil {
@@ -103,14 +101,8 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 		}
 		if file.Test {
 			names = slices.DeleteFunc(names, func(name string) bool {
-				return path.Ext(name) == "" && !strings.ContainsRune(name, '*')
+				return path.Ext(name) == "" && !strings.ContainsRune(name, '*') && contentDigest(name) == ""
 			})
-			if stems[pkg] == nil {
-				stems[pkg] = map[string]bool{}
-			}
-			for _, word := range bareWords(syntax) {
-				stems[pkg][word] = true
-			}
 		} else {
 			packages[pkg] = append(packages[pkg], syntax)
 		}
@@ -128,7 +120,7 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 			switch {
 			case slices.ContainsFunc(written, names):
 				census[index].Writers = append(census[index].Writers, pkg)
-			case slices.ContainsFunc(named, names) || (scopedBasename(pkg, document) && stems[pkg][strings.TrimSuffix(path.Base(document), path.Ext(document))]):
+			case slices.ContainsFunc(named, names):
 				census[index].Readers = append(census[index].Readers, pkg)
 			}
 		}
@@ -140,21 +132,6 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 	return census, nil
 }
 
-// bareWords returns the string literals beneath node that carry no path
-// separator or extension: in a test, the file stems a fixture table joins to
-// a directory and an extension.
-func bareWords(node ast.Node) (words []string) {
-	ast.Inspect(node, func(node ast.Node) bool {
-		if literal, isLiteral := node.(*ast.BasicLit); isLiteral && literal.Kind == token.STRING {
-			if value, err := strconv.Unquote(literal.Value); err == nil && value != "" && !strings.ContainsAny(value, "./ ") {
-				words = append(words, value)
-			}
-		}
-		return true
-	})
-	return words
-}
-
 // stringLiterals returns the string literals beneath node that could name a
 // document: a path, a pattern or a file name. Import paths name packages.
 func stringLiterals(node ast.Node) (names []string) {
@@ -163,7 +140,7 @@ func stringLiterals(node ast.Node) (names []string) {
 		case *ast.ImportSpec:
 			return false
 		case *ast.BasicLit:
-			if value, err := strconv.Unquote(typed.Value); typed.Kind == token.STRING && err == nil && strings.ContainsAny(value, "./") {
+			if value, err := strconv.Unquote(typed.Value); typed.Kind == token.STRING && err == nil && (strings.ContainsAny(value, "./") || contentDigest(value) != "") {
 				names = append(names, value)
 			}
 		}
@@ -275,10 +252,10 @@ func callsFileWriter(callee ast.Expr, imports map[string]string) bool {
 }
 
 // scopedBasename reports whether pkg may name document by its bare file name
-// or stem alone: a fixture under fixtures/ (opened via FixturePath), a file
-// living beneath pkg's own directory (such as pkg/testdata/ or //go:embed), or
-// a content-addressed file whose stem is a 64-hex SHA-256 digest.
-// Other documents require a path that resolves to them.
+// alone: a fixture under fixtures/ (until cmd callers move to whole paths), a
+// file living beneath pkg's own directory (such as pkg/testdata/ or
+// //go:embed), or a content-addressed file whose stem is a 64-hex SHA-256
+// digest. Other documents require a path that resolves to them.
 func scopedBasename(pkg, document string) bool {
 	return strings.HasPrefix(document, fixturesRoot+"/") || strings.HasPrefix(document, pkg+"/") || contentDigest(document) != ""
 }
@@ -293,6 +270,9 @@ var manifestExtensions = []string{".json", ".jsonl"}
 // fixtures, package-local files, and SHA-256 content-addressed files -- by its
 // bare file name.
 func namesDocument(pkg, name, document string) bool {
+	if digest := contentDigest(document); digest != "" && name == digest {
+		return true
+	}
 	if scopedBasename(pkg, document) && name == path.Base(document) {
 		return true
 	}

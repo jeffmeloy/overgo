@@ -52,7 +52,7 @@ func TestRealCheckpointVendorParity(t *testing.T) {
 	g := loadGolden[struct {
 		B, C, H, W int
 		X, Out     []float32
-	}](t, "real_forward")
+	}](t, "fixtures/simplediffusion/real_forward.json")
 	m, err := Load(artifactDir(t))
 	if err != nil {
 		t.Skipf("UNAVAILABLE: artifact absent at %s: %v", artifactDir(t), err)

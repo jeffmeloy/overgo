@@ -21,11 +21,11 @@ const (
 	tolReal  = 5e-4
 )
 
-// loadGolden: rung-9 goldens are committed IN-REPO (fixtures/simplediffusion);
-// absence is a defect, not an environment gap.
-func loadGolden[T any](t *testing.T, name string) T {
+// loadGolden reads one simplediffusion golden fixture by its whole path under
+// fixtures/simplediffusion/. Absence is a defect, not an environment gap.
+func loadGolden[T any](t *testing.T, fixture string) T {
 	t.Helper()
-	path := testutil.FixturePath(t, "simplediffusion", name+".json")
+	path := testutil.FixturePath(t, fixture)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("missing required golden %s: %v", path, err)

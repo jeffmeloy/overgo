@@ -43,6 +43,23 @@ type comfySection struct {
 // ultraPicture is the SHA-256 of the picture the recorder gave the image sections, kept beside the store.
 const ultraPicture = "8f6948d0518656d9d19c2dc797e05e95fd990e37d84eadf0436d52be9de53d8a"
 
+// readComfySectionFile reads the recording at its whole path under
+// fixtures/comfy/moss-ultra/recordings/<run>/<slug>.json and its section's
+// request.
+func readComfySectionFile(t *testing.T, recording string) comfySection {
+	t.Helper()
+	rest, ok := strings.CutPrefix(recording, "fixtures/comfy/moss-ultra/recordings/")
+	if !ok {
+		t.Fatalf("comfy section path %q must start with fixtures/comfy/moss-ultra/recordings/", recording)
+	}
+	run, file, ok := strings.Cut(rest, "/")
+	slug, hasJSON := strings.CutSuffix(file, ".json")
+	if !ok || !hasJSON {
+		t.Fatalf("comfy section path %q must name <run>/<slug>.json", recording)
+	}
+	return readComfySection(t, run, slug)
+}
+
 // readComfySection reads the recording of section (its slug) from run, and its section's request.
 func readComfySection(t *testing.T, run, slug string) comfySection {
 	t.Helper()

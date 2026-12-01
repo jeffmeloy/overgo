@@ -19,7 +19,7 @@ func TestRealResidentForwardLeadership(t *testing.T) {
 	golden := loadGolden[struct {
 		B, H, W int
 		X, Out  []float32
-	}](t, "real_forward")
+	}](t, "fixtures/simplediffusion/real_forward.json")
 	if golden.B != 1 {
 		t.Fatalf("resident graph currently requires batch 1, got %d", golden.B)
 	}

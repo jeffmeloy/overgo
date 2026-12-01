@@ -19,7 +19,7 @@ func TestRealTransformerBlockCUDAParity(t *testing.T) {
 	golden := loadGolden[struct {
 		B, H, W int
 		X       []float32
-	}](t, "real_forward")
+	}](t, "fixtures/simplediffusion/real_forward.json")
 	_, trace, err := model.forward(golden.X, golden.B, golden.H, golden.W, true)
 	testcheck.NoError(t, err)
 	if len(model.middle) == 0 || len(trace.middleInputs) == 0 {

@@ -15,7 +15,7 @@ func TestXATGLUGateMatchesTorch(t *testing.T) {
 		Alpha     float64   `json:"alpha"`
 		Projected []float32 `json:"projected"`
 		Out       []float32 `json:"out"`
-	}](t, "xatglu")
+	}](t, "fixtures/simplediffusion/xatglu.json")
 	got := make([]float32, fx.Rows*fx.OutDim)
 	xatgluGateInto(got, fx.Projected, fx.Alpha, fx.Rows, fx.OutDim)
 	requireWithin(t, "xATGLU", got, fx.Out, tolTight)
@@ -37,7 +37,7 @@ func TestCPLinearMatchesTorch(t *testing.T) {
 		Q      []float32 `json:"q"`
 		K      []float32 `json:"k"`
 		V      []float32 `json:"v"`
-	}](t, "cplinear")
+	}](t, "fixtures/simplediffusion/cplinear.json")
 	q := make([]float32, fx.Tokens*fx.NHead*fx.HeadD)
 	k := make([]float32, fx.Tokens*fx.NHead*fx.HeadD)
 	v := make([]float32, fx.Tokens*fx.NHead*fx.HeadD)
@@ -61,7 +61,7 @@ func TestRoPEMatchesTorch(t *testing.T) {
 		Sin   []float32 `json:"sin"`
 		X     []float32 `json:"x"`
 		Y     []float32 `json:"y"`
-	}](t, "rope")
+	}](t, "fixtures/simplediffusion/rope.json")
 	half := fx.HD / 2
 	cos := make([]float32, fx.T*fx.HD)
 	sin := make([]float32, fx.T*fx.HD)
@@ -111,7 +111,7 @@ func (fx tpaFixture) weights() tpaWeights {
 }
 
 func TestTPABlockMatchesTorch(t *testing.T) {
-	fx := loadGolden[tpaFixture](t, "tpa")
+	fx := loadGolden[tpaFixture](t, "fixtures/simplediffusion/tpa.json")
 	got := make([]float32, fx.T*fx.NEmbd)
 	tpaForward(got, fx.X, fx.weights(), fx.T, fx.NEmbd, fx.NHead, fx.HeadD, fx.QRank, fx.KVRank, vendorRopeTheta)
 	requireWithin(t, "TPA block", got, fx.Y, tolLoose)
@@ -129,7 +129,7 @@ func TestGroupNormMatchesTorch(t *testing.T) {
 		Bias   []float32 `json:"bias"`
 		X      []float32 `json:"x"`
 		Y      []float32 `json:"y"`
-	}](t, "groupnorm")
+	}](t, "fixtures/simplediffusion/groupnorm.json")
 	got := make([]float32, len(fx.X))
 	groupNormInto(got, fx.X, fx.Weight, fx.Bias, fx.N, fx.C, fx.H, fx.W, fx.Groups, fx.Eps)
 	requireWithin(t, "GroupNorm", got, fx.Y, tolLoose)
@@ -157,7 +157,7 @@ func (fx resBlockFixture) model() *Model {
 }
 
 func TestResBlockMatchesTorch(t *testing.T) {
-	fx := loadGolden[resBlockFixture](t, "resblock")
+	fx := loadGolden[resBlockFixture](t, "fixtures/simplediffusion/resblock.json")
 	got := fx.block().forward(fx.model(), fx.X, fx.N, fx.C, fx.H, fx.W)
 	requireWithin(t, "ResBlock", got, fx.Y, tolLoose)
 }
@@ -196,7 +196,7 @@ func (fx transformerBlockFixture) model() *Model {
 }
 
 func TestTransformerBlockMatchesTorch(t *testing.T) {
-	fx := loadGolden[transformerBlockFixture](t, "transformerblock")
+	fx := loadGolden[transformerBlockFixture](t, "fixtures/simplediffusion/transformerblock.json")
 	got := fx.block().forward(fx.model(), fx.X, fx.N, fx.C, fx.H, fx.W)
 	requireWithin(t, "TransformerBlock", got, fx.Y, tolLoose)
 }
@@ -211,7 +211,7 @@ type projectionOpsFixture struct {
 }
 
 func TestProjectionLeafOpsMatchTorch(t *testing.T) {
-	fx := loadGolden[projectionOpsFixture](t, "projection_ops")
+	fx := loadGolden[projectionOpsFixture](t, "fixtures/simplediffusion/projection_ops.json")
 	for _, tc := range []struct {
 		name string
 		fx   convProjectionFixture
@@ -231,7 +231,7 @@ func TestProjectionLeafOpsMatchTorch(t *testing.T) {
 }
 
 func TestTinyModelForwardMatchesTorch(t *testing.T) {
-	fx := loadGolden[uditTinyFixture](t, "udit_tiny")
+	fx := loadGolden[uditTinyFixture](t, "fixtures/simplediffusion/udit_tiny.json")
 	m := compileTiny(t, fx)
 	got := testcheck.Must(m.Forward(fx.X, fx.B, fx.H, fx.W))(t)
 	requireWithin(t, "tiny forward", got, fx.Y, tolLoose)

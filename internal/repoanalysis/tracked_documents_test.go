@@ -106,8 +106,7 @@ func TestGolden(t *testing.T) { load("latent.f32le"); open("fixtures/model/manif
 // an imported package's constant, or through a local variable. Every other
 // naming is a read, a test's included: a test that opens a document reads it,
 // and what a test writes makes no writer. A go:embed pattern reads what it
-// matches, and a test's bare word reads the document whose file name it is
-// without its extension. A name inside a longer file name, a variable of
+// matches; a test's bare stem word matches nothing. A name inside a longer file name, a variable of
 // another function and an import path name nothing, and a directory names
 // what is beneath it only in production source, which may walk it -- a test
 // joins a directory to a file name of its own, and the directory alone would
@@ -137,8 +136,8 @@ import "os"
 func TestGolden(t *testing.T) { os.WriteFile("docs/golden.json", nil, 0); open("docs/tested.json"); join("docs/receipts", row.Name) }
 `),
 		"internal/policy/policy.go":            []byte("package policy\nimport _ \"embed\"\n//go:embed rules.json\nvar rules []byte\n"),
-		"internal/fixtures/fixtures_test.go":   []byte("package fixtures\nfunc TestBlocks(t *testing.T) { for _, name := range []string{\"resblock\", \"rope\"} { load(name + \".json\") } }\n"),
-		"internal/fixtures/stray_name_test.go": []byte("package fixtures\nvar _ = \"a sentence mentioning unused\"\n"),
+		"internal/fixtures/fixtures_test.go":   []byte("package fixtures\nfunc TestBlocks(t *testing.T) { load(\"fixtures/blocks/resblock.json\") }\n"),
+		"internal/fixtures/stray_name_test.go": []byte("package fixtures\nvar _ = \"unused\"\nvar _ = \"a sentence mentioning unused\"\n"),
 		"internal/production/production.go":    []byte("package production\nvar word = \"orphan\"\n"),
 	}))(t)
 	documents := []string{
@@ -284,6 +283,11 @@ var _ = "corpus.json"
 	}
 	if !slices.Contains(readers["fixtures/rae/raw/decoder_latent.f32le"], "internal/rae") {
 		t.Errorf("fixtures/rae/raw/decoder_latent.f32le readers = %v, want internal/rae via fixtures/rae/decoder.json", readers["fixtures/rae/raw/decoder_latent.f32le"])
+	}
+	for _, reader := range readers["fixtures/rae/raw/decoder_latent.f32le"] {
+		if reader == "internal/hfbpe" || reader == "internal/audioparity" || reader == "internal/speechsynth" {
+			t.Errorf("fixtures/rae/raw/decoder_latent.f32le wrongly lists %s as a reader via bare word", reader)
+		}
 	}
 }
 

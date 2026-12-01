@@ -7,7 +7,7 @@ import (
 )
 
 func TestResBlockProgramMatchesTinyReference(t *testing.T) {
-	fixture := loadGolden[uditTinyFixture](t, "udit_tiny")
+	fixture := loadGolden[uditTinyFixture](t, "fixtures/simplediffusion/udit_tiny.json")
 	model := compileTiny(t, fixture)
 	input, height, width := conv2dValidStride(
 		fixture.X, model.patch.weight, model.patch.bias,

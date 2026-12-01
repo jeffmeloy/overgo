@@ -23,7 +23,7 @@ func TestForwardWall(t *testing.T) {
 	g := loadGolden[struct {
 		B, C, H, W int
 		X, Out     []float32
-	}](t, "real_forward")
+	}](t, "fixtures/simplediffusion/real_forward.json")
 	if _, err := m.Forward(g.X, g.B, g.H, g.W); err != nil { // warm
 		t.Fatal(err)
 	}

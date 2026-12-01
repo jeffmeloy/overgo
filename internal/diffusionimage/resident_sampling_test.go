@@ -30,7 +30,7 @@ func (ctx *samplingCancellation) Err() error {
 }
 
 func TestHostSamplingCancellationRecovery(t *testing.T) {
-	fixture := loadGolden[uditTinyFixture](t, "udit_tiny")
+	fixture := loadGolden[uditTinyFixture](t, "fixtures/simplediffusion/udit_tiny.json")
 	model := compileTiny(t, fixture)
 	// Two iterations provide a boundary after one completed forward pass.
 	const steps, seed = 2, int64(7)

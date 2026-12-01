@@ -56,7 +56,7 @@ func TestResidentSamplingDeviceAcceptance(t *testing.T) {
 	golden := loadGolden[struct {
 		B, H, W int
 		X, Out  []float32
-	}](t, "real_forward")
+	}](t, "fixtures/simplediffusion/real_forward.json")
 	forward := testcheck.Must(CompileResidentForward(t.Context(), model, 0, 1, golden.H, golden.W))(t)
 	t.Cleanup(testutil.Closer(t, context.WithoutCancel(t.Context()), forward))
 	actual := testcheck.Must(forward.Execute(t.Context(), golden.X))(t)

@@ -22,7 +22,7 @@ func TestOTFlowObjectiveMatchesTorch(t *testing.T) {
 		Pred, XT, Target    []float32
 		Loss                float64
 		DPred               []float32
-	}](t, "ot_flow")
+	}](t, "fixtures/simplediffusion/ot_flow.json")
 	n := fx.C * fx.H * fx.W
 	xT := make([]float32, len(fx.X1))
 	target := make([]float32, len(fx.X1))
@@ -56,7 +56,7 @@ func fixedFlowPath(t *testing.T, x1 []float32, batch int, sigmaMin float64) (x, 
 // TestTinyModelTrainDescends: Muon on a fixed OT-flow path.
 func TestTinyModelTrainDescends(t *testing.T) {
 	cudatest.Require(t)
-	fx := loadGolden[uditTinyFixture](t, "udit_tiny")
+	fx := loadGolden[uditTinyFixture](t, "fixtures/simplediffusion/udit_tiny.json")
 	m := compileTiny(t, fx)
 	const (
 		steps    = 30
@@ -92,7 +92,7 @@ func TestTinyModelTrainDescends(t *testing.T) {
 // both back bit for bit.
 func TestTrainerCheckpointRoundTripIsBitExact(t *testing.T) {
 	cudatest.Require(t)
-	fx := loadGolden[uditTinyFixture](t, "udit_tiny")
+	fx := loadGolden[uditTinyFixture](t, "fixtures/simplediffusion/udit_tiny.json")
 	m := compileTiny(t, fx)
 	config := testcheck.Must(trainingprogram.BuiltinOptimizerPolicy().Config(m.TrainableParameterCount()))(t)
 	trainer := testcheck.Must(NewTrainer(m, config))(t)

@@ -19,7 +19,7 @@ func TestRealResBlockCUDAParity(t *testing.T) {
 	golden := loadGolden[struct {
 		B, C, H, W int
 		X, Out     []float32
-	}](t, "real_forward")
+	}](t, "fixtures/simplediffusion/real_forward.json")
 	input, height, width := conv2dValidStride(
 		golden.X, model.patch.weight, model.patch.bias,
 		golden.B, model.Cfg.InChannels, model.Cfg.BaseChannels,

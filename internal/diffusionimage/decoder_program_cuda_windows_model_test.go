@@ -17,7 +17,7 @@ func TestRealDecoderBoundariesCUDAParity(t *testing.T) {
 	golden := loadGolden[struct {
 		B, H, W int
 		X       []float32
-	}](t, "real_forward")
+	}](t, "fixtures/simplediffusion/real_forward.json")
 	if golden.B != 1 {
 		t.Fatalf("decoder graph currently requires batch 1, got %d", golden.B)
 	}

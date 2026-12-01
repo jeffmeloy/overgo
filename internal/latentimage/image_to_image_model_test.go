@@ -51,7 +51,7 @@ const (
 func TestImageToImageMeetsItsSectionFloor(t *testing.T) {
 	cudatest.Require(t)
 	ctx := t.Context()
-	recording := readComfySection(t, "denoise", "image-to-image")
+	recording := readComfySectionFile(t, "fixtures/comfy/moss-ultra/recordings/denoise/image-to-image.json")
 	latent := func(node string) []float32 { return recording.latent(t, node) }
 	picture := ultraPictureBytes(t)
 	section := denoiseSection(t, recording)

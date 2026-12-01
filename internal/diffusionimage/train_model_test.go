@@ -34,7 +34,7 @@ func TestRealCheckpointTrainingSmoke(t *testing.T) {
 	golden := loadGolden[struct {
 		B, H, W int
 		X       []float32
-	}](t, "real_forward")
+	}](t, "fixtures/simplediffusion/real_forward.json")
 	x, target := fixedFlowPath(t, golden.X, golden.B, sigmaMin)
 	trainer := testcheck.Must(NewTrainer(m, optimizer.Config{BaseLearningRate: lr, Momentum: 0.95, Schedule: optimizer.ScheduleConstant}))(t)
 	defer func() {

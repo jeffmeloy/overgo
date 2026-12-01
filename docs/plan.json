@@ -295,7 +295,7 @@
         {
           "id": "from-held",
           "title": "The page makes a clip from what it holds: from a picture as its start or its end, from the frame a held clip is paused on, with a camera move, and as a redraw of a held clip by its depth",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserVideoStartsFromWhatThePageHolds$' -leg video-from-held",
+          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserVideoStartsFromWhatThePageHolds$' -leg video-from-held ./internal/server",
           "files": [
             "internal/server",
             "internal/webuilane",
@@ -354,22 +354,6 @@
             "wan-inp-run/served",
             "wan-control-run/served",
             "wan-camera-run/served"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "webui-lane-drop-discovery",
-      "title": "Drop redundant go test -list package discovery from cmd/webui-lane in favor of explicit package targeting (SQA-561)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove go test -list discovery and browserPackages parser from cmd/webui-lane and target declared/explicit packages directly (SQA-561)",
-          "verify": "go test -count=1 ./cmd/webui-lane",
-          "files": [
-            "cmd/webui-lane",
-            "docs/plan.json",
-            "internal/repoanalysis"
           ]
         }
       ]

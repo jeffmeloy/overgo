@@ -1,14 +1,10 @@
 // Command webui-lane runs selected real-browser acceptance tests.
-// Compiler discovery binds ordinary selectors to their test owners.
 // The first-run test prepares its own served models; layout and transport
 // tests need only a browser.
 package main
 
 import (
-	"bytes"
-	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,7 +12,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -44,16 +39,27 @@ func run() error {
 	wait := flags.Duration("wait", 0, "a limit you set on each wait for one answer from the page, past which the wait fails with what the page showed; none by default")
 	var required []string
 	flags.Func("leg", "a leg a passing test must record (repeatable), named as the test's webuilane.Leg call names it", func(leg string) error { required = append(required, leg); return nil })
-	if err := flags.Parse(os.Args[1:]); err != nil || flags.NArg() != 0 {
-		return errors.New("usage: webui-lane [-run <pattern>] [-leg <name>]... [-wait <duration>] [-screens <dir>] [-url <address>] | -design")
+	usage := errors.New("usage: webui-lane [-run <pattern>] [-leg <name>]... [-wait <duration>] [-screens <dir>] [-url <address>] [package ...] | -design")
+	if err := flags.Parse(os.Args[1:]); err != nil {
+		return usage
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if *pageURL != "" {
+		if flags.NArg() != 0 {
+			return usage
+		}
 		return captureLive(ctx, os.Stdout, *pageURL, *screens)
 	}
 	if *design {
+		if flags.NArg() != 0 {
+			return usage
+		}
 		return writeDesign()
+	}
+	packages, err := selectedPackages(flags.Args())
+	if err != nil {
+		return err
 	}
 	var extra []string
 	// A wait for the page's answer ends at the page's answer, or its browser's end, or a limit the user set with -wait,
@@ -76,7 +82,7 @@ func run() error {
 		}
 		extra = append(extra, "OVERGO_WEBUI_LANE_SCREENS="+absolute)
 	}
-	return runLane(ctx, os.Stdout, *run, extra, required)
+	return runLane(ctx, os.Stdout, *run, packages, extra, required)
 }
 
 // captureLive captures and audits a running server's page: every tab and
@@ -106,30 +112,13 @@ func captureLive(ctx context.Context, stdout io.Writer, pageURL, dir string) err
 	return nil
 }
 
-// runLane runs the browser self-check and the acceptance tests run names,
-// writing each package's verdict to stdout as it lands, and judges the run
-// by its typed report and leg records against the required legs, so a plan
-// verify naming the lane gets evidence, never a silent pass. No browser is
-// a typed unavailable outcome, never a pass. extra carries the screens
-// test's capture directory and page address. No go test timeout ends it.
-func runLane(ctx context.Context, stdout io.Writer, run string, extra, required []string) error {
-	var listing bytes.Buffer
-	if !strings.Contains(run, "/") {
-		// Empty -list executes tests instead of listing them.
-		listingPattern := cmp.Or(run, ".")
-		args := append([]string{"test", "-list", listingPattern, "-json"}, browserTestPackages...)
-		receipt, err := processcontrol.Run(ctx, processcontrol.Command{Path: "go", Args: args, Stdout: &listing, Stderr: os.Stderr})
-		if err != nil {
-			return err
-		}
-		if receipt.ExitCode != 0 {
-			return fmt.Errorf("browser test discovery exited %d", receipt.ExitCode)
-		}
-	}
-	packages, err := browserPackages(run, &listing)
-	if err != nil {
-		return err
-	}
+// runLane runs the browser self-check and the acceptance tests run names in
+// packages, writing each package's verdict to stdout as it lands, and judges
+// the run by its typed report and leg records against the required legs, so a
+// plan verify naming the lane gets evidence, never a silent pass. No browser is
+// a typed unavailable outcome, never a pass. extra carries the screens test's
+// capture directory and page address. No go test timeout ends it.
+func runLane(ctx context.Context, stdout io.Writer, run string, packages, extra, required []string) error {
 	browser, err := webuilane.FindBrowser(os.Getenv("OVERGO_BROWSER"))
 	if err != nil {
 		return runrecord.LaneError(runrecord.LaneUnavailable, fmt.Sprintf("no browser: %v", err))
@@ -184,44 +173,24 @@ func runLane(ctx context.Context, stdout io.Writer, run string, extra, required 
 
 var browserTestPackages = []string{"overgo/internal/server", "overgo/internal/webuilane", "overgo/internal/audioparity"}
 
-// Compiler discovery selects owners, not acceptance evidence. Subtest filters
-// retain the existing complete owner set until their reach is resolved.
-func browserPackages(run string, listing io.Reader) ([]string, error) {
-	if strings.Contains(run, "/") {
+// selectedPackages resolves explicit package arguments against
+// browserTestPackages, returning all declared packages when none are given.
+func selectedPackages(requested []string) ([]string, error) {
+	if len(requested) == 0 {
 		return slices.Clone(browserTestPackages), nil
 	}
-	pattern, err := regexp.Compile(run)
-	if err != nil {
-		return nil, err
-	}
-	selected := map[string]bool{}
-	decoder := json.NewDecoder(listing)
-	for {
-		var event struct {
-			Package string
-			Output  string
-		}
-		if err := decoder.Decode(&event); errors.Is(err, io.EOF) {
-			break
-		} else if err != nil {
-			return nil, fmt.Errorf("browser test discovery: %w", err)
-		}
-		name := strings.TrimSpace(event.Output)
-		if (strings.HasPrefix(name, webuilane.BrowserTestPrefix) || strings.HasPrefix(name, webuilane.ModelJourneyPrefix)) && pattern.MatchString(name) {
-			if !slices.Contains(browserTestPackages, event.Package) {
-				return nil, fmt.Errorf("browser test discovery returned unknown owner %q", event.Package)
-			}
-			selected[event.Package] = true
-		}
-	}
 	var packages []string
-	for _, name := range browserTestPackages {
-		if selected[name] {
-			packages = append(packages, name)
+	for _, arg := range requested {
+		normalized := strings.TrimSuffix(arg, "/")
+		if rest, ok := strings.CutPrefix(normalized, "./"); ok {
+			normalized = "overgo/" + rest
 		}
-	}
-	if len(packages) == 0 {
-		return nil, fmt.Errorf("browser selector %q matched no browser tests", run)
+		if !slices.Contains(browserTestPackages, normalized) {
+			return nil, fmt.Errorf("unknown browser test package %q (declared: %s)", arg, strings.Join(browserTestPackages, ", "))
+		}
+		if !slices.Contains(packages, normalized) {
+			packages = append(packages, normalized)
+		}
 	}
 	return packages, nil
 }

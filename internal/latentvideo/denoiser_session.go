@@ -84,6 +84,17 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 	if err != nil {
 		return session, fmt.Errorf("denoiser session step graph: %w", err)
 	}
+	headSlot, headOK := session.stepCompiled.Graph.OutputSlot(program.Head)
+	if !headOK {
+		return session, errors.New("denoiser session head output is not compiled")
+	}
+	headBytes, err := program.Head.Shape.Bytes(dtype.F32)
+	if err != nil {
+		return session, err
+	}
+	if err := cuda.CheckRetainedMemory(session.ctx, session.stepCompiled.Graph, session.stepCompiled.Inputs, []executor.OutputSlot{headSlot}, []uint64{headBytes}); err != nil {
+		return session, fmt.Errorf("denoiser session memory admission: %w", err)
+	}
 	if err = session.uploadWeights(); err != nil {
 		return session, err
 	}
@@ -95,10 +106,6 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 			return session, fmt.Errorf("denoiser session cross input layer %d is not compiled", layer)
 		}
 		session.stepCrossSlots[layer] = crossInputSlots{key: key, value: value}
-	}
-	headBytes, err := program.Head.Shape.Bytes(dtype.F32)
-	if err != nil {
-		return session, err
 	}
 	session.headBuffer, err = cuda.AllocateDeviceBuffer(session.ctx, headBytes)
 	if err != nil {

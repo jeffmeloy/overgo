@@ -750,6 +750,9 @@ type DenoiseRequest struct {
 	Steps      int
 	Shift      float64
 	GuideScale float64
+	// Schedule selects the flow schedule and sampler ("simple" for ComfyUI's
+	// simple schedule + BH1 UniPC; empty for the authors' UniPCSchedule).
+	Schedule string
 	// Guidance is how the guidance varies over the steps (sampling.Guidance).
 	Guidance      sampling.Guidance
 	CondContext   []float32
@@ -822,15 +825,46 @@ func (p *DenoiserProgram) Denoise(run graphruntime.Runner, request DenoiseReques
 func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request DenoiseRequest) (denoiseResult, error) {
 	var result denoiseResult
 	elements := p.Geometry.Elements()
-	timesteps, sigmas, err := sampling.UniPCSchedule(p.Config.Policy.NumTrainTimesteps, request.Steps, request.Shift)
+	var (
+		timesteps     []int64
+		stepTimesteps []float64
+		sigmas        []float32
+		sampler       sampling.FlowSampler
+		err           error
+	)
+	if request.Schedule == sampling.ScheduleSimple {
+		table, tableErr := sampling.ShiftedFlowTable(p.Config.Policy.NumTrainTimesteps, request.Shift)
+		if tableErr != nil {
+			return result, tableErr
+		}
+		sigmas, err = sampling.SimpleScheduleForUniPC(table, request.Steps)
+		if err != nil {
+			return result, err
+		}
+		timesteps = make([]int64, request.Steps)
+		stepTimesteps = make([]float64, request.Steps)
+		scale := float32(p.Config.Policy.NumTrainTimesteps)
+		for i := range request.Steps {
+			ts := sigmas[i] * scale
+			stepTimesteps[i] = float64(ts)
+			timesteps[i] = int64(ts)
+		}
+		sampler, err = sampling.NewComfyUniPCSampler(sigmas, elements)
+	} else {
+		timesteps, sigmas, err = sampling.UniPCSchedule(p.Config.Policy.NumTrainTimesteps, request.Steps, request.Shift)
+		if err != nil {
+			return result, err
+		}
+		stepTimesteps = make([]float64, len(timesteps))
+		for i, ts := range timesteps {
+			stepTimesteps[i] = float64(ts)
+		}
+		sampler, err = sampling.NewUniPCSampler(sigmas, elements)
+	}
 	if err != nil {
 		return result, err
 	}
 	result.Timesteps, result.Sigmas = timesteps, sigmas
-	sampler, err := sampling.NewUniPCSampler(sigmas, elements)
-	if err != nil {
-		return result, err
-	}
 	sample := make([]float32, elements)
 	if request.InitialSample != nil {
 		if len(request.InitialSample) != elements {
@@ -865,7 +899,7 @@ func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request Den
 		if step.Zeroed() {
 			return guided, step.Combine(guided, nil, nil)
 		}
-		headE, blockE, err := CompileTimestepConditioning([]float64{float64(timestep)}, p.timestepWeights)
+		headE, blockE, err := CompileTimestepConditioning([]float64{stepTimesteps[i]}, p.timestepWeights)
 		if err != nil {
 			return nil, err
 		}

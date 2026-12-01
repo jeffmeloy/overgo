@@ -15,6 +15,8 @@ const (
 	ScheduleBongTangent = "bong_tangent"
 	// ScheduleBeta57 names the beta schedule at alpha 0.5 and beta 0.7, which RES4LYF offers beside it.
 	ScheduleBeta57 = "beta57"
+	// ScheduleSimple names ComfyUI's simple scheduler over a discrete flow model's shifted noise table.
+	ScheduleSimple = "simple"
 )
 
 // bong_tangent's shape: its first segment falls from bongStart to bongMiddle and its second from there to bongEnd,
@@ -86,6 +88,32 @@ func ShiftedFlowTable(total int, shift float64) ([]float32, error) {
 		table[i] = float32(scale*t) / float32(1+float32(bend*t))
 	}
 	return table, nil
+}
+
+// SimpleSchedule draws steps+1 sigmas from a model's noise levels (table, least
+// first) as ComfyUI's simple_scheduler does: indexing backwards by
+// len(table)/steps and ending with a terminal 0.
+func SimpleSchedule(table []float32, steps int) ([]float32, error) {
+	if len(table) < 2 || steps < 1 {
+		return nil, fmt.Errorf("sampling: a simple schedule needs a table of levels and steps, not %d and %d", len(table), steps)
+	}
+	stride := float64(len(table)) / float64(steps)
+	sigmas := make([]float32, steps+1)
+	for i := range steps {
+		sigmas[i] = table[len(table)-1-int(float64(i)*stride)]
+	}
+	return sigmas, nil
+}
+
+// SimpleScheduleForUniPC draws ComfyUI's KSampler sigma list for uni_pc on the
+// simple schedule: it requests steps+1 sigmas and discards the penultimate
+// sigma (ComfyUI's DISCARD_PENULTIMATE_SIGMA_SAMPLERS), returning steps+1 sigmas.
+func SimpleScheduleForUniPC(table []float32, steps int) ([]float32, error) {
+	sigmas, err := SimpleSchedule(table, steps+1)
+	if err != nil {
+		return nil, err
+	}
+	return append(sigmas[:len(sigmas)-2], sigmas[len(sigmas)-1]), nil
 }
 
 // BetaSchedule is the beta schedule of steps steps over a model's noise levels (table, least first): the levels at
@@ -206,8 +234,10 @@ func NamedSchedule(name string, steps int, denoise float64, table []float32) ([]
 		full = BongTangent
 	case ScheduleBeta57:
 		full = func(steps int) ([]float32, error) { return BetaSchedule(table, steps, beta57Alpha, beta57Beta) }
+	case ScheduleSimple:
+		full = func(steps int) ([]float32, error) { return SimpleSchedule(table, steps) }
 	default:
-		return nil, fmt.Errorf("sampling: no schedule is named %q (%s or %s)", name, ScheduleBongTangent, ScheduleBeta57)
+		return nil, fmt.Errorf("sampling: no schedule is named %q (%s, %s or %s)", name, ScheduleBongTangent, ScheduleBeta57, ScheduleSimple)
 	}
 	sigmas, err := Denoised(full, steps, denoise)
 	if err != nil {

@@ -7,20 +7,6 @@
       "title": "overgo runs the official text-to-video workflow: its files as published, uni_pc on the simple schedule, and its settings by one preset, its clip held to ComfyUI's recording",
       "steps": [
         {
-          "id": "sampler",
-          "title": "overgo draws the official text-to-video clip, 832 by 480, 33 frames, 30 steps of uni_pc on the simple schedule at shift 8 and guidance 6, its latent held to the recording's floor",
-          "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/latentvideo ./internal/sampling -count=1 -run '^(TestTheOfficialWanLatentMeetsItsFloor|TestTheSimpleScheduleGivesTheRecordedSigmas)$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/sampling"
-          ],
-          "rationale": "Add ComfyUI's simple schedule under ModelSamplingSD3 shift (8 for T2V/Camera, 5 for InP/Control) in internal/sampling, and align uni_pc with ComfyUI if overgo's UniPC misses the latent floor. Refuse sizes exceeding live free VRAM at session open. Check: sigmas equal recording and 33-frame T2V latent meets floor.",
-          "depends_on": [
-            "wan-comfy-files/load",
-            "media-common/floors"
-          ]
-        },
-        {
           "id": "served",
           "title": "A served text-to-video request takes the official workflow's settings by one preset, read against Wan's reference so the workbench offers it",
           "verify": "go test ./internal/server ./internal/latentvideo ./internal/mediacapability -count=1 -run '^(TestTheWorkbenchOffersTheOfficialWanPreset|TestTheOfficialWanPresetCarriesItsSettings)$'",

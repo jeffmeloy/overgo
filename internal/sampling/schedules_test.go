@@ -1,6 +1,9 @@
 package sampling
 
 import (
+	"context"
+	"math"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -79,5 +82,77 @@ func TestARequestsOwnSigmasAreHeldToAFlowSchedule(t *testing.T) {
 	}
 	if _, err := NamedSchedule("karras", 8, 1, nil); err == nil {
 		t.Error("an unknown schedule was drawn")
+	}
+}
+
+// TestTheSimpleScheduleGivesTheRecordedSigmas verifies that SimpleSchedule over
+// ShiftedFlowTable(1000, shift) reproduces ComfyUI's recorded sigmas bit-for-bit
+// across all five official Wan 2.1 workflow recordings (shifts 8 and 5, 20/30/50
+// steps) and that ComfyUniPCSampler integrates a known linear flow ODE accurately.
+func TestTheSimpleScheduleGivesTheRecordedSigmas(t *testing.T) {
+	t.Parallel()
+	type wanSigmasReceipt struct {
+		Sigmas map[string][]float64 `json:"sigmas"`
+	}
+	cases := []struct {
+		file  string
+		shift float64
+		steps int
+	}{
+		{"t2v-33f.json", 8, 30},
+		{"t2v-81f.json", 8, 50},
+		{"inp-published.json", 5, 20},
+		{"control-published.json", 5, 20},
+		{"camera-zoom-in.json", 8, 20},
+	}
+	for _, tc := range cases {
+		var rec wanSigmasReceipt
+		path := filepath.Join("..", "..", "fixtures", "comfy", "wan-official", "recordings", "pass-1", tc.file)
+		testcheck.NoError(t, jsonfile.Decode(path, &rec))
+		if len(rec.Sigmas) == 0 {
+			t.Fatalf("%s holds no recorded sigmas", tc.file)
+		}
+		var recorded []float64
+		for _, v := range rec.Sigmas {
+			recorded = v
+			break
+		}
+		want := make([]float32, len(recorded))
+		for i, s := range recorded {
+			want[i] = float32(s)
+		}
+		table := testcheck.Must(ShiftedFlowTable(flowTableLevels, tc.shift))(t)
+		got := testcheck.Must(NamedSchedule(ScheduleSimple, tc.steps, 1, table))(t)
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s (shift=%g, steps=%d):\n got %v\nwant %v", tc.file, tc.shift, tc.steps, got, want)
+		}
+	}
+
+	// Verify ComfyUniPCSampler on a linear flow ODE x(t) = (1-t)*target + t*x1,
+	// whose exact velocity is v(x, t) = (x - target) / t.
+	table := testcheck.Must(ShiftedFlowTable(flowTableLevels, 8))(t)
+	sigmas := testcheck.Must(SimpleScheduleForUniPC(table, 30))(t)
+	if len(sigmas) != 31 || sigmas[0] != 1 || sigmas[30] != 0 {
+		t.Fatalf("SimpleScheduleForUniPC(30) len=%d first=%g last=%g", len(sigmas), sigmas[0], sigmas[len(sigmas)-1])
+	}
+	target := []float32{0.5, -1.25, 2.0, -0.75}
+	initial := []float32{-1.0, 0.75, -0.5, 1.5}
+	sample := slices.Clone(initial)
+	sampler := testcheck.Must(NewComfyUniPCSampler(sigmas, len(sample)))(t)
+	final := testcheck.Must(Walk(context.Background(), sampler, sample, func(step int, x []float32) ([]float32, error) {
+		tCur := float64(sigmas[step])
+		out := make([]float32, len(x))
+		for i := range x {
+			out[i] = float32((float64(x[i]) - float64(target[i])) / tCur)
+		}
+		return out, nil
+	}))(t)
+	for i := range target {
+		// ComfyUI's sample_unipc replaces terminal sigma 0 with 0.001, so the exact
+		// ODE state at the final knot is (1 - 0.001)*target + 0.001*initial.
+		want := (1-comfyUniPCTerminalSigma)*float64(target[i]) + comfyUniPCTerminalSigma*float64(initial[i])
+		if diff := math.Abs(float64(final[i]) - want); diff > 1e-4 {
+			t.Fatalf("ComfyUniPCSampler ODE element %d = %g, want %g (diff=%g)", i, final[i], want, diff)
+		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"overgo/internal/checked"
+	"overgo/internal/tensor/dtype"
 )
 
 // FlowSampler walks a sample down a sigma table, a knot more than its steps, the last the one the walk ends at: Step
@@ -51,13 +52,7 @@ func Walk(ctx context.Context, sampler FlowSampler, sample []float32, model func
 }
 
 // Sigmas is the UniPC schedule's table, its terminal zero last.
-func (p *UniPCSampler) Sigmas() []float64 {
-	sigmas := make([]float64, len(p.sigmas))
-	for index, sigma := range p.sigmas {
-		sigmas[index] = float64(sigma)
-	}
-	return sigmas
-}
+func (p *UniPCSampler) Sigmas() []float64 { return dtype.ConvertSlice[float64](p.sigmas) }
 
 // FlowEuler steps a flow sample along its table by the model's velocity times the step's delta, in float32 as the
 // references do. The deltas are the caller's, each rounded as its reference rounds it: the change of a float64 table

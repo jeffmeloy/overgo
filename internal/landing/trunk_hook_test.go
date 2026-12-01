@@ -50,6 +50,7 @@ func hookedRepository(t *testing.T) (run func(environment []string, arguments ..
 	testcheck.NoError(t, os.Chmod(filepath.Join(repo, filepath.FromSlash(trunkHookDirectory), trunkHook), 0o755))
 	setup("update-index", "--refresh")
 	setup("config", "core.hooksPath", trunkHookDirectory)
+	setup("config", "overgo.trunk", "refs/heads/master")
 	return run, repo
 }
 
@@ -185,5 +186,68 @@ func TestAResetThatMovesNothingPasses(t *testing.T) {
 	}
 	if after, err := run(nil, "rev-parse", "refs/heads/master"); err != nil || after != before {
 		t.Fatalf("the trunk went from %s to %s, %v", before, after, err)
+	}
+}
+
+// TestTheHookGuardsTheConfiguredTrunkBranch verifies SQA-557: the hook carries
+// no hardcoded branch name and guards whatever trunk branch the repository's
+// landing configuration names (e.g. linux-colab), refusing raw commits and
+// branch deletion there while still allowing commits on unrelated branches.
+func TestTheHookGuardsTheConfiguredTrunkBranch(t *testing.T) {
+	t.Parallel()
+	hookText := string(testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), filepath.FromSlash(trunkHookDirectory), trunkHook)))(t))
+	for _, hardcoded := range []string{"refs/heads/master", "refs/heads/main"} {
+		if strings.Contains(hookText, hardcoded) {
+			t.Fatalf("scripts/githooks/reference-transaction hardcodes %q; read the configured trunk branch instead", hardcoded)
+		}
+	}
+
+	repo := t.TempDir()
+	run := func(environment []string, arguments ...string) (string, error) {
+		command := exec.CommandContext(t.Context(), "git", arguments...)
+		command.Dir, command.Env = repo, append(os.Environ(), environment...)
+		output, err := command.CombinedOutput()
+		return strings.TrimSpace(string(output)), err
+	}
+	setup := func(arguments ...string) {
+		t.Helper()
+		if output, err := run(nil, arguments...); err != nil {
+			t.Fatalf("git %v: %v: %s", arguments, err, output)
+		}
+	}
+	setup("init", "-q", "-b", "linux-colab")
+	setup("config", "user.name", "fixture")
+	setup("config", "user.email", "fixture@example.invalid")
+	testutil.WriteTextFile(t, repo, "code.go", "first\n")
+	testutil.WriteTextFile(t, repo, filepath.Join(trunkHookDirectory, trunkHook), hookText)
+	testcheck.NoError(t, os.Chmod(filepath.Join(repo, filepath.FromSlash(trunkHookDirectory), trunkHook), 0o755))
+	setup("add", "-A")
+	setup("commit", "-q", "-m", "initial")
+	setup("branch", "side")
+
+	carried, switched, err := HookTrunk(t.Context(), repo)
+	if err != nil || !carried || !switched {
+		t.Fatalf("HookTrunk on linux-colab = (%t, %t, %v); want (true, true, nil)", carried, switched, err)
+	}
+	if configured := testcheck.Must(run(nil, "config", "--get", "overgo.trunk"))(t); configured != "refs/heads/linux-colab" {
+		t.Fatalf("overgo.trunk = %q; want refs/heads/linux-colab", configured)
+	}
+	if output, err := run(nil, "commit", "-q", "--allow-empty", "-m", "raw"); err == nil {
+		t.Fatalf("raw commit on linux-colab succeeded: %s", output)
+	}
+	if output, err := run(nil, "commit", "-q", "--no-verify", "--allow-empty", "-m", "raw"); err == nil {
+		t.Fatalf("raw --no-verify commit on linux-colab succeeded: %s", output)
+	}
+	if output, err := run(nil, "checkout", "-q", "-b", "master"); err != nil {
+		t.Fatalf("checkout non-trunk branch master failed: %v: %s", err, output)
+	}
+	if output, err := run(nil, "commit", "-q", "--allow-empty", "-m", "non-trunk"); err != nil {
+		t.Fatalf("commit on non-trunk branch master was refused when trunk is linux-colab: %v: %s", err, output)
+	}
+	if output, err := run(nil, "branch", "-D", "linux-colab"); err == nil {
+		t.Fatalf("deleting configured trunk branch linux-colab succeeded: %s", output)
+	}
+	if output, err := run([]string{trunkMoveEnvironment + "=1"}, "update-ref", "refs/heads/linux-colab", "master"); err != nil {
+		t.Fatalf("marked landing update on linux-colab failed: %v: %s", err, output)
 	}
 }

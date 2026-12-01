@@ -630,6 +630,138 @@
       ]
     },
     {
+      "id": "gate-writes-stale-pins",
+      "title": "Let the landing gate update stale pins it already computes rather than refusing and waiting for a manual edit (SQA-558)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Have landing compute and rewrite stale pin digests directly during derive/rules and record them in the commit message (SQA-558)",
+          "verify": "go test -count=1 ./internal/landing ./cmd/validate -run 'Pin|Accepted'",
+          "files": [
+            "internal/landing",
+            "cmd/validate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "skill-drop-manual-claims",
+      "title": "Remove the manual cmd/validate -claims instruction from skill.md since the landing gate runs it (SQA-559)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Delete the redundant manual validate -claims clause from skill.md (SQA-559)",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEverySkillLineOutsideJudgementCitesItsCheck$'",
+          "files": [
+            "skill.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "derive-reach-path-rows",
+      "title": "Derive reach-invariant and register-reduction test rows from code declarations instead of hand-kept file lists (SQA-560)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Replace the 79 hand-kept test-file paths in reach_invariants_wholetree_test.go and register_reductions_test.go with derived discovery (SQA-560)",
+          "verify": "go test -count=1 ./internal/landing ./internal/repoanalysis -run '^(TestReachInvariants|TestRegisterReductions)$'",
+          "files": [
+            "internal/landing/reach_invariants_wholetree_test.go",
+            "internal/repoanalysis/register_reductions_test.go"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "webui-lane-drop-discovery",
+      "title": "Drop redundant go test -list package discovery from cmd/webui-lane in favor of explicit package targeting (SQA-561)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove go test -list discovery and browserPackages parser from cmd/webui-lane and target declared/explicit packages directly (SQA-561)",
+          "verify": "go test -count=1 ./cmd/webui-lane",
+          "files": [
+            "cmd/webui-lane",
+            "docs/plan.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "landing-require-explicit-files",
+      "title": "Require explicit file lists on ordinary landings and keep generated scorecard gaps in triage until scoped (SQA-562)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove whole-tree scope fallback in internal/landing/scope.go and ensure cmd/loop/improve.go never files unscoped steps (SQA-562)",
+          "verify": "go test -count=1 ./internal/landing ./cmd/loop -run 'Scope|Files|Improve|Propose'",
+          "files": [
+            "internal/landing",
+            "cmd/loop"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "candidate-only-generators",
+      "title": "Run landing generators strictly inside the candidate worktree and remove live-checkout snapshot/restore code (SQA-563)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Run api-manifest and validate -claims strictly in the candidate worktree and delete snapshot/restore machinery (SQA-563)",
+          "verify": "go test -count=1 ./internal/landing",
+          "files": [
+            "internal/landing"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "package-level-cuda-gate",
+      "title": "Gate device tests once per package or in the CUDA driver instead of repeating per-test Require calls (SQA-564)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Enforce OVERGO_CUDA_TEST=1 at the CUDA driver/package boundary and remove per-test Require boilerplate (SQA-564)",
+          "verify": "go test -count=1 ./internal/cuda/driver ./internal/cuda/testutil",
+          "files": [
+            "internal/cuda",
+            "internal",
+            "cmd"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "landing-measure-own-bytes",
+      "title": "Count a landing's disk use from bytes written by the landing itself rather than whole-volume free space deltas (SQA-565)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Replace volume-free-space fall sampling with landing-written byte accounting to eliminate filesystem/btrfs flakes (SQA-565)",
+          "verify": "go test -count=1 ./internal/landing -run 'Space|Fall'",
+          "files": [
+            "internal/landing"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "plan-save-forbids-dropped-decisions",
+      "title": "Refuse plan.Save when an open decision is dropped without a recorded answer (SQA-566)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Enforce in internal/plan/plan.go that open decisions leave docs/plan.json only through recorded answers (SQA-566)",
+          "verify": "go test -count=1 ./internal/plan",
+          "files": [
+            "internal/plan"
+          ]
+        }
+      ]
+    },
+    {
       "id": "wan-campaign-close",
       "title": "The Wan campaign closes with a full measurement run, its scorecard, and the README written from it, with a clip made from a picture, a redraw of it and an edit of it",
       "steps": [

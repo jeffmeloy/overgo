@@ -6,6 +6,17 @@
   "branch": "linux-colab",
   "findings": [
     {
+      "id": "SQA-557",
+      "severity": "P1",
+      "files": [
+        "scripts/githooks/reference-transaction",
+        "internal/landing"
+      ],
+      "input": "git config core.hooksPath is scripts/githooks, and scripts/githooks/reference-transaction:10 refuses a commit that is not a landing only on refs/heads/master and refs/heads/main. Every landing since 2026-11-29 has gone to linux-colab (git branch --show-current), where 895c2f073 landed with no Landed-Row trailer, and the lead's harness runs no PreToolUse guard.",
+      "expected": "The hook guards the branch the plan's lane lands on, read from the same configuration the landing uses, so a raw commit is refused wherever landings go, by git itself and under any harness. No branch name is written into the hook.",
+      "actual": "On the branch every landing uses, nothing in git refuses a commit that did not come through the gate."
+    },
+    {
       "id": "SQA-554",
       "severity": "P2",
       "files": [
@@ -148,6 +159,107 @@
       "actual": "The doctrine says every behaviour change is proven by its undo run, while about one landing in five, the last P1 fix among them, lands with no undo evidence."
     },
     {
+      "id": "SQA-558",
+      "severity": "P2",
+      "files": [
+        "internal/landing/rules.go",
+        "internal/landing/refusal.go",
+        "cmd/validate/accepted_image_video_model_test.go"
+      ],
+      "input": "internal/landing/rules.go:41 refuses a change with pinsRefusal when it moves bytes a record pins, and the refusal prints the exact fix, a sed replacing one SHA-256 with another in a test file (five cmd/validate tests pin 64-hex digests). go run ./cmd/loop -status on 2026-11-30 counted 2 refusals by pins and 2 more by verify carrying the same sed.",
+      "expected": "A pin whose new value the gate computes is written by the gate in the landing, as it already does for generated files, and named in the commit message; no landing is refused for a fix the tool already knows, and the hand edit goes.",
+      "actual": "The gate knows the exact edit that clears a stale pin, refuses the landing anyway, and waits for a session to type it."
+    },
+    {
+      "id": "SQA-559",
+      "severity": "P2",
+      "files": [
+        "skill.md",
+        "internal/landing/landing.go"
+      ],
+      "input": "skill.md:48 tells a session to run go run ./cmd/validate -claims after hand edits, while the gate's derive step already runs ./cmd/validate -claims -write on every landing (internal/landing/landing.go:934).",
+      "expected": "That clause of skill.md:48 goes, since the gate already does the work; skill.md names no step a landing performs itself.",
+      "actual": "Every session reads and may perform a step the gate repeats anyway."
+    },
+    {
+      "id": "SQA-560",
+      "severity": "P2",
+      "files": [
+        "internal/landing/reach_invariants_wholetree_test.go",
+        "internal/repoanalysis/register_reductions_test.go"
+      ],
+      "input": "internal/landing/reach_invariants_wholetree_test.go holds 59 quoted test-file paths and internal/repoanalysis/register_reductions_test.go holds 20. On 2026-11-29 the media-tests retag broke both until the lead edited the paths by hand, and on 2026-11-30 os-homes/homes-held was refused with 'row internal/quant/quantize_weighted_windows_test.go holds nothing; point it at a path that still carries the boundary'.",
+      "expected": "The rows are derived from what the code declares (build constraints, the tracked-document census), so a renamed or retagged file cannot leave a stale row; the hand-kept path lists go.",
+      "actual": "Two tests keep 79 file paths by hand, and every rename or retag of a listed file refuses a landing until someone edits the list."
+    },
+    {
+      "id": "SQA-561",
+      "severity": "P2",
+      "files": [
+        "cmd/webui-lane/main.go",
+        "cmd/webui-lane/main_test.go"
+      ],
+      "input": "cmd/webui-lane/main.go:115-126 runs go test -list <pattern> -json over every browser test package to discover which packages a run pattern matches, then parses that output (browserPackages); TestBrowserPackageSelection exists to test the parser.",
+      "expected": "A focused browser check names its package and a full lane runs its declared packages, judged by the run's own typed report and required legs; the discovery invocation, its JSON parser and TestBrowserPackageSelection go, and existing focused verifiers name their package.",
+      "actual": "Each browser lane run first runs go test once just to learn which packages the second go test should run."
+    },
+    {
+      "id": "SQA-562",
+      "severity": "P2",
+      "files": [
+        "internal/landing/scope.go",
+        "cmd/loop/improve.go"
+      ],
+      "input": "internal/landing/scope.go: a step that lists no files leaves the landing's scope open to the whole tree. cmd/loop/improve.go:340-350 files scorecard-gap steps with a verify and no files, so every such step lands with whole-tree scope. The same comment records 2026-11-08, when an untracked document in the lead's checkout stopped every landing for forty minutes through whole-folder scope.",
+      "expected": "An ordinary landing requires an explicit file list; a generated gap stays a triage item until it names what may change, and the whole-tree fallback goes, so an unrelated edit cannot enter a landing because a list was omitted.",
+      "actual": "Omitting a file list silently widens a landing to the whole checkout, and the loop files steps that omit it."
+    },
+    {
+      "id": "SQA-563",
+      "severity": "P2",
+      "files": [
+        "internal/landing/snapshot.go",
+        "internal/landing/landing.go",
+        "internal/landing/candidate.go"
+      ],
+      "input": "internal/landing/landing.go:933-934 runs generators (cmd/api-manifest -update, cmd/validate -claims -write) whose outputs reach the live checkout, and internal/landing/snapshot.go recordWrites/restoreWrites exist to put the checkout back when a landing ends early, with the SQA-532 guard added on 2026-11-29 because the restore overwrote edits. The same day the lead restored docs/api_manifest.json and three other gate-written files by hand after an aborted run.",
+      "expected": "Generators run and write only in the candidate worktree; their output reaches the live checkout only through the landed commit, which the checkout then follows. The snapshot and restore code, the restore guard and their tests go. To confirm first: that no stage needs generated files in the live checkout before the commit.",
+      "actual": "The gate writes into the checkout a session is editing, so every way a landing can end needs restore code, and that code has already lost edits once."
+    },
+    {
+      "id": "SQA-564",
+      "severity": "P2",
+      "files": [
+        "internal/cuda/driver/host_test_reach.go",
+        "internal/cuda/testutil/require.go"
+      ],
+      "input": "493 calls to testutil.Require(t) or cudatest.Require(t) stand in 350 test files, and internal/cuda/driver/host_test_reach.go:21 refuses at run time a test that reached the card without OVERGO_CUDA_TEST=1, telling its author to add the call. On 2026-11-29 cmd/train/route_seq2seq_test.go:35 tripped it in a landing.",
+      "expected": "A device test cannot reach the card without its gate: the gate is applied once per device-test package (its TestMain) or by the driver itself when it runs inside a test without the lane's variable, so the per-test calls and the run-time refusal go. Packages mixing host and device tests split first.",
+      "actual": "Every device test must remember one call, and forgetting it is found only when a landing's test stage reaches the card."
+    },
+    {
+      "id": "SQA-565",
+      "severity": "P2",
+      "files": [
+        "internal/landing/space_record_test.go",
+        "internal/landing"
+      ],
+      "input": "go run ./cmd/loop -status on 2026-11-30 counted 3 refusals by TestTheSpaceFloorIsTheGreatestLandedFallOfTheWeek, the latest at internal/landing/space_record_test.go:106: a watch over a write of 67108864 bytes read a fall of 0 bytes. The test reads the fall in a volume's free space, which other processes move and which on this machine is a btrfs volume mounted compress=zstd:3 or a tmpfs.",
+      "expected": "The space a landing uses is counted from the bytes the landing itself writes, so another process or the filesystem's compression cannot make the measure read zero or too much; the flake and its reruns go.",
+      "actual": "A check of the landing's disk use reads the whole volume's free space and failed three landings on this machine."
+    },
+    {
+      "id": "SQA-566",
+      "severity": "P2",
+      "files": [
+        "internal/plan/plan.go",
+        "docs/plan.json"
+      ],
+      "input": "On 2026-11-29 six decisions (shape-counts, python-check-scope, go-toolchain, doctrine-slim, linux-colab-to-master, windows-target) were in the working tree's docs/plan.json and absent from the first commit that held the merged plan (be086484c), whose Answered list is empty and whose message names none of their answers.",
+      "expected": "A decision leaves the plan only through an answer: plan.Save refuses a plan that drops an open decision not answered, so the next landing's message always names what was decided. Editing the JSON by hand can no longer lose one.",
+      "actual": "A decision can be deleted from docs/plan.json by hand, and when it is, neither the plan nor git records what was decided."
+    },
+    {
       "id": "SQA-556",
       "severity": "P3",
       "files": [
@@ -160,59 +272,12 @@
     }
   ],
   "master_lead_triage": {
-    "at": "2026-11-29",
-    "head": "7ad9652ccbd38f664d983910490287b7547b7b4b",
     "findings": {
-      "SQA-532": {
-        "action": "implemented",
-        "answered": "265c77085b21",
-        "note": "Landed as 7ad9652ccbd3 (landing-restore-guard/do): restoreWrites records gate-written bytes and skips restoring any file edited after the gate wrote it."
-      },
-      "SQA-533": {
-        "action": "implemented",
-        "answered": "0348895f8f10",
-        "note": "Landed as 7e0f91f68b76 (left-out-finding-contract/do): per-path active-alias deduplication, cross-OS cmd/finding -clean failable check, and explicit missing-store log."
-      },
-      "SQA-534": {
-        "action": "implemented",
-        "answered": "632beab18f37",
-        "note": "Retired doctrine-on-checks and consolidated skill.md in one pass (consolidate-skill/do) without adding tests, generators, or commands."
-      },
-      "SQA-535": {
-        "action": "implemented",
-        "answered": "8cebeacb53f1",
-        "note": "Closed in os-homes/homes-held: retired device_tests_test.go and device_code_test.go into one unified osHomes check over all production and test Go files with no import-escape loophole, and moved internal/landing OS mechanics into internal/processcontrol and internal/fsatomic."
-      },
       "SQA-536": {
         "action": "planned",
         "answered": "9cfa71c0c8a4",
         "plan_row": "process-launch-boundary/do",
         "note": "Filed process-launch-boundary/do to centralize process launch in internal/processcontrol with runtime Python refusal and remove the syntax scan."
-      },
-      "SQA-537": {
-        "action": "implemented",
-        "answered": "d9e51f4c1688",
-        "note": "Closed in skill-terms-citations/do: TestEverySkillLineOutsideJudgementCitesItsCheck covers rule lines outside ## Terms and ## Judgement (validating any optional Terms citation), and skill.md Terms definitions drop unrelated check citations."
-      },
-      "SQA-538": {
-        "action": "implemented",
-        "answered": "4f7e066c2fa4",
-        "note": "Closed in sqa-doc-reach/do: scoped bare-basename and stem matching in tracked_documents.go to fixtures/ and package-local files, stopped transitive prose-mention reader propagation in internal/landing/lanes.go documentReaders, removed the fixtures/ and entryDocuments special cases, linked colab/README.md from README.md, and pinned skill.md mustNotReach gateLanes in TestReachInvariants."
-      },
-      "SQA-539": {
-        "action": "implemented",
-        "answered": "e488b0fd06f1",
-        "note": "Resolved in tracked-doc-reach/do: lead answered memory-refuses as 'The scan goes on naming the files and refuses nothing' to keep the gate a judgement of the tree alone (skill.md:58) and removed the decision."
-      },
-      "SQA-540": {
-        "action": "implemented",
-        "answered": "0fe54b8bf0c7",
-        "note": "Closed in os-homes-tests/do: removed the !isTest exemption from TestOperatingSystemCodeLivesInItsHomes, replaced all 19 non-home test runtime.GOOS branches with artifact.ExecutableName, runrecord.CurrentEnvironment, self-reexec helpers, and filesystem capability probes, and removed the _windows_model_test.go skip in TestReachInvariants."
-      },
-      "SQA-541": {
-        "action": "implemented",
-        "answered": "93f302445a69",
-        "note": "Closed in api-manifest-systems/do: added gosource.TargetBuildSelection, compiled both linux/amd64 and windows/amd64 build contexts deterministically in cmd/api-manifest, and regenerated docs/api_manifest.json."
       },
       "SQA-542": {
         "action": "planned",
@@ -225,11 +290,6 @@
         "answered": "661826c22c9c",
         "plan_row": "bind-published-environment/do",
         "note": "Filed bind-published-environment/do so evaluation plans bind a published runrecord.Environment handle instead of a bare artifact.ID."
-      },
-      "SQA-544": {
-        "action": "implemented",
-        "answered": "845cc670442e",
-        "note": "Closed in manifest-reach/do: added unified repoanalysis.DocumentReaders walking structured .json/.jsonl manifests (never prose), excluded top-level code roots (cmd, internal, kernels) from bare directory matching, shared DocumentReaders between LiveDocuments and internal/landing/lanes.go, and pinned fixtures/rae/raw/decoder_latent.f32le -> models in TestReachInvariants."
       },
       "SQA-545": {
         "action": "planned",
@@ -261,26 +321,11 @@
         "plan_row": "whole-path-fixtures/do",
         "note": "Filed whole-path-fixtures/do to replace bare-word fixture stem guessing with whole-path fixtures/ literals across tests."
       },
-      "SQA-550": {
-        "action": "implemented",
-        "answered": "1e1e9983e41d",
-        "note": "Measured and resolved in linux-frozen-pins/do: SimpleDiffusion produces 0/65,536 changed pixels on Linux (bit-identical) and only failed because Go 1.27 compress/flate writes different PNG deflate bytes than pre-1.27 assets, fixed by canonicalizing both sides through testutil.CanonicalPNG (as oscillatorimage already does); Wan 81-frame case-3 routes through cuDNN FP16 convolution (varying across cuDNN 9.27/Ada vs Windows/Ampere and amplified by per-frame median-cut + Floyd-Steinberg GIF dithering to 32.51 dB PSNR / 2.20 MAE across all 81 frames while all 4 kernel-decoded cases stay byte-exact), verified by exact cadence + >=30 dB mean PSNR / >=28 dB min frame PSNR / <=3.0 MAE when raw bytes differ."
-      },
-      "SQA-551": {
-        "action": "implemented",
-        "answered": "177293a27f97",
-        "note": "Closed in detached-lanes-scope/do (907ec1b19c1a): Unix detach moves processes out of systemd scopes via systemd-run --user --scope --slice=background.slice and refuses the start if it cannot leave; cmd/loop writes lanes_verdict.json only after a run reaches a verdict so interrupted runs remain due."
-      },
       "SQA-552": {
         "action": "planned",
         "answered": "361d54d26adf",
         "plan_row": "skill-undo-guarantee/do",
         "note": "Filed skill-undo-guarantee/do to state the Undo-Evidence: none behavior accurately in skill.md."
-      },
-      "SQA-553": {
-        "action": "implemented",
-        "answered": "e748803c9daf",
-        "note": "Closed in unix-machine-locks/do: pinned unixResourceDir in internal/processcontrol/supervisor_unix.go to the fixed machine-wide /tmp/overgo-processcontrol directory independent of TMPDIR so every process meets the same resource locks, turns, and card share marks."
       },
       "SQA-554": {
         "action": "planned",
@@ -292,10 +337,75 @@
         "action": "implemented",
         "answered": "d48f3fd42ef6",
         "note": "Reverted the uncommitted trunk-cannot-run edits and retired doctrine-to-code/trunk-cannot-run: Windows and Linux implement all host controls natively and the remaining stubs build only under !windows && !linux, so no candidate-checker fallback, flag, trailer, or message-matching list is added."
+      },
+      "SQA-556": {
+        "action": "implemented",
+        "answered": "113661cebaec",
+        "note": "Pruned answers for closed findings from master_lead_triage.findings and removed the unused at and head fields."
+      },
+      "SQA-557": {
+        "action": "implemented",
+        "answered": "1b50a9277974",
+        "note": "Closed in hook-guards-trunk/do: scripts/githooks/reference-transaction reads the configured trunk ref from git config overgo.trunk (falling back to the main worktree branch) with zero hardcoded branch names; internal/landing.HookTrunk and trunkHooked configure and verify overgo.trunk alongside core.hooksPath, and trunkOf reads the same config key.",
+        "plan_row": "hook-guards-trunk/do"
+      },
+      "SQA-558": {
+        "action": "planned",
+        "answered": "1fbd15de99a1",
+        "note": "Filed gate-writes-stale-pins/do to have landing rewrite stale computed pins automatically.",
+        "plan_row": "gate-writes-stale-pins/do"
+      },
+      "SQA-559": {
+        "action": "planned",
+        "answered": "9560a25bcae9",
+        "note": "Filed skill-drop-manual-claims/do to remove the redundant manual validate -claims instruction from skill.md.",
+        "plan_row": "skill-drop-manual-claims/do"
+      },
+      "SQA-560": {
+        "action": "planned",
+        "answered": "28dbb08f41ba",
+        "note": "Filed derive-reach-path-rows/do to derive reach-invariant and register-reduction test paths from code declarations.",
+        "plan_row": "derive-reach-path-rows/do"
+      },
+      "SQA-561": {
+        "action": "planned",
+        "answered": "c992f72223cd",
+        "note": "Filed webui-lane-drop-discovery/do to drop redundant go test -list discovery from cmd/webui-lane.",
+        "plan_row": "webui-lane-drop-discovery/do"
+      },
+      "SQA-562": {
+        "action": "planned",
+        "answered": "7de77824e768",
+        "note": "Filed landing-require-explicit-files/do to require explicit file lists and keep unscoped scorecard gaps in triage.",
+        "plan_row": "landing-require-explicit-files/do"
+      },
+      "SQA-563": {
+        "action": "planned",
+        "answered": "043bd68e76da",
+        "note": "Filed candidate-only-generators/do to run landing generators only in the candidate worktree and remove live-checkout snapshot/restore code.",
+        "plan_row": "candidate-only-generators/do"
+      },
+      "SQA-564": {
+        "action": "planned",
+        "answered": "c0ab7f280965",
+        "note": "Filed package-level-cuda-gate/do to enforce OVERGO_CUDA_TEST=1 at package/driver level rather than per-test Require calls.",
+        "plan_row": "package-level-cuda-gate/do"
+      },
+      "SQA-565": {
+        "action": "planned",
+        "answered": "e8708c5b6962",
+        "note": "Filed landing-measure-own-bytes/do to count bytes written by the landing itself rather than whole-volume free space.",
+        "plan_row": "landing-measure-own-bytes/do"
+      },
+      "SQA-566": {
+        "action": "planned",
+        "answered": "7bb540933a8b",
+        "note": "Filed plan-save-forbids-dropped-decisions/do to make plan.Save refuse dropping an open decision without a recorded answer.",
+        "plan_row": "plan-save-forbids-dropped-decisions/do"
       }
     }
   },
-  "next_finding_number": 557,
+  "next_finding_number": 567,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

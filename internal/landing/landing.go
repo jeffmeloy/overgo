@@ -1325,9 +1325,9 @@ func (l *landing) hooked(ctx context.Context) error {
 	return nil
 }
 
-// trunkHooked says whether the repository at repo carries the trunk's hook, and whether git runs it. The setting is read
-// as git reads it, a relative path from the repository's root, and holds the hook exactly when it names the hook's
-// folder, however it is written.
+// trunkHooked says whether the repository at repo carries the trunk's hook, and whether git runs it against a
+// configured trunk branch. The setting is read as git reads it, a relative path from the repository's root, and holds
+// the hook exactly when it names the hook's folder, however it is written, and overgo.trunk names a branch ref.
 func trunkHooked(ctx context.Context, repo string) (carried, on bool) {
 	folder := filepath.Join(repo, filepath.FromSlash(trunkHookDirectory))
 	if _, err := os.Stat(filepath.Join(folder, trunkHook)); err != nil {
@@ -1340,27 +1340,56 @@ func trunkHooked(ctx context.Context, repo string) (carried, on bool) {
 	}
 	hooks, namedErr := os.Stat(named)
 	want, wantErr := os.Stat(folder)
-	return true, namedErr == nil && wantErr == nil && os.SameFile(hooks, want)
+	if namedErr != nil || wantErr != nil || !os.SameFile(hooks, want) {
+		return true, false
+	}
+	trunk, _ := gitauthority.Query(ctx, repo, "config", "--get", trunkBranchConfig)
+	return true, strings.HasPrefix(strings.TrimSpace(string(trunk)), "refs/heads/")
 }
 
-// HookTrunk switches the trunk's hook on in the repository at repo, and says whether the repository carries the hook and
-// whether this call switched it on. It is a clone's setup: a clone copies no setting of the repository it came from, and
-// the guard lets no session type the command that sets this one, so it is written here, by the repository's writer.
+// detectedTrunkRef resolves the repository's trunk branch ref from its main
+// worktree, falling back to HEAD's symbolic ref for an unborn clone.
+func detectedTrunkRef(ctx context.Context, repo string) string {
+	if _, branch, err := trunkOf(ctx, repo); err == nil && strings.HasPrefix(branch, "refs/heads/") {
+		return branch
+	}
+	if sym, err := gitauthority.Query(ctx, repo, "symbolic-ref", "-q", "HEAD"); err == nil {
+		if ref := strings.TrimSpace(string(sym)); strings.HasPrefix(ref, "refs/heads/") {
+			return ref
+		}
+	}
+	return ""
+}
+
+// HookTrunk switches the trunk's hook on in the repository at repo, configures overgo.trunk to the repository's trunk
+// branch when unset, and says whether the repository carries the hook and whether this call changed its configuration.
+// It is a clone's setup: a clone copies no setting of the repository it came from, and the guard lets no session type
+// the command that sets this one, so it is written here, by the repository's writer.
 func HookTrunk(ctx context.Context, repo string) (carried, switched bool, err error) {
 	carried, on := trunkHooked(ctx, repo)
 	if !carried || on {
 		return carried, false, nil
 	}
-	var diagnostics bytes.Buffer
-	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
-		Path: "git", Args: gitauthority.WriterArguments("config", "core.hooksPath", trunkHookDirectory), Dir: repo,
-		Env: gitauthority.RepositoryEnvironment(), Stderr: &diagnostics,
-	})
-	if err == nil && receipt.ExitCode != 0 {
-		err = fmt.Errorf("exit %d: %s", receipt.ExitCode, strings.TrimSpace(diagnostics.String()))
+	setConfig := func(key, value string) error {
+		var diagnostics bytes.Buffer
+		receipt, err := processcontrol.Run(ctx, processcontrol.Command{
+			Path: "git", Args: gitauthority.WriterArguments("config", key, value), Dir: repo,
+			Env: gitauthority.RepositoryEnvironment(), Stderr: &diagnostics,
+		})
+		if err == nil && receipt.ExitCode != 0 {
+			err = fmt.Errorf("exit %d: %s", receipt.ExitCode, strings.TrimSpace(diagnostics.String()))
+		}
+		return err
 	}
-	if err != nil {
+	if err := setConfig("core.hooksPath", trunkHookDirectory); err != nil {
 		return true, false, fmt.Errorf("land: switching the trunk's hook on: %w", err)
+	}
+	if existing, _ := gitauthority.Query(ctx, repo, "config", "--get", trunkBranchConfig); !strings.HasPrefix(strings.TrimSpace(string(existing)), "refs/heads/") {
+		if ref := detectedTrunkRef(ctx, repo); ref != "" {
+			if err := setConfig(trunkBranchConfig, ref); err != nil {
+				return true, false, fmt.Errorf("land: recording the trunk branch %s: %w", ref, err)
+			}
+		}
 	}
 	return true, true, nil
 }

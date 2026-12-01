@@ -57,14 +57,20 @@ func Worktrees(ctx context.Context, repo string) ([]Worktree, error) {
 }
 
 // trunkOf reads a repository's trunk from git's list of its worktrees: the
-// directory of the main worktree, which git lists first, and the branch it
-// has checked out, none when it is on no branch. It is the same from whichever
-// worktree of the repository it is read, which is what makes it the one place
-// their commits take turns and the one branch they publish onto.
+// directory of the main worktree, which git lists first, and the configured
+// trunk branch ref (overgo.trunk) or, where unset, the branch the main
+// worktree has checked out. It is the same from whichever worktree of the
+// repository it is read, which is what makes it the one place their commits
+// take turns and the one branch they publish onto.
 func trunkOf(ctx context.Context, repo string) (root, branch string, err error) {
 	trees, err := Worktrees(ctx, repo)
 	if err != nil {
 		return "", "", err
+	}
+	if configured, cfgErr := gitauthority.Query(ctx, repo, "config", "--get", trunkBranchConfig); cfgErr == nil {
+		if ref := strings.TrimSpace(string(configured)); strings.HasPrefix(ref, "refs/heads/") {
+			return trees[0].Root, ref, nil
+		}
 	}
 	return trees[0].Root, trees[0].Branch, nil
 }

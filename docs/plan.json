@@ -408,26 +408,6 @@
       ]
     },
     {
-      "id": "trunk-name-single-source",
-      "title": "Resolve SQA-546: derive active trunk branch from trunkOf in cmd/loophook, cmd/api-manifest, and skill.md",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-546: derive active trunk branch from trunkOf in cmd/loophook, cmd/api-manifest, and skill.md",
-          "verify": "go test -count=1 ./cmd/loophook ./cmd/api-manifest ./internal/landing -run 'Held|Manifest|Trunk'",
-          "files": [
-            "skill.md",
-            "cmd/loophook/main.go",
-            "cmd/api-manifest/main.go",
-            "internal/landing/turn.go",
-            "docs/api_manifest.json",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
       "id": "dynamic-card-share",
       "title": "Make GPU card sharing dynamic: hold exclusive when the GPU is free and share only when another GPU user is active (SQA-548)",
       "steps": [

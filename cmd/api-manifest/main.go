@@ -4,6 +4,8 @@ package main
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"flag"
@@ -11,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"overgo/internal/apimanifest"
@@ -19,6 +20,7 @@ import (
 	"overgo/internal/commanddoc"
 	"overgo/internal/gosource"
 	"overgo/internal/gosyntax"
+	"overgo/internal/landing"
 	"overgo/internal/server"
 )
 
@@ -50,8 +52,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	manifestPath := filepath.FromSlash(manifestJSONPath)
 	if *check {
-		previous, err := os.ReadFile(filepath.FromSlash(manifestJSONPath))
+		previous, err := os.ReadFile(manifestPath)
 		if err != nil {
 			return fmt.Errorf("api-manifest: %s is absent; regenerate with -update", manifestJSONPath)
 		}
@@ -62,29 +65,23 @@ func run() error {
 		if parsed.ID != manifest.ID {
 			// Name what moved, not just that something did: the structured
 			// diff turns a staleness refusal into an actionable review.
-			changes, compareErr := apimanifest.Compare(parsed, manifest)
-			if compareErr != nil {
-				return fmt.Errorf("api-manifest: %s is stale and undiffable (%v); regenerate with -update",
-					manifestJSONPath, compareErr)
+			changes, err := apimanifest.Compare(parsed, manifest)
+			if err != nil {
+				return fmt.Errorf("api-manifest: %s is stale and undiffable (%v); regenerate with -update", manifestJSONPath, err)
 			}
-			for _, change := range changes {
-				fmt.Printf("api-manifest: changed %s %s %s\n", change.Class, change.Kind, change.Key)
+			for _, c := range changes {
+				fmt.Printf("api-manifest: changed %s %s %s\n", c.Class, c.Kind, c.Key)
 			}
 			return fmt.Errorf("api-manifest: %s is stale (have %s want %s, %d change(s)); regenerate with -update",
 				manifestJSONPath, parsed.ID, manifest.ID, len(changes))
 		}
-		fmt.Printf("api-manifest: current at %s\n", manifest.ID)
-		return nil
-	}
-	written, err := writeChanged(filepath.FromSlash(manifestJSONPath), content.Data)
-	if err != nil {
+	} else if written, err := writeChanged(manifestPath, content.Data); err != nil {
 		return err
-	}
-	if !written {
-		fmt.Printf("api-manifest: current at %s\n", manifest.ID)
+	} else if written {
+		fmt.Printf("wrote %s (%s)\n", manifestJSONPath, manifest.ID)
 		return nil
 	}
-	fmt.Printf("wrote %s (%s)\n", manifestJSONPath, manifest.ID)
+	fmt.Printf("api-manifest: current at %s\n", manifest.ID)
 	return nil
 }
 
@@ -110,21 +107,18 @@ func compile(root string) (apimanifest.Manifest, error) {
 	if err != nil {
 		return apimanifest.Manifest{}, err
 	}
-	selections := make([]gosource.BuildSelection, 0, len(supportedContexts))
-	contextIDs := make([]string, 0, len(supportedContexts))
-	for _, target := range supportedContexts {
-		selection, err := gosource.TargetBuildSelection(root, target.GOOS, target.GOARCH, "./cmd/...", "./internal/...")
-		if err != nil {
+	selections := make([]gosource.BuildSelection, len(supportedContexts))
+	contextIDs := make([]string, len(supportedContexts))
+	for i, target := range supportedContexts {
+		if selections[i], err = gosource.TargetBuildSelection(root, target.GOOS, target.GOARCH, "./cmd/...", "./internal/..."); err != nil {
 			return apimanifest.Manifest{}, err
 		}
-		selections = append(selections, selection)
-		contextIDs = append(contextIDs, target.ID)
+		contextIDs[i] = target.ID
 	}
 	declarations, err := apimanifest.DocumentDeclarations(snapshot, selections)
 	if err != nil {
 		return apimanifest.Manifest{}, err
 	}
-	documents := compileDocuments(declarations)
 	binaries, err := commandBinaries(root, contextIDs)
 	if err != nil {
 		return apimanifest.Manifest{}, err
@@ -133,51 +127,36 @@ func compile(root string) (apimanifest.Manifest, error) {
 	if err != nil {
 		return apimanifest.Manifest{}, err
 	}
+	documents := compileDocuments(declarations)
 	var protocols []apimanifest.Protocol
-	for _, document := range documents {
-		if document.Schema == "overgo/agent-tool-manual/v1" {
+	for _, d := range documents {
+		if d.Schema == "overgo/agent-tool-manual/v1" {
 			protocols = append(protocols, apimanifest.Protocol{
-				Name: "agent-tool-manuals", Owner: document.Owner, Transport: "utcp-native",
-				Contracts: []apimanifest.ContractRef{{Kind: document.Kind, MediaType: document.MediaType, Schema: document.Schema}},
+				Name: "agent-tool-manuals", Owner: d.Owner, Transport: "utcp-native",
+				Contracts: []apimanifest.ContractRef{{Kind: d.Kind, MediaType: d.MediaType, Schema: d.Schema}},
 			})
 		}
 	}
 	return apimanifest.New(apimanifest.Manifest{
-		Version:       1,
-		Release:       "master",
-		BuildContexts: slices.Clone(supportedContexts),
-		Binaries:      binaries,
-		Routes:        server.APIManifestRoutes(),
-		Documents:     documents,
-		Protocols:     protocols,
-		Authorities:   authorities,
+		Version: 1, Release: landing.TrunkBranch(context.Background(), root),
+		BuildContexts: slices.Clone(supportedContexts), Binaries: binaries,
+		Routes: server.APIManifestRoutes(), Documents: documents,
+		Protocols: protocols, Authorities: authorities,
 	})
 }
 
 // Project source declarations here; the manifest owner validates every contract.
 func compileDocuments(declarations []apimanifest.DocumentDeclaration) []apimanifest.Document {
-	documents := make([]apimanifest.Document, 0, len(declarations))
-	for _, declaration := range declarations {
-		documents = append(documents, apimanifest.Document{
-			Name: declaration.Name, Owner: declaration.Owner, VersionOwner: declaration.VersionOwner,
-			Source: declaration.Source, SourceIdentity: declaration.SourceIdentity,
-			Kind: declaration.Kind, MediaType: declaration.MediaType, Schema: declaration.Schema,
-			BuildContexts: slices.Clone(declaration.BuildContexts),
-		})
+	documents := make([]apimanifest.Document, len(declarations))
+	for i, d := range declarations {
+		documents[i] = apimanifest.Document{
+			Name: d.Name, Owner: d.Owner, VersionOwner: d.VersionOwner,
+			Source: d.Source, SourceIdentity: d.SourceIdentity,
+			Kind: d.Kind, MediaType: d.MediaType, Schema: d.Schema,
+			BuildContexts: slices.Clone(d.BuildContexts),
+		}
 	}
 	return documents
-}
-
-// holdsGoSource reports whether a command directory holds Go source: one a
-// fold emptied can keep a store's lock and log, and is no command.
-func holdsGoSource(directory string) bool {
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return false
-	}
-	return slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
-		return !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go")
-	})
 }
 
 func commandBinaries(root string, contexts []string) ([]apimanifest.Binary, error) {
@@ -188,46 +167,41 @@ func commandBinaries(root string, contexts []string) ([]apimanifest.Binary, erro
 	// The declared commands project their single owner-declared help identity and
 	// caller classification into the manifest; the rest are named until their
 	// owner rolls them in.
-	declared := commanddoc.Declared
-	binaries := make([]apimanifest.Binary, 0, len(entries))
+	var binaries []apimanifest.Binary
 	for _, entry := range entries {
-		if !entry.IsDir() || !holdsGoSource(filepath.Join(root, "cmd", entry.Name())) {
+		if !entry.IsDir() {
+			continue
+		}
+		files, err := os.ReadDir(filepath.Join(root, "cmd", entry.Name()))
+		if err != nil || !slices.ContainsFunc(files, func(f os.DirEntry) bool { return !f.IsDir() && strings.HasSuffix(f.Name(), ".go") }) {
 			continue
 		}
 		name := entry.Name()
-		if descriptor, discovered := declared[name]; discovered {
-			binary, err := apimanifest.ProjectCommandBinary(apimanifest.CommandDescriptor{
-				Name: name, Package: "overgo/cmd/" + name, BuildContexts: slices.Clone(contexts),
-				Purpose: descriptor.Command.Purpose, Audience: descriptor.Command.Audience,
-				Classification: apimanifest.Classification(descriptor.Classification),
-			})
-			if err != nil {
+		binary := apimanifest.Binary{Name: name, Package: "overgo/cmd/" + name, BuildContexts: slices.Clone(contexts)}
+		if d, ok := commanddoc.Declared[name]; ok {
+			if binary, err = apimanifest.ProjectCommandBinary(apimanifest.CommandDescriptor{
+				Name: name, Package: binary.Package, BuildContexts: binary.BuildContexts,
+				Purpose: d.Command.Purpose, Audience: d.Command.Audience,
+				Classification: apimanifest.Classification(d.Classification),
+			}); err != nil {
 				return nil, err
 			}
-			binaries = append(binaries, binary)
-			continue
 		}
-		binaries = append(binaries, apimanifest.Binary{
-			Name:          name,
-			Package:       "overgo/cmd/" + name,
-			BuildContexts: slices.Clone(contexts),
-		})
+		binaries = append(binaries, binary)
 	}
-	sort.Slice(binaries, func(i, j int) bool { return binaries[i].Name < binaries[j].Name })
+	slices.SortFunc(binaries, func(a, b apimanifest.Binary) int { return cmp.Compare(a.Name, b.Name) })
 	return binaries, nil
 }
 
 func authorityDigests(root string) ([]apimanifest.Authority, error) {
-	authorities := make([]apimanifest.Authority, 0, len(authorityFiles))
-	for _, file := range authorityFiles {
+	authorities := make([]apimanifest.Authority, len(authorityFiles))
+	for i, file := range authorityFiles {
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file.path)))
 		if err != nil {
 			return nil, fmt.Errorf("api-manifest: authority %s: %w", file.name, err)
 		}
 		digest := sha256.Sum256(data)
-		authorities = append(authorities, apimanifest.Authority{
-			Name: file.name, Path: file.path, ContentID: hex.EncodeToString(digest[:]),
-		})
+		authorities[i] = apimanifest.Authority{Name: file.name, Path: file.path, ContentID: hex.EncodeToString(digest[:])}
 	}
 	return authorities, nil
 }

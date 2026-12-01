@@ -361,10 +361,10 @@
         "note": "Updated cmd/loop -push to honor any configured git credential.helper, fall back to credential.helper=manager only when git-credential-manager is installed on the host, set GIT_TERMINAL_PROMPT=0 alongside GCM_INTERACTIVE=Never, and updated internal/guard/guard.go push refusal wording."
       },
       "SQA-546": {
-        "action": "planned",
-        "answered": "ca161110d344",
+        "action": "implemented",
+        "answered": "69d9dc8ba9ee",
         "plan_row": "trunk-name-single-source/do",
-        "note": "Filed trunk-name-single-source/do to derive the active trunk branch from trunkOf across cmd/loophook, cmd/api-manifest, and skill.md."
+        "note": "Exported landing.TrunkBranch from internal/landing/turn.go (delegating to trunkOf), replaced hardcoded master in cmd/loophook/main.go heldNotice and cmd/api-manifest/main.go Release with landing.TrunkBranch, and updated skill.md:13 to refer to the configured trunk."
       },
       "SQA-547": {
         "action": "planned",

@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -38,22 +39,33 @@ func Worktrees(ctx context.Context, repo string) ([]Worktree, error) {
 	var trees []Worktree
 	for line := range strings.Lines(string(listed)) {
 		key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
-		switch {
-		case key == "worktree":
+		if key == "worktree" {
 			trees = append(trees, Worktree{Root: filepath.FromSlash(value)})
-		case len(trees) == 0:
-		case key == "HEAD":
-			trees[len(trees)-1].Head = value
-		case key == "branch":
-			trees[len(trees)-1].Branch = value
-		case key == "locked":
-			trees[len(trees)-1].Locked, trees[len(trees)-1].Lock = true, value
+			continue
+		}
+		if len(trees) == 0 {
+			continue
+		}
+		last := &trees[len(trees)-1]
+		switch key {
+		case "HEAD":
+			last.Head = value
+		case "branch":
+			last.Branch = value
+		case "locked":
+			last.Locked, last.Lock = true, value
 		}
 	}
 	if len(trees) == 0 {
 		return nil, errors.New("land: git lists no worktree for this repository")
 	}
 	return trees, nil
+}
+
+// TrunkBranch returns the short branch name of repo's active trunk from trunkOf, or "HEAD" when unset.
+func TrunkBranch(ctx context.Context, repo string) string {
+	_, ref, _ := trunkOf(ctx, repo)
+	return cmp.Or(strings.TrimPrefix(ref, "refs/heads/"), "HEAD")
 }
 
 // trunkOf reads a repository's trunk from git's list of its worktrees: the
@@ -156,10 +168,10 @@ func (l *landing) integrate(ctx context.Context) error {
 	// merge-tree writes the merged tree and names it first; when it cannot merge it names the files after it.
 	merged, err := l.run(ctx, gitauthority.RepositoryEnvironment(), "git", "merge-tree", "--write-tree", "--name-only", tip, strings.TrimSpace(held))
 	tree, contested, _ := strings.Cut(strings.TrimSpace(merged), "\n")
-	if err != nil && contested == "" {
-		return err
-	}
 	if err != nil {
+		if contested == "" {
+			return err
+		}
 		contested, _, _ = strings.Cut(contested, "\n\n")
 		return fmt.Errorf("land: the trunk %s changed since %.12s, which this change was written on, files this change also changes: %s; bring the trunk's %.12s into this worktree and settle them, then commit again",
 			l.onto, head, strings.ReplaceAll(contested, "\n", ", "), tip)

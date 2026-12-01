@@ -110,10 +110,22 @@ func lanesOnClose(root, reference, commit string, start func() error) (string, e
 	return said + ", said in " + filepath.Join(state, lanesLogFile), start()
 }
 
-// startLanesRunner starts the lanes runner (runLanesDue) as a process that outlives the landing
+// lanesRunnerArgs returns the flags passed to the detached lanes runner,
+// forwarding -lane-limit when set.
+func lanesRunnerArgs(limit time.Duration) []string {
+	if limit > 0 {
+		return []string{"-lanes-due", "-lane-limit", limit.String()}
+	}
+	return []string{"-lanes-due"}
+}
+
+// startLanesRunner starts the lanes runner with no duration limit.
+func startLanesRunner() error { return startLanesRunnerWithLimit(0) }
+
+// startLanesRunnerWithLimit starts the lanes runner (runLanesDue) as a process that outlives the landing
 // (processcontrol.StartDetached), built from the trunk's commit (buildChecker) into a directory of its own under the
 // process state, in the environment a landing's tools run in (landingEnvironment), its output appended to the lanes log.
-func startLanesRunner() error {
+func startLanesRunnerWithLimit(limit time.Duration) error {
 	state, err := filepath.Abs(filepath.Join(loopWorktree, processlock.StateDirectory))
 	if err != nil {
 		return err
@@ -150,7 +162,7 @@ func startLanesRunner() error {
 	trunk, err := filepath.Abs(loopWorktree)
 	if err == nil {
 		_, err = processcontrol.StartDetached(processcontrol.Command{
-			Path: runner, Args: []string{"-lanes-due"}, Dir: trunk, Env: landingEnvironment(os.Environ(), configured), Stdout: log, Stderr: log,
+			Path: runner, Args: lanesRunnerArgs(limit), Dir: trunk, Env: landingEnvironment(os.Environ(), configured), Stdout: log, Stderr: log,
 		})
 	}
 	return errors.Join(err, log.Close())
@@ -292,11 +304,12 @@ func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Wr
 	fmt.Fprintf(output, "loop: %s the cycle's lanes run at %.12s, which closed %s, under the runner built at %s\n",
 		began.Format(time.DateTime), due.Commit, strings.Join(due.Rows, ", "), runner)
 	verdict := "ended without a failure"
-	if err := run(checkout); err != nil {
-		verdict = "did not pass: " + err.Error()
+	runErr := run(checkout)
+	if runErr != nil {
+		verdict = "did not pass: " + runErr.Error()
 	}
 	fmt.Fprintf(output, "loop: %s the lanes at %.12s %s after %s\n", time.Now().Format(time.DateTime), due.Commit, verdict, time.Since(began).Round(time.Second))
-	if completed != nil {
+	if completed != nil && !errors.Is(runErr, errLimitReached) {
 		return completed()
 	}
 	return nil

@@ -36,6 +36,7 @@ var limitSetters = map[string]string{
 	"cmd/evaluate/main.go":          "-budget, on a speech or transcription evaluation",
 	"cmd/evaluate/all.go":           "-budget, on an -all pass, sliced across its models, and on a worker",
 	"cmd/longform/main.go":          "-budget and -model-budget",
+	"cmd/loop/limits.go":            "-step-limit, -lane-limit and -phase-limit on an unattended step, lane or cycle phase, none by default",
 	"cmd/validate/smoke.go":         "-smoke -budget",
 	"internal/webuilane/browser.go": "webui-lane -wait, through WaitBudgetEnvironment",
 }

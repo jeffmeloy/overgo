@@ -81,11 +81,21 @@ go build -o bin/overgo-hf-hub ./cmd/hf-hub
 go build -o bin/overgo-validate ./cmd/validate
 go build -o bin/overgo-recipe ./cmd/recipe
 go build -o bin/overgo-evaluate ./cmd/evaluate
+go build -o bin/overgo-loop ./cmd/loop
 
 echo "=== 5. Verifying CUDA driver & PTX kernel execution ==="
 ./bin/overgo-cuda-info
 echo -n "cuda-smoke output: "
 ./bin/overgo-cuda-smoke
+
+# Default unattended limits on Colab so a hung step, lane, or cycle phase stops
+# before burning compute units. Override with OVERGO_COLAB_*_LIMIT if needed.
+OVERGO_COLAB_STEP_LIMIT="${OVERGO_COLAB_STEP_LIMIT:-45m}"
+OVERGO_COLAB_LANE_LIMIT="${OVERGO_COLAB_LANE_LIMIT:-90m}"
+OVERGO_COLAB_PHASE_LIMIT="${OVERGO_COLAB_PHASE_LIMIT:-90m}"
+export OVERGO_COLAB_STEP_LIMIT OVERGO_COLAB_LANE_LIMIT OVERGO_COLAB_PHASE_LIMIT
+
 echo "=== Overgo Colab bootstrap complete! ==="
 echo "Data root: $DATA_ROOT"
 echo "Binaries:  $WORKDIR/bin/"
+echo "Unattended loop: ./bin/overgo-loop -step-limit ${OVERGO_COLAB_STEP_LIMIT} -lane-limit ${OVERGO_COLAB_LANE_LIMIT} -phase-limit ${OVERGO_COLAB_PHASE_LIMIT}"

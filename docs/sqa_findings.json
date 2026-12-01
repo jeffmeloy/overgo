@@ -1,48 +1,10 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "The P1s: on Linux every lock the machine shares lives under each command's own TMPDIR, so a landing's tests ran beside the cycle's models lane and the card turn is not seen across sessions (SQA-553), and the Windows-recorded frozen Wan and SimpleDiffusion pins fail every Linux models lane (SQA-550). Next, the undo run takes a browser check that failed to compile as proof (SQA-554), and the bare-word fixture-stem guess still widens lane reach (SQA-549)."
+    "Both P1s are closed at HEAD: Linux locks meet in one machine-wide directory, and the frozen Wan and SimpleDiffusion pins carry their measured cause, with the models lane at 18f08559f still running. Most pressing now: browser undo runs recorded as proof without an assertion (SQA-554), the Linux push path the guard sends the owner to (SQA-545), and the in-progress trunk-cannot-run fallback, which cannot fire on Windows or Linux yet lets a candidate's checker judge its own landing (SQA-555)."
   ],
   "branch": "linux-colab",
   "findings": [
-    {
-      "id": "SQA-550",
-      "severity": "P1",
-      "files": [
-        "internal/latentvideo/frozen_generation_cuda_test.go",
-        "internal/diffusionimage/frozen_generation_cuda_test.go",
-        "internal/landing/lanes.go"
-      ],
-      "input": "ceb6ae834 (os-homes/device-tests, 2026-11-29 21:28) renamed internal/latentvideo/frozen_generation_cuda_windows_test.go (tagged windows && modeltest) and internal/diffusionimage/frozen_generation_cuda_windows_test.go to _test.go, so byte pins recorded on Windows now run on Linux, and the models lane sets OVERGO_WAN_FULL=1 (internal/landing/lanes.go:195), which runs the 81-frame Wan case. In .overgo-runtime/lanes.log, TestFrozenLatentVideoGeneration/Wan2.1-T2V-1.3B/case-3 fails at internal/latentvideo/frozen_generation_cuda_test.go:167 in all three runs that reached it, at 4eb002778, 50f5fafe0 and e18f2ca7b (log lines 6636, 7042, 7271). Each time it produces output:sha256:42bce37732b3... against the pin 2ce1f2aaf69c... (:66), while the two 33-frame cases and both LiveEdit cases pass bit-exact. TestFrozenDiffusionGeneration case-1 and case-2 fail at internal/diffusionimage/frozen_generation_cuda_test.go:122 (pixels changed) at e18f2ca7b, the first run that reached them. .overgo-runtime/test_passes.json records both tests failed at e18f2ca7b. abf95e4b0 (lane-models, which fixed the other Linux models-lane failures) left these, and no docs/plan.json row names them, while go run ./cmd/plan -next dispatches wan-references/record.",
-      "expected": "The frozen Wan 81-frame clip and the two frozen SimpleDiffusion pictures pass on Linux as on Windows, so the models lane can pass on the campaign's machine. A pin that moves says in its commit the measured cause of the difference, rather than being reset to whatever Linux draws.",
-      "actual": "The models lane fails in every run that reaches these tests on Linux, with the same Linux bytes each time. Either the 81-frame Wan path and SimpleDiffusion draw different pixels here than on Windows, or the pins hold one system's output, and while it stands the lane's red verdict carries no news."
-    },
-    {
-      "id": "SQA-553",
-      "severity": "P1",
-      "files": [
-        "internal/processcontrol/supervisor_unix.go",
-        "internal/processcontrol/card_unix.go",
-        "internal/processcontrol/resource_transaction_windows.go",
-        "internal/processcontrol/card_windows.go"
-      ],
-      "input": "unixResourceDir (internal/processcontrol/supervisor_unix.go:30-36) puts every Unix lock under os.TempDir(), which reads TMPDIR, and the agent harness gives each command run its own TMPDIR. At 19:29 on 2026-11-30 two processes held the machine's test turn overgo-test-turn at once: the lanes runner's validate -run (pid 205920, TMPDIR .../antigravity-tmp/ac0a3dfd6ddd/run-LmcyuW) for the cycle lane models, 31 of 669, since 19:29:45, and the video-page/compare gate (pid 495489, TMPDIR .../run-0BKpCV) for the tests of video-page/compare, since 19:29:39. Each directory's *.turn.json names only its own holder (tr '\\0' '\\n' < /proc/<pid>/environ | grep TMPDIR; cat <TMPDIR>/overgo-processcontrol/*.turn.json). The card turn overgo-card-turn:GPU-4e639a95-5a35-0f67-d134-06b107f63619 (overgo-res-7f0db1a0..., with its .part.N claims) existed only in the runner's directory, and three such directories were in use (/tmp/overgo-processcontrol and two under antigravity-tmp). The card's share mark is written to the same place (card_unix.go:23-46). The Windows home names Global\\ kernel objects (resource_transaction_windows.go:28, card_windows.go:137), which every process on the machine meets.",
-      "expected": "Every overgo process on a Linux host meets the same test turn, card turn, resource locks and share mark whatever its environment: the Unix home names one fixed machine-wide place, as the Windows home names Global\\ objects, so no environment setting can split them.",
-      "actual": "On Linux each command started with its own TMPDIR keeps its own copy of the machine-wide locks, so a landing's whole-tree tests ran beside the cycle's models lane, and neither the card turn nor the share mark set from one session is seen by a process from another."
-    },
-    {
-      "id": "SQA-549",
-      "severity": "P2",
-      "files": [
-        "internal/repoanalysis/tracked_documents.go",
-        "internal/testutil/fixture.go",
-        "internal/hfbpe/kimi_literal_test.go",
-        "skill.md"
-      ],
-      "input": "TrackedDocumentCensus (internal/repoanalysis/tracked_documents.go:104-113 and :131) makes a package a reader of a fixture whenever any of its test files holds a string literal without a dot, slash or space (bareWords, :146-156) equal to the fixture's file name without its extension, and every file under fixtures/ qualifies (scopedBasename, :283). At e18f2ca7b, rerunning the census in a clone with that clause at :131 removed drops 239 reader edges over 82 documents; in 135 of those edges the package's tests never write the fixture's directory name as a literal. fixtures/rae/decoder.json has 13 readers, and only internal/rae and internal/repoanalysis remain without the guess; the others include internal/hfbpe, through the JSON key \"decoder\" at internal/hfbpe/kimi_literal_test.go:46, internal/hfconvert, internal/hfrepo, internal/audioparity and internal/speechsynth. DocumentReaders now passes a manifest's readers on to the files it names, so landing.CycleLanesReached in that clone reaches the audio lane and the models lane over 8 packages for a change to fixtures/rae/raw/decoder_latent.f32le, and the models lane over ./internal/rae alone once the guess is removed. The guess is needed because tests join a table stem to an extension and pass the pieces to testutil.FixturePath (internal/testutil/fixture.go:73), which takes variadic path elements: 12 documents, among them 10 fixtures/simplediffusion/*.json, have readers only through it.",
-      "expected": "A test names each fixture it opens by its whole path under fixtures/ in one literal (the fixture helper takes that path, and tables hold whole file names), so the census reads exact readers and the bare-word stem guess goes. A fixture then has a reader only when a test names it, the fixture-reader rule at skill.md:85 refuses an unread fixture whatever its name, and a change to a tensor a manifest names reruns only the packages whose tests open that manifest.",
-      "actual": "Any test word that equals a fixture's stem makes its package a reader, so a change to the rae decoder's golden tensor reruns the audio lane and seven model-test packages beside internal/rae on the card. The fixture-reader check counts such a word as a read, so it cannot refuse an unread fixture whose stem is a common word such as decoder or config."
-    },
     {
       "id": "SQA-554",
       "severity": "P2",
@@ -51,49 +13,9 @@
         "cmd/webui-lane/main.go",
         "internal/planverify/verify.go"
       ],
-      "input": "The undo run counts a failure as evidence when it is an assertion or when runsGoTest (internal/landing/undo.go:222-225) finds no go test in the check's text (:172). A cmd/webui-lane check is such a check, though the lane runs go test itself (cmd/webui-lane/main.go:120 and :164). When the browser tests do not build without the change, its go test -list discovery fails and it returns browser test discovery exited 1 (:126) before any test runs. Since 2026-11-23, 15 undo lines in Landed-Row commits end in that error, and 9 single-row landings among them carry no Undo-Evidence: none trailer and record the failed build as their undo proof: 0d40a7161, 185062589, 9d829e7be, fe4b6a566, d6b8d6a14, 475350909, 30691fc67, 88c59effc, c561f031e (git log --since=2026-11-23 --grep='browser test discovery exited 1'). Of 40 webui-lane undo lines in that window, 39 fail without on an assertion, among them 8e50c64cd's, because planverify finds no named failed test in the lane's output (internal/planverify/verify.go:80-88).",
+      "input": "The undo run counts a failure as evidence when it is an assertion or when runsGoTest (internal/landing/undo.go:222-225) finds no go test in the check's text (:172). A cmd/webui-lane check is such a check, though the lane runs go test itself (cmd/webui-lane/main.go:120 and :164). When the browser tests do not build without the change, its go test -list discovery fails and it returns browser test discovery exited 1 (:126) before any test runs. Since 2026-11-23, 15 undo lines in Landed-Row commits end in that error, and 9 single-row landings among them carry no Undo-Evidence: none trailer and record the failed build as their undo proof: 0d40a7161, 185062589, 9d829e7be, fe4b6a566, d6b8d6a14, 475350909, 30691fc67, 88c59effc, c561f031e (git log --since=2026-11-23 --grep='browser test discovery exited 1'). Of 44 webui-lane undo lines in that window, 43 fail without on an assertion, among them those of all four video-page landings of 2026-11-30 (8e50c64cd, 08e171489, 86935e1e4, d18c56ee1), because planverify finds no named failed test in the lane's output (internal/planverify/verify.go:80-88).",
       "expected": "Whether an undo run's failure is evidence is read from the run, the same for every check: a browser check whose tests fail before any test runs is recorded as no evidence and its landing carries Undo-Evidence: none, as a go test check's does, a browser assertion is named as one, and the exemption by command spelling at undo.go:172 goes.",
       "actual": "A browser check's undo run that only failed to compile is recorded as proof that the check catches the change's absence, so 9 landings read as undo-proven that were not, and no browser check's undo line tells an assertion from a build failure."
-    },
-    {
-      "id": "SQA-536",
-      "severity": "P2",
-      "files": [
-        "internal/repoanalysis/entry_authority_rules_test.go",
-        "internal/processcontrol/supervisor.go",
-        "cmd/comfy-reference/install.go"
-      ],
-      "input": "Commit 4d8dd0227 records that the Python check refused cmd/comfy-reference/install.go's main.py probe, that the probe had been rewritten to a weaker custom_nodes test to get past it, and that narrowing the check was then put to the owner as a decision. The narrowed check (internal/repoanalysis/entry_authority_rules_test.go:248-334) reads string literals, concatenations and same-file identifier bindings at os/exec and processcontrol.Command call sites; exprNamesScriptOrPython (:349-370) sees only literals and those bindings, never a function result, a struct field or a value from another file, and :248 keeps an exception map for the offline CTC generator. 17 production files import os/exec, 11 of them outside internal/processcontrol and internal/testprocess (grep -rln '\"os/exec\"' --include=*.go cmd internal | grep -v _test.go), for example cmd/train/main.go, internal/media/clip_runtimes.go and internal/webuilane/browser.go.",
-      "expected": "Processes start through one launch API that refuses a Python interpreter or a .py entry when it runs, the offline reference generator's run being an explicit named call. os/exec stands only in the process homes, and the source scan for Python names and its exception map are removed.",
-      "actual": "Whether Go runs Python is judged by a syntax scan that guesses from literals and local bindings. It refused working code once and still misses a path that arrives through a call or a field."
-    },
-    {
-      "id": "SQA-542",
-      "severity": "P2",
-      "files": [
-        "internal/repoanalysis/os_homes_test.go",
-        "internal/landing/landing.go",
-        "internal/landing/vet_other_system_test.go",
-        "cmd/validate/cell_credit_test.go",
-        "cmd/loop/leftovers_test.go",
-        "internal/capabilityruntime/reuse_test.go",
-        "internal/overgodb/transaction_writer_test.go"
-      ],
-      "input": "TestOperatingSystemCodeLivesInItsHomes judges a spelling: hasNonFactRuntimeGOOS (internal/repoanalysis/os_homes_test.go:197) flags only a runtime.GOOS selector outside an OS: key-value, and :124 exempts internal/landing/landing.go by name because its vet stage computes otherSystem(runtime.GOOS) (landing.go:948-964). 4144d8ee2 passed the widened check by re-spelling the same host questions: internal/landing/vet_other_system_test.go:19 takes the host from runrecord.CurrentEnvironment(\"cpu\", \"host\").OS, cmd/validate/cell_credit_test.go:213 decides to make a Windows junction by exec.LookPath(\"cmd\"), and internal/capabilityruntime/reuse_test.go:66-75 and internal/overgodb/transaction_writer_test.go:113-122 each build an in-test probe of whether the host refuses a write to a held file or a rename under an open one, behavior internal/heldfile and internal/fsatomic own. The symbolic-link-else-junction fixture (cmd /c mklink /J) is written by hand outside the homes at cmd/loop/leftovers_test.go:650 and cmd/validate/cell_credit_test.go:211-219, and again in internal/fsatomic/remove_tree_test.go:47.",
-      "expected": "No code outside the OS homes asks which system it runs on by any spelling: the gate vets each supported system from one list held in a home, so nothing computes the other system and the landing.go exception goes; a home states whether a held or open file refuses writers, and a directory link for a fixture is made by one helper in the filesystem home. The check then names no file exception and skill.md:83 holds with nothing routed around it.",
-      "actual": "The check bans a token rather than the question, so the SQA-540 fix moved host branches behind a record field, a PATH lookup and two hand-built probes that it passes, and one production file is exempted by name."
-    },
-    {
-      "id": "SQA-543",
-      "severity": "P2",
-      "files": [
-        "internal/libraryintake/intake.go",
-        "internal/evaluation/plan.go",
-        "internal/runrecord/environment.go"
-      ],
-      "input": "88a3df23a fixed TestModelJourneyLibraryValidation on Linux by publishing the environment record at internal/libraryintake/intake.go:440-449 before evaluation.BindExact; its message says a store with no prior Linux environment record failed plan lineage, so on Windows the binding had passed only on a record another flow had published. evaluation.ExactAuthorities.Environment is a bare artifact.ID (internal/evaluation/plan.go:121), and each caller publishes the record itself under its own key before naming it: 17 sites in 15 non-test files, 8 through Environment.Batch and 9 through Content plus artifact.Publish (git grep -nE '[eE]nvironment\\.(Content\\(\\)|Batch\\()' -- 'cmd/*.go' 'internal/*.go' | grep -v _test.go), under keys such as serving/environment/, recipe/exact-environment/ and library/environment/.",
-      "expected": "A plan can name only an environment that is in the store: binding takes the environment itself and records it, or takes a handle that only publishing returns, so no caller publishes it by hand and none can forget.",
-      "actual": "Every caller must remember to publish the environment before binding to its ID; library validation forgot and passed on Windows only through a record another flow had left behind."
     },
     {
       "id": "SQA-545",
@@ -117,20 +39,78 @@
         "cmd/api-manifest/main.go",
         "docs/plan.json"
       ],
-      "input": "trunkOf (internal/landing/turn.go:64-70) takes the trunk from the branch the repository's main worktree has checked out, and the integration test names its fixture's trunk trunk (internal/landing/integrate_test.go:45). In /home/ai/Projects/overgo that branch is linux-colab; master stops at 6b0face0b (2026-11-28), 88 commits and 1074 changed files behind it (git rev-list --count master..HEAD; git diff --name-only master HEAD | wc -l). Yet skill.md:13 names master as the branch that receives landings, heldNotice (cmd/loophook/main.go:454) tells a second implementing session to add its worktree at master, and cmd/api-manifest/main.go:147 writes release master into docs/api_manifest.json. A worktree behind the trunk that changes a file the trunk changed since is refused (internal/landing/integrate_test.go:31-33). The card-share-on decision in docs/plan.json uses trunk for master, the opposite of the code's meaning.",
+      "input": "trunkOf (internal/landing/turn.go:64-70) takes the trunk from the branch the repository's main worktree has checked out, and the integration test names its fixture's trunk trunk (internal/landing/integrate_test.go:45). In /home/ai/Projects/overgo that branch is linux-colab; master stops at 6b0face0b (2026-11-28), 97 commits and 1085 changed files behind it (git rev-list --count master..HEAD; git diff --name-only master HEAD | wc -l). Yet skill.md:13 names master as the branch that receives landings, heldNotice (cmd/loophook/main.go:454) tells a second implementing session to add its worktree at master, and cmd/api-manifest/main.go:147 writes release master into docs/api_manifest.json. A worktree behind the trunk that changes a file the trunk changed since is refused (internal/landing/integrate_test.go:31-33). The card-share-on decision in docs/plan.json uses trunk for master, the opposite of the code's meaning.",
       "expected": "The trunk has one name, read where the landing reads it: the held-worktree notice and the API manifest take the branch trunkOf returns, skill.md:13 names the trunk by its role rather than as master, and a session sent to a worktree starts on the commit it will land onto.",
-      "actual": "In this clone a second session that follows the notice starts 1074 files behind the trunk and is refused on any file it shares with those changes, and skill.md:13 names a branch that takes no landings here."
+      "actual": "In this clone a second session that follows the notice starts 1085 files behind the trunk and is refused on any file it shares with those changes, and skill.md:13 names a branch that takes no landings here."
     },
     {
-      "id": "SQA-547",
+      "id": "SQA-555",
       "severity": "P2",
       "files": [
-        "internal/plan/plan.go",
+        "cmd/loop/land.go",
+        "internal/landing/terms.go",
+        "internal/landing/landing.go",
+        "cmd/gate/main.go",
+        "internal/processcontrol/card_other.go",
+        "internal/processcontrol/processes_other.go",
         "docs/plan.json"
       ],
-      "input": "907ec1b19 removed decision card-share-on, which had been marked owners_act although marking the card shared is none of the owner's acts plan.go lists, and its message says what was decided. What let it be marked so remains: Decision.OwnersAct is a bare bool (internal/plan/plan.go:202) whose comment (:199-201) lists the owner's acts, a store migration, deleting a model or data, activating or publishing a model, or a push, while MarkOwnersAct (:170-171) sets it on any decision and answeredByHand (:207) then lets no recommendation stand in for it.",
-      "expected": "A decision is the owner's only by naming which listed owner act its answer is, so a decision outside that list cannot be held for the owner.",
-      "actual": "Any decision can be marked the owner's, as card-share-on was from 2026-11-29 until 907ec1b19, and it then waits on the owner with no recommendation standing in."
+      "input": "Uncommitted on 8625e4340 for step doctrine-to-code/trunk-cannot-run (git diff HEAD): runGate (cmd/loop/land.go:217-266) builds and runs the candidate's own ./cmd/gate with a new -candidate-checker-reason flag (cmd/gate/main.go), which adds a Candidate-Checker trailer in (*landing).message, whenever SystemCheckerRefusalLine (internal/landing/terms.go:51-66) finds one of three substrings in the trunk checker's output. grep -rn over the Go tree finds two of them, 'processcontrol: turns require ' and 'the process list is read on ', only in internal/processcontrol/card_other.go:11-23 and processes_other.go:11, both built under !windows && !linux, and the third, 'unsupported on this operating system', in no production file. The step's rationale names one incident, the Linux card-turn stub that da2e9f45d replaced. Six of the nine nonSystemRefusalMarkers (terms.go:31-41), the 'land: <stage> failed' strings, are printed only by a preflight's dry run (internal/landing/landing.go:392 at HEAD), while a landing's refusal names its stage as 'land: <stage>: <error>' (:388).",
+      "expected": "No fallback is added: Windows and Linux implement the host controls whose stub refused once, and the remaining stubs build only for other systems, so on every system overgo supports the trunk's checker has no system refusal to fall back from. The step is retired with that reason in its commit, and no gate flag, trailer or list of another package's message texts decides which checker judges a landing.",
+      "actual": "The change adds a flag, a trailer and two substring lists through which a candidate's own checker can judge its landing. On Windows and Linux the strings it waits for are never printed, so the path never runs, and two thirds of its guard list match no landing's refusal."
+    },
+    {
+      "id": "SQA-549",
+      "severity": "P2",
+      "files": [
+        "internal/repoanalysis/tracked_documents.go",
+        "internal/testutil/fixture.go",
+        "internal/hfbpe/kimi_literal_test.go",
+        "skill.md"
+      ],
+      "input": "TrackedDocumentCensus (internal/repoanalysis/tracked_documents.go:104-113 and :131) makes a package a reader of a fixture whenever any of its test files holds a string literal without a dot, slash or space (bareWords, :146-156) equal to the fixture's file name without its extension, and every file under fixtures/ qualifies (scopedBasename, :283). At e18f2ca7b, rerunning the census in a clone with that clause at :131 removed drops 239 reader edges over 82 documents; in 135 of those edges the package's tests never write the fixture's directory name as a literal. fixtures/rae/decoder.json has 13 readers, and only internal/rae and internal/repoanalysis remain without the guess; the others include internal/hfbpe, through the JSON key \"decoder\" at internal/hfbpe/kimi_literal_test.go:46, internal/hfconvert, internal/hfrepo, internal/audioparity and internal/speechsynth. DocumentReaders now passes a manifest's readers on to the files it names, so landing.CycleLanesReached in that clone reaches the audio lane and the models lane over 8 packages for a change to fixtures/rae/raw/decoder_latent.f32le, and the models lane over ./internal/rae alone once the guess is removed. The guess is needed because tests join a table stem to an extension and pass the pieces to testutil.FixturePath (internal/testutil/fixture.go:73), which takes variadic path elements: 12 documents, among them 10 fixtures/simplediffusion/*.json, have readers only through it.",
+      "expected": "A test names each fixture it opens by its whole path under fixtures/ in one literal (the fixture helper takes that path, and tables hold whole file names), so the census reads exact readers and the bare-word stem guess goes. A fixture then has a reader only when a test names it, the fixture-reader rule at skill.md:85 refuses an unread fixture whatever its name, and a change to a tensor a manifest names reruns only the packages whose tests open that manifest.",
+      "actual": "Any test word that equals a fixture's stem makes its package a reader, so a change to the rae decoder's golden tensor reruns the audio lane and seven model-test packages beside internal/rae on the card. The fixture-reader check counts such a word as a read, so it cannot refuse an unread fixture whose stem is a common word such as decoder or config."
+    },
+    {
+      "id": "SQA-542",
+      "severity": "P2",
+      "files": [
+        "internal/repoanalysis/os_homes_test.go",
+        "internal/landing/landing.go",
+        "internal/landing/vet_other_system_test.go",
+        "cmd/validate/cell_credit_test.go",
+        "cmd/loop/leftovers_test.go",
+        "internal/capabilityruntime/reuse_test.go",
+        "internal/overgodb/transaction_writer_test.go"
+      ],
+      "input": "TestOperatingSystemCodeLivesInItsHomes judges a spelling: hasNonFactRuntimeGOOS (internal/repoanalysis/os_homes_test.go:197) flags only a runtime.GOOS selector outside an OS: key-value, and :124 exempts internal/landing/landing.go by name because its vet stage computes otherSystem(runtime.GOOS) (landing.go:948-964). 4144d8ee2 passed the widened check by re-spelling the same host questions: internal/landing/vet_other_system_test.go:19 takes the host from runrecord.CurrentEnvironment(\"cpu\", \"host\").OS, cmd/validate/cell_credit_test.go:213 decides to make a Windows junction by exec.LookPath(\"cmd\"), and internal/capabilityruntime/reuse_test.go:66-75 and internal/overgodb/transaction_writer_test.go:113-122 each build an in-test probe of whether the host refuses a write to a held file or a rename under an open one, behavior internal/heldfile and internal/fsatomic own. The symbolic-link-else-junction fixture (cmd /c mklink /J) is written by hand outside the homes at cmd/loop/leftovers_test.go:650 and cmd/validate/cell_credit_test.go:211-219, and again in internal/fsatomic/remove_tree_test.go:47.",
+      "expected": "No code outside the OS homes asks which system it runs on by any spelling: the gate vets each supported system from one list held in a home, so nothing computes the other system and the landing.go exception goes; a home states whether a held or open file refuses writers, and a directory link for a fixture is made by one helper in the filesystem home. The check then names no file exception and skill.md:83 holds with nothing routed around it.",
+      "actual": "The check bans a token rather than the question, so the SQA-540 fix moved host branches behind a record field, a PATH lookup and two hand-built probes that it passes, and one production file is exempted by name."
+    },
+    {
+      "id": "SQA-536",
+      "severity": "P2",
+      "files": [
+        "internal/repoanalysis/entry_authority_rules_test.go",
+        "internal/processcontrol/supervisor.go",
+        "cmd/comfy-reference/install.go"
+      ],
+      "input": "Commit 4d8dd0227 records that the Python check refused cmd/comfy-reference/install.go's main.py probe, that the probe had been rewritten to a weaker custom_nodes test to get past it, and that narrowing the check was then put to the owner as a decision. The narrowed check (internal/repoanalysis/entry_authority_rules_test.go:248-334) reads string literals, concatenations and same-file identifier bindings at os/exec and processcontrol.Command call sites; exprNamesScriptOrPython (:349-370) sees only literals and those bindings, never a function result, a struct field or a value from another file, and :248 keeps an exception map for the offline CTC generator. 17 production files import os/exec, 11 of them outside internal/processcontrol and internal/testprocess (grep -rln '\"os/exec\"' --include=*.go cmd internal | grep -v _test.go), for example cmd/train/main.go, internal/media/clip_runtimes.go and internal/webuilane/browser.go.",
+      "expected": "Processes start through one launch API that refuses a Python interpreter or a .py entry when it runs, the offline reference generator's run being an explicit named call. os/exec stands only in the process homes, and the source scan for Python names and its exception map are removed.",
+      "actual": "Whether Go runs Python is judged by a syntax scan that guesses from literals and local bindings. It refused working code once and still misses a path that arrives through a call or a field."
+    },
+    {
+      "id": "SQA-543",
+      "severity": "P2",
+      "files": [
+        "internal/libraryintake/intake.go",
+        "internal/evaluation/plan.go",
+        "internal/runrecord/environment.go"
+      ],
+      "input": "88a3df23a fixed TestModelJourneyLibraryValidation on Linux by publishing the environment record at internal/libraryintake/intake.go:440-449 before evaluation.BindExact; its message says a store with no prior Linux environment record failed plan lineage, so on Windows the binding had passed only on a record another flow had published. evaluation.ExactAuthorities.Environment is a bare artifact.ID (internal/evaluation/plan.go:121), and each caller publishes the record itself under its own key before naming it: 17 sites in 15 non-test files, 8 through Environment.Batch and 9 through Content plus artifact.Publish (git grep -nE '[eE]nvironment\\.(Content\\(\\)|Batch\\()' -- 'cmd/*.go' 'internal/*.go' | grep -v _test.go), under keys such as serving/environment/, recipe/exact-environment/ and library/environment/.",
+      "expected": "A plan can name only an environment that is in the store: binding takes the environment itself and records it, or takes a handle that only publishing returns, so no caller publishes it by hand and none can forget.",
+      "actual": "Every caller must remember to publish the environment before binding to its ID; library validation forgot and passed on Windows only through a record another flow had left behind."
     },
     {
       "id": "SQA-548",
@@ -145,6 +125,17 @@
       "actual": "The owner's rule is recorded only in a commit message, while sharing still waits on a manual mark, so work that arrives while a served model or another run holds the card waits for the whole card even when its claim would fit beside it."
     },
     {
+      "id": "SQA-547",
+      "severity": "P2",
+      "files": [
+        "internal/plan/plan.go",
+        "docs/plan.json"
+      ],
+      "input": "907ec1b19 removed decision card-share-on, which had been marked owners_act although marking the card shared is none of the owner's acts plan.go lists, and its message says what was decided. What let it be marked so remains: Decision.OwnersAct is a bare bool (internal/plan/plan.go:202) whose comment (:199-201) lists the owner's acts, a store migration, deleting a model or data, activating or publishing a model, or a push, while MarkOwnersAct (:170-171) sets it on any decision and answeredByHand (:207) then lets no recommendation stand in for it.",
+      "expected": "A decision is the owner's only by naming which listed owner act its answer is, so a decision outside that list cannot be held for the owner.",
+      "actual": "Any decision can be marked the owner's, as card-share-on was from 2026-11-29 until 907ec1b19, and it then waits on the owner with no recommendation standing in."
+    },
+    {
       "id": "SQA-552",
       "severity": "P2",
       "files": [
@@ -152,9 +143,20 @@
         "internal/landing/undo.go",
         "internal/landing/landing.go"
       ],
-      "input": "skill.md:49 holds that every landing shows its behaviour change matters by restoring the old production Go and seeing the step's check fail on an assertion. The undo run (internal/landing/undo.go:120-187) treats a check whose tests do not build without the change as no evidence and lands it anyway with the trailer Undo-Evidence: none (internal/landing/landing.go:1287); the comment at undo.go:179-182 records that the owner's review of 2026-11-14 chose not to refuse such landings. Since 2026-11-23, 46 of the 213 commits carrying a Landed-Row trailer also carry Undo-Evidence: none (git log --since=2026-11-23 --format=%B, trailers counted per commit), among them e18f2ca7b, the P1 SQA-544 fix, and 4eb002778 (liveedit-clips/prepare). The way round it the lead gave when answering SQA-447 (land a check's harness in its own step first, so the check builds at its base) is written in neither skill.md nor code.",
+      "input": "skill.md:49 holds that every landing shows its behaviour change matters by restoring the old production Go and seeing the step's check fail on an assertion. The undo run (internal/landing/undo.go:120-187) treats a check whose tests do not build without the change as no evidence and lands it anyway with the trailer Undo-Evidence: none (internal/landing/landing.go:1283); the comment at undo.go:179-182 records that the owner's review of 2026-11-14 chose not to refuse such landings. Since 2026-11-23, 44 of the 201 commits carrying a Landed-Row trailer also carry Undo-Evidence: none (git log --since=2026-11-23 --format='%(trailers:key=Landed-Row,valueonly,separator=;)|%(trailers:key=Undo-Evidence,valueonly)', counted per commit), among them e18f2ca7b, the P1 SQA-544 fix, and 4eb002778 (liveedit-clips/prepare). The way round it the lead gave when answering SQA-447 (land a check's harness in its own step first, so the check builds at its base) is written in neither skill.md nor code.",
       "expected": "skill.md:49 states the landing's guarantee as the code keeps it: a check that does not build without the change lands unproven and is marked Undo-Evidence: none, so no reader takes such a landing for an undo-proven one.",
       "actual": "The doctrine says every behaviour change is proven by its undo run, while about one landing in five, the last P1 fix among them, lands with no undo evidence."
+    },
+    {
+      "id": "SQA-556",
+      "severity": "P3",
+      "files": [
+        "docs/sqa_findings.json",
+        "internal/plan/findings_fall_through.go"
+      ],
+      "input": "After this review master_lead_triage.findings holds 23 answers, 13 of them for findings the register no longer holds (SQA-532 to 535, 537 to 541, 544, 550, 551 and 553). FindingsToFile (internal/plan/findings_fall_through.go:108-122) reads an answer only for a finding the register holds, and no Go code reads the section's at and head fields, which still say 2026-11-29 and 7ad9652ccbd3. Each closed finding's answer is also in the commit that recorded it (git log -p -- docs/sqa_findings.json).",
+      "expected": "An answer leaves the register with its finding, so master_lead_triage holds answers only for findings the register holds, and the fields nothing reads go. Git keeps the earlier answers.",
+      "actual": "Answers to closed findings and two stale header fields stay in the register, read by nothing, and their number grows with every finding the review closes."
     }
   ],
   "master_lead_triage": {
@@ -285,10 +287,15 @@
         "answered": "f8de492b61bb",
         "plan_row": "undo-browser-evidence/do",
         "note": "Filed undo-browser-evidence/do so browser undo runs distinguish assertion failures from compile/discovery failures without exempting by command spelling."
+      },
+      "SQA-555": {
+        "action": "implemented",
+        "answered": "d48f3fd42ef6",
+        "note": "Reverted the uncommitted trunk-cannot-run edits and retired doctrine-to-code/trunk-cannot-run: Windows and Linux implement all host controls natively and the remaining stubs build only under !windows && !linux, so no candidate-checker fallback, flag, trailer, or message-matching list is added."
       }
     }
   },
-  "next_finding_number": 555,
+  "next_finding_number": 557,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

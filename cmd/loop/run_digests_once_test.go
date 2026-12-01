@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"io"
 	"path/filepath"
 	"slices"
@@ -27,7 +28,7 @@ func TestEveryValidateOfARunReadsItsRecord(t *testing.T) {
 	run := &runRecorder{root: repository}
 	record := run.environment()[0]
 	started := map[string][]string{}
-	start := func(output io.Writer, _, _ string, environment []string, arguments ...string) error {
+	start := func(_ context.Context, output io.Writer, _, _ string, environment []string, arguments ...string) error {
 		name := cmp.Or(strings.Join(arguments, " "), "the dry run")
 		started[name] = environment
 		if len(arguments) > 0 {
@@ -36,8 +37,8 @@ func TestEveryValidateOfARunReadsItsRecord(t *testing.T) {
 		_, err := io.WriteString(output, `{"run":[],"background":[]}`)
 		return err
 	}
-	testcheck.NoError(t, measureScorecard(checkout, t.TempDir(), nil, run, start))
-	testcheck.NoError(t, fillCycle(checkout, t.TempDir(), run, start))
+	testcheck.NoError(t, measureScorecard(checkout, t.TempDir(), nil, run, repository, 0, start))
+	testcheck.NoError(t, fillCycle(checkout, t.TempDir(), run, repository, 0, start))
 	for _, name := range []string{"the dry run", "-run -preflight", "-run -lanes -reached", "-run -cells -reached", "-run -background"} {
 		environment, ran := started[name]
 		if !ran || !slices.Contains(environment, record) {

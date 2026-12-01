@@ -150,9 +150,16 @@ func run(args []string) error {
 	closeout := flags.Bool("closeout", false, "the campaign's close-out check: list every place files accumulate, without sizes, write the listing to the trunk checkout's process state, and fail while an entry of a line whose action is delete is finished; removes nothing, and takes no -delete and no -withdraw")
 	lanesDueRun := flags.Bool("lanes-due", false, "run the cycle's lanes at the newest commit that closed a row, which its landing names and starts this run for, in the lanes checkout under the trunk's process state, and again at the newest commit that closed one while they ran, until none is newer; runs nothing where another run holds the lanes")
 	shareCardSetting := flags.String("share-card", "", "the owner's command: with on, mark this machine's card as shared, so a run that states a claim (a served model, a commit's card tests) holds it beside others whose memory fits; with off, as one run's at a time. Set it on once every checkout that uses the card holds the sharing code")
+	stepLimit := flags.Duration("step-limit", 0, "maximum wall time for one unattended step attempt (worker or run-step command); 0 means no limit")
+	laneLimit := flags.Duration("lane-limit", 0, "maximum wall time for one unattended -lanes-due run; 0 means no limit")
+	phaseLimit := flags.Duration("phase-limit", 0, "maximum wall time for one unattended cycle phase (preflight, lanes, cells, publication, fill); 0 means no limit")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	if *stepLimit < 0 || *laneLimit < 0 || *phaseLimit < 0 {
+		return errors.New("loop: -step-limit, -lane-limit and -phase-limit must not be negative")
+	}
+	limits := unattendedLimits{Step: *stepLimit, Lane: *laneLimit, Phase: *phaseLimit}
 	if *shareCardSetting != "" {
 		return shareCard(*shareCardSetting, landing.ShareCard, os.Stdout)
 	}
@@ -198,9 +205,11 @@ func run(args []string) error {
 			}
 			// The run is work no one waits on: it and each process it starts take no new turn while a commit attempt
 			// exists (turn-priority).
-			return validateTo(os.Stdout, checkout, *repoPath, []string{plan.LanesDueEnvironment + "=" + due,
-				processcontrol.BackgroundEnvironment + "=" + processcontrol.AttemptTurnPrefix}, "-run", "-lanes", "-reached")
-		}, startLanesRunner)
+			return runLimited(context.Background(), loopWorktree, "lanes-due", "lane", "lanes", limits.Lane, func(ctx context.Context) error {
+				return validateTo(ctx, os.Stdout, checkout, *repoPath, []string{plan.LanesDueEnvironment + "=" + due,
+					processcontrol.BackgroundEnvironment + "=" + processcontrol.AttemptTurnPrefix}, "-run", "-lanes", "-reached")
+			})
+		}, func() error { return startLanesRunnerWithLimit(limits.Lane) })
 	}
 	switch {
 	case *pushCommit != "":
@@ -211,7 +220,7 @@ func run(args []string) error {
 		return err
 	case *improveOnce:
 		// A cycle started by hand is due by the trigger's terms, never for a fix its own check judges (HandStartDue).
-		world := improvementFor(*repoPath)
+		world := improvementFor(*repoPath, limits.Phase)
 		dispatch, err := dispatched()
 		if err != nil {
 			return err
@@ -370,7 +379,7 @@ func run(args []string) error {
 		}
 	}()
 	// An empty plan runs the full scorecard and turns the gaps into the next rows.
-	world := &execWorld{config: loaded, promptPrefix: string(prompt), campaign: campaign, improvement: improvementFor(*repoPath)}
+	world := &execWorld{config: loaded, promptPrefix: string(prompt), campaign: campaign, limits: limits, improvement: improvementFor(*repoPath, limits.Phase)}
 	outcome, err := loop.Run(world, loaded.Config)
 	fmt.Printf("loop: %s after %d worker invocation(s); parked=%v; findings to file=%v; audit: the gate remains the sole commit path, workers cannot advance an unverified step\n",
 		outcome.Reason, outcome.Invocations, outcome.Parked, outcome.Findings)
@@ -397,8 +406,18 @@ type execWorld struct {
 	// steps is where the worker's step comes from: the checkout's plan where unset.
 	steps    stepSource
 	campaign *processcontrol.Campaign
+	limits   unattendedLimits
+	root     string
 	// level is the worker the next runs go to: 0 for Worker, then each of Workers in turn (loop.LadderWorld).
 	level int
+}
+
+// rootDir returns the checkout root execWorld records state under.
+func (w *execWorld) rootDir() string {
+	if w.root != "" {
+		return w.root
+	}
+	return loopWorktree
 }
 
 func (w *execWorld) Current() (loop.Step, bool, error) {
@@ -485,7 +504,9 @@ func (w *execWorld) RunWorker(step loop.Step, prompt, feedback string) (string, 
 	for index, argument := range worker[1:] {
 		arguments[index] = strings.ReplaceAll(argument, "{prompt}", text)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	limitCtx, stopLimit := limitContext(context.Background(), w.limits.Step, "step", "step")
+	defer stopLimit()
+	ctx, cancel := context.WithCancel(limitCtx)
 	defer cancel()
 	watchDone := make(chan struct{})
 	if w.campaign != nil {
@@ -508,19 +529,20 @@ func (w *execWorld) RunWorker(step loop.Step, prompt, feedback string) (string, 
 	}
 	var combined bytes.Buffer
 	output := io.MultiWriter(os.Stdout, &combined)
+	root := w.rootDir()
 	// The attempt is recorded as it starts and as it ends, so a landing the worker makes reads what the step cost.
 	attempt := landing.Attempt{Step: step.Key(), Worker: workerName(w.config.Name, w.level, worker), Started: time.Now()}
-	if err := landing.RecordAttempt(loopWorktree, attempt); err != nil {
+	if err := landing.RecordAttempt(root, attempt); err != nil {
 		fmt.Printf("loop: the attempt at %s is not recorded: %v\n", step.Key(), err)
 	}
 	defer func() {
 		attempt.Wall = time.Since(attempt.Started)
-		if err := landing.RecordAttempt(loopWorktree, attempt); err != nil {
+		if err := landing.RecordAttempt(root, attempt); err != nil {
 			fmt.Printf("loop: the end of the attempt at %s is not recorded: %v\n", step.Key(), err)
 		}
 	}()
 	// The record a worker leaves while it works says, at the next start, what a run that never exited was doing.
-	if err := keepRunning(loopWorktree, step.Key(), attempt.Started); err != nil {
+	if err := keepRunning(root, step.Key(), attempt.Started); err != nil {
 		cancel()
 		<-watchDone
 		return "", err
@@ -533,10 +555,18 @@ func (w *execWorld) RunWorker(step loop.Step, prompt, feedback string) (string, 
 		Stdout: output,
 		Stderr: output,
 	})
+	timedOut := limitExceeded(limitCtx)
 	cancel()
-	err = errors.Join(err, dropRunning(loopWorktree))
+	err = errors.Join(err, dropRunning(root))
 	<-watchDone
 	tail := tailOf(combined.String(), 4000)
+	if timedOut {
+		if recErr := recordLimitRefusal(root, step.Key(), "step", "step", w.limits.Step); recErr != nil {
+			fmt.Printf("loop: the limit refusal for %s is not recorded: %v\n", step.Key(), recErr)
+		}
+		fmt.Printf("loop: worker for %s ended at -step-limit (%s)\n", step.Key(), w.limits.Step)
+		return tail, nil
+	}
 	if err != nil && receipt.WallNS == 0 {
 		return tail, &loop.LaunchError{Err: err}
 	}
@@ -565,11 +595,15 @@ func (w *execWorld) RunCommand(step loop.Step) (string, error) {
 	if err != nil {
 		return "", &loop.LaunchError{Err: err}
 	}
-	out, err := runTool(shell, "-c", step.Run)
+	var combined bytes.Buffer
+	err = runLimited(context.Background(), w.rootDir(), step.Key(), "step", "step", w.limits.Step, func(ctx context.Context) error {
+		return runToolEnvContext(ctx, loopEnvironment(), nil, &combined, &combined, shell, "-c", step.Run)
+	})
+	out := combined.String()
 	if err != nil {
 		return out, err
 	}
-	written, err := gitauthority.Query(context.Background(), loopWorktree, "status", "--porcelain", "--", step.Record)
+	written, err := gitauthority.Query(context.Background(), w.rootDir(), "status", "--porcelain", "--", step.Record)
 	if err != nil {
 		return out, err
 	}
@@ -654,18 +688,7 @@ func runTool(arguments ...string) (string, error) {
 
 // runToolEnv supervises one tool under the caller's environment and streams.
 func runToolEnv(environment []string, input io.Reader, stdout, stderr io.Writer, arguments ...string) error {
-	receipt, err := processcontrol.Run(context.Background(), processcontrol.Command{
-		Path:   arguments[0],
-		Env:    environment,
-		Args:   arguments[1:],
-		Stdin:  input,
-		Stdout: stdout,
-		Stderr: stderr,
-	})
-	if err == nil && receipt.ExitCode != 0 {
-		err = toolExit(receipt.ExitCode)
-	}
-	return err
+	return runToolEnvContext(context.Background(), environment, input, stdout, stderr, arguments...)
 }
 
 // toolExit is a tool's nonzero exit status; the resource-busy status is

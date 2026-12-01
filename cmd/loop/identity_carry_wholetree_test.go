@@ -204,7 +204,7 @@ func TestMeasurementRunsNoCaseAgainAfterAnUnrelatedCommit(t *testing.T) {
 	measure := func() map[string]int {
 		t.Helper()
 		var output bytes.Buffer
-		if err := validateTo(&output, checkout, store, nil); err != nil {
+		if err := validateTo(t.Context(), &output, checkout, store, nil); err != nil {
 			t.Fatalf("the launch at %s: %v\n%s", git("rev-parse", "HEAD"), err, output.String())
 		}
 		asked := map[string]int{}

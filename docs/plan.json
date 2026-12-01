@@ -408,36 +408,6 @@
       ]
     },
     {
-      "id": "doctrine-to-code",
-      "title": "Rules the code does not yet hold are held by it: a step's files are the ones it started with, a lane the trunk's checker cannot run here is run by the system, and an unattended run ends at its flag's limit",
-      "steps": [
-        {
-          "id": "trunk-cannot-run",
-          "title": "A landing whose lanes the trunk's checker refuses to run on this system runs them with the candidate's checker and says so in its message",
-          "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^TestALaneTheTrunkCannotRunIsRunByTheCandidate$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/gate"
-          ],
-          "rationale": "linux-host-controls/quiet-and-card replaced the Linux stub that refused card turns (processcontrol: turns require Windows), so the trunk's checker could not run that landing's lanes, and the lead ran go run ./cmd/gate -plan by hand to land it; its review asks for an explicit path for self-hosting fixes. Only a refusal for the system (the stub's error) takes the candidate's checker, never a test the trunk's checker ran and failed, so a change still cannot weaken the check that judges it. skill.md's judgement: a hand step is a system defect."
-        },
-        {
-          "id": "unattended-limit",
-          "title": "An unattended step, lane or cycle phase ends at the limit its driver's flag sets, none by default, and the Colab launcher sets one",
-          "verify": "go test ./cmd/loop ./internal/repoanalysis -count=1 -run '^(TestAnUnattendedStepEndsAtItsFlagsLimit|TestNoClockEndsWorkInsideTheMachine)$'",
-          "files": [
-            "cmd/loop",
-            "internal/loop",
-            "internal/clioptions",
-            "internal/repoanalysis",
-            "colab"
-          ],
-          "rationale": "Nothing in cmd/loop or internal/landing ends work by a clock, as skill.md asks, so a hung test, card call or ComfyUI request waits until a person sees it. The next campaign runs on Colab unattended, spending compute units while it waits. The rule admits a limit a flag of the user's sets (internal/clioptions/limit.go, listed in no_clock_test.go's limitSetters): the driver takes one per step, lane and phase, none by default, colab/bootstrap.sh and the notebook set it, and an ended attempt is recorded as an external refusal with its stage (landing-records/every-refusal). Needed before the Colab campaign starts."
-        }
-      ]
-    },
-    {
       "id": "process-launch-boundary",
       "title": "Process launches go through internal/processcontrol with runtime Python refusal, replacing the syntax scan and os/exec outside process homes (SQA-536)",
       "steps": [

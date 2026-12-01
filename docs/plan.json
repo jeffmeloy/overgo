@@ -408,21 +408,6 @@
       ]
     },
     {
-      "id": "gate-writes-stale-pins",
-      "title": "Let the landing gate update stale pins it already computes rather than refusing and waiting for a manual edit (SQA-558)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Have landing compute and rewrite stale pin digests directly during derive/rules and record them in the commit message (SQA-558)",
-          "verify": "go test -count=1 ./internal/landing -run 'Pin'",
-          "files": [
-            "internal/landing",
-            "cmd/validate"
-          ]
-        }
-      ]
-    },
-    {
       "id": "derive-reach-path-rows",
       "title": "Derive reach-invariant and register-reduction test rows from code declarations instead of hand-kept file lists (SQA-560)",
       "steps": [

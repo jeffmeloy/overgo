@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/signal"
 	"path"
@@ -172,9 +173,11 @@ type landing struct {
 	// passedWalls is the wall each check took with the change, which bounds its undo run (undo).
 	passedWalls map[string]time.Duration
 	// composed is the message the landing wrote for the change (compose), before what the gate measured; undone is
-	// what the change's checks did with its production Go restored (undo).
-	composed string
-	undone   []string
+	// what the change's checks did with its production Go restored (undo); updatedPins names each stale byte pin the
+	// gate rewrote during fix (SQA-558).
+	composed    string
+	undone      []string
+	updatedPins []string
 	// unevidenced are the checks that did not build with the change's production Go restored, so no assertion of
 	// theirs is shown to catch the change's absence (undo).
 	unevidenced []string
@@ -911,7 +914,52 @@ func (l *landing) fix(ctx context.Context) error {
 			return err
 		}
 	}
+	// Stale byte pins the gate already computes are written directly and named in the commit message (SQA-558),
+	// so no landing is refused for a digest edit the tool already knows and no step widens its files for a pin.
+	if err := l.refreshPins(ctx); err != nil {
+		return err
+	}
 	return l.shipSet(ctx)
+}
+
+// updatedPinsSection opens the commit message's list of byte pins the gate rewrote during fix (SQA-558).
+const updatedPinsSection = "Updated pins:"
+
+// refreshPins computes stale byte pins over the candidate tree and writes the
+// updated pin records into the checkout, admitting them via l.derived just as
+// derive admits generated files.
+func (l *landing) refreshPins(ctx context.Context) error {
+	if err := l.shipSet(ctx); err != nil {
+		return err
+	}
+	if err := l.checkOut(ctx); err != nil {
+		return err
+	}
+	edited, updates, err := computePinUpdates(l.stageRoot(), l.paths)
+	if err != nil || len(edited) == 0 {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(edited)) {
+		data := edited[name]
+		if !slices.Contains(l.derived, name) {
+			l.derived = append(l.derived, name)
+		}
+		target := filepath.Join(l.Repo, filepath.FromSlash(name))
+		held, _ := os.ReadFile(target)
+		if bytes.Equal(held, data) {
+			continue
+		}
+		l.backupPath(name)
+		if err := os.WriteFile(target, data, clioptions.OutputFileMode); err != nil {
+			return err
+		}
+		l.recordGateWritten(name, data)
+	}
+	l.updatedPins = nil
+	for _, update := range updates {
+		l.updatedPins = append(l.updatedPins, fmt.Sprintf("%s: %s %.12s -> %.12s", update.record, update.path, update.from, update.to))
+	}
+	return nil
 }
 
 // generator is a command that rewrites the files the source derives, which writes names.
@@ -1290,7 +1338,7 @@ func (l *landing) message() string {
 	if len(l.shapeCounts) > 0 {
 		shapeSection = "\n\nShape counts: " + strings.Join(l.shapeCounts, ", ")
 	}
-	return composed + l.section(undoSection, l.undone) + "\n\n" + costLine + shapeSection + "\n\n" + measuredLine + strings.Join(l.measured, ", ") +
+	return composed + l.section(updatedPinsSection, l.updatedPins) + l.section(undoSection, l.undone) + "\n\n" + costLine + shapeSection + "\n\n" + measuredLine + strings.Join(l.measured, ", ") +
 		"\n\n" + strings.Join(trailers, "\n") + "\n"
 }
 

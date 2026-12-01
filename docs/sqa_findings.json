@@ -361,10 +361,10 @@
         "plan_row": "hook-guards-trunk/do"
       },
       "SQA-558": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "4fd031c10e67",
-        "note": "Filed gate-writes-stale-pins/do to have landing rewrite stale computed pins automatically.",
-        "plan_row": "gate-writes-stale-pins/do"
+        "plan_row": "gate-writes-stale-pins/do",
+        "note": "Wired refreshPins into landing.fix via shared computePinUpdates so stale byte-pin chains are rewritten into the checkout, admitted via l.derived without widening step files, backed up for restore on abort/preflight, and listed under Updated pins: in the commit message."
       },
       "SQA-559": {
         "action": "implemented",

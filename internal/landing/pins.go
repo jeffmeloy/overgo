@@ -95,6 +95,12 @@ func relativeRecord(repo, path string) string {
 	return filepath.ToSlash(relative)
 }
 
+// pinUpdate is one stale byte pin computed over a candidate tree.
+type pinUpdate struct {
+	path, record, from, to string
+	chained                bool
+}
+
 // stalePins names each planned path whose bytes -- raw, or with CRLF line ends normalized as a checkout may write them
 // -- no longer match a pin, with the record that pins it and the edit that clears it, and then each record such an edit
 // changes whose own bytes another record pins, to the chain's end (pin-chain/do). The edits are made here on copies, so
@@ -102,9 +108,31 @@ func relativeRecord(repo, path string) string {
 // an edit printed to a coverage document that a cmd/validate literal pins in turn was refused again on the next
 // attempt, twice for cuda-synthetic on 2026-11-14.
 func stalePins(repo string, paths []string) ([]string, error) {
-	pins, err := bytePins(repo)
+	_, updates, err := computePinUpdates(repo, paths)
 	if err != nil {
 		return nil, err
+	}
+	var stale, chained []string
+	for _, update := range updates {
+		sed := "sed -i s/" + update.from + "/" + update.to + "/ " + update.record
+		if !update.chained {
+			stale = append(stale, update.path+" (pinned by "+update.record+"; edit: "+sed+", or else git checkout HEAD -- "+update.path+
+				", the first only for a change that keeps the behaviour the record pins)")
+		} else {
+			chained = append(chained, update.path+" (pinned by "+update.record+", once the edit to it above is made; edit: "+sed+")")
+		}
+	}
+	slices.Sort(stale)
+	return append(stale, chained...), nil
+}
+
+// computePinUpdates computes the updated bytes for every record pinning a
+// changed path and every downstream record pinned to an updated record,
+// returning the rewritten record bytes and the ordered list of pin updates.
+func computePinUpdates(repo string, paths []string) (map[string][]byte, []pinUpdate, error) {
+	pins, err := bytePins(repo)
+	if err != nil {
+		return nil, nil, err
 	}
 	edited := map[string][]byte{}
 	read := func(path string) ([]byte, error) {
@@ -127,7 +155,7 @@ func stalePins(repo string, paths []string) ([]string, error) {
 	// Each round reads the records the last one edited; a round past one per pin could only follow a cycle of pins.
 	for round := 0; ; round++ {
 		if round > held {
-			return nil, fmt.Errorf("the records' pins form a cycle through %s", strings.Join(slices.Sorted(maps.Keys(edited)), ", "))
+			return nil, nil, fmt.Errorf("the records' pins form a cycle through %s", strings.Join(slices.Sorted(maps.Keys(edited)), ", "))
 		}
 		reach := slices.Clone(planned)
 		for _, record := range slices.Sorted(maps.Keys(edited)) {
@@ -139,7 +167,7 @@ func stalePins(repo string, paths []string) ([]string, error) {
 		for _, path := range reach {
 			data, err := read(path)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			raw, normalized := sha256.Sum256(data), sha256.Sum256(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))
 			now := hex.EncodeToString(normalized[:])
@@ -150,7 +178,7 @@ func stalePins(repo string, paths []string) ([]string, error) {
 				}
 				record, err := read(pin.record)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				edited[pin.record] = bytes.ReplaceAll(record, []byte(pin.digest), []byte(now))
 				if edits[pin] == nil {
@@ -164,17 +192,13 @@ func stalePins(repo string, paths []string) ([]string, error) {
 			break
 		}
 	}
-	var stale, chained []string
+	updates := make([]pinUpdate, 0, len(found))
 	for _, pin := range found {
 		change := edits[pin]
-		sed := "sed -i s/" + change.from + "/" + change.to + "/ " + pin.record
-		if slices.Contains(planned, change.path) {
-			stale = append(stale, change.path+" (pinned by "+pin.record+"; edit: "+sed+", or else git checkout HEAD -- "+change.path+
-				", the first only for a change that keeps the behaviour the record pins)")
-		} else {
-			chained = append(chained, change.path+" (pinned by "+pin.record+", once the edit to it above is made; edit: "+sed+")")
-		}
+		updates = append(updates, pinUpdate{
+			path: change.path, record: pin.record, from: change.from, to: change.to,
+			chained: !slices.Contains(planned, change.path),
+		})
 	}
-	slices.Sort(stale)
-	return append(stale, chained...), nil
+	return edited, updates, nil
 }

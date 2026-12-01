@@ -373,10 +373,10 @@
         "note": "Removed the redundant manual go run ./cmd/validate -claims clause from skill.md:48 since the landing gate derives the compatibility matrices automatically."
       },
       "SQA-560": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "4a118f901fe5",
-        "note": "Filed derive-reach-path-rows/do to derive reach-invariant and register-reduction test paths from code declarations.",
-        "plan_row": "derive-reach-path-rows/do"
+        "plan_row": "derive-reach-path-rows/do",
+        "note": "Replaced the 59 hand-kept test-file paths in internal/landing/reach_invariants_wholetree_test.go with build-constraint discovery across all modeltest-only test files on the host OS, and deleted internal/repoanalysis/register_reductions_test.go (20 hand-kept historical paths from closed SQA-207..310)."
       },
       "SQA-561": {
         "action": "planned",

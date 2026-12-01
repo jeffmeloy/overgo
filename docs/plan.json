@@ -408,21 +408,6 @@
       ]
     },
     {
-      "id": "derive-reach-path-rows",
-      "title": "Derive reach-invariant and register-reduction test rows from code declarations instead of hand-kept file lists (SQA-560)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Replace the 79 hand-kept test-file paths in reach_invariants_wholetree_test.go and register_reductions_test.go with derived discovery (SQA-560)",
-          "verify": "go test -tags=wholetree -count=1 ./internal/landing -run '^TestReachInvariants$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestEveryFixtureHasAReader$'",
-          "files": [
-            "internal/landing/reach_invariants_wholetree_test.go",
-            "internal/repoanalysis/register_reductions_test.go"
-          ]
-        }
-      ]
-    },
-    {
       "id": "webui-lane-drop-discovery",
       "title": "Drop redundant go test -list package discovery from cmd/webui-lane in favor of explicit package targeting (SQA-561)",
       "steps": [

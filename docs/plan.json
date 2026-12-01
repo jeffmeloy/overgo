@@ -576,6 +576,40 @@
       ]
     },
     {
+      "id": "models-lane-clean-reds",
+      "title": "Resolve SQA-585: remove live-ComfyUI smoke test from modeltest tag and fix MOSS safetensors shard containment in models lane",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Move live-ComfyUI smoke check off modeltest tag and resolve MOSS shard containment error so models lane failures reflect real model results (SQA-585)",
+          "verify": "go test -count=1 ./cmd/comfy-reference ./internal/safetensors ./internal/latentimage",
+          "files": [
+            "cmd/comfy-reference",
+            "internal/latentimage",
+            "internal/safetensors",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "SQA-585: cmd/comfy-reference/smoke_modeltest_test.go dials live ComfyUI at 127.0.0.1:8189 during the models lane, and 30 MOSS tests fail on safetensors shard escapes repository before reaching the model."
+        }
+      ]
+    },
+    {
+      "id": "landing-test-turn-wait",
+      "title": "Resolve SQA-586: attribute overgo-test-turn waits in testInTurn and touched to spent.Turn rather than test/touched wall",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Record overgo-test-turn wait in spent.Turn in internal/landing testInTurn and touched so overhead reports separate waits from test execution (SQA-586)",
+          "verify": "go test -count=1 ./internal/landing",
+          "files": [
+            "internal/landing",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "SQA-586: testInTurn and touched take overgo-test-turn without attributing wait duration to spent.Turn, inflating reported test/touched time with background lane waits."
+        }
+      ]
+    },
+    {
       "id": "wan-campaign-close",
       "title": "The Wan campaign closes with a full measurement run, its scorecard, and the README written from it, with a clip made from a picture, a redraw of it and an edit of it",
       "steps": [

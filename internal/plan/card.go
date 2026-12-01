@@ -3,7 +3,6 @@ package plan
 import (
 	"slices"
 
-	"overgo/internal/processcontrol"
 	"overgo/internal/runrecord"
 )
 
@@ -24,19 +23,14 @@ func OnTheCard(verify string) bool {
 // card. Of 54 steps marked on 2026-11-14, 49 had a check on the card, and one such check carried no mark.
 func (step Step) NeedsTheCard() bool { return step.NeedsCard || OnTheCard(step.Verify) }
 
-// cardHolder names who holds the graphics card at this reading: the measurement run while it measures
-// (MeasurementRun.HoldsTheCard), else another process that holds a card's turn, whose name begins with turn, as its
-// record says; nothing while the card is free. Read from the measurement run alone, the card counted free while a
-// render, a run of the lanes or a landing held its turn for hours (card-free-dispatch/do).
-func cardHolder(run MeasurementRun, recorded bool, turn string) (string, error) {
+// cardHolder names who holds the graphics card at this reading: the measurement
+// run while it measures (MeasurementRun.HoldsTheCard), else empty. Background
+// cycle lanes yield between tests and do not reorder dispatch (SQA-584).
+func cardHolder(run MeasurementRun, recorded bool) string {
 	if recorded && run.HoldsTheCard() {
-		return "the measurement run", nil
+		return "the measurement run"
 	}
-	held, err := processcontrol.TurnsHeld(turn)
-	if err != nil || len(held) == 0 {
-		return "", err
-	}
-	return held[0], nil
+	return ""
 }
 
 // cardWaits says the step waits for the card at this reading: it needs the card and another holds it.

@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"overgo/internal/processcontrol"
 	"overgo/internal/worklease"
 )
 
@@ -170,7 +169,7 @@ func ResolveDispatch(ctx context.Context, root string, request DispatchRequest) 
 	if err != nil {
 		return Dispatch{}, err
 	}
-	if document, err = besideThePlan(document, repository, head, processcontrol.CardTurnPrefix); err != nil {
+	if document, err = besideThePlan(document, repository, head); err != nil {
 		return Dispatch{}, err
 	}
 	if other := otherLane(document, role); other != "" {
@@ -310,18 +309,14 @@ func selectDispatch(document Plan, reference string) (Dispatch, error) {
 }
 
 // besideThePlan is document with what the repository records beside it, which dispatch and admission both read: the
-// rows parked at head, and the card's holder, the measurement run or another process holding a turn named under turn.
-// Admission read neither, so while the readings campaign held the card on 2026-11-16 -next gave the step that needs
-// none and the gate refused it for the card step (admit-card/do).
-func besideThePlan(document Plan, repository, head, turn string) (Plan, error) {
+// rows parked at head, and the card's holder while a measurement run measures (cardHolder).
+func besideThePlan(document Plan, repository, head string) (Plan, error) {
 	var err error
 	if document.parked, err = readParked(repository, head); err != nil {
 		return Plan{}, err
 	}
 	run, recorded := ReadMeasurementRun(repository)
-	if document.cardHolder, err = cardHolder(run, recorded, turn); err != nil {
-		return Plan{}, err
-	}
+	document.cardHolder = cardHolder(run, recorded)
 	return document, nil
 }
 
@@ -330,16 +325,11 @@ func besideThePlan(document Plan, repository, head, turn string) (Plan, error) {
 // another lane's row, and, for a worker, any step but the one dispatch names, the batch's earlier steps having left.
 // It reads what dispatch reads beside the plan (besideThePlan).
 func AdmitLanding(ctx context.Context, root string, document Plan, request DispatchRequest, refs []Ref) error {
-	return admitLanding(ctx, root, document, request, refs, processcontrol.CardTurnPrefix)
-}
-
-// admitLanding is AdmitLanding with the card's turns read under turn.
-func admitLanding(ctx context.Context, root string, document Plan, request DispatchRequest, refs []Ref, turn string) error {
 	repository, head, err := resolveRevision(ctx, root, gitHeadRevision)
 	if err != nil {
 		return err
 	}
-	if document, err = besideThePlan(document, repository, head, turn); err != nil {
+	if document, err = besideThePlan(document, repository, head); err != nil {
 		return err
 	}
 	role, err := AutomationRole(request.Role)
@@ -374,7 +364,7 @@ func admitLanding(ctx context.Context, root string, document Plan, request Dispa
 }
 
 // admits refuses ref unless dispatch gives it to role: for a worker, or a rung with no steps, the one step dispatch
-// names with the card held or free, and otherwise any step it would give.
+// names, and otherwise any step it would give.
 func admits(document Plan, role string, worker bool, ref Ref) error {
 	if other := otherLane(document, role); other != "" {
 		return errors.New("plan: " + other)
@@ -389,29 +379,10 @@ func admits(document Plan, role string, worker bool, ref Ref) error {
 		return err
 	case dispatch.Item == ref.Item && dispatch.Step == ref.Step:
 		return nil
-	case worker && givenAtOtherReading(document, reference, ref):
-		return nil
 	case worker:
 		return fmt.Errorf("plan: a worker lands only the step dispatch gives it (%s), never %s", dispatch.Line, ref)
 	}
 	return fmt.Errorf("plan: dispatch would not give %s to %s: %s", ref, role, dispatch.Line)
-}
-
-// givenAtOtherReading says dispatch gives ref with the card read the other way, free where it is held and held where
-// it is free (dispatch-steady/do). Who holds the card orders what a worker is offered, so it waits less, and does not
-// make a step wrong to land: a card step's landing waits for its turn, which the lanes yield to a commit. The lanes
-// runner takes the card's turn package by package, so the reading flips: on 2026-11-24 a step whose check is on the
-// card was refused while the runner held the turn, and the step dispatch had then given was refused minutes later
-// while it held none.
-func givenAtOtherReading(document Plan, reference string, ref Ref) bool {
-	other := document
-	if other.cardHolder == "" {
-		other.cardHolder = "another process"
-	} else {
-		other.cardHolder = ""
-	}
-	dispatch, err := selectDispatch(other, reference)
-	return err == nil && dispatch.Item == ref.Item && dispatch.Step == ref.Step
 }
 
 // otherLane says why role takes no row of the plan, which is its lane's alone: a role named that is another lane's

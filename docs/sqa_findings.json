@@ -1,77 +1,47 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "No P1 stands. The Wan reference checks landed in this window run in no cycle lane (SQA-580). The SQA-582 fix missed the gate's own copy of local-models.json into the candidate, and the SQA-560 fix added about 28 s to TestReachInvariants, which runs twice per change, so those two cost the most avoidable non-model minutes (SQA-582, SQA-583)."
+    "SQA-584 is the one P1: dispatch orders all 19 Wan rows behind finding rows while the cycle lanes hold the card, so no campaign step has moved since 08:41. Next, the models lane is red on failures no model produced (SQA-585), and about 18 minutes of waiting on lane model tests are counted as the gate's test time (SQA-586)."
   ],
   "branch": "master",
   "findings": [
     {
-      "id": "SQA-580",
+      "id": "SQA-584",
+      "severity": "P1",
+      "files": [
+        "internal/plan/dispatch.go",
+        "internal/plan/card.go",
+        "internal/landing/lanes.go",
+        "docs/plan.json"
+      ],
+      "input": "No Wan step was dispatched or landed after wan-references/budget (4fc746dd4, 2026-12-01 08:41); all eight landings since were finding rows. At 11:30 go run ./cmd/plan -next gives webui-lane-drop-discovery/do although 19 Wan rows stand before it in docs/plan.json and wan-comfy-files/load is ready (its three dependencies landed: 11054da61, 691c31c82, ca2fd4c5d), and it prints that validate holds the card for the cycle lane models, sharing it, and the test turn, 12 of 622. dispatchPriority (internal/plan/dispatch.go:213-258) puts every ready step whose check sets OVERGO_CUDA_TEST=1 after every step that does not whenever cardHolder (internal/plan/card.go:31-40) finds any holder of a card turn, a sharing lanes run included, and every Wan row's verify sets it. The cycle lanes hold the card from one landing to the next: .overgo-runtime/lanes.log shows the models lane re-running reached model tests of minutes each (TestWanEightBitAttentionKeepsItsClipsWithinTheirBound 27m19s, TestTheJudgeScoresDegradedOutputsLower 17m58s, TestTheJudgeSeesFidelityWhenAsked 17m34s) and yielding only to the next commit, which reaches more tests. givenAtOtherReading (dispatch.go:401-416) exists because this reading flips from package to package.",
+      "expected": "Campaign rows are dispatched in the plan's order while a background run of the cycle lanes holds the card, since that run already yields to a commit between tests and a card step's landing waits for its turn: a lanes run's hold no longer reorders dispatch, and the turn-holder reading in cardHolder and givenAtOtherReading, which exists only because that reading flips, go. This only deletes code; the measurement run's hold, a whole sitting, may still order card steps last.",
+      "actual": "While finding rows remain, every Wan row is ordered after them for as long as the cycle lanes re-run passed model tests, so the campaign has not moved since 08:41 and each finding landing extends the run that holds it back."
+    },
+    {
+      "id": "SQA-585",
+      "severity": "P2",
+      "files": [
+        "cmd/comfy-reference/smoke_modeltest_test.go",
+        "internal/landing/lanes.go",
+        "internal/safetensors/source.go"
+      ],
+      "input": "go run ./cmd/loop -status: lane models 2300 passed, 49 failed. Since 1d53631d2 the models lane takes every package holding a modeltest-only test file, which brought cmd/comfy-reference/smoke_modeltest_test.go (TestLinuxComfyUIHoldsEveryWanWorkflowNode, the linux-comfyui-wire/smoke check of 2026-11-29) into the cycle. It dials a live ComfyUI server at 127.0.0.1:8189 (smoke_modeltest_test.go:34-35) that the lane does not start, and failed in 0.01 s on connection refused (.overgo-runtime/lanes.log:13384-13389). In the same log 30 internal/latentimage MOSS tests fail in under 0.03 s, before any model work, on 'safetensors: shard escapes repository' (internal/safetensors/source.go:446), 216 such lines since lanes.log:7672.",
+      "expected": "A models-lane failure means a model result: a check that needs a ComfyUI server runs where that server runs (a recording sitting's verify), not under the tag the lane runs, and the MOSS tests' containment refusal is resolved, in code or in the store's layout, so they reach their model. The lane can then go green, and a regression in Wan or MOSS code is its only red.",
+      "actual": "The models lane is red on failures no model produced, so a real regression in campaign code lands in a lane that is already failing and goes unseen."
+    },
+    {
+      "id": "SQA-586",
       "severity": "P2",
       "files": [
         "internal/landing/lanes.go",
-        "internal/landing/reach_invariants_wholetree_test.go",
-        "cmd/comfy-reference/wan_recordings_modeltest_test.go",
-        "cmd/comfy-reference/wan_block_modeltest_test.go",
-        "internal/modelrecipe/wan_official_import_modeltest_test.go"
-      ],
-      "input": "Eight tracked test files built only under the modeltest tag sit in packages no cycle lane runs: cmd/comfy-reference/recordings_modeltest_test.go and smoke_modeltest_test.go, the two Wan campaign checks landed in this window, cmd/comfy-reference/wan_recordings_modeltest_test.go (11054da61, TestTheWanRecordingsAgreeAndParseStrictly) and wan_block_modeltest_test.go (e57c094d5, TestTheWanBlockCapturesParseStrictly), internal/gemma4convert/published_projector_model_test.go, internal/modelcli/dense_tensor_cores_model_test.go, and internal/modelrecipe/moss_ultra_import_modeltest_test.go and wan_official_import_modeltest_test.go (git grep -l '^//go:build .*modeltest' -- '*_test.go', set against the packages cycleLanes names at internal/landing/lanes.go:155-212, the models lane through the hand-kept modelPackages at :312-320). The gate's go test builds without modeltest, so each runs only while a step's verify names it. The derived check 4885c50c0 put into TestReachInvariants demands a cycle lane only for a file whose package cycleLanes already lists (cycleOwned, internal/landing/reach_invariants_wholetree_test.go:146-153 and :175), so it passes exactly these files. The cuda lane already finds its packages from the tree (find: cudaLanePackages, lanes.go:127 and :254).",
-      "expected": "The models lane finds its packages from where modeltest-only test files are, less those another cycle lane runs, as the cuda lane does, so a real-model test cannot land outside every lane; the hand-kept modelPackages list and the cycleOwned filter go.",
-      "actual": "A real-model test whose package is missing from a hand-kept list is run by no cycle once its row lands, as the Wan reference checks landed in this window are, and the reach check written to replace hand-kept lists exempts exactly those files."
-    },
-    {
-      "id": "SQA-582",
-      "severity": "P2",
-      "files": [
-        "internal/landing/candidate.go",
-        "internal/atomicfile/write.go"
-      ],
-      "input": "1925dd0e2 made atomicfile.Write leave a file whose bytes and mode already match untouched (internal/atomicfile/write.go:25-48), which covers jsonfile.Write and its callers. The copy this finding led with does not go through it: moveTree writes the checkout's local-models.json into the candidate with os.WriteFile on every move (internal/landing/candidate.go:98-107), and every preflight and every landing moves the candidate, so the file each data-root test opens has a new modification time at each gate run. Go's test cache keys an opened file on its size and modification time and will not cache a run that read a file changed in the last two seconds. Reproduced in a scratch export of a0d73b4fd: go test ./internal/tabularicl -run '^TestPredictParity$' ran 21.5s, then (cached), then after local-models.json was rewritten with identical bytes ran again in 11.8s. No landing has run since 1925dd0e2, so the gate's records cannot yet show the writer change's effect.",
-      "expected": "The candidate's copy of local-models.json goes through the same writer, one call, or goes entirely once nested checkouts take resolved roots (SQA-570), so an unchanged config keeps its modification time across gate runs and a package that reads it reruns only when the roots really change. Nothing is added.",
-      "actual": "atomicfile.Write now skips identical writes, but the gate's own copy of local-models.json into the candidate still rewrites it on every preflight and landing, so the tests that read it still rerun from scratch."
-    },
-    {
-      "id": "SQA-583",
-      "severity": "P2",
-      "files": [
-        "internal/landing/reach_invariants_wholetree_test.go",
-        "internal/landing/lanes.go",
-        "internal/landing/landing.go"
-      ],
-      "input": "Each commit's 'Measured by the gate:' line: TestReachInvariants took 34 to 40 s in the 12 landings from 3007f92b8 to debf4492e and 63 to 71 s in all five from 4885c50c0 (the SQA-560 fix, which changed only this test and deleted another) to 1925dd0e2. The invariants stage runs in every preflight and again in every landing (internal/landing/landing.go:1030-1052; .overgo-runtime/landing_waits.json: wan-references/budget preflight invariants 85.2 s, then its landing 64.8 s on the same change), so the added block costs about 28 s twice per landed change, plus once per refused preflight that reaches it, all outside model work. The block (internal/landing/reach_invariants_wholetree_test.go:141-181) calls gateReaches and cycleReaches once per file for the 260 modeltest-only test files, and each call rebuilds the lane's closure from the whole build listing (lanes.go:951-985). Its device-gate half cannot fail: a test file reaches a lane only when that lane's build compiles it (lanes.go:995-1000), the same test refuses any gate lane built with CycleTags (reach_invariants_wholetree_test.go:78-81), and no gate lane prefix (kernels/, cmd/device-lane/, the webui prefixes) holds a modeltest file. Its cycle half is the cycleOwned check SQA-580 covers.",
-      "expected": "The device-gate half goes, since the reach rule and the tag check already hold it; the cycle half goes once the models lane takes its packages from where modeltest-only files are (SQA-580). TestReachInvariants returns to its earlier 35 to 40 s, about 55 s less non-model gate time for each landed change. This only deletes code.",
-      "actual": "The check that replaced 59 hand-kept rows nearly doubled the gate's slowest invariant, which runs twice per change, and half of what it checks cannot fail."
-    },
-    {
-      "id": "SQA-581",
-      "severity": "P2",
-      "files": [
+        "internal/landing/touched.go",
         "internal/landing/spent.go",
-        "internal/landing/delivery.go",
-        "cmd/loop/status.go",
-        "internal/landing/refusal.go"
+        "internal/landing/delivery.go"
       ],
-      "input": "go run ./cmd/loop -status stage walls rose from the day to 846d6376b (2026-11-29) to the day to 4885c50c0 (2026-12-01): test 1.4 to 2.7 and invariants 0.26 to 0.69 minutes a landing for landings reaching no card or browser lane, and lanes 4.5 to 11.3, test 1.9 to 3.9 and verify 0.06 to 0.57 for card or browser landings. Those averages mix the work's own model inference and training with the process's overhead and the machine's load, so they cannot say whether the process got slower. internal/landing/spent.go records each stage's time, the queue, measurement, turn and device waits, and the lanes a change reached, but keeps the lanes stage as one duration, so a model lane's minutes cannot be told from a browser or kernel lane's; landing_refusals.json classes refusals by stage, not by whether a model result caused them.",
-      "expected": "The development system's cost is read from what does not scale with the work: the gate's minutes outside model inference and training (every stage and lane that runs no model, plus waits and whole refused or rerun attempts), and the refusals and reruns not caused by a model result (rules, flakes, environment, contention, stale records, hand steps). A landing's record keeps each lane's minutes apart and each refusal marked as model-caused or not, which is the one field this adds; per-landing averages that include model work are no longer read as the gate's speed, and a gate change states its overhead minutes on a fixed set of past landings before and after.",
-      "actual": "The only measure of the gate's speed is a day's average that includes model compute and load, so a doubling may be the process, the work or the machine, and no gate change can show it saved anything."
-    },
-    {
-      "id": "SQA-579",
-      "severity": "P2",
-      "files": [
-        "internal/landing/rules.go",
-        "internal/landing/pins.go",
-        "internal/landing/refusal.go",
-        "internal/landing/landing.go",
-        "internal/landing/pins_test.go",
-        "internal/landing/rule_edits_test.go",
-        "internal/landing/refusal_rule_test.go",
-        "cmd/validate/accepted_modalities_model_test.go",
-        "docs/verification/specialized-coverage.json"
-      ],
-      "input": "2e75e2f19 made the fix stage rewrite every stale byte pin (refreshPins, internal/landing/landing.go:919 and :931-962) with the same computePinUpdates over the same l.paths that the rules stage's stalePins reads (internal/landing/pins.go:110). fix runs before rules in every gate run, a preflight included, since both are cheap stages (landing.go:468-469, filtered at :342-347), so the refusal at internal/landing/rules.go:36-41 and pinsRefusal (internal/landing/refusal.go:68) can no longer fire. Only tests that call rules() or stalePins directly reach them: TestPreflightNamesPinnedBytes and TestAPinRefusalPrintsItsWholeChain (internal/landing/pins_test.go:24 and :56), the pinned case of TestEveryRuleRefusalFixesOrPrintsItsEdit (internal/landing/rule_edits_test.go:45-51), and internal/landing/refusal_rule_test.go:39. Because every landing now rewrites each pin to the bytes it lands, the 57 Inputs digests of the three docs/verification/*-coverage.json documents (11, 15 and 31) and the document digests cmd/validate's acceptance tests pass beside a docs/ path equal the tree at every gate-landed commit, so the checks at cmd/validate/accepted_modalities_model_test.go:139 (accepted declaration changed) and :243 (reviewed acceptance assignments changed) cannot fail on any landed commit. Every commit message now carries an Updated pins: section, - none in 4885c50c0 and debf4492e.",
-      "expected": "Since the gate writes every pin itself, the pins go: the Inputs maps and the digest literals, bytePins, computePinUpdates, refreshPins, stalePins and pinsRefusal, the digest comparisons in requireAcceptedCoverage and requireAcceptedDocument, the four test sites above with TestFixRewritesStalePinChainWithoutWideningStepFiles, and the Updated pins: section. What changed under an acceptance is read from git log on its inputs.",
-      "actual": "The gate keeps two layers of digests in step with the tree on every landing, and still keeps a refusal and its tests for a stale pin that its own fix stage has already rewritten, so no pin can refuse anything."
+      "input": "testInTurn (internal/landing/lanes.go:505-511) and a preflight's touched stage (internal/landing/touched.go:54) take overgo-test-turn, which the cycle lanes take for each model test (HoldTestTurnEach, lanes.go:475-497), and record no wait; spent.Turn (internal/landing/spent.go:33) holds only the card's lane turn. In .overgo-runtime/landing_waits.json the owners-act-scope-boundary/do preflight of 09:32:10 spent 1471 s in touched while TestWanEightBitAttentionKeepsItsClipsWithinTheirBound held the turn from 09:31:08 for 27m19s (.overgo-runtime/lanes.log), and the test stages of 48b0cec64, 74d54234b and 3603684a0 ran 474 s, 223 s and 600 s while their slowest packages took 37 s, 28 s and 32 s (their Measured by the gate: lines), over which TestFrozenLatentVideoGeneration (8m21s from 09:58:32), the model-journey lane's internal/server (3m50s) and TestTheJudgeAnswersTheSameTwice (10m28s from 11:18:32) held the turn. About 42 of the 74 gate minutes in the 16 finished runs since 08:55 were these waits. go run ./cmd/loop -status reports waits 0.30h for the day and test 1h8m19s over 25 landings that reached no card or browser lane.",
+      "expected": "A commit's wait for a background lane's model test reads as a wait, not as its tests' minutes: the test turn's wait goes into the turn wait the record already keeps, so the stage walls show what the gate's own tests cost and the waits show what sharing the machine with model work costs, and a gate change compared on the same landings is not swung by whether a lane test held the turn. This adds no field.",
+      "actual": "The overhead line counts about 42 minutes of waiting on lane model tests in this window as test and touched time, so it points at tests that take under 40 s while the cost is the wait."
     },
     {
       "id": "SQA-574",
@@ -82,21 +52,9 @@
         "cmd/loop/improve.go",
         "cmd/plan/main.go"
       ],
-      "input": "3b71d999e caps each open step's rationale at 512 bytes with a test over the committed docs/plan.json (TestLivePlanStepsStayConcise, internal/plan/step_fields_test.go:45-62). Nothing that writes the plan checks the cap: plan.Save (internal/plan/plan.go:270) and the Validate it calls (:294) do not, cmd/plan -add and -addstep take any rationale and -note appends to one (cmd/plan/main.go:546-550), and the measurement run's Propose (cmd/loop/improve.go:357-360) writes each gap's Detail plus a fixed suffix of about 210 bytes. Of the 80 distinct gap rows the loop has filed into docs/plan.json (git log -S'Serves: measure and find the gap' -- docs/plan.json, every version read), 72 had rationales over 512 bytes, the longest 2790 (scorecard-regressed-82d99de4d4606223 at ce63df7b1). The campaign's closing step in docs/plan.json is a full measurement run. A new incident in this window: the lead's own row retire-auto-rewritten-pins/do grew to a 552-byte rationale in the working tree and was found only by a preflight's invariants stage (.overgo-runtime/landing_refusals.json, run started 2026-12-01T09:20:57, the attempt 2m29s by landing_waits.json), after which the session shortened the row by hand.",
+      "input": "3b71d999e caps each open step's rationale at 512 bytes with a test over the committed docs/plan.json (TestLivePlanStepsStayConcise, internal/plan/step_fields_test.go:45-62). Nothing that writes the plan checks the cap: plan.Save (internal/plan/plan.go:279) and the Validate it calls (:330) do not, cmd/plan -add and -addstep take any rationale and -note appends to one (cmd/plan/main.go:546-550), and the measurement run's Propose (cmd/loop/improve.go:357-361) writes each gap's Detail plus a fixed suffix of about 210 bytes. Of the 80 distinct gap rows the loop has filed into docs/plan.json (git log -S'Serves: measure and find the gap' -- docs/plan.json, every version read), 72 had rationales over 512 bytes, the longest 2790 (scorecard-regressed-82d99de4d4606223 at ce63df7b1). The campaign's closing step in docs/plan.json is a full measurement run. On 2026-12-01 the lead's own row retire-auto-rewritten-pins/do grew to a 552-byte rationale in the working tree and was found only by a preflight's invariants stage (.overgo-runtime/landing_refusals.json, run started 2026-12-01T09:20:57, the attempt 2m29s by landing_waits.json), after which the session shortened the row by hand.",
       "expected": "A plan with a rationale over the cap cannot be written: the cap is checked where plan.Save validates, so -add, -note and Propose are refused at the write rather than at a later landing, and Propose files gap rows inside the cap, leaving the detail to the scorecard its verifier reads. TestLivePlanStepsStayConcise then goes.",
       "actual": "The cap is held only by a test of the committed plan, so the rows the measurement run writes, nine in ten of them over it, are found when a later landing's tests refuse them, and a session must shorten by hand text the loop wrote."
-    },
-    {
-      "id": "SQA-578",
-      "severity": "P2",
-      "files": [
-        "internal/plan/plan.go",
-        "skill.md",
-        "cmd/hf-hub/main.go"
-      ],
-      "input": "fa4d2d024 made Decision.OwnersAct a typed act held to ValidOwnersActs (internal/plan/plan.go:169-189): store-migration, delete-data, publish-model and push, enforced by MarkOwnersAct (:192-196) and Validate (:308-309). skill.md:15 names scope, budgets, stops and downloads as set from outside the loop. Stops have their own owner path (cmd/plan -stop), but no act names a download, a run budget, or a change of scope or goal, and the only other hand-answered mark is Doctrine, which answeredByHand and its comment (:241-244) give to the lead. Nothing else holds a download for the owner: git grep -i download HEAD -- internal/guard finds nothing, and cmd/hf-hub/main.go downloads with no approval step.",
-      "expected": "The act list is the owner's whole boundary as skill.md:15 states it: a decision whose answer downloads a model or data, sets a run budget, or changes scope or goal can be marked the owner's and waits for the owner, and none of them is taken under its recommendation or answered by the lead.",
-      "actual": "A decision to download a model or to raise a run budget cannot be marked the owner's, so it is either taken unattended under its recommendation or, marked doctrine, answered by the lead."
     },
     {
       "id": "SQA-567",
@@ -161,19 +119,6 @@
       "actual": "Two callers no longer publish by hand, but the bare ID remains a second way in, so a caller can still bind an environment it has not published, and the recipe verifier still publishes after binding."
     },
     {
-      "id": "SQA-570",
-      "severity": "P2",
-      "files": [
-        "internal/landing/candidate.go",
-        "cmd/loop/replay.go",
-        "cmd/loop/improve.go",
-        "internal/dataroot"
-      ],
-      "input": "internal/landing/candidate.go:98-106 copies the main checkout's local-models.json into the landing's worktree, and cmd/loop/replay.go giveRoots (moveWithRoots) copies it into the replay, lanes and cycle checkouts; its comment cites two incidents where a nested checkout found no roots (lanes-roots, cycle-roots at efa59bd59). cmd/loop/improve.go validateTo already binds resolved absolute roots for its child through dataroot.ResolveEnvironment. A relative path in the copied file would resolve against the nested checkout, not the main one; this machine's file holds absolute paths, so today the failure is latent.",
-      "expected": "Every process started in a nested checkout (landing, replay, lanes, cycle) receives the main checkout's resolved absolute roots the way validateTo passes them, so a run's store and models cannot depend on its working directory; the config-file copies, and any test that checks a copy was made, go.",
-      "actual": "Two code paths copy a config file into nested checkouts and a third binds resolved roots, so what store a run uses depends on which path started it, and the copy path has already left checkouts with no roots twice."
-    },
-    {
       "id": "SQA-563",
       "severity": "P2",
       "files": [
@@ -181,9 +126,9 @@
         "internal/landing/landing.go",
         "internal/landing/candidate.go"
       ],
-      "input": "The fix stage writes into the live checkout in two places and backs each write up so it can be undone: derive, which runs the generators (internal/landing/landing.go:911-915; cmd/api-manifest -update and cmd/validate -claims -write, :981-982) and writes their output to l.Repo (internal/landing/candidate.go:146-150), and, since 2e75e2f19, refreshPins, which writes pin records to l.Repo (landing.go:952-953). Both call backupPath and recordGateWritten (internal/landing/snapshot.go:62 and :32) so restoreWrites (:91) can put the checkout back when a landing ends early, with the SQA-532 guard added on 2026-11-29 because the restore overwrote edits. The same day the lead restored docs/api_manifest.json and three other gate-written files by hand after an aborted run.",
-      "expected": "Generators and pin rewrites run and write only in the candidate worktree; their output reaches the live checkout only through the landed commit, which the checkout then follows. The backup and restore code, the restore guard and their tests go. To confirm first: that no stage needs generated files in the live checkout before the commit.",
-      "actual": "The gate writes into the checkout a session is editing, now from two stages of fix, so every way a landing can end needs restore code, and that code has already lost edits once."
+      "input": "The fix stage writes into the live checkout and backs the write up so it can be undone: derive (called at internal/landing/landing.go:912) runs the generators (cmd/api-manifest -update and cmd/validate -claims -write, :935-936) and writes their output to l.Repo (internal/landing/candidate.go:146-156), calling backupPath (:151) and recordGateWritten (:155) so restoreWrites (internal/landing/snapshot.go:91) can put the checkout back when a landing ends early, with the SQA-532 guard added on 2026-11-29 because the restore overwrote edits. The second writer, refreshPins, went with dfc0fa23a. On 2026-11-29 the lead restored docs/api_manifest.json and three other gate-written files by hand after an aborted run.",
+      "expected": "Generators run and write only in the candidate worktree; their output reaches the live checkout only through the landed commit, which the checkout then follows. The backup and restore code, the restore guard and their tests go. To confirm first: that no stage needs generated files in the live checkout before the commit.",
+      "actual": "The gate writes into the checkout a session is editing, so every way a landing can end needs restore code, and that code has already lost edits once."
     },
     {
       "id": "SQA-562",
@@ -207,17 +152,6 @@
       "input": "493 calls to testutil.Require(t) or cudatest.Require(t) stand in 350 test files, and internal/cuda/driver/host_test_reach.go:21 refuses at run time a test that reached the card without OVERGO_CUDA_TEST=1, telling its author to add the call. On 2026-11-29 cmd/train/route_seq2seq_test.go:35 tripped it in a landing.",
       "expected": "A device test cannot reach the card without its gate: the gate is applied once per device-test package (its TestMain) or by the driver itself when it runs inside a test without the lane's variable, so the per-test calls and the run-time refusal go. Packages mixing host and device tests split first.",
       "actual": "Every device test must remember one call, and forgetting it is found only when a landing's test stage reaches the card."
-    },
-    {
-      "id": "SQA-566",
-      "severity": "P2",
-      "files": [
-        "internal/plan/plan.go",
-        "docs/plan.json"
-      ],
-      "input": "On 2026-11-29 six decisions (shape-counts, python-check-scope, go-toolchain, doctrine-slim, linux-colab-to-master, windows-target) were in the working tree's docs/plan.json and absent from the first commit that held the merged plan (be086484c), whose Answered list is empty and whose message names none of their answers.",
-      "expected": "A decision leaves the plan only through an answer: plan.Save refuses a plan that drops an open decision not answered, so the next landing's message always names what was decided. Editing the JSON by hand can no longer lose one.",
-      "actual": "A decision can be deleted from docs/plan.json by hand, and when it is, neither the plan nor git records what was decided."
     },
     {
       "id": "SQA-561",
@@ -376,9 +310,9 @@
         "note": "Replaced the 59 hand-kept test-file paths in internal/landing/reach_invariants_wholetree_test.go with build-constraint discovery across all modeltest-only test files on the host OS, and deleted internal/repoanalysis/register_reductions_test.go (20 hand-kept historical paths from closed SQA-207..310)."
       },
       "SQA-561": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "db040a23dea0",
-        "note": "Filed webui-lane-drop-discovery/do to drop redundant go test -list discovery from cmd/webui-lane.",
+        "note": "Removed go test -list discovery, browserPackages, TestBrowserPackageSelection, and cmd/webui-lane/main.go regexOwners exemption; added explicit package selection (selectedPackages) and updated video-page/from-held verifier (landed in 474904911167).",
         "plan_row": "webui-lane-drop-discovery/do"
       },
       "SQA-562": {
@@ -512,10 +446,28 @@
         "answered": "fd3837a180f6",
         "plan_row": "trim-reach-invariants-loop/do",
         "note": "Removed the redundant 260-file modeltest reach loop from internal/landing/reach_invariants_wholetree_test.go now that modelsLanePackages derives models lane ownership directly and gate tag checks hold device exclusion."
+      },
+      "SQA-584": {
+        "action": "implemented",
+        "answered": "752cd51e4fed",
+        "plan_row": "dispatch-ignore-lanes-card-hold/do",
+        "note": "Removed processcontrol.TurnsHeld lookup from internal/plan/card.go cardHolder and deleted givenAtOtherReading in internal/plan/dispatch.go so background cycle lanes no longer starve campaign rows; kept MeasurementRun.HoldsTheCard."
+      },
+      "SQA-585": {
+        "action": "planned",
+        "answered": "b24d36121a65",
+        "plan_row": "models-lane-clean-reds/do",
+        "note": "Filed models-lane-clean-reds/do to take the live-ComfyUI smoke check off modeltest and fix the MOSS safetensors shard containment refusal."
+      },
+      "SQA-586": {
+        "action": "planned",
+        "answered": "1c34906c971a",
+        "plan_row": "landing-test-turn-wait/do",
+        "note": "Filed landing-test-turn-wait/do to attribute overgo-test-turn waits in testInTurn and touched into spent.Turn."
       }
     }
   },
-  "next_finding_number": 584,
+  "next_finding_number": 587,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

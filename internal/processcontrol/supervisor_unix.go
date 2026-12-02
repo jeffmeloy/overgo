@@ -259,10 +259,10 @@ func waitLeftCgroup(pid int, parentCgroup string) error {
 		var status syscall.WaitStatus
 		wpid, werr := syscall.Wait4(pid, &status, syscall.WNOHANG, nil)
 		if wpid == pid {
-			if status.Exited() && status.ExitStatus() == 0 {
-				return nil
-			}
 			if status.Exited() {
+				if status.ExitStatus() == 0 {
+					return nil
+				}
 				return fmt.Errorf("processcontrol: the scope this process runs in admits no process leaving it (systemd-run exit %d)", status.ExitStatus())
 			}
 			return fmt.Errorf("processcontrol: the scope this process runs in admits no process leaving it (signal %v)", status.Signal())
@@ -275,7 +275,7 @@ func waitLeftCgroup(pid int, parentCgroup string) error {
 }
 
 func configureSysProc(command *exec.Cmd) {
-	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
 }
 
 func newProcessTree(command *exec.Cmd, bound jobBound) (processTree, error) {
@@ -290,15 +290,11 @@ func (t processTree) terminate() error {
 	if t.pgid == 0 {
 		return errors.New("processcontrol: no process group")
 	}
-	err := syscall.Kill(-t.pgid, syscall.SIGKILL)
-	if err != nil && !errors.Is(err, syscall.ESRCH) {
+	if err := syscall.Kill(-t.pgid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return err
 	}
 	// Wait until the kernel has transitioned every member of the killed process group out of live state.
-	for syscall.Kill(-t.pgid, 0) == nil {
-		if !processGroupAlive(t.pgid) {
-			break
-		}
+	for syscall.Kill(-t.pgid, 0) == nil && processGroupAlive(t.pgid) {
 		runtime.Gosched()
 	}
 	return nil

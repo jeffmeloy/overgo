@@ -3,23 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "linux-child-pdeathsig",
-      "title": "Set Linux parent-death signal on supervised children so a killed or yielded test never orphans a server holding card parts (SQA-605)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Set Pdeathsig on Linux supervised children in internal/processcontrol so children terminate when their starter dies (SQA-605)",
-          "verify": "go test -count=1 ./internal/processcontrol -run '^TestSupervisedChildDiesWhenStarterIsKilled$'",
-          "files": [
-            "internal/processcontrol",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-605 (P1): unlike Windows job objects with KILL_ON_JOB_CLOSE, Linux supervised children outlived killed/yielded tests (e.g. TestModelJourneyFirstRun's overgo-server) and held GPU card locks indefinitely."
-        }
-      ]
-    },
-    {
       "id": "wan-camera-run",
       "title": "overgo runs the official camera workflow: a clip from a start picture and a named camera move, held to ComfyUI's recording and served by one request",
       "steps": [

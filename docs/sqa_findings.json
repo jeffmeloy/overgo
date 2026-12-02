@@ -707,10 +707,10 @@
         "note": "Removed .part.wake and inotify wait from internal/processcontrol/card_unix.go; waiters now release partial locks immediately and block directly on a busy part's kernel flock so a killed holder or competing waiter cannot deadlock (no fixed timer)."
       },
       "SQA-605": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "63e8fdfe975e",
         "plan_row": "linux-child-pdeathsig/do",
-        "note": "Filed P1 row linux-child-pdeathsig/do right after SQA-604 to set Pdeathsig on Linux supervised children so killed/yielded tests leave no orphaned servers holding card locks."
+        "note": "Set Pdeathsig: syscall.SIGKILL in configureSysProc (internal/processcontrol/supervisor_unix.go) so supervised Linux children die immediately when their starter terminates, matching Windows JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE."
       }
     }
   },

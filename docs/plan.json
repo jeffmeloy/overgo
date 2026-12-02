@@ -3,23 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "landing-drop-tree-scans",
-      "title": "Move whole-tree scans out of internal/landing's ordinary suite so unrelated edits replay it from Go's test cache (SQA-606)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Move real-tree assertions from TestTheLanesGiveTheirTurnToAReadyCommit and TestNarrowCycleLanesExcludeOnlyTheirNamedTests to whole-tree invariants (SQA-606)",
-          "verify": "go test -count=1 ./internal/landing -run 'Lanes|Cycle|Narrow'",
-          "files": [
-            "internal/landing",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-606: ordinary internal/landing tests call moduleRoot() and walk internal/ and cmd/, invalidating Go's test cache on every edit anywhere in the tree."
-        }
-      ]
-    },
-    {
       "id": "validate-drop-tree-scans",
       "title": "Move tree-wide test-data origin and retained-publication checks out of cmd/validate into internal/repoanalysis so cmd/validate replays from Go's test cache (SQA-596)",
       "class": "consolidation",

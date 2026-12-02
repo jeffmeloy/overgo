@@ -1,7 +1,7 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "The two card stalls are fixed at HEAD (SQA-604, SQA-605 closed); the models lane is still red only on failures no model produced (SQA-585), and the audio lane waits on the owner's store migration (SQA-600). The costliest overhead remains a Wan step's model check rerun after a source refusal (SQA-601), and the per-landing node count refused a one-field P1 fix and drew a syntax-only reshuffle (SQA-595). internal/landing reruns on any edit because two of its tests walk the tree (SQA-606)."
+    "The models lane is still red only on failures no model produced (SQA-585), and the audio lane waits on the owner's store migration (SQA-600). The value-then-check refusal recurred on a Wan step though the gate can make the edit itself (SQA-603), and a page-shape count refused a campaign step (SQA-607). SQA-562, SQA-563, SQA-591 and SQA-601 are fixed at HEAD and closed."
   ],
   "branch": "master",
   "findings": [
@@ -35,29 +35,6 @@
       "actual": "Since the fallback went, store records that name a Windows path resolve to nothing on Linux, so the audio lane is red and three accepted-evidence tests fail in the models lane on data that is on disk."
     },
     {
-      "id": "SQA-591",
-      "severity": "P2",
-      "files": [
-        "internal/landing/landing.go",
-        "internal/landing/lanes.go"
-      ],
-      "input": "goTests (internal/landing/landing.go:1037-1050) runs every go test of the gate, the verify, test (./...) and invariants stages, with -timeout=0 (:1043), a choice made in f3e18a05f on 2026-09-27 on the reasoning that a test bounds its own wait (the comment at :949-951). The test turn is taken in the gate before go test starts (testInTurn, internal/landing/lanes.go:601), so no wait counts against a test binary's clock. At 21:27:55 on 2026-12-01 the lane-yield-on-waiter/do preflight's verify ran its test binary with -test.timeout=0s (pid 3212476), while the same two tests run by hand at 21:24:50 carried go test's default -test.timeout=10m0s (pid 3130806). TestCycleLanePausesRunningTestForTurnWaiter and its child TestBlocksUntilPaused sat for five minutes until both runs were killed before 21:33:28, and .overgo-runtime/landing_waits.json keeps that preflight with ended 0001-01-01 and no stage after vet. landing_refusals.json now holds 14 refusals that say only that the landing process ended without finishing (interrupted or killed). Of the 31 go test verifies in docs/plan.json, 10 run Wan models (OVERGO_CUDA_TEST=1 go test -tags modeltest) and 21 carry no tag; the slowest package any test stage measured in the last 40 commits' Measured by the gate: lines took 170 s (internal/capabilityruntime, 1925dd0e2's window). The touched stage that also ran under this flag went in 6bb7558f5.",
-      "expected": "A CPU test that hangs ends its own attempt: the gate's go test runs keep go test's default timeout per package, so the stage refuses with the hung test's name and its goroutines' stacks, and the landing and test turns are released without anyone killing the gate. The lanes, which run real models, keep their own -timeout=0, and a verify that runs a model states its own -timeout in its line. This deletes the flag at landing.go:1043 and the comment at :949-951 and adds a flag to the ten model verifies' lines.",
-      "actual": "A hung test in any gate stage holds the gate, and the turns it holds, until a person kills it, and the refusal then names no test and keeps no stack."
-    },
-    {
-      "id": "SQA-601",
-      "severity": "P2",
-      "files": [
-        "internal/landing/landing.go",
-        "internal/landing/preflight_test.go",
-        "skill.md"
-      ],
-      "input": "internal/landing/landing.go:468 marks the step's check (verify) cheap, so a preflight runs it (:341-344), and :473 runs it before the invariants and test stages. A Wan step's check is a modeltest on the card: the five landings of 05:44-07:25 on 2026-12-02 ran it for 390-618 s each by their Measured by the gate: lines, while invariants took 20 s and the test stage 33-117 s. In .overgo-runtime/landing_waits.json, wan-conditioning/guidance's commit attempt at 05:04 passed verify in 412 s and was refused by the test stage (internal/repoanalysis TestEveryProcessDeclarationIsReachedByACommand, a count over the source), so the 05:14 attempt ran the model again for 412 s; wan-control-run/served's preflight at 07:00 ran verify for 616 s and was then refused by invariants (TestRepeatedProductionBodiesStayUnderTheirCeiling/outside_the_inference_surface), and the 07:11 commit ran it again for 618 s. Since 2026-12-01 the records hold 1,327 s of a step's check run beyond once per step, over five steps, 1,028 s of it in that window, each repeat following a refusal no model made or a preflight that passed (whole-path-fixtures/do, wan-t2v-run/sampler); the seven verify refusals in the whole record each spent 42 s or less in verify. A preflight runs the check without taking the card's turn (:373). skill.md:48 describes the preflight as the cheap stages.",
-      "expected": "A refusal by a source rule costs seconds and no model run, and a step's check on the card runs once per commit attempt: the gate runs invariants and test before a check that runs on the card, and a preflight runs no check on the card. That check then sits beside the lanes, so the release of the card's turn after it (landing.go:406-412) goes, and skill.md:48 holds as written. This reorders and deletes; it adds nothing.",
-      "actual": "A Wan step's model check runs before 20 s of source rules and runs again after they refuse, and again at commit after a passing preflight, so a source refusal costs a 7-10 minute model run: 17 of the 94 gate minutes from 05:03 to 07:25 on 2026-12-02."
-    },
-    {
       "id": "SQA-595",
       "severity": "P2",
       "files": [
@@ -89,9 +66,19 @@
         "internal/landing",
         "internal/repoanalysis/call_value_test.go"
       ],
-      "input": "TestATestTakesACallsValueInOneExpression refused plan-next-rules/do, wan-conditioning/input-width and wan-references/block after 2026-11-30, its message giving the whole fix (call_value_test.go:77: takes a call's value and checks its error in two statements; use testcheck.Must). The gate's fix stage already rewrites the sibling pattern, a three-line error check, into one (0cb0deb19, fix-rewrites/do).",
+      "input": "TestATestTakesACallsValueInOneExpression refused four steps after 2026-11-30, each refusal giving the whole fix (call_value_test.go:77: takes a call's value and checks its error in two statements; use testcheck.Must): plan-next-rules/do (commit attempt at 00:18 on 2026-12-01, 164 s by .overgo-runtime/landing_waits.json), wan-references/block (preflight at 08:32, 25 s), wan-conditioning/input-width (preflight at 03:28 on 2026-12-02, 54 s) and, after this finding was filed, wan-workflow-clock/fix-harness, whose commit attempt at 10:17 on 2026-12-02 was refused after 56 s in its test stage for internal/latentvideo/wan_conditioned_clock_modeltest_test.go:509 and landed on the next attempt at 10:18 with that one edit (169864c27). go run ./cmd/loop -status counts 11 refusals by this test, 10 of which said their edit. The gate's fix stage already rewrites the sibling pattern, a three-line error check, into one (internal/landing/rewrites.go rewriteTests, :30; 0cb0deb19, fix-rewrites/do).",
       "expected": "The fix stage rewrites a value-then-check pair into testcheck.Must as it rewrites the three-line error check, so the shape never reaches the check and no landing is refused for an edit the gate can make; the refusal path for this rule goes.",
-      "actual": "The gate refuses landings for a mechanical rewrite it describes exactly and already performs for the sibling pattern."
+      "actual": "The gate refuses landings for a mechanical rewrite it describes exactly and already performs for the sibling pattern, and the refusal recurred on a Wan step after this finding was filed."
+    },
+    {
+      "id": "SQA-607",
+      "severity": "P2",
+      "files": [
+        "internal/webuilane/refactor_census_test.go"
+      ],
+      "input": "TestWebUIReviewCountsWhatTheRefactorRemoves (internal/webuilane/refactor_census_test.go:232-253) counts seven shapes of the page's scripts and stylesheet (hand-built controls, typed buttons, false headings, interval timers, longest function, unstyled and unused classes) and, when a change touches the page (webUIChanged, :218, runs git status from the test), compares them with HEAD's (headWebUIRefactor, :183; compareRefactor, :169) and fails on any count above it (:251). At 09:48 on 2026-12-02 it refused video-page/from-held, a campaign step, for unstyled classes grown from 35 at HEAD to 40 (.overgo-runtime/landing_refusals.json; the attempt ran 81 s by landing_waits.json). f7e04213e then landed at 09:56 changing no stylesheet (generation.js, workflow.js and a browser test only) with its census reading unstyled:35, so five class names left the scripts to fit the count. The same comparison refused video-page/player's preflight on 2026-11-30. The owner's growth control of 2026-12-02 makes size pressure on a refactor campaign, with no per-landing counts or size-enforcement code.",
+      "expected": "A capability step is judged on what it adds, not on whether a page-shape number rose past HEAD's: the census at most logs its counts for the refactor campaign, and the HEAD comparison (headWebUIRefactor, compareRefactor, webUIChanged with its git calls from a test) and the failure go. This only deletes.",
+      "actual": "A per-landing count refuses a capability step when a page-shape number grows past HEAD's, so the session trims class names to fit a number rather than the change being judged on what it adds."
     },
     {
       "id": "SQA-598",
@@ -255,30 +242,6 @@
       "input": "3007f92b8 added ExactAuthorities.EnvironmentRecord (internal/evaluation/plan.go:123-126), which the plan's authority batch now publishes, and moved two callers to it (internal/libraryintake/intake.go, internal/evaluation/campaign.go:132). The bare ExactAuthorities.Environment artifact.ID stays beside it (plan.go:122), and binding gained a refusal of a mismatch between the two fields (plan.go:278-289). cmd/recipe/inference_verify.go:451-467 still binds environment.ID and then publishes the record by hand under recipe/exact-environment/ only where the store lacks it, and cmd/evaluate/transcription.go:101 and :183 bind manifest.Environment, an ID read from a file. A plan naming an ID the store lacks is found only when its authority batch fails lineage, as in the incident 88a3df23a fixed.",
       "expected": "A plan can name only an environment that is in the store: binding takes the environment record and the bare ID field goes, so no caller publishes it by hand, none can forget, and the mismatch refusal between the two fields goes with it.",
       "actual": "Two callers no longer publish by hand, but the bare ID remains a second way in, so a caller can still bind an environment it has not published, and the recipe verifier still publishes after binding."
-    },
-    {
-      "id": "SQA-563",
-      "severity": "P2",
-      "files": [
-        "internal/landing/snapshot.go",
-        "internal/landing/landing.go",
-        "internal/landing/candidate.go"
-      ],
-      "input": "The fix stage writes into the live checkout and backs the write up so it can be undone: derive (called at internal/landing/landing.go:912) runs the generators (cmd/api-manifest -update and cmd/validate -claims -write, :935-936) and writes their output to l.Repo (internal/landing/candidate.go:146-156), calling backupPath (:151) and recordGateWritten (:155) so restoreWrites (internal/landing/snapshot.go:91) can put the checkout back when a landing ends early, with the SQA-532 guard added on 2026-11-29 because the restore overwrote edits. The second writer, refreshPins, went with dfc0fa23a. On 2026-11-29 the lead restored docs/api_manifest.json and three other gate-written files by hand after an aborted run.",
-      "expected": "Generators run and write only in the candidate worktree; their output reaches the live checkout only through the landed commit, which the checkout then follows. The backup and restore code, the restore guard and their tests go. To confirm first: that no stage needs generated files in the live checkout before the commit.",
-      "actual": "The gate writes into the checkout a session is editing, so every way a landing can end needs restore code, and that code has already lost edits once."
-    },
-    {
-      "id": "SQA-562",
-      "severity": "P2",
-      "files": [
-        "internal/landing/scope.go",
-        "cmd/loop/improve.go",
-        "cmd/loophook/main.go"
-      ],
-      "input": "internal/landing/scope.go:26 and :47: a step that lists no files leaves the landing's scope open to the whole tree. cmd/loop/improve.go:346-360 files scorecard-gap steps with a verify and no files, so every such step lands with whole-tree scope. The comment at scope.go:26-27 records 2026-11-08, when an untracked document in the lead's checkout stopped every landing for forty minutes through whole-folder scope. heldNotice (cmd/loophook/main.go:451) tells every held session the same default.",
-      "expected": "An ordinary landing requires an explicit file list; a generated gap stays a triage item until it names what may change, and the whole-tree fallback goes, so an unrelated edit cannot enter a landing because a list was omitted.",
-      "actual": "Omitting a file list silently widens a landing to the whole checkout, and the loop files steps that omit it."
     },
     {
       "id": "SQA-564",
@@ -618,9 +581,9 @@
       },
       "SQA-591": {
         "action": "implemented",
-        "answered": "ffa150f6be79",
+        "answered": "94babbe5d4b7",
         "plan_row": "gate-default-test-timeout/do",
-        "note": "Removed -timeout=0 from goTests in internal/landing/landing.go so gate CPU test stages keep Go's default per-package timeout and added TestGoTestsKeepDefaultTimeout."
+        "note": "Removed -timeout=0 from goTests in internal/landing/landing.go so gate CPU test stages keep Go's default per-package timeout and added TestGoTestsKeepDefaultTimeout (landed in a6c9529276f8)."
       },
       "SQA-592": {
         "action": "implemented",
@@ -706,14 +669,14 @@
         "note": "Set Pdeathsig: syscall.SIGKILL in configureSysProc (internal/processcontrol/supervisor_unix.go) so supervised Linux children die immediately when their starter terminates, matching Windows JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE."
       },
       "SQA-606": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "96a7a7529f4a",
         "plan_row": "landing-drop-tree-scans/do",
-        "note": "Filed consolidation row landing-drop-tree-scans/do to move moduleRoot() tree walks out of internal/landing's ordinary suite into its whole-tree invariants suite."
+        "note": "Replaced moduleRoot() tree scans in lanes_turn_test.go and cycle_lane_assignment_test.go with synthetic t.TempDir() fixtures and moved live-tree assertions to cycle_lane_assignment_wholetree_test.go (//go:build wholetree) so ordinary internal/landing tests replay from Go's test cache on unrelated edits."
       }
     }
   },
-  "next_finding_number": 607,
+  "next_finding_number": 608,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json and the plan the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

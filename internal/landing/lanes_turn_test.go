@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -69,12 +70,20 @@ func TestTheLanesGiveTheirTurnToAReadyCommit(t *testing.T) {
 	testcheck.NoError(t, HoldTestTurnEach("a fixture lane", func(work func() error) error { return work() }, steps))
 	testcheck.NoError(t, <-ended)
 
-	discovered := testcheck.Must(modelsLanePackages(moduleRoot()))(t)
-	index := slices.IndexFunc(CycleLanes(), func(candidate CycleLane) bool { return candidate.Name == "models" })
+	fixture := t.TempDir()
+	for _, rel := range []string{"internal/alpha/alpha_model_test.go", "internal/beta/beta_model_test.go"} {
+		full := filepath.Join(fixture, filepath.FromSlash(rel))
+		testcheck.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+		testcheck.NoError(t, os.WriteFile(full, []byte("//go:build modeltest\n\npackage fixture\n\nimport \"testing\"\n\nfunc TestModel(t *testing.T) {}\n"), 0o644))
+	}
+	discovered := testcheck.Must(modelsLanePackages(fixture))(t)
+	candidates := testcheck.Must(cycleLanesOf(fixture))(t)
+	cycle := cycleLanesFrom(candidates)
+	index := slices.IndexFunc(cycle, func(candidate CycleLane) bool { return candidate.Name == "models" })
 	if index < 0 {
 		t.Fatal("no cycle lane is named models")
 	}
-	models := CycleLanes()[index]
+	models := cycle[index]
 	if len(models.Each) != len(discovered) || len(discovered) == 0 {
 		t.Fatalf("the models lane runs %d packages one by one; want its %d", len(models.Each), len(discovered))
 	}

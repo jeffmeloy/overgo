@@ -9,10 +9,15 @@
         {
           "id": "do",
           "title": "Remove whole-tree scope fallback in internal/landing/scope.go and ensure cmd/loop/improve.go never files unscoped steps (SQA-562)",
-          "verify": "go test -count=1 ./internal/landing ./cmd/loop -run 'Scope|Files|Improve|Propose'",
+          "verify": "go test -count=1 ./internal/landing ./cmd/loop ./cmd/gate ./cmd/loophook -run 'Scope|Files|Improve|Propose|HeldNotice|SmallGate|PreflightNames'",
           "files": [
             "internal/landing",
-            "cmd/loop"
+            "cmd/loop",
+            "cmd/gate",
+            "cmd/loophook"
+          ],
+          "depends_on": [
+            "landing-require-explicit-files/scope"
           ]
         }
       ]

@@ -2,7 +2,7 @@
 
 package processcontrol
 
-func watchTurn(string, func(turnRecord)) (func(), error) {
+func watchTurnDir(string, func()) (func(), error) {
 	return func() {}, nil
 }
 

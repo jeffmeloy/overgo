@@ -140,17 +140,74 @@ func TakeTurn(name, purpose string, output io.Writer) (func() error, error) {
 // TurnWaited says whether another process waits for a turn this process holds in its own place (TakeTurn): a holder
 // that can give its turn up between pieces of work, as a reading between pictures, gives it up only to a waiter.
 func TurnWaited() (bool, error) {
-	turnMu.Lock()
-	held := slices.Collect(maps.Keys(ownTurns()))
-	turnMu.Unlock()
-	// A share of a card is held with no turn (TakeCard): a run that waits for its parts is marked on the card's turn.
-	held = append(held, sharedCards()...)
-	for _, name := range held {
+	for _, name := range heldTurnNames() {
 		if waiters, err := turnWaiters(name); err != nil || len(waiters) > 0 {
 			return err == nil, err
 		}
 	}
 	return false, nil
+}
+
+// heldTurnNames returns every turn this process holds in its own place plus any shared cards it holds.
+func heldTurnNames() []string {
+	turnMu.Lock()
+	held := slices.Collect(maps.Keys(ownTurns()))
+	turnMu.Unlock()
+	// A share of a card is held with no turn (TakeCard): a run that waits for its parts is marked on the card's turn.
+	for _, card := range sharedCards() {
+		if !slices.Contains(held, card) {
+			held = append(held, card)
+		}
+	}
+	return held
+}
+
+// watchTurn calls onChange whenever the turn's holder record changes while live.
+func watchTurn(name string, onChange func(turnRecord)) (func(), error) {
+	var last turnRecord
+	if rec, held, err := turnHolder(name); err == nil && held {
+		last = rec
+	}
+	return watchTurnDir(name, func() {
+		if rec, held, err := turnHolder(name); err == nil && held && rec != last {
+			last = rec
+			onChange(rec)
+		}
+	})
+}
+
+// WatchTurnWaiters invokes onWaiter at most once as soon as another process waits for any turn this process holds in
+// its own place (or a card it shares), woken by directory change events and never a clock (SQA-589). Callers must
+// invoke the returned stop function to release the watch; when this process holds no turn, WatchTurnWaiters returns a
+// no-op stop function.
+func WatchTurnWaiters(onWaiter func()) (func(), error) {
+	names := heldTurnNames()
+	if len(names) == 0 {
+		return func() {}, nil
+	}
+	notify := sync.OnceFunc(onWaiter)
+	stops := make([]func(), 0, len(names))
+	stopAll := sync.OnceFunc(func() {
+		for _, stop := range stops {
+			stop()
+		}
+	})
+	check := func() {
+		if waited, err := TurnWaited(); err == nil && waited {
+			notify()
+		}
+	}
+	for _, name := range names {
+		stop, err := watchTurnDir(name, check)
+		if err != nil {
+			stopAll()
+			return nil, err
+		}
+		stops = append(stops, stop)
+	}
+	// Check once after registering watches so a waiter that arrived just before cannot be missed.
+	check()
+	return stopAll, nil
 }
 
 // YieldTurn gives the turn named, which this process holds in its own place, up to the processes waiting for it

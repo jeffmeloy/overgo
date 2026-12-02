@@ -29,11 +29,10 @@ const (
 
 var procGetOverlappedResult = kernel32.NewProc("GetOverlappedResult")
 
-// watchTurn calls changed with the turn's record each time the directory the record is kept in changes while the
-// record's process holds it open: a waiter reads who holds the turn as it passes, woken by the change and never by a
-// clock (turn-holder/do). stop ends the watch, cancelling the read it waits on, and returns once nothing more is
-// called.
-func watchTurn(name string, changed func(turnRecord)) (stop func(), err error) {
+// watchTurnDir calls onEvent each time the directory holding the turn's record and waiter mark changes, woken by the
+// system and never by a clock (turn-holder/do, SQA-589). stop ends the watch, cancelling the read it waits on, and
+// returns once nothing more is called.
+func watchTurnDir(name string, onEvent func()) (stop func(), err error) {
 	path, err := turnFile(name, turnRecordFile)
 	if err != nil {
 		return nil, err
@@ -78,9 +77,7 @@ func watchTurn(name string, changed func(turnRecord)) (stop func(), err error) {
 			if read, _, _ := procGetOverlappedResult.Call(uintptr(directory), uintptr(unsafe.Pointer(&overlapped)), uintptr(unsafe.Pointer(&transferred)), windowsFalse); read == 0 {
 				return
 			}
-			if record, held, err := turnHolder(name); err == nil && held {
-				changed(record)
-			}
+			onEvent()
 		}
 	}()
 	return sync.OnceFunc(func() {

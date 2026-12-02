@@ -9,7 +9,7 @@ import (
 	"syscall"
 )
 
-func watchTurn(name string, onChange func(turnRecord)) (func(), error) {
+func watchTurnDir(_ string, onEvent func()) (func(), error) {
 	dir, err := unixResourceDir()
 	if err != nil {
 		return nil, err
@@ -27,10 +27,6 @@ func watchTurn(name string, onChange func(turnRecord)) (func(), error) {
 	if err != nil {
 		_ = syscall.Close(fd)
 		return nil, err
-	}
-	var last turnRecord
-	if rec, held, err := turnHolder(name); err == nil && held {
-		last = rec
 	}
 	done := make(chan struct{})
 	go func() {
@@ -64,10 +60,7 @@ func watchTurn(name string, onChange func(turnRecord)) (func(), error) {
 					break
 				}
 			}
-			if rec, held, err := turnHolder(name); err == nil && held && rec != last {
-				last = rec
-				onChange(rec)
-			}
+			onEvent()
 		}
 	}()
 	return sync.OnceFunc(func() {

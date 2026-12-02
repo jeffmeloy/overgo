@@ -189,14 +189,23 @@ func markTurnMember(name, token string) (func() error, error) {
 	}
 	seq := unixWaiterSeq.Add(1)
 	path := filepath.Join(dir, fmt.Sprintf("%s%s%d.%d", unixResourceHash(name), token, os.Getpid(), seq))
-	f, err := openFlockFile(path)
+	// Lock the member file before publishing its final name via rename so a
+	// directory watcher waking on IN_MOVED_TO never observes an unlocked file.
+	tmp := path + ".tmp"
+	f, err := openFlockFile(tmp)
 	if err != nil {
 		return nil, fmt.Errorf("processcontrol: open turn member %q: %w", name, err)
 	}
 	if err := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
-		_ = os.Remove(path)
+		_ = os.Remove(tmp)
 		return nil, fmt.Errorf("processcontrol: lock turn member %q: %w", name, err)
+	}
+	if err := fsatomic.Replace(tmp, path); err != nil {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return nil, fmt.Errorf("processcontrol: publish turn member %q: %w", name, err)
 	}
 	return sync.OnceValue(func() error {
 		err := errors.Join(syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())

@@ -53,11 +53,16 @@ func openTurnFile(name, kind string, access, disposition uint32) (syscall.Handle
 }
 
 // markTurnWaiter holds the turn's waiting file open until unmark runs, so its holder reads that a process waits
-// (TurnWaited); the system closes it when the waiter ends.
+// (TurnWaited); writing one byte notifies any directory watcher (WatchTurnWaiters) even when the file already existed.
+// The system closes it when the waiter ends.
 func markTurnWaiter(name string) (unmark func() error, err error) {
-	handle, err := openTurnFile(name, turnWaitingFile, syscall.GENERIC_READ, syscall.OPEN_ALWAYS)
+	handle, err := openTurnFile(name, turnWaitingFile, syscall.GENERIC_READ|syscall.GENERIC_WRITE, syscall.OPEN_ALWAYS)
 	if err != nil {
 		return nil, err
+	}
+	var written uint32
+	if _, err := syscall.Seek(handle, 0, io.SeekStart); err == nil {
+		_ = syscall.WriteFile(handle, []byte{'w'}, &written, nil)
 	}
 	return sync.OnceValue(func() error { return syscall.CloseHandle(handle) }), nil
 }

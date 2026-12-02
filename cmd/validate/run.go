@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"overgo/internal/artifact"
@@ -306,7 +307,33 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 					return landing.ErrNoMoreSteps
 				}
 				last = step.pkg
-				report, err := acquire(ctx, output, root, "go", step.arguments, environment...)
+				stepCtx, cancelStep := context.WithCancel(ctx)
+				var pausedForWaiter atomic.Bool
+				stopWatch := func() {}
+				if plan.TakesTurns != nil {
+					var watchErr error
+					stopWatch, watchErr = processcontrol.WatchTurnWaiters(func() {
+						pausedForWaiter.Store(true)
+						cancelStep()
+					})
+					if watchErr != nil {
+						cancelStep()
+						verdicts[index] = watchErr
+						return nil
+					}
+				}
+				report, err := acquire(stepCtx, output, root, "go", step.arguments, environment...)
+				stopWatch()
+				cancelStep()
+				if pausedForWaiter.Load() && ctx.Err() == nil {
+					label := step.test
+					if label == "" {
+						label = step.arguments[len(step.arguments)-1]
+					}
+					fmt.Fprintf(output, "validate -run: cycle lane %s pauses %s for a waiter on the turn, leaving it due\n", suite.Lane, label)
+					verdicts[index] = fmt.Errorf("%w (paused for a waiter on the turn)", errYielded)
+					return nil
+				}
 				verdicts[index] = err
 				// Each test is kept as it ends: what go test reported of it, and a step's own test that failed with no
 				// report of its own, as a process its tree's bound ends writes none (lanes-record).
@@ -654,11 +681,11 @@ func acquire(ctx context.Context, output io.Writer, root, name string, args []st
 		fmt.Fprintf(output, "%s\t%s\t%s\tpeak %.1f GiB\n", done.Action, done.Package, done.Elapsed, float64(done.PeakBytes)/(1<<30))
 		watch.ran(done)
 	}, Tests: watch.observe})
-	if err != nil {
+	if err != nil && ctx.Err() == nil {
 		watch.ended(err, report.PeakBytes)
-	}
-	for _, diagnostic := range report.Diagnostics {
-		fmt.Fprintf(output, "validate -run: diagnostic: %s\n", diagnostic)
+		for _, diagnostic := range report.Diagnostics {
+			fmt.Fprintf(output, "validate -run: diagnostic: %s\n", diagnostic)
+		}
 	}
 	return report, errors.Join(err, requiredPass(report, invocation.Packages, selected))
 }

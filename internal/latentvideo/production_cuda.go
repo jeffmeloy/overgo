@@ -129,7 +129,7 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 			rt.memo.proj = &projWeights
 			rt.memo.projBytes = projBytes
 		}
-		if artifacts.mode == WanConditioningInP || artifacts.mode == WanConditioningControl {
+		if artifacts.mode != "" {
 			metas, err := readWanCatalog(artifacts.vaePath)
 			if err != nil {
 				return nil, errors.Join(err, rt.Close(ctx))
@@ -152,6 +152,12 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 					return nil, errors.Join(err, rt.Close(ctx))
 				}
 				rt.imgProj, err = LoadWanImageProjector(artifacts.denoiserPath)
+				if err != nil {
+					return nil, errors.Join(err, rt.Close(ctx))
+				}
+			}
+			if artifacts.mode == WanConditioningCamera && config.HasCameraAdapter {
+				rt.camAdapter, err = LoadWanCamAdapter(artifacts.denoiserPath)
 				if err != nil {
 					return nil, errors.Join(err, rt.Close(ctx))
 				}
@@ -292,26 +298,33 @@ func (r *WanRuntime) resolve(ctx context.Context, request WanRequest) (WanReques
 		}
 		request.Noise = plan
 	}
-	if r.artifacts.mode == WanConditioningInP && request.Conditioning == nil {
+	if (r.artifacts.mode == WanConditioningInP || r.artifacts.mode == WanConditioningCamera) && request.Conditioning == nil {
 		if request.StartImage == (artifact.ID{}) {
-			return WanRequest{}, errors.New("latent video: picture-to-video requires start_image")
+			return WanRequest{}, fmt.Errorf("latent video: %s workflow requires start_image", r.artifacts.mode)
 		}
 		startImg, startRaw, err := readStoredPicture(ctx, r.store, request.StartImage)
 		if err != nil {
 			return WanRequest{}, err
 		}
 		cond := &WanConditioningInput{
-			Mode:           WanConditioningInP,
+			Mode:           r.artifacts.mode,
 			StartImages:    []image.Image{startImg},
 			StartImagePNG:  startRaw,
 			CLIPVisionPath: r.artifacts.clipVisionPath,
 		}
-		if request.EndImage != (artifact.ID{}) {
+		if r.artifacts.mode == WanConditioningInP && request.EndImage != (artifact.ID{}) {
 			endImg, _, err := readStoredPicture(ctx, r.store, request.EndImage)
 			if err != nil {
 				return WanRequest{}, err
 			}
 			cond.EndImages = []image.Image{endImg}
+		}
+		if r.artifacts.mode == WanConditioningCamera {
+			cond.CameraMove = request.CameraMove
+			if cond.CameraMove == "" {
+				cond.CameraMove = wanCameraMoveSpecs[0].name
+			}
+			cond.CameraSpeed = request.CameraSpeed
 		}
 		request.Conditioning = cond
 	}

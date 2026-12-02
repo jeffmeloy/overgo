@@ -330,14 +330,17 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 		}
 		hasInP := latentvideo.HasOfficialInP(directory)
 		hasControl := latentvideo.HasOfficialControl(directory)
+		hasCamera := latentvideo.HasOfficialCamera(directory)
 		controls = slices.DeleteFunc(controls, func(c Control) bool {
 			switch c.Name {
 			case "start_image":
-				return !hasInP && !hasControl
+				return !hasInP && !hasControl && !hasCamera
 			case "end_image":
 				return !hasInP
 			case "source_clip", "control_clip":
 				return !hasControl
+			case "camera_move", "camera_speed":
+				return !hasCamera
 			default:
 				return false
 			}
@@ -349,7 +352,7 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 				for _, choice := range control.Choices {
 					control.Settings[choice] = settings[choice]
 				}
-				if hasInP || hasControl {
+				if hasInP || hasControl || hasCamera {
 					shows := map[string][]string{"comfy-official": {}}
 					if hasInP {
 						shows[latentvideo.OfficialPresetInP] = []string{"start_image", "end_image"}
@@ -357,8 +360,13 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 					if hasControl {
 						shows[latentvideo.OfficialPresetControl] = []string{"source_clip", "control_clip", "start_image"}
 					}
+					if hasCamera {
+						shows[latentvideo.OfficialPresetCamera] = []string{"start_image", "camera_move", "camera_speed"}
+					}
 					control.Shows = shows
 				}
+			case "camera_move":
+				control.Choices = latentvideo.WanCameraMoves()
 			case "sampler":
 				control.Choices = []string{latentvideo.WanSamplerFlowUniPC, latentvideo.WanSamplerComfyUniPC}
 			case "schedule":

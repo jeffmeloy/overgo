@@ -178,9 +178,14 @@ func ValidateWanRequestForm(request WanRequest) error {
 			return errors.New("latent video: negative Wan generation parameter")
 		}
 	}
-	for _, value := range []float64{request.Shift, request.GuideScale} {
+	for _, value := range []float64{request.Shift, request.GuideScale, request.CameraSpeed} {
 		if value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
 			return errors.New("latent video: invalid Wan generation parameter")
+		}
+	}
+	if request.CameraMove != "" {
+		if _, err := lookupWanCameraMove(request.CameraMove); err != nil {
+			return err
 		}
 	}
 	if len(request.InitialSample) != 0 || request.Noise != (sampling.CounterNoisePlan{}) {
@@ -189,7 +194,11 @@ func ValidateWanRequestForm(request WanRequest) error {
 	if request.SourceClip != (artifact.ID{}) && request.ControlClip != (artifact.ID{}) {
 		return errors.New("latent video: specify either source_clip or control_clip, not both")
 	}
-	if wanRequestMode(request) == WanConditioningControl && request.EndImage != (artifact.ID{}) {
+	if mode := wanRequestMode(request); mode == WanConditioningCamera {
+		if request.EndImage != (artifact.ID{}) || request.SourceClip != (artifact.ID{}) || request.ControlClip != (artifact.ID{}) {
+			return errors.New("latent video: camera workflow takes start_image, camera_move, and camera_speed only")
+		}
+	} else if mode == WanConditioningControl && request.EndImage != (artifact.ID{}) {
 		return errors.New("latent video: end_image is not supported with control clips")
 	}
 	if request.EndImage != (artifact.ID{}) && request.StartImage == (artifact.ID{}) {

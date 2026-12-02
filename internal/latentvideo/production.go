@@ -177,6 +177,9 @@ func PresetNames(directory string) ([]string, error) {
 	if !HasOfficialControl(directory) {
 		names = slices.DeleteFunc(names, func(name string) bool { return name == OfficialPresetControl })
 	}
+	if !HasOfficialCamera(directory) {
+		names = slices.DeleteFunc(names, func(name string) bool { return name == OfficialPresetCamera })
+	}
 	return names, nil
 }
 
@@ -667,6 +670,10 @@ type WanRequest struct {
 	SourceClip artifact.ID `json:"source_clip,omitzero" label:"source clip" media:"video"`
 	// ControlClip names a held pre-computed control video passed directly to Wan2.1-Fun-1.3B-Control.
 	ControlClip artifact.ID `json:"control_clip,omitzero" label:"control clip" media:"video"`
+	// CameraMove names one of WanCameraMoves for Wan2.1-Fun-1.3B-Camera runs.
+	CameraMove string `json:"camera_move,omitzero"`
+	// CameraSpeed scales the camera trajectory speed (default 1.0) for Wan2.1-Fun-1.3B-Camera runs.
+	CameraSpeed float64 `json:"camera_speed,omitzero"`
 	// Guidance is how the guidance varies over the steps (sampling.Guidance); a preset may state it.
 	Guidance       sampling.Guidance `json:"guidance,omitzero"`
 	Prompt         string            `json:"prompt,omitzero" role:"prompt"`

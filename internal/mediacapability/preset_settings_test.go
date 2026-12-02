@@ -146,7 +146,7 @@ func TestTheOfficialWanPresetCarriesItsSettings(t *testing.T) {
 		t.Fatalf("Wan's schedule control = %+v, want choice simple", controls)
 	}
 	if slices.ContainsFunc(controls, func(c Control) bool {
-		return c.Name == "start_image" || c.Name == "end_image" || c.Name == "source_clip" || c.Name == "control_clip"
+		return c.Name == "start_image" || c.Name == "end_image" || c.Name == "source_clip" || c.Name == "control_clip" || c.Name == "camera_move" || c.Name == "camera_speed"
 	}) {
 		t.Fatalf("plain T2V Wan unexpectedly exposes conditioned slots: %+v", controls)
 	}
@@ -341,5 +341,95 @@ func TestOfficialWanControlControlsAndBesideDepth(t *testing.T) {
 	}
 	if ctrlKey1 == "" || ctrlKey1 != ctrlKey2 {
 		t.Fatalf("control_clip Beside key unexpectedly depended on depth checkpoint: %q -> %q", ctrlKey1, ctrlKey2)
+	}
+}
+
+// TestOfficialWanCameraControlsAndUnlistedMoveRefusal verifies that an official
+// Wan directory holding Wan2.1-Fun-1.3B-Camera exposes start_image, camera_move
+// (choices read from latentvideo.WanCameraMoves), camera_speed, and the
+// wan-fun-camera preset, and that an unlisted move is refused at validation time.
+func TestOfficialWanCameraControlsAndUnlistedMoveRefusal(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, sub := range []string{"diffusion_models", "text_encoders", "vae", "clip_vision"} {
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(dir, sub), 0o755))
+	}
+	testcheck.NoError(t, safetensors.Save(
+		filepath.Join(dir, "diffusion_models", "wan2.1_fun_camera_v1.1_1.3B_bf16.safetensors"),
+		map[string][]float32{
+			"patch_embedding.weight":           make([]float32, 128*32*1*2*2),
+			"head.head.weight":                 make([]float32, 64*128),
+			"blocks.0.modulation":              make([]float32, 6*128),
+			"blocks.0.ffn.0.weight":            make([]float32, 256*128),
+			"blocks.0.self_attn.q.weight":      make([]float32, 128*128),
+			"blocks.0.cross_attn.k_img.weight": make([]float32, 128*128),
+			"text_embedding.0.weight":          make([]float32, 128*16),
+			"time_embedding.0.weight":          make([]float32, 128*16),
+			"control_adapter.conv.weight":      make([]float32, 128*128*2*2),
+		},
+		map[string][]int{
+			"patch_embedding.weight":           {128, 32, 1, 2, 2},
+			"head.head.weight":                 {64, 128},
+			"blocks.0.modulation":              {1, 6, 128},
+			"blocks.0.ffn.0.weight":            {256, 128},
+			"blocks.0.self_attn.q.weight":      {128, 128},
+			"blocks.0.cross_attn.k_img.weight": {128, 128},
+			"text_embedding.0.weight":          {128, 16},
+			"time_embedding.0.weight":          {128, 16},
+			"control_adapter.conv.weight":      {128, 128, 2, 2},
+		},
+		nil,
+	))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"), []byte("umt5"), 0o600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "vae", "wan_2.1_vae.safetensors"), []byte("vae"), 0o600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "clip_vision", "clip_vision_h.safetensors"), []byte("clipv"), 0o600))
+
+	controls, refusal := Controls(modelrecipe.ModuleLatentVideoPrepare, dir)
+	if refusal != "" {
+		t.Fatal(refusal)
+	}
+	byName := map[string]Control{}
+	for _, c := range controls {
+		byName[c.Name] = c
+	}
+	if start, ok := byName["start_image"]; !ok || start.Type != ControlArtifact || start.Media != "image" || start.Label != "start picture" {
+		t.Fatalf("start_image control = %+v, want image artifact labelled start picture", start)
+	}
+	moveCtrl, ok := byName["camera_move"]
+	if !ok || !slices.Equal(moveCtrl.Choices, latentvideo.WanCameraMoves()) {
+		t.Fatalf("camera_move choices = %v, want %v", moveCtrl.Choices, latentvideo.WanCameraMoves())
+	}
+	if speedCtrl, ok := byName["camera_speed"]; !ok || speedCtrl.Type != ControlNumber {
+		t.Fatalf("camera_speed control = %+v, want number control", speedCtrl)
+	}
+	preset, ok := byName[presetControl]
+	if !ok || !slices.Contains(preset.Choices, latentvideo.OfficialPresetCamera) {
+		t.Fatalf("preset control = %+v, want %q among choices", preset, latentvideo.OfficialPresetCamera)
+	}
+	if !slices.Equal(preset.Shows[latentvideo.OfficialPresetCamera], []string{"start_image", "camera_move", "camera_speed"}) {
+		t.Fatalf("preset shows[%s] = %v, want [start_image camera_move camera_speed]", latentvideo.OfficialPresetCamera, preset.Shows[latentvideo.OfficialPresetCamera])
+	}
+	var cam struct {
+		Frames     int     `json:"frames"`
+		Width      int     `json:"width"`
+		Height     int     `json:"height"`
+		Steps      int     `json:"steps"`
+		Shift      float64 `json:"shift"`
+		GuideScale float64 `json:"guide_scale"`
+		Sampler    string  `json:"sampler"`
+		Schedule   string  `json:"schedule"`
+	}
+	testcheck.NoError(t, json.Unmarshal(preset.Settings[latentvideo.OfficialPresetCamera], &cam))
+	if cam.Frames != 81 || cam.Width != 832 || cam.Height != 480 || cam.Steps != 20 ||
+		cam.Shift != 8 || cam.GuideScale != 6 || cam.Sampler != "uni_pc" || cam.Schedule != "simple" {
+		t.Fatalf("wan-fun-camera settings = %s, want official Camera workflow settings", preset.Settings[latentvideo.OfficialPresetCamera])
+	}
+	if err := latentvideo.ValidateWanRequestForm(latentvideo.WanRequest{
+		Prompt:     "alpine barn",
+		Preset:     latentvideo.OfficialPresetCamera,
+		StartImage: testutil.ArtifactID(t, artifact.KindFile, "cam-start"),
+		CameraMove: "Barrel Roll",
+	}); err == nil {
+		t.Fatal("unlisted camera move was accepted by ValidateWanRequestForm")
 	}
 }

@@ -14,6 +14,9 @@ const OfficialPresetInP = "wan-fun-inp"
 // OfficialPresetControl names the official ComfyUI Wan 2.1 Fun 1.3B Control preset.
 const OfficialPresetControl = "wan-fun-control"
 
+// OfficialPresetCamera names the official ComfyUI Wan 2.1 Fun 1.3B Camera preset.
+const OfficialPresetCamera = "wan-fun-camera"
+
 const (
 	officialT2VRel        = "diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors"
 	officialInPRel        = "diffusion_models/wan2.1_fun_inp_1.3B_bf16.safetensors"
@@ -58,6 +61,10 @@ func HasOfficialInP(path string) bool { return hasOfficialConditioned(path, offi
 // the Wan 2.1 Fun 1.3B Control checkpoint and CLIP Vision H encoder.
 func HasOfficialControl(path string) bool { return hasOfficialConditioned(path, officialControlRel) }
 
+// HasOfficialCamera reports whether path is an official Wan directory holding
+// the Wan 2.1 Fun 1.3B Camera checkpoint and CLIP Vision H encoder.
+func HasOfficialCamera(path string) bool { return hasOfficialConditioned(path, officialCameraRel) }
+
 func officialDepthModelPath(path string) string {
 	local := filepath.Join(path, filepath.FromSlash(officialDepthRel))
 	if regularFileExists(local) {
@@ -79,6 +86,9 @@ func officialDefaultDenoiser(path string) string {
 func wanRequestMode(request WanRequest) WanConditioningMode {
 	if request.Conditioning != nil && request.Conditioning.Mode != "" {
 		return request.Conditioning.Mode
+	}
+	if request.Preset == OfficialPresetCamera || request.CameraMove != "" {
+		return WanConditioningCamera
 	}
 	if request.Preset == OfficialPresetControl ||
 		request.SourceClip != (artifact.ID{}) ||
@@ -121,22 +131,21 @@ func resolveWanArtifacts(path string, request WanRequest) (wanArtifacts, error) 
 		textEncoderPath: filepath.Join(path, filepath.FromSlash(officialUMT5Rel)),
 	}
 	switch mode {
-	case WanConditioningInP:
-		if !HasOfficialInP(path) {
-			return wanArtifacts{}, fmt.Errorf("latent video: %s is missing Wan2.1-Fun-1.3B-InP or clip_vision_h", path)
+	case WanConditioningInP, WanConditioningControl, WanConditioningCamera:
+		rel := officialInPRel
+		switch mode {
+		case WanConditioningControl:
+			rel = officialControlRel
+		case WanConditioningCamera:
+			rel = officialCameraRel
 		}
-		art.denoiserPath = filepath.Join(path, filepath.FromSlash(officialInPRel))
-		art.clipVisionPath = filepath.Join(path, filepath.FromSlash(officialCLIPVisionRel))
-		art.mode = WanConditioningInP
-		return art, nil
-	case WanConditioningControl:
-		if !HasOfficialControl(path) {
-			return wanArtifacts{}, fmt.Errorf("latent video: %s is missing Wan2.1-Fun-1.3B-Control or clip_vision_h", path)
+		if !hasOfficialConditioned(path, rel) {
+			return wanArtifacts{}, fmt.Errorf("latent video: %s is missing official Wan %s checkpoint or clip_vision_h", path, mode)
 		}
-		art.denoiserPath = filepath.Join(path, filepath.FromSlash(officialControlRel))
+		art.denoiserPath = filepath.Join(path, filepath.FromSlash(rel))
 		art.clipVisionPath = filepath.Join(path, filepath.FromSlash(officialCLIPVisionRel))
-		art.mode = WanConditioningControl
-		if request.SourceClip != (artifact.ID{}) {
+		art.mode = mode
+		if mode == WanConditioningControl && request.SourceClip != (artifact.ID{}) {
 			art.depthModelPath = officialDepthModelPath(path)
 		}
 		return art, nil

@@ -48,6 +48,16 @@
       "model-card": {
         "shift": 8
       },
+      "wan-fun-camera": {
+        "frames": 81,
+        "width": 832,
+        "height": 480,
+        "steps": 20,
+        "shift": 8,
+        "guide_scale": 6,
+        "sampler": "uni_pc",
+        "schedule": "simple"
+      },
       "wan-fun-control": {
         "frames": 77,
         "width": 960,

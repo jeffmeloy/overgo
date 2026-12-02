@@ -3,27 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "wan-camera-run",
-      "title": "overgo runs the official camera workflow: a clip from a start picture and a named camera move, held to ComfyUI's recording and served by one request",
-      "steps": [
-        {
-          "id": "served",
-          "title": "A served request makes a clip from a start picture and a named camera move, the moves it offers read from one list",
-          "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/mediacapability -count=1 -run '^TestAServedRequestMovesTheCamera$'",
-          "files": [
-            "internal/mediacapability",
-            "internal/latentvideo",
-            "internal/modelrecipe"
-          ],
-          "rationale": "Serve Wan2.1-Fun-1.3B-Camera with start picture, speed, and move selected from one shared move list driving workbench controls. Check: recorded picture/move/seed matches wan-camera-run/sample, and an unlisted move is refused before loading a model.",
-          "depends_on": [
-            "wan-camera-run/sample",
-            "wan-inp-run/served"
-          ]
-        }
-      ]
-    },
-    {
       "id": "video-page",
       "title": "The generation page plays, compares, makes and edits clips with the components it shows pictures by: a clip from text, from pictures or from a held clip, and an edit of any clip it holds",
       "steps": [

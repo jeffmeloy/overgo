@@ -3,23 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "gate-default-test-timeout",
-      "title": "Gate CPU test stages use Go default per-package timeouts so hung tests report stack traces instead of blocking turns indefinitely (SQA-591)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Drop -timeout=0 from goTests in internal/landing/landing.go",
-          "verify": "go test ./internal/landing -count=1 -run '^TestGoTestsKeepDefaultTimeout$'",
-          "files": [
-            "internal/landing",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-591: remove -timeout=0 from goTests in internal/landing/landing.go so hung CPU tests in verify, test, invariants, and touched fail with Go stack dumps instead of holding turns until manually killed."
-        }
-      ]
-    },
-    {
       "id": "landing-drop-tree-scans",
       "title": "Move whole-tree scans out of internal/landing's ordinary suite so unrelated edits replay it from Go's test cache (SQA-606)",
       "class": "consolidation",

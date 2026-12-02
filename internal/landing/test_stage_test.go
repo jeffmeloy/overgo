@@ -21,3 +21,30 @@ func TestTheTestStageRunsEveryPackage(t *testing.T) {
 		t.Fatalf("the test stage over a change to p ended as %v, want q's failing test to refuse it", err)
 	}
 }
+
+// TestGoTestsKeepDefaultTimeout verifies SQA-591: goTests does not pass
+// -timeout=0 so hung CPU tests time out under Go's default per-package timeout
+// with goroutine stack traces instead of holding turns indefinitely.
+func TestGoTestsKeepDefaultTimeout(t *testing.T) {
+	t.Parallel()
+	fixture := newSliceFixture(t, map[string]string{
+		"p/p.go": "// Package p is a fixture.\npackage p\n",
+		"p/p_test.go": `package p
+
+import (
+	"flag"
+	"testing"
+)
+
+func TestTimeoutIsNotDisabled(t *testing.T) {
+	if got := flag.Lookup("test.timeout").Value.String(); got == "0s" {
+		t.Fatalf("test.timeout = %q; want Go default per-package timeout, not 0s", got)
+	}
+}
+`,
+	})
+	l := &landing{Options: Options{Repo: fixture.repo}, details: map[string]string{}}
+	if _, err := l.goTests(t.Context(), "test", []string{"./p"}); err != nil {
+		t.Fatalf("goTests disabled per-package timeout: %v", err)
+	}
+}

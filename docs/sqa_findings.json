@@ -617,10 +617,10 @@
         "note": "Deleted internal/landing/touched.go, touched_test.go, and the touched stage from checks/judgesAlone so preflight never waits on overgo-test-turn or duplicates the landing test stage."
       },
       "SQA-591": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "ffa150f6be79",
         "plan_row": "gate-default-test-timeout/do",
-        "note": "Filed consolidation row gate-default-test-timeout/do to drop -timeout=0 from goTests in internal/landing/landing.go."
+        "note": "Removed -timeout=0 from goTests in internal/landing/landing.go so gate CPU test stages keep Go's default per-package timeout and added TestGoTestsKeepDefaultTimeout."
       },
       "SQA-592": {
         "action": "implemented",

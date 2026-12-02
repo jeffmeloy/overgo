@@ -953,8 +953,7 @@ func (l *landing) vet(ctx context.Context) error {
 }
 
 // test runs every package; go test's cache replays a package whose inputs
-// did not change. No timeout is imposed: a test that must bound its own
-// wait does so.
+// did not change, and go test's default per-package timeout bounds hangs.
 func (l *landing) test(ctx context.Context) error {
 	output, err := l.goTests(ctx, "test", []string{"./..."})
 	if err != nil {
@@ -1046,7 +1045,7 @@ func (l *landing) goTests(ctx context.Context, stage string, runs ...[]string) (
 		if len(arguments) == 0 {
 			continue
 		}
-		output, err := l.runIn(ctx, l.stageRoot(), nil, "go", append([]string{"test", "-json", "-timeout=0"}, arguments...)...)
+		output, err := l.runIn(ctx, l.stageRoot(), nil, "go", append([]string{"test", "-json"}, arguments...)...)
 		if err != nil {
 			return "", testFailure(output, err)
 		}

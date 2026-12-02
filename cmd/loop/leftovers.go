@@ -152,7 +152,7 @@ type facts struct {
 var leftoverPlaces = []place{
 	{"helper-copy", "checkout:" + agentWorktrees, "checkouts a session or an agent made to build or test in, here and under the temporary directory", "a commit ran in it and is on the trunk, no session holds it, git does not hold it locked and no commit runs in it, and it holds nothing uncommitted, nothing ignored and nothing in its process state but what a commit writes", actionDelete, worktrees, removeCopy},
 	{"worktree", "git:worktrees", "every other registered worktree but the trunk's checkout and those inside process state", "its commit is on the trunk and it holds nothing uncommitted and nothing ignored", actionReport, worktrees, nil},
-	{"branch", "git:refs/heads", "local branches but the trunk", "wholly in the trunk and checked out in no worktree", actionDelete, branches, removeBranch},
+	{"branch", "git:refs/heads", "local branches but the trunk", "wholly in the trunk, checked out in no worktree, and tracking no remote branch", actionDelete, branches, removeBranch},
 	{"stash", "git:stash", "stashed changes", "none: a stash may hold the only copy of work", actionReport, stashes, nil},
 	{"store-backup", "store:", "superseded stores and sealed backups, as overgodb precheck -leftovers lists them", "none: a backup is never deleted", actionNever, storeBackups, nil},
 	{"experiment", "data:experiments/", "what the runs of each experiment wrote, an entry a child of the experiment's directory", "a directory whose experiment a committed record names, which no committed record names in a store field and no store registration names, and which holds no store, no store backup and no run that is still going, in it or in its experiment's directory", actionDelete, outputs, removeEntry},
@@ -472,14 +472,24 @@ func (f *facts) copyState(tree landing.Worktree, helper bool) (state, rule strin
 func branches(f *facts, line place) []leftover {
 	trunk := f.trees[0]
 	merged, mergedErr := gitRead(f.checkout, "for-each-ref", "--merged="+trunk.Head, "--format=%(refname)", "refs/heads")
-	listed, err := gitRead(f.checkout, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(worktreepath)", "refs/heads")
+	listed, err := gitRead(f.checkout, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(worktreepath)%00%(upstream)", "refs/heads")
 	if err = errors.Join(err, mergedErr); err != nil {
 		return failed(line.at, err)
 	}
 	var found []leftover
 	for row := range strings.Lines(listed) {
-		name, rest, _ := strings.Cut(strings.TrimSpace(row), "\x00")
-		commit, tree, _ := strings.Cut(rest, "\x00")
+		fields := strings.SplitN(strings.TrimRight(row, "\r\n"), "\x00", 4)
+		name := fields[0]
+		var commit, tree, upstream string
+		if len(fields) > 1 {
+			commit = fields[1]
+		}
+		if len(fields) > 2 {
+			tree = fields[2]
+		}
+		if len(fields) > 3 {
+			upstream = fields[3]
+		}
 		entry := leftover{path: name, state: stateFinished, rule: fmt.Sprintf("%s, at the commit %.*s", line.finished, commitAbbreviation, commit)}
 		switch {
 		case name == trunk.Branch:
@@ -488,6 +498,8 @@ func branches(f *facts, line place) []leftover {
 			entry.state, entry.rule = stateUnknown, noTrunk
 		case name == pushedBranch:
 			entry.state, entry.rule = stateHeld, "a push publishes to the remote's branch of this name, and this is its local copy"
+		case upstream != "":
+			entry.state, entry.rule = stateHeld, "it tracks the remote branch "+upstream
 		case tree != "":
 			entry.state, entry.rule = stateHeld, "the worktree "+tree+" has it checked out"
 		case !slices.Contains(strings.Fields(merged), name):

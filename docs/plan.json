@@ -8,22 +8,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "leftovers-keep-tracked-branches",
-      "title": "Resolve SQA-569: keep remote-tracking branches out of cmd/loop leftovers cleanup",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-569: keep remote-tracking branches out of cmd/loop leftovers cleanup",
-          "verify": "go test -count=1 ./cmd/loop -run 'Leftover|Branch|Clean'",
-          "files": [
-            "cmd/loop/leftovers.go",
-            "cmd/loop/leftovers_test.go",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
       "id": "durable-submission-ledger",
       "title": "Resolve SQA-571: bind numbered submission identity and fingerprint to a durable operation record across server restarts",
       "steps": [

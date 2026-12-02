@@ -2840,3 +2840,51 @@ func openFileBlocksTreeRemoval(t *testing.T) bool {
 	defer handle.Close()
 	return fsatomic.RemoveTree(dir) != nil
 }
+
+// TestLeftoversKeepRemoteTrackingBranches verifies SQA-569: a merged local
+// branch that tracks a remote branch (e.g. local master tracking origin/master
+// while the trunk is elsewhere) is kept as stateHeld and never deleted, while
+// an untracked merged local branch remains stateFinished.
+func TestLeftoversKeepRemoteTrackingBranches(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	remote := filepath.Join(root, "remote.git")
+	repo := filepath.Join(root, "repo")
+	testcheck.NoError(t, os.MkdirAll(remote, 0o755))
+	testcheck.NoError(t, os.MkdirAll(repo, 0o755))
+
+	gitFixture(t, remote, "init", "--bare", "-q")
+	gitFixture(t, repo, "init", "-q", "-b", "master")
+	testcheck.NoError(t, os.WriteFile(filepath.Join(repo, "readme.txt"), []byte("hi\n"), 0o644))
+	gitFixture(t, repo, "add", "readme.txt")
+	gitFixture(t, repo, "commit", "-q", "-m", "initial")
+	gitFixture(t, repo, "remote", "add", "origin", remote)
+	gitFixture(t, repo, "push", "-q", "-u", "origin", "master")
+	// Switch trunk to a side branch while master remains merged and tracks origin/master.
+	gitFixture(t, repo, "checkout", "-q", "-b", "side-trunk")
+	gitFixture(t, repo, "branch", "ephemeral")
+
+	head := strings.TrimSpace(gitFixture(t, repo, "rev-parse", "HEAD"))
+	f := &facts{
+		hygiene: hygiene{checkout: repo},
+		trees:   []landing.Worktree{{Head: head, Branch: "refs/heads/side-trunk"}},
+	}
+	var branchPlace place
+	for _, p := range leftoverPlaces {
+		if p.name == "branch" {
+			branchPlace = p
+			break
+		}
+	}
+	entries := branches(f, branchPlace)
+	byName := map[string]leftover{}
+	for _, entry := range entries {
+		byName[entry.path] = entry
+	}
+	if got := byName["refs/heads/master"]; got.state != stateHeld || !strings.Contains(got.rule, "refs/remotes/origin/master") {
+		t.Fatalf("remote-tracking branch refs/heads/master = %+v; want stateHeld naming refs/remotes/origin/master", got)
+	}
+	if got := byName["refs/heads/ephemeral"]; got.state != stateFinished {
+		t.Fatalf("untracked merged branch refs/heads/ephemeral = %+v; want stateFinished", got)
+	}
+}

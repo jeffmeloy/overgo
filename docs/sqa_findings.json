@@ -343,9 +343,9 @@
         "plan_row": "colab-single-loop-launcher/do"
       },
       "SQA-569": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "e37045d4af69",
-        "note": "Restored local master fast-forwarded to HEAD (tracking origin/master), pointed overgo.trunk to refs/heads/master, retired local linux-colab per owner directive, and filed leftovers-keep-tracked-branches/do so leftovers cleanup never deletes remote-tracking branches.",
+        "note": "Updated cmd/loop/leftovers.go branches() to read %(upstream) and keep any local branch that tracks a remote branch out of leftovers cleanup (stateHeld), pinned by TestLeftoversKeepRemoteTrackingBranches; local master was already restored and pointed as trunk.",
         "plan_row": "leftovers-keep-tracked-branches/do"
       },
       "SQA-570": {

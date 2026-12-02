@@ -746,7 +746,10 @@ func (l *landing) row(ctx context.Context) error {
 				return err
 			}
 		} else {
-			// The step's files are frozen to the plan of the commit this landing builds on (doctrine-to-code/files-frozen).
+			// The step's check stays judged by HEAD's plan, while its committed files come from the carried plan (SQA-611).
+			if carried, ok := plan.ExactStep(document, row.item, row.step); ok && len(carried.Files) > 0 {
+				step.Files = carried.Files
+			}
 			l.judgeBy(step)
 		}
 		if l.advanced, err = plan.Advance(l.advanced, row.item, row.step); err != nil {

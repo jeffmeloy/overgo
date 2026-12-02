@@ -17,31 +17,30 @@ import (
 	"overgo/internal/repoanalysis"
 )
 
-// commitScope is what a landing commits: the files its named steps list, the plan and the findings register a review
-// left; what the repository's generators derive enters only as derive wrote it from the candidate, or as a step that
-// lists it wrote it (held). A listed directory holds everything under it, tests and fixtures among them. The list a
-// step is judged by is the one the commit it builds on holds (doctrine-to-code/files-frozen): widening a step's files
-// lands first as its own plan change naming old and new, rather than widening inside the same landing. A step the
-// change itself adds is read from the plan it holds. Only a merge leaves the scope open to the whole tree; an ordinary
-// landing whose step names no files (and no run record) is refused so an omitted list never silently widens to the
-// checkout (SQA-562).
+// commitScope is what a landing commits: the files the plan it carries gives its named steps, the plan and the findings
+// register a review left; what the repository's generators derive enters only as derive wrote it from the candidate, or
+// as a step that lists it wrote it (held). A listed directory holds everything under it, tests and fixtures among them.
+// Widening a step's files lands in the same commit with old and new recorded in Changed-Files (termsChanged), while the
+// step's verify check stays judged by HEAD's plan (SQA-611). Only a merge leaves the scope open to the whole tree; an
+// ordinary landing whose step names no files (and no run record) is refused so an omitted list never silently widens to
+// the checkout (SQA-562).
 func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 	named, err := rows(l.Ref)
 	if err != nil || len(l.merging) > 0 {
 		return nil, err
 	}
-	var terms, document plan.Plan
-	if held, err := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.builtOn()+":"+plan.Path); err == nil {
-		terms, _ = plan.Parse(held)
-	}
+	var document, terms plan.Plan
 	if written, err := os.ReadFile(filepath.Join(l.Repo, filepath.FromSlash(plan.Path))); err == nil {
 		document, _ = plan.Parse(written)
 	}
+	if held, err := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.builtOn()+":"+plan.Path); err == nil {
+		terms, _ = plan.Parse(held)
+	}
 	var listed []string
 	for _, row := range named {
-		step, found := plan.ExactStep(terms, row.item, row.step)
+		step, found := plan.ExactStep(document, row.item, row.step)
 		if !found {
-			step, found = plan.ExactStep(document, row.item, row.step)
+			step, found = plan.ExactStep(terms, row.item, row.step)
 		}
 		if !found {
 			return nil, fmt.Errorf("land: %s/%s is not an open step in %s; cannot scope commit", row.item, row.step, plan.Path)
@@ -51,7 +50,7 @@ func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 			files = []string{step.Record}
 		}
 		if len(files) == 0 {
-			return nil, fmt.Errorf("land: %s/%s lists no files; an ordinary landing requires an explicit file list — set one and land that plan change first: go run ./cmd/plan -setfiles -files <paths> -reason %q %s %s",
+			return nil, fmt.Errorf("land: %s/%s lists no files; an ordinary landing requires an explicit file list — set one before landing: go run ./cmd/plan -setfiles -files <paths> -reason %q %s %s",
 				row.item, row.step, "scope "+row.item+"/"+row.step, row.item, row.step)
 		}
 		listed = append(listed, files...)
@@ -115,14 +114,14 @@ func (l *landing) leftOut() string {
 	said := fmt.Sprintf("land: the commit left out %s, which %s does not list", strings.Join(l.left, ", "), l.Ref)
 	var step plan.Step
 	var found bool
-	if held, readErr := gitauthority.Query(context.Background(), l.Repo, "cat-file", "blob", l.builtOn()+":"+plan.Path); readErr == nil {
-		if terms, parseErr := plan.Parse(held); parseErr == nil {
-			step, found = plan.ExactStep(terms, named[0].item, named[0].step)
-		}
+	if document, loadErr := plan.Load(filepath.Join(l.Repo, filepath.FromSlash(plan.Path))); loadErr == nil {
+		step, found = plan.ExactStep(document, named[0].item, named[0].step)
 	}
 	if !found {
-		if document, loadErr := plan.Load(filepath.Join(l.Repo, filepath.FromSlash(plan.Path))); loadErr == nil {
-			step, found = plan.ExactStep(document, named[0].item, named[0].step)
+		if held, readErr := gitauthority.Query(context.Background(), l.Repo, "cat-file", "blob", l.builtOn()+":"+plan.Path); readErr == nil {
+			if terms, parseErr := plan.Parse(held); parseErr == nil {
+				step, found = plan.ExactStep(terms, named[0].item, named[0].step)
+			}
 		}
 	}
 	if !found {
@@ -139,7 +138,7 @@ func (l *landing) leftOut() string {
 		}
 		files, added = append(files, entry), append(added, entry)
 	}
-	return fmt.Sprintf("%s; if the change needs them, widen the list and land that plan change before landing again: go run ./cmd/plan -setfiles -files %s -reason %q %s %s",
+	return fmt.Sprintf("%s; if the change needs them, widen the list before landing again: go run ./cmd/plan -setfiles -files %s -reason %q %s %s",
 		said, strings.Join(files, ","), "the change needs "+strings.Join(added, ", "), named[0].item, named[0].step)
 }
 

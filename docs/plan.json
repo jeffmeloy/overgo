@@ -9,24 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "landing-drop-files-frozen",
-      "title": "Allow widening a step's file list inside the same landing with Changed-Files trailer (SQA-611)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Read commitScope from the landing's carried plan while keeping verify judged by HEAD's plan (SQA-611)",
-          "verify": "go test -count=1 ./internal/landing -run \"^TestWideningAStepsFilesLandsInTheSameCommit$\"",
-          "files": [
-            "internal/landing",
-            "skill.md",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-611: eliminates separate plan-only scope landings by committing the files listed by the carried plan and recording old and new in Changed-Files, while verify remains judged by HEAD."
-        }
-      ]
-    },
-    {
       "id": "webui-drop-census-ratchet",
       "title": "Keep WebUI refactor census informational by removing HEAD comparison and per-landing failure (SQA-607)",
       "class": "consolidation",

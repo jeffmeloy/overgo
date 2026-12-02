@@ -456,9 +456,9 @@
         "plan_row": "form-check-combined-packages/do"
       },
       "SQA-611": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "f376b20ba0da",
-        "note": "Filed landing-drop-files-frozen/do to read commitScope from the landing's carried plan so widening a step's files lands in the same commit with its Changed-Files trailer while verify stays judged by HEAD's plan.",
+        "note": "Updated internal/landing/scope.go commitScope and leftOut plus landing.go judgeBy file list to read the carried plan first so widening a step's files lands in the same commit with its Changed-Files trailer while verify stays judged by HEAD's plan; updated skill.md:26 and TestWideningAStepsFilesLandsInTheSameCommit.",
         "plan_row": "landing-drop-files-frozen/do"
       },
       "SQA-612": {

@@ -1,0 +1,47 @@
+{
+  "model_type": "clip_vision_h",
+  "geometry": {
+    "model_type": "clip_vision_h",
+    "hidden_size": 1280,
+    "num_attention_heads": 16,
+    "num_hidden_layers": 32,
+    "patch_size": 14,
+    "image_size": 224,
+    "num_register_tokens": 0,
+    "layer_norm_eps": 1e-5
+  },
+  "clip_vision": {
+    "input_size": 224,
+    "crop": false,
+    "mean": [0.48145466, 0.4578275, 0.40821073],
+    "std": [0.26862954, 0.26130258, 0.27577711]
+  },
+  "tensors": {
+    "class_token": "vision_model.embeddings.class_embedding",
+    "position_embeddings": "vision_model.embeddings.position_embedding.weight",
+    "patch_weight": "vision_model.embeddings.patch_embedding.weight",
+    "patch_bias": "",
+    "pre_norm_weight": "vision_model.pre_layrnorm.weight",
+    "pre_norm_bias": "vision_model.pre_layrnorm.bias",
+    "final_norm_weight": "vision_model.post_layernorm.weight",
+    "final_norm_bias": "vision_model.post_layernorm.bias",
+    "layer": {
+      "norm1_weight": "vision_model.encoder.layers.%d.layer_norm1.weight",
+      "norm1_bias": "vision_model.encoder.layers.%d.layer_norm1.bias",
+      "query": "vision_model.encoder.layers.%d.self_attn.q_proj.weight",
+      "query_bias": "vision_model.encoder.layers.%d.self_attn.q_proj.bias",
+      "key": "vision_model.encoder.layers.%d.self_attn.k_proj.weight",
+      "key_bias": "vision_model.encoder.layers.%d.self_attn.k_proj.bias",
+      "value": "vision_model.encoder.layers.%d.self_attn.v_proj.weight",
+      "value_bias": "vision_model.encoder.layers.%d.self_attn.v_proj.bias",
+      "output": "vision_model.encoder.layers.%d.self_attn.out_proj.weight",
+      "output_bias": "vision_model.encoder.layers.%d.self_attn.out_proj.bias",
+      "norm2_weight": "vision_model.encoder.layers.%d.layer_norm2.weight",
+      "norm2_bias": "vision_model.encoder.layers.%d.layer_norm2.bias",
+      "up": "vision_model.encoder.layers.%d.mlp.fc1.weight",
+      "up_bias": "vision_model.encoder.layers.%d.mlp.fc1.bias",
+      "down": "vision_model.encoder.layers.%d.mlp.fc2.weight",
+      "down_bias": "vision_model.encoder.layers.%d.mlp.fc2.bias"
+    }
+  }
+}

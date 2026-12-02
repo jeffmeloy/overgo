@@ -209,6 +209,7 @@ type processorConfig struct {
 // channel.
 type preprocess struct {
 	shortestEdge, crop int
+	noCrop             bool
 	rescale            float32
 	mean, std          [3]float32
 }
@@ -244,6 +245,9 @@ func (p preprocess) resizedSize(height, width int) (int, int) {
 // pixels turns interleaved RGB bytes into the channel-first normalized pixels
 // the encoder reads.
 func (p preprocess) pixels(source []uint8, height, width int) ([]float32, error) {
+	if p.noCrop {
+		return p.clipPixels(source, height, width)
+	}
 	outHeight, outWidth := p.resizedSize(height, width)
 	if !checked.AtLeastInt(outHeight, p.crop) || !checked.AtLeastInt(outWidth, p.crop) {
 		return nil, errors.New("vitencoder: image is smaller than the crop")
@@ -259,6 +263,59 @@ func (p preprocess) pixels(source []uint8, height, width int) ([]float32, error)
 			for x := range p.crop {
 				value := float32(resized[((top+y)*outWidth+left+x)*channels+c]) * p.rescale
 				pixels[(c*p.crop+y)*p.crop+x] = (value - p.mean[c]) / p.std[c]
+			}
+		}
+	}
+	return pixels, nil
+}
+
+// clipPixels reproduces ComfyUI's clip_preprocess(..., crop=False): antialiased
+// bicubic resize directly to crop x crop, clamp and round to 8-bit levels over
+// 255, then per-channel normalization.
+func (p preprocess) clipPixels(source []uint8, height, width int) ([]float32, error) {
+	if !checked.PositiveInts(height, width) || len(source) != height*width*channels {
+		return nil, errors.New("vitencoder: image bytes do not match its dimensions")
+	}
+	size := p.crop
+	pixels := make([]float32, channels*size*size)
+	if height == size && width == size {
+		for c := range channels {
+			for y := range size {
+				for x := range size {
+					value := float32(source[(y*width+x)*channels+c]) * p.rescale
+					pixels[(c*size+y)*size+x] = (value - p.mean[c]) / p.std[c]
+				}
+			}
+		}
+		return pixels, nil
+	}
+	xStart, xWeights := filterWeights(width, size)
+	yStart, yWeights := filterWeights(height, size)
+	across := make([]float64, height*size*channels)
+	for y := range height {
+		row := source[y*width*channels:]
+		for x := range size {
+			base := xStart[x]
+			for c := range channels {
+				var sum float64
+				for k, w := range xWeights[x] {
+					sum += w * (float64(row[(base+k)*channels+c]) / 255.0)
+				}
+				across[(y*size+x)*channels+c] = sum
+			}
+		}
+	}
+	for y := range size {
+		base := yStart[y]
+		for x := range size {
+			for c := range channels {
+				var sum float64
+				for k, w := range yWeights[y] {
+					sum += w * across[((base+k)*size+x)*channels+c]
+				}
+				clamped := min(max(sum*255.0, 0.0), 255.0)
+				value := float32(math.RoundToEven(clamped) / 255.0)
+				pixels[(c*size+y)*size+x] = (value - p.mean[c]) / p.std[c]
 			}
 		}
 	}

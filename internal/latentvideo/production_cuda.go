@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -13,6 +14,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/vitencoder"
 	"overgo/internal/workflowruntime"
 )
 
@@ -23,6 +25,7 @@ import (
 type WanRuntime struct {
 	generator *Generator
 	profile   Profile
+	modelPath string
 	vaePath   string
 	text      TextConditioningSpec
 	occupancy editNoiseStream
@@ -91,7 +94,7 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 			return nil, errors.Join(err, generator.Close())
 		}
 		return &WanRuntime{
-			generator: generator, profile: profile, vaePath: AutoencoderWeights(path),
+			generator: generator, profile: profile, modelPath: path, vaePath: AutoencoderWeights(path),
 			text: text, occupancy: occupancy, pass: pass, held: release,
 		}, nil
 	})
@@ -233,6 +236,30 @@ func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFra
 			return errors.Join(err, closeErr)
 		}
 		conditioningLatent = cond.ModelInput
+		if r.generator.denoiser.Program.Config.HasImageBranch && request.Conditioning.CLIPVisionPath != "" && len(request.Conditioning.StartImagePNG) > 0 {
+			clipEnc, err := vitencoder.LoadCLIPVision(request.Conditioning.CLIPVisionPath)
+			if err != nil {
+				return err
+			}
+			clipCard, err := clipEnc.OpenCard(ctx, device.DefaultOrdinal())
+			if err != nil {
+				return err
+			}
+			penultimate, err := clipCard.PenultimateTokens(ctx, request.Conditioning.StartImagePNG)
+			if closeErr := clipCard.Close(); err != nil || closeErr != nil {
+				return errors.Join(err, closeErr)
+			}
+			proj, err := LoadWanImageProjector(r.modelPath)
+			if err != nil {
+				return err
+			}
+			imgTokens, err := proj.Project(penultimate)
+			if err != nil {
+				return err
+			}
+			request.CondContext = slices.Concat(imgTokens, request.CondContext)
+			request.UncondContext = slices.Concat(imgTokens, request.UncondContext)
+		}
 	}
 	_, err := r.generator.Generate(ctx, GenerateRequest{
 		Steps: request.Steps, Shift: request.Shift, GuideScale: request.GuideScale,

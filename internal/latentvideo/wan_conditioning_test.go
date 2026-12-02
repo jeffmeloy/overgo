@@ -76,4 +76,16 @@ func TestWanConditioningBuilderModes(t *testing.T) {
 	}); err == nil {
 		t.Error("expected refusal for unknown mode")
 	}
+
+	proj := &WanImageProjector{
+		InDim: 4, OutDim: 6,
+		norm0W: []float32{1, 1, 1, 1}, norm0B: make([]float32, 4),
+		linear1W: make([]float32, 16), bias1: []float32{0.1, 0.2, 0.3, 0.4},
+		linear3W: make([]float32, 24), bias3: []float32{1, 2, 3, 4, 5, 6},
+		norm4W: []float32{1, 1, 1, 1, 1, 1}, norm4B: make([]float32, 6),
+	}
+	imgOut := testcheck.Must(proj.Project([]float32{1, 2, 3, 4, 5, 6, 7, 8}))(t)
+	if len(imgOut) != 12 {
+		t.Fatalf("projected len=%d, want 12", len(imgOut))
+	}
 }

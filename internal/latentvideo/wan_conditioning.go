@@ -35,13 +35,15 @@ const (
 type WanVideoEncoder func(ctx context.Context, plan sourceCodecPlan, source []float32) ([]float32, error)
 
 // WanConditioningInput carries optional visual conditioning slots (start/end
-// pictures or control clip) attached to a WanRequest for conditioned Wan 2.1
-// Fun checkpoints.
+// pictures or control clip) and CLIP Vision checkpoint/image bytes attached to
+// a WanRequest for conditioned Wan 2.1 Fun checkpoints.
 type WanConditioningInput struct {
-	Mode          WanConditioningMode
-	StartImages   []image.Image
-	EndImages     []image.Image
-	ControlFrames []image.Image
+	Mode           WanConditioningMode
+	StartImages    []image.Image
+	EndImages      []image.Image
+	ControlFrames  []image.Image
+	CLIPVisionPath string
+	StartImagePNG  []byte
 }
 
 // WanConditioningRequest specifies the target clip geometry and optional image

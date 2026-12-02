@@ -7,21 +7,6 @@
       "title": "The three conditioned workflows' shared parts are each made once: the network's input width from its file, one conditioning builder, the CLIP vision reading, and the official guidance",
       "steps": [
         {
-          "id": "clip-vision",
-          "title": "The start picture's CLIP vision reading reaches each network that has an image branch, read by the shared vision transformer and held to the recording; where the inventory finds no branch, this step is retired with that reading as its reason",
-          "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/vitencoder -count=1 -run '^TestTheClipVisionReadingMatchesComfyUIs$'",
-          "files": [
-            "internal/vitencoder",
-            "internal/latentvideo",
-            "internal/modelrecipe"
-          ],
-          "rationale": "Add clip_vision_h as a profile in internal/vitencoder (crop=none, penultimate hidden states) feeding conditioned Wan networks that carry an image branch; retire if the checkpoint inventory finds no image branch. Check: output matches recorded CLIP Vision Encode.",
-          "depends_on": [
-            "wan-files/inventory",
-            "wan-references/record"
-          ]
-        },
-        {
           "id": "guidance",
           "title": "The official workflows' three guidance nodes run in the video denoiser by the shared guidance forms: two blocks skipped on the unprompted pass, CFG-Zero*, and the temporal attention multiplier, each held to its recording",
           "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/latentvideo -count=1 -run '^TestTheOfficialWanGuidanceMeetsItsFloors$'",

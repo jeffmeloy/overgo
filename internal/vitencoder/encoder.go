@@ -48,6 +48,15 @@ type LayerTensors struct {
 	Scale2      string `json:"scale2,omitzero"`
 }
 
+// clipVisionSpec holds the preprocessing parameters for a single-file CLIP
+// Vision checkpoint that ships without a preprocessor_config.json beside it.
+type clipVisionSpec struct {
+	InputSize int        `json:"input_size"`
+	Crop      bool       `json:"crop"`
+	Mean      [3]float32 `json:"mean"`
+	Std       [3]float32 `json:"std"`
+}
+
 // Declaration is what a checkpoint does not say about itself: where each of
 // its tensors lives.
 type Declaration struct {
@@ -55,13 +64,17 @@ type Declaration struct {
 	// Geometry is the encoder's shape, for a checkpoint that states none of its own (a PyTorch file).
 	Geometry *geometry `json:"geometry,omitzero"`
 	// Depth is a depth checkpoint's head and how it reads the encoder (DepthModel).
-	Depth   *depthSpec `json:"depth,omitzero"`
-	Tensors struct {
+	Depth *depthSpec `json:"depth,omitzero"`
+	// CLIPVision holds preprocessing facts for single-file CLIP Vision checkpoints.
+	CLIPVision *clipVisionSpec `json:"clip_vision,omitzero"`
+	Tensors    struct {
 		ClassToken         string       `json:"class_token"`
 		RegisterTokens     string       `json:"register_tokens,omitzero"`
 		PositionEmbeddings string       `json:"position_embeddings"`
 		PatchWeight        string       `json:"patch_weight"`
 		PatchBias          string       `json:"patch_bias"`
+		PreNormWeight      string       `json:"pre_norm_weight,omitzero"`
+		PreNormBias        string       `json:"pre_norm_bias,omitzero"`
 		FinalNormWeight    string       `json:"final_norm_weight"`
 		FinalNormBias      string       `json:"final_norm_bias"`
 		Layer              LayerTensors `json:"layer"`
@@ -94,6 +107,7 @@ type Encoder struct {
 	classToken, position         []float32
 	registers                    []float32
 	patchWeight, patchBias       []float32
+	preNormWeight, preNormBias   []float32
 	finalWeight, finalBias       []float32
 	layers                       []layer
 	grid, tokens, patchInputSize int
@@ -129,6 +143,41 @@ func Load(directory string) (*Encoder, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer source.Close()
+	return buildEncoderFromSafetensors(source, g, p, declaration)
+}
+
+// LoadCLIPVision reads a single-file CLIP Vision ViT-H/14 safetensors
+// checkpoint (such as ComfyUI's clip_vision_h.safetensors) using its reviewed
+// declaration and CLIP preprocessing (crop=none, bicubic antialias to 224x224).
+func LoadCLIPVision(path string) (*Encoder, error) {
+	declaration, known, err := declarationFor(clipVisionH)
+	if err != nil {
+		return nil, err
+	}
+	if !known || declaration.Geometry == nil || declaration.CLIPVision == nil {
+		return nil, errors.New("vitencoder: clip_vision_h declaration is incomplete")
+	}
+	g := *declaration.Geometry
+	spec := *declaration.CLIPVision
+	p := preprocess{
+		shortestEdge: spec.InputSize,
+		crop:         spec.InputSize,
+		noCrop:       !spec.Crop,
+		rescale:      1.0 / 255.0,
+		mean:         spec.Mean,
+		std:          spec.Std,
+	}
+	source, err := safetensors.OpenFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer source.Close()
+	return buildEncoderFromSafetensors(source, g, p, declaration)
+}
+
+func buildEncoderFromSafetensors(source *safetensors.Source, g geometry, p preprocess, declaration Declaration) (*Encoder, error) {
+	t := declaration.Tensors
 	read := func(name string, size int) ([]float32, error) {
 		tensor, found := source.Tensors[name]
 		if !found {
@@ -159,17 +208,24 @@ func Load(directory string) (*Encoder, error) {
 		{&e.registers, t.RegisterTokens, g.Registers * g.Hidden},
 		{&e.patchWeight, t.PatchWeight, g.Hidden * e.patchInputSize},
 		{&e.patchBias, t.PatchBias, g.Hidden},
+		{&e.preNormWeight, t.PreNormWeight, g.Hidden},
+		{&e.preNormBias, t.PreNormBias, g.Hidden},
 		{&e.finalWeight, t.FinalNormWeight, g.Hidden},
 		{&e.finalBias, t.FinalNormBias, g.Hidden},
 	} {
 		if binding.name == "" {
 			continue
 		}
+		var err error
 		if *binding.target, err = read(binding.name, binding.size); err != nil {
 			return nil, err
 		}
 	}
+	if e.patchBias == nil {
+		e.patchBias = make([]float32, g.Hidden)
+	}
 	e.position = fitPositions(e.position, trained, e.grid, g.Hidden)
+	var err error
 	if e.layers, err = bindLayers(read, g, t.Layer); err != nil {
 		return nil, err
 	}
@@ -378,6 +434,9 @@ func (e *Encoder) embed(pixels []float32, rows, columns int, position []float32)
 		hidden[index] = value + position[index]
 	}
 	copy(hidden[g.Hidden:], e.registers)
+	if e.preNormWeight != nil {
+		hostmath.LayerNormInto(hidden, hidden, e.preNormWeight, e.preNormBias, 1+g.Registers+rows*columns, g.Hidden, g.Epsilon)
+	}
 	return hidden
 }
 

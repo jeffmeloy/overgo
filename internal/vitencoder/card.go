@@ -22,9 +22,10 @@ type Card struct {
 	encoder  *Encoder
 	compiled *executor.CompiledGraph
 	inputs   *executor.DeviceInputs
-	// embedded is the input rows the host feeds, and tokens the rows after the final norm, the hidden width by the
-	// tokens, as the host lays them token by token.
-	embedded, tokens *tensor.Tensor
+	// embedded is the input rows the host feeds, tokens the rows after the final
+	// norm, and penultimate the rows after the second-to-last block (index
+	// len(layers)-2, before final norm) used by Wan 2.1 Fun's CLIP Vision branch.
+	embedded, tokens, penultimate *tensor.Tensor
 }
 
 // cardDevice is a card's worker, the executor that runs its programs there and the allocations that hold its weights.
@@ -82,13 +83,22 @@ func (e *Encoder) OpenCard(ctx context.Context, ordinal int) (*Card, error) {
 	g := e.geometry
 	b, weights := tensor.NewBuilder(), cardWeights{}
 	card.embedded = b.Input("embedded", dtype.F32, tensor.MustShape(uint64(g.Hidden), uint64(e.tokens)))
-	stream := e.cardBlocks(b, weights, card.embedded, uint64(e.tokens), nil)
+	penultimateLayer := len(e.layers) - 2
+	stream := e.cardBlocks(b, weights, card.embedded, uint64(e.tokens), func(index int, s *tensor.Tensor) {
+		if index == penultimateLayer {
+			card.penultimate = s
+		}
+	})
 	card.tokens = b.AffineLayerNorm(stream, weights.input(b, "final.weight", e.finalWeight, uint64(g.Hidden)),
 		weights.input(b, "final.bias", e.finalBias, uint64(g.Hidden)), float32(g.Epsilon))
 	if err := b.Err(); err != nil {
 		return fail(fmt.Errorf("vitencoder card: %w", err))
 	}
-	if card.compiled, err = executor.Compile(card.tokens); err != nil {
+	outputs := []*tensor.Tensor{card.tokens}
+	if card.penultimate != nil {
+		outputs = append(outputs, card.penultimate)
+	}
+	if card.compiled, err = executor.Compile(outputs...); err != nil {
 		return fail(fmt.Errorf("vitencoder card: %w", err))
 	}
 	if card.inputs, err = card.upload(ctx, card.compiled, weights); err != nil {
@@ -159,6 +169,28 @@ func (e *Encoder) cardBlocks(b *tensor.Builder, weights cardWeights, stream *ten
 
 // Tokens decodes one PNG or JPEG image and returns every token after the final norm, as the encoder's Tokens does.
 func (c *Card) Tokens(ctx context.Context, image []byte) ([]float32, error) {
+	out, err := c.runImage(ctx, image)
+	if err != nil {
+		return nil, err
+	}
+	return finite(out[c.tokens].Data)
+}
+
+// PenultimateTokens decodes one PNG or JPEG image and returns the hidden states
+// after the second-to-last transformer block (layer len(layers)-2, before final
+// norm), matching ComfyUI's CLIPVisionEncode penultimate_hidden_states.
+func (c *Card) PenultimateTokens(ctx context.Context, image []byte) ([]float32, error) {
+	if c.penultimate == nil {
+		return nil, errors.New("vitencoder card: encoder has fewer than two layers")
+	}
+	out, err := c.runImage(ctx, image)
+	if err != nil {
+		return nil, err
+	}
+	return finite(out[c.penultimate].Data)
+}
+
+func (c *Card) runImage(ctx context.Context, image []byte) (map[*tensor.Tensor]reference.Value, error) {
 	pixels, err := c.encoder.imagePixels(image)
 	if err != nil {
 		return nil, err
@@ -171,7 +203,7 @@ func (c *Card) Tokens(ctx context.Context, image []byte) ([]float32, error) {
 	if err != nil {
 		return nil, fmt.Errorf("vitencoder card: %w", err)
 	}
-	return finite(out[c.tokens].Data)
+	return out, nil
 }
 
 // Embed is the picture's class token after the final norm, the pooled image embedding the encoder's Embed gives.

@@ -8,6 +8,85 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "cycle-lane-yield-rotates",
+      "title": "Record a yielded cycle lane's taken turn as no pass so never-run lanes rotate ahead of it (SQA-608)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Write plan.LaneTest as failed (no pass) when a cycle lane yields after taking a turn so oldest-finished-first rotates to never-run lanes (SQA-608)",
+          "verify": "go test -count=1 ./cmd/validate -run '^(TestCycleLaneOrderRunsOldestFinishedFirst|TestALanesRunYieldsAtAPackageToANewerClose|TestCycleLanePausesRunningTestForTurnWaiter)$'",
+          "files": [
+            "cmd/validate/run.go",
+            "cmd/validate/lane_order_test.go",
+            "cmd/validate/lanes_yield_test.go",
+            "cmd/validate/lane_yield_waiter_test.go",
+            "cmd/loop/status.go",
+            "cmd/loop/status_test.go",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-608: a lane that yields after running recorded no plan.LaneTest, leaving models tied ahead of never-run needle-reference and sequences."
+        }
+      ]
+    },
+    {
+      "id": "campaign-baseline-start-commit",
+      "title": "Record campaign start commit on baseline, keep baseline stable on -campaign reword, and drop per-landing node counts (SQA-595)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Add Commit to CampaignSize, preserve existing baseline in cmd/plan -campaign, and remove per-landing node counts and stale comments (SQA-595)",
+          "verify": "go test -count=1 ./internal/plan ./cmd/plan ./internal/landing -run 'CampaignBaseline|LandingSaysWhatAChangeAdds'",
+          "files": [
+            "internal/plan/campaign_size.go",
+            "internal/plan/campaign_size_test.go",
+            "cmd/plan/main.go",
+            "cmd/plan/campaign_test.go",
+            "internal/landing/rules.go",
+            "internal/landing/rules_test.go",
+            "internal/landing/landing.go",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-595: store the campaign start commit on Baseline, stop re-measuring Baseline on mid-campaign rewording, and remove per-landing node counts."
+        }
+      ]
+    },
+    {
+      "id": "gate-turn-env-cache-key",
+      "title": "Read OVERGO_TURNS_HELD without keying go test cache so internal/landing and cmd/validate replay from cache (SQA-609)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Read OVERGO_TURNS_HELD via syscall.Getenv in heldTurns (through envsetting) so per-attempt turn PIDs do not bust go test cache (SQA-609)",
+          "verify": "go test -count=1 ./internal/processcontrol ./internal/envsetting",
+          "files": [
+            "internal/envsetting/envsetting.go",
+            "internal/processcontrol/turn.go",
+            "internal/processcontrol/turn_cache_test.go",
+            "internal/landing/landing.go",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-609: OVERGO_TURNS_HELD carries the commit attempt PID and is read via os.Getenv, causing internal/landing and cmd/validate to miss Go's test cache on every landing."
+        }
+      ]
+    },
+    {
+      "id": "form-check-combined-packages",
+      "title": "Check named packages together in landing form stage instead of refusing per package (SQA-610)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Allow a multi-package verify check in internal/landing/form.go when the named packages taken together hold at least one matching test (SQA-610)",
+          "verify": "go test -count=1 ./internal/landing -run '^TestAChecksFormIsReadBeforeItRuns$'",
+          "files": [
+            "internal/landing/form.go",
+            "internal/landing/form_test.go",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-610: form.go refused multi-package checks when one named package had zero matching tests beside packages that ran the tests."
+        }
+      ]
+    },
+    {
       "id": "drop-dispatch-skill-reprint",
       "title": "Resolve SQA-576: remove skill.md rule reprinting from cmd/plan -next and SessionNotice, leaving doctrine to skill.md",
       "class": "consolidation",

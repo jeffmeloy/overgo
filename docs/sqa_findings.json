@@ -425,10 +425,10 @@
         "plan_row": "lane-inventory-single-receipt/do"
       },
       "SQA-595": {
-        "action": "implemented",
-        "answered": "927984452d1e",
-        "note": "Landed in 77006c542caa: added plan.CampaignSize/MeasureCampaignSize and Plan.Baseline (stamped automatically by cmd/plan -campaign and on docs/plan.json), reported size vs baseline as pressure on cmd/loop -status and internal/landing rules without enforcing size refusals, deleted plan.Budget, cmd/plan -setcount/-nodes, landing.charge, shrinkRefusal, and Changed-Count, and updated skill.md.",
-        "plan_row": "campaign-growth-control/do"
+        "action": "planned",
+        "answered": "0f338ae31235",
+        "note": "Filed campaign-baseline-start-commit/do to add Commit to CampaignSize, avoid re-measuring an existing baseline in cmd/plan -campaign, drop per-landing node counts from rules.go and stale count comments from landing.go, and then stamp Wan's true start baseline (189885c1a).",
+        "plan_row": "campaign-baseline-start-commit/do"
       },
       "SQA-596": {
         "action": "implemented",
@@ -502,10 +502,22 @@
         "plan_row": "webui-drop-census-ratchet/do"
       },
       "SQA-608": {
-        "action": "implemented",
-        "answered": "e8a87fcc652b",
-        "note": "Ordered cycle lanes oldest-finished-first via orderSuitesOldestFinished in cmd/validate (both reachedSuites and executeMeasured), recorded plan.LaneTest on every finished lane (including test-by-test Each lanes) while excluding yielded/incomplete runs, and changed cmd/loop laneStandings to read each lane's own plan.LaneTest record only.",
-        "plan_row": "cycle-lane-round-robin/do"
+        "action": "planned",
+        "answered": "fd086d4bd6c9",
+        "note": "Filed cycle-lane-yield-rotates/do to record plan.LaneTest as failed (no pass) when a cycle lane yields after taking a turn so oldest-finished-first rotates to never-run lanes.",
+        "plan_row": "cycle-lane-yield-rotates/do"
+      },
+      "SQA-609": {
+        "action": "planned",
+        "answered": "f5a29f4d71a5",
+        "note": "Filed gate-turn-env-cache-key/do to read OVERGO_TURNS_HELD without keying go test's cache so internal/landing and cmd/validate replay from cache on unrelated landings.",
+        "plan_row": "gate-turn-env-cache-key/do"
+      },
+      "SQA-610": {
+        "action": "planned",
+        "answered": "e3c58583f62c",
+        "note": "Filed form-check-combined-packages/do so internal/landing/form.go requires at least one matching test across a check's named packages taken together rather than per package.",
+        "plan_row": "form-check-combined-packages/do"
       }
     }
   },

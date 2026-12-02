@@ -210,9 +210,13 @@ func resolveVideoSource(ctx context.Context, path string) (Source, error) {
 		}, profiledDefinition(wan, modelrecipe.ReferenceVideoEditDefinition))
 	}
 	if latentvideo.IsWanOfficial(path) {
-		inventory, err := modelartifact.FromFiles(path, []modelartifact.FileSpec{
+		specs := []modelartifact.FileSpec{
 			{Path: latentvideo.AutoencoderWeights(path), Name: "vae/weights", Role: artifact.ComponentWeights},
-		})
+		}
+		for _, file := range latentvideo.OfficialModelFiles(path) {
+			specs = append(specs, modelartifact.FileSpec{Path: file.Path, Name: file.Name, Role: artifact.ComponentWeights})
+		}
+		inventory, err := modelartifact.FromFiles(path, specs)
 		return Source{Inventory: inventory, Define: profiledDefinition(path, generation)}, err
 	}
 	if latentvideo.IsWan(path) {

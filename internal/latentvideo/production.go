@@ -143,6 +143,37 @@ func declaredProfile() (Profile, error) {
 	return videoProfileCodec.New(entry.Profile)
 }
 
+func officialFunProfile(profile Profile, preset generationPolicy) (Profile, error) {
+	if preset.Frames > 0 {
+		profile.Generation.Frames = preset.Frames
+	}
+	if preset.Width > 0 {
+		profile.Generation.Width = preset.Width
+	}
+	if preset.Height > 0 {
+		profile.Generation.Height = preset.Height
+	}
+	if preset.Steps > 0 {
+		profile.Generation.Steps = preset.Steps
+	}
+	if preset.Shift > 0 {
+		profile.Generation.Shift = preset.Shift
+	}
+	if preset.GuideScale > 0 {
+		profile.Generation.GuideScale = preset.GuideScale
+	}
+	if preset.Sampler != "" {
+		profile.Generation.Sampler = preset.Sampler
+	}
+	if preset.Schedule != "" {
+		profile.Generation.Schedule = preset.Schedule
+	}
+	if preset.Guidance != (sampling.Guidance{}) {
+		profile.Generation.Guidance = preset.Guidance
+	}
+	return videoProfileCodec.New(profile)
+}
+
 // complete fills what a request leaves unset: from the preset it names, then from the profile's generation, the
 // authors' recipe, and binds the validated sampler and schedule before execution.
 func (p Profile) complete(request WanRequest) (WanRequest, error) {
@@ -270,6 +301,15 @@ func ResolveProfile(modelDirectory string) (Profile, error) {
 		}
 		modelDirectory = student.base
 	} else if IsWanOfficial(modelDirectory) {
+		if presetName := officialExclusivePreset(modelDirectory); presetName != "" {
+			if entry, entryErr := declaredEntry(); entryErr == nil {
+				if preset, ok := entry.Presets[presetName]; ok {
+					if profile, err = officialFunProfile(profile, preset); err != nil {
+						return Profile{}, err
+					}
+				}
+			}
+		}
 		modelDirectory = officialDefaultDenoiser(modelDirectory)
 	}
 	config, err := LoadDenoiserConfig(modelDirectory, profile.Policy)

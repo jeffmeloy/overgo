@@ -13,6 +13,7 @@ var genericSegments = map[string]bool{
 	"text_encoder": true, "transformer": true, "vae": true,
 	"scheduler": true, "tokenizer": true,
 	"classification": true, "regression": true,
+	"diffusion_models": true, "clip_vision": true,
 	// A repository's weights folder: Self-Forcing keeps self_forcing_dmd.pt under checkpoints.
 	"checkpoints": true,
 }

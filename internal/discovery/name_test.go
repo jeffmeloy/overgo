@@ -16,8 +16,11 @@ func TestLocationNameNamesTheModelNotItsParts(t *testing.T) {
 		`C:\models\LiveEdit\ar-forcing_002000.pt`:                        "LiveEdit",
 		`C:\models\Wan\model-00001-of-00008.safetensors`:                 "Wan",
 		// Self-Forcing keeps its weights in a checkpoints folder; its row was named "checkpoints" (readme-speed).
-		`C:\models\Self-Forcing\checkpoints\self_forcing_dmd.pt`: "Self-Forcing",
-		`C:\data\checkpoints\qwen25-05b-judged-proof`:            "qwen25-05b-judged-proof",
+		`C:\models\Self-Forcing\checkpoints\self_forcing_dmd.pt`:                              "Self-Forcing",
+		`C:\models\Wan2.1-Fun-1.3B-InP\diffusion_models\wan2.1_fun_inp_1.3B_bf16.safetensors`: "Wan2.1-Fun-1.3B-InP",
+		`C:\models\Wan2.1-Fun-1.3B-Control\clip_vision\clip_vision_h.safetensors`:             "Wan2.1-Fun-1.3B-Control",
+		`C:\models\Wan2.1-Fun-1.3B-Camera\vae\wan_2.1_vae.safetensors`:                        "Wan2.1-Fun-1.3B-Camera",
+		`C:\data\checkpoints\qwen25-05b-judged-proof`:                                         "qwen25-05b-judged-proof",
 	} {
 		if got := LocationName(location); got != want {
 			t.Errorf("LocationName(%q) = %q, want %q", location, got, want)

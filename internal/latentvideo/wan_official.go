@@ -73,6 +73,68 @@ func officialDepthModelPath(path string) string {
 	return filepath.Join(filepath.Dir(path), siblingDepthDir, depthCheckpointName)
 }
 
+// OfficialModelFile describes one weight file inside an official ComfyUI Wan
+// directory for content-addressed model inventorying.
+type OfficialModelFile struct {
+	Path string
+	Name string
+}
+
+// OfficialModelFiles returns the diffusion checkpoint(s) and CLIP Vision
+// encoder present in an official Wan directory so standalone Wan 2.1 Fun
+// directories (InP, Control, Camera) each carry a distinct weight identity.
+func OfficialModelFiles(path string) []OfficialModelFile {
+	var files []OfficialModelFile
+	for _, entry := range []struct{ rel, name string }{
+		{officialT2VRel, "denoiser/t2v"},
+		{officialInPRel, "denoiser/fun_inp"},
+		{officialControlRel, "denoiser/fun_control"},
+		{officialCameraRel, "denoiser/fun_camera"},
+		{officialCLIPVisionRel, "clip_vision/weights"},
+	} {
+		candidate := filepath.Join(path, filepath.FromSlash(entry.rel))
+		if regularFileExists(candidate) {
+			files = append(files, OfficialModelFile{Path: candidate, Name: entry.name})
+		}
+	}
+	return files
+}
+
+// officialExclusivePreset returns the official Fun preset name when path holds
+// exactly one conditioned Wan 2.1 Fun checkpoint and no T2V checkpoint.
+func officialExclusivePreset(path string) string {
+	if regularFileExists(filepath.Join(path, filepath.FromSlash(officialT2VRel))) {
+		return ""
+	}
+	var matched string
+	for _, entry := range []struct{ rel, preset string }{
+		{officialInPRel, OfficialPresetInP},
+		{officialControlRel, OfficialPresetControl},
+		{officialCameraRel, OfficialPresetCamera},
+	} {
+		if hasOfficialConditioned(path, entry.rel) {
+			if matched != "" {
+				return ""
+			}
+			matched = entry.preset
+		}
+	}
+	return matched
+}
+
+func officialPresetMode(preset string) WanConditioningMode {
+	switch preset {
+	case OfficialPresetInP:
+		return WanConditioningInP
+	case OfficialPresetControl:
+		return WanConditioningControl
+	case OfficialPresetCamera:
+		return WanConditioningCamera
+	default:
+		return ""
+	}
+}
+
 func officialDefaultDenoiser(path string) string {
 	for _, rel := range []string{officialT2VRel, officialInPRel, officialControlRel, officialCameraRel} {
 		candidate := filepath.Join(path, filepath.FromSlash(rel))
@@ -129,6 +191,9 @@ func resolveWanArtifacts(path string, request WanRequest) (wanArtifacts, error) 
 	art := wanArtifacts{
 		vaePath:         filepath.Join(path, filepath.FromSlash(officialVAERel)),
 		textEncoderPath: filepath.Join(path, filepath.FromSlash(officialUMT5Rel)),
+	}
+	if mode == "" {
+		mode = officialPresetMode(officialExclusivePreset(path))
 	}
 	switch mode {
 	case WanConditioningInP, WanConditioningControl, WanConditioningCamera:

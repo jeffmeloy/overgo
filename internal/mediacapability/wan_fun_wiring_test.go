@@ -1,0 +1,96 @@
+package mediacapability
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"overgo/internal/artifact"
+	"overgo/internal/latentvideo"
+	"overgo/internal/modelrecipe"
+	"overgo/internal/safetensors"
+	"overgo/internal/testcheck"
+)
+
+// TestStandaloneWanFunDirectoriesResolveDistinctIdentitiesAndDefaults verifies
+// that standalone Wan2.1-Fun-1.3B-{InP,Control,Camera} directories inventory
+// their own diffusion checkpoints into distinct content-addressed model IDs and
+// lift a small verified request through PersonRequest to each model's official
+// served geometry and step count.
+func TestStandaloneWanFunDirectoriesResolveDistinctIdentitiesAndDefaults(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, checkpoint                             string
+		inChannels                                   int
+		wantWidth, wantHeight, wantFrames, wantSteps int
+	}{
+		{"Wan2.1-Fun-1.3B-InP", "wan2.1_fun_inp_1.3B_bf16.safetensors", 36, 480, 768, 81, 20},
+		{"Wan2.1-Fun-1.3B-Control", "wan2.1_fun_control_1.3B_bf16.safetensors", 48, 960, 544, 77, 20},
+		{"Wan2.1-Fun-1.3B-Camera", "wan2.1_fun_camera_v1.1_1.3B_bf16.safetensors", 36, 832, 480, 81, 20},
+	}
+	seenIDs := map[artifact.ID]string{}
+	for index, tc := range cases {
+		dir := filepath.Join(t.TempDir(), tc.name)
+		for _, sub := range []string{"diffusion_models", "text_encoders", "vae", "clip_vision"} {
+			testcheck.NoError(t, os.MkdirAll(filepath.Join(dir, sub), 0o755))
+		}
+		patch := make([]float32, 128*tc.inChannels*1*2*2)
+		patch[0] = float32(index + 1)
+		testcheck.NoError(t, safetensors.Save(
+			filepath.Join(dir, "diffusion_models", tc.checkpoint),
+			map[string][]float32{
+				"patch_embedding.weight":           patch,
+				"head.head.weight":                 make([]float32, 64*128),
+				"blocks.0.modulation":              make([]float32, 6*128),
+				"blocks.0.ffn.0.weight":            make([]float32, 256*128),
+				"blocks.0.self_attn.q.weight":      make([]float32, 128*128),
+				"blocks.0.cross_attn.k_img.weight": make([]float32, 128*128),
+				"text_embedding.0.weight":          make([]float32, 128*16),
+				"time_embedding.0.weight":          make([]float32, 128*16),
+			},
+			map[string][]int{
+				"patch_embedding.weight":           {128, tc.inChannels, 1, 2, 2},
+				"head.head.weight":                 {64, 128},
+				"blocks.0.modulation":              {1, 6, 128},
+				"blocks.0.ffn.0.weight":            {256, 128},
+				"blocks.0.self_attn.q.weight":      {128, 128},
+				"blocks.0.cross_attn.k_img.weight": {128, 128},
+				"text_embedding.0.weight":          {128, 16},
+				"time_embedding.0.weight":          {128, 16},
+			},
+			nil,
+		))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"), []byte("umt5"), 0o600))
+		testcheck.NoError(t, safetensors.Save(filepath.Join(dir, "vae", "wan_2.1_vae.safetensors"), map[string][]float32{"w": {1}}, map[string][]int{"w": {1}}, nil))
+		testcheck.NoError(t, safetensors.Save(filepath.Join(dir, "clip_vision", "clip_vision_h.safetensors"), map[string][]float32{"w": {1}}, map[string][]int{"w": {1}}, nil))
+
+		source := testcheck.Must(resolveVideoSource(t.Context(), dir))(t)
+		modelID := source.Inventory.Manifest.ID
+		if prev, dup := seenIDs[modelID]; dup {
+			t.Fatalf("%s shared model ID %s with %s", tc.name, modelID, prev)
+		}
+		seenIDs[modelID] = tc.name
+
+		profile := testcheck.Must(latentvideo.ResolveProfile(dir))(t)
+		if profile.Generation.Width != tc.wantWidth || profile.Generation.Height != tc.wantHeight ||
+			profile.Generation.Frames != tc.wantFrames || profile.Generation.Steps != tc.wantSteps {
+			t.Fatalf("%s profile = %dx%d %df %d steps, want %dx%d %df %d steps",
+				tc.name, profile.Generation.Width, profile.Generation.Height, profile.Generation.Frames, profile.Generation.Steps,
+				tc.wantWidth, tc.wantHeight, tc.wantFrames, tc.wantSteps)
+		}
+
+		sized, lifted, err := PersonRequest(modelrecipe.ModuleLatentVideoPrepare, dir, `{"prompt":"a sailboat","width":64,"height":64,"frames":5,"steps":2,"seed":2026}`)
+		testcheck.NoError(t, err)
+		if !lifted {
+			t.Fatalf("%s PersonRequest did not lift small verified request", tc.name)
+		}
+		var req latentvideo.WanRequest
+		testcheck.NoError(t, json.Unmarshal([]byte(sized), &req))
+		if req.Width != tc.wantWidth || req.Height != tc.wantHeight || req.Frames != tc.wantFrames || req.Steps != tc.wantSteps {
+			t.Fatalf("%s PersonRequest = %dx%d %df %d steps, want %dx%d %df %d steps",
+				tc.name, req.Width, req.Height, req.Frames, req.Steps,
+				tc.wantWidth, tc.wantHeight, tc.wantFrames, tc.wantSteps)
+		}
+	}
+}

@@ -14,9 +14,11 @@
             "internal/artifact",
             "internal/dataroot",
             "internal/discovery",
-            "docs/sqa_findings.json"
+            "docs/sqa_findings.json",
+            "cmd/validate",
+            "internal/overgodb"
           ],
-          "rationale": "Addresses SQA-592 and owner review #3: resolve recorded managed model/checkpoint/dataset/reference locations through bound dataroot.Roots (root role + relative path) with explicit verified legacy mapping, dropping the OVERGO_DATA_ROOT-only branch and /mnt/windows guess."
+          "rationale": "Addresses SQA-592 and owner review #3: resolve managed locations through bound dataroot.Roots, verify legacy path migration, admit managed: in overgodb location-roots, and map frozen historical sample paths in cmd/validate onto repo fixtures."
         }
       ]
     },

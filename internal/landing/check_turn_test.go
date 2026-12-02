@@ -54,7 +54,7 @@ func TestACheckOnTheCardHoldsTheCardsTurn(t *testing.T) {
 	if err := <-landed; err != nil {
 		t.Fatalf("the landing refused once the turn was free: %v", err)
 	}
-	if !strings.Contains(before, "land: form ok") || strings.Contains(before, "land: verify ok") || strings.Contains(before, "land: invariants ok") || strings.Contains(before, "land: test ok") {
-		t.Errorf("the landing waited for the card's turn before its cheap stages passed, or ran its check on the card without it or after the tests:\n%s", before)
+	if !strings.Contains(before, "land: form ok") || !strings.Contains(before, "land: invariants ok") || !strings.Contains(before, "land: test ok") || strings.Contains(before, "land: verify ok") {
+		t.Errorf("the landing waited for the card's turn before its host stages passed, or ran its card check without the turn:\n%s", before)
 	}
 }

@@ -31,6 +31,21 @@ func TestPreflightRunsTheCheapStagesOnly(t *testing.T) {
 	if want := []string{"test", "lanes", "scorecard"}; !slices.Equal(long, want) {
 		t.Errorf("the stages it leaves to the landing are %v, want %v", long, want)
 	}
+	// A card-bound verify is excluded from preflight and ordered after invariants and test (SQA-601).
+	var cardCheap, cardLong []string
+	for _, check := range (&landing{verifiers: []string{plan.CardCheckSetting + " go test -tags modeltest ./internal/latentvideo -run '^TestX$'"}}).checks() {
+		if check.cheap {
+			cardCheap = append(cardCheap, check.name)
+		} else {
+			cardLong = append(cardLong, check.name)
+		}
+	}
+	if want := []string{"format", "fix", "vet", "rules", "form", "invariants"}; !slices.Equal(cardCheap, want) {
+		t.Errorf("card-bound preflight runs %v, want %v", cardCheap, want)
+	}
+	if want := []string{"test", "verify", "lanes", "scorecard"}; !slices.Equal(cardLong, want) {
+		t.Errorf("card-bound stages left to landing are %v, want %v", cardLong, want)
+	}
 }
 
 // TestALandingRunsEachSuiteOnce holds a landing to running each package's suite in one stage, the step's check before

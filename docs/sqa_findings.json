@@ -676,10 +676,10 @@
         "note": "Owner's call: live store migration via `go run ./cmd/validate -migrate-locations` has no code changes; awaiting owner approval before mutating recorded locations in the live artifact store."
       },
       "SQA-601": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "a75bc6b3c3ba",
         "plan_row": "gate-order-card-verify-last/do",
-        "note": "Filed consolidation row gate-order-card-verify-last/do to run invariants and test before card-bound verify and skip card-bound verify during preflight."
+        "note": "Ordered card-bound verify after invariants and test (and excluded it from preflight) in internal/landing/landing.go checks(), removed the mid-run verify card-turn release block, and updated stage-order and preflight tests."
       },
       "SQA-602": {
         "action": "planned",

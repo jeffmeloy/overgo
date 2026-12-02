@@ -3,24 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "gate-order-card-verify-last",
-      "title": "Run cheap invariants and test stages before a card-bound verify and skip card-bound verify in preflight (SQA-601)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Move card-bound verify after invariants and test in internal/landing and skip it in preflight (SQA-601)",
-          "verify": "go test -count=1 ./internal/landing -run 'Preflight|Stage|Verify'",
-          "files": [
-            "internal/landing",
-            "skill.md",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-601: running 7-10 min card verifies before 20 s source-rule checks and during preflight wasted 17 of 94 gate minutes on source-rule refusals and preflight repeats."
-        }
-      ]
-    },
-    {
       "id": "gate-default-test-timeout",
       "title": "Gate CPU test stages use Go default per-package timeouts so hung tests report stack traces instead of blocking turns indefinitely (SQA-591)",
       "class": "consolidation",

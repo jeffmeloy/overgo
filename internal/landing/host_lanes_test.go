@@ -95,8 +95,8 @@ func TestALandingHoldsTheCardForItsCardStagesAlone(t *testing.T) {
 	for _, stage := range (&landing{verifiers: []string{plan.CardCheckSetting + " go test ./internal/p -run '^TestP$'"}}).checks() {
 		order = append(order, stage.name)
 	}
-	if slices.Index(order, "verify") > slices.Index(order, "test") {
-		t.Errorf("a check on the card runs after the host's tests: %v", order)
+	if slices.Index(order, "verify") < slices.Index(order, "test") || slices.Index(order, "verify") > slices.Index(order, "lanes") {
+		t.Errorf("a check on the card should run after host tests and before lanes: %v", order)
 	}
 	rides := func() bool {
 		return strings.Contains(os.Getenv(processcontrol.TurnEnvironment), name)

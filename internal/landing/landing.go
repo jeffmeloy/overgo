@@ -397,15 +397,6 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		l.measured = append(l.measured, entry)
 		// What a stage measured is said as it passes, so a preflight shows it too.
 		fmt.Fprintf(options.Log, "land: %s ok %s\n", check.name, strings.TrimPrefix(entry, check.name+" "))
-		// A check on the card holds the turn for itself alone: the tests after it use no card, so the turn is given up
-		// for them and the lanes take it again (checks).
-		if check.name == "verify" && l.card != nil {
-			release := l.card
-			l.card = nil
-			if err := release(); err != nil {
-				return "", refused(fmt.Errorf("%scard turn: %w", stagePrefix, err))
-			}
-		}
 	}
 	if options.Preflight {
 		if len(failures) != 0 {
@@ -460,13 +451,13 @@ func (l *landing) checks() []check {
 		{name: "format", run: l.format, cheap: true}, {name: "fix", run: l.fix, cheap: true}, {name: "vet", run: l.vet, cheap: true},
 		{name: "rules", run: l.rules, cheap: true}, {name: "form", run: l.form, cheap: true},
 	}
-	long := []check{{name: "test", run: l.testInTurn}, {name: "lanes", run: l.lanes}}
-	verify, invariants, scorecard := check{name: "verify", run: l.verify, cheap: true}, check{name: "invariants", run: l.invariants, cheap: true}, check{name: "scorecard", run: l.scorecard}
-	// The step's check runs before the tests and the lanes wherever it runs: on the card it takes the turn for itself
-	// and gives it up after (Run), and the lanes take it again. Run after them, 13 of 26 checks on the card failed only
-	// once the tests and lanes had run, 204 minutes, where a second turn cost the landings 95 minutes in all since
-	// 10 Nov (verify-first/do, SQA-322).
-	return slices.Concat(early, []check{verify, invariants}, long, []check{scorecard})
+	onCard := slices.ContainsFunc(l.verifiers, plan.OnTheCard)
+	verify, invariants := check{name: "verify", run: l.verify, cheap: !onCard}, check{name: "invariants", run: l.invariants, cheap: true}
+	test, lanes, scorecard := check{name: "test", run: l.testInTurn}, check{name: "lanes", run: l.lanes}, check{name: "scorecard", run: l.scorecard}
+	if onCard {
+		return slices.Concat(early, []check{invariants, test, verify, lanes, scorecard})
+	}
+	return slices.Concat(early, []check{verify, invariants, test, lanes, scorecard})
 }
 
 // cardStages are the stages that use the card, the lanes and the scorecard's benchmark, a step's check on the card

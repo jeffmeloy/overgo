@@ -9,48 +9,59 @@ import (
 	"overgo/internal/processcontrol"
 )
 
-// TestAnOnTheCardCheckFailsBeforeTheTestStage lands a change whose step's check runs on the card (verify-first/do,
-// SQA-322): a check that fails refuses the landing before any package's tests run, where it ran after the tests and the
-// lanes, and 13 of 26 checks on the card failed only after them, 204 minutes; a check that passes gives the card's turn
-// up before the test stage, so the tests, which use no card, ride on no turn, a fixture test failing where they do.
-func TestAnOnTheCardCheckFailsBeforeTheTestStage(t *testing.T) {
-	// Serial: it names the lane turn and the lanes the tests take, not the host's own, and the environment the turn is
-	// passed in.
-	const name = "overgo-test-verify-first-turn"
+// TestAnOnTheCardCheckRunsAfterTheTestStage holds SQA-601: a card-bound step
+// check runs after invariants and test (and is skipped by preflight), so a
+// failing test stage refuses the landing without ever running the card verify
+// or taking the card turn; on a passing test stage, host tests run without the
+// card turn before verify takes it.
+func TestAnOnTheCardCheckRunsAfterTheTestStage(t *testing.T) {
+	// Serial: overrides package-level laneTurn and lanes.
+	const name = "overgo-test-verify-last-turn"
 	turn, gated := laneTurn, lanes
 	laneTurn = func() (string, error) { return name, nil }
 	lanes = nil
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
-	tests := "package p\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\n" +
-		"func TestA(t *testing.T) {\n\tif a() != \"shipped\" {\n\t\tt.Fatal(a())\n\t}\n}\n\n" +
-		"func TestB(t *testing.T) {\n\tif held := os.Getenv(\"" + processcontrol.TurnEnvironment + "\"); strings.Contains(held, \"" + name + "\") {\n" +
-		"\t\tt.Fatalf(\"a test the test stage runs rides on the card's turn %q\", held)\n\t}\n}\n"
-	land := func(t *testing.T, value string) (string, error) {
+	tests := func(failHost bool) string {
+		failLine := ""
+		if failHost {
+			failLine = "\tt.Fatal(\"host test failed\")\n"
+		}
+		return "package p\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\n" +
+			"func TestA(t *testing.T) {\n\tif a() != \"shipped\" {\n\t\tt.Fatal(a())\n\t}\n}\n\n" +
+			"func TestB(t *testing.T) {\n" + failLine +
+			"\tif held := os.Getenv(\"" + processcontrol.TurnEnvironment + "\"); strings.Contains(held, \"" + name + "\") {\n" +
+			"\t\tt.Fatalf(\"a test the test stage runs rides on the card's turn %q\", held)\n\t}\n}\n"
+	}
+	run := func(t *testing.T, value string, failHost, preflight bool) (string, error) {
 		t.Helper()
 		fixture := newRowFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"})
 		editPlan(t, fixture, func(document *plan.Plan) {
 			document.Items[0].Steps[0].Verify = plan.CardCheckSetting + " go test ./internal/p -run '^TestA$' -count=1"
 		})
 		fixture.git("add", "-A")
-		fixture.git("commit", "-q", "-m", "the row's check")
+		fixture.git("commit", "-q", "-m", "the row's card check")
 		fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \""+value+"\" }\n")
-		fixture.write("internal/p/p_test.go", tests)
+		fixture.write("internal/p/p_test.go", tests(failHost))
 		var said strings.Builder
-		_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: &said,
+		_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: &said, Preflight: preflight,
 			Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 		return said.String(), err
 	}
-	// A stage is said as it starts: "land: stage 9 of 11: test".
-	tested := func(said string) bool {
+	stageRan := func(said, stage string) bool {
 		return slices.ContainsFunc(strings.Split(said, "\n"), func(line string) bool {
-			return strings.HasPrefix(line, "land: stage ") && strings.HasSuffix(line, ": test")
+			return strings.HasPrefix(line, "land: stage ") && strings.HasSuffix(line, ": "+stage)
 		})
 	}
-	said, err := land(t, "unshipped")
-	if err == nil || !strings.Contains(err.Error(), "verify") || tested(said) {
-		t.Errorf("a landing whose check on the card fails was refused with %v; want it refused at the verify, before the test stage:\n%s", err, said)
+	// Preflight skips the card-bound verify even when the card check would fail.
+	if said, err := run(t, "unshipped", false, true); err != nil || stageRan(said, "verify") {
+		t.Errorf("preflight with card-bound verify ended %v (ran verify=%t); want pass without running verify:\n%s", err, stageRan(said, "verify"), said)
 	}
-	if said, err := land(t, "shipped"); err != nil {
-		t.Errorf("a landing whose check on the card passed was refused: %v; its tests ride on no turn once the check is done:\n%s", err, said)
+	// A failing host test refuses before running the card-bound verify.
+	if said, err := run(t, "unshipped", true, false); err == nil || !strings.Contains(err.Error(), "test") || stageRan(said, "verify") {
+		t.Errorf("landing with failing host test ended %v (ran verify=%t); want refusal at test before verify:\n%s", err, stageRan(said, "verify"), said)
+	}
+	// A passing landing runs test (without the card turn) and then verify.
+	if said, err := run(t, "shipped", false, false); err != nil || !stageRan(said, "test") || !stageRan(said, "verify") {
+		t.Errorf("passing card-bound landing failed: %v:\n%s", err, said)
 	}
 }

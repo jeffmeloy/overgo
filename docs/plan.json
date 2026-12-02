@@ -8,20 +8,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "landing-measure-own-bytes",
-      "title": "Count a landing's disk use from bytes written by the landing itself rather than whole-volume free space deltas (SQA-565)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Replace volume-free-space fall sampling with landing-written byte accounting to eliminate filesystem/btrfs flakes (SQA-565)",
-          "verify": "go test -count=1 ./internal/landing -run 'Space|Fall'",
-          "files": [
-            "internal/landing"
-          ]
-        }
-      ]
-    },
-    {
       "id": "stamp-triage-answer-digests",
       "title": "Stamp triage answer digests automatically on commit instead of hand-copying [answer d] hashes (SQA-567)",
       "steps": [

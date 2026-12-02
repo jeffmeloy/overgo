@@ -94,3 +94,55 @@ func TestTheSpaceFloorIsTheGreatestLandedFallOfTheWeek(t *testing.T) {
 		t.Errorf("a watch over a temporary write of %d bytes read a fall of %d bytes; want %d", size, fall, size)
 	}
 }
+
+// TestLandingSpaceCountsOwnWrittenBytes verifies SQA-565: watchWritten counts
+// the exact logical bytes written inside the landing's directories (even for
+// all-zero payloads on compressed btrfs or tmpfs), ignores writes outside its
+// directories, and landing.Run records positive written bytes in spent.Fall.
+func TestLandingSpaceCountsOwnWrittenBytes(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	gotmp := filepath.Join(root, "gotmp")
+	testcheck.NoError(t, os.MkdirAll(gotmp, 0o700))
+
+	written, stop, err := watchWritten(root, gotmp)
+	testcheck.NoError(t, err)
+
+	// Unrelated writes outside the landing's directory must not inflate the count.
+	other := filepath.Join(t.TempDir(), "unrelated.bin")
+	testcheck.NoError(t, os.WriteFile(other, make([]byte, 2<<20), 0o600))
+	if got := written(); got != 0 {
+		t.Fatalf("unrelated write outside landing dir recorded %d bytes; want 0", got)
+	}
+
+	// Zero-filled writes inside gotmp compress to ~0 blocks on btrfs/zstd but
+	// must still be counted by their exact logical size, even after removal.
+	const payload = 1 << 20
+	tempFile := filepath.Join(gotmp, "zeros.bin")
+	testcheck.NoError(t, os.WriteFile(tempFile, make([]byte, payload), 0o600))
+	if peak := written(); peak < payload {
+		t.Fatalf("written() during %d-byte zero write = %d; want >= %d", payload, peak, payload)
+	}
+	testcheck.NoError(t, os.Remove(tempFile))
+	if finalPeak := testcheck.Must(stop())(t); finalPeak < payload {
+		t.Fatalf("stop() after removing %d-byte write = %d; want >= %d", payload, finalPeak, payload)
+	}
+
+	// A real landing run records its own written bytes (>0) even with a constant Free reader.
+	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n", "internal/p/p.go": "// Package p is the fixture.\npackage p\n"})
+	fixture.write("a.txt", "changed\n")
+	var log bytes.Buffer
+	_, err = Run(t.Context(), Options{
+		Repo:    fixture.repo,
+		Ref:     "row/do",
+		Log:     &log,
+		Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n"),
+		Free:    func(string) (uint64, error) { return 100 * gibibyte, nil },
+	})
+	testcheck.NoError(t, err)
+	var runs []spent
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, spentRecord), &runs))
+	if len(runs) == 0 || runs[len(runs)-1].Fall == 0 {
+		t.Fatalf("landed run recorded Fall=%d; want >0 from landing's own scratch writes", runs[len(runs)-1].Fall)
+	}
+}

@@ -72,6 +72,44 @@ func TestCycleLaneOrderRunsOldestFinishedFirst(t *testing.T) {
 	if ran := ranLanes(out2.String()); !slices.Equal(ran, []string{"third", "first", "second"}) {
 		t.Fatalf("run 2 executed lanes %v; want [third first second]\n%s", ran, out2.String())
 	}
+
+	// Run 3: a multi-package Each lane that runs one step and yields before finishing must
+	// record plan.LaneTest as no pass (Failed: true) so never-run lanes sort ahead of it.
+	keptYield := t.TempDir()
+	yieldSuites := []SelectedSuite{
+		{
+			Lane:      "models",
+			Arguments: []string{"test", "-count=1", "./first", "./second"},
+			Each:      [][]string{{"test", "-count=1", "./first"}, {"test", "-count=1", "./second"}},
+		},
+		{Lane: "needle-reference", Arguments: []string{"test", "-count=1", "./third"}},
+	}
+	askedYield := 0
+	var out3 bytes.Buffer
+	err = executeRun(t.Context(), &out3, root, "C:/stores/selected", nil, Plan{
+		Suites:    yieldSuites,
+		LanesKept: keptYield,
+		Yields: func() (string, bool) {
+			askedYield++
+			return "newer", askedYield > 1
+		},
+	}, scopeLanes)
+	if !errors.Is(err, processcontrol.ErrIncompleteRun) {
+		t.Fatalf("run 3 returned %v; want ErrIncompleteRun\n%s", err, out3.String())
+	}
+	yieldResults := plan.ReadTestResults(keptYield)
+	modelsRec, recorded := yieldResults[plan.LaneTest("models")]
+	if !recorded || !modelsRec.Failed || modelsRec.Commit != head {
+		t.Fatalf("yielded models lane record = %+v (recorded=%t); want Failed=true at %s", modelsRec, recorded, head)
+	}
+	var out4 bytes.Buffer
+	testcheck.NoError(t, executeRun(t.Context(), &out4, root, "C:/stores/selected", nil, Plan{
+		Suites:    yieldSuites,
+		LanesKept: keptYield,
+	}, scopeLanes))
+	if ran := ranLanes(out4.String()); !slices.Equal(ran, []string{"needle-reference", "models"}) {
+		t.Fatalf("run 4 executed lanes %v; want [needle-reference models] after models yielded\n%s", ran, out4.String())
+	}
 }
 
 func ranLanes(output string) []string {

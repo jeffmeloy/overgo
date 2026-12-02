@@ -502,9 +502,9 @@
         "plan_row": "webui-drop-census-ratchet/do"
       },
       "SQA-608": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "fd086d4bd6c9",
-        "note": "Filed cycle-lane-yield-rotates/do to record plan.LaneTest as failed (no pass) when a cycle lane yields after taking a turn so oldest-finished-first rotates to never-run lanes.",
+        "note": "Recorded plan.LaneTest as Failed: true (no pass) in cmd/validate/run.go whenever a cycle lane takes a turn and yields before finishing, so stillCurrent never skips it while orderSuitesOldestFinished rotates never-run lanes (needle-reference, sequences) ahead of it on the next run.",
         "plan_row": "cycle-lane-yield-rotates/do"
       },
       "SQA-609": {

@@ -300,6 +300,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		runs, verdicts := make([]func() error, len(steps)), make([]error, len(steps))
 		environment := stepEnvironment(plan, suite.Environment)
 		last := -1
+		tookTurn := false
 		for index, step := range steps {
 			verdicts[index] = errNotRun(step)
 			runs[index] = func() error {
@@ -317,6 +318,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 					}
 					return landing.ErrNoMoreSteps
 				}
+				tookTurn = true
 				last = step.pkg
 				stepCtx, cancelStep := context.WithCancel(ctx)
 				var pausedForWaiter atomic.Bool
@@ -383,14 +385,18 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			err = errors.Join(err, verdict)
 		}
 		record("cycle lane "+suite.Lane, err)
-		// Every finished lane keeps its own lane result (plan.LaneTest) so
-		// oldest-finished-first ordering and status standings read each lane's
-		// own run record without conflating gate test-stage passes (SQA-608).
+		// Every lane that finished or took a turn before yielding keeps its own
+		// lane result (plan.LaneTest): a yielded lane writes it as no pass
+		// (Failed: true) so oldest-finished-first rotates it behind never-run
+		// lanes without ever crediting it as passed (SQA-608).
 		laneIncomplete := yielded != "" || errors.Is(err, errYielded) || slices.ContainsFunc(verdicts, func(v error) bool {
 			return errors.Is(v, errYielded)
 		})
-		if !laneIncomplete && !errors.Is(err, errInapplicable) {
+		switch {
+		case !laneIncomplete && !errors.Is(err, errInapplicable):
 			keep(err != nil, testKey("", suite.Lane))
+		case laneIncomplete && tookTurn:
+			keep(true, testKey("", suite.Lane))
 		}
 	}
 	if len(failed)+len(inapplicable)+len(incomplete) > 0 && len(cells) > 0 {

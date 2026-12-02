@@ -136,4 +136,8 @@ func TestRunsAfterWaiter(t *testing.T) {}
 	if !ok || fast.Failed || fast.Commit != head {
 		t.Fatalf("second test after waiter = %+v (ok=%t), want passing at %s", fast, ok, head)
 	}
+	lane, ok := results[plan.LaneTest("models")]
+	if !ok || !lane.Failed || lane.Commit != head {
+		t.Fatalf("yielded lane record = %+v (ok=%t), want Failed=true at %s", lane, ok, head)
+	}
 }

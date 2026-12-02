@@ -8,27 +8,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "cycle-lane-yield-rotates",
-      "title": "Record a yielded cycle lane's taken turn as no pass so never-run lanes rotate ahead of it (SQA-608)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Write plan.LaneTest as failed (no pass) when a cycle lane yields after taking a turn so oldest-finished-first rotates to never-run lanes (SQA-608)",
-          "verify": "go test -count=1 ./cmd/validate -run '^(TestCycleLaneOrderRunsOldestFinishedFirst|TestALanesRunYieldsAtAPackageToANewerClose|TestCycleLanePausesRunningTestForTurnWaiter)$'",
-          "files": [
-            "cmd/validate/run.go",
-            "cmd/validate/lane_order_test.go",
-            "cmd/validate/lanes_yield_test.go",
-            "cmd/validate/lane_yield_waiter_test.go",
-            "cmd/loop/status.go",
-            "cmd/loop/status_test.go",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-608: a lane that yields after running recorded no plan.LaneTest, leaving models tied ahead of never-run needle-reference and sequences."
-        }
-      ]
-    },
-    {
       "id": "campaign-baseline-start-commit",
       "title": "Record campaign start commit on baseline, keep baseline stable on -campaign reword, and drop per-landing node counts (SQA-595)",
       "steps": [

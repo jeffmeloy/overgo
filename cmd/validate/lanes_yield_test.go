@@ -43,8 +43,10 @@ func TestALanesRunYieldsAtAPackageToANewerClose(t *testing.T) {
 	if !errors.Is(err, processcontrol.ErrIncompleteRun) || !strings.Contains(out.String(), "yields to newer") || strings.Contains(out.String(), "./second\n") {
 		t.Errorf("a run told after its first package that a newer commit is due ended %v; want ErrIncompleteRun, its second package not run\n%s", err, out.String())
 	}
-	if first := results["fixture/first TestRuns"]; first.Commit != head || first.Failed || len(results) != 1 {
-		t.Errorf("a run that yielded after its first package kept %+v; want the first package's test's pass alone, at %s", results, head)
+	first := results["fixture/first TestRuns"]
+	lane := results[plan.LaneTest("models")]
+	if first.Commit != head || first.Failed || lane.Commit != head || !lane.Failed || len(results) != 2 {
+		t.Errorf("a run that yielded after its first package kept %+v; want the first package's test's pass and the yielded lane's non-pass record at %s", results, head)
 	}
 
 	due := filepath.Join(t.TempDir(), "lanes_due.json")

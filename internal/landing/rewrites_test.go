@@ -74,3 +74,92 @@ func TestTheFixStageWritesWhatARuleRefused(t *testing.T) {
 		t.Fatalf("the dry run left the test as\n%s\nwant\n%s", written, want)
 	}
 }
+
+func TestMustCallValuesRewritesValueThenCheckPairs(t *testing.T) {
+	t.Parallel()
+	const before = `package p
+
+import (
+	"testing"
+
+	"fixture/internal/testcheck"
+)
+
+func TestSimple(t *testing.T) {
+	got, err := load(1)
+	testcheck.NoError(t, err)
+	got, err = load(2)
+	testcheck.NoError(t, err)
+	_ = got
+}
+
+func TestKeepUsedErr(t *testing.T) {
+	got, err := load(1)
+	testcheck.NoError(t, err)
+	err = other()
+	testcheck.NoError(t, err)
+	_ = got
+}
+
+func TestKeepVarErrAlone(t *testing.T) {
+	var err error
+	var got int
+	got, err = load(1)
+	testcheck.NoError(t, err)
+	_ = got
+}
+
+func TestRedeclaredValue(t *testing.T) {
+	got := 0
+	got, err := load(1)
+	testcheck.NoError(t, err)
+	_ = got
+}
+`
+	const want = `package p
+
+import (
+	"testing"
+
+	"fixture/internal/testcheck"
+)
+
+func TestSimple(t *testing.T) {
+	got := testcheck.Must(load(1))(t)
+	got = testcheck.Must(load(2))(t)
+	_ = got
+}
+
+func TestKeepUsedErr(t *testing.T) {
+	got, err := load(1)
+	testcheck.NoError(t, err)
+	err = other()
+	testcheck.NoError(t, err)
+	_ = got
+}
+
+func TestKeepVarErrAlone(t *testing.T) {
+	var err error
+	var got int
+	got, err = load(1)
+	testcheck.NoError(t, err)
+	_ = got
+}
+
+func TestRedeclaredValue(t *testing.T) {
+	got := 0
+	got = testcheck.Must(load(1))(t)
+	_ = got
+}
+`
+	if got := string(mustCallValues([]byte(before), "fixture/internal/testcheck")); got != want {
+		t.Fatalf("mustCallValues produced:\n%s\nwant:\n%s", got, want)
+	}
+
+	// Chained after oneCallChecks: v, err := load(1); if err != nil { t.Fatal(err) } -> v := testcheck.Must(load(1))(t).
+	const threeLine = "package p\n\nimport \"testing\"\n\nfunc TestChain(t *testing.T) {\n\tgot, err := load(1)\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\t_ = got\n}\n"
+	chained := mustCallValues(oneCallChecks([]byte(threeLine), "fixture/internal/testcheck"), "fixture/internal/testcheck")
+	if !strings.Contains(string(chained), "\tgot := testcheck.Must(load(1))(t)\n") {
+		t.Fatalf("chained rewrite produced:\n%s", chained)
+	}
+}

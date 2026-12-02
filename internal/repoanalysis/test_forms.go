@@ -70,6 +70,50 @@ func FatalReceiver(check *ast.IfStmt) string {
 	return ""
 }
 
+// ValueThenCheck is a pair of adjacent statements in a test block: an
+// assignment that takes a call's value and err, followed by
+// <testcheck>.NoError(t, err), which testcheck.Must says in one expression.
+type ValueThenCheck struct {
+	Assign *ast.AssignStmt
+	Check  *ast.ExprStmt
+	Call   *ast.CallExpr
+}
+
+// ValueThenChecks finds every value-then-check pair inside node using pkgName
+// as the imported testcheck package identifier.
+func ValueThenChecks(node ast.Node, pkgName string) []ValueThenCheck {
+	var pairs []ValueThenCheck
+	ast.Inspect(node, func(n ast.Node) bool {
+		block, isBlock := n.(*ast.BlockStmt)
+		if !isBlock {
+			return true
+		}
+		for index := 0; index+1 < len(block.List); index++ {
+			assign, isAssign := block.List[index].(*ast.AssignStmt)
+			if !isAssign || len(assign.Lhs) != 2 || len(assign.Rhs) != 1 || !isNamed(assign.Lhs[1], "err") {
+				continue
+			}
+			if _, isCall := assign.Rhs[0].(*ast.CallExpr); !isCall {
+				continue
+			}
+			check, isExpression := block.List[index+1].(*ast.ExprStmt)
+			if !isExpression {
+				continue
+			}
+			call, isCall := check.X.(*ast.CallExpr)
+			if !isCall || len(call.Args) != 2 || !isNamed(call.Args[1], "err") {
+				continue
+			}
+			if selector, isSelector := call.Fun.(*ast.SelectorExpr); isSelector && isNamed(selector.X, pkgName) && selector.Sel.Name == "NoError" {
+				pairs = append(pairs, ValueThenCheck{Assign: assign, Check: check, Call: call})
+				index++
+			}
+		}
+		return true
+	})
+	return pairs
+}
+
 func isNamed(expression ast.Expr, name string) bool {
 	ident, isIdent := expression.(*ast.Ident)
 	return isIdent && ident.Name == name

@@ -3,28 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "fix-rewrite-call-value-check",
-      "title": "Have the gate fix stage rewrite value-then-error-check test pairs into testcheck.Must automatically (SQA-603)",
-      "class": "consolidation",
-      "budget": {
-        "nodes": 1000,
-        "reason": "SQA-603 adds repoanalysis.ValueThenChecks and internal/landing mustCallValues (+965 production AST nodes) so the fix stage rewrites value-then-check pairs into testcheck.Must automatically and drops the manual refusal path"
-      },
-      "steps": [
-        {
-          "id": "do",
-          "title": "Extend the gate fix rewriter to convert value-then-error-check pairs into testcheck.Must and drop the manual refusal path (SQA-603)",
-          "verify": "go test -count=1 ./internal/landing ./internal/repoanalysis -run 'Fix|CallValue|Must'",
-          "files": [
-            "internal/landing",
-            "internal/repoanalysis",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-603: TestATestTakesACallsValueInOneExpression refuses landings for a mechanical rewrite the fix stage already performs for sibling three-line error checks."
-        }
-      ]
-    },
-    {
       "id": "lane-inventory-single-receipt",
       "title": "Keep .overgo-runtime/lane_inventory.json bounded to the latest commit's inventory (SQA-594)",
       "class": "consolidation",

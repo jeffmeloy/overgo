@@ -651,10 +651,10 @@
         "note": "Updated internal/landing/refusal.go saidFirst to continue past empty parent --- FAIL headers into failing subtests, separated added file:line vs existing home in production_repeats_test.go judgeAddedRepeats while logging shape counts before assertions, and moved whole-tree declaration/schema counts before t.Errorf (and into ShapeCountPrefix) in declaration_reach_test.go."
       },
       "SQA-603": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "933136bb163b",
         "plan_row": "fix-rewrite-call-value-check/do",
-        "note": "Filed consolidation row fix-rewrite-call-value-check/do so the gate fix stage rewrites value-then-error-check pairs into testcheck.Must."
+        "note": "Extracted repoanalysis.ValueThenChecks, added mustCallValues to the gate fix stage (internal/landing/rewrites.go) to rewrite value-then-check pairs into testcheck.Must automatically, and removed the manual refusal loop from TestATestTakesACallsValueInOneExpression."
       },
       "SQA-604": {
         "action": "implemented",

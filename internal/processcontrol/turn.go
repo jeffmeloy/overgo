@@ -399,10 +399,11 @@ func enterTurn(name string) (leave func() error, err error) {
 	}
 }
 
-// heldTurns reads the turns this process's starter held for it (TurnEnvironment).
+// heldTurns reads the turns this process's starter held for it (TurnEnvironment)
+// without logging a getenv to go test's cache key (SQA-609).
 func heldTurns() map[string]uint32 {
 	held := map[string]uint32{}
-	if value := envsetting.Neutral(TurnEnvironment, "passes a turn's holder to the processes it starts"); value != "" {
+	if value := envsetting.UncachedNeutral(TurnEnvironment, "passes a turn's holder to the processes it starts"); value != "" {
 		_ = json.Unmarshal([]byte(value), &held)
 	}
 	return held

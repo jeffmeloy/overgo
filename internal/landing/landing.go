@@ -1049,12 +1049,18 @@ func testFailure(output string, err error) error {
 // goTests runs go test once with each set of arguments, a run with none skipped, and says which packages ran rather
 // than replayed over them all, under the stage's name; it returns what the runs said.
 func (l *landing) goTests(ctx context.Context, stage string, runs ...[]string) (string, error) {
+	// Strip TurnEnvironment from go test subprocesses so per-attempt turn PIDs
+	// (overgo-commit-attempt:<pid>) never enter go test's inputs or bust its
+	// cache across landings (SQA-609).
+	env := slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		return strings.HasPrefix(entry, processcontrol.TurnEnvironment+"=")
+	})
 	var outputs strings.Builder
 	for _, arguments := range runs {
 		if len(arguments) == 0 {
 			continue
 		}
-		output, err := l.runIn(ctx, l.stageRoot(), nil, "go", append([]string{"test", "-json"}, arguments...)...)
+		output, err := l.runIn(ctx, l.stageRoot(), env, "go", append([]string{"test", "-json"}, arguments...)...)
 		if err != nil {
 			return "", testFailure(output, err)
 		}

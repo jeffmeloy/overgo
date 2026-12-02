@@ -508,9 +508,9 @@
         "plan_row": "cycle-lane-yield-rotates/do"
       },
       "SQA-609": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "f5a29f4d71a5",
-        "note": "Filed gate-turn-env-cache-key/do to read OVERGO_TURNS_HELD without keying go test's cache so internal/landing and cmd/validate replay from cache on unrelated landings.",
+        "note": "Added envsetting.UncachedNeutral (syscall.Getenv), switched internal/processcontrol/turn.go heldTurns to use it so go test does not key its cache on OVERGO_TURNS_HELD, and stripped OVERGO_TURNS_HELD from the environment passed to go test in internal/landing/landing.go goTests so per-attempt turn PIDs never reach go test; pinned by TestHeldTurnsDoesNotKeyGoTestCache.",
         "plan_row": "gate-turn-env-cache-key/do"
       },
       "SQA-610": {

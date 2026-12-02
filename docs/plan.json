@@ -9,25 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "gate-turn-env-cache-key",
-      "title": "Read OVERGO_TURNS_HELD without keying go test cache so internal/landing and cmd/validate replay from cache (SQA-609)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Read OVERGO_TURNS_HELD via syscall.Getenv in heldTurns (through envsetting) so per-attempt turn PIDs do not bust go test cache (SQA-609)",
-          "verify": "go test -count=1 ./internal/processcontrol ./internal/envsetting",
-          "files": [
-            "internal/envsetting/envsetting.go",
-            "internal/processcontrol/turn.go",
-            "internal/processcontrol/turn_cache_test.go",
-            "internal/landing/landing.go",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-609: OVERGO_TURNS_HELD carries the commit attempt PID and is read via os.Getenv, causing internal/landing and cmd/validate to miss Go's test cache on every landing."
-        }
-      ]
-    },
-    {
       "id": "form-check-combined-packages",
       "title": "Check named packages together in landing form stage instead of refusing per package (SQA-610)",
       "steps": [

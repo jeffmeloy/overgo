@@ -6,7 +6,10 @@
 // through no other function: a read of its own is refused, since nothing says whether an answer depends on it.
 package envsetting
 
-import "os"
+import (
+	"os"
+	"syscall"
+)
 
 // Result reads a setting a capability's answer can depend on. The name is written as a quoted literal where it is
 // read, so the count can read it.
@@ -18,3 +21,11 @@ func Neutral(name, because string) string { return os.Getenv(name) }
 
 // NeutralLookup is Neutral, saying too whether the setting is set at all.
 func NeutralLookup(name, because string) (string, bool) { return os.LookupEnv(name) }
+
+// UncachedNeutral reads a process-coordination setting (such as a parent's held
+// turns) via syscall.Getenv so go test does not key its test cache on values
+// that govern only waiting and never what a test computes (SQA-609).
+func UncachedNeutral(name, because string) string {
+	value, _ := syscall.Getenv(name)
+	return value
+}

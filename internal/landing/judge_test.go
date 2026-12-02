@@ -39,9 +39,9 @@ func TestCheckingAStepJudgesItsCheckAsTheAttemptDoes(t *testing.T) {
 			t.Fatalf("a check that passes with the change's production Go restored was judged %v; want it refused", err)
 		}
 	})
-	t.Run("a package without the check's test", func(t *testing.T) {
+	t.Run("packages together without the check's test", func(t *testing.T) {
 		t.Parallel()
-		check := "go test ./p ./q -run '^TestValue$' -count=1"
+		check := "go test ./q -run '^TestValue$' -count=1"
 		_, err := judged(t, check, changed, caughtTest, map[string]time.Duration{check: time.Second})
 		if err == nil || !strings.Contains(err.Error(), "./q holds no test") {
 			t.Fatalf("a check naming ./q, which holds no TestValue, was judged %v; want it refused naming ./q", err)

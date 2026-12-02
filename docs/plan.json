@@ -9,24 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "form-check-combined-packages",
-      "title": "Check named packages together in landing form stage instead of refusing per package (SQA-610)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Allow a multi-package verify check in internal/landing/form.go when the named packages taken together hold at least one matching test (SQA-610)",
-          "verify": "go test -count=1 ./internal/landing -run '^TestAChecksFormIsReadBeforeItRuns$'",
-          "files": [
-            "internal/landing/form.go",
-            "internal/landing/form_test.go",
-            "internal/landing/judge_test.go",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-610: form.go refused multi-package checks when one named package had zero matching tests beside packages that ran the tests."
-        }
-      ]
-    },
-    {
       "id": "drop-dispatch-skill-reprint",
       "title": "Resolve SQA-576: remove skill.md rule reprinting from cmd/plan -next and SessionNotice, leaving doctrine to skill.md",
       "class": "consolidation",

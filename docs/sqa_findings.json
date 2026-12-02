@@ -514,9 +514,9 @@
         "plan_row": "gate-turn-env-cache-key/do"
       },
       "SQA-610": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "e3c58583f62c",
-        "note": "Filed form-check-combined-packages/do so internal/landing/form.go requires at least one matching test across a check's named packages taken together rather than per package.",
+        "note": "Updated internal/landing/form.go list() to refuse only when a named package fails to build or when all packages named by a go test segment taken together hold zero matching tests, eliminating per-package refusals on multi-package checks; updated TestAChecksFormIsReadBeforeItRuns.",
         "plan_row": "form-check-combined-packages/do"
       }
     }

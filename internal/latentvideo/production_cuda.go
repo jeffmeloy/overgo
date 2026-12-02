@@ -172,6 +172,11 @@ func (r *WanRuntime) Generate(ctx context.Context, request WanRequest) (EncodedV
 	if err != nil {
 		return EncodedVideo{}, err
 	}
+	samplingCfg, err := resolveWanSampling(request.Sampler, request.Schedule)
+	if err != nil {
+		return EncodedVideo{}, err
+	}
+	request.Sampler, request.Schedule = samplingCfg.Sampler, samplingCfg.Schedule
 	if err := r.admitsAttention(request); err != nil {
 		return EncodedVideo{}, err
 	}
@@ -184,7 +189,7 @@ func (r *WanRuntime) Generate(ctx context.Context, request WanRequest) (EncodedV
 		r.runs++
 		video.ResidentRun = r.runs
 		video.Preset = media.Preset{Width: request.Width, Height: request.Height, Frames: request.Frames, Steps: request.Steps,
-			Guidance: request.GuideScale, Sampler: "flow UniPC", Shift: request.Shift, EightBitAttention: request.EightBitAttention}
+			Guidance: request.GuideScale, Sampler: samplingCfg.recordedSampler(), Shift: request.Shift, EightBitAttention: request.EightBitAttention}
 	}
 	return video, err
 }
@@ -192,8 +197,9 @@ func (r *WanRuntime) Generate(ctx context.Context, request WanRequest) (EncodedV
 // draw denoises a resolved request's clip and decodes its frames into sink.
 func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFrameSink) error {
 	_, err := r.generator.Generate(ctx, GenerateRequest{
-		Steps: request.Steps, Shift: request.Shift, GuideScale: request.GuideScale, Guidance: request.Guidance,
-		CondContext: request.CondContext, UncondContext: request.UncondContext,
+		Steps: request.Steps, Shift: request.Shift, GuideScale: request.GuideScale,
+		Sampler: request.Sampler, Schedule: request.Schedule,
+		Guidance: request.Guidance, CondContext: request.CondContext, UncondContext: request.UncondContext,
 		InitialSample: request.InitialSample, Noise: request.Noise, Sink: sink,
 	})
 	return err

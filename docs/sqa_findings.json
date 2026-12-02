@@ -553,6 +553,18 @@
         "answered": "1205574f0e04",
         "plan_row": "portable-managed-locations/do",
         "note": "Added portable ManagedLocation (role + relative path), dataroot.StoreCheckpoints/CheckpointRoots/RoleRoots, bound-root resolution in internal/artifact/drive_paths.go (dropping OVERGO_DATA_ROOT-only and /mnt/windows mount guesses), and identity-verified legacy path migration via cmd/validate -migrate-locations."
+      },
+      "SQA-593": {
+        "action": "planned",
+        "answered": "aef98381d5bd",
+        "plan_row": "cuda-lane-no-real-models/do",
+        "note": "Filed consolidation row cuda-lane-no-real-models/do to move the three OVERGO_CUDA_TEST real-model test files behind //go:build modeltest and drop the cudatest.Require filter in TestTheGateRunsNoRealModelTest."
+      },
+      "SQA-594": {
+        "action": "planned",
+        "answered": "a702546292d5",
+        "plan_row": "lane-inventory-single-receipt/do",
+        "note": "Filed consolidation row lane-inventory-single-receipt/do so plan.RecordLaneInventory replaces the stored receipt with the latest commit instead of growing lane_inventory.json per commit."
       }
     }
   },

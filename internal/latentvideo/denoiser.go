@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"overgo/internal/checked"
 	"overgo/internal/graphruntime"
@@ -743,6 +744,42 @@ func (p *DenoiserProgram) UnpatchifyLatent(patches []float32) ([]float32, error)
 	return out, nil
 }
 
+const (
+	// WanSamplerFlowUniPC names the authors' UniPC flow sampler.
+	WanSamplerFlowUniPC = "flow UniPC"
+	// WanSamplerComfyUniPC names ComfyUI's BH1 UniPC flow sampler.
+	WanSamplerComfyUniPC = "uni_pc"
+)
+
+// wanSamplingConfig is a validated (sampler, schedule) pair resolved before
+// execution so DenoiseWithBackend and recorded media.Preset.Sampler always
+// agree and unknown strings never silently fall back.
+type wanSamplingConfig struct {
+	Sampler  string
+	Schedule string
+	comfy    bool
+}
+
+func resolveWanSampling(sampler, schedule string) (wanSamplingConfig, error) {
+	sampler = strings.TrimSpace(sampler)
+	schedule = strings.TrimSpace(schedule)
+	switch {
+	case (sampler == "" || sampler == WanSamplerFlowUniPC) && schedule == "":
+		return wanSamplingConfig{Sampler: WanSamplerFlowUniPC}, nil
+	case (sampler == "" || sampler == WanSamplerComfyUniPC) && schedule == sampling.ScheduleSimple:
+		return wanSamplingConfig{Sampler: WanSamplerComfyUniPC, Schedule: sampling.ScheduleSimple, comfy: true}, nil
+	default:
+		return wanSamplingConfig{}, fmt.Errorf("latent video: unsupported Wan sampler/schedule (%q, %q)", sampler, schedule)
+	}
+}
+
+func (c wanSamplingConfig) recordedSampler() string {
+	if c.Schedule == "" {
+		return c.Sampler
+	}
+	return c.Sampler + " / " + c.Schedule
+}
+
 // DenoiseRequest: one guided sampling run. InitialSample seeds the
 // trajectory directly (e.g. a captured noise tensor); when nil the Philox
 // noise plan generates it.
@@ -750,8 +787,10 @@ type DenoiseRequest struct {
 	Steps      int
 	Shift      float64
 	GuideScale float64
-	// Schedule selects the flow schedule and sampler ("simple" for ComfyUI's
-	// simple schedule + BH1 UniPC; empty for the authors' UniPCSchedule).
+	// Sampler and Schedule select the validated flow sampler and sigma schedule
+	// ("uni_pc" + "simple" for ComfyUI BH1 UniPC; empty / "flow UniPC" + "" for
+	// the authors' schedule). Any other combination is refused before execution.
+	Sampler  string
 	Schedule string
 	// Guidance is how the guidance varies over the steps (sampling.Guidance).
 	Guidance      sampling.Guidance
@@ -824,15 +863,18 @@ func (p *DenoiserProgram) Denoise(run graphruntime.Runner, request DenoiseReques
 // DenoiseWithBackend: the guided UniPC trajectory over one execution engine, walked by the flow sampler interface.
 func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request DenoiseRequest) (denoiseResult, error) {
 	var result denoiseResult
+	samplingCfg, err := resolveWanSampling(request.Sampler, request.Schedule)
+	if err != nil {
+		return result, err
+	}
 	elements := p.Geometry.Elements()
 	var (
 		timesteps     []int64
 		stepTimesteps []float64
 		sigmas        []float32
 		sampler       sampling.FlowSampler
-		err           error
 	)
-	if request.Schedule == sampling.ScheduleSimple {
+	if samplingCfg.comfy {
 		table, tableErr := sampling.ShiftedFlowTable(p.Config.Policy.NumTrainTimesteps, request.Shift)
 		if tableErr != nil {
 			return result, tableErr

@@ -15,6 +15,7 @@ import (
 	"overgo/internal/oscillatorimage"
 	"overgo/internal/rae"
 	"overgo/internal/recipe"
+	"overgo/internal/sampling"
 	"overgo/internal/speechactivity"
 	"overgo/internal/speechsynth"
 	"overgo/internal/tabularicl"
@@ -319,7 +320,28 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 		if err != nil {
 			return nil, err
 		}
-		return offerPresets(controls, videoModel(directory), presets)
+		controls, err = offerPresets(controls, videoModel(directory), presets)
+		if err != nil {
+			return nil, err
+		}
+		settings, err := latentvideo.PresetSettings(directory)
+		if err != nil {
+			return nil, err
+		}
+		for index := range controls {
+			switch control := &controls[index]; control.Name {
+			case presetControl:
+				control.Settings = make(map[string]json.RawMessage, len(control.Choices))
+				for _, choice := range control.Choices {
+					control.Settings[choice] = settings[choice]
+				}
+			case "sampler":
+				control.Choices = []string{latentvideo.WanSamplerFlowUniPC, latentvideo.WanSamplerComfyUniPC}
+			case "schedule":
+				control.Choices = []string{sampling.ScheduleSimple}
+			}
+		}
+		return controls, nil
 	},
 }
 

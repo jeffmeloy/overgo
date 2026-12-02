@@ -33,6 +33,7 @@ type GenerateRequest struct {
 	Steps      int
 	Shift      float64
 	GuideScale float64
+	Sampler    string
 	Schedule   string
 	// Guidance is how the guidance varies over the steps (sampling.Guidance).
 	Guidance      sampling.Guidance
@@ -146,7 +147,8 @@ func (g *Generator) Generate(ctx context.Context, request GenerateRequest) (resu
 	g.decoder.ctx = ctx
 	denoised := processmeasure.Stage(ctx, "clip denoised")
 	result.Denoise, err = g.denoiser.Program.DenoiseWithBackend(g, DenoiseRequest{
-		Steps: request.Steps, Shift: request.Shift, GuideScale: request.GuideScale, Schedule: request.Schedule, Guidance: request.Guidance,
+		Steps: request.Steps, Shift: request.Shift, GuideScale: request.GuideScale,
+		Sampler: request.Sampler, Schedule: request.Schedule, Guidance: request.Guidance,
 		CondContext: request.CondContext, UncondContext: request.UncondContext,
 		InitialSample: request.InitialSample, Noise: request.Noise, StepHook: request.StepHook,
 	})

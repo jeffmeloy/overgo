@@ -3,28 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "wan-t2v-run",
-      "title": "overgo runs the official text-to-video workflow: its files as published, uni_pc on the simple schedule, and its settings by one preset, its clip held to ComfyUI's recording",
-      "steps": [
-        {
-          "id": "served",
-          "title": "A served text-to-video request takes the official workflow's settings by one preset, read against Wan's reference so the workbench offers it",
-          "verify": "go test ./internal/server ./internal/latentvideo ./internal/mediacapability -count=1 -run '^(TestTheWorkbenchOffersTheOfficialWanPreset|TestTheOfficialWanPresetCarriesItsSettings)$'",
-          "files": [
-            "internal/server",
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "docs/verification"
-          ],
-          "needs_card": true,
-          "rationale": "Add a Wan T2V preset in internal/latentvideo/profiles.json carrying official settings (832x480, 33f, 30 steps, uni_pc, simple, shift 8, cfg 6) and record its held-out reading against model-card in preset_readings.json so the workbench offers it.",
-          "depends_on": [
-            "wan-t2v-run/sampler"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-t2v-clock",
       "title": "The official text-to-video workflow is timed whole in overgo against ComfyUI's recording, at its own settings and at the scorecard's, first and warm, each part beside ComfyUI's, and the timing appended to a record",
       "steps": [
@@ -664,6 +642,43 @@
             "docs/sqa_findings.json"
           ],
           "rationale": "Addresses SQA-591: remove -timeout=0 from goTests in internal/landing/landing.go so hung CPU tests in verify, test, invariants, and touched fail with Go stack dumps instead of holding turns until manually killed."
+        }
+      ]
+    },
+    {
+      "id": "cuda-lane-no-real-models",
+      "title": "Keep real-model 12B parity tests behind modeltest and scan every untagged test file in cuda lane packages (SQA-593)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Tag the three OVERGO_CUDA_TEST real-model test files behind modeltest and drop the cudatest.Require filter in TestTheGateRunsNoRealModelTest",
+          "verify": "go test ./internal/landing -count=1 -run '^TestTheGateRunsNoRealModelTest$'",
+          "files": [
+            "internal/landing",
+            "internal/adaptiveparity",
+            "internal/latentimage",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-593: move multimodal_input_test.go, unlimited_ocr_test.go, and runtime_leadership_cuda_test.go behind //go:build modeltest so the cycle models lane runs them, and drop the cudatest.Require filter in TestTheGateRunsNoRealModelTest."
+        }
+      ]
+    },
+    {
+      "id": "lane-inventory-single-receipt",
+      "title": "Keep .overgo-runtime/lane_inventory.json bounded to the latest commit's inventory (SQA-594)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Replace the stored commit entry in plan.RecordLaneInventory instead of accumulating per-commit receipts",
+          "verify": "go test ./internal/plan ./cmd/validate -count=1 -run '^(TestRecordLaneInventoryKeepsLatestCommitOnly|TestLanesPassedAt)'",
+          "files": [
+            "internal/plan",
+            "cmd/validate",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-594: have plan.RecordLaneInventory replace the stored receipt map with the current commit's inventory so lane_inventory.json stays bounded to one commit while older commits continue using the existing listing fallback."
         }
       ]
     }

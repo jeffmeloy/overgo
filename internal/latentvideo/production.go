@@ -99,6 +99,8 @@ type generationPolicy struct {
 	Steps      int               `json:"steps"`
 	Shift      float64           `json:"shift"`
 	GuideScale float64           `json:"guide_scale"`
+	Sampler    string            `json:"sampler,omitzero"`
+	Schedule   string            `json:"schedule,omitzero"`
 	Guidance   sampling.Guidance `json:"guidance,omitzero"`
 	Seed       uint64            `json:"seed"`
 	// EightBitAttention computes the denoiser's attention in 8 bits (DenoiserPrecision.EightBitAttention), a speed
@@ -142,10 +144,19 @@ func declaredProfile() (Profile, error) {
 }
 
 // complete fills what a request leaves unset: from the preset it names, then from the profile's generation, the
-// authors' recipe.
+// authors' recipe, and binds the validated sampler and schedule before execution.
 func (p Profile) complete(request WanRequest) (WanRequest, error) {
 	request, err := request.withPreset()
-	return request.withGeneration(p.Generation), err
+	if err != nil {
+		return WanRequest{}, err
+	}
+	request = request.withGeneration(p.Generation)
+	samplingCfg, err := resolveWanSampling(request.Sampler, request.Schedule)
+	if err != nil {
+		return WanRequest{}, err
+	}
+	request.Sampler, request.Schedule = samplingCfg.Sampler, samplingCfg.Schedule
+	return request, nil
 }
 
 // PresetNames are the presets the model in directory may be asked for, in order, for a page to offer: the Wan
@@ -156,6 +167,58 @@ func PresetNames(directory string) ([]string, error) {
 	}
 	entry, err := declaredEntry()
 	return slices.Sorted(maps.Keys(entry.Presets)), err
+}
+
+// PresetSettings are the settings each preset of the model in directory fills in a request that sets nothing, as a
+// request states them (withPreset), each a JSON object of the fields it sets, so a page choosing a preset shows what
+// it fills.
+func PresetSettings(directory string) (map[string]json.RawMessage, error) {
+	if IsWanStudent(directory) {
+		return nil, nil
+	}
+	entry, err := declaredEntry()
+	if err != nil {
+		return nil, err
+	}
+	settings := make(map[string]json.RawMessage, len(entry.Presets))
+	for name, policy := range entry.Presets {
+		fields := map[string]any{}
+		if policy.Frames != 0 {
+			fields["frames"] = policy.Frames
+		}
+		if policy.Width != 0 {
+			fields["width"] = policy.Width
+		}
+		if policy.Height != 0 {
+			fields["height"] = policy.Height
+		}
+		if policy.Steps != 0 {
+			fields["steps"] = policy.Steps
+		}
+		if policy.Shift != 0 {
+			fields["shift"] = policy.Shift
+		}
+		if policy.GuideScale != 0 {
+			fields["guide_scale"] = policy.GuideScale
+		}
+		if policy.Sampler != "" || policy.Schedule != "" {
+			samplingCfg, err := resolveWanSampling(policy.Sampler, policy.Schedule)
+			if err != nil {
+				return nil, fmt.Errorf("latent video: preset %q: %w", name, err)
+			}
+			fields["sampler"] = samplingCfg.Sampler
+			if samplingCfg.Schedule != "" {
+				fields["schedule"] = samplingCfg.Schedule
+			}
+		}
+		if policy.Guidance != (sampling.Guidance{}) {
+			fields["guidance"] = policy.Guidance
+		}
+		if settings[name], err = json.Marshal(fields); err != nil {
+			return nil, err
+		}
+	}
+	return settings, nil
 }
 
 // withPreset fills what a request leaves unset from the preset it names, and clears the name, so a request naming a
@@ -573,6 +636,11 @@ type WanRequest struct {
 	Steps      int     `json:"steps" role:"steps"`
 	Shift      float64 `json:"shift"`
 	GuideScale float64 `json:"guide_scale" role:"guidance"`
+	// Sampler and Schedule select the validated flow sampler and sigma schedule
+	// ("uni_pc" + "simple" for ComfyUI's official workflow; empty / "flow UniPC"
+	// + "" for the authors' schedule).
+	Sampler  string `json:"sampler,omitzero"`
+	Schedule string `json:"schedule,omitzero"`
 	// Guidance is how the guidance varies over the steps (sampling.Guidance); a preset may state it.
 	Guidance       sampling.Guidance `json:"guidance,omitzero"`
 	Prompt         string            `json:"prompt,omitzero" role:"prompt"`
@@ -598,6 +666,9 @@ func validateWanRequest(request WanRequest) error {
 	if !checked.PositiveFinite64(request.Shift) || !checked.NonNegativeFinite64(request.GuideScale) {
 		return errors.New("latent video: incomplete Wan request")
 	}
+	if _, err := resolveWanSampling(request.Sampler, request.Schedule); err != nil {
+		return err
+	}
 	if err := request.Guidance.Validate(); err != nil {
 		return fmt.Errorf("latent video: %w", err)
 	}
@@ -612,9 +683,14 @@ func validateWanRequest(request WanRequest) error {
 
 // SessionKey identifies reusable resident state for the request; a
 // prompt-form request that leaves its geometry to the profile keys the
-// profile's default geometry under the zero extents it names.
+// profile's default geometry under the zero extents it names, and one
+// naming a preset resolves the preset's geometry first.
 func (request WanRequest) SessionKey() (string, error) {
-	return fmt.Sprintf("wan:%dx%dx%d", request.Frames, request.Height, request.Width), nil
+	filled, err := request.withPreset()
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("wan:%dx%dx%d", filled.Frames, filled.Height, filled.Width), nil
 }
 
 type ReferenceEditCondition struct {

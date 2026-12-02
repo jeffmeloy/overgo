@@ -29,6 +29,16 @@
       "cfg-zero-star": {
         "guidance": {"zero_steps": 1, "projected": true}
       },
+      "comfy-official": {
+        "frames": 33,
+        "width": 832,
+        "height": 480,
+        "steps": 30,
+        "shift": 8,
+        "guide_scale": 6,
+        "sampler": "uni_pc",
+        "schedule": "simple"
+      },
       "eight-bit-attention": {
         "eight_bit_attention": true
       },

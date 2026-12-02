@@ -4,12 +4,19 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/latentvideo"
+	"overgo/internal/mediacapability"
+	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
+	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -121,5 +128,60 @@ func TestAVideoRequestIsGivenItsFormatsDefault(t *testing.T) {
 		if err := validateWorkflowCapabilities([]WorkflowCapability{capability}); err == nil {
 			t.Fatalf("a control %+v was admitted", control)
 		}
+	}
+}
+
+// TestTheWorkbenchOffersTheOfficialWanPreset holds the workbench's Wan video controls (wan-t2v-run/served):
+// BindGenerationCatalog exposes comfy-official on the preset control with the official workflow settings, passes
+// capability validation, keeps a preset-only request free of default overrides through intake, and validates cleanly
+// as a Wan prompt-form request.
+func TestTheWorkbenchOffersTheOfficialWanPreset(t *testing.T) {
+	t.Parallel()
+	wanDir := t.TempDir()
+	cfg := `{"dim":16,"ffn_dim":32,"freq_dim":16,"in_dim":16,"out_dim":16,"num_heads":2,"num_layers":1,"text_len":512,"eps":1e-6}`
+	testcheck.NoError(t, os.WriteFile(filepath.Join(wanDir, "config.json"), []byte(cfg), 0o600))
+	testcheck.NoError(t, safetensors.Save(
+		filepath.Join(wanDir, "diffusion_pytorch_model.safetensors"),
+		map[string][]float32{"patch_embedding.weight": make([]float32, 16*16*1*2*2)},
+		map[string][]int{"patch_embedding.weight": {16, 16, 1, 2, 2}},
+		nil,
+	))
+	catalog := BindGenerationCatalog(mediacapability.Catalog, mediacapability.Controls, mediacapability.OutputContent)
+	controls, refusal := catalog.Controls(modelrecipe.ModuleLatentVideoPrepare, wanDir)
+	if refusal != "" {
+		t.Fatal(refusal)
+	}
+	capability := WorkflowCapability{
+		Task:     recipe.TaskVideoGen,
+		Recipe:   testutil.ArtifactID(t, artifact.KindRecipe, "wan-official-preset-recipe"),
+		Stages:   []recipe.Stage{{Node: recipe.Node{ID: "prepare", Module: modelrecipe.ModuleLatentVideoPrepare}}},
+		Controls: controls,
+	}
+	testcheck.NoError(t, validateWorkflowCapabilities([]WorkflowCapability{capability}))
+	presetAt := slices.IndexFunc(controls, func(c workflowControl) bool { return c.Name == "preset" })
+	if presetAt < 0 || !slices.Contains(controls[presetAt].Choices, "comfy-official") {
+		t.Fatalf("workbench Wan preset control missing comfy-official: %+v", controls)
+	}
+	var official struct {
+		Frames     int     `json:"frames"`
+		Width      int     `json:"width"`
+		Height     int     `json:"height"`
+		Steps      int     `json:"steps"`
+		Shift      float64 `json:"shift"`
+		GuideScale float64 `json:"guide_scale"`
+		Sampler    string  `json:"sampler"`
+		Schedule   string  `json:"schedule"`
+	}
+	testcheck.NoError(t, json.Unmarshal(controls[presetAt].Settings["comfy-official"], &official))
+	if official.Frames != 33 || official.Width != 832 || official.Height != 480 || official.Steps != 30 ||
+		official.Shift != 8 || official.GuideScale != 6 || official.Sampler != "uni_pc" || official.Schedule != "simple" {
+		t.Fatalf("workbench comfy-official settings = %s", controls[presetAt].Settings["comfy-official"])
+	}
+	filled := testcheck.Must(withDefaults(controls, json.RawMessage(`{"prompt":"a red fox","preset":"comfy-official"}`)))(t)
+	var req latentvideo.WanRequest
+	testcheck.NoError(t, json.Unmarshal(filled, &req))
+	testcheck.NoError(t, latentvideo.ValidateWanRequestForm(req))
+	if req.Preset != "comfy-official" || req.Format != "mp4" || req.Frames != 0 || req.Steps != 0 || req.Width != 0 || req.Height != 0 {
+		t.Fatalf("intake filled preset request as %+v (%s); want preset comfy-official, format mp4, and zero overrides", req, filled)
 	}
 }

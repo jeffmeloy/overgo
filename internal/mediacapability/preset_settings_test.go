@@ -3,11 +3,14 @@ package mediacapability
 import (
 	"encoding/json"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -74,5 +77,69 @@ func TestAPresetChoiceCarriesItsSettings(t *testing.T) {
 	depth := settings("ultra-depth-control")
 	if string(depth["skip_blocks"]) != "[]" || !json.Valid(depth["adapters"]) || !slices.Contains(slices.Collect(maps.Keys(depth)), "adapters") {
 		t.Errorf("depth control carries %s; want moss-control and no skipped block", preset.Settings["ultra-depth-control"])
+	}
+}
+
+// TestTheOfficialWanPresetCarriesItsSettings holds Wan's preset control (wan-t2v-run/served): Wan's page offers
+// comfy-official beside its admitted speed tier, carries Settings for every offered choice with no prompt, seed or
+// preset name among them, sets the official workflow's 832x480x33 30-step shift-8 cfg-6 simple schedule, and offers
+// simple on its schedule control.
+func TestTheOfficialWanPresetCarriesItsSettings(t *testing.T) {
+	t.Parallel()
+	wanDir := t.TempDir()
+	cfg := `{"dim":16,"ffn_dim":32,"freq_dim":16,"in_dim":16,"out_dim":16,"num_heads":2,"num_layers":1,"text_len":512,"eps":1e-6}`
+	testcheck.NoError(t, os.WriteFile(filepath.Join(wanDir, "config.json"), []byte(cfg), 0o600))
+	testcheck.NoError(t, safetensors.Save(
+		filepath.Join(wanDir, "diffusion_pytorch_model.safetensors"),
+		map[string][]float32{"patch_embedding.weight": make([]float32, 16*16*1*2*2)},
+		map[string][]int{"patch_embedding.weight": {16, 16, 1, 2, 2}},
+		nil,
+	))
+	controls, refusal := Controls(modelrecipe.ModuleLatentVideoPrepare, wanDir)
+	if refusal != "" {
+		t.Fatal(refusal)
+	}
+	presetAt := slices.IndexFunc(controls, func(c Control) bool { return c.Name == presetControl })
+	if presetAt < 0 {
+		t.Fatal("Wan's page offers no preset control")
+	}
+	preset := controls[presetAt]
+	if !slices.Contains(preset.Choices, "comfy-official") {
+		t.Fatalf("Wan's preset choices = %v, want comfy-official among them", preset.Choices)
+	}
+	if !slices.Equal(slices.Sorted(maps.Keys(preset.Settings)), slices.Sorted(slices.Values(preset.Choices))) {
+		t.Fatalf("Wan's preset settings cover %v, want choices %v", slices.Sorted(maps.Keys(preset.Settings)), preset.Choices)
+	}
+	for name, raw := range preset.Settings {
+		var fields map[string]json.RawMessage
+		testcheck.NoError(t, json.Unmarshal(raw, &fields))
+		for _, unset := range []string{"prompt", "seed", "preset"} {
+			if _, named := fields[unset]; named {
+				t.Errorf("%s's settings name %s, which it does not fill: %s", name, unset, raw)
+			}
+		}
+	}
+	var official struct {
+		Frames     int     `json:"frames"`
+		Width      int     `json:"width"`
+		Height     int     `json:"height"`
+		Steps      int     `json:"steps"`
+		Shift      float64 `json:"shift"`
+		GuideScale float64 `json:"guide_scale"`
+		Sampler    string  `json:"sampler"`
+		Schedule   string  `json:"schedule"`
+	}
+	testcheck.NoError(t, json.Unmarshal(preset.Settings["comfy-official"], &official))
+	if official.Frames != 33 || official.Width != 832 || official.Height != 480 || official.Steps != 30 ||
+		official.Shift != 8 || official.GuideScale != 6 || official.Sampler != "uni_pc" || official.Schedule != "simple" {
+		t.Fatalf("comfy-official carries %s, want official workflow settings", preset.Settings["comfy-official"])
+	}
+	samplerAt := slices.IndexFunc(controls, func(c Control) bool { return c.Name == "sampler" })
+	if samplerAt < 0 || !slices.Contains(controls[samplerAt].Choices, "uni_pc") {
+		t.Fatalf("Wan's sampler control = %+v, want choice uni_pc", controls)
+	}
+	scheduleAt := slices.IndexFunc(controls, func(c Control) bool { return c.Name == "schedule" })
+	if scheduleAt < 0 || !slices.Contains(controls[scheduleAt].Choices, "simple") {
+		t.Fatalf("Wan's schedule control = %+v, want choice simple", controls)
 	}
 }

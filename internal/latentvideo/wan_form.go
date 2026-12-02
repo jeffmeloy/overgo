@@ -160,7 +160,14 @@ func ValidateWanRequestForm(request WanRequest) error {
 	if len(request.InitialSample) != 0 || request.Noise != (sampling.CounterNoisePlan{}) {
 		return errors.New("latent video: a prompt-form Wan request carries no sample or noise plan")
 	}
-	return request.Guidance.Validate()
+	filled, err := request.withPreset()
+	if err != nil {
+		return err
+	}
+	if _, err := resolveWanSampling(filled.Sampler, filled.Schedule); err != nil {
+		return err
+	}
+	return filled.Guidance.Validate()
 }
 
 // withGeneration fills every generation parameter the request leaves at
@@ -185,6 +192,12 @@ func (request WanRequest) withGeneration(policy generationPolicy) WanRequest {
 	}
 	if request.GuideScale == 0 {
 		request.GuideScale = policy.GuideScale
+	}
+	if request.Sampler == "" {
+		request.Sampler = policy.Sampler
+	}
+	if request.Schedule == "" {
+		request.Schedule = policy.Schedule
 	}
 	if request.Guidance == (sampling.Guidance{}) {
 		request.Guidance = policy.Guidance

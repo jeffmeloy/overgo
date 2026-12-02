@@ -4,19 +4,22 @@
   "items": [
     {
       "id": "models-lane-clean-reds",
-      "title": "Resolve SQA-585: remove live-ComfyUI smoke test from modeltest tag and fix MOSS safetensors shard containment in models lane",
+      "title": "Resolve SQA-585: remove live-ComfyUI smoke test from modeltest tag, fix MOSS safetensors shard containment, and drop oversized Flash-Next fixtures from models lane",
       "steps": [
         {
           "id": "do",
-          "title": "Move live-ComfyUI smoke check off modeltest tag and resolve MOSS shard containment error so models lane failures reflect real model results (SQA-585)",
-          "verify": "go test -count=1 ./cmd/comfy-reference ./internal/safetensors ./internal/latentimage",
+          "title": "Remove live-ComfyUI smoke test, fix MOSS same-volume hard-linking, and drop oversized Flash-Next fixtures and picture_answers_model_test.go (SQA-585)",
+          "verify": "go test -count=1 ./cmd/comfy-reference ./internal/latentimage ./cmd/evaluate ./internal/scorecard",
           "files": [
             "cmd/comfy-reference",
+            "cmd/evaluate",
+            "fixtures/answer_log_probabilities",
+            "fixtures/picture_answers",
             "internal/latentimage",
-            "internal/safetensors",
+            "internal/scorecard",
             "docs/sqa_findings.json"
           ],
-          "rationale": "SQA-585: cmd/comfy-reference/smoke_modeltest_test.go dials live ComfyUI at 127.0.0.1:8189 during the models lane, and 30 MOSS tests fail on safetensors shard escapes repository before reaching the model."
+          "rationale": "Addresses SQA-585: delete smoke_modeltest_test.go (cmd/comfy-reference -smoke stays), stage MOSS test roots on the model volume so os.Link works without symlink escapes, and remove oversized Flash-Next fixtures plus picture_answers_model_test.go."
         }
       ]
     },

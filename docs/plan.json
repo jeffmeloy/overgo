@@ -7,18 +7,6 @@
       "title": "overgo runs the official control workflow: a clip that follows a control clip from an optional start picture, held to ComfyUI's recording, and served as a redraw of a held clip by its depth",
       "steps": [
         {
-          "id": "sample",
-          "title": "overgo draws the official control clip, which follows a control clip's outlines from an optional start picture, its latent held to the recording's floor",
-          "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/latentvideo -count=1 -run '^TestTheControlLatentMeetsItsFloor$'",
-          "files": [
-            "internal/latentvideo"
-          ],
-          "rationale": "Run wan2.1_fun_control_1.3B_bf16 (960x544, 77f, shift 5, 20 steps, uni_pc/simple, cfg 6, three guidance nodes) using the builder's control slot fed with ComfyUI's recorded Canny frames (no edge detector ported). Check: guidance off and on meet recording floors.",
-          "depends_on": [
-            "wan-inp-run/sample"
-          ]
-        },
-        {
           "id": "served",
           "title": "A served request redraws a clip overgo holds to a prompt, following the clip's depth read by the depth model MOSS's pictures use",
           "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/mediacapability -count=1 -run '^TestAServedRequestRedrawsAClipByItsDepth$'",

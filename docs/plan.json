@@ -18,9 +18,11 @@
           "verify": "go test -count=1 ./internal/landing ./cmd/validate ./cmd/gate -run '^(TestALandingsLanesRideOnTheCardTurnItTakes|TestALandingHoldsTheCardForItsCardStagesAlone|TestACommitsCardLanesShareTheCard|TestCycleLanePausesRunningTestForTurnWaiter|TestSmallGateLandsAChange)$'",
           "files": [
             "internal/landing/landing.go",
+            "internal/landing/lanes.go",
             "internal/landing/host_lanes_test.go",
             "internal/landing/lanes_share_test.go",
             "cmd/validate/lane_yield_waiter_test.go",
+            "cmd/gate/land_test.go",
             "docs/sqa_findings.json"
           ],
           "rationale": "Fixes cmd/gate deadlock when goTests stripped OVERGO_TURNS_HELD while ensuring internal/landing and cmd/validate never log getenv OVERGO_TURNS_HELD in testlogfile (SQA-609)."

@@ -638,6 +638,9 @@ type WanRequest struct {
 	// + "" for the authors' schedule).
 	Sampler  string `json:"sampler,omitzero"`
 	Schedule string `json:"schedule,omitzero"`
+	// Conditioning carries optional visual conditioning slots (start/end pictures
+	// or control clip) for conditioned Wan 2.1 Fun runs.
+	Conditioning *WanConditioningInput `json:"-"`
 	// Guidance is how the guidance varies over the steps (sampling.Guidance); a preset may state it.
 	Guidance       sampling.Guidance `json:"guidance,omitzero"`
 	Prompt         string            `json:"prompt,omitzero" role:"prompt"`

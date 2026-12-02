@@ -84,3 +84,77 @@ func TestScaleMatchesComfyUIsImageScale(t *testing.T) {
 		t.Error("a canvas of no width was scaled to; want it refused")
 	}
 }
+
+// TestFramesAreSizedAsComfyUIsCommonUpscaleDoes holds ScaleBilinearLikeComfyUI
+// to comfy.utils.common_upscale(..., "bilinear", "center"): exact copy when the
+// size matches, centre-crop (half-to-even) followed by align_corners=False
+// bilinear interpolation when aspect or size differs, and refusal of invalid
+// images or dimensions.
+func TestFramesAreSizedAsComfyUIsCommonUpscaleDoes(t *testing.T) {
+	t.Parallel()
+	file := testcheck.Must(os.Open("testdata/comfy_scale/source.png"))(t)
+	defer file.Close()
+	picture := testcheck.Must(png.Decode(file))(t)
+	bounds := picture.Bounds()
+	srcW, srcH := bounds.Dx(), bounds.Dy()
+
+	// Helper: extract full float32 RGB [srcH, srcW, 3] matching ComfyUI LoadImage.
+	full := make([]float32, srcW*srcH*RGBChannels)
+	for y := range srcH {
+		for x := range srcW {
+			r, g, b, _ := picture.At(bounds.Min.X+x, bounds.Min.Y+y).RGBA()
+			at := (y*srcW + x) * RGBChannels
+			full[at], full[at+1], full[at+2] = float32(r>>8)/UnitLevels, float32(g>>8)/UnitLevels, float32(b>>8)/UnitLevels
+		}
+	}
+
+	// Exact size: bit-identical to full [0, 1] float32.
+	same := testcheck.Must(ScaleBilinearLikeComfyUI(picture, srcW, srcH))(t)
+	if len(same) != len(full) {
+		t.Fatalf("same-size len=%d, want %d", len(same), len(full))
+	}
+	for i := range full {
+		if same[i] != full[i] {
+			t.Fatalf("same-size pixel[%d] = %g, want %g", i, same[i], full[i])
+		}
+	}
+
+	// Aspect-preserving and aspect-cropping targets (landscape, portrait, square, odd dims):
+	// must equal manual CropLikeComfyUI followed by BilinearLikeComfyUI bit-for-bit.
+	for _, tc := range []struct{ w, h int }{
+		{80, 48},   // same aspect, downscale
+		{320, 192}, // same aspect, upscale
+		{96, 96},   // narrower aspect -> horizontal centre crop
+		{48, 96},   // portrait -> wide horizontal centre crop
+		{160, 40},  // wider aspect -> vertical centre crop
+		{73, 55},   // non-divisible aspect and scale
+	} {
+		got := testcheck.Must(ScaleBilinearLikeComfyUI(picture, tc.w, tc.h))(t)
+		left, top, cw, ch, err := CropLikeComfyUI(srcW, srcH, tc.w, tc.h)
+		testcheck.NoError(t, err)
+		cropped := make([]float32, cw*ch*RGBChannels)
+		for y := range ch {
+			srcOff := ((top+y)*srcW + left) * RGBChannels
+			copy(cropped[y*cw*RGBChannels:(y+1)*cw*RGBChannels], full[srcOff:srcOff+cw*RGBChannels])
+		}
+		want := cropped
+		if cw != tc.w || ch != tc.h {
+			want = testcheck.Must(BilinearLikeComfyUI(cropped, ch, cw, RGBChannels, tc.h, tc.w))(t)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("%dx%d len=%d, want %d", tc.w, tc.h, len(got), len(want))
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%dx%d mismatch at %d: got %g, want %g", tc.w, tc.h, i, got[i], want[i])
+			}
+		}
+	}
+
+	if _, err := ScaleBilinearLikeComfyUI(nil, 16, 16); err == nil {
+		t.Error("nil image scaled; want refusal")
+	}
+	if _, err := ScaleBilinearLikeComfyUI(picture, 0, 16); err == nil {
+		t.Error("zero width scaled; want refusal")
+	}
+}

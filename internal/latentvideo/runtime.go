@@ -36,13 +36,14 @@ type GenerateRequest struct {
 	Sampler    string
 	Schedule   string
 	// Guidance is how the guidance varies over the steps (sampling.Guidance).
-	Guidance      sampling.Guidance
-	CondContext   []float32
-	UncondContext []float32
-	InitialSample []float32
-	Noise         sampling.CounterNoisePlan
-	Sink          VideoFrameSink
-	StepHook      func(step int, timestep int64)
+	Guidance           sampling.Guidance
+	CondContext        []float32
+	UncondContext      []float32
+	ConditioningLatent []float32
+	InitialSample      []float32
+	Noise              sampling.CounterNoisePlan
+	Sink               VideoFrameSink
+	StepHook           func(step int, timestep int64)
 }
 
 // GenerationResult: output plus cumulative resident-session evidence.
@@ -150,7 +151,8 @@ func (g *Generator) Generate(ctx context.Context, request GenerateRequest) (resu
 		Steps: request.Steps, Shift: request.Shift, GuideScale: request.GuideScale,
 		Sampler: request.Sampler, Schedule: request.Schedule, Guidance: request.Guidance,
 		CondContext: request.CondContext, UncondContext: request.UncondContext,
-		InitialSample: request.InitialSample, Noise: request.Noise, StepHook: request.StepHook,
+		ConditioningLatent: request.ConditioningLatent,
+		InitialSample:      request.InitialSample, Noise: request.Noise, StepHook: request.StepHook,
 	})
 	denoised()
 	if err != nil {

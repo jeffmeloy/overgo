@@ -7,20 +7,6 @@
       "title": "The three conditioned workflows' shared parts are each made once: the network's input width from its file, one conditioning builder, the CLIP vision reading, and the official guidance",
       "steps": [
         {
-          "id": "builder",
-          "title": "One conditioning builder sizes frames as ComfyUI does, encodes them and places them with their frame mask, for a start picture, an end picture and a control clip, each held to the recording",
-          "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/latentvideo ./internal/media -count=1 -run '^(TestTheConditioningLatentAndMaskMatchComfyUIs|TestFramesAreSizedAsComfyUIsCommonUpscaleDoes)$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/media"
-          ],
-          "rationale": "Add ComfyUI centre-crop bilinear resize in internal/media/comfy_scale.go and one conditioning builder in internal/latentvideo with start-image, end-image, and control-clip slots encoding via EncodeSourceVideo into conditioning latents and 4-channel frame masks (no mask for Control). Check: matches recordings.",
-          "depends_on": [
-            "wan-references/record",
-            "wan-comfy-files/load"
-          ]
-        },
-        {
           "id": "clip-vision",
           "title": "The start picture's CLIP vision reading reaches each network that has an image branch, read by the shared vision transformer and held to the recording; where the inventory finds no branch, this step is retired with that reading as its reason",
           "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/vitencoder -count=1 -run '^TestTheClipVisionReadingMatchesComfyUIs$'",
@@ -592,6 +578,24 @@
             "docs/sqa_findings.json"
           ],
           "rationale": "Addresses SQA-596: stop cmd/validate tests from scanning internal/, cmd/, fixtures/, docs/plan.json, and docs/verification so unrelated landings replay cmd/validate from Go's test cache."
+        }
+      ]
+    },
+    {
+      "id": "drop-unhelpful-guidance-pair",
+      "title": "Delete the batch-2 guided CFG graph build, memory admission, and rank-4 Batch option whose measured speedup was \u003c= 0.6% at 2x working VRAM (SQA-597)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove paired batch-2 context/step graphs, tryEnablePaired, ForwardHeadPair, ConditionedDiffusionBlockOptions.Batch, and guidance_pair_modeltest_test.go",
+          "verify": "go test ./internal/model ./internal/latentvideo -count=1 -run '^(TestABlocksNAGIsThePapersEquations|TestConditionedInputWidthAndImageBranch)$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/model",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-597: video-step-cures/clock measured at most 0.6% sampling speedup (53.05s vs 53.36s warm 33f, 320.62s vs 321.41s warm 81f) at 15.08 GiB vs 7.08 GiB working VRAM and ~2,500 extra production nodes; return guided steps to one sequential path."
         }
       ]
     }

@@ -78,6 +78,36 @@ func ScaleLikeComfyUI(picture image.Image, width, height int) ([]uint8, error) {
 	return levels, nil
 }
 
+// ScaleBilinearLikeComfyUI scales picture to width by height as ComfyUI's
+// comfy.utils.common_upscale(..., "bilinear", "center") does: reads RGB as
+// float32 over 255, centre-crops using CropLikeComfyUI (rounding half-to-even),
+// and resamples via BilinearLikeComfyUI (align_corners=False) when the cropped
+// extent differs from width by height.
+func ScaleBilinearLikeComfyUI(picture image.Image, width, height int) ([]float32, error) {
+	if picture == nil {
+		return nil, errors.New("media: cannot scale nil image")
+	}
+	bounds := picture.Bounds()
+	left, top, croppedWidth, croppedHeight, err := CropLikeComfyUI(bounds.Dx(), bounds.Dy(), width, height)
+	if err != nil {
+		return nil, err
+	}
+	unit := make([]float32, croppedWidth*croppedHeight*RGBChannels)
+	for y := range croppedHeight {
+		for x := range croppedWidth {
+			pixel := color.NRGBAModel.Convert(picture.At(bounds.Min.X+left+x, bounds.Min.Y+top+y)).(color.NRGBA)
+			at := (y*croppedWidth + x) * RGBChannels
+			unit[at] = float32(pixel.R) / UnitLevels
+			unit[at+1] = float32(pixel.G) / UnitLevels
+			unit[at+2] = float32(pixel.B) / UnitLevels
+		}
+	}
+	if croppedWidth == width && croppedHeight == height {
+		return unit, nil
+	}
+	return BilinearLikeComfyUI(unit, croppedHeight, croppedWidth, RGBChannels, height, width)
+}
+
 // centreCrop is the margin ComfyUI's centre crop takes off each side of a width by height picture for a canvas of
 // width by height: off the left and right where the picture is wider than the canvas's aspect, off the top and bottom
 // where it is taller, rounded half to even.

@@ -1,0 +1,79 @@
+package latentvideo
+
+import (
+	"context"
+	"image"
+	"image/color"
+	"testing"
+
+	"overgo/internal/media"
+	"overgo/internal/testcheck"
+)
+
+func solidImage(w, h int, c color.NRGBA) image.Image {
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.SetNRGBA(x, y, c)
+		}
+	}
+	return img
+}
+
+func TestWanConditioningBuilderModes(t *testing.T) {
+	t.Parallel()
+	profile := SourceCodecProfile{
+		InputChannels:  media.RGBChannels,
+		LatentChannels: 2,
+		Stride:         [3]int{4, 8, 8},
+		LatentStats:    VAELatentStats{Mean: []float32{0, 0}, Std: []float32{1, 1}},
+	}
+	stubEncode := func(_ context.Context, plan sourceCodecPlan, source []float32) ([]float32, error) {
+		n := testcheck.Must(plan.LatentElements())(t)
+		out := make([]float32, n)
+		mean := float32(0)
+		for _, v := range source {
+			mean += v
+		}
+		mean /= float32(len(source))
+		for i := range out {
+			out[i] = mean + float32(i%3)*0.1
+		}
+		return out, nil
+	}
+	start := solidImage(32, 16, color.NRGBA{R: 255, G: 0, B: 0, A: 255})
+	end := solidImage(16, 32, color.NRGBA{R: 0, G: 0, B: 255, A: 255})
+
+	inp := testcheck.Must(BuildWanConditioning(t.Context(), stubEncode, WanConditioningRequest{
+		Mode: WanConditioningInP, Profile: profile, Width: 16, Height: 16, Frames: 9,
+		StartImages: []image.Image{start}, EndImages: []image.Image{end},
+	}))(t)
+	if inp.LatentFrames != 3 || len(inp.Mask) != 4*3*2*2 || len(inp.ModelInput) != (4+2)*3*2*2 {
+		t.Fatalf("unexpected inp conditioning: F=%d mask=%d modelInput=%d", inp.LatentFrames, len(inp.Mask), len(inp.ModelInput))
+	}
+
+	ctrl := testcheck.Must(BuildWanConditioning(t.Context(), stubEncode, WanConditioningRequest{
+		Mode: WanConditioningControl, Profile: profile, Width: 16, Height: 16, Frames: 5,
+		StartImages: []image.Image{start}, ControlFrames: []image.Image{start, end, start, end, start},
+	}))(t)
+	if ctrl.Mask != nil || len(ctrl.ModelInput) != 2*2*2*2*2 {
+		t.Fatalf("unexpected control conditioning: mask=%v modelInput=%d", ctrl.Mask != nil, len(ctrl.ModelInput))
+	}
+
+	cam := testcheck.Must(BuildWanConditioning(t.Context(), stubEncode, WanConditioningRequest{
+		Mode: WanConditioningCamera, Profile: profile, Width: 16, Height: 16, Frames: 9,
+		StartImages: []image.Image{start},
+	}))(t)
+	if len(cam.Mask) != 4*3*2*2 || len(cam.ModelInput) != 2*3*2*2 {
+		t.Fatalf("unexpected camera conditioning: mask=%d modelInput=%d", len(cam.Mask), len(cam.ModelInput))
+	}
+
+	if _, err := BuildWanConditioning(t.Context(), nil, WanConditioningRequest{Mode: WanConditioningInP}); err == nil {
+		t.Error("expected refusal for nil encoder")
+	}
+	if _, err := BuildWanConditioning(t.Context(), stubEncode, WanConditioningRequest{
+		Mode: "unknown", Profile: profile, Width: 16, Height: 16, Frames: 5,
+	}); err == nil {
+		t.Error("expected refusal for unknown mode")
+	}
+}

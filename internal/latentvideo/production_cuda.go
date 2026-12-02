@@ -23,6 +23,7 @@ import (
 type WanRuntime struct {
 	generator *Generator
 	profile   Profile
+	vaePath   string
 	text      TextConditioningSpec
 	occupancy editNoiseStream
 	memo      wanConditioning
@@ -90,7 +91,7 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 			return nil, errors.Join(err, generator.Close())
 		}
 		return &WanRuntime{
-			generator: generator, profile: profile,
+			generator: generator, profile: profile, vaePath: AutoencoderWeights(path),
 			text: text, occupancy: occupancy, pass: pass, held: release,
 		}, nil
 	})
@@ -196,11 +197,49 @@ func (r *WanRuntime) Generate(ctx context.Context, request WanRequest) (EncodedV
 
 // draw denoises a resolved request's clip and decodes its frames into sink.
 func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFrameSink) error {
+	var conditioningLatent []float32
+	if request.Conditioning != nil {
+		metas, err := readWanCatalog(r.vaePath)
+		if err != nil {
+			return err
+		}
+		encPlan, err := CompileVAEEncoderPlan(metas)
+		if err != nil {
+			return err
+		}
+		encSession, err := newVAEEncoderCUDASession(r.vaePath, encPlan, device.DefaultOrdinal())
+		if err != nil {
+			return err
+		}
+		cond, err := BuildWanConditioning(ctx, func(c context.Context, plan sourceCodecPlan, source []float32) ([]float32, error) {
+			lat, _, encErr := encSession.Encode(c, plan, source)
+			return lat, encErr
+		}, WanConditioningRequest{
+			Mode: request.Conditioning.Mode,
+			Profile: SourceCodecProfile{
+				InputChannels:  media.RGBChannels,
+				LatentChannels: len(r.profile.LatentStats.Mean),
+				Stride:         r.profile.Policy.VAEStride,
+				LatentStats:    r.profile.LatentStats,
+			},
+			Width:         request.Width,
+			Height:        request.Height,
+			Frames:        request.Frames,
+			StartImages:   request.Conditioning.StartImages,
+			EndImages:     request.Conditioning.EndImages,
+			ControlFrames: request.Conditioning.ControlFrames,
+		})
+		if closeErr := encSession.Close(); err != nil || closeErr != nil {
+			return errors.Join(err, closeErr)
+		}
+		conditioningLatent = cond.ModelInput
+	}
 	_, err := r.generator.Generate(ctx, GenerateRequest{
 		Steps: request.Steps, Shift: request.Shift, GuideScale: request.GuideScale,
 		Sampler: request.Sampler, Schedule: request.Schedule,
 		Guidance: request.Guidance, CondContext: request.CondContext, UncondContext: request.UncondContext,
-		InitialSample: request.InitialSample, Noise: request.Noise, Sink: sink,
+		ConditioningLatent: conditioningLatent,
+		InitialSample:      request.InitialSample, Noise: request.Noise, Sink: sink,
 	})
 	return err
 }

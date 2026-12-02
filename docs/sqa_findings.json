@@ -1,7 +1,7 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "Recorded models now resolve through the bound data roots (SQA-592 closed). The largest cost a code landing still pays is the device lane rerunning the kernel tests uncached on changes that cannot affect them, 16 minutes again tonight for a change to internal/artifact (SQA-588), beside the cuda lane's real-model parity (SQA-593). Smaller but on most landings, cmd/validate reruns whole because one of its tests lists the tree (SQA-596)."
+    "The device lane no longer reaches the kernel tests from CPU-only changes, preflights no longer rerun suites, and the cuda lane runs no real-model parity (SQA-588, SQA-590, SQA-593 closed). The models lane's non-model reds and the hung-test hold remain the gate's weak points (SQA-585, SQA-591); cmd/validate's tree scans still rerun it on most landings (SQA-596). The guidance-pair cure kept a second graph build for no measured gain and is spreading into the next Wan step (SQA-597)."
   ],
   "branch": "master",
   "findings": [
@@ -20,53 +20,14 @@
       "actual": "The models lane is red on failures no model produced, and one test that cannot finish on this host held a lane run for over seven hours until it was killed, so a real regression in campaign code lands in a lane that is already failing or never reaches it, and goes unseen."
     },
     {
-      "id": "SQA-593",
-      "severity": "P2",
-      "files": [
-        "internal/landing/cuda_synthetic_wholetree_test.go",
-        "internal/landing/lanes.go",
-        "internal/adaptiveparity/multimodal_input_test.go",
-        "internal/adaptiveparity/unlimited_ocr_test.go",
-        "internal/latentimage/runtime_leadership_cuda_test.go"
-      ],
-      "input": "The gate's cuda lane runs each package cudaLanePackages finds (internal/landing/lanes.go:295-304) whole, as go test -json -p=1 -timeout=0 under OVERGO_CUDA_TEST=1 (:126-128, :219). internal/adaptiveparity is one, through the 13 test files of it that call cudatest.Require. Its untagged multimodal_input_test.go (TestMultimodalInputMatrix, :93-105) and unlimited_ocr_test.go (TestUnlimitedOCRProductionParity, :55-63) check os.Getenv(\"OVERGO_CUDA_TEST\") directly instead of calling Require, and open real models from the data root: gemma-4-12B-it-fp8-native.gguf and its projector (multimodal_input_test.go:109-113) and Unlimited-OCR-bf16.gguf (unlimited_ocr_test.go:61-63). TestTheGateRunsNoRealModelTest (internal/landing/cuda_synthetic_wholetree_test.go:33) looks for data-root reads only in files whose text holds cudatest.Require( (:94, the constant at lanes.go:252), so it never reads those two files. internal/latentimage/runtime_leadership_cuda_test.go gates on the variable the same way. At 21:37:57 on 2026-12-01 the lane-yield-on-waiter/do commit attempt, a change to internal/processcontrol and cmd/validate, was refused after 1446 s by lane cuda on TestMultimodalInputMatrix/qwen35-image-video-language and /gemma4-12b-image-audio-video (.overgo-runtime/landing_refusals.json, model_caused true; landing_waits.json, lanes 1230 s). The next attempt at 22:03:55 passed the same lane and landed as c63d122bd after another 1533 s. The gate keeps no output of its lanes, so the failure's cause is not recorded. In the cycle TestMultimodalInputMatrix takes 1m27s to 2m20s (.overgo-runtime/lanes.log:1708, :3529, :5442).",
-      "expected": "The gate runs no test that opens a real model. The tests that read the data root carry the cycle's tag, so the models lane runs them, and the gate's check reads every untagged test file of each package the cuda lane runs, since the lane runs all of them with the card enabled; the filter on the cudatest.Require( text in TestTheGateRunsNoRealModelTest goes. The cuda lane then spends no minutes on 12B parity and cannot refuse a landing on a model result. This moves three files behind a tag and drops a filter; it adds nothing.",
-      "actual": "The gate's cuda lane runs real 12B-model parity in every landing whose change reaches internal/adaptiveparity, which the check that should keep it out cannot see, and one such run refused a processcontrol change after 24 minutes."
-    },
-    {
-      "id": "SQA-588",
-      "severity": "P2",
-      "files": [
-        "internal/cuda/testutil/require.go",
-        "internal/testevidence/evidence.go",
-        "internal/landing/lanes.go"
-      ],
-      "input": "internal/cuda/testutil, which the CUDA test packages import for Require, imports internal/testevidence (require.go:12) only to call VerifyOutput (:57), a check of go test's output text (internal/testevidence/evidence.go:454-470). testevidence imports internal/runrecord, which brings in recipe, trainingprogram, sampling, dataset, media, artifact and overgodb, and imports internal/clioptions directly: go list -deps gives testutil 54 overgo packages, and 12 without that import. The device lane's reach is the test closure of its packages (internal/landing/lanes.go:94-101), and go test's cache keys on the same closure. 0844add35 changed only internal/sampling and internal/latentvideo, which are CPU code, yet its device lane ran 16m19s with 13 packages executed and 0 cached. On 2026-12-01 67858f2bf changed internal/clioptions/command.go by three lines that map an exit code, and its device lane ran 16m26.6s, 13 executed and 0 cached, through internal/cuda/cublas (its Measured by the gate: line): go list -deps ./internal/cuda/cublas holds no clioptions and go list -test -deps does, and the same holds for internal/cuda/kernel, device and cudnn. With the import cut in a scratch export of HEAD, the device-lane packages reached by each landing's changed packages (on HEAD's package graph) fall from 14 to 6 for 0844add35, where cuda/cublas, cudnn, device, driver, kernel, testutil, devicemath and optimizer drop out. They fall from 15 to 5 for 4eb002778, 14 to 4 for be086484c, 12 to 0 for 435e0bd83, and 15 to 9 for 88a3df23a and 5ef496707: six of the fifteen device-lane landings of the week recomputed.",
-      "expected": "A change to run records, recipes, datasets, media, samplers or command options neither reaches nor uncaches the kernel packages' tests: the CUDA test helper depends only on the driver, processcontrol and testskip, and the output check it calls lives where both it and testevidence can import it without the run-record graph. This moves one 17-line function and deletes an import edge. It adds nothing, and the kernel packages' runs on such landings go.",
-      "actual": "Every CUDA test package carries 42 unrelated packages in its test closure, so a CPU-only change to a sampler, a run record or a command's exit code reruns the internal/cuda kernel tests uncached in the device lane, about 16 minutes each time."
-    },
-    {
-      "id": "SQA-590",
-      "severity": "P2",
-      "files": [
-        "internal/landing/touched.go",
-        "internal/landing/landing.go",
-        "internal/landing/touched_test.go",
-        "skill.md"
-      ],
-      "input": "A preflight's last stage, touched (internal/landing/touched.go:19-63, the check at internal/landing/landing.go:474), takes overgo-test-turn and runs the suites of the packages the change is in. The landing's test stage runs those suites again with every other package. touched was added after one attempt on 2026-11-25 failed nine minutes in (touched.go:19-25). In .overgo-runtime/landing_waits.json, 62 of the 81 preflights since 2026-11-29 14:21 recorded a touched stage, 95.7 min in all; the six from 21:25 to 23:10 on 2026-12-01, after c63d122bd made a lane give the turn up to a waiter, took 6, 33, 19, 38, 41 and 36 s. .overgo-runtime/landing_refusals.json holds 9 refusals by touched. Eight say only that the landing process ended without finishing (interrupted or killed), among them wan-t2v-run/served's, which sat four hours in touched behind a lane model test on 2026-12-01. One, lane-yield-on-waiter/do at 21:34:00, is a test failure: cmd/validate TestValidateRunCycleLanes and TestALaneRunTestByTestIsJudgedAsItsPackages, in the package the change edited, which the landing's test stage ran in each of the window's landings (36 to 138 packages, 1m54s to 3m24s). skill.md:48 describes a preflight as limited to the inexpensive stages.",
-      "expected": "A preflight runs only the cheap stages and never waits for the test turn. A broken suite is found by the landing's test stage, which runs it anyway. Deleted: touched.go (144 lines: touched, touchedPackages, slowSuites), touched_test.go (70 lines), the touched check and its name in judgesAlone (landing.go:446, :474), and the stage name in the stage lists at preflight_test.go:30, spent_test.go:52 and :55, and space_test.go:128. This only deletes. The cost is that a failure like the one at 21:34 is found a few minutes into a landing's test stage instead of in the preflight.",
-      "actual": "Every preflight that changes a package runs suites the landing runs again, 19 to 41 s a preflight since the lanes yield to waiters. In three days the stage found one failure, which the landing's test stage would have found minutes later, and lost eight preflights to interrupts."
-    },
-    {
       "id": "SQA-591",
       "severity": "P2",
       "files": [
         "internal/landing/landing.go",
-        "internal/landing/touched.go"
+        "internal/landing/lanes.go"
       ],
-      "input": "goTests (internal/landing/landing.go:1043-1056) runs every go test of the gate, the verify, test (./...), invariants and touched stages, with -timeout=0 (:1049), a choice made in f3e18a05f on 2026-09-27 on the reasoning that a test bounds its own wait (the comment at :955-957). The test turn is taken in the gate before go test starts (testInTurn, internal/landing/lanes.go:600-606), so no wait counts against a test binary's clock. At 21:27:55 on 2026-12-01 the lane-yield-on-waiter/do preflight's verify ran its test binary with -test.timeout=0s (pid 3212476), while the same two tests run by hand at 21:24:50 carried go test's default -test.timeout=10m0s (pid 3130806). TestCycleLanePausesRunningTestForTurnWaiter and its child TestBlocksUntilPaused sat for five minutes until both runs were killed before 21:33:28, and .overgo-runtime/landing_waits.json keeps that preflight with ended 0001-01-01 and no stage after vet. landing_refusals.json holds 13 refusals that say only that the landing process ended without finishing (interrupted or killed). None of the 32 go test verifies in docs/plan.json carries a build tag, so none runs a real model, and the slowest package any test stage measured in the last 40 commits' Measured by the gate: lines took 170 s (internal/capabilityruntime, 1925dd0e2's window).",
-      "expected": "A CPU test that hangs ends its own attempt: the gate's go test runs keep go test's default timeout per package, so the stage refuses with the hung test's name and its goroutines' stacks, and the landing and test turns are released without anyone killing the gate. The lanes, which run real models, keep their own -timeout=0. This only deletes the flag at landing.go:1049 and the comment at :955-957; a verify that ever needs longer says so in its own line.",
+      "input": "goTests (internal/landing/landing.go:1037-1050) runs every go test of the gate, the verify, test (./...) and invariants stages, with -timeout=0 (:1043), a choice made in f3e18a05f on 2026-09-27 on the reasoning that a test bounds its own wait (the comment at :949-951). The test turn is taken in the gate before go test starts (testInTurn, internal/landing/lanes.go:601), so no wait counts against a test binary's clock. At 21:27:55 on 2026-12-01 the lane-yield-on-waiter/do preflight's verify ran its test binary with -test.timeout=0s (pid 3212476), while the same two tests run by hand at 21:24:50 carried go test's default -test.timeout=10m0s (pid 3130806). TestCycleLanePausesRunningTestForTurnWaiter and its child TestBlocksUntilPaused sat for five minutes until both runs were killed before 21:33:28, and .overgo-runtime/landing_waits.json keeps that preflight with ended 0001-01-01 and no stage after vet. landing_refusals.json now holds 14 refusals that say only that the landing process ended without finishing (interrupted or killed). Of the 31 go test verifies in docs/plan.json, 10 run Wan models (OVERGO_CUDA_TEST=1 go test -tags modeltest) and 21 carry no tag; the slowest package any test stage measured in the last 40 commits' Measured by the gate: lines took 170 s (internal/capabilityruntime, 1925dd0e2's window). The touched stage that also ran under this flag went in 6bb7558f5.",
+      "expected": "A CPU test that hangs ends its own attempt: the gate's go test runs keep go test's default timeout per package, so the stage refuses with the hung test's name and its goroutines' stacks, and the landing and test turns are released without anyone killing the gate. The lanes, which run real models, keep their own -timeout=0, and a verify that runs a model states its own -timeout in its line. This deletes the flag at landing.go:1043 and the comment at :949-951 and adds a flag to the ten model verifies' lines.",
       "actual": "A hung test in any gate stage holds the gate, and the turns it holds, until a person kills it, and the refusal then names no test and keeps no stack."
     },
     {
@@ -80,6 +41,20 @@
       "input": "13ce89a08 changed only docs/plan.json, docs/sqa_findings.json and one line of docs/verification/wan-workflow-time.jsonl; c578e60d2 changed only internal/latentvideo/wan_t2v_clock_modeltest_test.go, which only the modeltest tag builds. Neither reaches cmd/validate's imports (go list -test -deps ./cmd/validate: 150 overgo packages), yet each one's Measured by the gate: line shows cmd/validate executed, 26 s and 27 s (4d5b70551, a plan line and that test file: 27 s). Of the 39 landings since 2026-12-01 01:30 whose test stage ran, 11 executed cmd/validate, 20 to 44 s, with no changed package in that closure on HEAD's package graph. cmd/validate/test_data_origins_test.go (TestEveryTestsDataNamesItsOrigin) reads docs/plan.json (:77) and walks every directory of internal/, cmd/ and fixtures/ (:112-125); retained_publication_test.go:36 globs docs/verification. go test replays a package only while every file and directory listing its tests opened is unchanged in size and modification time. In a scratch clone of d8f89811b, go test -run '^TestEveryTestsDataNamesItsOrigin$' ./cmd/validate ran, replayed from the cache, then ran again after nothing but a touch of internal/latentvideo/wan_t2v_clock_modeltest_test.go, and again after nothing but a touch of docs/plan.json; -run '^TestRetainedModelPublications$' ran again after one line was appended to docs/verification/wan-workflow-time.jsonl. One such test reruns the whole package, its two private-store tests of about 19 s each (TestImageVideoInventoryAcceptance, TestMediaPendingAdditions) included.",
       "expected": "A landing whose change does not reach cmd/validate's imports replays cmd/validate from the cache: its tests open only the inputs their results depend on. The tree-wide rule over test data and the rule that every retained publication on disk is declared live with the reader rules internal/repoanalysis already holds over every tracked file (tracked_documents_test.go:33, :51), a package that reruns on every landing anyway, and the two directory listings leave cmd/validate. This moves two checks and adds nothing. cmd/validate's 20-44 s package run leaves those landings; their test stage's wall then falls only to the next package that reruns on any change (internal/landing, about 25 s, which in the same clone also reran after the same two touches), so the gain is mostly CPU the parallel test stage gets back.",
       "actual": "Any landing that touches a file under internal/, cmd/ or fixtures/, docs/plan.json or docs/verification reruns all of cmd/validate, about 26 s including its private-store tests, though nothing it tests changed; 11 of the last 39 test-running landings paid that with no import reach."
+    },
+    {
+      "id": "SQA-597",
+      "severity": "P2",
+      "files": [
+        "internal/latentvideo/denoiser_session.go",
+        "internal/latentvideo/denoiser.go",
+        "internal/model/block_conditioned_diffusion.go",
+        "internal/latentvideo/guidance_pair_modeltest_test.go",
+        "docs/verification/wan-workflow-time.jsonl"
+      ],
+      "input": "2391dd076 (video-step-cures/guidance-pair) added a second, batch-2 build of the Wan context and step graphs (internal/latentvideo/denoiser.go:692, :696), a live-memory admission with a sequential fallback (tryEnablePaired, internal/latentvideo/denoiser_session.go:152; PairedReady :148; projectPairedBranchContexts :351; ForwardHeadPair :463; pairedDenoiseBackend and its branch in the step loop, denoiser.go:912, :1040-1059) and a Batch option with a rank-4 attention path in ConditionedDiffusionBlockOptions (internal/model/block_conditioned_diffusion.go:68-72, :305): 826 insertions and 182 deletions over nine files, production +2,492 nodes and test +1,598 by its Measured by the gate: line. Its own test recorded a paired working set of 15.08 GiB against 7.08 GiB for one pass. The committed records in docs/verification/wan-workflow-time.jsonl before it (c578e60d2) and after it (2391dd076, landed as 8b720a19c) give warm sampling 53.36 s then 53.05 s at 33 frames and 30 steps, 321.41 s then 320.62 s at 81 frames and 50 steps, and cold 52.84 s then 52.86 s and 320.94 s then 320.47 s, against ComfyUI's 34.09 s and 224.60 s warm in the same records. 8b720a19c's message concludes that the card is compute- or bandwidth-bound at these token counts. The record keeps no peak device memory, so the larger working set is not measured beside ComfyUI's. The working tree's wan-conditioning/input-width change already builds its new image-context input for both builds (pairImageContextInput in internal/latentvideo/denoiser.go).",
+      "expected": "A guided step has one path, the sequential one, which gives the same clip in the same time. Deleted: the batch-2 context and step graphs and their DenoiserProgram fields, tryEnablePaired, PairedReady, projectPairedBranchContexts, ForwardHeadPair, pairedDenoiseBackend with its branch and the PairedSteps count, the Batch option of ConditionedDiffusionBlockOptions with its rank-4 attention path, and guidance_pair_modeltest_test.go. Each later conditioning branch is then built once. This only deletes.",
+      "actual": "Every guided Wan step carries two builds of each graph, a memory admission and a fallback, about 2,500 production nodes and a 15.08 GiB working set in place of 7.08 GiB, for at most 0.6% of sampling time, and each new conditioning branch is being written into both builds."
     },
     {
       "id": "SQA-587",
@@ -588,10 +563,16 @@
         "answered": "e39a4b8101b7",
         "plan_row": "validate-drop-tree-scans/do",
         "note": "Filed consolidation row validate-drop-tree-scans/do to move TestEveryTestsDataNamesItsOrigin and TestRetainedModelPublications from cmd/validate into internal/repoanalysis so cmd/validate replays from Go's test cache when its imports are untouched."
+      },
+      "SQA-597": {
+        "action": "planned",
+        "answered": "4701592a6acd",
+        "plan_row": "drop-unhelpful-guidance-pair/do",
+        "note": "Filed consolidation row drop-unhelpful-guidance-pair/do to remove the batch-2 paired CFG graphs, tryEnablePaired, ForwardHeadPair, ConditionedDiffusionBlockOptions.Batch, and guidance_pair_modeltest_test.go after video-step-cures/clock measured <= 0.6% speedup at 2x working VRAM."
       }
     }
   },
-  "next_finding_number": 597,
+  "next_finding_number": 598,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json and the plan the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

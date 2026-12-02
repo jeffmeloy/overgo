@@ -4,21 +4,23 @@
   "items": [
     {
       "id": "campaign-growth-control",
-      "title": "Replace per-landing consolidation node refusals with campaign-level baseline size tracking and refactor-campaign close criteria (SQA-595)",
+      "title": "Replace per-landing consolidation node refusals with campaign-level baseline size tracking as pressure (SQA-595)",
       "class": "consolidation",
       "steps": [
         {
           "id": "do",
-          "title": "Record campaign baseline syntax-node counts on docs/plan.json, enforce size close criterion on refactor campaigns, and remove per-landing consolidation node refusal",
+          "title": "Record campaign baseline syntax-node counts on docs/plan.json, show baseline delta as pressure on status and landings, and remove per-landing consolidation counts and refusals (SQA-595)",
           "verify": "go test ./internal/plan ./internal/landing ./cmd/loop -count=1 -run '^(TestCampaignBaseline|TestRefactorCampaignClose)'",
           "files": [
             "internal/plan",
             "internal/landing",
+            "cmd/plan",
             "cmd/loop",
             "skill.md",
+            "docs/plan.json",
             "docs/sqa_findings.json"
           ],
-          "rationale": "Addresses SQA-595 (owner decision 2026-12-02): record pre-campaign syntax-node baseline, drop per-landing consolidation node refusal and feature exception, and hold refactor campaigns to closing at or below baseline with non-regressing scorecard/lanes/gate overhead."
+          "rationale": "Addresses SQA-595 (owner decision 2026-12-02): record pre-campaign production/test/doctrine baseline on docs/plan.json, show size vs baseline on status and landing messages as pressure (never a gate refusal), and delete per-landing consolidation counts, -setcount, and count refusals."
         }
       ]
     },

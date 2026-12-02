@@ -14,9 +14,7 @@ import (
 // TestPreflightRunsTheCheapStagesOnly holds the preflight to the stages that
 // take seconds and refuse what the change itself got wrong, and the full
 // landing's long stages out of it: every package's tests, the lanes and the
-// scorecard slice run only when the change lands. The preflight's last
-// stage, the suites of the packages the change is in, is its own
-// (TestTheDryRunRunsTheTouchedPackagesTests).
+// scorecard slice run only when the change lands.
 func TestPreflightRunsTheCheapStagesOnly(t *testing.T) {
 	t.Parallel()
 	var cheap, long []string
@@ -27,7 +25,7 @@ func TestPreflightRunsTheCheapStagesOnly(t *testing.T) {
 			long = append(long, check.name)
 		}
 	}
-	if want := []string{"format", "fix", "vet", "rules", "form", "verify", "invariants", "touched"}; !slices.Equal(cheap, want) {
+	if want := []string{"format", "fix", "vet", "rules", "form", "verify", "invariants"}; !slices.Equal(cheap, want) {
 		t.Errorf("the preflight runs %v, want %v", cheap, want)
 	}
 	if want := []string{"test", "lanes", "scorecard"}; !slices.Equal(long, want) {

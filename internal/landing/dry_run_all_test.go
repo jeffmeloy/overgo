@@ -7,17 +7,17 @@ import (
 )
 
 // TestADryRunSaysEveryFailureItFinds holds a preflight to going on past a stage that judges the change by itself
-// (dry-run-all/do). A change that fails its step's check and breaks an older test of its package fails
-// the preflight once, with both named: stopping at the first, the dry run named the check alone, and the older test
-// was learned of from a second dry run, minutes later. The log says the stage failed as it fails, so a reader need
+// (dry-run-all/do). A change that fails its step's check and breaks an invariant test fails
+// the preflight once, with both named: stopping at the first, the dry run named the check alone, and the invariant
+// failure was learned of from a second dry run, minutes later. The log says the stage failed as it fails, so a reader need
 // not wait for the end. A change that does not build ends the preflight at that stage: the stages after it would say
 // only that it does not build. A commit attempt ends at its first failure, as before.
 func TestADryRunSaysEveryFailureItFinds(t *testing.T) {
 	t.Parallel()
-	const older = "package p\n\nimport \"testing\"\n\nfunc TestOlder(t *testing.T) {\n\tif a() != \"base\" && a() != \"shipped\" {\n\t\tt.Fatal(a())\n\t}\n}\n"
+	const older = "package plan\n\nimport (\n\t\"testing\"\n\n\t\"fixture/internal/p\"\n)\n\nfunc TestOlder(t *testing.T) {\n\tif p.A() != \"base\" && p.A() != \"shipped\" {\n\t\tt.Fatal(p.A())\n\t}\n}\n"
 	stub := map[string]string{
-		"internal/p/p.go":      "package p\n\nfunc a() string { return \"base\" }\n",
-		"internal/p/p_test.go": older,
+		"internal/p/p.go":         "package p\n\nfunc A() string { return \"base\" }\n",
+		"internal/plan/p_test.go": older,
 	}
 	message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
 	run := func(fixture *sliceFixture, preflight bool) (string, error) {
@@ -26,12 +26,12 @@ func TestADryRunSaysEveryFailureItFinds(t *testing.T) {
 		return said.String(), err
 	}
 
-	// The check fails and so does an older test: one preflight names both.
+	// The check fails and so does an invariant test: one preflight names both.
 	both := newCheckedFixture(t, stub, shippedCheck)
-	both.write("internal/p/p.go", "package p\n\nfunc a() string { return \"wrong\" }\n")
+	both.write("internal/p/p.go", "package p\n\nfunc A() string { return \"wrong\" }\n")
 	said, err := run(both, true)
-	if err == nil || !strings.Contains(err.Error(), "verify: ") || !strings.Contains(err.Error(), "touched: ") || !strings.Contains(err.Error(), "TestOlder") {
-		t.Fatalf("a preflight of a change that fails its check and breaks an older test ended with %v, want both the verify and the touched stages named; it said\n%s", err, said)
+	if err == nil || !strings.Contains(err.Error(), "verify: ") || !strings.Contains(err.Error(), "invariants: ") || !strings.Contains(err.Error(), "TestOlder") {
+		t.Fatalf("a preflight of a change that fails its check and breaks an invariant test ended with %v, want both the verify and the invariants stages named; it said\n%s", err, said)
 	}
 	if !strings.Contains(said, "land: verify failed; the dry run goes on to the stages after it") {
 		t.Fatalf("the preflight did not say the check failed as it failed; it said\n%s", said)
@@ -47,8 +47,8 @@ func TestADryRunSaysEveryFailureItFinds(t *testing.T) {
 
 	// A change that does not build ends the preflight where that is found.
 	unbuilt := newCheckedFixture(t, stub, shippedCheck)
-	unbuilt.write("internal/p/p.go", "package p\n\nfunc a() string { return shipped }\n")
-	if said, err := run(unbuilt, true); err == nil || strings.Contains(err.Error(), "verify: ") || strings.Contains(err.Error(), "touched: ") || strings.Contains(said, "goes on") {
+	unbuilt.write("internal/p/p.go", "package p\n\nfunc A() string { return shipped }\n")
+	if said, err := run(unbuilt, true); err == nil || strings.Contains(err.Error(), "verify: ") || strings.Contains(err.Error(), "invariants: ") || strings.Contains(said, "goes on") {
 		t.Fatalf("a preflight of a change that does not build ended with %v, want it ended at the stage that found that; it said\n%s", err, said)
 	}
 }

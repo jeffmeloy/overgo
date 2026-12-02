@@ -522,23 +522,6 @@
       ]
     },
     {
-      "id": "preflight-drop-touched",
-      "title": "Preflight runs only the cheap stages and never waits for overgo-test-turn or duplicates the landing test stage",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Delete the touched preflight stage and its tests from internal/landing",
-          "verify": "go test ./internal/landing -count=1 -run '^(TestPreflight|TestSpent|TestSpace)'",
-          "files": [
-            "internal/landing",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-590: delete internal/landing/touched.go, touched_test.go, and the touched stage from judgesAlone and stage lists so preflight never waits on overgo-test-turn or reruns suites that the landing test stage runs."
-        }
-      ]
-    },
-    {
       "id": "cuda-testutil-drop-testevidence",
       "title": "internal/cuda/testutil drops its internal/testevidence import so CPU-only changes do not pull CUDA kernel packages into the device lane",
       "class": "consolidation",

@@ -548,10 +548,10 @@
         "note": "Added event-driven processcontrol.WatchTurnWaiters (Linux inotify with lock-before-rename atomic waiter publish; Windows ReadDirectoryChanges with 1-byte write mark) and wired cmd/validate cycle-lane test steps to cancel and pause on waiter arrival, leaving the test due and yielding the turn immediately."
       },
       "SQA-590": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "c819cdf57b46",
         "plan_row": "preflight-drop-touched/do",
-        "note": "Filed consolidation row preflight-drop-touched/do to delete the touched stage from preflight so preflight never waits on overgo-test-turn or duplicates the landing test stage."
+        "note": "Deleted internal/landing/touched.go, touched_test.go, and the touched stage from checks/judgesAlone so preflight never waits on overgo-test-turn or duplicates the landing test stage."
       },
       "SQA-591": {
         "action": "planned",

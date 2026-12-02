@@ -337,13 +337,11 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	if options.Preflight {
 		l.reportPreflightHolders()
 	}
-	// A preflight runs the cheap stages, and a landing every stage but the one a preflight alone has (touched).
-	checks := slices.DeleteFunc(l.checks(), func(check check) bool {
-		if options.Preflight {
-			return !check.cheap
-		}
-		return check.dry
-	})
+	// A preflight runs the cheap stages, and a landing every stage.
+	checks := l.checks()
+	if options.Preflight {
+		checks = slices.DeleteFunc(checks, func(check check) bool { return !check.cheap })
+	}
 	// A change to the plan alone is data the row read above has validated;
 	// nothing compiles it, so only the row's verify can speak to it, and
 	// the tests that read the plan run with the next code landing.
@@ -436,21 +434,20 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 }
 
 // judgesAlone are the stages that each judge the change by itself: the style and growth rules, the form of the step's
-// check, the check, the repository's own rules and the touched packages' suites. A dry run goes on past a failure of
+// check, the check, and the repository's own rules. A dry run goes on past a failure of
 // one and says every failure it found at its end, so one dry run tells all that is wrong with a change: stopping at
 // the first, a change with a fault in two of them took a dry run for each, minutes apart (clone-process/dry-run-all:
 // page-voice/hears-stop took three on 2026-11-28, a comment the rules wanted and then a catch the page's review
 // wanted). A failure of an earlier stage, a file that does not format or code that does not build, ends the dry run
 // there, since the stages after it would say only that. A commit attempt ends at its first failure as before: it
 // holds the machine's turns, and its change has passed a dry run.
-var judgesAlone = []string{"rules", "form", "verify", "invariants", "touched"}
+var judgesAlone = []string{"rules", "form", "verify", "invariants"}
 
-// check is one stage of the gate; cheap says the preflight runs it, and dry that the preflight alone does.
+// check is one stage of the gate; cheap says the preflight runs it.
 type check struct {
 	name  string
 	run   func(context.Context) error
 	cheap bool
-	dry   bool
 }
 
 // checks are the gate's stages in the order they run; a refusal names the
@@ -469,14 +466,11 @@ func (l *landing) checks() []check {
 	}
 	long := []check{{name: "test", run: l.testInTurn}, {name: "lanes", run: l.lanes}}
 	verify, invariants, scorecard := check{name: "verify", run: l.verify, cheap: true}, check{name: "invariants", run: l.invariants, cheap: true}, check{name: "scorecard", run: l.scorecard}
-	// A preflight ends with the suites of the packages the change is in (touched), which a landing's test stage runs
-	// among all the others.
-	touched := check{name: "touched", run: l.touched, cheap: true, dry: true}
 	// The step's check runs before the tests and the lanes wherever it runs: on the card it takes the turn for itself
 	// and gives it up after (Run), and the lanes take it again. Run after them, 13 of 26 checks on the card failed only
 	// once the tests and lanes had run, 204 minutes, where a second turn cost the landings 95 minutes in all since
 	// 10 Nov (verify-first/do, SQA-322).
-	return slices.Concat(early, []check{verify, invariants, touched}, long, []check{scorecard})
+	return slices.Concat(early, []check{verify, invariants}, long, []check{scorecard})
 }
 
 // cardStages are the stages that use the card, the lanes and the scorecard's benchmark, a step's check on the card
@@ -1070,8 +1064,7 @@ func passedTests(output string) []string {
 	return passed
 }
 
-// measuredLine opens the line of a landing's message that says what each stage took and measured; a later preflight
-// reads the suites a landing named slowest back from it (slowSuites).
+// measuredLine opens the line of a landing's message that says what each stage took and measured.
 const measuredLine = "Measured by the gate: "
 
 // reportedRuns is how many of the packages go test ran, and of their tests,

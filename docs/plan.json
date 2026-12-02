@@ -16,7 +16,7 @@
           "needs_card": true,
           "rationale": "Time InP, Control, and Camera quiet in one sitting via the shared clock (prompt, CLIP vision, conditioning, steps, decode, clip write) first and warm beside ComfyUI's recordings; append HEAD's timings to the record.",
           "depends_on": [
-            "wan-workflow-clock/harness"
+            "wan-workflow-clock/fix-harness"
           ]
         }
       ]

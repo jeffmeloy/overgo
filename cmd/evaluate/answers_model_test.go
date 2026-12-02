@@ -75,12 +75,6 @@ var knownAnswerDifferences = map[string]struct {
 		"scale to a 64-value group (237b60f02), which the reference's cache does not round. Measured over the cells: 9 of 10 answers the " +
 		"reference's token for token, within 0.0086 a token, and one tenth token other than the reference's, which held it 0.358 above its next; " +
 		"with the cells off, 10 of 10 within 0.0052. The cells hold the held-out answers of the F32 cache (TestAttentionCellsHoldHeldOut)"},
-	"Qwen3.8-Flash-Next": {0.2, 0.6, "its reference is Strata on the same IQ4_XS file, not the model's own code: both compute the experts a token " +
-		"routes to on the card or, where their cache does not hold them, on the CPU, the two rounding otherwise, and which experts sit where is " +
-		"each engine's own and moves between runs, so near ties fall either way (Strata's greedy run and its teacher-forced rerun part at 6% of " +
-		"positions, its docs/UNSLOTH_Q4.md; two of its runs here answer 2 of the 24 letters otherwise). Measured against either run: 19 of 24 " +
-		"answers the reference's token for token, 0.176 a token on the furthest, and answer letters other than the reference's where it held " +
-		"them up to 0.538 above their next"},
 }
 
 // answerReference is one model's fixture: for each case of its prompt

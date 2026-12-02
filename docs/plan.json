@@ -3,27 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "models-lane-clean-reds",
-      "title": "Resolve SQA-585: remove live-ComfyUI smoke test from modeltest tag, fix MOSS safetensors shard containment, and drop oversized Flash-Next fixtures from models lane",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove live-ComfyUI smoke test, fix MOSS same-volume hard-linking, and drop oversized Flash-Next fixtures and picture_answers_model_test.go (SQA-585)",
-          "verify": "go test -count=1 ./cmd/comfy-reference ./internal/latentimage ./cmd/evaluate ./internal/scorecard",
-          "files": [
-            "cmd/comfy-reference",
-            "cmd/evaluate",
-            "fixtures/answer_log_probabilities",
-            "fixtures/picture_answers",
-            "internal/latentimage",
-            "internal/scorecard",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-585: delete smoke_modeltest_test.go (cmd/comfy-reference -smoke stays), stage MOSS test roots on the model volume so os.Link works without symlink escapes, and remove oversized Flash-Next fixtures plus picture_answers_model_test.go."
-        }
-      ]
-    },
-    {
       "id": "repoanalysis-actionable-refusals",
       "title": "Report exact added file:line and matched existing home or unreached declarations in repoanalysis refusals (SQA-602)",
       "class": "consolidation",

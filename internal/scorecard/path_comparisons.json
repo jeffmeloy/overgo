@@ -59,9 +59,8 @@
     {
       "model": "Qwen3.8 Flash Next",
       "task": "projection",
-      "package": "cmd/evaluate",
-      "test": "TestPicturesAnswerAsTheirReferenceDoes",
-      "holds": "for 16 of its reading's 64 frames, every fourth, from the picture file through the projector's resize and encoding and the prompt it builds, by the digest of the prompt's tokens, to the first 16 tokens of the description the model generates greedily, to Strata, the engine this path ports (0.1.44.1, source 296b59d2), reading the same GGUF and projector and the same prompt: token for token while the answers agree, and where they part only at a near tie, and the log-probability of each of Strata's tokens within the band the file's text answers are held to (0.2 a token and a margin of 0.6, for the reason that entry gives); measured, 12 of 16 descriptions are Strata's token for token, the others part where Strata held its token at most 0.36 above its next, and the furthest stands 0.097 a token off. The frames are written at the size the projector resizes them to (1280 by 704), so both encoders read the same pixels: the resize itself is not compared, and llama.cpp's encoder inside Strata would round a 720-pixel side to 23 rows of patches where the model's own processor rounds it half to even, to 22 (overgo_data/references/strata/strataimage.go, frames-projected). The matching of a description to its captions and the description past 16 tokens are not compared"
+      "deferred": "the 93.7 GB three-shard UD-IQ4_XS GGUF exceeds this host's 48 GiB GPU and 91 GiB RAM and failed with CUDA_ERROR_OUT_OF_MEMORY in the models lane (SQA-585), so TestPicturesAnswerAsTheirReferenceDoes and fixtures/picture_answers/Qwen3.8-Flash-Next.json were retired from the active lane while git keeps their earlier Strata comparison (12 of 16 descriptions token-for-token, furthest 0.097 a token off)",
+      "reopens": "a host with enough memory to run Qwen3.8-Flash-Next reliably in the models lane, or a smaller served multimodal model with a picture-answers reference recording"
     },
     {
       "model": "Qwen3.8-27B",
@@ -148,9 +147,8 @@
     {
       "model": "Qwen3.8 Flash Next",
       "task": "inference",
-      "package": "cmd/evaluate",
-      "test": "TestModelsAnswerAsTransformersDoes",
-      "holds": "the answer the scored file, the IQ4_XS GGUF, generates greedily for 24 of its reading's questions, through its first end of turn, from the tokens its own chat template and the tokenizer of Qwen3.5-4B, a model of its family, give for each, to the answer Strata, the engine this path ports (0.1.44.1, source 296b59d2), gives on the same file reading each question through its verify windows, token for token wherever Strata's choice was not a near tie, and the log-probability it gives Strata's answer; Strata's answers, their log-probabilities and margins are its own teacher-forced ones (overgo_data/references/strata/strataref.go). The band is wider than the transformers references': 0.2 a token and a margin of 0.6, where they are held to 0.05 and 0.25, because both engines compute a routed expert on the card or on the CPU as their own caches place it and the two round otherwise, so near ties fall either way, as they do between two of Strata's own runs, which answer 2 of the 24 letters otherwise; measured against either run, 19 of 24 answers are Strata's token for token and the furthest stands 0.176 a token off. The questions' tokens are held by TestPromptsReachEachModelAsItsOwnTokenizerGivesThem; the runner here decodes without the draft layer the served reading attaches, whose greedy windows TestFlashNextMTPKeepsGreedyText holds to plain decoding; the model's own code is not on this machine and nothing holds the file to it"
+      "deferred": "the 93.7 GB three-shard UD-IQ4_XS GGUF exceeds this host's 48 GiB GPU and 91 GiB RAM and ran OOM or stalled for hours in the models lane (SQA-585), so fixtures/answer_log_probabilities/Qwen3.8-Flash-Next.json left the active lane while git keeps the earlier Strata comparison (19 of 24 answers token-for-token, furthest 0.176 a token off); TestPromptsReachEachModelAsItsOwnTokenizerGivesThem still holds its prompt tokens",
+      "reopens": "a host with enough memory to run Qwen3.8-Flash-Next reliably in the models lane"
     },
     {
       "model": "Qwen2.5-0.5B",

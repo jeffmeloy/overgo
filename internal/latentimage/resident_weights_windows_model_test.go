@@ -140,7 +140,7 @@ func TestAKeptMergeFollowsItsAdaptersContent(t *testing.T) {
 // a test may change without touching root.
 func mirroredModel(t *testing.T, root, changeable string) string {
 	t.Helper()
-	mirror := t.TempDir()
+	mirror := sameVolumeTempDir(t, root)
 	testcheck.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -157,7 +157,7 @@ func mirroredModel(t *testing.T, root, changeable string) string {
 			}
 			return os.WriteFile(target, data, 0o600)
 		default:
-			return linkOrSymlink(path, target)
+			return os.Link(path, target)
 		}
 	}))
 	return mirror

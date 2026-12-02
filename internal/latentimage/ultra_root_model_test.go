@@ -38,7 +38,8 @@ func ultraModelRoot(t *testing.T) string {
 		} `json:"files"`
 	}
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(repo, "internal", "modelrecipe", "moss_ultra_import.json")))(t), &recipe))
-	sft, ultra, root := testutil.ModelArtifactDir(t, "MOSS-Image-SFT-797fa8e678b4f"), testutil.ModelArtifactDir(t, "moss-ultra"), t.TempDir()
+	sft, ultra := testutil.ModelArtifactDir(t, "MOSS-Image-SFT-797fa8e678b4f"), testutil.ModelArtifactDir(t, "moss-ultra")
+	root := sameVolumeTempDir(t, ultra)
 	for _, folder := range []string{"scheduler", "transformer", "text_encoder", "tokenizer", "vae", "adapters"} {
 		testcheck.NoError(t, os.Mkdir(filepath.Join(root, folder), 0o700))
 	}
@@ -54,31 +55,32 @@ func ultraModelRoot(t *testing.T) string {
 		if !pinned[path] {
 			t.Fatalf("the import recipe pins no %s", path)
 		}
-		testcheck.NoError(t, linkOrSymlink(filepath.Join(ultra, filepath.FromSlash(path)), filepath.Join(root, filepath.FromSlash(path))))
+		testcheck.NoError(t, os.Link(filepath.Join(ultra, filepath.FromSlash(path)), filepath.Join(root, filepath.FromSlash(path))))
 	}
 	return root
 }
 
-// linkOrSymlink hard-links source at target on the same filesystem, falling back
-// to a symbolic link when the model store sits on another volume.
-func linkOrSymlink(source, target string) error {
-	if err := os.Link(source, target); err == nil {
-		return nil
-	}
-	return os.Symlink(source, target)
+// sameVolumeTempDir creates a temporary directory beside peer on the same
+// filesystem so os.Link hard-links model shards without copying or creating
+// cross-root symlinks that safetensors containment refuses (SQA-585).
+func sameVolumeTempDir(t *testing.T, peer string) string {
+	t.Helper()
+	dir := testcheck.Must(os.MkdirTemp(filepath.Dir(peer), ".overgo-test-*"))(t)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
 }
 
 // ultraDepth gives a root its depth folder (depthDirectory), the Depth Anything V2 Small checkpoint its depth sections
-// estimate a picture's depth with, linked from the model store.
+// estimate a picture's depth with, hard-linked from the model store.
 func ultraDepth(t *testing.T, root string) {
 	t.Helper()
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, depthDirectory), 0o755))
-	testcheck.NoError(t, linkOrSymlink(filepath.Join(testutil.ModelArtifactDir(t, "depth-anything-v2-small"), depthCheckpoint), filepath.Join(root, depthDirectory, depthCheckpoint)))
+	testcheck.NoError(t, os.Link(filepath.Join(testutil.ModelArtifactDir(t, "depth-anything-v2-small"), depthCheckpoint), filepath.Join(root, depthDirectory, depthCheckpoint)))
 }
 
 // ultraEnhancer gives an Ultra root its enhancer folder (enhancerDirectory), the encoder file served as a chat model:
 // Qwen3.5-9B's own config for generation (fixtures/comfy/moss-ultra/enhancer/config.json, Qwen/Qwen3.5-9B's
-// config.json), the root's tokenizer and chat template, and the encoder file linked; it returns the folder.
+// config.json), the root's tokenizer and chat template, and the encoder file hard-linked; it returns the folder.
 func ultraEnhancer(t *testing.T, root string) string {
 	t.Helper()
 	directory := filepath.Join(root, enhancerDirectory)
@@ -89,6 +91,6 @@ func ultraEnhancer(t *testing.T, root string) string {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), testcheck.Must(os.ReadFile(filepath.Join(root, "tokenizer", name)))(t), 0o600))
 	}
 	encoder := filepath.FromSlash(ultraFiles["text_encoder"])
-	testcheck.NoError(t, linkOrSymlink(filepath.Join(root, encoder), filepath.Join(directory, filepath.Base(encoder))))
+	testcheck.NoError(t, os.Link(filepath.Join(root, encoder), filepath.Join(directory, filepath.Base(encoder))))
 	return directory
 }

@@ -32,7 +32,8 @@ const (
 // (models/Qwen3.5-9B-Q8_0.gguf): each of SFT's files, each adapter and the enhancer hard-linked, nothing copied.
 func sftModelRoot(t *testing.T) string {
 	t.Helper()
-	sft, ultra, root := testutil.ModelArtifactDir(t, "MOSS-Image-SFT-797fa8e678b4f"), testutil.ModelArtifactDir(t, "moss-ultra"), t.TempDir()
+	sft, ultra := testutil.ModelArtifactDir(t, "MOSS-Image-SFT-797fa8e678b4f"), testutil.ModelArtifactDir(t, "moss-ultra")
+	root := sameVolumeTempDir(t, sft)
 	testcheck.NoError(t, filepath.WalkDir(sft, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -41,13 +42,13 @@ func sftModelRoot(t *testing.T) string {
 		if entry.IsDir() {
 			return os.MkdirAll(filepath.Join(root, relative), 0o700)
 		}
-		return linkOrSymlink(path, filepath.Join(root, relative))
+		return os.Link(path, filepath.Join(root, relative))
 	}))
 	testcheck.NoError(t, os.Mkdir(filepath.Join(root, "adapters"), 0o700))
 	for _, name := range []string{sftControlAdapter, sftTurboAdapter} {
-		testcheck.NoError(t, linkOrSymlink(filepath.Join(ultra, "adapters", name+".safetensors"), filepath.Join(root, "adapters", name+".safetensors")))
+		testcheck.NoError(t, os.Link(filepath.Join(ultra, "adapters", name+".safetensors"), filepath.Join(root, "adapters", name+".safetensors")))
 	}
-	testcheck.NoError(t, linkOrSymlink(testutil.ModelArtifactDir(t, "Qwen3.5-9B-Q8_0.gguf"), filepath.Join(root, enhancerDirectory)))
+	testcheck.NoError(t, os.Link(testutil.ModelArtifactDir(t, "Qwen3.5-9B-Q8_0.gguf"), filepath.Join(root, enhancerDirectory)))
 	return root
 }
 

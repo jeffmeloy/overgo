@@ -1,10 +1,31 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "The models lane's non-model reds (SQA-585) and the store migration only the owner can run (SQA-600) still keep the gate's lanes from meaning a model result. In the window the costliest overhead was the order of the gate's stages: a Wan step's 7-10 minute model check runs before 20 s of source rules and ran again after they refused, 17 minutes (SQA-601). The paired guidance graph now takes the camera bias too (SQA-597), and a no-op temporal multiplier has spread into the control sample (SQA-599)."
+    "Two card defects stalled the Wan campaign on 2026-12-02: a test's server outlived its killed test and kept card parts (SQA-605), and the waiters stayed blocked after it was killed because only a holder that gives back cleanly wakes them (SQA-604). The models lane's non-model reds (SQA-585) and the owner's store migration (SQA-600) still keep the lanes from meaning a model result. The costliest overhead remains the stage order that reruns a Wan step's 7-10 minute model check after a source refusal (SQA-601)."
   ],
   "branch": "master",
   "findings": [
+    {
+      "id": "SQA-604",
+      "severity": "P1",
+      "files": [
+        "internal/processcontrol/card_unix.go"
+      ],
+      "input": "internal/processcontrol/card_unix.go:117-160: a waiter that cannot take all the parts it needs keeps the parts takeFree (:64) already locked, then blocks in an inotify read (:156) on the card's .part.wake file, which only giveBack (:99-113, through wakeWaiters :93) writes. A holder that is killed or dies has its flocks released by the kernel but writes no wake byte. On 2026-12-02 the lead found an orphaned server holding 5 of the 48 parts; after it was killed by hand, the waiter stayed blocked in that read and the background validate run with it. /tmp/overgo-processcontrol holds 56,808 files, 939 of them .part.wake.",
+      "expected": "A waiter learns that parts are free from the locks themselves, so a holder that dies, is killed or never gives back cannot leave it waiting. A waiter also holds no part while it waits, so two waiters cannot each keep what the other needs. The simplest form: a waiter that cannot take all it needs releases what it took and tries again on a short timer. The wake file, its inotify watch and the wake writes go.",
+      "actual": "A holder that dies leaves its waiters blocked until a person kills them. A waiter keeps the parts it took while it waits, so two waiters that together need more than the free parts can block each other indefinitely."
+    },
+    {
+      "id": "SQA-605",
+      "severity": "P1",
+      "files": [
+        "internal/processcontrol/supervisor_unix.go",
+        "internal/modelswap/launcher.go"
+      ],
+      "input": "internal/processcontrol/supervisor_unix.go:162-164 and :277-279 put a supervised command in its own process group and kill that group only when the supervising process runs its interrupt or termination path. Nothing on Linux ties the child to its starter's life: no parent-death signal is set anywhere in the tree. On Windows the same tree is bound to a job object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE (supervisor_windows.go:44, :184), which ends it when the starter dies. modelswap.ServerLauncher.Launch (internal/modelswap/launcher.go:74, :117) starts the overgo-server of the browser and served-model tests this way. On 2026-12-02, when the background validate run yielded TestModelJourneyFirstRun to a waiter, that test's server survived, reparented to systemd --user, and held 5 of the card's 48 parts until it was killed by hand. The camera floor test timed out waiting for the card and validate stalled.",
+      "expected": "On Linux a supervised child ends when the process that started it ends, however that process ends, as the job object already makes it on Windows; a parent-death signal set when the child starts is enough. A yielded or killed test then leaves no server holding the card, and the hand step of finding and killing orphans goes.",
+      "actual": "A test killed without running its cleanup leaves its server running and holding card parts, which blocks every run needing those parts until someone finds and kills it."
+    },
     {
       "id": "SQA-585",
       "severity": "P2",
@@ -298,9 +319,9 @@
         "cmd/loop",
         "skill.md"
       ],
-      "input": "Owner's decision of 2026-12-02 on growth control: measure the system's size before a capability campaign, implement the campaign, then run a refactor campaign that brings the size back down to the pre-campaign measure. Today growth is controlled only per landing and only for rows marked consolidation (skill.md:16 and skill.md:41; internal/plan/plan.go: an undeclared row is a feature with no count), by refusing the landing. In the two days to 2026-12-02 that refusal produced three retries squeezing 50, 5 and 4 nodes from one step, and a +276-node step refused as a consolidation that landed as an uncapped feature. Since the Wan campaign's start at 189885c1a (2026-11-29), production Go has grown from 451,090 to 456,306 lines and test Go from 392,334 to 398,341, with 18 Wan steps still open. A survey of c578e60d2 from outside the repo (deadcode from every cmd/* main on Linux and on Windows, intersected; go list import graph; command use) found 24 dead production functions (552 lines), 53 unused test helpers (1,316), 110 production functions only tests reach (1,937), 28 commands nothing uses (about 7,600 lines) and 187 library functions (3,888 lines) only those commands reach, more than Wan's growth so far; it needed golang.org/x/tools, which overgo's go.mod does not carry.",
-      "expected": "Each capability campaign records its baseline size at its start (production, test and doctrine syntax nodes, evidence data such as reference recordings and fixtures excluded), and is followed by a refactor campaign that closes only when the size is at or below that baseline, the campaign's scorecard rows and the real-model lanes are no worse, and the gate's non-model minutes on a fixed set of past landings are no higher. The close condition reads only the node counts the gate already records for every landing, so the lead never certifies its own growth; what is dead, only test-reached or unused is audited independently, by the reviewer running the survey from outside the repo at each campaign's start and end and before a refactor campaign closes, so overgo adds no reachability tool and no dependency. During campaigns only the write-time guards stay (a repeated body names the existing home to call). The per-landing count, its refusal, the consolidation-only count rule and the without-a-count exception for features go.",
-      "actual": "Growth is refused per landing only where a row is labeled consolidation, which invites squeezing nodes and relabeling, and nothing brings the system back to its size after a campaign adds capability."
+      "input": "Owner's decisions of 2026-12-02 on growth control: measure the size before a capability campaign, run the campaign, then run a refactor campaign aimed at the pre-campaign size; later that day the owner added that the size target is pressure, not a gate. Today growth is controlled only per landing and only for rows marked consolidation (skill.md:16 and skill.md:41; internal/plan/plan.go: an undeclared row is a feature with no count), by refusing the landing; in the two days to 2026-12-02 that refusal produced three retries squeezing 50, 5 and 4 nodes from one step, and a +276-node step refused as a consolidation that landed as an uncapped feature. The open docs/plan.json row for this finding would replace it with a size check enforced at a refactor campaign's close. Since the Wan baseline 189885c1a, production Go has grown from 451,090 to 458,322 lines and test Go from 392,334 to 400,831 (bde154ed9). The survey from outside the repo, with every build tag (crashpoints, cuda, integration, models, modeltest, pairtest, wholetree) on Linux with cgo and on Windows, intersected, finds 6 dead production functions (140 lines), 34 unused test helpers (337), 86 production functions outside test-support packages that only tests reach (1,740), and 28 commands nothing in the repo uses (7,622 lines) whose retirement would leave only 168 more library lines dead; it needs golang.org/x/tools, which overgo's go.mod does not carry.",
+      "expected": "Each capability campaign records its baseline size at its start (production, test and doctrine syntax nodes, evidence data such as reference recordings and fixtures excluded) and is followed by a refactor campaign aimed at that baseline. The baseline is pressure, not a gate: the size against it is shown on the status and in each landing's measured line, and the refactor campaign closes when its scorecard rows and the real-model lanes are no worse, the gate's non-model minutes on a fixed set of past landings are no higher, and every deletion or consolidation the reviewer's survey names has landed or has a recorded reason it should not. A gap that remains is answered by filing the next complete replacement or saying why there is none, never by a size check refusing the close, so no size-enforcement code is added. The lead never certifies its own growth: the reviewer runs the survey from outside the repo at each campaign's start and end, so overgo adds no reachability tool and no dependency. During campaigns only the write-time guards stay (a repeated body names the existing home to call). The per-landing count, its refusal, the consolidation-only count rule and the without-a-count exception for features go.",
+      "actual": "Growth is refused per landing only where a row is labeled consolidation, which invites squeezing nodes and relabeling, and nothing brings the system back toward its size after a campaign adds capability."
     },
     {
       "id": "SQA-602",
@@ -660,10 +681,40 @@
         "action": "deferred",
         "answered": "208343d99fb8",
         "note": "Owner's call: live store migration via `go run ./cmd/validate -migrate-locations` has no code changes; awaiting owner approval before mutating recorded locations in the live artifact store."
+      },
+      "SQA-601": {
+        "action": "planned",
+        "answered": "a75bc6b3c3ba",
+        "plan_row": "gate-order-card-verify-last/do",
+        "note": "Filed consolidation row gate-order-card-verify-last/do to run invariants and test before card-bound verify and skip card-bound verify during preflight."
+      },
+      "SQA-602": {
+        "action": "planned",
+        "answered": "383c435d97a1",
+        "plan_row": "repoanalysis-actionable-refusals/do",
+        "note": "Filed consolidation row repoanalysis-actionable-refusals/do so TestRepeatedProductionBodiesStayUnderTheirCeiling and TestEveryProcessDeclarationIsReachedByACommand print exact offending file:line details."
+      },
+      "SQA-603": {
+        "action": "planned",
+        "answered": "933136bb163b",
+        "plan_row": "fix-rewrite-call-value-check/do",
+        "note": "Filed consolidation row fix-rewrite-call-value-check/do so the gate fix stage rewrites value-then-error-check pairs into testcheck.Must."
+      },
+      "SQA-604": {
+        "action": "implemented",
+        "answered": "d40f2d8b5305",
+        "plan_row": "card-wait-release-and-poll/do",
+        "note": "Removed .part.wake and inotify wait from internal/processcontrol/card_unix.go; waiters now release partial locks immediately and block directly on a busy part's kernel flock so a killed holder or competing waiter cannot deadlock (no fixed timer)."
+      },
+      "SQA-605": {
+        "action": "planned",
+        "answered": "63e8fdfe975e",
+        "plan_row": "linux-child-pdeathsig/do",
+        "note": "Filed P1 row linux-child-pdeathsig/do right after SQA-604 to set Pdeathsig on Linux supervised children so killed/yielded tests leave no orphaned servers holding card locks."
       }
     }
   },
-  "next_finding_number": 604,
+  "next_finding_number": 606,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json and the plan the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

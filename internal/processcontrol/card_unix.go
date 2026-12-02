@@ -13,10 +13,7 @@ import (
 	"syscall"
 )
 
-const (
-	unixCardFileMode   = 0o600
-	unixCardWakeSuffix = ".part.wake"
-)
+const unixCardFileMode = 0o600
 
 func unixRefusalPath(name string, holder uint32) (string, error) {
 	return unixLockPath(name, ".refused."+strconv.FormatUint(uint64(holder), 10))
@@ -61,44 +58,41 @@ type unixPartsHolder struct {
 	count int
 }
 
-func (h *unixPartsHolder) takeFree(want int) error {
+func (h *unixPartsHolder) takeFree(want int) (busy int, err error) {
+	busy = -1
 	for part := range cardUnits {
 		if h.count >= want {
-			return nil
+			return -1, nil
 		}
 		if h.files[part] != nil {
 			continue
 		}
 		path, err := unixLockPath(h.name, ".part."+strconv.Itoa(part))
 		if err != nil {
-			return err
+			return -1, err
 		}
 		f, err := openFlockFile(path)
 		if err != nil {
-			return fmt.Errorf("processcontrol: open part %d of card %q: %w", part, h.name, err)
+			return -1, fmt.Errorf("processcontrol: open part %d of card %q: %w", part, h.name, err)
 		}
 		if err := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 			_ = f.Close()
 			if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+				if busy < 0 {
+					busy = part
+				}
 				continue
 			}
-			return fmt.Errorf("processcontrol: lock part %d of card %q: %w", part, h.name, err)
+			return -1, fmt.Errorf("processcontrol: lock part %d of card %q: %w", part, h.name, err)
 		}
 		h.files[part] = f
 		h.count++
 	}
-	return nil
-}
-
-func (h *unixPartsHolder) wakeWaiters() {
-	if path, err := unixLockPath(h.name, unixCardWakeSuffix); err == nil {
-		_ = os.WriteFile(path, []byte("1"), 0o666)
-	}
+	return busy, nil
 }
 
 func (h *unixPartsHolder) giveBack(kept []bool) error {
 	var failed error
-	released := false
 	for part, f := range h.files {
 		if f == nil || (kept != nil && kept[part]) {
 			continue
@@ -106,20 +100,21 @@ func (h *unixPartsHolder) giveBack(kept []bool) error {
 		failed = errors.Join(failed, syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
 		h.files[part] = nil
 		h.count--
-		released = true
-	}
-	if released {
-		h.wakeWaiters()
 	}
 	return failed
 }
 
 func (h *unixPartsHolder) take(need int, output io.Writer) error {
-	if err := h.takeFree(need); err != nil {
+	busy, err := h.takeFree(need)
+	if err != nil {
 		return err
 	}
 	if h.count >= need {
 		return nil
+	}
+	free := h.count
+	if err := h.giveBack(nil); err != nil {
+		return err
 	}
 	unmark, err := markTurnWaiter(h.name)
 	if err != nil {
@@ -127,34 +122,34 @@ func (h *unixPartsHolder) take(need int, output io.Writer) error {
 	}
 	defer func() { _ = unmark() }()
 	fmt.Fprintf(output, "%s waits for %d of the %d parts of the card %s, of which %d are free: runs that share it hold the rest\n",
-		processLabel(uint32(os.Getpid())), need, cardUnits, h.name, h.count)
-	wakePath, err := unixLockPath(h.name, unixCardWakeSuffix)
-	if err != nil {
-		return err
-	}
-	if wakeFile, openErr := openFlockFile(wakePath); openErr != nil {
-		return fmt.Errorf("processcontrol: open wake file of card %q: %w", h.name, openErr)
-	} else {
-		_ = wakeFile.Close()
-	}
-	fd, err := syscall.InotifyInit1(syscall.IN_CLOEXEC)
-	if err != nil {
-		return fmt.Errorf("processcontrol: watch parts of card %q: %w", h.name, err)
-	}
-	defer syscall.Close(fd)
-	if _, err := syscall.InotifyAddWatch(fd, wakePath, syscall.IN_MODIFY|syscall.IN_ATTRIB); err != nil {
-		return fmt.Errorf("processcontrol: watch parts of card %q: %w", h.name, err)
-	}
-	buf := make([]byte, 4096)
+		processLabel(uint32(os.Getpid())), need, cardUnits, h.name, free)
 	for {
-		if err := h.takeFree(need); err != nil {
+		if busy < 0 {
+			busy = 0
+		}
+		path, err := unixLockPath(h.name, ".part."+strconv.Itoa(busy))
+		if err != nil {
+			return err
+		}
+		f, err := openFlockFile(path)
+		if err != nil {
+			return fmt.Errorf("processcontrol: open part %d of card %q: %w", busy, h.name, err)
+		}
+		if err := flockRetry(int(f.Fd()), syscall.LOCK_EX); err != nil {
+			_ = f.Close()
+			return fmt.Errorf("processcontrol: wait for part %d of card %q: %w", busy, h.name, err)
+		}
+		h.files[busy] = f
+		h.count = 1
+		busy, err = h.takeFree(need)
+		if err != nil {
 			return err
 		}
 		if h.count >= need {
 			return nil
 		}
-		if _, readErr := syscall.Read(fd, buf); readErr != nil && !errors.Is(readErr, syscall.EINTR) {
-			return fmt.Errorf("processcontrol: wait for parts of card %q: %w", h.name, readErr)
+		if err := h.giveBack(nil); err != nil {
+			return err
 		}
 	}
 }
@@ -176,7 +171,7 @@ func holdCardParts(name string, need int, output io.Writer) (*cardParts, error) 
 				for i, f := range holder.files {
 					before[i] = f != nil
 				}
-				err := holder.takeFree(ask.want)
+				_, err := holder.takeFree(ask.want)
 				if err == nil && holder.count < ask.want {
 					err = holder.giveBack(slices.Clone(before))
 				}

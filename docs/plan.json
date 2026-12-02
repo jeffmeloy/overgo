@@ -3,6 +3,23 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "linux-child-pdeathsig",
+      "title": "Set Linux parent-death signal on supervised children so a killed or yielded test never orphans a server holding card parts (SQA-605)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Set Pdeathsig on Linux supervised children in internal/processcontrol so children terminate when their starter dies (SQA-605)",
+          "verify": "go test -count=1 ./internal/processcontrol -run '^TestSupervisedChildDiesWhenStarterIsKilled$'",
+          "files": [
+            "internal/processcontrol",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-605 (P1): unlike Windows job objects with KILL_ON_JOB_CLOSE, Linux supervised children outlived killed/yielded tests (e.g. TestModelJourneyFirstRun's overgo-server) and held GPU card locks indefinitely."
+        }
+      ]
+    },
+    {
       "id": "wan-camera-run",
       "title": "overgo runs the official camera workflow: a clip from a start picture and a named camera move, held to ComfyUI's recording and served by one request",
       "steps": [
@@ -511,6 +528,60 @@
             "docs/sqa_findings.json"
           ],
           "rationale": "Addresses SQA-599: UNetTemporalAttentionMultiply patches no Wan DiT tensor and SkipLayerGuidance's Interval and RescalingScale fields are unused; delete them and keep only the percent-band SLG and denoised CFG-Zero* forms."
+        }
+      ]
+    },
+    {
+      "id": "gate-order-card-verify-last",
+      "title": "Run cheap invariants and test stages before a card-bound verify and skip card-bound verify in preflight (SQA-601)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Move card-bound verify after invariants and test in internal/landing and skip it in preflight (SQA-601)",
+          "verify": "go test -count=1 ./internal/landing -run 'Preflight|Stage|Verify'",
+          "files": [
+            "internal/landing",
+            "skill.md",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-601: running 7-10 min card verifies before 20 s source-rule checks and during preflight wasted 17 of 94 gate minutes on source-rule refusals and preflight repeats."
+        }
+      ]
+    },
+    {
+      "id": "repoanalysis-actionable-refusals",
+      "title": "Report exact added file:line and matched existing home or unreached declarations in repoanalysis refusals (SQA-602)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Include offending added body/home file:line and added unreached declarations in production_repeats_test.go and declaration_reach_test.go failures (SQA-602)",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^(TestRepeatedProductionBodiesStayUnderTheirCeiling|TestEveryProcessDeclarationIsReachedByACommand)$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/landing",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-602: print the exact added body and matching home or newly unreached declaration directly in the failure message so fixes take one edit instead of manual searching."
+        }
+      ]
+    },
+    {
+      "id": "fix-rewrite-call-value-check",
+      "title": "Have the gate fix stage rewrite value-then-error-check test pairs into testcheck.Must automatically (SQA-603)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Extend the gate fix rewriter to convert value-then-error-check pairs into testcheck.Must and drop the manual refusal path (SQA-603)",
+          "verify": "go test -count=1 ./internal/landing ./internal/repoanalysis -run 'Fix|CallValue|Must'",
+          "files": [
+            "internal/landing",
+            "internal/repoanalysis",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-603: TestATestTakesACallsValueInOneExpression refuses landings for a mechanical rewrite the fix stage already performs for sibling three-line error checks."
         }
       ]
     }

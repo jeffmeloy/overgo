@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"overgo/internal/gitauthority"
@@ -47,7 +48,12 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 		return fmt.Errorf("-lanes-passed-at %s names no commit: %w", named, err)
 	}
 	at, since := strings.TrimSpace(string(commit)), gitSince(ctx, root)
-	results := plan.ReadTestResults(cmp.Or(trunkCheckout(ctx, root), root))
+	keptRoot := cmp.Or(trunkCheckout(ctx, root), root)
+	results := plan.ReadTestResults(keptRoot)
+	inventory, recorded := plan.ReadLaneInventory(keptRoot, at)
+	if !recorded {
+		inventory = nil
+	}
 	current := stillCurrent(root, results, func(base string) ([]string, error) {
 		if !since(base, at) {
 			return nil, fmt.Errorf("%.12s is not %.12s or before it", base, at)
@@ -58,18 +64,41 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 	listed := func(arguments, environment []string) ([]string, error) {
 		return listedTests(ctx, root, arguments, environment)
 	}
-	return lanesPassedAt(output, landing.CycleLanes(), at, current, listed)
+	return lanesPassedAt(output, landing.CycleLanes(), at, inventory, current, listed)
 }
 
 // lanesPassedAt answers, from the results the lanes keep (plan.RecordTestResults), whether the slow tests passed at commit
-// (slow-whole): each lane run whole has a pass current at it, and each test a lane run test by test lists for its
-// packages (listed, as testSteps lists them) has one (current, stillCurrent read up to commit). A listed test with no
-// result is no pass, and a result of a test no package lists any more is not read: counted from the record's own keys,
-// one current pass had passed a lane missing a required result (SQA-517). It says each lane's answer on output, and is
-// an error naming every lane that does not pass.
-func lanesPassedAt(output io.Writer, lanes []landing.CycleLane, commit string, current func(lane, pkg, key string) bool, listed func(arguments, environment []string) ([]string, error)) error {
+// (slow-whole): when a revision-bound test inventory receipt exists for commit (inventory), every lane in that receipt
+// is verified directly against its recorded tests without re-discovering against the current checkout; otherwise it
+// falls back to listing each package's tests while respecting lane.Excluded. It says each lane's answer on output, and
+// is an error naming every lane that does not pass.
+func lanesPassedAt(output io.Writer, lanes []landing.CycleLane, commit string, inventory map[string][]plan.LaneTestEntry, current func(lane, pkg, key string) bool, listed func(arguments, environment []string) ([]string, error)) error {
 	var other []string
 	for _, lane := range lanes {
+		if entries, hasReceipt := inventory[lane.Name]; hasReceipt {
+			if len(entries) == 0 {
+				if current(lane.Name, "", testKey("", lane.Name)) {
+					fmt.Fprintf(output, "%s: passed, current at %.12s\n", lane.Name, commit)
+				} else {
+					fmt.Fprintf(output, "%s: no pass current at %.12s\n", lane.Name, commit)
+					other = append(other, lane.Name)
+				}
+				continue
+			}
+			passed, not := 0, 0
+			for _, entry := range entries {
+				if current(lane.Name, entry.Package, testKey(entry.Package, entry.Name)) {
+					passed++
+				} else {
+					not++
+				}
+			}
+			fmt.Fprintf(output, "%s: %d listed tests passed and current at %.12s, %d not\n", lane.Name, passed, commit, not)
+			if not > 0 || passed == 0 {
+				other = append(other, lane.Name)
+			}
+			continue
+		}
 		if len(lane.Each) == 0 {
 			if current(lane.Name, "", testKey("", lane.Name)) {
 				fmt.Fprintf(output, "%s: passed, current at %.12s\n", lane.Name, commit)
@@ -87,7 +116,11 @@ func lanesPassedAt(output io.Writer, lanes []landing.CycleLane, commit string, c
 				fmt.Fprintf(output, "%s %s: its tests cannot be listed: %v\n", lane.Name, pkg, err)
 				not++
 			}
+			claimed := lane.Excluded[pkg]
 			for _, name := range names {
+				if slices.Contains(claimed, name) {
+					continue
+				}
 				if current(lane.Name, pkg, testKey(pkg, name)) {
 					passed++
 				} else {

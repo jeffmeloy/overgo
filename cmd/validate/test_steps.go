@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"overgo/internal/plan"
 )
 
 // listedTest says a line go test -list prints names a test, an example or a fuzz target, which -run selects: one word,
@@ -33,23 +35,29 @@ type laneStep struct {
 // is nil where every test runs. A package that cannot be listed, or lists no test, runs whole, its run saying what
 // failed. The steps run in the lane's own order, and left is how many tests of each package, by its place, were left
 // out, each a pass the package holds (laneVerdict).
-func testSteps(ctx context.Context, root string, packages [][]string, environment []string, current func(pkg, test string) bool) (steps []laneStep, left map[int]int) {
+func testSteps(ctx context.Context, root string, packages [][]string, environment []string, excluded map[string][]string, current func(pkg, test string) bool) (steps []laneStep, left map[int]int, inventory []plan.LaneTestEntry) {
 	left = map[int]int{}
 	for pkg, arguments := range packages {
+		pkgPath := arguments[len(arguments)-1]
 		names, err := listedTests(ctx, root, arguments, environment)
 		if err != nil || len(names) == 0 {
 			steps = append(steps, laneStep{arguments: arguments, pkg: pkg})
 			continue
 		}
+		claimed := excluded[pkgPath]
 		for _, name := range names {
-			if current != nil && current(arguments[len(arguments)-1], name) {
+			if slices.Contains(claimed, name) {
+				continue
+			}
+			inventory = append(inventory, plan.LaneTestEntry{Package: pkgPath, Name: name})
+			if current != nil && current(pkgPath, name) {
 				left[pkg]++
 				continue
 			}
 			steps = append(steps, laneStep{arguments: oneTest(arguments, name), pkg: pkg, test: name})
 		}
 	}
-	return steps, left
+	return steps, left, inventory
 }
 
 // listedTests are the tests, examples and fuzz targets go test lists for a package step, its arguments the go command's

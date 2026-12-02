@@ -303,30 +303,115 @@ func cudaLanePackages(repo string) ([]string, error) {
 	})
 }
 
-// modelsLanePackages are the packages the cycle's models lane runs: every
-// package under internal/ or cmd/ with a test file built under CycleTags and
-// not under default tags, minus packages another tagged cycle lane tests.
-func modelsLanePackages(repo string) ([]string, error) {
-	owned := map[string]bool{}
-	for _, candidate := range cycleLanes {
+// narrowLaneClaims splits what other tagged cycle lanes claim: whole packages
+// run without a -run selector, and exact named tests claimed via -run ^Name$.
+func narrowLaneClaims(candidates []lane) (whole map[string]bool, named map[string][]string) {
+	whole, named = map[string]bool{}, map[string][]string{}
+	for _, candidate := range candidates {
 		if candidate.name == "models" || candidate.tags == "" {
 			continue
 		}
-		for _, arg := range candidate.command("") {
-			if after, ok := strings.CutPrefix(arg, "./"); ok {
-				owned[after] = true
+		args := candidate.command("")
+		var pkgs []string
+		exact := ""
+		hasRun := false
+		for i := 0; i < len(args); i++ {
+			switch {
+			case args[i] == "-run" && i+1 < len(args):
+				hasRun = true
+				exact = exactTestName(args[i+1])
+				i++
+			case strings.HasPrefix(args[i], "-run="):
+				hasRun = true
+				exact = exactTestName(strings.TrimPrefix(args[i], "-run="))
+			case strings.HasPrefix(args[i], "./"):
+				pkgs = append(pkgs, args[i])
+			}
+		}
+		for _, pkg := range pkgs {
+			if !hasRun || exact == "" {
+				whole[strings.TrimPrefix(pkg, "./")] = true
+				continue
+			}
+			if !slices.Contains(named[pkg], exact) {
+				named[pkg] = append(named[pkg], exact)
 			}
 		}
 	}
+	for pkg := range named {
+		slices.Sort(named[pkg])
+	}
+	return whole, named
+}
+
+// exactTestName extracts Name from an exact ^Name$ go test -run selector, or ""
+// if the selector contains any regex syntax beyond anchors and identifier chars.
+func exactTestName(pattern string) string {
+	body, ok := strings.CutPrefix(pattern, "^")
+	if !ok {
+		return ""
+	}
+	body, ok = strings.CutSuffix(body, "$")
+	if !ok || body == "" {
+		return ""
+	}
+	for _, r := range body {
+		if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') {
+			return ""
+		}
+	}
+	return body
+}
+
+// fileHasUnclaimedTest reports whether the Go test file at fullPath declares at
+// least one top-level Test*, Example*, or Fuzz* function not in claimed.
+func fileHasUnclaimedTest(fullPath string, claimed []string) (bool, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, fullPath, nil, 0)
+	if err != nil {
+		return false, err
+	}
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || fn.Name == nil {
+			continue
+		}
+		name := fn.Name.Name
+		if !strings.HasPrefix(name, "Test") && !strings.HasPrefix(name, "Example") && !strings.HasPrefix(name, "Fuzz") {
+			continue
+		}
+		if !slices.Contains(claimed, name) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// modelsLanePackages are the packages the cycle's models lane runs: every
+// package under internal/ or cmd/ with a CycleTags-only test file that declares
+// at least one test not claimed by a narrower tagged cycle lane.
+func modelsLanePackages(repo string) ([]string, error) {
+	whole, named := narrowLaneClaims(cycleLanes)
 	withCycle, withoutCycle := build.Default, build.Default
 	withCycle.BuildTags, withoutCycle.BuildTags = strings.Split(CycleTags, ","), nil
-	return walkTestPackages(repo, func(dir string) bool { return owned[dir] }, func(dir, name, _ string) (bool, error) {
+	return walkTestPackages(repo, func(dir string) bool { return whole[dir] }, func(dir, name, fullPath string) (bool, error) {
 		with, err := withCycle.MatchFile(dir, name)
 		if err != nil || !with {
 			return false, err
 		}
 		without, err := withoutCycle.MatchFile(dir, name)
-		return !without, err
+		if err != nil || without {
+			return false, err
+		}
+		rel, relErr := filepath.Rel(repo, dir)
+		if relErr != nil {
+			return false, relErr
+		}
+		claimed := named["./"+filepath.ToSlash(rel)]
+		if len(claimed) == 0 {
+			return true, nil
+		}
+		return fileHasUnclaimedTest(fullPath, claimed)
 	})
 }
 
@@ -396,9 +481,14 @@ type CycleLane struct {
 	Arguments   []string
 	Environment []string
 	Each        [][]string
+	// Excluded names exact tests per package (keyed as "./pkg") claimed by a
+	// narrower tagged cycle lane, so the broad models lane skips them while
+	// running every sibling test in those packages.
+	Excluded map[string][]string
 }
 
 func cycleLanesFrom(candidates []lane) []CycleLane {
+	_, named := narrowLaneClaims(candidates)
 	listed := make([]CycleLane, 0, len(candidates))
 	for _, candidate := range candidates {
 		base := candidate.arguments("")
@@ -407,6 +497,12 @@ func cycleLanesFrom(candidates []lane) []CycleLane {
 			cycle.Arguments = append(slices.Clone(base), candidate.packages...)
 			for _, pkg := range candidate.packages {
 				cycle.Each = append(cycle.Each, append(slices.Clone(base), pkg))
+				if candidate.name == "models" && len(named[pkg]) > 0 {
+					if cycle.Excluded == nil {
+						cycle.Excluded = map[string][]string{}
+					}
+					cycle.Excluded[pkg] = slices.Clone(named[pkg])
+				}
 			}
 		}
 		listed = append(listed, cycle)

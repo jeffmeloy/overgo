@@ -261,6 +261,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if err != nil {
 		return err
 	}
+	recordInventory, err := inventoryKeeper(ctx, output, root, plan.LanesKept, len(suites) > 0)
+	if err != nil {
+		return err
+	}
 	// yielded is the newer commit due the run yielded to as a lane turned to another package (Plan.Yields,
 	// lanes-first/yield): no step after runs, and a lane after runs none.
 	var yielded string
@@ -279,7 +283,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		steps := []laneStep{{arguments: suite.Arguments}}
 		var left map[int]int
 		if len(suite.Each) > 0 {
-			steps, left = testSteps(ctx, root, suite.Each, suite.Environment, suite.Current)
+			listedSteps, listedLeft, inventory := testSteps(ctx, root, suite.Each, suite.Environment, suite.Excluded, suite.Current)
+			steps, left = listedSteps, listedLeft
+			recordInventory(suite.Lane, inventory)
 			total := 0
 			for _, count := range left {
 				total += count
@@ -287,6 +293,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			if total > 0 {
 				fmt.Fprintf(output, "validate -run: cycle lane %s leaves out %d tests whose passes nothing changed since reaches\n", suite.Lane, total)
 			}
+		} else {
+			recordInventory(suite.Lane, nil)
 		}
 		runs, verdicts := make([]func() error, len(steps)), make([]error, len(steps))
 		environment := stepEnvironment(plan, suite.Environment)
@@ -904,6 +912,22 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 	return func(failed bool, tests ...string) {
 		if err := plan.RecordTestResults(kept, plan.TestResult{Commit: commit, Failed: failed, Ended: time.Now()}, tests...); err != nil {
 			fmt.Fprintf(output, "validate -run: the results of %s are not kept: %v\n", strings.Join(tests, ", "), err)
+		}
+	}, nil
+}
+
+func inventoryKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (func(lane string, tests []plan.LaneTestEntry), error) {
+	if kept == "" || !lanes {
+		return func(string, []plan.LaneTestEntry) {}, nil
+	}
+	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	commit := strings.TrimSpace(string(head))
+	return func(lane string, tests []plan.LaneTestEntry) {
+		if err := plan.RecordLaneInventory(kept, commit, lane, tests); err != nil {
+			fmt.Fprintf(output, "validate -run: the test inventory of %s is not kept: %v\n", lane, err)
 		}
 	}, nil
 }

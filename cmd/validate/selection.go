@@ -183,6 +183,8 @@ type SelectedSuite struct {
 	// Each are the arguments that run each of the lane's packages alone, which run one by one in the test turn so a
 	// commit's tests take the machine between them (landing.CycleLane.Each); none where the lane runs whole.
 	Each [][]string `json:"each,omitzero"`
+	// Excluded names exact tests per package claimed by a narrower tagged cycle lane (landing.CycleLane.Excluded).
+	Excluded map[string][]string `json:"excluded,omitzero"`
 	// Current says a test of a package of the lane has a result that is a pass still current, which a close's run leaves
 	// out (reachedSuites, lanes-record); nil where every test runs, as a measurement's lanes run them all.
 	Current func(pkg, test string) bool `json:"-"`
@@ -196,7 +198,7 @@ func cycleSuites() []SelectedSuite { return suitesOf(landing.CycleLanes()) }
 func suitesOf(lanes []landing.CycleLane) []SelectedSuite {
 	suites := []SelectedSuite{}
 	for _, lane := range lanes {
-		suites = append(suites, SelectedSuite{Lane: lane.Name, Arguments: lane.Arguments, Environment: lane.Environment, Each: lane.Each})
+		suites = append(suites, SelectedSuite{Lane: lane.Name, Arguments: lane.Arguments, Environment: lane.Environment, Each: lane.Each, Excluded: lane.Excluded})
 	}
 	return suites
 }

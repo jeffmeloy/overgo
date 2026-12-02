@@ -1,7 +1,9 @@
 package plan
 
 import (
+	"cmp"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"overgo/internal/jsonfile"
@@ -53,4 +55,53 @@ func RecordTestResults(root string, result TestResult, tests ...string) error {
 		return err
 	}
 	return jsonfile.Write(filepath.Join(root, processlock.StateDirectory, testResultsFile), results, runRecordMode)
+}
+
+// LaneTestEntry identifies one test assigned to a cycle lane at a revision:
+// Package is the "./dir" package path and Name is the top-level Go test name.
+type LaneTestEntry struct {
+	Package string `json:"package"`
+	Name    string `json:"name"`
+}
+
+const laneInventoryFile = "lane_inventory.json"
+
+// ReadLaneInventory returns the revision-bound cycle-lane test inventory stored
+// for commit at root, and whether a receipt exists for that commit.
+func ReadLaneInventory(root, commit string) (map[string][]LaneTestEntry, bool) {
+	if commit == "" {
+		return nil, false
+	}
+	all := map[string]map[string][]LaneTestEntry{}
+	if jsonfile.Decode(filepath.Join(root, processlock.StateDirectory, laneInventoryFile), &all) != nil {
+		return nil, false
+	}
+	lanes, ok := all[commit]
+	return lanes, ok
+}
+
+// RecordLaneInventory binds a cycle lane's discovered tests to commit in
+// lane_inventory.json so -lanes-passed-at can verify that revision against its
+// own inventory receipt without re-discovering against a newer checkout.
+func RecordLaneInventory(root, commit, lane string, tests []LaneTestEntry) error {
+	if commit == "" || lane == "" {
+		return nil
+	}
+	all := map[string]map[string][]LaneTestEntry{}
+	_ = jsonfile.Decode(filepath.Join(root, processlock.StateDirectory, laneInventoryFile), &all)
+	if all[commit] == nil {
+		all[commit] = map[string][]LaneTestEntry{}
+	}
+	sorted := slices.Clone(tests)
+	if sorted == nil {
+		sorted = []LaneTestEntry{}
+	}
+	slices.SortFunc(sorted, func(a, b LaneTestEntry) int {
+		return cmp.Or(cmp.Compare(a.Package, b.Package), cmp.Compare(a.Name, b.Name))
+	})
+	all[commit][lane] = sorted
+	if err := processlock.EnsureStateDirectory(root); err != nil {
+		return err
+	}
+	return jsonfile.Write(filepath.Join(root, processlock.StateDirectory, laneInventoryFile), all, runRecordMode)
 }

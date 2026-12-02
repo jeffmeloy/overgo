@@ -3,23 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "cycle-lane-test-assignment",
-      "title": "Cycle lanes own individual tests instead of excluding whole packages, and -lanes-passed-at reads a revision-bound test inventory",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Assign narrow tagged cycle lanes their exact named tests, give sibling CycleTags tests to models, and bind the cycle test inventory to its revision",
-          "verify": "go test ./internal/landing ./cmd/validate -count=1 -run '^(TestNarrowCycleLanesExcludeOnlyTheirNamedTests|TestLanesPassedAtReadsRevisionBoundInventory)'",
-          "files": [
-            "internal/landing",
-            "cmd/validate",
-            "internal/plan"
-          ],
-          "rationale": "Owner review #1: stop excluding whole packages like internal/seq2seq and internal/overgodb from models when needle-reference/sequences run only one named test; assign exact test ownership and persist a revision-bound test inventory so -lanes-passed-at verifies against that revision instead of re-discovering the current checkout."
-        }
-      ]
-    },
-    {
       "id": "portable-managed-locations",
       "title": "Managed model and checkpoint locations resolve portably through bound dataroot.Roots without mount guesses (SQA-592)",
       "steps": [

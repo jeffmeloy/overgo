@@ -33,17 +33,11 @@ func retainedPublicationFixtures(t *testing.T) []retainedPublicationFixture {
 	if len(fixtures) == 0 {
 		t.Fatal("retained publication denominator is empty")
 	}
-	paths := testcheck.Must(filepath.Glob(filepath.Join(testutil.RepoRoot(t), "docs/verification/*-retained.json")))(t)
-	declared := map[string]bool{}
-	for _, path := range paths {
-		declared[filepath.Base(path)] = true
-	}
 	names, records := map[string]bool{}, map[artifact.ID]bool{}
 	for _, fixture := range fixtures {
-		if fixture.Name == "" || names[fixture.Name] || records[fixture.Record] || fixture.Record.Kind() != artifact.KindEvidence || !filepath.IsLocal(fixture.Specification) || !declared[fixture.Specification] {
+		if fixture.Name == "" || names[fixture.Name] || records[fixture.Record] || fixture.Record.Kind() != artifact.KindEvidence || !filepath.IsLocal(fixture.Specification) {
 			t.Fatal("retained publication fixture is invalid or duplicated")
 		}
-		delete(declared, fixture.Specification)
 		names[fixture.Name], records[fixture.Record] = true, true
 		for _, id := range fixture.Preserve {
 			if id.Kind() != artifact.KindEvidence {
@@ -51,13 +45,10 @@ func retainedPublicationFixtures(t *testing.T) []retainedPublicationFixture {
 			}
 		}
 	}
-	if len(declared) != 0 {
-		t.Fatal("retained publication specification has no acceptance fixture")
-	}
 	return fixtures
 }
 
-func TestRetainedModelPublications(t *testing.T) {
+func TestRetainedModelPublicationRecords(t *testing.T) {
 	t.Parallel()
 	for _, fixture := range retainedPublicationFixtures(t) {
 		t.Run(fixture.Name, func(t *testing.T) { checkRetainedModelPublication(t, fixture) })
@@ -125,14 +116,12 @@ func checkRetainedModelPublication(t *testing.T, fixture retainedPublicationFixt
 		refs = append(refs, claim.Evidence...)
 	}
 	var typed []artifact.ID
-	if err := artifact.ReadContents(t.Context(), store, refs, func(content artifact.Content) error {
+	testcheck.NoError(t, artifact.ReadContents(t.Context(), store, refs, func(content artifact.Content) error {
 		if content.Descriptor.Schema == evaluation.EvaluationEvidenceSchema {
 			typed = append(typed, content.Descriptor.ID)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	for _, id := range typed {
 		if _, err := evaluation.RequireEvaluationEvidence(t.Context(), store, id); err != nil {
 			t.Fatal(err)

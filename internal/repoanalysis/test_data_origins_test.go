@@ -1,4 +1,4 @@
-package main
+package repoanalysis
 
 import (
 	"encoding/json"
@@ -14,6 +14,15 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/testcheck"
 )
+
+type goldensKeptManifest struct {
+	Campaign string `json:"campaign"`
+	Kept     string `json:"kept"`
+	Goldens  []struct {
+		Name   string `json:"name"`
+		SHA256 string `json:"sha256"`
+	} `json:"goldens"`
+}
 
 // testDataOrigins is docs/verification/test-data-origins.json: for each record of test data, how its data is
 // obtained (named sources), re-created (a tool the repository keeps and the commit it ran at), kept as a golden still
@@ -52,12 +61,8 @@ func artifactIDs(document []byte) []artifact.ID {
 }
 
 // TestEveryTestsDataNamesItsOrigin holds every record of test data that names a stored artifact (a JSON file under a
-// testdata folder or fixtures) to declaring how its data is had again (data-origin, the owner's review of 2026-11-20):
-// obtained from named sources, re-created by a tool the repository keeps at a commit Git holds, kept as a golden
-// goldens-kept.json keeps, its bytes kept in the data root (TestAGoldenOriginIsItsDataProducer), re-made by a row the
-// plan holds open, or recorded in its own bytes. A record that declares
-// none, or names a tool, commit, golden or row that is not there, fails; so does a declaration for a record that is
-// gone.
+// testdata folder or fixtures) to declaring how its data is had again (data-origin, moved from cmd/validate per
+// SQA-596 so cmd/validate replays from Go's test cache on unrelated edits).
 func TestEveryTestsDataNamesItsOrigin(t *testing.T) {
 	t.Parallel()
 	repo := filepath.Join("..", "..")
@@ -67,7 +72,7 @@ func TestEveryTestsDataNamesItsOrigin(t *testing.T) {
 	}
 	var origins testDataOrigins
 	read("docs/verification/test-data-origins.json", &origins)
-	var kept goldensKept
+	var kept goldensKeptManifest
 	read("docs/verification/goldens-kept.json", &kept)
 	var plan struct {
 		Items []struct {
@@ -127,12 +132,7 @@ func TestEveryTestsDataNamesItsOrigin(t *testing.T) {
 }
 
 // TestAGoldenOriginIsItsDataProducer holds each record of test data to a way back that makes its bytes again
-// (oracle-origin, SQA-451): where a record names a golden and its data names the files that produced it (file:sha256:
-// ids, as the MOSS oracle's contract names the script that wrote each case), the golden goldens-kept.json keeps is one
-// of them by its digest, since a script that writes its own digest into what it saves makes other bytes once it
-// changes; and where a record declares its bytes kept, every tensor set its data names (its cases and their inputs, whose
-// identity is their file's bytes; a corpus of them is their set) is a file under that folder of the data root's references
-// that hashes to it.
+// (oracle-origin, SQA-451).
 func TestAGoldenOriginIsItsDataProducer(t *testing.T) {
 	t.Parallel()
 	repo := filepath.Join("..", "..")
@@ -142,7 +142,7 @@ func TestAGoldenOriginIsItsDataProducer(t *testing.T) {
 	}
 	var origins testDataOrigins
 	read("docs/verification/test-data-origins.json", &origins)
-	var kept goldensKept
+	var kept goldensKeptManifest
 	read("docs/verification/goldens-kept.json", &kept)
 	digests := map[string]string{}
 	for _, golden := range kept.Goldens {

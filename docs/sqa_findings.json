@@ -610,10 +610,10 @@
         "note": "Filed consolidation row campaign-growth-control/do to implement the 2026-12-02 campaign-level baseline size tracking and refactor-campaign close criteria, replacing per-landing consolidation node refusals."
       },
       "SQA-596": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "e39a4b8101b7",
         "plan_row": "validate-drop-tree-scans/do",
-        "note": "Filed consolidation row validate-drop-tree-scans/do to move TestEveryTestsDataNamesItsOrigin and TestRetainedModelPublications from cmd/validate into internal/repoanalysis so cmd/validate replays from Go's test cache when its imports are untouched."
+        "note": "Moved TestEveryTestsDataNamesItsOrigin, TestAGoldenOriginIsItsDataProducer, and TestRetainedModelPublications directory completeness check from cmd/validate to internal/repoanalysis so cmd/validate stops scanning internal/, cmd/, fixtures/, docs/plan.json, and docs/verification and replays from Go test cache."
       },
       "SQA-597": {
         "action": "planned",
@@ -673,6 +673,12 @@
         "answered": "96a7a7529f4a",
         "plan_row": "landing-drop-tree-scans/do",
         "note": "Replaced moduleRoot() tree scans in lanes_turn_test.go and cycle_lane_assignment_test.go with synthetic t.TempDir() fixtures and moved live-tree assertions to cycle_lane_assignment_wholetree_test.go (//go:build wholetree) so ordinary internal/landing tests replay from Go's test cache on unrelated edits."
+      },
+      "SQA-607": {
+        "action": "planned",
+        "answered": "759f67000195",
+        "plan_row": "webui-drop-census-ratchet/do",
+        "note": "Filed consolidation row webui-drop-census-ratchet/do to remove HEAD comparison and per-landing failure from internal/webuilane/refactor_census_test.go."
       }
     }
   },

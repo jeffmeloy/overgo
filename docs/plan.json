@@ -14,12 +14,10 @@
         {
           "id": "do",
           "title": "Order cycle lanes by last finished run (oldest/never-run first) so steady landings do not starve later lanes, and read cmd/loop -status lane standings from plan.LaneTest records (SQA-608)",
-          "verify": "go test ./cmd/validate ./cmd/loop ./internal/landing ./internal/plan -count=1 -run '^(TestCycleLaneOrder|TestLaneStandings|TestValidateRunCycleLanes)'",
+          "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^(TestCycleLaneOrder|TestLaneStandings|TestValidateRunCycleLanes)'",
           "files": [
             "cmd/validate",
             "cmd/loop",
-            "internal/landing",
-            "internal/plan",
             "docs/sqa_findings.json"
           ],
           "rationale": "Addresses P1 SQA-608: prevents steady landings from starving models, needle-reference, and sequences lanes, and stops cmd/loop -status from hiding starved lanes behind gate test-stage passes."

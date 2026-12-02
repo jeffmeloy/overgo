@@ -8,21 +8,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "stamp-triage-answer-digests",
-      "title": "Stamp triage answer digests automatically on commit instead of hand-copying [answer d] hashes (SQA-567)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Have the landing/triage writer stamp each finding's answered digest automatically and remove the hand-copy [answer d] suffix from dispatch lines (SQA-567)",
-          "verify": "go test -count=1 ./internal/plan ./internal/landing -run 'Finding|Answer|Dispatch'",
-          "files": [
-            "internal/plan",
-            "internal/landing"
-          ]
-        }
-      ]
-    },
-    {
       "id": "colab-single-loop-launcher",
       "title": "Resolve SQA-568 and SQA-575: clone remote default branch in Colab (no REPO_BRANCH), keep unattended loop limits in the notebook once, and run overgo-loop -init",
       "steps": [

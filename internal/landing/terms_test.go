@@ -179,3 +179,28 @@ func TestAFilingBesideTheFindingsRegisterIsAFiling(t *testing.T) {
 		t.Errorf("the filing's commit holds the register as %q, want the review's findings", held)
 	}
 }
+
+// TestLandingStampsFindingAnswerDigestsAutomatically verifies SQA-567: a
+// landing that adds a master_lead_triage answer without typing a digest (or
+// with a mismatched digest) has the exact finding digest stamped onto both the
+// committed register and the working copy so the finding is immediately
+// recognized as answered.
+func TestLandingStampsFindingAnswerDigestsAutomatically(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	baseRegister := `{"findings": [{"id": "SQA-9", "severity": "P2", "actual": "stale digest"}]}` + "\n"
+	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": emptyPackage, findingsRegister: baseRegister})
+	fixture.write(findingsRegister, `{"findings": [{"id": "SQA-9", "severity": "P2", "actual": "stale digest"}], "master_lead_triage": {"findings": {"SQA-9": {"action": "implemented"}}}}`+"\n")
+
+	if _, err := fixture.candidate().commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	committed := []byte(fixture.git("show", "HEAD:"+findingsRegister))
+	if filed := testcheck.Must(plan.FindingsToFile(plan.Plan{Campaign: "fixture"}, committed))(t); len(filed) != 0 {
+		t.Fatalf("after commit stamped digest, FindingsToFile = %v; want empty (SQA-9 answered)", filed)
+	}
+	working := []byte(fixture.read(findingsRegister))
+	if !strings.Contains(string(working), `"answered":`) {
+		t.Fatalf("working copy of %s lacks stamped answered digest:\n%s", findingsRegister, working)
+	}
+}

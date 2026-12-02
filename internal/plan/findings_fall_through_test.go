@@ -24,7 +24,7 @@ func TestDispatchFallsThroughToFindingsThenTheRun(t *testing.T) {
 		Steps: []Step{{ID: "do", Title: "Do", Rationale: "SQA-33 asks for it, and SQA-334 is beside it."}}}}}
 	filed := testcheck.Must(FindingsToFile(document, register))(t)
 	unanswered := func(id, severity, actual string) string {
-		return id + " [answer " + openFinding{Actual: actual}.answeredAs() + "] (" + severity + "): " + actual
+		return id + " (" + severity + "): " + actual
 	}
 	if want := []string{unanswered("SQA-7", "P1", "an urgent defect"), unanswered("SQA-10", "P2", "a second-rank defect")}; !slices.Equal(filed, want) {
 		t.Fatalf("the findings to file = %v, want %v", filed, want)

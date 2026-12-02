@@ -34,8 +34,8 @@ func TestAnUnansweredP1IsDispatchedFirst(t *testing.T) {
 	}
 	urgent, second := answered("SQA-7", "implemented", "an urgent defect"), answered("SQA-10", "declined", "a second-rank defect")
 	register("")
-	if got := line(); !strings.HasPrefix(got, "first file as a row the P1 finding no row names, SQA-7 [answer ") || !strings.Contains(got, "row / do") || !strings.Contains(got, "SQA-10") {
-		t.Fatalf("with an unanswered P1 the dispatch reads %q, want filing SQA-7 first, then row/do, SQA-10 named", got)
+	if got := line(); !strings.HasPrefix(got, "first file as a row the P1 finding no row names, SQA-7 (P1): an urgent defect") || strings.Contains(got, "[answer ") || !strings.Contains(got, "row / do") || !strings.Contains(got, "SQA-10") {
+		t.Fatalf("with an unanswered P1 the dispatch reads %q, want filing SQA-7 first without [answer], then row/do, SQA-10 named", got)
 	}
 	register(urgent)
 	if got := line(); !strings.HasPrefix(got, "row / do") || !strings.Contains(got, "SQA-10") || strings.Contains(got, "SQA-7") {

@@ -322,9 +322,9 @@
         "plan_row": "package-level-cuda-gate/do"
       },
       "SQA-565": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "fd8eeb8d7200",
-        "note": "Filed landing-measure-own-bytes/do to count bytes written by the landing itself rather than whole-volume free space.",
+        "note": "Landed in c6c94faa2546: replaced WatchFall(scratch, VolumeFree) in internal/landing with watchWritten(scratch, gotmp) and routed landing Go subprocesses through scratch/gotmp so disk use counts logical bytes written by the landing itself rather than whole-volume free space.",
         "plan_row": "landing-measure-own-bytes/do"
       },
       "SQA-566": {
@@ -334,10 +334,10 @@
         "plan_row": "plan-save-forbids-dropped-decisions/do"
       },
       "SQA-567": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "6739d0ec8a89",
         "plan_row": "stamp-triage-answer-digests/do",
-        "note": "Fixed the 11 answer digests in docs/sqa_findings.json and filed stamp-triage-answer-digests/do to stamp finding digests automatically without manual copy."
+        "note": "Added plan.StampTriageAnswers and wired internal/landing commit() to stamp the exact finding digest onto every added or edited master_lead_triage entry automatically (both committed blob and working copy), and removed the hand-copy [answer d] suffix from dispatch lines."
       },
       "SQA-568": {
         "action": "planned",

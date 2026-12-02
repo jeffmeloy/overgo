@@ -1225,6 +1225,30 @@ func (l *landing) commit(ctx context.Context) (landed string, err error) {
 	if _, err := l.staged(ctx, "update-index", "--cacheinfo", regularFile+","+strings.TrimSpace(blob)+","+plan.Path); err != nil {
 		return "", err
 	}
+	var candRegister, stampedRegister []byte
+	if slices.Contains(l.paths, findingsRegister) {
+		if cand, readErr := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.candidate+":"+findingsRegister); readErr == nil {
+			base, _ := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.head+":"+findingsRegister)
+			stamped, changed, stampErr := plan.StampTriageAnswers(base, cand)
+			if stampErr != nil {
+				return "", fmt.Errorf("land: stamp %s: %w", findingsRegister, stampErr)
+			}
+			if changed {
+				candRegister, stampedRegister = cand, stamped
+				findingsFile := filepath.Join(l.scratch, "sqa_findings.json")
+				if err := os.WriteFile(findingsFile, stamped, clioptions.PrivateFileMode); err != nil {
+					return "", err
+				}
+				findingsBlob, err := l.staged(ctx, "hash-object", "-w", "--path="+findingsRegister, findingsFile)
+				if err != nil {
+					return "", err
+				}
+				if _, err := l.staged(ctx, "update-index", "--cacheinfo", regularFile+","+strings.TrimSpace(findingsBlob)+","+findingsRegister); err != nil {
+					return "", err
+				}
+			}
+		}
+	}
 	tree, err := l.staged(ctx, "write-tree")
 	if err != nil {
 		return "", err
@@ -1271,6 +1295,12 @@ func (l *landing) commit(ctx context.Context) (landed string, err error) {
 		err = fmt.Errorf("land: %s landed as %.12s, but %s changed during the landing and is left as edited; reconcile it with HEAD's", l.Ref, landed, plan.Path)
 	default:
 		err = plan.Save(planPath, l.advanced)
+	}
+	if len(stampedRegister) > 0 {
+		findingsPath := filepath.Join(l.Repo, filepath.FromSlash(findingsRegister))
+		if heldFindings, readErr := os.ReadFile(findingsPath); readErr == nil && bytes.Equal(heldFindings, candRegister) {
+			err = errors.Join(err, os.WriteFile(findingsPath, stampedRegister, 0o644))
+		}
 	}
 	derivedErr := l.syncDerived(ctx)
 	// The checkout's index follows the commit, and a merge it concluded ends.

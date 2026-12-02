@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
@@ -94,9 +95,9 @@ func FindingsTouching(register []byte, paths []string) ([]string, error) {
 }
 
 // FindingsToFile are the findings an empty plan falls through to before the full measurement run: those at P1 and then
-// P2, each that no row of the plan names yet and no answer answers, written "SQA-n [answer d] (Pn): what actually
-// happens", d the text an answer names it by (answeredAs). A register that holds none, or a plan whose rows name each,
-// leaves the measurement run next.
+// P2, each that no row of the plan names yet and no answer answers, written "SQA-n (Pn): what actually happens".
+// Answer digests are stamped automatically on commit (StampTriageAnswers) rather than copied from dispatch lines
+// (SQA-567). A register that holds none, or a plan whose rows name each, leaves the measurement run next.
 func FindingsToFile(document Plan, register []byte) ([]string, error) {
 	findings, err := readFindings(register)
 	if err != nil {
@@ -126,9 +127,96 @@ func FindingsToFile(document Plan, register []byte) ([]string, error) {
 	})
 	filed := make([]string, len(findings))
 	for index, finding := range findings {
-		filed[index] = finding.ID + " [answer " + finding.answeredAs() + "]" + strings.TrimPrefix(finding.named(), finding.ID)
+		filed[index] = finding.named()
 	}
 	return filed, nil
+}
+
+// StampTriageAnswers stamps the exact answeredAs digest onto every added or
+// modified master_lead_triage.findings entry whose finding is open in
+// candidateRegister, leaving untouched entries unchanged so a review rewrite of
+// an open finding still re-opens it until the triage entry is updated (SQA-567).
+func StampTriageAnswers(baseRegister, candidateRegister []byte) ([]byte, bool, error) {
+	if len(bytes.TrimSpace(candidateRegister)) == 0 {
+		return candidateRegister, false, nil
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(candidateRegister, &doc); err != nil {
+		return nil, false, err
+	}
+	triageObj, ok := doc["master_lead_triage"].(map[string]any)
+	if !ok {
+		return candidateRegister, false, nil
+	}
+	candEntries, ok := triageObj["findings"].(map[string]any)
+	if !ok || len(candEntries) == 0 {
+		return candidateRegister, false, nil
+	}
+	findings, err := readFindings(candidateRegister)
+	if err != nil {
+		return nil, false, err
+	}
+	digests := make(map[string]string, len(findings))
+	for _, finding := range findings {
+		digests[finding.ID] = finding.answeredAs()
+	}
+	baseEntries := canonicalTriageEntries(baseRegister)
+	changed := false
+	for id, raw := range candEntries {
+		digest, open := digests[id]
+		if !open {
+			continue
+		}
+		entry, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		candJSON, err := json.Marshal(entry)
+		if err != nil {
+			return nil, false, err
+		}
+		baseJSON, existed := baseEntries[id]
+		if existed && string(candJSON) == baseJSON {
+			continue
+		}
+		if current, _ := entry["answered"].(string); current != digest {
+			entry["answered"] = digest
+			changed = true
+		}
+	}
+	if !changed {
+		return candidateRegister, false, nil
+	}
+	out, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return nil, false, err
+	}
+	return append(out, '\n'), true, nil
+}
+
+func canonicalTriageEntries(register []byte) map[string]string {
+	entries := map[string]string{}
+	if len(bytes.TrimSpace(register)) == 0 {
+		return entries
+	}
+	var doc map[string]any
+	if json.Unmarshal(register, &doc) != nil {
+		return entries
+	}
+	triageObj, ok := doc["master_lead_triage"].(map[string]any)
+	if !ok {
+		return entries
+	}
+	rawEntries, ok := triageObj["findings"].(map[string]any)
+	if !ok {
+		return entries
+	}
+	for id, raw := range rawEntries {
+		if encoded, err := json.Marshal(raw); err == nil {
+			entries[id] = string(encoded)
+		}
+	}
+	return entries
 }
 
 // namedByARow says a row of the plan names the finding: its title, a step's title or a step's reasoning holds the id,

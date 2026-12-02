@@ -64,7 +64,7 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 	listed := func(arguments, environment []string) ([]string, error) {
 		return listedTests(ctx, root, arguments, environment)
 	}
-	return lanesPassedAt(output, landing.CycleLanes(), at, inventory, current, listed)
+	return lanesPassedAt(output, landing.CycleLanes(root), at, inventory, current, listed)
 }
 
 // lanesPassedAt answers, from the results the lanes keep (plan.RecordTestResults), whether the slow tests passed at commit

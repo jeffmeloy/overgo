@@ -63,7 +63,7 @@ type laneStanding struct {
 func laneStandings(root string) []laneStanding {
 	results := plan.ReadTestResults(root)
 	var standings []laneStanding
-	for _, lane := range landing.CycleLanes() {
+	for _, lane := range landing.CycleLanes(root) {
 		standing := laneStanding{Lane: lane.Name}
 		if result, ok := results[plan.LaneTest(lane.Name)]; ok {
 			if result.Failed {

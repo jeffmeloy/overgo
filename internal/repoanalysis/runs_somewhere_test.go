@@ -184,14 +184,14 @@ func TestEveryTestRunsSomewhere(t *testing.T) {
 	}
 	// A variable is set where a lane of the measurement run sets it, or where the repository's own code does: a lane of
 	// the landing's, a test that starts itself as a child, as "NAME=value" or through Setenv.
+	repo := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
 	set := map[string]bool{}
-	for _, lane := range landing.CycleLanes() {
+	for _, lane := range landing.CycleLanes(repo) {
 		for _, entry := range lane.Environment {
 			name, _, _ := strings.Cut(entry, "=")
 			set[name] = true
 		}
 	}
-	repo := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
 	tree := testcheck.Must(gosyntax.DiscoverGo(repo, "internal", "cmd"))(t)
 	gates := map[string][]string{}
 	for _, file := range tree.Files {

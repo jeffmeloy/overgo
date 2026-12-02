@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 // TestRealTreeCycleLaneAssignmentAndPerPackageModels holds the live repository's
@@ -15,7 +16,8 @@ import (
 // on unrelated edits.
 func TestRealTreeCycleLaneAssignmentAndPerPackageModels(t *testing.T) {
 	t.Parallel()
-	pkgs := testcheck.Must(modelsLanePackages(moduleRoot()))(t)
+	repo := testutil.RepoRoot(t)
+	pkgs := testcheck.Must(modelsLanePackages(repo))(t)
 	if len(pkgs) == 0 {
 		t.Fatal("modelsLanePackages discovered no packages in the live repository")
 	}
@@ -28,7 +30,7 @@ func TestRealTreeCycleLaneAssignmentAndPerPackageModels(t *testing.T) {
 	if slices.Contains(pkgs, "./internal/overgodb") {
 		t.Fatalf("modelsLanePackages included ./internal/overgodb, whose only CycleTags test belongs to sequences: %v", pkgs)
 	}
-	cycle := CycleLanes()
+	cycle := CycleLanes(repo)
 	at := slices.IndexFunc(cycle, func(c CycleLane) bool { return c.Name == "models" })
 	if at < 0 {
 		t.Fatal("CycleLanes missing models")

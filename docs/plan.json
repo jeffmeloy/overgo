@@ -8,26 +8,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "validate-cached-lane-tests",
-      "title": "Pass root into landing.CycleLanes and use fixture trees in cmd/validate ordinary tests so unrelated landings replay from cache (SQA-596)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Pass repo root explicitly to landing.CycleLanes and move cmd/validate lane_reach_test.go and only_model_test.go onto fixture trees (SQA-596)",
-          "verify": "go test ./cmd/validate ./internal/landing -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestARepositoryDataFileReachesTheLanesThatReadIt|TestOneModelsCellsAreMeasuredAlone|TestCycleLanes)'",
-          "files": [
-            "cmd/validate",
-            "internal/landing",
-            "cmd/loop",
-            "internal/repoanalysis",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-596: removes moduleRoot() implicit tree walk from landing.CycleLanes and cmd/validate ordinary tests so landings outside cmd/validate imports replay from Go's test cache."
-        }
-      ]
-    },
-    {
       "id": "landing-measure-own-bytes",
       "title": "Count a landing's disk use from bytes written by the landing itself rather than whole-volume free space deltas (SQA-565)",
       "steps": [

@@ -88,7 +88,7 @@ func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]
 		return strings.Fields(string(listed)), err
 	})
 	var suites []SelectedSuite
-	for _, suite := range cycleSuites() {
+	for _, suite := range cycleSuites(root) {
 		lane := suite.Lane
 		if len(suite.Each) == 0 && current(lane, "", testKey("", lane)) {
 			fmt.Fprintf(output, "validate -run: cycle lane %s passed at a commit since which nothing it reads changed\n", lane)

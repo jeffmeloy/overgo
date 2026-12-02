@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -29,7 +30,16 @@ func TestOneModelsCellsAreMeasuredAlone(t *testing.T) {
 		cell("Qwen3.5-9B", servingValidation), cell("Qwen3.5-9B", "mmlu-pro"),
 		cell("Bonsai-27B", servingValidation), cell("Bonsai-27B", "mmlu-pro"), cell("Bonsai-27B", "bbh"),
 	}})
-	plan.Suites = cycleSuites()
+	fixtureRoot, _ := fixtureRepository(t)
+	for _, rel := range []string{ditGrounding, hybridGrounding, denseGrounding, motGrounding, protocolOracle} {
+		testutil.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(rel)), filepath.Base(rel), "fixture\n", 0o600)
+	}
+	testutil.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(mossGrounding)), filepath.Base(mossGrounding), "a.png\tcaption\n", 0o600)
+	testutil.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(mossGrounding)), "a.png", "png", 0o600)
+	for _, rel := range projectionSuites {
+		testutil.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(rel)), filepath.Base(rel), "{}\n", 0o600)
+	}
+	plan.Suites = cycleSuites(fixtureRoot)
 	declined := testutil.ArtifactID(t, artifact.KindModel, "Qwen3.5-9B")
 	named := func(cell ModelValidation) bool { return cell.Model == declined }
 	only := testcheck.Must(plan.OnlyModel("Qwen3.5-9B", named))(t)
@@ -62,7 +72,7 @@ func TestOneModelsCellsAreMeasuredAlone(t *testing.T) {
 	if kept := append(append(one.Run, one.Background...), one.OperatorOwned...); len(kept) != 1 || kept[0].ModelName != "Bonsai-27B.gguf" || kept[0].Validation != servingValidation {
 		t.Errorf("one validation of one model kept %v, want its serving cell alone", kept)
 	}
-	if err := runArgs(t.Context(), []string{"-root", "../..", "-repo", storePath, "-model", "Carbon-500M"}, io.Discard); err == nil || !strings.Contains(err.Error(), "no cell of the plan is that model's") {
+	if err := runArgs(t.Context(), []string{"-root", fixtureRoot, "-repo", storePath, "-model", "Carbon-500M"}, io.Discard); err == nil || !strings.Contains(err.Error(), "no cell of the plan is that model's") {
 		t.Errorf("validate -model on a store without the model gave %v, want the selection's refusal", err)
 	}
 	if err := runArgs(t.Context(), []string{"-validation", servingValidation}, io.Discard); err == nil || !strings.Contains(err.Error(), "-validation goes with -model") {

@@ -16,13 +16,14 @@ import (
 // long lifecycles under the cycle's tags, which compile the test that runs them and which no commit's checks build.
 func TestChecksRunTheLongSequences(t *testing.T) {
 	t.Parallel()
-	at := slices.IndexFunc(landing.CycleLanes(), func(lane landing.CycleLane) bool {
+	lanes := landing.CycleLanes(t.TempDir())
+	at := slices.IndexFunc(lanes, func(lane landing.CycleLane) bool {
 		return slices.Contains(lane.Arguments, "^TestLongStoreLifecycles$") && slices.Contains(lane.Arguments, "./internal/overgodb")
 	})
 	if at < 0 {
 		t.Fatal("no lane of the cycle runs the store's long lifecycles")
 	}
-	arguments := landing.CycleLanes()[at].Arguments
+	arguments := lanes[at].Arguments
 	if tags := slices.Index(arguments, "-tags"); tags < 0 || tags+1 >= len(arguments) || arguments[tags+1] != landing.CycleTags {
 		t.Fatalf("the lane runs %v, want it under the cycle's tags %s", arguments, landing.CycleTags)
 	}

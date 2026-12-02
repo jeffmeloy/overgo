@@ -40,14 +40,33 @@ func TestNarrowCycleLanesExcludeOnlyTheirNamedTests(t *testing.T) {
 	if slices.Contains(pkgs, "./internal/overgodb") {
 		t.Fatalf("modelsLanePackages included ./internal/overgodb, whose only CycleTags test belongs to sequences: %v", pkgs)
 	}
-	cycle := cycleLanesFrom(testcheck.Must(cycleLanesOf(fixture))(t))
+	cycle := CycleLanes(fixture)
 	at := slices.IndexFunc(cycle, func(c CycleLane) bool { return c.Name == "models" })
 	if at < 0 {
-		t.Fatal("cycleLanesFrom missing models")
+		t.Fatal("CycleLanes missing models")
 	}
 	excluded := cycle[at].Excluded["./internal/seq2seq"]
 	want := []string{"TestNeedleCallsMatchUpstreamOnEvaluationCases"}
 	if !slices.Equal(excluded, want) {
 		t.Fatalf("models.Excluded[./internal/seq2seq] = %v, want %v", excluded, want)
+	}
+}
+
+// TestCycleLanesUsesExplicitRoot verifies SQA-596: CycleLanes discovers model
+// packages strictly beneath the passed root rather than walking the live repo.
+func TestCycleLanesUsesExplicitRoot(t *testing.T) {
+	t.Parallel()
+	fixture := t.TempDir()
+	dir := filepath.Join(fixture, "internal", "tiny")
+	testcheck.NoError(t, os.MkdirAll(dir, 0o755))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "tiny_model_test.go"), []byte("//go:build modeltest\n\npackage tiny\n\nimport \"testing\"\n\nfunc TestTiny(t *testing.T) {}\n"), 0o644))
+
+	cycle := CycleLanes(fixture)
+	at := slices.IndexFunc(cycle, func(c CycleLane) bool { return c.Name == "models" })
+	if at < 0 {
+		t.Fatal("CycleLanes missing models")
+	}
+	if len(cycle[at].Each) != 1 || cycle[at].Each[0][len(cycle[at].Each[0])-1] != "./internal/tiny" {
+		t.Fatalf("models.Each = %v; want only ./internal/tiny from explicit fixture root", cycle[at].Each)
 	}
 }

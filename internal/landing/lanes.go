@@ -449,23 +449,6 @@ func cycleLanesOf(repo string) ([]lane, error) {
 	return found, nil
 }
 
-func moduleRoot() string {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "."
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return "."
-		}
-		dir = parent
-	}
-}
-
 // laneEnvironment is the environment a lane's command runs in: the gate's own, what the lane adds, and the CUDA
 // driver the host runs, which cudatest.Require reads so go test keys a cached CUDA pass on its driver.
 func laneEnvironment(candidate lane) []string {
@@ -510,9 +493,11 @@ func cycleLanesFrom(candidates []lane) []CycleLane {
 	return listed
 }
 
-// CycleLanes lists the improvement cycle's lanes, which run every cycle.
-func CycleLanes() []CycleLane {
-	candidates, err := cycleLanesOf(moduleRoot())
+// CycleLanes lists the improvement cycle's lanes under root, which run every
+// cycle. Callers pass root explicitly so ordinary tests never implicitly walk
+// the live checkout (SQA-596).
+func CycleLanes(root string) []CycleLane {
+	candidates, err := cycleLanesOf(root)
 	if err != nil {
 		candidates = cycleLanes
 	}

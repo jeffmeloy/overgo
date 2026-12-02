@@ -312,7 +312,7 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 		}
 		if scope == scopeLanes {
 			// The lanes need no model resolved: only they run.
-			suites, kept := cycleSuites(), trunkCheckout(ctx, *root)
+			suites, kept := cycleSuites(*root), trunkCheckout(ctx, *root)
 			if *reached {
 				if suites, err = reachedSuites(ctx, output, *root, kept); err != nil {
 					return err
@@ -355,7 +355,7 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 	}
 
 	plan := SelectValidation(Inputs{Registered: registered, Scorecard: compared})
-	plan.Suites = cycleSuites()
+	plan.Suites = cycleSuites(*root)
 	if listed {
 		plan = plan.Chosen(chosen, compared)
 	}

@@ -190,9 +190,10 @@ type SelectedSuite struct {
 	Current func(pkg, test string) bool `json:"-"`
 }
 
-// cycleSuites lists the improvement cycle's lanes, which run every cycle, each
-// go test lane afresh, since its models lie outside the module's cache keys.
-func cycleSuites() []SelectedSuite { return suitesOf(landing.CycleLanes()) }
+// cycleSuites lists the improvement cycle's lanes under root, which run every
+// cycle, each go test lane afresh, since its models lie outside the module's
+// cache keys.
+func cycleSuites(root string) []SelectedSuite { return suitesOf(landing.CycleLanes(root)) }
 
 // suitesOf are the cycle lanes given as the suites a run runs.
 func suitesOf(lanes []landing.CycleLane) []SelectedSuite {

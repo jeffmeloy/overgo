@@ -508,10 +508,10 @@
         "note": "Landed in 77006c542caa: added plan.CampaignSize/MeasureCampaignSize and Plan.Baseline (stamped automatically by cmd/plan -campaign and on docs/plan.json), reported size vs baseline as pressure on cmd/loop -status and internal/landing rules without enforcing size refusals, deleted plan.Budget, cmd/plan -setcount/-nodes, landing.charge, shrinkRefusal, and Changed-Count, and updated skill.md."
       },
       "SQA-596": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "094e4d524a59",
         "plan_row": "validate-cached-lane-tests/do",
-        "note": "Filed validate-cached-lane-tests/do to pass repo root explicitly to landing.CycleLanes and switch cmd/validate lane_reach_test.go and only_model_test.go to fixture trees so unrelated landings replay cmd/validate from Go's test cache."
+        "note": "Removed moduleRoot() implicit tree walk from internal/landing/lanes.go by taking an explicit root in landing.CycleLanes(root), updated all callers (cmd/validate, cmd/loop, internal/landing, internal/repoanalysis), and switched cmd/validate/lane_reach_test.go and cmd/validate/only_model_test.go onto synthetic fixture trees so unrelated landings replay cmd/validate from Go's test cache."
       },
       "SQA-597": {
         "action": "implemented",

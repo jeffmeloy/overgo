@@ -308,6 +308,11 @@ func forbidDroppedDecisions(path string, next Plan) error {
 	return nil
 }
 
+// MaxStepRationaleBytes bounds an open step's rationale so docs/plan.json stays
+// concise at write time (plan.Save/Validate) rather than failing later in tests
+// (SQA-574).
+const MaxStepRationaleBytes = 512
+
 // Validate checks retained plan state.
 func Validate(d Plan) error {
 	if err := validatePlanGraph(d); err != nil {
@@ -361,6 +366,10 @@ func validatePlanGraph(d Plan) error {
 			}
 			if (strings.TrimSpace(step.Run) == "") != (strings.TrimSpace(step.Record) == "") {
 				return fmt.Errorf("plan step %s/%s is a run step: it names both its command (-run) and the record it writes (-record)", item.ID, step.ID)
+			}
+			if len(step.Rationale) > MaxStepRationaleBytes {
+				return fmt.Errorf("plan step %s/%s rationale is %d bytes (limit %d); keep historical prose in git and findings",
+					item.ID, step.ID, len(step.Rationale), MaxStepRationaleBytes)
 			}
 			if err := validateVerificationBatch(step.VerificationBatch); err != nil {
 				return fmt.Errorf("plan step %s/%s: %w", item.ID, step.ID, err)

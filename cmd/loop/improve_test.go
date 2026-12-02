@@ -596,3 +596,31 @@ func TestPublishedCycleCutShortIsStillWorthFinishing(t *testing.T) {
 		t.Fatalf("cells kept by a cycle that published nothing make a cycle worth running = %t (%s, %v), want false", worth, reason, err)
 	}
 }
+
+// TestProposeGapRowsFitRationaleCap verifies SQA-574: Propose files gap rows
+// whose rationale stays within plan.MaxStepRationaleBytes even when a scorecard
+// gap carries a multi-kilobyte Detail string.
+func TestProposeGapRowsFitRationaleCap(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	planPath := filepath.Join(root, filepath.FromSlash(plan.Path))
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(planPath), 0o755))
+	testcheck.NoError(t, plan.Save(planPath, plan.Plan{Campaign: "fixture"}))
+	w := improvement{root: root, plan: planPath}
+	added := testcheck.Must(w.Propose(scorecard.Record{Name: "scorecard-abc123.json"}, []scorecard.Gap{{
+		Key:    "scorecard-regressed-long-detail",
+		Title:  "Restore throughput on fixture model",
+		Detail: strings.Repeat("verbose scorecard breakdown detail ", 80),
+	}}))(t)
+	if added != 1 {
+		t.Fatalf("Propose added %d rows; want 1", added)
+	}
+	loaded := testcheck.Must(plan.Load(planPath))(t)
+	if len(loaded.Items) != 1 || len(loaded.Items[0].Steps) != 1 {
+		t.Fatalf("loaded plan = %+v; want 1 proposed step", loaded.Items)
+	}
+	rationale := loaded.Items[0].Steps[0].Rationale
+	if len(rationale) > plan.MaxStepRationaleBytes || !strings.Contains(rationale, "scorecard-abc123.json") {
+		t.Fatalf("proposed rationale length = %d (limit %d): %q", len(rationale), plan.MaxStepRationaleBytes, rationale)
+	}
+}

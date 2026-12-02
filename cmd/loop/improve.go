@@ -356,8 +356,7 @@ func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (
 		}
 		document.Items = append(document.Items, plan.Item{ID: id, Title: gap.Title, Steps: []plan.Step{{
 			ID: proposalStep, Title: gap.Title, Verify: verify, Files: []string{plan.Path},
-			Rationale: gap.Detail + "\nServes: triage and scope the gap (plan -setfiles before code edits); the loop proposed this row from scorecard " + published.Name +
-				". Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it.",
+			Rationale: conciseGapRationale(gap.Detail, published.Name),
 		}}})
 		added++
 	}
@@ -369,6 +368,42 @@ func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (
 	}
 	w.run.filed(added)
 	return added, nil
+}
+
+// conciseGapRationale formats a proposed gap step's rationale within
+// plan.MaxStepRationaleBytes, leaving full detail to the published scorecard
+// that the step's verifier reads (SQA-574).
+func conciseGapRationale(detail, scorecardName string) string {
+	suffix := "Scorecard " + scorecardName + "; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+	detail = strings.TrimSpace(detail)
+	if detail == "" {
+		return truncateUTF8(suffix, plan.MaxStepRationaleBytes)
+	}
+	budget := plan.MaxStepRationaleBytes - len(suffix) - 1
+	if budget <= 0 {
+		return truncateUTF8(suffix, plan.MaxStepRationaleBytes)
+	}
+	if len(detail) > budget {
+		detail = truncateUTF8(detail, budget-3) + "..."
+	}
+	return detail + "\n" + suffix
+}
+
+func truncateUTF8(text string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	if len(text) <= limit {
+		return text
+	}
+	end := 0
+	for index := range text {
+		if index > limit {
+			break
+		}
+		end = index
+	}
+	return strings.TrimSpace(text[:end])
 }
 
 // verifiesGap says a step's check is the gap's: validate -scorecard -gap naming that key, whatever the row's id.

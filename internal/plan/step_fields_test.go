@@ -5,6 +5,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/testcheck"
@@ -42,21 +43,22 @@ func TestAStepHoldsItsSixFields(t *testing.T) {
 	}
 }
 
-// maxLiveStepRationaleBytes caps each open step's rationale in docs/plan.json so rows stay concise
-// (ID, title, check, files, and brief actionable parameters) while historical prose lives in git and findings.
-const maxLiveStepRationaleBytes = 512
-
-// TestLivePlanStepsStayConcise enforces that no open step in docs/plan.json carries sprawling historical
-// prose in its rationale.
-func TestLivePlanStepsStayConcise(t *testing.T) {
+// TestPlanSaveRefusesOversizedRationale verifies SQA-574: plan.Save and
+// plan.Validate refuse any open step whose rationale exceeds
+// MaxStepRationaleBytes at write time, replacing the live-file check.
+func TestPlanSaveRefusesOversizedRationale(t *testing.T) {
 	t.Parallel()
-	document := testcheck.Must(Load(filepath.Join(testutil.RepoRoot(t), filepath.FromSlash(Path))))(t)
-	for _, item := range document.Items {
-		for _, step := range item.Steps {
-			if len(step.Rationale) > maxLiveStepRationaleBytes {
-				t.Errorf("step %s/%s rationale is %d bytes (limit %d); keep historical rationale in git and findings",
-					item.ID, step.ID, len(step.Rationale), maxLiveStepRationaleBytes)
-			}
-		}
+	planPath := filepath.Join(t.TempDir(), "plan.json")
+	doc := Plan{
+		Campaign: "fixture",
+		Items: []Item{{
+			ID: "row", Title: "Row",
+			Steps: []Step{{ID: "do", Title: "Do", Verify: "true", Rationale: strings.Repeat("x", MaxStepRationaleBytes)}},
+		}},
+	}
+	testcheck.NoError(t, Save(planPath, doc))
+	doc.Items[0].Steps[0].Rationale = strings.Repeat("x", MaxStepRationaleBytes+1)
+	if err := Save(planPath, doc); err == nil || !strings.Contains(err.Error(), "rationale is") {
+		t.Fatalf("Save with %d-byte rationale = %v; want refusal naming rationale cap", MaxStepRationaleBytes+1, err)
 	}
 }

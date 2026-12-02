@@ -3,15 +3,29 @@
   "branch": "master",
   "findings": [
     {
-      "actual": "While commits land every few minutes, the cycle reaches only its first two lanes: the models lane has run no package since 11:33 and two lanes have never run in three days, so the Wan steps' model tests go unseen, and the status line hides it.",
-      "expected": "Every lane reaches its packages within one pass through the other lanes while landings continue: a run at a newer commit begins with the lanes the yielded run did not reach (lanes ordered by their last finished run, oldest first), so no lane's turn depends on how fast commits land. The status reads each lane's standing from that lane's own run record (plan.LaneTest), so a lane that has not run says so, and the per-package matching over the gate's records in laneStandings goes. This changes an order and a read and adds no record.",
+      "actual": "A lane that yields records no run, so the models lane, which yields in every run, still sorts ahead of the two lanes that have never run, and needle-reference and sequences still never run while commits land.",
+      "expected": "A lane's turn counts when it is taken, not only when it finishes: a run that yields writes the lane's record as a finished run does, as no pass, so the existing sort puts a yielded lane behind every lane that has not run since, and each lane runs within one pass through the others while landings continue. This changes when the existing record is written and adds no field or record.",
       "files": [
+        "cmd/validate/lane_reach.go",
         "cmd/validate/run.go",
-        "internal/landing/lanes.go",
-        "cmd/loop/status.go"
+        "internal/plan/test_passes.go"
       ],
       "id": "SQA-608",
-      "input": ".overgo-runtime/lanes.log, which starts 2026-11-29 15:56, prints 'cycle lane needle-reference does not run: the run yielded to ...' 66 times and the same for sequences 67 times, and no run of either; go run ./cmd/loop -status reads both 'never run'. Since 11:33:45 on 2026-12-02 the lanes ran 12 times (lanes.log:15627-16215), one for each new commit, and in the 11 that finished the models lane either yielded before its first package or did not run, with no models-lane package run. Its last package runs were in the run at f7e04213e (10:01-11:33), which paused TestModelsAnswerAsTransformersDoes and ten other model tests 'for a waiter on the turn, leaving it due'. Each run spends its first minutes on model-journey, which pauses -journeys for a waiter (one pass since 11:33, at 12:35), and on the audio lane, which reruns internal/audioparity for 203-227 s and fails TestSpeechAlignmentAcceptance on the store records of SQA-600. cmd/validate/run.go:305-316 yields at every package boundary, the lane's first included, every later lane then prints 'does not run' (:273), and the next run begins again at the first lane of the fixed order (internal/landing/lanes.go:176-207: audio, models, needle-reference, sequences). Commits landed every 5-10 minutes in the window, among them the Wan steps 68b0afc49 (internal/model), df0a0dc2b (internal/sampling, internal/latentvideo) and 3947d64a9 (deletes the paired guidance path), whose model tests run in the models lane and have not run since. The status line hides this: it reads 'lane models: 2372 passed, 55 failed; the newest at 1ade223fd943, Dec 2 13:29' because laneStandings (cmd/loop/status.go:54-76) counts every result kept for the lane's packages wherever it ran, the gate's test stage included, and its 55 include TestLinuxComfyUIHoldsEveryWanWorkflowNode, whose file df2248f6c deleted.",
+      "input": "81f75cbef (13:59 on 2026-12-02) orders the cycle's lanes by each lane's last finished run, oldest first: cmd/validate/lane_reach.go:73-79 is a stable sort on the Ended time of the lane's plan.LaneTest record, so lanes with no finished run keep the declared order, and that record is written only for a lane that finishes, not for one that yields. The run at 81f75cbef (.overgo-runtime/lanes.log:16492-16577, 14:00:16 to 15:16:35) replayed model-journey's pass, began with models, ran it for 1h16m, paused seven of its tests for a waiter on the turn and yielded to 2fbc1a1df; needle-reference, sequences and audio did not run. The models lane so still has no finished run and ties with the two lanes that never ran, and the next run at 2fbc1a1df (lanes.log:16579-16580, 15:16:38) began with models again; it has been in TestModelsAnswerAsTransformersDoes since 15:19. lanes.log now reads 'cycle lane needle-reference does not run' 71 times and the same for sequences, with no run of either since the log starts on 2026-11-29; go run ./cmd/loop -status reads models, needle-reference and sequences 'never run'.",
+      "severity": "P1"
+    },
+    {
+      "actual": "The size is measured against the tree as it stood at 13:51 on 2026-12-02, not against Wan's start 189885c1a, so the status and every landing show about 6% of the campaign's production growth (+2,977 against +44,901), and a refactor campaign aimed at that number would close with most of Wan's growth in place; each landing still prints its own count.",
+      "expected": "The baseline is the size at the commit the campaign started from, written once with that commit beside it (Wan: 189885c1a, production 2,433,791, test 2,558,048, doctrine 296), and setting the campaign line does not measure it again, so the status and the landing lines show the campaign's whole growth and the reviewer can re-derive it. The per-landing node counts in the rules line and the count wording in landing.go's comments go. Size stays pressure, never a refusal. This adds one field (the start commit) and deletes output.",
+      "files": [
+        "docs/plan.json",
+        "cmd/plan/main.go",
+        "internal/plan/campaign_size.go",
+        "internal/landing/rules.go",
+        "internal/landing/landing.go"
+      ],
+      "id": "SQA-595",
+      "input": "77006c542 (13:50 on 2026-12-02) deleted the per-landing count refusal, plan.Budget, cmd/plan -setcount and Changed-Count, and added plan.MeasureCampaignSize (internal/plan/campaign_size.go:56) and Plan.Baseline; 4cefcb86f (13:51) stamped docs/plan.json's baseline as production 2475924, test 2627904, doctrine 88, the size of the tree at that moment. The Wan campaign started at 189885c1a: run over a git archive of 189885c1a, plan.MeasureCampaignSize gives production 2,433,791, test 2,558,048, doctrine 296 (non-empty skill.md lines); over HEAD 926290a0d it gives 2,478,692, 2,630,437 and 88 (Go lines over the same exports: production 451,090 to 459,013, test 392,334 to 403,019). go run ./cmd/loop -status prints 'campaign size: production 2478901 (+2977), test 2631819 (+3915), doctrine 88 (+0)', and 2fbc1a1df's measured line says 'vs baseline: production 2478653 (+2729)', where the campaign has added 44,901 production and 72,389 test nodes and removed 208 doctrine lines. cmd/plan -campaign (cmd/plan/main.go:207-216) measures the tree again whenever the campaign line is set, so rewording the line mid-campaign moves the baseline to that moment. Each landing's rules line still prints its own counts ('production +1697 nodes, test code +551 nodes' at 2fbc1a1df, internal/landing/rules.go:52-60), and internal/landing/landing.go:9-12 and :680-684 still describe a count each row may add.",
       "severity": "P1"
     },
     {
@@ -28,29 +42,25 @@
       "severity": "P2"
     },
     {
-      "actual": "Growth is refused per landing only where a row is labeled consolidation, which invites squeezing nodes and relabeling, and nothing brings the system back toward its size after a campaign adds capability.",
-      "expected": "Each capability campaign records its baseline size at its start (production, test and doctrine syntax nodes, evidence data such as reference recordings and fixtures excluded) and is followed by a refactor campaign aimed at that baseline. The baseline is pressure, not a gate: the size against it is shown on the status and in each landing's measured line, and the refactor campaign closes when its scorecard rows and the real-model lanes are no worse, the gate's non-model minutes on a fixed set of past landings are no higher, and every deletion or consolidation the reviewer's survey names has landed or has a recorded reason it should not. A gap that remains is answered by filing the next complete replacement or saying why there is none, never by a size check refusing the close, so no size-enforcement code is added. The lead never certifies its own growth: the reviewer runs the survey from outside the repo at each campaign's start and end, so overgo adds no reachability tool and no dependency. During campaigns only the write-time guards stay (a repeated body names the existing home to call). The per-landing count, its refusal, the consolidation-only count rule and the without-a-count exception for features go.",
+      "actual": "A check that names one package more than it needs is refused although the packages it needs run its tests, and the session clears it with a plan-only edit of the check that the refusal already spelled out; this cause has refused four times.",
+      "expected": "The form stage refuses a check only when the packages it names, taken together, hold no test it runs; a named package that holds none beside others that do is run as written, and go test reports that it had no tests to run. The per-package refusal goes, and with it the plan-only check repairs it causes; a check that runs no test at all, as wan-t2v-clock/harness's did, is still refused. This loosens one condition and adds nothing.",
       "files": [
-        "internal/plan/plan.go",
-        "internal/landing",
-        "cmd/loop",
-        "skill.md"
+        "internal/landing/form.go"
       ],
-      "id": "SQA-595",
-      "input": "Owner's decisions of 2026-12-02 on growth control: measure the size before a capability campaign, run the campaign, then run a refactor campaign aimed at the pre-campaign size; later that day the owner added that the size target is pressure, not a gate. Today growth is controlled only per landing and only for rows marked consolidation (skill.md:16 and skill.md:41; internal/plan/plan.go: an undeclared row is a feature with no count), by refusing the landing. In the window to 13:29 on 2026-12-02 it refused two more consolidation steps in preflight (.overgo-runtime/landing_refusals.json): model-drop-sampling-import/do at 11:48 for +29 production nodes, which landed at 12:18 (68b0afc49) at +0; and fix-rewrite-call-value-check/do at 13:17 for +965, the gate rewrite SQA-603 asked for, after which the plan-only landing 411271933 raised that row's allowance from 0 to 1000 and the step landed at '+965 nodes of the 1000 its row may add' (ce3b4fe70), a budget declared by the lead to pass the count. Earlier: three retries squeezing 50, 5 and 4 nodes from one step, a +276-node step refused as a consolidation that landed as an uncapped feature, and linux-child-pdeathsig/do, the fix of a P1 finding, refused for +5 nodes and landed at -3 (e726c648e) after reshaping two functions the fix does not touch. Since the Wan baseline 189885c1a (production Go 451,090 lines, test Go 392,334), HEAD 1ade223fd holds 458,487 and 402,744. The survey from outside the repo, with every build tag (crashpoints, cuda, integration, models, modeltest, pairtest, wholetree) on Linux with cgo and on Windows, intersected, finds 6 dead production functions (140 lines), 34 unused test helpers (337), 86 production functions outside test-support packages that only tests reach (1,740), and 28 commands nothing in the repo uses (7,622 lines) whose retirement would leave only 168 more library lines dead; it needs golang.org/x/tools, which overgo's go.mod does not carry.",
+      "id": "SQA-610",
+      "input": "internal/landing/form.go:30-46 lists the tests of each package a row's check names (go test -list) and refuses the landing when any one package holds no test the check's -run pattern selects, even when the other packages do. A check that runs no test at all is already refused by the verify stage (internal/planverify/verify.go, ErrVacuous), and the undo run already says whether the check fails without the change. .overgo-runtime/landing_refusals.json holds four refusals of this cause, all in preflight: lane-yield-incomplete-outcome/do (2026-12-01 22:33, ./internal/processcontrol), wan-t2v-clock/harness (2026-12-02 00:18, ./internal/latentvideo, a -run '^$' check that runs no test at all), cuda-lane-no-real-models/do (02:45, ./internal/landing) and cycle-lane-round-robin/do (13:55, a 106 s preflight, ./internal/landing named beside ./cmd/validate and ./cmd/loop, which held the tests). The last was cleared by the plan-only landing 6c9158208, which took ./internal/landing and ./internal/plan out of the check by hand, and the step landed at 13:59.",
       "severity": "P2"
     },
     {
-      "actual": "Any landing that touches docs/plan.json, docs/verification or a file under internal/ or cmd/ still reruns all of cmd/validate, 17-27 s, because three of its tests walk the live tree through the lane listing: the fix moved two instances and left the class.",
-      "expected": "cmd/validate's ordinary tests read lanes over a fixture tree, as internal/landing's now do, and landing.CycleLanes() takes the root its callers already hold (cmd/validate/selection.go:195, passed_since.go:67) instead of reading moduleRoot() itself, so no test reaches the live tree by calling it. A landing whose change does not reach cmd/validate's imports then replays it from the cache. This moves three tests and removes an implicit read; it adds nothing.",
+      "actual": "Every commit attempt hands its tests a value unique to that attempt, so internal/landing and cmd/validate rerun in every attempt whatever changed, and nothing keeps the next per-attempt value out of the tests' inputs: the GOTMPDIR fix removed only its own instance.",
+      "expected": "A gate's tests see the same inputs in every attempt when the change does not reach them: the turn a process hands to the processes it starts is read in a way go test does not key on, because it decides only whether a child waits and never what a test computes (for example syscall.Getenv in heldTurns in place of envsetting.Neutral), and a value the gate changes per attempt is not given to go test at all. internal/landing and cmd/validate then replay from the cache in attempts their change does not reach. This changes one read and adds nothing.",
       "files": [
-        "cmd/validate/lane_reach_test.go",
-        "cmd/validate/only_model_test.go",
-        "cmd/validate/selection.go",
-        "internal/landing/lanes.go"
+        "internal/processcontrol/turn.go",
+        "internal/landing/landing.go",
+        "internal/envsetting/envsetting.go"
       ],
-      "id": "SQA-596",
-      "input": "0f401e85d moved TestEveryTestsDataNamesItsOrigin, TestAGoldenOriginIsItsDataProducer and the retained-publication directory check from cmd/validate to internal/repoanalysis. In a scratch export of 1ade223fd, go test -skip '^TestPublishedMatricesAreCurrent$' ./cmd/validate (that test alone fails outside the live checkout) replayed from the cache, then ran again, 17-22 s each time, after nothing but: one comment line appended to internal/latentvideo/wan_t2v_clock_modeltest_test.go, a modeltest-only file; a touch of docs/plan.json; one line appended to docs/verification/wan-workflow-time.jsonl; a touch of cmd/comfy-reference/main.go, outside cmd/validate's 150-package test closure. Run with -test.testlogfile, the tests of lane_reach_test.go (TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged and TestARepositoryDataFileReachesTheLanesThatReadIt, which call stillCurrent and landing.CycleLanesReached over testutil.RepoRoot and read docs/plan.json) open 23,950 files under internal/ and cmd/, and TestOneModelsCellsAreMeasuredAlone (only_model_test.go:32) opens 7,316 through cycleSuites() (selection.go:195), which calls landing.CycleLanes(), which walks moduleRoot()'s internal/ and cmd/ test files (internal/landing/lanes.go:514-515, :257-260): the walk SQA-606 took out of internal/landing's ordinary suite. In the same export, with the same touches, internal/landing replayed from the cache each time. In the window to 13:29 every landing whose test stage ran reached cmd/validate's imports anyway, so the waste falls on landings whose Go change lies outside those 150 packages or in a tagged test file, and on edits to docs/plan.json or docs/verification beside them.",
+      "id": "SQA-609",
+      "input": "In a git clone --shared of 926290a0d with a warm build cache, go test ./internal/landing ./cmd/loop ./cmd/validate -skip '^TestPublishedMatricesAreCurrent$' with OVERGO_TURNS_HELD set to {\"overgo-commit-attempt:\u003cpid\u003e\":\u003cpid\u003e} ran all three, then replayed all three from the cache; with nothing changed but the pid, it ran internal/landing (13.3 s) and cmd/validate (19.5 s) again. Touching or editing docs/plan.json, or touching internal/server/run_ledger.go, left both cached. Each commit attempt takes a turn named for its own process id (internal/landing/landing.go:216), and setHeldTurn (internal/processcontrol/turn.go:412-427) writes it into OVERGO_TURNS_HELD, which every go test the gate starts inherits; heldTurns (:403-409) reads it through envsetting.Neutral, which is os.Getenv, so go test keys the result on it (internal/landing's tests log getenv OVERGO_TURNS_HELD among 22 settings under -test.testlogfile). In the gate, 2fbc1a1df's test stage, for a change to internal/server and internal/operation, neither of which internal/landing's 70-package test closure imports, ran internal/landing for 28 s, the stage's longest package (stage 32 s). The same class cost more just before: c6c94faa2 (SQA-565) gave each landing its own GOTMPDIR, the next four landings ran all 148 packages (test stage 3m8s to 3m11s, against 28-32 s before and after), and 2f62f13f7 removed that one value.",
       "severity": "P2"
     },
     {
@@ -90,55 +100,6 @@
       "severity": "P2"
     },
     {
-      "actual": "An implemented, deferred or declined answer whose hand-typed digest is wrong counts for nothing, so a finding the lead has closed is dispatched to it again as unfiled, as SQA-557 was, ahead of the next step.",
-      "expected": "No one types a digest: an answer is stamped with the digest of the finding as the commit that records the answer holds it, so an answer cannot name a text the finding never had, and the [answer d] copy text in dispatch lines goes. A planned answer needs nothing more while its row names the finding.",
-      "files": [
-        "docs/sqa_findings.json",
-        "internal/plan/findings_fall_through.go"
-      ],
-      "id": "SQA-567",
-      "input": "All 11 answers that 630a66ebd added to master_lead_triage (SQA-556 to SQA-566) name an answered digest that matches no text any of those findings has had in git: the first 12 hex digits of the SHA-256 that answeredAs takes of input, expected and actual (internal/plan/findings_fall_through.go:40-43), checked against every version of the register committed since 2026-11-20. The 11 older answers each match a version. Minutes after 630a66ebd landed hook-guards-trunk/do and answered SQA-557 implemented with 1b50a9277974, go run ./cmd/plan -next led with an instruction to first file SQA-557 [answer 0bb65c82ecb5] as a row, as a P1 finding no row names. The digest is copied by hand from the [answer d] text a dispatch line prints (:129), and after this review began the lead retyped 17 digests by hand in the working tree.",
-      "severity": "P2"
-    },
-    {
-      "actual": "A landing and a background lane that record together can each start from the same map, and the later write drops the other's passes, so those tests run again.",
-      "expected": "The receipt writer serializes its own read, merge and write under the state directory's lock, so two writers that start together each keep their results and no valid pass disappears; callers change nothing.",
-      "files": [
-        "internal/plan/test_passes.go",
-        "internal/landing/landing.go",
-        "cmd/validate/run.go"
-      ],
-      "id": "SQA-573",
-      "input": "internal/plan/test_passes.go RecordTestResults reads the whole results map, sets its entries and writes the map back, with no lock around the read and the write; internal/landing/landing.go (after a commit lands) and cmd/validate/run.go resultKeeper (background lanes, which run beside landings) both call it on the same file.",
-      "severity": "P2"
-    },
-    {
-      "actual": "A fresh Colab runtime starts from linux-colab, which no push updates, so Colab runs and measures code without the landings pushed since.",
-      "expected": "Colab clones the branch -push publishes, taken from one place rather than typed in three: a clone that names no branch takes the remote's default, which is that branch, so the REPO_BRANCH default, the notebook's branch parameter and the README's push-your-branch step go.",
-      "files": [
-        "colab/bootstrap.sh",
-        "colab/overgo_colab.ipynb",
-        "colab/README.md",
-        "cmd/loop/push.go"
-      ],
-      "id": "SQA-575",
-      "input": "Colab's clone branch is typed in three places: colab/bootstrap.sh:6 defaults REPO_BRANCH to linux-colab, the notebook's setup cell sets REPO_BRANCH = \"linux-colab\" and clones with --branch, and colab/README.md:10 tells the owner to push a linux-colab branch; origin/linux-colab stops at 8d4882953 (2026-11-29). cmd/loop -push publishes only to the remote's main (cmd/loop/push.go:19, pushedBranch refs/heads/main), the guard refuses every other push (internal/guard/guard.go:370-373), and git ls-remote --symref origin HEAD names refs/heads/main as the remote's default branch, so linux-colab on the remote does not move when a push is made. 3007f92b8 rewrote the colab-single-loop-launcher/do row to clone the remote's default branch with no branch named; the three places are unchanged at HEAD.",
-      "severity": "P2"
-    },
-    {
-      "actual": "The command the commit offers for an unattended Colab run fails at its first step in a fresh runtime, and its limits are written in two places, one of which nothing reads.",
-      "expected": "A fresh Colab runtime starts the unattended loop from the notebook's one command: the clone's setup runs before it, with what -init asks for given by the notebook, and the limits are stated once, in the notebook's form, so bootstrap.sh's limit block and its echoed command go.",
-      "files": [
-        "colab/bootstrap.sh",
-        "colab/overgo_colab.ipynb",
-        "cmd/loop/main.go",
-        "cmd/loop/init_config.go"
-      ],
-      "id": "SQA-568",
-      "input": "df4618090 configured Colab for unattended runs. colab/bootstrap.sh:91-101 sets and exports OVERGO_COLAB_STEP_LIMIT, OVERGO_COLAB_LANE_LIMIT and OVERGO_COLAB_PHASE_LIMIT (45m, 90m, 90m) and echoes the loop command, and the notebook's last code cell sets the same three values again in its own form and builds the command from them. The notebook runs bootstrap.sh as a child bash (subprocess.run), so its exports end with it, and nothing else reads them (grep -rn OVERGO_COLAB_ finds only bootstrap.sh and connect_local.sh's API key variable). Neither file runs overgo-loop -init, and overgo-loop without it stops at load config (cmd/loop/main.go:327-330): loop.json is written only by -init (cmd/loop/init_config.go:53-71), which also refuses a clone whose git holds no name and email (setUpClone, :108-140).",
-      "severity": "P2"
-    },
-    {
       "actual": "Two callers no longer publish by hand, but the bare ID remains a second way in, so a caller can still bind an environment it has not published, and the recipe verifier still publishes after binding.",
       "expected": "A plan can name only an environment that is in the store: binding takes the environment record and the bare ID field goes, so no caller publishes it by hand, none can forget, and the mismatch refusal between the two fields goes with it.",
       "files": [
@@ -160,41 +121,6 @@
       ],
       "id": "SQA-564",
       "input": "501 calls to testutil.Require(t) or cudatest.Require(t) stand in 358 test files, three of them added on 2026-12-02 by the Wan model tests of 4a805a497, 15d93c2fe and c86986ef7 (internal/latentvideo/wan_block_parity_modeltest_test.go, internal/latentvideo/wan_conditioning_modeltest_test.go, internal/vitencoder/clip_vision_modeltest_test.go), and internal/cuda/driver/host_test_reach.go:21 refuses at run time a test that reached the card without OVERGO_CUDA_TEST=1, telling its author to add the call. On 2026-11-29 cmd/train/route_seq2seq_test.go:35 tripped it in a landing.",
-      "severity": "P2"
-    },
-    {
-      "actual": "If a response is lost and the server restarts, a retry with the same request number starts a second generation, because nothing that survives the restart remembers the first.",
-      "expected": "A numbered submission's request number and fingerprint are bound atomically to a durable operation record before it executes, so a retry after a lost response finds or recovers that same operation across a server restart; the in-memory ledger's capacity and eviction bookkeeping shrink to what the durable record does not already give.",
-      "files": [
-        "internal/server/run_ledger.go",
-        "internal/operation/runtime.go"
-      ],
-      "id": "SQA-571",
-      "input": "internal/server/run_ledger.go keeps numbered submissions in an in-memory map capped at 256 (ledgerCapacity) with its own eviction order and waiter channels; internal/operation/runtime.go NewManager draws a random salt per process, so an operation's identity differs after a restart.",
-      "severity": "P2"
-    },
-    {
-      "actual": "Two consumers guess which input is the request by different rules, so they can disagree, and the exporter's rule can pick a prompt enhancement.",
-      "expected": "The run record names its request explicitly; the workbench and the sample exporter read that reference, and the lookup for runs recorded before it exists lives in one reader both use. Neither consumer guesses from input order or media type.",
-      "files": [
-        "internal/server/generation_store_workspace.go",
-        "internal/server/webui/mod/generation.js",
-        "cmd/validate/samples.go"
-      ],
-      "id": "SQA-572",
-      "input": "internal/server/generation_store_workspace.go:393-397 knows the run's request (recordedInput) but appends its ID to the same inputs list as the run's sources. internal/server/webui/mod/generation.js recordedInput takes the first JSON input that is not a prompt enhancement, while cmd/validate/samples.go runRequest takes the first application/json input of any kind. Because the request is appended after the sources, a run whose sources hold a JSON prompt-enhancement record gives the sample exporter the enhancement, not the request.",
-      "severity": "P2"
-    },
-    {
-      "actual": "Any merged local branch counts as debris, so moving the trunk to a side branch deleted the local main branch without anyone deciding it; nothing was lost because origin/master holds the same commit.",
-      "expected": "The cleanup deletes only branches the system itself made (a helper copy's branch, a branch with no upstream), never a branch that tracks a remote, so the project's main branch and any branch the owner keeps survive whatever the trunk is; local master is restored from origin/master once that holds, and the commit that restores it says so.",
-      "files": [
-        "cmd/loop/leftovers.go",
-        "internal/landing/trunk_hook.go",
-        "scripts/githooks/reference-transaction"
-      ],
-      "id": "SQA-569",
-      "input": "cmd/loop/leftovers.go:155 deletes every local branch but the trunk that is wholly in the trunk and checked out in no worktree (removeBranch, git branch -d). With overgo.trunk set to refs/heads/linux-colab, local master (6b0face0b, tracking origin/master, which origin/HEAD names) qualified. .overgo-runtime/leftovers-removed.txt shows four attempts refused while the reference-transaction hook hard-coded master, then line 106 removed refs/heads/master at 6b0face0b after 630a66ebd (SQA-557, 2026-11-30 23:29) made the hook guard only the configured trunk. The hook's hard-coded name had been the only thing keeping the cleanup off the project's main branch.",
       "severity": "P2"
     }
   ],
@@ -373,9 +299,9 @@
         "plan_row": "lock-test-passes-writes/do"
       },
       "SQA-574": {
-        "action": "planned",
-        "answered": "b546e4051253",
-        "note": "Filed plan-save-caps-rationale/do to enforce the rationale byte cap in plan.Save/Validate, keep Propose gap rows concise, and retire TestLivePlanStepsStayConcise.",
+        "action": "implemented",
+        "answered": "fb0d5c78ed2d",
+        "note": "Enforced plan.MaxStepRationaleBytes (512 bytes) inside plan.Validate/Save so -add, -note, and Propose cannot write oversized rationales, bounded cmd/loop Propose gap rationales via conciseGapRationale, and replaced TestLivePlanStepsStayConcise with TestPlanSaveRefusesOversizedRationale and TestProposeGapRowsFitRationaleCap.",
         "plan_row": "plan-save-caps-rationale/do"
       },
       "SQA-575": {
@@ -583,9 +509,9 @@
       }
     }
   },
-  "next_finding_number": 609,
+  "next_finding_number": 611,
   "priority_assessment": [
-    "Under steady landings the cycle reaches only its first two lanes: the models lane has run no package since 11:33 and two lanes never ran, so the Wan steps' model tests go unseen (SQA-608). cmd/validate still reruns on any tree change through the lane listing (SQA-596), and the count refused two more steps, one passed by raising its row's allowance (SQA-595). SQA-585, 587, 594, 597, 598, 599, 602, 603 and 606 are fixed at HEAD and closed."
+    "Two P1s: the models lane yields in every run yet still sorts ahead of the two lanes that have never run (SQA-608), and the campaign size compares against a baseline stamped at 13:51 today, showing +2,977 of Wan's +44,901 production nodes (SQA-595). The form stage's per-package rule has refused four times (SQA-610), and a per-attempt turn value reruns internal/landing and cmd/validate in every attempt (SQA-609). SQA-567, 568, 569, 571, 572, 573, 575 and 596 are fixed at HEAD and closed."
   ],
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json and the plan the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",

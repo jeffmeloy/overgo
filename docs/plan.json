@@ -8,26 +8,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "plan-save-caps-rationale",
-      "title": "Resolve SQA-574: enforce step rationale cap in plan.Save/Validate and keep loop Propose gap rows concise; drop TestLivePlanStepsStayConcise",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-574: enforce step rationale cap in plan.Save/Validate and keep loop Propose gap rows concise; drop TestLivePlanStepsStayConcise",
-          "verify": "go test -count=1 ./internal/plan ./cmd/plan ./cmd/loop -run 'Plan|Rationale|Propose|Concise|Gap'",
-          "files": [
-            "internal/plan/plan.go",
-            "internal/plan/step_fields_test.go",
-            "cmd/loop/improve.go",
-            "cmd/loop/improve_test.go",
-            "cmd/plan/main.go",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
       "id": "drop-dispatch-skill-reprint",
       "title": "Resolve SQA-576: remove skill.md rule reprinting from cmd/plan -next and SessionNotice, leaving doctrine to skill.md",
       "class": "consolidation",

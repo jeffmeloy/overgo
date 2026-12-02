@@ -151,7 +151,7 @@ func visitRecipeSamples(
 		if run.Outcome != runrecord.OutcomeSucceeded || !selection.includes(run) {
 			return nil
 		}
-		request := runRequest(ctx, store, run.Inputs)
+		request := runRequest(ctx, store, run)
 		for _, output := range run.Outputs {
 			content, found, err := artifact.ReadContent(ctx, store, output)
 			if err != nil {
@@ -286,25 +286,21 @@ func hashName(data []byte, extension string) string {
 	return hex.EncodeToString(digest[:]) + "." + extension
 }
 
-// runRequest reads the run's typed input document and renders it with
-// bulk fields elided: the prompt and the settings stay readable, the
-// embedded tensors and payloads state their extent instead of their
-// values.
-func runRequest(ctx context.Context, store *overgodb.Store, inputs []artifact.ID) string {
-	for _, input := range inputs {
-		content, found, err := artifact.ReadContent(ctx, store, input)
-		if err != nil || !found || content.Descriptor.MediaType != "application/json" {
-			continue
-		}
-		var document any
-		if err := json.Unmarshal(content.Data, &document); err != nil {
-			continue
-		}
-		abbreviated, err := json.Marshal(jsonabbrev.Value(document))
-		if err != nil {
-			continue
-		}
-		return string(abbreviated)
+// runRequest reads the run's request document via the shared
+// runrecord.ResolveRunRequest reader (explicit Run.Request with legacy
+// fallback, SQA-572) and renders it with bulk fields elided.
+func runRequest(ctx context.Context, store *overgodb.Store, run runrecord.Run) string {
+	content, found, err := runrecord.ResolveRunRequest(ctx, store, run)
+	if err != nil || !found {
+		return ""
 	}
-	return ""
+	var document any
+	if err := json.Unmarshal(content.Data, &document); err != nil {
+		return ""
+	}
+	abbreviated, err := json.Marshal(jsonabbrev.Value(document))
+	if err != nil {
+		return ""
+	}
+	return string(abbreviated)
 }

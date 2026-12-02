@@ -361,9 +361,9 @@
         "plan_row": "durable-submission-ledger/do"
       },
       "SQA-572": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "142cd96c9da4",
-        "note": "Filed explicit-run-request-ref/do to record the request artifact explicitly and share one legacy reader across workbench and sample exporter.",
+        "note": "Added explicit Request field on runrecord.Run (via NewRunWithRequest) and one shared runrecord.ResolveRunRequest reader (reading Run.Request directly with legacy fallback skipping PromptEnhancementSchema). Updated generation_store_workspace.go to record Run.Request, browse_runs.go to expose detail.Request via ResolveRunRequest, generation.js to read run.request without guessing, and cmd/validate/samples.go to read via ResolveRunRequest.",
         "plan_row": "explicit-run-request-ref/do"
       },
       "SQA-573": {

@@ -242,11 +242,9 @@
     return el("section", { class: "prompts-used", "aria-label": "What made this clip" }, ...entries);
   }
 
-  // promptEnhancementSchema is the stored schema of a prompt enhancement record, the server's (prompt_enhance.go).
-  const promptEnhancementSchema = "overgo/prompt-enhancement/v1";
-
-  // recordedInput: the request a completed run's record keeps, its first JSON input that is no prompt enhancement; none
-  // where the run has no record.
+  // recordedInput reads the run's explicit request artifact from /runs?id=...
+  // (resolved on the server via runrecord.ResolveRunRequest for both new and
+  // legacy runs, SQA-572); none where the run has no recorded request.
   // A request kept as its digest (one above a mebibyte) names no picture, so no source is offered for it.
   async function recordedInput(completed, overgo, runDetail) {
     if (!completed.run && !runDetail) return {};
@@ -255,14 +253,9 @@
       try { run = await overgo.api.get("/runs?id=" + encodeURIComponent(completed.run)); }
       catch (err) { if (err.status === 404) return {}; throw err; }
     }
-    // A prompt enhancement the page accepted is a source the run cites beside its request, told apart by its stored
-    // schema (prompt_enhance.go promptEnhancementSchema), whichever sorts first (SQA-470).
-    const schemas = run.input_schemas || {};
-    for (const id of run.inputs || []) {
-      if (schemas[id] === promptEnhancementSchema) continue;
-      const blob = await overgo.api.blob(overgo.contentURL(id));
-      if (blob.type.includes("json")) return JSON.parse(await blob.text());
-    }
+    if (!run.request) return {};
+    const blob = await overgo.api.blob(overgo.contentURL(run.request));
+    if (blob.type.includes("json")) return JSON.parse(await blob.text());
     return {};
   }
 

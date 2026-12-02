@@ -416,7 +416,11 @@ func (workspace *storeGenerationWorkspace) ExecuteWorkflow(ctx context.Context, 
 	}
 	var run runrecord.Run
 	if err == nil {
-		run, err = runrecord.NewRun(recipeID, runrecord.OutcomeSucceeded, inputs, outputs, "")
+		var requestID artifact.ID
+		if recorded {
+			requestID = request.Descriptor.ID
+		}
+		run, err = runrecord.NewRunWithRequest(recipeID, runrecord.OutcomeSucceeded, inputs, requestID, outputs, "")
 	}
 	var batch artifact.Batch
 	if err == nil {

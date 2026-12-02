@@ -75,6 +75,9 @@ var runCodec = artifact.DocumentCodec[Run]{
 			Inputs: body.Inputs, Outputs: body.Outputs, Failure: body.Failure,
 			CodeCommit: body.CodeCommit, MeasuredNS: body.MeasuredNS, Phases: body.Phases,
 		}
+		if body.Request != nil {
+			value.Request = *body.Request
+		}
 		if body.Environment != nil {
 			value.Environment = *body.Environment
 		}
@@ -140,11 +143,14 @@ func (d Direction) Advantage(candidate, baseline float64) (float64, bool) {
 }
 
 type Run struct {
-	Version     uint16
-	ID          artifact.ID
-	Recipe      artifact.ID
-	Outcome     Outcome
-	Inputs      []artifact.ID
+	Version uint16
+	ID      artifact.ID
+	Recipe  artifact.ID
+	Outcome Outcome
+	Inputs  []artifact.ID
+	// Request explicitly names the input artifact holding the run's request
+	// document, distinct from cited sources such as prompt enhancements (SQA-572).
+	Request     artifact.ID
 	Outputs     []artifact.ID
 	Failure     string
 	CodeCommit  string
@@ -214,6 +220,7 @@ type runBody struct {
 	Recipe      artifact.ID   `json:"recipe"`
 	Outcome     Outcome       `json:"outcome"`
 	Inputs      []artifact.ID `json:"inputs,omitempty"`
+	Request     *artifact.ID  `json:"request,omitempty"`
 	Outputs     []artifact.ID `json:"outputs,omitempty"`
 	Failure     string        `json:"failure,omitzero"`
 	CodeCommit  string        `json:"code_commit,omitzero"`
@@ -230,6 +237,48 @@ type evaluationBody struct {
 	Metrics []Metric    `json:"metrics"`
 	// Verification is left out when empty, so a record from before it keeps its identity.
 	Verification string `json:"verification,omitzero"`
+}
+
+// PromptEnhancementSchema is the stored schema of a prompt enhancement record
+// cited as a source beside a generation run's request (SQA-572).
+const PromptEnhancementSchema = "overgo/prompt-enhancement/v1"
+
+// NewRunWithRequest constructs a run record that explicitly names its request
+// artifact (which must also appear in inputs for dependency lineage) (SQA-572).
+func NewRunWithRequest(
+	recipeID artifact.ID,
+	outcome Outcome,
+	inputs []artifact.ID,
+	request artifact.ID,
+	outputs []artifact.ID,
+	failure string,
+) (Run, error) {
+	return runCodec.NewInitial(Run{
+		Recipe: recipeID, Outcome: outcome,
+		Inputs: slices.Clone(inputs), Request: request, Outputs: slices.Clone(outputs), Failure: failure,
+	})
+}
+
+// ResolveRunRequest reads run's request document: when run.Request is set it
+// reads that artifact directly; for legacy runs recorded before Run.Request
+// existed it falls back to the first JSON input whose stored schema is not
+// PromptEnhancementSchema. Both the workbench (/runs) and sample exporter share
+// this single reader (SQA-572).
+func ResolveRunRequest(ctx context.Context, reader artifact.Reader, run Run) (artifact.Content, bool, error) {
+	if run.Request.Valid() {
+		return artifact.ReadContent(ctx, reader, run.Request)
+	}
+	for _, input := range run.Inputs {
+		content, found, err := artifact.ReadContent(ctx, reader, input)
+		if err != nil {
+			return artifact.Content{}, false, err
+		}
+		if !found || content.Descriptor.Schema == PromptEnhancementSchema || !strings.Contains(content.Descriptor.MediaType, "json") {
+			continue
+		}
+		return content, true, nil
+	}
+	return artifact.Content{}, false, nil
 }
 
 func NewRun(
@@ -431,6 +480,9 @@ func canonicalizeRun(run *Run) error {
 	if err := canonicalIDs(run.Inputs); err != nil {
 		return fmt.Errorf("run record: inputs: %w", err)
 	}
+	if run.Request.Valid() && !slices.Contains(run.Inputs, run.Request) {
+		return errors.New("run record: request artifact must appear in inputs")
+	}
 	if err := canonicalIDs(run.Outputs); err != nil {
 		return fmt.Errorf("run record: outputs: %w", err)
 	}
@@ -531,9 +583,13 @@ func runContent(run Run) ([]byte, error) {
 	if run.Version == artifact.SecondDocumentVersion {
 		environment = artifact.IDPointer(run.Environment)
 	}
+	var request *artifact.ID
+	if run.Request.Valid() {
+		request = artifact.IDPointer(run.Request)
+	}
 	content, err := json.Marshal(runBody{
 		Version: run.Version, Recipe: run.Recipe, Outcome: run.Outcome,
-		Inputs: run.Inputs, Outputs: run.Outputs, Failure: run.Failure,
+		Inputs: run.Inputs, Request: request, Outputs: run.Outputs, Failure: run.Failure,
 		CodeCommit: run.CodeCommit, Environment: environment,
 		MeasuredNS: run.MeasuredNS, Phases: run.Phases,
 	})

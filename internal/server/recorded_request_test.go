@@ -10,14 +10,17 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestThePageKnowsThePromptEnhancementSchema holds recorded-request/do: the generation page tells a run's request from
-// the prompt enhancement it cites by the enhancement's stored schema, which it names as the server stores it
-// (promptEnhancementSchema); a schema renamed on one side alone would leave the page reading the enhancement as the
-// request again (SQA-470).
-func TestThePageKnowsThePromptEnhancementSchema(t *testing.T) {
+// TestThePageReadsTheExplicitRunRequest verifies SQA-572: the generation page
+// reads the explicit run.request reference returned by /runs?id=... (resolved
+// via runrecord.ResolveRunRequest on the server) instead of guessing from
+// run.inputs or duplicating promptEnhancementSchema in JavaScript.
+func TestThePageReadsTheExplicitRunRequest(t *testing.T) {
 	t.Parallel()
-	script := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "internal", "server", "webui", "mod", "generation.js")))(t)
-	if want := `const promptEnhancementSchema = "` + promptEnhancementSchema + `";`; !strings.Contains(string(script), want) {
-		t.Errorf("generation.js does not name the prompt enhancement's schema as the server stores it: want %s", want)
+	script := string(testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "internal", "server", "webui", "mod", "generation.js")))(t))
+	if !strings.Contains(script, "run.request") {
+		t.Error("generation.js does not read run.request from /runs?id=...")
+	}
+	if strings.Contains(script, promptEnhancementSchema) || strings.Contains(script, "input_schemas") {
+		t.Error("generation.js still guesses request input using promptEnhancementSchema or input_schemas")
 	}
 }

@@ -6,6 +6,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/inference"
+	"overgo/internal/runrecord"
 )
 
 // promptEnhanceInstruction is the one instruction the served chat model
@@ -18,7 +19,7 @@ const promptEnhanceInstruction = "Rewrite the following prompt for an image, vid
 
 // promptEnhancementSchema names the stored record of one enhancement: the
 // instruction, the original, the rewrite and the model that wrote it.
-const promptEnhancementSchema = "overgo/prompt-enhancement/v1"
+const promptEnhancementSchema = runrecord.PromptEnhancementSchema
 
 // promptEnhancement is the stored record and the route's answer.
 type promptEnhancement struct {

@@ -6,6 +6,10 @@
       "id": "fix-rewrite-call-value-check",
       "title": "Have the gate fix stage rewrite value-then-error-check test pairs into testcheck.Must automatically (SQA-603)",
       "class": "consolidation",
+      "budget": {
+        "nodes": 1000,
+        "reason": "SQA-603 adds repoanalysis.ValueThenChecks and internal/landing mustCallValues (+965 production AST nodes) so the fix stage rewrites value-then-check pairs into testcheck.Must automatically and drops the manual refusal path"
+      },
       "steps": [
         {
           "id": "do",

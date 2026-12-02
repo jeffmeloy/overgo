@@ -23,6 +23,7 @@
             "internal/landing/rules.go",
             "internal/landing/rules_test.go",
             "internal/landing/landing.go",
+            "internal/landing/terms_test.go",
             "docs/sqa_findings.json"
           ],
           "rationale": "Addresses SQA-595: store the campaign start commit on Baseline, stop re-measuring Baseline on mid-campaign rewording, and remove per-landing node counts."

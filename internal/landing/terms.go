@@ -11,7 +11,6 @@ import (
 // The trailers a commit states a row's altered terms with, and a step it removes without landing it.
 const (
 	changedCheckTrailer = "Changed-Check"
-	changedCountTrailer = "Changed-Count"
 	changedFilesTrailer = "Changed-Files"
 	retiredRowTrailer   = "Retired-Row"
 )
@@ -24,9 +23,9 @@ func listedFilesLabel(files []string) string {
 	return strings.Join(files, ", ")
 }
 
-// termsChanged writes each row's check, count and file list a change alters, old and new, so a weakened check, a raised
-// count or a widened file list reads in the commit: a plan-only commit is judged by the plan it carries, and a change
-// may raise its own count. A row the change adds or removes has no term to set beside its own.
+// termsChanged writes each row's check and file list a change alters, old and
+// new, so a weakened check or widened file list reads in the commit. A row the
+// change adds or removes has no term to set beside its own.
 func termsChanged(before, after plan.Plan) []string {
 	var changed []string
 	for _, item := range after.Items {
@@ -35,9 +34,6 @@ func termsChanged(before, after plan.Plan) []string {
 			continue
 		}
 		held := before.Items[at]
-		if held.Budget.Nodes != item.Budget.Nodes {
-			changed = append(changed, fmt.Sprintf("%s: %s: %d -> %d: %q", changedCountTrailer, item.ID, held.Budget.Nodes, item.Budget.Nodes, item.Budget.Reason))
-		}
 		for _, step := range item.Steps {
 			index := slices.IndexFunc(held.Steps, func(old plan.Step) bool { return old.ID == step.ID })
 			if index >= 0 && held.Steps[index].Verify != step.Verify {

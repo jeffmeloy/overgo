@@ -822,26 +822,6 @@ func (l *landing) landedAgain(ctx context.Context, before, document plan.Plan) e
 	return nil
 }
 
-// charge takes the change's growth from the count of the consolidation it lands, in the plan the commit publishes,
-// and returns what the landed consolidations could add before it, the count each started with (plan.Budget). A change
-// that shrinks production code adds what it removed to the count, so a row may delete in one landing and add in the
-// next what one landing could do at once. Rows landed together are admitted by the sum of their counts and charged as
-// one: the growth is taken from the first of them the plan still holds and the others keep their own, so rows whose
-// growth is to be told apart land apart. Any other row carries no count.
-func (l *landing) charge(growth int) (left int) {
-	named, _ := rows(l.Ref)
-	for _, item := range l.terms.Items {
-		if item.Class != plan.ClassConsolidation || !slices.ContainsFunc(named, func(row ref) bool { return row.item == item.ID }) {
-			continue
-		}
-		if at := slices.IndexFunc(l.advanced.Items, func(open plan.Item) bool { return open.ID == item.ID }); at >= 0 {
-			l.advanced.Items[at].Budget.Nodes, growth = item.Budget.Nodes-growth, 0
-		}
-		left += item.Budget.Nodes
-	}
-	return left
-}
-
 // ref names one plan step a landing completes.
 type ref struct{ item, step string }
 

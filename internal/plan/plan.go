@@ -60,20 +60,9 @@ type Step struct {
 	VerificationBatch *VerificationBatch `json:"verification_batch,omitempty"`
 }
 
-// Budget is a consolidation's count, the one a landing holds it to: Nodes is the production syntax nodes the row may
-// still add over all its landings, below zero what it must shrink by; each landing takes what it adds from the count,
-// and returns what it removes, in the plan it publishes. Reason says where the count came from. A landing reads the
-// count from the plan of the commit it builds on, so a change cannot raise its own. Any other row carries none (Save):
-// since 10 Nov 59 of 111 landings added more than their row's count and 23 rows had 0, a count asking nothing of a
-// landing that is held to none (consolidation-counts/do).
-type Budget struct {
-	Nodes  int    `json:"nodes"`
-	Reason string `json:"reason"`
-}
-
 // A row's class decides the rules it lands under; an undeclared row is a feature.
 const (
-	// ClassConsolidation rows must shrink production lines.
+	// ClassConsolidation marks behavior-preserving refactor rows (no undo run).
 	ClassConsolidation = "consolidation"
 	// ClassMerge rows land a merge: the one plan-only lane commit, not awaited by closeout.
 	ClassMerge = "merge"
@@ -82,16 +71,16 @@ const (
 // Item is one rung of the ladder, open while the plan holds it: every item of the plan is the plan's lane's work, so it
 // names neither an owner nor a status (single-source/step-fields).
 type Item struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Class  string `json:"class,omitzero"`
-	Budget Budget `json:"budget,omitzero"`
-	Steps  []Step `json:"steps"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Class string `json:"class,omitzero"`
+	Steps []Step `json:"steps"`
 }
 
 // Plan is the whole campaign surface: its rows and the decisions the code applies. skill.md holds the written rules.
 type Plan struct {
-	Campaign string `json:"campaign"`
+	Campaign string        `json:"campaign"`
+	Baseline *CampaignSize `json:"baseline,omitempty"`
 	// ParagraphsBefore and DoctrineBefore are the rule text an earlier commit's plan held, as paragraphs or as one
 	// string: they are read, so a landing can still judge a change by the plan it builds on, and never saved, since
 	// rules written in two places disagree and a session asks which holds.
@@ -285,13 +274,6 @@ func Save(path string, d Plan) error {
 		}
 	}
 	d.Decisions = slices.DeleteFunc(slices.Clone(d.Decisions), func(decision Decision) bool { return decision.Answer != "" })
-	// Only a consolidation carries a count (Budget).
-	d.Items = slices.Clone(d.Items)
-	for index := range d.Items {
-		if d.Items[index].Class != ClassConsolidation {
-			d.Items[index].Budget = Budget{}
-		}
-	}
 	if err := Validate(d); err != nil {
 		return err
 	}
@@ -350,6 +332,9 @@ func Validate(d Plan) error {
 }
 
 func validatePlanGraph(d Plan) error {
+	if d.Baseline != nil && (d.Baseline.Production < 0 || d.Baseline.Test < 0 || d.Baseline.Doctrine < 0) {
+		return fmt.Errorf("plan: baseline size %+v cannot hold negative counts", *d.Baseline)
+	}
 	if d.Lane != "" && !worklease.ValidAutomationText(d.Lane) {
 		return errors.New("plan: invalid lane")
 	}

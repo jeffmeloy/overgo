@@ -37,13 +37,9 @@ func Exported(values []int) int {
 		t.Fatal("the fixture breaks no style rule")
 	}
 	refused := append([]string{style.Error()}, newLegacyForms(base, candidate)...)
-	refused = append(refused, shrinkRefusal(9, "row/do", 3))
 	got := Classify("row/do", "gate: "+stagePrefix+"rules: "+strings.Join(refused, "; "))
-	if want := []string{"style", "legacy-forms", "count"}; got.Class != "rules" || !slices.Equal(got.Rules, want) {
+	if want := []string{"style", "legacy-forms"}; got.Class != "rules" || !slices.Equal(got.Rules, want) {
 		t.Fatalf("a refusal of every rule classed %s naming %v, want rules naming %v", got.Class, got.Rules, want)
-	}
-	if count := Classify("row/do", "gate: "+stagePrefix+"rules: "+shrinkRefusal(9, "row/do", 3)); !slices.Equal(count.Rules, []string{"count"}) {
-		t.Fatalf("a refusal of the count alone named %v", count.Rules)
 	}
 	if other := Classify("row/do", "gate: "+stagePrefix+"test: FAIL internal/p"); other.Class != "test" || len(other.Rules) != 0 {
 		t.Fatalf("a refusal of the test stage classed %s naming %v, want test naming none", other.Class, other.Rules)

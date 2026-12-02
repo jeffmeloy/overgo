@@ -61,13 +61,6 @@ const causeBytes = 240
 var stageRules = []struct{ name, phrase string }{
 	{"style", "new Go style findings"},
 	{"legacy-forms", "new sort.Slice"},
-	{"count", "production syntax nodes, and the consolidation"},
-}
-
-// shrinkRefusal is what the rules stage refuses a consolidation with when it
-// grows past its count; it ends with the edit that clears it.
-func shrinkRefusal(growth int, row string, left int) string {
-	return fmt.Sprintf("adds %d production syntax nodes, and the consolidation %s may add %d; edit: remove production code until it adds no more than that, or file the growth as a row of its own", growth, row, left)
 }
 
 const (

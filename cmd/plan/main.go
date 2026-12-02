@@ -64,9 +64,7 @@ func main() {
 	doctrine := flag.Bool("doctrine", false, "mark a decision as changing a standing rule, so its rows wait for the answer: -doctrine <decision-id>")
 	add := flag.Bool("add", false, "inject a new top-priority task owned by -role: -add <item-id> -title <t> [-before <id>] [-vcmd <cmd>] [-files <a,b>]; or file a document's rows: -add -from <document> [-before <id>]")
 	from := flag.String("from", "", "with -add: a plan-shaped JSON document, or - to read it from standard input so a draft needs no file; every row and decision of it is filed, a row it assigns to no role assigned to -role, an id the plan holds is refused, and no row the plan holds changes")
-	setcount := flag.Bool("setcount", false, "set what a consolidation may still add and why, running no check: -setcount -nodes <n> -reason <why> <item-id>; no other row carries a count")
-	nodes := flag.Int("nodes", 0, "with -setcount: the production syntax nodes the consolidation may still add (0, the default: it may not grow; below zero: it must shrink)")
-	reason := flag.String("reason", "", "with -setcount, -setfiles, -addstep, -note or -retire: the edit's words, why the row grows, why a step's files change, the step's reasoning or why the work will not be done; with -answer: an answer in words, none of the decision's options")
+	reason := flag.String("reason", "", "with -setfiles, -addstep, -note or -retire: the edit's words, why a step's files change, the step's reasoning or why the work will not be done; with -answer: an answer in words, none of the decision's options")
 	rationaleFile := flag.String("rationale-file", "", "in place of -reason: a file that holds the edit's words")
 	addstep := flag.Bool("addstep", false, "add an open step to a row, last unless -before names a step: -addstep -title <t> -vcmd <cmd> -rationale-file <file> [-before <step-id>] <item-id> <step-id>")
 	note := flag.Bool("note", false, "add a working note to a step's reasoning, before its closing Serves lines, which -prompt shows with the step: -note -rationale-file <file> <item-id> <step-id>")
@@ -97,7 +95,7 @@ func main() {
 	handled, err := commanddoc.Plan.Command.ParseCommandLine(flag.CommandLine, os.Stdout)
 	if err == nil && !handled {
 		err = run(cli{needsCard: *needsCard, runCmd: *runCmd, record: *record, files: *files, clearsWhen: *clearsWhen, resumeStop: *resumeStop, maintenanceStop: *maintenanceStop, stopMode: *stopMode, mode: *executionMode, json: *jsonFlag, move: *move, retitle: *retitle, campaign: *campaign, next: *next, prompt: *prompt, verify: *verify, status: *status, decisions: *decisions, answer: *answer, doctrine: *doctrine, reserved: *reserved, add: *add, setverify: *setverify, stop: *stop, title: *title, class: *class, before: *before, verifyCmd: *verifyCmd, role: *role, worker: *worker,
-			from: *from, setcount: *setcount, setfiles: *setfiles, nodes: *nodes, reason: *reason, addstep: *addstep, note: *note, rationaleFile: *rationaleFile, show: *show, retire: *retire}, flag.Args())
+			from: *from, setfiles: *setfiles, reason: *reason, addstep: *addstep, note: *note, rationaleFile: *rationaleFile, show: *show, retire: *retire}, flag.Args())
 	}
 	clioptions.MainNamed("plan", func() error { return err })
 }
@@ -110,12 +108,11 @@ type cli struct {
 	reserved                                     string
 	stop, move, retitle, campaign, json          bool
 	title, class, before, verifyCmd, role        string
-	setcount, addstep, note, show, retire        bool
+	addstep, note, show, retire                  bool
 	setfiles                                     bool
 	needsCard                                    bool
 	from, reason, rationaleFile, clearsWhen      string
 	runCmd, record, files                        string
-	nodes                                        int
 }
 
 func run(c cli, args []string) error {
@@ -163,12 +160,15 @@ func run(c cli, args []string) error {
 		return mutatePlan(commandWorktree, role, "filed the rows and decisions of "+source, func(document plan.Plan) (plan.Plan, error) {
 			if filed.Campaign != "" && len(document.Items) == 0 {
 				document.Campaign = filed.Campaign
+				if filed.Baseline != nil {
+					document.Baseline = filed.Baseline
+				} else if size, err := plan.MeasureCampaignSize(commandWorktree); err == nil {
+					document.Baseline = &size
+				}
 			}
 			document.Decisions = append(document.Decisions, filed.Decisions...)
 			return insertRows(document, c.before, filed.Items...)
 		})
-	case c.setcount:
-		return editPlan(role, c, args, fmt.Sprintf("count set to %d nodes", c.nodes))
 	case c.setfiles:
 		return editPlan(role, c, args, "")
 	case c.addstep:
@@ -205,7 +205,14 @@ func run(c cli, args []string) error {
 			return errors.New("usage: plan -campaign -title <line>")
 		}
 		return mutatePlan(commandWorktree, role, "campaign line set", func(document plan.Plan) (plan.Plan, error) {
-			return setCampaign(document, c.title)
+			updated, err := setCampaign(document, c.title)
+			if err != nil {
+				return updated, err
+			}
+			if size, err := plan.MeasureCampaignSize(commandWorktree); err == nil {
+				updated.Baseline = &size
+			}
+			return updated, nil
 		})
 	case c.setverify:
 		if len(args) != extent.PairedExtent || strings.TrimSpace(c.verifyCmd) == "" {
@@ -259,7 +266,7 @@ func run(c cli, args []string) error {
 			return nil
 		})
 	default:
-		return errors.New("one of -next, -prompt, -verify, -status, -show, -decisions, -answer, -doctrine, -reserved, -add, -addstep, -move, -retitle, -campaign, -setverify, -setcount, -note, -retire, -stop is required")
+		return errors.New("one of -next, -prompt, -verify, -status, -show, -decisions, -answer, -doctrine, -reserved, -add, -addstep, -move, -retitle, -campaign, -setverify, -note, -retire, -stop is required")
 	}
 }
 
@@ -471,7 +478,6 @@ const (
 
 // editUsage is what the edits of a row or a step take.
 const editUsage = `usage, with every flag before the names, where Go's flag parsing stops:
-  plan -setcount -nodes <n> -reason <why> <item-id>
   plan -setfiles -files <a,b> -reason <why> <item-id> <step-id>
   plan -addstep -title <title> -vcmd <cmd> -rationale-file <file> [-before <step-id>] <item-id> <step-id>
   plan -note -rationale-file <file> <item-id> <step-id>
@@ -500,7 +506,7 @@ func editPlan(role string, c cli, args []string, did string) error {
 	}
 	itemID, stepID, named := strings.Cut(reference, "/")
 	files := listedFiles(c.files)
-	if words == "" || (c.note || c.setfiles) && !named || c.setcount && named || c.addstep && strings.TrimSpace(c.title) == "" || c.setfiles && len(files) == 0 {
+	if words == "" || (c.note || c.setfiles) && !named || c.addstep && strings.TrimSpace(c.title) == "" || c.setfiles && len(files) == 0 {
 		return errors.New(editUsage)
 	}
 	if c.retire {
@@ -539,10 +545,6 @@ func editPlan(role string, c cli, args []string, did string) error {
 		}
 		row := &document.Items[item]
 		switch {
-		case c.setcount && row.Class != plan.ClassConsolidation:
-			return document, fmt.Errorf("plan: %s is no consolidation, and only a consolidation carries a count, the one a landing holds it to", itemID)
-		case c.setcount:
-			row.Budget.Nodes, row.Budget.Reason = c.nodes, words
 		case c.addstep:
 			row.Steps = slices.Insert(row.Steps, step, plan.Step{ID: stepID, Title: c.title, Verify: c.verifyCmd, Run: c.runCmd, Record: c.record,
 				Files: files, NeedsCard: c.needsCard, Rationale: words})
@@ -570,8 +572,8 @@ func addNote(rationale *string, words string) {
 	*rationale = strings.TrimSpace((*rationale)[:cut] + paragraphBreak + notePrefix + strings.TrimPrefix(words, notePrefix) + (*rationale)[cut:])
 }
 
-// printRow prints one row whole: a consolidation's count with the reason, and each step's state, what it awaits, its
-// check and its reasoning.
+// printRow prints one row whole: each step's state, what it awaits, its check
+// and its reasoning.
 func printRow(output io.Writer, document plan.Plan, id string) error {
 	at, _, err := stepAt(document, id, "", false)
 	if err != nil {
@@ -579,9 +581,6 @@ func printRow(output io.Writer, document plan.Plan, id string) error {
 	}
 	item := document.Items[at]
 	fmt.Fprintf(output, "%s | %s\n", item.ID, item.Title)
-	if item.Class == plan.ClassConsolidation {
-		fmt.Fprintf(output, "nodes %d\ncount reason: %s\n", item.Budget.Nodes, item.Budget.Reason)
-	}
 	for _, step := range item.Steps {
 		fmt.Fprintf(output, "-- %s | %s | awaits %v\nverify: %s\n%s\n", step.ID, step.Title, step.DependsOn, step.Verify, step.Rationale)
 	}

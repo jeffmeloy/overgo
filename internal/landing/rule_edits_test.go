@@ -6,15 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
 
 // TestEveryRuleRefusalFixesOrPrintsItsEdit holds each refusal of the rules stage to the edit that clears it: from Oct
 // 31 to Nov 7 a refusal said what was wrong and left the fix to be guessed. A refusal whose edit is a change to write
-// names the line and the words, and is cleared by writing them; one the fixture cannot apply names its edit. A feature
-// row's growth past its count is recorded, not refused; a consolidation's is refused with what it must remove. Coverage
-// documents no longer pin bytes in the rules stage (SQA-579).
+// names the line and the words, and is cleared by writing them. Coverage documents no longer pin bytes in the rules
+// stage (SQA-579), and per-landing consolidation count refusals are gone (SQA-595).
 func TestEveryRuleRefusalFixesOrPrintsItsEdit(t *testing.T) {
 	t.Parallel()
 	// refused takes the fixture's dirty tree as row/do's landing and returns its rules refusal, which names an edit.
@@ -42,13 +40,4 @@ func TestEveryRuleRefusalFixesOrPrintsItsEdit(t *testing.T) {
 	}
 	text.write("internal/p/p.go", emptyPackage+"\nimport \"errors\"\n\nfunc failed() error { return errors.New(\"failed\") }\n")
 	testcheck.NoError(t, text.candidate().rules(t.Context()))
-
-	grown := newRowFixture(t, map[string]string{"internal/p/p.go": emptyPackage})
-	grown.write("internal/p/p.go", oneFunction)
-	testcheck.NoError(t, grown.candidate().rules(t.Context()))
-	editPlan(t, grown, func(document *plan.Plan) { document.Items[0].Class = plan.ClassConsolidation })
-	grown.git("add", "-A")
-	grown.git("commit", "-q", "-m", "a consolidation")
-	grown.write("internal/p/p.go", oneFunction+"\nfunc b() string { return \"b\" }\n")
-	refused(grown, "edit: remove")
 }

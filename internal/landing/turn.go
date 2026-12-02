@@ -189,13 +189,12 @@ func (l *landing) integrate(ctx context.Context) error {
 
 // termsMoved says what the plan at the trunk's tip gives the commit's rows
 // that the plan at base, the commit the change was written on, did not:
-// another check, another count, or the row no longer. A change is judged by
-// the tip's terms, and one refused under terms that moved since it was
-// written is told which moved and what they were.
+// another check, or the row no longer. A change is judged by the tip's terms,
+// and one refused under terms that moved since it was written is told which
+// moved and what they were.
 func (l *landing) termsMoved(ctx context.Context, base, tip string) string {
 	type term struct {
 		check string
-		count int
 		held  bool
 	}
 	read := func(commit string) map[ref]term {
@@ -207,7 +206,7 @@ func (l *landing) termsMoved(ctx context.Context, base, tip string) string {
 		}
 		for _, item := range document.Items {
 			for _, step := range item.Steps {
-				terms[ref{item.ID, step.ID}] = term{step.Verify, item.Budget.Nodes, true}
+				terms[ref{item.ID, step.ID}] = term{step.Verify, true}
 			}
 		}
 		return terms
@@ -220,7 +219,7 @@ func (l *landing) termsMoved(ctx context.Context, base, tip string) string {
 		case was.held && !is.held:
 			moved = append(moved, fmt.Sprintf("%s is no longer a step of it", row))
 		case was.held && was != is:
-			moved = append(moved, fmt.Sprintf("%s was checked by %q and could add %d, and is checked by %q and may add %d", row, was.check, was.count, is.check, is.count))
+			moved = append(moved, fmt.Sprintf("%s was checked by %q, and is checked by %q", row, was.check, is.check))
 		}
 	}
 	return strings.Join(moved, "; ")

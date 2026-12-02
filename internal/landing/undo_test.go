@@ -32,7 +32,7 @@ func undoneBy(t *testing.T, check, class, source, test string) (*landing, error)
 	t.Helper()
 	fixture := newRowFixture(t, map[string]string{"p/p.go": undoneValue})
 	editPlan(t, fixture, func(document *plan.Plan) {
-		document.Items[0].Class, document.Items[0].Budget.Nodes = class, 100
+		document.Items[0].Class = class
 		document.Items[0].Steps[0].Verify = check
 	})
 	fixture.git("add", "-A")
@@ -104,7 +104,6 @@ func TestTheUndoRunJudgesEachStepByItsFiles(t *testing.T) {
 	t.Parallel()
 	fixture := newRowFixture(t, map[string]string{"p/p.go": undoneValue, "q/q.go": "// Package q is a fixture.\npackage q\n"})
 	editPlan(t, fixture, func(document *plan.Plan) {
-		document.Items[0].Budget.Nodes = 100
 		document.Items[0].Steps[0].Verify, document.Items[0].Steps[0].Files = undoneCheck, []string{"p"}
 		document.Items[0].Steps = append(document.Items[0].Steps, plan.Step{ID: "tests", Title: "q's test",
 			Verify: "go test ./q -run '^TestQ$' -count=1", Files: []string{"q/q_test.go"}})
@@ -132,7 +131,6 @@ func TestAMovedTestIsUndoneWhereItMoved(t *testing.T) {
 	before := "func TestValue(t *testing.T) {\n\tt.Parallel()\n\tif Value() != 1 {\n\t\tt.Fatal(Value())\n\t}\n}\n"
 	fixture := newRowFixture(t, map[string]string{"p/p.go": undoneValue, "p/old_test.go": "package p\n\nimport \"testing\"\n\n" + before})
 	editPlan(t, fixture, func(document *plan.Plan) {
-		document.Items[0].Budget.Nodes = 100
 		document.Items[0].Steps[0].Verify = undoneCheck
 	})
 	fixture.git("add", "-A")

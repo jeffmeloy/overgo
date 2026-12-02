@@ -247,54 +247,6 @@ func TestAddFilesEveryRowOfADocument(t *testing.T) {
 	requireOffered(t, refusing, "-add", "-add -from <document> [-before <id>]", "an id the plan holds is refused, and no row the plan holds changes")
 }
 
-// TestSetCountWritesTheCountAndItsReason holds plan -setcount to writing what
-// a row may still add and why, a count below zero included, with the reason
-// given in words or in a file. It leaves the row's other fields and every
-// other row as they were, and runs no check although the row's step is the
-// one a dispatch would give. It refuses a count with no reason, a row the
-// plan lacks and a count that names a step, since a count is a row's, and its
-// flags come before the row's name, as Go's flag parsing requires.
-func TestSetCountWritesTheCountAndItsReason(t *testing.T) {
-	t.Parallel()
-	held := plan.Plan{Items: []plan.Item{
-		{ID: "grows", Title: "Grows", Class: plan.ClassConsolidation, Budget: plan.Budget{Nodes: 3, Reason: "The old reason."}, Steps: []plan.Step{openStep("do")}},
-		{ID: "other", Title: "Other", Class: plan.ClassConsolidation, Budget: plan.Budget{Nodes: 7, Reason: "Its own reason."}, Steps: []plan.Step{openStep("do")}},
-	}}
-	root, _ := editFixture(t, held)
-	output, err := planCommand(t, root, "-setcount", "-nodes", "120", "-reason", "The listing was counted at 120.", "grows")
-	if err != nil || !strings.HasPrefix(output, "grows: count set to 120 nodes; next: ") {
-		t.Fatalf("plan -setcount: %v\n%s", err, output)
-	}
-	after := editedPlan(t, root)
-	want := held.Items[0]
-	want.Budget = plan.Budget{Nodes: 120, Reason: "The listing was counted at 120."}
-	if rendered(t, after.Items[0]) != rendered(t, want) || rendered(t, after.Items[1]) != rendered(t, held.Items[1]) {
-		t.Fatalf("rows after setting the count of the first:\n%s", rendered(t, after.Items))
-	}
-	requireNoCheckRan(t, root)
-	reason := filepath.Join(t.TempDir(), "reason.txt")
-	testcheck.NoError(t, os.WriteFile(reason, []byte("\nThe row must shrink.\n"), 0o600))
-	if output, err := planCommand(t, root, "-setcount", "-nodes", "-7", "-rationale-file", reason, "other"); err != nil {
-		t.Fatalf("plan -setcount below zero, its reason in a file: %v\n%s", err, output)
-	}
-	if got := editedPlan(t, root).Items[1].Budget; got != (plan.Budget{Nodes: -7, Reason: "The row must shrink."}) {
-		t.Fatalf("count below zero = %+v", got)
-	}
-
-	refusing, written := editFixture(t, held)
-	const usage = "plan -setcount -nodes <n> -reason <why> <item-id>"
-	requireRefused(t, refusing, written, usage, "-setcount", "-nodes", "120", "grows")
-	requireRefused(t, refusing, written, usage, "-setcount", "-nodes", "120", "-reason", " ", "grows")
-	requireRefused(t, refusing, written, usage, "-setcount", "-nodes", "120", "-reason", "A step has no count.", "grows", "do")
-	requireRefused(t, refusing, written, usage, "-setcount", "-nodes", "120", "-reason", "A step has no count.", "grows/do")
-	requireRefused(t, refusing, written, "usage, with every flag before the names, where Go's flag parsing stops:", "-setcount", "grows", "-nodes", "120", "-reason", "The flags follow the name.")
-	requireRefused(t, refusing, written, `"absent"`, "-setcount", "-nodes", "120", "-reason", "No such row.", "absent")
-	requireRefused(t, refusing, written, "not found", "-setcount", "-nodes", "120", "-reason", "No row named.")
-	requireRefused(t, refusing, written, "absent.txt", "-setcount", "-nodes", "120", "-rationale-file", filepath.Join(refusing, "absent.txt"), "grows")
-	requireOffered(t, refusing, "-setcount", "running no check: -setcount -nodes <n> -reason <why> <item-id>", "in place of -reason: a file that holds the edit's words",
-		"0, the default: it may not grow; below zero: it must shrink", "with -setcount, -setfiles, -addstep, -note or -retire: the edit's words")
-}
-
 // TestAddStepInsertsBeforeAnother holds plan -addstep to putting an open step,
 // with its title, check and reasoning, before the step named, or last when
 // none is named, and leaving the row's other steps and every other row as
@@ -430,7 +382,7 @@ func TestNoteAppendsToARationale(t *testing.T) {
 func TestShowPrintsARowWithItsRationale(t *testing.T) {
 	t.Parallel()
 	held := plan.Plan{Items: []plan.Item{
-		{ID: "shown", Title: "Shown row", Class: plan.ClassConsolidation, Budget: plan.Budget{Nodes: 12, Reason: "It adds a flag."}, Steps: []plan.Step{
+		{ID: "shown", Title: "Shown row", Class: plan.ClassConsolidation, Steps: []plan.Step{
 			{ID: "first", Title: "First step", Verify: "go test ./x", Rationale: "Why the first step.\n\nIts second paragraph."},
 			{ID: "second", Title: "Second step", Verify: "go test ./y", DependsOn: []string{"shown/first", "other/do"}, Rationale: "Why the second waits."},
 		}},
@@ -441,8 +393,6 @@ func TestShowPrintsARowWithItsRationale(t *testing.T) {
 	root, written := editFixture(t, held)
 	output, err := planCommand(t, root, "-show", "shown")
 	const want = `shown | Shown row
-nodes 12
-count reason: It adds a flag.
 -- first | First step | awaits []
 verify: go test ./x
 Why the first step.

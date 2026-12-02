@@ -78,12 +78,6 @@ func (l *landing) followedPlan(working, held []byte) (plan.Plan, error) {
 			return plan.Plan{}, err
 		}
 	}
-	for at, item := range document.Items {
-		was, is := row(l.terms.Items, item.ID), row(l.advanced.Items, item.ID)
-		if was >= 0 && is >= 0 {
-			document.Items[at].Budget.Nodes += l.advanced.Items[is].Budget.Nodes - l.terms.Items[was].Budget.Nodes
-		}
-	}
 	for at, item := range l.advanced.Items {
 		if row(tip.Items, item.ID) >= 0 {
 			continue

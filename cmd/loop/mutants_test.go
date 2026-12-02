@@ -38,7 +38,7 @@ func mutantFixture(t *testing.T) string {
 		{ID: "weak", Title: "Within is called", Verify: "go test ./p -count=1 -run '^TestWithin$'"},
 	}
 	document := plan.Plan{Campaign: "mutants", Lane: "master-lead", Items: []plan.Item{{
-		ID: "fixture", Title: "two steps", Budget: plan.Budget{Nodes: 10, Reason: "a fixture"}, Steps: steps,
+		ID: "fixture", Title: "two steps", Steps: steps,
 	}}}
 	data := testcheck.Must(json.MarshalIndent(document, "", "  "))(t)
 	testcheck.Must(plan.Parse(data))(t)

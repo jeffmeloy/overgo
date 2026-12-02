@@ -43,10 +43,8 @@ func TestTrunkCheckoutFollowsWithItsOwnChangesKept(t *testing.T) {
 	fixture.git("branch", "-M", "trunk")
 	// The repository's files are the bytes git holds, as this repository's are: a checkout rewrites none.
 	fixture.git("config", "core.autocrlf", "false")
-	grown := packageNodes(t, oneFunction)
-	const spare = 3
 	row := func(id string, steps ...string) plan.Item {
-		item := plan.Item{ID: id, Title: id, Class: plan.ClassConsolidation, Budget: plan.Budget{Nodes: grown + spare, Reason: "the fixture's count"}}
+		item := plan.Item{ID: id, Title: id, Class: plan.ClassConsolidation}
 		for _, step := range steps {
 			item.Steps = append(item.Steps, plan.Step{ID: step, Title: step, Verify: "true", Files: []string{"a.txt", "docs", "internal"}})
 		}
@@ -72,7 +70,7 @@ func TestTrunkCheckoutFollowsWithItsOwnChangesKept(t *testing.T) {
 
 	// The lead's three things, uncommitted.
 	working(func(document *plan.Plan) {
-		document.Items[0].Budget.Reason, document.Items[1].Title = retitled, retitled
+		document.Items[1].Title = retitled
 	})
 	fixture.write("a.txt", leads)
 	fixture.write(notes, leads)
@@ -83,8 +81,8 @@ func TestTrunkCheckoutFollowsWithItsOwnChangesKept(t *testing.T) {
 		t.Fatalf("the worktree's commit = %q with the trunk at %s (%v), want it landed with the lead's changes uncommitted beside it", first, trunk(), err)
 	}
 	followed, err := plan.Load(fixture.planPath())
-	if err != nil || len(followed.Items) != 3 || len(followed.Items[0].Steps) != 1 || followed.Items[0].Steps[0].ID != "later" || followed.Items[0].Budget.Nodes != spare || followed.Items[0].Budget.Reason != retitled || followed.Items[1].Title != retitled {
-		t.Fatalf("the lead's working plan after the commit is %+v (%v); want the first row's step gone and its count %d, and the second row as the lead retitled it", followed.Items, err, spare)
+	if err != nil || len(followed.Items) != 3 || len(followed.Items[0].Steps) != 1 || followed.Items[0].Steps[0].ID != "later" || followed.Items[1].Title != retitled {
+		t.Fatalf("the lead's working plan after the commit is %+v (%v); want the first row's step gone and the second row as the lead retitled it", followed.Items, err)
 	}
 	if published := fixture.git("show", first+":"+plan.Path); strings.Contains(published, retitled) || !strings.Contains(published, `"later"`) {
 		t.Fatalf("the commit published the plan %s, want the row as the trunk had it and not the lead's retitling", published)

@@ -108,9 +108,9 @@ func TestLandingCompletesSeveralSteps(t *testing.T) {
 	t.Parallel()
 	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n"})
 	document := plan.Plan{Campaign: "fixture", Items: []plan.Item{
-		{ID: "row", Title: "row", Class: plan.ClassConsolidation, Budget: plan.Budget{Nodes: 10},
+		{ID: "row", Title: "row", Class: plan.ClassConsolidation,
 			Steps: []plan.Step{{ID: "do", Title: "row", Verify: "true", Files: []string{"a.txt"}}, {ID: "later", Title: "later", Verify: "true", Files: []string{"a.txt"}}}},
-		{ID: "other", Title: "other", Class: plan.ClassConsolidation, Budget: plan.Budget{Nodes: 5},
+		{ID: "other", Title: "other", Class: plan.ClassConsolidation,
 			Steps: []plan.Step{{ID: "do", Title: "other", Verify: "true", Files: []string{"a.txt"}}}},
 		{ID: "failing", Title: "failing",
 			Steps: []plan.Step{{ID: "do", Title: "failing", Verify: "false", Files: []string{"a.txt"}}}},
@@ -121,8 +121,8 @@ func TestLandingCompletesSeveralSteps(t *testing.T) {
 	fixture.write("a.txt", "changed\n")
 
 	l := fixture.candidateOf("row/do,other/do")
-	if left := l.charge(0); left != 15 || len(l.verifiers) != 1 {
-		t.Fatalf("the rows may add %d and their checks are %q, want the two rows' counts added and the one check, which both steps share, run once", left, l.verifiers)
+	if len(l.verifiers) != 1 {
+		t.Fatalf("their checks are %q, want the one shared check run once", l.verifiers)
 	}
 	testcheck.NoError(t, l.verify(t.Context()))
 	commit, err := l.commit(t.Context())
@@ -159,28 +159,23 @@ func TestLandingCompletesSeveralSteps(t *testing.T) {
 // nothing.
 func TestAChangedCheckOrCountIsWrittenInTheCommit(t *testing.T) {
 	t.Parallel()
-	row := func(id, verify string, nodes int) plan.Item {
-		return plan.Item{ID: id, Title: id, Class: plan.ClassConsolidation, Budget: plan.Budget{Nodes: nodes, Reason: "the first estimate"},
+	row := func(id, verify string) plan.Item {
+		return plan.Item{ID: id, Title: id, Class: plan.ClassConsolidation,
 			Steps: []plan.Step{{ID: "do", Title: id, Verify: verify, Files: []string{"a.txt"}}}}
 	}
 	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n"})
-	document := plan.Plan{Campaign: "fixture", Items: []plan.Item{row("weakened", "go test ./strict", 2), row("untouched", "true", 2)}}
+	document := plan.Plan{Campaign: "fixture", Items: []plan.Item{row("weakened", "go test ./strict"), row("untouched", "true")}}
 	testcheck.NoError(t, plan.Save(fixture.planPath(), document))
 	fixture.git("add", "-A")
 	fixture.git("commit", "-q", "-m", "plan of two rows")
 	document.Items[0].Steps[0].Verify = "true"
-	document.Items[0].Budget = plan.Budget{Nodes: 9, Reason: "it took more"}
-	document.Items = append(document.Items, row("added", "true", 1))
+	document.Items = append(document.Items, row("added", "true"))
 	testcheck.NoError(t, plan.Save(fixture.planPath(), document))
 	fixture.write("a.txt", "changed\n")
 	message := fixture.candidateOf("weakened/do").message()
-	for _, want := range []string{
-		`Changed-Check: weakened/do: "go test ./strict" -> "true"`,
-		`Changed-Count: weakened: 2 -> 9: "it took more"`,
-	} {
-		if !strings.Contains(message, want) {
-			t.Fatalf("the commit does not say %q:\n%s", want, message)
-		}
+	want := `Changed-Check: weakened/do: "go test ./strict" -> "true"`
+	if !strings.Contains(message, want) {
+		t.Fatalf("the commit does not say %q:\n%s", want, message)
 	}
 	for line := range strings.Lines(message) {
 		if strings.HasPrefix(line, "Changed-") && (strings.Contains(line, "untouched") || strings.Contains(line, "added")) {

@@ -13,7 +13,7 @@ description: The rules for Overgo development, written as one logical statement 
 - the configured trunk takes landings, local `main` is unread GitHub staging, and a push happens only when asked (check: internal/landing TestWorktreeCandidateIsIntegratedOntoTheTrunk, cmd/loop TestPushPushesTheNamedCommitOnlyWhenAsked)
 - this file holds the written doctrine with no person's preferences, `docs/plan.json` holds only rows and open decisions, OvergoDB holds durable state, and session memory stays a one-line pointer here (check: internal/repoanalysis TestRuleTextLivesOnlyInSkillAndThePointer, internal/plan TestSinglePlanAuthority, internal/overgodb TestProjectionPublicationIsAtomic, internal/repoanalysis TestTheProjectKeepsNoSessionMemory)
 - requests and models propose while executable policy admits and activates, staying inside scope, budgets, stops and downloads set from outside (check: internal/runrecord TestProposerEvaluatorDeciderAuthorityDomainsAndPriorGeneration, internal/plan TestAStopIsTheOwnersOrAnOutsideNeed, internal/landing TestChangeIsJudgedByTheTermsItStartedWith)
-- only a consolidation row carries a net-growth count read from the base plan, and any changed check or count is written old and new in the commit (check: internal/plan TestOnlyAConsolidationCarriesACount, internal/landing TestAChangedCheckOrCountIsWrittenInTheCommit)
+- any changed check or file list is written old and new in the commit (check: internal/landing TestAChangedCheckOrCountIsWrittenInTheCommit)
 - every refused landing classifies its cause, counts recurrences and reports the failed attempt in the day's status (check: internal/landing TestRecoveryDrills, cmd/loop TestTheStatusSaysTheDaysFiveMeasures)
 
 ## Terms
@@ -38,7 +38,7 @@ Notation: `A => B` (if A then B), `A <=> B` (A iff B), `A -> B` (A then B), `A =
 
 ## Fewer components
 
-- net production code stays flat or falls on consolidations, while capability, speed or memory growth is measured in the commit without a count (check: internal/landing TestItemsGrowthIsChargedAcrossItsLandings, cmd/plan TestOnlyAConsolidationTakesACount)
+- each campaign records its baseline size shown on status and landing messages as pressure without per-landing count refusals (check: internal/plan TestCampaignBaselineRecordsAndValidatesSize, internal/landing TestCampaignBaselineReportedWithoutRefusal, cmd/loop TestRefactorCampaignCloseShowsBaselineWithoutRefusing)
 - never parse structured data with a regex, never leave a path reachable only from tests, and never put behavior control in markdown (check: internal/repoanalysis TestNoRegexParsesStructuredData, internal/repoanalysis TestEveryProcessDeclarationIsReachedByACommand, internal/repoanalysis TestRSIRuntimeIsGoOnly)
 
 ## Working loop

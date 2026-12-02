@@ -129,9 +129,6 @@ func planChanges(before, document plan.Plan) []string {
 	}
 	for _, item := range document.Items {
 		at := slices.IndexFunc(before.Items, func(held plan.Item) bool { return held.ID == item.ID })
-		if at >= 0 && before.Items[at].Budget.Nodes != item.Budget.Nodes {
-			changes = append(changes, fmt.Sprintf("%s's count is set to %d nodes from %d: %s", item.ID, item.Budget.Nodes, before.Items[at].Budget.Nodes, item.Budget.Reason))
-		}
 		for _, step := range item.Steps {
 			stepIndex := -1
 			if at >= 0 {

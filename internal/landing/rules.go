@@ -17,21 +17,18 @@ import (
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosyntax"
+	"overgo/internal/plan"
 	"overgo/internal/repoanalysis"
 )
 
-// rules compares the changed files with HEAD: no new style finding, no new
-// legacy form go fix leaves, and, for a consolidation, no more production code
-// than its count. A CUDA-gated test is no refusal: the cuda lane finds every
-// package that holds one (cudaLanePackages). A number written inline and an
-// export its own package alone uses are no refusal: those rules refused 24 of
-// the 30 refusals that named their rule by 2026-11-11 and guarded little
-// (fewer-refusals/trim-rules). Each refusal prints the edit that clears it. It
-// reads the candidate (checkOut), and names an ignored document the checkout
-// holds outside its homes (strayDocuments) without refusing: git ignores it, so
-// no commit holds it, and on 2026-11-08 another session's document stopped
-// every landing. It says what the change adds of each kind of written code,
-// which a landed consolidation's count takes.
+// rules compares the changed files with HEAD: no new style finding and no new
+// legacy form go fix leaves. A CUDA-gated test is no refusal: the cuda lane
+// finds every package that holds one (cudaLanePackages). Each refusal prints
+// the edit that clears it. It reads the candidate (checkOut), and names an
+// ignored document the checkout holds outside its homes (strayDocuments)
+// without refusing. It measures written code deltas and, when the plan carries
+// a campaign baseline, prints current size vs baseline as pressure without
+// refusing (SQA-595).
 func (l *landing) rules(ctx context.Context) error {
 	candidate, base, err := l.changedSource(ctx)
 	if err != nil {
@@ -49,48 +46,19 @@ func (l *landing) rules(ctx context.Context) error {
 		named, _ := rows(l.Ref)
 		fmt.Fprintln(l.Log, "land: "+strayNote(strays, named[0].item))
 	}
-	// A change's growth is measured and recorded; a consolidation, which must shrink, is held to its count, which takes
-	// it (charge).
-	growth := writtenNodes(candidate, false) - writtenNodes(base, false)
-	held := ""
-	if l.consolidates() {
-		left := l.charge(growth)
-		if growth > left {
-			findings = append(findings, shrinkRefusal(growth, l.Ref, left))
-		}
-		held = fmt.Sprintf(" of the %d its row may add", left)
-	}
 	if len(findings) != 0 {
 		return errors.New(strings.Join(findings, "; "))
 	}
-	l.details["rules"] = fmt.Sprintf("production %+d nodes%s, test code %+d nodes, record schemas %+d, %s",
-		growth, held, writtenNodes(candidate, true)-writtenNodes(base, true), recordSchemas(candidate)-recordSchemas(base), l.outsideGo(ctx))
-	return nil
-}
-
-// writtenNodes counts the syntax nodes of a snapshot's written Go: its
-// production files, which a row's count bounds, or its test files, which a
-// landing reports and nothing bounds, since a change still ships the test
-// that would have caught its failure. Testdata and generated files are
-// neither.
-func writtenNodes(snapshot gosyntax.Snapshot, tests bool) int {
-	nodes := 0
-	for _, file := range snapshot.Files {
-		if file.Test != tests || strings.Contains("/"+file.Path, "/testdata/") {
-			continue
+	growth := plan.CountWrittenNodes(candidate, false) - plan.CountWrittenNodes(base, false)
+	baselineNote := ""
+	if l.advanced.Baseline != nil {
+		if size, err := plan.MeasureCampaignSize(l.stageRoot()); err == nil {
+			baselineNote = "; vs baseline: " + size.FormatDelta(*l.advanced.Baseline)
 		}
-		syntax, err := file.Syntax()
-		if generated, _ := file.Generated(); err != nil || generated {
-			continue
-		}
-		ast.Inspect(syntax, func(node ast.Node) bool {
-			if node != nil {
-				nodes++
-			}
-			return true
-		})
 	}
-	return nodes
+	l.details["rules"] = fmt.Sprintf("production %+d nodes, test code %+d nodes, record schemas %+d, %s%s",
+		growth, plan.CountWrittenNodes(candidate, true)-plan.CountWrittenNodes(base, true), recordSchemas(candidate)-recordSchemas(base), l.outsideGo(ctx), baselineNote)
+	return nil
 }
 
 // recordSchemas counts the record schemas a snapshot's production files name:

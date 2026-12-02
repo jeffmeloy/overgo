@@ -20,7 +20,6 @@ func TestCheckingAStepJudgesItsCheckAsTheAttemptDoes(t *testing.T) {
 		t.Helper()
 		fixture := newRowFixture(t, map[string]string{"p/p.go": undoneValue, "q/q.go": "// Package q is a fixture.\npackage q\n"})
 		editPlan(t, fixture, func(document *plan.Plan) {
-			document.Items[0].Budget.Nodes = 100
 			document.Items[0].Steps[0].Verify = check
 		})
 		fixture.git("add", "-A")

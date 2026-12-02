@@ -36,6 +36,14 @@ type workStatus struct {
 	Worklist []landing.WorkItem `json:"worklist,omitzero"`
 	// Lanes are where each cycle lane stands (lane-passes/do).
 	Lanes []laneStanding `json:"lanes,omitzero"`
+	// CampaignSize compares the checkout's current written size to the plan's
+	// baseline as pressure, never a gate refusal (SQA-595).
+	CampaignSize *campaignSizeStatus `json:"campaign_size,omitempty"`
+}
+
+type campaignSizeStatus struct {
+	Current  plan.CampaignSize `json:"current"`
+	Baseline plan.CampaignSize `json:"baseline"`
 }
 
 // laneStanding is a cycle lane as the status says it, from the results its tests keep wherever they ran
@@ -129,6 +137,11 @@ func writeStatus(root string, said io.Writer) error {
 		return err
 	}
 	status.Lanes = laneStandings(root)
+	if document.Baseline != nil {
+		if current, err := plan.MeasureCampaignSize(root); err == nil {
+			status.CampaignSize = &campaignSizeStatus{Current: current, Baseline: *document.Baseline}
+		}
+	}
 	path, err := statePath(root, statusFile)
 	if err != nil {
 		return err
@@ -151,6 +164,11 @@ func writeStatus(root string, said io.Writer) error {
 	}
 	if overhead := status.Day.OverheadLine(); overhead != "" {
 		if _, err := fmt.Fprintln(said, overhead); err != nil {
+			return err
+		}
+	}
+	if status.CampaignSize != nil {
+		if _, err := fmt.Fprintf(said, "campaign size: %s\n", status.CampaignSize.Current.FormatDelta(status.CampaignSize.Baseline)); err != nil {
 			return err
 		}
 	}

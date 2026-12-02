@@ -45,9 +45,8 @@ func TestWorktreeCandidateIsIntegratedOntoTheTrunk(t *testing.T) {
 	fixture.git("branch", "-M", "trunk")
 	// The repository's files are the bytes git holds, as this repository's are: a checkout rewrites none.
 	fixture.git("config", "core.autocrlf", "false")
-	grown := packageNodes(t, oneFunction)
 	row := func(id, check string) plan.Item {
-		return plan.Item{ID: id, Title: id, Budget: plan.Budget{Nodes: grown, Reason: "the fixture's growth"},
+		return plan.Item{ID: id, Title: id,
 			Steps: []plan.Step{{ID: "do", Title: id, Verify: check, Files: []string{"a.txt", "internal"}}}}
 	}
 	fixture.commitPlan(plan.Plan{Campaign: "fixture", Items: []plan.Item{row("first", "test -f internal/p/a.go"), row("second", "false"), row("third", "true")}})

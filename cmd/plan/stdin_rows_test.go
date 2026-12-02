@@ -44,8 +44,7 @@ func TestADocumentFiledOntoAFinishedPlanGivesItsCampaign(t *testing.T) {
 func TestRowsAreFiledFromStandardInput(t *testing.T) {
 	t.Parallel()
 	held := plan.Plan{Campaign: "held campaign", Items: []plan.Item{{ID: "earlier", Title: "Earlier", Steps: []plan.Step{openStep("do")}}}}
-	piped := plan.Plan{Items: []plan.Item{{ID: "piped", Title: "Piped",
-		Budget: plan.Budget{Nodes: 20, Reason: "It adds a listing."}, Steps: []plan.Step{openStep("do")}}}}
+	piped := plan.Plan{Items: []plan.Item{{ID: "piped", Title: "Piped", Steps: []plan.Step{openStep("do")}}}}
 	root, written := editFixture(t, held)
 	files := func() []string {
 		var listed []string

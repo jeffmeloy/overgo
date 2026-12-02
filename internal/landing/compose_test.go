@@ -36,7 +36,7 @@ func TestTheLandingWritesItsOwnMessage(t *testing.T) {
 	editPlan(t, fixture, func(document *plan.Plan) {
 		document.Items = document.Items[:1]
 		document.Campaign = "the fixture's next campaign"
-		document.Items[0].Class, document.Items[0].Budget = plan.ClassConsolidation, plan.Budget{Nodes: 40, Reason: "the fixture grows"}
+		document.Items[0].Class = plan.ClassConsolidation
 		document.Retired = []plan.Retirement{{Row: "later/do", Reason: "the fixture needs it no more"}}
 	})
 
@@ -52,7 +52,7 @@ func TestTheLandingWritesItsOwnMessage(t *testing.T) {
 	testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: io.Discard}))(t)
 	body := fixture.git("log", "-1", "--format=%B")
 	for _, want := range []string{"row/do: the fixture's step\n", causeSection + "\n- A fixture needs a landing.", "p/p.go", "tests added: TestNew",
-		"later/do retired: the fixture needs it no more", "row's count is set to 40 nodes from 0: the fixture grows",
+		"later/do retired: the fixture needs it no more",
 		"the campaign is now: the fixture's next campaign", "SQA-1 (P2): a finding on p; cites p/p.go", predictedSection + "\n- failure-rate."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the landing's own message lacks %q:\n%s", want, body)

@@ -45,6 +45,28 @@
           "recipe": "recipe:sha256:1c5f809015d958b8ffc0d1bcafe60de965243c9508d97f65772cfc6b9e91a496"
         }
       ]
+    },
+    {
+      "finding": "wan-campaign-close",
+      "owner": "master-lead",
+      "reason": "wan-fun-activate/do activated Wan2.1-Fun-1.3B-InP, Wan2.1-Fun-1.3B-Control, and Wan2.1-Fun-1.3B-Camera for video-gen on 2026-12-02 for the Wan 2.1 1.3B campaign close before the frozen image-video inventory recorded them; freezing their cells and protocol cases is the lead's.",
+      "cells": [
+        {
+          "model": "model:sha256:946168d82a1c2ad2890b36ef54cba61d123b873ac8372e5c7a3a4412b8ce9c7a",
+          "task": "video-gen",
+          "recipe": "recipe:sha256:b6c960a9e1c187dc2d85caba9b95b37608ab272b746b7f26337fb6529d8f8ce1"
+        },
+        {
+          "model": "model:sha256:4eea3df6bcea946d3a8061a3548252fda79e19a62ccd9e2a9533c968903377d6",
+          "task": "video-gen",
+          "recipe": "recipe:sha256:b7c659a8f43237e834648e93a618ef0575e60b2bdf4ce22be76491d158a650d5"
+        },
+        {
+          "model": "model:sha256:21eac966efc17bcf4914c49e81527372dff7a55baf4a0ef382bb561d1a00f31f",
+          "task": "video-gen",
+          "recipe": "recipe:sha256:9e79c9353a586b92b1d07f59594c9e137e57c1334e7785d37d597dc011e9f811"
+        }
+      ]
     }
   ]
 }

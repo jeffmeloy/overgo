@@ -81,16 +81,15 @@ func ReadLaneInventory(root, commit string) (map[string][]LaneTestEntry, bool) {
 }
 
 // RecordLaneInventory binds a cycle lane's discovered tests to commit in
-// lane_inventory.json so -lanes-passed-at can verify that revision against its
-// own inventory receipt without re-discovering against a newer checkout.
+// lane_inventory.json, replacing any older commit's receipt so the file stays
+// bounded to the latest commit while older revisions fall back to listing.
 func RecordLaneInventory(root, commit, lane string, tests []LaneTestEntry) error {
 	if commit == "" || lane == "" {
 		return nil
 	}
-	all := map[string]map[string][]LaneTestEntry{}
-	_ = jsonfile.Decode(filepath.Join(root, processlock.StateDirectory, laneInventoryFile), &all)
-	if all[commit] == nil {
-		all[commit] = map[string][]LaneTestEntry{}
+	lanes, ok := ReadLaneInventory(root, commit)
+	if !ok {
+		lanes = map[string][]LaneTestEntry{}
 	}
 	sorted := slices.Clone(tests)
 	if sorted == nil {
@@ -99,9 +98,9 @@ func RecordLaneInventory(root, commit, lane string, tests []LaneTestEntry) error
 	slices.SortFunc(sorted, func(a, b LaneTestEntry) int {
 		return cmp.Or(cmp.Compare(a.Package, b.Package), cmp.Compare(a.Name, b.Name))
 	})
-	all[commit][lane] = sorted
+	lanes[lane] = sorted
 	if err := processlock.EnsureStateDirectory(root); err != nil {
 		return err
 	}
-	return jsonfile.Write(filepath.Join(root, processlock.StateDirectory, laneInventoryFile), all, runRecordMode)
+	return jsonfile.Write(filepath.Join(root, processlock.StateDirectory, laneInventoryFile), map[string]map[string][]LaneTestEntry{commit: lanes}, runRecordMode)
 }

@@ -598,10 +598,10 @@
         "note": "Tagged multimodal_input_test.go, unlimited_ocr_test.go, and runtime_leadership_cuda_test.go with //go:build modeltest and widened TestTheGateRunsNoRealModelTest's card check to catch direct OVERGO_CUDA_TEST guards as well as cudatest.Require."
       },
       "SQA-594": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "a702546292d5",
         "plan_row": "lane-inventory-single-receipt/do",
-        "note": "Filed consolidation row lane-inventory-single-receipt/do so plan.RecordLaneInventory replaces the stored receipt with the latest commit instead of growing lane_inventory.json per commit."
+        "note": "Updated plan.RecordLaneInventory to reuse ReadLaneInventory(root, commit) and write only the latest commit's map into lane_inventory.json so the file stays bounded to one revision; added TestRecordLaneInventoryKeepsLatestCommitOnly."
       },
       "SQA-595": {
         "action": "planned",
@@ -652,7 +652,7 @@
       },
       "SQA-603": {
         "action": "implemented",
-        "answered": "933136bb163b",
+        "answered": "2cd41195eefb",
         "plan_row": "fix-rewrite-call-value-check/do",
         "note": "Extracted repoanalysis.ValueThenChecks, added mustCallValues to the gate fix stage (internal/landing/rewrites.go) to rewrite value-then-check pairs into testcheck.Must automatically, and removed the manual refusal loop from TestATestTakesACallsValueInOneExpression."
       },

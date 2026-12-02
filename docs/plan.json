@@ -3,24 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "lane-inventory-single-receipt",
-      "title": "Keep .overgo-runtime/lane_inventory.json bounded to the latest commit's inventory (SQA-594)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Replace the stored commit entry in plan.RecordLaneInventory instead of accumulating per-commit receipts",
-          "verify": "go test ./internal/plan ./cmd/validate -count=1 -run '^(TestRecordLaneInventoryKeepsLatestCommitOnly|TestLanesPassedAt)'",
-          "files": [
-            "internal/plan",
-            "cmd/validate",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-594: have plan.RecordLaneInventory replace the stored receipt map with the current commit's inventory so lane_inventory.json stays bounded to one commit while older commits continue using the existing listing fallback."
-        }
-      ]
-    },
-    {
       "id": "landing-test-turn-wait",
       "title": "Resolve SQA-586: attribute overgo-test-turn waits in testInTurn and touched to spent.Turn rather than test/touched wall",
       "steps": [

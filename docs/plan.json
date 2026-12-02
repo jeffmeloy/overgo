@@ -11,9 +11,10 @@
           "title": "A guided step runs its prompted and unprompted passes together where the card holds both, and in turn where it does not",
           "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/latentvideo -count=1 -run '^TestAGuidedStepRunsItsTwoPassesTogether$'",
           "files": [
-            "internal/latentvideo"
+            "internal/latentvideo",
+            "internal/model"
           ],
-          "rationale": "Batch prompted and unprompted CFG passes in one launch in internal/latentvideo/denoiser.go when live free VRAM fits both, falling back to sequential passes when it does not, with unchanged clip output. Retire if wan-t2v-clock/do shows sampling is already at or faster than ComfyUI.",
+          "rationale": "Batch prompted and unprompted CFG passes in one launch via internal/model ConditionedDiffusionBlockOptions.Batch and internal/latentvideo/denoiser.go when live free VRAM fits both, falling back to sequential passes when it does not, with unchanged clip output.",
           "depends_on": [
             "wan-t2v-clock/do"
           ]

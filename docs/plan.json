@@ -3,18 +3,251 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "package-level-cuda-gate",
-      "title": "Gate device tests once per package or in the CUDA driver instead of repeating per-test Require calls (SQA-564)",
+      "id": "gate-order-card-verify-last",
+      "title": "Run cheap invariants and test stages before a card-bound verify and skip card-bound verify in preflight (SQA-601)",
+      "class": "consolidation",
       "steps": [
         {
           "id": "do",
-          "title": "Enforce OVERGO_CUDA_TEST=1 at the CUDA driver/package boundary and remove per-test Require boilerplate (SQA-564)",
-          "verify": "go test -count=1 ./internal/cuda/driver ./internal/cuda/testutil",
+          "title": "Move card-bound verify after invariants and test in internal/landing and skip it in preflight (SQA-601)",
+          "verify": "go test -count=1 ./internal/landing -run 'Preflight|Stage|Verify'",
           "files": [
-            "internal/cuda",
-            "internal",
-            "cmd"
-          ]
+            "internal/landing",
+            "skill.md",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-601: running 7-10 min card verifies before 20 s source-rule checks and during preflight wasted 17 of 94 gate minutes on source-rule refusals and preflight repeats."
+        }
+      ]
+    },
+    {
+      "id": "gate-default-test-timeout",
+      "title": "Gate CPU test stages use Go default per-package timeouts so hung tests report stack traces instead of blocking turns indefinitely (SQA-591)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Drop -timeout=0 from goTests in internal/landing/landing.go",
+          "verify": "go test ./internal/landing -count=1 -run '^TestGoTestsKeepDefaultTimeout$'",
+          "files": [
+            "internal/landing",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-591: remove -timeout=0 from goTests in internal/landing/landing.go so hung CPU tests in verify, test, invariants, and touched fail with Go stack dumps instead of holding turns until manually killed."
+        }
+      ]
+    },
+    {
+      "id": "landing-drop-tree-scans",
+      "title": "Move whole-tree scans out of internal/landing's ordinary suite so unrelated edits replay it from Go's test cache (SQA-606)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Move real-tree assertions from TestTheLanesGiveTheirTurnToAReadyCommit and TestNarrowCycleLanesExcludeOnlyTheirNamedTests to whole-tree invariants (SQA-606)",
+          "verify": "go test -count=1 ./internal/landing -run 'Lanes|Cycle|Narrow'",
+          "files": [
+            "internal/landing",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-606: ordinary internal/landing tests call moduleRoot() and walk internal/ and cmd/, invalidating Go's test cache on every edit anywhere in the tree."
+        }
+      ]
+    },
+    {
+      "id": "validate-drop-tree-scans",
+      "title": "Move tree-wide test-data origin and retained-publication checks out of cmd/validate into internal/repoanalysis so cmd/validate replays from Go's test cache (SQA-596)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Move TestEveryTestsDataNamesItsOrigin and TestRetainedModelPublications from cmd/validate to internal/repoanalysis",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^(TestEveryTestsDataNamesItsOrigin|TestRetainedModelPublications)$'",
+          "files": [
+            "cmd/validate",
+            "internal/repoanalysis",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-596: stop cmd/validate tests from scanning internal/, cmd/, fixtures/, docs/plan.json, and docs/verification so unrelated landings replay cmd/validate from Go's test cache."
+        }
+      ]
+    },
+    {
+      "id": "model-drop-sampling-import",
+      "title": "Replace internal/model's import of internal/sampling with three local NAG fields so sampling edits stop rerunning the 16-minute executor device lane (SQA-598)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove internal/model's import of internal/sampling and guard internal/cuda/executor against importing internal/sampling",
+          "verify": "go test ./internal/landing ./internal/model -count=1 -run '^(TestCUDAHelperDoesNotImportRunRecordClosure|TestABlocksNAGIsThePapersEquations)$'",
+          "files": [
+            "internal/model",
+            "internal/latentvideo",
+            "internal/landing",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-598: internal/model imports internal/sampling solely for the three-float NormalizedAttention struct, pulling internal/cuda/executor into the device lane on every internal/sampling edit."
+        }
+      ]
+    },
+    {
+      "id": "trim-unused-guidance-fields",
+      "title": "Delete the Wan no-op TemporalAttentionMultiply node wiring and unused SkipLayerGuidance Interval/RescalingScale fields (SQA-599)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove TemporalAttentionMultiply, DenoiserProgram.weightNames, SkipLayerGuidance.Interval and RescalingScale, and the redundant only-temp-attn test pass",
+          "verify": "go test ./internal/sampling ./internal/latentvideo -count=1 -run '^(TestOfficialWanGuidanceForms|TestWanDenoiserRunsOfficialGuidanceForms)$'",
+          "files": [
+            "internal/sampling",
+            "internal/latentvideo",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-599: UNetTemporalAttentionMultiply patches no Wan DiT tensor and SkipLayerGuidance's Interval and RescalingScale fields are unused; delete them and keep only the percent-band SLG and denoised CFG-Zero* forms."
+        }
+      ]
+    },
+    {
+      "id": "drop-unhelpful-guidance-pair",
+      "title": "Delete the batch-2 guided CFG graph build, memory admission, and rank-4 Batch option whose measured speedup was \u003c= 0.6% at 2x working VRAM (SQA-597)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove paired batch-2 context/step graphs, tryEnablePaired, ForwardHeadPair, ConditionedDiffusionBlockOptions.Batch, and guidance_pair_modeltest_test.go",
+          "verify": "go test ./internal/model ./internal/latentvideo -count=1 -run '^(TestABlocksNAGIsThePapersEquations|TestConditionedInputWidthAndImageBranch)$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/model",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-597: video-step-cures/clock measured at most 0.6% sampling speedup (53.05s vs 53.36s warm 33f, 320.62s vs 321.41s warm 81f) at 15.08 GiB vs 7.08 GiB working VRAM and ~2,500 extra production nodes; return guided steps to one sequential path."
+        }
+      ]
+    },
+    {
+      "id": "models-lane-clean-reds",
+      "title": "Resolve SQA-585: remove live-ComfyUI smoke test from modeltest tag and fix MOSS safetensors shard containment in models lane",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Move live-ComfyUI smoke check off modeltest tag and resolve MOSS shard containment error so models lane failures reflect real model results (SQA-585)",
+          "verify": "go test -count=1 ./cmd/comfy-reference ./internal/safetensors ./internal/latentimage",
+          "files": [
+            "cmd/comfy-reference",
+            "internal/latentimage",
+            "internal/safetensors",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "SQA-585: cmd/comfy-reference/smoke_modeltest_test.go dials live ComfyUI at 127.0.0.1:8189 during the models lane, and 30 MOSS tests fail on safetensors shard escapes repository before reaching the model."
+        }
+      ]
+    },
+    {
+      "id": "repoanalysis-actionable-refusals",
+      "title": "Report exact added file:line and matched existing home or unreached declarations in repoanalysis refusals (SQA-602)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Include offending added body/home file:line and added unreached declarations in production_repeats_test.go and declaration_reach_test.go failures (SQA-602)",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^(TestRepeatedProductionBodiesStayUnderTheirCeiling|TestEveryProcessDeclarationIsReachedByACommand)$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/landing",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-602: print the exact added body and matching home or newly unreached declaration directly in the failure message so fixes take one edit instead of manual searching."
+        }
+      ]
+    },
+    {
+      "id": "fix-rewrite-call-value-check",
+      "title": "Have the gate fix stage rewrite value-then-error-check test pairs into testcheck.Must automatically (SQA-603)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Extend the gate fix rewriter to convert value-then-error-check pairs into testcheck.Must and drop the manual refusal path (SQA-603)",
+          "verify": "go test -count=1 ./internal/landing ./internal/repoanalysis -run 'Fix|CallValue|Must'",
+          "files": [
+            "internal/landing",
+            "internal/repoanalysis",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-603: TestATestTakesACallsValueInOneExpression refuses landings for a mechanical rewrite the fix stage already performs for sibling three-line error checks."
+        }
+      ]
+    },
+    {
+      "id": "lane-inventory-single-receipt",
+      "title": "Keep .overgo-runtime/lane_inventory.json bounded to the latest commit's inventory (SQA-594)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Replace the stored commit entry in plan.RecordLaneInventory instead of accumulating per-commit receipts",
+          "verify": "go test ./internal/plan ./cmd/validate -count=1 -run '^(TestRecordLaneInventoryKeepsLatestCommitOnly|TestLanesPassedAt)'",
+          "files": [
+            "internal/plan",
+            "cmd/validate",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-594: have plan.RecordLaneInventory replace the stored receipt map with the current commit's inventory so lane_inventory.json stays bounded to one commit while older commits continue using the existing listing fallback."
+        }
+      ]
+    },
+    {
+      "id": "landing-test-turn-wait",
+      "title": "Resolve SQA-586: attribute overgo-test-turn waits in testInTurn and touched to spent.Turn rather than test/touched wall",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Record overgo-test-turn wait in spent.Turn in internal/landing testInTurn and touched so overhead reports separate waits from test execution (SQA-586)",
+          "verify": "go test -count=1 ./internal/landing",
+          "files": [
+            "internal/landing",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "SQA-586: testInTurn and touched take overgo-test-turn without attributing wait duration to spent.Turn, inflating reported test/touched time with background lane waits."
+        }
+      ]
+    },
+    {
+      "id": "gate-overhead-model-verify",
+      "title": "Gate overhead counts kernel and browser lanes as overhead and model verifies as model time",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Count only the scorecard and model-tagged verifies as model time in overheadDuration",
+          "verify": "go test ./internal/landing -count=1 -run '^TestOverheadDurationCountsKernelLanesAsOverheadAndModelVerifyAsModelTime$'",
+          "files": [
+            "internal/landing",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-587: remove kernel/browser lane walls and reachedLane branch from overheadDuration in internal/landing/delivery.go and exclude real model verifies (built with CycleTags) from overhead."
+        }
+      ]
+    },
+    {
+      "id": "campaign-growth-control",
+      "title": "Replace per-landing consolidation node refusals with campaign-level baseline size tracking and refactor-campaign close criteria (SQA-595)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Record campaign baseline syntax-node counts on docs/plan.json, enforce size close criterion on refactor campaigns, and remove per-landing consolidation node refusal",
+          "verify": "go test ./internal/plan ./internal/landing ./cmd/loop -count=1 -run '^(TestCampaignBaseline|TestRefactorCampaignClose)'",
+          "files": [
+            "internal/plan",
+            "internal/landing",
+            "cmd/loop",
+            "skill.md",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-595 (owner decision 2026-12-02): record pre-campaign syntax-node baseline, drop per-landing consolidation node refusal and feature exception, and hold refactor campaigns to closing at or below baseline with non-regressing scorecard/lanes/gate overhead."
         }
       ]
     },
@@ -191,36 +424,18 @@
       ]
     },
     {
-      "id": "models-lane-clean-reds",
-      "title": "Resolve SQA-585: remove live-ComfyUI smoke test from modeltest tag and fix MOSS safetensors shard containment in models lane",
+      "id": "package-level-cuda-gate",
+      "title": "Gate device tests once per package or in the CUDA driver instead of repeating per-test Require calls (SQA-564)",
       "steps": [
         {
           "id": "do",
-          "title": "Move live-ComfyUI smoke check off modeltest tag and resolve MOSS shard containment error so models lane failures reflect real model results (SQA-585)",
-          "verify": "go test -count=1 ./cmd/comfy-reference ./internal/safetensors ./internal/latentimage",
+          "title": "Enforce OVERGO_CUDA_TEST=1 at the CUDA driver/package boundary and remove per-test Require boilerplate (SQA-564)",
+          "verify": "go test -count=1 ./internal/cuda/driver ./internal/cuda/testutil",
           "files": [
-            "cmd/comfy-reference",
-            "internal/latentimage",
-            "internal/safetensors",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "SQA-585: cmd/comfy-reference/smoke_modeltest_test.go dials live ComfyUI at 127.0.0.1:8189 during the models lane, and 30 MOSS tests fail on safetensors shard escapes repository before reaching the model."
-        }
-      ]
-    },
-    {
-      "id": "landing-test-turn-wait",
-      "title": "Resolve SQA-586: attribute overgo-test-turn waits in testInTurn and touched to spent.Turn rather than test/touched wall",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Record overgo-test-turn wait in spent.Turn in internal/landing testInTurn and touched so overhead reports separate waits from test execution (SQA-586)",
-          "verify": "go test -count=1 ./internal/landing",
-          "files": [
-            "internal/landing",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "SQA-586: testInTurn and touched take overgo-test-turn without attributing wait duration to spent.Turn, inflating reported test/touched time with background lane waits."
+            "internal/cuda",
+            "internal",
+            "cmd"
+          ]
         }
       ]
     },
@@ -247,221 +462,6 @@
             "video-page/from-held",
             "video-page/made-from"
           ]
-        }
-      ]
-    },
-    {
-      "id": "gate-overhead-model-verify",
-      "title": "Gate overhead counts kernel and browser lanes as overhead and model verifies as model time",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Count only the scorecard and model-tagged verifies as model time in overheadDuration",
-          "verify": "go test ./internal/landing -count=1 -run '^TestOverheadDurationCountsKernelLanesAsOverheadAndModelVerifyAsModelTime$'",
-          "files": [
-            "internal/landing",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-587: remove kernel/browser lane walls and reachedLane branch from overheadDuration in internal/landing/delivery.go and exclude real model verifies (built with CycleTags) from overhead."
-        }
-      ]
-    },
-    {
-      "id": "gate-default-test-timeout",
-      "title": "Gate CPU test stages use Go default per-package timeouts so hung tests report stack traces instead of blocking turns indefinitely (SQA-591)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Drop -timeout=0 from goTests in internal/landing/landing.go",
-          "verify": "go test ./internal/landing -count=1 -run '^TestGoTestsKeepDefaultTimeout$'",
-          "files": [
-            "internal/landing",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-591: remove -timeout=0 from goTests in internal/landing/landing.go so hung CPU tests in verify, test, invariants, and touched fail with Go stack dumps instead of holding turns until manually killed."
-        }
-      ]
-    },
-    {
-      "id": "lane-inventory-single-receipt",
-      "title": "Keep .overgo-runtime/lane_inventory.json bounded to the latest commit's inventory (SQA-594)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Replace the stored commit entry in plan.RecordLaneInventory instead of accumulating per-commit receipts",
-          "verify": "go test ./internal/plan ./cmd/validate -count=1 -run '^(TestRecordLaneInventoryKeepsLatestCommitOnly|TestLanesPassedAt)'",
-          "files": [
-            "internal/plan",
-            "cmd/validate",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-594: have plan.RecordLaneInventory replace the stored receipt map with the current commit's inventory so lane_inventory.json stays bounded to one commit while older commits continue using the existing listing fallback."
-        }
-      ]
-    },
-    {
-      "id": "campaign-growth-control",
-      "title": "Replace per-landing consolidation node refusals with campaign-level baseline size tracking and refactor-campaign close criteria (SQA-595)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Record campaign baseline syntax-node counts on docs/plan.json, enforce size close criterion on refactor campaigns, and remove per-landing consolidation node refusal",
-          "verify": "go test ./internal/plan ./internal/landing ./cmd/loop -count=1 -run '^(TestCampaignBaseline|TestRefactorCampaignClose)'",
-          "files": [
-            "internal/plan",
-            "internal/landing",
-            "cmd/loop",
-            "skill.md",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-595 (owner decision 2026-12-02): record pre-campaign syntax-node baseline, drop per-landing consolidation node refusal and feature exception, and hold refactor campaigns to closing at or below baseline with non-regressing scorecard/lanes/gate overhead."
-        }
-      ]
-    },
-    {
-      "id": "validate-drop-tree-scans",
-      "title": "Move tree-wide test-data origin and retained-publication checks out of cmd/validate into internal/repoanalysis so cmd/validate replays from Go's test cache (SQA-596)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Move TestEveryTestsDataNamesItsOrigin and TestRetainedModelPublications from cmd/validate to internal/repoanalysis",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^(TestEveryTestsDataNamesItsOrigin|TestRetainedModelPublications)$'",
-          "files": [
-            "cmd/validate",
-            "internal/repoanalysis",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-596: stop cmd/validate tests from scanning internal/, cmd/, fixtures/, docs/plan.json, and docs/verification so unrelated landings replay cmd/validate from Go's test cache."
-        }
-      ]
-    },
-    {
-      "id": "drop-unhelpful-guidance-pair",
-      "title": "Delete the batch-2 guided CFG graph build, memory admission, and rank-4 Batch option whose measured speedup was \u003c= 0.6% at 2x working VRAM (SQA-597)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove paired batch-2 context/step graphs, tryEnablePaired, ForwardHeadPair, ConditionedDiffusionBlockOptions.Batch, and guidance_pair_modeltest_test.go",
-          "verify": "go test ./internal/model ./internal/latentvideo -count=1 -run '^(TestABlocksNAGIsThePapersEquations|TestConditionedInputWidthAndImageBranch)$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/model",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-597: video-step-cures/clock measured at most 0.6% sampling speedup (53.05s vs 53.36s warm 33f, 320.62s vs 321.41s warm 81f) at 15.08 GiB vs 7.08 GiB working VRAM and ~2,500 extra production nodes; return guided steps to one sequential path."
-        }
-      ]
-    },
-    {
-      "id": "model-drop-sampling-import",
-      "title": "Replace internal/model's import of internal/sampling with three local NAG fields so sampling edits stop rerunning the 16-minute executor device lane (SQA-598)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove internal/model's import of internal/sampling and guard internal/cuda/executor against importing internal/sampling",
-          "verify": "go test ./internal/landing ./internal/model -count=1 -run '^(TestCUDAHelperDoesNotImportRunRecordClosure|TestABlocksNAGIsThePapersEquations)$'",
-          "files": [
-            "internal/model",
-            "internal/latentvideo",
-            "internal/landing",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-598: internal/model imports internal/sampling solely for the three-float NormalizedAttention struct, pulling internal/cuda/executor into the device lane on every internal/sampling edit."
-        }
-      ]
-    },
-    {
-      "id": "trim-unused-guidance-fields",
-      "title": "Delete the Wan no-op TemporalAttentionMultiply node wiring and unused SkipLayerGuidance Interval/RescalingScale fields (SQA-599)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove TemporalAttentionMultiply, DenoiserProgram.weightNames, SkipLayerGuidance.Interval and RescalingScale, and the redundant only-temp-attn test pass",
-          "verify": "go test ./internal/sampling ./internal/latentvideo -count=1 -run '^(TestOfficialWanGuidanceForms|TestWanDenoiserRunsOfficialGuidanceForms)$'",
-          "files": [
-            "internal/sampling",
-            "internal/latentvideo",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-599: UNetTemporalAttentionMultiply patches no Wan DiT tensor and SkipLayerGuidance's Interval and RescalingScale fields are unused; delete them and keep only the percent-band SLG and denoised CFG-Zero* forms."
-        }
-      ]
-    },
-    {
-      "id": "gate-order-card-verify-last",
-      "title": "Run cheap invariants and test stages before a card-bound verify and skip card-bound verify in preflight (SQA-601)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Move card-bound verify after invariants and test in internal/landing and skip it in preflight (SQA-601)",
-          "verify": "go test -count=1 ./internal/landing -run 'Preflight|Stage|Verify'",
-          "files": [
-            "internal/landing",
-            "skill.md",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-601: running 7-10 min card verifies before 20 s source-rule checks and during preflight wasted 17 of 94 gate minutes on source-rule refusals and preflight repeats."
-        }
-      ]
-    },
-    {
-      "id": "repoanalysis-actionable-refusals",
-      "title": "Report exact added file:line and matched existing home or unreached declarations in repoanalysis refusals (SQA-602)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Include offending added body/home file:line and added unreached declarations in production_repeats_test.go and declaration_reach_test.go failures (SQA-602)",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^(TestRepeatedProductionBodiesStayUnderTheirCeiling|TestEveryProcessDeclarationIsReachedByACommand)$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/landing",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-602: print the exact added body and matching home or newly unreached declaration directly in the failure message so fixes take one edit instead of manual searching."
-        }
-      ]
-    },
-    {
-      "id": "fix-rewrite-call-value-check",
-      "title": "Have the gate fix stage rewrite value-then-error-check test pairs into testcheck.Must automatically (SQA-603)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Extend the gate fix rewriter to convert value-then-error-check pairs into testcheck.Must and drop the manual refusal path (SQA-603)",
-          "verify": "go test -count=1 ./internal/landing ./internal/repoanalysis -run 'Fix|CallValue|Must'",
-          "files": [
-            "internal/landing",
-            "internal/repoanalysis",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-603: TestATestTakesACallsValueInOneExpression refuses landings for a mechanical rewrite the fix stage already performs for sibling three-line error checks."
-        }
-      ]
-    },
-    {
-      "id": "landing-drop-tree-scans",
-      "title": "Move whole-tree scans out of internal/landing's ordinary suite so unrelated edits replay it from Go's test cache (SQA-606)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Move real-tree assertions from TestTheLanesGiveTheirTurnToAReadyCommit and TestNarrowCycleLanesExcludeOnlyTheirNamedTests to whole-tree invariants (SQA-606)",
-          "verify": "go test -count=1 ./internal/landing -run 'Lanes|Cycle|Narrow'",
-          "files": [
-            "internal/landing",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-606: ordinary internal/landing tests call moduleRoot() and walk internal/ and cmd/, invalidating Go's test cache on every edit anywhere in the tree."
         }
       ]
     }

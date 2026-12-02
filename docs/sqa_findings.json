@@ -450,7 +450,7 @@
       },
       "SQA-563": {
         "action": "implemented",
-        "answered": "1a68ecedd90d",
+        "answered": "06a8f70c73d5",
         "note": "Moved derive in internal/landing/candidate.go to stage generator outputs directly from the candidate worktree into the candidate tree and sync them to l.Repo only after commit (preserving any concurrent live-checkout edit), and deleted fileBackup, backupPath, recordGateWritten, restoreWrites, and aborted_restores_test.go.",
         "plan_row": "candidate-only-generators/do"
       },

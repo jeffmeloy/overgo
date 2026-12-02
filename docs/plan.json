@@ -9,23 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "webui-drop-census-ratchet",
-      "title": "Keep WebUI refactor census informational by removing HEAD comparison and per-landing failure (SQA-607)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove headWebUIRefactor, compareRefactor, webUIChanged, and the failure branch from internal/webuilane/refactor_census_test.go (SQA-607)",
-          "verify": "go test -count=1 ./internal/webuilane -run \"^TestWebUIReviewCountsWhatTheRefactorRemoves$\"",
-          "files": [
-            "internal/webuilane",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-607: per-landing WebUI shape counts refused capability steps; keep the census logging counts for refactor campaigns without git HEAD ratchets."
-        }
-      ]
-    },
-    {
       "id": "skill-drop-worker-tool-count",
       "title": "Drop stale fixed worker tool count from skill.md (SQA-612)",
       "class": "consolidation",

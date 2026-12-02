@@ -432,9 +432,9 @@
         "plan_row": "landing-drop-tree-scans/do"
       },
       "SQA-607": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "759f67000195",
-        "note": "Filed consolidation row webui-drop-census-ratchet/do to remove HEAD comparison and per-landing failure from internal/webuilane/refactor_census_test.go.",
+        "note": "Removed refactorMetric, compareRefactor, headWebUIRefactor, webUIChanged, and the per-landing HEAD comparison failure loop from internal/webuilane/refactor_census_test.go so TestWebUIReviewCountsWhatTheRefactorRemoves logs counts for refactor campaigns without refusing capability steps.",
         "plan_row": "webui-drop-census-ratchet/do"
       },
       "SQA-608": {

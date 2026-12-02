@@ -1,9 +1,7 @@
 package webuilane
 
 import (
-	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -160,75 +158,9 @@ func refactorCensus(scripts map[string]string, rules []cssRule, indexHTML []byte
 	return counted, unstyled, unused
 }
 
-// refactorMetric compares one named refactor count against its baseline.
-type refactorMetric struct {
-	name          string
-	current, base int
-}
-
-func compareRefactor(current, base Refactor) []refactorMetric {
-	return []refactorMetric{
-		{"controls built by hand", current.HandBuiltControls, base.HandBuiltControls},
-		{"buttons typed by hand", current.TypedButtons, base.TypedButtons},
-		{"headings that are no heading element", current.FalseHeadings, base.FalseHeadings},
-		{"interval timers", current.IntervalTimers, base.IntervalTimers},
-		{"lines of the longest function", current.LargestFunction, base.LargestFunction},
-		{"classes the stylesheet does not name", current.UnstyledClasses, base.UnstyledClasses},
-		{"classes nothing holds", current.UnusedClasses, base.UnusedClasses},
-	}
-}
-
-// headWebUIRefactor computes the seven refactor counts at HEAD for the repo at
-// root, returning ok=false when HEAD or git is unavailable.
-func headWebUIRefactor(root string) (Refactor, bool) {
-	webuiRel := path.Dir(StylesheetPath)
-	listed, err := exec.Command("git", "-C", root, "ls-tree", "-r", "--name-only", "HEAD", "--", webuiRel).Output()
-	if err != nil {
-		return Refactor{}, false
-	}
-	scripts := map[string]string{}
-	var cssBytes, htmlBytes []byte
-	for rel := range strings.Lines(string(listed)) {
-		rel = strings.TrimSpace(rel)
-		if rel == "" {
-			continue
-		}
-		raw, showErr := exec.Command("git", "-C", root, "show", "HEAD:"+rel).Output()
-		if showErr != nil {
-			continue
-		}
-		switch {
-		case rel == StylesheetPath:
-			cssBytes = raw
-		case rel == path.Join(webuiRel, "index.html"):
-			htmlBytes = raw
-		case strings.HasSuffix(rel, ".js"):
-			scripts[strings.TrimPrefix(rel, webuiRel+"/")] = string(raw)
-		}
-	}
-	if len(cssBytes) == 0 && len(scripts) == 0 {
-		return Refactor{}, false
-	}
-	counted, _, _ := refactorCensus(scripts, parseCSS(string(cssBytes)), htmlBytes)
-	return counted, true
-}
-
-// webUIChanged reports whether any file under internal/server/webui changed
-// relative to HEAD.
-func webUIChanged(root string) bool {
-	webuiRel := path.Dir(StylesheetPath)
-	diffOut, err := exec.Command("git", "-C", root, "diff", "--name-only", "HEAD", "--", webuiRel).Output()
-	if err == nil && strings.TrimSpace(string(diffOut)) != "" {
-		return true
-	}
-	statusOut, err := exec.Command("git", "-C", root, "status", "--porcelain=v1", "--", webuiRel).Output()
-	return err == nil && strings.TrimSpace(string(statusOut)) != ""
-}
-
 // TestWebUIReviewCountsWhatTheRefactorRemoves logs the whole-tree counts of
-// what the web-page refactor removes without failing on pre-existing code, and
-// refuses any change to internal/server/webui that increases one of the seven
-// counts above HEAD.
+// what the web-page refactor removes for refactor campaigns without failing
+// capability steps on per-landing count movement (SQA-607).
 func TestWebUIReviewCountsWhatTheRefactorRemoves(t *testing.T) {
 	t.Parallel()
 	page := testcheck.Must(os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(path.Dir(StylesheetPath)), "index.html")))(t)
@@ -238,25 +170,11 @@ func TestWebUIReviewCountsWhatTheRefactorRemoves(t *testing.T) {
 		counted.HandBuiltControls, counted.TypedButtons, counted.FalseHeadings,
 		counted.IntervalTimers, counted.LargestFunction, counted.UnstyledClasses, counted.UnusedClasses)
 	t.Logf("refactor census: %+v; unstyled %q; unused %q", counted, unstyled, unused)
-	root := filepath.Join("..", "..")
-	if !webUIChanged(root) {
-		return
-	}
-	baseline, ok := headWebUIRefactor(root)
-	if !ok {
-		return
-	}
-	for _, check := range compareRefactor(counted, baseline) {
-		if check.current > check.base {
-			t.Errorf("%s grew from %d at HEAD to %d", check.name, check.base, check.current)
-		}
-	}
 }
 
-// TestShapeChecksJudgeTheLinesAChangeAdds verifies that the web-page refactor
-// census holds no stored ceilings, allows pre-existing counts unchanged, and
-// flags any new hand-built control, timer, or unstyled class added by a change.
-func TestShapeChecksJudgeTheLinesAChangeAdds(t *testing.T) {
+// TestRefactorCensusCountsShapes verifies that refactorCensus counts hand-built
+// controls, interval timers, and unstyled classes accurately.
+func TestRefactorCensusCountsShapes(t *testing.T) {
 	t.Parallel()
 	baseCSS := parseCSS(".kept { color: red; }\n")
 	baseHTML := []byte(`<div class="kept"></div>`)
@@ -264,27 +182,14 @@ func TestShapeChecksJudgeTheLinesAChangeAdds(t *testing.T) {
 		"tab.js": `function render() { const a = el("input"); setInterval(tick, 1000); return el("div", { class: "kept" }); }`,
 	}
 	base, _, _ := refactorCensus(baseScripts, baseCSS, baseHTML)
-	if base.HandBuiltControls != 1 || base.IntervalTimers != 1 {
-		t.Fatalf("baseline census = %+v, want 1 hand-built control and 1 interval timer", base)
+	if base.HandBuiltControls != 1 || base.IntervalTimers != 1 || base.UnstyledClasses != 0 {
+		t.Fatalf("baseline census = %+v, want 1 hand-built control, 1 interval timer, 0 unstyled classes", base)
 	}
-	// Pre-existing instances without growth produce no regressions.
-	for _, metric := range compareRefactor(base, base) {
-		if metric.current > metric.base {
-			t.Errorf("unchanged baseline flagged %s (%d > %d)", metric.name, metric.current, metric.base)
-		}
-	}
-	// Adding a new hand-built control, timer, and unstyled class is refused.
 	grownScripts := map[string]string{
 		"tab.js": baseScripts["tab.js"] + "\n" + `function extra() { el("select"); setInterval(poll, 500); return el("span", { class: "missing-style" }); }`,
 	}
 	grown, _, _ := refactorCensus(grownScripts, baseCSS, baseHTML)
-	var grew []string
-	for _, metric := range compareRefactor(grown, base) {
-		if metric.current > metric.base {
-			grew = append(grew, fmt.Sprintf("%s:%d>%d", metric.name, metric.current, metric.base))
-		}
-	}
-	if len(grew) < 3 {
-		t.Fatalf("expected >=3 grown metrics for added control/timer/unstyled class, got %v", grew)
+	if grown.HandBuiltControls != 2 || grown.IntervalTimers != 2 || grown.UnstyledClasses != 1 {
+		t.Fatalf("grown census = %+v, want 2 hand-built controls, 2 interval timers, 1 unstyled class", grown)
 	}
 }

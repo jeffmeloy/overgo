@@ -7,7 +7,6 @@ import (
 	"math"
 
 	"overgo/internal/hostmath"
-	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 )
 
@@ -62,9 +61,9 @@ type ConditionedDiffusionBlockOptions struct {
 	// EightBitAttention computes each block's self- and cross-attention in 8 bits (tensor.AttentionAttributes.EightBit),
 	// from F32 heads, so no storage round precedes it.
 	EightBitAttention bool
-	// Attention is NAG on each block's cross-attention, which a block given a negative context runs
-	// (BuildGuidedBlock); its zero value guides nothing.
-	Attention sampling.NormalizedAttention
+	// Attention carries NAG's three scalars [Scale, Tau, Alpha] on each block's
+	// cross-attention (BuildGuidedBlock); its zero value guides nothing (SQA-598).
+	Attention [3]float64
 	// Batch packs Batch independent sequences along the token axis ([dim, tokens*Batch])
 	// so self- and cross-attention run rank-4 [headWidth, heads, tokens, Batch] in one
 	// launch while every projection and norm runs over all Batch*tokens columns together.
@@ -91,9 +90,6 @@ func CompileConditionedDiffusionProgram(options ConditionedDiffusionBlockOptions
 			"conditioned diffusion axis channels %v do not cover head width %d",
 			options.AxisChannels, headWidth,
 		)
-	}
-	if err := options.Attention.Validate(); err != nil {
-		return conditionedDiffusionProgram{}, fmt.Errorf("conditioned diffusion: %w", err)
 	}
 	return conditionedDiffusionProgram{options: options}, nil
 }
@@ -151,7 +147,7 @@ func (p conditionedDiffusionProgram) BuildGuidedBlock(
 	input, conditioning, crossKey, crossValue, negativeKey, negativeValue, historyKey, historyValue *tensor.Tensor,
 	weights ConditionedDiffusionBlockWeights,
 ) (ConditionedDiffusionBlockResult, error) {
-	if !p.options.Attention.On() || negativeKey == nil || negativeValue == nil {
+	if p.options.Attention == [3]float64{} || negativeKey == nil || negativeValue == nil {
 		return ConditionedDiffusionBlockResult{}, errors.New("conditioned diffusion block: NAG needs the program's guidance and a negative context")
 	}
 	return buildConditionedDiffusionBlock(
@@ -459,18 +455,17 @@ func buildConditionedDiffusionBlock(
 // min(1, tau |Z+|_1 / |Z~|_1), tau |Z+|_1 over the larger of the two, each held at normFloor or more, so no division
 // reads 0 / 0: where the extrapolation cancels, or both norms are 0, the factor is 1 and Z~ is 0 there, where R was 0
 // and the factor NaN (SQA-402).
-func BuildNormalizedAttention(builder *tensor.Builder, positive, negative *tensor.Tensor, guidance sampling.NormalizedAttention) *tensor.Tensor {
-	scale, tau, alpha := float32(guidance.Scale), float32(guidance.Tau), float32(guidance.Alpha)
+func BuildNormalizedAttention(builder *tensor.Builder, positive, negative *tensor.Tensor, guidance [3]float64) *tensor.Tensor {
+	scale, alpha := float32(guidance[0]), float32(guidance[2])
 	extrapolated := builder.Add(builder.Scale(positive, 1+scale), builder.Scale(negative, -scale))
 	norm := func(x *tensor.Tensor) *tensor.Tensor {
 		return builder.SumRows(builder.Add(builder.ReLU(x), builder.ReLU(builder.Scale(x, -1))))
 	}
-	bound, reach := builder.Scale(norm(positive), tau), norm(extrapolated)
+	bound, reach := builder.Scale(norm(positive), float32(guidance[1])), norm(extrapolated)
 	// The larger of |Z~|_1 and tau |Z+|_1, as |Z~|_1 + ReLU(tau |Z+|_1 - |Z~|_1).
 	larger := builder.Add(reach, builder.ReLU(builder.Add(bound, builder.Scale(reach, -1))))
 	factor := builder.Divide(builder.Clamp(bound, normFloor, math.MaxFloat32), builder.Clamp(larger, normFloor, math.MaxFloat32))
-	bounded := builder.Multiply(extrapolated, factor)
-	return builder.Add(builder.Scale(bounded, alpha), builder.Scale(positive, 1-alpha))
+	return builder.Add(builder.Scale(builder.Multiply(extrapolated, factor), alpha), builder.Scale(positive, 1-alpha))
 }
 
 // normFloor is the least an L1 norm NAG divides by is held to: far below any norm a token's attention output has, so

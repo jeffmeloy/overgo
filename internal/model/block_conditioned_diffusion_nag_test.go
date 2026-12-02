@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/checked"
-	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -50,7 +49,7 @@ func TestABlocksNAGIsThePapersEquations(t *testing.T) {
 		Dim: dim, Heads: heads, FFNDim: ffn, Epsilon: 1e-6, RotaryBase: 10000, AxisChannels: ThreeAxisRotaryChannels(dim / heads),
 		AxisPositions: [3][]uint32{{0, 0, 1, 1}, {0, 0, 0, 0}, {0, 1, 0, 1}},
 	}
-	program := func(guidance sampling.NormalizedAttention) conditionedDiffusionProgram {
+	program := func(guidance [3]float64) conditionedDiffusionProgram {
 		options.Attention = guidance
 		return testcheck.Must(CompileConditionedDiffusionProgram(options))(t)
 	}
@@ -60,25 +59,25 @@ func TestABlocksNAGIsThePapersEquations(t *testing.T) {
 		return result
 	}
 	cross := func(context *tensor.Tensor) (*tensor.Tensor, *tensor.Tensor) {
-		key, value, err := program(sampling.NormalizedAttention{}).BuildCrossContext(builder, context, weights.CrossAttention)
+		key, value, err := program([3]float64{}).BuildCrossContext(builder, context, weights.CrossAttention)
 		testcheck.NoError(t, err)
 		return key, value
 	}
 	key, value := cross(fed(0, dim, contextTokens))
 	negativeKey, negativeValue := cross(fed(0, dim, contextTokens))
-	plain := program(sampling.NormalizedAttention{})
+	plain := program([3]float64{})
 	if _, err := plain.BuildGuidedBlock(builder, input, conditioning, key, value, negativeKey, negativeValue, nil, nil, weights); err == nil {
 		t.Fatal("a program without NAG built a guided block")
 	}
 	// The paper's Table 5 gives Wan2.1 phi 4, tau 2.5 and alpha 0.25.
-	wan := sampling.NormalizedAttention{Scale: 4, Tau: 2.5, Alpha: 0.25}
-	unbounded := sampling.NormalizedAttention{Scale: 4, Tau: 1e6, Alpha: 0.25}
+	wan := [3]float64{4, 2.5, 0.25}
+	unbounded := [3]float64{4, 1e6, 0.25}
 	unguided := block(plain.BuildBlock(builder, input, conditioning, key, value, weights))
 	unguidedUnderNAG := block(program(wan).BuildBlock(builder, input, conditioning, key, value, weights))
 	negativeAlone := block(plain.BuildBlock(builder, input, conditioning, negativeKey, negativeValue, weights))
-	guided := map[sampling.NormalizedAttention]ConditionedDiffusionBlockResult{}
+	guided := map[[3]float64]ConditionedDiffusionBlockResult{}
 	outputs := []*tensor.Tensor{unguided.Output, unguidedUnderNAG.Output, unguided.CrossAttention, negativeAlone.CrossAttention, negativeAlone.Output}
-	for _, guidance := range []sampling.NormalizedAttention{wan, unbounded} {
+	for _, guidance := range [][3]float64{wan, unbounded} {
 		guided[guidance] = block(program(guidance).BuildGuidedBlock(builder, input, conditioning, key, value, negativeKey, negativeValue, nil, nil, weights))
 		outputs = append(outputs, guided[guidance].CrossAttention, guided[guidance].CrossProjected, guided[guidance].Output)
 	}
@@ -90,7 +89,7 @@ func TestABlocksNAGIsThePapersEquations(t *testing.T) {
 	// Batched (Batch: 2) block on [input, input] with [key, negativeKey] must match
 	// running the two single-branch blocks bit-for-bit on reference.Execute.
 	pairOpts := options
-	pairOpts.Attention = sampling.NormalizedAttention{}
+	pairOpts.Attention = [3]float64{}
 	pairOpts.Batch = 2
 	pairProg := testcheck.Must(CompileConditionedDiffusionProgram(pairOpts))(t)
 	pairInput := builder.Concat(input, input, 1)
@@ -108,15 +107,15 @@ func TestABlocksNAGIsThePapersEquations(t *testing.T) {
 		t.Fatalf("batch 1 output differed from single-branch negative block")
 	}
 	positive, negative := values[unguided.CrossAttention].Data, values[negativeAlone.CrossAttention].Data
-	for _, guidance := range []sampling.NormalizedAttention{wan, unbounded} {
-		want, bounded := normalizedAttention(positive, negative, dim, guidance)
+	for _, guidance := range [][3]float64{wan, unbounded} {
+		want, bounded := normalizedAttention(positive, negative, dim, guidance[0], guidance[1], guidance[2])
 		if guidance == wan && bounded == 0 || guidance == unbounded && bounded != 0 {
-			t.Fatalf("with tau %g, %d of %d tokens' ratios pass the bound; the fixture must exercise %v", guidance.Tau, bounded, tokens, guidance)
+			t.Fatalf("with tau %g, %d of %d tokens' ratios pass the bound; the fixture must exercise %v", guidance[1], bounded, tokens, guidance)
 		}
 		got := values[guided[guidance].CrossAttention].Data
 		for index := range want {
 			if !checked.Finite32(got[index]) || math.Abs(float64(got[index])-want[index]) > 1e-5*(1+math.Abs(want[index])) {
-				t.Fatalf("with tau %g, element %d of the guided cross-attention is %g, Eqs. 7 to 10 give %g", guidance.Tau, index, got[index], want[index])
+				t.Fatalf("with tau %g, element %d of the guided cross-attention is %g, Eqs. 7 to 10 give %g", guidance[1], index, got[index], want[index])
 			}
 		}
 		// The guided output is what the output projection takes: W_o Z + b_o, a column of W_o an output's weights.
@@ -130,12 +129,12 @@ func TestABlocksNAGIsThePapersEquations(t *testing.T) {
 				}
 				// A nonfinite projection is refused before the tolerance, which a NaN would pass (SQA-402).
 				if !checked.Finite32(projected[token*dim+output]) || math.Abs(float64(projected[token*dim+output])-sum) > 1e-5*(1+math.Abs(sum)) {
-					t.Fatalf("with tau %g, token %d's projected output %d is %g, the projection of the guided output %g", guidance.Tau, token, output, projected[token*dim+output], sum)
+					t.Fatalf("with tau %g, token %d's projected output %d is %g, the projection of the guided output %g", guidance[1], token, output, projected[token*dim+output], sum)
 				}
 			}
 		}
 		if slices.Equal(values[guided[guidance].Output].Data, values[unguided.Output].Data) {
-			t.Fatalf("with tau %g, the guided block's output is the unguided block's", guidance.Tau)
+			t.Fatalf("with tau %g, the guided block's output is the unguided block's", guidance[1])
 		}
 	}
 }
@@ -147,7 +146,7 @@ func TestABlocksNAGIsThePapersEquations(t *testing.T) {
 // where Z~ is 0.
 func TestNAGStaysFiniteWhereAttentionCancels(t *testing.T) {
 	const dim = 4
-	guidance := sampling.NormalizedAttention{Scale: 4, Tau: 2.5, Alpha: 0.25}
+	guidance := [3]float64{4, 2.5, 0.25}
 	positive := []float32{0.5, -1, 2, 0.25 /**/, 0, 0, 0, 0 /**/, 0, 0, 0, 0 /**/, 0.5, -1, 2, 0.25}
 	negative := []float32{0.625, -1.25, 2.5, 0.3125 /**/, 0, 0, 0, 0 /**/, 1, -2, 0.5, 3 /**/, -0.5, 1, 0, 2}
 	builder := tensor.NewBuilder()
@@ -158,7 +157,7 @@ func TestNAGStaysFiniteWhereAttentionCancels(t *testing.T) {
 	values := testcheck.Must(reference.Execute([]*tensor.Tensor{guided}, map[*tensor.Tensor]reference.Value{
 		plus: {Shape: shape, Data: positive}, minus: {Shape: shape, Data: negative},
 	}))(t)
-	want, _ := normalizedAttention(positive, negative, dim, guidance)
+	want, _ := normalizedAttention(positive, negative, dim, guidance[0], guidance[1], guidance[2])
 	for index, got := range values[guided].Data {
 		if !checked.Finite32(got) || math.Abs(float64(got)-want[index]) > 1e-5*(1+math.Abs(want[index])) {
 			t.Fatalf("token %d's element %d is %g, the equations give %g", index/dim, index%dim, got, want[index])
@@ -170,25 +169,25 @@ func TestNAGStaysFiniteWhereAttentionCancels(t *testing.T) {
 // token's dim features after another's, in float64: Z~ = Z+ + phi (Z+ - Z-); R = |Z~|_1 / |Z+|_1 over the token's
 // features; Z^ = min(R, tau) / R Z~; Z = alpha Z^ + (1 - alpha) Z+. It gives the guided output and how many tokens'
 // ratios pass tau.
-func normalizedAttention(positive, negative []float32, dim int, guidance sampling.NormalizedAttention) ([]float64, int) {
+func normalizedAttention(positive, negative []float32, dim int, scale, tau, alpha float64) ([]float64, int) {
 	guided, bounded := make([]float64, 0, len(positive)), 0
 	for start := 0; start < len(positive); start += dim {
 		extrapolated := make([]float64, dim)
 		var positiveNorm, extrapolatedNorm float64
 		for feature := range dim {
 			plus, minus := float64(positive[start+feature]), float64(negative[start+feature])
-			extrapolated[feature] = plus + guidance.Scale*(plus-minus)
+			extrapolated[feature] = plus + scale*(plus-minus)
 			positiveNorm += math.Abs(plus)
 			extrapolatedNorm += math.Abs(extrapolated[feature])
 		}
 		// Eq. 9's min(R, tau) / R, as min(1, tau |Z+| / |Z~|): 1 where the extrapolation cancels, as Z~ is 0 there.
 		factor := 1.0
-		if bound := guidance.Tau * positiveNorm; extrapolatedNorm > bound {
+		if bound := tau * positiveNorm; extrapolatedNorm > bound {
 			factor = bound / extrapolatedNorm
 			bounded++
 		}
 		for feature := range dim {
-			guided = append(guided, guidance.Alpha*factor*extrapolated[feature]+(1-guidance.Alpha)*float64(positive[start+feature]))
+			guided = append(guided, alpha*factor*extrapolated[feature]+(1-alpha)*float64(positive[start+feature]))
 		}
 	}
 	return guided, bounded

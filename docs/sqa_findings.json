@@ -622,10 +622,10 @@
         "note": "Filed consolidation row drop-unhelpful-guidance-pair/do to remove the batch-2 paired CFG graphs, tryEnablePaired, ForwardHeadPair, ConditionedDiffusionBlockOptions.Batch, and guidance_pair_modeltest_test.go after video-step-cures/clock measured <= 0.6% speedup at 2x working VRAM."
       },
       "SQA-598": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "ceaf5deb2a51",
         "plan_row": "model-drop-sampling-import/do",
-        "note": "Filed consolidation row model-drop-sampling-import/do to replace internal/model's import of internal/sampling with three local NAG fields so internal/sampling edits no longer pull internal/cuda/executor into the device lane."
+        "note": "Replaced internal/model's import of internal/sampling with AttentionScale/AttentionTau/AttentionAlpha on ConditionedDiffusionBlockOptions and scalar args on BuildNormalizedAttention, updated internal/latentvideo and internal/latentimage callers, and guarded ../model and ../cuda/executor against importing overgo/internal/sampling in internal/landing/cuda_helper_deps_test.go."
       },
       "SQA-599": {
         "action": "planned",

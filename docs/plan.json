@@ -3,29 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "model-drop-sampling-import",
-      "title": "Replace internal/model's import of internal/sampling with three local NAG fields so sampling edits stop rerunning the 16-minute executor device lane (SQA-598)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove internal/model's import of internal/sampling and guard internal/cuda/executor against importing internal/sampling",
-          "verify": "go test ./internal/landing ./internal/model -count=1 -run '^(TestCUDAHelperDoesNotImportRunRecordClosure|TestABlocksNAGIsThePapersEquations)$'",
-          "files": [
-            "internal/model",
-            "internal/latentvideo",
-            "internal/latentimage",
-            "internal/landing",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-598: internal/model imports internal/sampling solely for the three-float NormalizedAttention struct, pulling internal/cuda/executor into the device lane on every internal/sampling edit.",
-          "depends_on": [
-            "model-drop-sampling-import/scope"
-          ]
-        }
-      ]
-    },
-    {
       "id": "trim-unused-guidance-fields",
       "title": "Delete the Wan no-op TemporalAttentionMultiply node wiring and unused SkipLayerGuidance Interval/RescalingScale fields (SQA-599)",
       "class": "consolidation",

@@ -236,7 +236,7 @@ func CompileDenoiserProgram(t TransformerSpec, eps float32, textMask []bool, tex
 			}
 			m1 := modulated(negative)
 			against := attend(beside(b.MulMat(toQ, m1), q), beside(b.MulMat(toK, m1), k), beside(b.MulMat(toV, m1), v), p.negativeScale, p.negativeBias)
-			attn = b.Concat(text(attn), model.BuildNormalizedAttention(b, image(attn), image(against), guide.Attention), tensor.SingletonExtent)
+			attn = b.Concat(text(attn), model.BuildNormalizedAttention(b, image(attn), image(against), [3]float64{guide.Attention.Scale, guide.Attention.Tau, guide.Attention.Alpha}), tensor.SingletonExtent)
 			negative = b.Add(negative, output(text(against), b.MulMat(toGate, m1)))
 			negative = b.Add(negative, feedForward(negative))
 		}

@@ -589,7 +589,7 @@ func compileDenoiserProgram(c DenoiserConfig, weights *DenoiserWeights, geometry
 		AxisChannels:          model.ThreeAxisRotaryChannels(headWidth),
 		RoundAttentionStorage: precision.RoundAttentionStorage,
 		EightBitAttention:     precision.EightBitAttention,
-		Attention:             attention,
+		Attention:             [3]float64{attention.Scale, attention.Tau, attention.Alpha},
 	}
 	for axis := range options.AxisPositions {
 		options.AxisPositions[axis] = make([]uint32, geometry.Seq)

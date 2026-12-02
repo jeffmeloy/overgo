@@ -14,10 +14,14 @@
           "files": [
             "internal/model",
             "internal/latentvideo",
+            "internal/latentimage",
             "internal/landing",
             "docs/sqa_findings.json"
           ],
-          "rationale": "Addresses SQA-598: internal/model imports internal/sampling solely for the three-float NormalizedAttention struct, pulling internal/cuda/executor into the device lane on every internal/sampling edit."
+          "rationale": "Addresses SQA-598: internal/model imports internal/sampling solely for the three-float NormalizedAttention struct, pulling internal/cuda/executor into the device lane on every internal/sampling edit.",
+          "depends_on": [
+            "model-drop-sampling-import/scope"
+          ]
         }
       ]
     },

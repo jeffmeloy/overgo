@@ -1,7 +1,6 @@
 package landing
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -162,8 +161,8 @@ func TestWrittenCodeIsCountedByKind(t *testing.T) {
 }
 
 // TestLandingSaysWhatAChangeAddsOfEachKind holds the rules stage to the
-// figures it writes into a landing's message beside the production growth it
-// bounds: test code, record schemas, device kernel source with its entry
+// figures it writes into a landing's message without per-landing Go node
+// counts (SQA-595): record schemas, device kernel source with its entry
 // points, and fixtures. A kernel file named as generated is output and is not
 // counted, and a media type is not a schema.
 func TestLandingSaysWhatAChangeAddsOfEachKind(t *testing.T) {
@@ -180,14 +179,8 @@ func TestLandingSaysWhatAChangeAddsOfEachKind(t *testing.T) {
 	fixture.write("kernels/cuda/ops.cu", "__global__ void one() {}\n__global__ void two() {}\n__global__ void three() {}\n")
 	fixture.write("kernels/cuda/tables_generated.cuh", "// Tables the __global__ kernels read.\nstatic const float table[] = {\n0,\n};\n")
 	l := fixture.candidate()
-	candidate, base, err := l.changedSource(t.Context())
-	testcheck.NoError(t, err)
-	production, tests := plan.CountWrittenNodes(candidate, false)-plan.CountWrittenNodes(base, false), plan.CountWrittenNodes(candidate, true)-plan.CountWrittenNodes(base, true)
-	if production <= 0 || tests <= 0 {
-		t.Fatalf("the change adds %d production and %d test nodes, want some of each", production, tests)
-	}
 	testcheck.NoError(t, l.rules(t.Context()))
-	want := fmt.Sprintf("production %+d nodes, test code %+d nodes, record schemas +1, CUDA source +2 lines and +2 entry points, fixtures +1 files and +8 bytes", production, tests)
+	want := "record schemas +1, CUDA source +2 lines and +2 entry points, fixtures +1 files and +8 bytes"
 	if l.details["rules"] != want {
 		t.Fatalf("the rules stage says %q, want %q", l.details["rules"], want)
 	}

@@ -6,10 +6,9 @@
 // the changed files with HEAD, the row's own check passes, and a change that
 // reaches the benchmark runs the scorecard's inference slice; then that
 // candidate, with the row's step removed from its plan, is committed onto
-// the HEAD the landing found. The check and the count of production code the
-// row may add are the ones the plan at that HEAD gives it, not the ones the
-// change carries, and the plan the commit publishes holds what the landing
-// left of the count. Git holds the record: the message says what
+// the HEAD the landing found. The check the row is held to is the one the
+// plan at that HEAD gives it, not the one the change carries. Git holds the
+// record: the message says what
 // the gate measured, and the slice's trailer carries it for the next landing
 // to compare against. A run that may commit holds the repository's one turn
 // from its start to its end, so the commits begun in a repository's worktrees
@@ -675,13 +674,12 @@ func (l *landing) capture(ctx context.Context) (string, error) {
 
 // row reads the plan the candidate holds, which the commit publishes with the
 // landed steps removed, and the terms the change is judged by: each landed
-// step's check and what its row may still add. The terms come from the plan
-// of the commit the landing builds on, so a change that edits its own row's
-// check is held to the one it started with, a consolidation to the count it
-// started with (charge), and a step the change itself adds is judged by its
-// own check, which the undo run proves as any step's (undo-every-check/added). Two changes have no earlier terms and
-// are judged by the plan they hold: a change to the plan alone, which is how
-// a row is filed and a count raised, and a merge, whose row is named for the
+// step's check. The terms come from the plan of the commit the landing builds
+// on, so a change that edits its own row's check is held to the one it started
+// with, and a step the change itself adds is judged by its own check, which
+// the undo run proves as any step's (undo-every-check/added). Two changes have
+// no earlier terms and are judged by the plan they hold: a change to the plan
+// alone, which is how a row is filed, and a merge, whose row is named for the
 // head it joins.
 func (l *landing) row(ctx context.Context) error {
 	data, err := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.candidate+":"+plan.Path)

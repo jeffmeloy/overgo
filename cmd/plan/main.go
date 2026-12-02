@@ -205,14 +205,7 @@ func run(c cli, args []string) error {
 			return errors.New("usage: plan -campaign -title <line>")
 		}
 		return mutatePlan(commandWorktree, role, "campaign line set", func(document plan.Plan) (plan.Plan, error) {
-			updated, err := setCampaign(document, c.title)
-			if err != nil {
-				return updated, err
-			}
-			if size, err := plan.MeasureCampaignSize(commandWorktree); err == nil {
-				updated.Baseline = &size
-			}
-			return updated, nil
+			return updateCampaignLine(commandWorktree, document, c.title)
 		})
 	case c.setverify:
 		if len(args) != extent.PairedExtent || strings.TrimSpace(c.verifyCmd) == "" {
@@ -337,6 +330,22 @@ func mutatePlan(root, role, what string, mutation func(plan.Plan) (plan.Plan, er
 		fmt.Printf("%s; next: %s\n", what, action)
 		return nil
 	})
+}
+
+// updateCampaignLine updates the plan's campaign line without overwriting an
+// already-recorded campaign baseline so rewording mid-campaign keeps the start
+// baseline intact (SQA-595).
+func updateCampaignLine(root string, document plan.Plan, line string) (plan.Plan, error) {
+	updated, err := setCampaign(document, line)
+	if err != nil {
+		return updated, err
+	}
+	if updated.Baseline == nil {
+		if size, err := plan.MeasureCampaignSize(root); err == nil {
+			updated.Baseline = &size
+		}
+	}
+	return updated, nil
 }
 
 // setCampaign sets the plan's campaign line, the goal its rows serve, whatever rows it holds; an empty line is refused.

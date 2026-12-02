@@ -8,29 +8,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "campaign-baseline-start-commit",
-      "title": "Record campaign start commit on baseline, keep baseline stable on -campaign reword, and drop per-landing node counts (SQA-595)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Add Commit to CampaignSize, preserve existing baseline in cmd/plan -campaign, and remove per-landing node counts and stale comments (SQA-595)",
-          "verify": "go test -count=1 ./internal/plan ./cmd/plan ./internal/landing -run 'CampaignBaseline|LandingSaysWhatAChangeAdds'",
-          "files": [
-            "internal/plan/campaign_size.go",
-            "internal/plan/campaign_size_test.go",
-            "cmd/plan/main.go",
-            "cmd/plan/campaign_test.go",
-            "internal/landing/rules.go",
-            "internal/landing/rules_test.go",
-            "internal/landing/landing.go",
-            "internal/landing/terms_test.go",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-595: store the campaign start commit on Baseline, stop re-measuring Baseline on mid-campaign rewording, and remove per-landing node counts."
-        }
-      ]
-    },
-    {
       "id": "gate-turn-env-cache-key",
       "title": "Read OVERGO_TURNS_HELD without keying go test cache so internal/landing and cmd/validate replay from cache (SQA-609)",
       "steps": [

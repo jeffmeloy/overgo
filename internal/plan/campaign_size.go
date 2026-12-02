@@ -1,23 +1,27 @@
 package plan
 
 import (
+	"context"
 	"fmt"
 	"go/ast"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"overgo/internal/gitauthority"
 	"overgo/internal/gosyntax"
 )
 
 // CampaignSize records a campaign's baseline syntax-node counts for written
-// production Go, written test Go, and doctrine (skill.md) lines, excluding
-// evidence data such as fixtures and reference recordings. Shown as pressure
-// on status and landing messages, never enforced as a gate refusal (SQA-595).
+// production Go, written test Go, and doctrine (skill.md) lines, alongside the
+// start commit they were measured at, excluding evidence data such as fixtures
+// and reference recordings. Shown as pressure on status and landing messages,
+// never enforced as a gate refusal (SQA-595).
 type CampaignSize struct {
-	Production int `json:"production"`
-	Test       int `json:"test"`
-	Doctrine   int `json:"doctrine"`
+	Commit     string `json:"commit,omitempty"`
+	Production int    `json:"production"`
+	Test       int    `json:"test"`
+	Doctrine   int    `json:"doctrine"`
 }
 
 // FormatDelta formats current size against baseline as pressure text.
@@ -66,7 +70,14 @@ func MeasureCampaignSize(root string) (CampaignSize, error) {
 			}
 		}
 	}
+	commit := ""
+	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
+		if raw, err := gitauthority.Query(context.Background(), root, "rev-parse", "--short", "HEAD"); err == nil {
+			commit = strings.TrimSpace(string(raw))
+		}
+	}
 	return CampaignSize{
+		Commit:     commit,
 		Production: CountWrittenNodes(snapshot, false),
 		Test:       CountWrittenNodes(snapshot, true),
 		Doctrine:   doctrine,

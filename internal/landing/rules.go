@@ -26,9 +26,8 @@ import (
 // finds every package that holds one (cudaLanePackages). Each refusal prints
 // the edit that clears it. It reads the candidate (checkOut), and names an
 // ignored document the checkout holds outside its homes (strayDocuments)
-// without refusing. It measures written code deltas and, when the plan carries
-// a campaign baseline, prints current size vs baseline as pressure without
-// refusing (SQA-595).
+// without refusing. When the plan carries a campaign baseline, it prints
+// current size vs baseline as pressure without refusing (SQA-595).
 func (l *landing) rules(ctx context.Context) error {
 	candidate, base, err := l.changedSource(ctx)
 	if err != nil {
@@ -49,15 +48,14 @@ func (l *landing) rules(ctx context.Context) error {
 	if len(findings) != 0 {
 		return errors.New(strings.Join(findings, "; "))
 	}
-	growth := plan.CountWrittenNodes(candidate, false) - plan.CountWrittenNodes(base, false)
 	baselineNote := ""
 	if l.advanced.Baseline != nil {
 		if size, err := plan.MeasureCampaignSize(l.stageRoot()); err == nil {
 			baselineNote = "; vs baseline: " + size.FormatDelta(*l.advanced.Baseline)
 		}
 	}
-	l.details["rules"] = fmt.Sprintf("production %+d nodes, test code %+d nodes, record schemas %+d, %s%s",
-		growth, plan.CountWrittenNodes(candidate, true)-plan.CountWrittenNodes(base, true), recordSchemas(candidate)-recordSchemas(base), l.outsideGo(ctx), baselineNote)
+	l.details["rules"] = fmt.Sprintf("record schemas %+d, %s%s",
+		recordSchemas(candidate)-recordSchemas(base), l.outsideGo(ctx), baselineNote)
 	return nil
 }
 

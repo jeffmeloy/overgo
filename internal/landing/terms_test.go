@@ -1,13 +1,11 @@
 package landing
 
 import (
-	"fmt"
 	"io"
 	"slices"
 	"strings"
 	"testing"
 
-	"overgo/internal/gosyntax"
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
@@ -19,13 +17,6 @@ const (
 	oneFunction  = emptyPackage + "\nfunc a() string { return \"a\" }\n"
 	twoFunctions = oneFunction + "\nfunc b() string { return a() + a() }\n"
 )
-
-// packageNodes counts the production nodes of the fixture package holding source.
-func packageNodes(t *testing.T, source string) int {
-	t.Helper()
-	snapshot := testcheck.Must((gosyntax.Snapshot{}).Overlay(map[string][]byte{"internal/p/p.go": []byte(source)}))(t)
-	return plan.CountWrittenNodes(snapshot, false)
-}
 
 // commitPlan commits document as the fixture's plan.
 func (f *sliceFixture) commitPlan(document plan.Plan) {
@@ -49,16 +40,14 @@ func rowPlan(steps ...[2]string) plan.Plan {
 // TestChangeIsJudgedByTheTermsItStartedWith holds a change to the check its row
 // had at the commit it builds on. A change that carries code and also replaces
 // its own step's check with one that passes, and adds a step, is checked by the
-// earlier check, its growth recorded and held to no count, and the step it
+// earlier check, admitted with no per-landing count refusal, and the step it
 // added answers to a check that must fail without the change. The same edit to
 // the plan alone lands by the plan it holds, which is how a row is filed and
 // its terms changed; and the code then lands under the terms that landing left.
-// A consolidation's count is held as it started (TestItemsGrowthIsChargedAcrossItsLandings).
 func TestChangeIsJudgedByTheTermsItStartedWith(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": emptyPackage})
-	grown := packageNodes(t, oneFunction) - packageNodes(t, emptyPackage)
 	fixture.commitPlan(rowPlan([2]string{"do", "false"}))
 	edited := rowPlan([2]string{"do", "true"}, [2]string{"file", "true"})
 	testcheck.NoError(t, plan.Save(fixture.planPath(), edited))
@@ -71,8 +60,8 @@ func TestChangeIsJudgedByTheTermsItStartedWith(t *testing.T) {
 	if err := l.verify(ctx); err == nil {
 		t.Error("a change passed the check it wrote for itself")
 	}
-	if err := l.rules(ctx); err != nil || !strings.HasPrefix(l.details["rules"], fmt.Sprintf("production %+d nodes, ", grown)) {
-		t.Errorf("a feature's growth: %v, %q, want it recorded and held to no count", err, l.details["rules"])
+	if err := l.rules(ctx); err != nil {
+		t.Errorf("a feature's growth: %v, %q, want it admitted with no count refusal", err, l.details["rules"])
 	}
 	added := fixture.candidateOf("row/file")
 	added.Log = io.Discard

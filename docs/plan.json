@@ -534,6 +534,9 @@
           "files": [
             "internal/cuda/testutil",
             "internal/testevidence",
+            "internal/testskip",
+            "internal/planverify",
+            "internal/diffusionimage",
             "internal/landing",
             "docs/sqa_findings.json"
           ],

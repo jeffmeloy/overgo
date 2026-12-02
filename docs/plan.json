@@ -19,6 +19,7 @@
           "files": [
             "internal/landing/form.go",
             "internal/landing/form_test.go",
+            "internal/landing/judge_test.go",
             "docs/sqa_findings.json"
           ],
           "rationale": "Addresses SQA-610: form.go refused multi-package checks when one named package had zero matching tests beside packages that ran the tests."

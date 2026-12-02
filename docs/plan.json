@@ -7,22 +7,6 @@
       "title": "The three conditioned workflows' shared parts are each made once: the network's input width from its file, one conditioning builder, the CLIP vision reading, and the official guidance",
       "steps": [
         {
-          "id": "input-width",
-          "title": "The video denoiser takes the input channels a network's file states, and one block's output for each conditioned network is held to ComfyUI's capture",
-          "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/latentvideo -count=1 -run '^TestEachConditionedBlockMatchesComfyUIs$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/model",
-            "internal/modelrecipe"
-          ],
-          "rationale": "Allow DenoiserConfig in internal/latentvideo/denoiser.go to take per-model input channels from the checkpoint inventory separately from the 16 latent channels, loading all 3 conditioned networks through the shared denoiser. Check: captured block output matches ComfyUI for each.",
-          "depends_on": [
-            "wan-files/inventory",
-            "wan-references/block",
-            "wan-comfy-files/load"
-          ]
-        },
-        {
           "id": "builder",
           "title": "One conditioning builder sizes frames as ComfyUI does, encodes them and places them with their frame mask, for a start picture, an end picture and a control clip, each held to the recording",
           "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/latentvideo ./internal/media -count=1 -run '^(TestTheConditioningLatentAndMaskMatchComfyUIs|TestFramesAreSizedAsComfyUIsCommonUpscaleDoes)$'",

@@ -114,7 +114,20 @@ func (p conditionedDiffusionProgram) BuildBlock(
 	weights ConditionedDiffusionBlockWeights,
 ) (ConditionedDiffusionBlockResult, error) {
 	return buildConditionedDiffusionBlock(
-		builder, input, conditioning, crossKey, crossValue, nil, nil, nil, nil, p.options, weights,
+		builder, input, conditioning, crossKey, crossValue, nil, nil, nil, nil, nil, nil, p.options, weights,
+	)
+}
+
+// BuildBlockWithExtraCross adds a second preprojected cross-attention branch
+// (such as Wan 2.1 Fun's CLIP-vision image context) to the primary
+// cross-attention output before the shared output projection.
+func (p conditionedDiffusionProgram) BuildBlockWithExtraCross(
+	builder *tensor.Builder,
+	input, conditioning, crossKey, crossValue, extraKey, extraValue *tensor.Tensor,
+	weights ConditionedDiffusionBlockWeights,
+) (ConditionedDiffusionBlockResult, error) {
+	return buildConditionedDiffusionBlock(
+		builder, input, conditioning, crossKey, crossValue, extraKey, extraValue, nil, nil, nil, nil, p.options, weights,
 	)
 }
 
@@ -126,7 +139,7 @@ func (p conditionedDiffusionProgram) BuildBlockWithSelfHistory(
 	weights ConditionedDiffusionBlockWeights,
 ) (ConditionedDiffusionBlockResult, error) {
 	return buildConditionedDiffusionBlock(
-		builder, input, conditioning, crossKey, crossValue, nil, nil, historyKey, historyValue, p.options, weights,
+		builder, input, conditioning, crossKey, crossValue, nil, nil, nil, nil, historyKey, historyValue, p.options, weights,
 	)
 }
 
@@ -142,7 +155,7 @@ func (p conditionedDiffusionProgram) BuildGuidedBlock(
 		return ConditionedDiffusionBlockResult{}, errors.New("conditioned diffusion block: NAG needs the program's guidance and a negative context")
 	}
 	return buildConditionedDiffusionBlock(
-		builder, input, conditioning, crossKey, crossValue, negativeKey, negativeValue, historyKey, historyValue, p.options, weights,
+		builder, input, conditioning, crossKey, crossValue, nil, nil, negativeKey, negativeValue, historyKey, historyValue, p.options, weights,
 	)
 }
 
@@ -274,6 +287,7 @@ func buildConditionedDiffusionBlock(
 	builder *tensor.Builder,
 	input, conditioning *tensor.Tensor,
 	crossKey, crossValue *tensor.Tensor,
+	extraKey, extraValue *tensor.Tensor,
 	negativeKey, negativeValue *tensor.Tensor,
 	historyKey, historyValue *tensor.Tensor,
 	options ConditionedDiffusionBlockOptions,
@@ -282,6 +296,9 @@ func buildConditionedDiffusionBlock(
 	var result ConditionedDiffusionBlockResult
 	if builder == nil || input == nil || conditioning == nil || crossKey == nil || crossValue == nil {
 		return result, errors.New("conditioned diffusion block input is nil")
+	}
+	if (extraKey == nil) != (extraValue == nil) || extraKey != nil && !extraKey.Shape.Equal(extraValue.Shape) {
+		return result, errors.New("conditioned diffusion block extra cross context shape is incompatible")
 	}
 	if (negativeKey == nil) != (negativeValue == nil) || negativeKey != nil && !negativeKey.Shape.Equal(negativeValue.Shape) {
 		return result, errors.New("conditioned diffusion block negative context shape is incompatible")
@@ -404,13 +421,17 @@ func buildConditionedDiffusionBlock(
 	} else {
 		crossHeads = roundStorage(builder.Reshape(crossQuery, headWidth, heads, tokens))
 	}
-	attend := func(key, value *tensor.Tensor) *tensor.Tensor {
+	attend := func(key, value *tensor.Tensor, eightBit bool) *tensor.Tensor {
 		return builder.Reshape(builder.AttentionWithOptions(crossHeads, roundStorage(key), roundStorage(value),
-			tensor.AttentionOptions{Scale: attentionScale, Causal: false, EightBit: options.EightBitAttention}), dim, totalTokens)
+			tensor.AttentionOptions{Scale: attentionScale, Causal: false, EightBit: eightBit}), dim, totalTokens)
 	}
-	result.CrossAttention = attend(crossKey, crossValue)
+	result.CrossAttention = attend(crossKey, crossValue, options.EightBitAttention)
 	if negativeKey != nil {
-		result.CrossAttention = BuildNormalizedAttention(builder, result.CrossAttention, attend(negativeKey, negativeValue), options.Attention)
+		result.CrossAttention = BuildNormalizedAttention(builder, result.CrossAttention, attend(negativeKey, negativeValue, options.EightBitAttention), options.Attention)
+	}
+	if extraKey != nil {
+		// Secondary (CLIP-vision) cross-attention stays full precision (ComfyUI: low_precision_attention=False).
+		result.CrossAttention = builder.Add(result.CrossAttention, attend(extraKey, extraValue, false))
 	}
 
 	result.CrossProjected = buildBiasedProjection(

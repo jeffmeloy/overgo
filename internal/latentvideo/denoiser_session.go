@@ -188,11 +188,14 @@ func (s *DenoiserCUDASession) tryEnablePaired(uploaded map[string]driver.DeviceP
 	if err != nil {
 		return err
 	}
-	pairKeyBytes, err := s.Program.pairContextKeys[0].Shape.Bytes(dtype.F32)
-	if err != nil {
-		return err
+	var pairContextBytes uint64
+	for _, key := range s.Program.pairContextKeys {
+		keyBytes, err := key.Shape.Bytes(dtype.F32)
+		if err != nil {
+			return err
+		}
+		pairContextBytes += 2 * keyBytes
 	}
-	pairContextBytes := uint64(2*len(s.Program.pairContextKeys)) * pairKeyBytes
 	// Check whether live remaining VRAM (after weights and single-branch head)
 	// fits the paired step graph's working set plus its head and paired K/V.
 	if err := s.cuda.CheckRetainedMemory(
@@ -349,21 +352,13 @@ func (s *DenoiserCUDASession) ProjectBranchContexts(conditional, unconditional [
 }
 
 func (s *DenoiserCUDASession) projectPairedBranchContexts(conditional, unconditional []float32) (any, any, error) {
-	combined := make([]float32, len(conditional)+len(unconditional))
-	copy(combined, conditional)
-	copy(combined[len(conditional):], unconditional)
-	value, err := feedValue(s.Program.pairContextInput, combined, "paired context")
+	hostFeeds, err := s.Program.buildContextHostFeeds(s.Program.pairContextInput, s.Program.pairImageContextInput, conditional, unconditional)
 	if err != nil {
 		return nil, nil, err
 	}
-	hostFeeds := map[*tensor.Tensor]reference.Value{s.Program.pairContextInput: value}
 	retained, err := s.cuda.ExecuteRetainedCompiled(s.ctx, s.pairContextCompiled.Graph, hostFeeds, s.pairContextCompiled.Inputs, nil, nil)
 	if err != nil {
 		return nil, nil, fmt.Errorf("denoiser session paired context projection: %w", err)
-	}
-	singleKVBytes, err := s.Program.contextKeys[0].Shape.Bytes(dtype.F32)
-	if err != nil {
-		return nil, nil, errors.Join(err, retained.Release(context.WithoutCancel(s.ctx)))
 	}
 	pairInputs := s.pairCompiled.Graph.NewDeviceInputs()
 	copy(pairInputs.Pointers, s.pairCompiled.Inputs.Pointers)
@@ -372,6 +367,10 @@ func (s *DenoiserCUDASession) projectPairedBranchContexts(conditional, unconditi
 	copy(condBranch.inputs.Pointers, s.stepCompiled.Inputs.Pointers)
 	copy(uncondBranch.inputs.Pointers, s.stepCompiled.Inputs.Pointers)
 	for layer := range s.Program.pairStepCrossKeys {
+		singleKVBytes, err := s.Program.contextKeys[layer].Shape.Bytes(dtype.F32)
+		if err != nil {
+			return nil, nil, errors.Join(err, retained.Release(context.WithoutCancel(s.ctx)))
+		}
 		key, keyOK := retained.Value(s.Program.pairContextKeys[layer])
 		val, valueOK := retained.Value(s.Program.pairContextValues[layer])
 		if !keyOK || !valueOK {
@@ -397,11 +396,10 @@ func (s *DenoiserCUDASession) projectPairedBranchContexts(conditional, unconditi
 
 // projectBranchContext runs one projection and retains its per-block K/V.
 func (s *DenoiserCUDASession) projectBranchContext(values []float32) (any, error) {
-	value, err := feedValue(s.Program.contextInput, values, "context")
+	hostFeeds, err := s.Program.buildContextHostFeeds(s.Program.contextInput, s.Program.imageContextInput, values)
 	if err != nil {
 		return nil, err
 	}
-	hostFeeds := map[*tensor.Tensor]reference.Value{s.Program.contextInput: value}
 	retained, err := s.cuda.ExecuteRetainedCompiled(s.ctx, s.contextCompiled.Graph, hostFeeds, s.contextCompiled.Inputs, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("denoiser session context projection: %w", err)

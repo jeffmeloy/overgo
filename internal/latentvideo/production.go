@@ -260,10 +260,7 @@ func ResolveProfile(modelDirectory string) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	if !checked.Equal(config.InDim, len(profile.LatentStats.Mean)) {
-		return Profile{}, errors.New("latent video: profile latent channels differ from artifact")
-	}
-	if !checked.Equal(config.OutDim, len(profile.LatentStats.Std)) {
+	if !checked.Equal(config.OutDim, len(profile.LatentStats.Mean)) || !checked.Equal(config.OutDim, len(profile.LatentStats.Std)) {
 		return Profile{}, errors.New("latent video: profile latent channels differ from artifact")
 	}
 	return profile, nil

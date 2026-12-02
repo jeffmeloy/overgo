@@ -537,7 +537,7 @@
       },
       "SQA-588": {
         "action": "implemented",
-        "answered": "1b92faa2c4b3",
+        "answered": "aa982013ad4d",
         "plan_row": "cuda-testutil-drop-testevidence/do",
         "note": "Moved VerifyOutput into dependency-free internal/testskip and dropped internal/cuda/testutil's import of internal/testevidence, removing 42 unrelated packages from CUDA kernel test closures."
       },
@@ -549,7 +549,7 @@
       },
       "SQA-590": {
         "action": "implemented",
-        "answered": "c819cdf57b46",
+        "answered": "598c20e9aacb",
         "plan_row": "preflight-drop-touched/do",
         "note": "Deleted internal/landing/touched.go, touched_test.go, and the touched stage from checks/judgesAlone so preflight never waits on overgo-test-turn or duplicates the landing test stage."
       },

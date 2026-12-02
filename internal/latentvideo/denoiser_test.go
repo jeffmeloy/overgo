@@ -1,10 +1,15 @@
 package latentvideo
 
 import (
-	"overgo/internal/media"
-	"overgo/internal/tensor"
 	"slices"
 	"testing"
+
+	"overgo/internal/media"
+	"overgo/internal/sampling"
+	"overgo/internal/tensor"
+	"overgo/internal/tensor/dtype"
+	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
 )
 
 type layoutFixtureBackend struct{}
@@ -42,25 +47,17 @@ func TestWanLayoutBufferOwnership(t *testing.T) {
 		p, request := layoutFixture(shape[0], shape[1], shape[2])
 		input := slices.Clone(request.InitialSample)
 		first, err := p.PatchifyLatent(input)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		second, err := p.PatchifyLatent(input)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		first[0]++
 		if second[0] == first[0] || !slices.Equal(input, request.InitialSample) {
 			t.Fatal("public patch output aliases another output or its input")
 		}
 		decoded, err := p.UnpatchifyLatent(second)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		another, err := p.UnpatchifyLatent(second)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		decoded[0]++
 		if decoded[0] == another[0] {
 			t.Fatal("public unpatch output aliases another output")
@@ -72,14 +69,10 @@ func TestWanLayoutBufferOwnership(t *testing.T) {
 			t.Fatal("accepted short head")
 		}
 		plain, err := p.DenoiseWithBackend(layoutFixtureBackend{}, request)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		request.TraceSteps = true
 		traced, err := p.DenoiseWithBackend(layoutFixtureBackend{}, request)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if !slices.Equal(plain.Latent, traced.Latent) || len(traced.Steps) != request.Steps {
 			t.Fatal("tracing changed the trajectory")
 		}
@@ -98,5 +91,55 @@ func TestWanLayoutBufferOwnership(t *testing.T) {
 		if !slices.Equal(input, request.InitialSample) {
 			t.Fatal("denoising overwrote borrowed initial sample")
 		}
+	}
+}
+
+func TestConditionedInputWidthAndImageBranch(t *testing.T) {
+	cfg := DenoiserConfig{
+		Dim: 12, FFNDim: 16, FreqDim: 4,
+		InDim: 6, OutDim: 2, NumHeads: 2, NumLayers: 1,
+		TextLen: 4, HasImageBranch: true, ImageContextLen: 3,
+		Eps: 1e-6, PatchSize: [3]int{1, 1, 2},
+		Policy: DenoiserPolicy{NumTrainTimesteps: 8, SinusoidalPeriod: 8, RotaryFrequencyBase: 10000, VAEStride: [3]int{1, 1, 1}},
+	}
+	geom := testcheck.Must(cfg.CompileLatentGeometry(1, 4, 2))(t)
+	if geom.Channels != 2 || geom.InputChannels != 6 || geom.Elements() != 16 || geom.InputElements() != 48 {
+		t.Fatalf("unexpected conditioned geometry: %+v", geom)
+	}
+	weights := &DenoiserWeights{values: map[string][]float32{}}
+	for name, n := range denoiserTensorLengths(cfg) {
+		buf := make([]float32, n)
+		for i := range buf {
+			buf[i] = float32((i%7)-3) * 0.02
+		}
+		weights.values[name] = buf
+	}
+	prog := testcheck.Must(compileDenoiserProgram(cfg, weights, geom, DenoiserPrecision{MatmulWeights: dtype.F32}, denoiserHistory{}, sampling.NormalizedAttention{}))(t)
+	if len(prog.contextKeys) != 2 || len(prog.stepCrossKeys) != 2 {
+		t.Fatalf("got %d context keys / %d step cross keys; want 2 each (text + image)", len(prog.contextKeys), len(prog.stepCrossKeys))
+	}
+	branchCtx := make([]float32, (cfg.ImageContextLen+cfg.TextLen)*cfg.Dim)
+	for i := range branchCtx {
+		branchCtx[i] = float32((i%5)-2) * 0.1
+	}
+	sample := make([]float32, geom.Elements())
+	condLatent := make([]float32, geom.InputElements()-geom.Elements())
+	for i := range condLatent {
+		condLatent[i] = float32(i%4) * 0.1
+	}
+	// Missing ConditioningLatent must be refused before stepping.
+	if _, err := prog.Denoise(reference.Execute, DenoiseRequest{
+		Steps: 1, Shift: 1, GuideScale: 1,
+		CondContext: branchCtx, UncondContext: branchCtx, InitialSample: sample,
+	}); err == nil {
+		t.Fatal("expected refusal when ConditioningLatent is absent for InDim > OutDim")
+	}
+	res := testcheck.Must(prog.Denoise(reference.Execute, DenoiseRequest{
+		Steps: 1, Shift: 1, GuideScale: 1,
+		CondContext: branchCtx, UncondContext: branchCtx,
+		ConditioningLatent: condLatent, InitialSample: sample,
+	}))(t)
+	if len(res.Latent) != geom.Elements() {
+		t.Fatalf("denoised latent len=%d; want %d", len(res.Latent), geom.Elements())
 	}
 }

@@ -3,24 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "drop-unhelpful-guidance-pair",
-      "title": "Delete the batch-2 guided CFG graph build, memory admission, and rank-4 Batch option whose measured speedup was \u003c= 0.6% at 2x working VRAM (SQA-597)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove paired batch-2 context/step graphs, tryEnablePaired, ForwardHeadPair, ConditionedDiffusionBlockOptions.Batch, and guidance_pair_modeltest_test.go",
-          "verify": "go test ./internal/model ./internal/latentvideo -count=1 -run '^(TestABlocksNAGIsThePapersEquations|TestConditionedInputWidthAndImageBranch)$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/model",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-597: video-step-cures/clock measured at most 0.6% sampling speedup (53.05s vs 53.36s warm 33f, 320.62s vs 321.41s warm 81f) at 15.08 GiB vs 7.08 GiB working VRAM and ~2,500 extra production nodes; return guided steps to one sequential path."
-        }
-      ]
-    },
-    {
       "id": "models-lane-clean-reds",
       "title": "Resolve SQA-585: remove live-ComfyUI smoke test from modeltest tag and fix MOSS safetensors shard containment in models lane",
       "steps": [

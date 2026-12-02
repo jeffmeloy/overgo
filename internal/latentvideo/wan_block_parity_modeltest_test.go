@@ -144,7 +144,6 @@ func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
 			ctxAll := testcheck.Must(safetensors.ReadF32(capSrc.Tensors["context"]))(t)
 			modAll := testcheck.Must(safetensors.ReadF32(capSrc.Tensors["modulation"]))(t)
 
-			const batch = uint64(2)
 			d := uint64(cfg.Dim)
 			heads := uint64(cfg.NumHeads)
 			headWidth := d / heads
@@ -157,7 +156,6 @@ func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
 				RotaryBase:            float32(cfg.Policy.RotaryFrequencyBase),
 				AxisChannels:          model.ThreeAxisRotaryChannels(headWidth),
 				RoundAttentionStorage: profile.Precision.RoundAttentionStorage,
-				Batch:                 batch,
 			}
 			for axis := range opts.AxisPositions {
 				opts.AxisPositions[axis] = make([]uint32, geom.Seq)
@@ -175,21 +173,16 @@ func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
 			var weightBindings tensor.WeightBindings
 			bind := tensor.WeightInputs{Builder: builder, Bindings: &weightBindings, MatrixType: dtype.BF16}
 
-			inNode := builder.Input("block_input", dtype.F32, tensor.MustShape(d, seq*batch))
+			inNode := builder.Input("block_input", dtype.F32, tensor.MustShape(d, seq))
 			modNode := builder.Input("conditioning_block", dtype.F32, tensor.MustShape(uint64(media.PairedShiftScaleGateWidth(cfg.Dim))))
-			txtCtxNode := builder.Input("text_context", dtype.F32, tensor.MustShape(d, textLen*batch))
-			imgCtxNode := builder.Input("image_context", dtype.F32, tensor.MustShape(d, imgLen*batch))
+			txtCtxNode := builder.Input("text_context", dtype.F32, tensor.MustShape(d, textLen))
+			imgCtxNode := builder.Input("image_context", dtype.F32, tensor.MustShape(d, imgLen))
 
 			prefix := denoiserBlockPrefix(receipt.BlockIndex)
 			txtKey, txtVal, err := diffusion.BuildCrossContext(builder, txtCtxNode, crossContextWeights(bind, prefix+"cross_attn.", "", d))
 			testcheck.NoError(t, err)
-			txtKey = builder.Reshape(txtKey, headWidth, heads, textLen, batch)
-			txtVal = builder.Reshape(txtVal, headWidth, heads, textLen, batch)
-
 			imgKey, imgVal, err := diffusion.BuildCrossContext(builder, imgCtxNode, crossContextWeights(bind, prefix+"cross_attn.", "_img", d))
 			testcheck.NoError(t, err)
-			imgKey = builder.Reshape(imgKey, headWidth, heads, imgLen, batch)
-			imgVal = builder.Reshape(imgVal, headWidth, heads, imgLen, batch)
 
 			blockWeights := model.ConditionedDiffusionBlockWeights{
 				Modulation:      bind.Input(prefix+"modulation", uint64(media.PairedShiftScaleGateWidth(cfg.Dim))),
@@ -217,31 +210,21 @@ func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
 				}))
 			}
 
-			// Split ComfyUI's [2, 769, 1536] context into [2, 257, 1536] image and [2, 512, 1536] text.
+			// Split ComfyUI's [2, 769, 1536] context into per-branch [257, 1536] image and [512, 1536] text.
 			branchStride := (cfg.ImageContextLen + cfg.TextLen) * cfg.Dim
 			imgElems := cfg.ImageContextLen * cfg.Dim
-			txtElems := cfg.TextLen * cfg.Dim
-			imgFeed := make([]float32, 0, 2*imgElems)
-			txtFeed := make([]float32, 0, 2*txtElems)
-			for b := range 2 {
-				branch := ctxAll[b*branchStride : (b+1)*branchStride]
-				imgFeed = append(imgFeed, branch[:imgElems]...)
-				txtFeed = append(txtFeed, branch[imgElems:]...)
-			}
 			modSingle := modAll[:media.PairedShiftScaleGateWidth(cfg.Dim)]
-
-			outputs := testcheck.Must(session.Execute(ctx, prog, map[*tensor.Tensor]reference.Value{
-				inNode:     {Shape: inNode.Shape, Data: blockIn},
-				modNode:    {Shape: modNode.Shape, Data: modSingle},
-				txtCtxNode: {Shape: txtCtxNode.Shape, Data: txtFeed},
-				imgCtxNode: {Shape: imgCtxNode.Shape, Data: imgFeed},
-			}))(t)
-			gotOut := outputs[res.Output].Data
-
 			branchElems := geom.Seq * cfg.Dim
 			for b := range 2 {
 				inB := blockIn[b*branchElems : (b+1)*branchElems]
-				gotB := gotOut[b*branchElems : (b+1)*branchElems]
+				branch := ctxAll[b*branchStride : (b+1)*branchStride]
+				outputs := testcheck.Must(session.Execute(ctx, prog, map[*tensor.Tensor]reference.Value{
+					inNode:     {Shape: inNode.Shape, Data: inB},
+					modNode:    {Shape: modNode.Shape, Data: modSingle},
+					txtCtxNode: {Shape: txtCtxNode.Shape, Data: branch[imgElems:]},
+					imgCtxNode: {Shape: imgCtxNode.Shape, Data: branch[:imgElems]},
+				}))(t)
+				gotB := outputs[res.Output].Data
 				wantB := wantOut[b*branchElems : (b+1)*branchElems]
 				db := testcheck.Must(testutil.LatentDecibels(gotB, wantB))(t)
 				relUpdate := relativeUpdateL2(inB, gotB, wantB)

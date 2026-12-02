@@ -616,10 +616,10 @@
         "note": "Moved TestEveryTestsDataNamesItsOrigin, TestAGoldenOriginIsItsDataProducer, and TestRetainedModelPublications directory completeness check from cmd/validate to internal/repoanalysis so cmd/validate stops scanning internal/, cmd/, fixtures/, docs/plan.json, and docs/verification and replays from Go test cache."
       },
       "SQA-597": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "4701592a6acd",
         "plan_row": "drop-unhelpful-guidance-pair/do",
-        "note": "Filed consolidation row drop-unhelpful-guidance-pair/do to remove the batch-2 paired CFG graphs, tryEnablePaired, ForwardHeadPair, ConditionedDiffusionBlockOptions.Batch, and guidance_pair_modeltest_test.go after video-step-cures/clock measured <= 0.6% speedup at 2x working VRAM."
+        "note": "Deleted batch-2 paired context/step graphs, DenoiserProgram paired fields, tryEnablePaired, PairedReady, projectPairedBranchContexts, ForwardHeadPair, pairedDenoiseBackend, PairedSteps/SequentialSteps, ConditionedDiffusionBlockOptions.Batch with its rank-4 attention path, and guidance_pair_modeltest_test.go."
       },
       "SQA-598": {
         "action": "implemented",
@@ -629,7 +629,7 @@
       },
       "SQA-599": {
         "action": "implemented",
-        "answered": "67ef48781fa8",
+        "answered": "9d4a91884a9a",
         "plan_row": "trim-unused-guidance-fields/do",
         "note": "Deleted TemporalAttentionMultiply, Guidance.TemporalAttention, DenoiserProgram.weightNames with its fill and refusal loops, SkipLayerGuidance.Interval and RescalingScale, the only-temp-attn test cases, and the control sample's temporal attention multipliers."
       },

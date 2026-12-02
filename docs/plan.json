@@ -1,9 +1,10 @@
 {
   "campaign": "Wan 2.1 1.3B video in overgo does what ComfyUI's four official 1.3B workflows do, a clip from text, a clip from a start and an end picture, a clip that follows a control clip, and a clip with a camera move, each held to ComfyUI's recording, and one page makes, compares and edits the clips it holds; and overgo's guardrails live in deterministic code on Linux, Windows and Colab with fast cross-OS preflight before every landing",
   "baseline": {
-    "production": 2475924,
-    "test": 2627904,
-    "doctrine": 88
+    "commit": "189885c1a",
+    "production": 2433791,
+    "test": 2558048,
+    "doctrine": 296
   },
   "lane": "master-lead",
   "items": [

@@ -425,9 +425,9 @@
         "plan_row": "lane-inventory-single-receipt/do"
       },
       "SQA-595": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "0f338ae31235",
-        "note": "Filed campaign-baseline-start-commit/do to add Commit to CampaignSize, avoid re-measuring an existing baseline in cmd/plan -campaign, drop per-landing node counts from rules.go and stale count comments from landing.go, and then stamp Wan's true start baseline (189885c1a).",
+        "note": "Added Commit to plan.CampaignSize, preserved existing baseline in cmd/plan -campaign (updateCampaignLine), removed per-landing Go node counts from internal/landing/rules.go and stale per-row count wording from internal/landing/landing.go and terms_test.go (e0f811379ebd), and stamped Wan's true start baseline at 189885c1a (production 2433791, test 2558048, doctrine 296) onto docs/plan.json.",
         "plan_row": "campaign-baseline-start-commit/do"
       },
       "SQA-596": {

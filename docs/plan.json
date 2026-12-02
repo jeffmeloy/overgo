@@ -11,18 +11,12 @@
           "title": "The three conditioned workflows are timed whole in overgo against ComfyUI's recordings in one quiet sitting, first and warm, each part beside ComfyUI's, and the timings appended to the record",
           "verify": "git log --format=%s -n 200 | grep -qF 'wan-camera-run/served:' \u0026\u0026 tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF \"\\\"commit\\\":\\\"$(git rev-parse HEAD)\\\"\" \u0026\u0026 tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF '\"committed\":true'",
           "files": [
-            "docs/verification",
-            "internal/latentvideo"
+            "docs/verification"
           ],
           "needs_card": true,
           "rationale": "Time InP, Control, and Camera quiet in one sitting via the shared clock (prompt, CLIP vision, conditioning, steps, decode, clip write) first and warm beside ComfyUI's recordings; append HEAD's timings to the record.",
           "depends_on": [
-            "wan-inp-run/served",
-            "wan-control-run/served",
-            "wan-camera-run/served",
-            "media-common/clock",
-            "wan-references/budget",
-            "video-step-cures/clock"
+            "wan-workflow-clock/harness"
           ]
         }
       ]

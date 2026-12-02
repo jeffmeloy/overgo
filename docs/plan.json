@@ -1,7 +1,50 @@
 {
   "campaign": "Wan 2.1 1.3B video in overgo does what ComfyUI's four official 1.3B workflows do, a clip from text, a clip from a start and an end picture, a clip that follows a control clip, and a clip with a camera move, each held to ComfyUI's recording, and one page makes, compares and edits the clips it holds; and overgo's guardrails live in deterministic code on Linux, Windows and Colab with fast cross-OS preflight before every landing",
+  "baseline": {
+    "production": 2475924,
+    "test": 2627904,
+    "doctrine": 88
+  },
   "lane": "master-lead",
   "items": [
+    {
+      "id": "cycle-lane-round-robin",
+      "title": "Order cycle lanes oldest-finished-first across yields and report lane standings from each lane's own records (SQA-608)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Order cycle lanes by last finished run (oldest/never-run first) so steady landings do not starve later lanes, and read cmd/loop -status lane standings from plan.LaneTest records (SQA-608)",
+          "verify": "go test ./cmd/validate ./cmd/loop ./internal/landing ./internal/plan -count=1 -run '^(TestCycleLaneOrder|TestLaneStandings|TestValidateRunCycleLanes)'",
+          "files": [
+            "cmd/validate",
+            "cmd/loop",
+            "internal/landing",
+            "internal/plan",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses P1 SQA-608: prevents steady landings from starving models, needle-reference, and sequences lanes, and stops cmd/loop -status from hiding starved lanes behind gate test-stage passes."
+        }
+      ]
+    },
+    {
+      "id": "validate-cached-lane-tests",
+      "title": "Pass root into landing.CycleLanes and use fixture trees in cmd/validate ordinary tests so unrelated landings replay from cache (SQA-596)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Pass repo root explicitly to landing.CycleLanes and move cmd/validate lane_reach_test.go and only_model_test.go onto fixture trees (SQA-596)",
+          "verify": "go test ./cmd/validate ./internal/landing -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestARepositoryDataFileReachesTheLanesThatReadIt|TestOneModelsCellsAreMeasuredAlone|TestCycleLanes)'",
+          "files": [
+            "cmd/validate",
+            "internal/landing",
+            "cmd/loop",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-596: removes moduleRoot() implicit tree walk from landing.CycleLanes and cmd/validate ordinary tests so landings outside cmd/validate imports replay from Go's test cache."
+        }
+      ]
+    },
     {
       "id": "landing-measure-own-bytes",
       "title": "Count a landing's disk use from bytes written by the landing itself rather than whole-volume free space deltas (SQA-565)",

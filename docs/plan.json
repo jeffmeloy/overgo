@@ -8,22 +8,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "landing-preserve-test-cache",
-      "title": "Stop overriding GOTMPDIR per landing so Go test cache replays unaffected packages across landings",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove per-landing GOTMPDIR override in internal/landing/landing.go while preserving watchWritten(scratch) byte accounting",
-          "verify": "go test -count=1 ./internal/landing -run '^TestLandingSpaceCountsOwnWrittenBytes$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "Keeps go test cache intact across landings and manual runs while still counting bytes written by the landing in its own scratch directory."
-        }
-      ]
-    },
-    {
       "id": "durable-submission-ledger",
       "title": "Resolve SQA-571: bind numbered submission identity and fingerprint to a durable operation record across server restarts",
       "steps": [

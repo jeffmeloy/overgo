@@ -93,11 +93,8 @@ type landing struct {
 	// cardOff says the landing's checkout puts the card off (CardDeferred), read once as the landing starts: its
 	// lanes on the card and its benchmark are left out, and it takes no turn on the card for them.
 	cardOff bool
-	// scratch holds the private index and temporary files the landing writes,
-	// and gotmp is the landing-owned GOTMPDIR inside scratch so transient Go
-	// build artifacts are counted in the landing's own written bytes (SQA-565).
+	// scratch holds the private index and temporary files the landing writes.
 	scratch string
-	gotmp   string
 	// roots are the main checkout's resolved absolute data-root bindings passed to nested worktree subprocesses.
 	roots   []string
 	entries []repoanalysis.DirtyPath
@@ -213,11 +210,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		return "", err
 	}
 	defer os.RemoveAll(scratch)
-	gotmp := filepath.Join(scratch, "gotmp")
-	if err := os.MkdirAll(gotmp, 0o700); err != nil {
-		return "", fmt.Errorf("make the landing's go temporary directory: %w", err)
-	}
-	l := &landing{Options: options, scratch: scratch, gotmp: gotmp, details: map[string]string{}, cardOff: CardDeferred()}
+	l := &landing{Options: options, scratch: scratch, details: map[string]string{}, cardOff: CardDeferred()}
 	// The attempt holds a turn of its own for its life, by which work no one waits on (the lanes run a landing starts)
 	// finds it and starts nothing new until it ends (turn-priority).
 	attempt, err := processcontrol.TakeTurn(processcontrol.AttemptTurnPrefix+strconv.Itoa(os.Getpid()), "the commit attempt of "+options.Ref, options.Log)
@@ -268,11 +261,11 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		}
 		l.writeSpent()
 	}()
-	// What the landing writes is counted from its own scratch and GOTMPDIR bytes
-	// rather than whole-volume free-space deltas, so unrelated processes and
-	// compressed filesystems cannot distort the space floor (SQA-565).
+	// What the landing writes is counted from its own scratch bytes rather than
+	// whole-volume free-space deltas, without overriding GOTMPDIR (which would
+	// bust Go's test cache across landings) (SQA-565).
 	if options.Free != nil {
-		fall, stop, watched := watchWritten(scratch, gotmp)
+		fall, stop, watched := watchWritten(scratch)
 		if watched != nil {
 			fmt.Fprintf(options.Log, "land: the run's written bytes are not watched: %v\n", watched)
 		} else {
@@ -1471,9 +1464,6 @@ func (l *landing) runIn(ctx context.Context, directory string, environment []str
 		environment = os.Environ()
 	}
 	environment = append(slices.Clone(environment), quietmachine.HeldEnvironment+"=1")
-	if l.gotmp != "" && name == "go" {
-		environment = append(environment, "GOTMPDIR="+l.gotmp)
-	}
 	if directory != l.Repo {
 		environment = append(environment, l.roots...)
 	}

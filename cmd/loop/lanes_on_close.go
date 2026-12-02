@@ -305,11 +305,13 @@ func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Wr
 		began.Format(time.DateTime), due.Commit, strings.Join(due.Rows, ", "), runner)
 	verdict := "ended without a failure"
 	runErr := run(checkout)
-	if runErr != nil {
+	if errors.Is(runErr, processcontrol.ErrIncompleteRun) {
+		verdict = "stopped incomplete (yielded): " + runErr.Error()
+	} else if runErr != nil {
 		verdict = "did not pass: " + runErr.Error()
 	}
 	fmt.Fprintf(output, "loop: %s the lanes at %.12s %s after %s\n", time.Now().Format(time.DateTime), due.Commit, verdict, time.Since(began).Round(time.Second))
-	if completed != nil && !errors.Is(runErr, errLimitReached) {
+	if completed != nil && !errors.Is(runErr, errLimitReached) && !errors.Is(runErr, processcontrol.ErrIncompleteRun) {
 		return completed()
 	}
 	return nil

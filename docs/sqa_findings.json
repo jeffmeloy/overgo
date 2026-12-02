@@ -20,6 +20,20 @@
       "actual": "A background lane's model test of any length holds every landing and preflight at the test turn until it ends. No Wan step has run a test since 13:36, and the only way to move sooner is to kill the lanes by hand."
     },
     {
+      "id": "SQA-592",
+      "severity": "P2",
+      "files": [
+        "internal/artifact/drive_paths.go",
+        "internal/artifact/location.go",
+        "internal/discovery/servable.go",
+        "internal/modeltest/modeltest.go",
+        "internal/dataroot"
+      ],
+      "input": "On 2026-12-01 the data was copied off the Windows drive into /home/ai/Projects/overgo_data (models 363G, models_base 433G, checkpoints_base 213G, datasets 93G, references 63G) and local-models.json now names those Linux paths. 395 files in the store still record Windows locations, the most frequent C:\\Users\\jeffm\\adaptive_new\\checkpoints\\overgo-hfconvert\\Qwen3.5-4B-f16.gguf and its gemma-4 and Qwen2.5 siblings. internal/artifact/drive_paths.go LocalLocationCandidates maps such a location onto this host's data root only when it contains /overgo_data/ and only from the OVERGO_DATA_ROOT environment variable, not from the resolved roots in local-models.json, and otherwise falls back to /mnt/windows plus the path. adaptive_new locations never contain /overgo_data/, so every model and checkpoint recorded under it resolves to the NTFS copy on /mnt/windows, which still exists. The same day a models-lane test read 3.1 TB from NTFS at about 117 MB/s over 7.4 hours.",
+      "expected": "A recorded location resolves through the same data roots every other read uses (local-models.json's models, checkpoints and datasets, resolved once), so a copy that moves the data moves every read with it; a location no root covers is refused with its path rather than guessed onto /mnt/windows. The OVERGO_DATA_ROOT-only branch and the /mnt/windows guess go, and Windows keeps resolving its own drive paths as now.",
+      "actual": "Moving the data to the Linux disk changes where new reads go but not where recorded models resolve, so models and checkpoints recorded under adaptive_new keep loading from the slow, now-stale NTFS copy without any sign of it."
+    },
+    {
       "id": "SQA-585",
       "severity": "P2",
       "files": [
@@ -528,10 +542,22 @@
         "answered": "c819cdf57b46",
         "plan_row": "preflight-drop-touched/do",
         "note": "Filed consolidation row preflight-drop-touched/do to delete the touched stage from preflight so preflight never waits on overgo-test-turn or duplicates the landing test stage."
+      },
+      "SQA-591": {
+        "action": "planned",
+        "answered": "ffa150f6be79",
+        "plan_row": "gate-default-test-timeout/do",
+        "note": "Filed consolidation row gate-default-test-timeout/do to drop -timeout=0 from goTests in internal/landing/landing.go."
+      },
+      "SQA-592": {
+        "action": "planned",
+        "answered": "1205574f0e04",
+        "plan_row": "portable-managed-locations/do",
+        "note": "Filed portable-managed-locations/do to resolve recorded managed locations through bound dataroot.Roots and drop the OVERGO_DATA_ROOT-only branch and /mnt/windows guess."
       }
     }
   },
-  "next_finding_number": 592,
+  "next_finding_number": 593,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

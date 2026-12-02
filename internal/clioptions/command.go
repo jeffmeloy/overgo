@@ -97,6 +97,9 @@ func Main(run func() error) {
 		if errors.Is(err, processcontrol.ErrDeviceMemory) {
 			os.Exit(processcontrol.DeviceMemoryExitCode)
 		}
+		if errors.Is(err, processcontrol.ErrIncompleteRun) {
+			os.Exit(processcontrol.IncompleteRunExitCode)
+		}
 		os.Exit(1)
 	}
 }

@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
@@ -38,8 +40,8 @@ func TestALanesRunYieldsAtAPackageToANewerClose(t *testing.T) {
 	var out bytes.Buffer
 	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
 	results := plan.ReadTestResults(lanes.LanesKept)
-	if err != nil || !strings.Contains(out.String(), "yields to newer") || strings.Contains(out.String(), "./second\n") {
-		t.Errorf("a run told after its first package that a newer commit is due ended %v; want it yielded with no failure, its second package not run\n%s", err, out.String())
+	if !errors.Is(err, processcontrol.ErrIncompleteRun) || !strings.Contains(out.String(), "yields to newer") || strings.Contains(out.String(), "./second\n") {
+		t.Errorf("a run told after its first package that a newer commit is due ended %v; want ErrIncompleteRun, its second package not run\n%s", err, out.String())
 	}
 	if first := results["fixture/first TestRuns"]; first.Commit != head || first.Failed || len(results) != 1 {
 		t.Errorf("a run that yielded after its first package kept %+v; want the first package's test's pass alone, at %s", results, head)

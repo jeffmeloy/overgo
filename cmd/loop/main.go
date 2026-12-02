@@ -695,9 +695,11 @@ type toolExit int
 // Error reads as the process status.
 func (code toolExit) Error() string { return fmt.Sprintf("exit status %d", int(code)) }
 
-// Is reports the resource-busy status as processcontrol.ErrResourceBusy.
+// Is reports resource contention as processcontrol.ErrResourceBusy and an
+// incomplete yielded run as processcontrol.ErrIncompleteRun.
 func (code toolExit) Is(target error) bool {
-	return target == processcontrol.ErrResourceBusy && int(code) == processcontrol.ResourceBusyExitCode
+	return target == processcontrol.ErrResourceBusy && int(code) == processcontrol.ResourceBusyExitCode ||
+		target == processcontrol.ErrIncompleteRun && int(code) == processcontrol.IncompleteRunExitCode
 }
 
 func tailOf(value string, limit int) string {

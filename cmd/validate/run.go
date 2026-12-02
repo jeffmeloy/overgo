@@ -229,7 +229,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	// unsized are the cells at the size a person asks for whose models state no size of their own: they measure
 	// nothing and fail nothing (user-size-inapplicable); unserved are the cells under a protocol their model's output
 	// cannot serve, as the evaluator refused it, which measure nothing and fail nothing either (ocr-domains).
-	var unbound, failed, inapplicable, besideWork, unsized, unserved []string
+	var unbound, failed, inapplicable, incomplete, besideWork, unsized, unserved []string
 	acquired := 0
 	// acquiredOf counts each model's cells, which say when a trained model has had its one measurement.
 	acquiredOf := map[artifact.ID]int{}
@@ -240,7 +240,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		case err == nil:
 			acquired++
 		case errors.Is(err, errYielded):
-			// A yielded lane neither passed nor failed: each test it ran kept its result, and the rest stay due.
+			// A yielded lane neither passed nor failed: each test it ran kept its result, and the rest stay due,
+			// while the run itself is explicitly incomplete so no caller credits unfinished work.
+			incomplete = append(incomplete, fmt.Sprintf("%s: %v", subject, err))
 		case errors.Is(err, errInapplicable):
 			inapplicable = append(inapplicable, fmt.Sprintf("%s: %v", subject, err))
 		case errors.Is(err, errMeasuredBesideWork):
@@ -377,8 +379,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			keep(err != nil, testKey("", suite.Lane))
 		}
 	}
-	if len(failed)+len(inapplicable) > 0 && len(cells) > 0 {
-		fmt.Fprintln(output, "validate -run: a cycle lane did not pass, so no cell is measured")
+	if len(failed)+len(inapplicable)+len(incomplete) > 0 && len(cells) > 0 {
+		fmt.Fprintln(output, "validate -run: a cycle lane did not finish cleanly, so no cell is measured")
 		cells = nil
 	}
 	credit := cycleCellCredit(ctx, root, storeRoot)
@@ -473,6 +475,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	}
 	if len(problems) > 0 {
 		return fmt.Errorf("validate -run: re-acquired %d cell(s); %s", acquired, strings.Join(problems, "; "))
+	}
+	if len(incomplete) > 0 {
+		return fmt.Errorf("validate -run: %w: %d lane(s) did not finish:\n  %s", processcontrol.ErrIncompleteRun, len(incomplete), strings.Join(incomplete, "\n  "))
 	}
 	fmt.Fprintf(output, "validate -run: re-acquired %d cell(s)\n", acquired)
 	return nil

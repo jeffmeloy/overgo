@@ -44,6 +44,16 @@ var ErrDeviceMemory = errors.New("insufficient GPU memory")
 // commands using BSD EX_OSERR. Overgo emits it only for device out-of-memory.
 const DeviceMemoryExitCode = 71
 
+// ErrIncompleteRun means a supervised run yielded or paused before completing
+// all of its work: results already written remain valid, but the run itself
+// must not be credited as completed.
+var ErrIncompleteRun = errors.New("incomplete run: yielded before finishing")
+
+// IncompleteRunExitCode carries an incomplete (yielded/paused) outcome across
+// supervised command boundaries using BSD EX_PROTOCOL (76). Overgo emits it
+// only for ErrIncompleteRun.
+const IncompleteRunExitCode = 76
+
 // ClaimResource reserves a physical resource for this process and its supervised
 // children until they exit. Names must identify hardware, independent of stores
 // and worktrees. A child may reenter its inherited reservation. Contention fails

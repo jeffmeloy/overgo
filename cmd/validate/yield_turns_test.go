@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
@@ -34,7 +36,7 @@ func TestAYieldTakesNoMoreTurns(t *testing.T) {
 	}
 	var out bytes.Buffer
 	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
-	if turns != 2 || err != nil {
-		t.Errorf("a run that yielded at its second package took %d turns of the card and ended %v; want two turns and no failure\n%s", turns, err, out.String())
+	if turns != 2 || !errors.Is(err, processcontrol.ErrIncompleteRun) {
+		t.Errorf("a run that yielded at its second package took %d turns of the card and ended %v; want two turns and ErrIncompleteRun\n%s", turns, err, out.String())
 	}
 }

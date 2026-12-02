@@ -122,8 +122,8 @@ func TestRunsAfterWaiter(t *testing.T) {}
 	var out bytes.Buffer
 	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
 	testcheck.NoError(t, <-waiterDone)
-	if err != nil {
-		t.Fatalf("paused lane returned error %v; want neither passed nor failed\n%s", err, out.String())
+	if !errors.Is(err, processcontrol.ErrIncompleteRun) {
+		t.Fatalf("paused lane returned %v; want ErrIncompleteRun\n%s", err, out.String())
 	}
 	if !strings.Contains(out.String(), "pauses TestBlocksUntilPaused for a waiter on the turn, leaving it due") {
 		t.Fatalf("expected pause message in output:\n%s", out.String())

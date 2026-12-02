@@ -16,7 +16,7 @@
           "title": "Resolve SQA-573: serialize RecordTestResults read-merge-write under the state directory lock",
           "verify": "go test -count=1 ./internal/plan -run 'TestPass|RecordTest'",
           "files": [
-            "internal/plan/test_passes.go",
+            "internal/plan",
             "docs/sqa_findings.json"
           ]
         }

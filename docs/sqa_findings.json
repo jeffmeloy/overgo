@@ -1,7 +1,7 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "The device lane no longer reaches the kernel tests from CPU-only changes, preflights no longer rerun suites, and the cuda lane runs no real-model parity (SQA-588, SQA-590, SQA-593 closed). The models lane's non-model reds and the hung-test hold remain the gate's weak points (SQA-585, SQA-591); cmd/validate's tree scans still rerun it on most landings (SQA-596). The guidance-pair cure kept a second graph build for no measured gain and is spreading into the next Wan step (SQA-597)."
+    "The models lane's non-model reds remain the gate's weakest point (SQA-585), now joined by a red audio lane and three accepted-evidence failures that wait only on the owner running the store-location migration (SQA-600). After SQA-588 the device lane still reruns the kernel executor, most of its wall, whenever internal/sampling changes, through internal/model's import of one three-number struct (SQA-598). The guidance step being landed carries code for a node that is a no-op on Wan and band and rescaling fields nothing sets (SQA-599), beside the paired graph it is still written into (SQA-597)."
   ],
   "branch": "master",
   "findings": [
@@ -20,6 +20,19 @@
       "actual": "The models lane is red on failures no model produced, and one test that cannot finish on this host held a lane run for over seven hours until it was killed, so a real regression in campaign code lands in a lane that is already failing or never reaches it, and goes unseen."
     },
     {
+      "id": "SQA-600",
+      "severity": "P2",
+      "files": [
+        "cmd/validate/migrate_locations.go",
+        "internal/artifact/drive_paths.go",
+        "cmd/validate/accepted_modalities_model_test.go",
+        "internal/audioparity/alignment_acceptance_test.go"
+      ],
+      "input": "941d9d244 (2026-12-02 00:03, SQA-592) removed the /mnt/windows fallback from internal/artifact/drive_paths.go and added cmd/validate -migrate-locations to rewrite the store's recorded legacy locations as managed:<role>/<rel> with verified identity; nothing has run it on the live store. TestSpeechAlignmentAcceptance passed in the audio lane through the run at 8f7790ad9 (.overgo-runtime/lanes.log:13814) and failed in both runs since (:14383, :14570), a dataset that 'has no available directory', so go run ./cmd/loop -status reads lane audio 0 passed, 1 failed. In the run at ed4f73f98, cmd/validate's TestAcceptedProtocolCoverageProjection, TestAcceptedModalityCoverage and TestAcceptedTextVisionEvidence fail (:14813-14915) on an activation of gemma-4-12B-it-fp8 recorded at a C:\\Users\\...\\adaptive_new\\models path that 'is not on disk', while that model sits under the models root local-models.json binds (overgo_data/models_base/gemma-4-12B-it-fp8).",
+      "expected": "Owner's call: the store's recorded legacy locations are rewritten with cmd/validate -migrate-locations, a store migration, after which these four tests read their data again and the audio and models lanes each lose reds no model produced. No code changes.",
+      "actual": "Since the fallback went, store records that name a Windows path resolve to nothing on Linux, so the audio lane is red and three accepted-evidence tests fail in the models lane on data that is on disk."
+    },
+    {
       "id": "SQA-591",
       "severity": "P2",
       "files": [
@@ -29,6 +42,18 @@
       "input": "goTests (internal/landing/landing.go:1037-1050) runs every go test of the gate, the verify, test (./...) and invariants stages, with -timeout=0 (:1043), a choice made in f3e18a05f on 2026-09-27 on the reasoning that a test bounds its own wait (the comment at :949-951). The test turn is taken in the gate before go test starts (testInTurn, internal/landing/lanes.go:601), so no wait counts against a test binary's clock. At 21:27:55 on 2026-12-01 the lane-yield-on-waiter/do preflight's verify ran its test binary with -test.timeout=0s (pid 3212476), while the same two tests run by hand at 21:24:50 carried go test's default -test.timeout=10m0s (pid 3130806). TestCycleLanePausesRunningTestForTurnWaiter and its child TestBlocksUntilPaused sat for five minutes until both runs were killed before 21:33:28, and .overgo-runtime/landing_waits.json keeps that preflight with ended 0001-01-01 and no stage after vet. landing_refusals.json now holds 14 refusals that say only that the landing process ended without finishing (interrupted or killed). Of the 31 go test verifies in docs/plan.json, 10 run Wan models (OVERGO_CUDA_TEST=1 go test -tags modeltest) and 21 carry no tag; the slowest package any test stage measured in the last 40 commits' Measured by the gate: lines took 170 s (internal/capabilityruntime, 1925dd0e2's window). The touched stage that also ran under this flag went in 6bb7558f5.",
       "expected": "A CPU test that hangs ends its own attempt: the gate's go test runs keep go test's default timeout per package, so the stage refuses with the hung test's name and its goroutines' stacks, and the landing and test turns are released without anyone killing the gate. The lanes, which run real models, keep their own -timeout=0, and a verify that runs a model states its own -timeout in its line. This deletes the flag at landing.go:1043 and the comment at :949-951 and adds a flag to the ten model verifies' lines.",
       "actual": "A hung test in any gate stage holds the gate, and the turns it holds, until a person kills it, and the refusal then names no test and keeps no stack."
+    },
+    {
+      "id": "SQA-598",
+      "severity": "P2",
+      "files": [
+        "internal/model/block_conditioned_diffusion.go",
+        "internal/sampling/attention.go",
+        "internal/landing/cuda_helper_deps_test.go"
+      ],
+      "input": "internal/model imports internal/sampling for one thing, NAG's three-number setting sampling.NormalizedAttention (Scale, Tau, Alpha; internal/sampling/attention.go:19-23), read at internal/model/block_conditioned_diffusion.go:67, :95, :154 and :462. Through that edge every test binary linking internal/model links internal/sampling: of the 208 test binaries go list -test lists over ./..., 162 reach internal/sampling and 77 would without it; of the device lane's scopes, internal/model and internal/cuda/executor (whose model-family test files import internal/model) reach it only through it. Between 05:30 and 05:38 on 2026-12-02 the wan-conditioning/guidance landing, whose change is internal/latentvideo and internal/sampling (guidance.go, guidance_test.go) only, had its device lane running go test -json -p=1 -timeout=0 ./internal/cuda/executor ./internal/model ./internal/projector -count=1, that lane running 7m40s or more, the executor's test binary first. A device lane that included internal/cuda/executor took 16m4s at 4a805a497 (6 packages); one without it took 1m20s at 15d93c2fe (4 packages); all 33 device-lane runs of the last four days read cached 0. The closure guard ed4f73f98 added (internal/landing/cuda_helper_deps_test.go) forbids internal/sampling and internal/model in cublas, cudnn, kernel, device and testutil but does not list the executor.",
+      "expected": "An edit to internal/sampling's samplers or guidance does not reach the device lane's internal/model or internal/cuda/executor scopes: internal/model reads NAG as three numbers of its own, so its import of internal/sampling goes, and the executor's run, most of the device lane's wall, leaves every landing whose change stops at sampling, as do 85 test binaries' relinks in the test stage. This removes an import and adds nothing beyond the three fields.",
+      "actual": "Every edit to internal/sampling, which the Wan campaign's guidance and sampler steps make, reruns the kernel executor's device tests and internal/model's, though the only thing internal/model takes from the package is a three-number struct."
     },
     {
       "id": "SQA-596",
@@ -55,6 +80,20 @@
       "input": "2391dd076 (video-step-cures/guidance-pair) added a second, batch-2 build of the Wan context and step graphs (internal/latentvideo/denoiser.go:692, :696), a live-memory admission with a sequential fallback (tryEnablePaired, internal/latentvideo/denoiser_session.go:152; PairedReady :148; projectPairedBranchContexts :351; ForwardHeadPair :463; pairedDenoiseBackend and its branch in the step loop, denoiser.go:912, :1040-1059) and a Batch option with a rank-4 attention path in ConditionedDiffusionBlockOptions (internal/model/block_conditioned_diffusion.go:68-72, :305): 826 insertions and 182 deletions over nine files, production +2,492 nodes and test +1,598 by its Measured by the gate: line. Its own test recorded a paired working set of 15.08 GiB against 7.08 GiB for one pass. The committed records in docs/verification/wan-workflow-time.jsonl before it (c578e60d2) and after it (2391dd076, landed as 8b720a19c) give warm sampling 53.36 s then 53.05 s at 33 frames and 30 steps, 321.41 s then 320.62 s at 81 frames and 50 steps, and cold 52.84 s then 52.86 s and 320.94 s then 320.47 s, against ComfyUI's 34.09 s and 224.60 s warm in the same records. 8b720a19c's message concludes that the card is compute- or bandwidth-bound at these token counts. The record keeps no peak device memory, so the larger working set is not measured beside ComfyUI's. The working tree's wan-conditioning/input-width change already builds its new image-context input for both builds (pairImageContextInput in internal/latentvideo/denoiser.go).",
       "expected": "A guided step has one path, the sequential one, which gives the same clip in the same time. Deleted: the batch-2 context and step graphs and their DenoiserProgram fields, tryEnablePaired, PairedReady, projectPairedBranchContexts, ForwardHeadPair, pairedDenoiseBackend with its branch and the PairedSteps count, the Batch option of ConditionedDiffusionBlockOptions with its rank-4 attention path, and guidance_pair_modeltest_test.go. Each later conditioning branch is then built once. This only deletes.",
       "actual": "Every guided Wan step carries two builds of each graph, a memory admission and a fallback, about 2,500 production nodes and a 15.08 GiB working set in place of 7.08 GiB, for at most 0.6% of sampling time, and each new conditioning branch is being written into both builds."
+    },
+    {
+      "id": "SQA-599",
+      "severity": "P2",
+      "files": [
+        "internal/sampling/guidance.go",
+        "internal/latentvideo/denoiser.go",
+        "internal/latentvideo/wan_guidance_modeltest_test.go",
+        "internal/sampling/guidance_test.go",
+        "internal/latentvideo/guidance_test.go"
+      ],
+      "input": "The wan-conditioning/guidance change in the working tree (in the gate from 05:14 on 2026-12-02) adds sampling.TemporalAttentionMultiply (internal/sampling/guidance.go:183-232: four multipliers, On, Validate, WeightScale) for ComfyUI's UNetTemporalAttentionMultiply, which patches only state-dict keys ending in attn1 or attn2 .to_out.0.weight or .bias. Wan's attention outputs are self_attn.o and cross_attn.o (internal/latentvideo/denoiser.go selfAttentionWeights, :512), so the node changes no weight of any Wan network, as WeightScale's own unit test states (internal/sampling/guidance_test.go:131) and as TestTheOfficialWanGuidanceMeetsItsFloors shows by leaving only-temp-attn the one case not marked distinct from guidance-off. To hold that no-op the denoiser gains a weightNames list filled at compile (denoiser.go:447, :672-679) and a refusal loop over it on every denoise (:1134-1140) that no Wan file can trigger, and the model test spends a full 20-step, 81-frame Wan denoise on that case. The same change gives SkipLayerGuidance a second way to state its band, Interval (guidance.go:44, read only in sigmaBand :97-100), which no caller or test sets, and RescalingScale (:48), whose only use is to refuse a non-zero value (:171-173); both official workflows set start 0.01, end 0.8 and rescaling 0 (fixtures/comfy/wan-official/wan2.1_fun_inp.json, wan2.1_fun_control.json).",
+      "expected": "The temporal attention multiplier is the stated no-counterpart reason the plan already asks of every official node, and no code holds it: TemporalAttentionMultiply, Guidance.TemporalAttention, DenoiserProgram.weightNames with its fill and refusal loops, and the only-temp-attn test cases go, with that case's Wan denoise from the step's verify. SkipLayerGuidance states its band one way, the percents the workflows carry, and holds no field it can only refuse, so Interval, sigmaBand's Interval branch and RescalingScale go. This only deletes.",
+      "actual": "A node that changes no Wan weight, in ComfyUI or in overgo, is carried as a guidance setting with validation, a per-program list of weight names, a per-denoise check that cannot fail and a GPU test case, and skip-layer guidance carries a band form and a field nothing uses."
     },
     {
       "id": "SQA-587",
@@ -186,7 +225,7 @@
         "internal/cuda/driver/host_test_reach.go",
         "internal/cuda/testutil/require.go"
       ],
-      "input": "495 calls to testutil.Require(t) or cudatest.Require(t) stand in 352 test files, two of them added on 2026-12-01 by the Wan model tests of 8f7790ad9 and 0844add35, and internal/cuda/driver/host_test_reach.go:21 refuses at run time a test that reached the card without OVERGO_CUDA_TEST=1, telling its author to add the call. On 2026-11-29 cmd/train/route_seq2seq_test.go:35 tripped it in a landing.",
+      "input": "501 calls to testutil.Require(t) or cudatest.Require(t) stand in 358 test files, three of them added on 2026-12-02 by the Wan model tests of 4a805a497, 15d93c2fe and c86986ef7 (internal/latentvideo/wan_block_parity_modeltest_test.go, internal/latentvideo/wan_conditioning_modeltest_test.go, internal/vitencoder/clip_vision_modeltest_test.go), and internal/cuda/driver/host_test_reach.go:21 refuses at run time a test that reached the card without OVERGO_CUDA_TEST=1, telling its author to add the call. On 2026-11-29 cmd/train/route_seq2seq_test.go:35 tripped it in a landing.",
       "expected": "A device test cannot reach the card without its gate: the gate is applied once per device-test package (its TestMain) or by the driver itself when it runs inside a test without the lane's variable, so the per-test calls and the run-time refusal go. Packages mixing host and device tests split first.",
       "actual": "Every device test must remember one call, and forgetting it is found only when a landing's test stage reaches the card."
     },
@@ -569,10 +608,27 @@
         "answered": "4701592a6acd",
         "plan_row": "drop-unhelpful-guidance-pair/do",
         "note": "Filed consolidation row drop-unhelpful-guidance-pair/do to remove the batch-2 paired CFG graphs, tryEnablePaired, ForwardHeadPair, ConditionedDiffusionBlockOptions.Batch, and guidance_pair_modeltest_test.go after video-step-cures/clock measured <= 0.6% speedup at 2x working VRAM."
+      },
+      "SQA-598": {
+        "action": "planned",
+        "answered": "ceaf5deb2a51",
+        "plan_row": "model-drop-sampling-import/do",
+        "note": "Filed consolidation row model-drop-sampling-import/do to replace internal/model's import of internal/sampling with three local NAG fields so internal/sampling edits no longer pull internal/cuda/executor into the device lane."
+      },
+      "SQA-599": {
+        "action": "planned",
+        "answered": "67ef48781fa8",
+        "plan_row": "trim-unused-guidance-fields/do",
+        "note": "Filed consolidation row trim-unused-guidance-fields/do to delete TemporalAttentionMultiply, DenoiserProgram.weightNames, SkipLayerGuidance.Interval and RescalingScale, and the redundant only-temp-attn pass."
+      },
+      "SQA-600": {
+        "action": "deferred",
+        "answered": "208343d99fb8",
+        "note": "Owner's call: live store migration via `go run ./cmd/validate -migrate-locations` has no code changes; awaiting owner approval before mutating recorded locations in the live artifact store."
       }
     }
   },
-  "next_finding_number": 598,
+  "next_finding_number": 601,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json and the plan the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

@@ -3,26 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "wan-conditioning",
-      "title": "The three conditioned workflows' shared parts are each made once: the network's input width from its file, one conditioning builder, the CLIP vision reading, and the official guidance",
-      "steps": [
-        {
-          "id": "guidance",
-          "title": "The official workflows' three guidance nodes run in the video denoiser by the shared guidance forms: two blocks skipped on the unprompted pass, CFG-Zero*, and the temporal attention multiplier, each held to its recording",
-          "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/latentvideo -count=1 -run '^TestTheOfficialWanGuidanceMeetsItsFloors$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/sampling"
-          ],
-          "rationale": "Wire SkipLayerGuidanceDiT (blocks 9-10, scale 3, 0.01-0.8), CFGZeroStar, and UNetTemporalAttentionMultiply (1, 1, 1.2, 1.3) through shared internal/sampling forms into the shared video denoiser. Check: each guidance node on alone meets its recording's latent floor.",
-          "depends_on": [
-            "wan-t2v-run/sampler",
-            "wan-references/record"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-inp-run",
       "title": "overgo runs the official picture-to-video workflow: a clip from a start picture, or from a start and an end picture, held to ComfyUI's recording and served by one request",
       "steps": [

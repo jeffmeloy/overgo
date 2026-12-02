@@ -54,3 +54,55 @@ func TestTheGuiderTakesCFGZeroAndAGuidanceInterval(t *testing.T) {
 		}
 	}
 }
+
+type skipCountingBackend struct {
+	countingBackend
+	skipPasses int
+	lastSkip   []int
+}
+
+func (b *skipCountingBackend) ForwardHeadSkip(patchTokens, blockE, headE []float32, branchContext any, skipBlocks []int) ([]float32, error) {
+	b.skipPasses++
+	b.lastSkip = append([]int(nil), skipBlocks...)
+	return b.ForwardHead(patchTokens, blockE, headE, branchContext)
+}
+
+func TestWanDenoiserRunsOfficialGuidanceForms(t *testing.T) {
+	t.Parallel()
+	program, request := layoutFixture(1, 2, 4)
+	program.Config.NumLayers = 2
+	request.GuideScale = 6
+	request.Steps = 4
+	request.Shift = 5
+	request.Sampler = WanSamplerComfyUniPC
+	request.Schedule = sampling.ScheduleSimple
+
+	// SkipLayerGuidance runs an extra skip pass on steps inside its sigma band.
+	backend := &skipCountingBackend{}
+	request.Guidance = sampling.Guidance{
+		SkipLayer: sampling.SkipLayerGuidance{Blocks: "0", Scale: 3, StartPercent: 0.01, EndPercent: 0.99, Shift: 5},
+	}
+	res := testcheck.Must(program.DenoiseWithBackend(backend, request))(t)
+	wantSkip := 0
+	for _, s := range res.Sigmas[:request.Steps] {
+		if blocks := testcheck.Must(request.Guidance.SkipLayer.BlocksAt(float64(s)))(t); len(blocks) > 0 {
+			wantSkip++
+		}
+	}
+	if backend.skipPasses != wantSkip || wantSkip == 0 {
+		t.Fatalf("skip-layer ran %d skip passes, want %d (non-zero)", backend.skipPasses, wantSkip)
+	}
+
+	// ProjectedDenoised and TemporalAttention both validate and run cleanly on Wan.
+	for _, g := range []sampling.Guidance{
+		{ProjectedDenoised: true},
+		{TemporalAttention: sampling.TemporalAttentionMultiply{SelfStructural: 1, SelfTemporal: 1, CrossStructural: 1.2, CrossTemporal: 1.3}},
+	} {
+		b := &skipCountingBackend{}
+		request.Guidance = g
+		testcheck.Must(program.DenoiseWithBackend(b, request))(t)
+		if b.passes != 2*request.Steps || b.skipPasses != 0 {
+			t.Fatalf("guidance %+v ran %d normal / %d skip passes; want %d / 0", g, b.passes, b.skipPasses, 2*request.Steps)
+		}
+	}
+}

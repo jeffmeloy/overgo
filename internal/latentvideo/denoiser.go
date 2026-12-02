@@ -440,6 +440,11 @@ type DenoiserProgram struct {
 	// matmulWeightType: storage type of every rank-2 projection weight input
 	// (F32 exact; BF16 = storage rounding for the device tensor-core path).
 	matmulWeightType dtype.Type
+	matmulCompute    tensor.MulMatCompute
+	blockOptions     model.ConditionedDiffusionBlockOptions
+	history          denoiserHistory
+	attention        sampling.NormalizedAttention
+	weightNames      []string
 
 	weights         *DenoiserWeights
 	timestepWeights TimestepConditioningWeights
@@ -563,10 +568,10 @@ func compileDenoiserProgram(c DenoiserConfig, weights *DenoiserWeights, geometry
 	heads := uint64(c.NumHeads)
 	headWidth := d / heads
 	textLen := uint64(c.TextLen)
-	seq := uint64(geometry.Seq)
 	program := &DenoiserProgram{
 		Config: c, Geometry: geometry, weights: weights,
 		timestepWeights: weights.TimestepWeights(c), matmulWeightType: matmulWeightType,
+		matmulCompute: matmulCompute, history: history, attention: attention,
 	}
 	options := model.ConditionedDiffusionBlockOptions{
 		Dim: d, Heads: heads, FFNDim: uint64(c.FFNDim), Epsilon: float32(c.Eps),
@@ -585,6 +590,7 @@ func compileDenoiserProgram(c DenoiserConfig, weights *DenoiserWeights, geometry
 		options.AxisPositions[1][token] = uint32(token % spatial / geometry.Grid[2])
 		options.AxisPositions[2][token] = uint32(token % geometry.Grid[2])
 	}
+	program.blockOptions = options
 	diffusion, err := model.CompileConditionedDiffusionProgram(options)
 	if err != nil {
 		return nil, err
@@ -652,126 +658,7 @@ func compileDenoiserProgram(c DenoiserConfig, weights *DenoiserWeights, geometry
 	program.contextInput, program.imageContextInput = singleCtx.input, singleCtx.imageInput
 	program.contextWeightInputs, program.contextKeys, program.contextValues = singleCtx.weightInputs, singleCtx.keys, singleCtx.values
 
-	// Step graph builder shared between single-branch (batch=1) and paired CFG (batch=2).
-	type stepGraphSpec struct {
-		patch, blockE, headE, head       *tensor.Tensor
-		crossKeys, crossValues           []*tensor.Tensor
-		negativeKeys, negativeValues     []*tensor.Tensor
-		historyKeys, historyValues       []*tensor.Tensor
-		currentSelfKeys, currentSelfVals []*tensor.Tensor
-		weightInputs                     tensor.WeightBindings
-		blocks                           []model.ConditionedDiffusionBlockResult
-	}
-	buildStep := func(batch uint64) (stepGraphSpec, error) {
-		stepOptions := options
-		stepOptions.Batch = batch
-		stepDiffusion, err := model.CompileConditionedDiffusionProgram(stepOptions)
-		if err != nil {
-			return stepGraphSpec{}, err
-		}
-		var spec stepGraphSpec
-		builder := tensor.NewBuilder()
-		builder.SetMulMatCompute(matmulCompute)
-		bind := tensor.WeightInputs{Builder: builder, Bindings: &spec.weightInputs, MatrixType: matmulWeightType}
-		spec.patch = builder.Input("patch_tokens", dtype.F32, tensor.MustShape(uint64(c.patchIn()), seq*batch))
-		spec.blockE = builder.Input("conditioning_block", dtype.F32, tensor.MustShape(uint64(media.PairedShiftScaleGateWidth(c.Dim))))
-		spec.headE = builder.Input("conditioning_head", dtype.F32, tensor.MustShape(d))
-		embedW := bind.Input("patch_embedding.weight", uint64(c.patchIn()), d)
-		embedB := bind.Input("patch_embedding.bias", d)
-		hidden := builder.Add(builder.MulMat(embedW, spec.patch), embedB)
-
-		crossShape := tensor.MustShape(headWidth, heads, textLen)
-		var imgCrossShape tensor.Shape
-		if batch > 1 {
-			crossShape = tensor.MustShape(headWidth, heads, textLen, batch)
-			if c.HasImageBranch {
-				imgCrossShape = tensor.MustShape(headWidth, heads, imgLen, batch)
-			}
-		} else if c.HasImageBranch {
-			imgCrossShape = tensor.MustShape(headWidth, heads, imgLen)
-		}
-		var imgCrossKeys, imgCrossValues []*tensor.Tensor
-		for layer := range c.NumLayers {
-			prefix := denoiserBlockPrefix(layer)
-			crossKey := builder.Input(prefix+"cross_key", dtype.F32, crossShape)
-			crossValue := builder.Input(prefix+"cross_value", dtype.F32, crossShape)
-			spec.crossKeys = append(spec.crossKeys, crossKey)
-			spec.crossValues = append(spec.crossValues, crossValue)
-			var imgKey, imgValue *tensor.Tensor
-			if c.HasImageBranch {
-				imgKey = builder.Input(prefix+"image_cross_key", dtype.F32, imgCrossShape)
-				imgValue = builder.Input(prefix+"image_cross_value", dtype.F32, imgCrossShape)
-				imgCrossKeys = append(imgCrossKeys, imgKey)
-				imgCrossValues = append(imgCrossValues, imgValue)
-			}
-			blockWeights := model.ConditionedDiffusionBlockWeights{
-				Modulation:      bind.Input(prefix+"modulation", uint64(media.PairedShiftScaleGateWidth(c.Dim))),
-				SelfAttention:   selfAttentionWeights(bind, prefix+"self_attn.", d),
-				CrossAttention:  attentionQueryOutputWeights(bind, prefix+"cross_attn.", d),
-				CrossNormWeight: bind.Input(prefix+"norm3.weight", d),
-				CrossNormBias:   bind.Input(prefix+"norm3.bias", d),
-				FFNExpand:       bind.Input(prefix+"ffn.0.weight", d, uint64(c.FFNDim)),
-				FFNExpandBias:   bind.Input(prefix+"ffn.0.bias", uint64(c.FFNDim)),
-				FFNContract:     bind.Input(prefix+"ffn.2.weight", uint64(c.FFNDim), d),
-				FFNContractBias: bind.Input(prefix+"ffn.2.bias", d),
-			}
-			var result model.ConditionedDiffusionBlockResult
-			var historyKey, historyValue *tensor.Tensor
-			if batch == 1 && checked.PositiveInts(history.Tokens) {
-				historyKey = builder.Input(prefix+"self_history_key", dtype.F32, tensor.MustShape(headWidth, heads, uint64(history.Tokens)))
-				historyValue = builder.Input(prefix+"self_history_value", dtype.F32, tensor.MustShape(headWidth, heads, uint64(history.Tokens)))
-				spec.historyKeys = append(spec.historyKeys, historyKey)
-				spec.historyValues = append(spec.historyValues, historyValue)
-			}
-			switch {
-			case batch == 1 && attention.On():
-				negativeKey := builder.Input(prefix+"negative_cross_key", dtype.F32, crossShape)
-				negativeValue := builder.Input(prefix+"negative_cross_value", dtype.F32, crossShape)
-				spec.negativeKeys = append(spec.negativeKeys, negativeKey)
-				spec.negativeValues = append(spec.negativeValues, negativeValue)
-				result, err = stepDiffusion.BuildGuidedBlock(
-					builder, hidden, spec.blockE, crossKey, crossValue, negativeKey, negativeValue, historyKey, historyValue, blockWeights,
-				)
-			case historyKey != nil:
-				result, err = stepDiffusion.BuildBlockWithSelfHistory(
-					builder, hidden, spec.blockE, crossKey, crossValue, historyKey, historyValue, blockWeights,
-				)
-			case imgKey != nil:
-				result, err = stepDiffusion.BuildBlockWithExtraCross(
-					builder, hidden, spec.blockE, crossKey, crossValue, imgKey, imgValue, blockWeights,
-				)
-			default:
-				result, err = stepDiffusion.BuildBlock(
-					builder, hidden, spec.blockE, crossKey, crossValue, blockWeights,
-				)
-			}
-			if err != nil {
-				return stepGraphSpec{}, fmt.Errorf("denoiser program block %d: %w", layer, err)
-			}
-			spec.blocks = append(spec.blocks, result)
-			spec.currentSelfKeys = append(spec.currentSelfKeys, result.SelfKeyCache)
-			spec.currentSelfVals = append(spec.currentSelfVals, result.SelfValueCache)
-			hidden = result.Output
-		}
-		spec.crossKeys = append(spec.crossKeys, imgCrossKeys...)
-		spec.crossValues = append(spec.crossValues, imgCrossValues...)
-		head, err := stepDiffusion.BuildHead(
-			builder, hidden, spec.headE,
-			bind.Input("head.modulation", uint64(tensor.PairedExtent)*d),
-			bind.Input("head.head.weight", d, uint64(c.patchOut())),
-			bind.Input("head.head.bias", uint64(c.patchOut())),
-		)
-		if err != nil {
-			return stepGraphSpec{}, fmt.Errorf("denoiser program head: %w", err)
-		}
-		spec.head = head
-		if err := builder.Err(); err != nil {
-			return stepGraphSpec{}, fmt.Errorf("denoiser program step graph: %w", err)
-		}
-		return spec, nil
-	}
-
-	single, err := buildStep(1)
+	single, err := program.buildStepGraph(1, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -782,6 +669,14 @@ func compileDenoiserProgram(c DenoiserConfig, weights *DenoiserWeights, geometry
 	program.currentSelfKeys, program.currentSelfVals = single.currentSelfKeys, single.currentSelfVals
 	program.stepWeightInputs = single.weightInputs
 	program.Blocks, program.Head = single.blocks, single.head
+	for _, node := range single.weightInputs {
+		program.weightNames = append(program.weightNames, node.Name)
+	}
+	for _, node := range singleCtx.weightInputs {
+		if single.weightInputs.Node(node.Name) == nil {
+			program.weightNames = append(program.weightNames, node.Name)
+		}
+	}
 
 	if !attention.On() && !checked.PositiveInts(history.Tokens) {
 		pairCtx, err := buildContext(tensor.PairedExtent)
@@ -790,7 +685,7 @@ func compileDenoiserProgram(c DenoiserConfig, weights *DenoiserWeights, geometry
 		}
 		program.pairContextInput, program.pairImageContextInput = pairCtx.input, pairCtx.imageInput
 		program.pairContextWeightInputs, program.pairContextKeys, program.pairContextValues = pairCtx.weightInputs, pairCtx.keys, pairCtx.values
-		paired, err := buildStep(tensor.PairedExtent)
+		paired, err := program.buildStepGraph(tensor.PairedExtent, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -800,6 +695,142 @@ func compileDenoiserProgram(c DenoiserConfig, weights *DenoiserWeights, geometry
 		program.PairHead = paired.head
 	}
 	return program, nil
+}
+
+// stepGraphSpec holds one compiled step graph (single, paired, or skip-layer).
+type stepGraphSpec struct {
+	patch, blockE, headE, head       *tensor.Tensor
+	crossKeys, crossValues           []*tensor.Tensor
+	crossSourceIndices               []int
+	negativeKeys, negativeValues     []*tensor.Tensor
+	historyKeys, historyValues       []*tensor.Tensor
+	currentSelfKeys, currentSelfVals []*tensor.Tensor
+	weightInputs                     tensor.WeightBindings
+	blocks                           []model.ConditionedDiffusionBlockResult
+}
+
+func (p *DenoiserProgram) buildStepGraph(batch uint64, skipBlocks []int) (stepGraphSpec, error) {
+	c := p.Config
+	d := uint64(c.Dim)
+	heads := uint64(c.NumHeads)
+	headWidth := d / heads
+	textLen := uint64(c.TextLen)
+	imgLen := uint64(c.ImageContextLen)
+	seq := uint64(p.Geometry.Seq)
+
+	stepOptions := p.blockOptions
+	stepOptions.Batch = batch
+	stepDiffusion, err := model.CompileConditionedDiffusionProgram(stepOptions)
+	if err != nil {
+		return stepGraphSpec{}, err
+	}
+	var spec stepGraphSpec
+	builder := tensor.NewBuilder()
+	builder.SetMulMatCompute(p.matmulCompute)
+	bind := tensor.WeightInputs{Builder: builder, Bindings: &spec.weightInputs, MatrixType: p.matmulWeightType}
+	spec.patch = builder.Input("patch_tokens", dtype.F32, tensor.MustShape(uint64(c.patchIn()), seq*batch))
+	spec.blockE = builder.Input("conditioning_block", dtype.F32, tensor.MustShape(uint64(media.PairedShiftScaleGateWidth(c.Dim))))
+	spec.headE = builder.Input("conditioning_head", dtype.F32, tensor.MustShape(d))
+	embedW := bind.Input("patch_embedding.weight", uint64(c.patchIn()), d)
+	embedB := bind.Input("patch_embedding.bias", d)
+	hidden := builder.Add(builder.MulMat(embedW, spec.patch), embedB)
+
+	crossShape := tensor.MustShape(headWidth, heads, textLen)
+	var imgCrossShape tensor.Shape
+	if batch > 1 {
+		crossShape = tensor.MustShape(headWidth, heads, textLen, batch)
+		if c.HasImageBranch {
+			imgCrossShape = tensor.MustShape(headWidth, heads, imgLen, batch)
+		}
+	} else if c.HasImageBranch {
+		imgCrossShape = tensor.MustShape(headWidth, heads, imgLen)
+	}
+	var imgCrossKeys, imgCrossValues []*tensor.Tensor
+	var imgCrossSourceIndices []int
+	for layer := range c.NumLayers {
+		if slices.Contains(skipBlocks, layer) {
+			continue
+		}
+		prefix := denoiserBlockPrefix(layer)
+		crossKey := builder.Input(prefix+"cross_key", dtype.F32, crossShape)
+		crossValue := builder.Input(prefix+"cross_value", dtype.F32, crossShape)
+		spec.crossKeys = append(spec.crossKeys, crossKey)
+		spec.crossValues = append(spec.crossValues, crossValue)
+		spec.crossSourceIndices = append(spec.crossSourceIndices, layer)
+		var imgKey, imgValue *tensor.Tensor
+		if c.HasImageBranch {
+			imgKey = builder.Input(prefix+"image_cross_key", dtype.F32, imgCrossShape)
+			imgValue = builder.Input(prefix+"image_cross_value", dtype.F32, imgCrossShape)
+			imgCrossKeys = append(imgCrossKeys, imgKey)
+			imgCrossValues = append(imgCrossValues, imgValue)
+			imgCrossSourceIndices = append(imgCrossSourceIndices, c.NumLayers+layer)
+		}
+		blockWeights := model.ConditionedDiffusionBlockWeights{
+			Modulation:      bind.Input(prefix+"modulation", uint64(media.PairedShiftScaleGateWidth(c.Dim))),
+			SelfAttention:   selfAttentionWeights(bind, prefix+"self_attn.", d),
+			CrossAttention:  attentionQueryOutputWeights(bind, prefix+"cross_attn.", d),
+			CrossNormWeight: bind.Input(prefix+"norm3.weight", d),
+			CrossNormBias:   bind.Input(prefix+"norm3.bias", d),
+			FFNExpand:       bind.Input(prefix+"ffn.0.weight", d, uint64(c.FFNDim)),
+			FFNExpandBias:   bind.Input(prefix+"ffn.0.bias", uint64(c.FFNDim)),
+			FFNContract:     bind.Input(prefix+"ffn.2.weight", uint64(c.FFNDim), d),
+			FFNContractBias: bind.Input(prefix+"ffn.2.bias", d),
+		}
+		var result model.ConditionedDiffusionBlockResult
+		var historyKey, historyValue *tensor.Tensor
+		if batch == 1 && checked.PositiveInts(p.history.Tokens) {
+			historyKey = builder.Input(prefix+"self_history_key", dtype.F32, tensor.MustShape(headWidth, heads, uint64(p.history.Tokens)))
+			historyValue = builder.Input(prefix+"self_history_value", dtype.F32, tensor.MustShape(headWidth, heads, uint64(p.history.Tokens)))
+			spec.historyKeys = append(spec.historyKeys, historyKey)
+			spec.historyValues = append(spec.historyValues, historyValue)
+		}
+		switch {
+		case batch == 1 && p.attention.On():
+			negativeKey := builder.Input(prefix+"negative_cross_key", dtype.F32, crossShape)
+			negativeValue := builder.Input(prefix+"negative_cross_value", dtype.F32, crossShape)
+			spec.negativeKeys = append(spec.negativeKeys, negativeKey)
+			spec.negativeValues = append(spec.negativeValues, negativeValue)
+			result, err = stepDiffusion.BuildGuidedBlock(
+				builder, hidden, spec.blockE, crossKey, crossValue, negativeKey, negativeValue, historyKey, historyValue, blockWeights,
+			)
+		case historyKey != nil:
+			result, err = stepDiffusion.BuildBlockWithSelfHistory(
+				builder, hidden, spec.blockE, crossKey, crossValue, historyKey, historyValue, blockWeights,
+			)
+		case imgKey != nil:
+			result, err = stepDiffusion.BuildBlockWithExtraCross(
+				builder, hidden, spec.blockE, crossKey, crossValue, imgKey, imgValue, blockWeights,
+			)
+		default:
+			result, err = stepDiffusion.BuildBlock(
+				builder, hidden, spec.blockE, crossKey, crossValue, blockWeights,
+			)
+		}
+		if err != nil {
+			return stepGraphSpec{}, fmt.Errorf("denoiser program block %d: %w", layer, err)
+		}
+		spec.blocks = append(spec.blocks, result)
+		spec.currentSelfKeys = append(spec.currentSelfKeys, result.SelfKeyCache)
+		spec.currentSelfVals = append(spec.currentSelfVals, result.SelfValueCache)
+		hidden = result.Output
+	}
+	spec.crossKeys = append(spec.crossKeys, imgCrossKeys...)
+	spec.crossValues = append(spec.crossValues, imgCrossValues...)
+	spec.crossSourceIndices = append(spec.crossSourceIndices, imgCrossSourceIndices...)
+	head, err := stepDiffusion.BuildHead(
+		builder, hidden, spec.headE,
+		bind.Input("head.modulation", uint64(tensor.PairedExtent)*d),
+		bind.Input("head.head.weight", d, uint64(c.patchOut())),
+		bind.Input("head.head.bias", uint64(c.patchOut())),
+	)
+	if err != nil {
+		return stepGraphSpec{}, fmt.Errorf("denoiser program head: %w", err)
+	}
+	spec.head = head
+	if err := builder.Err(); err != nil {
+		return stepGraphSpec{}, fmt.Errorf("denoiser program step graph: %w", err)
+	}
+	return spec, nil
 }
 
 func (p *DenoiserProgram) weightFeeds(inputs tensor.WeightBindings, feeds map[*tensor.Tensor]reference.Value) error {
@@ -1047,6 +1078,12 @@ type pairedDenoiseBackend interface {
 	ForwardHeadPair(patchTokens, blockE, headE []float32, condContext, uncondContext any) (condPatches, uncondPatches []float32, paired bool, err error)
 }
 
+// skipLayerDenoiseBackend is implemented by engines that can execute a
+// single-branch step pass with selected blocks set to identity (SkipLayerGuidanceDiT).
+type skipLayerDenoiseBackend interface {
+	ForwardHeadSkip(patchTokens, blockE, headE []float32, branchContext any, skipBlocks []int) ([]float32, error)
+}
+
 // graphRunnerBackend: the host-feed adapter; reference.Execute or any
 // graphruntime.Runner satisfies the loop through it.
 type graphRunnerBackend struct {
@@ -1087,6 +1124,19 @@ func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request Den
 	samplingCfg, err := resolveWanSampling(request.Sampler, request.Schedule)
 	if err != nil {
 		return result, err
+	}
+	if err := request.Guidance.Validate(); err != nil {
+		return result, fmt.Errorf("denoise: %w", err)
+	}
+	if err := request.Guidance.SkipLayer.ValidateLayers(p.Config.NumLayers); err != nil {
+		return result, fmt.Errorf("denoise: %w", err)
+	}
+	if request.Guidance.TemporalAttention.On() {
+		for _, name := range p.weightNames {
+			if scale := request.Guidance.TemporalAttention.WeightScale(name); scale != 1 {
+				return result, fmt.Errorf("denoise: temporal attention multiplier %g matched weight %s on a resident session", scale, name)
+			}
+		}
 	}
 	elements := p.Geometry.Elements()
 	condNeed := p.Geometry.InputElements() - elements
@@ -1226,6 +1276,30 @@ func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request Den
 		}
 		if err := step.Combine(guided, condOut, uncondOut); err != nil {
 			return nil, err
+		}
+		if slgBlocks, err := request.Guidance.SkipLayer.BlocksAt(float64(sigmas[i])); err != nil {
+			return nil, fmt.Errorf("denoise step %d skip-layer blocks: %w", i, err)
+		} else if len(slgBlocks) > 0 {
+			skipBackend, ok := backend.(skipLayerDenoiseBackend)
+			if !ok {
+				return nil, fmt.Errorf("denoise step %d: backend %T does not support skip-layer guidance", i, backend)
+			}
+			slgPatches, err := skipBackend.ForwardHeadSkip(patchTokens, blockE, headE, condContext, slgBlocks)
+			if err != nil {
+				return nil, fmt.Errorf("denoise step %d skip-layer branch: %w", i, err)
+			}
+			slgOut, err := p.UnpatchifyLatent(slgPatches)
+			if err != nil {
+				return nil, fmt.Errorf("denoise step %d skip-layer unpatchify: %w", i, err)
+			}
+			if err := request.Guidance.SkipLayer.ApplyVelocity(guided, condOut, slgOut); err != nil {
+				return nil, fmt.Errorf("denoise step %d skip-layer combine: %w", i, err)
+			}
+		}
+		if request.Guidance.ProjectedDenoised && step.Unconditional() {
+			if err := step.ApplyProjectedDenoised(guided, sample, condOut, uncondOut, float64(sigmas[i])); err != nil {
+				return nil, fmt.Errorf("denoise step %d projected denoised: %w", i, err)
+			}
 		}
 		if request.TraceSteps {
 			result.Steps = append(result.Steps, denoiseStepTrace{

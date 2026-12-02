@@ -311,9 +311,9 @@
         "plan_row": "colab-single-loop-launcher/do"
       },
       "SQA-576": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "33c3d38f4ff7",
-        "note": "Filed drop-dispatch-skill-reprint/do to delete MatchingSkillRules, SessionNotice.Rules, and TestPlanNextPrintsMatchingSkillRules so dispatch stays concise.",
+        "note": "Deleted internal/plan/skill_rules.go (MatchingSkillRules), removed SessionNotice.Rules and its rule: lines from internal/plan/session_notice.go, and replaced TestPlanNextPrintsMatchingSkillRules with TestPlanNextLeavesDoctrineToSkillMD.",
         "plan_row": "drop-dispatch-skill-reprint/do"
       },
       "SQA-577": {

@@ -9,25 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "drop-dispatch-skill-reprint",
-      "title": "Resolve SQA-576: remove skill.md rule reprinting from cmd/plan -next and SessionNotice, leaving doctrine to skill.md",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-576: remove skill.md rule reprinting from cmd/plan -next and SessionNotice, leaving doctrine to skill.md",
-          "verify": "go test -count=1 ./internal/plan ./cmd/plan ./cmd/loophook",
-          "files": [
-            "internal/plan/skill_rules.go",
-            "internal/plan/session_notice.go",
-            "cmd/plan/plan_next_rules_test.go",
-            "cmd/plan/dispatch.go",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
       "id": "remove-bare-environment-id",
       "title": "Resolve SQA-543: remove bare ExactAuthorities.Environment ID so all callers bind runrecord.Environment",
       "class": "consolidation",

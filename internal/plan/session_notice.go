@@ -24,7 +24,6 @@ type ResourceHolders struct {
 type SessionNotice struct {
 	Preflight      string
 	Land           string
-	Rules          []string
 	MeasurementRun string
 	Holders        ResourceHolders
 	OpenDecisions  []string
@@ -66,11 +65,6 @@ func BuildSessionNotice(root string, dispatch Dispatch, document *Plan) SessionN
 		ref := dispatch.Item + "/" + dispatch.Step
 		notice.Preflight = "go run ./cmd/gate -plan " + ref + " -preflight"
 		notice.Land = "go run ./cmd/loop -land " + ref + " -message-file -"
-		if document != nil {
-			if step, found := ExactStep(*document, dispatch.Item, dispatch.Step); found {
-				notice.Rules = MatchingSkillRules(root, step.Files)
-			}
-		}
 	}
 	if document != nil {
 		for _, decision := range document.Decisions {
@@ -118,9 +112,6 @@ func (n SessionNotice) Lines() []string {
 	}
 	if n.Land != "" {
 		lines = append(lines, "land: "+n.Land)
-	}
-	for _, rule := range n.Rules {
-		lines = append(lines, "rule: "+rule)
 	}
 	if n.MeasurementRun != "" {
 		lines = append(lines, n.MeasurementRun)

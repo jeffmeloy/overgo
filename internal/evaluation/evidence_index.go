@@ -745,11 +745,18 @@ func ListingAuthorities() ExactAuthorities {
 		}
 		return value
 	}
+	environment, err := runrecord.NewEnvironment(runrecord.Environment{
+		Host: "evaluation-listing", OS: "listing", Arch: "listing",
+		Device: "listing", Backend: "listing", Driver: "listing",
+	})
+	if err != nil {
+		panic(err)
+	}
 	return ExactAuthorities{
 		ModelDefinition: id(artifact.KindModelDefinition, "evaluation/listing"),
 		RuntimeRecipe:   id(artifact.KindRecipe, "evaluation/listing"),
 		CodeCommit:      "0123456789abcdef0123456789abcdef01234567",
-		Environment:     id(artifact.KindEvidence, "evaluation/listing"),
+		Environment:     environment,
 		Execution:       ExecutionPolicy{Lifecycle: LifecycleResident},
 	}
 }

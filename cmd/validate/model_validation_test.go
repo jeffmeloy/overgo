@@ -180,7 +180,7 @@ func TestE4BValidationAcceptanceContract(t *testing.T) {
 			Cases: []evaluation.TranscriptionCase{{Name: "one", Group: "fixture", Source: source, Reference: "hello", SampleCount: 16000, SampleRate: 16000}},
 		}))(t)
 		plan := testcheck.Must(evaluation.BindTranscription(compiled, evaluation.ExactAuthorities{ModelDefinition: definition, RuntimeRecipe: projection.ID, CodeCommit: spec.CodeCommit,
-			Environment: environment.ID, Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident}}))(t)
+			Environment: environment, Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident}}))(t)
 		output := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, speechrecognition.TranscriptionSchema), recipecontract.Transcription{Source: source, Text: "hello"}))(t)
 		run := testcheck.Must(runrecord.NewBoundRun(projection.ID, runrecord.OutcomeSucceeded, []artifact.ID{dataset, split, source.Audio, source.Profile}, []artifact.ID{output.Descriptor.ID}, "",
 			spec.CodeCommit, environment.ID, 1, []runrecord.PhaseMetric{{Phase: runrecord.PhaseGenerate, DurationNS: 1}}))(t)

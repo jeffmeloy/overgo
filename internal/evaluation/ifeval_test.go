@@ -24,7 +24,7 @@ func TestIFEvalPinnedOracleParity(t *testing.T) {
 	plan := testcheck.Must(bindInstructionRules(compiled, ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"),
 		RuntimeRecipe:   planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit,
-		Environment: planID(t, artifact.KindEvidence, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
+		Environment: planEnvironment(t, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
 	}))(t)
 	store := overgodbtest.Open(t, t.TempDir())
 	publishPlanFixtureAuthorities(t, store, plan)

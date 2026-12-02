@@ -14,6 +14,7 @@ import (
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 )
 
@@ -98,9 +99,13 @@ func evaluateTranscriptionManifest(ctx context.Context, repository, path string)
 	if suite.Prompt != "" {
 		prompting = evaluation.PromptingChatTemplate
 	}
+	environment, err := runrecord.RequireEnvironment(ctx, store, manifest.Environment)
+	if err != nil {
+		return err
+	}
 	plan, err := bindTranscriptionPlan(ctx, store, compiled, evaluation.ExactAuthorities{
 		ModelDefinition: manifest.ModelDefinition, RuntimeRecipe: manifest.RuntimeRecipe,
-		CodeCommit: strings.TrimSpace(manifest.CodeCommit), Environment: manifest.Environment,
+		CodeCommit: strings.TrimSpace(manifest.CodeCommit), Environment: environment,
 		Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident, Prompting: prompting},
 	})
 	if err != nil {
@@ -180,9 +185,13 @@ func evaluateTranscriptionResourceManifest(ctx context.Context, repository, path
 	if suite.Prompt != "" {
 		prompting = evaluation.PromptingChatTemplate
 	}
+	environment, err := runrecord.RequireEnvironment(ctx, store, manifest.Environment)
+	if err != nil {
+		return err
+	}
 	plan, err := bindTranscriptionPlan(ctx, store, compiled, evaluation.ExactAuthorities{
 		ModelDefinition: manifest.ModelDefinition, RuntimeRecipe: manifest.RuntimeRecipe,
-		CodeCommit: strings.TrimSpace(manifest.CodeCommit), Environment: manifest.Environment,
+		CodeCommit: strings.TrimSpace(manifest.CodeCommit), Environment: environment,
 		Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident, Prompting: prompting},
 	})
 	if err != nil {

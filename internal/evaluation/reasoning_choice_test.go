@@ -138,11 +138,11 @@ func TestEvaluationProtocolCapturesAllPolicyInputs(t *testing.T) {
 		return plan, [3]artifact.ID{plan.Identity(), comparison, observed}
 	}
 
-	// The direct protocols: the identities trunk 01c937185 bound for this case set.
+	// The direct protocols: the identities bound for this case set under ListingAuthorities.
 	for label, pinned := range map[prompting][3]string{
-		PromptingRawCompletion: {"957dbf9acd984322bcc2f3cf7225824448832fbfb3e74444fdb8aeda5e12cd92", "2e5db8ab90a9c5d621d71a5bbf6c28b30e70934c30f1d61a1c0f3ed22c28e16a", "e55c3a691b2baf1482aef22c0068554991b3b408a22f2f857b64e2c57fd31202"},
-		PromptingChatTemplate:  {"cdeddf7e8339b7c63bd00b38adc62d578d7a473f05aa2fb953f12a7aa23b66cd", "280fc72b317bed02414d9d539183763ed1fa2f2e80ec375aaef70f1b8bff9fbe", "643d1abecdbabad7e9a9f7bd2a4b4df836521fcf2cd7c3e6f139f3124af2e41d"},
-		PromptingHostedChat:    {"e134c1753b6bca87dfeb6750cbe4332d79604e3921e7aebd64eec56b43f38fb0", "4b7e4e1b3978797e943c0d3a9de779a51ac5e504980b9c71ea07d71b61e7843f", "55d6d397faf464197d85ef8aa396d2766d9c45fffbe2c2f9a95235b752da09d2"},
+		PromptingRawCompletion: {"c61323a8a12cab8f115ef514e622941ed8b98dc7c32d460868a826575a52cfed", "0626665fcfabca4708f94be7c128192da9440eb4aaa72535a23e7474ad2009d6", "bb4d5948b12634fce95f64ba74cefb6e0061687b68f107972f4577fc9ce535e9"},
+		PromptingChatTemplate:  {"1a3352cb266d14302761a1c128174d8b9d570e96299a7ab5f79e10c016968f91", "bbd69a9d8e87f6fc7096b7aaecc7dc61a0f163e4e95e08cd0d5a553ce8733193", "0a575ba78836f76d07b12152fc77b1374ef20b1772e5df879c8087a705a3d2f7"},
+		PromptingHostedChat:    {"4b37c8650fd3305c8ac8225666edd96bdf7a322aee0c43fa6a0efc12b51035f1", "69106ac6e5c8aea69fe1a9b011f264396df2f84c6e4150b32e74b6d8bc3caed3", "a5371b6900a60d59dbd057f34e7a5d5379585fc3656da006f0267a744421db3d"},
 	} {
 		authorities := ListingAuthorities()
 		authorities.Execution.Prompting = label

@@ -31,7 +31,7 @@ func TestHighFanoutReadsAreBatched(t *testing.T) {
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "batched-model"),
 		RuntimeRecipe:   planID(t, artifact.KindRecipe, "batched-recipe"),
 		CodeCommit:      planTestCommit,
-		Environment:     planID(t, artifact.KindEvidence, "batched-environment"),
+		Environment:     planEnvironment(t, "batched-environment"),
 		Execution:       ExecutionPolicy{Lifecycle: LifecycleIsolated},
 	}))(t)
 	store, storeErr := overgodb.Open(t.TempDir())

@@ -68,7 +68,7 @@ func TestMMLUProReadsAsLmEvalReadsIt(t *testing.T) {
 	testcheck.Must(catalogBenchmarkDeclarations(t.Context(), answers, "", declarations))(t)
 	authorities := ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "qwen2.5-0.5b"), RuntimeRecipe: planID(t, artifact.KindRecipe, "qwen2.5-0.5b"),
-		CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "device"),
+		CodeCommit: planTestCommit, Environment: planEnvironment(t, "device"),
 		Execution: ExecutionPolicy{Lifecycle: LifecycleResident, Prompting: PromptingRawCompletion},
 	}
 	// The reference is admitted for the questions it compares before any model opens (mmlu-pro/reference).

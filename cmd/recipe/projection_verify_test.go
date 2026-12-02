@@ -54,16 +54,17 @@ func TestDeferredExactRuntime(t *testing.T) {
 				{Name: "second", Prompt: "second", Text: "ok", MaxTokens: 1, PromptTokens: 1, GeneratedTokens: 1},
 			}}
 			exact := testcheck.Must(evaluation.CompileExact(suite))(t)
+			environment := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
 			authority := evaluation.ExactAuthorities{
 				ModelDefinition: testutil.ArtifactID(t, artifact.KindModelDefinition, "model"),
 				RuntimeRecipe:   testutil.ArtifactID(t, artifact.KindRecipe, "runtime"),
-				Environment:     testutil.ArtifactID(t, artifact.KindEvidence, "environment"),
+				Environment:     environment,
 				CodeCommit:      strings.Repeat("a", 40), Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident},
 			}
 			bind := func(authority evaluation.ExactAuthorities) evaluation.Plan {
 				t.Helper()
 				plan := testcheck.Must(evaluation.BindExact(exact, authority))(t)
-				if _, err := store.Commit(t.Context(), artifact.Batch{Key: "fixture/" + plan.Identity().String(), Artifacts: []artifact.Descriptor{{ID: authority.ModelDefinition}, {ID: authority.RuntimeRecipe}, {ID: authority.Environment}}}); err != nil && !errors.Is(err, artifact.ErrNoChange) {
+				if _, err := store.Commit(t.Context(), artifact.Batch{Key: "fixture/" + plan.Identity().String(), Artifacts: []artifact.Descriptor{{ID: authority.ModelDefinition}, {ID: authority.RuntimeRecipe}}}); err != nil && !errors.Is(err, artifact.ErrNoChange) {
 					t.Fatal(err)
 				}
 				return plan
@@ -119,7 +120,7 @@ func TestDeferredExactRuntime(t *testing.T) {
 				case "model":
 					changed.ModelDefinition = testutil.ArtifactID(t, artifact.KindModelDefinition, "other model")
 				case "environment":
-					changed.Environment = testutil.ArtifactID(t, artifact.KindEvidence, "other environment")
+					changed.Environment = testcheck.Must(runrecord.CurrentEnvironment("other", "other"))(t)
 				case "protocol":
 					changed.Execution.Lifecycle = evaluation.LifecycleIsolated
 				}
@@ -176,7 +177,7 @@ func testExactTerminalReplay(t *testing.T) {
 			environment := testcheck.Must(runrecord.CurrentEnvironment("cuda:0", "cuda"))(t)
 			revision := strings.Repeat("a", 40)
 			plan := testcheck.Must(evaluation.BindExact(exact, evaluation.ExactAuthorities{
-				ModelDefinition: modelDefinition, RuntimeRecipe: definition.ID, Environment: environment.ID,
+				ModelDefinition: modelDefinition, RuntimeRecipe: definition.ID, Environment: environment,
 				CodeCommit: revision, Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident},
 			}))(t)
 			fixture := &deferredExactFixture{text: "ok"}

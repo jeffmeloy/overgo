@@ -65,7 +65,8 @@ func TestRetainedProjectionResults(t *testing.T) {
 			var body planBody
 			readRetainedEvidence(t, store, retained.Plan, &body)
 			policy := testcheck.Must(ReadExecutionPolicy(t.Context(), store, body.Execution))(t)
-			plan, err := BindExact(exact, ExactAuthorities{ModelDefinition: retained.ModelDefinition, RuntimeRecipe: retained.Recipe, CodeCommit: retained.Producer, Environment: retained.Environment, Execution: policy})
+			environment := testcheck.Must(runrecord.RequireEnvironment(t.Context(), store, retained.Environment))(t)
+			plan, err := BindExact(exact, ExactAuthorities{ModelDefinition: retained.ModelDefinition, RuntimeRecipe: retained.Recipe, CodeCommit: retained.Producer, Environment: environment, Execution: policy})
 			if err != nil || plan.Identity() != retained.Plan || len(suite.Cases) != retained.Cases {
 				t.Fatalf("bound plan or denominator differs: %v", err)
 			}

@@ -5,6 +5,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"testing"
@@ -41,8 +42,9 @@ func TestQwenFourRetainedBenchmarkAcceptance(t *testing.T) {
 	readRetainedEvidence(t, store, body.CaseProfile, &suite)
 	var execution ExecutionPolicy
 	readRetainedEvidence(t, store, body.Execution, &execution)
+	environment := testcheck.Must(runrecord.RequireEnvironment(t.Context(), store, value.Environment))(t)
 	compiled := testcheck.Must(CompileMultipleChoice(suite))(t)
-	bound, err := bindMultipleChoice(compiled, ExactAuthorities{ModelDefinition: definition, RuntimeRecipe: value.Recipe, Environment: value.Environment, CodeCommit: value.CodeCommit, Execution: execution}, retainedChoiceMethod(t, store, body.Scorer))
+	bound, err := bindMultipleChoice(compiled, ExactAuthorities{ModelDefinition: definition, RuntimeRecipe: value.Recipe, Environment: environment, CodeCommit: value.CodeCommit, Execution: execution}, retainedChoiceMethod(t, store, body.Scorer))
 	if err != nil || bound.Identity() != value.Plan {
 		t.Fatalf("binding differs: %v", err)
 	}

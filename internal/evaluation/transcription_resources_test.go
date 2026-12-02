@@ -21,11 +21,12 @@ import (
 )
 
 type transcriptionResourceFixture struct {
-	store    artifact.Repository
-	compiled TranscriptionPlan
-	plan     Plan
-	model    artifact.ID
-	inputs   []TranscriptionResourceInput
+	store       artifact.Repository
+	compiled    TranscriptionPlan
+	plan        Plan
+	model       artifact.ID
+	environment runrecord.Environment
+	inputs      []TranscriptionResourceInput
 }
 
 func TestTranscriptionResourceEvidenceContract(t *testing.T) {
@@ -144,7 +145,7 @@ func testTranscriptionResourcesFailureDenominators(t *testing.T) {
 	compiled := testcheck.Must(CompileTranscription(suite))(t)
 	plan := testcheck.Must(BindTranscription(compiled, ExactAuthorities{
 		ModelDefinition: fixture.plan.body.ModelDefinition, RuntimeRecipe: fixture.plan.body.RuntimeRecipe,
-		CodeCommit: fixture.plan.body.CodeCommit, Environment: fixture.plan.body.Environment,
+		CodeCommit: fixture.plan.body.CodeCommit, Environment: fixture.environment,
 		Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
 	}))(t)
 	report := testcheck.Must(EvaluateTranscriptionResources(t.Context(), fixture.store, compiled, plan,
@@ -173,11 +174,11 @@ func testTranscriptionResourcesRunAuthority(t *testing.T) {
 		[]artifact.ID{fixture.model, fixture.plan.body.Dataset, fixture.plan.body.Split, testCase.Source.Audio, testCase.Source.Profile},
 		nil, speechrecognition.AudioAdmissionFailure, fixture.plan.body.CodeCommit, fixture.plan.body.Environment, 1, nil))(t)
 	testcheck.NoError(t, validateTranscriptionResourceRun(run, fixture.plan, fixture.model, testCase))
+	testcheck.NoError(t, publishPlanAuthorities(t.Context(), fixture.store, fixture.plan, nil))
 	batch := testcheck.Must(run.Batch("resource-fixture/run"))(t)
 	if _, err := artifact.CommitBatch(t.Context(), fixture.store, batch); err != nil {
 		t.Fatal(err)
 	}
-	testcheck.NoError(t, publishPlanAuthorities(t.Context(), fixture.store, fixture.plan, nil))
 	load := testcheck.Must(publishTranscriptionLoadMeasurement(t.Context(), fixture.store, fixture.plan, fixture.model, 1,
 		transcriptionMemoryBoundary{}, transcriptionMemoryBoundary{}))(t)
 	measurement := transcriptionResourceMeasurement{Name: testCase.Name, Run: run.ID, WallNS: 1, Outcome: run.Outcome, Failure: run.Failure}
@@ -252,8 +253,8 @@ func newTranscriptionResourceFixture(t *testing.T) transcriptionResourceFixture 
 	metadata := testcheck.Must(modelrecipe.PublishTaskModelDefinition(t.Context(), store, fixture.Definition.ID))(t)
 	datasetID := testutil.ArtifactID(t, artifact.KindDataset, "resource corpus")
 	splitID := testutil.ArtifactID(t, artifact.KindDatasetShard, "resource split")
-	environmentID := testutil.ArtifactID(t, artifact.KindEvidence, "resource CPU")
-	batch := artifact.Batch{Key: "resource-fixture/authorities", Artifacts: []artifact.Descriptor{{ID: datasetID}, {ID: splitID}, {ID: environmentID}}}
+	environment := planEnvironment(t, "resource CPU")
+	batch := artifact.Batch{Key: "resource-fixture/authorities", Artifacts: []artifact.Descriptor{{ID: datasetID}, {ID: splitID}}}
 	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
@@ -285,6 +286,6 @@ func newTranscriptionResourceFixture(t *testing.T) transcriptionResourceFixture 
 		Dataset: datasetID, Split: splitID, Normalization: []TranscriptionNormalization{TranscriptionCollapseWhitespace}, Cases: cases,
 	}))(t)
 	plan := testcheck.Must(BindTranscription(compiled, ExactAuthorities{ModelDefinition: metadata, RuntimeRecipe: fixture.Definition.ID,
-		CodeCommit: transcriptionTestCommit, Environment: environmentID, Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}))(t)
-	return transcriptionResourceFixture{store: store, compiled: compiled, plan: plan, model: fixture.Definition.Model, inputs: inputs}
+		CodeCommit: transcriptionTestCommit, Environment: environment, Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}))(t)
+	return transcriptionResourceFixture{store: store, compiled: compiled, plan: plan, model: fixture.Definition.Model, environment: environment, inputs: inputs}
 }

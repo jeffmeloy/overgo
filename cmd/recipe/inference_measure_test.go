@@ -165,7 +165,7 @@ func measuredFixture(t *testing.T) (directory, path string, model *servedFixture
 	revision := strings.Repeat("a", 40)
 	plan := testcheck.Must(evaluation.BindExact(exact, evaluation.ExactAuthorities{
 		ModelDefinition: candidate.Resolved.Document.ID, RuntimeRecipe: candidate.Definition.ID, CodeCommit: revision,
-		Environment: environment.ID, Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident},
+		Environment: environment, Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident},
 	}))(t)
 	model = &servedFixture{t: t}
 	report := testcheck.Must(evaluation.EvaluateExactSharded(ctx, store, model, exact, plan, nil))(t)

@@ -74,7 +74,7 @@ func TestReconstructionScoresTheMeanLevelErrorOfEveryClip(t *testing.T) {
 	compiled := testcheck.Must(compileReconstruction(suite))(t)
 	plan := testcheck.Must(bindReconstruction(compiled, ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"),
-		CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "environment"),
+		CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"),
 		Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
 	}))(t)
 	store := overgodbtest.Open(t, t.TempDir())
@@ -105,7 +105,7 @@ func TestReconstructionScoresTheMeanLevelErrorOfEveryClip(t *testing.T) {
 	data := testcheck.Must(json.Marshal(suite))(t)
 	if _, err := compileSuite(data, ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"),
-		CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "environment"),
+		CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"),
 		Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
 	}); err != nil {
 		t.Fatalf("the suite file does not compile: %v", err)
@@ -201,7 +201,7 @@ func TestReconstructionRefusesAClipItCouldNotMeasure(t *testing.T) {
 	compiled := testcheck.Must(compileReconstruction(reconstructionFixture()))(t)
 	plan, err := bindReconstruction(compiled, ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"),
-		CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "environment"),
+		CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"),
 		Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
 	})
 	testcheck.NoError(t, err)

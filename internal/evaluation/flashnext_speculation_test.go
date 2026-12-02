@@ -87,7 +87,7 @@ func TestFlashNextSpeculationHoldsIFEval(t *testing.T) {
 	store := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
 	authorities := ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "flash-next"), RuntimeRecipe: planID(t, artifact.KindRecipe, "flash-next"),
-		CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "device"),
+		CodeCommit: planTestCommit, Environment: planEnvironment(t, "device"),
 		Execution: ExecutionPolicy{Lifecycle: LifecycleResident, Prompting: PromptingChatTemplate},
 	}
 	suites, _, err := DeriveStoreSuiteFamily(t.Context(), store, authorities, speculationHeldOut)

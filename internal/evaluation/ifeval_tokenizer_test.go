@@ -45,7 +45,7 @@ func TestIFEvalTokenizerRefusals(t *testing.T) {
 		}
 		compiled := testcheck.Must(compileInstructionRules(instructionRulesSuite{Kind: instructionRulesKind, Schema: "tokenizer-error", Source: "fixture", Cases: []instructionRulesCase{{Name: "sentence", Prompt: "Write a sentence.", MaxTokens: 1, Rules: []instructionRule{rule.source}}}}))(t)
 		compiled.rules[0][0].tokenizer = &broken
-		plan := testcheck.Must(bindInstructionRules(compiled, ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}))(t)
+		plan := testcheck.Must(bindInstructionRules(compiled, ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}))(t)
 		local := overgodbtest.Open(t, t.TempDir())
 		publishPlanFixtureAuthorities(t, local, plan)
 		report, err := evaluateInstructionRules(t.Context(), local, exactGenerator{pieces: []string{"x"}}, compiled, plan)

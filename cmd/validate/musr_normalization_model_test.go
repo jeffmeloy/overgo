@@ -11,6 +11,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/runrecord"
 	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -71,8 +72,9 @@ func TestMuSRNativeNormalizationAcceptance(t *testing.T) {
 	read(originalPlanID, &originalPlan)
 	var execution evaluation.ExecutionPolicy
 	read(originalPlan.Execution.String(), &execution)
+	originalEnv := testcheck.Must(runrecord.RequireEnvironment(t.Context(), canonical, originalPlan.Environment))(t)
 	legacy := testcheck.Must(evaluation.CompileMultipleChoice(original))(t)
-	legacyPlan, err := evaluation.BindMultipleChoice(legacy, evaluation.ExactAuthorities{ModelDefinition: originalPlan.ModelDefinition, RuntimeRecipe: originalPlan.RuntimeRecipe, CodeCommit: originalPlan.CodeCommit, Environment: originalPlan.Environment, Execution: execution})
+	legacyPlan, err := evaluation.BindMultipleChoice(legacy, evaluation.ExactAuthorities{ModelDefinition: originalPlan.ModelDefinition, RuntimeRecipe: originalPlan.RuntimeRecipe, CodeCommit: originalPlan.CodeCommit, Environment: originalEnv, Execution: execution})
 	if err != nil || legacyPlan.Identity().String() != originalPlanID {
 		t.Fatalf("original acquisition plan identity changed: %s %v", legacyPlan.Identity(), err)
 	}
@@ -149,10 +151,11 @@ func TestMuSRNativeNormalizationAcceptance(t *testing.T) {
 	}
 	compiled := testcheck.Must(evaluation.CompileGroupedChoice(suite))(t)
 	// The temporary report exercises production scoring; these authorities are test fixtures, not a new model run.
-	authorities := evaluation.ExactAuthorities{ModelDefinition: testutil.ArtifactID(t, artifact.KindModelDefinition, "MuSR retained-score fixture"), RuntimeRecipe: testutil.ArtifactID(t, artifact.KindRecipe, "MuSR retained-score fixture"), Environment: testutil.ArtifactID(t, artifact.KindEvidence, "MuSR retained-score fixture"), CodeCommit: "0123456789abcdef0123456789abcdef01234567", Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident}}
+	fixtureEnv := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
+	authorities := evaluation.ExactAuthorities{ModelDefinition: testutil.ArtifactID(t, artifact.KindModelDefinition, "MuSR retained-score fixture"), RuntimeRecipe: testutil.ArtifactID(t, artifact.KindRecipe, "MuSR retained-score fixture"), Environment: fixtureEnv, CodeCommit: "0123456789abcdef0123456789abcdef01234567", Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident}}
 	plan := testcheck.Must(evaluation.BindGroupedChoice(compiled, authorities))(t)
 	store := overgodbtest.Open(t, t.TempDir())
-	if _, err = store.Commit(t.Context(), artifact.Batch{Key: "musr/fixture-authorities", Artifacts: []artifact.Descriptor{{ID: authorities.ModelDefinition}, {ID: authorities.RuntimeRecipe}, {ID: authorities.Environment}}}); err != nil {
+	if _, err = store.Commit(t.Context(), artifact.Batch{Key: "musr/fixture-authorities", Artifacts: []artifact.Descriptor{{ID: authorities.ModelDefinition}, {ID: authorities.RuntimeRecipe}}}); err != nil {
 		t.Fatal(err)
 	}
 	report := testcheck.Must(evaluation.EvaluateGroupedChoice(t.Context(), store, scorer, compiled, plan))(t)

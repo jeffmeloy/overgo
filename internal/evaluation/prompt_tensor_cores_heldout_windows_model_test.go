@@ -47,7 +47,7 @@ func TestPromptTensorCoresHoldHeldOut(t *testing.T) {
 		defer store.Close()
 		authorities := ExactAuthorities{
 			ModelDefinition: planID(t, artifact.KindModelDefinition, "prompt-tensor-cores"), RuntimeRecipe: planID(t, artifact.KindRecipe, "prompt-tensor-cores"),
-			CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "device"),
+			CodeCommit: planTestCommit, Environment: planEnvironment(t, "device"),
 			Execution: ExecutionPolicy{Lifecycle: LifecycleResident, Prompting: asked},
 		}
 		derived, _, err := DeriveStoreSuiteFamily(t.Context(), store, authorities, family)

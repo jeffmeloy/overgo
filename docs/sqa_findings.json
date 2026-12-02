@@ -139,9 +139,9 @@
         "plan_row": "os-home-capabilities/do"
       },
       "SQA-543": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "904b9aa672d0",
-        "note": "Filed remove-bare-environment-id/do to delete bare ExactAuthorities.Environment and its mismatch check so all callers bind runrecord.Environment directly.",
+        "note": "Removed the bare ExactAuthorities.Environment artifact.ID and mismatch check from internal/evaluation/plan.go, making ExactAuthorities.Environment a typed runrecord.Environment always carried into the plan's authority batch. Removed manual environment publishing from cmd/recipe/inference_verify.go, resolved manifest.Environment through runrecord.RequireEnvironment in cmd/evaluate/transcription.go, and migrated internal/evaluation, internal/libraryintake, and all tests.",
         "plan_row": "remove-bare-environment-id/do"
       },
       "SQA-545": {

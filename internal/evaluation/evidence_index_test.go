@@ -128,7 +128,7 @@ func TestEvaluationExecutionDoesNotInventMissingAuthorities(t *testing.T) {
 			}
 			exact := testcheck.Must(CompileExact(exactFixture()))(t)
 			authorities := ListingAuthorities()
-			authorities.Environment, authorities.CodeCommit = platform.ID, planTestCommit
+			authorities.Environment, authorities.CodeCommit = platform, planTestCommit
 			if mode == "hosted" {
 				authorities.Execution.Prompting = PromptingHostedChat
 			}
@@ -146,6 +146,12 @@ func TestEvaluationExecutionDoesNotInventMissingAuthorities(t *testing.T) {
 			publishPlanFixtureAuthorities(t, store, plan)
 			if mode == "missing-policy" {
 				plan.authorities = slices.DeleteFunc(plan.authorities, func(content artifact.Content) bool { return content.Descriptor.ID == plan.Execution() })
+			}
+			if mode == "missing-environment" {
+				plan.authorities = slices.DeleteFunc(plan.authorities, func(content artifact.Content) bool { return content.Descriptor.ID == platform.ID })
+				if _, err := store.Commit(t.Context(), artifact.Batch{Key: "execution/missing-environment-id", Artifacts: []artifact.Descriptor{{ID: platform.ID}}}); err != nil {
+					t.Fatal(err)
+				}
 			}
 			output := planID(t, artifact.KindEvaluation, "execution report")
 			if _, err := store.Commit(t.Context(), artifact.Batch{Key: "execution/inputs", Artifacts: []artifact.Descriptor{{ID: plan.Identity()}, {ID: plan.Dataset()}, {ID: plan.Execution()}, {ID: output}}}); err != nil {
@@ -245,7 +251,7 @@ func TestEvaluationAlternativesKeepFullContract(t *testing.T) {
 			}
 		}
 		bound := authorities
-		bound.Environment = platform.ID
+		bound.Environment = platform
 		if mode == "isolated" {
 			bound.Execution.Lifecycle = LifecycleIsolated
 		}

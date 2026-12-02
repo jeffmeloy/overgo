@@ -58,7 +58,7 @@ func TestAttentionCellsHoldHeldOut(t *testing.T) {
 	for family, asked := range parts {
 		authorities := ExactAuthorities{
 			ModelDefinition: planID(t, artifact.KindModelDefinition, "gemma-4-12b"), RuntimeRecipe: planID(t, artifact.KindRecipe, "gemma-4-12b"),
-			CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "device"),
+			CodeCommit: planTestCommit, Environment: planEnvironment(t, "device"),
 			Execution: ExecutionPolicy{Lifecycle: LifecycleResident, Prompting: asked},
 		}
 		derived, _, err := DeriveStoreSuiteFamily(t.Context(), store, authorities, family)

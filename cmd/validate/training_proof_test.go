@@ -189,9 +189,10 @@ func TestEveryScorecardCellHasABoundCommandOrIsRetired(t *testing.T) {
 	}
 	exactRan := func(suite evaluation.ExactSuite) string {
 		compiled := testcheck.Must(evaluation.CompileExact(suite))(t)
+		environment := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
 		plan := testcheck.Must(evaluation.BindExact(compiled, evaluation.ExactAuthorities{
 			ModelDefinition: testutil.ArtifactID(t, artifact.KindModelDefinition, "exact"), RuntimeRecipe: testutil.ArtifactID(t, artifact.KindRecipe, "exact"),
-			CodeCommit: fixtureCommit, Environment: testutil.ArtifactID(t, artifact.KindEvidence, "exact"),
+			CodeCommit: fixtureCommit, Environment: environment,
 			Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident},
 		}))(t)
 		return exactPlan + publish(plan.Content()).String() + ";report=" + testutil.ArtifactID(t, artifact.KindEvaluation, "exact").String() + ";cases=" + strconv.Itoa(len(suite.Cases))

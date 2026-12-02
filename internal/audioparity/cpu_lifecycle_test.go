@@ -20,6 +20,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
+	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 )
 
@@ -35,33 +36,25 @@ type lifecycleCorpus struct {
 func lifecycleHeldout(t *testing.T, l *adapterLifecycle, selectionPath string) lifecycleCorpus {
 	t.Helper()
 	data, err := os.ReadFile(selectionPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var selection struct {
 		Schema, Selection, Path, SHA256 string
 		Bytes                           uint64
 		Rows                            []uint64
 	}
-	if err := json.Unmarshal(data, &selection); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(data, &selection))
 	if selection.Schema != "overgo/audio-lifecycle-heldout/v1" || selection.Path != "clean/test/0000.parquet" || len(selection.Rows) == 0 {
 		t.Fatal("held-out selection differs")
 	}
 	shard, err := artifact.ParseID("file:sha256:" + selection.SHA256)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if shard == l.origin.Container || shard == l.fixture.election.Dataset.Artifact {
 		t.Fatal("held-out source overlaps training or oracle selection")
 	}
 	path := librispeechPath(t, filepath.FromSlash(selection.Path))
 	verifyASRFile(t, path, shard, selection.Bytes)
 	location, err := artifact.CanonicalLocalLocation(shard, artifact.LocationFile, path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	l.commit(t, artifact.Batch{Key: "lifecycle/heldout-source", Artifacts: []artifact.Descriptor{{ID: shard, Size: selection.Bytes}}, Locations: []artifact.LocationEvent{{Location: location, Action: artifact.LocationAdd}}}, nil)
 	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindDataset, selection.Schema), selection)
 	datasetID := l.content(t, content, err)
@@ -69,9 +62,7 @@ func lifecycleHeldout(t *testing.T, l *adapterLifecycle, selectionPath string) l
 	splitID := l.content(t, content, err)
 	l.commit(t, artifact.Batch{Key: "lifecycle/heldout-lineage", Lineage: append(artifact.DependencyLineage(datasetID, shard), artifact.DependencyLineage(splitID, datasetID, shard)...)}, nil)
 	rows, err := dataset.OpenParquetRows(t.Context(), path, []string{"id", "text", "audio.bytes"}, adapterAcceptanceMemory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer rows.Close()
 	suite := evaluation.TranscriptionSuite{Kind: evaluation.TranscriptionKind, Schema: selection.Schema, Source: selection.Selection, Dataset: datasetID, Split: splitID,
 		Normalization: []evaluation.TranscriptionNormalization{evaluation.TranscriptionLowercase, evaluation.TranscriptionStripPunctuation, evaluation.TranscriptionCollapseWhitespace}}
@@ -81,9 +72,7 @@ func lifecycleHeldout(t *testing.T, l *adapterLifecycle, selectionPath string) l
 			t.Fatal("duplicate held-out row")
 		}
 		values, err := rows.Read(t.Context(), row)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if values["id"] == nil || values["text"] == nil || values["audio.bytes"] == nil || *values["id"] == l.fixture.record.RowID {
 			t.Fatal("held-out row absent or overlaps training")
 		}
@@ -91,16 +80,12 @@ func lifecycleHeldout(t *testing.T, l *adapterLifecycle, selectionPath string) l
 		// Admission is derived from this decoded record, within the same explicit
 		// fixture numeric ceiling. It does not change silence/clipping policy.
 		audio, _, err := media.DecodeAudio(t.Context(), payload, adapterAcceptanceMemory/4)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		policy := l.policy
 		policy.MaximumEncodedBytes, policy.MaximumSamples = uint64(len(payload)), uint64(len(audio.Samples))
 		origin := dataset.AudioPayloadOrigin{Container: shard, Column: "audio.bytes", Row: &row}
 		inspection, err := dataset.InspectAudio(t.Context(), l.store, payload, origin, policy)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		name := *values["id"]
 		speaker, _, found := strings.Cut(name, "-")
 		if !found || speaker == "" {
@@ -111,29 +96,21 @@ func lifecycleHeldout(t *testing.T, l *adapterLifecycle, selectionPath string) l
 		corpus.inputs = append(corpus.inputs, evaluation.TranscriptionResourceInput{Name: name, Reference: dataset.AudioPayloadReference{Path: path, Audio: inspection.Signal.Source.Audio, Origin: origin}, Policy: policy})
 	}
 	corpus.suite = suite
-	corpus.compiled, err = evaluation.CompileTranscription(suite)
-	if err != nil {
-		t.Fatal(err)
-	}
+	corpus.compiled = testcheck.Must(evaluation.CompileTranscription(suite))(t)
 	return corpus
 }
 
 func (corpus lifecycleCorpus) evaluate(t *testing.T, l *adapterLifecycle, definition recipe.Definition, binding speechrecognition.RunBinding) evaluation.TranscriptionResourceReport {
 	t.Helper()
 	metadata, err := modelrecipe.PublishTaskModelDefinition(t.Context(), l.store, definition.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	environment := testcheck.Must(runrecord.RequireEnvironment(t.Context(), l.store, binding.Environment))(t)
 	plan, err := evaluation.BindTranscription(corpus.compiled, evaluation.ExactAuthorities{ModelDefinition: metadata, RuntimeRecipe: definition.ID,
-		CodeCommit: binding.CodeCommit, Environment: binding.Environment, Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident}})
-	if err != nil {
-		t.Fatal(err)
-	}
+		CodeCommit: binding.CodeCommit, Environment: environment, Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident}})
+	testcheck.NoError(t, err)
 	report, err := evaluation.EvaluateTranscriptionResources(t.Context(), l.store, corpus.compiled, plan, definition.Model, corpus.inputs,
 		evaluation.TranscriptionResourceOptions{TimedRuns: 1}, adapterAcceptanceMemory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if report.Summary.Runs != uint64(len(corpus.inputs)) || report.QualityScore.Utterances == 0 || report.Summary.InferenceFailures != 0 {
 		t.Fatalf("held-out execution denominator: %+v", report.Summary)
 	}
@@ -160,14 +137,9 @@ func TestASRCPUClosedLoop(t *testing.T) {
 	reference, referenceStore, _ := loadVADReference(t)
 	vad := publishVADLifecycle(t, referenceStore, reference.Models[0], false, l.store)
 	activity, err := recipe.RequireDefinition(t.Context(), l.store, vad.recipe)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	compose := func(base recipe.Definition) recipe.Definition {
-		definition, err := modelrecipe.SegmentedTranscriptionDefinition(base, activity)
-		if err != nil {
-			t.Fatal(err)
-		}
+		definition := testcheck.Must(modelrecipe.SegmentedTranscriptionDefinition(base, activity))(t)
 		if _, _, err := modelrecipe.PublishCandidate(t.Context(), l.store, "lifecycle/recipe/"+definition.ID.String(), definition); err != nil {
 			t.Fatal(err)
 		}
@@ -176,9 +148,7 @@ func TestASRCPUClosedLoop(t *testing.T) {
 	base := compose(l.base)
 	corpus := lifecycleHeldout(t, l, "testdata/lifecycle_heldout.json")
 	environment, err := runrecord.CurrentEnvironment("cpu", "go-host")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	content, err := environment.Content()
 	l.content(t, content, err)
 	binding := speechrecognition.RunBinding{CodeCommit: strings.TrimSpace(baselineCommand(t, l.fixture.root, "git", "rev-parse", "HEAD")), Environment: environment.ID}
@@ -191,20 +161,13 @@ func TestASRCPUClosedLoop(t *testing.T) {
 	batch, err := checkpoint.Batch("lifecycle/checkpoint", directory)
 	l.commit(t, batch, err)
 	adapted, err := modelrecipe.AdaptedTranscriptionDefinition(l.base, checkpoint.ID())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, _, err := modelrecipe.PublishCandidate(t.Context(), l.store, "lifecycle/adapted", adapted); err != nil {
 		t.Fatal(err)
 	}
 	trained := compose(adapted)
-	if err := l.store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	l.store, err = overgodb.Open(l.storePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, l.store.Close())
+	l.store = testcheck.Must(overgodb.Open(l.storePath))(t)
 	after := corpus.evaluate(t, l, trained, binding)
 	if before.Dataset != after.Dataset || before.Split != after.Split || before.Model != after.Model {
 		t.Fatal("comparison authorities differ")
@@ -213,9 +176,7 @@ func TestASRCPUClosedLoop(t *testing.T) {
 		Baseline, Candidate, Checkpoint artifact.ID
 		Promoted                        bool
 	}{before.ID, after.ID, checkpoint.ID(), false})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	l.commit(t, artifact.Batch{Key: "lifecycle/comparison", Contents: []artifact.Content{comparison}, Lineage: artifact.DependencyLineage(comparison.Descriptor.ID, before.ID, after.ID, checkpoint.ID(), l.spec.Dataset, l.spec.Split)}, nil)
 	// The lifecycle's HTTP and recovery assertions follow this same reloaded
 	// candidate; no quality observation elects it in the canonical user store.
@@ -227,18 +188,12 @@ func verifyLifecycleHTTP(t *testing.T, l *adapterLifecycle, corpus lifecycleCorp
 	t.Helper()
 	input := corpus.inputs[0]
 	source, err := dataset.NewAudioPayloadReader(adapterAcceptanceMemory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer source.Close()
 	payload, err := source.Read(t.Context(), input.Reference, input.Policy.MaximumEncodedBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	expected, err := speechrecognition.RequireTranscription(t.Context(), l.store, report.Executions[0].Output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	handler, _ := newAudioHTTPFixture(t, l.store, definition, input.Policy, binding.CodeCommit)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, audioHTTPRequest(t, definition, payload, true))

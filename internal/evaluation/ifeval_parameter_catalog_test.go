@@ -147,7 +147,7 @@ func TestIFEvalParameterCatalogAcceptance(t *testing.T) {
 	catalogID := testcheck.Must(catalogue(declaration))(t)
 	checkDerived := func() {
 		t.Helper()
-		suites, dropped, err := DeriveStoreSuiteFamily(ctx, store, ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}, "ifeval")
+		suites, dropped, err := DeriveStoreSuiteFamily(ctx, store, ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}, "ifeval")
 		if err != nil || len(suites) != 1 || dropped["ifeval"] != 0 {
 			t.Fatalf("derive: %d %v %v", len(suites), dropped, err)
 		}

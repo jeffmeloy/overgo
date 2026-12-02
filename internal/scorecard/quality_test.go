@@ -209,13 +209,17 @@ func TestQualityReadsTranscriptionReports(t *testing.T) {
 		{Name: "b", Group: "clean", Reference: "on the mat"},
 		{Name: "c", Group: "other", Reference: "hello world"},
 	}
-	authorities := []artifact.Descriptor{{ID: set}, {ID: split}, {ID: transcriber}, {ID: definition}, {ID: environment}}
+	authorities := []artifact.Descriptor{{ID: set}, {ID: split}, {ID: transcriber}, {ID: definition}}
 	for index := range cases {
 		cases[index].Source = recipecontract.AudioReference{Audio: id(artifact.KindFile, cases[index].Name), Profile: id(artifact.KindProfile, cases[index].Name)}
 		cases[index].SampleCount, cases[index].SampleRate = 16000, 16000
 		authorities = append(authorities, artifact.Descriptor{ID: cases[index].Source.Audio}, artifact.Descriptor{ID: cases[index].Source.Profile})
 	}
 	if _, err := store.Commit(ctx, artifact.Batch{Key: "quality/transcription/authorities", Artifacts: authorities}); err != nil {
+		t.Fatal(err)
+	}
+	envBatch := testcheck.Must(platform.Batch("quality/transcription/environment"))(t)
+	if _, err := store.Commit(ctx, envBatch); err != nil {
 		t.Fatal(err)
 	}
 	normalization := []evaluation.TranscriptionNormalization{
@@ -226,7 +230,7 @@ func TestQualityReadsTranscriptionReports(t *testing.T) {
 		Normalization: normalization, Cases: cases,
 	}))(t)
 	plan := testcheck.Must(evaluation.BindTranscription(compiled, evaluation.ExactAuthorities{
-		ModelDefinition: definition, RuntimeRecipe: transcriber, CodeCommit: commit, Environment: environment,
+		ModelDefinition: definition, RuntimeRecipe: transcriber, CodeCommit: commit, Environment: platform,
 		Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident},
 	}))(t)
 	// score records one run per case that heard its text, then the report
@@ -256,15 +260,6 @@ func TestQualityReadsTranscriptionReports(t *testing.T) {
 
 	records := testcheck.Must(heldoutRecords(ctx, store, nil))(t)
 	cell := records[transcriber].cell(recipe.TaskTranscription)
-	if verdict, _ := holds(metric.Quality, cell, cell); verdict != Unknown || cell.Contract.Comparison.Valid() {
-		t.Fatal("an absent environment document earned a transcription comparison")
-	}
-	batch := testcheck.Must(platform.Batch("quality/transcription/environment"))(t)
-	if _, err := store.Commit(ctx, batch); err != nil {
-		t.Fatal(err)
-	}
-	records = testcheck.Must(heldoutRecords(ctx, store, nil))(t)
-	cell = records[transcriber].cell(recipe.TaskTranscription)
 	if verdict, why := holds(metric.Quality, cell, cell); verdict != holding || !cell.Contract.Comparison.Valid() || cell.CodeCommit != commit || cell.Environment != environment {
 		t.Fatalf("fully checked transcription cannot compare: %+v (%s)", cell, why)
 	}

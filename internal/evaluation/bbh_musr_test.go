@@ -36,7 +36,7 @@ func TestBBHAndMuSRPinnedOracleParity(t *testing.T) {
 		plan := testcheck.Must(BindGroupedChoice(compiled, ExactAuthorities{
 			ModelDefinition: planID(t, artifact.KindModelDefinition, "model"),
 			RuntimeRecipe:   planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit,
-			Environment: planID(t, artifact.KindEvidence, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
+			Environment: planEnvironment(t, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
 		}))(t)
 		store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 		publishPlanFixtureAuthorities(t, store, plan)

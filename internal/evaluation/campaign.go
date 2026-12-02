@@ -126,10 +126,9 @@ func (campaign *Campaign) Authorities() ExactAuthorities {
 	if campaign.prompting == PromptingReasoning {
 		execution.Reasoning = exploratoryReasoning()
 	}
-	environment := campaign.environment
 	return ExactAuthorities{
 		ModelDefinition: campaign.identity.Definition, RuntimeRecipe: campaign.identity.Recipe,
-		CodeCommit: campaign.commit, Environment: environment.ID, EnvironmentRecord: &environment,
+		CodeCommit: campaign.commit, Environment: campaign.environment,
 		Execution: execution, AnswerScope: campaign.answered,
 	}
 }

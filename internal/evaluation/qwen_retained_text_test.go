@@ -17,6 +17,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -90,8 +91,9 @@ func TestQwenSmallRetainedTextAcceptance(t *testing.T) {
 	if err = json.Unmarshal(data, &fixture); err != nil {
 		t.Fatal(err)
 	}
+	environment := testcheck.Must(runrecord.RequireEnvironment(t.Context(), store, acquisition.Environment))(t)
 	exact := testcheck.Must(CompileExact(fixture))(t)
-	plan, err := BindExact(exact, ExactAuthorities{ModelDefinition: definition, RuntimeRecipe: activated.ID, CodeCommit: acquisition.Producer, Environment: acquisition.Environment, Execution: ExecutionPolicy{Lifecycle: LifecycleResident}})
+	plan, err := BindExact(exact, ExactAuthorities{ModelDefinition: definition, RuntimeRecipe: activated.ID, CodeCommit: acquisition.Producer, Environment: environment, Execution: ExecutionPolicy{Lifecycle: LifecycleResident}})
 	if err != nil || plan.Identity() != retained.Plan {
 		t.Fatalf("current exact protocol differs: %v", err)
 	}

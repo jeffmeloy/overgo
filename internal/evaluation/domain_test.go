@@ -75,7 +75,7 @@ func compiledSuiteWithSource(t *testing.T, source string) CompiledSuite {
 	compiled := testcheck.Must(CompileSuite(data, ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"),
 		RuntimeRecipe:   planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit,
-		Environment: planID(t, artifact.KindEvidence, "environment"),
+		Environment: planEnvironment(t, "environment"),
 		Execution:   ExecutionPolicy{Lifecycle: LifecycleResident},
 	}))(t)
 	return compiled

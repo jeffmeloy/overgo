@@ -57,8 +57,9 @@ func TestMiniCPMRetainedChoiceAcceptance(t *testing.T) {
 			if execution.Prompting != PromptingChatTemplate {
 				t.Fatal("generated evidence replaced by a different execution protocol")
 			}
+			environment := testcheck.Must(runrecord.RequireEnvironment(t.Context(), store, value.Environment))(t)
 			compiled := testcheck.Must(CompileMultipleChoice(suite))(t)
-			bound, err := bindMultipleChoice(compiled, ExactAuthorities{ModelDefinition: value.ModelDefinition, RuntimeRecipe: value.Recipe, Environment: value.Environment, CodeCommit: value.CodeCommit, Execution: execution}, retainedChoiceMethod(t, store, body.Scorer))
+			bound, err := bindMultipleChoice(compiled, ExactAuthorities{ModelDefinition: value.ModelDefinition, RuntimeRecipe: value.Recipe, Environment: environment, CodeCommit: value.CodeCommit, Execution: execution}, retainedChoiceMethod(t, store, body.Scorer))
 			if err != nil || bound.Identity() != value.Plan || compiled.identity != body.CaseProfile {
 				t.Fatalf("retained generated protocol no longer binds exactly: %v", err)
 			}

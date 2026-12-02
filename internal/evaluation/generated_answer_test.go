@@ -22,7 +22,7 @@ func TestGeneratedAnswerRetainsRawAndIdentifiesScoredView(t *testing.T) {
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"),
 		RuntimeRecipe:   planID(t, artifact.KindRecipe, "recipe"),
 		CodeCommit:      planTestCommit,
-		Environment:     planID(t, artifact.KindEvidence, "environment"),
+		Environment:     planEnvironment(t, "environment"),
 		Execution:       ExecutionPolicy{Lifecycle: LifecycleResident},
 	}
 	plan := testcheck.Must(bindGeneratedAnswer(compiled, authorities))(t)

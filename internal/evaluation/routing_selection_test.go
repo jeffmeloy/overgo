@@ -68,7 +68,7 @@ func publishSelectionEvaluation(
 		ModelDefinition: planID(t, artifact.KindModelDefinition, name+"-definition"),
 		RuntimeRecipe:   definition.ID,
 		CodeCommit:      planTestCommit,
-		Environment:     planID(t, artifact.KindEvidence, name+"-environment"),
+		Environment:     planEnvironment(t, name+"-environment"),
 		Execution:       ExecutionPolicy{Lifecycle: LifecycleIsolated},
 	}))(t)
 	report := testcheck.Must(EvaluateExactSharded(ctx, store, exactGenerator{pieces: []string{"o", "k"}}, exact, plan, nil))(t)

@@ -177,7 +177,7 @@ func TestBBHNativeProtocolAcceptance(t *testing.T) {
 	if native.choice.identity == old.choice.identity {
 		t.Fatal("native raw protocol reused the generated case identity")
 	}
-	authorities := ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), Environment: planID(t, artifact.KindEvidence, "environment"), CodeCommit: planTestCommit, Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}
+	authorities := ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), Environment: planEnvironment(t, "environment"), CodeCommit: planTestCommit, Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}
 	for _, prompting := range []prompting{PromptingRawCompletion, PromptingChatTemplate} {
 		authorities.Execution.Prompting = prompting
 		// The retained identities are the whole family's; a measurement run scores a part of it.

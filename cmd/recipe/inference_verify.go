@@ -440,8 +440,8 @@ func (runtime *deferredExactRuntime) Close() error {
 }
 
 // bindExactPlan binds an exact plan to the candidate recipe, its model's definition, the code and this machine's
-// environment, which it publishes where the store lacks it.
-func bindExactPlan(ctx context.Context, store *overgodb.Store, definition recipe.Definition, revision string,
+// environment, carried into the plan's authority batch (SQA-543).
+func bindExactPlan(definition recipe.Definition, revision string,
 	exactPlan evaluation.ExactPlan, modelDefinition artifact.ID,
 ) (evaluation.Plan, runrecord.Environment, error) {
 	environment, err := runrecord.CurrentEnvironment("cuda:0", "cuda")
@@ -452,21 +452,13 @@ func bindExactPlan(ctx context.Context, store *overgodb.Store, definition recipe
 		ModelDefinition: modelDefinition,
 		RuntimeRecipe:   definition.ID,
 		CodeCommit:      revision,
-		Environment:     environment.ID,
+		Environment:     environment,
 		Execution:       evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident},
 	})
 	if err != nil {
 		return evaluation.Plan{}, environment, fmt.Errorf("recipe: bind exact evaluation: %w", err)
 	}
-	_, found, err := artifact.ReadContent(ctx, store, environment.ID)
-	if err == nil && !found {
-		var batch artifact.Batch
-		batch, err = environment.Batch("recipe/exact-environment/" + environment.ID.String())
-		if err == nil {
-			_, err = artifact.Publish(ctx, store, batch)
-		}
-	}
-	return evaluationPlan, environment, err
+	return evaluationPlan, environment, nil
 }
 
 // verifyExactRuntime shares real execution, failure publication and release for
@@ -476,7 +468,7 @@ func bindExactPlan(ctx context.Context, store *overgodb.Store, definition recipe
 func verifyExactRuntime(ctx context.Context, store *overgodb.Store, definition recipe.Definition, revision string,
 	suite evaluation.ExactSuite, exactPlan evaluation.ExactPlan, modelDefinition artifact.ID, runtime *deferredExactRuntime,
 ) (modelrecipe.Verification, error) {
-	evaluationPlan, environment, err := bindExactPlan(ctx, store, definition, revision, exactPlan, modelDefinition)
+	evaluationPlan, environment, err := bindExactPlan(definition, revision, exactPlan, modelDefinition)
 	if err != nil {
 		return modelrecipe.Verification{}, errors.Join(err, runtime.Close())
 	}
@@ -657,7 +649,7 @@ func bindProtocolExact(ctx context.Context, store *overgodb.Store, definition re
 		if err != nil {
 			return plan, report, err
 		}
-		evaluationPlan, _, err := bindExactPlan(ctx, store, definition, revision, exactPlan, modelDefinition)
+		evaluationPlan, _, err := bindExactPlan(definition, revision, exactPlan, modelDefinition)
 		if err != nil {
 			return plan, report, err
 		}

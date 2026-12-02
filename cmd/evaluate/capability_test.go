@@ -168,7 +168,7 @@ func TestACapabilitySessionNamesTheDeviceItRunsOnAndRefusesOneItCannotSelect(t *
 				t.Fatal(opening.err)
 			}
 			want := testcheck.Must(runrecord.CurrentEnvironment(c.device, c.backend))(t)
-			if got := opening.session.(*capabilitySession).campaign.Authorities().Environment; got != want.ID {
+			if got := opening.session.(*capabilitySession).campaign.Authorities().Environment.ID; got != want.ID {
 				t.Errorf("the session's environment is %s, want that of %s/%s, %s", got, c.device, c.backend, want.ID)
 			}
 			if opening.loads != 1 || opening.releases != 0 {

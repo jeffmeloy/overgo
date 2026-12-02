@@ -64,7 +64,7 @@ func TestSpeechReadingsAreEachModelsOwn(t *testing.T) {
 			t.Fatal(err)
 		}
 		plan := testcheck.Must(evaluation.BindTranscription(compiled, evaluation.ExactAuthorities{
-			ModelDefinition: definition, RuntimeRecipe: recognizer, CodeCommit: commit, Environment: platform.ID,
+			ModelDefinition: definition, RuntimeRecipe: recognizer, CodeCommit: commit, Environment: platform,
 			Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident},
 		}))(t)
 		var predictions []evaluation.TranscriptionPrediction

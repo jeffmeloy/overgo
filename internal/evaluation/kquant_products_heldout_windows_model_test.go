@@ -50,7 +50,7 @@ func TestKQuantProductsHoldHeldOut(t *testing.T) {
 	for _, family := range []string{"mmlu-pro", "ifeval"} {
 		authorities := ExactAuthorities{
 			ModelDefinition: planID(t, artifact.KindModelDefinition, "qwen3.8-27b"), RuntimeRecipe: planID(t, artifact.KindRecipe, "qwen3.8-27b"),
-			CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "device"),
+			CodeCommit: planTestCommit, Environment: planEnvironment(t, "device"),
 			Execution: ExecutionPolicy{Lifecycle: LifecycleResident, Prompting: PromptingChatTemplate},
 		}
 		derived, _, err := DeriveStoreSuiteFamily(t.Context(), store, authorities, family)

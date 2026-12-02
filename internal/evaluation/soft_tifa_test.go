@@ -66,7 +66,7 @@ func tifaPlan(t *testing.T, store *overgodb.Store, model, judge string, items []
 	compiled := testcheck.Must(CompileGeneratedAnswer(suite))(t)
 	plan := testcheck.Must(bindGeneratedAnswer(compiled, ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, model), RuntimeRecipe: planID(t, artifact.KindRecipe, model),
-		CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "environment"),
+		CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"),
 		Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
 	}))(t)
 	publishPlanFixtureAuthorities(t, store, plan)

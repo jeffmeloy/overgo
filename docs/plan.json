@@ -9,29 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "remove-bare-environment-id",
-      "title": "Resolve SQA-543: remove bare ExactAuthorities.Environment ID so all callers bind runrecord.Environment",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-543: remove bare ExactAuthorities.Environment ID so all callers bind runrecord.Environment",
-          "verify": "go test -count=1 ./internal/evaluation ./internal/libraryintake ./cmd/recipe ./cmd/evaluate",
-          "files": [
-            "internal/evaluation",
-            "internal/audioparity",
-            "internal/libraryintake",
-            "internal/scorecard",
-            "internal/server",
-            "cmd/evaluate",
-            "cmd/recipe",
-            "cmd/validate",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
       "id": "package-level-cuda-gate",
       "title": "Gate device tests once per package or in the CUDA driver instead of repeating per-test Require calls (SQA-564)",
       "steps": [

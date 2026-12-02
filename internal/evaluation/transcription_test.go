@@ -128,7 +128,7 @@ type transcriptionEvaluationFixture struct {
 	compiled    TranscriptionPlan
 	plan        Plan
 	recipe      artifact.ID
-	environment artifact.ID
+	environment runrecord.Environment
 	cases       map[string]TranscriptionCase
 }
 
@@ -158,7 +158,7 @@ func TestTranscriptionEvaluationUsesStoredPredictionsAndFailureDenominators(t *t
 	}
 	exactIndex := slices.IndexFunc(report.Observations, func(value transcriptionObservation) bool { return value.Name == "exact" })
 	if exactIndex < 0 || report.Observations[exactIndex].CodeCommit != transcriptionTestCommit ||
-		report.Observations[exactIndex].Environment != fixture.environment ||
+		report.Observations[exactIndex].Environment != fixture.environment.ID ||
 		report.Observations[exactIndex].Output.Kind() != artifact.KindOutput {
 		t.Fatalf("prediction lineage = %+v", report.Observations)
 	}
@@ -306,8 +306,8 @@ func transcriptionEvaluationFixtureFromCases(t *testing.T, cases []Transcription
 	split := testutil.ArtifactID(t, artifact.KindDatasetShard, "transcription split")
 	recipe := testutil.ArtifactID(t, artifact.KindRecipe, "transcription recipe")
 	modelDefinition := testutil.ArtifactID(t, artifact.KindModelDefinition, "transcription model definition")
-	environment := testutil.ArtifactID(t, artifact.KindEvidence, "transcription environment")
-	descriptors := []artifact.Descriptor{{ID: dataset}, {ID: split}, {ID: recipe}, {ID: modelDefinition}, {ID: environment}}
+	environment := planEnvironment(t, "transcription environment")
+	descriptors := []artifact.Descriptor{{ID: dataset}, {ID: split}, {ID: recipe}, {ID: modelDefinition}}
 	caseMap := make(map[string]TranscriptionCase, len(cases))
 	for _, testCase := range cases {
 		descriptors = append(descriptors, artifact.Descriptor{ID: testCase.Source.Audio}, artifact.Descriptor{ID: testCase.Source.Profile})
@@ -316,6 +316,11 @@ func transcriptionEvaluationFixtureFromCases(t *testing.T, cases []Transcription
 	if _, err = artifact.CommitBatch(t.Context(), store, artifact.Batch{
 		Key: "evaluation/transcription/fixture-authorities", Artifacts: descriptors,
 	}); err != nil {
+		store.Close()
+		t.Fatal(err)
+	}
+	envBatch := testcheck.Must(environment.Batch("evaluation/transcription/fixture-environment"))(t)
+	if _, err = artifact.CommitBatch(t.Context(), store, envBatch); err != nil {
 		store.Close()
 		t.Fatal(err)
 	}
@@ -364,7 +369,7 @@ func (fixture transcriptionEvaluationFixture) successfulPrediction(t *testing.T,
 		fixture.recipe, runrecord.OutcomeSucceeded,
 		[]artifact.ID{fixture.compiled.dataset, fixture.compiled.split, testCase.Source.Audio, testCase.Source.Profile},
 		[]artifact.ID{output.Descriptor.ID}, "",
-		transcriptionTestCommit, fixture.environment, 100,
+		transcriptionTestCommit, fixture.environment.ID, 100,
 		[]runrecord.PhaseMetric{{Phase: runrecord.PhasePrefill, DurationNS: 100}},
 	))(t)
 	runContent := testcheck.Must(run.Content())(t)
@@ -384,7 +389,7 @@ func (fixture transcriptionEvaluationFixture) failedPrediction(t *testing.T, nam
 	run, err := runrecord.NewBoundRun(
 		fixture.recipe, runrecord.OutcomeFailed,
 		[]artifact.ID{fixture.compiled.dataset, fixture.compiled.split, testCase.Source.Audio, testCase.Source.Profile}, nil, failure,
-		transcriptionTestCommit, fixture.environment, 100,
+		transcriptionTestCommit, fixture.environment.ID, 100,
 		[]runrecord.PhaseMetric{{Phase: runrecord.PhaseMediaDecode, DurationNS: 100}},
 	)
 	testcheck.NoError(t, err)

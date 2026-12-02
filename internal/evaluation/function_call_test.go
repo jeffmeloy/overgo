@@ -71,7 +71,7 @@ func TestFunctionCallSuiteScoresAGeneratorAndRefusesWhatItCannotCompile(t *testi
 	compiled := testcheck.Must(compileFunctionCall(suite))(t)
 	plan := testcheck.Must(bindFunctionCall(compiled, ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"),
-		CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "environment"),
+		CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"),
 		Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
 	}))(t)
 	store := overgodbtest.Open(t, t.TempDir())
@@ -107,16 +107,12 @@ func TestFunctionCallSuiteDescribesEachTool(t *testing.T) {
 	directory := t.TempDir()
 	questions := filepath.Join(directory, "questions.json")
 	answers := filepath.Join(directory, "answers.json")
-	if err := os.WriteFile(questions, []byte(`{"id":"simple_0","question":[[{"role":"user","content":"Find the area of a triangle."}]],"function":[{"name":"geometry.area","description":"The area of a <triangle> & more.","parameters":{"type":"dict","properties":{"unit":{"type":"string","description":"The unit, \"cm\" by default."},"base":{"type":"integer","description":"The base."},"height":{"type":"float","description":"The height."}},"required":["base","height"]}}]}
+	testcheck.NoError(t, os.WriteFile(questions, []byte(`{"id":"simple_0","question":[[{"role":"user","content":"Find the area of a triangle."}]],"function":[{"name":"geometry.area","description":"The area of a <triangle> & more.","parameters":{"type":"dict","properties":{"unit":{"type":"string","description":"The unit, \"cm\" by default."},"base":{"type":"integer","description":"The base."},"height":{"type":"float","description":"The height."}},"required":["base","height"]}}]}
 {"id":"simple_1","question":[[{"role":"user","content":"Second."}]],"function":[{"name":"second","parameters":{"type":"dict","properties":{"only":{"type":"boolean"}}}}]}
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(answers, []byte(`{"id":"simple_0","ground_truth":[{"area":{"base":[10],"height":[5.0],"unit":["cm",""]}}]}
+`), 0o600))
+	testcheck.NoError(t, os.WriteFile(answers, []byte(`{"id":"simple_0","ground_truth":[{"area":{"base":[10],"height":[5.0],"unit":["cm",""]}}]}
 {"id":"simple_1","ground_truth":[{"second":{"only":[true]}}]}
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`), 0o600))
 	suite := testcheck.Must(BuildBFCLFunctionCalls(FunctionCallSpec{Questions: questions, Answers: answers}))(t)
 	for index, want := range []string{
 		`Find the area of a triangle. <tools> [{"name":"geometry.area","description":"The area of a <triangle> & more.","parameters":{"unit":{"type":"string","description":"The unit, \"cm\" by default.","required":false},"base":{"type":"integer","description":"The base.","required":true},"height":{"type":"float","description":"The height.","required":true}}}]`,
@@ -144,16 +140,12 @@ func TestBFCLFunctionCallsReadTheLeaderboardsFiles(t *testing.T) {
 	directory := t.TempDir()
 	questions := filepath.Join(directory, "questions.json")
 	answers := filepath.Join(directory, "answers.json")
-	if err := os.WriteFile(questions, []byte(`{"id":"simple_0","question":[[{"role":"user","content":"Find the area of a triangle."}]],"function":[{"name":"calculate_triangle_area","parameters":{"type":"dict","properties":{"base":{"type":"integer"},"unit":{"type":"string"}}}}]}
+	testcheck.NoError(t, os.WriteFile(questions, []byte(`{"id":"simple_0","question":[[{"role":"user","content":"Find the area of a triangle."}]],"function":[{"name":"calculate_triangle_area","parameters":{"type":"dict","properties":{"base":{"type":"integer"},"unit":{"type":"string"}}}}]}
 {"id":"simple_1","question":[[{"role":"user","content":"Second."}]],"function":[{"name":"second","parameters":{"type":"dict","properties":{}}}]}
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(answers, []byte(`{"id":"simple_0","ground_truth":[{"calculate_triangle_area":{"base":[10],"unit":["units",""]}}]}
+`), 0o600))
+	testcheck.NoError(t, os.WriteFile(answers, []byte(`{"id":"simple_0","ground_truth":[{"calculate_triangle_area":{"base":[10],"unit":["units",""]}}]}
 {"id":"simple_1","ground_truth":[{"second":{}}]}
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`), 0o600))
 	suite := testcheck.Must(BuildBFCLFunctionCalls(FunctionCallSpec{Questions: questions, Answers: answers}))(t)
 	if len(suite.Cases) != 2 || suite.Cases[0].Name != "bfcl-v3-simple/simple_0" || suite.Cases[0].Function != "calculate_triangle_area" ||
 		suite.Cases[0].Prompt != `Find the area of a triangle. <tools> [{"name":"calculate_triangle_area","description":"","parameters":{"base":{"type":"integer","description":"","required":false},"unit":{"type":"string","description":"","required":false}}}]` ||

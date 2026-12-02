@@ -12,6 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
 	"overgo/internal/operation"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -74,7 +75,7 @@ func TestEvaluationCampaignAPIUsesCompiledPlans(t *testing.T) {
 	compiled := testcheck.Must(evaluation.CompileSuite(data, evaluation.ExactAuthorities{
 		ModelDefinition: testutil.ArtifactID(t, artifact.KindModelDefinition, "evaluation-api-definition"),
 		RuntimeRecipe:   recipeID, CodeCommit: evaluationTestCommit,
-		Environment: testutil.ArtifactID(t, artifact.KindEvidence, "evaluation-api-environment"),
+		Environment: testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t),
 		Execution:   evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident},
 	}))(t)
 	fixture := &evaluationWorkspaceFixture{

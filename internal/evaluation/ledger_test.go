@@ -42,7 +42,7 @@ func TestExactFailureRetention(t *testing.T) {
 			_, base := ledgerFixture(t, "retained-failure")
 			plan := testcheck.Must(BindExact(exact, ExactAuthorities{
 				ModelDefinition: base.body.ModelDefinition, RuntimeRecipe: base.body.RuntimeRecipe,
-				CodeCommit: base.body.CodeCommit, Environment: base.body.Environment,
+				CodeCommit: base.body.CodeCommit, Environment: planEnvironment(t, "retained-failure"),
 				Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
 			}))(t)
 			root := t.TempDir()
@@ -190,7 +190,7 @@ func ledgerFixture(t testing.TB, environment string) (ExactPlan, Plan) {
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"),
 		RuntimeRecipe:   planID(t, artifact.KindRecipe, "recipe"),
 		CodeCommit:      planTestCommit,
-		Environment:     planID(t, artifact.KindEvidence, environment),
+		Environment:     planEnvironment(t, environment),
 		Execution:       ExecutionPolicy{Lifecycle: LifecycleIsolated},
 	}))(t)
 	return exact, plan

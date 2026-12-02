@@ -55,7 +55,7 @@ func TestCarriedContinuationScoresWhatAMemoryCarried(t *testing.T) {
 	compiled := testcheck.Must(compileCarriedContinuation(suite))(t)
 	plan := testcheck.Must(bindCarriedContinuation(compiled, ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"),
-		CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "environment"),
+		CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"),
 		Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
 	}))(t)
 	store := overgodbtest.Open(t, t.TempDir())

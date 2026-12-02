@@ -36,7 +36,7 @@ func TestInstructionResumeCounterexample(t *testing.T) {
 	compiled := testcheck.Must(compileInstructionRules(suite))(t)
 	plan := testcheck.Must(bindInstructionRules(compiled, ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"),
-		CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "environment"),
+		CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"),
 		Execution: ExecutionPolicy{Lifecycle: LifecycleResident, Prompting: PromptingChatTemplate},
 	}))(t)
 	root := t.TempDir()
@@ -100,7 +100,7 @@ func instructionResumeFixture(t *testing.T) (*overgodb.Store, instructionRulesPl
 	}}))(t)
 	plan := testcheck.Must(bindInstructionRules(compiled, ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"),
-		CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "environment"),
+		CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"),
 		Execution: ExecutionPolicy{Lifecycle: LifecycleResident, Prompting: PromptingChatTemplate},
 	}))(t)
 	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
@@ -201,7 +201,7 @@ func TestInstructionResumeRejectsDifferentBindings(t *testing.T) {
 			}
 			authorities := ExactAuthorities{
 				ModelDefinition: plan.body.ModelDefinition, RuntimeRecipe: plan.body.RuntimeRecipe,
-				CodeCommit: plan.body.CodeCommit, Environment: plan.body.Environment,
+				CodeCommit: plan.body.CodeCommit, Environment: planEnvironment(t, "environment"),
 				Execution: ExecutionPolicy{Lifecycle: LifecycleResident, Prompting: PromptingChatTemplate},
 			}
 			switch field {
@@ -210,7 +210,7 @@ func TestInstructionResumeRejectsDifferentBindings(t *testing.T) {
 			case "recipe":
 				authorities.RuntimeRecipe = planID(t, artifact.KindRecipe, "changed-recipe")
 			case "environment":
-				authorities.Environment = planID(t, artifact.KindEvidence, "changed-environment")
+				authorities.Environment = planEnvironment(t, "changed-environment")
 			case "source":
 				authorities.CodeCommit = "1111111111111111111111111111111111111111"
 			case "protocol":
@@ -225,7 +225,7 @@ func TestInstructionResumeRejectsDifferentBindings(t *testing.T) {
 			if changedPlan.identity == plan.identity {
 				t.Fatal("changed authority did not alter plan")
 			}
-			if field == "model" || field == "recipe" || field == "environment" {
+			if field == "model" || field == "recipe" {
 				publishPlanFixtureAuthorities(t, store, changedPlan)
 			}
 			generator := &instructionChatFixture{answer: "NEW"}

@@ -152,7 +152,7 @@ func TestEvaluationSuitesAreSizedForTheirDecisions(t *testing.T) {
 	}
 	authorities := ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"),
-		CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
+		CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
 	}
 	derive := func(family string) (SuiteDescriptor, []string) {
 		t.Helper()

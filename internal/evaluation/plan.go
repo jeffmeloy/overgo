@@ -119,12 +119,11 @@ type ExactAuthorities struct {
 	ModelDefinition artifact.ID
 	RuntimeRecipe   artifact.ID
 	CodeCommit      string
-	Environment     artifact.ID
-	// EnvironmentRecord, when set, binds the typed environment directly and
-	// carries its document into the plan's authority batch so callers never
-	// publish it by hand before binding.
-	EnvironmentRecord *runrecord.Environment
-	Execution         ExecutionPolicy
+	// Environment binds the typed environment record directly and carries its
+	// document into the plan's authority batch so callers never publish it by
+	// hand or bind an unpublished environment ID (SQA-543).
+	Environment runrecord.Environment
+	Execution   ExecutionPolicy
 	// AnswerScope names the code a case's answer is kept under where the
 	// build counted an identity for it (AnsweredBy); empty keeps an answer
 	// under CodeCommit. It is no part of a plan's identity.
@@ -273,22 +272,14 @@ func bindAsked[C, S any](
 	if err != nil {
 		return Plan{}, err
 	}
-	environmentID := authorities.Environment
-	var environmentContent *artifact.Content
-	if authorities.EnvironmentRecord != nil {
-		if err := authorities.EnvironmentRecord.ValidateIdentity(); err != nil {
-			return Plan{}, err
-		}
-		if environmentID.Valid() && environmentID != authorities.EnvironmentRecord.ID {
-			return Plan{}, errors.New("evaluation: environment id does not match environment record")
-		}
-		content, err := authorities.EnvironmentRecord.Content()
-		if err != nil {
-			return Plan{}, err
-		}
-		environmentID = authorities.EnvironmentRecord.ID
-		environmentContent = &content
+	if err := authorities.Environment.ValidateIdentity(); err != nil {
+		return Plan{}, fmt.Errorf("evaluation: invalid environment authority: %w", err)
 	}
+	environmentContent, err := authorities.Environment.Content()
+	if err != nil {
+		return Plan{}, err
+	}
+	environmentID := authorities.Environment.ID
 	if dataset.Kind() != artifact.KindDataset || split.Kind() != artifact.KindDatasetShard ||
 		caseProfileID.Kind() != artifact.KindProfile ||
 		authorities.ModelDefinition.Kind() != artifact.KindModelDefinition ||
@@ -312,11 +303,8 @@ func bindAsked[C, S any](
 	}
 	bound := Plan{
 		identity: identity, body: body,
-		authorities: []artifact.Content{caseContent, scorerContent, executionContent},
+		authorities: []artifact.Content{caseContent, scorerContent, executionContent, environmentContent},
 		answered:    authorities.AnswerScope, reasoning: authorities.Execution.Reasoning,
-	}
-	if environmentContent != nil {
-		bound.authorities = append(bound.authorities, *environmentContent)
 	}
 	if authorities.media != nil {
 		bound.authorities = append(bound.authorities, authorities.mediaProfile)

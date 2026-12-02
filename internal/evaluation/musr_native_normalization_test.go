@@ -48,7 +48,7 @@ func TestMuSRNativeNormalization(t *testing.T) {
 			if !slices.Equal(compiled.choice.suite.Cases[0].CandidateCharacters, fixture.CharacterCounts) {
 				t.Fatal("compiled character counts alias the caller")
 			}
-			plan := testcheck.Must(BindGroupedChoice(compiled, ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}))(t)
+			plan := testcheck.Must(BindGroupedChoice(compiled, ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}))(t)
 			store := overgodbtest.Open(t, t.TempDir())
 			publishPlanFixtureAuthorities(t, store, plan)
 			report := testcheck.Must(EvaluateGroupedChoice(t.Context(), store, fixedContinuationScorer{scores: scores}, compiled, plan))(t)
@@ -117,7 +117,7 @@ func TestMuSRNativeNormalization(t *testing.T) {
 		suite.TieBreak = TieBreakFirst
 		suite.Cases[0].CandidateCharacters = []uint64{1, 10}
 		native := testcheck.Must(CompileGroupedChoice(suite))(t)
-		authorities := ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}
+		authorities := ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}
 		oldPlan := testcheck.Must(BindGroupedChoice(legacy, authorities))(t)
 		newPlan := testcheck.Must(BindGroupedChoice(native, authorities))(t)
 		suite.TieBreak = ""

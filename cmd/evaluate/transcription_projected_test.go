@@ -139,7 +139,7 @@ func TestE4BProjectedTranscription(t *testing.T) {
 	testcheck.NoError(t, prepareTranscriptionSelection(ctx, store, &suite, inputs, sourceMemoryBytes))
 	compiled := testcheck.Must(evaluation.CompileTranscription(suite))(t)
 	authorities := evaluation.ExactAuthorities{ModelDefinition: candidate.Resolved.Document.ID, RuntimeRecipe: projection.Definition.ID,
-		CodeCommit: "0123456789abcdef0123456789abcdef01234567", Environment: environment.ID,
+		CodeCommit: "0123456789abcdef0123456789abcdef01234567", Environment: environment,
 		Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident, Prompting: evaluation.PromptingChatTemplate}}
 	plan := testcheck.Must(evaluation.BindTranscription(compiled, authorities))(t)
 	testcheck.NoError(t, source.Close())

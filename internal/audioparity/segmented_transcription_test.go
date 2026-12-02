@@ -20,6 +20,7 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/speechactivity"
 	"overgo/internal/speechrecognition"
+	"overgo/internal/testcheck"
 )
 
 // The complete capture is retained in testdata, including source/runtime/file
@@ -65,19 +66,12 @@ func newSegmentedFixture(t *testing.T) *segmentedFixture {
 	l := newVADLifecycle(t, store, reference.Models[0], false)
 	f := &segmentedFixture{vadLifecycle: l, clip: loadCTCTrainingFixture(t)}
 	data, err := os.ReadFile("testdata/segmented_reference.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &f.want); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, json.Unmarshal(data, &f.want))
 	if f.want.VADCheckpointSHA256 != reference.Models[0].SHA256 || f.want.VADSource != reference.Source {
 		t.Fatal("activity capture source differs")
 	}
-	data, err = os.ReadFile("testdata/vad_reference.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	data = testcheck.Must(os.ReadFile("testdata/vad_reference.json"))(t)
 	captureID, err := artifact.IdentifyBytes(artifact.KindFile, data)
 	if err != nil || captureID.DigestHex() != f.want.VADCaptureSHA256 {
 		t.Fatal("activity probability capture differs")
@@ -90,35 +84,21 @@ func newSegmentedFixture(t *testing.T) *segmentedFixture {
 	}
 	base, _ := l.publishTranscriptionBase(t, f.clip)
 	activity, err := recipe.RequireDefinition(t.Context(), l.store, l.recipe)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.definition, err = modelrecipe.SegmentedTranscriptionDefinition(base, activity)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	f.definition = testcheck.Must(modelrecipe.SegmentedTranscriptionDefinition(base, activity))(t)
 	if _, _, err := modelrecipe.PublishCandidate(t.Context(), l.store, "segmented/recipe", f.definition); err != nil {
 		t.Fatal(err)
 	}
 	shard, err := artifact.ParseID("file:sha256:" + f.clip.record.ShardSHA256)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	row := f.clip.record.Row
 	f.origin = dataset.AudioPayloadOrigin{Container: shard, Column: "audio.bytes", Row: &row}
 	l.commit(t, artifact.Batch{Key: "segmented/shard", Artifacts: []artifact.Descriptor{{ID: shard, Size: f.clip.record.ShardBytes}}}, nil)
-	data, err = os.ReadFile("../dataset/testdata/audio_inspection_policy.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &f.policy); err != nil {
-		t.Fatal(err)
-	}
+	data = testcheck.Must(os.ReadFile("../dataset/testdata/audio_inspection_policy.json"))(t)
+	testcheck.NoError(t, json.Unmarshal(data, &f.policy))
 	f.policy.MaximumEncodedBytes, f.policy.MaximumSamples = uint64(len(f.clip.payload)), f.clip.record.Samples
 	environment, err := runrecord.CurrentEnvironment("cpu", "go-host")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	batch, err := environment.Batch("segmented/environment")
 	l.commit(t, batch, err)
 	f.binding = speechrecognition.RunBinding{Key: "segmented/dataset", CodeCommit: strings.TrimSpace(baselineCommand(t, f.clip.root, "git", "rev-parse", "HEAD")), Environment: environment.ID}
@@ -128,23 +108,17 @@ func newSegmentedFixture(t *testing.T) *segmentedFixture {
 func (f *segmentedFixture) run(t *testing.T) (recipecontract.Transcription, runrecord.Run) {
 	t.Helper()
 	session, err := speechrecognition.LoadSession(t.Context(), f.store, f.definition.ID, adapterAcceptanceMemory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer func() {
 		if err := session.Close(context.WithoutCancel(t.Context())); err != nil {
 			t.Error(err)
 		}
 	}()
 	lease, err := session.Lease(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer lease.Release()
 	result, run, err := lease.Transcribe(t.Context(), f.clip.payload, f.origin, f.policy, f.binding)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	want := f.want.Policies[1]
 	if result.Text != want.Text || run.Recipe != f.definition.ID || run.Outcome != runrecord.OutcomeSucceeded || len(run.Outputs) != 1 ||
 		!slices.Contains(run.Inputs, f.profile.Model) || !slices.Contains(run.Inputs, f.definition.Model) {
@@ -153,9 +127,7 @@ func (f *segmentedFixture) run(t *testing.T) (recipecontract.Transcription, runr
 	var compositionID artifact.ID
 	for _, id := range run.Inputs {
 		descriptor, found, err := f.store.Artifact(t.Context(), id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		if found && descriptor.Schema == "overgo/segmented-transcription/v1" {
 			if compositionID.Valid() {
 				t.Fatal("multiple composition evidence records")
@@ -176,9 +148,7 @@ func (f *segmentedFixture) run(t *testing.T) (recipecontract.Transcription, runr
 			Text   string                    `json:"text"`
 		} `json:"pieces"`
 	}
-	if err := json.Unmarshal(content.Data, &composition); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(content.Data, &composition))
 	if composition.Source != result.Source || len(composition.Pieces) != len(want.Pieces) || len(want.Spans) != len(want.Pieces) {
 		t.Fatal("composition source or piece count differs")
 	}
@@ -192,9 +162,7 @@ func (f *segmentedFixture) run(t *testing.T) (recipecontract.Transcription, runr
 		}
 	}
 	parents, err := f.store.Parents(t.Context(), compositionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for _, parent := range []artifact.ID{f.definition.ID, composition.Activity, result.Source.Audio, result.Source.Profile} {
 		if !slices.Contains(parents, artifact.Lineage{Child: compositionID, Parent: parent, Relation: artifact.RelationDependsOn}) {
 			t.Fatalf("missing composition parent %s", parent)
@@ -204,9 +172,7 @@ func (f *segmentedFixture) run(t *testing.T) (recipecontract.Transcription, runr
 	if _, found, err := artifact.ReadContent(t.Context(), f.store, result.Source.Audio); err != nil || found {
 		t.Fatalf("dataset bytes copied to store: found=%t err=%v", found, err)
 	}
-	if err := lease.Release(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, lease.Release())
 	if snapshot := session.Snapshot(); snapshot.Loads != 2 || snapshot.Active != 0 {
 		t.Fatalf("component residency differs: %+v", snapshot)
 	}
@@ -220,10 +186,7 @@ func (f *segmentedFixture) run(t *testing.T) (recipecontract.Transcription, runr
 func TestValidatedTranscriptionConsumers(t *testing.T) {
 	t.Parallel()
 	f := newSegmentedFixture(t)
-	silence, err := media.EncodeWAVPCM16(make([]float32, f.clip.record.Samples), int(f.clip.record.SampleRate))
-	if err != nil {
-		t.Fatal(err)
-	}
+	silence := testcheck.Must(media.EncodeWAVPCM16(make([]float32, f.clip.record.Samples), int(f.clip.record.SampleRate)))(t)
 	f.policy.MaximumEncodedBytes = max(f.policy.MaximumEncodedBytes, uint64(len(silence)))
 	result, _ := f.run(t)
 	f.evaluate(t, result)
@@ -263,21 +226,15 @@ func TestValidatedTranscriptionConsumers(t *testing.T) {
 func (f *segmentedFixture) evaluate(t *testing.T, expected recipecontract.Transcription) {
 	t.Helper()
 	metadata, err := modelrecipe.PublishTaskModelDefinition(t.Context(), f.store, f.definition.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	selection := struct {
 		Origin dataset.AudioPayloadOrigin `json:"origin"`
 		Audio  artifact.ID                `json:"audio"`
 	}{f.origin, expected.Source.Audio}
 	data, err := artifact.JSONContent(artifact.JSONContract(artifact.KindDataset, "overgo/audio-selected-corpus/v1"), selection)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	split, err := artifact.JSONContent(artifact.JSONContract(artifact.KindDatasetShard, "overgo/audio-selected-split/v1"), selection)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	f.commit(t, artifact.Batch{Key: "segmented/evaluation-data", Contents: []artifact.Content{data, split}, Lineage: append(artifact.DependencyLineage(data.Descriptor.ID, f.origin.Container), artifact.DependencyLineage(split.Descriptor.ID, data.Descriptor.ID)...)}, nil)
 	compiled, err := evaluation.CompileTranscription(evaluation.TranscriptionSuite{
 		Kind: evaluation.TranscriptionKind, Schema: "overgo/segmented-consumer-fixture/v1", Source: "Pinned LibriSpeech train.100 row; consumer integration only, not held-out quality",
@@ -285,21 +242,16 @@ func (f *segmentedFixture) evaluate(t *testing.T, expected recipecontract.Transc
 		Normalization: []evaluation.TranscriptionNormalization{evaluation.TranscriptionLowercase, evaluation.TranscriptionCollapseWhitespace},
 		Cases:         []evaluation.TranscriptionCase{{Name: f.clip.record.RowID, Group: f.clip.record.Split, Source: expected.Source, Reference: f.clip.record.Text, SampleCount: f.clip.record.Samples, SampleRate: f.clip.record.SampleRate}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	environment := testcheck.Must(runrecord.RequireEnvironment(t.Context(), f.store, f.binding.Environment))(t)
 	plan, err := evaluation.BindTranscription(compiled, evaluation.ExactAuthorities{ModelDefinition: metadata, RuntimeRecipe: f.definition.ID,
-		CodeCommit: f.binding.CodeCommit, Environment: f.binding.Environment, Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident}})
-	if err != nil {
-		t.Fatal(err)
-	}
+		CodeCommit: f.binding.CodeCommit, Environment: environment, Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident}})
+	testcheck.NoError(t, err)
 	path := librispeechPath(t, "clean", f.clip.record.Split, f.clip.record.Shard)
 	report, err := evaluation.EvaluateTranscriptionResources(t.Context(), f.store, compiled, plan, f.definition.Model,
 		[]evaluation.TranscriptionResourceInput{{Name: f.clip.record.RowID, Reference: dataset.AudioPayloadReference{Path: path, Audio: expected.Source.Audio, Origin: f.origin}, Policy: f.policy}},
 		evaluation.TranscriptionResourceOptions{TimedRuns: 1}, adapterAcceptanceMemory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if report.Summary.Runs != 1 || report.QualityScore.Utterances != 1 || len(report.Executions) != 1 || report.Summary.InferenceFailures != 0 {
 		t.Fatalf("dataset consumer denominator differs: %+v", report.Summary)
 	}

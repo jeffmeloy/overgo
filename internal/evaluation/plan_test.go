@@ -2,6 +2,7 @@ package evaluation
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -21,7 +22,7 @@ func TestExactEvaluationPlanAuthorityContract(t *testing.T) {
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"),
 		RuntimeRecipe:   planID(t, artifact.KindRecipe, "recipe"),
 		CodeCommit:      planTestCommit,
-		Environment:     planID(t, artifact.KindEvidence, "environment"),
+		Environment:     planEnvironment(t, "environment"),
 		Execution:       ExecutionPolicy{Lifecycle: LifecycleResident},
 	}
 	plan := testcheck.Must(BindExact(exact, base))(t)
@@ -36,7 +37,7 @@ func TestExactEvaluationPlanAuthorityContract(t *testing.T) {
 	variants[0].ModelDefinition = planID(t, artifact.KindModelDefinition, "other-model")
 	variants[1].RuntimeRecipe = planID(t, artifact.KindRecipe, "other-recipe")
 	variants[2].CodeCommit = "abcdef0123456789abcdef0123456789abcdef01"
-	variants[3].Environment = planID(t, artifact.KindEvidence, "other-environment")
+	variants[3].Environment = planEnvironment(t, "other-environment")
 	variants[4].Execution.Lifecycle = LifecycleIsolated
 	for index, variant := range variants {
 		other := testcheck.Must(BindExact(exact, variant))(t)
@@ -81,14 +82,14 @@ func TestPlanRejectsInvalidEvaluationAuthority(t *testing.T) {
 		ModelDefinition: planID(t, artifact.KindModelDefinition, "model"),
 		RuntimeRecipe:   planID(t, artifact.KindRecipe, "recipe"),
 		CodeCommit:      planTestCommit,
-		Environment:     planID(t, artifact.KindEvidence, "environment"),
+		Environment:     planEnvironment(t, "environment"),
 		Execution:       ExecutionPolicy{Lifecycle: LifecycleResident},
 	}
 	invalid := []ExactAuthorities{valid, valid, valid, valid, valid}
 	invalid[0].ModelDefinition = artifact.ID{}
 	invalid[1].RuntimeRecipe = planID(t, artifact.KindProfile, "recipe")
 	invalid[2].CodeCommit = "revision"
-	invalid[3].Environment = planID(t, artifact.KindProfile, "environment")
+	invalid[3].Environment = runrecord.Environment{Host: "missing-id"}
 	invalid[4].Execution.Lifecycle = "automatic"
 	for index, authorities := range invalid {
 		if _, err := BindExact(exact, authorities); err == nil {
@@ -102,15 +103,19 @@ func planID(t testing.TB, kind artifact.Kind, value string) artifact.ID {
 	return testutil.ArtifactID(t, kind, value)
 }
 
+func planEnvironment(t testing.TB, name string) runrecord.Environment {
+	t.Helper()
+	return testcheck.Must(runrecord.NewEnvironment(runrecord.Environment{
+		Host: name, OS: "fixture", Arch: "fixture", Device: "fixture", Backend: "fixture", Driver: "fixture",
+	}))(t)
+}
+
 func publishPlanFixtureAuthorities(t testing.TB, repository artifact.Repository, plan Plan) {
 	t.Helper()
-	descriptors := make([]artifact.Descriptor, 0, len([]string{"model", "recipe", "environment"}))
-	for _, id := range []artifact.ID{plan.body.ModelDefinition, plan.body.RuntimeRecipe, plan.body.Environment} {
-		descriptors = append(descriptors, artifact.Descriptor{ID: id})
-	}
+	descriptors := []artifact.Descriptor{{ID: plan.body.ModelDefinition}, {ID: plan.body.RuntimeRecipe}}
 	if _, err := repository.Commit(context.Background(), artifact.Batch{
 		Key: "evaluation/fixture-authorities/" + plan.identity.String(), Artifacts: descriptors,
-	}); err != nil {
+	}); err != nil && !errors.Is(err, artifact.ErrNoChange) {
 		t.Fatal(err)
 	}
 }
@@ -123,11 +128,11 @@ func TestBindExactPublishesEnvironmentRecordAtomically(t *testing.T) {
 	recipeID := planID(t, artifact.KindRecipe, "recipe-env-record")
 
 	bound := testcheck.Must(BindExact(exact, ExactAuthorities{
-		ModelDefinition:   modelID,
-		RuntimeRecipe:     recipeID,
-		CodeCommit:        planTestCommit,
-		EnvironmentRecord: &env,
-		Execution:         ExecutionPolicy{Lifecycle: LifecycleResident},
+		ModelDefinition: modelID,
+		RuntimeRecipe:   recipeID,
+		CodeCommit:      planTestCommit,
+		Environment:     env,
+		Execution:       ExecutionPolicy{Lifecycle: LifecycleResident},
 	}))(t)
 	if bound.body.Environment != env.ID {
 		t.Fatalf("bound environment = %s, want %s", bound.body.Environment, env.ID)
@@ -146,25 +151,15 @@ func TestBindExactPublishesEnvironmentRecordAtomically(t *testing.T) {
 		t.Fatalf("stored environment = %+v, want %+v", stored, env)
 	}
 
-	// Mismatched Environment ID and invalid EnvironmentRecord must be refused.
-	if _, err := BindExact(exact, ExactAuthorities{
-		ModelDefinition:   modelID,
-		RuntimeRecipe:     recipeID,
-		CodeCommit:        planTestCommit,
-		Environment:       planID(t, artifact.KindEvidence, "different-env"),
-		EnvironmentRecord: &env,
-		Execution:         ExecutionPolicy{Lifecycle: LifecycleResident},
-	}); err == nil {
-		t.Fatal("mismatched Environment ID and EnvironmentRecord accepted")
-	}
+	// Unidentified Environment record must be refused.
 	badEnv := runrecord.Environment{Host: "invalid-without-id"}
 	if _, err := BindExact(exact, ExactAuthorities{
-		ModelDefinition:   modelID,
-		RuntimeRecipe:     recipeID,
-		CodeCommit:        planTestCommit,
-		EnvironmentRecord: &badEnv,
-		Execution:         ExecutionPolicy{Lifecycle: LifecycleResident},
+		ModelDefinition: modelID,
+		RuntimeRecipe:   recipeID,
+		CodeCommit:      planTestCommit,
+		Environment:     badEnv,
+		Execution:       ExecutionPolicy{Lifecycle: LifecycleResident},
 	}); err == nil {
-		t.Fatal("invalid EnvironmentRecord accepted")
+		t.Fatal("invalid Environment accepted")
 	}
 }

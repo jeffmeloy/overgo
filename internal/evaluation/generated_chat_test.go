@@ -24,7 +24,7 @@ func TestGeneratedSuiteUsesDeclaredChatPrompt(t *testing.T) {
 				source["cases"].([]map[string]any)[0]["group"] = "arithmetic"
 			}
 			raw := testcheck.Must(json.Marshal(source))(t)
-			authorities := ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit, Environment: planID(t, artifact.KindEvidence, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident, Prompting: PromptingChatTemplate}}
+			authorities := ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident, Prompting: PromptingChatTemplate}}
 			suite := testcheck.Must(CompileSuite(raw, authorities))(t)
 			store := overgodbtest.Open(t, t.TempDir())
 			publishPlanFixtureAuthorities(t, store, suite.plan)

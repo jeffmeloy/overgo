@@ -439,7 +439,7 @@ func validate(ctx context.Context, repository *overgodb.Store, reporter operatio
 	}
 	evaluationPlan, err := evaluation.BindExact(exactPlan, evaluation.ExactAuthorities{
 		ModelDefinition: candidate.Resolved.Document.ID, RuntimeRecipe: candidate.Definition.ID,
-		CodeCommit: revision, EnvironmentRecord: &environment,
+		CodeCommit: revision, Environment: environment,
 		Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident},
 	})
 	if err != nil {

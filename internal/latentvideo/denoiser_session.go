@@ -31,6 +31,7 @@ type DenoiserCUDASession struct {
 	contextCompiled *executor.IndexedGraph
 	stepCompiled    *executor.IndexedGraph
 	stepCrossSlots  []crossInputSlots
+	cameraBiasPtr   driver.DevicePtr
 	skip            *sessionSkipGraph
 
 	headBuffer  *executor.DeviceBuffer
@@ -131,6 +132,20 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 		return session, err
 	}
 	session.weightPtrs = uploaded
+	if program.stepCameraBias != nil {
+		camBytes, err := program.stepCameraBias.Shape.Bytes(dtype.F32)
+		if err != nil {
+			return session, err
+		}
+		ptr, err := session.weightAllocs.Upload(session.ctx, make([]byte, camBytes))
+		if err != nil {
+			return session, fmt.Errorf("denoiser session camera bias buffer: %w", err)
+		}
+		session.cameraBiasPtr = ptr
+		if err := session.bindCameraBiasInput(session.stepCompiled, program.stepCameraBias); err != nil {
+			return session, err
+		}
+	}
 	session.stepCrossSlots, err = resolveCrossSlots(session.stepCompiled.Graph, program.stepCrossKeys, program.stepCrossValues)
 	if err != nil {
 		return session, err
@@ -194,6 +209,9 @@ func (s *DenoiserCUDASession) tryEnablePaired(uploaded map[string]driver.DeviceP
 			}
 			binding.program.Inputs.Pointers[slot] = pointer
 		}
+	}
+	if err := s.bindCameraBiasInput(pairCompiled, s.Program.pairStepCameraBias); err != nil {
+		return err
 	}
 	pairHeadSlot, ok := pairCompiled.Graph.OutputSlot(s.Program.PairHead)
 	if !ok {
@@ -584,6 +602,9 @@ func (s *DenoiserCUDASession) ensureSkipGraph(skipBlocks []int) (*sessionSkipGra
 		}
 		compiled.Inputs.Pointers[slot] = pointer
 	}
+	if err := s.bindCameraBiasInput(compiled, spec.cameraBias); err != nil {
+		return nil, err
+	}
 	crossSlots, err := resolveCrossSlots(compiled.Graph, spec.crossKeys, spec.crossValues)
 	if err != nil {
 		return nil, err
@@ -605,6 +626,43 @@ func (s *DenoiserCUDASession) ensureSkipGraph(skipBlocks []int) (*sessionSkipGra
 		inputs:      compiled.Graph.NewDeviceInputs(),
 	}
 	return s.skip, nil
+}
+
+// SetCameraBias uploads the [Seq * Dim] additive token bias produced by
+// WanCamAdapter into the resident device buffer bound to the single, paired,
+// and skip-layer step graphs.
+func (s *DenoiserCUDASession) SetCameraBias(bias []float32) error {
+	if s == nil || s.Program == nil || s.worker == nil {
+		return errors.New("denoiser session camera bias: closed")
+	}
+	if s.Program.stepCameraBias == nil {
+		if len(bias) > 0 {
+			return errors.New("denoiser session camera bias: checkpoint has no control_adapter")
+		}
+		return nil
+	}
+	need := s.Program.Geometry.Seq * s.Program.Config.Dim
+	if len(bias) == 0 {
+		bias = make([]float32, need)
+	}
+	if len(bias) != need {
+		return fmt.Errorf("denoiser session camera bias: have %d elements, need %d", len(bias), need)
+	}
+	return s.worker.Do(s.ctx, func(state *device.State) error {
+		return state.Driver.MemcpyHtoD(s.cameraBiasPtr, driver.Bytes(bias))
+	})
+}
+
+func (s *DenoiserCUDASession) bindCameraBiasInput(compiled *executor.IndexedGraph, node *tensor.Tensor) error {
+	if node == nil {
+		return nil
+	}
+	slot, ok := compiled.Graph.InputSlot(node)
+	if !ok {
+		return errors.New("denoiser session camera bias input is not compiled")
+	}
+	compiled.Inputs.Pointers[slot] = s.cameraBiasPtr
+	return nil
 }
 
 // ForwardHeadSkip executes one single-branch step pass with skipBlocks set to

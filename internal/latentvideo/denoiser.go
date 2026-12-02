@@ -51,6 +51,7 @@ type DenoiserConfig struct {
 	TextLen              int
 	HasImageBranch       bool
 	ImageContextLen      int
+	HasCameraAdapter     bool
 	Eps                  float64
 	PatchSize            [tensor.TripleExtent]int
 	Policy               DenoiserPolicy
@@ -61,6 +62,11 @@ func detectImageBranch(source *safetensors.Source) (bool, int) {
 		return true, wanImageContextLen
 	}
 	return false, 0
+}
+
+func detectCameraAdapter(source *safetensors.Source) bool {
+	_, ok := source.Tensors["control_adapter.conv.weight"]
+	return ok
 }
 
 // LoadDenoiserConfig: config.json plus the patch geometry carried by the
@@ -112,9 +118,10 @@ func LoadDenoiserConfig(dir string, policy DenoiserPolicy) (DenoiserConfig, erro
 		InDim: parsed.InDim, OutDim: parsed.OutDim,
 		NumHeads: parsed.NumHeads, NumLayers: parsed.NumLayers,
 		TextLen: parsed.TextLen, HasImageBranch: hasImageBranch, ImageContextLen: imageContextLen,
-		Eps:       parsed.Eps,
-		PatchSize: patchSize,
-		Policy:    policy,
+		HasCameraAdapter: detectCameraAdapter(source),
+		Eps:              parsed.Eps,
+		PatchSize:        patchSize,
+		Policy:           policy,
 	}
 	if !checked.Equal(cfg.Dim, patchShape[tensor.FirstOffset]) {
 		return DenoiserConfig{}, fmt.Errorf("denoiser config: patch embedding shape %v incompatible with dim=%d", patch.Shape, cfg.Dim)
@@ -163,7 +170,8 @@ func deriveDenoiserConfigFromTensors(source *safetensors.Source, patchShape []in
 		Dim: dim, FFNDim: int(ffn.Shape[0]), FreqDim: int(time0.Shape[1]),
 		InDim: inDim, OutDim: outDim, NumHeads: numHeads, NumLayers: layers,
 		TextLen: wanTextLen, HasImageBranch: hasImageBranch, ImageContextLen: imageContextLen,
-		Eps: wanEps, PatchSize: patchSize, Policy: policy,
+		HasCameraAdapter: detectCameraAdapter(source),
+		Eps:              wanEps, PatchSize: patchSize, Policy: policy,
 	}
 	return cfg, cfg.validate()
 }
@@ -456,6 +464,7 @@ type DenoiserProgram struct {
 	contextValues       []*tensor.Tensor
 
 	stepPatch       *tensor.Tensor
+	stepCameraBias  *tensor.Tensor
 	stepBlockE      *tensor.Tensor
 	stepHeadE       *tensor.Tensor
 	stepCrossKeys   []*tensor.Tensor
@@ -483,6 +492,7 @@ type DenoiserProgram struct {
 	pairContextKeys         []*tensor.Tensor
 	pairContextValues       []*tensor.Tensor
 	pairStepPatch           *tensor.Tensor
+	pairStepCameraBias      *tensor.Tensor
 	pairStepBlockE          *tensor.Tensor
 	pairStepHeadE           *tensor.Tensor
 	pairStepCrossKeys       []*tensor.Tensor
@@ -662,7 +672,7 @@ func compileDenoiserProgram(c DenoiserConfig, weights *DenoiserWeights, geometry
 	if err != nil {
 		return nil, err
 	}
-	program.stepPatch, program.stepBlockE, program.stepHeadE = single.patch, single.blockE, single.headE
+	program.stepPatch, program.stepCameraBias, program.stepBlockE, program.stepHeadE = single.patch, single.cameraBias, single.blockE, single.headE
 	program.stepCrossKeys, program.stepCrossValues = single.crossKeys, single.crossValues
 	program.stepNegativeKeys, program.stepNegativeValues = single.negativeKeys, single.negativeValues
 	program.stepHistoryKeys, program.stepHistoryVals = single.historyKeys, single.historyValues
@@ -689,7 +699,7 @@ func compileDenoiserProgram(c DenoiserConfig, weights *DenoiserWeights, geometry
 		if err != nil {
 			return nil, err
 		}
-		program.pairStepPatch, program.pairStepBlockE, program.pairStepHeadE = paired.patch, paired.blockE, paired.headE
+		program.pairStepPatch, program.pairStepCameraBias, program.pairStepBlockE, program.pairStepHeadE = paired.patch, paired.cameraBias, paired.blockE, paired.headE
 		program.pairStepCrossKeys, program.pairStepCrossValues = paired.crossKeys, paired.crossValues
 		program.pairStepWeightInputs = paired.weightInputs
 		program.PairHead = paired.head
@@ -699,14 +709,14 @@ func compileDenoiserProgram(c DenoiserConfig, weights *DenoiserWeights, geometry
 
 // stepGraphSpec holds one compiled step graph (single, paired, or skip-layer).
 type stepGraphSpec struct {
-	patch, blockE, headE, head       *tensor.Tensor
-	crossKeys, crossValues           []*tensor.Tensor
-	crossSourceIndices               []int
-	negativeKeys, negativeValues     []*tensor.Tensor
-	historyKeys, historyValues       []*tensor.Tensor
-	currentSelfKeys, currentSelfVals []*tensor.Tensor
-	weightInputs                     tensor.WeightBindings
-	blocks                           []model.ConditionedDiffusionBlockResult
+	patch, cameraBias, blockE, headE, head *tensor.Tensor
+	crossKeys, crossValues                 []*tensor.Tensor
+	crossSourceIndices                     []int
+	negativeKeys, negativeValues           []*tensor.Tensor
+	historyKeys, historyValues             []*tensor.Tensor
+	currentSelfKeys, currentSelfVals       []*tensor.Tensor
+	weightInputs                           tensor.WeightBindings
+	blocks                                 []model.ConditionedDiffusionBlockResult
 }
 
 func (p *DenoiserProgram) buildStepGraph(batch uint64, skipBlocks []int) (stepGraphSpec, error) {
@@ -734,6 +744,14 @@ func (p *DenoiserProgram) buildStepGraph(batch uint64, skipBlocks []int) (stepGr
 	embedW := bind.Input("patch_embedding.weight", uint64(c.patchIn()), d)
 	embedB := bind.Input("patch_embedding.bias", d)
 	hidden := builder.Add(builder.MulMat(embedW, spec.patch), embedB)
+	if c.HasCameraAdapter {
+		spec.cameraBias = builder.Input("camera_bias", dtype.F32, tensor.MustShape(d, seq))
+		if batch > 1 {
+			hidden = builder.Reshape(builder.Add(builder.Reshape(hidden, d, seq, batch), spec.cameraBias), d, seq*batch)
+		} else {
+			hidden = builder.Add(hidden, spec.cameraBias)
+		}
+	}
 
 	crossShape := tensor.MustShape(headWidth, heads, textLen)
 	var imgCrossShape tensor.Shape
@@ -1040,9 +1058,12 @@ type DenoiseRequest struct {
 	// planes concatenated after the 16 noisy latent channels for conditioned Wan
 	// checkpoints (InP: 20 ch, Control: 32 ch, Camera: 16 ch); empty for T2V.
 	ConditioningLatent []float32
-	InitialSample      []float32
-	Noise              sampling.CounterNoisePlan
-	TraceSteps         bool
+	// CameraBias carries the [Seq * Dim] additive token bias produced by
+	// WanCamAdapter for camera-conditioned checkpoints (HasCameraAdapter).
+	CameraBias    []float32
+	InitialSample []float32
+	Noise         sampling.CounterNoisePlan
+	TraceSteps    bool
 	// StepHook: optional per-step progress observer (heartbeat for long runs).
 	StepHook func(step int, timestep int64)
 }
@@ -1082,6 +1103,10 @@ type pairedDenoiseBackend interface {
 // single-branch step pass with selected blocks set to identity (SkipLayerGuidanceDiT).
 type skipLayerDenoiseBackend interface {
 	ForwardHeadSkip(patchTokens, blockE, headE []float32, branchContext any, skipBlocks []int) ([]float32, error)
+}
+
+type cameraBiasDenoiseBackend interface {
+	SetCameraBias(bias []float32) error
 }
 
 // graphRunnerBackend: the host-feed adapter; reference.Execute or any
@@ -1198,6 +1223,15 @@ func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request Den
 	condContext, uncondContext, err := backend.ProjectBranchContexts(request.CondContext, request.UncondContext)
 	if err != nil {
 		return result, err
+	}
+	if p.Config.HasCameraAdapter {
+		cb, ok := backend.(cameraBiasDenoiseBackend)
+		if !ok {
+			return result, errors.New("denoise: camera-conditioned denoiser requires a camera-bias backend")
+		}
+		if err := cb.SetCameraBias(request.CameraBias); err != nil {
+			return result, fmt.Errorf("denoise: %w", err)
+		}
 	}
 	guider := sampling.Guider{Scale: request.GuideScale, Guidance: request.Guidance}
 	guided := make([]float32, elements)

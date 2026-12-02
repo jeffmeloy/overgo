@@ -44,6 +44,7 @@ type GenerateRequest struct {
 	CondContext        []float32
 	UncondContext      []float32
 	ConditioningLatent []float32
+	CameraBias         []float32
 	InitialSample      []float32
 	Noise              sampling.CounterNoisePlan
 	Sink               VideoFrameSink
@@ -155,8 +156,8 @@ func (g *Generator) Generate(ctx context.Context, request GenerateRequest) (resu
 		Steps: request.Steps, Shift: request.Shift, GuideScale: request.GuideScale,
 		Sampler: request.Sampler, Schedule: request.Schedule, Guidance: request.Guidance,
 		CondContext: request.CondContext, UncondContext: request.UncondContext,
-		ConditioningLatent: request.ConditioningLatent,
-		InitialSample:      request.InitialSample, Noise: request.Noise, StepHook: request.StepHook,
+		ConditioningLatent: request.ConditioningLatent, CameraBias: request.CameraBias,
+		InitialSample: request.InitialSample, Noise: request.Noise, StepHook: request.StepHook,
 	})
 	denoised()
 	if err != nil {
@@ -230,6 +231,11 @@ func (g *Generator) ForwardHead(patchTokens, blockE, headE []float32, branch any
 // ForwardHeadSkip delegates skip-layer guidance passes into the retained denoiser session.
 func (g *Generator) ForwardHeadSkip(patchTokens, blockE, headE []float32, branch any, skipBlocks []int) ([]float32, error) {
 	return g.denoiser.ForwardHeadSkip(patchTokens, blockE, headE, branch, skipBlocks)
+}
+
+// SetCameraBias delegates camera-adapter patch bias upload into the retained denoiser session.
+func (g *Generator) SetCameraBias(bias []float32) error {
+	return g.denoiser.SetCameraBias(bias)
 }
 
 // Close: release both resident stages.

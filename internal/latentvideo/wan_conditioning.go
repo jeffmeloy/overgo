@@ -44,6 +44,8 @@ type WanConditioningInput struct {
 	ControlFrames  []image.Image
 	CLIPVisionPath string
 	StartImagePNG  []byte
+	CameraMove     string
+	CameraSpeed    float64
 }
 
 // WanConditioningRequest specifies the target clip geometry and optional image

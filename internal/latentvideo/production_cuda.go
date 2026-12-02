@@ -43,6 +43,7 @@ type WanRuntime struct {
 	vaeEncoder   *vaeEncoderCUDASession
 	clipCard     *vitencoder.Card
 	imgProj      *WanImageProjector
+	camAdapter   *WanCamAdapter
 	depthSession *graphruntime.ResidentSession
 	depthCard    *vitencoder.DepthCard
 	pass         *promptPass
@@ -433,7 +434,7 @@ func (r *WanRuntime) Generate(ctx context.Context, request WanRequest) (EncodedV
 
 // draw denoises a resolved request's clip and decodes its frames into sink.
 func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFrameSink) error {
-	var conditioningLatent []float32
+	var conditioningLatent, cameraBias []float32
 	if request.Conditioning != nil {
 		encSession := r.vaeEncoder
 		if encSession == nil {
@@ -508,13 +509,34 @@ func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFra
 			request.CondContext = slices.Concat(imgTokens, request.CondContext)
 			request.UncondContext = slices.Concat(imgTokens, request.UncondContext)
 		}
+		if r.generator.denoiser.Program.Config.HasCameraAdapter && request.Conditioning.CameraMove != "" {
+			if r.camAdapter == nil {
+				var err error
+				r.camAdapter, err = LoadWanCamAdapter(r.artifacts.denoiserPath)
+				if err != nil {
+					return err
+				}
+			}
+			speed := request.Conditioning.CameraSpeed
+			if speed == 0 {
+				speed = 1.0
+			}
+			camEmb, err := WanCameraEmbedding(request.Conditioning.CameraMove, request.Width, request.Height, request.Frames, speed)
+			if err != nil {
+				return err
+			}
+			cameraBias, err = r.camAdapter.Project(ctx, camEmb, r.generator.Geometry().LatentFrames, request.Height, request.Width)
+			if err != nil {
+				return err
+			}
+		}
 	}
 	_, err := r.generator.Generate(ctx, GenerateRequest{
 		Steps: request.Steps, Shift: request.Shift, GuideScale: request.GuideScale,
 		Sampler: request.Sampler, Schedule: request.Schedule,
 		Guidance: request.Guidance, CondContext: request.CondContext, UncondContext: request.UncondContext,
-		ConditioningLatent: conditioningLatent,
-		InitialSample:      request.InitialSample, Noise: request.Noise, Sink: sink,
+		ConditioningLatent: conditioningLatent, CameraBias: cameraBias,
+		InitialSample: request.InitialSample, Noise: request.Noise, Sink: sink,
 	})
 	return err
 }
@@ -538,6 +560,10 @@ func (r *WanRuntime) Close(ctx context.Context) error {
 	}
 	r.pass.end()
 	var errs []error
+	if r.camAdapter != nil {
+		errs = append(errs, r.camAdapter.Close(ctx))
+		r.camAdapter = nil
+	}
 	if r.depthCard != nil {
 		errs = append(errs, r.depthCard.Close(ctx))
 		r.depthCard = nil

@@ -7,18 +7,6 @@
       "title": "overgo runs the official camera workflow: a clip from a start picture and a named camera move, held to ComfyUI's recording and served by one request",
       "steps": [
         {
-          "id": "sample",
-          "title": "overgo draws the official camera clip from a start picture and a named camera move, its camera embedding and its latent held to the recording",
-          "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/latentvideo -count=1 -run '^(TestTheCameraEmbeddingMatchesComfyUIs|TestTheCameraLatentMeetsItsFloor)$'",
-          "files": [
-            "internal/latentvideo"
-          ],
-          "rationale": "Implement WanCameraEmbedding (named move + speed) and WanCameraImageToVideo for wan2.1_fun_camera_v1.1_1.3B_bf16 (832x480, 81f, shift 8, 20 steps, uni_pc/simple, cfg 6). Check: embeddings match both recorded moves and latent meets recording floor.",
-          "depends_on": [
-            "wan-inp-run/sample"
-          ]
-        },
-        {
           "id": "served",
           "title": "A served request makes a clip from a start picture and a named camera move, the moves it offers read from one list",
           "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/mediacapability -count=1 -run '^TestAServedRequestMovesTheCamera$'",

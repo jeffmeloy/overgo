@@ -157,10 +157,8 @@ func (run spent) overheadDuration() time.Duration {
 		return total
 	}
 	model := run.Stages["scorecard"]
-	if len(run.LaneWalls) > 0 {
-		model += run.LaneWalls["device"] + run.LaneWalls["cuda"]
-	} else if run.reachedLane() {
-		model += run.Stages["lanes"]
+	if run.ModelVerify {
+		model += run.Stages["verify"]
 	}
 	if model >= total {
 		return 0

@@ -10,15 +10,9 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestStatusPrintsEachStagesWall verifies that DayDelivery sums each gate
-// stage's wall across the day's landings separately for changes that reached
-// card or browser lanes versus changes that reached none, excluding preflights
-// and landings older than 24 hours.
-func TestStatusPrintsEachStagesWall(t *testing.T) {
-	t.Parallel()
+func initStageWallsRepo(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
-	now := time.Now()
-	recent, old := now.Add(-2*time.Hour), now.Add(-30*time.Hour)
 	git := func(args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=test", "-c", "user.email=test@example.com"}, args...)...)
@@ -30,6 +24,18 @@ func TestStatusPrintsEachStagesWall(t *testing.T) {
 	testutil.WriteTextFile(t, root, "docs/plan.json", `{"campaign":"fixture","items":[{"id":"row","title":"row","steps":[{"id":"do","title":"do","verify":"true"}]}]}`+"\n")
 	git("add", "-A")
 	git("commit", "-q", "-m", "base")
+	return root
+}
+
+// TestStatusPrintsEachStagesWall verifies that DayDelivery sums each gate
+// stage's wall across the day's landings separately for changes that reached
+// card or browser lanes versus changes that reached none, excluding preflights
+// and landings older than 24 hours.
+func TestStatusPrintsEachStagesWall(t *testing.T) {
+	t.Parallel()
+	root := initStageWallsRepo(t)
+	now := time.Now()
+	recent, old := now.Add(-2*time.Hour), now.Add(-30*time.Hour)
 
 	runs := []map[string]any{
 		{
@@ -117,10 +123,76 @@ func TestStatusPrintsEachStagesWall(t *testing.T) {
 	if decoded.LaneWalls["device"] != 90*time.Second || decoded.LaneWalls["webui"] != 30*time.Second {
 		t.Fatalf("lane_walls = %v, want device=1m30s webui=30s", decoded.LaneWalls)
 	}
-	// Overhead excludes gpu/a's device lane (90s) and scorecard (50s), keeping
-	// cpu/a (40s) + cpu/b (60s) + gpu/a non-model (240s - 140s = 100s) + preflight (5s) = 205s.
-	wantOverhead := (205 * time.Second).Hours()
+	// Overhead excludes only gpu/a's scorecard (50s), counting kernel/browser lanes
+	// (device 90s, webui 30s) as overhead: cpu/a (40s) + cpu/b (60s) + gpu/a (240s - 50s = 190s) + preflight (5s) = 295s.
+	wantOverhead := (295 * time.Second).Hours()
 	if diff := decoded.OverheadHours - wantOverhead; diff < -1e-6 || diff > 1e-6 {
-		t.Fatalf("overhead_hours = %.6f, want %.6f (205s)", decoded.OverheadHours, wantOverhead)
+		t.Fatalf("overhead_hours = %.6f, want %.6f (295s)", decoded.OverheadHours, wantOverhead)
+	}
+}
+
+// TestOverheadDurationCountsKernelLanesAsOverheadAndModelVerifyAsModelTime
+// holds gate overhead accounting to counting kernel and browser lanes (and
+// untagged verifies) as overhead while counting the scorecard and CycleTags
+// model verifies as model time (SQA-587).
+func TestOverheadDurationCountsKernelLanesAsOverheadAndModelVerifyAsModelTime(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	kernelOnly := spent{
+		Reference:    "kernel/do",
+		Started:      now.Add(-5 * time.Minute),
+		Ended:        now,
+		Outcome:      outcomeLanded,
+		ReachedLanes: []string{"device", "cuda", "webui"},
+		LaneWalls: map[string]time.Duration{
+			"device": 90 * time.Second,
+			"cuda":   60 * time.Second,
+			"webui":  30 * time.Second,
+		},
+		Stages: map[string]time.Duration{
+			"verify":    10 * time.Second,
+			"lanes":     3 * time.Minute,
+			"scorecard": 20 * time.Second,
+		},
+	}
+	if got, want := kernelOnly.overheadDuration(), 5*time.Minute-20*time.Second; got != want {
+		t.Fatalf("kernel-lane landing overhead = %s, want %s (only scorecard excluded)", got, want)
+	}
+
+	root := initStageWallsRepo(t)
+	recent := now.Add(-10 * time.Minute)
+	runs := []map[string]any{
+		{
+			"reference":    "model-verify/do",
+			"started":      recent,
+			"ended":        recent.Add(2 * time.Minute),
+			"outcome":      "landed",
+			"kind":         "commit",
+			"model_verify": true,
+			"stages": map[string]time.Duration{
+				"verify":    80 * time.Second,
+				"scorecard": 15 * time.Second,
+			},
+		},
+		{
+			"reference":     "plain-verify/do",
+			"started":       recent.Add(3 * time.Minute),
+			"ended":         recent.Add(5 * time.Minute),
+			"outcome":       "landed",
+			"kind":          "commit",
+			"reached_lanes": []string{"device"},
+			"stages": map[string]time.Duration{
+				"verify": 30 * time.Second,
+				"lanes":  70 * time.Second,
+			},
+		},
+	}
+	testutil.WriteTextFile(t, root, ".overgo-runtime/landing_waits.json", string(testcheck.Must(json.Marshal(runs))(t)))
+	delivery := testcheck.Must(DayDelivery(t.Context(), root, now, ""))(t)
+	// model-verify/do: 120s - 80s (model verify) - 15s (scorecard) = 25s overhead.
+	// plain-verify/do: 120s (no scorecard, verify is untagged, lanes are overhead) = 120s overhead.
+	wantOverhead := (145 * time.Second).Hours()
+	if diff := delivery.OverheadHours - wantOverhead; diff < -1e-6 || diff > 1e-6 {
+		t.Fatalf("DayDelivery OverheadHours = %.6f, want %.6f (145s)", delivery.OverheadHours, wantOverhead)
 	}
 }

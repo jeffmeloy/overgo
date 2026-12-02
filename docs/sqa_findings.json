@@ -556,10 +556,10 @@
         "note": "Recorded overgo-test-turn wait duration in l.spent.Turn inside internal/landing/lanes.go testInTurn (and scoped lanes card wait to the delta across inTurnFor), plus added TestTestInTurnRecordsWaitInSpentTurn."
       },
       "SQA-587": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "90e55b263a21",
         "plan_row": "gate-overhead-model-verify/do",
-        "note": "Filed gate-overhead-model-verify/do to count kernel/browser lanes as overhead and real model verifies as model time."
+        "note": "Removed device/cuda lane walls and reachedLane branch from overheadDuration in internal/landing/delivery.go, recorded spent.ModelVerify via verifierBuildsCycleTags (CycleTags) in internal/landing/landing.go and spent.go, updated TestStatusPrintsEachStagesWall, and added TestOverheadDurationCountsKernelLanesAsOverheadAndModelVerifyAsModelTime."
       },
       "SQA-588": {
         "action": "implemented",

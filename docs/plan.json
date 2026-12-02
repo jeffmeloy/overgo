@@ -3,22 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "gate-overhead-model-verify",
-      "title": "Gate overhead counts kernel and browser lanes as overhead and model verifies as model time",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Count only the scorecard and model-tagged verifies as model time in overheadDuration",
-          "verify": "go test ./internal/landing -count=1 -run '^TestOverheadDurationCountsKernelLanesAsOverheadAndModelVerifyAsModelTime$'",
-          "files": [
-            "internal/landing",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-587: remove kernel/browser lane walls and reachedLane branch from overheadDuration in internal/landing/delivery.go and exclude real model verifies (built with CycleTags) from overhead."
-        }
-      ]
-    },
-    {
       "id": "campaign-growth-control",
       "title": "Replace per-landing consolidation node refusals with campaign-level baseline size tracking and refactor-campaign close criteria (SQA-595)",
       "class": "consolidation",

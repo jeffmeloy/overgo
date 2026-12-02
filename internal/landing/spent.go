@@ -56,6 +56,10 @@ type spent struct {
 	// LaneWalls keeps each executed lane's duration apart (device, webui, cuda)
 	// so model/device lane compute is separated from browser and gate overhead (SQA-581).
 	LaneWalls map[string]time.Duration `json:"lane_walls,omitempty"`
+	// ModelVerify marks a landing whose verify command builds with a CycleTags
+	// tag (running a real model check), so its verify wall counts as model time
+	// rather than gate overhead (SQA-587).
+	ModelVerify bool `json:"model_verify,omitzero"`
 }
 
 // reachedLane reports whether the run's change reached a card or browser lane.

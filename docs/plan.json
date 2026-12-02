@@ -14,11 +14,11 @@
         {
           "id": "do",
           "title": "Resolve SQA-572: name the request explicitly on generation run records and share one fallback reader between workbench and samples",
-          "verify": "go test -count=1 ./internal/server ./cmd/validate -run 'Sample|Generation|Request'",
+          "verify": "go test -count=1 ./internal/runrecord ./internal/server ./cmd/validate -run '^(TestRunRequest|TestBrowseRuns|TestGenerationStore|TestExportMediaSamples|TestSample|TestRecordedInput|TestWebUIBrowserMOSS)'",
           "files": [
-            "internal/server/generation_store_workspace.go",
-            "internal/server/webui/mod/generation.js",
-            "cmd/validate/samples.go",
+            "internal/runrecord",
+            "internal/server",
+            "cmd/validate",
             "docs/sqa_findings.json"
           ]
         }

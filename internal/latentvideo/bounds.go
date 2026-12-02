@@ -42,6 +42,8 @@ func ControlBounds(directory string) (map[string]controlBound, error) {
 			return nil, err
 		}
 		directory, chunk = student.base, student.policy.FramesPerChunk
+	} else if IsWanOfficial(directory) {
+		directory = officialDefaultDenoiser(directory)
 	}
 	config, err := LoadDenoiserConfig(directory, profile.Policy)
 	if err != nil {

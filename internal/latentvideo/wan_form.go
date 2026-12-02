@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"overgo/internal/artifact"
 	"overgo/internal/heldfile"
 	"overgo/internal/media"
 	"overgo/internal/processmeasure"
@@ -67,11 +68,24 @@ func TextPipelineFiles(modelDirectory string) ([]string, error) {
 }
 
 // Beside lists the files a Wan or Wan-student request reads beside its model's
-// inventory: the text pipeline's checkpoint and tokenizer for a prompt-form
-// request, and none for a tensor-form request that brings its own contexts.
+// inventory: the text pipeline's checkpoint and tokenizer (plus the selected
+// diffusion checkpoint and CLIP vision encoder on an official Wan directory)
+// for a prompt-form request, and none for a tensor-form request that brings
+// its own contexts.
 func (request WanRequest) Beside(modelDirectory string) ([]string, error) {
 	if !request.PromptForm() {
 		return nil, nil
+	}
+	if IsWanOfficial(modelDirectory) {
+		art, err := resolveWanArtifacts(modelDirectory, request)
+		if err != nil {
+			return nil, err
+		}
+		files := []string{art.denoiserPath, art.textEncoderPath}
+		if art.clipVisionPath != "" {
+			files = append(files, art.clipVisionPath)
+		}
+		return files, nil
 	}
 	return TextPipelineFiles(modelDirectory)
 }
@@ -118,6 +132,15 @@ func ownModelDirectories(held *heldfile.Set, directories ...string) (func() erro
 // directory at the denoiser's context length: the tokenizer, the encoder
 // checkpoint, and the denoiser's own text projection.
 func WanTextConditioningSpec(modelDirectory string, textLen int) TextConditioningSpec {
+	if IsWanOfficial(modelDirectory) {
+		return TextConditioningSpec{
+			EncoderCheckpoint:   filepath.Join(modelDirectory, filepath.FromSlash(officialUMT5Rel)),
+			ProjectionDir:       officialDefaultDenoiser(modelDirectory),
+			SequenceLength:      textLen,
+			RelativeMaxDistance: referenceEncoderConfig.RelativeMaxDistance,
+			NormEps:             referenceEncoderConfig.NormEps,
+		}
+	}
 	return TextConditioningSpec{
 		TokenizerDir:        filepath.Join(modelDirectory, filepath.FromSlash(wanTokenizerDir)),
 		EncoderCheckpoint:   filepath.Join(modelDirectory, wanEncoderCheckpoint),
@@ -159,6 +182,9 @@ func ValidateWanRequestForm(request WanRequest) error {
 	}
 	if len(request.InitialSample) != 0 || request.Noise != (sampling.CounterNoisePlan{}) {
 		return errors.New("latent video: a prompt-form Wan request carries no sample or noise plan")
+	}
+	if request.EndImage != (artifact.ID{}) && request.StartImage == (artifact.ID{}) {
+		return errors.New("latent video: end_image requires start_image")
 	}
 	filled, err := request.withPreset()
 	if err != nil {
@@ -220,12 +246,17 @@ const wanContextsHeld = 1 << 26
 // made from, so a repeated prompt, or the standard negative prompt beside a new one, does not stream the CPU encoder
 // again, and a prompt after a changed encoder or tokenizer does.
 type wanConditioning struct {
-	cache media.ConditioningCache
+	cache     media.ConditioningCache
+	proj      *projectionWeights
+	projBytes int64
 }
 
 // contexts gives a prompt-form request's contexts: the cache's for each prompt it holds under the pipeline's bytes,
 // and the pipeline's own for the others, which the cache then holds.
 func (memo *wanConditioning) contexts(ctx context.Context, spec TextConditioningSpec, request WanRequest) (cond, uncond []float32, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	naming := processmeasure.Stage(ctx, "text pipeline named")
 	content, _, err := spec.content(nil, false)
 	naming()
@@ -233,7 +264,23 @@ func (memo *wanConditioning) contexts(ctx context.Context, spec TextConditioning
 		return nil, nil, err
 	}
 	contexts, err := memo.recall(content, []string{request.Prompt, request.NegativePrompt}, func(prompts []string) ([][]float32, error) {
-		return promptContexts(ctx, spec, prompts)
+		if memo.proj == nil {
+			weights, sourceBytes, err := loadProjectionWeights(spec.ProjectionDir)
+			if err != nil {
+				return nil, err
+			}
+			memo.proj = &weights
+			memo.projBytes = sourceBytes
+		}
+		conditioned, err := textConditioningsWithWeights(ctx, spec, *memo.proj, memo.projBytes, prompts...)
+		if err != nil {
+			return nil, err
+		}
+		out := make([][]float32, len(conditioned))
+		for index, result := range conditioned {
+			out[index] = result.Context
+		}
+		return out, nil
 	})
 	if err != nil {
 		return nil, nil, err
@@ -271,27 +318,6 @@ func (memo *wanConditioning) recall(encoder string, prompts []string, encode fun
 	}
 	for position, prompt := range missing {
 		memo.cache.Store(encoder, prompt, encoded[position])
-	}
-	return contexts, nil
-}
-
-// promptContexts derives the contexts of prompts through the model's text pipeline, reading the projection once for
-// all of them.
-func promptContexts(ctx context.Context, spec TextConditioningSpec, prompts []string) ([][]float32, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	weights, sourceBytes, err := loadProjectionWeights(spec.ProjectionDir)
-	if err != nil {
-		return nil, err
-	}
-	conditioned, err := textConditioningsWithWeights(ctx, spec, weights, sourceBytes, prompts...)
-	if err != nil {
-		return nil, err
-	}
-	contexts := make([][]float32, len(conditioned))
-	for index, result := range conditioned {
-		contexts[index] = result.Context
 	}
 	return contexts, nil
 }

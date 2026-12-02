@@ -3,29 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "wan-inp-run",
-      "title": "overgo runs the official picture-to-video workflow: a clip from a start picture, or from a start and an end picture, held to ComfyUI's recording and served by one request",
-      "steps": [
-        {
-          "id": "served",
-          "title": "A served request makes a clip from a prompt, a start picture and an optional end picture by a preset that carries the official settings, through the session director and file holder every video model uses",
-          "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/mediacapability -count=1 -run '^TestAServedRequestMakesAClipFromAPicture$'",
-          "files": [
-            "internal/mediacapability",
-            "internal/latentvideo",
-            "internal/modelrecipe",
-            "internal/heldfile",
-            "internal/capabilityruntime"
-          ],
-          "rationale": "Serve Wan2.1-Fun-1.3B-InP via ModelSessionDirector and the video file holder with stored start/optional-end picture controls and official preset. Check: served request matches wan-inp-run/sample, workbench exposes both picture slots, and a second request re-reads no model file.",
-          "depends_on": [
-            "wan-inp-run/sample",
-            "video-held-files/do"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-control-run",
       "title": "overgo runs the official control workflow: a clip that follows a control clip from an optional start picture, held to ComfyUI's recording, and served as a redraw of a held clip by its depth",
       "steps": [

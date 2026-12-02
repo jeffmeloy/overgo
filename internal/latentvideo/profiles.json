@@ -47,6 +47,26 @@
       },
       "model-card": {
         "shift": 8
+      },
+      "wan-fun-inp": {
+        "frames": 81,
+        "width": 480,
+        "height": 768,
+        "steps": 20,
+        "shift": 5,
+        "guide_scale": 6,
+        "sampler": "uni_pc",
+        "schedule": "simple",
+        "guidance": {
+          "projected_denoised": true,
+          "skip_layer": {
+            "blocks": "9,10",
+            "scale": 3,
+            "start_percent": 0.01,
+            "end_percent": 0.8,
+            "shift": 8
+          }
+        }
       }
     },
     "student_negative_guidance": {"scale": 4, "tau": 2.5, "alpha": 0.25}

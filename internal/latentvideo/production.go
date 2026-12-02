@@ -160,13 +160,21 @@ func (p Profile) complete(request WanRequest) (WanRequest, error) {
 }
 
 // PresetNames are the presets the model in directory may be asked for, in order, for a page to offer: the Wan
-// profile's, and none for a student.
+// profile's, and none for a student. Official conditioned presets (such as wan-fun-inp) are offered only where the
+// directory holds their checkpoint and CLIP vision encoder.
 func PresetNames(directory string) ([]string, error) {
 	if IsWanStudent(directory) {
 		return nil, nil
 	}
 	entry, err := declaredEntry()
-	return slices.Sorted(maps.Keys(entry.Presets)), err
+	if err != nil {
+		return nil, err
+	}
+	names := slices.Sorted(maps.Keys(entry.Presets))
+	if !HasOfficialInP(directory) {
+		names = slices.DeleteFunc(names, func(name string) bool { return name == OfficialPresetInP })
+	}
+	return names, nil
 }
 
 // PresetSettings are the settings each preset of the model in directory fills in a request that sets nothing, as a
@@ -255,6 +263,8 @@ func ResolveProfile(modelDirectory string) (Profile, error) {
 			return Profile{}, err
 		}
 		modelDirectory = student.base
+	} else if IsWanOfficial(modelDirectory) {
+		modelDirectory = officialDefaultDenoiser(modelDirectory)
 	}
 	config, err := LoadDenoiserConfig(modelDirectory, profile.Policy)
 	if err != nil {
@@ -641,6 +651,10 @@ type WanRequest struct {
 	// Conditioning carries optional visual conditioning slots (start/end pictures
 	// or control clip) for conditioned Wan 2.1 Fun runs.
 	Conditioning *WanConditioningInput `json:"-"`
+	// StartImage and EndImage name stored picture artifacts for picture-to-video
+	// runs (Wan2.1-Fun-1.3B-InP); EndImage is optional.
+	StartImage artifact.ID `json:"start_image,omitzero" label:"start picture" media:"image"`
+	EndImage   artifact.ID `json:"end_image,omitzero" label:"end picture" media:"image"`
 	// Guidance is how the guidance varies over the steps (sampling.Guidance); a preset may state it.
 	Guidance       sampling.Guidance `json:"guidance,omitzero"`
 	Prompt         string            `json:"prompt,omitzero" role:"prompt"`
@@ -686,11 +700,15 @@ func validateWanRequest(request WanRequest) error {
 // profile's default geometry under the zero extents it names, and one
 // naming a preset resolves the preset's geometry first.
 func (request WanRequest) SessionKey() (string, error) {
+	variant := ""
+	if wanRequestUsesInP(request) {
+		variant = "inp:"
+	}
 	filled, err := request.withPreset()
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("wan:%dx%dx%d", filled.Frames, filled.Height, filled.Width), nil
+	return fmt.Sprintf("wan:%s%dx%dx%d", variant, filled.Frames, filled.Height, filled.Width), nil
 }
 
 type ReferenceEditCondition struct {

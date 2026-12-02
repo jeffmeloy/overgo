@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/safetensors"
@@ -141,5 +142,86 @@ func TestTheOfficialWanPresetCarriesItsSettings(t *testing.T) {
 	scheduleAt := slices.IndexFunc(controls, func(c Control) bool { return c.Name == "schedule" })
 	if scheduleAt < 0 || !slices.Contains(controls[scheduleAt].Choices, "simple") {
 		t.Fatalf("Wan's schedule control = %+v, want choice simple", controls)
+	}
+	if slices.ContainsFunc(controls, func(c Control) bool { return c.Name == "start_image" || c.Name == "end_image" }) {
+		t.Fatalf("plain T2V Wan unexpectedly exposes picture slots: %+v", controls)
+	}
+}
+
+// TestOfficialWanInPControlsExposePictureSlotsAndPreset verifies that an
+// official Wan directory holding Wan2.1-Fun-1.3B-InP exposes both stored
+// picture slots (start_image, end_image) and the wan-fun-inp preset carrying
+// the official workflow settings.
+func TestOfficialWanInPControlsExposePictureSlotsAndPreset(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, sub := range []string{"diffusion_models", "text_encoders", "vae", "clip_vision"} {
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(dir, sub), 0o755))
+	}
+	testcheck.NoError(t, safetensors.Save(
+		filepath.Join(dir, "diffusion_models", "wan2.1_fun_inp_1.3B_bf16.safetensors"),
+		map[string][]float32{
+			"patch_embedding.weight":           make([]float32, 128*36*1*2*2),
+			"head.head.weight":                 make([]float32, 64*128),
+			"blocks.0.modulation":              make([]float32, 6*128),
+			"blocks.0.ffn.0.weight":            make([]float32, 256*128),
+			"blocks.0.self_attn.q.weight":      make([]float32, 128*128),
+			"blocks.0.cross_attn.k_img.weight": make([]float32, 128*128),
+			"text_embedding.0.weight":          make([]float32, 128*16),
+			"time_embedding.0.weight":          make([]float32, 128*16),
+		},
+		map[string][]int{
+			"patch_embedding.weight":           {128, 36, 1, 2, 2},
+			"head.head.weight":                 {64, 128},
+			"blocks.0.modulation":              {1, 6, 128},
+			"blocks.0.ffn.0.weight":            {256, 128},
+			"blocks.0.self_attn.q.weight":      {128, 128},
+			"blocks.0.cross_attn.k_img.weight": {128, 128},
+			"text_embedding.0.weight":          {128, 16},
+			"time_embedding.0.weight":          {128, 16},
+		},
+		nil,
+	))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"), []byte("umt5"), 0o600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "vae", "wan_2.1_vae.safetensors"), []byte("vae"), 0o600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "clip_vision", "clip_vision_h.safetensors"), []byte("clipv"), 0o600))
+
+	controls, refusal := Controls(modelrecipe.ModuleLatentVideoPrepare, dir)
+	if refusal != "" {
+		t.Fatal(refusal)
+	}
+	byName := map[string]Control{}
+	for _, c := range controls {
+		byName[c.Name] = c
+	}
+	for _, want := range []struct {
+		name, label string
+	}{{"start_image", "start picture"}, {"end_image", "end picture"}} {
+		c, ok := byName[want.name]
+		if !ok || c.Type != ControlArtifact || c.Media != "image" || c.Label != want.label || c.Required {
+			t.Fatalf("slot %s = %+v, want optional image artifact labelled %q", want.name, c, want.label)
+		}
+	}
+	preset, ok := byName[presetControl]
+	if !ok || !slices.Contains(preset.Choices, latentvideo.OfficialPresetInP) {
+		t.Fatalf("preset control = %+v, want %q among choices", preset, latentvideo.OfficialPresetInP)
+	}
+	if !slices.Equal(preset.Shows[latentvideo.OfficialPresetInP], []string{"start_image", "end_image"}) {
+		t.Fatalf("preset shows[%s] = %v, want [start_image end_image]", latentvideo.OfficialPresetInP, preset.Shows[latentvideo.OfficialPresetInP])
+	}
+	var inp struct {
+		Frames     int     `json:"frames"`
+		Width      int     `json:"width"`
+		Height     int     `json:"height"`
+		Steps      int     `json:"steps"`
+		Shift      float64 `json:"shift"`
+		GuideScale float64 `json:"guide_scale"`
+		Sampler    string  `json:"sampler"`
+		Schedule   string  `json:"schedule"`
+	}
+	testcheck.NoError(t, json.Unmarshal(preset.Settings[latentvideo.OfficialPresetInP], &inp))
+	if inp.Frames != 81 || inp.Width != 480 || inp.Height != 768 || inp.Steps != 20 ||
+		inp.Shift != 5 || inp.GuideScale != 6 || inp.Sampler != "uni_pc" || inp.Schedule != "simple" {
+		t.Fatalf("wan-fun-inp settings = %s, want official InP workflow settings", preset.Settings[latentvideo.OfficialPresetInP])
 	}
 }

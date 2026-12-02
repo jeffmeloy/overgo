@@ -16,13 +16,17 @@ import (
 // GeneratorConfig: fixed artifact, geometry, precision, and device binding.
 type GeneratorConfig struct {
 	ModelDirectory string
-	Policy         DenoiserPolicy
-	LatentStats    VAELatentStats
-	Frames         int
-	Width          int
-	Height         int
-	Precision      DenoiserPrecision
-	DeviceOrdinal  int
+	// VAEPath overrides AutoencoderWeights(ModelDirectory) when the denoiser
+	// path points directly to a standalone safetensors checkpoint (such as
+	// ComfyUI's repackaged Wan 2.1 Fun files).
+	VAEPath       string
+	Policy        DenoiserPolicy
+	LatentStats   VAELatentStats
+	Frames        int
+	Width         int
+	Height        int
+	Precision     DenoiserPrecision
+	DeviceOrdinal int
 	// CodecLibrary has the autoencoder convolve a clip large enough to repay
 	// it through cuDNN, on a machine that has it (libraryRoute).
 	CodecLibrary bool
@@ -108,7 +112,7 @@ func NewGenerator(config GeneratorConfig) (generator *Generator, err error) {
 			generator = nil
 		}
 	}()
-	checkpoint := AutoencoderWeights(config.ModelDirectory)
+	checkpoint := cmp.Or(config.VAEPath, AutoencoderWeights(config.ModelDirectory))
 	metadata, err := readWanCatalog(checkpoint)
 	if err != nil {
 		return generator, err
@@ -221,6 +225,11 @@ func (g *Generator) ProjectBranchContexts(conditional, unconditional []float32) 
 // ForwardHead: delegate into the retained denoiser graph.
 func (g *Generator) ForwardHead(patchTokens, blockE, headE []float32, branch any) ([]float32, error) {
 	return g.denoiser.ForwardHead(patchTokens, blockE, headE, branch)
+}
+
+// ForwardHeadSkip delegates skip-layer guidance passes into the retained denoiser session.
+func (g *Generator) ForwardHeadSkip(patchTokens, blockE, headE []float32, branch any, skipBlocks []int) ([]float32, error) {
+	return g.denoiser.ForwardHeadSkip(patchTokens, blockE, headE, branch, skipBlocks)
 }
 
 // Close: release both resident stages.

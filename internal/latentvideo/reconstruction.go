@@ -20,6 +20,9 @@ import (
 // AutoencoderWeights is the file a Wan release keeps its autoencoder in: the
 // encoder and the decoder the generator, the editor and a round trip all use.
 func AutoencoderWeights(directory string) string {
+	if IsWanOfficial(directory) {
+		return filepath.Join(directory, filepath.FromSlash(officialVAERel))
+	}
 	return filepath.Join(directory, "Wan2.1_VAE.pth")
 }
 

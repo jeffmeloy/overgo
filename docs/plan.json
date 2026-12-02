@@ -20,6 +20,7 @@
             "cmd/validate",
             "internal/landing",
             "cmd/loop",
+            "internal/repoanalysis",
             "docs/sqa_findings.json"
           ],
           "rationale": "Addresses SQA-596: removes moduleRoot() implicit tree walk from landing.CycleLanes and cmd/validate ordinary tests so landings outside cmd/validate imports replay from Go's test cache."

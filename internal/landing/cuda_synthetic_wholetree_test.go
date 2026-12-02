@@ -22,10 +22,12 @@ import (
 )
 
 // TestTheGateRunsNoRealModelTest holds the gate's cuda lane to the suites on synthetic inputs it is for: no test file of
-// its packages, as this host builds them, that calls the card reaches the data root, where the real models, their
+// its packages, as this host builds them, that calls the card (either through cudatest.Require or by reading
+// OVERGO_CUDA_TEST directly) reaches the data root, where the real models, their
 // checkpoints and the store lie, through the declarations of its package it names. Such a test is the cycle's, behind
 // modeltest, which the models lane runs every cycle (cuda-synthetic: the walk took in ten packages whose device tests
-// opened real models, and the lane ran 35 m 54 s over them where it had run 10 m 36 s). SenseNova's request resources
+// opened real models, and the lane ran 35 m 54 s over them where it had run 10 m 36 s; SQA-593: gating directly on
+// OVERGO_CUDA_TEST had escaped the cudatest.Require filter). SenseNova's request resources
 // had been left in the gate as measured in place, its file's bytes taken for its retained measurement's identity; the
 // capacity record reads that measurement from the store whatever the file now holds, so it carries the tag
 // (cuda-resources). And a test moved there is run: each package whose test files behind the cycle's tags call the card
@@ -61,12 +63,17 @@ func TestTheGateRunsNoRealModelTest(t *testing.T) {
 			if run[pattern] || testcheck.Must(build.Default.MatchFile(directory, file))(t) || !testcheck.Must(tagged.MatchFile(directory, file))(t) {
 				return nil
 			}
-			if bytes.Contains(testcheck.Must(os.ReadFile(name))(t), []byte(cudaRequirement)) {
+			source := testcheck.Must(os.ReadFile(name))(t)
+			if testCallsCard(source) {
 				t.Errorf("%s/%s calls the card behind %s, and no cycle lane runs %s whole; its tests run nowhere", pattern, file, CycleTags, pattern)
 			}
 			return nil
 		}))
 	}
+}
+
+func testCallsCard(source []byte) bool {
+	return bytes.Contains(source, []byte(cudaRequirement)) || bytes.Contains(source, []byte("OVERGO_CUDA_TEST"))
 }
 
 // dataRootReaders are, for each test file of directory as this host builds it that calls the card, its declarations
@@ -91,7 +98,7 @@ func dataRootReaders(t *testing.T, directory string) map[string][]string {
 		}
 		source := testcheck.Must(os.ReadFile(filepath.Join(directory, name)))(t)
 		parsed := testcheck.Must(parser.ParseFile(token.NewFileSet(), name, source, parser.SkipObjectResolution))(t)
-		device[name] = bytes.Contains(source, []byte(cudaRequirement))
+		device[name] = testCallsCard(source)
 		imports := map[string]string{}
 		for _, spec := range parsed.Imports {
 			imported := testcheck.Must(strconv.Unquote(spec.Path.Value))(t)

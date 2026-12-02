@@ -575,25 +575,6 @@
       ]
     },
     {
-      "id": "cuda-lane-no-real-models",
-      "title": "Keep real-model 12B parity tests behind modeltest and scan every untagged test file in cuda lane packages (SQA-593)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Tag the three OVERGO_CUDA_TEST real-model test files behind modeltest and widen TestTheGateRunsNoRealModelTest to catch direct OVERGO_CUDA_TEST guards",
-          "verify": "go test -tags wholetree ./internal/landing -count=1 -run '^TestTheGateRunsNoRealModelTest$'",
-          "files": [
-            "internal/landing",
-            "internal/adaptiveparity",
-            "internal/latentimage",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-593: move multimodal_input_test.go, unlimited_ocr_test.go, and runtime_leadership_cuda_test.go behind //go:build modeltest so the cycle models lane runs them, and drop the cudatest.Require filter in TestTheGateRunsNoRealModelTest."
-        }
-      ]
-    },
-    {
       "id": "lane-inventory-single-receipt",
       "title": "Keep .overgo-runtime/lane_inventory.json bounded to the latest commit's inventory (SQA-594)",
       "class": "consolidation",

@@ -566,10 +566,10 @@
         "note": "Added portable ManagedLocation (role + relative path), dataroot.StoreCheckpoints/CheckpointRoots/RoleRoots, bound-root resolution in internal/artifact/drive_paths.go (dropping OVERGO_DATA_ROOT-only and /mnt/windows mount guesses), and identity-verified legacy path migration via cmd/validate -migrate-locations."
       },
       "SQA-593": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "aef98381d5bd",
         "plan_row": "cuda-lane-no-real-models/do",
-        "note": "Filed consolidation row cuda-lane-no-real-models/do to move the three OVERGO_CUDA_TEST real-model test files behind //go:build modeltest and drop the cudatest.Require filter in TestTheGateRunsNoRealModelTest."
+        "note": "Tagged multimodal_input_test.go, unlimited_ocr_test.go, and runtime_leadership_cuda_test.go with //go:build modeltest and widened TestTheGateRunsNoRealModelTest's card check to catch direct OVERGO_CUDA_TEST guards as well as cudatest.Require."
       },
       "SQA-594": {
         "action": "planned",

@@ -8,23 +8,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "colab-single-loop-launcher",
-      "title": "Resolve SQA-568 and SQA-575: clone remote default branch in Colab (no REPO_BRANCH), keep unattended loop limits in the notebook once, and run overgo-loop -init",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-568 and SQA-575: clone remote default branch in Colab (no REPO_BRANCH), keep unattended loop limits in the notebook once, and run overgo-loop -init",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestAnUnattendedStepEndsAtItsFlagsLimit$'",
-          "files": [
-            "colab/bootstrap.sh",
-            "colab/overgo_colab.ipynb",
-            "cmd/loop/unattended_limit_test.go",
-            "colab/README.md"
-          ]
-        }
-      ]
-    },
-    {
       "id": "leftovers-keep-tracked-branches",
       "title": "Resolve SQA-569: keep remote-tracking branches out of cmd/loop leftovers cleanup",
       "steps": [

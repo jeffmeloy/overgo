@@ -1,204 +1,201 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
-  "priority_assessment": [
-    "Under steady landings the cycle reaches only its first two lanes: the models lane has run no package since 11:33 and two lanes never ran, so the Wan steps' model tests go unseen (SQA-608). cmd/validate still reruns on any tree change through the lane listing (SQA-596), and the count refused two more steps, one passed by raising its row's allowance (SQA-595). SQA-585, 587, 594, 597, 598, 599, 602, 603 and 606 are fixed at HEAD and closed."
-  ],
   "branch": "master",
   "findings": [
     {
-      "id": "SQA-608",
-      "severity": "P1",
+      "actual": "While commits land every few minutes, the cycle reaches only its first two lanes: the models lane has run no package since 11:33 and two lanes have never run in three days, so the Wan steps' model tests go unseen, and the status line hides it.",
+      "expected": "Every lane reaches its packages within one pass through the other lanes while landings continue: a run at a newer commit begins with the lanes the yielded run did not reach (lanes ordered by their last finished run, oldest first), so no lane's turn depends on how fast commits land. The status reads each lane's standing from that lane's own run record (plan.LaneTest), so a lane that has not run says so, and the per-package matching over the gate's records in laneStandings goes. This changes an order and a read and adds no record.",
       "files": [
         "cmd/validate/run.go",
         "internal/landing/lanes.go",
         "cmd/loop/status.go"
       ],
+      "id": "SQA-608",
       "input": ".overgo-runtime/lanes.log, which starts 2026-11-29 15:56, prints 'cycle lane needle-reference does not run: the run yielded to ...' 66 times and the same for sequences 67 times, and no run of either; go run ./cmd/loop -status reads both 'never run'. Since 11:33:45 on 2026-12-02 the lanes ran 12 times (lanes.log:15627-16215), one for each new commit, and in the 11 that finished the models lane either yielded before its first package or did not run, with no models-lane package run. Its last package runs were in the run at f7e04213e (10:01-11:33), which paused TestModelsAnswerAsTransformersDoes and ten other model tests 'for a waiter on the turn, leaving it due'. Each run spends its first minutes on model-journey, which pauses -journeys for a waiter (one pass since 11:33, at 12:35), and on the audio lane, which reruns internal/audioparity for 203-227 s and fails TestSpeechAlignmentAcceptance on the store records of SQA-600. cmd/validate/run.go:305-316 yields at every package boundary, the lane's first included, every later lane then prints 'does not run' (:273), and the next run begins again at the first lane of the fixed order (internal/landing/lanes.go:176-207: audio, models, needle-reference, sequences). Commits landed every 5-10 minutes in the window, among them the Wan steps 68b0afc49 (internal/model), df0a0dc2b (internal/sampling, internal/latentvideo) and 3947d64a9 (deletes the paired guidance path), whose model tests run in the models lane and have not run since. The status line hides this: it reads 'lane models: 2372 passed, 55 failed; the newest at 1ade223fd943, Dec 2 13:29' because laneStandings (cmd/loop/status.go:54-76) counts every result kept for the lane's packages wherever it ran, the gate's test stage included, and its 55 include TestLinuxComfyUIHoldsEveryWanWorkflowNode, whose file df2248f6c deleted.",
-      "expected": "Every lane reaches its packages within one pass through the other lanes while landings continue: a run at a newer commit begins with the lanes the yielded run did not reach (lanes ordered by their last finished run, oldest first), so no lane's turn depends on how fast commits land. The status reads each lane's standing from that lane's own run record (plan.LaneTest), so a lane that has not run says so, and the per-package matching over the gate's records in laneStandings goes. This changes an order and a read and adds no record.",
-      "actual": "While commits land every few minutes, the cycle reaches only its first two lanes: the models lane has run no package since 11:33 and two lanes have never run in three days, so the Wan steps' model tests go unseen, and the status line hides it."
+      "severity": "P1"
     },
     {
-      "id": "SQA-600",
-      "severity": "P2",
+      "actual": "Since the fallback went, store records that name a Windows path resolve to nothing on Linux, so the audio lane is red and three accepted-evidence tests fail in the models lane on data that is on disk.",
+      "expected": "Owner's call: the store's recorded legacy locations are rewritten with cmd/validate -migrate-locations, a store migration, after which these four tests read their data again and the audio and models lanes each lose reds no model produced. No code changes.",
       "files": [
         "cmd/validate/migrate_locations.go",
         "internal/artifact/drive_paths.go",
         "cmd/validate/accepted_modalities_model_test.go",
         "internal/audioparity/alignment_acceptance_test.go"
       ],
-      "input": "941d9d244 (2026-12-02 00:03, SQA-592) removed the /mnt/windows fallback from internal/artifact/drive_paths.go and added cmd/validate -migrate-locations to rewrite the store's recorded legacy locations as managed:<role>/<rel> with verified identity; nothing has run it on the live store. TestSpeechAlignmentAcceptance passed in the audio lane through the run at 8f7790ad9 (.overgo-runtime/lanes.log:13814) and failed in both runs since (:14383, :14570), a dataset that 'has no available directory', so go run ./cmd/loop -status reads lane audio 0 passed, 1 failed. In the run at ed4f73f98, cmd/validate's TestAcceptedProtocolCoverageProjection, TestAcceptedModalityCoverage and TestAcceptedTextVisionEvidence fail (:14813-14915) on an activation of gemma-4-12B-it-fp8 recorded at a C:\\Users\\...\\adaptive_new\\models path that 'is not on disk', while that model sits under the models root local-models.json binds (overgo_data/models_base/gemma-4-12B-it-fp8).",
-      "expected": "Owner's call: the store's recorded legacy locations are rewritten with cmd/validate -migrate-locations, a store migration, after which these four tests read their data again and the audio and models lanes each lose reds no model produced. No code changes.",
-      "actual": "Since the fallback went, store records that name a Windows path resolve to nothing on Linux, so the audio lane is red and three accepted-evidence tests fail in the models lane on data that is on disk."
+      "id": "SQA-600",
+      "input": "941d9d244 (2026-12-02 00:03, SQA-592) removed the /mnt/windows fallback from internal/artifact/drive_paths.go and added cmd/validate -migrate-locations to rewrite the store's recorded legacy locations as managed:\u003crole\u003e/\u003crel\u003e with verified identity; nothing has run it on the live store. TestSpeechAlignmentAcceptance passed in the audio lane through the run at 8f7790ad9 (.overgo-runtime/lanes.log:13814) and failed in both runs since (:14383, :14570), a dataset that 'has no available directory', so go run ./cmd/loop -status reads lane audio 0 passed, 1 failed. In the run at ed4f73f98, cmd/validate's TestAcceptedProtocolCoverageProjection, TestAcceptedModalityCoverage and TestAcceptedTextVisionEvidence fail (:14813-14915) on an activation of gemma-4-12B-it-fp8 recorded at a C:\\Users\\...\\adaptive_new\\models path that 'is not on disk', while that model sits under the models root local-models.json binds (overgo_data/models_base/gemma-4-12B-it-fp8).",
+      "severity": "P2"
     },
     {
-      "id": "SQA-595",
-      "severity": "P2",
+      "actual": "Growth is refused per landing only where a row is labeled consolidation, which invites squeezing nodes and relabeling, and nothing brings the system back toward its size after a campaign adds capability.",
+      "expected": "Each capability campaign records its baseline size at its start (production, test and doctrine syntax nodes, evidence data such as reference recordings and fixtures excluded) and is followed by a refactor campaign aimed at that baseline. The baseline is pressure, not a gate: the size against it is shown on the status and in each landing's measured line, and the refactor campaign closes when its scorecard rows and the real-model lanes are no worse, the gate's non-model minutes on a fixed set of past landings are no higher, and every deletion or consolidation the reviewer's survey names has landed or has a recorded reason it should not. A gap that remains is answered by filing the next complete replacement or saying why there is none, never by a size check refusing the close, so no size-enforcement code is added. The lead never certifies its own growth: the reviewer runs the survey from outside the repo at each campaign's start and end, so overgo adds no reachability tool and no dependency. During campaigns only the write-time guards stay (a repeated body names the existing home to call). The per-landing count, its refusal, the consolidation-only count rule and the without-a-count exception for features go.",
       "files": [
         "internal/plan/plan.go",
         "internal/landing",
         "cmd/loop",
         "skill.md"
       ],
+      "id": "SQA-595",
       "input": "Owner's decisions of 2026-12-02 on growth control: measure the size before a capability campaign, run the campaign, then run a refactor campaign aimed at the pre-campaign size; later that day the owner added that the size target is pressure, not a gate. Today growth is controlled only per landing and only for rows marked consolidation (skill.md:16 and skill.md:41; internal/plan/plan.go: an undeclared row is a feature with no count), by refusing the landing. In the window to 13:29 on 2026-12-02 it refused two more consolidation steps in preflight (.overgo-runtime/landing_refusals.json): model-drop-sampling-import/do at 11:48 for +29 production nodes, which landed at 12:18 (68b0afc49) at +0; and fix-rewrite-call-value-check/do at 13:17 for +965, the gate rewrite SQA-603 asked for, after which the plan-only landing 411271933 raised that row's allowance from 0 to 1000 and the step landed at '+965 nodes of the 1000 its row may add' (ce3b4fe70), a budget declared by the lead to pass the count. Earlier: three retries squeezing 50, 5 and 4 nodes from one step, a +276-node step refused as a consolidation that landed as an uncapped feature, and linux-child-pdeathsig/do, the fix of a P1 finding, refused for +5 nodes and landed at -3 (e726c648e) after reshaping two functions the fix does not touch. Since the Wan baseline 189885c1a (production Go 451,090 lines, test Go 392,334), HEAD 1ade223fd holds 458,487 and 402,744. The survey from outside the repo, with every build tag (crashpoints, cuda, integration, models, modeltest, pairtest, wholetree) on Linux with cgo and on Windows, intersected, finds 6 dead production functions (140 lines), 34 unused test helpers (337), 86 production functions outside test-support packages that only tests reach (1,740), and 28 commands nothing in the repo uses (7,622 lines) whose retirement would leave only 168 more library lines dead; it needs golang.org/x/tools, which overgo's go.mod does not carry.",
-      "expected": "Each capability campaign records its baseline size at its start (production, test and doctrine syntax nodes, evidence data such as reference recordings and fixtures excluded) and is followed by a refactor campaign aimed at that baseline. The baseline is pressure, not a gate: the size against it is shown on the status and in each landing's measured line, and the refactor campaign closes when its scorecard rows and the real-model lanes are no worse, the gate's non-model minutes on a fixed set of past landings are no higher, and every deletion or consolidation the reviewer's survey names has landed or has a recorded reason it should not. A gap that remains is answered by filing the next complete replacement or saying why there is none, never by a size check refusing the close, so no size-enforcement code is added. The lead never certifies its own growth: the reviewer runs the survey from outside the repo at each campaign's start and end, so overgo adds no reachability tool and no dependency. During campaigns only the write-time guards stay (a repeated body names the existing home to call). The per-landing count, its refusal, the consolidation-only count rule and the without-a-count exception for features go.",
-      "actual": "Growth is refused per landing only where a row is labeled consolidation, which invites squeezing nodes and relabeling, and nothing brings the system back toward its size after a campaign adds capability."
+      "severity": "P2"
     },
     {
-      "id": "SQA-596",
-      "severity": "P2",
+      "actual": "Any landing that touches docs/plan.json, docs/verification or a file under internal/ or cmd/ still reruns all of cmd/validate, 17-27 s, because three of its tests walk the live tree through the lane listing: the fix moved two instances and left the class.",
+      "expected": "cmd/validate's ordinary tests read lanes over a fixture tree, as internal/landing's now do, and landing.CycleLanes() takes the root its callers already hold (cmd/validate/selection.go:195, passed_since.go:67) instead of reading moduleRoot() itself, so no test reaches the live tree by calling it. A landing whose change does not reach cmd/validate's imports then replays it from the cache. This moves three tests and removes an implicit read; it adds nothing.",
       "files": [
         "cmd/validate/lane_reach_test.go",
         "cmd/validate/only_model_test.go",
         "cmd/validate/selection.go",
         "internal/landing/lanes.go"
       ],
+      "id": "SQA-596",
       "input": "0f401e85d moved TestEveryTestsDataNamesItsOrigin, TestAGoldenOriginIsItsDataProducer and the retained-publication directory check from cmd/validate to internal/repoanalysis. In a scratch export of 1ade223fd, go test -skip '^TestPublishedMatricesAreCurrent$' ./cmd/validate (that test alone fails outside the live checkout) replayed from the cache, then ran again, 17-22 s each time, after nothing but: one comment line appended to internal/latentvideo/wan_t2v_clock_modeltest_test.go, a modeltest-only file; a touch of docs/plan.json; one line appended to docs/verification/wan-workflow-time.jsonl; a touch of cmd/comfy-reference/main.go, outside cmd/validate's 150-package test closure. Run with -test.testlogfile, the tests of lane_reach_test.go (TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged and TestARepositoryDataFileReachesTheLanesThatReadIt, which call stillCurrent and landing.CycleLanesReached over testutil.RepoRoot and read docs/plan.json) open 23,950 files under internal/ and cmd/, and TestOneModelsCellsAreMeasuredAlone (only_model_test.go:32) opens 7,316 through cycleSuites() (selection.go:195), which calls landing.CycleLanes(), which walks moduleRoot()'s internal/ and cmd/ test files (internal/landing/lanes.go:514-515, :257-260): the walk SQA-606 took out of internal/landing's ordinary suite. In the same export, with the same touches, internal/landing replayed from the cache each time. In the window to 13:29 every landing whose test stage ran reached cmd/validate's imports anyway, so the waste falls on landings whose Go change lies outside those 150 packages or in a tagged test file, and on edits to docs/plan.json or docs/verification beside them.",
-      "expected": "cmd/validate's ordinary tests read lanes over a fixture tree, as internal/landing's now do, and landing.CycleLanes() takes the root its callers already hold (cmd/validate/selection.go:195, passed_since.go:67) instead of reading moduleRoot() itself, so no test reaches the live tree by calling it. A landing whose change does not reach cmd/validate's imports then replays it from the cache. This moves three tests and removes an implicit read; it adds nothing.",
-      "actual": "Any landing that touches docs/plan.json, docs/verification or a file under internal/ or cmd/ still reruns all of cmd/validate, 17-27 s, because three of its tests walk the live tree through the lane listing: the fix moved two instances and left the class."
+      "severity": "P2"
     },
     {
-      "id": "SQA-607",
-      "severity": "P2",
+      "actual": "A per-landing count refuses a capability step when a page-shape number grows past HEAD's, so the session trims class names to fit a number rather than the change being judged on what it adds.",
+      "expected": "A capability step is judged on what it adds, not on whether a page-shape number rose past HEAD's: the census at most logs its counts for the refactor campaign, and the HEAD comparison (headWebUIRefactor, compareRefactor, webUIChanged with its git calls from a test) and the failure go. This only deletes.",
       "files": [
         "internal/webuilane/refactor_census_test.go"
       ],
+      "id": "SQA-607",
       "input": "TestWebUIReviewCountsWhatTheRefactorRemoves (internal/webuilane/refactor_census_test.go:232-253) counts seven shapes of the page's scripts and stylesheet (hand-built controls, typed buttons, false headings, interval timers, longest function, unstyled and unused classes) and, when a change touches the page (webUIChanged, :218, runs git status from the test), compares them with HEAD's (headWebUIRefactor, :183; compareRefactor, :169) and fails on any count above it (:251). At 09:48 on 2026-12-02 it refused video-page/from-held, a campaign step, for unstyled classes grown from 35 at HEAD to 40 (.overgo-runtime/landing_refusals.json; the attempt ran 81 s by landing_waits.json). f7e04213e then landed at 09:56 changing no stylesheet (generation.js, workflow.js and a browser test only) with its census reading unstyled:35, so five class names left the scripts to fit the count. The same comparison refused video-page/player's preflight on 2026-11-30. The owner's growth control of 2026-12-02 makes size pressure on a refactor campaign, with no per-landing counts or size-enforcement code.",
-      "expected": "A capability step is judged on what it adds, not on whether a page-shape number rose past HEAD's: the census at most logs its counts for the refactor campaign, and the HEAD comparison (headWebUIRefactor, compareRefactor, webUIChanged with its git calls from a test) and the failure go. This only deletes.",
-      "actual": "A per-landing count refuses a capability step when a page-shape number grows past HEAD's, so the session trims class names to fit a number rather than the change being judged on what it adds."
+      "severity": "P2"
     },
     {
-      "id": "SQA-576",
-      "severity": "P2",
+      "actual": "Every dispatch and every session start reprints most of the doctrine the session already holds, chosen by path prefixes and a test-name guess that pick nearly every rule for a wide step and the wrong ones for a skill.md step.",
+      "expected": "The dispatch notice names the step and how to preflight and land it, and leaves the doctrine to skill.md, which the session-start hook and the worker prompt already point every session to; MatchingSkillRules, the notice's Rules field and TestPlanNextPrintsMatchingSkillRules go.",
       "files": [
         "internal/plan/skill_rules.go",
         "internal/plan/session_notice.go",
         "cmd/plan/plan_next_rules_test.go",
         "cmd/loophook/main.go"
       ],
+      "id": "SQA-576",
       "input": "27b308bed makes every dispatch notice reprint skill.md lines: MatchingSkillRules (internal/plan/skill_rules.go:12-52) takes a rule when a step's file equals a cited check's package, lies under it or is a parent of it, or when the step lists skill.md and the check's test name contains Skill (:54-72). The notice is printed by go run ./cmd/plan -next (cmd/plan/dispatch.go:159) and at every session start beside the doctrine pointer (runDoctrine, cmd/loophook/main.go:465-497). For the step dispatched now it printed 29 of skill.md's 41 rule lines (go run ./cmd/plan -next | grep -c '^rule: '); a step listing internal or cmd, as two open rows do, matches 40 of 41; a step that edits only skill.md gets the 2 rules whose test names contain Skill, not the line it edits. The commit deleted nothing (production +456 nodes).",
-      "expected": "The dispatch notice names the step and how to preflight and land it, and leaves the doctrine to skill.md, which the session-start hook and the worker prompt already point every session to; MatchingSkillRules, the notice's Rules field and TestPlanNextPrintsMatchingSkillRules go.",
-      "actual": "Every dispatch and every session start reprints most of the doctrine the session already holds, chosen by path prefixes and a test-name guess that pick nearly every rule for a wide step and the wrong ones for a skill.md step."
+      "severity": "P2"
     },
     {
-      "id": "SQA-574",
-      "severity": "P2",
+      "actual": "The cap is held only by a test of the committed plan, so the rows the measurement run writes, nine in ten of them over it, are found when a later landing's tests refuse them, and a session must shorten by hand text the loop wrote.",
+      "expected": "A plan with a rationale over the cap cannot be written: the cap is checked where plan.Save validates, so -add, -note and Propose are refused at the write rather than at a later landing, and Propose files gap rows inside the cap, leaving the detail to the scorecard its verifier reads. TestLivePlanStepsStayConcise then goes.",
       "files": [
         "internal/plan/step_fields_test.go",
         "internal/plan/plan.go",
         "cmd/loop/improve.go",
         "cmd/plan/main.go"
       ],
+      "id": "SQA-574",
       "input": "3b71d999e caps each open step's rationale at 512 bytes with a test over the committed docs/plan.json (TestLivePlanStepsStayConcise, internal/plan/step_fields_test.go:45-62). Nothing that writes the plan checks the cap: plan.Save (internal/plan/plan.go:279) and the Validate it calls (:330) do not, cmd/plan -add and -addstep take any rationale and -note appends to one (cmd/plan/main.go:546-550), and the measurement run's Propose (cmd/loop/improve.go:357-361) writes each gap's Detail plus a fixed suffix of about 210 bytes. Of the 80 distinct gap rows the loop has filed into docs/plan.json (git log -S'Serves: measure and find the gap' -- docs/plan.json, every version read), 72 had rationales over 512 bytes, the longest 2790 (scorecard-regressed-82d99de4d4606223 at ce63df7b1). The campaign's closing step in docs/plan.json is a full measurement run. On 2026-12-01 the lead's own row retire-auto-rewritten-pins/do grew to a 552-byte rationale in the working tree and was found only by a preflight's invariants stage (.overgo-runtime/landing_refusals.json, run started 2026-12-01T09:20:57, the attempt 2m29s by landing_waits.json), after which the session shortened the row by hand.",
-      "expected": "A plan with a rationale over the cap cannot be written: the cap is checked where plan.Save validates, so -add, -note and Propose are refused at the write rather than at a later landing, and Propose files gap rows inside the cap, leaving the detail to the scorecard its verifier reads. TestLivePlanStepsStayConcise then goes.",
-      "actual": "The cap is held only by a test of the committed plan, so the rows the measurement run writes, nine in ten of them over it, are found when a later landing's tests refuse them, and a session must shorten by hand text the loop wrote."
+      "severity": "P2"
     },
     {
-      "id": "SQA-567",
-      "severity": "P2",
+      "actual": "An implemented, deferred or declined answer whose hand-typed digest is wrong counts for nothing, so a finding the lead has closed is dispatched to it again as unfiled, as SQA-557 was, ahead of the next step.",
+      "expected": "No one types a digest: an answer is stamped with the digest of the finding as the commit that records the answer holds it, so an answer cannot name a text the finding never had, and the [answer d] copy text in dispatch lines goes. A planned answer needs nothing more while its row names the finding.",
       "files": [
         "docs/sqa_findings.json",
         "internal/plan/findings_fall_through.go"
       ],
+      "id": "SQA-567",
       "input": "All 11 answers that 630a66ebd added to master_lead_triage (SQA-556 to SQA-566) name an answered digest that matches no text any of those findings has had in git: the first 12 hex digits of the SHA-256 that answeredAs takes of input, expected and actual (internal/plan/findings_fall_through.go:40-43), checked against every version of the register committed since 2026-11-20. The 11 older answers each match a version. Minutes after 630a66ebd landed hook-guards-trunk/do and answered SQA-557 implemented with 1b50a9277974, go run ./cmd/plan -next led with an instruction to first file SQA-557 [answer 0bb65c82ecb5] as a row, as a P1 finding no row names. The digest is copied by hand from the [answer d] text a dispatch line prints (:129), and after this review began the lead retyped 17 digests by hand in the working tree.",
-      "expected": "No one types a digest: an answer is stamped with the digest of the finding as the commit that records the answer holds it, so an answer cannot name a text the finding never had, and the [answer d] copy text in dispatch lines goes. A planned answer needs nothing more while its row names the finding.",
-      "actual": "An implemented, deferred or declined answer whose hand-typed digest is wrong counts for nothing, so a finding the lead has closed is dispatched to it again as unfiled, as SQA-557 was, ahead of the next step."
+      "severity": "P2"
     },
     {
-      "id": "SQA-573",
-      "severity": "P2",
+      "actual": "A landing and a background lane that record together can each start from the same map, and the later write drops the other's passes, so those tests run again.",
+      "expected": "The receipt writer serializes its own read, merge and write under the state directory's lock, so two writers that start together each keep their results and no valid pass disappears; callers change nothing.",
       "files": [
         "internal/plan/test_passes.go",
         "internal/landing/landing.go",
         "cmd/validate/run.go"
       ],
+      "id": "SQA-573",
       "input": "internal/plan/test_passes.go RecordTestResults reads the whole results map, sets its entries and writes the map back, with no lock around the read and the write; internal/landing/landing.go (after a commit lands) and cmd/validate/run.go resultKeeper (background lanes, which run beside landings) both call it on the same file.",
-      "expected": "The receipt writer serializes its own read, merge and write under the state directory's lock, so two writers that start together each keep their results and no valid pass disappears; callers change nothing.",
-      "actual": "A landing and a background lane that record together can each start from the same map, and the later write drops the other's passes, so those tests run again."
+      "severity": "P2"
     },
     {
-      "id": "SQA-575",
-      "severity": "P2",
+      "actual": "A fresh Colab runtime starts from linux-colab, which no push updates, so Colab runs and measures code without the landings pushed since.",
+      "expected": "Colab clones the branch -push publishes, taken from one place rather than typed in three: a clone that names no branch takes the remote's default, which is that branch, so the REPO_BRANCH default, the notebook's branch parameter and the README's push-your-branch step go.",
       "files": [
         "colab/bootstrap.sh",
         "colab/overgo_colab.ipynb",
         "colab/README.md",
         "cmd/loop/push.go"
       ],
+      "id": "SQA-575",
       "input": "Colab's clone branch is typed in three places: colab/bootstrap.sh:6 defaults REPO_BRANCH to linux-colab, the notebook's setup cell sets REPO_BRANCH = \"linux-colab\" and clones with --branch, and colab/README.md:10 tells the owner to push a linux-colab branch; origin/linux-colab stops at 8d4882953 (2026-11-29). cmd/loop -push publishes only to the remote's main (cmd/loop/push.go:19, pushedBranch refs/heads/main), the guard refuses every other push (internal/guard/guard.go:370-373), and git ls-remote --symref origin HEAD names refs/heads/main as the remote's default branch, so linux-colab on the remote does not move when a push is made. 3007f92b8 rewrote the colab-single-loop-launcher/do row to clone the remote's default branch with no branch named; the three places are unchanged at HEAD.",
-      "expected": "Colab clones the branch -push publishes, taken from one place rather than typed in three: a clone that names no branch takes the remote's default, which is that branch, so the REPO_BRANCH default, the notebook's branch parameter and the README's push-your-branch step go.",
-      "actual": "A fresh Colab runtime starts from linux-colab, which no push updates, so Colab runs and measures code without the landings pushed since."
+      "severity": "P2"
     },
     {
-      "id": "SQA-568",
-      "severity": "P2",
+      "actual": "The command the commit offers for an unattended Colab run fails at its first step in a fresh runtime, and its limits are written in two places, one of which nothing reads.",
+      "expected": "A fresh Colab runtime starts the unattended loop from the notebook's one command: the clone's setup runs before it, with what -init asks for given by the notebook, and the limits are stated once, in the notebook's form, so bootstrap.sh's limit block and its echoed command go.",
       "files": [
         "colab/bootstrap.sh",
         "colab/overgo_colab.ipynb",
         "cmd/loop/main.go",
         "cmd/loop/init_config.go"
       ],
+      "id": "SQA-568",
       "input": "df4618090 configured Colab for unattended runs. colab/bootstrap.sh:91-101 sets and exports OVERGO_COLAB_STEP_LIMIT, OVERGO_COLAB_LANE_LIMIT and OVERGO_COLAB_PHASE_LIMIT (45m, 90m, 90m) and echoes the loop command, and the notebook's last code cell sets the same three values again in its own form and builds the command from them. The notebook runs bootstrap.sh as a child bash (subprocess.run), so its exports end with it, and nothing else reads them (grep -rn OVERGO_COLAB_ finds only bootstrap.sh and connect_local.sh's API key variable). Neither file runs overgo-loop -init, and overgo-loop without it stops at load config (cmd/loop/main.go:327-330): loop.json is written only by -init (cmd/loop/init_config.go:53-71), which also refuses a clone whose git holds no name and email (setUpClone, :108-140).",
-      "expected": "A fresh Colab runtime starts the unattended loop from the notebook's one command: the clone's setup runs before it, with what -init asks for given by the notebook, and the limits are stated once, in the notebook's form, so bootstrap.sh's limit block and its echoed command go.",
-      "actual": "The command the commit offers for an unattended Colab run fails at its first step in a fresh runtime, and its limits are written in two places, one of which nothing reads."
+      "severity": "P2"
     },
     {
-      "id": "SQA-543",
-      "severity": "P2",
+      "actual": "Two callers no longer publish by hand, but the bare ID remains a second way in, so a caller can still bind an environment it has not published, and the recipe verifier still publishes after binding.",
+      "expected": "A plan can name only an environment that is in the store: binding takes the environment record and the bare ID field goes, so no caller publishes it by hand, none can forget, and the mismatch refusal between the two fields goes with it.",
       "files": [
         "internal/evaluation/plan.go",
         "cmd/recipe/inference_verify.go",
         "cmd/evaluate/transcription.go",
         "internal/libraryintake/intake.go"
       ],
+      "id": "SQA-543",
       "input": "3007f92b8 added ExactAuthorities.EnvironmentRecord (internal/evaluation/plan.go:123-126), which the plan's authority batch now publishes, and moved two callers to it (internal/libraryintake/intake.go, internal/evaluation/campaign.go:132). The bare ExactAuthorities.Environment artifact.ID stays beside it (plan.go:122), and binding gained a refusal of a mismatch between the two fields (plan.go:278-289). cmd/recipe/inference_verify.go:451-467 still binds environment.ID and then publishes the record by hand under recipe/exact-environment/ only where the store lacks it, and cmd/evaluate/transcription.go:101 and :183 bind manifest.Environment, an ID read from a file. A plan naming an ID the store lacks is found only when its authority batch fails lineage, as in the incident 88a3df23a fixed.",
-      "expected": "A plan can name only an environment that is in the store: binding takes the environment record and the bare ID field goes, so no caller publishes it by hand, none can forget, and the mismatch refusal between the two fields goes with it.",
-      "actual": "Two callers no longer publish by hand, but the bare ID remains a second way in, so a caller can still bind an environment it has not published, and the recipe verifier still publishes after binding."
+      "severity": "P2"
     },
     {
-      "id": "SQA-564",
-      "severity": "P2",
+      "actual": "Every device test must remember one call, and forgetting it is found only when a landing's test stage reaches the card.",
+      "expected": "A device test cannot reach the card without its gate: the gate is applied once per device-test package (its TestMain) or by the driver itself when it runs inside a test without the lane's variable, so the per-test calls and the run-time refusal go. Packages mixing host and device tests split first.",
       "files": [
         "internal/cuda/driver/host_test_reach.go",
         "internal/cuda/testutil/require.go"
       ],
+      "id": "SQA-564",
       "input": "501 calls to testutil.Require(t) or cudatest.Require(t) stand in 358 test files, three of them added on 2026-12-02 by the Wan model tests of 4a805a497, 15d93c2fe and c86986ef7 (internal/latentvideo/wan_block_parity_modeltest_test.go, internal/latentvideo/wan_conditioning_modeltest_test.go, internal/vitencoder/clip_vision_modeltest_test.go), and internal/cuda/driver/host_test_reach.go:21 refuses at run time a test that reached the card without OVERGO_CUDA_TEST=1, telling its author to add the call. On 2026-11-29 cmd/train/route_seq2seq_test.go:35 tripped it in a landing.",
-      "expected": "A device test cannot reach the card without its gate: the gate is applied once per device-test package (its TestMain) or by the driver itself when it runs inside a test without the lane's variable, so the per-test calls and the run-time refusal go. Packages mixing host and device tests split first.",
-      "actual": "Every device test must remember one call, and forgetting it is found only when a landing's test stage reaches the card."
+      "severity": "P2"
     },
     {
-      "id": "SQA-571",
-      "severity": "P2",
+      "actual": "If a response is lost and the server restarts, a retry with the same request number starts a second generation, because nothing that survives the restart remembers the first.",
+      "expected": "A numbered submission's request number and fingerprint are bound atomically to a durable operation record before it executes, so a retry after a lost response finds or recovers that same operation across a server restart; the in-memory ledger's capacity and eviction bookkeeping shrink to what the durable record does not already give.",
       "files": [
         "internal/server/run_ledger.go",
         "internal/operation/runtime.go"
       ],
+      "id": "SQA-571",
       "input": "internal/server/run_ledger.go keeps numbered submissions in an in-memory map capped at 256 (ledgerCapacity) with its own eviction order and waiter channels; internal/operation/runtime.go NewManager draws a random salt per process, so an operation's identity differs after a restart.",
-      "expected": "A numbered submission's request number and fingerprint are bound atomically to a durable operation record before it executes, so a retry after a lost response finds or recovers that same operation across a server restart; the in-memory ledger's capacity and eviction bookkeeping shrink to what the durable record does not already give.",
-      "actual": "If a response is lost and the server restarts, a retry with the same request number starts a second generation, because nothing that survives the restart remembers the first."
+      "severity": "P2"
     },
     {
-      "id": "SQA-572",
-      "severity": "P2",
+      "actual": "Two consumers guess which input is the request by different rules, so they can disagree, and the exporter's rule can pick a prompt enhancement.",
+      "expected": "The run record names its request explicitly; the workbench and the sample exporter read that reference, and the lookup for runs recorded before it exists lives in one reader both use. Neither consumer guesses from input order or media type.",
       "files": [
         "internal/server/generation_store_workspace.go",
         "internal/server/webui/mod/generation.js",
         "cmd/validate/samples.go"
       ],
+      "id": "SQA-572",
       "input": "internal/server/generation_store_workspace.go:393-397 knows the run's request (recordedInput) but appends its ID to the same inputs list as the run's sources. internal/server/webui/mod/generation.js recordedInput takes the first JSON input that is not a prompt enhancement, while cmd/validate/samples.go runRequest takes the first application/json input of any kind. Because the request is appended after the sources, a run whose sources hold a JSON prompt-enhancement record gives the sample exporter the enhancement, not the request.",
-      "expected": "The run record names its request explicitly; the workbench and the sample exporter read that reference, and the lookup for runs recorded before it exists lives in one reader both use. Neither consumer guesses from input order or media type.",
-      "actual": "Two consumers guess which input is the request by different rules, so they can disagree, and the exporter's rule can pick a prompt enhancement."
+      "severity": "P2"
     },
     {
-      "id": "SQA-569",
-      "severity": "P2",
+      "actual": "Any merged local branch counts as debris, so moving the trunk to a side branch deleted the local main branch without anyone deciding it; nothing was lost because origin/master holds the same commit.",
+      "expected": "The cleanup deletes only branches the system itself made (a helper copy's branch, a branch with no upstream), never a branch that tracks a remote, so the project's main branch and any branch the owner keeps survive whatever the trunk is; local master is restored from origin/master once that holds, and the commit that restores it says so.",
       "files": [
         "cmd/loop/leftovers.go",
         "internal/landing/trunk_hook.go",
         "scripts/githooks/reference-transaction"
       ],
+      "id": "SQA-569",
       "input": "cmd/loop/leftovers.go:155 deletes every local branch but the trunk that is wholly in the trunk and checked out in no worktree (removeBranch, git branch -d). With overgo.trunk set to refs/heads/linux-colab, local master (6b0face0b, tracking origin/master, which origin/HEAD names) qualified. .overgo-runtime/leftovers-removed.txt shows four attempts refused while the reference-transaction hook hard-coded master, then line 106 removed refs/heads/master at 6b0face0b after 630a66ebd (SQA-557, 2026-11-30 23:29) made the hook guard only the configured trunk. The hook's hard-coded name had been the only thing keeping the cleanup off the project's main branch.",
-      "expected": "The cleanup deletes only branches the system itself made (a helper copy's branch, a branch with no upstream), never a branch that tracks a remote, so the project's main branch and any branch the owner keeps survive whatever the trunk is; local master is restored from origin/master once that holds, and the commit that restores it says so.",
-      "actual": "Any merged local branch counts as debris, so moving the trunk to a side branch deleted the local main branch without anyone deciding it; nothing was lost because origin/master holds the same commit."
+      "severity": "P2"
     }
   ],
   "master_lead_triage": {
@@ -206,67 +203,67 @@
       "SQA-536": {
         "action": "implemented",
         "answered": "5c347b15bc00",
-        "plan_row": "process-launch-boundary/do",
-        "note": "Closed in process-launch-boundary/do: routed all production process launches through internal/processcontrol with runtime Python/.py refusal (plus RunOfflineReferencePython for ctcoracle), enforced TestOSExecLivesOnlyInProcessHomes, and removed the fragile AST Python scan and ctcoracle exception."
+        "note": "Closed in process-launch-boundary/do: routed all production process launches through internal/processcontrol with runtime Python/.py refusal (plus RunOfflineReferencePython for ctcoracle), enforced TestOSExecLivesOnlyInProcessHomes, and removed the fragile AST Python scan and ctcoracle exception.",
+        "plan_row": "process-launch-boundary/do"
       },
       "SQA-542": {
         "action": "implemented",
         "answered": "d433295e879e",
-        "plan_row": "os-home-capabilities/do",
-        "note": "Moved supported vet systems list (fsatomic.SupportedSystems), open-file rename refusal (fsatomic.OpenFileRefusesRename), held-file write refusal (heldfile.RefusesWriters), and directory-link fixture helper (fsatomictest.LinkDirectory) into OS homes, deleted otherSystem and the internal/landing/landing.go exception from TestOperatingSystemCodeLivesInItsHomes."
+        "note": "Moved supported vet systems list (fsatomic.SupportedSystems), open-file rename refusal (fsatomic.OpenFileRefusesRename), held-file write refusal (heldfile.RefusesWriters), and directory-link fixture helper (fsatomictest.LinkDirectory) into OS homes, deleted otherSystem and the internal/landing/landing.go exception from TestOperatingSystemCodeLivesInItsHomes.",
+        "plan_row": "os-home-capabilities/do"
       },
       "SQA-543": {
         "action": "planned",
         "answered": "904b9aa672d0",
-        "plan_row": "remove-bare-environment-id/do",
-        "note": "Filed remove-bare-environment-id/do to delete bare ExactAuthorities.Environment and its mismatch check so all callers bind runrecord.Environment directly."
+        "note": "Filed remove-bare-environment-id/do to delete bare ExactAuthorities.Environment and its mismatch check so all callers bind runrecord.Environment directly.",
+        "plan_row": "remove-bare-environment-id/do"
       },
       "SQA-545": {
         "action": "implemented",
         "answered": "20a9f76e8e7b",
-        "plan_row": "linux-push-auth/do",
-        "note": "Updated cmd/loop -push to honor any configured git credential.helper, fall back to credential.helper=manager only when git-credential-manager is installed on the host, set GIT_TERMINAL_PROMPT=0 alongside GCM_INTERACTIVE=Never, and updated internal/guard/guard.go push refusal wording."
+        "note": "Updated cmd/loop -push to honor any configured git credential.helper, fall back to credential.helper=manager only when git-credential-manager is installed on the host, set GIT_TERMINAL_PROMPT=0 alongside GCM_INTERACTIVE=Never, and updated internal/guard/guard.go push refusal wording.",
+        "plan_row": "linux-push-auth/do"
       },
       "SQA-546": {
         "action": "implemented",
         "answered": "69d9dc8ba9ee",
-        "plan_row": "trunk-name-single-source/do",
-        "note": "Exported landing.TrunkBranch from internal/landing/turn.go (delegating to trunkOf), replaced hardcoded master in cmd/loophook/main.go heldNotice and cmd/api-manifest/main.go Release with landing.TrunkBranch, and updated skill.md:13 to refer to the configured trunk."
+        "note": "Exported landing.TrunkBranch from internal/landing/turn.go (delegating to trunkOf), replaced hardcoded master in cmd/loophook/main.go heldNotice and cmd/api-manifest/main.go Release with landing.TrunkBranch, and updated skill.md:13 to refer to the configured trunk.",
+        "plan_row": "trunk-name-single-source/do"
       },
       "SQA-547": {
         "action": "implemented",
         "answered": "2dd413ef0c40",
-        "plan_row": "owners-act-enum/do",
-        "note": "Replaced bare bool Decision.OwnersAct with typed OwnersAct enum (store-migration, delete-data, publish-model, push), enforced ValidOwnersActs in MarkOwnersAct and plan.Validate, updated cmd/plan -reserved to take the act name, and updated cmd/loop/status.go."
+        "note": "Replaced bare bool Decision.OwnersAct with typed OwnersAct enum (store-migration, delete-data, publish-model, push), enforced ValidOwnersActs in MarkOwnersAct and plan.Validate, updated cmd/plan -reserved to take the act name, and updated cmd/loop/status.go.",
+        "plan_row": "owners-act-enum/do"
       },
       "SQA-548": {
         "action": "implemented",
         "answered": "d41f968f4c9b",
-        "plan_row": "dynamic-card-share/do",
-        "note": "Removed manual -share-card flag, cmd/loop/share_card.go, landing.ShareCard, and processcontrol.ShareCard/CardShared. Card sharing is now dynamic: shareable runs hold their claimed parts (growing up to all 48 parts freely when alone and sharing beside active runs when parts fit), timed/exclusive runs hold all 48 parts and the turn alone, and legacy TakeTurn holders keep newer takers waiting on the turn."
+        "note": "Removed manual -share-card flag, cmd/loop/share_card.go, landing.ShareCard, and processcontrol.ShareCard/CardShared. Card sharing is now dynamic: shareable runs hold their claimed parts (growing up to all 48 parts freely when alone and sharing beside active runs when parts fit), timed/exclusive runs hold all 48 parts and the turn alone, and legacy TakeTurn holders keep newer takers waiting on the turn.",
+        "plan_row": "dynamic-card-share/do"
       },
       "SQA-549": {
         "action": "implemented",
         "answered": "2696d7850ff3",
-        "plan_row": "whole-path-fixtures/tighten-helper",
-        "note": "Landed in 6dbe35ef91e5 (whole-path-fixtures/tighten-helper): removed fixtures/ from scopedBasename, tightened testutil.FixturePath to take a single whole \"fixtures/...\" path, and migrated all remaining callers across cmd/ and internal/."
+        "note": "Landed in 6dbe35ef91e5 (whole-path-fixtures/tighten-helper): removed fixtures/ from scopedBasename, tightened testutil.FixturePath to take a single whole \"fixtures/...\" path, and migrated all remaining callers across cmd/ and internal/.",
+        "plan_row": "whole-path-fixtures/tighten-helper"
       },
       "SQA-552": {
         "action": "implemented",
         "answered": "4e955321659e",
-        "plan_row": "skill-undo-guarantee/do",
-        "note": "Updated skill.md:49 to state accurately that a check that does not build without the change lands unproven with Undo-Evidence: none."
+        "note": "Updated skill.md:49 to state accurately that a check that does not build without the change lands unproven with Undo-Evidence: none.",
+        "plan_row": "skill-undo-guarantee/do"
       },
       "SQA-554": {
         "action": "implemented",
         "answered": "e252cc3ab429",
-        "plan_row": "undo-browser-evidence/do",
-        "note": "Removed runsGoTest command-spelling exemption from internal/landing/undo.go and taught internal/planverify/verify.go to classify reported \"failed tests/packages: \" lines (such as cmd/webui-lane) as ErrAssertion only when a named test failed, leaving discovery/build failures as ErrFailed and Undo-Evidence: none."
+        "note": "Removed runsGoTest command-spelling exemption from internal/landing/undo.go and taught internal/planverify/verify.go to classify reported \"failed tests/packages: \" lines (such as cmd/webui-lane) as ErrAssertion only when a named test failed, leaving discovery/build failures as ErrFailed and Undo-Evidence: none.",
+        "plan_row": "undo-browser-evidence/do"
       },
       "SQA-555": {
         "action": "implemented",
         "answered": "d48f3fd42ef6",
-        "note": "Reverted the uncommitted trunk-cannot-run edits and retired doctrine-to-code/trunk-cannot-run: Windows and Linux implement all host controls natively and the remaining stubs build only under !windows && !linux, so no candidate-checker fallback, flag, trailer, or message-matching list is added."
+        "note": "Reverted the uncommitted trunk-cannot-run edits and retired doctrine-to-code/trunk-cannot-run: Windows and Linux implement all host controls natively and the remaining stubs build only under !windows \u0026\u0026 !linux, so no candidate-checker fallback, flag, trailer, or message-matching list is added."
       },
       "SQA-556": {
         "action": "implemented",
@@ -282,20 +279,20 @@
       "SQA-558": {
         "action": "implemented",
         "answered": "0f09061e0d05",
-        "plan_row": "gate-writes-stale-pins/do",
-        "note": "Wired refreshPins into landing.fix via shared computePinUpdates so stale byte-pin chains are rewritten into the checkout, admitted via l.derived without widening step files, backed up for restore on abort/preflight, and listed under Updated pins: in the commit message."
+        "note": "Wired refreshPins into landing.fix via shared computePinUpdates so stale byte-pin chains are rewritten into the checkout, admitted via l.derived without widening step files, backed up for restore on abort/preflight, and listed under Updated pins: in the commit message.",
+        "plan_row": "gate-writes-stale-pins/do"
       },
       "SQA-559": {
         "action": "implemented",
         "answered": "d70f738e8ddb",
-        "plan_row": "skill-drop-manual-claims/do",
-        "note": "Removed the redundant manual go run ./cmd/validate -claims clause from skill.md:48 since the landing gate derives the compatibility matrices automatically."
+        "note": "Removed the redundant manual go run ./cmd/validate -claims clause from skill.md:48 since the landing gate derives the compatibility matrices automatically.",
+        "plan_row": "skill-drop-manual-claims/do"
       },
       "SQA-560": {
         "action": "implemented",
         "answered": "4a118f901fe5",
-        "plan_row": "derive-reach-path-rows/do",
-        "note": "Replaced the 59 hand-kept test-file paths in internal/landing/reach_invariants_wholetree_test.go with build-constraint discovery across all modeltest-only test files on the host OS, and deleted internal/repoanalysis/register_reductions_test.go (20 hand-kept historical paths from closed SQA-207..310)."
+        "note": "Replaced the 59 hand-kept test-file paths in internal/landing/reach_invariants_wholetree_test.go with build-constraint discovery across all modeltest-only test files on the host OS, and deleted internal/repoanalysis/register_reductions_test.go (20 hand-kept historical paths from closed SQA-207..310).",
+        "plan_row": "derive-reach-path-rows/do"
       },
       "SQA-561": {
         "action": "implemented",
@@ -336,200 +333,200 @@
       "SQA-567": {
         "action": "implemented",
         "answered": "6739d0ec8a89",
-        "plan_row": "stamp-triage-answer-digests/do",
-        "note": "Added plan.StampTriageAnswers and wired internal/landing commit() to stamp the exact finding digest onto every added or edited master_lead_triage entry automatically (both committed blob and working copy), and removed the hand-copy [answer d] suffix from dispatch lines."
+        "note": "Added plan.StampTriageAnswers and wired internal/landing commit() to stamp the exact finding digest onto every added or edited master_lead_triage entry automatically (both committed blob and working copy), and removed the hand-copy [answer d] suffix from dispatch lines.",
+        "plan_row": "stamp-triage-answer-digests/do"
       },
       "SQA-568": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "df36dd93a999",
-        "plan_row": "colab-single-loop-launcher/do",
-        "note": "Filed colab-single-loop-launcher/do to consolidate Colab loop limits into the notebook cell and run -init setup before overgo-loop."
+        "note": "Removed duplicated OVERGO_COLAB_*_LIMIT block and echoed command from colab/bootstrap.sh and updated colab/overgo_colab.ipynb to configure git user.name/user.email and run overgo-loop -init before launching overgo-loop with the single set of limit flags.",
+        "plan_row": "colab-single-loop-launcher/do"
       },
       "SQA-569": {
         "action": "planned",
         "answered": "e37045d4af69",
-        "plan_row": "leftovers-keep-tracked-branches/do",
-        "note": "Restored local master fast-forwarded to HEAD (tracking origin/master), pointed overgo.trunk to refs/heads/master, retired local linux-colab per owner directive, and filed leftovers-keep-tracked-branches/do so leftovers cleanup never deletes remote-tracking branches."
-      },
-      "SQA-575": {
-        "action": "planned",
-        "answered": "fac85c3a67a7",
-        "plan_row": "colab-single-loop-launcher/do",
-        "note": "Updated colab-single-loop-launcher/do to drop REPO_BRANCH and --branch so Colab clones the remote default branch (main, which cmd/loop -push publishes)."
+        "note": "Restored local master fast-forwarded to HEAD (tracking origin/master), pointed overgo.trunk to refs/heads/master, retired local linux-colab per owner directive, and filed leftovers-keep-tracked-branches/do so leftovers cleanup never deletes remote-tracking branches.",
+        "plan_row": "leftovers-keep-tracked-branches/do"
       },
       "SQA-570": {
         "action": "implemented",
         "answered": "687f630fb7bb",
-        "plan_row": "nested-checkout-resolved-roots/do",
-        "note": "Removed local-models.json copies from landing candidate.go and cmd/loop replay/lanes/cycle (deleted moveWithRoots/giveRoots); bound resolved absolute roots via dataroot.ResolveEnvironment into candidate, undo, scorecard, replay, and mutant child processes."
+        "note": "Removed local-models.json copies from landing candidate.go and cmd/loop replay/lanes/cycle (deleted moveWithRoots/giveRoots); bound resolved absolute roots via dataroot.ResolveEnvironment into candidate, undo, scorecard, replay, and mutant child processes.",
+        "plan_row": "nested-checkout-resolved-roots/do"
       },
       "SQA-571": {
         "action": "planned",
         "answered": "fbf67b2e1736",
-        "plan_row": "durable-submission-ledger/do",
-        "note": "Filed durable-submission-ledger/do to persist submission request identity and fingerprint durably across restarts."
+        "note": "Filed durable-submission-ledger/do to persist submission request identity and fingerprint durably across restarts.",
+        "plan_row": "durable-submission-ledger/do"
       },
       "SQA-572": {
         "action": "planned",
         "answered": "142cd96c9da4",
-        "plan_row": "explicit-run-request-ref/do",
-        "note": "Filed explicit-run-request-ref/do to record the request artifact explicitly and share one legacy reader across workbench and sample exporter."
+        "note": "Filed explicit-run-request-ref/do to record the request artifact explicitly and share one legacy reader across workbench and sample exporter.",
+        "plan_row": "explicit-run-request-ref/do"
       },
       "SQA-573": {
         "action": "planned",
         "answered": "10ba129e4ca4",
-        "plan_row": "lock-test-passes-writes/do",
-        "note": "Filed lock-test-passes-writes/do to serialize RecordTestResults read-merge-write under the state directory lock."
+        "note": "Filed lock-test-passes-writes/do to serialize RecordTestResults read-merge-write under the state directory lock.",
+        "plan_row": "lock-test-passes-writes/do"
       },
       "SQA-574": {
         "action": "planned",
         "answered": "b546e4051253",
-        "plan_row": "plan-save-caps-rationale/do",
-        "note": "Filed plan-save-caps-rationale/do to enforce the rationale byte cap in plan.Save/Validate, keep Propose gap rows concise, and retire TestLivePlanStepsStayConcise."
+        "note": "Filed plan-save-caps-rationale/do to enforce the rationale byte cap in plan.Save/Validate, keep Propose gap rows concise, and retire TestLivePlanStepsStayConcise.",
+        "plan_row": "plan-save-caps-rationale/do"
+      },
+      "SQA-575": {
+        "action": "implemented",
+        "answered": "d9fbf45a5a3e",
+        "note": "Removed REPO_BRANCH and linux-colab defaults from colab/bootstrap.sh, colab/overgo_colab.ipynb, and colab/README.md so Colab clones the remote default branch published by cmd/loop -push.",
+        "plan_row": "colab-single-loop-launcher/do"
       },
       "SQA-576": {
         "action": "planned",
         "answered": "33c3d38f4ff7",
-        "plan_row": "drop-dispatch-skill-reprint/do",
-        "note": "Filed drop-dispatch-skill-reprint/do to delete MatchingSkillRules, SessionNotice.Rules, and TestPlanNextPrintsMatchingSkillRules so dispatch stays concise."
+        "note": "Filed drop-dispatch-skill-reprint/do to delete MatchingSkillRules, SessionNotice.Rules, and TestPlanNextPrintsMatchingSkillRules so dispatch stays concise.",
+        "plan_row": "drop-dispatch-skill-reprint/do"
       },
       "SQA-577": {
         "action": "implemented",
         "answered": "4f3931cc6336",
-        "plan_row": "manifest-drop-branch-release/do",
-        "note": "Removed Release from apimanifest.Manifest, its diff case in internal/apimanifest/diff.go, and the landing.TrunkBranch call in cmd/api-manifest/main.go; regenerated docs/api_manifest.json and pinned absence of header release in TestManifestChangesOnlyWithTheInterface."
+        "note": "Removed Release from apimanifest.Manifest, its diff case in internal/apimanifest/diff.go, and the landing.TrunkBranch call in cmd/api-manifest/main.go; regenerated docs/api_manifest.json and pinned absence of header release in TestManifestChangesOnlyWithTheInterface.",
+        "plan_row": "manifest-drop-branch-release/do"
       },
       "SQA-578": {
         "action": "implemented",
         "answered": "0cd7fbfbeb38",
-        "plan_row": "owners-act-scope-boundary/do",
-        "note": "Expanded ValidOwnersActs in internal/plan/plan.go and cmd/plan -reserved help with download, budget, and scope-change to cover the full skill.md:15 owner boundary."
+        "note": "Expanded ValidOwnersActs in internal/plan/plan.go and cmd/plan -reserved help with download, budget, and scope-change to cover the full skill.md:15 owner boundary.",
+        "plan_row": "owners-act-scope-boundary/do"
       },
       "SQA-579": {
         "action": "implemented",
         "answered": "fe3e8a5761f4",
-        "plan_row": "retire-auto-rewritten-pins/do",
-        "note": "Deleted internal/landing/pins.go and pins_test.go, removed refreshPins, updatedPinsSection, stalePins, pinsRefusal, Updated pins, acceptance document digests, coverage Inputs maps (keeping plain Protocols paths), and boundTests pin reader; folded exposed speechsynth test store-close closure."
+        "note": "Deleted internal/landing/pins.go and pins_test.go, removed refreshPins, updatedPinsSection, stalePins, pinsRefusal, Updated pins, acceptance document digests, coverage Inputs maps (keeping plain Protocols paths), and boundTests pin reader; folded exposed speechsynth test store-close closure.",
+        "plan_row": "retire-auto-rewritten-pins/do"
       },
       "SQA-580": {
         "action": "implemented",
         "answered": "8a4d1fb38e56",
-        "plan_row": "derive-models-lane-packages/do",
-        "note": "Replaced hand-kept modelPackages with modelsLanePackages discovering CycleTags-only test packages via shared walkTestPackages, and removed the cycleOwned exemption in TestReachInvariants (landed in 1d53631d26a6)."
+        "note": "Replaced hand-kept modelPackages with modelsLanePackages discovering CycleTags-only test packages via shared walkTestPackages, and removed the cycleOwned exemption in TestReachInvariants (landed in 1d53631d26a6).",
+        "plan_row": "derive-models-lane-packages/do"
       },
       "SQA-581": {
         "action": "implemented",
         "answered": "97ade0c1aa7f",
-        "plan_row": "gate-overhead-split/do",
-        "note": "Recorded per-lane durations in spent.LaneWalls, marked Refusal.ModelCaused in Classify, and reported non-model gate overhead and per-lane walls in Delivery.OverheadLine / cmd/loop -status."
+        "note": "Recorded per-lane durations in spent.LaneWalls, marked Refusal.ModelCaused in Classify, and reported non-model gate overhead and per-lane walls in Delivery.OverheadLine / cmd/loop -status.",
+        "plan_row": "gate-overhead-split/do"
       },
       "SQA-582": {
         "action": "implemented",
         "answered": "73c003d725dd",
-        "plan_row": "nested-checkout-resolved-roots/do",
-        "note": "atomicfile.Write skips unchanged files (1925dd0e251d) and nested-checkout-resolved-roots/do removed the remaining candidate local-models.json os.WriteFile copy completely, passing resolved absolute roots via environment instead."
+        "note": "atomicfile.Write skips unchanged files (1925dd0e251d) and nested-checkout-resolved-roots/do removed the remaining candidate local-models.json os.WriteFile copy completely, passing resolved absolute roots via environment instead.",
+        "plan_row": "nested-checkout-resolved-roots/do"
       },
       "SQA-583": {
         "action": "implemented",
         "answered": "fd3837a180f6",
-        "plan_row": "trim-reach-invariants-loop/do",
-        "note": "Removed the redundant 260-file modeltest reach loop from internal/landing/reach_invariants_wholetree_test.go now that modelsLanePackages derives models lane ownership directly and gate tag checks hold device exclusion."
+        "note": "Removed the redundant 260-file modeltest reach loop from internal/landing/reach_invariants_wholetree_test.go now that modelsLanePackages derives models lane ownership directly and gate tag checks hold device exclusion.",
+        "plan_row": "trim-reach-invariants-loop/do"
       },
       "SQA-584": {
         "action": "implemented",
         "answered": "752cd51e4fed",
-        "plan_row": "dispatch-ignore-lanes-card-hold/do",
-        "note": "Removed processcontrol.TurnsHeld lookup from internal/plan/card.go cardHolder and deleted givenAtOtherReading in internal/plan/dispatch.go so background cycle lanes no longer starve campaign rows; kept MeasurementRun.HoldsTheCard."
+        "note": "Removed processcontrol.TurnsHeld lookup from internal/plan/card.go cardHolder and deleted givenAtOtherReading in internal/plan/dispatch.go so background cycle lanes no longer starve campaign rows; kept MeasurementRun.HoldsTheCard.",
+        "plan_row": "dispatch-ignore-lanes-card-hold/do"
       },
       "SQA-585": {
         "action": "implemented",
         "answered": "8ce64489aafd",
-        "plan_row": "models-lane-clean-reds/do",
-        "note": "Deleted cmd/comfy-reference/smoke_modeltest_test.go (cmd/comfy-reference -smoke stays), replaced t.TempDir()+linkOrSymlink with sameVolumeTempDir+os.Link in internal/latentimage model tests so MOSS roots hard-link shards on the model volume without symlink escapes, deleted fixtures/answer_log_probabilities/Qwen3.8-Flash-Next.json, fixtures/picture_answers/Qwen3.8-Flash-Next.json, and cmd/evaluate/picture_answers_model_test.go, and marked Qwen3.8 Flash Next deferred in internal/scorecard/path_comparisons.json."
+        "note": "Deleted cmd/comfy-reference/smoke_modeltest_test.go (cmd/comfy-reference -smoke stays), replaced t.TempDir()+linkOrSymlink with sameVolumeTempDir+os.Link in internal/latentimage model tests so MOSS roots hard-link shards on the model volume without symlink escapes, deleted fixtures/answer_log_probabilities/Qwen3.8-Flash-Next.json, fixtures/picture_answers/Qwen3.8-Flash-Next.json, and cmd/evaluate/picture_answers_model_test.go, and marked Qwen3.8 Flash Next deferred in internal/scorecard/path_comparisons.json.",
+        "plan_row": "models-lane-clean-reds/do"
       },
       "SQA-586": {
         "action": "implemented",
         "answered": "1c34906c971a",
-        "plan_row": "landing-test-turn-wait/do",
-        "note": "Recorded overgo-test-turn wait duration in l.spent.Turn inside internal/landing/lanes.go testInTurn (and scoped lanes card wait to the delta across inTurnFor), plus added TestTestInTurnRecordsWaitInSpentTurn."
+        "note": "Recorded overgo-test-turn wait duration in l.spent.Turn inside internal/landing/lanes.go testInTurn (and scoped lanes card wait to the delta across inTurnFor), plus added TestTestInTurnRecordsWaitInSpentTurn.",
+        "plan_row": "landing-test-turn-wait/do"
       },
       "SQA-587": {
         "action": "implemented",
         "answered": "90e55b263a21",
-        "plan_row": "gate-overhead-model-verify/do",
-        "note": "Removed device/cuda lane walls and reachedLane branch from overheadDuration in internal/landing/delivery.go, recorded spent.ModelVerify via verifierBuildsCycleTags (CycleTags) in internal/landing/landing.go and spent.go, updated TestStatusPrintsEachStagesWall, and added TestOverheadDurationCountsKernelLanesAsOverheadAndModelVerifyAsModelTime."
+        "note": "Removed device/cuda lane walls and reachedLane branch from overheadDuration in internal/landing/delivery.go, recorded spent.ModelVerify via verifierBuildsCycleTags (CycleTags) in internal/landing/landing.go and spent.go, updated TestStatusPrintsEachStagesWall, and added TestOverheadDurationCountsKernelLanesAsOverheadAndModelVerifyAsModelTime.",
+        "plan_row": "gate-overhead-model-verify/do"
       },
       "SQA-588": {
         "action": "implemented",
         "answered": "aa982013ad4d",
-        "plan_row": "cuda-testutil-drop-testevidence/do",
-        "note": "Moved VerifyOutput into dependency-free internal/testskip and dropped internal/cuda/testutil's import of internal/testevidence, removing 42 unrelated packages from CUDA kernel test closures."
+        "note": "Moved VerifyOutput into dependency-free internal/testskip and dropped internal/cuda/testutil's import of internal/testevidence, removing 42 unrelated packages from CUDA kernel test closures.",
+        "plan_row": "cuda-testutil-drop-testevidence/do"
       },
       "SQA-589": {
         "action": "implemented",
         "answered": "2bc349c24d6a",
-        "plan_row": "lane-yield-on-waiter/do",
-        "note": "Added event-driven processcontrol.WatchTurnWaiters (Linux inotify with lock-before-rename atomic waiter publish; Windows ReadDirectoryChanges with 1-byte write mark) and wired cmd/validate cycle-lane test steps to cancel and pause on waiter arrival, leaving the test due and yielding the turn immediately."
+        "note": "Added event-driven processcontrol.WatchTurnWaiters (Linux inotify with lock-before-rename atomic waiter publish; Windows ReadDirectoryChanges with 1-byte write mark) and wired cmd/validate cycle-lane test steps to cancel and pause on waiter arrival, leaving the test due and yielding the turn immediately.",
+        "plan_row": "lane-yield-on-waiter/do"
       },
       "SQA-590": {
         "action": "implemented",
         "answered": "598c20e9aacb",
-        "plan_row": "preflight-drop-touched/do",
-        "note": "Deleted internal/landing/touched.go, touched_test.go, and the touched stage from checks/judgesAlone so preflight never waits on overgo-test-turn or duplicates the landing test stage."
+        "note": "Deleted internal/landing/touched.go, touched_test.go, and the touched stage from checks/judgesAlone so preflight never waits on overgo-test-turn or duplicates the landing test stage.",
+        "plan_row": "preflight-drop-touched/do"
       },
       "SQA-591": {
         "action": "implemented",
         "answered": "94babbe5d4b7",
-        "plan_row": "gate-default-test-timeout/do",
-        "note": "Removed -timeout=0 from goTests in internal/landing/landing.go so gate CPU test stages keep Go's default per-package timeout and added TestGoTestsKeepDefaultTimeout (landed in a6c9529276f8)."
+        "note": "Removed -timeout=0 from goTests in internal/landing/landing.go so gate CPU test stages keep Go's default per-package timeout and added TestGoTestsKeepDefaultTimeout (landed in a6c9529276f8).",
+        "plan_row": "gate-default-test-timeout/do"
       },
       "SQA-592": {
         "action": "implemented",
         "answered": "1205574f0e04",
-        "plan_row": "portable-managed-locations/do",
-        "note": "Added portable ManagedLocation (role + relative path), dataroot.StoreCheckpoints/CheckpointRoots/RoleRoots, bound-root resolution in internal/artifact/drive_paths.go (dropping OVERGO_DATA_ROOT-only and /mnt/windows mount guesses), and identity-verified legacy path migration via cmd/validate -migrate-locations."
+        "note": "Added portable ManagedLocation (role + relative path), dataroot.StoreCheckpoints/CheckpointRoots/RoleRoots, bound-root resolution in internal/artifact/drive_paths.go (dropping OVERGO_DATA_ROOT-only and /mnt/windows mount guesses), and identity-verified legacy path migration via cmd/validate -migrate-locations.",
+        "plan_row": "portable-managed-locations/do"
       },
       "SQA-593": {
         "action": "implemented",
         "answered": "aef98381d5bd",
-        "plan_row": "cuda-lane-no-real-models/do",
-        "note": "Tagged multimodal_input_test.go, unlimited_ocr_test.go, and runtime_leadership_cuda_test.go with //go:build modeltest and widened TestTheGateRunsNoRealModelTest's card check to catch direct OVERGO_CUDA_TEST guards as well as cudatest.Require."
+        "note": "Tagged multimodal_input_test.go, unlimited_ocr_test.go, and runtime_leadership_cuda_test.go with //go:build modeltest and widened TestTheGateRunsNoRealModelTest's card check to catch direct OVERGO_CUDA_TEST guards as well as cudatest.Require.",
+        "plan_row": "cuda-lane-no-real-models/do"
       },
       "SQA-594": {
         "action": "implemented",
         "answered": "a702546292d5",
-        "plan_row": "lane-inventory-single-receipt/do",
-        "note": "Updated plan.RecordLaneInventory to reuse ReadLaneInventory(root, commit) and write only the latest commit's map into lane_inventory.json so the file stays bounded to one revision; added TestRecordLaneInventoryKeepsLatestCommitOnly."
+        "note": "Updated plan.RecordLaneInventory to reuse ReadLaneInventory(root, commit) and write only the latest commit's map into lane_inventory.json so the file stays bounded to one revision; added TestRecordLaneInventoryKeepsLatestCommitOnly.",
+        "plan_row": "lane-inventory-single-receipt/do"
       },
       "SQA-595": {
         "action": "implemented",
         "answered": "927984452d1e",
-        "plan_row": "campaign-growth-control/do",
-        "note": "Landed in 77006c542caa: added plan.CampaignSize/MeasureCampaignSize and Plan.Baseline (stamped automatically by cmd/plan -campaign and on docs/plan.json), reported size vs baseline as pressure on cmd/loop -status and internal/landing rules without enforcing size refusals, deleted plan.Budget, cmd/plan -setcount/-nodes, landing.charge, shrinkRefusal, and Changed-Count, and updated skill.md."
+        "note": "Landed in 77006c542caa: added plan.CampaignSize/MeasureCampaignSize and Plan.Baseline (stamped automatically by cmd/plan -campaign and on docs/plan.json), reported size vs baseline as pressure on cmd/loop -status and internal/landing rules without enforcing size refusals, deleted plan.Budget, cmd/plan -setcount/-nodes, landing.charge, shrinkRefusal, and Changed-Count, and updated skill.md.",
+        "plan_row": "campaign-growth-control/do"
       },
       "SQA-596": {
         "action": "implemented",
         "answered": "094e4d524a59",
-        "plan_row": "validate-cached-lane-tests/do",
-        "note": "Removed moduleRoot() implicit tree walk from internal/landing/lanes.go by taking an explicit root in landing.CycleLanes(root), updated all callers (cmd/validate, cmd/loop, internal/landing, internal/repoanalysis), and switched cmd/validate/lane_reach_test.go and cmd/validate/only_model_test.go onto synthetic fixture trees so unrelated landings replay cmd/validate from Go's test cache."
+        "note": "Removed moduleRoot() implicit tree walk from internal/landing/lanes.go by taking an explicit root in landing.CycleLanes(root), updated all callers (cmd/validate, cmd/loop, internal/landing, internal/repoanalysis), and switched cmd/validate/lane_reach_test.go and cmd/validate/only_model_test.go onto synthetic fixture trees so unrelated landings replay cmd/validate from Go's test cache.",
+        "plan_row": "validate-cached-lane-tests/do"
       },
       "SQA-597": {
         "action": "implemented",
         "answered": "99f3d3a47539",
-        "plan_row": "drop-unhelpful-guidance-pair/do",
-        "note": "Deleted batch-2 paired context/step graphs, DenoiserProgram paired fields, tryEnablePaired, PairedReady, projectPairedBranchContexts, ForwardHeadPair, pairedDenoiseBackend, PairedSteps/SequentialSteps, ConditionedDiffusionBlockOptions.Batch with its rank-4 attention path, and guidance_pair_modeltest_test.go."
+        "note": "Deleted batch-2 paired context/step graphs, DenoiserProgram paired fields, tryEnablePaired, PairedReady, projectPairedBranchContexts, ForwardHeadPair, pairedDenoiseBackend, PairedSteps/SequentialSteps, ConditionedDiffusionBlockOptions.Batch with its rank-4 attention path, and guidance_pair_modeltest_test.go.",
+        "plan_row": "drop-unhelpful-guidance-pair/do"
       },
       "SQA-598": {
         "action": "implemented",
         "answered": "ceaf5deb2a51",
-        "plan_row": "model-drop-sampling-import/do",
-        "note": "Replaced internal/model's import of internal/sampling with AttentionScale/AttentionTau/AttentionAlpha on ConditionedDiffusionBlockOptions and scalar args on BuildNormalizedAttention, updated internal/latentvideo and internal/latentimage callers, and guarded ../model and ../cuda/executor against importing overgo/internal/sampling in internal/landing/cuda_helper_deps_test.go."
+        "note": "Replaced internal/model's import of internal/sampling with AttentionScale/AttentionTau/AttentionAlpha on ConditionedDiffusionBlockOptions and scalar args on BuildNormalizedAttention, updated internal/latentvideo and internal/latentimage callers, and guarded ../model and ../cuda/executor against importing overgo/internal/sampling in internal/landing/cuda_helper_deps_test.go.",
+        "plan_row": "model-drop-sampling-import/do"
       },
       "SQA-599": {
         "action": "implemented",
         "answered": "9d4a91884a9a",
-        "plan_row": "trim-unused-guidance-fields/do",
-        "note": "Deleted TemporalAttentionMultiply, Guidance.TemporalAttention, DenoiserProgram.weightNames with its fill and refusal loops, SkipLayerGuidance.Interval and RescalingScale, the only-temp-attn test cases, and the control sample's temporal attention multipliers."
+        "note": "Deleted TemporalAttentionMultiply, Guidance.TemporalAttention, DenoiserProgram.weightNames with its fill and refusal loops, SkipLayerGuidance.Interval and RescalingScale, the only-temp-attn test cases, and the control sample's temporal attention multipliers.",
+        "plan_row": "trim-unused-guidance-fields/do"
       },
       "SQA-600": {
         "action": "deferred",
@@ -539,54 +536,57 @@
       "SQA-601": {
         "action": "implemented",
         "answered": "a75bc6b3c3ba",
-        "plan_row": "gate-order-card-verify-last/do",
-        "note": "Ordered card-bound verify after invariants and test (and excluded it from preflight) in internal/landing/landing.go checks(), removed the mid-run verify card-turn release block, and updated stage-order and preflight tests."
+        "note": "Ordered card-bound verify after invariants and test (and excluded it from preflight) in internal/landing/landing.go checks(), removed the mid-run verify card-turn release block, and updated stage-order and preflight tests.",
+        "plan_row": "gate-order-card-verify-last/do"
       },
       "SQA-602": {
         "action": "implemented",
         "answered": "383c435d97a1",
-        "plan_row": "repoanalysis-actionable-refusals/do",
-        "note": "Updated internal/landing/refusal.go saidFirst to continue past empty parent --- FAIL headers into failing subtests, separated added file:line vs existing home in production_repeats_test.go judgeAddedRepeats while logging shape counts before assertions, and moved whole-tree declaration/schema counts before t.Errorf (and into ShapeCountPrefix) in declaration_reach_test.go."
+        "note": "Updated internal/landing/refusal.go saidFirst to continue past empty parent --- FAIL headers into failing subtests, separated added file:line vs existing home in production_repeats_test.go judgeAddedRepeats while logging shape counts before assertions, and moved whole-tree declaration/schema counts before t.Errorf (and into ShapeCountPrefix) in declaration_reach_test.go.",
+        "plan_row": "repoanalysis-actionable-refusals/do"
       },
       "SQA-603": {
         "action": "implemented",
         "answered": "2cd41195eefb",
-        "plan_row": "fix-rewrite-call-value-check/do",
-        "note": "Extracted repoanalysis.ValueThenChecks, added mustCallValues to the gate fix stage (internal/landing/rewrites.go) to rewrite value-then-check pairs into testcheck.Must automatically, and removed the manual refusal loop from TestATestTakesACallsValueInOneExpression."
+        "note": "Extracted repoanalysis.ValueThenChecks, added mustCallValues to the gate fix stage (internal/landing/rewrites.go) to rewrite value-then-check pairs into testcheck.Must automatically, and removed the manual refusal loop from TestATestTakesACallsValueInOneExpression.",
+        "plan_row": "fix-rewrite-call-value-check/do"
       },
       "SQA-604": {
         "action": "implemented",
         "answered": "d40f2d8b5305",
-        "plan_row": "card-wait-release-and-poll/do",
-        "note": "Removed .part.wake and inotify wait from internal/processcontrol/card_unix.go; waiters now release partial locks immediately and block directly on a busy part's kernel flock so a killed holder or competing waiter cannot deadlock (no fixed timer)."
+        "note": "Removed .part.wake and inotify wait from internal/processcontrol/card_unix.go; waiters now release partial locks immediately and block directly on a busy part's kernel flock so a killed holder or competing waiter cannot deadlock (no fixed timer).",
+        "plan_row": "card-wait-release-and-poll/do"
       },
       "SQA-605": {
         "action": "implemented",
         "answered": "63e8fdfe975e",
-        "plan_row": "linux-child-pdeathsig/do",
-        "note": "Set Pdeathsig: syscall.SIGKILL in configureSysProc (internal/processcontrol/supervisor_unix.go) so supervised Linux children die immediately when their starter terminates, matching Windows JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE."
+        "note": "Set Pdeathsig: syscall.SIGKILL in configureSysProc (internal/processcontrol/supervisor_unix.go) so supervised Linux children die immediately when their starter terminates, matching Windows JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE.",
+        "plan_row": "linux-child-pdeathsig/do"
       },
       "SQA-606": {
         "action": "implemented",
         "answered": "96a7a7529f4a",
-        "plan_row": "landing-drop-tree-scans/do",
-        "note": "Replaced moduleRoot() tree scans in lanes_turn_test.go and cycle_lane_assignment_test.go with synthetic t.TempDir() fixtures and moved live-tree assertions to cycle_lane_assignment_wholetree_test.go (//go:build wholetree) so ordinary internal/landing tests replay from Go's test cache on unrelated edits."
+        "note": "Replaced moduleRoot() tree scans in lanes_turn_test.go and cycle_lane_assignment_test.go with synthetic t.TempDir() fixtures and moved live-tree assertions to cycle_lane_assignment_wholetree_test.go (//go:build wholetree) so ordinary internal/landing tests replay from Go's test cache on unrelated edits.",
+        "plan_row": "landing-drop-tree-scans/do"
       },
       "SQA-607": {
         "action": "planned",
         "answered": "759f67000195",
-        "plan_row": "webui-drop-census-ratchet/do",
-        "note": "Filed consolidation row webui-drop-census-ratchet/do to remove HEAD comparison and per-landing failure from internal/webuilane/refactor_census_test.go."
+        "note": "Filed consolidation row webui-drop-census-ratchet/do to remove HEAD comparison and per-landing failure from internal/webuilane/refactor_census_test.go.",
+        "plan_row": "webui-drop-census-ratchet/do"
       },
       "SQA-608": {
         "action": "implemented",
         "answered": "e8a87fcc652b",
-        "plan_row": "cycle-lane-round-robin/do",
-        "note": "Ordered cycle lanes oldest-finished-first via orderSuitesOldestFinished in cmd/validate (both reachedSuites and executeMeasured), recorded plan.LaneTest on every finished lane (including test-by-test Each lanes) while excluding yielded/incomplete runs, and changed cmd/loop laneStandings to read each lane's own plan.LaneTest record only."
+        "note": "Ordered cycle lanes oldest-finished-first via orderSuitesOldestFinished in cmd/validate (both reachedSuites and executeMeasured), recorded plan.LaneTest on every finished lane (including test-by-test Each lanes) while excluding yielded/incomplete runs, and changed cmd/loop laneStandings to read each lane's own plan.LaneTest record only.",
+        "plan_row": "cycle-lane-round-robin/do"
       }
     }
   },
   "next_finding_number": 609,
+  "priority_assessment": [
+    "Under steady landings the cycle reaches only its first two lanes: the models lane has run no package since 11:33 and two lanes never ran, so the Wan steps' model tests go unseen (SQA-608). cmd/validate still reruns on any tree change through the lane listing (SQA-596), and the count refused two more steps, one passed by raising its row's allowance (SQA-595). SQA-585, 587, 594, 597, 598, 599, 602, 603 and 606 are fixed at HEAD and closed."
+  ],
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json and the plan the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

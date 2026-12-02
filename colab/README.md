@@ -7,7 +7,7 @@ Overgo runs natively on Linux x86_64 with NVIDIA CUDA, supporting **A100 (`sm_80
 
 ## Quick Start
 
-1. Push your `linux-colab` branch to GitHub (or create a local tarball with `git archive --format=tar.gz -o /tmp/overgo-linux.tar.gz HEAD` to upload directly in Colab).
+1. Ensure the remote default branch is up to date via `go run ./cmd/loop -push` (or create a local tarball with `git archive --format=tar.gz -o /tmp/overgo-linux.tar.gz HEAD` to upload directly in Colab).
 2. Open [`colab/overgo_colab.ipynb`](overgo_colab.ipynb) in Google Colab.
 3. In Colab, go to **Runtime → Change runtime type** and select **A100**, **L4**, or **H100**.
 4. Run Cells 1–4 to verify the GPU, optionally mount Google Drive for persistent `OVERGO_DATA_ROOT`, install Go, and build + smoke-test Overgo on the Colab GPU.

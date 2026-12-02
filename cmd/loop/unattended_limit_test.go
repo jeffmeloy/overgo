@@ -154,16 +154,30 @@ func TestAnUnattendedStepEndsAtItsFlagsLimit(t *testing.T) {
 		}
 	})
 
-	// 6. Colab bootstrap and notebook configure all three unattended limit flags.
+	// 6. Colab notebook states the unattended limit flags once and runs -init;
+	// bootstrap.sh and README clone the remote default branch without duplicating limits (SQA-568, SQA-575).
 	t.Run("colab-launcher-sets-limits", func(t *testing.T) {
 		repoRoot := filepath.Join("..", "..")
-		for _, rel := range []string{filepath.Join("colab", "bootstrap.sh"), filepath.Join("colab", "overgo_colab.ipynb")} {
-			data := string(testcheck.Must(os.ReadFile(filepath.Join(repoRoot, rel)))(t))
-			for _, flagName := range []string{"-step-limit", "-lane-limit", "-phase-limit"} {
-				if !strings.Contains(data, flagName) {
-					t.Errorf("%s does not set %s for unattended Colab runs", rel, flagName)
-				}
+		notebook := string(testcheck.Must(os.ReadFile(filepath.Join(repoRoot, "colab", "overgo_colab.ipynb")))(t))
+		for _, want := range []string{"-step-limit", "-lane-limit", "-phase-limit", "overgo-loop", "-init", "user.name", "user.email"} {
+			if !strings.Contains(notebook, want) {
+				t.Errorf("colab/overgo_colab.ipynb missing %q for unattended Colab runs", want)
 			}
+		}
+		for _, stale := range []string{"linux-colab", "REPO_BRANCH"} {
+			if strings.Contains(notebook, stale) {
+				t.Errorf("colab/overgo_colab.ipynb still references %q; want default-branch clone", stale)
+			}
+		}
+		bootstrap := string(testcheck.Must(os.ReadFile(filepath.Join(repoRoot, "colab", "bootstrap.sh")))(t))
+		for _, unwanted := range []string{"OVERGO_COLAB_STEP_LIMIT", "-step-limit", "linux-colab", "REPO_BRANCH"} {
+			if strings.Contains(bootstrap, unwanted) {
+				t.Errorf("colab/bootstrap.sh still contains %q; limits live once in the notebook and clone uses remote default branch", unwanted)
+			}
+		}
+		readme := string(testcheck.Must(os.ReadFile(filepath.Join(repoRoot, "colab", "README.md")))(t))
+		if strings.Contains(readme, "linux-colab") {
+			t.Errorf("colab/README.md still references linux-colab; want remote default branch")
 		}
 	})
 }

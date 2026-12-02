@@ -3,7 +3,6 @@
 set -euo pipefail
 
 REPO_URL="${OVERGO_REPO_URL:-https://github.com/jeffmeloy/overgo.git}"
-REPO_BRANCH="${OVERGO_REPO_BRANCH:-linux-colab}"
 WORKDIR="${OVERGO_WORKDIR:-/content/overgo}"
 DATA_ROOT="${OVERGO_DATA_ROOT:-/content/overgo_data}"
 
@@ -24,7 +23,7 @@ if [ ! -d "$WORKDIR/.git" ]; then
   if [ -d "$WORKDIR" ] && [ -f "$WORKDIR/go.mod" ]; then
     echo "Using existing Overgo source directory at $WORKDIR"
   else
-    git clone --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" "$WORKDIR"
+    git clone --depth 1 "$REPO_URL" "$WORKDIR"
   fi
 else
   echo "Repository already present at $WORKDIR"
@@ -88,14 +87,6 @@ echo "=== 5. Verifying CUDA driver & PTX kernel execution ==="
 echo -n "cuda-smoke output: "
 ./bin/overgo-cuda-smoke
 
-# Default unattended limits on Colab so a hung step, lane, or cycle phase stops
-# before burning compute units. Override with OVERGO_COLAB_*_LIMIT if needed.
-OVERGO_COLAB_STEP_LIMIT="${OVERGO_COLAB_STEP_LIMIT:-45m}"
-OVERGO_COLAB_LANE_LIMIT="${OVERGO_COLAB_LANE_LIMIT:-90m}"
-OVERGO_COLAB_PHASE_LIMIT="${OVERGO_COLAB_PHASE_LIMIT:-90m}"
-export OVERGO_COLAB_STEP_LIMIT OVERGO_COLAB_LANE_LIMIT OVERGO_COLAB_PHASE_LIMIT
-
 echo "=== Overgo Colab bootstrap complete! ==="
 echo "Data root: $DATA_ROOT"
 echo "Binaries:  $WORKDIR/bin/"
-echo "Unattended loop: ./bin/overgo-loop -step-limit ${OVERGO_COLAB_STEP_LIMIT} -lane-limit ${OVERGO_COLAB_LANE_LIMIT} -phase-limit ${OVERGO_COLAB_PHASE_LIMIT}"

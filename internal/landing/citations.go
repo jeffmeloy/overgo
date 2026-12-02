@@ -59,11 +59,9 @@ func (l *landing) followRenames(ctx context.Context) error {
 		if rewrote == 0 {
 			continue
 		}
-		l.backupPath(document)
 		if err := os.WriteFile(file, []byte(text), clioptions.OutputFileMode); err != nil {
 			return err
 		}
-		l.recordGateWritten(document, []byte(text))
 		l.noteWrite(document)
 		fmt.Fprintf(l.Log, "land: %s cites the renamed tests by their new names, %d citations rewritten\n", document, rewrote)
 		if l.scope != nil && !plan.Lists(l.scope, document) {

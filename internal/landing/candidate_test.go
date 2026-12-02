@@ -86,3 +86,68 @@ func TestTheGeneratorsDeriveFromTheCommit(t *testing.T) {
 		t.Fatalf("child process in candidate worktree saw %q; want main checkout %q and resolved models %q", bound, fixture.repo, wantModels)
 	}
 }
+
+// TestTheGeneratorsDeriveStrictlyInTheCandidateWorktree verifies SQA-563:
+// api-manifest runs and writes strictly in the candidate worktree so preflights
+// and refused landings never touch docs/api_manifest.json in the live checkout,
+// a successful landing syncs the generated file into an untouched checkout, and
+// an unrelated hand edit to docs/api_manifest.json in the live checkout stays
+// intact across a successful landing.
+func TestTheGeneratorsDeriveStrictlyInTheCandidateWorktree(t *testing.T) {
+	t.Parallel()
+	const generator = "package main\n\nimport \"os\"\n\nfunc main() {\n\tsource, _ := os.ReadFile(\"cmd/x/x.go\")\n\tos.WriteFile(\"docs/api_manifest.json\", source, 0o644)\n}\n"
+	fixture := newCheckedFixture(t, map[string]string{
+		"cmd/api-manifest/main.go": generator,
+		"cmd/x/x.go":               "package main\n\nfunc main() {}\n",
+		"docs/api_manifest.json":   "base\n",
+	}, "grep -q println cmd/x/x.go")
+	editPlan(t, fixture, func(document *plan.Plan) {
+		document.Items[0].Steps[0].Files = []string{"cmd/x"}
+		document.Items[0].Steps = append(document.Items[0].Steps, plan.Step{ID: "next", Title: "next", Verify: "grep -q println.2 cmd/x/x.go", Files: []string{"cmd/x"}})
+	})
+	fixture.git("add", "-A")
+	fixture.git("commit", "-q", "-m", "fixture ready")
+	msg := []byte("Generator test\n\nCause: verify SQA-563 candidate-only generators.\nPredicted effect: first-output holds.\n")
+
+	// 1. Preflight leaves live checkout's docs/api_manifest.json untouched.
+	fixture.write("cmd/x/x.go", "package main\n\nfunc main() { println(1) }\n")
+	testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Message: msg, Log: &bytes.Buffer{}, Preflight: true}))(t)
+	if got := fixture.read("docs/api_manifest.json"); got != "base\n" {
+		t.Fatalf("preflight modified live docs/api_manifest.json to %q; want base", got)
+	}
+
+	// 2. Refused landing leaves live checkout's docs/api_manifest.json untouched.
+	fixture.write("cmd/x/x.go", "package main\n\nfunc main() {}\n")
+	if _, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Message: msg, Log: &bytes.Buffer{}}); err == nil {
+		t.Fatal("expected landing with failing verify to be refused")
+	}
+	if got := fixture.read("docs/api_manifest.json"); got != "base\n" {
+		t.Fatalf("refused landing modified live docs/api_manifest.json to %q; want base", got)
+	}
+
+	// 3. Successful landing commits the regenerated manifest and updates an untouched live checkout.
+	wantFirst := "package main\n\nfunc main() { println(1) }\n"
+	fixture.write("cmd/x/x.go", wantFirst)
+	landed := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Message: msg, Log: &bytes.Buffer{}}))(t)
+	if committed := fixture.git("show", landed+":docs/api_manifest.json"); committed != strings.TrimSpace(wantFirst) {
+		t.Fatalf("landed manifest = %q, want %q", committed, strings.TrimSpace(wantFirst))
+	}
+	if got := fixture.read("docs/api_manifest.json"); got != wantFirst {
+		t.Fatalf("live docs/api_manifest.json after landing = %q, want %q", got, wantFirst)
+	}
+	if status := fixture.git("status", "--porcelain"); status != "" {
+		t.Fatalf("live checkout dirty after landing: %q", status)
+	}
+
+	// 4. Successful landing preserves an unrelated hand-edit in live docs/api_manifest.json.
+	wantSecond := "package main\n\nfunc main() { println(2) }\n"
+	fixture.write("cmd/x/x.go", wantSecond)
+	fixture.write("docs/api_manifest.json", "hand-edit\n")
+	landed2 := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/next", Message: msg, Log: &bytes.Buffer{}}))(t)
+	if committed := fixture.git("show", landed2+":docs/api_manifest.json"); committed != strings.TrimSpace(wantSecond) {
+		t.Fatalf("second landed manifest = %q, want %q", committed, strings.TrimSpace(wantSecond))
+	}
+	if got := fixture.read("docs/api_manifest.json"); got != "hand-edit\n" {
+		t.Fatalf("landing overwrote unrelated hand-edit in docs/api_manifest.json: got %q, want hand-edit", got)
+	}
+}

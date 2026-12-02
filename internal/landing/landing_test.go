@@ -190,8 +190,10 @@ func TestAChangedCheckOrCountIsWrittenInTheCommit(t *testing.T) {
 }
 
 // TestLandingFixRegeneratesTheAPIManifest holds the fix stage to the
-// derived API manifest: a Go change regenerates it with the repository's own
-// command, and the regenerated file joins the ship set the checks validate.
+// derived API manifest: a Go change regenerates it strictly inside the
+// candidate worktree so the live checkout is untouched before commit, while
+// the regenerated file joins the candidate and ship set and reaches the live
+// checkout once committed (SQA-563).
 func TestLandingFixRegeneratesTheAPIManifest(t *testing.T) {
 	t.Parallel()
 	fixture := newRowFixture(t, map[string]string{
@@ -201,14 +203,21 @@ func TestLandingFixRegeneratesTheAPIManifest(t *testing.T) {
 	fixture.write("internal/p/p.go", "// Package p is the fixture.\npackage p\n")
 	l := fixture.candidate()
 	testcheck.NoError(t, l.fix(t.Context()))
-	if data := fixture.read("docs/api_manifest.json"); data != "regenerated\n" {
-		t.Fatalf("the manifest after the fix stage = %q", data)
+	if _, err := os.Stat(filepath.Join(fixture.repo, "docs", "api_manifest.json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the live checkout gained docs/api_manifest.json before commit (%v)", err)
 	}
 	if !slices.Contains(l.paths, "docs/api_manifest.json") {
 		t.Fatalf("the ship set after the fix stage = %q, want the regenerated manifest in it", l.paths)
 	}
 	if manifest := fixture.git("cat-file", "blob", l.candidate+":docs/api_manifest.json"); manifest != "regenerated" {
 		t.Fatalf("the candidate after the fix stage holds manifest %q, want the regenerated one", manifest)
+	}
+	commit := testcheck.Must(l.commit(t.Context()))(t)
+	if committed := fixture.git("cat-file", "blob", commit+":docs/api_manifest.json"); committed != "regenerated" {
+		t.Fatalf("the committed manifest = %q, want regenerated", committed)
+	}
+	if data := fixture.read("docs/api_manifest.json"); data != "regenerated\n" {
+		t.Fatalf("the live checkout manifest after commit = %q, want regenerated", data)
 	}
 }
 

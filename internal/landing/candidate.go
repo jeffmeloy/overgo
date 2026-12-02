@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,9 +113,9 @@ func (l *landing) bindRoots() error {
 	return err
 }
 
-// derive runs the generators over the candidate, in the worktree the stages read it in, and writes what they derive
-// into the checkout, which the next capture takes: on 2026-11-08 the API manifest, regenerated from the folder, carried
-// the identity of a file the commit left out, and the commit's own test refused it.
+// derive runs the generators over the candidate, strictly in the candidate worktree l.tree, and retains any outputs
+// that differ from the base commit in l.derived so capture stages them directly into the candidate without touching
+// the live checkout before commit (SQA-563).
 func (l *landing) derive(ctx context.Context, generators []generator) error {
 	if err := l.shipSet(ctx); err != nil {
 		return err
@@ -134,28 +135,46 @@ func (l *landing) derive(ctx context.Context, generators []generator) error {
 			if err != nil {
 				return err
 			}
-			// A file the change derives as the commit it builds on holds it is no part of the change, and the checkout's
-			// copy is left as it stands, another change's edit perhaps: written over, a claim edited for a step not yet
-			// landed was lost to the landing before it (cycle-lanes/derive-keeps, 2026-11-14).
+			// A file the change derives as the commit it builds on holds it is no part of the change.
 			base, err := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.builtOn()+":"+name)
 			if err == nil && bytes.Equal(base, derived) {
+				delete(l.derived, name)
 				continue
 			}
-			if !slices.Contains(l.derived, name) {
-				l.derived = append(l.derived, name)
+			if l.derived == nil {
+				l.derived = map[string][]byte{}
 			}
-			held, _ := os.ReadFile(filepath.Join(l.Repo, filepath.FromSlash(name)))
-			if bytes.Equal(held, derived) {
-				continue
-			}
-			l.backupPath(name)
-			if err := os.WriteFile(filepath.Join(l.Repo, filepath.FromSlash(name)), derived, clioptions.OutputFileMode); err != nil {
-				return err
-			}
-			l.recordGateWritten(name, derived)
+			l.derived[name] = derived
 		}
 	}
 	return nil
+}
+
+// syncDerived writes each generator output committed in l.derived into the live checkout after HEAD advances, skipping
+// any path whose live copy diverged from l.head so another step's uncommitted edit is preserved (SQA-563).
+func (l *landing) syncDerived(ctx context.Context) error {
+	var err error
+	for _, name := range slices.Sorted(maps.Keys(l.derived)) {
+		derived := l.derived[name]
+		target := filepath.Join(l.Repo, filepath.FromSlash(name))
+		held, heldErr := os.ReadFile(target)
+		if heldErr == nil && bytes.Equal(held, derived) {
+			continue
+		}
+		base, baseErr := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.head+":"+name)
+		unchanged := (baseErr != nil && errors.Is(heldErr, fs.ErrNotExist)) || (baseErr == nil && heldErr == nil && bytes.Equal(held, base))
+		if !unchanged {
+			continue
+		}
+		if mkErr := os.MkdirAll(filepath.Dir(target), 0o755); mkErr != nil {
+			err = errors.Join(err, mkErr)
+			continue
+		}
+		if writeErr := os.WriteFile(target, derived, clioptions.OutputFileMode); writeErr != nil {
+			err = errors.Join(err, writeErr)
+		}
+	}
+	return err
 }
 
 // readsCandidate says whether the stage named reads the candidate rather than the checkout.

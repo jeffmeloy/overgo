@@ -444,14 +444,14 @@
       },
       "SQA-562": {
         "action": "implemented",
-        "answered": "a51913d615cd",
-        "note": "Removed whole-tree scope fallback in internal/landing/scope.go (ordinary landings now refuse steps without explicit files or run records with a plan -setfiles directive), scoped cmd/loop/improve.go Propose gap rows to [docs/plan.json] until widened, and updated cmd/loophook heldNotice and test fixtures.",
+        "answered": "0010b4f7238e",
+        "note": "Removed whole-tree scope fallback in internal/landing/scope.go (ordinary landings now refuse steps without explicit files or run records with a plan -setfiles directive), scoped cmd/loop/improve.go Propose gap rows to [docs/plan.json] until widened, and updated cmd/loophook heldNotice and test fixtures (landed in 8ce0db131996).",
         "plan_row": "landing-require-explicit-files/do"
       },
       "SQA-563": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "1a68ecedd90d",
-        "note": "Filed candidate-only-generators/do to run landing generators only in the candidate worktree and remove live-checkout snapshot/restore code.",
+        "note": "Moved derive in internal/landing/candidate.go to stage generator outputs directly from the candidate worktree into the candidate tree and sync them to l.Repo only after commit (preserving any concurrent live-checkout edit), and deleted fileBackup, backupPath, recordGateWritten, restoreWrites, and aborted_restores_test.go.",
         "plan_row": "candidate-only-generators/do"
       },
       "SQA-564": {

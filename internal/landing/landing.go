@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/signal"
 	"path"
@@ -104,8 +105,9 @@ type landing struct {
 	scope             []string
 	left              []string
 	scoped, leftNamed bool
-	// derived are the generators' files derive wrote from the candidate, the only copies of them a commit takes (held).
-	derived     []string
+	// derived holds the bytes each generator derived in the candidate worktree (derive), staged directly into the
+	// candidate without writing into the live checkout before commit (SQA-563).
+	derived     map[string][]byte
 	measured    []string
 	shapeCounts []string
 	// details say what a stage measured beyond its time: the packages the
@@ -144,7 +146,6 @@ type landing struct {
 	// firstOn is the commit the first capture was staged onto: where the landing builds on another, it captures afresh.
 	first, firstOn string
 	wrote          map[string]bool
-	backups        map[string]fileBackup
 	later          []string
 	laterNamed     bool
 	// turn gives back the repository's commit turn while the run holds it (holdTurn); the card's wait gives it up and
@@ -242,11 +243,6 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	l.spent.Began, _ = processcontrol.ProcessStart(l.spent.Process)
 	l.writeSpent()
 	defer func() {
-		if err != nil && landed == "" {
-			if restoreErr := l.restoreWrites(); restoreErr != nil {
-				fmt.Fprintf(options.Log, "land: could not restore checkout files after abort: %v\n", restoreErr)
-			}
-		}
 		l.spent.Ended = time.Now()
 		if err != nil && landed == "" {
 			refusal := Classify(options.Ref, err.Error())
@@ -579,6 +575,12 @@ func (l *landing) shipSet(ctx context.Context) error {
 			l.paths = append(l.paths, entry.OriginalPath)
 		}
 	}
+	for _, name := range slices.Sorted(maps.Keys(l.derived)) {
+		if !slices.Contains(l.paths, name) {
+			l.paths = append(l.paths, name)
+			entries = append(entries, repoanalysis.DirtyPath{Path: name, IndexStatus: "M"})
+		}
+	}
 	// The first reading is what the change wrote, before the format and fix stages rewrite anything (undo).
 	if l.written == nil {
 		l.written = l.paths
@@ -658,6 +660,19 @@ func (l *landing) capture(ctx context.Context) (string, error) {
 	}
 	if !slices.Equal(arguments, []string{"add", "-A", "--"}) {
 		if _, err := l.staged(ctx, arguments...); err != nil {
+			return "", err
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(l.derived)) {
+		stagedFile := filepath.Join(l.scratch, "derived.blob")
+		if err := os.WriteFile(stagedFile, l.derived[name], clioptions.PrivateFileMode); err != nil {
+			return "", err
+		}
+		blob, err := l.staged(ctx, "hash-object", "-w", "--path="+name, stagedFile)
+		if err != nil {
+			return "", err
+		}
+		if _, err := l.staged(ctx, "update-index", "--add", "--cacheinfo", regularFile+","+strings.TrimSpace(blob)+","+name); err != nil {
 			return "", err
 		}
 	}
@@ -1249,9 +1264,10 @@ func (l *landing) commit(ctx context.Context) (landed string, err error) {
 	default:
 		err = plan.Save(planPath, l.advanced)
 	}
+	derivedErr := l.syncDerived(ctx)
 	// The checkout's index follows the commit, and a merge it concluded ends.
 	_, synced := l.git(ctx, "reset", "-q")
-	return landed, errors.Join(err, followed, synced)
+	return landed, errors.Join(err, derivedErr, followed, synced)
 }
 
 // message is the composed message, what the undo run found, what the gate measured, and the trailers:

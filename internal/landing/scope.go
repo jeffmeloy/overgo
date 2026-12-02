@@ -66,17 +66,13 @@ func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 // derived nothing, since only a change to Go derived, and was refused twice by the manifest's own test
 // (derive-always/do).
 func (l *landing) held(changed []repoanalysis.DirtyPath) (held []repoanalysis.DirtyPath, left []string) {
-	scope := l.scope
-	if scope != nil {
-		scope = append(slices.Clone(scope), l.derived...)
-	}
-	within, left := inside(scope, changed)
+	within, left := inside(l.scope, changed)
 	var generated []string
 	for _, generator := range l.generators() {
 		generated = append(generated, generator.writes...)
 	}
 	for _, entry := range within {
-		if slices.Contains(generated, entry.Path) && !slices.Contains(l.derived, entry.Path) {
+		if slices.Contains(generated, entry.Path) {
 			left = append(left, entry.Path)
 			continue
 		}

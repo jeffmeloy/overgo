@@ -3,9 +3,11 @@ package discovery
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/pathidentity"
 	"overgo/internal/testcheck"
@@ -74,7 +76,7 @@ func TestExecutionDirectoryResolvesCrossOSLocation(t *testing.T) {
 	testcheck.NoError(t, os.MkdirAll(modelDir, 0o700))
 	t.Setenv("OVERGO_DATA_ROOT", dataRoot)
 	recorded := `C:\Users\jeffm\overgo_data\models\tabfm-1.0.0-pytorch`
-	if len(artifact.LocalLocationCandidates(recorded)) == 1 {
+	if candidates := artifact.LocalLocationCandidates(recorded); len(candidates) == 0 || candidates[0] == recorded {
 		return
 	}
 	ctx := t.Context()
@@ -83,7 +85,7 @@ func TestExecutionDirectoryResolvesCrossOSLocation(t *testing.T) {
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
 		Role: artifact.ComponentWeights, Name: "weights", Artifact: component,
 	}}))(t)
-	if _, err := store.Commit(ctx, artifact.Batch{
+	_ = testcheck.Must(store.Commit(ctx, artifact.Batch{
 		Key:       "fixture/discovery/execution-directory/cross-os",
 		Artifacts: []artifact.Descriptor{{ID: component, Size: uint64(len("tabfm"))}},
 		Manifests: []artifact.Manifest{manifest},
@@ -91,12 +93,63 @@ func TestExecutionDirectoryResolvesCrossOSLocation(t *testing.T) {
 			Location: artifact.Location{Artifact: manifest.ID, Kind: artifact.LocationDirectory, Value: recorded},
 			Action:   artifact.LocationAdd,
 		}},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	got := testcheck.Must(ExecutionDirectory(ctx, store, manifest.ID))(t)
 	want := testcheck.Must(pathidentity.Canonical(modelDir))(t)
 	if got != want {
 		t.Fatalf("ExecutionDirectory(%q) = %q, want %q", recorded, got, want)
+	}
+}
+
+func TestManagedLocationsResolveThroughBoundRoots(t *testing.T) {
+	// Serial: binds local-models.json via chdir with OVERGO_DATA_ROOT unset.
+	t.Setenv(dataroot.Env, "")
+	work := t.TempDir()
+	modelsBase := filepath.Join(t.TempDir(), "models_base")
+	checkpointsBase := filepath.Join(t.TempDir(), "checkpoints_base")
+	modelDir := filepath.Join(modelsBase, "wan-portable")
+	ckptDir := filepath.Join(checkpointsBase, "overgo-hfconvert")
+	for _, dir := range []string{modelDir, ckptDir} {
+		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
+	}
+	config := `{"models":` + strconv.Quote(filepath.ToSlash(modelsBase)) + `,"checkpoints":` + strconv.Quote(filepath.ToSlash(checkpointsBase)) + `}`
+	testcheck.NoError(t, os.WriteFile(filepath.Join(work, dataroot.ConfigFile), []byte(config), 0o600))
+	t.Chdir(work)
+
+	ctx := t.Context()
+	store := overgodbtest.Open(t, t.TempDir())
+	record := func(name, value string) artifact.ID {
+		t.Helper()
+		component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte(name))
+		manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
+			Role: artifact.ComponentWeights, Name: "weights", Artifact: component,
+		}}))(t)
+		_ = testcheck.Must(store.Commit(ctx, artifact.Batch{
+			Key:       "fixture/discovery/managed/" + name,
+			Artifacts: []artifact.Descriptor{{ID: component, Size: uint64(len(name))}},
+			Manifests: []artifact.Manifest{manifest},
+			Locations: []artifact.LocationEvent{{
+				Location: artifact.Location{Artifact: manifest.ID, Kind: artifact.LocationDirectory, Value: value},
+				Action:   artifact.LocationAdd,
+			}},
+		}))(t)
+		return manifest.ID
+	}
+
+	portableModel := record("portable", "managed:models/wan-portable")
+	gotPortable := testcheck.Must(ExecutionDirectory(ctx, store, portableModel))(t)
+	wantPortable := testcheck.Must(pathidentity.Canonical(modelDir))(t)
+	if gotPortable != wantPortable {
+		t.Fatalf("ExecutionDirectory(managed:models/wan-portable) = %q, want %q", gotPortable, wantPortable)
+	}
+
+	legacyRecorded := `C:\Users\jeffm\legacy_home\checkpoints\overgo-hfconvert`
+	if candidates := artifact.LocalLocationCandidates(legacyRecorded); len(candidates) > 0 && candidates[0] != legacyRecorded {
+		legacyCkpt := record("legacy-ckpt", legacyRecorded)
+		gotLegacy := testcheck.Must(ExecutionDirectory(ctx, store, legacyCkpt))(t)
+		wantLegacy := testcheck.Must(pathidentity.Canonical(ckptDir))(t)
+		if gotLegacy != wantLegacy {
+			t.Fatalf("ExecutionDirectory(legacy checkpoint) = %q, want %q", gotLegacy, wantLegacy)
+		}
 	}
 }

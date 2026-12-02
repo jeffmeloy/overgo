@@ -266,7 +266,7 @@ func moved(recorded string, descriptor artifact.Descriptor, identities map[strin
 	}
 	normalized := strings.ReplaceAll(recorded, "\\", "/")
 	parts := strings.Split(filepath.ToSlash(filepath.Clean(normalized)), "/")
-	searchRoots := append(roots.ModelRoots(), roots.Checkpoints)
+	searchRoots := append(roots.ModelRoots(), roots.CheckpointRoots()...)
 	for first := range parts {
 		tail := filepath.Join(parts[first:]...)
 		for _, root := range searchRoots {

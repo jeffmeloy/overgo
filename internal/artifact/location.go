@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"overgo/internal/pathidentity"
@@ -139,16 +140,17 @@ func AvailablePath(ctx context.Context, reader Reader, id ID, kind LocationKind)
 			break
 		}
 		for _, location := range locations {
-			raw := location.Value
 			if fallback {
 				if location.Kind != LocationFile {
 					continue
 				}
-				raw = parentLocationPath(raw)
 			} else if location.Kind != kind {
 				continue
 			}
-			for _, candidate := range LocalLocationCandidates(raw) {
+			for _, candidate := range LocalLocationCandidates(location.Value) {
+				if fallback {
+					candidate = filepath.Dir(candidate)
+				}
 				canonical, canonicalErr := CanonicalLocalLocation(id, kind, candidate)
 				if canonicalErr == nil {
 					return canonical.Value, nil

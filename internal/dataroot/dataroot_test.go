@@ -153,3 +153,75 @@ func TestOvergoDBRuntimeAuthority(t *testing.T) {
 		t.Fatalf("store = %q, want %q", roots.Store, want)
 	}
 }
+
+func TestManagedLocationsResolveThroughBoundRoots(t *testing.T) {
+	t.Setenv(Env, "")
+	work, elsewhere := t.TempDir(), t.TempDir()
+	modelsBase := filepath.Join(elsewhere, "models_base")
+	checkpointsBase := filepath.Join(elsewhere, "checkpoints_base")
+	config := `{"models":` + strconv.Quote(filepath.ToSlash(modelsBase)) + `,"checkpoints":` + strconv.Quote(filepath.ToSlash(checkpointsBase)) + `}`
+	testcheck.NoError(t, os.WriteFile(filepath.Join(work, ConfigFile), []byte(config), 0o644))
+
+	roots := testcheck.Must(Resolve(work))(t)
+	besideCkpt := filepath.Join(work, "checkpoints")
+	for _, dir := range []string{
+		filepath.Join(besideCkpt, "shared"),
+		filepath.Join(checkpointsBase, "shared"),
+		filepath.Join(checkpointsBase, "base-only"),
+	} {
+		testcheck.NoError(t, os.MkdirAll(dir, 0o755))
+	}
+	if got := roots.CheckpointRoots(); len(got) != 2 || got[0] != besideCkpt || got[1] != checkpointsBase {
+		t.Fatalf("CheckpointRoots() = %v, want [%q %q]", got, besideCkpt, checkpointsBase)
+	}
+	if got := roots.RoleRoots(RoleCheckpoints); len(got) != 2 || got[0] != besideCkpt || got[1] != checkpointsBase {
+		t.Fatalf("RoleRoots(checkpoints) = %v", got)
+	}
+	if got := roots.RoleRoots(RoleModels); len(got) != 2 || got[0] != filepath.Join(work, "models") || got[1] != modelsBase {
+		t.Fatalf("RoleRoots(models) = %v", got)
+	}
+	if got := roots.RoleRoots(RoleDatasets); len(got) != 1 || got[0] != filepath.Join(work, "datasets") {
+		t.Fatalf("RoleRoots(datasets) = %v", got)
+	}
+	if got := roots.RoleRoots(RoleReferences); len(got) != 1 || got[0] != roots.References() {
+		t.Fatalf("RoleRoots(references) = %v", got)
+	}
+	if got := roots.ResolveModelPath("shared"); got != filepath.Join(besideCkpt, "shared") {
+		t.Fatalf("ResolveModelPath(shared) = %q, want checkpoint beside store", got)
+	}
+	if got := roots.ResolveModelPath("base-only"); got != filepath.Join(checkpointsBase, "base-only") {
+		t.Fatalf("ResolveModelPath(base-only) = %q, want configured checkpoints root", got)
+	}
+
+	// Bound environment preserves StoreModels and StoreCheckpoints for child processes.
+	_, env, err := ResolveEnvironment(work)
+	testcheck.NoError(t, err)
+	for _, entry := range env {
+		key, value, _ := cutEnv(entry)
+		t.Setenv(key, value)
+	}
+	inherited := testcheck.Must(Resolve(t.TempDir()))(t)
+	if inherited.StoreModels != roots.StoreModels || inherited.StoreCheckpoints != roots.StoreCheckpoints {
+		t.Fatalf("inherited bound roots lost store-side roots: got (%q, %q), want (%q, %q)",
+			inherited.StoreModels, inherited.StoreCheckpoints, roots.StoreModels, roots.StoreCheckpoints)
+	}
+
+	// Resolving from a nested package directory inside the checkout finds the
+	// checkout's local-models.json without OVERGO_DATA_ROOT.
+	t.Setenv(Env, "")
+	nested := filepath.Join(work, "cmd", "validate")
+	testcheck.NoError(t, os.MkdirAll(nested, 0o755))
+	fromNested := testcheck.Must(Resolve(nested))(t)
+	if fromNested.Models != modelsBase || fromNested.Checkpoints != checkpointsBase {
+		t.Fatalf("nested Resolve(%q) = %+v, want models=%q checkpoints=%q", nested, fromNested, modelsBase, checkpointsBase)
+	}
+}
+
+func cutEnv(entry string) (string, string, bool) {
+	for i := 0; i < len(entry); i++ {
+		if entry[i] == '=' {
+			return entry[:i], entry[i+1:], true
+		}
+	}
+	return entry, "", false
+}

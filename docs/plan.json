@@ -3,26 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "portable-managed-locations",
-      "title": "Managed model and checkpoint locations resolve portably through bound dataroot.Roots without mount guesses (SQA-592)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve recorded managed locations through bound data roots, drop OVERGO_DATA_ROOT-only and /mnt/windows mount guesses, and support verified legacy path mapping",
-          "verify": "go test ./internal/artifact ./internal/dataroot ./internal/discovery -count=1 -run '^(TestManagedLocationsResolveThroughBoundRoots|TestLegacyPathsMigrateWithVerifiedIdentity)'",
-          "files": [
-            "internal/artifact",
-            "internal/dataroot",
-            "internal/discovery",
-            "docs/sqa_findings.json",
-            "cmd/validate",
-            "internal/overgodb"
-          ],
-          "rationale": "Addresses SQA-592 and owner review #3: resolve managed locations through bound dataroot.Roots, verify legacy path migration, admit managed: in overgodb location-roots, and map frozen historical sample paths in cmd/validate onto repo fixtures."
-        }
-      ]
-    },
-    {
       "id": "wan-t2v-run",
       "title": "overgo runs the official text-to-video workflow: its files as published, uni_pc on the simple schedule, and its settings by one preset, its clip held to ComfyUI's recording",
       "steps": [

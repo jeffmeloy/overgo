@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"overgo/internal/envsetting"
@@ -59,6 +60,15 @@ func ResolveEnvironment(workingDirectory string) (Roots, []string, error) {
 			return Roots{}, nil, err
 		}
 	}
+	for _, value := range []*string{&roots.StoreModels, &roots.StoreCheckpoints} {
+		if *value == "" {
+			continue
+		}
+		*value, err = filepath.Abs(*value)
+		if err != nil {
+			return Roots{}, nil, err
+		}
+	}
 	data, err := json.Marshal(environmentBinding{Base: base, Roots: roots})
 	if err != nil {
 		return Roots{}, nil, err
@@ -83,17 +93,85 @@ type Roots struct {
 	// so a model copied beside the store resolves there without editing the
 	// configuration, whether or not the copy it came from is still in place.
 	StoreModels string `json:"store_models,omitzero"`
-	Source      string `json:"-"`
+	// StoreCheckpoints is the checkpoints directory beside the store when
+	// local-models.json points Checkpoints elsewhere, mirroring StoreModels.
+	StoreCheckpoints string `json:"store_checkpoints,omitzero"`
+	Source           string `json:"-"`
+}
+
+// Role names a managed bulk root under Roots.
+type Role string
+
+const (
+	// RoleModels names the managed models root role.
+	RoleModels Role = "models"
+	// RoleCheckpoints names the managed checkpoints root role.
+	RoleCheckpoints Role = "checkpoints"
+	// RoleDatasets names the managed datasets root role.
+	RoleDatasets Role = "datasets"
+	// RoleReferences names the managed references root role.
+	RoleReferences Role = "references"
+)
+
+// ManagedRoles returns every managed root role in canonical order.
+func ManagedRoles() []Role {
+	return []Role{RoleModels, RoleCheckpoints, RoleDatasets, RoleReferences}
+}
+
+// ValidRole reports whether role is a recognized managed root role.
+func ValidRole(role Role) bool {
+	switch role {
+	case RoleModels, RoleCheckpoints, RoleDatasets, RoleReferences:
+		return true
+	default:
+		return false
+	}
 }
 
 // ModelRoots lists every directory a model is found under, the one beside the
 // store first: a model the store's own home holds is the one to read, and the
 // configured root holds the models that have not come there.
 func (r Roots) ModelRoots() []string {
-	if r.StoreModels == "" {
-		return []string{r.Models}
+	return nonEmptyUnique(r.StoreModels, r.Models)
+}
+
+// CheckpointRoots lists every directory a checkpoint is found under, the one
+// beside the store first, mirroring ModelRoots.
+func (r Roots) CheckpointRoots() []string {
+	return nonEmptyUnique(r.StoreCheckpoints, r.Checkpoints)
+}
+
+// RoleRoots lists the local directories bound to role, most preferred first.
+func (r Roots) RoleRoots(role Role) []string {
+	switch role {
+	case RoleModels:
+		return r.ModelRoots()
+	case RoleCheckpoints:
+		return r.CheckpointRoots()
+	case RoleDatasets:
+		return nonEmptyUnique(r.Datasets)
+	case RoleReferences:
+		if r.Store == "" {
+			return nil
+		}
+		return nonEmptyUnique(r.References())
+	default:
+		return nil
 	}
-	return []string{r.StoreModels, r.Models}
+}
+
+func nonEmptyUnique(values ...string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		duplicate := slices.Contains(out, value)
+		if !duplicate {
+			out = append(out, value)
+		}
+	}
+	return out
 }
 
 // References is the directory beside the store that holds what overgo is
@@ -170,6 +248,11 @@ func Resolve(workingDirectory string) (Roots, error) {
 						return Roots{}, fmt.Errorf("dataroot: bound roots must be absolute")
 					}
 				}
+				for _, value := range []string{binding.Roots.StoreModels, binding.Roots.StoreCheckpoints} {
+					if value != "" && !filepath.IsAbs(value) {
+						return Roots{}, fmt.Errorf("dataroot: bound roots must be absolute")
+					}
+				}
 				binding.Roots.Source = Env
 				return binding.Roots, nil
 			}
@@ -185,7 +268,31 @@ func Resolve(workingDirectory string) (Roots, error) {
 		roots.Source = Env
 		return roots, nil
 	}
-	return resolveIn(workingDirectory)
+	return resolveForWorkingDirectory(workingDirectory)
+}
+
+// resolveForWorkingDirectory looks for ConfigFile in workingDirectory and its
+// ancestors up to a repository boundary (.git) so `go test ./sub/pkg` inherits
+// the checkout's local-models.json the same way commands run at the repo root do.
+func resolveForWorkingDirectory(workingDirectory string) (Roots, error) {
+	dir := filepath.Clean(workingDirectory)
+	for {
+		configPath := filepath.Join(dir, ConfigFile)
+		if _, err := os.Stat(configPath); err == nil {
+			return resolveIn(dir)
+		} else if !os.IsNotExist(err) {
+			return Roots{}, fmt.Errorf("dataroot: stat %s: %w", ConfigFile, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return fallback(workingDirectory), nil
 }
 
 // resolveIn resolves the roots a directory declares: its local-models.json
@@ -226,6 +333,9 @@ func resolveIn(workingDirectory string) (Roots, error) {
 	}
 	if beside := filepath.Join(filepath.Dir(roots.Store), "models"); beside != roots.Models {
 		roots.StoreModels = beside
+	}
+	if beside := filepath.Join(filepath.Dir(roots.Store), "checkpoints"); beside != roots.Checkpoints {
+		roots.StoreCheckpoints = beside
 	}
 	roots.Source = ConfigFile
 	return roots, nil
@@ -268,7 +378,7 @@ func (r Roots) ResolveModelPath(reference string) string {
 	if filepath.IsAbs(reference) {
 		return reference
 	}
-	for _, root := range append(r.ModelRoots(), r.Checkpoints) {
+	for _, root := range append(r.ModelRoots(), r.CheckpointRoots()...) {
 		candidate := filepath.Join(root, reference)
 		if _, err := os.Stat(candidate); err == nil {
 			return candidate

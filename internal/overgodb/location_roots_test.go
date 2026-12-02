@@ -40,6 +40,9 @@ func TestAStoreRefusesALocationOutsideItsRoots(t *testing.T) {
 	if err := located("inside-directory", artifact.LocationDirectory, filepath.Join(repository, "models"), artifact.LocationAdd); err != nil {
 		t.Errorf("a directory inside the roots is refused: %v", err)
 	}
+	if err := located("managed-portable", artifact.LocationDirectory, "managed:models/wan", artifact.LocationAdd); err != nil {
+		t.Errorf("a portable managed location is refused: %v", err)
+	}
 	if err := located("outside", artifact.LocationFile, outside, artifact.LocationAdd); err == nil || !strings.Contains(err.Error(), outside) {
 		t.Errorf("a file outside the roots gives %v; want it refused, named", err)
 	}

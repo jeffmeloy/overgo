@@ -119,8 +119,12 @@ func refuseOutsideRoots(roots []string, batch artifact.Batch) error {
 	return nil
 }
 
-// withinRoots says path lies in one of roots.
+// withinRoots says path lies in one of roots, or is a portable managed
+// location anchored to a managed data root.
 func withinRoots(roots []string, path string) bool {
+	if _, managed := artifact.ParseManagedLocation(path); managed {
+		return true
+	}
 	for _, root := range roots {
 		if relative, err := filepath.Rel(root, path); err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative) {
 			return true

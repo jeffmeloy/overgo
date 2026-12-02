@@ -107,6 +107,7 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 	parityRun := flags.Bool("parity", false, "run the named reference comparison with the flags after it: audio-oracle, moss-transformer, sensenova or vqa")
 	testLane := flags.Bool("tests", false, "run the hermetic short test lane over the packages after the flags (default ./...): a failed, unfinished or unclassified skipped test refuses it")
 	receipt := flags.Bool("receipt", false, "run go test -json, one package at a time, with the go test arguments after the flags, and keep the passing stream in the store as a receipt")
+	migrateLocations := flags.String("migrate-locations", "", "JSON spec ({mappings:[{prefix,role}], write}) migrating recorded legacy locations to portable managed:<role>/<rel> locations with verified artifact identity")
 	command := clioptions.Command{
 		Name:     "validate",
 		Purpose:  "select the minimal sufficient end-to-end validation for a commit and, with -run, execute it",
@@ -166,6 +167,9 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 	}
 	if *draftOf != "" {
 		return validateDraft(ctx, output, *repository, *draftOf)
+	}
+	if *migrateLocations != "" {
+		return runMigrateLocations(ctx, *root, *repository, *migrateLocations, output)
 	}
 	if *readme || *readmeCheck {
 		if !*readme {

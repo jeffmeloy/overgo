@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -22,6 +23,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
+	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 )
@@ -113,13 +115,36 @@ func checkImageVideoCoverage(value imageVideoInventory, census capabilityCensus,
 	return nil
 }
 
+// frozenMediaReferenceFixtures maps the three frozen historical Windows-host
+// sample paths in docs/image_video_inventory.json onto their identical
+// repository fixture copies so verification never depends on host mount guesses.
+var frozenMediaReferenceFixtures = map[string]string{
+	"docs/image_gen_samples/un0_direct_seed42.png":                "fixtures/un0/un0_direct_seed42.png",
+	"docs/image_gen_samples/un0_video_direct_seed202_frames6.gif": "fixtures/un0/un0_video_direct_seed202_frames6.gif",
+	"docs/image_gen_samples/uvit_direct_seed7_steps2_64.png":      "fixtures/simplediffusion/uvit_direct_seed7_steps2_64.png",
+}
+
+func frozenMediaReferenceFixture(raw string) (string, bool) {
+	lower := strings.ToLower(artifact.NormalizeSlashes(raw))
+	for suffix, target := range frozenMediaReferenceFixtures {
+		if strings.HasSuffix(lower, "/"+suffix) {
+			return target, true
+		}
+	}
+	return "", false
+}
+
 func checkImageVideoReference(root string, reference imageVideoReference) error {
 	want, err := hex.DecodeString(reference.SHA256)
 	if err != nil || len(want) != sha256.Size || reference.Path == "" {
 		return errors.New("media inventory: invalid reference identity")
 	}
 	var file *os.File
-	for _, candidate := range artifact.LocalLocationCandidates(reference.Path) {
+	candidates := artifact.LocalLocationCandidates(reference.Path)
+	if mapped, ok := frozenMediaReferenceFixture(reference.Path); ok {
+		candidates = append(candidates, mapped)
+	}
+	for _, candidate := range candidates {
 		target := candidate
 		if !filepath.IsAbs(target) && !isExternalPath(target) {
 			target = filepath.Join(root, target)
@@ -132,6 +157,9 @@ func checkImageVideoReference(root string, reference imageVideoReference) error 
 		}
 	}
 	if file == nil {
+		if err == nil {
+			return fmt.Errorf("media inventory: reference %s has no local candidate", reference.Path)
+		}
 		return err
 	}
 	hash := sha256.New()
@@ -231,42 +259,26 @@ func TestImageVideoInventoryAcceptance(t *testing.T) {
 	testskip.Short(t, "exact media inventory acceptance checks the private snapshot")
 	root := testutil.RepoRoot(t)
 	value, err := loadFrozenMediaInventory(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	pending, err := loadMediaPending(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	roots, err := dataroot.Resolve(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	store, err := overgodb.OpenReadOnly(retainedReferenceStore(roots.Store))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	census, err := capabilityCensusCodec.Require(t.Context(), store, value.Census)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var binding acceptedCensus
-	if err := jsonfile.DecodeStrict(filepath.Join(root, "cmd/validate/testdata/media_census.json"), &binding); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, "cmd/validate/testdata/media_census.json"), &binding))
 	// The binding names its own base so that one command can accept a new
 	// census into it; that base is the frozen inventory's census and no other.
 	if binding.Base != census.ID {
 		t.Fatalf("the media binding's base is %s, want the frozen inventory's census %s", binding.Base, census.ID)
 	}
-	if err := checkCensusDisposition(t.Context(), store, binding); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, checkCensusDisposition(t.Context(), store, binding))
 	current, err := capabilityCensusCodec.Require(t.Context(), store, binding.Current)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	// The disposition may carry the catalog forward -- text models registered
 	// or activated since the inventory froze -- but not the media denominator
 	// this inventory answers for: every entry carrying one of its tasks must be
@@ -277,9 +289,7 @@ func TestImageVideoInventoryAcceptance(t *testing.T) {
 	// The live catalog answers to the binding on the same media-scope entries:
 	// a model registered after the binding moves the whole census, not the
 	// media denominator, so it does not expire this acceptance.
-	if err := capabilityCensusCodec.ValidateIdentity(current); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, capabilityCensusCodec.ValidateIdentity(current))
 	live, truncated, err := discovery.RegisteredCatalog(t.Context(), store, catalogLimit, discovery.LoadMemo(t.Context(), store))
 	if err != nil || truncated {
 		t.Fatalf("live registered catalog: truncated=%t: %v", truncated, err)
@@ -301,17 +311,11 @@ func TestImageVideoInventoryAcceptance(t *testing.T) {
 			t.Fatal("unbound census or substituted disposition accepted")
 		}
 	}
-	if err := checkImageVideoCoverage(value, census, value.Tasks); err != nil {
-		t.Fatal(err)
-	}
-	if err := checkImageVideoDefinitions(t.Context(), store, value, pending); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, checkImageVideoCoverage(value, census, value.Tasks))
+	testcheck.NoError(t, checkImageVideoDefinitions(t.Context(), store, value, pending))
 	for _, cell := range value.Cells {
 		for _, reference := range cell.References {
-			if err := checkImageVideoReference(root, reference); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, checkImageVideoReference(root, reference))
 		}
 		t.Logf("%s %s model=%s recipe=%s references=%d; limitations=%v", cell.Name, cell.Task, cell.Model, cell.Recipe, len(cell.References), cell.Limitations)
 	}
@@ -346,23 +350,17 @@ func TestImageVideoInventoryAcceptance(t *testing.T) {
 	t.Run("changed reference", func(t *testing.T) {
 		directory := t.TempDir()
 		reference := imageVideoReference{Path: "sample", SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("original")))}
-		if err := os.WriteFile(filepath.Join(directory, reference.Path), []byte("changed"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, reference.Path), []byte("changed"), 0o600))
 		if err := checkImageVideoReference(directory, reference); err == nil {
 			t.Fatal("changed reference accepted")
 		}
 	})
 	t.Run("changed historical declaration", func(t *testing.T) {
 		directory := t.TempDir()
-		if err := os.Mkdir(filepath.Join(directory, "docs"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.Mkdir(filepath.Join(directory, "docs"), 0o700))
 		changed := value
 		changed.Tasks = changed.Tasks[:len(changed.Tasks)-1]
-		if err := jsonfile.Write(filepath.Join(directory, "docs/image_video_inventory.json"), changed, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, jsonfile.Write(filepath.Join(directory, "docs/image_video_inventory.json"), changed, 0o600))
 		if _, err := loadFrozenMediaInventory(directory); err == nil {
 			t.Fatal("edited historical inventory accepted")
 		}

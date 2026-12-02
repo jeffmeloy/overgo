@@ -102,7 +102,7 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 			if !rootsResolved {
 				rootsResolved = true
 				if roots, rootErr := dataroot.ResolveCurrent(); rootErr == nil {
-					for _, root := range append(roots.ModelRoots(), roots.Checkpoints) {
+					for _, root := range append(roots.ModelRoots(), roots.CheckpointRoots()...) {
 						if root != "" {
 							localRoots = append(localRoots, root)
 						}

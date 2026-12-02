@@ -3,28 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "wan-workflows-surface",
-      "title": "Every node of the four official workflows has a counterpart in overgo or a stated reason it has none",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Every node of the four official workflows has a counterpart in overgo or a stated reason it has none",
-          "verify": "go test ./internal/server -count=1 -run '^TestEveryWanWorkflowNodeHasACounterpart$'",
-          "files": [
-            "internal/server",
-            "fixtures/comfy"
-          ],
-          "rationale": "Add a test reading all four official Wan workflow JSONs and asserting every node maps to an overgo counterpart or an explicit exclusion reason (Canny replaced by depth, preview, note, disabled writer).",
-          "depends_on": [
-            "wan-t2v-run/served",
-            "wan-inp-run/served",
-            "wan-control-run/served",
-            "wan-camera-run/served"
-          ]
-        }
-      ]
-    },
-    {
       "id": "landing-require-explicit-files",
       "title": "Require explicit file lists on ordinary landings and keep generated scorecard gaps in triage until scoped (SQA-562)",
       "steps": [

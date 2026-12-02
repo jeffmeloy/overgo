@@ -367,9 +367,9 @@
         "plan_row": "explicit-run-request-ref/do"
       },
       "SQA-573": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "10ba129e4ca4",
-        "note": "Filed lock-test-passes-writes/do to serialize RecordTestResults read-merge-write under the state directory lock.",
+        "note": "Serialized RecordTestResults and RecordLaneInventory read-merge-write under authoritylock.AcquireContext (state directory gate.lock) so concurrent landings and background lanes never drop each other's passes, pinned by TestRecordTestResultsSerializesConcurrentWriters.",
         "plan_row": "lock-test-passes-writes/do"
       },
       "SQA-574": {

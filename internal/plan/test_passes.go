@@ -2,10 +2,13 @@ package plan
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"time"
 
+	"overgo/internal/authoritylock"
 	"overgo/internal/jsonfile"
 	"overgo/internal/processlock"
 )
@@ -42,17 +45,20 @@ func ReadTestResults(root string) map[string]TestResult {
 }
 
 // RecordTestResults keeps result as the last result of each test named (PassedTest) at root, as each ends, so a run
-// cut short or yielded keeps what it ran (single-source/claim-record, lanes-record).
-func RecordTestResults(root string, result TestResult, tests ...string) error {
+// cut short or yielded keeps what it ran (single-source/claim-record, lanes-record). Concurrent writers (a landing
+// and a background lane) serialize read-merge-write under the state directory lock (SQA-573).
+func RecordTestResults(root string, result TestResult, tests ...string) (err error) {
 	if len(tests) == 0 {
 		return nil
 	}
+	lock, err := authoritylock.AcquireContext(context.Background(), root)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
 	results := ReadTestResults(root)
 	for _, test := range tests {
 		results[test] = result
-	}
-	if err := processlock.EnsureStateDirectory(root); err != nil {
-		return err
 	}
 	return jsonfile.Write(filepath.Join(root, processlock.StateDirectory, testResultsFile), results, runRecordMode)
 }
@@ -83,10 +89,15 @@ func ReadLaneInventory(root, commit string) (map[string][]LaneTestEntry, bool) {
 // RecordLaneInventory binds a cycle lane's discovered tests to commit in
 // lane_inventory.json, replacing any older commit's receipt so the file stays
 // bounded to the latest commit while older revisions fall back to listing.
-func RecordLaneInventory(root, commit, lane string, tests []LaneTestEntry) error {
+func RecordLaneInventory(root, commit, lane string, tests []LaneTestEntry) (err error) {
 	if commit == "" || lane == "" {
 		return nil
 	}
+	lock, err := authoritylock.AcquireContext(context.Background(), root)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
 	lanes, ok := ReadLaneInventory(root, commit)
 	if !ok {
 		lanes = map[string][]LaneTestEntry{}
@@ -99,8 +110,5 @@ func RecordLaneInventory(root, commit, lane string, tests []LaneTestEntry) error
 		return cmp.Or(cmp.Compare(a.Package, b.Package), cmp.Compare(a.Name, b.Name))
 	})
 	lanes[lane] = sorted
-	if err := processlock.EnsureStateDirectory(root); err != nil {
-		return err
-	}
 	return jsonfile.Write(filepath.Join(root, processlock.StateDirectory, laneInventoryFile), map[string]map[string][]LaneTestEntry{commit: lanes}, runRecordMode)
 }

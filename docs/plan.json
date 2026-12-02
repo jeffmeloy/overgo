@@ -8,21 +8,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "lock-test-passes-writes",
-      "title": "Resolve SQA-573: serialize RecordTestResults read-merge-write under the state directory lock",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-573: serialize RecordTestResults read-merge-write under the state directory lock",
-          "verify": "go test -count=1 ./internal/plan -run 'TestPass|RecordTest'",
-          "files": [
-            "internal/plan",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
       "id": "plan-save-caps-rationale",
       "title": "Resolve SQA-574: enforce step rationale cap in plan.Save/Validate and keep loop Propose gap rows concise; drop TestLivePlanStepsStayConcise",
       "class": "consolidation",

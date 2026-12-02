@@ -208,10 +208,10 @@
     for (const control of controls) {
       if (control.type === "artifact" && used[control.name]) mediaKeys.push(control.name);
     }
-    for (const key of ["start_image", "end_image", "image", "source_artifact", "control_video"]) {
+    for (const key of ["start_image", "end_image", "image", "source_artifact", "source_clip", "control_clip", "control_video"]) {
       if (used[key] && !mediaKeys.includes(key)) mediaKeys.push(key);
     }
-    const fallbackMediaLabels = { start_image: "start image", end_image: "end image", image: "picture", source_artifact: "source clip", control_video: "control video" };
+    const fallbackMediaLabels = { start_image: "start picture", end_image: "end picture", image: "picture", source_artifact: "source clip", source_clip: "source clip", control_clip: "control clip", control_video: "control video" };
     for (const key of mediaKeys) {
       const control = controlFor(key);
       const label = controlLabel(key, fallbackMediaLabels[key] || key.replace(/_/g, " "));
@@ -227,10 +227,16 @@
       const shownPreset = (control && control.names && control.names[used.preset]) || used.preset;
       addValue("preset", "Preset", shownPreset, used.preset, "Use this preset");
     }
-    if (used.camera_pose) {
-      const control = controlFor("camera_pose");
-      const shownPose = (control && control.names && control.names[used.camera_pose]) || used.camera_pose;
-      addValue("camera_pose", "Camera pose", shownPose, used.camera_pose, "Use this camera pose");
+    for (const camKey of ["camera_move", "camera_pose"]) {
+      if (used[camKey]) {
+        const control = controlFor(camKey);
+        const shownMove = (control && control.names && control.names[used[camKey]]) || used[camKey];
+        const title = camKey === "camera_move" ? "Camera move" : "Camera pose";
+        addValue(camKey, title, shownMove, used[camKey], "Use this " + title.toLowerCase());
+      }
+    }
+    if (used.camera_speed !== undefined && used.camera_speed !== null && used.camera_speed !== "") {
+      addValue("camera_speed", "Camera speed", used.camera_speed, used.camera_speed, "Use this camera speed");
     }
     if (!entries.length) return null;
     return el("section", { class: "prompts-used", "aria-label": "What made this clip" }, ...entries);
@@ -308,23 +314,182 @@
       (capability.controls || []).some((control) => control.name === "source_artifact"));
   }
 
+  function videoTarget(workbench, requiredControl, preferredPreset) {
+    const caps = (workbench && workbench.capabilities || []).filter((c) =>
+      c.task === "video-gen" && !c.refusal && (c.controls || []).some((ctrl) => ctrl.name === requiredControl));
+    if (!caps.length) return null;
+    const presetChoice = (cap) => {
+      const p = (cap.controls || []).find((ctrl) => ctrl.name === "preset");
+      return p && (p.choices || []).includes(preferredPreset) ? preferredPreset : "";
+    };
+    const matched = preferredPreset ? caps.find((cap) => presetChoice(cap) === preferredPreset) : null;
+    const capability = matched || caps[0];
+    return { capability, preset: presetChoice(capability) };
+  }
+
+  function inpTarget(workbench) {
+    return videoTarget(workbench, "end_image", "wan-fun-inp") || videoTarget(workbench, "start_image", "wan-fun-inp");
+  }
+
+  function cameraTarget(workbench) {
+    return videoTarget(workbench, "camera_move", "wan-fun-camera");
+  }
+
+  function controlTarget(workbench) {
+    return videoTarget(workbench, "source_clip", "wan-fun-control");
+  }
+
+  // frameCaptureSeq guards asynchronous paused-frame captures (like depthPreview's madeFrom guard):
+  // any newer selection or workflow replacement advances the counter so a stale upload never overwrites it.
+  let frameCaptureSeq = 0;
+
+  const heldVideoSlotNames = ["start_image", "end_image", "source_clip", "control_clip", "source_artifact", "camera_move", "camera_speed"];
+
+  function openVideoFromHeld(workbench, target, slotValues, keepExisting) {
+    if (!workbench || !target) return;
+    frameCaptureSeq++;
+    const values = {};
+    if (target.preset) values.preset = target.preset;
+    const names = new Set((target.capability.controls || []).map((c) => c.name));
+    if (!keepExisting) {
+      for (const name of heldVideoSlotNames) {
+        if (names.has(name) && !(name in slotValues)) values[name] = "";
+      }
+    }
+    for (const [name, value] of Object.entries(slotValues || {})) {
+      if (names.has(name)) values[name] = value;
+    }
+    workbench.open(target.capability.recipe, values);
+  }
+
+  function captureClipFrame(overgo, video, note, onCaptured) {
+    const asked = ++frameCaptureSeq;
+    const w = video.videoWidth || 0, h = video.videoHeight || 0;
+    if (!w || !h) {
+      note.textContent = "Play or load the clip before capturing a frame.";
+      return;
+    }
+    video.pause();
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(video, 0, 0, w, h);
+    const stamp = Number.isFinite(video.currentTime) ? video.currentTime.toFixed(2) + "s" : "0.00s";
+    note.textContent = "Storing frame at " + stamp + "…";
+    canvas.toBlob(async (blob) => {
+      if (!blob) {
+        if (frameCaptureSeq === asked) note.textContent = "Could not capture the paused frame.";
+        return;
+      }
+      try {
+        const file = new File([blob], "clip-frame-" + stamp + ".png", { type: "image/png" });
+        const stored = await overgo.api.upload("/artifacts/intake", file);
+        remember(stored.id, "frame " + stamp + " · " + overgo.fmt.shortID(stored.id), "image");
+        if (frameCaptureSeq !== asked) {
+          note.textContent = "Captured frame stored, keeping your newer choice.";
+          return;
+        }
+        note.textContent = "";
+        onCaptured(stored.id);
+      } catch (err) {
+        if (frameCaptureSeq === asked) note.textContent = overgo.friendlyError(err);
+      }
+    }, "image/png");
+  }
+
+  function clipFrameActions(overgo, video, workbench) {
+    const inp = inpTarget(workbench);
+    const cam = cameraTarget(workbench);
+    if (!inp && !cam) return null;
+    const { el } = overgo;
+    const note = el("span", { class: "note", role: "status" });
+    const buttons = [];
+    if (inp) {
+      buttons.push(overgo.action("secondary", {
+        type: "button", text: "Use paused frame as start picture",
+        onclick: () => captureClipFrame(overgo, video, note, (id) => openVideoFromHeld(workbench, inp, { start_image: id }, false)),
+      }));
+      if ((inp.capability.controls || []).some((c) => c.name === "end_image")) {
+        buttons.push(overgo.action("secondary", {
+          type: "button", text: "Use paused frame as end picture",
+          onclick: () => captureClipFrame(overgo, video, note, (id) => openVideoFromHeld(workbench, inp, { end_image: id }, true)),
+        }));
+      }
+    }
+    if (cam) {
+      buttons.push(overgo.action("secondary", {
+        type: "button", text: "Move camera from paused frame",
+        onclick: () => captureClipFrame(overgo, video, note, (id) => openVideoFromHeld(workbench, cam, { start_image: id }, false)),
+      }));
+    }
+    return el("div", { class: "row held-clip-actions", "data-clip-frame-actions": "1" }, ...buttons, note);
+  }
+
+  function heldPicturesSection(overgo, workbench) {
+    const { el, contentURL } = overgo;
+    const pictures = heldByKind("image");
+    const inp = inpTarget(workbench);
+    const cam = cameraTarget(workbench);
+    if (!pictures.length || (!inp && !cam)) return null;
+    const hasEnd = inp && (inp.capability.controls || []).some((c) => c.name === "end_image");
+    return el("section", { class: "held-clips", "aria-label": "Held pictures" },
+      overgo.heading("section", "Held pictures"),
+      el("ul", { class: "held-clips-list" },
+        ...pictures.map((item) => {
+          const actions = [];
+          if (inp) {
+            actions.push(overgo.action("secondary", {
+              type: "button", text: "Make a clip from this",
+              onclick: () => openVideoFromHeld(workbench, inp, { start_image: item.id }, false),
+            }));
+          }
+          if (hasEnd) {
+            actions.push(overgo.action("secondary", {
+              type: "button", text: "Use as end picture",
+              onclick: () => openVideoFromHeld(workbench, inp, { end_image: item.id }, true),
+            }));
+          }
+          if (cam) {
+            actions.push(overgo.action("secondary", {
+              type: "button", text: "Move camera from this",
+              onclick: () => openVideoFromHeld(workbench, cam, { start_image: item.id }, false),
+            }));
+          }
+          return el("li", { class: "held-clip-item", "data-picture-id": item.id },
+            el("img", { src: contentURL(item.id), alt: item.label, class: "picture-thumb" }),
+            el("span", { class: "mono", text: item.label }),
+            el("div", { class: "row held-clip-actions" }, ...actions));
+        })));
+  }
+
   function heldClipsSection(overgo, workbench) {
     const { el } = overgo;
     const clips = heldByKind("video");
     if (!clips.length) return null;
     const editor = liveEditCapability(workbench);
+    const control = controlTarget(workbench);
     return el("section", { class: "held-clips", "aria-label": "Held clips" },
       overgo.heading("section", "Held clips"),
       el("ul", { class: "held-clips-list" },
         ...clips.map((item) => {
-          const edit = editor ? overgo.action("secondary", {
-            type: "button", text: "Edit this clip",
-            onclick: () => workbench.open(editor.recipe, { source_artifact: item.id }),
-          }) : null;
+          const actions = [];
+          if (control) {
+            actions.push(overgo.action("secondary", {
+              type: "button", text: "Redraw this clip",
+              onclick: () => openVideoFromHeld(workbench, control, { source_clip: item.id }, false),
+            }));
+          }
+          if (editor) {
+            actions.push(overgo.action("secondary", {
+              type: "button", text: "Edit this clip",
+              onclick: () => { frameCaptureSeq++; workbench.open(editor.recipe, { source_artifact: item.id }); },
+            }));
+          }
           return el("li", { class: "held-clip-item", "data-clip-id": item.id },
             el("span", { class: "mono", text: item.label }),
             ...(item.figures ? [el("span", { class: "note", text: " · " + item.figures })] : []),
-            ...(edit ? [el("div", { class: "row held-clip-actions" }, edit)] : []));
+            ...(actions.length ? [el("div", { class: "row held-clip-actions" }, ...actions)] : []));
         })));
   }
 
@@ -406,7 +571,7 @@
       }
       const elapsedMS = (runDetail && runDetail.measured_ns ? Number(runDetail.measured_ns) / 1e6 : 0) || (completed.progress && completed.progress.elapsed_ms) || 0;
       const input = sent || await recordedInput(completed, overgo, runDetail);
-      const sourceClips = [input.source_artifact, input.control_video].filter(Boolean);
+      const sourceClips = [input.source_artifact, input.source_clip, input.control_clip, input.control_video].filter(Boolean);
       const priorClips = heldByKind("video");
       for (const id of sourceClips) {
         let meta = {};
@@ -440,7 +605,8 @@
             if (kind === "video") mediaEl.addEventListener("loadedmetadata", () => updateSize(mediaEl.videoWidth, mediaEl.videoHeight), { once: true });
             else mediaEl.addEventListener("load", () => updateSize(mediaEl.naturalWidth, mediaEl.naturalHeight), { once: true });
           }
-          parts.push(el("div", { class: "workbench-outputs" }, mediaEl), figureNote);
+          const frameBar = kind === "video" ? clipFrameActions(overgo, mediaEl, workbench) : null;
+          parts.push(el("div", { class: "workbench-outputs" }, mediaEl), figureNote, ...(frameBar ? [frameBar] : []));
         } else if (mime.startsWith("text/")) {
           parts.push(el("p", { text: await (await overgo.api.blob(contentURL(id))).text() }));
         }
@@ -457,7 +623,8 @@
       const compare = compareA && last ? abCompare(overgo, compareA, last.id, "video") : null;
       const made = promptsUsed(host, input, overgo, capability || { task: "video-gen", controls: [] });
       const held = heldClipsSection(overgo, workbench);
-      host.replaceChildren(...parts, ...(made ? [made] : []), ...(compare ? [compare] : []), ...(held ? [held] : []), el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id))));
+      const heldPics = heldPicturesSection(overgo, workbench);
+      host.replaceChildren(...parts, ...(made ? [made] : []), ...(compare ? [compare] : []), ...(held ? [held] : []), ...(heldPics ? [heldPics] : []), el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id))));
       return;
     }
     // A clip, a recording and an answer in words are each shown as what they are, where a made clip had stood as a
@@ -490,10 +657,12 @@
     const roles = paired ? ["drawn · ", "sharpened · "] : ["", ""];
     for (const [index, id] of [...outputs.entries()].reverse()) remember(id, roles[index] + "run " + fmt.shortID(completed.run || id) + " · " + fmt.shortID(id), "image");
     const a = paired ? outputs[0] : started[0] || (before && before.id);
+    const heldPics = heldPicturesSection(overgo, workbench);
     host.replaceChildren(
       el("div", { class: "workbench-outputs" }, ...outputs.map((id) => picture(overgo, id, "Generated picture"))),
       ...(used ? [promptsUsed(host, used, overgo)] : []),
-      ...(a && outputs.length ? [abCompare(overgo, a, outputs[outputs.length - 1])] : []));
+      ...(a && outputs.length ? [abCompare(overgo, a, outputs[outputs.length - 1])] : []),
+      ...(heldPics ? [heldPics] : []));
   }
 
   // tableAssist: a table model's request is its cells as one list of numbers, its answers as another and three

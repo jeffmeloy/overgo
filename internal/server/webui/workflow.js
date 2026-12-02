@@ -260,8 +260,16 @@
               capabilitySelect.value = recipe;
               renderControls();
             }
+            // Apply preset first so choice-driven Shows/Settings update before slot values.
+            if (values && values.preset !== undefined && fields.has("preset")) {
+              overgo.rememberedControls.apply(fields, { preset: values.preset });
+              const pf = fields.get("preset");
+              pf.input.dispatchEvent(new Event("input", { bubbles: true }));
+              pf.input.dispatchEvent(new Event("change", { bubbles: true }));
+            }
             if (values) overgo.rememberedControls.apply(fields, values);
             for (const [name, value] of Object.entries(values || {})) {
+              if (name === "preset") continue;
               const field = fields.get(name);
               if (field && value !== undefined) {
                 field.input.dispatchEvent(new Event("input", { bubbles: true }));

@@ -3,29 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "video-page",
-      "title": "The generation page plays, compares, makes and edits clips with the components it shows pictures by: a clip from text, from pictures or from a held clip, and an edit of any clip it holds",
-      "steps": [
-        {
-          "id": "from-held",
-          "title": "The page makes a clip from what it holds: from a picture as its start or its end, from the frame a held clip is paused on, with a camera move, and as a redraw of a held clip by its depth",
-          "verify": "go run ./cmd/webui-lane -run '^TestWebUIBrowserVideoStartsFromWhatThePageHolds$' -leg video-from-held ./internal/server",
-          "files": [
-            "internal/server",
-            "internal/webuilane",
-            "internal/mediacapability"
-          ],
-          "rationale": "Extend the video workbench with 'Make a clip from this' on held pictures, start/end picture capture from a paused clip frame, and 'Redraw this clip' opening Control with that clip; clear stale selection state via the madeFrom guard. Check: one browser journey covers all 3 models and replacement clears prior state.",
-          "depends_on": [
-            "video-page/player",
-            "wan-inp-run/served",
-            "wan-control-run/served",
-            "wan-camera-run/served"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-workflow-clock",
       "title": "The three conditioned workflows are timed whole in overgo against ComfyUI's recordings in one quiet sitting, first and warm, each part beside ComfyUI's, and the timings appended to the record",
       "steps": [
@@ -544,6 +521,23 @@
             "docs/sqa_findings.json"
           ],
           "rationale": "Addresses SQA-603: TestATestTakesACallsValueInOneExpression refuses landings for a mechanical rewrite the fix stage already performs for sibling three-line error checks."
+        }
+      ]
+    },
+    {
+      "id": "landing-drop-tree-scans",
+      "title": "Move whole-tree scans out of internal/landing's ordinary suite so unrelated edits replay it from Go's test cache (SQA-606)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Move real-tree assertions from TestTheLanesGiveTheirTurnToAReadyCommit and TestNarrowCycleLanesExcludeOnlyTheirNamedTests to whole-tree invariants (SQA-606)",
+          "verify": "go test -count=1 ./internal/landing -run 'Lanes|Cycle|Narrow'",
+          "files": [
+            "internal/landing",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-606: ordinary internal/landing tests call moduleRoot() and walk internal/ and cmd/, invalidating Go's test cache on every edit anywhere in the tree."
         }
       ]
     }

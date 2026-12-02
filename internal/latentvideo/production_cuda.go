@@ -13,8 +13,10 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
 	"overgo/internal/cuda/device"
+	"overgo/internal/graphruntime"
 	"overgo/internal/inferencesurface"
 	"overgo/internal/media"
+	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor/dtype"
@@ -26,22 +28,26 @@ import (
 // WanRuntime retains one generator across compatible requests, the text
 // pipeline that resolves a prompt-form request, the device occupancy its
 // noise plans compile against, the last prompt pair's contexts, any resident
-// picture-conditioning sessions (VAE encoder, CLIP Vision H, image projector),
-// and, until a request takes it, the encoding of prompts begun beside its load.
+// picture-conditioning sessions (VAE encoder, CLIP Vision H, image projector,
+// depth estimator), and, until a request takes it, the encoding of prompts
+// begun beside its load.
 type WanRuntime struct {
-	generator  *Generator
-	profile    Profile
-	store      artifact.Reader
-	artifacts  wanArtifacts
-	text       TextConditioningSpec
-	occupancy  editNoiseStream
-	memo       wanConditioning
-	vaeEncoder *vaeEncoderCUDASession
-	clipCard   *vitencoder.Card
-	imgProj    *WanImageProjector
-	pass       *promptPass
-	held       func() error
-	runs       int
+	generator    *Generator
+	profile      Profile
+	store        artifact.Reader
+	modelRoot    string
+	artifacts    wanArtifacts
+	text         TextConditioningSpec
+	occupancy    editNoiseStream
+	memo         wanConditioning
+	vaeEncoder   *vaeEncoderCUDASession
+	clipCard     *vitencoder.Card
+	imgProj      *WanImageProjector
+	depthSession *graphruntime.ResidentSession
+	depthCard    *vitencoder.DepthCard
+	pass         *promptPass
+	held         func() error
+	runs         int
 }
 
 // LoadWanRuntime loads the generator a request is served by. A request that
@@ -115,14 +121,14 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 			return nil, errors.Join(err, generator.Close())
 		}
 		rt := &WanRuntime{
-			generator: generator, profile: profile, store: store, artifacts: artifacts,
+			generator: generator, profile: profile, store: store, modelRoot: path, artifacts: artifacts,
 			text: text, occupancy: occupancy, pass: pass,
 		}
 		if projWeights, projBytes, projErr := loadProjectionWeights(artifacts.denoiserPath); projErr == nil {
 			rt.memo.proj = &projWeights
 			rt.memo.projBytes = projBytes
 		}
-		if artifacts.mode == WanConditioningInP {
+		if artifacts.mode == WanConditioningInP || artifacts.mode == WanConditioningControl {
 			metas, err := readWanCatalog(artifacts.vaePath)
 			if err != nil {
 				return nil, errors.Join(err, rt.Close(ctx))
@@ -159,16 +165,16 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 	return runtime, nil
 }
 
-func readStoredPicture(ctx context.Context, store artifact.Reader, id artifact.ID) (image.Image, []byte, error) {
+func readStoredBytes(ctx context.Context, store artifact.Reader, id artifact.ID, label string) ([]byte, error) {
 	if store == nil {
-		return nil, nil, errors.New("latent video: picture artifact requires a repository")
+		return nil, fmt.Errorf("latent video: %s artifact requires a repository", label)
 	}
 	_, reader, found, err := store.OpenContent(ctx, id)
 	if err != nil {
-		return nil, nil, fmt.Errorf("latent video: open picture %s: %w", id, err)
+		return nil, fmt.Errorf("latent video: open %s %s: %w", label, id, err)
 	}
 	if !found {
-		return nil, nil, fmt.Errorf("latent video: picture %s is not in the repository", id)
+		return nil, fmt.Errorf("latent video: %s %s is not in the repository", label, id)
 	}
 	raw, readErr := io.ReadAll(reader)
 	var closeErr error
@@ -176,13 +182,71 @@ func readStoredPicture(ctx context.Context, store artifact.Reader, id artifact.I
 		closeErr = closer.Close()
 	}
 	if err := errors.Join(readErr, closeErr); err != nil {
-		return nil, nil, fmt.Errorf("latent video: read picture %s: %w", id, err)
+		return nil, fmt.Errorf("latent video: read %s %s: %w", label, id, err)
+	}
+	return raw, nil
+}
+
+func readStoredPicture(ctx context.Context, store artifact.Reader, id artifact.ID) (image.Image, []byte, error) {
+	raw, err := readStoredBytes(ctx, store, id, "picture")
+	if err != nil {
+		return nil, nil, err
 	}
 	img, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return nil, nil, fmt.Errorf("latent video: decode picture %s: %w", id, err)
 	}
 	return img, raw, nil
+}
+
+func (r *WanRuntime) ensureDepthCard() (*vitencoder.DepthCard, error) {
+	if r.depthCard != nil {
+		return r.depthCard, nil
+	}
+	depthPath := officialDepthModelPath(r.modelRoot)
+	model, err := vitencoder.LoadDepthAnything(depthPath)
+	if err != nil {
+		return nil, fmt.Errorf("latent video: load depth model %s: %w", depthPath, err)
+	}
+	if r.depthSession == nil {
+		r.depthSession, err = graphruntime.NewResidentSession(device.DefaultOrdinal())
+		if err != nil {
+			return nil, fmt.Errorf("latent video: open depth device session: %w", err)
+		}
+	}
+	r.depthCard = model.OpenCard(r.depthSession)
+	return r.depthCard, nil
+}
+
+func (r *WanRuntime) estimateClipDepth(ctx context.Context, frames []image.Image, width, height int) ([]image.Image, error) {
+	depthCard, err := r.ensureDepthCard()
+	if err != nil {
+		return nil, err
+	}
+	done := processmeasure.Stage(ctx, "depth read")
+	defer done()
+	out := make([]image.Image, len(frames))
+	for i, frame := range frames {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		levels, err := media.ScaleLikeComfyUI(frame, width, height)
+		if err != nil {
+			return nil, fmt.Errorf("latent video: scale depth frame %d: %w", i, err)
+		}
+		unit := make([]float32, len(levels))
+		for j, level := range levels {
+			unit[j] = float32(level) / media.UnitLevels
+		}
+		depth, mapH, mapW, err := depthCard.DepthMap(ctx, unit, height, width, wanDepthResolution)
+		if err != nil {
+			return nil, fmt.Errorf("latent video: estimate depth frame %d: %w", i, err)
+		}
+		gray := image.NewGray(image.Rect(0, 0, mapW, mapH))
+		copy(gray.Pix, depth)
+		out[i] = gray
+	}
+	return out, nil
 }
 
 // resolve completes a request against the resident runtime: the profile's
@@ -250,6 +314,48 @@ func (r *WanRuntime) resolve(ctx context.Context, request WanRequest) (WanReques
 		}
 		request.Conditioning = cond
 	}
+	if r.artifacts.mode == WanConditioningControl && request.Conditioning == nil {
+		if request.SourceClip == (artifact.ID{}) && request.ControlClip == (artifact.ID{}) {
+			return WanRequest{}, errors.New("latent video: control workflow requires source_clip or control_clip")
+		}
+		clipID, clipLabel := request.ControlClip, "control clip"
+		if request.SourceClip != (artifact.ID{}) {
+			clipID, clipLabel = request.SourceClip, "source clip"
+		}
+		clipBytes, err := readStoredBytes(ctx, r.store, clipID, clipLabel)
+		if err != nil {
+			return WanRequest{}, err
+		}
+		ffmpeg, err := media.FFmpeg()
+		if err != nil {
+			return WanRequest{}, fmt.Errorf("latent video: resolve ffmpeg for %s: %w", clipLabel, err)
+		}
+		decoded, err := media.DecodeEncodedVideoCovering(ctx, clipBytes, ffmpeg, float64(r.profile.SampleFPS), request.Frames, request.Width, request.Height)
+		if err != nil {
+			return WanRequest{}, fmt.Errorf("latent video: decode %s %s: %w", clipLabel, clipID, err)
+		}
+		controlFrames := decoded
+		if request.SourceClip != (artifact.ID{}) {
+			controlFrames, err = r.estimateClipDepth(ctx, decoded, request.Width, request.Height)
+			if err != nil {
+				return WanRequest{}, err
+			}
+		}
+		cond := &WanConditioningInput{
+			Mode:           WanConditioningControl,
+			ControlFrames:  controlFrames,
+			CLIPVisionPath: r.artifacts.clipVisionPath,
+		}
+		if request.StartImage != (artifact.ID{}) {
+			startImg, startRaw, err := readStoredPicture(ctx, r.store, request.StartImage)
+			if err != nil {
+				return WanRequest{}, err
+			}
+			cond.StartImages = []image.Image{startImg}
+			cond.StartImagePNG = startRaw
+		}
+		request.Conditioning = cond
+	}
 	return request, validateWanRequest(request)
 }
 
@@ -257,7 +363,7 @@ func (r *WanRuntime) Reset(_ context.Context, request WanRequest) error {
 	if r == nil || r.generator == nil {
 		return errors.New("latent video: Wan runtime is closed")
 	}
-	if wantInP := wanRequestUsesInP(request); wantInP != (r.artifacts.mode == WanConditioningInP) {
+	if wanRequestMode(request) != r.artifacts.mode {
 		return errors.New("latent video: request differs from resident Wan checkpoint variant")
 	}
 	request, err := r.profile.complete(request)
@@ -313,6 +419,14 @@ func (r *WanRuntime) Generate(ctx context.Context, request WanRequest) (EncodedV
 		video.ResidentRun = r.runs
 		video.Preset = media.Preset{Width: request.Width, Height: request.Height, Frames: request.Frames, Steps: request.Steps,
 			Guidance: request.GuideScale, Sampler: samplingCfg.recordedSampler(), Shift: request.Shift, EightBitAttention: request.EightBitAttention}
+		if request.SourceClip != (artifact.ID{}) {
+			video.SourceClip = request.SourceClip
+			depthFrames := 0
+			if request.Conditioning != nil {
+				depthFrames = len(request.Conditioning.ControlFrames)
+			}
+			video.DepthReading = fmt.Sprintf("%s (%d frames @ %d)", depthCheckpointName, depthFrames, wanDepthResolution)
+		}
 	}
 	return video, err
 }
@@ -359,31 +473,37 @@ func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFra
 			return err
 		}
 		conditioningLatent = cond.ModelInput
-		if r.generator.denoiser.Program.Config.HasImageBranch && request.Conditioning.CLIPVisionPath != "" && len(request.Conditioning.StartImagePNG) > 0 {
-			if r.clipCard == nil {
-				clipEnc, err := vitencoder.LoadCLIPVision(request.Conditioning.CLIPVisionPath)
+		if r.generator.denoiser.Program.Config.HasImageBranch {
+			var imgTokens []float32
+			if request.Conditioning.CLIPVisionPath != "" && len(request.Conditioning.StartImagePNG) > 0 {
+				if r.clipCard == nil {
+					clipEnc, err := vitencoder.LoadCLIPVision(request.Conditioning.CLIPVisionPath)
+					if err != nil {
+						return err
+					}
+					r.clipCard, err = clipEnc.OpenCard(ctx, device.DefaultOrdinal())
+					if err != nil {
+						return err
+					}
+				}
+				if r.imgProj == nil {
+					var err error
+					r.imgProj, err = LoadWanImageProjector(r.artifacts.denoiserPath)
+					if err != nil {
+						return err
+					}
+				}
+				penultimate, err := r.clipCard.PenultimateTokens(ctx, request.Conditioning.StartImagePNG)
 				if err != nil {
 					return err
 				}
-				r.clipCard, err = clipEnc.OpenCard(ctx, device.DefaultOrdinal())
+				imgTokens, err = r.imgProj.Project(penultimate)
 				if err != nil {
 					return err
 				}
-			}
-			if r.imgProj == nil {
-				var err error
-				r.imgProj, err = LoadWanImageProjector(r.artifacts.denoiserPath)
-				if err != nil {
-					return err
-				}
-			}
-			penultimate, err := r.clipCard.PenultimateTokens(ctx, request.Conditioning.StartImagePNG)
-			if err != nil {
-				return err
-			}
-			imgTokens, err := r.imgProj.Project(penultimate)
-			if err != nil {
-				return err
+			} else {
+				cfg := r.generator.denoiser.Program.Config
+				imgTokens = make([]float32, cfg.ImageContextLen*cfg.Dim)
 			}
 			request.CondContext = slices.Concat(imgTokens, request.CondContext)
 			request.UncondContext = slices.Concat(imgTokens, request.UncondContext)
@@ -412,12 +532,20 @@ func (r *WanRuntime) PeakDeviceBytes() (uint64, error) {
 	return peakAcrossSessions(sessions...)
 }
 
-func (r *WanRuntime) Close(context.Context) error {
+func (r *WanRuntime) Close(ctx context.Context) error {
 	if r == nil {
 		return nil
 	}
 	r.pass.end()
 	var errs []error
+	if r.depthCard != nil {
+		errs = append(errs, r.depthCard.Close(ctx))
+		r.depthCard = nil
+	}
+	if r.depthSession != nil {
+		errs = append(errs, r.depthSession.Close(ctx))
+		r.depthSession = nil
+	}
 	if r.clipCard != nil {
 		errs = append(errs, r.clipCard.Close())
 		r.clipCard = nil

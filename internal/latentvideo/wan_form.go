@@ -85,6 +85,9 @@ func (request WanRequest) Beside(modelDirectory string) ([]string, error) {
 		if art.clipVisionPath != "" {
 			files = append(files, art.clipVisionPath)
 		}
+		if art.depthModelPath != "" {
+			files = append(files, art.depthModelPath)
+		}
 		return files, nil
 	}
 	return TextPipelineFiles(modelDirectory)
@@ -182,6 +185,12 @@ func ValidateWanRequestForm(request WanRequest) error {
 	}
 	if len(request.InitialSample) != 0 || request.Noise != (sampling.CounterNoisePlan{}) {
 		return errors.New("latent video: a prompt-form Wan request carries no sample or noise plan")
+	}
+	if request.SourceClip != (artifact.ID{}) && request.ControlClip != (artifact.ID{}) {
+		return errors.New("latent video: specify either source_clip or control_clip, not both")
+	}
+	if wanRequestMode(request) == WanConditioningControl && request.EndImage != (artifact.ID{}) {
+		return errors.New("latent video: end_image is not supported with control clips")
 	}
 	if request.EndImage != (artifact.ID{}) && request.StartImage == (artifact.ID{}) {
 		return errors.New("latent video: end_image requires start_image")

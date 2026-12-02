@@ -328,11 +328,20 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 		if err != nil {
 			return nil, err
 		}
-		if !latentvideo.HasOfficialInP(directory) {
-			controls = slices.DeleteFunc(controls, func(c Control) bool {
-				return c.Name == "start_image" || c.Name == "end_image"
-			})
-		}
+		hasInP := latentvideo.HasOfficialInP(directory)
+		hasControl := latentvideo.HasOfficialControl(directory)
+		controls = slices.DeleteFunc(controls, func(c Control) bool {
+			switch c.Name {
+			case "start_image":
+				return !hasInP && !hasControl
+			case "end_image":
+				return !hasInP
+			case "source_clip", "control_clip":
+				return !hasControl
+			default:
+				return false
+			}
+		})
 		for index := range controls {
 			switch control := &controls[index]; control.Name {
 			case presetControl:
@@ -340,11 +349,15 @@ var controlProviders = map[recipe.ModuleID]func(string, []Control) ([]Control, e
 				for _, choice := range control.Choices {
 					control.Settings[choice] = settings[choice]
 				}
-				if latentvideo.HasOfficialInP(directory) {
-					control.Shows = map[string][]string{
-						"comfy-official":              {},
-						latentvideo.OfficialPresetInP: {"start_image", "end_image"},
+				if hasInP || hasControl {
+					shows := map[string][]string{"comfy-official": {}}
+					if hasInP {
+						shows[latentvideo.OfficialPresetInP] = []string{"start_image", "end_image"}
 					}
+					if hasControl {
+						shows[latentvideo.OfficialPresetControl] = []string{"source_clip", "control_clip", "start_image"}
+					}
+					control.Shows = shows
 				}
 			case "sampler":
 				control.Choices = []string{latentvideo.WanSamplerFlowUniPC, latentvideo.WanSamplerComfyUniPC}

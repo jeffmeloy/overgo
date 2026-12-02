@@ -3,29 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "wan-control-run",
-      "title": "overgo runs the official control workflow: a clip that follows a control clip from an optional start picture, held to ComfyUI's recording, and served as a redraw of a held clip by its depth",
-      "steps": [
-        {
-          "id": "served",
-          "title": "A served request redraws a clip overgo holds to a prompt, following the clip's depth read by the depth model MOSS's pictures use",
-          "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/mediacapability -count=1 -run '^TestAServedRequestRedrawsAClipByItsDepth$'",
-          "files": [
-            "internal/mediacapability",
-            "internal/latentvideo",
-            "internal/latentimage",
-            "internal/vitencoder",
-            "internal/modelrecipe"
-          ],
-          "rationale": "Serve Wan2.1-Fun-1.3B-Control taking a held source clip (depth read frame-by-frame via vitencoder DepthCard, or direct control clip) and optional start picture. Check: held-clip request records source clip + depth reading, and recorded control frames match wan-control-run/sample.",
-          "depends_on": [
-            "wan-control-run/sample",
-            "wan-inp-run/served"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-camera-run",
       "title": "overgo runs the official camera workflow: a clip from a start picture and a named camera move, held to ComfyUI's recording and served by one request",
       "steps": [

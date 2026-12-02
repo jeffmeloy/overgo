@@ -8,6 +8,8 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/artifact"
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
@@ -143,8 +145,10 @@ func TestTheOfficialWanPresetCarriesItsSettings(t *testing.T) {
 	if scheduleAt < 0 || !slices.Contains(controls[scheduleAt].Choices, "simple") {
 		t.Fatalf("Wan's schedule control = %+v, want choice simple", controls)
 	}
-	if slices.ContainsFunc(controls, func(c Control) bool { return c.Name == "start_image" || c.Name == "end_image" }) {
-		t.Fatalf("plain T2V Wan unexpectedly exposes picture slots: %+v", controls)
+	if slices.ContainsFunc(controls, func(c Control) bool {
+		return c.Name == "start_image" || c.Name == "end_image" || c.Name == "source_clip" || c.Name == "control_clip"
+	}) {
+		t.Fatalf("plain T2V Wan unexpectedly exposes conditioned slots: %+v", controls)
 	}
 }
 
@@ -223,5 +227,119 @@ func TestOfficialWanInPControlsExposePictureSlotsAndPreset(t *testing.T) {
 	if inp.Frames != 81 || inp.Width != 480 || inp.Height != 768 || inp.Steps != 20 ||
 		inp.Shift != 5 || inp.GuideScale != 6 || inp.Sampler != "uni_pc" || inp.Schedule != "simple" {
 		t.Fatalf("wan-fun-inp settings = %s, want official InP workflow settings", preset.Settings[latentvideo.OfficialPresetInP])
+	}
+}
+
+// TestOfficialWanControlControlsAndBesideDepth verifies that an official Wan
+// directory holding Wan2.1-Fun-1.3B-Control exposes source_clip, control_clip,
+// start_image, and the wan-fun-control preset, and that source_clip binds the
+// shared Depth Anything V2 Small checkpoint into Beside while control_clip does not.
+func TestOfficialWanControlControlsAndBesideDepth(t *testing.T) {
+	t.Parallel()
+	modelsRoot := t.TempDir()
+	dir := filepath.Join(modelsRoot, "wan-official")
+	depthDir := filepath.Join(modelsRoot, "depth-anything-v2-small")
+	for _, sub := range []string{"diffusion_models", "text_encoders", "vae", "clip_vision"} {
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(dir, sub), 0o755))
+	}
+	testcheck.NoError(t, os.MkdirAll(depthDir, 0o755))
+	testcheck.NoError(t, safetensors.Save(
+		filepath.Join(dir, "diffusion_models", "wan2.1_fun_control_1.3B_bf16.safetensors"),
+		map[string][]float32{
+			"patch_embedding.weight":           make([]float32, 128*48*1*2*2),
+			"head.head.weight":                 make([]float32, 64*128),
+			"blocks.0.modulation":              make([]float32, 6*128),
+			"blocks.0.ffn.0.weight":            make([]float32, 256*128),
+			"blocks.0.self_attn.q.weight":      make([]float32, 128*128),
+			"blocks.0.cross_attn.k_img.weight": make([]float32, 128*128),
+			"text_embedding.0.weight":          make([]float32, 128*16),
+			"time_embedding.0.weight":          make([]float32, 128*16),
+		},
+		map[string][]int{
+			"patch_embedding.weight":           {128, 48, 1, 2, 2},
+			"head.head.weight":                 {64, 128},
+			"blocks.0.modulation":              {1, 6, 128},
+			"blocks.0.ffn.0.weight":            {256, 128},
+			"blocks.0.self_attn.q.weight":      {128, 128},
+			"blocks.0.cross_attn.k_img.weight": {128, 128},
+			"text_embedding.0.weight":          {128, 16},
+			"time_embedding.0.weight":          {128, 16},
+		},
+		nil,
+	))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"), []byte("umt5"), 0o600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "vae", "wan_2.1_vae.safetensors"), []byte("vae"), 0o600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "clip_vision", "clip_vision_h.safetensors"), []byte("clipv"), 0o600))
+	depthFile := filepath.Join(depthDir, "depth_anything_v2_vits.pth")
+	testcheck.NoError(t, os.WriteFile(depthFile, []byte("depth-v1"), 0o600))
+
+	controls, refusal := Controls(modelrecipe.ModuleLatentVideoPrepare, dir)
+	if refusal != "" {
+		t.Fatal(refusal)
+	}
+	byName := map[string]Control{}
+	for _, c := range controls {
+		byName[c.Name] = c
+	}
+	for _, want := range []struct {
+		name, media, label string
+	}{
+		{"source_clip", "video", "source clip"},
+		{"control_clip", "video", "control clip"},
+		{"start_image", "image", "start picture"},
+	} {
+		c, ok := byName[want.name]
+		if !ok || c.Type != ControlArtifact || c.Media != want.media || c.Label != want.label || c.Required {
+			t.Fatalf("slot %s = %+v, want optional %s artifact labelled %q", want.name, c, want.media, want.label)
+		}
+	}
+	if _, hasEnd := byName["end_image"]; hasEnd {
+		t.Fatal("control-only official Wan directory unexpectedly exposes end_image")
+	}
+	preset, ok := byName[presetControl]
+	if !ok || !slices.Contains(preset.Choices, latentvideo.OfficialPresetControl) {
+		t.Fatalf("preset control = %+v, want %q among choices", preset, latentvideo.OfficialPresetControl)
+	}
+	if !slices.Equal(preset.Shows[latentvideo.OfficialPresetControl], []string{"source_clip", "control_clip", "start_image"}) {
+		t.Fatalf("preset shows[%s] = %v, want [source_clip control_clip start_image]", latentvideo.OfficialPresetControl, preset.Shows[latentvideo.OfficialPresetControl])
+	}
+	var ctrl struct {
+		Frames     int     `json:"frames"`
+		Width      int     `json:"width"`
+		Height     int     `json:"height"`
+		Steps      int     `json:"steps"`
+		Shift      float64 `json:"shift"`
+		GuideScale float64 `json:"guide_scale"`
+		Sampler    string  `json:"sampler"`
+		Schedule   string  `json:"schedule"`
+	}
+	testcheck.NoError(t, json.Unmarshal(preset.Settings[latentvideo.OfficialPresetControl], &ctrl))
+	if ctrl.Frames != 77 || ctrl.Width != 960 || ctrl.Height != 544 || ctrl.Steps != 20 ||
+		ctrl.Shift != 5 || ctrl.GuideScale != 6 || ctrl.Sampler != "uni_pc" || ctrl.Schedule != "simple" {
+		t.Fatalf("wan-fun-control settings = %s, want official Control workflow settings", preset.Settings[latentvideo.OfficialPresetControl])
+	}
+
+	clipID := testutil.ArtifactID(t, artifact.KindFile, "control-source-clip")
+	naming := capabilityruntime.Contents(nil, wanVideoFiles)
+	sourceReq := string(testcheck.Must(json.Marshal(latentvideo.WanRequest{
+		Prompt:     "clay sailboat",
+		Preset:     latentvideo.OfficialPresetControl,
+		SourceClip: clipID,
+	}))(t))
+	controlReq := string(testcheck.Must(json.Marshal(latentvideo.WanRequest{
+		Prompt:      "clay sailboat",
+		Preset:      latentvideo.OfficialPresetControl,
+		ControlClip: clipID,
+	}))(t))
+	srcKey1 := nameHeldFixture(t, naming, dir, sourceReq)
+	ctrlKey1 := nameHeldFixture(t, naming, dir, controlReq)
+	testcheck.NoError(t, os.WriteFile(depthFile, []byte("depth-v2"), 0o600))
+	srcKey2 := nameHeldFixture(t, naming, dir, sourceReq)
+	ctrlKey2 := nameHeldFixture(t, naming, dir, controlReq)
+	if srcKey1 == "" || srcKey1 == srcKey2 {
+		t.Fatalf("source_clip Beside key did not track depth checkpoint bytes: %q -> %q", srcKey1, srcKey2)
+	}
+	if ctrlKey1 == "" || ctrlKey1 != ctrlKey2 {
+		t.Fatalf("control_clip Beside key unexpectedly depended on depth checkpoint: %q -> %q", ctrlKey1, ctrlKey2)
 	}
 }

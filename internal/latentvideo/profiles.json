@@ -48,6 +48,26 @@
       "model-card": {
         "shift": 8
       },
+      "wan-fun-control": {
+        "frames": 77,
+        "width": 960,
+        "height": 544,
+        "steps": 20,
+        "shift": 5,
+        "guide_scale": 6,
+        "sampler": "uni_pc",
+        "schedule": "simple",
+        "guidance": {
+          "projected_denoised": true,
+          "skip_layer": {
+            "blocks": "9,10",
+            "scale": 3,
+            "start_percent": 0.01,
+            "end_percent": 0.8,
+            "shift": 8
+          }
+        }
+      },
       "wan-fun-inp": {
         "frames": 81,
         "width": 480,

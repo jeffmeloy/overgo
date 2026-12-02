@@ -174,6 +174,9 @@ func PresetNames(directory string) ([]string, error) {
 	if !HasOfficialInP(directory) {
 		names = slices.DeleteFunc(names, func(name string) bool { return name == OfficialPresetInP })
 	}
+	if !HasOfficialControl(directory) {
+		names = slices.DeleteFunc(names, func(name string) bool { return name == OfficialPresetControl })
+	}
 	return names, nil
 }
 
@@ -328,6 +331,10 @@ type EncodedVideo struct {
 	Preset media.Preset `json:"preset,omitzero"`
 	// Encoding is the FFmpeg and the arguments that wrote an MP4; a GIF, and a clip decoded from its bytes, holds none.
 	Encoding media.Encoding `json:"encoding,omitzero"`
+	// SourceClip is the held source clip redrawn by depth control when one guided this run.
+	SourceClip artifact.ID `json:"source_clip,omitzero"`
+	// DepthReading records the depth estimator and frame count when a held clip's depth guided this run.
+	DepthReading string `json:"depth_reading,omitzero"`
 }
 
 // RanPreset is the preset the clip was made at (media.PresetOf).
@@ -652,9 +659,14 @@ type WanRequest struct {
 	// or control clip) for conditioned Wan 2.1 Fun runs.
 	Conditioning *WanConditioningInput `json:"-"`
 	// StartImage and EndImage name stored picture artifacts for picture-to-video
-	// runs (Wan2.1-Fun-1.3B-InP); EndImage is optional.
+	// runs (Wan2.1-Fun-1.3B-InP) and optional start frame for Control/Camera; EndImage is optional.
 	StartImage artifact.ID `json:"start_image,omitzero" label:"start picture" media:"image"`
 	EndImage   artifact.ID `json:"end_image,omitzero" label:"end picture" media:"image"`
+	// SourceClip names a held video clip whose frame-by-frame depth (Depth Anything V2 Small)
+	// guides a Wan2.1-Fun-1.3B-Control redraw.
+	SourceClip artifact.ID `json:"source_clip,omitzero" label:"source clip" media:"video"`
+	// ControlClip names a held pre-computed control video passed directly to Wan2.1-Fun-1.3B-Control.
+	ControlClip artifact.ID `json:"control_clip,omitzero" label:"control clip" media:"video"`
 	// Guidance is how the guidance varies over the steps (sampling.Guidance); a preset may state it.
 	Guidance       sampling.Guidance `json:"guidance,omitzero"`
 	Prompt         string            `json:"prompt,omitzero" role:"prompt"`
@@ -701,8 +713,8 @@ func validateWanRequest(request WanRequest) error {
 // naming a preset resolves the preset's geometry first.
 func (request WanRequest) SessionKey() (string, error) {
 	variant := ""
-	if wanRequestUsesInP(request) {
-		variant = "inp:"
+	if mode := wanRequestMode(request); mode != "" {
+		variant = string(mode) + ":"
 	}
 	filled, err := request.withPreset()
 	if err != nil {

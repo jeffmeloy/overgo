@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
@@ -37,7 +36,6 @@ const (
 // trained at.
 func TestSelfForcingMatchesItsUpstreamGolden(t *testing.T) {
 	t.Parallel()
-	cudatest.Require(t)
 	golden := filepath.Join(testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t).References(), "self-forcing-golden")
 	var record struct {
 		Prompt       string `json:"prompt"`

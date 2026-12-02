@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -12,13 +14,11 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/testutil"
 )
 
 func TestSoftmaxCrossEntropyBackwardResidentMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	const rows, classes = 11, 17

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
@@ -33,7 +32,6 @@ import (
 // pinned native hidden-state capture, including a deliberately wrong mask.
 // It establishes influence parity, not full hidden-value or task-quality parity.
 func TestE4BImageMaskCausality(t *testing.T) {
-	cudatest.Require(t)
 	started := time.Now()
 	publish := os.Getenv("OVERGO_E4B_PUBLISH_MASK") == "1"
 	var revision string

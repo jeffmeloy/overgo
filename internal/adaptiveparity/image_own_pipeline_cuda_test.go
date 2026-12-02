@@ -143,7 +143,6 @@ func meansAgreement(t *testing.T, picture image.Image, width, height, side int, 
 // part in 100 from them, so the float32 picture is the one a faithful port is
 // near.
 func TestServedPictureMatchesTheModelsOwnPipeline(t *testing.T) {
-	cudatest.Require(t)
 	directory := modeltest.Directory(t, "Krea-2-Turbo")
 	var own ownPictures
 	if err := jsonfile.DecodeStrict(testutil.FixturePath(t, "fixtures/krea/own_picture.json"), &own); err != nil {

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package modeldevice
 
 import (
@@ -5,7 +7,6 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -14,7 +15,6 @@ import (
 // reads back as the file holds it, and closing the stores leaves the ledger empty.
 func TestAStoreHoldsItsTensorsInOneAllocation(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	source := mixedFixture(t, rand.New(rand.NewPCG(41, 42)))
 	loaded := newDeviceStores(t)
 	before := testcheck.Must(loaded.worker.MemoryStats(t.Context()))(t)

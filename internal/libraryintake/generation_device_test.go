@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package libraryintake
 
 import (
@@ -8,7 +10,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/latentimage"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
@@ -44,7 +45,6 @@ func (*imageValidationReporter) Text(string)             {}
 func (r *imageValidationReporter) Publishing()           { r.publishing = true }
 
 func TestMOSSImageValidation(t *testing.T) {
-	cudatest.Require(t)
 	for _, mode := range []string{"success", "different-repeat", "cancel", "unmeasured", "cancel-at-verification", "cancel-at-activation"} {
 		t.Run(mode, func(t *testing.T) {
 			root := testutil.ExtractTarGzip(t, testutil.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")

@@ -18,7 +18,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/heldfile"
 	"overgo/internal/latentvideo"
@@ -83,7 +82,6 @@ func encodeLosslessRGBMP4(t *testing.T, ffmpeg string, fps int, pngFrames [][]by
 //     session re-reads no model file and meets control-published's frame floor,
 //     matching wan-control-run/sample.
 func TestAServedRequestRedrawsAClipByItsDepth(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)

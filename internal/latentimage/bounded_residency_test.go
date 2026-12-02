@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -7,7 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/graphruntime"
 	"overgo/internal/media"
 	"overgo/internal/safetensors"
@@ -27,7 +28,6 @@ const finishedRequestBytes = 1 << 16
 // two new prompts place it once, and none of this changes a picture from a
 // fresh session's.
 func TestMOSSBoundedResidency(t *testing.T) {
-	cudatest.Require(t)
 	root, source := compactGeneratorFixture(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)
 	base := Request{Prompt: "blue cube", NegativePrompt: "red", Width: 48, Height: 32, Steps: 3, Seed: 42}

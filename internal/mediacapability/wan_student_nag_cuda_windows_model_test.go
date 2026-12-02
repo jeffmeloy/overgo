@@ -9,7 +9,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
@@ -26,7 +25,6 @@ import (
 // plain request, at the student's own steps and guidance, and another negative prompt draws another clip again, so the
 // negative prompt is what steers it. The negative prompt the profile fills where none is given guides nothing.
 func TestATypedNegativePromptGuidesTheStudentByNAG(t *testing.T) {
-	cudatest.Require(t)
 	directory := modeltest.Directory(t, "Self-Forcing")
 	capability := videoCapability()
 	source := testcheck.Must(capability.Resolve(t.Context(), directory))(t)

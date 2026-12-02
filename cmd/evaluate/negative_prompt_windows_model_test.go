@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/mediacapability"
@@ -47,7 +46,6 @@ var namedAway = []struct{ prompt, thing string }{
 // pairs' exact paired test shows the thing absent more often with it beyond chance. Krea runs unguided, so before NAG
 // answered a typed negative prompt, both pictures of a pair were one picture and every pair tied.
 func TestATypedNegativePromptRemovesWhatItNames(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	krea := modeltest.Directory(t, "Krea-2-Turbo")

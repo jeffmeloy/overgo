@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
 	"overgo/internal/modeltest"
@@ -27,7 +26,6 @@ import (
 // plain decode does.
 func TestQwen35ServesFromItsSafetensors(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	native := modeltest.Directory(t, "Qwen3.5-4B")
 	converted := modeltest.Directory(t, "Qwen3.5-4B-f16.gguf")
 	viewed := testcheck.Must(gguf.Open(native))(t)

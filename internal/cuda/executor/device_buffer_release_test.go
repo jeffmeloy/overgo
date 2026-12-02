@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -33,24 +35,20 @@ func TestDeviceBufferPoolReleaseBound(t *testing.T) {
 			shape := tensor.MustShape(4)
 			input := builder.Input("input", dtype.F32, shape)
 			output := builder.Scale(input, 2)
-			value, err := reference.NewValue(shape, []float32{1, 2, 3, 4})
-			testcheck.NoError(t, err)
+			value := testcheck.Must(reference.NewValue(shape, []float32{1, 2, 3, 4}))(t)
 			var warm uint64
 			for cycle, count := range []int{3, 1, 4, 1, 4} {
 				var buffers []*DeviceBuffer
 				var outputs []*RetainedOutputs
 				for range count {
 					if retained {
-						result, err := cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, map[*tensor.Tensor]reference.Value{input: value}, nil)
-						testcheck.NoError(t, err)
-						got, err := result.CopyToHost(t.Context(), output)
-						testcheck.NoError(t, err)
+						result := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, map[*tensor.Tensor]reference.Value{input: value}, nil))(t)
+						got := testcheck.Must(result.CopyToHost(t.Context(), output))(t)
 						compare(t, got.Data, []float32{2, 4, 6, 8}, accuracyExact)
 						outputs = append(outputs, result)
 						continue
 					}
-					buffer, err := cuda.AllocateDeviceBuffer(t.Context(), deviceAllocationAlignment)
-					testcheck.NoError(t, err)
+					buffer := testcheck.Must(cuda.AllocateDeviceBuffer(t.Context(), deviceAllocationAlignment))(t)
 					buffers = append(buffers, buffer)
 				}
 				canceled, cancel := context.WithCancelCause(t.Context())
@@ -83,8 +81,7 @@ func TestDeviceBufferPoolReleaseBound(t *testing.T) {
 					}
 					return nil
 				}))
-				memory, err := cuda.worker.MemoryStats(t.Context())
-				testcheck.NoError(t, err)
+				memory := testcheck.Must(cuda.worker.MemoryStats(t.Context()))(t)
 				if cycle == 0 {
 					warm = memory.CurrentBytes
 				} else if memory.CurrentBytes > warm {
@@ -105,10 +102,8 @@ func TestDeviceBufferPoolReleaseBound(t *testing.T) {
 		left := builder.Input("left", dtype.F32, shape)
 		right := builder.Input("missing", dtype.F32, shape)
 		output := builder.Add(left, right)
-		compiled, err := Compile(output)
-		testcheck.NoError(t, err)
-		value, err := reference.NewValue(shape, make([]float32, limit))
-		testcheck.NoError(t, err)
+		compiled := testcheck.Must(Compile(output))(t)
+		value := testcheck.Must(reference.NewValue(shape, make([]float32, limit)))(t)
 		feeds := map[*tensor.Tensor]reference.Value{left: value}
 		for _, retain := range []bool{false, true} {
 			_, err := cuda.runCompiled(t.Context(), compiled, feeds, nil, nil, nil, retain, false)

@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/media"
@@ -56,7 +55,6 @@ const (
 // TestGemmaTwelveOpensAsAJudge held, gemma answering 57 of 67 picture questions and 19 of 20 clip questions right over
 // 12 pictures and 10 clips on 2026-11-09, over the larger set, with the judge opened once.
 func TestTwoJudgesAreRightAndRankTheCasesAlike(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)

@@ -1,9 +1,10 @@
+//go:build cudatest
+
 package latentimage
 
 import (
 	"context"
 	"fmt"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/graphruntime"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
@@ -15,7 +16,6 @@ import (
 )
 
 func TestMOSSRotaryJointCUDAGolden(t *testing.T) {
-	cudatest.Require(t)
 	oracle := jointFixture(t)
 	spec := refinementSpec()
 	spec.Layers = 2
@@ -49,7 +49,6 @@ func TestMOSSRotaryJointCUDAGolden(t *testing.T) {
 }
 
 func TestMOSSRotaryJointRMSBoundary(t *testing.T) {
-	cudatest.Require(t)
 	mossFixtureBytes(t, "joint-rms.safetensors", "8dee4bd3e3f65dfc431e974444f2fa081e176af8930602c6c08c4b48b2bf48ce")
 	source := testcheck.Must(safetensors.OpenFile(filepath.Join("..", "..", "fixtures", "moss", "joint-rms.safetensors")))(t)
 	defer source.Close()

@@ -1,10 +1,11 @@
+//go:build cudatest
+
 package model_test
 
 import (
 	"testing"
 
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/model"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
@@ -25,7 +26,6 @@ func TestBlockSelectionChunksCUDA(t *testing.T) {
 
 func runFlashNextCUDA(t *testing.T, check func(*testing.T, func([]*tensor.Tensor, map[*tensor.Tensor]reference.Value) (map[*tensor.Tensor]reference.Value, error))) {
 	t.Helper()
-	cudatest.Require(t)
 	device := testcheck.Must(executor.New(0))(t)
 	t.Cleanup(func() {
 		if err := device.Close(); err != nil {

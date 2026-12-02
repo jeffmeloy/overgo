@@ -6,7 +6,6 @@ import (
 	"os"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
@@ -17,7 +16,6 @@ import (
 // written by, every frame at twice the scaled size, and its record names the finish, where the GIF that finishes
 // nothing wrote it at the scaled size and recorded none.
 func TestTheOscillatorFinishesTheGIFItIsAskedFor(t *testing.T) {
-	cudatest.Require(t)
 	if os.Getenv("OVERGO_NVVFX") == "" {
 		testskip.NotApplicable(t, "OVERGO_NVVFX names no NVIDIA Video Effects runtime here")
 	}

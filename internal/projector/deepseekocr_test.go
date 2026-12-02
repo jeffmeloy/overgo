@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/testcheck"
 )
@@ -71,13 +70,6 @@ func TestDeepSeekOCRPromptContract(t *testing.T) {
 
 func TestOpenImageProjectorDispatchesDeepSeekOCR(t *testing.T) {
 	requireOpensAs[*DeepSeekOCRRunner](t, writeTinyDeepSeekOCR(t, false))
-}
-
-func TestDeepSeekOCRCUDAMatchesCPU(t *testing.T) {
-	cudatest.Require(t)
-	path := writeTinyDeepSeekOCR(t, true)
-	input := patternedRGBA(32, 32, fixtureColor)
-	referenceParityCase[*DeepSeekOCRRunner](t, "DeepSeek-OCR", path, input, 4e-3)
 }
 
 func writeTinyDeepSeekOCR(t *testing.T, patterned bool) string {

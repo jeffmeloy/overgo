@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -8,7 +10,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/quant"
 	"overgo/internal/tensor/dtype"
@@ -175,7 +176,6 @@ func writeQwen35Fixture(t *testing.T, g qwen35Geometry, last string, context uin
 // the speculative cache and decoding again from the boundary.
 func TestRecurrentCheckpoint(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	path := writeHermeticQwen35GGUF(t)
 	runner := testcheck.Must(openF32FixtureRunner(path, OpenOptions{}))(t)
 	defer runner.Close()

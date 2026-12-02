@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -7,13 +9,11 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
 
 func TestMOSSImageGenerationContract(t *testing.T) {
-	cudatest.Require(t)
 	root, _ := compactGeneratorFixture(t)
 	path := filepath.Join("..", "..", "fixtures", "moss", "generator-options.safetensors")
 	id, err := artifact.IdentifyFile(artifact.KindFile, path)

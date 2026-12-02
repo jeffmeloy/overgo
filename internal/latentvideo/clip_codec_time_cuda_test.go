@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/media"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/testcheck"
@@ -28,7 +27,6 @@ const clipCodecCeiling = 5 * time.Second
 // size a served edit carries, 21 frames at 832 by 480: the source clip encoded
 // to its latent, and that latent decoded to a clip.
 func TestClipCodecKeepsToItsOwnCodesTime(t *testing.T) {
-	cudatest.Require(t)
 	directory := wanModelDir(t)
 	checkpoint := AutoencoderWeights(directory)
 	catalog, err := pytorchzip.ReadCatalog(checkpoint)

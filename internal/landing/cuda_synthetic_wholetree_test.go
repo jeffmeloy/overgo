@@ -73,10 +73,11 @@ func TestTheGateRunsNoRealModelTest(t *testing.T) {
 }
 
 func testCallsCard(source []byte) bool {
-	return bytes.Contains(source, []byte(cudaRequirement)) || bytes.Contains(source, []byte("OVERGO_CUDA_TEST"))
+	return bytes.Contains(source, []byte("overgo/internal/cuda/")) || bytes.Contains(source, []byte("OVERGO_CUDA_TEST"))
 }
 
-// dataRootReaders are, for each test file of directory as this host builds it that calls the card, its declarations
+// dataRootReaders are, for each test file of directory built under cudaTag
+// (//go:build cudatest) or reading OVERGO_CUDA_TEST directly, its declarations
 // that reach the data root: one that calls what the data root's packages declare (dataroot, modeltest) or the model
 // directory testutil finds there, or names a declaration of the package's tests that does, followed to a fixpoint. A
 // method is known by its name alone, so a call of one that reads reads. Production code is not followed: a command or
@@ -89,16 +90,19 @@ func dataRootReaders(t *testing.T, directory string) map[string][]string {
 		body       ast.Node
 		imports    map[string]string
 	}
+	withCUDA := build.Default
+	withCUDA.BuildTags = []string{cudaTag}
 	var declarations []declaration
 	device := map[string]bool{}
 	for _, entry := range testcheck.Must(os.ReadDir(directory))(t) {
 		name := entry.Name()
-		if !strings.HasSuffix(name, "_test.go") || !testcheck.Must(build.Default.MatchFile(directory, name))(t) {
+		if !strings.HasSuffix(name, "_test.go") || !testcheck.Must(withCUDA.MatchFile(directory, name))(t) {
 			continue
 		}
 		source := testcheck.Must(os.ReadFile(filepath.Join(directory, name)))(t)
 		parsed := testcheck.Must(parser.ParseFile(token.NewFileSet(), name, source, parser.SkipObjectResolution))(t)
-		device[name] = testCallsCard(source)
+		isDefault := testcheck.Must(build.Default.MatchFile(directory, name))(t)
+		device[name] = !isDefault || bytes.Contains(source, []byte("OVERGO_CUDA_TEST"))
 		imports := map[string]string{}
 		for _, spec := range parsed.Imports {
 			imported := testcheck.Must(strconv.Unquote(spec.Path.Value))(t)

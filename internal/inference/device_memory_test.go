@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -6,7 +8,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/modeldevice"
 	"overgo/internal/tensor"
@@ -21,7 +22,6 @@ import (
 // driver-reported total.
 func TestDeviceMemoryOwners(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openF32FixtureRunner(testutil.HermeticLlamaGGUF(t, hermeticContext), OpenOptions{}))(t)
 	defer runner.Close()
 	ctx := t.Context()
@@ -47,7 +47,6 @@ func TestDeviceMemoryOwners(t *testing.T) {
 // memory lent to a real expert residency while the residency lives, so it closes without an error.
 func TestAcceleratorTeardownReclaimsPromptLoans(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	ctx := t.Context()
 	file, err := gguf.Open(writeHermeticFlashNextGGUF(t))
 	testcheck.NoError(t, err)

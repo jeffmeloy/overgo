@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -11,7 +13,6 @@ import (
 )
 
 func TestDeviceBufferPoolCapacityRefusalReclaimsIdle(t *testing.T) {
-	cudatest.Require(t)
 	if cudatest.MeasurementProcess(t, 0) {
 		return
 	}

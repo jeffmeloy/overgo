@@ -9,7 +9,6 @@ import (
 	"runtime/debug"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/inference"
 	"overgo/internal/modelcli"
@@ -47,7 +46,6 @@ const (
 func TestE4BRoutePublishesAServableModel(t *testing.T) {
 	// Serial: trains and serves the real E4B, which takes the device and
 	// about 72 GB of host memory to itself.
-	cudatest.Require(t)
 	base := modeltest.Directory(t, "gemma-4-E4B-it-bf16.gguf")
 	ctx := t.Context()
 	root := t.TempDir()

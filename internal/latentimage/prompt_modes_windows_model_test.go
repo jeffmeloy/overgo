@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	// The converter opens a Hugging Face directory as the model it serves (gguf.RegisterDirectoryOpener).
 	_ "overgo/internal/hfconvert"
 	"overgo/internal/modelrecipe"
@@ -23,7 +22,6 @@ import (
 // TextGenerate samples, to a request drawable by the picture session: a prompt of what the chat wrote and a negative
 // the chain's cleaning leaves as it is.
 func TestPromptModesTwoAndThreeEqualTheRecordedStrings(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	data := testcheck.Must(mossEnhancer())(t)
 	text := func(section comfySection, node string) string {

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -7,7 +9,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -16,7 +17,6 @@ import (
 // attention backward against the per-op MultiHeadAttentionBackward (same math)
 // and reports each one's wall time (one worker.Do vs nh), per SQA finding 2.
 func TestMultiHeadAttentionBackwardResidentMatchesPerOp(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

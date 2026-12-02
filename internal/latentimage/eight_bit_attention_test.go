@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -18,7 +17,6 @@ import (
 // other than its full-precision one, and draws it faster, each arm timed on its second picture, after the first's
 // one-time work. Whether its pictures are as good is its suite's to read (eight-bit-attention/images).
 func TestImageEightBitAttentionPresetDrawsFasterAtAPersonsSize(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	for _, model := range []struct {
 		directory string

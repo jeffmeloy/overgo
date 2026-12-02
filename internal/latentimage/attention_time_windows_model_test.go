@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
 )
@@ -29,7 +28,6 @@ const samePicture = 30.0
 // steps, and the 6-step samplings' final latents and pictures agree to samePicture. Golden floors 3 dB under readings
 // near 1.5 dB would pass a kernel that drew another picture (the owner's review of 2026-11-18).
 func TestMOSSAttentionTakesHalfItsTime(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := ultraModelRoot(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)

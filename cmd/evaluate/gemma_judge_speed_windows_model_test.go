@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/media"
@@ -49,7 +48,6 @@ const gemmaProbabilityTolerance = 0.02
 // Qwen's 0.333 s, 501 ms of it in a prompt read on the host-built path where its text prompts take 78 ms. Its picture
 // prompts read on the card, gemma judges a question no slower than Qwen, and every probability is the host's.
 func TestGemmaTwelveJudgesNoSlowerThanTheLargerJudge(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)

@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/inference"
@@ -103,7 +102,6 @@ const e4bProtocolReverification = "the HTTP protocol proof ran again under the a
 // proof current; another candidate stays unpromoted.
 func TestE4BHTTPModalities(t *testing.T) {
 	t.Parallel()
-	cudatest.Require(t)
 	started := time.Now()
 	publish := os.Getenv("OVERGO_E4B_PUBLISH_PROTOCOL") == "1"
 	var revision string

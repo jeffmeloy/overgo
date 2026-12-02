@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -31,8 +33,7 @@ func TestStrataRoundElementwiseMatchesStrata(t *testing.T) {
 	defer buffers.release(t)
 	draws := rand.New(rand.NewPCG(43, 47))
 	table := strataRandomWeights(t, draws, dtype.Q8_0, embedding, vocabulary, 1)
-	rows, err := quant.Dequantize(dtype.Q8_0, table, uint64(embedding*vocabulary))
-	testcheck.NoError(t, err)
+	rows := testcheck.Must(quant.Dequantize(dtype.Q8_0, table, uint64(embedding*vocabulary)))(t)
 	tokens := []int32{3, 7, 49, 0}
 	tableBuffer, tokenBuffer := buffers.upload(t, table), buffers.upload(t, int32Bytes(tokens))
 	gathered := buffers.zeros(t, 4*embedding*len(tokens))

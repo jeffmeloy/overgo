@@ -1,4 +1,4 @@
-// Package testutil admits CUDA tests and isolated device measurements.
+// Package testutil admits isolated device measurements and probe gates.
 package testutil
 
 import (
@@ -7,25 +7,15 @@ import (
 	"regexp"
 	"testing"
 
-	"overgo/internal/cuda/driver"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testskip"
 )
-
-const environmentVariable = "OVERGO_CUDA_TEST"
 
 // probeEnvironmentVariable gates LONG host-reference experiment probes
 // (multi-minute composition and optimizer experiments). They are not device
 // tests: the device lane's bounded per-package runs must never inherit them,
 // so they answer to their own switch.
 const probeEnvironmentVariable = "OVERGO_PROBE_TEST"
-
-func Require(t testing.TB) {
-	t.Helper()
-	requireEnvironment(t, environmentVariable, "CUDA integration tests")
-	// The driver a lane runs on, which go test then keys the test on: a driver update reruns it.
-	_ = os.Getenv(driver.IdentityEnvironment)
-}
 
 // MeasurementProcess runs this test in a child process of its own, whose
 // contexts hold the card's turn while it measures, as every card user's do

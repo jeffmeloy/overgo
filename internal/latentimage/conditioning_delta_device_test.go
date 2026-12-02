@@ -1,13 +1,13 @@
+//go:build cudatest
+
 package latentimage
 
 import (
-	cudatest "overgo/internal/cuda/testutil"
 	"testing"
 )
 
 func TestMOSSConditioningDeltaGolden(t *testing.T) {
 	t.Run("cpu", TestMOSSConditioningDeltaCPU)
-	cudatest.Require(t)
 	run, _, close := cudaVAERunner(t)
 	defer close()
 	t.Run("cuda", func(t *testing.T) {

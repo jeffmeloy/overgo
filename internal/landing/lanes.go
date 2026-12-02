@@ -1,7 +1,6 @@
 package landing
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -97,7 +96,7 @@ var lanes = []lane{
 		// own files reach it, and what the runner alone imports does not: that
 		// cannot change a device result, and the runner's tests hold the
 		// commands it builds.
-		name: "device", packages: devicePackages(), prefixes: []string{"kernels/", "cmd/device-lane/"},
+		name: "device", tags: cudaTag, packages: devicePackages(), prefixes: []string{"kernels/", "cmd/device-lane/"},
 		command: func(changed string) []string { return []string{"run", "./cmd/device-lane", "-paths-file", changed} },
 	},
 	{
@@ -124,11 +123,15 @@ var lanes = []lane{
 		// since go test's cache replays a pass and never a failure (the
 		// owner's review, 2026-11-14: image-readings refused by
 		// trainingworkflow's sampler test).
-		name: "cuda", find: cudaLanePackages,
+		name: "cuda", tags: cudaTag, find: cudaLanePackages,
 		command:     func(string) []string { return []string{"test", "-json", "-p=1", "-timeout=0"} },
 		environment: []string{cudaTestEnvironment},
 	},
 }
+
+// cudaTag is the build tag of synthetic real-device tests run by the device
+// and cuda lanes so host `go test ./...` never compiles or runs them (SQA-564).
+const cudaTag = "cudatest"
 
 // CycleTags are the build tags of the tests only the improvement cycle runs,
 // those that open real models or read the live store. No gate lane builds
@@ -144,7 +147,7 @@ const CycleTags = "modeltest,integration"
 const pairTag = "pairtest"
 
 // checkedTags are the tags vet and fix read the tree with, so every tagged file is still checked.
-const checkedTags = CycleTags + "," + pairTag + "," + wholeTreeTag
+const checkedTags = CycleTags + "," + pairTag + "," + wholeTreeTag + "," + cudaTag
 
 // cycleLanes are what the improvement cycle runs in the gate's place: real
 // models, the live store and the served-model journeys, which guard what
@@ -247,10 +250,6 @@ func withoutCard(reached []lane, skipped []string) ([]lane, []string) {
 // cardPutOff is what a commit says of a lane or a benchmark it left out because its checkout puts the card off.
 const cardPutOff = "put off with the card"
 
-// cudaRequirement is the call a real-device test opens with, split so that
-// source quoting it is not read as calling it.
-const cudaRequirement = "cudatest" + ".Require("
-
 // walkTestPackages walks every *_test.go file under internal/ and cmd/ in repo
 // and returns sorted "./dir" package patterns for directories where include
 // reports true.
@@ -289,17 +288,19 @@ func walkTestPackages(repo string, skip func(directory string) bool, include fun
 	return packages, nil
 }
 
-// cudaLanePackages are the packages the cuda lane runs: each package under internal/ or cmd/ one of whose test files,
-// as this host builds them (go/build's MatchFile, its GOOS and constraints; a file behind CycleTags is none), calls
-// cudatest.Require, but those the device lane's scopes run.
+// cudaLanePackages are the packages the cuda lane runs: each package under internal/ or cmd/ one of whose test files
+// builds only under cudaTag (//go:build cudatest, excluding device lane scopes and CycleTags) (SQA-564).
 func cudaLanePackages(repo string) ([]string, error) {
 	device := lane{packages: devicePackages()}
-	return walkTestPackages(repo, device.owns, func(dir, name, fullPath string) (bool, error) {
-		if built, err := build.Default.MatchFile(dir, name); err != nil || !built {
+	withCUDA, withoutCUDA := build.Default, build.Default
+	withCUDA.BuildTags, withoutCUDA.BuildTags = []string{cudaTag}, nil
+	return walkTestPackages(repo, device.owns, func(dir, name, _ string) (bool, error) {
+		with, err := withCUDA.MatchFile(dir, name)
+		if err != nil || !with {
 			return false, err
 		}
-		data, err := os.ReadFile(fullPath)
-		return err == nil && bytes.Contains(data, []byte(cudaRequirement)), err
+		without, err := withoutCUDA.MatchFile(dir, name)
+		return !without, err
 	})
 }
 

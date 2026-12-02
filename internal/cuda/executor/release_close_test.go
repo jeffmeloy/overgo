@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -7,7 +9,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -17,7 +18,6 @@ import (
 // Both return, and the executor is closed.
 // The worker is closed only once they have returned, since a worker left waiting would hold its close too.
 func TestAReleaseBesideACloseFinishes(t *testing.T) {
-	cudatest.Require(t)
 	// The two are given half the run's remaining time, so two that wait on each other fail here, on an assertion,
 	// before the run's own deadline ends it with no test named.
 	ctx := t.Context()

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package seriesforecast
 
 import (
@@ -6,10 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/checkpointtest"
-	cudatest "overgo/internal/cuda/testutil"
-	"overgo/internal/optimizer"
 	"overgo/internal/testcheck"
-	"overgo/internal/trainingprogram"
 )
 
 // tinyTrainableModel builds a complete synthetic forecast model exercising
@@ -63,14 +62,7 @@ func tinyTrainableModel() *Model {
 	return model
 }
 
-func testOptimizerConfig(t *testing.T, model *Model) optimizer.Config {
-	t.Helper()
-	config := testcheck.Must(trainingprogram.BuiltinOptimizerPolicy().Config(model.TrainableParameterCount()))(t)
-	return config
-}
-
 func TestTrainerDecreasesForecastLossTiny(t *testing.T) {
-	cudatest.Require(t)
 	model := tinyTrainableModel()
 	trainer := testcheck.Must(NewTrainer(model, testOptimizerConfig(t, model)))(t)
 	defer trainer.Close()
@@ -101,7 +93,6 @@ func TestTrainerDecreasesForecastLossTiny(t *testing.T) {
 }
 
 func TestTrainerPublishesCompiledParameterAuthority(t *testing.T) {
-	cudatest.Require(t)
 	model := tinyTrainableModel()
 	trainer := testcheck.Must(NewTrainer(model, testOptimizerConfig(t, model)))(t)
 	defer trainer.Close()
@@ -120,7 +111,6 @@ func TestTrainerPublishesCompiledParameterAuthority(t *testing.T) {
 // trainer's weights and optimizer state as a checkpoint, and reads both back
 // bit for bit.
 func TestTrainerCheckpointRoundTripIsBitExact(t *testing.T) {
-	cudatest.Require(t)
 	model := tinyTrainableModel()
 	trainer := testcheck.Must(NewTrainer(model, testOptimizerConfig(t, model)))(t)
 	defer trainer.Close()
@@ -135,7 +125,6 @@ func TestTrainerCheckpointRoundTripIsBitExact(t *testing.T) {
 }
 
 func TestTrainerRefusesGradientsOutsidePack(t *testing.T) {
-	cudatest.Require(t)
 	model := tinyTrainableModel()
 	trainer, err := NewTrainer(model, testOptimizerConfig(t, model))
 	testcheck.NoError(t, err)

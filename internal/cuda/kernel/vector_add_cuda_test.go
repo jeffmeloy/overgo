@@ -1,7 +1,8 @@
+//go:build cudatest
+
 package kernel
 
 import (
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"testing"
 
@@ -9,7 +10,6 @@ import (
 )
 
 func TestVectorAddIntegration(t *testing.T) {
-	cudatest.Require(t)
 
 	worker, err := device.New(0)
 	testcheck.NoError(t, err)

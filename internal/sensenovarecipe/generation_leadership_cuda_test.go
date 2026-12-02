@@ -15,7 +15,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/media"
 	"overgo/internal/routedlm"
@@ -47,7 +46,6 @@ type generationAdaptiveOracle struct {
 const senseNovaGenerationTerminalPNG = "bc7dabb6526beee13200a1b421e080c5015354bfee66fba75d4dbf1dc44c8617"
 
 func TestSenseNovaGenerationLeadership(t *testing.T) {
-	cudatest.Require(t)
 	var oracle generationLeadershipOracle
 	testcheck.NoError(t, jsonfile.Decode(senseNovaGenerationGold, &oracle))
 	if oracle.Schema != "overgo.sensenova-generation-native/v1" || len(oracle.Steps) != oracle.Request.Steps {

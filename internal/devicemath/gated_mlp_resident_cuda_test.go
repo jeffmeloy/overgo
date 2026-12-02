@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -6,7 +8,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -16,7 +17,6 @@ import (
 // reports the wall-time of each so the residency win (one worker.Do vs four) is
 // measured, per SQA findings 2/3.
 func TestGatedMLPBackwardTResidentMatchesPerOp(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

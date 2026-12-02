@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -38,8 +40,7 @@ func TestABF16RoundingFoldsIntoTheProductItRounds(t *testing.T) {
 		if keep {
 			outputs = append(append([]*tensor.Tensor(nil), rounded...), products...)
 		}
-		compiled, err := Compile(outputs...)
-		testcheck.NoError(t, err)
+		compiled := testcheck.Must(Compile(outputs...))(t)
 		feeds := map[*tensor.Tensor]reference.Value{
 			left: patternedValue(left.Shape, 1, 0.37, 0.01), right: patternedValue(right.Shape, 2, 0.29, -0.02),
 			row: patternedValue(row.Shape, 3, 0.11, 0.5),
@@ -58,8 +59,7 @@ func TestABF16RoundingFoldsIntoTheProductItRounds(t *testing.T) {
 		if want := map[bool]int{false: len(rounded), true: 0}[keep]; folded != want {
 			t.Fatalf("keeping the products %t, %d of %d roundings fold into their products, want %d", keep, folded, len(rounded), want)
 		}
-		got, err := cuda.ExecuteCompiled(t.Context(), compiled, feeds, nil)
-		testcheck.NoError(t, err)
+		got := testcheck.Must(cuda.ExecuteCompiled(t.Context(), compiled, feeds, nil))(t)
 		values := make([]reference.Value, len(rounded))
 		for index, node := range rounded {
 			values[index] = got[node]

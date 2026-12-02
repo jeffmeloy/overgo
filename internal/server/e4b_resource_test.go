@@ -40,7 +40,6 @@ import (
 func TestE4BMediaResourceRecovery(t *testing.T) {
 	// Serial: its measurement child holds the device exclusively, which
 	// refuses every sibling test that shares the device while it runs.
-	cudatest.Require(t)
 	if cudatest.MeasurementProcess(t, 0) {
 		return
 	}

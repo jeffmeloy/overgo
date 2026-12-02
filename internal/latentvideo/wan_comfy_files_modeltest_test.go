@@ -14,7 +14,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/safetensors"
@@ -88,7 +87,6 @@ func encodeSignedFramePNG(t *testing.T, frame []float32, height, width int) []by
 // through overgo's shared Wan loaders and holds prompt conditioning and decoded
 // video frames to ComfyUI's recorded pass-1/t2v-33f reference.
 func TestThePublishedWanFilesConditionAndDecodeAsComfyUIDoes(t *testing.T) {
-	cudatest.Require(t)
 	root := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)

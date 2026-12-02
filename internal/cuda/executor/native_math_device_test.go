@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -7,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -15,7 +16,6 @@ import (
 )
 
 func TestNativeMathLifetime(t *testing.T) {
-	cudatest.Require(t)
 	worker := newFixtureWorker(t)
 	cuda := newFixtureExecutorWithWorker(t, worker)
 	before, err := worker.MemoryStats(t.Context())
@@ -31,10 +31,8 @@ func TestNativeMathLifetime(t *testing.T) {
 		if _, err := cuda.Execute(ctx, []*tensor.Tensor{out}, feeds); !errors.Is(err, context.Canceled) {
 			t.Fatal("canceled execution", err)
 		}
-		first, err := cuda.Execute(t.Context(), []*tensor.Tensor{out}, feeds)
-		testcheck.NoError(t, err)
-		again, err := cuda.Execute(t.Context(), []*tensor.Tensor{out}, feeds)
-		testcheck.NoError(t, err)
+		first := testcheck.Must(cuda.Execute(t.Context(), []*tensor.Tensor{out}, feeds))(t)
+		again := testcheck.Must(cuda.Execute(t.Context(), []*tensor.Tensor{out}, feeds))(t)
 		compare(t, again[out].Data, first[out].Data, accuracyExact)
 		if slices.Contains(cuda.resources.modules[:], 0) {
 			t.Fatal("a kernel module of the bundle is not loaded")

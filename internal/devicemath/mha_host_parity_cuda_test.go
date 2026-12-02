@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -6,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -50,7 +51,6 @@ func hostCausalSoftmaxGQA(q, k []float32, seq, nh, nkv, hd int) []float32 {
 // exactly -- the convention (layout, GQA accumulation, scale) densecausal uses.
 // This de-risks the densecausal-exact device layer backward.
 func TestMultiHeadAttentionBackwardMatchesHostCausal(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

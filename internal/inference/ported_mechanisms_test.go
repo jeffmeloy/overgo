@@ -1,10 +1,11 @@
+//go:build cudatest
+
 package inference
 
 import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -24,7 +25,6 @@ import (
 func TestPortedMechanismsFollowModelFacts(t *testing.T) {
 	// Serial: device fixtures share the one card.
 	requireIntegration(t)
-	cudatest.Require(t)
 	type facts struct {
 		cells, qsa, windows, drafts bool
 	}

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -5,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -16,7 +17,6 @@ import (
 // VJP: eps=1e-6 keeps every row unclamped (norm>eps, full inv/inv^3 term); a
 // large eps clamps rows (norm<=eps -> dX=inv*dY, no dot term).
 func TestL2NormBackwardDeviceMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

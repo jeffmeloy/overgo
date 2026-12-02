@@ -16,7 +16,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/heldfile"
 	"overgo/internal/latentvideo"
@@ -39,7 +38,6 @@ import (
 //     re-reads no model file on request 2 and meets both ComfyUI recorded
 //     frame floors (pass-1 vs seed-2).
 func TestAServedRequestMovesTheCamera(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -7,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -16,7 +17,6 @@ import (
 )
 
 func TestMOSSConditioningMathGolden(t *testing.T) {
-	cudatest.Require(t)
 	t.Run("portable", func(t *testing.T) {
 		conditioningMathGolden(t, "math-cuda.safetensors", "faab752f7fc402a579c2f2dd7b80b532061eb75ceb464bbb7f3c6a417a3b0fee", 13)
 	})

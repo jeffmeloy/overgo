@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -111,18 +113,15 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 			}
 			attention := builder.AttentionWithOptions(query, key, value, options)
 			testcheck.NoError(t, builder.Err())
-			compiled, err := Compile(attention)
-			testcheck.NoError(t, err)
+			compiled := testcheck.Must(Compile(attention))(t)
 			if testCase.f32 && !compiled.needBlas {
 				t.Fatal("causal prefill attention did not request BLAS")
 			}
 			if !testCase.f32 && compiled.attentionScoreBytes != 0 {
 				t.Fatalf("prompt attention on tensor cores reserved %d bytes of score staging", compiled.attentionScoreBytes)
 			}
-			want, err := reference.Execute([]*tensor.Tensor{attention}, feeds)
-			testcheck.NoError(t, err)
-			got, err := cuda.ExecuteCompiled(context.WithoutCancel(t.Context()), compiled, feeds, nil)
-			testcheck.NoError(t, err)
+			want := testcheck.Must(reference.Execute([]*tensor.Tensor{attention}, feeds))(t)
+			got := testcheck.Must(cuda.ExecuteCompiled(context.WithoutCancel(t.Context()), compiled, feeds, nil))(t)
 			tolerance := prefillAttentionTolerance
 			if !testCase.f32 {
 				tolerance = flashAttentionTolerance

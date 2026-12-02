@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/model"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -119,7 +118,6 @@ type cudaReferenceFixture struct {
 
 func newCUDAReferenceFixture(t *testing.T, seed int) *cudaReferenceFixture {
 	t.Helper()
-	cudatest.Require(t)
 	return &cudaReferenceFixture{
 		t: t, builder: tensor.NewBuilder(), feeds: make(map[*tensor.Tensor]reference.Value), seed: seed,
 	}
@@ -192,26 +190,21 @@ func (f *cudaReferenceFixture) requireMatch(outputs []*tensor.Tensor, tolerance 
 
 func newFixtureExecutor(t testing.TB) *Executor {
 	t.Helper()
-	cudatest.Require(t)
-	executor, err := New(cudaFixtureDevice)
-	testcheck.NoError(t, err)
+	executor := testcheck.Must(New(cudaFixtureDevice))(t)
 	fixtureCleanup(t, "close CUDA fixture executor", executor.Close)
 	return executor
 }
 
 func newFixtureWorker(t testing.TB) *device.Worker {
 	t.Helper()
-	cudatest.Require(t)
-	worker, err := device.New(cudaFixtureDevice)
-	testcheck.NoError(t, err)
+	worker := testcheck.Must(device.New(cudaFixtureDevice))(t)
 	fixtureCleanup(t, "close CUDA fixture worker", worker.Close)
 	return worker
 }
 
 func newFixtureExecutorWithWorker(t testing.TB, worker *device.Worker) *Executor {
 	t.Helper()
-	executor, err := NewWithWorker(worker)
-	testcheck.NoError(t, err)
+	executor := testcheck.Must(NewWithWorker(worker))(t)
 	fixtureCleanup(t, "close CUDA fixture executor", executor.Close)
 	return executor
 }
@@ -262,7 +255,6 @@ func checkResidentMulMat(
 	dequantized []float32,
 ) {
 	t.Helper()
-	cudatest.Require(t)
 	const (
 		rightSeed   = 7
 		rightScale  = 0.05
@@ -321,13 +313,12 @@ func checkResidentBinaryGraphWithPolicy(
 	referenceLeft := referenceBuilder.Input("left", dtype.F32, leftShape)
 	referenceRight := referenceBuilder.Input("right", dtype.F32, rightValue.Shape)
 	referenceOutput := build(referenceBuilder, referenceLeft, referenceRight)
-	want, err := reference.Execute(
+	want := testcheck.Must(reference.Execute(
 		[]*tensor.Tensor{referenceOutput},
 		map[*tensor.Tensor]reference.Value{
 			referenceLeft: {Shape: leftShape, Data: dequantized}, referenceRight: rightValue,
 		},
-	)
-	testcheck.NoError(t, err)
+	))(t)
 
 	builder := tensor.NewBuilder()
 	if configure != nil {
@@ -339,13 +330,12 @@ func checkResidentBinaryGraphWithPolicy(
 	worker := newFixtureWorker(t)
 	pointer := copyFixtureDeviceBytes(t, worker, storage)
 	cuda := newFixtureExecutorWithWorker(t, worker)
-	got, err := cuda.executeWithDeviceFeeds(
+	got := testcheck.Must(cuda.executeWithDeviceFeeds(
 		context.WithoutCancel(t.Context()),
 		[]*tensor.Tensor{output},
 		map[*tensor.Tensor]reference.Value{right: rightValue},
 		map[*tensor.Tensor]driver.DevicePtr{left: pointer},
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	compare(t, got[output].Data, want[referenceOutput].Data, tolerance)
 }
 
@@ -359,8 +349,7 @@ func fixturePositions(tokens uint32) []uint32 {
 
 func fixtureShapeBytes(t testing.TB, shape tensor.Shape, dataType dtype.Type) uint64 {
 	t.Helper()
-	bytes, err := shape.Bytes(dataType)
-	testcheck.NoError(t, err)
+	bytes := testcheck.Must(shape.Bytes(dataType))(t)
 	return bytes
 }
 
@@ -410,6 +399,49 @@ func buildFixtureDenseBlock(
 	return result.Output, err
 }
 
+func (e *Executor) executeWithDeviceFeeds(
+	ctx context.Context,
+	outputs []*tensor.Tensor,
+	host map[*tensor.Tensor]reference.Value,
+	device map[*tensor.Tensor]driver.DevicePtr,
+) (map[*tensor.Tensor]reference.Value, error) {
+	compiled, inputs, err := compileDeviceFeeds(outputs, device)
+	if err != nil {
+		return nil, err
+	}
+	return e.ExecuteCompiled(ctx, compiled, host, inputs)
+}
+
+func (e *Executor) executeRetainedWithDeviceFeeds(
+	ctx context.Context,
+	outputs []*tensor.Tensor,
+	host map[*tensor.Tensor]reference.Value,
+	device map[*tensor.Tensor]driver.DevicePtr,
+) (*RetainedOutputs, error) {
+	compiled, inputs, err := compileDeviceFeeds(outputs, device)
+	if err != nil {
+		return nil, err
+	}
+	return e.ExecuteRetainedCompiled(ctx, compiled, host, inputs, nil, nil)
+}
+
+func compileDeviceFeeds(
+	outputs []*tensor.Tensor,
+	device map[*tensor.Tensor]driver.DevicePtr,
+) (*CompiledGraph, *DeviceInputs, error) {
+	compiled, err := Compile(outputs...)
+	if err != nil {
+		return nil, nil, err
+	}
+	inputs := compiled.NewDeviceInputs()
+	for node, pointer := range device {
+		if err := inputs.Set(node, pointer); err != nil {
+			return nil, nil, err
+		}
+	}
+	return compiled, inputs, nil
+}
+
 func buildFixtureDenseBlockCachedWithMultiPositions(
 	builder *tensor.Builder,
 	input *tensor.Tensor,
@@ -436,18 +468,14 @@ func checkCUDAGraph(
 	checks ...graphOutputCheck,
 ) map[*tensor.Tensor]reference.Value {
 	t.Helper()
-	cudatest.Require(t)
 	outputs := make([]*tensor.Tensor, len(checks))
 	for index, check := range checks {
 		outputs[index] = check.output
 	}
-	program, err := tensor.CompileProgram(outputs...)
-	testcheck.NoError(t, err)
-	want, err := reference.Execute(program.Outputs(), feeds)
-	testcheck.NoError(t, err)
+	program := testcheck.Must(tensor.CompileProgram(outputs...))(t)
+	want := testcheck.Must(reference.Execute(program.Outputs(), feeds))(t)
 	cuda := newFixtureExecutor(t)
-	got, err := cuda.ExecuteProgram(context.WithoutCancel(t.Context()), program, feeds)
-	testcheck.NoError(t, err)
+	got := testcheck.Must(cuda.ExecuteProgram(context.WithoutCancel(t.Context()), program, feeds))(t)
 	for _, check := range checks {
 		if check.bitExact {
 			compareBits(t, got[check.output].Data, want[check.output].Data)

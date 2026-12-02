@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -11,7 +13,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/graphruntime"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
@@ -50,7 +51,6 @@ func samplingModelFixture(t *testing.T) string {
 }
 
 func TestMOSSSamplingWeightFailureReleasesPartialBindings(t *testing.T) {
-	cudatest.Require(t)
 	runtime, e := graphruntime.NewResidentSession(0)
 	if e != nil {
 		t.Fatal(e)
@@ -73,7 +73,6 @@ func TestMOSSSamplingWeightFailureReleasesPartialBindings(t *testing.T) {
 }
 
 func TestMOSSSamplingCancellationRecovers(t *testing.T) {
-	cudatest.Require(t)
 	oracle, cases := samplingFixture(t)
 	root := samplingModelFixture(t)
 	runtime, e := graphruntime.NewResidentSession(0)
@@ -123,7 +122,6 @@ func TestMOSSSamplingCancellationRecovers(t *testing.T) {
 }
 
 func TestMOSSSamplingCUDAGolden(t *testing.T) {
-	cudatest.Require(t)
 	oracle, cases := samplingFixture(t)
 	root := samplingModelFixture(t)
 	runtime, e := graphruntime.NewResidentSession(0)
@@ -184,7 +182,6 @@ func TestMOSSSamplingCUDAGolden(t *testing.T) {
 // on both passes the two predictions are one and the guidance scale moves nothing; with the negative pass's weights
 // left off, the passes differ and the scale moves the result.
 func TestTheRotarySamplersNegativePassWeighsItsPrompt(t *testing.T) {
-	cudatest.Require(t)
 	oracle, cases := samplingFixture(t)
 	root := samplingModelFixture(t)
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)

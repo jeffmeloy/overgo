@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -8,7 +10,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/kernel"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -18,7 +19,6 @@ import (
 // gated_delta_net_f32 CUDA kernel it ports -- the forward the GDN VJP will
 // differentiate. Output and final state must match within fp32 tolerance.
 func TestGDNForwardMatchesKernel(t *testing.T) {
-	cudatest.Require(t)
 	worker, err := device.New(0)
 	testcheck.NoError(t, err)
 	defer worker.Close()
@@ -112,7 +112,6 @@ func TestGDNForwardMatchesKernel(t *testing.T) {
 // forward's fp32 tolerance class. Covers both gate widths and GQA grouping so the
 // grouped q/k atomic accumulation and per-column gate path are exercised.
 func TestGatedDeltaNetBackwardMatchesKernel(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

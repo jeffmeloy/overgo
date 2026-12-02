@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -6,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -15,14 +16,12 @@ import (
 )
 
 func TestMOSSDecoderCUDAGolden(t *testing.T) {
-	cudatest.Require(t)
 	run, _, close := cudaVAERunner(t)
 	defer close()
 	decoderGolden(t, "cuda-f32", run)
 }
 
 func TestMOSSDecoderSiLU(t *testing.T) {
-	cudatest.Require(t)
 	mossFixtureBytes(t, "silu.safetensors", "b5b6ab47e5878e4569e1b340fbbf515745f70323183b0b16e8883cd02c536006")
 	source := testcheck.Must(safetensors.OpenFile(filepath.Join("..", "..", "fixtures", "moss", "silu.safetensors")))(t)
 	defer source.Close()
@@ -42,7 +41,6 @@ func TestMOSSDecoderSiLU(t *testing.T) {
 }
 
 func TestMOSSDecoderAttention(t *testing.T) {
-	cudatest.Require(t)
 	mossFixtureBytes(t, "attention-f32.safetensors", "9569524afb160ea282781917920afce959686dd2f8970104633882f76d381164")
 	source := testcheck.Must(safetensors.OpenFile(filepath.Join("..", "..", "fixtures", "moss", "attention-f32.safetensors")))(t)
 	defer source.Close()
@@ -88,7 +86,6 @@ func TestMOSSDecoderAttention(t *testing.T) {
 }
 
 func TestMOSSDecoderGroupNormalization(t *testing.T) {
-	cudatest.Require(t)
 	mossFixtureBytes(t, "group-norm.safetensors", "8400b887c0ae03db7ed9585d2b6a153594e2920dc0efd548c621886263727511")
 	source := testcheck.Must(safetensors.OpenFile(filepath.Join("..", "..", "fixtures", "moss", "group-norm.safetensors")))(t)
 	defer source.Close()

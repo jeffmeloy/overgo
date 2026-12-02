@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package scratchmodel
 
 import (
@@ -8,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
@@ -16,7 +17,6 @@ import (
 )
 
 func TestScratchTensorForwardDeviceParity(t *testing.T) {
-	cudatest.Require(t)
 	oracle := loadOracle(t)
 	construction := testcheck.Must(Compile(CorpusFacts{Documents: oracle.Documents, Seed: oracle.Seed, Steps: oracle.Steps}, testDerivationProfile(t)))(t)
 	slab := construction.InitialWeights()

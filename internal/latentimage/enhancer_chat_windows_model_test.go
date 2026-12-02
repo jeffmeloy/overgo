@@ -9,7 +9,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	// The converter opens a Hugging Face directory as the model it serves (gguf.RegisterDirectoryOpener).
 	_ "overgo/internal/hfconvert"
 	"overgo/internal/inference"
@@ -43,7 +42,6 @@ const enhancerHeld = 12
 // prompt IDs exactly, and overgo's greedy decode from them emits ComfyUI's tokens one for one to the end or to where the
 // two part, which is a step where either side's two highest logits lie within enhancerNearTie; the parting is reported.
 func TestTheEnhancersGreedyTextHoldsComfyUIs(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	repo := testutil.RepoRoot(t)
 	var golden struct {

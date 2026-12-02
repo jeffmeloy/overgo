@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -29,8 +31,7 @@ func TestLoadMeasuresTheMachineCosts(t *testing.T) {
 	e := newFixtureExecutor(t)
 	random := rand.New(rand.NewPCG(3, 5))
 	bank := func(kind dtype.Type, rows, width uint64) []byte {
-		bytes, err := kind.StorageBytes(rows*width, width)
-		testcheck.NoError(t, err)
+		bytes := testcheck.Must(kind.StorageBytes(rows*width, width))(t)
 		data := make([]byte, bytes)
 		for index := range data {
 			data[index] = byte(random.IntN(1 << 8))

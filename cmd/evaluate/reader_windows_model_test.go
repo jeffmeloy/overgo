@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/overgodb"
@@ -25,7 +24,6 @@ import (
 // rows, each of the same kind, its box within 1 of the reference's on each side, and its text within one edit. Then a
 // SenseNova drawn-text picture's reading carries the reader's model, recipe and projection.
 func TestUnlimitedOCRReadsAPictureForTheSuite(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	repository := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(repository))(t)

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -176,8 +178,7 @@ func TestDecodeStepReplaysAsOneGraph(t *testing.T) {
 			values[name] = driver.Bytes(data)
 			continue
 		}
-		bank, err := moePinnedQuantize(node.Type, "decode-graph/"+name, data)
-		testcheck.NoError(t, err)
+		bank := testcheck.Must(moePinnedQuantize(node.Type, "decode-graph/"+name, data))(t)
 		encoded[name] = bank
 		fileBanks = append(fileBanks, gguf.TensorData{Name: name, Shape: node.Shape.Slice(), Type: node.Type, Data: bytes.NewReader(bank)})
 		expert := uint64(len(bank)) / g.experts

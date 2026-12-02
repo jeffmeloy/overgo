@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -6,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -19,7 +20,6 @@ import (
 // concat co-attention) runs on the 4090D and matches the host golden. Model-
 // free (synthetic weights); the real 12.82B run rides resident BF16 weights.
 func TestDenoiserProgramCUDAMatchesReference(t *testing.T) {
-	cudatest.Require(t)
 	const gh, gw, textSeq = 2, 2, 3
 	imgSeq := gh * gw
 	spec := syntheticSpec()
@@ -75,22 +75,4 @@ func TestDenoiserProgramCUDAMatchesReference(t *testing.T) {
 	if maxAbs > 5e-3 {
 		t.Fatalf("CUDA/reference velocity divergence max_abs=%.3e exceeds 5e-3", maxAbs)
 	}
-}
-
-func meanStd(v []float32) (mean, std float64) {
-	if len(v) == 0 {
-		return 0, 0
-	}
-	var sum, sumSq float64
-	for _, x := range v {
-		sum += float64(x)
-		sumSq += float64(x) * float64(x)
-	}
-	n := float64(len(v))
-	mean = sum / n
-	variance := sumSq/n - mean*mean
-	if variance < 0 {
-		variance = 0
-	}
-	return mean, math.Sqrt(variance)
 }

@@ -7,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/routedlm"
 	"overgo/internal/sampling"
@@ -22,7 +21,6 @@ import (
 // authors' recipe, which runs both branches every step as it did. The requests are read from their words and the passes
 // from the stats' words, so the check reads them the same way before and after the change.
 func TestSenseNovaRunsCFGZeroAndAGuidanceIntervalAsPresets(t *testing.T) {
-	cudatest.Require(t)
 	var oracle generationLeadershipOracle
 	testcheck.NoError(t, jsonfile.Decode(senseNovaGenerationGold, &oracle))
 	const steps = 6

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -8,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -76,7 +77,6 @@ func hostLayer(x []float32, w LayerWeights, dims LayerDims) (c LayerCache, y []f
 // weight -- the end-to-end proof that the device operators compose into a
 // transformer-layer VJP.
 func TestLayerBackwardGradCheck(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

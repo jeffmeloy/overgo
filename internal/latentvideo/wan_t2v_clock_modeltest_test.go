@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/landing"
 	"overgo/internal/media"
@@ -93,7 +92,6 @@ func TestWanPassBudgetCoversOfficialT2VVariants(t *testing.T) {
 // pass_budget.json via internal/workflowclock, appending to
 // OVERGO_WORKFLOW_RECORD when set.
 func TestTheOfficialWanT2VWorkflowIsTimedInItsOrder(t *testing.T) {
-	cudatest.Require(t)
 	recordPath, repository := os.Getenv(workflowclock.RecordEnv), testutil.RepoRoot(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(repository))(t)

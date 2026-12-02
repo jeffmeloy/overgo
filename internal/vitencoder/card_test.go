@@ -13,7 +13,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
 )
@@ -23,7 +22,6 @@ import (
 // one frame's time on each and the card memory the process peaked at.
 func TestTheCardEncoderGivesTheHostTokens(t *testing.T) {
 	// Serial: holds the card.
-	cudatest.Require(t)
 	const absolute, alignment = 2e-3, 0.999999
 	picture := image.NewRGBA(image.Rect(0, 0, 320, 256))
 	for y := range 256 {

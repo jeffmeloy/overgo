@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/latentimage"
 	"overgo/internal/latentvideo"
 	"overgo/internal/modelrecipe"
@@ -36,7 +35,6 @@ const reconstructionFloorDB = 30
 // size that is close to what went in, the same request answers with the same
 // picture, and the resident autoencoder then takes a picture of another size.
 func TestPictureRoundTripsThroughAnInstalledAutoencoder(t *testing.T) {
-	cudatest.Require(t)
 	directory := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 	capability := Catalog[recipe.TaskReconstruction]
 	source := testcheck.Must(capability.Resolve(t.Context(), directory))(t)

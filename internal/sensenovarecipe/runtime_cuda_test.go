@@ -21,7 +21,6 @@ import (
 // The references cover the production device peripherals and the independent
 // host-peripheral trajectory, including its native intermediate comparisons.
 func TestSenseNovaOutputReferenceAcceptance(t *testing.T) {
-	cudatest.Require(t)
 	if cudatest.MeasurementProcess(t, 0) {
 		return
 	}
@@ -30,7 +29,6 @@ func TestSenseNovaOutputReferenceAcceptance(t *testing.T) {
 }
 
 func TestSenseNovaProductionImageGeneration(t *testing.T) {
-	cudatest.Require(t)
 	var oracle generationLeadershipOracle
 	testcheck.NoError(t, jsonfile.Decode(senseNovaGenerationGold, &oracle))
 	request := GenerationRequest{

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -6,14 +8,12 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
 func TestLinearBackwardResidentGradient(t *testing.T) {
-	cudatest.Require(t)
 	weights := HybridLayerResidentMatrices{MLPGate: 1, MLPUp: 2, MLPDown: 3, AttnWq: 4, AttnWk: 5, AttnWv: 6, AttnWo: 7}
 	gradients := HybridLayerResidentMatrices{MLPGate: 11, MLPUp: 12, MLPDown: 13, AttnWq: 14, AttnWk: 15, AttnWv: 16, AttnWo: 17}
 	if _, err := weights.withGradients(gradients); err != nil {

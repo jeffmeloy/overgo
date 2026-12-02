@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -39,8 +41,7 @@ func TestExecutorJaisBlockMatchesReference(t *testing.T) {
 		FeedForwardDown:     builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
 		FeedForwardDownBias: builder.Input("ffn_down_bias", dtype.F32, tensor.MustShape(8)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0)
-	testcheck.NoError(t, err)
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQKV, weights.AttentionOutput,
@@ -88,8 +89,7 @@ func TestExecutorOpenELMBlockMatchesReference(t *testing.T) {
 		FeedForwardUp:   builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 16)),
 		FeedForwardDown: builder.Input("ffn_down", dtype.F32, tensor.MustShape(16, 8)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 1)
-	testcheck.NoError(t, err)
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 1))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQKV, weights.AttentionOutput,
@@ -161,10 +161,9 @@ func TestExecutorDeciMixedLayersMatchReference(t *testing.T) {
 		for index, node := range weighted {
 			feeds[node] = patternedValue(node.Shape, int(layer)*10+index+41, 0.03, 1)
 		}
-		result, err := buildFixtureDenseBlockCachedForLayer(
+		result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 			builder, current, spec, weights, []uint32{0, 1, 2}, nil, nil, layer,
-		)
-		testcheck.NoError(t, err)
+		))(t)
 		current, keys[layer], values[layer] = result.Output, result.Key, result.Value
 	}
 	checks := []graphOutputCheck{{output: current, tolerance: 1e-3}}
@@ -206,8 +205,7 @@ func TestExecutorBailingMoE2BlockMatchesReference(t *testing.T) {
 		FeedForwardSharedUp:    builder.Input("shared_up", dtype.F32, tensor.MustShape(8, 10)),
 		FeedForwardSharedDown:  builder.Input("shared_down", dtype.F32, tensor.MustShape(10, 8)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 1)
-	testcheck.NoError(t, err)
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 1))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQKV, weights.AttentionOutput,
@@ -254,10 +252,9 @@ func TestExecutorChameleonSandwichBlockMatchesReference(t *testing.T) {
 		FeedForwardUp:      builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
 		FeedForwardDown:    builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1}, nil, nil, 0,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV, weights.AttentionOutput,
@@ -299,8 +296,7 @@ func TestExecutorDeepSeek2AbsorbedMLABlockMatchesReference(t *testing.T) {
 		FeedForwardUp:             builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
 		FeedForwardDown:           builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
 	}
-	result, err := buildFixtureCachedBlock(builder, input, spec, weights, []uint32{0, 1}, nil, nil, 0, false)
-	testcheck.NoError(t, err)
+	result := testcheck.Must(buildFixtureCachedBlock(builder, input, spec, weights, []uint32{0, 1}, nil, nil, 0, false))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.05, -0.1)}
 	for index, node := range []*tensor.Tensor{weights.AttentionNorm, weights.AttentionQ,
 		weights.AttentionKVAMQA, weights.AttentionKVANorm, weights.AttentionKB, weights.AttentionVB,
@@ -335,8 +331,7 @@ func TestExecutorPLMMLABlockMatchesReference(t *testing.T) {
 		FeedForwardUp:    builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
 		FeedForwardDown:  builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
 	}
-	result, err := buildFixtureCachedBlock(builder, input, spec, weights, []uint32{0, 1}, nil, nil, 0, false)
-	testcheck.NoError(t, err)
+	result := testcheck.Must(buildFixtureCachedBlock(builder, input, spec, weights, []uint32{0, 1}, nil, nil, 0, false))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 3, 0.2, 0),
 	}
@@ -379,8 +374,7 @@ func TestExecutorMiniCPM3MLABlockMatchesReference(t *testing.T) {
 		FeedForwardUp:    builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
 		FeedForwardDown:  builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
 	}
-	result, err := buildFixtureCachedBlock(builder, input, spec, weights, []uint32{0, 1}, nil, nil, 0, false)
-	testcheck.NoError(t, err)
+	result := testcheck.Must(buildFixtureCachedBlock(builder, input, spec, weights, []uint32{0, 1}, nil, nil, 0, false))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQ, weights.AttentionQB, weights.AttentionKVAMQA, weights.AttentionKVB,
@@ -427,10 +421,9 @@ func TestExecutorCohere2MoEBlockMatchesReference(t *testing.T) {
 		FeedForwardSharedUp:      builder.Input("shared_up", dtype.F32, tensor.MustShape(8, 6)),
 		FeedForwardSharedDown:    builder.Input("shared_down", dtype.F32, tensor.MustShape(6, 8)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1}, nil, nil, 1,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                 patternedValue(input.Shape, 3, 0.2, 0),
 		weights.AttentionNorm: patternedValue(weights.AttentionNorm.Shape, 5, 0.03, 1),
@@ -476,10 +469,9 @@ func TestExecutorHYV3MoEBlockMatchesReference(t *testing.T) {
 		FeedForwardSharedUp:      builder.Input("shared_up", dtype.F32, tensor.MustShape(8, 6)),
 		FeedForwardSharedDown:    builder.Input("shared_down", dtype.F32, tensor.MustShape(6, 8)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1}, nil, nil, 1,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                         patternedValue(input.Shape, 3, 0.2, 0),
 		weights.AttentionNorm:         patternedValue(weights.AttentionNorm.Shape, 5, 0.03, 1),
@@ -528,10 +520,9 @@ func TestExecutorDeepSeek2OCRMoEBlockMatchesReference(t *testing.T) {
 		FeedForwardSharedUp:      builder.Input("shared_up", dtype.F32, tensor.MustShape(8, 12)),
 		FeedForwardSharedDown:    builder.Input("shared_down", dtype.F32, tensor.MustShape(12, 8)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1}, nil, nil, 1,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                         patternedValue(input.Shape, 3, 0.2, 0),
 		weights.AttentionNorm:         patternedValue(weights.AttentionNorm.Shape, 5, 0.03, 1),
@@ -577,10 +568,9 @@ func TestExecutorErnie45MoEBlockMatchesReference(t *testing.T) {
 		FeedForwardSharedUp:    builder.Input("shared_up", dtype.F32, tensor.MustShape(8, 5)),
 		FeedForwardSharedDown:  builder.Input("shared_down", dtype.F32, tensor.MustShape(5, 8)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1}, nil, nil, 1,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                 patternedValue(input.Shape, 3, 0.2, 0),
 		weights.AttentionNorm: patternedValue(weights.AttentionNorm.Shape, 5, 0.03, 1),
@@ -629,10 +619,9 @@ func TestExecutorPLaMo3BlockMatchesReference(t *testing.T) {
 		FeedForwardDown:     builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
 		FeedForwardPostNorm: builder.Input("ffn_post_norm", dtype.F32, tensor.MustShape(8)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1}, nil, nil, 0,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 3, 0.2, 0),
 	}
@@ -710,10 +699,9 @@ func testExecutorMRoPETextDecoderBlockMatchesReference(t *testing.T, architectur
 		weights.FeedForwardDownExperts = builder.Input("ffn_down_exps", dtype.F32, tensor.MustShape(12, 8, 4))
 	}
 	positions := [4][]uint32{{10, 11}, {20, 21}, {30, 31}, {40, 41}}
-	result, err := buildFixtureDenseBlockCachedWithMultiPositions(
+	result := testcheck.Must(buildFixtureDenseBlockCachedWithMultiPositions(
 		builder, input, spec, weights, positions, nil, nil, 0,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	feedNodes := []*tensor.Tensor{
 		weights.AttentionNorm, weights.AttentionQKV, weights.AttentionOutput,
@@ -768,10 +756,9 @@ func TestExecutorLFM2ShortConvolutionBlockMatchesReference(t *testing.T) {
 	}
 	state := builder.Input("conv_state", dtype.F32, tensor.MustShape(2, 4))
 	reserved := builder.Input("reserved", dtype.F32, tensor.MustShape(1))
-	result, err := buildFixtureCachedBlock(
+	result := testcheck.Must(buildFixtureCachedBlock(
 		builder, input, spec, weights, []uint32{0, 1}, state, reserved, 0, true,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:    patternedValue(input.Shape, 3, 0.2, 0),
 		state:    patternedValue(state.Shape, 5, 0.1, 0),
@@ -812,10 +799,9 @@ func TestExecutorLFM2CenteredShortConvolutionBlockMatchesReference(t *testing.T)
 	}
 	state := builder.Input("conv_state", dtype.F32, tensor.MustShape(2, 4))
 	reserved := builder.Input("reserved", dtype.F32, tensor.MustShape(1))
-	result, err := buildFixtureCachedBlock(
+	result := testcheck.Must(buildFixtureCachedBlock(
 		builder, input, spec, weights, []uint32{0, 1, 2}, state, reserved, 0, true,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:    patternedValue(input.Shape, 3, 0.2, 0),
 		state:    patternedValue(state.Shape, 5, 0.1, 0),
@@ -861,10 +847,9 @@ func TestExecutorLFM2MoEShortConvolutionBlockMatchesReference(t *testing.T) {
 	}
 	state := builder.Input("conv_state", dtype.F32, tensor.MustShape(2, 4))
 	reserved := builder.Input("reserved", dtype.F32, tensor.MustShape(1))
-	result, err := buildFixtureCachedBlock(
+	result := testcheck.Must(buildFixtureCachedBlock(
 		builder, input, spec, weights, []uint32{0, 1}, state, reserved, 2, true,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:    patternedValue(input.Shape, 3, 0.2, 0),
 		state:    patternedValue(state.Shape, 5, 0.1, 0),
@@ -984,14 +969,11 @@ func TestExecutorT5DecoderBlockMatchesReference(t *testing.T) {
 		FeedForwardDown:       builder.Input("ffn_down", dtype.F32, tensor.MustShape(6, 4)),
 	}
 	spec.BlockCount, spec.EncoderSpec.DecoderBlockCount = 1, 1
-	plan, err := compileFixtureModelPlan(spec, model.Weights{})
-	testcheck.NoError(t, err)
-	program, err := plan.DecoderProgram(0)
-	testcheck.NoError(t, err)
-	result, err := program.Build(model.CachedBlockContext{
+	plan := testcheck.Must(compileFixtureModelPlan(spec, model.Weights{}))(t)
+	program := testcheck.Must(plan.DecoderProgram(0))(t)
+	result := testcheck.Must(program.Build(model.CachedBlockContext{
 		Builder: builder, Input: input, Encoder: encoder,
-	}, weights)
-	testcheck.NoError(t, err)
+	}, weights))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                         patternedValue(input.Shape, 3, 0.1, -0.2),
 		encoder:                       patternedValue(encoder.Shape, 5, 0.08, -0.1),

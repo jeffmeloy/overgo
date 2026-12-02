@@ -1,10 +1,11 @@
+//go:build cudatest
+
 package executor
 
 import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -15,14 +16,12 @@ import (
 // card computed, returned by CopyToHost with no copy of its own, captured and replayed alike; an output it does not
 // name still comes down through a copy, and an output of another graph cannot be named.
 func TestRetainedRunReadsBackItsNamedOutputs(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	builder := tensor.NewBuilder()
 	shape := tensor.MustShape(8)
 	input := builder.Input("input", dtype.F32, shape)
 	doubled, tripled := builder.Scale(input, 2), builder.Scale(input, 3)
-	compiled, err := Compile(doubled, tripled)
-	testcheck.NoError(t, err)
+	compiled := testcheck.Must(Compile(doubled, tripled))(t)
 	testcheck.NoError(t, compiled.ReadBack(doubled))
 	if err := compiled.ReadBack(builder.Scale(input, 4)); err == nil {
 		t.Fatal("an output of another graph was named for read-back")
@@ -36,8 +35,7 @@ func TestRetainedRunReadsBackItsNamedOutputs(t *testing.T) {
 		return testcheck.Must(cuda.worker.ExecutionStats(ctx))(t).DeviceToHostCopies
 	}
 	for run := range 2 {
-		retained, err := cuda.ExecuteRetainedCompiled(ctx, compiled, feeds, nil, nil, nil)
-		testcheck.NoError(t, err)
+		retained := testcheck.Must(cuda.ExecuteRetainedCompiled(ctx, compiled, feeds, nil, nil, nil))(t)
 		before := copies()
 		read, readErr := retained.CopyToHost(ctx, doubled)
 		if after := copies(); readErr != nil || after != before {

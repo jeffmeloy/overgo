@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -6,7 +8,6 @@ import (
 	"overgo/internal/testutil"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -20,7 +21,6 @@ import (
 func openHermeticScoringRunner(t *testing.T) *Runner {
 	t.Helper()
 	requireIntegration(t)
-	cudatest.Require(t)
 	path := testutil.HermeticLlamaGGUF(t, hermeticContext)
 	runner := testcheck.Must(openF32FixtureRunner(path, OpenOptions{}))(t)
 	t.Cleanup(func() { _ = runner.Close() })

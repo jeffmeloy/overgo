@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/clioptions"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/modelcli"
@@ -19,7 +18,6 @@ import (
 )
 
 func TestSharedModelValidationAdmission(t *testing.T) {
-	cudatest.Require(t)
 	root := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	path := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen2.5-0.5B-f16.gguf")

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -56,10 +58,8 @@ func TestStrataFusedGRReadMatchesStrata(t *testing.T) {
 	}
 	down := strataRandomWeights(t, draws, dtype.Q8_0, int32(d), int32(lr), weightScale)
 	up := strataRandomWeights(t, draws, dtype.Q8_0, int32(lr), int32(d), weightScale)
-	downValues, err := quant.Dequantize(dtype.Q8_0, down, uint64(lr*d))
-	testcheck.NoError(t, err)
-	upValues, err := quant.Dequantize(dtype.Q8_0, up, uint64(d*lr))
-	testcheck.NoError(t, err)
+	downValues := testcheck.Must(quant.Dequantize(dtype.Q8_0, down, uint64(lr*d)))(t)
+	upValues := testcheck.Must(quant.Dequantize(dtype.Q8_0, up, uint64(d*lr)))(t)
 	injectBF16 := make([]uint16, hc*d)
 	injectValues := make([]float64, hc*d)
 	for index, value := range gauss(hc*d, weightScale) {

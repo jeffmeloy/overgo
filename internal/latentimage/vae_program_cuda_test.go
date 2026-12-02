@@ -1,44 +1,15 @@
+//go:build cudatest
+
 package latentimage
 
 import (
-	"context"
 	"math"
 	"testing"
 
-	"overgo/internal/cuda/device"
-	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
-	"overgo/internal/graphruntime"
 	"overgo/internal/media"
-	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 )
-
-// cudaVAERunner binds a fresh worker+executor and returns a graph runner plus a
-// peak-device-bytes reader. The worker is caller-owned so MemoryStats reports
-// the decode's high-water mark.
-func cudaVAERunner(t *testing.T) (graphruntime.Runner, func() uint64, func()) {
-	t.Helper()
-	worker, err := device.New(0)
-	if err != nil {
-		t.Fatalf("device.New: %v", err)
-	}
-	exec, err := executor.NewWithWorker(worker)
-	if err != nil {
-		worker.Close()
-		t.Fatalf("executor.NewWithWorker: %v", err)
-	}
-	_ = worker.Do(t.Context(), func(s *device.State) error { s.Driver.ResetPeakBytes(); return nil })
-	run := func(outputs []*tensor.Tensor, feeds map[*tensor.Tensor]reference.Value) (map[*tensor.Tensor]reference.Value, error) {
-		return exec.Execute(context.WithoutCancel(t.Context()), outputs, feeds)
-	}
-	peak := func() uint64 {
-		stats, _ := worker.MemoryStats(t.Context())
-		return stats.PeakBytes
-	}
-	return run, peak, func() { exec.Close(); worker.Close() }
-}
 
 // TestVAEProgramCUDAMatchesReference proves the QwenImage spatial decode graph
 // runs on the CUDA generic executor and agrees with the reference backend at
@@ -46,7 +17,6 @@ func cudaVAERunner(t *testing.T) (graphruntime.Runner, func() uint64, func()) {
 // Conv2D, channel L2 norm, SiLU, global spatial Attention, nearest-2x RepeatHeads
 // upsample, head) executes on the 4090D and matches the host golden. Model-free.
 func TestVAEProgramCUDAMatchesReference(t *testing.T) {
-	cudatest.Require(t)
 	d := syntheticVAEDecoder(t)
 	const lh, lw = 8, 8
 	z := make([]float32, d.ZDim*lh*lw)

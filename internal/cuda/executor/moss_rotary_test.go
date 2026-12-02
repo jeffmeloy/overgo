@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -46,8 +48,7 @@ func TestARoundedRotaryFoldsIntoOneKernel(t *testing.T) {
 		if keep {
 			compiledOutputs = append(append([]*tensor.Tensor(nil), outputs...), turns...)
 		}
-		compiled, err := Compile(compiledOutputs...)
-		testcheck.NoError(t, err)
+		compiled := testcheck.Must(Compile(compiledOutputs...))(t)
 		feeds := map[*tensor.Tensor]reference.Value{
 			query: patternedValue(shape, 1, 0.71, 0.03), key: patternedValue(shape, 4, 0.53, -0.02),
 			value: patternedValue(shape, 5, 0.37, 0.01), cosine: patternedValue(cosine.Shape, 2, 0.11, 0.02),
@@ -67,8 +68,7 @@ func TestARoundedRotaryFoldsIntoOneKernel(t *testing.T) {
 		if want := map[bool]int{false: 3, true: 0}[keep]; folded != want {
 			t.Fatalf("keeping the turned heads %t, %d chains fold, want %d", keep, folded, want)
 		}
-		got, err := cuda.ExecuteCompiled(t.Context(), g.compiled, g.feeds, nil)
-		testcheck.NoError(t, err)
+		got := testcheck.Must(cuda.ExecuteCompiled(t.Context(), g.compiled, g.feeds, nil))(t)
 		values := make([][]float32, len(g.outputs))
 		for index, output := range g.outputs {
 			values[index] = got[output].Data

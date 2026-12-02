@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/modelcli"
@@ -44,7 +43,6 @@ func qwen35CellsModels(roots dataroot.Roots) []struct {
 // chance (cellsChance, the sign test gemma-4-12B's cells were held to). Each path answers into a store of its own.
 func TestQwen35CellsHoldHeldOut(t *testing.T) {
 	// Serial: both paths share the one card and each model is loaded alone.
-	cudatest.Require(t)
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	store := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
 	type family struct {

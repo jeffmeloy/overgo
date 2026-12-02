@@ -17,7 +17,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/latentvideo"
 	"overgo/internal/modelrecipe"
@@ -29,7 +28,6 @@ import (
 )
 
 func TestVideoProductionActivation(t *testing.T) {
-	cudatest.Require(t)
 	repo := testutil.RepoRoot(t)
 	wan := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 	edit := modeltest.Directory(t, "LiveEdit")

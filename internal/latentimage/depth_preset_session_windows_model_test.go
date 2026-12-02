@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -18,7 +17,6 @@ import (
 // that leaves its end to the preset's 0.5. The preset fills an omitted end with a copy of the request's control, once as
 // the session loads and again as it prepares, and prepareRotary had compared the two copies' pointers and refused it.
 func TestADepthPresetRequestWithNoEndSamples(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := ultraModelRoot(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -54,8 +56,7 @@ func TestStrataNativeMMVQMatchesStrata(t *testing.T) {
 		{"q4_K small-K", strataGGMLQ4K, dtype.Q4K, 1536, 300},
 	} {
 		weights := strataRandomWeights(t, draws, s.storage, s.nIn, s.nOut, weightScale)
-		reference, err := quant.Dequantize(s.storage, weights, uint64(s.nIn)*uint64(s.nOut))
-		testcheck.NoError(t, err)
+		reference := testcheck.Must(quant.Dequantize(s.storage, weights, uint64(s.nIn)*uint64(s.nOut)))(t)
 		x := make([]float32, int(s.nIn)*columns)
 		for index := range x {
 			x[index] = float32(draws.NormFloat64()) * activationScale

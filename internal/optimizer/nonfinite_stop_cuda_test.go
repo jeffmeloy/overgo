@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package optimizer
 
 import (
@@ -6,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -14,7 +15,6 @@ import (
 // large its squared norm passes the f32 range gives a scale of zero and a silent update of nothing. Both stop the step
 // with the error every device stepper returns, and a finite gradient steps.
 func TestDeviceMuonStopsOnANonFiniteDirection(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	const side, huge = 4, 1e30

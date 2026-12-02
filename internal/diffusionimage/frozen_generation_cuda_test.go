@@ -15,7 +15,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/latentimage"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
@@ -30,7 +29,6 @@ import (
 // Protocol: image_video_protocol.json; accepted samples: image_video_latent_images.json,
 // acquisition 7a5f4da7. These noisy smoke images establish no semantic quality.
 func TestFrozenDiffusionGeneration(t *testing.T) {
-	cudatest.Require(t)
 	directory := artifactDir(t)
 	weights, err := filepath.Glob(filepath.Join(directory, "*.safetensors"))
 	if err != nil || len(weights) != 1 {

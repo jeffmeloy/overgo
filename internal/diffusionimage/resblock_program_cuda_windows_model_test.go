@@ -8,13 +8,11 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
 func TestRealResBlockCUDAParity(t *testing.T) {
-	cudatest.Require(t)
 	model := loadArtifactModel(t)
 	golden := loadGolden[struct {
 		B, C, H, W int

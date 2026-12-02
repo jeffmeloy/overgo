@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -16,7 +15,6 @@ import (
 // negative prompt again draws the authors' picture byte for byte; and a session loaded with the negative prompt draws
 // the picture one given it by Reset draws.
 func TestATypedNegativePromptGuidesKreaByNAG(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	authors := Request{Prompt: "a red fox licking a vanilla ice cream cone in snow", Width: 256, Height: 256, Steps: 2, Seed: 42}
 	negative := authors

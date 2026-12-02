@@ -1,10 +1,11 @@
+//go:build cudatest
+
 package longform
 
 import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/inference"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
@@ -16,7 +17,6 @@ import (
 
 // Short must exclude shape-specific graph initialization from measured work.
 func TestShortInitializesMeasuredShape(t *testing.T) {
-	cudatest.Require(t)
 	floors := DeclaredFloors()
 	path := testutil.HermeticLlamaGGUF(t, uint32(floors.PromptTokens+floors.OutputTokens))
 	corpus := make([]tokenizer.TokenID, floors.PromptTokens+floors.ScoreTokens)

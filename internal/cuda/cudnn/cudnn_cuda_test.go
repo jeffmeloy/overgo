@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package cudnn
 
 import (
@@ -9,7 +11,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/quant"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -66,7 +67,6 @@ func convolved(shape Shape, input, filter []float32) []float32 {
 // machine without cuDNN on its search path has nothing to hold, and the test
 // says so.
 func TestConvolutionIsTheSumItIsDefinedAs(t *testing.T) {
-	cudatest.Require(t)
 	worker, err := device.New(0)
 	testcheck.NoError(t, err)
 	defer worker.Close()
@@ -95,10 +95,8 @@ func TestConvolutionIsTheSumItIsDefinedAs(t *testing.T) {
 	// halves gives values as half precision holds them, and the bytes of them.
 	halves := func(values []float32) ([]float32, []byte) {
 		t.Helper()
-		stored, err := quant.Quantize(dtype.F16, values)
-		testcheck.NoError(t, err)
-		held, err := quant.Dequantize(dtype.F16, stored, uint64(len(values)))
-		testcheck.NoError(t, err)
+		stored := testcheck.Must(quant.Quantize(dtype.F16, values))(t)
+		held := testcheck.Must(quant.Dequantize(dtype.F16, stored, uint64(len(values))))(t)
 		return held, stored
 	}
 	for name, shape := range map[string]Shape{

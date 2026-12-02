@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/modelcli"
@@ -76,7 +75,6 @@ func (r *speculationRuntime) ShapeChatPrompt(prompt string) (string, error) {
 // when it decodes a token a step; each arm answers into a store of its own, so neither reads the other's answers.
 func TestFlashNextSpeculationHoldsIFEval(t *testing.T) {
 	// Serial: both arms share the one card and the resident model.
-	cudatest.Require(t)
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	model, draft := roots.ResolveModelPath(flashNextModel), filepath.Join(roots.References(), flashNextDraft)
 	for _, path := range []string{model, draft} {

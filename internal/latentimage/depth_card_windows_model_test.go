@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -23,7 +22,6 @@ import (
 // weights there. Each control's time is logged: the row's information, read with the card's turn held alone, not its
 // verdict.
 func TestADepthMapCostsASecondOnce(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := ultraModelRoot(t)
 	ultraDepth(t, root)

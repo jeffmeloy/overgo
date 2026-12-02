@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -8,7 +10,6 @@ import (
 	"unsafe"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -17,7 +18,6 @@ func hostSiLU(x float64) float64 { return x / (1 + math.Exp(-x)) }
 // TestSiLUGateForwardMatchesHost verifies device SiLUGateForward returns
 // a = silu(gate) and hMLP = a*up matching the fp64 reference.
 func TestSiLUGateForwardMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 
@@ -50,7 +50,6 @@ func TestSiLUGateForwardMatchesHost(t *testing.T) {
 // finite difference of the host loss L = sum(dy ⊙ silu(x)). SiLU is nonlinear,
 // so the FD carries O(eps^2) truncation; the tolerance covers that plus fp32.
 func TestSiLUBackwardGradCheck(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

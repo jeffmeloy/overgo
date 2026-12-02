@@ -56,7 +56,6 @@ const stagePeaksProtocol = "One test process. Each family's requests are served 
 // record TestStagePeaksCoverEveryMediaFamily reads, the device memory each named part of each request held. It takes
 // about half an hour of the card, so it runs only as a probe.
 func TestMediaStagePeaksAreRecorded(t *testing.T) {
-	cudatest.Require(t)
 	cudatest.RequireProbe(t)
 	root := testutil.RepoRoot(t)
 	commit := testcheck.Must(gitauthority.Query(t.Context(), root, "rev-parse", "HEAD"))(t)

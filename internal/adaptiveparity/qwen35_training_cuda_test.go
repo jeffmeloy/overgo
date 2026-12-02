@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/hybridtrain"
 	"overgo/internal/optimizer"
@@ -37,7 +36,6 @@ type qwen35TrainingFixture struct {
 }
 
 func TestQwen35RealTraining(t *testing.T) {
-	cudatest.Require(t)
 	root := testutil.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
 	testcheck.NoError(t, err)

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -7,7 +9,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 )
 
 // The 8-bit attention's tolerances (eight-bit-attention/kernel). Against exact attention in F64, a cosine similarity of
@@ -49,7 +50,6 @@ func (geometry sageGeometry) shape() eightBitGeometry {
 // channel, which its smoothing takes away. Over the outputs of every fifth query row, the cosine similarity to exact
 // attention and the relative L1 error to the algorithm meet the tolerances.
 func TestEightBitAttentionMatchesTheReferenceWithinItsTolerance(t *testing.T) {
-	cudatest.Require(t)
 	cuda := newFixtureExecutor(t)
 	for name, geometry := range map[string]sageGeometry{
 		"Wan self-attention":  {queryHeads: 12, keyValueHeads: 12, queryTokens: 1000, keyValueTokens: 1000, sequences: 2},

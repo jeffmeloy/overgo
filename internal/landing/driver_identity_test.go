@@ -11,7 +11,7 @@ import (
 )
 
 // TestACachedCUDAPassIsKeyedOnItsDriver holds every lane's command to the environment that names the CUDA driver the
-// host runs, which cudatest.Require reads, so go test keys a cached CUDA pass on the driver it ran on. A fixture module
+// host runs, which driver.hostTestReach reads, so go test keys a cached CUDA pass on the driver it ran on. A fixture module
 // pins go test's keying: a test that reads an environment value replays its pass under the same value and runs again
 // under another, as a CUDA test does under a driver update.
 func TestACachedCUDAPassIsKeyedOnItsDriver(t *testing.T) {

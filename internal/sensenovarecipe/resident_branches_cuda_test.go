@@ -5,7 +5,6 @@ package sensenovarecipe
 import (
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
 )
@@ -18,7 +17,6 @@ const requestUploadMost = 1 << 30
 // generator that keeps both branches' weights on the card lends them to every request, so a request's prepare sends
 // the card its prompts and inputs, not the 32 GB of weights it read and uploaded for every picture before.
 func TestASenseNovaRequestUploadsNoBranchWeights(t *testing.T) {
-	cudatest.Require(t)
 	var oracle generationLeadershipOracle
 	testcheck.NoError(t, jsonfile.Decode(senseNovaGenerationGold, &oracle))
 	_, _, generator := newProductionGenerationFixture(t)

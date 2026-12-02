@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -7,7 +9,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -16,7 +17,6 @@ import (
 )
 
 func TestMOSSConditioningRotaryGolden(t *testing.T) {
-	cudatest.Require(t)
 	const file = "rotary-cuda.safetensors"
 	mossFixtureBytes(t, file, "6db58226427f7bc155b2856b011655042e10956843910b3ada87def731255845")
 	s, err := safetensors.OpenFile(filepath.Join("..", "..", "fixtures", "moss", file))

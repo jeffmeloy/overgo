@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -5,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -15,7 +16,6 @@ import (
 // hostmath.ShortConvBackward f64 golden for dX, dW and dBias. Covers the biased
 // path and the nil-bias path (kernel has_bias==0 -> no bias add, dBias nil).
 func TestShortConvBackwardDeviceMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

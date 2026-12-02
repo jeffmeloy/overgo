@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
 	"overgo/internal/modelartifact"
@@ -20,7 +19,6 @@ import (
 
 func TestActiveRecipeQwen35Open(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	path := modeltest.GGUF(t, "qwen35")
 	store := overgodbtest.Open(t, t.TempDir())
 	definition := publishActiveGGUFRecipe(t, store, path)

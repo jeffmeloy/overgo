@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package graphruntime
 
 import (
@@ -7,7 +9,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -20,7 +21,6 @@ import (
 // chunk the first kept input opened; and an input kept once all are freed is read anew into memory the card holds,
 // not that freed chunk.
 func TestAnUnkeptSourceFreesWhatNoProgramBinds(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	session := testcheck.Must(NewResidentSession(0))(t)
 	defer func() { testcheck.NoError(t, session.Close(ctx)) }()

@@ -14,7 +14,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/sampling"
@@ -23,7 +22,6 @@ import (
 )
 
 func TestLiveEditRetainedDenoiser(t *testing.T) {
-	cudatest.Require(t)
 	repo := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(repo))(t)
 	wanDir := roots.ResolveModelPath("Wan2.1-T2V-1.3B")
@@ -115,7 +113,6 @@ func TestLiveEditRetainedDenoiser(t *testing.T) {
 }
 
 func TestLiveEditRetainedDenoiserReplaysExactly(t *testing.T) {
-	cudatest.Require(t)
 	repo := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(repo))(t)
 	wanDir := roots.ResolveModelPath("Wan2.1-T2V-1.3B")

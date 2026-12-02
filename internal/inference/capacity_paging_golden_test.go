@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modeltest"
@@ -34,7 +33,6 @@ type servingGolden struct {
 // still match its READ-ONLY golden exactly.
 func TestServingGoldenRegression(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	fixturePath := testutil.FixturePath(t, "fixtures/qwen35_4b_serving_golden.json")
 	var golden servingGolden
 	testcheck.NoError(t, jsonfile.Decode(fixturePath, &golden))

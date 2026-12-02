@@ -1,10 +1,11 @@
+//go:build cudatest
+
 package inference
 
 import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -21,7 +22,6 @@ import (
 // windows drafted and kept drafts.
 func TestSampledVerifyWindowsKeepTheDistribution(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	const (
 		seeds     = 32
 		generated = 24

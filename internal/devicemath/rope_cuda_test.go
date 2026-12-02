@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -6,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
 )
@@ -34,7 +35,6 @@ func hostRopeHalf(x []float32, invFreq []float64, seq, nHeads, hd int) []float64
 // float64 split-half rope reference (hostmath.ApplyRotaryHalf's math) within fp32
 // tolerance.
 func TestRoPEHalfForwardMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 
@@ -66,7 +66,6 @@ func TestRoPEHalfForwardMatchesHost(t *testing.T) {
 // finite differences of L = sum(dOut ⊙ RoPE(x)) w.r.t. x, using the same invFreq
 // as hostmath.
 func TestRoPEHalfBackwardGradCheck(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

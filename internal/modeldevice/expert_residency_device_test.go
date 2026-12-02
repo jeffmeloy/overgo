@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package modeldevice
 
 import (
@@ -8,7 +10,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -22,7 +23,6 @@ import (
 // bytes.
 func TestExpertPromotionsCopyBesideTheRunsOnTheCard(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	f := writeFixture(t, rand.New(rand.NewPCG(19, 31)), []fixtureTensor{
 		{name: "gate", shape: []uint64{2, 2, 3}, kind: dtype.BF16},
 		{name: "down", shape: []uint64{16, 16, 3}, kind: dtype.F32},

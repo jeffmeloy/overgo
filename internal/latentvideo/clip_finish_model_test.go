@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/nvvfx"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
@@ -54,7 +53,6 @@ func (c *captureEncoder) Close() error { return nil }
 // upscaled by two, is written at twice its frames' size, and its encoding names the levels run in order (denoise
 // before upscale, as NVIDIA's script runs them), the scale, and the runtime's seventeen libraries by their digests.
 func TestAClipIsFinishedOnTheCardBeforeItIsEncoded(t *testing.T) {
-	cudatest.Require(t)
 	if _, err := nvvfx.Found(); err != nil {
 		testskip.NotApplicable(t, err.Error())
 	}

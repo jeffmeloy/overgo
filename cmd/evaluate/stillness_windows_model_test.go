@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/media"
@@ -29,7 +28,6 @@ const stillnessClips = 4
 // than their source (preset-evidence/diagnostics: the stillest source of a suite let a freeze beside a moving source
 // pass).
 func TestAFrozenClipReadsAsTooStill(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)

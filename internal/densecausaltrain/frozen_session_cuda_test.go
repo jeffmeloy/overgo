@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package densecausaltrain
 
 import (
@@ -8,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/densecausal"
 	"overgo/internal/testcheck"
 )
@@ -17,7 +18,6 @@ import (
 // give the masked loss and its gradient with respect to the rows the host's frozen backward gives, for a model with
 // attention biases as Qwen2.5's, and the model's weights are what they were.
 func TestFrozenSessionMatchesTheHostInputGradient(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	for name, model := range map[string]*densecausal.Model{"tied": tinyMuonModel(t), "qwen2 bias": modelFromGolden(t, readQwen2Golden(t))} {

@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
@@ -30,7 +29,6 @@ import (
 // The judged run itself is left to a real comparison, so no reading of a two-clip suite joins the store's quality
 // cells.
 func TestARenderedClipIsAnMP4TheJudgeReads(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)

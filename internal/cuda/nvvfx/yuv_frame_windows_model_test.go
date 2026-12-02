@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 )
@@ -21,7 +20,6 @@ import (
 // luma read 27 levels off BT.709 and half a level off BT.601, and with cosited chroma a block's chroma was its top-left
 // pixel's alone, chroma sample 90's U reading 155 against its block's 142.
 func TestAYUVFrameIsBT709LimitedRange(t *testing.T) {
-	cudatest.Require(t)
 	if _, err := Found(); err != nil {
 		testskip.NotApplicable(t, err.Error())
 	}

@@ -1,11 +1,13 @@
+//go:build cudatest
+
 package devicemath
 
 import (
 	"math/rand"
+	"reflect"
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -18,7 +20,6 @@ import (
 // serving partial-rope path) and linear_attention (the GDN mix). The device
 // output is compared to the host golden `out` to the kernel-parity class.
 func TestHybridDecoderLayerForwardDeviceMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 
@@ -136,4 +137,20 @@ func TestHybridDecoderLayerForwardDeviceMatchesHost(t *testing.T) {
 // ~1e-4 kernel-parity class.
 func HybridDecoderLayerForwardDevice(worker *device.Worker, x []float32, w hostmath.HybridLayerWeights, d hostmath.HybridLayerDims, state []float32) ([]float32, HybridLayerDeviceCache, error) {
 	return hybridLayerForwardW(worker, x, hybridHostMatW(w), w, d, state)
+}
+
+func verifyHybridCachedBackward(t *testing.T, worker *device.Worker, x []float32, w hostmath.HybridLayerWeights, d hostmath.HybridLayerDims, state, incoming []float32, want hostmath.HybridDecoderLayerGrads) {
+	t.Helper()
+	_, cache, err := HybridDecoderLayerForwardDevice(worker, x, w, d, state)
+	testcheck.NoError(t, err)
+	got := testcheck.Must(hybridLayerBackwardCachedW(worker, x, hybridHostMatW(w), w, d, state, incoming, &cache))(t)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("retained and prepared forward gradients differ")
+	}
+	if !reflect.DeepEqual(cache, HybridLayerDeviceCache{}) {
+		t.Fatal("backward retained its consumed cache")
+	}
+	if _, err := hybridLayerBackwardCachedW(nil, x, hybridHostMatW(w), w, d, state, incoming, &cache); err == nil {
+		t.Fatal("consumed cache reused")
+	}
 }

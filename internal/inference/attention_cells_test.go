@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -5,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/servingtest"
@@ -26,7 +27,6 @@ import (
 // bytes.
 func TestAttentionCellsMatchF32Decoding(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	const promptTokens, steps, chunk = 200, 64, 16
 	path := testutil.HermeticGemma4CellsGGUF(t, 1024)
 	open := func(cells bool) *Runner {

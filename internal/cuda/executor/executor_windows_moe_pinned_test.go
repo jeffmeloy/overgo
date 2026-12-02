@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -312,8 +314,7 @@ func (c moePinnedCase) prepare(t testing.TB, cuda *Executor, bankType dtype.Type
 			testcheck.NoError(t, err)
 			storage = quantized
 			if withReference {
-				values, err = quant.Dequantize(storageType, storage, elements)
-				testcheck.NoError(t, err)
+				values = testcheck.Must(quant.Dequantize(storageType, storage, elements))(t)
 			}
 		}
 		if c.offload {
@@ -379,10 +380,8 @@ func (c moePinnedCase) prepare(t testing.TB, cuda *Executor, bankType dtype.Type
 	if c.offload {
 		var encoded bytes.Buffer
 		testcheck.NoError(t, gguf.Write(&encoded, nil, fileBanks, gguf.WriteOptions{}))
-		file, err := gguf.Parse(bytes.NewReader(encoded.Bytes()), uint64(encoded.Len()), gguf.DefaultOptions())
-		testcheck.NoError(t, err)
-		weights, err := modeldevice.NewDeviceWeights(cuda.worker)
-		testcheck.NoError(t, err)
+		file := testcheck.Must(gguf.Parse(bytes.NewReader(encoded.Bytes()), uint64(encoded.Len()), gguf.DefaultOptions()))(t)
+		weights := testcheck.Must(modeldevice.NewDeviceWeights(cuda.worker))(t)
 		t.Cleanup(func() {
 			if err := cuda.SetExpertBanks(nil); err != nil {
 				t.Error(err)
@@ -516,8 +515,7 @@ func TestExecutorMoEExpertsUseBlockDots(t *testing.T) {
 					pointers[input] = copyFixtureDeviceBytes(t, cuda.worker, driver.Bytes(shifted)) + driver.DevicePtr(f32ScalarBytes)
 					delete(feeds, input)
 				}
-				retained, err := cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, feeds, pointers)
-				testcheck.NoError(t, err)
+				retained := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, feeds, pointers))(t)
 				value, copyErr := retained.CopyToHost(t.Context(), output)
 				testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
 				raw := trace.Data()
@@ -580,8 +578,7 @@ func TestExecutorMoESpanRepeatedRoutes(t *testing.T) {
 	output, host, pointers, _ := c.prepare(t, cuda, dtype.F32)
 	input := output.Inputs[0]
 	host[input] = reference.Value{Shape: input.Shape, Data: moeFullMantissas(host[input].Data)}
-	retained, err := cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers)
-	testcheck.NoError(t, err)
+	retained := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers))(t)
 	value, copyErr := retained.CopyToHost(t.Context(), output)
 	testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
 	if kernel := binary.LittleEndian.Uint64(trace.Data()[moeDecodeRecords+moeQuantizeRecord:]); kernel != uint64(kernelMoeHiddenSpanQ8F32) {
@@ -684,8 +681,7 @@ func moeTokensAlone(t *testing.T, c moePinnedCase, span map[string][]float32) []
 				host[node] = reference.Value{Shape: value.Shape, Data: values[token*width : (token+1)*width]}
 			}
 		}
-		retained, err := cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers)
-		testcheck.NoError(t, err)
+		retained := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers))(t)
 		value, copyErr := retained.CopyToHost(t.Context(), output)
 		testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
 		outputs = append(outputs, driver.Bytes(value.Data)...)
@@ -789,8 +785,7 @@ func TestPromptExpertsMultiplyEncodedWeights(t *testing.T) {
 			}
 			hostLimit := uint64(len(banks)) * c.experts * pointerBytes
 			for index, shape := range banks {
-				expert, err := shape.Bytes(fixture.banks[3-len(banks)+index])
-				testcheck.NoError(t, err)
+				expert := testcheck.Must(shape.Bytes(fixture.banks[3-len(banks)+index]))(t)
 				hostLimit += (expert + slotAlignment - 1) / slotAlignment * slotAlignment
 			}
 			for _, run := range []struct {
@@ -886,8 +881,7 @@ func TestPromptHeaderTakesTheGroupedProducts(t *testing.T) {
 			}
 			c.limit = uint64(len(banks)) * c.experts * pointerBytes
 			for index, shape := range []tensor.Shape{tensor.MustShape(c.hidden, c.intermediate), tensor.MustShape(c.hidden, c.intermediate), tensor.MustShape(c.intermediate, c.hidden)} {
-				expert, err := shape.Bytes(banks[index])
-				testcheck.NoError(t, err)
+				expert := testcheck.Must(shape.Bytes(banks[index]))(t)
 				c.limit += (expert + slotAlignment - 1) / slotAlignment * slotAlignment
 			}
 			c.offload = false
@@ -936,8 +930,7 @@ func TestPromptGroupMarksItsRoutedExperts(t *testing.T) {
 			}
 			cuda := newFixtureExecutor(t)
 			output, host, pointers, _ := c.prepare(t, cuda, dtype.F32)
-			retained, err := cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers)
-			testcheck.NoError(t, err)
+			retained := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers))(t)
 			testcheck.NoError(t, retained.Release(t.Context()))
 			var flags []byte
 			banks := output.Inputs[moeFirstBankInput : moeFirstBankInput+3]
@@ -998,8 +991,7 @@ func TestPromptExpertsOnTensorCoresMatchTheGroupedKernels(t *testing.T) {
 					for index, shape := range []tensor.Shape{
 						tensor.MustShape(c.hidden, c.intermediate), tensor.MustShape(c.hidden, c.intermediate), tensor.MustShape(c.intermediate, c.hidden),
 					} {
-						expert, err := shape.Bytes(fixture.banks[index])
-						testcheck.NoError(t, err)
+						expert := testcheck.Must(shape.Bytes(fixture.banks[index]))(t)
 						c.limit += (expert + slotAlignment - 1) / slotAlignment * slotAlignment
 					}
 				}
@@ -1042,8 +1034,7 @@ func TestPromptExpertCopiesOverlapCompute(t *testing.T) {
 	c.limit = uint64(len(banks)) * c.experts * pointerBytes
 	var expertBytes uint64
 	for _, storage := range banks {
-		size, err := tensor.MustShape(c.hidden, c.intermediate).Bytes(storage)
-		testcheck.NoError(t, err)
+		size := testcheck.Must(tensor.MustShape(c.hidden, c.intermediate).Bytes(storage))(t)
 		size = (size + slotAlignment - 1) / slotAlignment * slotAlignment
 		c.limit += size
 		expertBytes += size
@@ -1101,8 +1092,7 @@ func TestExecutorMoEMissedExpertsKeepResidentBits(t *testing.T) {
 	c.limit = uint64(len(banks)) * c.experts * pointerBytes
 	var smallest uint64
 	for _, storage := range banks {
-		expert, err := tensor.MustShape(c.hidden, c.intermediate).Bytes(storage)
-		testcheck.NoError(t, err)
+		expert := testcheck.Must(tensor.MustShape(c.hidden, c.intermediate).Bytes(storage))(t)
 		c.limit += (expert + slotAlignment - 1) / slotAlignment * slotAlignment
 		smallest = min(cmp.Or(smallest, expert), expert)
 	}
@@ -1177,8 +1167,7 @@ func moeRunOnce(t *testing.T, cuda *Executor, output *tensor.Tensor, host map[*t
 // BenchmarkMoEGroupedMatrices measures resident execution including synchronization.
 // Compilation, quantization, upload and warm-up precede the timed loop.
 func BenchmarkMoEGroupedMatrices(b *testing.B) {
-	library, err := driver.Open()
-	testcheck.NoError(b, err)
+	library := testcheck.Must(driver.Open())(b)
 	defer library.Close()
 	testcheck.NoError(b, library.Init())
 	for _, tokens := range []uint64{1, 4, 128} {

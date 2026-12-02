@@ -12,7 +12,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/modelartifact"
@@ -89,7 +88,6 @@ func TestTheCameraEmbeddingMatchesComfyUIs(t *testing.T) {
 // WanCamAdapter, and denoiser, holding both "Zoom In" (camera-zoom-in) and
 // "Pan Right" (camera-pan-right) latents to ComfyUI's recorded pass-1/seed-2 floors.
 func TestTheCameraLatentMeetsItsFloor(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)

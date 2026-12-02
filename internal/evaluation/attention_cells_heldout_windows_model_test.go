@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/modelcli"
@@ -50,7 +49,6 @@ func (r cellsRuntime) ShapeChatPrompt(prompt string) (string, error) {
 // do past chance. Each path answers into a store of its own, so neither reads the other's answers.
 func TestAttentionCellsHoldHeldOut(t *testing.T) {
 	// Serial: both paths share the one card and each model is loaded alone.
-	cudatest.Require(t)
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	parts := map[string]prompting{"bbh": PromptingRawCompletion, "ifeval": PromptingChatTemplate}
 	suites := map[string]CompiledSuite{}

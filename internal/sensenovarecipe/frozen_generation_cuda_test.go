@@ -17,7 +17,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/latentimage"
 	"overgo/internal/media"
@@ -37,52 +36,41 @@ import (
 // Denominator and immutable artifacts: docs/image_video_protocol.json.
 // Exact output equality retains the original reviews, including smoke defects.
 func TestFrozenSenseNovaGeneration(t *testing.T) {
-	cudatest.Require(t)
 	if os.Getenv("OVERGO_SENSENOVA_FULL") != "1" {
 		t.Skip(testskip.Inapplicable + ": set OVERGO_SENSENOVA_FULL=1 for the frozen fifty-step case")
 	}
 	root := testutil.RepoRoot(t)
-	roots, err := dataroot.Resolve(root)
-	testcheck.NoError(t, err)
-	referenceStore, err := overgodb.OpenReadOnly(cmp.Or(os.Getenv("OVERGO_SMOKE_REFERENCE_STORE"), roots.Store))
-	testcheck.NoError(t, err)
+	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	referenceStore := testcheck.Must(overgodb.OpenReadOnly(cmp.Or(os.Getenv("OVERGO_SMOKE_REFERENCE_STORE"), roots.Store)))(t)
 	t.Cleanup(func() {
 		if err := referenceStore.Close(); err != nil {
 			t.Error(err)
 		}
 	})
 	directory := testutil.ModelArtifactDir(t, "SenseNova-U1-8B-MoT-Infographic-V3")
-	inventory, err := modelartifact.FromHFPath(directory)
-	testcheck.NoError(t, err)
+	inventory := testcheck.Must(modelartifact.FromHFPath(directory))(t)
 	if inventory.Manifest.ID.String() != "model:sha256:03a237541f9d21f2c0fd477e5f29b56fecaf5dfa26a8cadc8da69aa5e3a42476" {
 		t.Fatal("frozen model changed", inventory.Manifest.ID)
 	}
-	profile, err := routedlm.InspectFlowProfile(directory)
-	testcheck.NoError(t, err)
-	definition, err := modelrecipe.GenerationDefinition(modelrecipe.ModuleRoutedImagePrepare, inventory.Manifest.ID, profile.ID)
-	testcheck.NoError(t, err)
+	profile := testcheck.Must(routedlm.InspectFlowProfile(directory))(t)
+	definition := testcheck.Must(modelrecipe.GenerationDefinition(modelrecipe.ModuleRoutedImagePrepare, inventory.Manifest.ID, profile.ID))(t)
 	if definition.ID.String() != "recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee" {
 		t.Fatal("frozen recipe/profile changed", definition.ID)
 	}
-	program, err := modelrecipe.CompileCapability(definition)
-	testcheck.NoError(t, err)
-	store, err := overgodb.Open(t.TempDir())
-	testcheck.NoError(t, err)
+	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
+	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	batch, err := inventory.Batch(t.Name() + "/inventory")
-	testcheck.NoError(t, err)
-	profileContent, err := profile.Content()
-	testcheck.NoError(t, err)
+	batch := testcheck.Must(inventory.Batch(t.Name() + "/inventory"))(t)
+	profileContent := testcheck.Must(profile.Content())(t)
 	batch.Contents = append(batch.Contents, profileContent)
 	if _, err := store.Commit(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
-	generator, err := LoadGenerator(t.Context(), store, directory, definition)
-	testcheck.NoError(t, err)
+	generator := testcheck.Must(LoadGenerator(t.Context(), store, directory, definition))(t)
 	t.Cleanup(func() {
 		if err := generator.Close(context.WithoutCancel(t.Context())); err != nil {
 			t.Error(err)
@@ -90,8 +78,7 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 	})
 	var library *driver.Library
 	testcheck.NoError(t, generator.worker.Do(t.Context(), func(state *device.State) error { library = state.Driver; return nil }))
-	executor, err := workflowruntime.NewForProgram(store, program)
-	testcheck.NoError(t, err)
+	executor := testcheck.Must(workflowruntime.NewForProgram(store, program))(t)
 	testcheck.NoError(t, RegisterRuntime(executor, inventory.Manifest.ID, generator))
 	for index, tc := range []struct{ input, output string }{
 		{"818cf1f980c17a498039c0efa4f007e630877424592b5c2013255c36f0223f43", "e652ebc738f538475c2ce188ac4b2f4daca3e00fd0f9b1ee0b322d603c9c9a7d"},

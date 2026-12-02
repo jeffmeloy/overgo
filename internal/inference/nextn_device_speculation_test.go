@@ -1,10 +1,11 @@
+//go:build cudatest
+
 package inference
 
 import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -18,7 +19,6 @@ import (
 func TestNextNMTPDeviceSpeculationLossless(t *testing.T) {
 	// Serial: device fixtures share the one card.
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openF32FixtureRunner(writeHermeticQwen35GGUF(t), OpenOptions{}))(t)
 	defer runner.Close()
 	if !runner.SpeculatesByDefault() {

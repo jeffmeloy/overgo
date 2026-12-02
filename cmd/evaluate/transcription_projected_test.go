@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/evaluation"
@@ -32,7 +31,6 @@ import (
 // Its store is temporary: fixture activation and dirty-source test runs never
 // become canonical model verification or isolated performance evidence.
 func TestE4BProjectedTranscription(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
 	testcheck.NoError(t, err)

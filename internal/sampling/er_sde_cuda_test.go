@@ -1,3 +1,5 @@
+//go:build cudatest
+
 // Package sampling_test holds the samplers' steps on the card (internal/samplingcuda) to their host steps here.
 package sampling_test
 
@@ -8,7 +10,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/sampling"
 	"overgo/internal/samplingcuda"
 	"overgo/internal/testcheck"
@@ -20,7 +21,6 @@ import (
 // σ = 1 and again after the skip, the second, the third three times, and the step to 0), with subnormal values among
 // them.
 func TestERSDEStepsOnTheCardAsOnTheHost(t *testing.T) {
-	cudatest.Require(t)
 	sigmas := []float32{1, 0.9, 0.75, 0.6, 0.45, 0.3, 0.15, 0.05, 0}
 	const count, skipped = 4099, 5
 	random := rand.New(rand.NewPCG(20261121, 1))

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -57,13 +59,12 @@ func TestExecutorMambaBlockMatchesReference(t *testing.T) {
 	}
 	convState := builder.Input("conv_state", dtype.F32, tensor.MustShape(2, 8))
 	ssmState := builder.Input("ssm_state", dtype.F32, tensor.MustShape(2, 8))
-	result, err := buildCompiledLayer(compiledLayerOptions{
+	result := testcheck.Must(buildCompiledLayer(compiledLayerOptions{
 		Spec: spec, Weights: weights,
 		Context: model.CachedBlockContext{
 			Builder: builder, Input: input, PastKey: convState, PastValue: ssmState,
 		},
-	})
-	testcheck.NoError(t, err)
+	}))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                     patternedValue(input.Shape, 3, 0.08, -0.2),
 		weights.AttentionNorm:     patternedValue(weights.AttentionNorm.Shape, 5, 0.03, 0.9),
@@ -104,13 +105,12 @@ func TestExecutorMamba2BlockMatchesReference(t *testing.T) {
 	}
 	convState := builder.Input("conv_state", dtype.F32, tensor.MustShape(2, 16))
 	ssmState := builder.Input("ssm_state", dtype.F32, tensor.MustShape(2, 8))
-	result, err := buildCompiledLayer(compiledLayerOptions{
+	result := testcheck.Must(buildCompiledLayer(compiledLayerOptions{
 		Spec: spec, Weights: weights,
 		Context: model.CachedBlockContext{
 			Builder: builder, Input: input, PastKey: convState, PastValue: ssmState,
 		},
-	})
-	testcheck.NoError(t, err)
+	}))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                 patternedValue(input.Shape, 3, 0.08, -0.2),
 		weights.AttentionNorm: patternedValue(weights.AttentionNorm.Shape, 5, 0.03, 0.9),
@@ -166,7 +166,7 @@ func TestExecutorFalconH1BlockMatchesReference(t *testing.T) {
 	}
 	convState := builder.Input("conv_state", dtype.F32, tensor.MustShape(2, 16))
 	ssmState := builder.Input("ssm_state", dtype.F32, tensor.MustShape(2, 8))
-	result, err := buildCompiledLayer(compiledLayerOptions{
+	result := testcheck.Must(buildCompiledLayer(compiledLayerOptions{
 		Spec: spec, Weights: weights,
 		Context: model.CachedBlockContext{
 			Builder: builder, Input: input, Positions: fixturePositions,
@@ -175,8 +175,7 @@ func TestExecutorFalconH1BlockMatchesReference(t *testing.T) {
 				model.CacheStateSSM:         {Mode: model.CacheStateFixed, Value: ssmState},
 			},
 		},
-	})
-	testcheck.NoError(t, err)
+	}))(t)
 	feeds := make(map[*tensor.Tensor]reference.Value)
 	for index, node := range builder.Nodes() {
 		if node.Op != tensor.OpInput {
@@ -221,14 +220,13 @@ func TestExecutorGraniteHybridRecurrentBlockMatchesReference(t *testing.T) {
 	}
 	convState := builder.Input("conv_state", dtype.F32, tensor.MustShape(2, 16))
 	ssmState := builder.Input("ssm_state", dtype.F32, tensor.MustShape(2, 8))
-	result, err := buildCompiledLayer(compiledLayerOptions{
+	result := testcheck.Must(buildCompiledLayer(compiledLayerOptions{
 		Spec: spec, Weights: weights,
 		Context: model.CachedBlockContext{
 			Builder: builder, Input: input, PastKey: convState, PastValue: ssmState,
 			Recurrent: true,
 		},
-	})
-	testcheck.NoError(t, err)
+	}))(t)
 	feeds := map[*tensor.Tensor]reference.Value{}
 	for index, node := range []*tensor.Tensor{
 		input, weights.AttentionNorm, weights.SSMInput, weights.SSMConv1D, weights.SSMTimeStep,
@@ -277,14 +275,13 @@ func TestExecutorPLaMo2RecurrentBlockMatchesReference(t *testing.T) {
 	}
 	convState := builder.Input("conv_state", dtype.F32, tensor.MustShape(2, 8))
 	ssmState := builder.Input("ssm_state", dtype.F32, tensor.MustShape(2, 8))
-	result, err := buildCompiledLayer(compiledLayerOptions{
+	result := testcheck.Must(buildCompiledLayer(compiledLayerOptions{
 		Spec: spec, Weights: weights,
 		Context: model.CachedBlockContext{
 			Builder: builder, Input: input, PastKey: convState, PastValue: ssmState,
 			Recurrent: true,
 		},
-	})
-	testcheck.NoError(t, err)
+	}))(t)
 	feeds := map[*tensor.Tensor]reference.Value{}
 	for index, node := range []*tensor.Tensor{
 		input, weights.AttentionNorm, weights.AttentionPostNorm, weights.SSMInput, weights.SSMConv1D,
@@ -338,14 +335,13 @@ func TestExecutorJambaRecurrentMoEBlockMatchesReference(t *testing.T) {
 	}
 	convState := builder.Input("conv_state", dtype.F32, tensor.MustShape(2, 8))
 	ssmState := builder.Input("ssm_state", dtype.F32, tensor.MustShape(2, 8))
-	result, err := buildCompiledLayer(compiledLayerOptions{
+	result := testcheck.Must(buildCompiledLayer(compiledLayerOptions{
 		Spec: spec, Weights: weights,
 		Context: model.CachedBlockContext{
 			Builder: builder, Input: input, PastKey: convState, PastValue: ssmState,
 			Recurrent: true,
 		},
-	})
-	testcheck.NoError(t, err)
+	}))(t)
 	feeds := map[*tensor.Tensor]reference.Value{}
 	for index, node := range []*tensor.Tensor{
 		input, weights.AttentionNorm, weights.SSMInput, weights.SSMConv1D, weights.SSMConv1DBias,
@@ -627,10 +623,9 @@ func TestExecutorKimiLinearKDABlockMatchesReference(t *testing.T) {
 	}
 	conv := builder.Input("conv", dtype.F32, tensor.MustShape(2, 12))
 	state := builder.Input("state", dtype.F32, tensor.MustShape(2, 2, 2, 1))
-	result, err := buildFixtureCachedBlock(
+	result := testcheck.Must(buildFixtureCachedBlock(
 		builder, input, spec, weights, []uint32{0, 1}, conv, state, 0, true,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                   patternedValue(input.Shape, 3, 0.08, -0.03),
 		weights.AttentionNorm:   patternedValue(weights.AttentionNorm.Shape, 5, 0.02, 1),
@@ -686,8 +681,7 @@ func TestExecutorRWKV6Qwen2BlockMatchesReference(t *testing.T) {
 	}
 	shift := builder.Input("shift", dtype.F32, tensor.MustShape(8))
 	state := builder.Input("state", dtype.F32, tensor.MustShape(4, 4, 2, 1))
-	result, err := buildFixtureCachedBlock(builder, input, spec, weights, nil, shift, state, 0, false)
-	testcheck.NoError(t, err)
+	result := testcheck.Must(buildFixtureCachedBlock(builder, input, spec, weights, nil, shift, state, 0, false))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                    patternedValue(input.Shape, 3, 0.05, -0.02),
 		weights.AttentionNorm:    patternedValue(weights.AttentionNorm.Shape, 5, 0.02, 1),
@@ -749,8 +743,7 @@ func TestExecutorRWKV6BlockMatchesReference(t *testing.T) {
 	}
 	shift := builder.Input("shift", dtype.F32, tensor.MustShape(8, 2))
 	state := builder.Input("state", dtype.F32, tensor.MustShape(4, 4, 2, 1))
-	result, err := buildFixtureCachedBlock(builder, input, spec, weights, nil, shift, state, 0, false)
-	testcheck.NoError(t, err)
+	result := testcheck.Must(buildFixtureCachedBlock(builder, input, spec, weights, nil, shift, state, 0, false))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                      patternedValue(input.Shape, 3, 0.05, -0.02),
 		weights.AttentionNorm:      patternedValue(weights.AttentionNorm.Shape, 5, 0.02, 1),
@@ -838,10 +831,9 @@ func TestExecutorKimiLinearMLABlockMatchesReference(t *testing.T) {
 		FeedForwardSharedUp:    builder.Input("su", dtype.F32, tensor.MustShape(8, 6)),
 		FeedForwardSharedDown:  builder.Input("sd", dtype.F32, tensor.MustShape(6, 8)),
 	}
-	result, err := buildFixtureCachedBlock(
+	result := testcheck.Must(buildFixtureCachedBlock(
 		builder, input, spec, weights, []uint32{0, 1}, nil, nil, 1, false,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:                         patternedValue(input.Shape, 3, 0.08, -0.03),
 		weights.AttentionNorm:         patternedValue(weights.AttentionNorm.Shape, 5, 0.02, 1),
@@ -1151,8 +1143,7 @@ func TestExecutorDenseQwen3BlockMatchesReference(t *testing.T) {
 			tensor.MustShape(8),
 		),
 	}
-	output, err := buildFixtureDenseBlock(builder, input, spec, weights, []uint32{0, 1, 2})
-	testcheck.NoError(t, err)
+	output := testcheck.Must(buildFixtureDenseBlock(builder, input, spec, weights, []uint32{0, 1, 2}))(t)
 	feeds := make(map[*tensor.Tensor]reference.Value)
 	feeds[input] = patternedValue(input.Shape, 1, 0.25, 0)
 	for index, node := range []*tensor.Tensor{
@@ -1223,7 +1214,7 @@ func TestExecutorDenseOLMo2BlockMatchesReference(t *testing.T) {
 			tensor.MustShape(8),
 		),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder,
 		input,
 		spec,
@@ -1232,8 +1223,7 @@ func TestExecutorDenseOLMo2BlockMatchesReference(t *testing.T) {
 		nil,
 		nil,
 		0,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, 1, 0.2, 0),
 	}
@@ -1276,10 +1266,9 @@ func TestExecutorDenseOLMoClampedQKVMatchesReference(t *testing.T) {
 		FeedForwardUp:   builder.Input("ffn_up", dtype.F32, tensor.MustShape(8, 12)),
 		FeedForwardDown: builder.Input("ffn_down", dtype.F32, tensor.MustShape(12, 8)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1}, nil, nil, 0,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 1, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV, weights.AttentionOutput,

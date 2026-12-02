@@ -21,7 +21,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
@@ -38,12 +37,9 @@ import (
 // Inputs are frozen by image_video_protocol; accepted bundles correct GIF
 // cadence and LiveEdit's signed pixel range without changing model arithmetic.
 func TestFrozenLatentVideoGeneration(t *testing.T) {
-	cudatest.Require(t)
 	root := testutil.RepoRoot(t)
-	roots, err := dataroot.Resolve(root)
-	testcheck.NoError(t, err)
-	reference, err := overgodb.OpenReadOnly(cmp.Or(os.Getenv("OVERGO_SMOKE_REFERENCE_STORE"), roots.Store))
-	testcheck.NoError(t, err)
+	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	reference := testcheck.Must(overgodb.OpenReadOnly(cmp.Or(os.Getenv("OVERGO_SMOKE_REFERENCE_STORE"), roots.Store)))(t)
 	t.Cleanup(func() {
 		if err := reference.Close(); err != nil {
 			t.Error(err)
@@ -117,8 +113,7 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 						var request ReferenceEditRequest
 						testcheck.NoError(t, strictjson.DecodeBytes(inputs[0].Data, &request.Condition))
 						testcheck.NoError(t, strictjson.DecodeBytes(inputs[1].Data, &request.Source))
-						model, err := LoadLiveEditRuntime(t.Context(), fixture.store, fixture.directory, fixture.program, request)
-						testcheck.NoError(t, err)
+						model := testcheck.Must(LoadLiveEditRuntime(t.Context(), fixture.store, fixture.directory, fixture.program, request))(t)
 						workers = []*device.Worker{model.runtime.encoder.codec.worker, model.runtime.denoiser.worker, model.runtime.decoder.worker}
 						t.Cleanup(func() { closeFrozenVideo(t, model.Close, libraries) })
 						testcheck.NoError(t, RegisterLiveEditRuntime(executor, fixture.model, model))
@@ -136,8 +131,7 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 							wanLibraries = nil
 						}
 						if wan == nil {
-							wan, err = LoadWanRuntime(t.Context(), fixture.store, fixture.directory, fixture.program, request)
-							testcheck.NoError(t, err)
+							wan = testcheck.Must(LoadWanRuntime(t.Context(), fixture.store, fixture.directory, fixture.program, request))(t)
 						}
 						workers = []*device.Worker{wan.generator.denoiser.worker, wan.generator.decoder.worker}
 						testcheck.NoError(t, RegisterWanRuntime(executor, fixture.model, wan))

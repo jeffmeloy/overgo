@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -57,13 +59,11 @@ func TestExecutorBF16AttentionMatchesRoundedReference(t *testing.T) {
 				attention = builder.AttentionWithOptions(roundedQuery, roundedKey, roundedValue, tensor.AttentionOptions{Scale: testCase.scale, Causal: false})
 			}
 			testcheck.NoError(t, builder.Err())
-			compiled, err := Compile(attention)
-			testcheck.NoError(t, err)
+			compiled := testcheck.Must(Compile(attention))(t)
 			if fusion := compiled.nodes[compiled.orderIndexes[attention]].fusion; fusion == nil || fusion.kind != compiledFusionBF16Attention {
 				t.Fatalf("bf16 attention fusion did not apply: %+v", fusion)
 			}
-			keyElements, err := key.Shape.Elements()
-			testcheck.NoError(t, err)
+			keyElements := testcheck.Must(key.Shape.Elements())(t)
 			if want := keyElements * 4; compiled.attentionScoreBytes != want {
 				t.Fatalf("bf16 attention staging=%d want=%d", compiled.attentionScoreBytes, want)
 			}
@@ -80,12 +80,9 @@ func TestExecutorBF16AttentionMatchesRoundedReference(t *testing.T) {
 				feeds[keyBias] = reference.Value{Shape: keyBias.Shape, Data: bias}
 			}
 			outputs := []*tensor.Tensor{attention}
-			want, err := reference.Execute(outputs, feeds)
-			testcheck.NoError(t, err)
-			got, err := cuda.ExecuteCompiled(context.WithoutCancel(t.Context()), compiled, feeds, nil)
-			testcheck.NoError(t, err)
-			replay, err := cuda.ExecuteCompiled(context.WithoutCancel(t.Context()), compiled, feeds, nil)
-			testcheck.NoError(t, err)
+			want := testcheck.Must(reference.Execute(outputs, feeds))(t)
+			got := testcheck.Must(cuda.ExecuteCompiled(context.WithoutCancel(t.Context()), compiled, feeds, nil))(t)
+			replay := testcheck.Must(cuda.ExecuteCompiled(context.WithoutCancel(t.Context()), compiled, feeds, nil))(t)
 			replayWorst, replayAt := maxAbsDifference(t, replay[attention].Data, got[attention].Data)
 			if replayWorst != 0 {
 				t.Fatalf("replay max abs diff %.6g at=%d", replayWorst, replayAt)
@@ -151,8 +148,7 @@ func TestExecutorTiledAttentionMatchesReference(t *testing.T) {
 				feeds[keyBias] = reference.Value{Shape: keyBias.Shape, Data: bias}
 			}
 			outputs := []*tensor.Tensor{attention}
-			want, err := reference.Execute(outputs, feeds)
-			testcheck.NoError(t, err)
+			want := testcheck.Must(reference.Execute(outputs, feeds))(t)
 			compiled := testcheck.Must(Compile(outputs...))(t)
 			if testCase.needBlas && !compiled.needBlas {
 				t.Fatal("masked attention did not request BLAS")

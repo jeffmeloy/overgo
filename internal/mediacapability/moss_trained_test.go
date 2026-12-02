@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package mediacapability
 
 import (
@@ -7,14 +9,9 @@ import (
 	"testing"
 
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/latentimage"
-	"overgo/internal/modelrecipe"
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/mosstrain"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/peft"
-	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -39,29 +36,10 @@ func picturePublished(t *testing.T, root string, request latentimage.Request) ([
 	return image.Data, pictures.execution.Program.Definition().Model.String()
 }
 
-// catalogPictures is a store a picture by the model in root is served from,
-// its recipe defined from the directory as the catalog defines it.
-func catalogPictures(t *testing.T, root string) servedPictures {
-	t.Helper()
-	source := testcheck.Must(Catalog[recipe.TaskImageGen].Resolve(t.Context(), root))(t)
-	definition, facts, err := source.Define(source.Inventory.Manifest.ID)
-	testcheck.NoError(t, err)
-	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
-	store := overgodbtest.Open(t, t.TempDir())
-	batch := testcheck.Must(source.Inventory.Batch(t.Name()))(t)
-	batch.Contents = append(batch.Contents, facts...)
-	batch.Manifests = append(batch.Manifests, source.Manifests...)
-	if err = modelrecipe.PublishFacts(t.Context(), store, batch); err != nil {
-		t.Fatal(err)
-	}
-	return servedPictures{store: store, directory: root, execution: modelrecipetest.CandidateExecution(t, store, program)}
-}
-
 // TestMOSSTrainedModelServes holds a published model to the capability the base
 // serves through, under an identity of its own: an adapter of zero merges to
 // the base's very picture, and one that changes the weights changes it.
 func TestMOSSTrainedModelServes(t *testing.T) {
-	cudatest.Require(t)
 	root := testutil.ExtractTarGzip(t, filepath.Join("..", "..", "fixtures", "moss", "generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
 	spec := testcheck.Must(latentimage.ReadRotaryTransformer(root))(t)
 	options := mosstrain.Options{Rank: 2, Alpha: 2}

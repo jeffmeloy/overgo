@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/modelcli"
@@ -45,7 +44,6 @@ const (
 // questions had its top two letters round to a tie, which its argmax broke to the first (the row's note).
 func TestMMLUProReadsAsLmEvalReadsIt(t *testing.T) {
 	// Serial: the model is loaded alone on the card.
-	cudatest.Require(t)
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	var reference lmEvalReference
 	data := testcheck.Must(os.ReadFile(filepath.Join(lmEvalRoot, "overgo_qwen25_mmlu_pro_float32_results", "reference.json")))(t)

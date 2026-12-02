@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -5,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -13,9 +14,7 @@ import (
 // Setup uploads and timed scalar traffic are reported separately; output
 // download/synchronization remains in ns/op. Measurement owns the device.
 func BenchmarkDecodeAttention(b *testing.B) {
-	cudatest.Require(b)
-	device, err := driver.Open()
-	testcheck.NoError(b, err)
+	device := testcheck.Must(driver.Open())(b)
 	defer device.Close()
 	testcheck.NoError(b, device.Init())
 	for _, geometry := range []struct{ width, queryHeads, keyHeads uint64 }{{64, 14, 2}, {128, 16, 2}, {256, 4, 1}} {
@@ -30,24 +29,21 @@ func BenchmarkDecodeAttention(b *testing.B) {
 				capacity, active := shape.capacity, shape.active
 				b.Run(fmt.Sprintf("capacity=%d/active=%d", capacity, active), func(b *testing.B) {
 					output, feeds := decodeGuardGraph(b, geometry.width, geometry.queryHeads, geometry.keyHeads, capacity, active)
-					compiled, err := Compile(output)
-					testcheck.NoError(b, err)
+					compiled := testcheck.Must(Compile(output))(b)
 					cuda := newFixtureExecutor(b)
 					ctx := b.Context()
 					inputs := residentDecodeInputs(b, cuda, compiled, feeds)
 					if _, err := cuda.ExecuteCompiled(ctx, compiled, nil, inputs); err != nil {
 						b.Fatal(err)
 					}
-					before, err := cuda.worker.ExecutionStats(ctx)
-					testcheck.NoError(b, err)
+					before := testcheck.Must(cuda.worker.ExecutionStats(ctx))(b)
 					b.ResetTimer()
 					for b.Loop() {
 						if _, err := cuda.ExecuteCompiled(ctx, compiled, nil, inputs); err != nil {
 							b.Fatal(err)
 						}
 					}
-					after, err := cuda.worker.ExecutionStats(ctx)
-					testcheck.NoError(b, err)
+					after := testcheck.Must(cuda.worker.ExecutionStats(ctx))(b)
 					b.ReportMetric(float64(before.HostToDeviceBytes), "setup-upload-B")
 					b.ReportMetric(float64(after.HostToDeviceBytes-before.HostToDeviceBytes)/float64(b.N), "upload-B/op")
 					b.ReportMetric(float64(after.DeviceToHostBytes-before.DeviceToHostBytes)/float64(b.N), "download-B/op")

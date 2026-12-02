@@ -7,14 +7,12 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 )
 
 // TestRealArtifactBootstrapTraining verifies objective band and scratch descent.
 func TestRealArtifactBootstrapTraining(t *testing.T) {
-	cudatest.Require(t)
 	testskip.Short(t)
 	real, err := Load(artifactDir(t))
 	if err != nil {

@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/media"
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
@@ -48,7 +47,6 @@ func (s stepSample) step() time.Duration {
 // (SQA-520); before that a sampling had been read as one step in six, which charged each step a sixth of the weights'
 // 9.5 GB upload (10.9 s a step).
 func TestWhereAMossStepsTimeGoes(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := ultraModelRoot(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)

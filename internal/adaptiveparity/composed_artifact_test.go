@@ -8,7 +8,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/composition"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodbtest"
@@ -24,7 +23,6 @@ import (
 // the referenced chain recipe runs the real model pair through the generic
 // workflow runtime and reproduces the composed recipe identity.
 func TestComposedArtifactExecutesAndResolvesLineage(t *testing.T) {
-	cudatest.Require(t)
 	scorerDir := modeltest.Directory(t, "Qwen2.5-0.5B")
 	drafterDir := modeltest.Directory(t, "MiniCPM5-1B")
 	for _, directory := range []string{scorerDir, drafterDir} {

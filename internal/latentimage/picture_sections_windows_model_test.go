@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/graphruntime"
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
@@ -32,7 +31,6 @@ import (
 //   - the depth model is kept for its checkpoint's bytes and read again for other bytes under the same name, a
 //     checkpoint that cannot be read refusing the map, and the same bytes read again giving the same latent (SQA-406)
 func TestThePictureSectionsHoldWhatTheirSourcesSay(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	const width, height = 1024, 576
 

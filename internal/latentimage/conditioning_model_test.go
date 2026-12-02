@@ -1,19 +1,15 @@
+//go:build cudatest
+
 package latentimage
 
 import (
 	"context"
 	"errors"
 	"maps"
-	"os"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/graphruntime"
-	"overgo/internal/hfgguf"
-	"overgo/internal/hfrepo"
-	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
-	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -26,33 +22,7 @@ func TestMOSSConditioningLongContextGolden(t *testing.T) {
 	testConditioningModelGolden(t, "model-long-cuda.safetensors", "2247d845a1546b6501de4e6c979b77d0cd41f7474b9fd8b9872730dc1ecc31b0", []string{"t2049", "t4096"})
 }
 
-// mossSmallEncoder is the small MOSS text encoder the fixture's cases were read through natively: the fixture, the
-// directory its weights and config are written to, and its catalog.
-func mossSmallEncoder(t *testing.T, fixture, digest string) (*safetensors.Source, string, hfgguf.LanguageCatalog) {
-	t.Helper()
-	mossFixtureBytes(t, fixture, digest)
-	weights := mossFixtureBytes(t, "model-small-v3-weights.safetensors", "b5364f94c71b0134562493d8e09e8884d63859ce328cf4be4daa2a6440784e2e")
-	s := testcheck.Must(safetensors.OpenFile(filepath.Join("..", "..", "fixtures", "moss", fixture)))(t)
-	t.Cleanup(func() { s.Close() })
-	root := t.TempDir()
-	if len(s.Metadata) != 1 {
-		t.Fatal("native model fixture metadata")
-	}
-	for _, metadata := range s.Metadata {
-		if metadata["torch"] != "2.12.0+cu126" || metadata["transformers"] != "5.14.1" {
-			t.Fatal("native source identity")
-		}
-		testcheck.NoError(t, os.WriteFile(filepath.Join(root, "config.json"), []byte(metadata["config"]), 0600))
-	}
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "model.safetensors"), weights, 0600))
-	repo := testcheck.Must(hfrepo.Open(root))(t)
-	t.Cleanup(func() { repo.Close() })
-	catalog := testcheck.Must(hfgguf.InspectLanguageModel(repo, hfgguf.LanguageHidden))(t)
-	return s, root, catalog
-}
-
 func testConditioningModelGolden(t *testing.T, fixture, digest string, cases []string) {
-	cudatest.Require(t)
 	s, root, catalog := mossSmallEncoder(t, fixture, digest)
 	if len(s.Tensors) != len(cases)*7 {
 		t.Fatal("native model fixture coverage")

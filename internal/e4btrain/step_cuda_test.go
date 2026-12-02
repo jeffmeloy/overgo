@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package e4btrain
 
 import (
@@ -6,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/optimizer"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingprogram"
@@ -27,7 +28,6 @@ const (
 // by the host kit's Muon update within updateTolerance, and the window's
 // loss descends.
 func TestE4BFullParameterStepMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(device.DefaultOrdinal()))(t)
 	defer worker.Close()
 

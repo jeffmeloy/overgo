@@ -8,14 +8,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
 func TestCompositeGenerationParity(t *testing.T) {
-	cudatest.Require(t)
 	root := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	// Promotion trials are fixtures; keep their publications out of live authority.

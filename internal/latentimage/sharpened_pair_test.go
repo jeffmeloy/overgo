@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -5,7 +7,6 @@ import (
 	"context"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -17,7 +18,6 @@ import (
 // the same request's picture unsharpened, the sharpened one apart from it; an unsharpened request's comes with none. A
 // sharpened picture had replaced its drawn pixels (generator_rotary_windows.go), so the drawn one was lost.
 func TestASharpenedPictureReturnsThePictureItDrew(t *testing.T) {
-	cudatest.Require(t)
 	root, _ := compactGeneratorFixture(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)
 	draw := func(request Request) EncodedImage {

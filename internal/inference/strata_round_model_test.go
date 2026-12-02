@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
@@ -32,7 +31,6 @@ const (
 // greedy tokens Overgo's own decoding gives for a chat; its windows of the pending token and up to three drafts, some
 // drafts wrong, give its plain decoding's tokens, each window committing the tokens it kept.
 func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
-	cudatest.Require(t)
 	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
 	testcheck.NoError(t, err)
 	model, draftFile := roots.ResolveModelPath(strataRoundModel), roots.ResolveModelPath(strataDraftModel)

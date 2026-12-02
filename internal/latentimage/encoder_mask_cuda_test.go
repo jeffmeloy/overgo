@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -6,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -18,7 +19,6 @@ import (
 // backend at synthetic scale. This is the device half of the masked-attention
 // capability: the non-breaking key-bias op is exact on the 4090D. Model-free.
 func TestEncoderProgramMaskedCUDAMatchesReference(t *testing.T) {
-	cudatest.Require(t)
 	e := syntheticEncoderSpec()
 	store := encoderStore(e)
 	const seq = 7

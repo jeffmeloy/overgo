@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -119,8 +121,7 @@ func TestAttentionWritesEveryRowOnNaN(t *testing.T) {
 			poisoned.Data[(token*c.queryHeads+head)*c.width] = float32(math.NaN())
 			feeds[query] = poisoned
 			clear(census)
-			got, err := cuda.Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{attention}, feeds)
-			testcheck.NoError(t, err)
+			got := testcheck.Must(cuda.Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{attention}, feeds))(t)
 			if census[c.kernel] == 0 {
 				t.Fatalf("%s did not run: %v", c.kernel, census)
 			}

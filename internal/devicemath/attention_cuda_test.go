@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -9,7 +11,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -50,7 +51,6 @@ func hostAttention(q, k, v []float32, seq, hd int, scale float64) (p []float32, 
 }
 
 func TestAttentionCoreBackwardResidentMatchesShared(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	const seq, headDim = 8, 6
@@ -92,7 +92,6 @@ func TestAttentionCoreBackwardResidentMatchesShared(t *testing.T) {
 // TestAttentionCoreBackwardGradCheck verifies device AttentionCoreBackward
 // (dQ/dK/dV) against float64 central finite differences of L = sum(dOut ⊙ out).
 func TestAttentionCoreBackwardGradCheck(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

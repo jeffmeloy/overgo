@@ -20,7 +20,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/nvvfx"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
@@ -184,7 +183,6 @@ func TestJudgedClipsAreDrawn(t *testing.T) {
 // prefer Lanczos over the default by the same test: it would fail were Lanczos clearly the better finish. The denoise
 // and deblur levels are read on the source clips TestVideoSuperResBeatsBicubicOnSourceClips decodes (readRepairLevels).
 func TestTheJudgeDoesNotPreferLanczosOverTheDefaultLevel(t *testing.T) {
-	cudatest.Require(t)
 	if os.Getenv("OVERGO_NVVFX") == "" {
 		testskip.NotApplicable(t, "OVERGO_NVVFX names no NVIDIA Video Effects runtime here")
 	}

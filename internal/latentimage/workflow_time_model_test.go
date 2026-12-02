@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/landing"
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
@@ -78,7 +77,6 @@ func workflowSections(t *testing.T) []workflowSection {
 // TestTheUltraWorkflowIsTimedInItsOrder reads the MOSS Ultra workflow's whole time on overgo against ComfyUI's
 // through internal/workflowclock (moss-workflow-time, moss-workflow-clock, media-common/clock).
 func TestTheUltraWorkflowIsTimedInItsOrder(t *testing.T) {
-	cudatest.Require(t)
 	path, repository := os.Getenv(workflowclock.RecordEnv), testutil.RepoRoot(t)
 	ctx := t.Context()
 	root := ultraModelRoot(t)

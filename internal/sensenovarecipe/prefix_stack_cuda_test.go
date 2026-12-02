@@ -16,7 +16,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/routedlm"
 	"overgo/internal/safetensors"
@@ -57,7 +56,6 @@ type generationTextOracle struct {
 }
 
 func TestSenseNovaPrefixStackMatchesOracle(t *testing.T) {
-	cudatest.Require(t)
 	var oracle prefixOracle
 	testcheck.NoError(t, jsonfile.Decode(filepath.Join("..", "..", filepath.FromSlash("fixtures/sensenova/prefix_oracle.json")), &oracle))
 	if oracle.Schema != "overgo.sensenova-prefix-oracle.v1" {

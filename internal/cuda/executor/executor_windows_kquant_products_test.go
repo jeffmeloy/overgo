@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -58,11 +60,9 @@ func TestKQuantSpansReadEachWeightOnce(t *testing.T) {
 			input := builder.Input("input", dtype.F32, tensor.MustShape(nIn, uint64(columns)))
 			product := builder.MulMat(weightInput, input)
 			testcheck.NoError(t, builder.Err())
-			value, err := reference.NewValue(input.Shape, x[:nIn*columns])
-			testcheck.NoError(t, err)
-			results, err := cuda.executeWithDeviceFeeds(context.WithoutCancel(t.Context()), []*tensor.Tensor{product},
-				map[*tensor.Tensor]reference.Value{input: value}, map[*tensor.Tensor]driver.DevicePtr{weightInput: weights})
-			testcheck.NoError(t, err)
+			value := testcheck.Must(reference.NewValue(input.Shape, x[:nIn*columns]))(t)
+			results := testcheck.Must(cuda.executeWithDeviceFeeds(context.WithoutCancel(t.Context()), []*tensor.Tensor{product},
+				map[*tensor.Tensor]reference.Value{input: value}, map[*tensor.Tensor]driver.DevicePtr{weightInput: weights}))(t)
 			got := results[product].Data
 			for column := range columns {
 				row, want := got[column*nOut:(column+1)*nOut], alone[column]

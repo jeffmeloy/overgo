@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package modeldevice
 
 import (
@@ -8,7 +10,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
 	"overgo/internal/tensor"
@@ -19,7 +20,6 @@ import (
 
 func TestDeviceConvertedWeightsFeedExecutor(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	data := hostTensorFixture(t)
 	file := testcheck.Must(gguf.Parse(bytes.NewReader(data), uint64(len(data)), gguf.DefaultOptions()))(t)
 	info := file.Tensors[tensor.FirstOffset]

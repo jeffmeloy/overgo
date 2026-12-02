@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -5,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -18,7 +19,6 @@ import (
 // its kept tokens, as Strata's verifier does.
 func TestDraftedWindowStateBytesAreReported(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openFixtureRunnerWithResidency(writeHermeticQwen35GGUF(t), OpenOptions{}, recipe.ResidencyDeviceF32))(t)
 	t.Cleanup(func() {
 		if err := runner.Close(); err != nil {

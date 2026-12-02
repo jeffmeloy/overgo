@@ -82,7 +82,6 @@ const ownGenerationFloor = 38
 // own rounding. Seventeen frames without guidance are steady again, and the
 // served clip stands 46 dB from the model's float32 one.
 func TestServedGenerationMatchesTheModelsOwnClip(t *testing.T) {
-	cudatest.Require(t)
 	wan := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 	var own ownGeneration
 	if err := jsonfile.DecodeStrict(filepath.Join(testutil.RepoRoot(t), "fixtures", "wan", "own_generation.json"), &own); err != nil {

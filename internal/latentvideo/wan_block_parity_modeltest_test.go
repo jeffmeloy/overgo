@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/graphruntime"
 	"overgo/internal/media"
@@ -60,7 +59,6 @@ func relativeUpdateL2(input, got, want []float32) float64 {
 // CUDA output (with both text and CLIP-vision image cross-attention) to
 // ComfyUI's recorded capture.
 func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/media"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
@@ -30,7 +29,6 @@ const numTrainTimesteps = 1000
 // stand-ins, so this is a distribution/finiteness/determinism oracle on REAL
 // weights, not an element-exact match to the g2 latent knots.
 func TestDenoiserResidentG2Distribution(t *testing.T) {
-	cudatest.Require(t)
 	dir := kreaDirOrSkip(t)
 	spec, err := Derive(dir)
 	if err != nil {

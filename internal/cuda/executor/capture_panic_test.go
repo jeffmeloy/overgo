@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -5,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -17,7 +18,6 @@ import (
 // error and the executor goes on serving, so the stream must be out of capture: the next execution, with the launcher
 // sound again, captures afresh and gives the graph's values.
 func TestAPanicWhileCapturingEndsTheCapture(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	builder := tensor.NewBuilder()
 	shape := tensor.MustShape(8)

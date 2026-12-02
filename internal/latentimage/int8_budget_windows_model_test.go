@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -37,7 +36,6 @@ var int8BlockLaunches = map[string]int{
 // makes once.
 func textToImageCensus(t *testing.T) (map[string]int, TransformerSpec, int) {
 	t.Helper()
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := ultraModelRoot(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)

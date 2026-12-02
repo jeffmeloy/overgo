@@ -3,17 +3,41 @@ package hybridtrain
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
 	"slices"
 	"testing"
 
+	"overgo/internal/cuda/device"
 	"overgo/internal/hostoptimizer"
 	"overgo/internal/optimizer"
 	"overgo/internal/testcheck"
 )
 
 type segmentTrainer func(*Model, int, optimizer.Config, TrainingOptions) ([]float64, error)
+
+func deviceSegmentTrainers(worker *device.Worker) []segmentTrainer {
+	return []segmentTrainer{
+		func(m *Model, n int, cfg optimizer.Config, options TrainingOptions) ([]float64, error) {
+			return m.TrainHostMasterStreamed(worker, n, cfg, options)
+		},
+		func(m *Model, n int, cfg optimizer.Config, options TrainingOptions) ([]float64, error) {
+			return m.TrainHostMasterLayerStreamed(worker, n, cfg, options)
+		},
+		func(m *Model, n int, cfg optimizer.Config, options TrainingOptions) ([]float64, error) {
+			losses, counts, err := m.TrainDeviceResident(worker, n, cfg, options)
+			reads := 0
+			if options.Checkpoint != nil {
+				reads = 1
+			}
+			if err == nil && (counts.Steps != len(losses) || counts.MomentumReads != reads) {
+				return nil, fmt.Errorf("resident progress counters: %+v", counts)
+			}
+			return losses, err
+		},
+	}
+}
 
 func progressModel(t *testing.T) *Model {
 	t.Helper()

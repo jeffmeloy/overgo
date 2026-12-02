@@ -46,7 +46,6 @@ func samplingHostBoundary(ctx context.Context, forward *ResidentForward, steps i
 }
 
 func TestResidentSamplingDeviceAcceptance(t *testing.T) {
-	cudatest.Require(t)
 	// Correctness uses session-owned counters; other GPU users cannot change
 	// them. Shared admission suffices. Sequence timing remains isolated below.
 	model, err := Load(artifactDir(t))
@@ -116,7 +115,6 @@ type samplingMeasurement struct {
 }
 
 func TestResidentSamplingSequenceAcceptance(t *testing.T) {
-	cudatest.Require(t)
 	directory := artifactDir(t)
 	if cudatest.MeasurementProcess(t, 0) {
 		return

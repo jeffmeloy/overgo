@@ -1,9 +1,10 @@
+//go:build cudatest
+
 package device
 
 import (
 	"bytes"
 	"errors"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"sync"
 	"sync/atomic"
@@ -11,7 +12,6 @@ import (
 )
 
 func TestWorkerMemoryRoundTrip(t *testing.T) {
-	cudatest.Require(t)
 
 	worker, err := New(0)
 	testcheck.NoError(t, err)
@@ -75,9 +75,7 @@ func TestWorkerMemoryRoundTrip(t *testing.T) {
 // TestSpinningWorkerRunsHandedRequests: a spinning worker runs the requests two goroutines hand it, one at a time on
 // its thread, each answering its own error, and serves its channel again once it stops spinning.
 func TestSpinningWorkerRunsHandedRequests(t *testing.T) {
-	cudatest.Require(t)
-	worker, err := New(0)
-	testcheck.NoError(t, err)
+	worker := testcheck.Must(New(0))(t)
 	defer worker.Close()
 	testcheck.NoError(t, worker.Spin(t.Context(), true))
 	const requests = 1000

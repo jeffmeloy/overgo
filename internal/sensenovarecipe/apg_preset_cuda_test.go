@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
 )
@@ -15,7 +14,6 @@ import (
 // of a guided step and runs no branch the authors' recipe does not, so a request naming apg runs both branches every
 // step, as the reference does, and reaches another latent than it.
 func TestAPGIsAGuiderPreset(t *testing.T) {
-	cudatest.Require(t)
 	var oracle generationLeadershipOracle
 	testcheck.NoError(t, jsonfile.Decode(senseNovaGenerationGold, &oracle))
 	const steps = 6

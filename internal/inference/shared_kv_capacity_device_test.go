@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -5,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
@@ -96,7 +97,6 @@ func stepSharedKVLogits(t *testing.T, path string, session modelrecipe.DecodeSes
 // the capacity session replays graphs.
 func TestSharedKVCapacitySessionDecodesLikeRequestSession(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	path := testutil.HermeticGemma4SharedKVGGUF(t, sharedKVFixtureContext)
 	requestIDs, requestGraphs := generateSharedKV(t, path, modelrecipe.DecodeSessionRequest)
 	capacityIDs, capacityGraphs := generateSharedKV(t, path, modelrecipe.DecodeSessionCapacity)

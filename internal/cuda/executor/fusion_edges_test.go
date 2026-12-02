@@ -1,13 +1,11 @@
 package executor
 
 import (
-	"context"
-	"fmt"
+	"encoding/binary"
 	"math"
 	"slices"
 	"testing"
 
-	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/quant"
 	"overgo/internal/tensor"
@@ -15,6 +13,19 @@ import (
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
+
+// int8WeightBytes is an int8 ConvRot weight of out rows of inner patterned values, seeded, its F32 row scales after its
+// rows.
+func int8WeightBytes(seed, inner, out int) []byte {
+	bytes := make([]byte, out*inner+out*4)
+	for entry := range out * inner {
+		bytes[entry] = byte(int8((entry*61+17*seed)%255 - 127))
+	}
+	for row := range out {
+		binary.LittleEndian.PutUint32(bytes[out*inner+row*4:], math.Float32bits(float32(1+(row+seed)%7)/1024))
+	}
+	return bytes
+}
 
 // fusionChain is a MOSS fusion's chain as a graph builds it: its outputs, and the intermediates whose storing as
 // outputs leaves the chain unfused, launched step by step.
@@ -279,92 +290,4 @@ func TestEveryFusionKindHasAnEdgeCase(t *testing.T) {
 			t.Errorf("fusion kind %d is folded by no edge case's chain; give it one in fusionCases, built as its model builds it", kind)
 		}
 	}
-}
-
-// TestEachFusionMatchesItsChainWhereTheyCouldPart holds each fusion to its chain launched step by step, bit for bit, as
-// matchesUnfused does, at the conditions that can tell them apart (fusion-edges, fusion-edges-all): as its model builds
-// it, where it folds; with each intermediate the fusion leaves unstored read by a second reader too; with every F32
-// input fed as a device view at an address aligned to 4 bytes and not 16, as a session may bind a slice of another
-// tensor; and at the kernel's edges, shapes beyond its own, a batch of one token, a cache's last slot, rows that no
-// warp, vector or quantized block divides. The fusions' own tests had fed the one condition their model makes, which
-// let review find a norm two rotations read left unstored for one (SQA-433) and a kernel reading its tables four floats
-// at a time from an address it does not check (SQA-436); fusion-edges had held MOSS's fusions alone.
-func TestEachFusionMatchesItsChainWhereTheyCouldPart(t *testing.T) {
-	// Serial: device fixtures share the one card.
-	worker := newFixtureWorker(t)
-	cuda := newFixtureExecutorWithWorker(t, worker)
-	placed := map[string]driver.DevicePtr{}
-	weight := func(name string, stored dtype.Type, inner, out uint64) driver.DevicePtr {
-		key := fmt.Sprintf("%s %d %dx%d", name, stored, inner, out)
-		if _, held := placed[key]; !held {
-			placed[key] = copyFixtureDeviceBytes(t, worker, storedWeightBytes(t, stored, len(placed)+1, inner, out))
-		}
-		return placed[key]
-	}
-	run := func(t *testing.T, fusion fusionEdgeCase, how chainRun) [][]float32 {
-		t.Helper()
-		g := newChainGraph(weight)
-		chain := fusion.build(g, how.edge)
-		outputs := chain.outputs
-		if how.shared {
-			for _, kept := range chain.kept {
-				outputs = append(outputs, g.Scale(kept, 0.5))
-			}
-		}
-		compiledOutputs := outputs
-		if how.keep {
-			compiledOutputs = append(append([]*tensor.Tensor(nil), outputs...), chain.kept...)
-		}
-		testcheck.NoError(t, g.Err())
-		compiled := testcheck.Must(Compile(compiledOutputs...))(t)
-		folded := 0
-		for _, frame := range compiled.nodes {
-			if frame.fusion != nil && fusion.folds(frame.fusion) {
-				folded++
-			}
-		}
-		if how.keep && folded != 0 || !how.keep && !how.edge && !how.shared && folded != fusion.count {
-			t.Fatalf("%d of the chain's steps fold as %s, keeping its intermediates %t", folded, fusion.name, how.keep)
-		}
-		inputs, host := compiled.NewDeviceInputs(), g.feeds
-		for node, pointer := range g.weights {
-			testcheck.NoError(t, inputs.Set(node, pointer))
-		}
-		if how.views {
-			host = map[*tensor.Tensor]reference.Value{}
-			for node, value := range g.feeds {
-				view := copyFixtureDeviceBytes(t, worker, append(make([]byte, fusionViewOffset), driver.Bytes(value.Data)...)) + fusionViewOffset
-				testcheck.NoError(t, inputs.Set(node, view))
-			}
-		}
-		got := testcheck.Must(cuda.ExecuteCompiled(context.WithoutCancel(t.Context()), compiled, host, inputs))(t)
-		values := make([][]float32, len(outputs))
-		for index, output := range outputs {
-			values[index] = got[output].Data
-		}
-		return values
-	}
-	for _, fusion := range fusionCases() {
-		for _, condition := range []struct {
-			name string
-			how  chainRun
-		}{
-			{"as the denoiser builds it", chainRun{}},
-			{"its intermediates read again", chainRun{shared: true}},
-			{"its inputs device views aligned to 4 bytes", chainRun{views: true}},
-			{"at the kernels' edges", chainRun{edge: true}},
-		} {
-			t.Run(fusion.name+"/"+condition.name, func(t *testing.T) {
-				unfused := condition.how
-				unfused.keep, unfused.views = true, false
-				fused, launched := run(t, fusion, condition.how), run(t, fusion, unfused)
-				for index := range launched {
-					compareBits(t, fused[index], launched[index])
-				}
-			})
-		}
-	}
-	testcheck.NoError(t, worker.Do(context.WithoutCancel(t.Context()), func(state *device.State) error {
-		return state.Driver.StreamSynchronize(state.Stream)
-	}))
 }

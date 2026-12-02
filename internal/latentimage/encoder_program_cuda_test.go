@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -6,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -19,7 +20,6 @@ import (
 // and matches the host golden. Model-free (synthetic weights); the real 3.5B run
 // rides resident BF16 weights (TestEncoderResidentRealCheckpoint).
 func TestEncoderProgramCUDAMatchesReference(t *testing.T) {
-	cudatest.Require(t)
 	e := syntheticEncoderSpec()
 	store := encoderStore(e)
 	const seq = 5

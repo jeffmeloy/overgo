@@ -7,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
 	"overgo/internal/hostmath"
@@ -27,7 +26,6 @@ import (
 // others moves both states alike.
 func TestTheHybridReferenceIsTheServedNineB(t *testing.T) {
 	// Serial: holds the 9B on the card and its F32 layers on the host.
-	cudatest.Require(t)
 	const placeholder, probes, distance, alignment, moved = "<|image_pad|>", 512, 5e-2, 0.998, 0.1
 	path := modeltest.Directory(t, "Qwen3.5-9B-Q8_0.gguf")
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)

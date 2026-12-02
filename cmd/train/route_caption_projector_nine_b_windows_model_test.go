@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/evaluation"
 	"overgo/internal/gguf"
 	"overgo/internal/jsonfile"
@@ -33,7 +32,6 @@ import (
 // the inverse square root of their epsilon.
 func TestTheCaptionProjectorTrainsThroughTheNineB(t *testing.T) {
 	// Serial: holds the 9B's F32 layers on the card.
-	cudatest.Require(t)
 	const encoderWidth, rows, steps, scale, placeholder = 8, 4, 3, 0.02, "<|image_pad|>"
 	path := modeltest.Directory(t, "Qwen3.5-9B-Q8_0.gguf")
 	before := testcheck.Must(os.Stat(path))(t)

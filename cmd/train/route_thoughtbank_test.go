@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package main
 
 import (
@@ -10,8 +12,6 @@ import (
 	"strconv"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
-	"overgo/internal/pytorchzip"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/thoughtbank"
@@ -23,7 +23,6 @@ import (
 // holds the route to publishing the trained bank, and only the bank, as a
 // checkpoint recorded in the store.
 func TestThoughtBankRoutePublishesCheckpoint(t *testing.T) {
-	cudatest.Require(t)
 	root := t.TempDir()
 	model := writeTinyThoughtBank(t, filepath.Join(root, "model"))
 	dataset := filepath.Join(root, "dataset.txt")
@@ -119,42 +118,4 @@ func writeTinyThoughtBank(t *testing.T, directory string) string {
 	tokenizer := `{"model":{"type":"BPE","vocab":{"a":0,"b":1,"c":2,"d":3},"merges":[]}}`
 	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "tokenizer.json"), []byte(tokenizer), 0o600))
 	return directory
-}
-
-// writePickleTensor appends one state_dict entry: name, then the
-// torch._utils._rebuild_tensor_v2 reduction over a float32 storage.
-func writePickleTensor(pickle *bytes.Buffer, name, key string, count int64, shape, stride []int64) {
-	writePickleString(pickle, name)
-	writePickleGlobal(pickle, "torch._utils", "_rebuild_tensor_v2")
-	pickle.WriteString("((") // the arguments, then the persistent storage id
-	writePickleString(pickle, "storage")
-	writePickleGlobal(pickle, "torch", pytorchzip.Float32StorageClass())
-	writePickleString(pickle, key)
-	writePickleString(pickle, "cpu")
-	writePickleInt(pickle, count)
-	pickle.WriteString("tQ") // TUPLE, BINPERSID
-	writePickleInt(pickle, 0)
-	for _, values := range [][]int64{shape, stride} {
-		pickle.WriteByte('(')
-		for _, value := range values {
-			writePickleInt(pickle, value)
-		}
-		pickle.WriteByte('t')
-	}
-	pickle.Write([]byte{0x89, ')', 't', 'R'}) // requires_grad=False, no hooks, TUPLE, REDUCE
-}
-
-func writePickleString(pickle *bytes.Buffer, value string) {
-	pickle.WriteByte('X')
-	pickle.Write(binary.LittleEndian.AppendUint32(nil, uint32(len(value))))
-	pickle.WriteString(value)
-}
-
-func writePickleGlobal(pickle *bytes.Buffer, module, name string) {
-	pickle.WriteString("c" + module + "\n" + name + "\n")
-}
-
-func writePickleInt(pickle *bytes.Buffer, value int64) {
-	pickle.WriteByte('J')
-	pickle.Write(binary.LittleEndian.AppendUint32(nil, uint32(value)))
 }

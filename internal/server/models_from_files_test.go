@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/inference"
 	"overgo/internal/modelcli"
@@ -30,7 +29,6 @@ import (
 // package's other device tests, behind modeltest, so an edit to the server's journeys reaches no device lane of the gate.
 func TestModelsRunFromTheirOwnFiles(t *testing.T) {
 	// Serial: device fixtures share the one card.
-	cudatest.Require(t)
 	const (
 		template        = `{% for message in messages %}a{{ message['content'] }}{% endfor %}`
 		directoryTokens = 32

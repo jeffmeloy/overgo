@@ -16,7 +16,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/nvvfx"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
@@ -58,7 +57,6 @@ var superResQuality = map[latentvideo.UpscaleLevel]uint32{
 // lower by the exact paired test at 0.05, at both factors, by VMAF. The level a request gets where it names none is the
 // one of those with the highest mean VMAF over both factors.
 func TestVideoSuperResBeatsBicubicOnSourceClips(t *testing.T) {
-	cudatest.Require(t)
 	if os.Getenv("OVERGO_NVVFX") == "" {
 		testskip.NotApplicable(t, "OVERGO_NVVFX names no NVIDIA Video Effects runtime here")
 	}

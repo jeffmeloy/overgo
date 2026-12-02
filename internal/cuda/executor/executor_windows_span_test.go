@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -20,10 +22,8 @@ func TestExecutorSpanColumns(t *testing.T) {
 		t.Run(storageType.String(), func(t *testing.T) {
 			leftShape := tensor.MustShape(512, 19)
 			leftValue := patternedValue(leftShape, 11, 0.03, -0.1)
-			storage, err := quant.Quantize(storageType, leftValue.Data)
-			testcheck.NoError(t, err)
-			dequantized, err := quant.Dequantize(storageType, storage, uint64(len(leftValue.Data)))
-			testcheck.NoError(t, err)
+			storage := testcheck.Must(quant.Quantize(storageType, leftValue.Data))(t)
+			dequantized := testcheck.Must(quant.Dequantize(storageType, storage, uint64(len(leftValue.Data))))(t)
 			const inputQuantizedDecodeTolerance = 8e-2
 			for _, testCase := range []residentProjectionCase{
 				{name: "span2", rightRows: 2, tolerance: inputQuantizedDecodeTolerance},

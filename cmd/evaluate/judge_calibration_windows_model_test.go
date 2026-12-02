@@ -18,7 +18,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
@@ -97,7 +96,6 @@ func calibrationSuites(roots dataroot.Roots) (pictures, clips [3]string) {
 // read by instruments that see them. The judge's answers are kept in a store of the test's own, so no reading of these
 // suites joins the store's quality cells.
 func TestTheJudgeScoresDegradedOutputsLower(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
@@ -143,7 +141,6 @@ const motionQuestion = "Does the scene move over the course of the video, rather
 // the unchanged output. Each degradation answers fewer of them yes than the unchanged output, output by output, by the
 // exact paired test at calibrationLevel, declared before the run.
 func TestTheJudgeSeesFidelityWhenAsked(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)

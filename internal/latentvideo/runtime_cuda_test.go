@@ -12,7 +12,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -22,13 +21,12 @@ import (
 func newWanRuntimeCase(t *testing.T, fixture string) (*Generator, GenerateRequest, []float32) {
 	t.Helper()
 	manifest, fixtureDirectory := loadDenoiseManifest(t, fixture)
-	generator, err := NewGenerator(GeneratorConfig{
+	generator := testcheck.Must(NewGenerator(GeneratorConfig{
 		ModelDirectory: wanModelDir(t), Policy: referenceDenoiserPolicy,
 		LatentStats: vaeG0LatentStats(t),
 		Frames:      manifest.Request.Frames, Width: manifest.Request.Width, Height: manifest.Request.Height,
 		Precision: DenoiserPrecision{MatmulWeights: dtype.F32}, DeviceOrdinal: 0,
-	})
-	testcheck.NoError(t, err)
+	}))(t)
 	t.Cleanup(func() {
 		if err := generator.Close(); err != nil {
 			t.Errorf("close generator: %v", err)
@@ -46,7 +44,6 @@ func newWanRuntimeCase(t *testing.T, fixture string) (*Generator, GenerateReques
 }
 
 func TestWanProductionRuntime(t *testing.T) {
-	cudatest.Require(t)
 	if testing.Short() {
 		t.Skip("integration excluded by -short: loads the real Wan denoiser and VAE")
 	}
@@ -87,7 +84,6 @@ func TestWanProductionRuntime(t *testing.T) {
 }
 
 func TestWanPartialInitialization(t *testing.T) {
-	cudatest.Require(t)
 	session, err := NewDenoiserCUDASession(&DenoiserProgram{}, 0)
 	if session != nil {
 		t.Cleanup(func() {
@@ -102,7 +98,6 @@ func TestWanPartialInitialization(t *testing.T) {
 }
 
 func TestWanChangedNegativeConditioning(t *testing.T) {
-	cudatest.Require(t)
 	if testing.Short() {
 		t.Skip("integration excluded by -short: compares two real Wan sessions")
 	}
@@ -148,7 +143,6 @@ func TestWanChangedNegativeConditioning(t *testing.T) {
 }
 
 func TestWanDecodeCancellation(t *testing.T) {
-	cudatest.Require(t)
 	if testing.Short() {
 		t.Skip("integration excluded by -short: cancels and reuses a real Wan decoder")
 	}
@@ -192,7 +186,6 @@ func TestWanDecodeCancellation(t *testing.T) {
 }
 
 func TestWanLifecycleAcceptance(t *testing.T) {
-	cudatest.Require(t)
 	// Native parity and session residency do not require device exclusivity.
 	if testing.Short() {
 		t.Skip("integration excluded by -short: checks real Wan lifecycle and references")
@@ -208,7 +201,6 @@ func TestWanLifecycleAcceptance(t *testing.T) {
 }
 
 func TestWanContextHandleOwnership(t *testing.T) {
-	cudatest.Require(t)
 	values := []float32{1, 2, 3, 4}
 	build := func() *DenoiserCUDASession {
 		t.Helper()

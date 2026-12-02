@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -29,8 +31,7 @@ func TestARoundedSITUFoldsIntoOneKernel(t *testing.T) {
 		if keep {
 			outputs = append(outputs, boundedGate)
 		}
-		compiled, err := Compile(outputs...)
-		testcheck.NoError(t, err)
+		compiled := testcheck.Must(Compile(outputs...))(t)
 		return compiled, situ, map[*tensor.Tensor]reference.Value{
 			gate: patternedValue(gate.Shape, 1, 0.83, 0.05), up: patternedValue(up.Shape, 2, 3.7, -0.4),
 		}
@@ -47,8 +48,7 @@ func TestARoundedSITUFoldsIntoOneKernel(t *testing.T) {
 		if want := map[bool]int{false: 1, true: 0}[keep]; folded != want || !keep && len(compiled.launches) != 1 {
 			t.Fatalf("keeping the gate's bound %t, %d chains fold in %d launches, want %d", keep, folded, len(compiled.launches), want)
 		}
-		got, err := cuda.ExecuteCompiled(t.Context(), compiled, feeds, nil)
-		testcheck.NoError(t, err)
+		got := testcheck.Must(cuda.ExecuteCompiled(t.Context(), compiled, feeds, nil))(t)
 		return got[situ].Data
 	}
 	compareBits(t, run(false), run(true))

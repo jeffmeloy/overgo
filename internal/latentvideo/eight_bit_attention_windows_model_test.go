@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -28,7 +27,6 @@ const eightBitPreset = "eight-bit-attention"
 // each 8-bit clip meets the frame bound against its full-precision one. Each clip's wall, its denoising and decoding,
 // is logged beside the full-precision one's.
 func TestWanEightBitAttentionKeepsItsClipsWithinTheirBound(t *testing.T) {
-	cudatest.Require(t)
 	fixture := newFrozenVideoFixture(t, false)
 	prompts := []string{
 		"a red fox trotting through fresh snow at dawn, its breath steaming in the cold air",

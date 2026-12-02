@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -38,8 +40,7 @@ func TestThePromptDeltaRecurrenceMatchesStratas(t *testing.T) {
 		beta:  patternedValue(beta.Shape, 3, 0.03, 0.4),
 		state: patternedValue(state.Shape, 17, 0.004, -0.007),
 	}
-	got, err := newFixtureExecutor(t).Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{output}, feeds)
-	testcheck.NoError(t, err)
+	got := testcheck.Must(newFixtureExecutor(t).Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{output}, feeds))(t)
 	// fused is one rounding of a*b+c, exact before it.
 	fused := func(a, b, c float32) float32 {
 		product := new(big.Float).SetPrec(big.MaxPrec).Mul(big.NewFloat(float64(a)), big.NewFloat(float64(b)))

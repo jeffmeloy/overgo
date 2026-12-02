@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -6,7 +8,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -94,7 +95,6 @@ func writeBF16CacheFixture(t *testing.T) string {
 func TestTheKeyValueCacheIsStoredInBF16(t *testing.T) {
 	// Serial: device fixtures share the one card.
 	requireIntegration(t)
-	cudatest.Require(t)
 	path := writeBF16CacheFixture(t)
 	open := cacheRunnerOpener(t, path)
 	f32Runner, bf16Runner := open(true), open(false)

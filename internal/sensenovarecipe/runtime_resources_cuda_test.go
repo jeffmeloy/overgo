@@ -17,7 +17,6 @@ import (
 )
 
 func TestSenseNovaVariableRequestResources(t *testing.T) {
-	cudatest.Require(t)
 	if cudatest.MeasurementProcess(t, 0) {
 		return
 	}
@@ -44,30 +43,25 @@ func TestSenseNovaVariableRequestResources(t *testing.T) {
 		runtime.ReadMemStats(&before)
 		beforeCounters := library.ExecutionStats()
 		started := time.Now()
-		plan, err := owner.prepare(t.Context(), request)
-		testcheck.NoError(t, err)
-		features, err := owner.integrate(t.Context(), plan)
-		testcheck.NoError(t, err)
-		image, err := owner.decode(t.Context(), features)
-		testcheck.NoError(t, err)
+		plan := testcheck.Must(owner.prepare(t.Context(), request))(t)
+		features := testcheck.Must(owner.integrate(t.Context(), plan))(t)
+		image := testcheck.Must(owner.decode(t.Context(), features))(t)
 		wall := time.Since(started)
 		runtime.ReadMemStats(&after)
-		peak, err := processmeasure.SelfPeakWorkingSet()
-		testcheck.NoError(t, err)
+		peak := testcheck.Must(processmeasure.SelfPeakWorkingSet())(t)
 		digest := senseNovaPicture(t, image.Data)
 		if image.Width != request.Width || image.Height != request.Height || len(image.Data) == 0 {
 			t.Fatal("request geometry changed during generation")
 		}
 		memory := library.MemoryStats()
-		row, err := json.Marshal(map[string]any{
+		row := testcheck.Must(json.Marshal(map[string]any{
 			"case": name, "request": request, "png_sha256": digest, "wall_ns": wall.Nanoseconds(),
 			"allocated_bytes": after.TotalAlloc - before.TotalAlloc, "allocation_calls": after.Mallocs - before.Mallocs,
 			"process_lifetime_peak_host_bytes": peak, "device_free_before": free, "device_total": total,
 			"idle_device_bytes": memory.CurrentBytes, "library_peak_device_bytes": memory.PeakBytes,
 			"before_counters": beforeCounters, "after_counters": library.ExecutionStats(),
 			"scope": "One complete request after model load. Device counters and peak belong to this generator's library; host peak covers this process lifetime. No matched latency comparison.",
-		})
-		testcheck.NoError(t, err)
+		}))(t)
 		t.Logf("MEDIA_CAPACITY %s", row)
 		return digest
 	}

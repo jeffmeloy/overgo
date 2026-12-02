@@ -165,7 +165,6 @@ func holdToOwnCode(t *testing.T, reference clipRoundTrip, clip SourceVideo, want
 // library. The library's own path over this clip is held by
 // TestLibraryCodecAgreesWithItsOwnCodeOnASmallClip, on a machine that has it.
 func TestAdoptedCodecPathAgreesWithItsOwnCodeOnASmallClip(t *testing.T) {
-	cudatest.Require(t)
 	reference, clip, want := ownCodeClip(t)
 	var byKernels []float32
 	t.Run("kernels", func(t *testing.T) {
@@ -191,7 +190,6 @@ func TestAdoptedCodecPathAgreesWithItsOwnCodeOnASmallClip(t *testing.T) {
 // it, which the library's path keeps in half precision from one chunk to the
 // next, and a single frame's round trip reads none.
 func TestLibraryCodecAgreesWithItsOwnCodeOnASmallClip(t *testing.T) {
-	cudatest.Require(t)
 	reference, clip, want := ownCodeClip(t)
 	_, halves := holdToOwnCode(t, reference, clip, want, func(half *vaeDecoderCUDASession) { half.adoptLibrary(0) })
 	for name, half := range halves {
@@ -212,7 +210,6 @@ func TestLibraryCodecAgreesWithItsOwnCodeOnASmallClip(t *testing.T) {
 // own code as the library's path is. Given no library, each half does every
 // convolution by a kernel, as many as the library did.
 func TestLibraryConvolvesEveryConvolutionOfAClip(t *testing.T) {
-	cudatest.Require(t)
 	reference, clip, want := ownCodeClip(t)
 	_, byLibrary := holdToOwnCode(t, reference, clip, want, func(half *vaeDecoderCUDASession) { half.adoptLibrary(0) })
 	_, byKernels := holdToOwnCode(t, reference, clip, want, func(half *vaeDecoderCUDASession) { half.route = libraryRoute{} })
@@ -252,7 +249,6 @@ type codecRun struct {
 // repetition's time and the device memory the halves held, on a device it
 // holds alone; the record holds the figures of one such run.
 func TestLibraryCodecKeepsWithinTheKernelsMemoryAndLevels(t *testing.T) {
-	cudatest.Require(t)
 	directory := wanModelDir(t)
 	// The times it logs are of a device it holds alone: it runs in a process of
 	// its own that waits for the device's other users and keeps them waiting.

@@ -16,7 +16,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -49,7 +48,6 @@ type loraMergeCapture struct {
 // control's latent 16.92 dB merged against 14.37 in BF16, image to image Turbo's 14.00 against 6.95, depth control
 // Turbo's 5.49 against 2.08.
 func TestMOSSAdapterSectionsMultiplyAsComfyUI(t *testing.T) {
-	cudatest.Require(t)
 	root := ultraModelRoot(t)
 	ultraDepth(t, root)
 	t.Run("merge", func(t *testing.T) { holdLoRAMerge(t, root) })

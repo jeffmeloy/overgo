@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hfbpe"
 	"overgo/internal/media"
 	"overgo/internal/tensor/dtype"
@@ -24,7 +23,6 @@ import (
 // reduced max_prompt_tokens keeps the f64 oracle tractable while still exercising
 // a real pad region. Also asserts the mask moves the answer vs maskless device.
 func TestEncoderMaskedResidentRealCheckpoint(t *testing.T) {
-	cudatest.Require(t)
 	if testing.Short() {
 		t.Skip("streams the ~3.5B-param text encoder; skipped in -short")
 	}
@@ -128,7 +126,6 @@ func TestEncoderMaskedResidentRealCheckpoint(t *testing.T) {
 // Also exercises the dtc-tokenizer templated ids/mask (RenderKreaTextInput) on the
 // device and reports peak device weight residency.
 func TestEncoderResidentRealCheckpoint(t *testing.T) {
-	cudatest.Require(t)
 	if testing.Short() {
 		t.Skip("streams the ~3.5B-param text encoder; skipped in -short")
 	}
@@ -241,7 +238,6 @@ func TestEncoderResidentRealCheckpoint(t *testing.T) {
 // (dtc-mask is the separate brick); the telemetry oracle stays until the full e2e
 // SHA (same caveat as the encoder sibling).
 func TestFusionResidentRealCheckpoint(t *testing.T) {
-	cudatest.Require(t)
 	if testing.Short() {
 		t.Skip("streams the ~1.6 GB text-fusion weights; skipped in -short")
 	}
@@ -331,7 +327,6 @@ func TestFusionResidentRealCheckpoint(t *testing.T) {
 // is finite. Combined with the torch-anchored test above, the serving-shape
 // latent is bit-exact to adaptive's mediaMixNoise init contract.
 func TestSeededInitLatentKreaGeometry(t *testing.T) {
-	cudatest.Require(t)
 	dir := kreaDirOrSkip(t)
 	spec, err := Derive(dir)
 	if err != nil {
@@ -382,7 +377,6 @@ func TestSeededInitLatentKreaGeometry(t *testing.T) {
 // TestVAEExactFinalLatentIsHookGap), so this runs a deterministic synthetic
 // latent at the g3 geometry ([16,32,32] -> 256x256) and reports peak memory.
 func TestVAEDecodeCUDARealModelMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	if testing.Short() {
 		t.Skip("loads the ~286MB Krea VAE decoder; skipped in -short")
 	}

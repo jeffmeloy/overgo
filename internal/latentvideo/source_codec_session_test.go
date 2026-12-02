@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/testcheck"
@@ -24,7 +23,6 @@ import (
 const sourceCodecTolerance = 1e-5
 
 func TestLiveEditSourceCodec(t *testing.T) {
-	cudatest.Require(t)
 	repo := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(repo))(t)
 	checkpoint := filepath.Join(roots.ResolveModelPath("Wan2.1-T2V-1.3B"), "Wan2.1_VAE.pth")

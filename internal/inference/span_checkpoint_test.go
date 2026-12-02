@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -6,7 +8,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/recipe"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
@@ -24,7 +25,6 @@ const spanCheckpointTolerance = 2e-4
 func TestSpanCheckpointKeepsThePendingTokens(t *testing.T) {
 	// Serial: the spans share the one CUDA device.
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openFixtureRunnerWithResidency(writeHermeticFlashNextGGUF(t), OpenOptions{}, recipe.ResidencyDeviceNative))(t)
 	t.Cleanup(func() {
 		if err := runner.Close(); err != nil {

@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
@@ -29,7 +28,6 @@ import (
 // chance. One suite asks all three arms, each arm's composites under a folder of its own, and the judge's answers are
 // kept in a store of the test's own.
 func TestThePairwiseJudgeSeesAPictureOfAnotherPrompt(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	referenceDirectory := filepath.Join(roots.Datasets, "tifa_v1.0", "moss-image-sft-person")

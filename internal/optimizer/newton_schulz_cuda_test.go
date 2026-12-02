@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package optimizer
 
 import (
@@ -10,7 +12,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostoptimizer"
 	"overgo/internal/testcheck"
 )
@@ -18,7 +19,6 @@ import (
 // TestDeviceNewtonSchulzMatchesHost gates the fp32 device Newton-Schulz against
 // the fp64 host oracle across tall/wide/square shapes within tolerance.
 func TestDeviceNewtonSchulzMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	var ops *deviceOps

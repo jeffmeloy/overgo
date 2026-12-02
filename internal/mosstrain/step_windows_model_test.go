@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/latentimage"
 	"overgo/internal/optimizer"
 	"overgo/internal/safetensors"
@@ -22,7 +21,6 @@ import (
 // transformer: its wall, its peak device memory and whether its loss falls on
 // the example it stepped on.
 func TestMOSSAdapterStepOnTheCheckpoint(t *testing.T) {
-	cudatest.Require(t)
 	root := testutil.ModelArtifactDir(t, "MOSS-Image-SFT-797fa8e678b4f")
 	spec := testcheck.Must(latentimage.ReadRotaryTransformer(root))(t)
 	source := testcheck.Must(safetensors.OpenSource(filepath.Join(root, "transformer")))(t)

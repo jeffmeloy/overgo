@@ -1,8 +1,9 @@
+//go:build cudatest
+
 package latentimage
 
 import (
 	"encoding/json"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -14,7 +15,6 @@ import (
 )
 
 func TestMOSSConditioningL2Golden(t *testing.T) {
-	cudatest.Require(t)
 	const file = "l2-cuda.safetensors"
 	mossFixtureBytes(t, file, "c57437804e63dd1de7feb69b6bbe1b0e2e0405c179a7b5e3480a8139cf59e229")
 	s, err := safetensors.OpenFile(filepath.Join("..", "..", "fixtures", "moss", file))

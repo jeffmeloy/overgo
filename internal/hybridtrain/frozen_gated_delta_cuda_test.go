@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package hybridtrain
 
 import (
@@ -6,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/devicemath"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
@@ -19,7 +20,6 @@ import (
 // and a convolution of four.
 func TestTheFrozenGatedDeltaLayerIsTheHostLayer(t *testing.T) {
 	// Serial: holds the card.
-	cudatest.Require(t)
 	// tolerance bounds the largest difference from the host, which accumulates in float64, over the largest host value:
 	// the card's float32 sums of up to 512 terms and its float32 scan over 32 tokens round to under a part in a million
 	// here (7e-7 at most), and a lost term of either gradient moves it by more than a part in a hundred.

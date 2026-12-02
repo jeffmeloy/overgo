@@ -1,10 +1,11 @@
+//go:build cudatest
+
 package inference
 
 import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -28,7 +29,6 @@ var strataFlashNextWindows = func() flashNextGeometry {
 // states written out a step.
 func TestVerifyWindowsMatchPlainDecoding(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	const generated = 24
 	trunk := writeFlashNextFixture(t, strataFlashNextWindows)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -7,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -25,7 +26,6 @@ import (
 //     the prompt's states from a span slot, and keeps the plain greedy text
 func TestSpeculatingSessionReplaysItsFrames(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	prompt := []tokenizer.TokenID{1, 4, 5}
 	const served = 8
 	for _, entries := range []int{0, 1} {

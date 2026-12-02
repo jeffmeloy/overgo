@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package scratchtrain
 
 import (
@@ -6,7 +8,6 @@ import (
 	"time"
 
 	"overgo/internal/checkpointtest"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/optimizer"
 	"overgo/internal/scratchmodel"
@@ -16,7 +17,6 @@ import (
 )
 
 func TestScratchResidentTrajectoryParity(t *testing.T) {
-	cudatest.Require(t)
 	oracle := loadOracle(t)
 	construction := testcheck.Must(scratchmodel.Compile(scratchmodel.CorpusFacts{Documents: oracle.Documents, Seed: oracle.Seed, Steps: oracle.Steps}, scratchmodeltest.Profile(t)))(t)
 	const steps = 3
@@ -70,7 +70,6 @@ func TestScratchResidentTrajectoryParity(t *testing.T) {
 // Muon state of the last step and every parameter's trained weights read
 // back bit for bit under the construction's program.
 func TestScratchResidentCheckpointRoundTrip(t *testing.T) {
-	cudatest.Require(t)
 	oracle := loadOracle(t)
 	construction := testcheck.Must(scratchmodel.Compile(scratchmodel.CorpusFacts{Documents: oracle.Documents, Seed: oracle.Seed, Steps: oracle.Steps}, scratchmodeltest.Profile(t)))(t)
 	const steps = 2
@@ -97,7 +96,6 @@ func TestScratchResidentCheckpointRoundTrip(t *testing.T) {
 }
 
 func TestScratchResidentStateParity(t *testing.T) {
-	cudatest.Require(t)
 	oracle := loadOracle(t)
 	construction := testcheck.Must(scratchmodel.Compile(scratchmodel.CorpusFacts{Documents: oracle.Documents, Seed: oracle.Seed, Steps: oracle.Steps}, scratchmodeltest.Profile(t)))(t)
 	const steps = 3

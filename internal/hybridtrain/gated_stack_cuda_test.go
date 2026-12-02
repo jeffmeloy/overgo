@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package hybridtrain
 
 import (
@@ -7,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/optimizer"
 	"overgo/internal/testcheck"
@@ -19,7 +20,6 @@ import (
 // device-layer prototype, whose layers carry no gate, refuses the stack rather than train it without one.
 func TestAGatedStackTrainsWithItsGate(t *testing.T) {
 	// Serial: holds the card.
-	cudatest.Require(t)
 	const relTol, gateTol = 5e-3, 1e-3
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()

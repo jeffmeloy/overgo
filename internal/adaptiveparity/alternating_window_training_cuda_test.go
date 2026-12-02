@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/adaptertrain"
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
 	"overgo/internal/testcheck"
@@ -21,7 +20,6 @@ import (
 )
 
 func TestAlternatingWindowTrainingCells(t *testing.T) {
-	cudatest.Require(t)
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()

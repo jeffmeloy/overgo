@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/modelcli"
@@ -31,7 +30,6 @@ var kQuantModel = filepath.Join("Qwen3.8-27B-UD-Q6_K", "Qwen3.8-27B-UD-Q6_K.gguf
 // answers into a store of its own, so neither reads the other's answers.
 func TestKQuantProductsHoldHeldOut(t *testing.T) {
 	// Serial: both paths share the one card and the model is loaded alone.
-	cudatest.Require(t)
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	// The model is read where the roots find it first, beside the store before the configured root.
 	var path string

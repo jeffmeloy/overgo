@@ -5,14 +5,12 @@ package inference
 import (
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
 )
 
 func TestNativeToolGrammarsCompileForLocalTemplateFamilies(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	for _, fixture := range []struct {
 		name  string
 		model string

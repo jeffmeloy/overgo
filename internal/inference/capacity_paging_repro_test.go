@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modeltest"
 	"overgo/internal/recipe"
@@ -50,7 +49,6 @@ func generateCapacityPagingRepro(
 // pastTokens=256.
 func TestCapacityPagingReproGeneratesPastPageBoundary(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	path := modeltest.GGUF(t, "llama")
 	capacityIDs := generateCapacityPagingRepro(t, path, modelrecipe.DecodeSessionCapacity)
 	if len(capacityIDs) <= 256 {

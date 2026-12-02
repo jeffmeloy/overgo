@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -8,7 +10,6 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/model"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/tensor"
@@ -19,7 +20,6 @@ import (
 )
 
 func TestDeviceSparseCacheTargets(t *testing.T) {
-	cudatest.Require(t)
 	spec := model.Spec{CommonSpec: model.CommonSpec{Architecture: "qwen4exp", BlockCount: 1, ContextLength: 16, EmbeddingLength: 4, VocabularySize: 1}, AttentionSpec: model.AttentionSpec{KeyLength: 2, ValueLength: 3, HeadCountKV: 1}}
 	spec.RecurrentLayers = []bool{false}
 	spec.CompressRatios = []uint32{4}

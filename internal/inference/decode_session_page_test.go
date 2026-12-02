@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -5,7 +7,6 @@ import (
 	"overgo/internal/testutil"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/recipe"
 	"overgo/internal/tokenizer"
 )
@@ -27,7 +28,6 @@ const pagePairContext = uint32(64)
 // because that is the order in which the cached session over-reads.
 func TestDecodeSessionServesOnlyItsOwnPastPage(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	path := testutil.HermeticLlamaGGUF(t, pagePairContext)
 	const band = 16
 	overhang := band / 2

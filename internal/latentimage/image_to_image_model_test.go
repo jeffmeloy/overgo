@@ -11,7 +11,6 @@ import (
 	"math"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -49,7 +48,6 @@ const (
 // section's floor of agreement with ComfyUI's, where the same request from the picture mirrored does not. The section's
 // positive prompt is empty, as the workflow saves it: the picture conditions it.
 func TestImageToImageMeetsItsSectionFloor(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	recording := readComfySectionFile(t, "fixtures/comfy/moss-ultra/recordings/denoise/image-to-image.json")
 	latent := func(node string) []float32 { return recording.latent(t, node) }

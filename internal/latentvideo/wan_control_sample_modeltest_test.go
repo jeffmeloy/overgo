@@ -12,7 +12,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/modelartifact"
@@ -32,7 +31,6 @@ import (
 // guidance-on (control-published) and guidance-off (control-guidance-off)
 // latents to ComfyUI's recorded pass-1/seed-2 floors.
 func TestTheControlLatentMeetsItsFloor(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)

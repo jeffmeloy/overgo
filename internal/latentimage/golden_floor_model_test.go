@@ -17,7 +17,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/media"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -172,7 +171,6 @@ func TestUltraSectionsHoldTheirGoldenFloors(t *testing.T) {
 			t.Errorf("the cases with no floor read %v; want the one added", missing)
 		}
 	})
-	cudatest.Require(t)
 	root := ultraModelRoot(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)
 	holdGoldenFloors(t, root, profile, goldenCases, goldenFloors)

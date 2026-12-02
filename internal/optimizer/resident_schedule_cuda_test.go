@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package optimizer
 
 import (
@@ -7,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostoptimizer"
 	"overgo/internal/testcheck"
 )
@@ -16,7 +17,6 @@ import (
 // a matrix of 1/i spectrum, where the schedules part most, holds the schedule to what it states: the device's 4+2 at TF32
 // agrees with its host oracle, whose direction is shorter than the 8+2 direction by the factor the update's size takes.
 func TestResidentScheduleIsRecordedAndJudged(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	var ops *deviceOps

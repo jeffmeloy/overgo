@@ -14,7 +14,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/graphruntime"
 	"overgo/internal/testcheck"
@@ -41,7 +40,6 @@ const (
 // under MOSS's template to ComfyUI's token IDs exactly, and encodes them a block at a time, as a request does, to
 // ComfyUI's states within the declared tolerance. The fixture names the file the import recipe pins.
 func TestTheUltraEncoderConditionsAsComfyUIDoes(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	repo := testutil.RepoRoot(t)
 	var golden struct {

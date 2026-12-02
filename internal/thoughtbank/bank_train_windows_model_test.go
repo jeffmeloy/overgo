@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hfbpe"
 	"overgo/internal/modeltest"
 	"overgo/internal/optimizer"
@@ -38,7 +37,6 @@ func (stepper hostBankStepper) Restore(state optimizer.State) error {
 func (hostBankStepper) Close() error { return nil }
 
 func TestFractaleRealTrainingParity(t *testing.T) {
-	cudatest.Require(t)
 	modelDirectory := modeltest.Directory(t, "Fractale-350M-base")
 	datasetPath := os.Getenv("OVERGO_WIKITEXT_DATASET")
 	if datasetPath == "" {

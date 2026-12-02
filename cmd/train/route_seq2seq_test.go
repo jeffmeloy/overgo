@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package main
 
 import (
@@ -11,7 +13,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -24,7 +25,6 @@ import (
 // dataset of text pairs and holds the route to publishing the trained model
 // as a checkpoint recorded in the store, one tensor per trained parameter.
 func TestSeq2SeqRoutePublishesCheckpoint(t *testing.T) {
-	cudatest.Require(t)
 	root := t.TempDir()
 	model := writeTinySeq2Seq(t, filepath.Join(root, "model"))
 	dataset := filepath.Join(root, "pairs.jsonl")

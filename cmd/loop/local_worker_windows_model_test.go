@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/modelswap"
@@ -87,7 +86,6 @@ func main() {
 // served by overgo's server, is sent the step and the nine tools over the chat route, its tool calls are run in a fixture
 // checkout, and the step's check, which fails before, passes after. Its replies and tool calls are stated.
 func TestALocalModelWorksAFixtureStep(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	target, name := servedWorkerModel(t)
 

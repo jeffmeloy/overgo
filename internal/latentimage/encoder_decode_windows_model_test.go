@@ -8,7 +8,6 @@ import (
 	"math"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -27,7 +26,6 @@ const ultraConditioningSHA256 = "a4770c327e0bdd05ebe71fdd93e7d3d5cdcdcabd03ed6fc
 // bit (ultraConditioningSHA256). The host had decoded them on one core and copied each at twice its stored bytes:
 // 51 s of the workflow's first run went to that preparation, 41 s of it to the decode (moss-first-run/quiet's split).
 func TestTheUltraEncoderDecodesItsWeightsOnTheCard(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := ultraModelRoot(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)

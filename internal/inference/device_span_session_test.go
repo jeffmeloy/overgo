@@ -1,9 +1,10 @@
+//go:build cudatest
+
 package inference
 
 import (
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -14,7 +15,6 @@ import (
 // selections match a teacher-forced host oracle.
 func TestSpanDecodeSession(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	path := writeHermeticQwen35GGUF(t)
 	runner := testcheck.Must(openF32FixtureRunner(path, OpenOptions{}))(t)
 	defer runner.Close()

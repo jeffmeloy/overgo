@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package main
 
 import (
@@ -8,7 +10,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/controllertrain"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/recipe"
 	"overgo/internal/scratchmodel"
@@ -23,7 +24,6 @@ import (
 // holds the route to publishing it as a checkpoint recorded in the store
 // that starts from the scratch construction the corpus derives.
 func TestControllerRoutePublishesCheckpoint(t *testing.T) {
-	cudatest.Require(t)
 	spec := controllerCorpusSpec()
 	path := filepath.Join(t.TempDir(), "corpus.json")
 	testcheck.NoError(t, jsonfile.Write(path, spec, 0o600))

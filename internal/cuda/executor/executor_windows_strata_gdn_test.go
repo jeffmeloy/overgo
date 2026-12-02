@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (

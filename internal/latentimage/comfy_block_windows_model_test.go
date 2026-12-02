@@ -15,7 +15,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/graphruntime"
 	"overgo/internal/safetensors"
@@ -118,7 +117,6 @@ func comfyValues(t *testing.T, references string, captured comfyCaptured) []floa
 // it. The captures hold what the pass rows port beside (the quantizer's int8 rows and scales, the sampler's steps and
 // noise), which each holds its kernel to as it lands.
 func TestAMOSSBlockIsHeldToComfyUIs(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	repo := testutil.RepoRoot(t)
 	references := filepath.Join(testcheck.Must(dataroot.Resolve(repo))(t).References(), "comfy", "moss-ultra", "block")

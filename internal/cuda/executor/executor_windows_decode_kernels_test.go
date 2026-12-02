@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -63,10 +65,9 @@ func TestDecodeKernelsMatchTheirReferences(t *testing.T) {
 		referenceLeft := referenceBuilder.Input("left", dtype.F32, leftShape)
 		referenceRight := referenceBuilder.Input("right", dtype.F32, rightShape)
 		referenceOutput := referenceBuilder.MulMat(referenceLeft, referenceRight)
-		want, err := reference.Execute([]*tensor.Tensor{referenceOutput}, map[*tensor.Tensor]reference.Value{
+		want := testcheck.Must(reference.Execute([]*tensor.Tensor{referenceOutput}, map[*tensor.Tensor]reference.Value{
 			referenceLeft: {Shape: leftShape, Data: used}, referenceRight: {Shape: rightShape, Data: referenceInput},
-		})
-		testcheck.NoError(t, err)
+		}))(t)
 		builder := tensor.NewBuilder()
 		builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
 		left := builder.Input("left", storage, leftShape)
@@ -76,10 +77,9 @@ func TestDecodeKernelsMatchTheirReferences(t *testing.T) {
 		pointer := copyFixtureDeviceBytes(t, worker, stored)
 		cuda := newFixtureExecutorWithWorker(t, worker)
 		trace := traced(t, cuda)
-		got, err := cuda.executeWithDeviceFeeds(context.WithoutCancel(t.Context()), []*tensor.Tensor{output},
+		got := testcheck.Must(cuda.executeWithDeviceFeeds(context.WithoutCancel(t.Context()), []*tensor.Tensor{output},
 			map[*tensor.Tensor]reference.Value{right: {Shape: rightShape, Data: input}},
-			map[*tensor.Tensor]driver.DevicePtr{left: pointer})
-		testcheck.NoError(t, err)
+			map[*tensor.Tensor]driver.DevicePtr{left: pointer}))(t)
 		return got[output].Data, want[referenceOutput].Data, trace.Data()
 	}
 

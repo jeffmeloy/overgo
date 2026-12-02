@@ -1,10 +1,11 @@
+//go:build cudatest
+
 package device
 
 import (
 	"testing"
 
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -16,14 +17,12 @@ import (
 // with memory still allocated gives it back when its context is destroyed,
 // so a worker opened after it allocates the same without raising the peak.
 func TestProcessLedgerFollowsDeviceWorkers(t *testing.T) {
-	cudatest.Require(t)
 	// More than the process has peaked at, so the first allocation raises
 	// the peak whatever earlier tests of the process held.
 	size := driver.ProcessPeakBytes() + 1<<20
 	open := func() *Worker {
 		t.Helper()
-		worker, err := New(0)
-		testcheck.NoError(t, err)
+		worker := testcheck.Must(New(0))(t)
 		t.Cleanup(func() { _ = worker.Close() })
 		return worker
 	}
@@ -53,8 +52,7 @@ func TestProcessLedgerFollowsDeviceWorkers(t *testing.T) {
 		t.Fatalf("process peak = %d with two workers resident together, want their sum %d", together, alone+size)
 	}
 	for _, resident := range []*Worker{worker, beside} {
-		stats, err := resident.MemoryStats(t.Context())
-		testcheck.NoError(t, err)
+		stats := testcheck.Must(resident.MemoryStats(t.Context()))(t)
 		if stats.PeakBytes != size {
 			t.Fatalf("a worker's own peak = %d, want its one allocation of %d: the sum is the process's alone", stats.PeakBytes, size)
 		}

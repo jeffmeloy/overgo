@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -7,7 +9,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/quant"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -16,7 +17,6 @@ import (
 )
 
 func TestWeightStagingPhaseRelease(t *testing.T) {
-	cudatest.Require(t)
 	// Assertions use owned allocations and exact outputs; shared admission suffices.
 	builder := tensor.NewBuilder()
 	weight := builder.Input("weight", dtype.BF16, tensor.MustShape(64, 64))
@@ -68,8 +68,7 @@ func TestWeightStagingPhaseRelease(t *testing.T) {
 	testcheck.NoError(t, first.Release(t.Context()))
 	second, err := cuda.ExecuteRetainedCompiled(t.Context(), graph, feeds, inputs, nil, nil)
 	testcheck.NoError(t, err)
-	got, err = second.CopyToHost(t.Context(), output)
-	testcheck.NoError(t, err)
+	got = testcheck.Must(second.CopyToHost(t.Context(), output))(t)
 	compare(t, got.Data, want.Data, accuracyExact)
 	testcheck.NoError(t, second.Release(t.Context()))
 	t.Logf("released staging bytes=%d; retained output and recaptured execution are exact", staging)
@@ -111,7 +110,6 @@ func (l *lendingExperts) ReclaimExpertMemory(_ context.Context, _ *device.State,
 // takes all the staging back before its replay, its launches using every byte of it, and every run reads exactly as before. Without experts the memory stays
 // the executor's.
 func TestPromptMemoryGivesBackItsLoan(t *testing.T) {
-	cudatest.Require(t)
 	builder := tensor.NewBuilder()
 	left := builder.Input("left", dtype.F32, tensor.MustShape(64, 1))
 	right := builder.Input("right", dtype.F32, tensor.MustShape(64, 1))

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -5,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -30,7 +31,6 @@ const (
 func TestQwen35CellsMatchF32Decoding(t *testing.T) {
 	// Serial: device fixtures share the one card.
 	requireIntegration(t)
-	cudatest.Require(t)
 	// The hybrid's random weights keep its recurrent state finite through about 65 tokens; the prompt and its decode stay
 	// within them.
 	const promptTokens, steps = 40, 20

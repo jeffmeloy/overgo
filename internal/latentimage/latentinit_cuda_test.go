@@ -1,10 +1,11 @@
+//go:build cudatest
+
 package latentimage
 
 import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 	"overgo/internal/torchrng"
@@ -25,7 +26,6 @@ var torchRandnSeed31Second = []float32{
 // continue the same Philox stream. This proves the torchrng draw + fill-order +
 // NoiseWeight/NoiseScale reduction end-to-end on the 4090D, tol 0.
 func TestSeededInitLatentMatchesTorchRandn31(t *testing.T) {
-	cudatest.Require(t)
 	worker, err := device.New(0)
 	testcheck.NoError(t, err)
 	defer worker.Close()

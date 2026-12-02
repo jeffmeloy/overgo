@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -9,7 +11,6 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
 	"overgo/internal/modeldevice"
@@ -28,7 +29,6 @@ import (
 // follow the history's last cell starts it again.
 func TestFlashNextMTPHistoryDraftsAsOneRead(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	trunk := writeHermeticFlashNextGGUF(t)
 	runner := testcheck.Must(openFixtureRunnerWithResidency(trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, false)}, recipe.ResidencyDeviceF32))(t)
 	defer runner.Close()
@@ -91,7 +91,6 @@ func TestFlashNextMTPHistoryDraftsAsOneRead(t *testing.T) {
 // on its first forward, from the prompt's last row, and keeps greedy's text.
 func TestFlashNextMTPHistoryHoldsThePrompt(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	trunk := writeHermeticFlashNextGGUF(t)
 	runner := testcheck.Must(openFixtureRunnerWithResidency(trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, false)}, recipe.ResidencyDeviceF32))(t)
 	defer runner.Close()

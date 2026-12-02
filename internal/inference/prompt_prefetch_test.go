@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -9,7 +11,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/modeldevice"
 	"overgo/internal/tensor"
@@ -25,7 +26,6 @@ import (
 // read with every expert on the card, where no read takes the halves. Each token routes to two fixed experts, so every
 // expert takes as many slots as the next and none is the CPU's.
 func TestAPromptReadCopiesTheNextGroupsExpertsAhead(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	const hidden, intermediate, experts, topK, tokens, layers = 256, 256, 8, 2, 1024, 2
 	worker := testcheck.Must(device.New(0))(t)

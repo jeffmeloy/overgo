@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	// The converter opens a Hugging Face directory as the model it serves (gguf.RegisterDirectoryOpener).
 	_ "overgo/internal/hfconvert"
 	"overgo/internal/modelrecipe"
@@ -82,7 +81,6 @@ var sftTurboCases = []goldenCase{
 // section's agreement with ComfyUI's, its final latent's and its finished picture's in dB over squares, is recorded as
 // the band, its lowest and highest; the check holds that every section completes with a picture.
 func TestServedMossCompletesEveryUltraSection(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := sftModelRoot(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)

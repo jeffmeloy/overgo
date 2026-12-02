@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
@@ -783,4 +784,43 @@ func TestLoaderMapsATensorFromHostMemory(t *testing.T) {
 	if err := s.raw.Close(); err != nil || device.liveCount() != 0 || len(device.hosted) != 0 {
 		t.Fatalf("close left %d card and %d host allocations: %v", device.liveCount(), len(device.hosted), err)
 	}
+}
+
+const modelTestDeviceOrdinal = 0
+
+type deviceStores struct {
+	worker *device.Worker
+	stores
+}
+
+func newDeviceStores(t *testing.T) deviceStores {
+	t.Helper()
+	worker := testcheck.Must(device.New(modelTestDeviceOrdinal))(t)
+	t.Cleanup(func() { _ = worker.Close() })
+	raw := testcheck.Must(NewDeviceWeights(worker))(t)
+	f32 := testcheck.Must(NewDeviceConvertedWeights(worker, dtype.F32))(t)
+	bf16 := testcheck.Must(NewDeviceConvertedWeights(worker, dtype.BF16))(t)
+	return deviceStores{worker: worker, stores: stores{raw: raw, f32: f32, bf16: bf16}}
+}
+
+// download reads a resident tensor back; a raw tensor is Info.Size bytes, a
+// converted one Size.
+func (d deviceStores) download(t *testing.T, value DeviceTensor) []byte {
+	t.Helper()
+	size := value.Size
+	if size == 0 {
+		size = value.Info.Size
+	}
+	data := make([]byte, size)
+	err := d.worker.Do(t.Context(), func(state *device.State) error {
+		return state.Driver.MemcpyDtoH(data, value.Pointer)
+	})
+	testcheck.NoError(t, err)
+	return data
+}
+
+func (d deviceStores) currentBytes(t *testing.T) uint64 {
+	t.Helper()
+	stats := testcheck.Must(d.worker.MemoryStats(t.Context()))(t)
+	return stats.CurrentBytes
 }

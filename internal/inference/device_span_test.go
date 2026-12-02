@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -5,7 +7,6 @@ import (
 	"overgo/internal/testutil"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -30,7 +31,6 @@ func greedyToken(t *testing.T, logits []float32) tokenizer.TokenID {
 // consumes exactly the given tokens).
 func TestDeviceDecodeSpan(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	path := testutil.HermeticLlamaGGUF(t, hermeticContext)
 	runner := testcheck.Must(openF32FixtureRunner(path, OpenOptions{}))(t)
 	defer runner.Close()

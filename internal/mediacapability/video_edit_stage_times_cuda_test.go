@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/latentvideo"
 	"overgo/internal/modeltest"
 	"overgo/internal/processmeasure"
@@ -17,7 +16,6 @@ import (
 // TestServedEditStageTimes reports cold, changed-instruction and changed-seed stage times.
 // Geometry and stage accounting remain assertions; elapsed times are observations.
 func TestServedEditStageTimes(t *testing.T) {
-	cudatest.Require(t)
 	width, height, err := latentvideo.EditSourceSize(modeltest.Directory(t, "LiveEdit"))
 	if err != nil {
 		t.Skipf("UNAVAILABLE: %v", err)

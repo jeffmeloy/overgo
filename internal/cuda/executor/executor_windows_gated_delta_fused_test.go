@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -62,8 +64,7 @@ func TestGatedDeltaKernelsMatchTheComposedKernels(t *testing.T) {
 				}
 				outputs = append(outputs, afters...)
 				testcheck.NoError(t, b.Err())
-				got, err := newFixtureExecutor(t).Execute(context.WithoutCancel(t.Context()), outputs, feeds)
-				testcheck.NoError(t, err)
+				got := testcheck.Must(newFixtureExecutor(t).Execute(context.WithoutCancel(t.Context()), outputs, feeds))(t)
 				layout := tensor.GatedDeltaConvLayout{StateWidth: width, KeyHeads: keyHeads, ValueHeads: valueHeads, Kernel: kernel, Tokens: tokens}
 				packed, gated := got[conv].Data, got[gates].Data
 				compareBits(t, packed[:layout.Key()], got[query].Data)
@@ -117,8 +118,7 @@ func TestGatedDeltaPromptConvMatchesTheComposedKernels(t *testing.T) {
 				last := b.GroupSlice(convInput, tokens, kernel-1, tensor.SingletonExtent, kernel-1)
 				conv := b.GatedDeltaPromptConv(state, qkv, weights, uint32(width), uint32(keyHeads), uint32(valueHeads), epsilon)
 				testcheck.NoError(t, b.Err())
-				got, err := newFixtureExecutor(t).Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{query, key, value, last, conv}, feeds)
-				testcheck.NoError(t, err)
+				got := testcheck.Must(newFixtureExecutor(t).Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{query, key, value, last, conv}, feeds))(t)
 				layout := tensor.GatedDeltaConvLayout{StateWidth: width, KeyHeads: keyHeads, ValueHeads: valueHeads, Kernel: kernel, Tokens: tokens, LastWindow: true}
 				packed := got[conv].Data
 				if uint64(len(packed)) != layout.Elements() {

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -7,7 +9,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
@@ -23,7 +24,6 @@ const (
 
 func TestHermeticCUDAContinuousCacheParity(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	path := testutil.HermeticLlamaGGUF(t, hermeticContext)
 	runner, err := openF32FixtureRunner(path, OpenOptions{})
 	testcheck.NoError(t, err)
@@ -133,7 +133,6 @@ func TestHermeticCUDAContinuousCacheParity(t *testing.T) {
 func TestHermeticCUDADeviceCacheRoundTrip(t *testing.T) {
 	// Serial: each case holds the device for runners it opens one after another.
 	requireIntegration(t)
-	cudatest.Require(t)
 	prompt := []tokenizer.TokenID{1, 4, 5, 6, 7}
 	appended := []tokenizer.TokenID{4, 5, 6, 7}
 	const generated = 3
@@ -257,7 +256,6 @@ func deviceCacheRoundTrip(t *testing.T, runner *Runner, prompt, appended []token
 // keyShape/keyCapacity off-by-one on the 12B.
 func TestHermeticCUDACapacityCachePageBoundary(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	path := testutil.HermeticLlamaGGUF(t, hermeticContext)
 	runner := testcheck.Must(openF32FixtureRunner(path, OpenOptions{}))(t)
 	defer runner.Close()

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package adaptiveparity_test
 
 import (
@@ -66,7 +68,6 @@ func TestScratchTrainingLeadership(t *testing.T) {
 		fmt.Println(scratchProcessReady)
 		return
 	}
-	cudatest.Require(t)
 	oracleBytes := testcheck.Must(os.ReadFile(filepath.Join("..", "..", filepath.FromSlash("fixtures/adaptive_scratch_oracle.json"))))(t)
 	oracle, _, err := adaptiveparity.NormalizeScratchOracle(oracleBytes)
 	testcheck.NoError(t, err)

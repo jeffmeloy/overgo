@@ -18,7 +18,6 @@ import (
 // reads, and the process's peak working set grows by less than a quarter of the weights while the session is made, where
 // decoding every tensor before the upload grew it by 5,440,901,120 bytes for 5,641,371,904 of weights.
 func TestADenoiserLoadHoldsOneTensorOnTheHost(t *testing.T) {
-	cudatest.Require(t)
 	dir := wanModelDir(t)
 	if cudatest.MeasurementProcess(t, 0) {
 		return

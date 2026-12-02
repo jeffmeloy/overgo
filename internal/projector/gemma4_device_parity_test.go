@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package projector
 
 import (
@@ -7,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -17,7 +18,6 @@ import (
 // (realProjectorFile).
 func TestGemma4RealDeviceHostParity(t *testing.T) {
 	classifyProjectorIntegration(t)
-	cudatest.Require(t)
 	projectorPath, imagePath := realProjectorFile(t, gemma4Projector), realProjectorFile(t, "gemma4_mm_image.png")
 	handle := testcheck.Must(os.Open(imagePath))(t)
 	input, err := png.Decode(handle)

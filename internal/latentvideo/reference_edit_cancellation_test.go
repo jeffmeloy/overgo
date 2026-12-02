@@ -14,7 +14,6 @@ import (
 )
 
 func TestLiveEditCancellationRecovery(t *testing.T) {
-	cudatest.Require(t)
 	// Assertions use owned allocations and exact outputs; shared admission suffices.
 	runtime, text, source, initial := newLiveEditRuntimeFixture(t)
 	workers := []*device.Worker{runtime.encoder.codec.worker, runtime.denoiser.worker, runtime.decoder.worker}

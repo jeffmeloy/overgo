@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -9,7 +11,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -19,7 +20,6 @@ func randSlice(rng *rand.Rand, n int) []float32 {
 }
 
 func TestLinearBackwardTResidentMatchesShared(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	const rows, in, out = 7, 5, 9
@@ -69,7 +69,6 @@ func hostLinearLoss(x, w, dY []float32, rows, in, out int) float64 {
 // TestLinearForwardTMatchesHost verifies device LinearForwardT (Y = X·Wᵀ,
 // W[outDim,in]) against an fp64 reference.
 func TestLinearForwardTMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 
@@ -102,7 +101,6 @@ func TestLinearForwardTMatchesHost(t *testing.T) {
 // finite-difference of the host loss. The loss is linear in X and W, so the FD
 // is exact up to fp rounding; the residual is fp32 GEMM precision.
 func TestLinearBackwardGradCheck(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 
@@ -162,7 +160,6 @@ func hostLinearLossT(x, w, dY []float32, rows, in, outDim int) float64 {
 // TestLinearBackwardTGradCheck verifies device LinearBackwardT (the Y=X·Wᵀ
 // densecausal convention) against a central finite-difference of the host loss.
 func TestLinearBackwardTGradCheck(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -7,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -24,7 +25,6 @@ import (
 // the trigger is the seed's text without the grammar, and the grammar's token follows it.
 func TestCardTopKDrawsAsTheHostSampler(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	const seeds, generated = 8, 24
 	prompt := []tokenizer.TokenID{4, 9, 17}
 	hermetic := writeHermeticFlashNextGGUF(t)
@@ -153,7 +153,6 @@ func TestCardTopKDrawsAsTheHostSampler(t *testing.T) {
 // fixture and the windows' fixture.
 func TestSampledToolRequestTriggersOnAnAcceptedDraft(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	const generated, seeds = 24, 128
 	prompt := []tokenizer.TokenID{4, 9, 17}
 	hermetic := writeHermeticFlashNextGGUF(t)

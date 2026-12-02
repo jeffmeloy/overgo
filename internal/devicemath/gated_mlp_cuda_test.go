@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -7,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -71,7 +72,6 @@ func hostGatedMLP32(x, wGate, wUp, wDown []float32, rows, d, inter int) (g, a, u
 // against float64 central finite differences of L = sum(dY ⊙ Y) for X and all
 // three weight matrices.
 func TestGatedMLPBackwardGradCheck(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 
@@ -166,7 +166,6 @@ func hostGatedMLPT32(x, wGate, wUp, wDown []float32, rows, d, inter int) (g, a, 
 // TestGatedMLPBackwardTGradCheck verifies GatedMLPBackwardT (densecausal Wᵀ
 // convention) against float64 finite differences.
 func TestGatedMLPBackwardTGradCheck(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

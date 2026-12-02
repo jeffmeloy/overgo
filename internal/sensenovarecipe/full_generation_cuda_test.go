@@ -18,7 +18,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
 )
@@ -52,7 +51,6 @@ type fullGenerationPromptRow struct {
 }
 
 func TestSenseNovaFullGenerationLeadership(t *testing.T) {
-	cudatest.Require(t)
 	var oracle fullGenerationOracle
 	testcheck.NoError(t, jsonfile.Decode(filepath.Join("..", "..", "fixtures", "sensenova", "full_generation_quality.json"), &oracle))
 	if oracle.Schema != "overgo.sensenova-full-generation/v1" || oracle.Adaptive.WallSeconds <= 0 ||
@@ -203,8 +201,7 @@ func loadFullGenerationPrompt(t testing.TB, oracle fullGenerationOracle) string 
 	if got := fullGenerationFileSHA(t, path); got != oracle.Source.SourceSHA {
 		t.Fatalf("SenseNova prompt source sha256=%s, want %s", got, oracle.Source.SourceSHA)
 	}
-	file, err := os.Open(path)
-	testcheck.NoError(t, err)
+	file := testcheck.Must(os.Open(path))(t)
 	defer file.Close()
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
@@ -229,8 +226,7 @@ func loadFullGenerationPrompt(t testing.TB, oracle fullGenerationOracle) string 
 
 func fullGenerationFileSHA(t testing.TB, path string) string {
 	t.Helper()
-	file, err := os.Open(path)
-	testcheck.NoError(t, err)
+	file := testcheck.Must(os.Open(path))(t)
 	hash := sha256.New()
 	_, copyErr := io.Copy(hash, file)
 	closeErr := file.Close()

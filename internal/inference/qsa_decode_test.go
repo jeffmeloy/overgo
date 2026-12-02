@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -9,7 +11,6 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
@@ -34,7 +35,6 @@ var strataFlashNext = flashNextGeometry{
 // other (Strata's kv_stream.hpp), whose decode steps then find selected blocks off the card and resolve them.
 func TestInt8KVDecodingMatchesPlainDecoding(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	path := writeFlashNextFixture(t, strataFlashNext)
 	t.Run("on the card", func(t *testing.T) { int8KVDecoding(t, path, 2600, 0) })
 	// A ring of 4,096 cells, the fewest slots the resolve takes, under a sequence of more than 5,000.
@@ -149,7 +149,6 @@ func int8KVDecoding(t *testing.T, path string, promptTokens int, ring uint32) {
 // first turn compiled, and a prompt past the ring takes the context's cells, streamed.
 func TestQSACellsHoldOneCapacity(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	const ring = 4096
 	trunk := writeFlashNextFixture(t, strataFlashNext)
 	greedy, err := sampling.New(sampling.Config{Temperature: 0})
@@ -221,7 +220,6 @@ func TestQSACellsHoldOneCapacity(t *testing.T) {
 // its sequence's live state and stays a boundary of the entries after it; the next turn's decode moves that state on.
 func TestQSABranchReadsOnFromAHeldBoundary(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	runner := testcheck.Must(openFixtureRunnerWithResidency(writeFlashNextFixture(t, strataFlashNextWindows), OpenOptions{PromptCacheEntries: 1},
 		recipe.ResidencyDeviceNative))(t)

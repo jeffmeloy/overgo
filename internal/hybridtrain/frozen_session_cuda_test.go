@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package hybridtrain
 
 import (
@@ -8,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
 )
@@ -18,7 +19,6 @@ import (
 // masked loss and its gradient with respect to the rows agree, for two draws of rows, and the model is unmoved.
 func TestTheFrozenHybridStackGivesItsInputGradient(t *testing.T) {
 	// Serial: holds the card.
-	cudatest.Require(t)
 	const lossTolerance, gradientTolerance = 1e-5, 1e-4
 	reference, draw := smallHybridModel(20261107)
 	hidden := reference.Geometry.Hidden

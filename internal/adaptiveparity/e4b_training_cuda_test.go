@@ -16,7 +16,6 @@ import (
 	"overgo/internal/adaptertrain"
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/projector"
 	"overgo/internal/testcheck"
@@ -34,7 +33,6 @@ const (
 )
 
 func TestGemmaE4BRealTraining(t *testing.T) {
-	cudatest.Require(t)
 	root := testutil.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
 	testcheck.NoError(t, err)
@@ -89,16 +87,13 @@ func TestGemmaE4BRealTraining(t *testing.T) {
 		t.Fatal("E4B projector outputs have inconsistent language width")
 	}
 	examples := make([]adaptertrain.Example, 3)
-	examples[0], err = continuous.BuildExample(ctx, modelPath, nil, []uint32{2, 105}, []uint32{105, 2364}, "text")
-	testcheck.NoError(t, err)
-	examples[1], err = continuous.BuildExample(ctx, modelPath,
+	examples[0] = testcheck.Must(continuous.BuildExample(ctx, modelPath, nil, []uint32{2, 105}, []uint32{105, 2364}, "text"))(t)
+	examples[1] = testcheck.Must(continuous.BuildExample(ctx, modelPath,
 		vision.Embeddings.Data[:sampleRows*hidden], slices.Repeat([]uint32{258880}, sampleRows),
-		[]uint32{258880, 258882}, "image")
-	testcheck.NoError(t, err)
-	examples[2], err = continuous.BuildExample(ctx, modelPath,
+		[]uint32{258880, 258882}, "image"))(t)
+	examples[2] = testcheck.Must(continuous.BuildExample(ctx, modelPath,
 		audio.Embeddings.Data[:sampleRows*hidden], slices.Repeat([]uint32{258881}, sampleRows),
-		[]uint32{258881, 258883}, "audio")
-	testcheck.NoError(t, err)
+		[]uint32{258881, 258883}, "audio"))(t)
 
 	worker, err := device.New(0)
 	testcheck.NoError(t, err)
@@ -140,8 +135,7 @@ func TestGemmaE4BRealTraining(t *testing.T) {
 	saved := func(trained *adaptertrain.Model) []byte {
 		path := filepath.Join(t.TempDir(), trainingprogram.CheckpointWeights)
 		testcheck.NoError(t, trained.SaveWeights(path))
-		data, err := os.ReadFile(path)
-		testcheck.NoError(t, err)
+		data := testcheck.Must(os.ReadFile(path))(t)
 		return data
 	}
 	if !bytes.Equal(saved(continuous), saved(resumed)) || !reflect.DeepEqual(continuous.Snapshot(), resumed.Snapshot()) {
@@ -182,8 +176,7 @@ func readE4BI32(t *testing.T, path string) []int32 {
 func e4bCheckpointSpec(t *testing.T, trained *adaptertrain.Model, evidence string) trainingprogram.CheckpointSpec {
 	t.Helper()
 	id := func(kind artifact.Kind, value string) artifact.ID {
-		result, err := artifact.IdentifyBytes(kind, []byte(value))
-		testcheck.NoError(t, err)
+		result := testcheck.Must(artifact.IdentifyBytes(kind, []byte(value)))(t)
 		return result
 	}
 	modelID := id(artifact.KindModel, e4bModelSHA)

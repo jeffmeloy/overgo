@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -17,9 +19,7 @@ import (
 func TestExecutorF16MulMatMatchesReference(t *testing.T) {
 	leftShape := tensor.MustShape(64, 19)
 	leftValue := patternedValue(leftShape, 11, 0.03, -0.1)
-	storage, err := quant.Quantize(dtype.F16, leftValue.Data)
-	testcheck.NoError(t, err)
-	dequantized, err := quant.Dequantize(dtype.F16, storage, uint64(len(leftValue.Data)))
-	testcheck.NoError(t, err)
+	storage := testcheck.Must(quant.Quantize(dtype.F16, leftValue.Data))(t)
+	dequantized := testcheck.Must(quant.Dequantize(dtype.F16, storage, uint64(len(leftValue.Data))))(t)
 	checkResidentMulMat(t, dtype.F16, leftShape, storage, dequantized)
 }

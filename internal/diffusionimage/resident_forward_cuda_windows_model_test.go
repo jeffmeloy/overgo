@@ -8,13 +8,11 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
 func TestRealResidentForwardLeadership(t *testing.T) {
-	cudatest.Require(t)
 	model := loadArtifactModel(t)
 	golden := loadGolden[struct {
 		B, H, W int

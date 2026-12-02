@@ -116,3 +116,13 @@ func artifactDir(t *testing.T, name string) string {
 	}
 	return dir
 }
+
+// oneSequenceGroups makes each batch a group of one sequence weighed by the mean of its tokens, as a run of plain
+// windows trains.
+func oneSequenceGroups(batches [][]int) [][]densecausal.WeightedSequence {
+	groups := make([][]densecausal.WeightedSequence, len(batches))
+	for index, batch := range batches {
+		groups[index] = []densecausal.WeightedSequence{{Tokens: batch}}
+	}
+	return groups
+}

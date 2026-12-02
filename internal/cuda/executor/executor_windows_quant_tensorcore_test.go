@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -41,8 +43,7 @@ func TestExecutorQuantizedTensorCoreMulMatMatchesReference(t *testing.T) {
 				// half-precision super-scales are pinned small so the
 				// dequantized weights stay of order one and the absolute
 				// tolerance reads as a relative one.
-				bytes, err := leftShape.Bytes(dataType)
-				testcheck.NoError(t, err)
+				bytes := testcheck.Must(leftShape.Bytes(dataType))(t)
 				storage = make([]byte, bytes)
 				for index := range storage {
 					storage[index] = byte(rng.IntN(256))
@@ -55,8 +56,7 @@ func TestExecutorQuantizedTensorCoreMulMatMatchesReference(t *testing.T) {
 					}
 				}
 			}
-			dequantized, err := quant.Dequantize(dataType, storage, inner*rows)
-			testcheck.NoError(t, err)
+			dequantized := testcheck.Must(quant.Dequantize(dataType, storage, inner*rows))(t)
 			build := func(builder *tensor.Builder, left, right *tensor.Tensor) *tensor.Tensor {
 				return builder.MulMat(left, right)
 			}

@@ -2,12 +2,10 @@ package projector
 
 import (
 	"image"
-	"image/color"
 	"slices"
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -58,15 +56,6 @@ func TestCogVLMPromptMarksVisualExpertBlock(t *testing.T) {
 
 func TestOpenImageProjectorDispatchesCogVLM(t *testing.T) {
 	requireOpensAs[*cogVLMVisionRunner](t, writeTinyCogVLM(t, false))
-}
-
-func TestCogVLMCUDAMatchesCPU(t *testing.T) {
-	cudatest.Require(t)
-	path := writeTinyCogVLM(t, true)
-	input := patternedRGBA(4, 4, func(x, y int) color.RGBA {
-		return color.RGBA{R: uint8(x * 45), G: uint8(y * 51), B: uint8((x + y) * 27), A: fixtureOpaqueAlpha}
-	})
-	referenceParityCase[*cogVLMVisionRunner](t, "CogVLM", path, input, 3e-3)
 }
 
 func writeTinyCogVLM(t *testing.T, patterned bool) string {

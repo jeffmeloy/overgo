@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
@@ -42,7 +41,6 @@ const (
 // verified as the render that drew it, twice in one process; it gives the same letter each time, and its probability of
 // each right letter and the set's soft share move by no more than judgeRepeatTolerance.
 func TestTheJudgeAnswersTheSameTwice(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	judgeDirectory := roots.ResolveModelPath("Qwen3.8-27B-UD-Q6_K")

@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
@@ -121,7 +120,6 @@ func TestJudgeResidencyStage(t *testing.T) {
 // beside the student and about 2 s alone. A question beside it takes at most residencyBound times its time alone, and
 // where each judge's weights were placed is said.
 func TestAJudgeBesideAResidentVideoModelAnswersAtItsOwnSpeed(t *testing.T) {
-	cudatest.Require(t)
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	root := t.TempDir()
 	for _, stage := range []string{"draw", "alone"} {

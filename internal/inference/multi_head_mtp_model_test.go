@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modeltest"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -15,7 +14,6 @@ import (
 
 func TestStep35MTPChainsIndependentHeads(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openNativeFixtureRunner(modeltest.GGUF(t, "step35"), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)
@@ -82,7 +80,6 @@ func TestStep35MTPChainsIndependentHeads(t *testing.T) {
 
 func TestHYV3MTPChainsIndependentHeads(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openNativeFixtureRunner(modeltest.GGUF(t, "hy_v3"), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)

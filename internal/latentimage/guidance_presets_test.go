@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -7,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 )
@@ -19,7 +20,6 @@ import (
 // guidance-interval runs the conditioned pass alone on a step whose noise level lies outside the interval; each draws
 // another latent than the authors' recipe, which runs both passes every step as it did.
 func TestMOSSRunsCFGZeroAndAGuidanceIntervalAsPresets(t *testing.T) {
-	cudatest.Require(t)
 	root, _ := compactGeneratorFixture(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)
 	const steps = 6

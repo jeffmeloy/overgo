@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -66,7 +65,6 @@ func newLiveEditRuntimeFixture(t *testing.T) (*referenceEditRuntime, []float32, 
 }
 
 func TestLiveEditDeviceRuntime(t *testing.T) {
-	cudatest.Require(t)
 	// Exact outputs and owned counters need shared correctness admission only.
 	runtime, text, source, initial := newLiveEditRuntimeFixture(t)
 	for run := range 2 {

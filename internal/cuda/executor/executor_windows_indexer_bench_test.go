@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -5,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -16,9 +17,7 @@ import (
 // BenchmarkBlockIndexerScore measures complete resident scoring and selection.
 // Setup is excluded and output synchronization is included.
 func BenchmarkBlockIndexerScore(b *testing.B) {
-	cudatest.Require(b)
-	device, err := driver.Open()
-	testcheck.NoError(b, err)
+	device := testcheck.Must(driver.Open())(b)
 	defer device.Close()
 	testcheck.NoError(b, device.Init())
 	// The target model declares width 128, four heads, four-token blocks and
@@ -44,8 +43,7 @@ func BenchmarkBlockIndexerScore(b *testing.B) {
 			scores = builder.Scale(scores, hostmath.InvSqrt32(width))
 			output := builder.BlockTopK(scores, budget, block, start, uint32(geometry.total))
 			testcheck.NoError(b, builder.Err())
-			compiled, err := Compile(output)
-			testcheck.NoError(b, err)
+			compiled := testcheck.Must(Compile(output))(b)
 			cuda := newFixtureExecutor(b)
 			feeds := make(map[*tensor.Tensor]reference.Value)
 			for ordinal, node := range []*tensor.Tensor{query, key} {
@@ -56,8 +54,7 @@ func BenchmarkBlockIndexerScore(b *testing.B) {
 			if _, err := cuda.ExecuteCompiled(b.Context(), compiled, nil, inputs); err != nil {
 				b.Fatal(err)
 			}
-			metrics, err := cuda.Metrics(b.Context())
-			testcheck.NoError(b, err)
+			metrics := testcheck.Must(cuda.Metrics(b.Context()))(b)
 			b.ResetTimer()
 			for b.Loop() {
 				if _, err := cuda.ExecuteCompiled(b.Context(), compiled, nil, inputs); err != nil {

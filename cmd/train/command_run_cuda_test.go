@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package main
 
 import (
@@ -7,7 +9,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingworkflow"
@@ -29,7 +30,6 @@ const heldDeviceBytes = 256 << 20
 // is the trainer's alone. A trainer inside this process would have read this
 // process's ledger, and recorded at least what this process holds.
 func TestWorkbenchRewardRunTrainsInItsOwnProcessOnTheDevice(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	fixture := newRewardCommandFixture(t)
 	t.Setenv(commandChildEnvironment, childDevice)

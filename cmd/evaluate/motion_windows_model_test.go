@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/media"
@@ -29,7 +28,6 @@ import (
 // clip's lowest: a real clip's lowest is the floor its generated clips are read against.) Then a suite asking about the
 // clean clip, its source the same clip, records its motion: no clip falls below its source.
 func TestAClipRecordsItsFrameToFrameSimilarity(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)

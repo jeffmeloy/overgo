@@ -17,7 +17,6 @@ import (
 	"overgo/internal/adaptertrain"
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
 	"overgo/internal/overgodb"
@@ -38,7 +37,6 @@ const (
 )
 
 func TestMultimodalTrainingMatrix(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := testutil.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
@@ -108,8 +106,7 @@ func TestMultimodalTrainingMatrix(t *testing.T) {
 	trained, _, err := adaptertrain.LoadArtifact(ctx, modelPath, 0, trainingprogram.BuiltinOptimizerPolicy())
 	testcheck.NoError(t, err)
 	examples := make([]adaptertrain.Example, 3)
-	examples[0], err = trained.BuildExample(ctx, modelPath, nil, inputIDs, targetIDs, "text-to-text")
-	testcheck.NoError(t, err)
+	examples[0] = testcheck.Must(trained.BuildExample(ctx, modelPath, nil, inputIDs, targetIDs, "text-to-text"))(t)
 	mediaIDs := func(id uint32, count int) []uint32 {
 		result := make([]uint32, count)
 		for index := range result {
@@ -119,11 +116,9 @@ func TestMultimodalTrainingMatrix(t *testing.T) {
 	}
 	hidden := len(examples[0].Input) / rows
 	imageTargets := targetTokenIDs(t, vocab, imageExample, 3)
-	examples[1], err = trained.BuildExample(ctx, modelPath, vision.Embeddings.Data[:len(imageTargets)*hidden], mediaIDs(258880, len(imageTargets)), imageTargets, "image-to-text")
-	testcheck.NoError(t, err)
+	examples[1] = testcheck.Must(trained.BuildExample(ctx, modelPath, vision.Embeddings.Data[:len(imageTargets)*hidden], mediaIDs(258880, len(imageTargets)), imageTargets, "image-to-text"))(t)
 	audioTargets := targetTokenIDs(t, vocab, audioExample, 3)
-	examples[2], err = trained.BuildExample(ctx, modelPath, audio.Embeddings.Data[:len(audioTargets)*hidden], mediaIDs(258881, len(audioTargets)), audioTargets, "audio-to-text")
-	testcheck.NoError(t, err)
+	examples[2] = testcheck.Must(trained.BuildExample(ctx, modelPath, audio.Embeddings.Data[:len(audioTargets)*hidden], mediaIDs(258881, len(audioTargets)), audioTargets, "audio-to-text"))(t)
 
 	worker, err := device.New(0)
 	testcheck.NoError(t, err)
@@ -198,8 +193,7 @@ type matrixMeasurement struct{ loss, accuracy float64 }
 func publishMatrixObjectives(t *testing.T, store *overgodb.Store, evidence []matrixObjectiveEvidence) []artifact.ID {
 	t.Helper()
 	ids := func(kind artifact.Kind, value string) artifact.ID {
-		id, err := artifact.IdentifyBytes(kind, []byte(value))
-		testcheck.NoError(t, err)
+		id := testcheck.Must(artifact.IdentifyBytes(kind, []byte(value)))(t)
 		return id
 	}
 	descriptors := map[artifact.ID]artifact.Descriptor{}
@@ -216,17 +210,15 @@ func publishMatrixObjectives(t *testing.T, store *overgodb.Store, evidence []mat
 		if item.projector != "" {
 			projectors = []artifact.ID{identifyPath(t, artifact.KindProjector, item.projector)}
 		}
-		objective, err := trainingprogram.NewObjective(trainingprogram.ObjectiveSpec{
+		objective := testcheck.Must(trainingprogram.NewObjective(trainingprogram.ObjectiveSpec{
 			Name:      item.name,
 			Kind:      trainingprogram.ObjectiveTokenPrediction,
 			Signature: recipecontract.ModalitySignature{Inputs: []recipecontract.Modality{item.input}, Outputs: []recipecontract.Modality{recipecontract.ModalityText}},
 			Dataset:   dataset, Split: split, Processors: []artifact.ID{processor}, Projectors: projectors,
 			Loss: loss, Evaluation: evaluation, Metric: trainingprogram.MetricTokenAccuracy,
 			Evidence: []artifact.ID{proof}, Authority: trainingprogram.ObjectiveApproved,
-		})
-		testcheck.NoError(t, err)
-		content, err := objective.Content()
-		testcheck.NoError(t, err)
+		}))(t)
+		content := testcheck.Must(objective.Content())(t)
 		contents = append(contents, content)
 		result[index] = objective.ID
 		for _, id := range append([]artifact.ID{dataset, split, processor, loss, evaluation, proof}, projectors...) {
@@ -245,10 +237,8 @@ func publishMatrixObjectives(t *testing.T, store *overgodb.Store, evidence []mat
 
 func processTextPair(t *testing.T, dataset artifact.ID, input, target string) trainingdata.Example {
 	t.Helper()
-	processor, err := trainingdata.JSONTextPairProcessor("input", "target")
-	testcheck.NoError(t, err)
-	data, err := json.Marshal(map[string]string{"input": input, "target": target})
-	testcheck.NoError(t, err)
+	processor := testcheck.Must(trainingdata.JSONTextPairProcessor("input", "target"))(t)
+	data := testcheck.Must(json.Marshal(map[string]string{"input": input, "target": target}))(t)
 	return streamMatrixRecord(t, dataset,
 		recipecontract.ModalitySignature{Inputs: []recipecontract.Modality{recipecontract.ModalityText}, Outputs: []recipecontract.Modality{recipecontract.ModalityText}},
 		[]recipecontract.Modality{recipecontract.ModalityText}, processor,
@@ -322,8 +312,7 @@ func targetTokenIDs(t *testing.T, vocab *tokenizer.Vocab, example trainingdata.E
 
 func realParagraph(t *testing.T, path string) string {
 	t.Helper()
-	file, err := os.Open(filepath.Clean(path))
-	testcheck.NoError(t, err)
+	file := testcheck.Must(os.Open(filepath.Clean(path)))(t)
 	defer file.Close()
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
@@ -339,8 +328,7 @@ func realParagraph(t *testing.T, path string) string {
 
 func realAudioTarget(t *testing.T, path, audio string) string {
 	t.Helper()
-	file, err := os.Open(filepath.Clean(path))
-	testcheck.NoError(t, err)
+	file := testcheck.Must(os.Open(filepath.Clean(path)))(t)
 	defer file.Close()
 	type message struct {
 		Role    string          `json:"role"`
@@ -403,14 +391,12 @@ func identifyPath(t *testing.T, kind artifact.Kind, path string) artifact.ID {
 
 func readFile(t *testing.T, path string) []byte {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Clean(path))
-	testcheck.NoError(t, err)
+	data := testcheck.Must(os.ReadFile(filepath.Clean(path)))(t)
 	return data
 }
 
 func fileSize(t *testing.T, path string) int64 {
 	t.Helper()
-	info, err := os.Stat(filepath.Clean(path))
-	testcheck.NoError(t, err)
+	info := testcheck.Must(os.Stat(filepath.Clean(path)))(t)
 	return info.Size()
 }

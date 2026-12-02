@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -140,18 +142,16 @@ func TestExecutorFp8TensorCoreMulMatMatchesReference(t *testing.T) {
 	if !fp8TensorCoreMulMat(output) {
 		t.Fatal("fixture shape does not take the FP8 tensor-core path")
 	}
-	rightValue, err := reference.NewValue(right.Shape, activation)
-	testcheck.NoError(t, err)
+	rightValue := testcheck.Must(reference.NewValue(right.Shape, activation))(t)
 	worker := newFixtureWorker(t)
 	pointer := copyFixtureDeviceBytes(t, worker, storage)
 	cuda := newFixtureExecutorWithWorker(t, worker)
-	got, err := cuda.executeWithDeviceFeeds(
+	got := testcheck.Must(cuda.executeWithDeviceFeeds(
 		context.WithoutCancel(t.Context()),
 		[]*tensor.Tensor{output},
 		map[*tensor.Tensor]reference.Value{right: rightValue},
 		map[*tensor.Tensor]driver.DevicePtr{left: pointer},
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	var magnitude, quantizedError, exactError, accumulationRatio, roundingRatio float64
 	for at, value := range got[output].Data {
 		quantizedDifference := math.Abs(float64(value) - wantQuantized[at])

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
@@ -27,7 +26,6 @@ var flashNextPromptLengths = []int{4096, 65536, 262000}
 // expert's copy pinned beside the card's share had outrun the commit of the 98 GB machine at the open
 // (flash-next-load).
 func TestFlashNextAnswersEveryPromptLength(t *testing.T) {
-	cudatest.Require(t)
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	model, draft := roots.ResolveModelPath(strataRoundModel), roots.ResolveModelPath(strataDraftModel)
 	requireFlashNext(t, model, draft)

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -62,18 +64,13 @@ func TestDecodeGuardRegression(t *testing.T) {
 		for _, shape := range shapes {
 			t.Run(fmt.Sprintf("width=%d/capacity=%d/active=%d", geometry.width, shape.capacity, shape.active), func(t *testing.T) {
 				output, feeds := decodeGuardGraph(t, geometry.width, geometry.queryHeads, geometry.keyHeads, shape.capacity, shape.active)
-				want, err := reference.Execute([]*tensor.Tensor{output}, feeds)
-				testcheck.NoError(t, err)
-				compiled, err := Compile(output)
-				testcheck.NoError(t, err)
+				want := testcheck.Must(reference.Execute([]*tensor.Tensor{output}, feeds))(t)
+				compiled := testcheck.Must(Compile(output))(t)
 				cuda := newFixtureExecutor(t)
 				inputs := residentDecodeInputs(t, cuda, compiled, feeds)
-				before, err := cuda.worker.ExecutionStats(t.Context())
-				testcheck.NoError(t, err)
-				got, err := cuda.ExecuteCompiled(t.Context(), compiled, nil, inputs)
-				testcheck.NoError(t, err)
-				after, err := cuda.worker.ExecutionStats(t.Context())
-				testcheck.NoError(t, err)
+				before := testcheck.Must(cuda.worker.ExecutionStats(t.Context()))(t)
+				got := testcheck.Must(cuda.ExecuteCompiled(t.Context(), compiled, nil, inputs))(t)
+				after := testcheck.Must(cuda.worker.ExecutionStats(t.Context()))(t)
 				// Uploading even one capacity-sized cache invalidates resident
 				// timing. Scalar runtime attributes remain legitimate traffic.
 				cacheBytes := uint64(shape.capacity) * geometry.width * geometry.keyHeads * scalarBytes

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -7,7 +9,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -18,7 +19,6 @@ import (
 // reward session stopped and resumed on the card ended with other bytes than the uninterrupted one in three of six
 // runs of TestDeviceSamplerDrawsWhatTheHostSamplerDraws.
 func TestTheCardsGradientSumsRepeatBitForBit(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	rng := rand.New(rand.NewSource(61))

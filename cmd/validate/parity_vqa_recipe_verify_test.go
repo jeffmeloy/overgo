@@ -1,7 +1,8 @@
+//go:build modeltest
+
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,11 +22,7 @@ func TestRxBrainProductionParity(t *testing.T) {
 	t.Cleanup(func() { vqaCodeCommit = resolveCommit })
 	vqaCodeCommit = func(string) (string, error) { return strings.Repeat("ef", 20), nil }
 	testskip.Short(t)
-	if os.Getenv("OVERGO_CUDA_TEST") != "1" {
-		testskip.NotApplicable(t, "set OVERGO_CUDA_TEST=1 for real RxBrain parity")
-	}
-	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
-	testcheck.NoError(t, err)
+	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	model := modeltest.Directory(t, "Hy-Embodied-RxBrain-1.0")
 	image := filepath.Join(model, "Hy-Embodied-RxBrain-1.0", "demo_cases", "bridgev2_move_toy", "input", "obs_1.jpg")
 	l := &campaignContext{

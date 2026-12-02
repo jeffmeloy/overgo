@@ -6,14 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
 )
 
 func TestNativeQwenChatTemplateMatchesPinnedOracle(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openFixtureRunner(modeltest.Directory(t, qwen3Fixture), 0))(t)
 	defer runner.Close()
 	got := testcheck.Must(runner.FormatChat([]ChatMessage{
@@ -30,7 +28,6 @@ func TestNativeQwenChatTemplateMatchesPinnedOracle(t *testing.T) {
 
 func TestNativeQwenToolChatTemplateMatchesPinnedOracle(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openFixtureRunner(modeltest.Directory(t, qwen3Fixture), 0))(t)
 	defer runner.Close()
 	got := testcheck.Must(runner.FormatChatWithOptions(
@@ -110,7 +107,6 @@ func TestNativeQwenToolChatTemplateMatchesPinnedOracle(t *testing.T) {
 
 func TestNativeGemmaChatTemplateMatchesPinnedOracle(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openFixtureRunner(modeltest.Directory(t, gemma3Fixture), 0))(t)
 	defer runner.Close()
 	got := testcheck.Must(runner.FormatChat([]ChatMessage{
@@ -126,7 +122,6 @@ func TestNativeGemmaChatTemplateMatchesPinnedOracle(t *testing.T) {
 
 func TestNativeQwen35ChatTemplateMatchesPinnedOracle(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openFixtureRunner(modeltest.Directory(t, qwen35Fixture), 0))(t)
 	defer runner.Close()
 	got := testcheck.Must(runner.FormatChat([]ChatMessage{
@@ -143,7 +138,6 @@ func TestNativeQwen35ChatTemplateMatchesPinnedOracle(t *testing.T) {
 
 func TestNativeQwen35ToolChatTemplateMatchesPinnedOracle(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openFixtureRunner(modeltest.Directory(t, qwen35Fixture), 0))(t)
 	defer runner.Close()
 	tool := toolWeatherDefinition()
@@ -201,7 +195,6 @@ func TestNativeQwen35ToolChatTemplateMatchesPinnedOracle(t *testing.T) {
 
 func TestNativeBonsaiChatTemplateMatchesPinnedOracle(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openFixtureRunner(modeltest.Directory(t, bonsaiFixture), 0))(t)
 	defer runner.Close()
 	got := testcheck.Must(runner.FormatChat([]ChatMessage{
@@ -218,7 +211,6 @@ func TestNativeBonsaiChatTemplateMatchesPinnedOracle(t *testing.T) {
 
 func TestNativeBonsaiToolChatTemplateMatchesPinnedOracle(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openFixtureRunner(modeltest.Directory(t, bonsaiFixture), 0))(t)
 	defer runner.Close()
 	tool := toolWeatherDefinition()

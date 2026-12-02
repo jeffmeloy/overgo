@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -19,58 +21,14 @@ import (
 	"overgo/internal/testcheck"
 )
 
-func (e *Executor) executeWithDeviceFeeds(
-	ctx context.Context,
-	outputs []*tensor.Tensor,
-	host map[*tensor.Tensor]reference.Value,
-	device map[*tensor.Tensor]driver.DevicePtr,
-) (map[*tensor.Tensor]reference.Value, error) {
-	compiled, inputs, err := compileDeviceFeeds(outputs, device)
-	if err != nil {
-		return nil, err
-	}
-	return e.ExecuteCompiled(ctx, compiled, host, inputs)
-}
-
-func (e *Executor) executeRetainedWithDeviceFeeds(
-	ctx context.Context,
-	outputs []*tensor.Tensor,
-	host map[*tensor.Tensor]reference.Value,
-	device map[*tensor.Tensor]driver.DevicePtr,
-) (*RetainedOutputs, error) {
-	compiled, inputs, err := compileDeviceFeeds(outputs, device)
-	if err != nil {
-		return nil, err
-	}
-	return e.ExecuteRetainedCompiled(ctx, compiled, host, inputs, nil, nil)
-}
-
-func compileDeviceFeeds(
-	outputs []*tensor.Tensor,
-	device map[*tensor.Tensor]driver.DevicePtr,
-) (*CompiledGraph, *DeviceInputs, error) {
-	compiled, err := Compile(outputs...)
-	if err != nil {
-		return nil, nil, err
-	}
-	inputs := compiled.NewDeviceInputs()
-	for node, pointer := range device {
-		if err := inputs.Set(node, pointer); err != nil {
-			return nil, nil, err
-		}
-	}
-	return compiled, inputs, nil
-}
-
 func TestExecutorImplicitZeroFeed(t *testing.T) {
 	builder := tensor.NewBuilder()
 	input := builder.Input("zero", dtype.F32, tensor.MustShape(4))
 	output := builder.Scale(input, 3)
 	cuda := newFixtureExecutor(t)
-	got, err := cuda.Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{output}, map[*tensor.Tensor]reference.Value{
+	got := testcheck.Must(cuda.Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{output}, map[*tensor.Tensor]reference.Value{
 		input: reference.ZeroValue(input.Shape),
-	})
-	testcheck.NoError(t, err)
+	}))(t)
 	for index, value := range got[output].Data {
 		if value != 0 {
 			t.Fatalf("implicit zero[%d] = %v", index, value)
@@ -320,15 +278,12 @@ func TestExecutorSplitSparseAttentionMatchesReference(t *testing.T) {
 				value:   patternedValue(value.Shape, 7, 1, 0),
 				indices: {Shape: indices.Shape, Data: slots},
 			}
-			program, err := tensor.CompileProgram(attention)
-			testcheck.NoError(t, err)
-			want, err := reference.Execute(program.Outputs(), feeds)
-			testcheck.NoError(t, err)
+			program := testcheck.Must(tensor.CompileProgram(attention))(t)
+			want := testcheck.Must(reference.Execute(program.Outputs(), feeds))(t)
 			cuda := newFixtureExecutor(t)
 			trace := &device.LaunchTrace{}
 			testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }))
-			got, err := cuda.ExecuteProgram(context.WithoutCancel(t.Context()), program, feeds)
-			testcheck.NoError(t, err)
+			got := testcheck.Must(cuda.ExecuteProgram(context.WithoutCancel(t.Context()), program, feeds))(t)
 			compare(t, got[attention].Data, want[attention].Data, accuracySparse)
 			geometry, _ := splitSparseAttention(width, width, heads, keyValueHeads, uint32(f.queryTokens), uint32(f.selected))
 			data := trace.Data()
@@ -428,8 +383,7 @@ func TestExecutorArgmaxWideRowsMatchReference(t *testing.T) {
 	checkCUDAGraph(t, feeds, uniformGraphChecks(outputs, accuracyExact)...)
 	withNaN = true
 	feeds = map[*tensor.Tensor]reference.Value{wide: scores(wide.Shape), unaligned: scores(unaligned.Shape)}
-	values, err := newFixtureExecutor(t).Execute(t.Context(), outputs, feeds)
-	testcheck.NoError(t, err)
+	values := testcheck.Must(newFixtureExecutor(t).Execute(t.Context(), outputs, feeds))(t)
 	for _, output := range outputs {
 		if picked := values[output].Data; picked[nanRow] != invalid || picked[0] == invalid {
 			t.Fatalf("picks with a NaN in row %d = %v", nanRow, picked)
@@ -540,10 +494,9 @@ func TestExecutorGLMDSABlockMatchesReference(t *testing.T) {
 	spec := modeltest.GLMDSA().Spec
 	input := builder.Input("input", dtype.F32, tensor.MustShape(uint64(spec.EmbeddingLength), dsaFixtureTokens))
 	weights := dsaFixtureWeights(builder, spec)
-	result, err := buildFixtureCachedBlock(
+	result := testcheck.Must(buildFixtureCachedBlock(
 		builder, input, spec, weights, fixturePositions(dsaFixtureTokens), nil, nil, 0, false,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	outputs := []*tensor.Tensor{
 		result.Output, result.Key, result.Value, result.Auxiliary,
 		result.States[model.CacheStateIndexerKey].Value,
@@ -564,10 +517,9 @@ func TestExecutorDeepSeek32BlockMatchesReference(t *testing.T) {
 	spec := modeltest.DeepSeek32().Spec
 	input := builder.Input("input", dtype.F32, tensor.MustShape(uint64(spec.EmbeddingLength), dsaFixtureTokens))
 	weights := dsaFixtureWeights(builder, spec)
-	result, err := buildFixtureCachedBlock(
+	result := testcheck.Must(buildFixtureCachedBlock(
 		builder, input, spec, weights, fixturePositions(dsaFixtureTokens), nil, nil, 0, false,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	outputs := []*tensor.Tensor{
 		result.Output, result.Key, result.Value,
 		result.States[model.CacheStateIndexerKey].Value,
@@ -656,8 +608,7 @@ func TestExecutorMPTVariantsMatchReference(t *testing.T) {
 		FeedForwardDownBias:        input("ffn_down_bias", tensor.MustShape(4), 0.02, -0.03),
 	}
 	current := input("current", tensor.MustShape(4, 3), 0.08, -0.1)
-	output, err := buildFixtureDenseBlock(builder, current, spec, weights, []uint32{0, 1, 2})
-	testcheck.NoError(t, err)
+	output := testcheck.Must(buildFixtureDenseBlock(builder, current, spec, weights, []uint32{0, 1, 2}))(t)
 	checkCUDAGraph(t, feeds, graphOutputCheck{output: output, tolerance: accuracyModelLoose})
 }
 
@@ -678,10 +629,8 @@ func TestExecutorQuantizedGroupedMulMatMatchesReference(t *testing.T) {
 	rightShape := tensor.MustShape(32, 2, 2)
 	leftValue := patternedValue(leftShape, 11, 0.03, -0.1)
 	rightValue := patternedValue(rightShape, 7, 0.05, 0.02)
-	storage, err := quant.Quantize(dtype.Q8_0, leftValue.Data)
-	testcheck.NoError(t, err)
-	dequantized, err := quant.Dequantize(dtype.Q8_0, storage, uint64(len(leftValue.Data)))
-	testcheck.NoError(t, err)
+	storage := testcheck.Must(quant.Quantize(dtype.Q8_0, leftValue.Data))(t)
+	dequantized := testcheck.Must(quant.Dequantize(dtype.Q8_0, storage, uint64(len(leftValue.Data))))(t)
 	checkResidentBinaryGraph(
 		t, dtype.Q8_0, leftShape, storage, dequantized, rightValue,
 		func(builder *tensor.Builder, left, right *tensor.Tensor) *tensor.Tensor {
@@ -701,8 +650,7 @@ func TestExecutorMoEMatchesReference(t *testing.T) {
 	output := builder.MoEWithOptions(input, router, up, down, tensor.MoEOptions{Gate: gate, TopK: 2, NormalizeTopKProb: true, Scale: 1.25, Routing: tensor.MoERoutingSoftmax, Activation: tensor.MoEActivationSiLU, ExpertIndexDivisor: 1})
 	testcheck.NoError(t, builder.Err())
 	value := func(shape tensor.Shape, data []float32) reference.Value {
-		result, err := reference.NewValue(shape, data)
-		testcheck.NoError(t, err)
+		result := testcheck.Must(reference.NewValue(shape, data))(t)
 		return result
 	}
 	feeds := map[*tensor.Tensor]reference.Value{
@@ -742,8 +690,7 @@ func TestExecutorMoEExpertScaleMatchesReference(t *testing.T) {
 	output := builder.MoEWithOptions(
 		input, router, up, down, tensor.MoEOptions{RouterInput: input, Gate: gate, ExpertScale: expertScale, TopK: 1, NormalizeTopKProb: true, Scale: 1, Routing: tensor.MoERoutingSoftmax, Activation: tensor.MoEActivationGELU, ExpertIndexDivisor: 1})
 
-	scaleValue, err := reference.NewValue(expertScale.Shape, []float32{0.5, 1.75})
-	testcheck.NoError(t, err)
+	scaleValue := testcheck.Must(reference.NewValue(expertScale.Shape, []float32{0.5, 1.75}))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input:       patternedValue(input.Shape, 3, 0.2, 0),
 		router:      patternedValue(router.Shape, 5, 0.15, 0),
@@ -825,10 +772,9 @@ func TestExecutorGroveMoEBlockMatchesReference(t *testing.T) {
 		FeedForwardUpChunkExperts:   builder.Input("up_chexps", dtype.F32, tensor.MustShape(8, 3, 2)),
 		FeedForwardDownChunkExperts: builder.Input("down_chexps", dtype.F32, tensor.MustShape(3, 8, 2)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 0,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV, weights.AttentionOutput,
@@ -877,10 +823,9 @@ func TestExecutorLlama4MoEBlockMatchesReference(t *testing.T) {
 		FeedForwardSharedUp:       builder.Input("shared_up", dtype.F32, tensor.MustShape(4, 4)),
 		FeedForwardSharedDown:     builder.Input("shared_down", dtype.F32, tensor.MustShape(4, 4)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{8192, 8193}, nil, nil, 3,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV, weights.AttentionOutput,
@@ -925,10 +870,9 @@ func TestExecutorMistral3TemperatureMoEBlockMatchesReference(t *testing.T) {
 		FeedForwardUpExperts:      builder.Input("up_exps", dtype.F32, tensor.MustShape(4, 4, 4)),
 		FeedForwardDownExperts:    builder.Input("down_exps", dtype.F32, tensor.MustShape(4, 4, 4)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{8, 9}, nil, nil, 0,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV, weights.AttentionOutput,
@@ -978,8 +922,7 @@ func TestExecutorGPTOSSBlockMatchesReference(t *testing.T) {
 		FeedForwardDownExperts: builder.Input("down_exps", dtype.F32, tensor.MustShape(4, 4, 4)),
 		FeedForwardDownBias:    builder.Input("down_bias", dtype.F32, tensor.MustShape(4, 4)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, []uint32{0, 1}, nil, nil, 0)
-	testcheck.NoError(t, err)
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(builder, input, spec, weights, []uint32{0, 1}, nil, nil, 0))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV, weights.AttentionOutput,
@@ -1033,10 +976,9 @@ func TestExecutorGLM4MoEBlockMatchesReference(t *testing.T) {
 		FeedForwardSharedUp:    builder.Input("shared_up", dtype.F32, tensor.MustShape(8, 12)),
 		FeedForwardSharedDown:  builder.Input("shared_down", dtype.F32, tensor.MustShape(12, 8)),
 	}
-	result, err := buildFixtureDenseBlockCachedForLayer(
+	result := testcheck.Must(buildFixtureDenseBlockCachedForLayer(
 		builder, input, spec, weights, []uint32{0, 1, 2}, nil, nil, 1,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: patternedValue(input.Shape, 3, 0.2, 0)}
 	for index, node := range []*tensor.Tensor{
 		weights.AttentionQ, weights.AttentionK, weights.AttentionV, weights.AttentionOutput,
@@ -1104,17 +1046,13 @@ func testExecutorNativeQuantizedMoE(t *testing.T, dataType dtype.Type) {
 		copy(gateUpData[destination:destination+expertSize], gateValue.Data[expert*expertSize:(expert+1)*expertSize])
 		copy(gateUpData[destination+expertSize:destination+2*expertSize], upValue.Data[expert*expertSize:(expert+1)*expertSize])
 	}
-	gateUpValue, err := reference.NewValue(gateUpShape, gateUpData)
-	testcheck.NoError(t, err)
+	gateUpValue := testcheck.Must(reference.NewValue(gateUpShape, gateUpData))(t)
 
 	quantize := func(value reference.Value) ([]byte, reference.Value) {
 		t.Helper()
-		storage, err := quant.Quantize(dataType, value.Data)
-		testcheck.NoError(t, err)
-		dequantized, err := quant.Dequantize(dataType, storage, uint64(len(value.Data)))
-		testcheck.NoError(t, err)
-		result, err := reference.NewValue(value.Shape, dequantized)
-		testcheck.NoError(t, err)
+		storage := testcheck.Must(quant.Quantize(dataType, value.Data))(t)
+		dequantized := testcheck.Must(quant.Dequantize(dataType, storage, uint64(len(value.Data))))(t)
+		result := testcheck.Must(reference.NewValue(value.Shape, dequantized))(t)
 		return storage, result
 	}
 	gateStorage, gateReference := quantize(gateValue)
@@ -1141,7 +1079,7 @@ func testExecutorNativeQuantizedMoE(t *testing.T, dataType dtype.Type) {
 	referenceSquaredOutput := referenceBuilder.MoEWithOptions(
 		referenceInput, referenceWideRouter, referenceUp, referenceDown, tensor.MoEOptions{RouterInput: referenceWideRouterInput, SelectionBias: referenceSelectionBias, TopK: 2, NormalizeTopKProb: true, Scale: 1.25, Routing: tensor.MoERoutingSigmoid, Activation: tensor.MoEActivationReLUSquared, ExpertIndexDivisor: 1})
 
-	want, err := reference.Execute(
+	want := testcheck.Must(reference.Execute(
 		[]*tensor.Tensor{referenceOutput, referenceFusedOutput, referenceSquaredOutput},
 		map[*tensor.Tensor]reference.Value{
 			referenceInput:           inputValue,
@@ -1154,8 +1092,7 @@ func testExecutorNativeQuantizedMoE(t *testing.T, dataType dtype.Type) {
 			referenceDown:            downReference,
 			referenceGateUp:          gateUpReference,
 		},
-	)
-	testcheck.NoError(t, err)
+	))(t)
 
 	builder := tensor.NewBuilder()
 	input := builder.Input("input", dtype.F32, inputShape)
@@ -1184,7 +1121,7 @@ func testExecutorNativeQuantizedMoE(t *testing.T, dataType dtype.Type) {
 		deviceFeeds[item.node] = copyFixtureDeviceBytes(t, worker, item.data)
 	}
 	cuda := newFixtureExecutorWithWorker(t, worker)
-	got, err := cuda.executeWithDeviceFeeds(
+	got := testcheck.Must(cuda.executeWithDeviceFeeds(
 		context.WithoutCancel(t.Context()),
 		[]*tensor.Tensor{output, fusedOutput, squaredOutput},
 		map[*tensor.Tensor]reference.Value{
@@ -1192,8 +1129,7 @@ func testExecutorNativeQuantizedMoE(t *testing.T, dataType dtype.Type) {
 			wideRouter: wideRouterValue, selectionBias: selectionBiasValue,
 		},
 		deviceFeeds,
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	compare(t, got[output].Data, want[referenceOutput].Data, accuracyModel)
 	compare(t, got[fusedOutput].Data, want[referenceFusedOutput].Data, accuracyModel)
 	compare(t, got[squaredOutput].Data, want[referenceSquaredOutput].Data, accuracyModel)
@@ -1243,10 +1179,8 @@ func TestExecutorMulMatMatchesReference(t *testing.T) {
 func TestExecutorQ8MulMatMatchesDequantizedReference(t *testing.T) {
 	leftShape := tensor.MustShape(64, 19)
 	leftValue := patternedValue(leftShape, 11, 0.03, -0.1)
-	storage, err := quant.Quantize(dtype.Q8_0, leftValue.Data)
-	testcheck.NoError(t, err)
-	dequantized, err := quant.Dequantize(dtype.Q8_0, storage, uint64(len(leftValue.Data)))
-	testcheck.NoError(t, err)
+	storage := testcheck.Must(quant.Quantize(dtype.Q8_0, leftValue.Data))(t)
+	dequantized := testcheck.Must(quant.Dequantize(dtype.Q8_0, storage, uint64(len(leftValue.Data))))(t)
 	checkResidentMulMat(t, dtype.Q8_0, leftShape, storage, dequantized)
 }
 
@@ -1262,10 +1196,8 @@ func TestExecutorQ6KMulMatMatchesDequantizedReference(t *testing.T) {
 		t.Run(storageType.String(), func(t *testing.T) {
 			leftShape := tensor.MustShape(512, 19)
 			leftValue := patternedValue(leftShape, 11, 0.03, -0.1)
-			storage, err := quant.Quantize(storageType, leftValue.Data)
-			testcheck.NoError(t, err)
-			dequantized, err := quant.Dequantize(storageType, storage, uint64(len(leftValue.Data)))
-			testcheck.NoError(t, err)
+			storage := testcheck.Must(quant.Quantize(storageType, leftValue.Data))(t)
+			dequantized := testcheck.Must(quant.Dequantize(storageType, storage, uint64(len(leftValue.Data))))(t)
 			const inputQuantizedDecodeTolerance = 8e-2
 			for _, testCase := range []residentProjectionCase{
 				{name: "decode", rightRows: 1, tolerance: inputQuantizedDecodeTolerance},

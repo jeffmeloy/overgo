@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -20,7 +19,6 @@ import (
 // agrees with the host's block at cosine 0.99998 a token; over 24 blocks two BF16 engines drift by accumulation order,
 // which is what those gates allow.
 func TestUMT5EncodesOnTheCardAsTheHostDoes(t *testing.T) {
-	cudatest.Require(t)
 	g, fixtureDir := loadG1(t)
 	modelDir := wanModelDir(t)
 	spec := TextConditioningSpec{

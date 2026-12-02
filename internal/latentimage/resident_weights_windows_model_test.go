@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -23,7 +22,6 @@ import (
 // file its merge is kept for cannot change while the session holds it (TestAKeptMergeFollowsItsAdaptersContent).
 // Each request had copied the transformer's 9.5 GB again, about 33 s at 2368 x 1344 (moss-speed/do).
 func TestASecondMOSSRequestCopiesNoWeights(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := ultraModelRoot(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)
@@ -83,7 +81,6 @@ func TestASecondMOSSRequestCopiesNoWeights(t *testing.T) {
 // was answered with the earlier file's merge (SQA-406's fault in the merge's place); the session now holds the file
 // from its first naming to its close (heldfile.Session.Own), and a replaced file is read by the next session.
 func TestAKeptMergeFollowsItsAdaptersContent(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := mirroredModel(t, ultraModelRoot(t), filepath.Join("adapters", "moss_image_sft.safetensors"))
 	profile := testcheck.Must(ResolveProfile(root))(t)

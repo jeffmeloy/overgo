@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/modelrecipe"
@@ -93,7 +92,6 @@ func openParityRunner(t *testing.T, path string, residency recipe.ResidencyPolic
 
 func TestContinuationScoringMatchesReferenceBackend(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	path := parityModel(t)
 	// The host-reference residency runs every operator on the CPU
 	// reference backend; the device runner scores through its kernels.
@@ -126,7 +124,6 @@ func TestContinuationScoringMatchesReferenceBackend(t *testing.T) {
 // model; this one holds it where the numbers are recorded.
 func TestContinuationScoringPathsAgreeOnAModel(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	path := parityModel(t)
 	runner := openParityRunner(t, path, recipe.ResidencyHybridNative)
 	if !runner.hasPreloadedWeights() || !runner.forwardProgram().PersistentDeviceCache() {

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -6,7 +8,6 @@ import (
 	"math/rand"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -14,7 +15,6 @@ import (
 )
 
 func TestMADNormGraphDeviceMatchesReference(t *testing.T) {
-	cudatest.Require(t)
 	const rows, width = 7, 8
 	shape := tensor.MustShape(width, rows)
 	builder := tensor.NewBuilder()
@@ -26,14 +26,11 @@ func TestMADNormGraphDeviceMatchesReference(t *testing.T) {
 	for index := range values {
 		values[index] = rng.Float32()*2 - 1
 	}
-	value, err := reference.NewValue(shape, values)
-	testcheck.NoError(t, err)
+	value := testcheck.Must(reference.NewValue(shape, values))(t)
 	feeds := map[*tensor.Tensor]reference.Value{input: value}
-	want, err := reference.Execute([]*tensor.Tensor{output}, feeds)
-	testcheck.NoError(t, err)
+	want := testcheck.Must(reference.Execute([]*tensor.Tensor{output}, feeds))(t)
 	cuda := newFixtureExecutor(t)
-	got, err := cuda.Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{output}, feeds)
-	testcheck.NoError(t, err)
+	got := testcheck.Must(cuda.Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{output}, feeds))(t)
 	worst := 0.0
 	for index := range value.Data {
 		worst = max(worst, math.Abs(float64(got[output].Data[index]-want[output].Data[index])))

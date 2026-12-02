@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -10,7 +12,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -253,7 +254,6 @@ func writeFlashNextFixture(t *testing.T, geometry flashNextGeometry) string {
 func TestGreedySessionReplaysAcrossCapacityClasses(t *testing.T) {
 	// Serial: the generations share one runner and its kept sessions on the one CUDA device.
 	requireIntegration(t)
-	cudatest.Require(t)
 	const steps = 14
 	runner := testcheck.Must(openF32FixtureRunner(writeHermeticFlashNextGGUF(t), OpenOptions{}))(t)
 	defer runner.Close()

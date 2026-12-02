@@ -16,7 +16,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/heldfile"
 	"overgo/internal/latentvideo"
@@ -82,7 +81,6 @@ func readWanRecordedPNGs(t *testing.T, refRoot, run, section string) [][]byte {
 // settings, served start+end and start-only requests match ComfyUI's recorded
 // frame floors, and the second request re-reads no model file.
 func TestAServedRequestMakesAClipFromAPicture(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)

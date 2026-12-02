@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package torchrng
 
 import (
@@ -8,7 +10,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
 )
@@ -32,7 +33,6 @@ type erSDEDraws struct {
 // request's seed gives, fill after fill, every draw ComfyUI's er_sde took from torch's CUDA generator over eight steps,
 // bit for bit, at a small latent and at MOSS's [1, 128, 36, 64].
 func TestERSDEDrawsNoiseAsTorchDoes(t *testing.T) {
-	cudatest.Require(t)
 	var golden erSDEDraws
 	testcheck.NoError(t, jsonfile.Decode("testdata/comfy_er_sde_draws.json", &golden))
 	worker := testcheck.Must(device.New(0))(t)

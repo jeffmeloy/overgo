@@ -7,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -26,7 +25,6 @@ const (
 // so between requests the denoiser holds no arena or idle buffer and the autoencoder no workspace. A second request makes
 // the first's frames, bit for bit, after its stages grow their memory again.
 func TestAVideoStageLeavesNoScratchForTheNext(t *testing.T) {
-	cudatest.Require(t)
 	dir := wanModelDir(t)
 	profile := testcheck.Must(ResolveProfile(dir))(t)
 	generator := testcheck.Must(NewGenerator(GeneratorConfig{

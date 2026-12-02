@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -45,8 +47,7 @@ func TestVerifySpanReplaysCaptured(t *testing.T) {
 			values[name] = driver.Bytes(data)
 			continue
 		}
-		bank, err := moePinnedQuantize(node.Type, "verify-span/"+name, data)
-		testcheck.NoError(t, err)
+		bank := testcheck.Must(moePinnedQuantize(node.Type, "verify-span/"+name, data))(t)
 		values[name] = bank
 	}
 	upload := func(cuda *Executor) map[string]driver.DevicePtr {
@@ -193,15 +194,12 @@ func TestExecutorSpanDecodeAttentionMatchesReference(t *testing.T) {
 						}
 					}
 					run := func(output *tensor.Tensor, feeds map[*tensor.Tensor]reference.Value) []float32 {
-						program, err := tensor.CompileProgram(output)
-						testcheck.NoError(t, err)
-						got, err := cuda.ExecuteProgram(context.WithoutCancel(t.Context()), program, feeds)
-						testcheck.NoError(t, err)
+						program := testcheck.Must(tensor.CompileProgram(output))(t)
+						got := testcheck.Must(cuda.ExecuteProgram(context.WithoutCancel(t.Context()), program, feeds))(t)
 						return got[output].Data
 					}
 					output, feeds := attention(geometry.active, queries)
-					want, err := reference.Execute([]*tensor.Tensor{output}, feeds)
-					testcheck.NoError(t, err)
+					want := testcheck.Must(reference.Execute([]*tensor.Tensor{output}, feeds))(t)
 					got := run(output, feeds)
 					compare(t, got, want[output].Data, 3e-5)
 					rowWidth := uint32(width * queryHeads)

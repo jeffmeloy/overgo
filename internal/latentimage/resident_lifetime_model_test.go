@@ -9,13 +9,11 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
 func TestResidentLifetimeResourceAcceptance(t *testing.T) {
-	cudatest.Require(t)
 	directory := testutil.ModelArtifactDir(t, "Krea-2-Turbo")
 	profile, err := ResolveProfile(directory)
 	if err != nil {

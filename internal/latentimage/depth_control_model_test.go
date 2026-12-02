@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/media"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -46,7 +45,6 @@ const (
 // seed and steps and no blocks skipped, as the section skips none. The schedule is ComfyUI's sigmas exactly; the final
 // latent keeps the section's floor of agreement with ComfyUI's, where the same request from the map mirrored does not.
 func TestDepthControlMeetsItsSectionFloor(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	recording := readComfySection(t, "pass-1", "depth-control")
 	section, depthMap := depthControlSection(t, recording)

@@ -30,7 +30,6 @@ import (
 // cannot add a byte or allocation, and every identical prompt keeps its tokens.
 // This is not a projector-resource or dataset-quality acceptance.
 func TestE4BResourceRecovery(t *testing.T) {
-	cudatest.Require(t)
 	if cudatest.MeasurementProcess(t, 0) {
 		return
 	}

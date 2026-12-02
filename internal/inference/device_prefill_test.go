@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -8,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -16,7 +17,6 @@ import (
 )
 
 func TestDeviceBoundedPrefill(t *testing.T) {
-	cudatest.Require(t)
 	for _, fixture := range []struct {
 		name string
 		path func(*testing.T) string

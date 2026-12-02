@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -6,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -36,7 +37,6 @@ func hostSoftmaxRows(s []float32, rows, d int) []float64 {
 // TestSoftmaxBackwardGradCheck verifies device SoftmaxBackward against float64
 // central finite differences of L = sum(dp ⊙ softmax(s)) w.r.t. s.
 func TestSoftmaxBackwardGradCheck(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

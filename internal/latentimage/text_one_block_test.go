@@ -1,10 +1,11 @@
+//go:build cudatest
+
 package latentimage
 
 import (
 	"testing"
 
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/graphruntime"
 	"overgo/internal/hfgguf"
 	"overgo/internal/testcheck"
@@ -15,7 +16,6 @@ import (
 // its native reference holds, bit for bit, as the whole encoder's program does. What encoding holds of the card beyond the
 // session is the whole program's less the weights of every block but the largest, at most, and it keeps none of them.
 func TestATextEncoderHoldsOneBlockOnTheCard(t *testing.T) {
-	cudatest.Require(t)
 	s, root, catalog := mossSmallEncoder(t, "model-small-v3-cuda.safetensors", "c96f1e0e709c9569840b10356bc55a47fd002585477fbe2e2692c37bb150786b")
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)
 	defer session.Close(t.Context())

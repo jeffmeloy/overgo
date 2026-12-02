@@ -5,7 +5,6 @@ package inference
 import (
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -22,7 +21,6 @@ import (
 // attention layers expose none.
 func TestExtractAttentionShapeGeometry(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner, err := openNativeFixtureRunner(modeltest.GGUF(t, "qwen2"), OpenOptions{DeviceOrdinal: 0})
 	testcheck.NoError(t, err)
 	defer runner.Close()

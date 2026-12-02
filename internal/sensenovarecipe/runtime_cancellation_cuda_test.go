@@ -16,7 +16,6 @@ import (
 )
 
 func TestSenseNovaCancellationRecovery(t *testing.T) {
-	cudatest.Require(t)
 	// Assertions use owned allocations and exact outputs; shared admission suffices.
 	_, _, generator := newProductionGenerationFixture(t)
 	var oracle generationLeadershipOracle

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package optimizer
 
 import (
@@ -10,7 +12,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/devicemath"
 	"overgo/internal/hostoptimizer"
 	"overgo/internal/testcheck"
@@ -20,7 +21,6 @@ import (
 // against the host optimizer's Step (fp64 Newton-Schulz) for square/tall/wide
 // groups: both the updated weights and the momentum must match within tolerance.
 func TestDeviceMuonMatrixStepMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	var ops *deviceOps
@@ -113,7 +113,6 @@ func TestDeviceMuonMatrixStepMatchesHost(t *testing.T) {
 }
 
 func TestDeviceMuonPlanResidentMatchesShared(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	const rows, cols, vector = 9, 7, 11
@@ -169,7 +168,6 @@ func maxF32Delta(left, right []float32) float64 {
 
 // TestDeviceMuonStepPlanMatchesHost gates matrix and vector Muon groups.
 func TestDeviceMuonStepPlanMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

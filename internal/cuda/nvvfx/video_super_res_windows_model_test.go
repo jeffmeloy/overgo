@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 )
@@ -57,7 +56,6 @@ func sameSize(level uint32) bool { return level >= 8 && level <= 15 }
 // same frame at every level, to the bit: bicubic, the four upscaling levels for compressed video and the four for
 // clean sources at twice the size, and the four denoising and four deblurring levels at the frame's own size.
 func TestVideoSuperResMatchesNvidiasBinding(t *testing.T) {
-	cudatest.Require(t)
 	if _, err := Found(); err != nil {
 		testskip.NotApplicable(t, err.Error())
 	}

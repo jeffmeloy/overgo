@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/testutil"
@@ -43,7 +42,6 @@ func decodeVAEFrames(t *testing.T, decode func(sink VideoFrameSink) (VAEDecodeSt
 }
 
 func runVAEDecodeCUDAAgainstHost(t *testing.T, manifestName string) {
-	cudatest.Require(t)
 	testskip.Short(t, "loads the 293MB VAE decoder weight set")
 	golden := loadVAEGoldenFrames(t, manifestName)
 	plan, checkpoint := compileRealVAEDecoderPlan(t)
@@ -103,7 +101,6 @@ func loadF32LE(t testing.TB, path string, elements int) []float32 {
 // cross-check), else a seeded latent of the production shape (wall/memory
 // only); the log states which. Gated like every real-model CUDA test.
 func TestVAEDecodeCUDAProduction(t *testing.T) {
-	cudatest.Require(t)
 	testskip.Short(t, "production-scale decode")
 	plan, checkpoint := compileRealVAEDecoderPlan(t)
 	stats := vaeG0LatentStats(t)

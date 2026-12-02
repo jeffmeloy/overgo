@@ -77,7 +77,6 @@ const ownEditFloor = 34
 // draws the man wearing it as another, younger man, and so does the served
 // edit, square for square.
 func TestServedEditMatchesTheModelsOwnEdit(t *testing.T) {
-	cudatest.Require(t)
 	edit := modeltest.Directory(t, "LiveEdit")
 	wan, checkpoint := latentvideo.LiveEditArtifacts(edit)
 	root := testutil.RepoRoot(t)

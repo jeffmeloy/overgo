@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
@@ -141,12 +140,6 @@ func TestSpatialPositionsGrid3D(t *testing.T) {
 		positions[2][3] != 3 || positions[3][9] != 0 || positions[0][10] != 4 {
 		t.Fatalf("unexpected Qwen2-VL video positions: %v", positions)
 	}
-}
-
-func TestQwen2VLRunnerTinyFixtureCUDAMatchesCPU(t *testing.T) {
-	cudatest.Require(t)
-	path := testutil.TempGGUF(t, "mmproj.gguf", tinyQwen2VLMetadata(), nonzeroTinyQwen2VLTensors())
-	qwenImageVideoParityCase[*qwen2VLRunner](t, "Qwen2-VL", path)
 }
 
 func tinyQwen2VLMetadata() []gguf.Metadata {

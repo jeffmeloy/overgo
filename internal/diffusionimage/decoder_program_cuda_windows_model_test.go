@@ -7,12 +7,10 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
 func TestRealDecoderBoundariesCUDAParity(t *testing.T) {
-	cudatest.Require(t)
 	model := loadArtifactModel(t)
 	golden := loadGolden[struct {
 		B, H, W int

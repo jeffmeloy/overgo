@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -5,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -18,7 +19,6 @@ import (
 //   - both for NextN's three drafts on the hermetic Qwen3.5 and for the attached MTP layer's one on the hermetic Flash-Next
 func TestSpeculationStopsAtTheContextLimit(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	prompt := []tokenizer.TokenID{1, 4, 5}
 	flashNext := writeHermeticFlashNextGGUF(t)

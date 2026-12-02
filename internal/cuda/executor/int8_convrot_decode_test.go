@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -9,7 +11,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -21,7 +22,6 @@ import (
 // zero, an infinite scale and a NaN, each F32 value of every row is the host's, a NaN where the host's is one. A group
 // of any width but 256 is refused.
 func TestTheCardDecodesConvRotAsTheHost(t *testing.T) {
-	cudatest.Require(t)
 	random := rand.New(rand.NewPCG(20261122, 1))
 	worker := testcheck.Must(device.New(0))(t)
 	defer func() { testcheck.NoError(t, worker.Close()) }()

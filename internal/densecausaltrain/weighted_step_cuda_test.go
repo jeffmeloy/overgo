@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package densecausaltrain
 
 import (
@@ -8,7 +10,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/densecausal"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -152,7 +153,6 @@ func rewardReference(t *testing.T, model *densecausal.Model, groups []trainingda
 // a run resumed after such a group ends where an uninterrupted run does, to
 // the byte.
 func TestOneWeightedStepServesFineTuningAndRewards(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	const momentum, lossLimit = 0.9, 2e-3

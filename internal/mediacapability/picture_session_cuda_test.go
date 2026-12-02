@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/latentimage"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
@@ -24,7 +23,6 @@ import (
 // skips where the model is not installed.
 func servePictures(t *testing.T, name string) servedPictures {
 	t.Helper()
-	cudatest.Require(t)
 	directory := modeltest.Directory(t, "Krea-2-Turbo")
 	profile := testcheck.Must(latentimage.ResolveProfile(directory))(t)
 	profileContent := testcheck.Must(profile.Content())(t)

@@ -13,7 +13,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
@@ -31,7 +30,6 @@ import (
 // text pipeline and the pixels from the clip, and the resident second run
 // replaying the first edit.
 func TestVideoEditClipActivation(t *testing.T) {
-	cudatest.Require(t)
 	edit := modeltest.Directory(t, "LiveEdit")
 	wan, checkpoint := latentvideo.LiveEditArtifacts(edit)
 	for _, required := range []string{checkpoint, latentvideo.WanTextConditioningSpec(wan, 1).EncoderCheckpoint} {

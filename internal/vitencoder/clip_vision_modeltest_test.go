@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/safetensors"
@@ -29,7 +28,6 @@ type wanClipRecording struct {
 // penultimate_hidden_states ([257, 1280]) to ComfyUI's recorded CLIPVisionEncode
 // tensors.
 func TestTheClipVisionReadingMatchesComfyUIs(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)

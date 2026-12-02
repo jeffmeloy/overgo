@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -166,12 +168,11 @@ func (c q1PinnedCase) run(t *testing.T, cuda *Executor) []float32 {
 		output = builder.GroupedMulMat(weight, input)
 	}
 	testcheck.NoError(t, builder.Err())
-	result, err := cuda.executeWithDeviceFeeds(
+	result := testcheck.Must(cuda.executeWithDeviceFeeds(
 		context.WithoutCancel(t.Context()), []*tensor.Tensor{output},
 		map[*tensor.Tensor]reference.Value{input: {Shape: input.Shape, Data: activation}},
 		map[*tensor.Tensor]driver.DevicePtr{weight: copyFixtureDeviceBytes(t, cuda.worker, storage)},
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	got := result[output].Data
 	outputs := c.rows * matrices * c.columns
 	if uint64(len(got)) != outputs {

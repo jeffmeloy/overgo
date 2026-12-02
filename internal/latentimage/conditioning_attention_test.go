@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -7,7 +9,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -24,7 +25,6 @@ func TestMOSSConditioningLongAttentionGolden(t *testing.T) {
 }
 
 func testConditioningAttentionGolden(t *testing.T, file, digest string, count int) {
-	cudatest.Require(t)
 	mossFixtureBytes(t, file, digest)
 	s, err := safetensors.OpenFile(filepath.Join("..", "..", "fixtures", "moss", file))
 	testcheck.NoError(t, err)

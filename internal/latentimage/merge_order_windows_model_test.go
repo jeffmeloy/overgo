@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -74,7 +73,6 @@ func adapterFileBytes(t *testing.T, generator *Generator) uint64 {
 // Turbo, about 12 s of the workflow (moss-workflow-clock at 6395092b4): the rows were held merged by the section before,
 // and only rows held as the file holds them were read on the card.
 func TestTheTurboSectionsMergeFromHeldWeightsInTheWorkflowsOrder(t *testing.T) {
-	cudatest.Require(t)
 	sampleWorkflow(t, 1, func(_ int, section string, generator *Generator, placed uint64) {
 		adapterBytes := adapterFileBytes(t, generator)
 		t.Logf("%s placed %.3f GiB on the card beside its %d adapters' %.3f GiB", section, float64(placed)/(1<<30),
@@ -118,7 +116,6 @@ func pairBytes(t *testing.T, adapters []*mediaAdapter) uint64 {
 // 5.10 s beyond their passes (moss-merge-order's clock at 19c8144b0), where ComfyUI's two sections take 1.96 and 2.21 s
 // whole. Read 2026-11-20: the second run's text to image Turbo copied 0.051 GiB and depth control Turbo 0.104 GiB.
 func TestTheTurboSectionsMergeAsComfyUIPatches(t *testing.T) {
-	cudatest.Require(t)
 	applied := map[string]bool{}
 	sampleWorkflow(t, 2, func(run int, section string, generator *Generator, copied uint64) {
 		adapters := generator.rotary.adapters

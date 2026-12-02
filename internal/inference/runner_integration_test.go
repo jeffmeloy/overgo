@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modeltest"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
@@ -19,7 +18,6 @@ import (
 
 func TestIncrementalCacheMatchesFullForward(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openFixtureRunner(modeltest.GGUF(t, "qwen3"), 0))(t)
 	defer runner.Close()
 	ctx := t.Context()
@@ -131,7 +129,6 @@ func TestIncrementalCacheMatchesFullForward(t *testing.T) {
 
 func TestPreloadedCachedLayerInputsMatchFullExtraction(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openNativeFixtureRunner(modeltest.GGUF(t, "qwen3"), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)
@@ -166,7 +163,6 @@ func assertMaximumDifference(t *testing.T, label string, got, want []float32, to
 
 func TestEmbeddingOverrideMatchesTokenLookupAndProducesUsableCache(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openFixtureRunner(modeltest.GGUF(t, "qwen3"), 0))(t)
 	defer runner.Close()
 	ctx := t.Context()
@@ -203,7 +199,6 @@ func TestEmbeddingOverrideMatchesTokenLookupAndProducesUsableCache(t *testing.T)
 // with no logits sent to the host.
 func TestProjectedPromptDecodesOnTheDeviceCache(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openFixtureRunner(modeltest.GGUF(t, "qwen2"), 0))(t)
 	defer runner.Close()
 	if !runner.persistentDeviceCache() {
@@ -240,13 +235,11 @@ func TestProjectedPromptDecodesOnTheDeviceCache(t *testing.T) {
 
 func TestNativeQ8GreedyMatchesOracle(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	assertNativeQuantGreedyOracle(t, modeltest.Directory(t, qwen3Fixture))
 }
 
 func TestNativeQ8DeviceContextShift(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openNativeFixtureRunner(modeltest.Directory(t, qwen3Fixture), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)
@@ -430,13 +423,11 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 
 func TestNativeQ6KGreedyMatchesOracle(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	assertNativeQuantGreedyOracle(t, modeltest.Directory(t, qwen3Q6KFixture))
 }
 
 func TestNativeQwen35HybridMatchesOracleAndResumes(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openNativeFixtureRunner(modeltest.Directory(t, qwen35Fixture), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)
@@ -541,7 +532,6 @@ ws ::= [ \t\n\r]*
 
 func TestNativeQwen35FusedContinuousBatch(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner, err := openNativeFixtureRunner(modeltest.GGUF(t, "qwen35"), OpenOptions{
 		DeviceOrdinal: 0,
 	})
@@ -649,7 +639,6 @@ func TestNativeQwen35FusedContinuousBatch(t *testing.T) {
 
 func TestQwen35MTPAdvancesIndependentDraftState(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	// The Qwen3.5-4B conversion keeps the checkpoint's NextN head; the
 	// smallest Qwen3.5 GGUF need not carry one.
 	runner := testcheck.Must(openNativeFixtureRunner(modeltest.Directory(t, "Qwen3.5-4B-f16.gguf"), OpenOptions{
@@ -709,7 +698,6 @@ func TestQwen35MTPAdvancesIndependentDraftState(t *testing.T) {
 
 func TestGemma4AssistantGreedyVerification(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	assistant := testcheck.Must(openNativeFixtureRunner(modeltest.GGUF(t, "gemma4-assistant"), OpenOptions{DeviceOrdinal: 0}))(t)
 	defer assistant.Close()
 	target := testcheck.Must(openNativeFixtureRunner(modeltest.GGUF(t, "gemma4"), OpenOptions{DeviceOrdinal: 0}))(t)
@@ -753,7 +741,6 @@ func TestGemma4AssistantGreedyVerification(t *testing.T) {
 
 func TestEagle3GreedyAndSampledVerification(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	draftRunner := testcheck.Must(openNativeFixtureRunner(modeltest.GGUF(t, "eagle3"), OpenOptions{DeviceOrdinal: 0}))(t)
 	defer draftRunner.Close()
 	// EAGLE3's reference drafts serve Llama targets.
@@ -790,7 +777,6 @@ func TestEagle3GreedyAndSampledVerification(t *testing.T) {
 
 func TestDFlashGreedyAndSampledVerification(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	draftRunner := testcheck.Must(openNativeFixtureRunner(modeltest.GGUF(t, "dflash"), OpenOptions{DeviceOrdinal: 0}))(t)
 	defer draftRunner.Close()
 	// DFlash's published drafts serve Qwen3 targets.
@@ -833,7 +819,6 @@ func TestDFlashGreedyAndSampledVerification(t *testing.T) {
 
 func TestWavTokenizerDecodeWaveform(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openNativeFixtureRunner(modeltest.GGUF(t, "wavtokenizer-dec"), OpenOptions{DeviceOrdinal: 0}))(t)
 	defer runner.Close()
 	audio := testcheck.Must(runner.DecodeAudioWaveform(t.Context(), []tokenizer.TokenID{0}))(t)
@@ -849,7 +834,6 @@ func TestWavTokenizerDecodeWaveform(t *testing.T) {
 
 func TestCohere2MTPAdvancesIndependentDraftState(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openNativeFixtureRunner(modeltest.GGUF(t, "cohere2moe"), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)
@@ -901,7 +885,6 @@ func TestCohere2MTPAdvancesIndependentDraftState(t *testing.T) {
 
 func TestNativeQ1BonsaiMatchesPinnedOracle(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openNativeFixtureRunner(modeltest.Directory(t, bonsaiFixture), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)
@@ -925,7 +908,6 @@ func TestNativeQ1BonsaiMatchesPinnedOracle(t *testing.T) {
 
 func TestNativeGemma3PerplexityMatchesOracle(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openNativeFixtureRunner(modeltest.Directory(t, gemma3Fixture), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)
@@ -975,7 +957,6 @@ func TestNativeGemma3PerplexityMatchesOracle(t *testing.T) {
 
 func TestNativeUMT5EncoderMatchesOracle(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openNativeFixtureRunner(modeltest.Directory(t, umt5Fixture), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)

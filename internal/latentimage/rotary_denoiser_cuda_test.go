@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -6,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/graphruntime"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor/dtype"
@@ -14,7 +15,6 @@ import (
 )
 
 func TestMOSSRotaryDenoiserCUDAGolden(t *testing.T) {
-	cudatest.Require(t)
 	s := denoiserFixture(t)
 	runtime := testcheck.Must(graphruntime.NewResidentSession(0))(t)
 	defer runtime.Close(context.WithoutCancel(t.Context()))
@@ -53,7 +53,6 @@ func TestMOSSRotaryDenoiserCUDAGolden(t *testing.T) {
 }
 
 func TestMOSSRotaryDenoiserFinalOutputResidency(t *testing.T) {
-	cudatest.Require(t)
 	oracle := denoiserFixture(t)
 	p := testcheck.Must(compileRotaryDenoiserProgram(denoiserSpec(), 1e-6, 2, 3, 4, []int{0, 1, 1}, dtype.BF16, rotaryOptions{}))(t)
 	feeds := denoiserFeeds(t, p, 0, dtype.BF16)

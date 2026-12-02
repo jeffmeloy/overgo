@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -6,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
 )
@@ -15,7 +16,6 @@ import (
 // attention-core forward against hostmath.CausalAttention (same GQA causal math,
 // scale folded into q upstream so scores use scale 1).
 func TestMultiHeadAttentionForwardResidentMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

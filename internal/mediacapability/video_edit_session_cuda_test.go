@@ -11,7 +11,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
@@ -53,7 +52,6 @@ func stripedClip(frames, height, width int) latentvideo.SourceVideo {
 // It skips where the model or its text encoder is not installed.
 func serveEdits(t *testing.T, name string, source latentvideo.SourceVideo) servedEdits {
 	t.Helper()
-	cudatest.Require(t)
 	edit := modeltest.Directory(t, "LiveEdit")
 	wan, checkpoint := latentvideo.LiveEditArtifacts(edit)
 	for _, required := range []string{checkpoint, latentvideo.WanTextConditioningSpec(wan, 1).EncoderCheckpoint} {

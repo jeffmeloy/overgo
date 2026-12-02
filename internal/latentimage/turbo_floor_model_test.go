@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -115,7 +114,6 @@ var turboCases = []goldenCase{
 // final latent and finished picture above their floors of agreement with ComfyUI's, and with its picture mirrored, or
 // drawn from other noise where it is drawn from noise alone, keeps its latent below.
 func TestTheTurboSectionsHoldTheirGoldenFloors(t *testing.T) {
-	cudatest.Require(t)
 	root := ultraModelRoot(t)
 	ultraDepth(t, root)
 	profile := testcheck.Must(ResolveProfile(root))(t)

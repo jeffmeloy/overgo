@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -33,8 +35,7 @@ func TestSharedExpertFusionsMatchTheComposedKernels(t *testing.T) {
 				return data
 			}
 			stored := func(count uint64) []byte {
-				bytes, err := quant.Quantize(dtype.Q8_0, values(count, 3/float32(math.Sqrt(width))))
-				testcheck.NoError(t, err)
+				bytes := testcheck.Must(quant.Quantize(dtype.Q8_0, values(count, 3/float32(math.Sqrt(width)))))(t)
 				return bytes
 			}
 			gateRows, upRows, downRows := stored(width*hidden), stored(width*hidden), stored(hidden*width)
@@ -61,21 +62,19 @@ func TestSharedExpertFusionsMatchTheComposedKernels(t *testing.T) {
 				}
 				testcheck.NoError(t, b.Err())
 				if !composed {
-					compiled, err := Compile(outputs...)
-					testcheck.NoError(t, err)
+					compiled := testcheck.Must(Compile(outputs...))(t)
 					for node, kind := range map[*tensor.Tensor]compiledFusionKind{output: compiledFusionQ8GatedAdd, upProduct: compiledFusionQ8Pair, gateProduct: compiledFusionQ8PairPeer} {
 						if fusion := compiled.nodes[compiled.orderIndexes[node]].fusion; fusion == nil || fusion.kind != kind {
 							t.Fatalf("node %d takes fusion %+v, want kind %d", node.ID, fusion, kind)
 						}
 					}
 				}
-				got, err := cuda.executeWithDeviceFeeds(context.WithoutCancel(t.Context()), outputs,
+				got := testcheck.Must(cuda.executeWithDeviceFeeds(context.WithoutCancel(t.Context()), outputs,
 					map[*tensor.Tensor]reference.Value{
 						input: {Shape: input.Shape, Data: x}, routedInput: {Shape: routedInput.Shape, Data: routed},
 						routerInput: {Shape: routerInput.Shape, Data: router},
 					},
-					map[*tensor.Tensor]driver.DevicePtr{gate: weights[0], up: weights[1], down: weights[2]})
-				testcheck.NoError(t, err)
+					map[*tensor.Tensor]driver.DevicePtr{gate: weights[0], up: weights[1], down: weights[2]}))(t)
 				return got[output].Data
 			}
 			compareBits(t, run(false), run(true))

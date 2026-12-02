@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/nvvfx"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
@@ -34,7 +33,6 @@ const (
 // it skips where the card, the effects runtime or the clip is absent.
 func studentClipFeed(tb testing.TB) func(VideoFrameSink) error {
 	tb.Helper()
-	cudatest.Require(tb)
 	if _, err := nvvfx.Found(); err != nil {
 		testskip.NotApplicable(tb, err.Error())
 	}

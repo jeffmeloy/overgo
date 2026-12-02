@@ -1,10 +1,11 @@
+//go:build cudatest
+
 package tabularicl
 
 import (
 	"testing"
 
 	"overgo/internal/checkpointtest"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingprogram"
 )
@@ -42,7 +43,6 @@ func tinyRegressionHead() *Head {
 // publishes the trainer's weights and optimizer state as a checkpoint, and
 // reads both back bit for bit.
 func TestDecoderTrainerCheckpointRoundTripIsBitExact(t *testing.T) {
-	cudatest.Require(t)
 	head := tinyRegressionHead()
 	config := testcheck.Must(trainingprogram.BuiltinOptimizerPolicy().Config(head.TrainableParameterCount()))(t)
 	trainer := testcheck.Must(NewTrainer(head, config))(t)

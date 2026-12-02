@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/landing"
 	"overgo/internal/media"
@@ -79,7 +78,6 @@ func TestWanPassBudgetCoversOfficialConditionedVariants(t *testing.T) {
 // clip write beside ComfyUI's pass_budget.json via internal/workflowclock, and
 // appending to OVERGO_WORKFLOW_RECORD when set.
 func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
-	cudatest.Require(t)
 	recordPath, repository := os.Getenv(workflowclock.RecordEnv), testutil.RepoRoot(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(repository))(t)

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package hybridtrain
 
 import (
@@ -5,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/optimizer"
 	"overgo/internal/testcheck"
 )
@@ -14,7 +15,6 @@ import (
 // streamed lane reproduces the host trajectory (same 8+2 FP32 Newton-Schulz
 // schedule, so parity is tight).
 func TestHybridTrainHostMasterStreamedMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 
@@ -57,7 +57,6 @@ func TestHybridTrainHostMasterStreamedMatchesHost(t *testing.T) {
 // applies only after its own backward consumed its pre-step weights — so the
 // tolerance is exact: bitwise-equal losses.
 func TestHybridTrainLayerStreamedMatchesFullSlab(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 
@@ -102,7 +101,6 @@ func TestHybridTrainLayerStreamedMatchesFullSlab(t *testing.T) {
 
 // TestHybridTrainDeviceResidentMatchesHost verifies trajectory and residency parity.
 func TestHybridTrainDeviceResidentMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

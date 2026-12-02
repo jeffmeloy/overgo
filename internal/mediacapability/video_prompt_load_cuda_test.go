@@ -11,7 +11,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/latentvideo"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
@@ -33,7 +32,6 @@ import (
 // the load, as they were: a second session, whose prompts the process holds
 // by then, draws it byte for byte.
 func TestVideoPromptIsEncodedWhileItsModelLoads(t *testing.T) {
-	cudatest.Require(t)
 	wan := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 	profile := testcheck.Must(latentvideo.ResolveProfile(wan))(t)
 	if _, err := os.Stat(latentvideo.WanTextConditioningSpec(wan, 1).EncoderCheckpoint); err != nil {

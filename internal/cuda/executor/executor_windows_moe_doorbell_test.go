@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -59,8 +61,7 @@ func TestDecodeHostExpertsRingTheDoorbell(t *testing.T) {
 			}
 			limit := uint64(len(shapes)) * c.experts * pointerBytes
 			for index, shape := range shapes {
-				expert, err := shape.Bytes(banks[3-len(shapes)+index])
-				testcheck.NoError(t, err)
+				expert := testcheck.Must(shape.Bytes(banks[3-len(shapes)+index]))(t)
 				limit += (expert + slotAlignment - 1) / slotAlignment * slotAlignment
 			}
 			c.reference = true
@@ -77,8 +78,7 @@ func TestDecodeHostExpertsRingTheDoorbell(t *testing.T) {
 				if run == 1 {
 					testcheck.NoError(t, compiled.ReadBack(output))
 				}
-				retained, err := cuda.ExecuteRetainedCompiled(t.Context(), compiled, host, inputs, nil, nil)
-				testcheck.NoError(t, err)
+				retained := testcheck.Must(cuda.ExecuteRetainedCompiled(t.Context(), compiled, host, inputs, nil, nil))(t)
 				value, copyErr := retained.CopyToHost(t.Context(), output)
 				testcheck.NoError(t, retained.Release(t.Context()))
 				if copyErr != nil {

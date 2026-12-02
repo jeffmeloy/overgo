@@ -11,7 +11,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
@@ -29,7 +28,6 @@ import (
 // preset, and a second request with another prompt is served by the session the first loaded.
 func TestTheWanStudentIsServedAsItsOwnModel(t *testing.T) {
 	t.Parallel()
-	cudatest.Require(t)
 	directory := modeltest.Directory(t, "Self-Forcing")
 	capability := videoCapability()
 	source := testcheck.Must(capability.Resolve(t.Context(), directory))(t)

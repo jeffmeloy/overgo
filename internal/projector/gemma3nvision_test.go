@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -39,13 +38,6 @@ func TestGemma3nVisionPromptContract(t *testing.T) {
 
 func TestOpenImageProjectorDispatchesGemma3nVision(t *testing.T) {
 	requireOpensAs[*gemma3nVisionRunner](t, writeTinyGemma3nVision(t, false))
-}
-
-func TestGemma3nVisionCUDAMatchesCPU(t *testing.T) {
-	cudatest.Require(t)
-	path := writeTinyGemma3nVision(t, true)
-	input := patternedRGBA(32, 32, fixtureColor)
-	referenceParityCase[*gemma3nVisionRunner](t, "Gemma 3n", path, input, 3e-3)
 }
 
 func TestGemma3nAveragePool(t *testing.T) {

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -8,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/model"
 	"overgo/internal/quant"
 	"overgo/internal/tensor"
@@ -70,8 +71,7 @@ func TestExecutorWavTokenizerDecoderMatchesReference(t *testing.T) {
 	}
 	embeddings := input(tensor.MustShape(2, 4), 0.1, -0.2)
 	program := fixture.modelPlan(spec)
-	output, err := program.SequenceOutput().Build(builder, embeddings, weights)
-	testcheck.NoError(t, err)
+	output := testcheck.Must(program.SequenceOutput().Build(builder, embeddings, weights))(t)
 	fixture.requireMatch([]*tensor.Tensor{output}, 1e-3)
 }
 
@@ -231,21 +231,17 @@ func TestExecutorGemma3nActiveStageMatchesReference(t *testing.T) {
 		LaurelPostNorm:      input("laurel_post", tensor.MustShape(4), 0.03, 0.9),
 	}
 	current := input("current", tensor.MustShape(4, 3), 0.08, -0.1)
-	program, err := compileFixtureLayerProgram(spec, 0, false)
-	testcheck.NoError(t, err)
-	stage, err := program.BuildActivationProjection(model.CachedBlockContext{
+	program := testcheck.Must(compileFixtureLayerProgram(spec, 0, false))(t)
+	stage := testcheck.Must(program.BuildActivationProjection(model.CachedBlockContext{
 		Builder: builder, Input: current, Positions: []uint32{0, 1, 2}, Layer: 0,
-	}, weights)
-	testcheck.NoError(t, err)
+	}, weights))(t)
 	activated := builder.Multiply(builder.GELU(stage.Gate), stage.Up)
-	output, err := program.BuildActivatedOutput(builder, stage.Residual, activated, weights)
-	testcheck.NoError(t, err)
+	output := testcheck.Must(program.BuildActivatedOutput(builder, stage.Residual, activated, weights))(t)
 	outputs := []*tensor.Tensor{output, stage.Key, stage.Value}
 	fixture.requireMatch(outputs, 2e-3)
 }
 
 func TestExecutorUsesPersistentDeviceFeed(t *testing.T) {
-	cudatest.Require(t)
 	worker := newFixtureWorker(t)
 	leftData := []float32{1, 2, 3, 4}
 	pointer := copyFixtureDeviceBytes(t, worker, driver.Bytes(leftData))
@@ -256,13 +252,12 @@ func TestExecutorUsesPersistentDeviceFeed(t *testing.T) {
 	right := builder.Input("right", dtype.F32, shape)
 	output := builder.Add(left, right)
 	rightValue, _ := reference.NewValue(shape, []float32{10, 20, 30, 40})
-	got, err := cuda.executeWithDeviceFeeds(
+	got := testcheck.Must(cuda.executeWithDeviceFeeds(
 		context.WithoutCancel(t.Context()),
 		[]*tensor.Tensor{output},
 		map[*tensor.Tensor]reference.Value{right: rightValue},
 		map[*tensor.Tensor]driver.DevicePtr{left: pointer},
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	compare(t, got[output].Data, []float32{11, 22, 33, 44}, 0)
 }
 
@@ -271,7 +266,6 @@ func TestExecutorQ8DeviceEmbeddingAndMulMat(t *testing.T) {
 		inputRows          = 5
 		q8FixtureBlockSize = 32
 	)
-	cudatest.Require(t)
 	worker := newFixtureWorker(t)
 	storage := make([]byte, 68)
 	binary.LittleEndian.PutUint16(storage[0:], 0x3800)  // 0.5
@@ -297,7 +291,7 @@ func TestExecutorQ8DeviceEmbeddingAndMulMat(t *testing.T) {
 		}
 	}
 	inputValue, _ := reference.NewValue(input.Shape, inputData)
-	results, err := cuda.executeWithDeviceFeeds(
+	results := testcheck.Must(cuda.executeWithDeviceFeeds(
 		context.WithoutCancel(t.Context()),
 		[]*tensor.Tensor{rows, dynamicRows, product},
 		map[*tensor.Tensor]reference.Value{
@@ -305,8 +299,7 @@ func TestExecutorQ8DeviceEmbeddingAndMulMat(t *testing.T) {
 			indices: {Shape: indices.Shape, Data: []float32{1}},
 		},
 		map[*tensor.Tensor]driver.DevicePtr{weights: pointer},
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	compare(t, results[rows].Data, []float32{
 		1, 1, 1, 1, 1, 1, 1, 1,
 		1, 1, 1, 1, 1, 1, 1, 1,
@@ -324,7 +317,6 @@ func TestExecutorQ8DeviceEmbeddingAndMulMat(t *testing.T) {
 }
 
 func TestExecutorQ6KDeviceEmbeddingAndMulMat(t *testing.T) {
-	cudatest.Require(t)
 	worker := newFixtureWorker(t)
 	storage := make([]byte, 420)
 	for row := range 2 {
@@ -349,13 +341,12 @@ func TestExecutorQ6KDeviceEmbeddingAndMulMat(t *testing.T) {
 		ones[index] = 1
 	}
 	inputValue, _ := reference.NewValue(input.Shape, ones)
-	results, err := cuda.executeWithDeviceFeeds(
+	results := testcheck.Must(cuda.executeWithDeviceFeeds(
 		context.WithoutCancel(t.Context()),
 		[]*tensor.Tensor{rows, product},
 		map[*tensor.Tensor]reference.Value{input: inputValue},
 		map[*tensor.Tensor]driver.DevicePtr{weights: pointer},
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	wantRow := make([]float32, 256)
 	for index := range wantRow {
 		wantRow[index] = -32
@@ -443,7 +434,6 @@ func TestExecutorSmallQuantDeviceEmbeddingAndMulMat(t *testing.T) {
 
 func testExecutorSmallQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Type) {
 	t.Helper()
-	cudatest.Require(t)
 	traits, ok := dataType.Traits()
 	if !ok {
 		t.Fatalf("missing traits for %s", dataType)
@@ -468,8 +458,7 @@ func testExecutorSmallQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Type)
 			}
 		}
 	}
-	expected, err := quant.Dequantize(dataType, storage, traits.BlockSize*2)
-	testcheck.NoError(t, err)
+	expected := testcheck.Must(quant.Dequantize(dataType, storage, traits.BlockSize*2))(t)
 
 	worker := newFixtureWorker(t)
 	pointer := copyFixtureDeviceBytes(t, worker, storage)
@@ -487,13 +476,12 @@ func testExecutorSmallQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Type)
 		ones[index] = 1
 	}
 	inputValue, _ := reference.NewValue(input.Shape, ones)
-	results, err := cuda.executeWithDeviceFeeds(
+	results := testcheck.Must(cuda.executeWithDeviceFeeds(
 		context.WithoutCancel(t.Context()),
 		[]*tensor.Tensor{rows, product},
 		map[*tensor.Tensor]reference.Value{input: inputValue},
 		map[*tensor.Tensor]driver.DevicePtr{weights: pointer},
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	compare(t, results[rows].Data, expected[width:], 1e-5)
 	wantProduct := []float32{0, 0}
 	for row := range 2 {
@@ -506,7 +494,6 @@ func testExecutorSmallQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Type)
 
 func testExecutorClassicQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Type) {
 	t.Helper()
-	cudatest.Require(t)
 	traits, ok := dataType.Traits()
 	if !ok {
 		t.Fatalf("missing traits for %s", dataType)
@@ -542,8 +529,7 @@ func testExecutorClassicQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Typ
 			storage[offset+quantizedOffset+index] = byte(index | (15-index)<<4)
 		}
 	}
-	expected, err := quant.Dequantize(dataType, storage, 64)
-	testcheck.NoError(t, err)
+	expected := testcheck.Must(quant.Dequantize(dataType, storage, 64))(t)
 
 	worker := newFixtureWorker(t)
 	pointer := copyFixtureDeviceBytes(t, worker, storage)
@@ -560,13 +546,12 @@ func testExecutorClassicQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Typ
 		ones[index] = 1
 	}
 	inputValue, _ := reference.NewValue(input.Shape, ones)
-	results, err := cuda.executeWithDeviceFeeds(
+	results := testcheck.Must(cuda.executeWithDeviceFeeds(
 		context.WithoutCancel(t.Context()),
 		[]*tensor.Tensor{rows, product},
 		map[*tensor.Tensor]reference.Value{input: inputValue},
 		map[*tensor.Tensor]driver.DevicePtr{weights: pointer},
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	compare(t, results[rows].Data, expected[32:], 1e-5)
 	wantProduct := []float32{0, 0}
 	for row := range 2 {
@@ -579,7 +564,6 @@ func testExecutorClassicQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Typ
 
 func testExecutorKQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Type) {
 	t.Helper()
-	cudatest.Require(t)
 	traits, ok := dataType.Traits()
 	if !ok {
 		t.Fatalf("missing traits for %s", dataType)
@@ -679,8 +663,7 @@ func testExecutorKQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Type) {
 			}
 		}
 	}
-	expected, err := quant.Dequantize(dataType, storage, 512)
-	testcheck.NoError(t, err)
+	expected := testcheck.Must(quant.Dequantize(dataType, storage, 512))(t)
 
 	worker := newFixtureWorker(t)
 	pointer := copyFixtureDeviceBytes(t, worker, storage)
@@ -697,13 +680,12 @@ func testExecutorKQuantEmbeddingAndMulMat(t *testing.T, dataType dtype.Type) {
 		ones[index] = 1
 	}
 	inputValue, _ := reference.NewValue(input.Shape, ones)
-	results, err := cuda.executeWithDeviceFeeds(
+	results := testcheck.Must(cuda.executeWithDeviceFeeds(
 		context.WithoutCancel(t.Context()),
 		[]*tensor.Tensor{rows, product},
 		map[*tensor.Tensor]reference.Value{input: inputValue},
 		map[*tensor.Tensor]driver.DevicePtr{weights: pointer},
-	)
-	testcheck.NoError(t, err)
+	))(t)
 	compare(t, results[rows].Data, expected[256:], 1e-5)
 	wantProduct := []float32{0, 0}
 	var magnitude float64

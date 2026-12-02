@@ -181,7 +181,7 @@ func TestTheCUDALaneRunsOnlyThePackagesAChangeEnters(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
 	gated := func(name string) string {
-		return "package " + name + "\n\nimport \"testing\"\n\nfunc TestDevice(t *testing.T) { " + cudaRequirement + "t) }\n"
+		return "//go:build " + cudaTag + "\n\npackage " + name + "\n\nimport \"testing\"\n\nfunc TestDevice(t *testing.T) {}\n"
 	}
 	writeModule(t, repo, map[string]string{
 		"go.mod":                          "module fixture\n\ngo 1.26\n",
@@ -193,15 +193,15 @@ func TestTheCUDALaneRunsOnlyThePackagesAChangeEnters(t *testing.T) {
 		"internal/shared/shared.go":       "package shared\n\nvar S = 1\n",
 		"internal/other/other.go":         "package other\n",
 		"internal/cuda/kernels/k_test.go": gated("kernels"),
-		"internal/quoting/q.go":           gated("quoting"),
-		"internal/tagged/t_test.go":       "//go:build modeltest\n\n" + gated("tagged"),
+		"internal/quoting/q.go":           "package quoting\n\nconst tag = \"//go:build " + cudaTag + "\"\n",
+		"internal/tagged/t_test.go":       "//go:build modeltest\n\npackage tagged\n\nimport \"testing\"\n\nfunc TestModel(t *testing.T) {}\n",
 		"cmd/hostonly/h_test.go":          "package main\n",
 	})
 	found := testcheck.Must(cudaLanePackages(repo))(t)
 	if !slices.Equal(found, []string{"./internal/a", "./internal/b"}) {
 		t.Fatalf("the cuda lane found %q, want ./internal/a and ./internal/b alone", found)
 	}
-	candidate := lane{name: "cuda", packages: found, find: cudaLanePackages}
+	candidate := lane{name: "cuda", tags: cudaTag, packages: found, find: cudaLanePackages}
 	reaches := testcheck.Must(discover(repo, candidate))(t)
 	for _, change := range []struct {
 		paths []string

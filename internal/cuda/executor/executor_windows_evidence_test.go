@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -17,8 +19,7 @@ func TestArenaMetrics(t *testing.T) {
 	// The run's graph holds its scaled input in the arena, its sum retained.
 	builder := tensor.NewBuilder()
 	input := builder.Input("input", dtype.F32, tensor.MustShape(1<<16))
-	huge, err := Compile(builder.Add(builder.Scale(input, 2), input))
-	testcheck.NoError(t, err)
+	huge := testcheck.Must(Compile(builder.Add(builder.Scale(input, 2), input)))(t)
 	if large.memory.ArenaSize <= small.memory.ArenaSize {
 		t.Fatalf("fixture arena sizes = %d and %d", large.memory.ArenaSize, small.memory.ArenaSize)
 	}
@@ -31,13 +32,11 @@ func TestArenaMetrics(t *testing.T) {
 			t.Fatalf("a prepared arena committed %d bytes over %d growths (%v), want the graph's need %d exactly", metrics.ArenaCommittedBytes, metrics.ArenaGrowths, err, prepared.memory.ArenaSize)
 		}
 	}
-	retained, err := cuda.ExecuteRetainedCompiledOnce(ctx, huge, map[*tensor.Tensor]reference.Value{
+	retained := testcheck.Must(cuda.ExecuteRetainedCompiledOnce(ctx, huge, map[*tensor.Tensor]reference.Value{
 		input: {Shape: input.Shape, Data: make([]float32, input.Shape.Dims[0])},
-	}, nil, nil, nil)
-	testcheck.NoError(t, err)
+	}, nil, nil, nil))(t)
 	testcheck.NoError(t, retained.Release(ctx))
-	metrics, err := cuda.Metrics(ctx)
-	testcheck.NoError(t, err)
+	metrics := testcheck.Must(cuda.Metrics(ctx))(t)
 	if metrics.ArenaRequiredBytes <= large.memory.ArenaSize || metrics.ArenaPeakRequiredBytes != metrics.ArenaRequiredBytes ||
 		metrics.ArenaCommittedBytes != arenaBytes(metrics.ArenaRequiredBytes) || metrics.ArenaGrowths != 3 {
 		t.Fatalf("arena byte evidence is invalid: %+v", metrics)
@@ -63,15 +62,12 @@ func TestExecutorReplayMatchesReference(t *testing.T) {
 	input := builder.Input("input", dtype.F32, shape)
 	scaled := builder.Scale(input, 1.5)
 	output := builder.Add(scaled, input)
-	program, err := tensor.CompileProgram(output)
-	testcheck.NoError(t, err)
+	program := testcheck.Must(tensor.CompileProgram(output))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: {Shape: shape, Data: []float32{-4, -3, -2, -1, 1, 2, 3, 4}},
 	}
-	want, err := reference.Execute(program.Outputs(), feeds)
-	testcheck.NoError(t, err)
-	compiled, err := CompileProgram(program)
-	testcheck.NoError(t, err)
+	want := testcheck.Must(reference.Execute(program.Outputs(), feeds))(t)
+	compiled := testcheck.Must(CompileProgram(program))(t)
 	cuda := newFixtureExecutor(t)
 	beforeDriver := testcheck.Must(cuda.worker.ExecutionStats(ctx))(t)
 	executions := graphExecCacheCapacity + 2
@@ -114,7 +110,6 @@ func compileScaleFixture(t testing.TB, shape tensor.Shape) *CompiledGraph {
 	t.Helper()
 	builder := tensor.NewBuilder()
 	input := builder.Input("input", dtype.F32, shape)
-	compiled, err := Compile(builder.Scale(input, 2))
-	testcheck.NoError(t, err)
+	compiled := testcheck.Must(Compile(builder.Scale(input, 2)))(t)
 	return compiled
 }

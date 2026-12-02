@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/latentvideo"
@@ -88,7 +87,6 @@ func servedReconstruction(t *testing.T, directory string) servedPictures {
 // output with its input, so a path that lost detail would read as a model
 // that loses detail; here the error an evaluation scores is the model's own.
 func TestVideoAutoencoderRoundTripMatchesItsOwnCode(t *testing.T) {
-	cudatest.Require(t)
 	directory := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 	fixtures := filepath.Join(testutil.RepoRoot(t), "fixtures", "wan")
 	var reference videoAutoencoderReference

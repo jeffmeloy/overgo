@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package optimizer
 
 import (
@@ -7,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -15,7 +16,6 @@ import (
 // closed around each step, as every step once did: the weights, momentum and cleared gradients agree bit for bit, a
 // frozen group's gradients clear without a product, and the one session keeps the operations it opened.
 func TestStreamedMuonSessionPreparesOnce(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	shapes := [][2]int{{32, 16}, {16, 64}, {8, 8}}

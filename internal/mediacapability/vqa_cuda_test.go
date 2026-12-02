@@ -12,7 +12,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/modeltest"
@@ -27,7 +26,6 @@ import (
 // it and the canonical question runs through the catalog's executor to
 // the answer the parity harness pins, published as a plain-text output.
 func TestVQAActivation(t *testing.T) {
-	cudatest.Require(t)
 	model := modeltest.Directory(t, "Hy-Embodied-RxBrain-1.0")
 	image, err := os.ReadFile(filepath.Join(model, "Hy-Embodied-RxBrain-1.0", "demo_cases", "bridgev2_move_toy", "input", "obs_1.jpg"))
 	if err != nil {

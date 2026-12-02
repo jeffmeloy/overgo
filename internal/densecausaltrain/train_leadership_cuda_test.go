@@ -45,7 +45,6 @@ var carbonAdaptiveCausalWindows = [][]int{
 }
 
 func TestCarbonMatchedAdaptiveLeadership(t *testing.T) {
-	cudatest.Require(t)
 	if cudatest.MeasurementProcess(t, 0) {
 		return
 	}
@@ -127,7 +126,6 @@ func windowSHA256(windows [][]int) string {
 }
 
 func TestCarbonResidentTrainingLeadership(t *testing.T) {
-	cudatest.Require(t)
 	if cudatest.MeasurementProcess(t, 0) {
 		return
 	}

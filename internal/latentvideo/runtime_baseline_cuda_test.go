@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -40,7 +39,6 @@ func productionNoiseGrid(t testing.TB, elements int) int {
 // BenchmarkWanRealArtifactLeadership: production Wan 1.3B denoise ratchet.
 // Run once: -run '^$' -bench '^BenchmarkWanRealArtifactLeadership$' -benchtime=1x.
 func BenchmarkWanRealArtifactLeadership(b *testing.B) {
-	cudatest.Require(b)
 
 	config, weights := denoiserFixture(b)
 	geometry := testcheck.Must(config.CompileLatentGeometry(81, 832, 480))(b)

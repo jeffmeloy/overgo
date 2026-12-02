@@ -14,7 +14,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/media"
@@ -33,7 +32,6 @@ const screenFixtureClips = 32
 // prompt, each the next clip's first frame, lies farther from the reference than the other seed in more cases than a
 // candidate that rounds differently, each channel one level off. Both are embedded with webssl-dino300m on the card.
 func TestTheScreenSetsACandidateThatLostItsPromptFarther(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)

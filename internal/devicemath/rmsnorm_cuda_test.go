@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -6,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
 )
@@ -14,7 +15,6 @@ import (
 // TestRMSNormForwardMatchesHost checks device RMSNormForward against
 // hostmath.RMSNormInto (the forward the device layer forward must reproduce).
 func TestRMSNormForwardMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 
@@ -62,7 +62,6 @@ func rmsNormLossF64(x, weight, dy []float32, rows, d int, eps float64) float64 {
 // TestRMSNormBackwardGradCheck verifies device RMSNormBackward (dx and the weight
 // gradient dscale) against float64 central finite differences of L = sum(dy ⊙ y).
 func TestRMSNormBackwardGradCheck(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

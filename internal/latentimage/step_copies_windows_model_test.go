@@ -8,7 +8,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -29,7 +28,6 @@ const stepCopiesStepBytes = 64 << 10
 // prediction to the host and the stepped latent and its noise between them, and each depth control pass uploaded the
 // control, 2.4 MB: 5.4 to 8.8 ms of copies a pass against ComfyUI's 0.07.
 func TestMOSSStepsCopyNothingToTheHost(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := ultraModelRoot(t)
 	ultraDepth(t, root)

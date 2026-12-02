@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package mosstrain
 
 import (
@@ -8,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/latentimage"
 	"overgo/internal/optimizer"
 	"overgo/internal/peft"
@@ -56,7 +57,6 @@ func rows(planar []float32, channels, height, width int) []float32 {
 // pinned transformer on a small multi-head model: the prediction, the loss and
 // the gradient of every factor of every adapted projection.
 func TestMOSSAdapterGradients(t *testing.T) {
-	cudatest.Require(t)
 	path := filepath.Join("..", "..", "fixtures", "moss", gradientGolden)
 	identity, err := artifact.IdentifyFile(artifact.KindFile, path)
 	if err != nil || identity.DigestHex() != gradientGoldenDigest {

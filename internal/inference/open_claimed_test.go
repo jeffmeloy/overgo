@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -11,7 +13,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modeldevice"
 	"overgo/internal/modelrecipe"
@@ -65,7 +66,6 @@ func residentDigests(t *testing.T, loaded modelrecipe.LoadedProgram) map[string]
 // with a byte changed after its claim is refused.
 func TestOpenWithProgramClaimedLoadMatchesTheVerifiedLoad(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	// The smallest registered Qwen2 GGUF, copied first so the original is never written.
 	original := modeltest.GGUF(t, "qwen2")
 	path := filepath.Join(t.TempDir(), "model.gguf")

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package torchrng
 
 import (
@@ -5,7 +7,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -42,7 +43,6 @@ func requireExact(t *testing.T, got, want []float32) {
 // Stream(31) reproduces two successive torch.randn calls bit-for-bit, and its
 // Philox offset advances between them.
 func TestTorchRNGStreamMatchesSequentialPyTorch(t *testing.T) {
-	cudatest.Require(t)
 	worker, err := device.New(0)
 	testcheck.NoError(t, err)
 	defer worker.Close()
@@ -77,7 +77,6 @@ func TestTorchRNGStreamMatchesSequentialPyTorch(t *testing.T) {
 // (the adaptive channel-major test carried a video-specific transpose that does
 // not belong in a family-neutral RNG home).
 func TestTorchRNGDeviceMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker, err := device.New(0)
 	testcheck.NoError(t, err)
 	defer worker.Close()

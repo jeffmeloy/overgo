@@ -1,15 +1,11 @@
+//go:build cudatest
+
 package latentimage
 
 import (
 	"context"
-	"crypto/sha256"
-	"errors"
-	"slices"
-	"sync/atomic"
 	"testing"
 
-	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/graphruntime"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -18,18 +14,7 @@ import (
 	"overgo/internal/testutil"
 )
 
-type lifetimeContext struct {
-	context.Context
-	onCheck func()
-}
-
-func (ctx lifetimeContext) Err() error {
-	ctx.onCheck()
-	return ctx.Context.Err()
-}
-
 func TestResidentFixtureCleanupUsesLiveContext(t *testing.T) {
-	cudatest.Require(t)
 	builder := tensor.NewBuilder()
 	input := builder.Input("cleanup", dtype.F32, tensor.MustShape(1))
 	fixture := newResidentFixture(t, t.Context(), "cleanup fixture", t.TempDir(), nil, builder.Scale(input, 2))
@@ -39,7 +24,6 @@ func TestResidentFixtureCleanupUsesLiveContext(t *testing.T) {
 }
 
 func TestResidentDecodeCancellationReusesStorage(t *testing.T) {
-	cudatest.Require(t)
 	for _, name := range []string{"first-session", "second-session"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -77,47 +61,4 @@ func checkDecodeLifetimeFixture(t *testing.T) {
 	}
 	pipeline.latent = &residentLatent{outputs: initial, node: upload, value: value}
 	assertCanceledDecodeStorage(t, pipeline)
-}
-
-func assertCanceledDecodeStorage(t *testing.T, pipeline *ResidentImagePipeline) {
-	t.Helper()
-	want, height, width, err := pipeline.DecodeHWC(t.Context())
-	testcheck.NoError(t, err)
-	t.Logf("decoder output SHA256=%x extent=%dx%d", sha256.Sum256(driver.Bytes(want)), width, height)
-	// Learn the bridge's context-check count on its warm execution path. The
-	// next check belongs to decoder submission, after the bridge owns a lease.
-	var bridgeChecks atomic.Int64
-	control := lifetimeContext{Context: t.Context(), onCheck: func() { bridgeChecks.Add(1) }}
-	probe := testcheck.Must(pipeline.runtime.Retain(control, pipeline.vaeBridge, nil, []driver.DevicePtr{pipeline.latent.value.Pointer}))(t)
-	testcheck.NoError(t, probe.Release(t.Context()))
-	if bridgeChecks.Load() == 0 {
-		t.Fatal("bridge did not exercise cancellation checks")
-	}
-	before := testcheck.Must(pipeline.runtime.Stats(t.Context()))(t)
-	for range 3 {
-		ctx, cancel := context.WithCancelCause(t.Context())
-		var checks atomic.Int64
-		interrupted := lifetimeContext{Context: ctx, onCheck: func() {
-			if checks.Add(1) > bridgeChecks.Load() {
-				cancel(context.Canceled)
-			}
-		}}
-		_, _, _, err := pipeline.DecodeHWC(interrupted)
-		cancel(nil)
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("decode interruption: %v", err)
-		}
-	}
-	got, gotHeight, gotWidth, err := pipeline.DecodeHWC(t.Context())
-	testcheck.NoError(t, err)
-	if height != gotHeight || width != gotWidth || !slices.Equal(got, want) {
-		t.Fatal("canceled decode changed subsequent output")
-	}
-	after := testcheck.Must(pipeline.runtime.Stats(t.Context()))(t)
-	t.Logf("decode cancellation: bridge_checks=%d owned_bytes=%d->%d allocations=%d->%d owned_peak=%d->%d",
-		bridgeChecks.Load(), before.Device.CurrentBytes, after.Device.CurrentBytes,
-		before.Device.Allocations, after.Device.Allocations, before.Device.PeakBytes, after.Device.PeakBytes)
-	if after.Device.CurrentBytes != before.Device.CurrentBytes || after.Device.Allocations != before.Device.Allocations {
-		t.Fatal("canceled decode lost reusable storage")
-	}
 }

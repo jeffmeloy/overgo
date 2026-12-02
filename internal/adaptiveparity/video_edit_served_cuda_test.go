@@ -64,7 +64,6 @@ const (
 // 256 colours a frame and smoothed, and as an MP4, which reaches it through
 // FFmpeg cut for the editor. The edit of the frames is served as an MP4.
 func TestServedEditMatchesTheReferenceEdit(t *testing.T) {
-	cudatest.Require(t)
 	edit := modeltest.Directory(t, "LiveEdit")
 	wan, checkpoint := latentvideo.LiveEditArtifacts(edit)
 	evidence := filepath.Join(filepath.Dir(filepath.Dir(edit)), ".claude", "worktrees", "image_gen", ".media_artifacts", "video_artifacts")
@@ -172,8 +171,7 @@ func TestServedEditMatchesTheReferenceEdit(t *testing.T) {
 		// source frames it fed and the text context it conditioned on. A source
 		// read from -1 to 1 misses the first by the whole range, and a context
 		// projected by the base model's projection misses the second by a quarter.
-		resolved, err := latentvideo.ResolveClipRequest(t.Context(), store, edit, form)
-		testcheck.NoError(t, err)
+		resolved := testcheck.Must(latentvideo.ResolveClipRequest(t.Context(), store, edit, form))(t)
 		if len(resolved.Source.Pixels) != len(recordedSource.Pixels) || len(recordedContext) != len(resolved.Condition.TextContext)*binary.Size(float32(0)) {
 			t.Fatalf("source as %s: the request resolves to %d source values and %d of context, the earlier run to %d and %d bytes",
 				carried.name, len(resolved.Source.Pixels), len(resolved.Condition.TextContext), len(recordedSource.Pixels), len(recordedContext))

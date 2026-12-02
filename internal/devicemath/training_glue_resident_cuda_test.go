@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -11,13 +13,11 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
 func TestResidentTrainingGlueMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	var pointers []driver.DevicePtr
@@ -105,7 +105,6 @@ func TestResidentTrainingGlueMatchesHost(t *testing.T) {
 }
 
 func TestResidentOpsSessionMatchesWrappers(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	left, right := []float32{-2, -1, 0, 1, 2, 3}, []float32{3, 2, 1, 0, -1, -2}
@@ -144,7 +143,6 @@ func TestResidentOpsSessionMatchesWrappers(t *testing.T) {
 }
 
 func TestResidentArenaReusesStorage(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	testcheck.NoError(t, WithResidentOps(worker, func(ops *ResidentOps) error {

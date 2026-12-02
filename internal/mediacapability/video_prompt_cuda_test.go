@@ -13,7 +13,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
@@ -33,7 +32,6 @@ import (
 // MP4, which the same resident generator serves; each run's clip, the
 // replayed one with it, publishes as the server publishes it.
 func TestVideoPromptActivation(t *testing.T) {
-	cudatest.Require(t)
 	wan := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 	profile := testcheck.Must(latentvideo.ResolveProfile(wan))(t)
 	spec := latentvideo.WanTextConditioningSpec(wan, 1)

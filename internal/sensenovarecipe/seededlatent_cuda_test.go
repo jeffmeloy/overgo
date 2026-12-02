@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/jsonfile"
 	"overgo/internal/routedlm"
 	"overgo/internal/safetensors"
@@ -16,7 +15,6 @@ import (
 )
 
 func TestSenseNovaSeededLatentMatchesOracle(t *testing.T) {
-	cudatest.Require(t)
 	var oracle seededLatentOracle
 	testcheck.NoError(t, jsonfile.Decode(senseNovaGenerationGold, &oracle))
 	if len(oracle.Steps) == 0 {

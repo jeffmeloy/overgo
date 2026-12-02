@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package routedlm
 
 import (
@@ -8,7 +10,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -16,7 +17,6 @@ import (
 )
 
 func TestSenseNovaGenerationLayerGraph(t *testing.T) {
-	cudatest.Require(t)
 	cfg := generationGraphConfig()
 	rope := testcheck.Must(newRopePlan(cfg.HeadDim, []RopeSection{
 		{Width: 4, Theta: 5e6, Axis: AxisTime},

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/latentimage"
 	"overgo/internal/modelrecipe"
@@ -29,7 +28,6 @@ import (
 )
 
 func TestFrozenKreaGeneration(t *testing.T) {
-	cudatest.Require(t)
 	if os.Getenv("OVERGO_KREA_BASELINE") != "1" {
 		t.Skip(testskip.Inapplicable + ": set OVERGO_KREA_BASELINE=1 for the frozen Krea image")
 	}

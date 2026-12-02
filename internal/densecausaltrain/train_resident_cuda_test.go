@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package densecausaltrain
 
 import (
@@ -7,15 +9,12 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
-	"overgo/internal/densecausal"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
 // TestTrainDeviceResidentMatchesHost checks resident loss parity.
 func TestTrainDeviceResidentMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 
@@ -51,7 +50,6 @@ func TestTrainDeviceResidentMatchesHost(t *testing.T) {
 }
 
 func TestTrainDeviceResidentQwen2BiasMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	golden := readQwen2Golden(t)
@@ -86,7 +84,6 @@ func TestTrainDeviceResidentQwen2BiasMatchesHost(t *testing.T) {
 // matrices, where Muon's orthogonalization of a rank-limited momentum
 // amplifies f32 rounding into differences of several 1e-3, tied or untied.
 func TestTrainDeviceResidentUntiedHeadMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	const (
@@ -133,7 +130,6 @@ func TestTrainDeviceResidentUntiedHeadMatchesHost(t *testing.T) {
 }
 
 func TestTrainDeviceResidentFrozenLexicalMatchesInitialLoss(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 
@@ -157,7 +153,6 @@ func TestTrainDeviceResidentFrozenLexicalMatchesInitialLoss(t *testing.T) {
 }
 
 func TestTrainDeviceResidentResumeExact(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	batches := [][]int{{1, 5, 9, 3, 7, 2, 11, 4}, {4, 11, 2, 7, 3, 9, 5, 1}}
@@ -174,14 +169,4 @@ func TestTrainDeviceResidentResumeExact(t *testing.T) {
 			t.Fatalf("resumed device weight %q differs", name)
 		}
 	}
-}
-
-// oneSequenceGroups makes each batch a group of one sequence weighed by the mean of its tokens, as a run of plain
-// windows trains.
-func oneSequenceGroups(batches [][]int) [][]densecausal.WeightedSequence {
-	groups := make([][]densecausal.WeightedSequence, len(batches))
-	for index, batch := range batches {
-		groups[index] = []densecausal.WeightedSequence{{Tokens: batch}}
-	}
-	return groups
 }

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package hybridtrain
 
 import (
@@ -6,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/devicemath"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
@@ -20,7 +21,6 @@ import (
 // first 64, four query heads on one key head.
 func TestTheFrozenGatedAttentionLayerIsTheHostLayer(t *testing.T) {
 	// Serial: holds the card.
-	cudatest.Require(t)
 	// tolerance bounds the largest difference from the host, which accumulates in float64, over the largest host value:
 	// the card's float32 sums of up to 1024 terms and its fast-math sigmoid, exponent and rotary angles round to under a
 	// part in a million here (5.2e-7 at most), and the gate dropped from the forward, the gate's logits' gradient or the

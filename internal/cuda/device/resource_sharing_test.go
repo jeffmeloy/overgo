@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package device
 
 import (
@@ -11,7 +13,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
@@ -24,7 +25,6 @@ const contextAdmissionProbeEnvironment = "OVERGO_TEST_CONTEXT_ADMISSION"
 // checks and closes beside the second. How a process queues for a turn another holds is processcontrol's own test
 // (TestOneCardTurnQueuesEveryUser), on a turn of its own, since a lane's tests ride on the turn its landing holds.
 func TestCUDAContextSharedAdmission(t *testing.T) {
-	cudatest.Require(t)
 	if role := os.Getenv(contextAdmissionProbeEnvironment); role != "" {
 		runContextAdmissionConsumer(t, role)
 		return

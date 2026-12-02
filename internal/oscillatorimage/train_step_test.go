@@ -1,6 +1,14 @@
 package oscillatorimage
 
-import "testing"
+import (
+	"testing"
+
+	"overgo/internal/optimizer"
+)
+
+func testTrainingConfig() optimizer.Config {
+	return optimizer.Config{BaseLearningRate: 0.02, Momentum: 0.95, Schedule: optimizer.ScheduleConstant}
+}
 
 // tinyModel: a small but complete generator, reference buildTinyUn0 geometry
 // (two classes; conv weights damped 0.2 so activations stay in range).

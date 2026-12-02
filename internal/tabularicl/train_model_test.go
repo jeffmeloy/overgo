@@ -8,7 +8,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/optimizer"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
@@ -16,7 +15,6 @@ import (
 )
 
 func TestDecoderTrainerRealArtifacts(t *testing.T) {
-	cudatest.Require(t)
 	testskip.Short(t, "loads both TabFM heads")
 	golden := readGolden(t)
 	for _, task := range Tasks() {

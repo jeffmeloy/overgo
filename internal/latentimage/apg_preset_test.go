@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -6,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -14,7 +15,6 @@ import (
 // guided step and runs no pass the authors' recipe does not, so a request naming apg runs two passes a step, as the
 // reference does, and draws another latent than it.
 func TestAPGIsAGuiderPreset(t *testing.T) {
-	cudatest.Require(t)
 	root, _ := compactGeneratorFixture(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)
 	const steps = 4

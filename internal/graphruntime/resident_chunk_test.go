@@ -1,9 +1,10 @@
+//go:build cudatest
+
 package graphruntime
 
 import (
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -14,7 +15,6 @@ import (
 // program: the driver's ledger counts one allocation for all three, the program computes with each, and releasing it
 // returns the card to what it held.
 func TestAResidentProgramHoldsItsWeightsInOneAllocation(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	session := testcheck.Must(NewResidentSession(0))(t)
 	defer func() {
@@ -70,7 +70,6 @@ func TestAResidentProgramHoldsItsWeightsInOneAllocation(t *testing.T) {
 // weight takes its own bytes, not a page; a six hundred kilobyte one the mebibyte the card would charge it; a one and a
 // half mebibyte one the two mebibyte page.
 func TestAResidentProgramTakesNoMoreThanItsInputs(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	session := testcheck.Must(NewResidentSession(0))(t)
 	defer func() {

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -44,14 +46,13 @@ func TestExecutorNemotronHRecurrentBlockMatchesReference(t *testing.T) {
 		SSMNorm:       builder.Input("ssm_norm", dtype.F32, tensor.MustShape(stepHeads, state)),
 		SSMOutput:     builder.Input("ssm_out", dtype.F32, tensor.MustShape(inner, embedding)),
 	}
-	result, err := buildCompiledLayer(compiledLayerOptions{
+	result := testcheck.Must(buildCompiledLayer(compiledLayerOptions{
 		Spec: spec, Weights: weights,
 		Context: model.CachedBlockContext{
 			Builder: builder, Input: input, Positions: positions,
 			PastKey: convState, PastValue: ssmState, Recurrent: true,
 		},
-	})
-	testcheck.NoError(t, err)
+	}))(t)
 	feeds := make(map[*tensor.Tensor]reference.Value)
 	for index, node := range []*tensor.Tensor{
 		input, convState, ssmState, weights.AttentionNorm, weights.SSMInput, weights.SSMConv1D,
@@ -112,11 +113,10 @@ func TestExecutorNemotronHMoEBlockMatchesReference(t *testing.T) {
 			shared, shapes.Embedding,
 		)),
 	}
-	result, err := buildCompiledLayer(compiledLayerOptions{
+	result := testcheck.Must(buildCompiledLayer(compiledLayerOptions{
 		Spec: spec, Weights: weights,
 		Context: model.CachedBlockContext{Builder: builder, Input: input, Positions: positions},
-	})
-	testcheck.NoError(t, err)
+	}))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, inputSeed, inputScale, 0),
 		weights.AttentionNorm: patternedValue(
@@ -171,11 +171,10 @@ func TestExecutorNemotronHAttentionBlockMatchesReference(t *testing.T) {
 		)),
 		AttentionOutputBias: builder.Input("output_bias", dtype.F32, tensor.MustShape(shapes.Embedding)),
 	}
-	result, err := buildCompiledLayer(compiledLayerOptions{
+	result := testcheck.Must(buildCompiledLayer(compiledLayerOptions{
 		Spec: spec, Weights: weights,
 		Context: model.CachedBlockContext{Builder: builder, Input: input, Positions: positions},
-	})
-	testcheck.NoError(t, err)
+	}))(t)
 	feeds := map[*tensor.Tensor]reference.Value{
 		input: patternedValue(input.Shape, inputSeed, inputScale, 0),
 		weights.AttentionNorm: patternedValue(

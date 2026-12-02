@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package device
 
 import (
@@ -9,7 +11,6 @@ import (
 )
 
 func TestUnavailableDeviceAllowsRecovery(t *testing.T) {
-	cudatest.Require(t)
 	if cudatest.MeasurementProcess(t, DefaultOrdinal()) {
 		return
 	}

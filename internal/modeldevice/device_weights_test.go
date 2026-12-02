@@ -1,9 +1,10 @@
+//go:build cudatest
+
 package modeldevice
 
 import (
 	"bytes"
 	"encoding/binary"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"testing"
 
@@ -12,11 +13,8 @@ import (
 	"overgo/internal/tensor/dtype"
 )
 
-const modelTestDeviceOrdinal = 0
-
 func TestDeviceWeightsIntegration(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	var payload, encoded bytes.Buffer
 	for value := uint32(1); value <= 4; value++ {
 		testcheck.NoError(t, binary.Write(&payload, binary.LittleEndian, value))

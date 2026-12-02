@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/graphruntime"
 	"overgo/internal/media"
@@ -50,7 +49,6 @@ func TestDepthMapIsWithinOneLevelOfTheRecordedOne(t *testing.T) {
 // to ComfyUI's depth map as the host's is held: every pixel of ComfyUI's preview within one 8-bit level. The host's
 // estimate took 7.8 s at the workflow's size, on about 24 cores.
 func TestTheCardsDepthMapIsWithinOneLevelOfTheRecordedOne(t *testing.T) {
-	cudatest.Require(t)
 	model := testcheck.Must(LoadDepthAnything(filepath.Join(testutil.ModelArtifactDir(t, "depth-anything-v2-small"), "depth_anything_v2_vits.pth")))(t)
 	session := testcheck.Must(graphruntime.NewResidentSession(device.DefaultOrdinal()))(t)
 	t.Cleanup(func() { testcheck.NoError(t, session.Close(context.Background())) })

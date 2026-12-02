@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -15,7 +14,6 @@ import (
 // conditioning, so it copies to the card less than one layer of the text encoder holds where the prompt it left for
 // placed the whole encoder and the fusion, and draws the picture its first encoding drew, byte for byte.
 func TestAKreaPromptMetAgainPlacesNoTextEncoder(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	first := Request{Prompt: "a red fox licking a vanilla ice cream cone in snow", Width: 256, Height: 256, Steps: 2, Seed: 42}
 	other := first

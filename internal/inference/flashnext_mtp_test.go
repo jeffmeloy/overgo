@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -8,7 +10,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/quant"
 	"overgo/internal/recipe"
@@ -169,7 +170,6 @@ func copyDraftAcceptance(plain []tokenizer.TokenID, generated int) (drafted, acc
 func TestFlashNextMTPKeepsThePromptCache(t *testing.T) {
 	// Serial: the generations share the one CUDA device.
 	requireIntegration(t)
-	cudatest.Require(t)
 	trunk := writeHermeticFlashNextGGUF(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	const generated = 12
@@ -227,7 +227,6 @@ func TestFlashNextMTPKeepsThePromptCache(t *testing.T) {
 func TestFlashNextMTPKeepsGreedyText(t *testing.T) {
 	// Serial: the generations share the one CUDA device.
 	requireIntegration(t)
-	cudatest.Require(t)
 	trunk := writeHermeticFlashNextGGUF(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	const generated = 24

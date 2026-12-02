@@ -6,7 +6,6 @@ import (
 	"context"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
@@ -18,7 +17,6 @@ import (
 // which Windows grows its page file for at once, where the driver's own requests fail at the commit limit and leave
 // the card's experts without copies that no promotion or adaptive swap may then displace (flash-next-load).
 func TestFlashNextHomesEveryExpert(t *testing.T) {
-	cudatest.Require(t)
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	model, draft := roots.ResolveModelPath(strataRoundModel), roots.ResolveModelPath(strataDraftModel)
 	requireFlashNext(t, model, draft)

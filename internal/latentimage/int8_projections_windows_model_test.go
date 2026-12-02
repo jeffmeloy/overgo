@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/graphruntime"
 	"overgo/internal/media"
 	"overgo/internal/tensor"
@@ -66,7 +65,6 @@ type int8LayerCapture struct {
 // against 15.81 with BF16 while three sections were ordered by 0.01 to 0.02 dB at 1 to 2 dB, an ordering noise decides;
 // a fault in the int8 path is told at the product, held to comfy_kitchen bit for bit (holdInt8Layers).
 func TestMOSSMultipliesInEightBitsAsComfyKitchen(t *testing.T) {
-	cudatest.Require(t)
 	root := ultraModelRoot(t)
 	t.Run("layers", func(t *testing.T) { holdInt8Layers(t, filepath.Join(root, "transformer")) })
 	t.Run("pass", func(t *testing.T) { holdInt8Pass(t, root) })

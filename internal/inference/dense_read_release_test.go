@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -6,7 +8,6 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modeltest"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -29,7 +30,6 @@ const (
 // life. A short request's read leaves the arena and the graphs captured over it as they are, so a short request after
 // another captures nothing again. Every request decodes the tokens it decodes alone.
 func TestALongReadLeavesADenseRunnerItsDecodeScratch(t *testing.T) {
-	cudatest.Require(t)
 	runner := testcheck.Must(openNativeFixtureRunner(modeltest.Directory(t, "Qwen3.5-9B-Q8_0.gguf"), OpenOptions{DeviceOrdinal: 0}))(t)
 	defer runner.Close()
 	generate := func(tokens int) ([]tokenizer.TokenID, executor.ExecutionMetrics, uint64) {

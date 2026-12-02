@@ -68,7 +68,6 @@ const ownCodePictureFloor = 30
 // same poster with other lettering: there a served picture, 21 dB off, cannot
 // be told from the model's own by its squares, only by eye.
 func TestServedInfographicMatchesTheModelsOwnCode(t *testing.T) {
-	cudatest.Require(t)
 	directory := modeltest.Directory(t, "SenseNova-U1-8B-MoT-Infographic-V3")
 	var own ownCodePictures
 	if err := jsonfile.DecodeStrict(testutil.FixturePath(t, "fixtures/sensenova/own_picture.json"), &own); err != nil {
@@ -133,7 +132,6 @@ const upstreamSampleFloor = 45
 // reference is given the noise overgo draws for the seed, the whole batch's, and what is held is everything after it.
 // A change to how overgo draws its noise needs the fixture written again.
 func TestServedSampleMatchesTheUpstreamSampler(t *testing.T) {
-	cudatest.Require(t)
 	directory := modeltest.Directory(t, "SimpleDiffusion-TensorProductAttentionRope")
 	var upstream upstreamSample
 	if err := jsonfile.DecodeStrict(testutil.FixturePath(t, "fixtures/simplediffusion/upstream_sample.json"), &upstream); err != nil {

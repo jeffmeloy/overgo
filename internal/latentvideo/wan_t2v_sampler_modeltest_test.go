@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/safetensors"
@@ -49,7 +48,6 @@ func readRecordedWanLatent(t *testing.T, refRoot, run, section string, rec wanRe
 // ComfyUI's recorded pass-1/t2v-33f latent floor against seed-2, and verifies
 // that oversized geometries exceeding live free VRAM are refused at session open.
 func TestTheOfficialWanLatentMeetsItsFloor(t *testing.T) {
-	cudatest.Require(t)
 	root := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)

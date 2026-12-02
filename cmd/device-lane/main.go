@@ -166,7 +166,7 @@ func deviceSteps(plan devicescope.VerificationPlan) [][]string {
 // No clock ends it: a stalled suite is diagnosed from its own state, with the lane's cancellation and process cleanup
 // (adaptiveparity alone measured 624 s).
 func deviceTestStep(arguments ...string) []string {
-	command := []string{"go", "test", "-json", "-p=1", "-timeout=0"}
+	command := []string{"go", "test", "-tags", "cudatest", "-json", "-p=1", "-timeout=0"}
 	command = append(command, arguments...)
 	return append(command, freshRun)
 }

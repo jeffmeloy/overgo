@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicegrad
 
 import (
@@ -5,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -17,7 +18,6 @@ import (
 // be bit-adjacent (~1e-4 f32-GEMM class). window<=0 must match the full-causal
 // golden exactly, guarding no regression of the pre-existing full-causal path.
 func TestWindowedCausalAttentionBackwardDeviceMatchesHost(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

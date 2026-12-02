@@ -9,23 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "package-level-cuda-gate",
-      "title": "Gate device tests once per package or in the CUDA driver instead of repeating per-test Require calls (SQA-564)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Enforce OVERGO_CUDA_TEST=1 at the CUDA driver/package boundary and remove per-test Require boilerplate (SQA-564)",
-          "verify": "go test -count=1 ./internal/cuda/driver ./internal/cuda/testutil",
-          "files": [
-            "internal/cuda",
-            "internal",
-            "cmd",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-campaign-close",
       "title": "The Wan campaign closes with a full measurement run, its scorecard, and the README written from it, with a clip made from a picture, a redraw of it and an edit of it",
       "steps": [

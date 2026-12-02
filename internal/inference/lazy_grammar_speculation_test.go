@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -7,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -21,7 +22,6 @@ import (
 // that token after.
 func TestLazyGrammarDecodesGreedilyUntilItsTrigger(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	runner := testcheck.Must(openF32FixtureRunner(writeHermeticQwen35GGUF(t), OpenOptions{}))(t)
 	defer runner.Close()
 	const generated = 8
@@ -73,7 +73,6 @@ func TestLazyGrammarDecodesGreedilyUntilItsTrigger(t *testing.T) {
 // grammar's token after.
 func TestLazyGrammarTriggersOnAnAcceptedDraft(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	trunk := writeHermeticFlashNextGGUF(t)
 	runner := testcheck.Must(openFixtureRunnerWithResidency(trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, true)}, recipe.ResidencyDeviceF32))(t)
 	defer runner.Close()

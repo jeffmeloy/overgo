@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modeltest"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -19,7 +18,6 @@ import (
 // step, drafts by default.
 func TestAServedModelDraftsOnlyWhereDraftingIsFaster(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	for _, test := range []struct {
 		name   string

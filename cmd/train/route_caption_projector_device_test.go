@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package main
 
 import (
@@ -13,7 +15,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/densecausal"
 	"overgo/internal/evaluation"
 	"overgo/internal/hfbpe"
@@ -33,7 +34,6 @@ import (
 // The bridge's steps descend through the frozen model, the checkpoint the store records holds the bridge in the
 // layout a composite reads, moved from zero, and the card's run trains the bridge the host's does.
 func TestEncoderBridgeTrainsACaptionProjector(t *testing.T) {
-	cudatest.Require(t)
 	const encoderWidth, textWidth, rows, steps = 6, 8, 3, 3
 	const placeholder, end = "<|image_pad|>", "<|endoftext|>"
 	work := t.TempDir()

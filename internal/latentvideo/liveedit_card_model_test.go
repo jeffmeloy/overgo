@@ -6,7 +6,6 @@ import (
 	"math"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
 )
@@ -17,7 +16,6 @@ import (
 // the encoder with no pass over the checkpoint, and its context agrees with the host's within the gates two BF16
 // engines are held to (goldenCrossEngineMaxTolerance, goldenCrossEngineMeanTolerance).
 func TestLiveEditEncodesItsInstructionOnTheCard(t *testing.T) {
-	cudatest.Require(t)
 	editor := modeltest.Directory(t, "LiveEdit")
 	wan, checkpoint := LiveEditArtifacts(editor)
 	policy := testcheck.Must(resolveEditPolicy(editor))(t)

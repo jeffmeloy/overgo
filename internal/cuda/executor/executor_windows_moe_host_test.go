@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -46,8 +48,7 @@ func (layout expertLayout) hostCase(t *testing.T) (moePinnedCase, uint64) {
 	}
 	limit := uint64(len(shapes)) * c.experts * pointerBytes
 	for index, shape := range shapes {
-		expert, err := shape.Bytes(layout.banks[3-len(shapes)+index])
-		testcheck.NoError(t, err)
+		expert := testcheck.Must(shape.Bytes(layout.banks[3-len(shapes)+index]))(t)
 		limit += (expert + slotAlignment - 1) / slotAlignment * slotAlignment
 	}
 	return c, limit

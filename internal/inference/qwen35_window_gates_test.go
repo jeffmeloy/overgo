@@ -1,9 +1,10 @@
+//go:build cudatest
+
 package inference
 
 import (
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
@@ -15,7 +16,6 @@ import (
 func TestQwen35GatedDeltaLayersHoldTheWindow(t *testing.T) {
 	// Serial: device fixtures share the one card.
 	requireIntegration(t)
-	cudatest.Require(t)
 	family := qwen35Geometry{embedding: 64, ffn: 64, inner: 256, state: 128, groups: 1, rank: 2, gates: dtype.Q8_0}
 	for _, c := range []struct {
 		name  string

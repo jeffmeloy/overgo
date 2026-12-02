@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -5,7 +7,6 @@ import (
 	"errors"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -13,7 +14,6 @@ import (
 )
 
 func TestNativeRotaryLifetime(t *testing.T) {
-	cudatest.Require(t)
 	worker := newFixtureWorker(t)
 	cuda := newFixtureExecutorWithWorker(t, worker)
 	before, err := worker.MemoryStats(t.Context())
@@ -32,11 +32,9 @@ func TestNativeRotaryLifetime(t *testing.T) {
 		if _, err := cuda.Execute(ctx, []*tensor.Tensor{out}, feeds); !errors.Is(err, context.Canceled) {
 			t.Fatal("canceled execution", err)
 		}
-		first, err := cuda.Execute(t.Context(), []*tensor.Tensor{out}, feeds)
-		testcheck.NoError(t, err)
+		first := testcheck.Must(cuda.Execute(t.Context(), []*tensor.Tensor{out}, feeds))(t)
 		testcheck.NoError(t, cuda.ReleaseWeightStaging(t.Context()))
-		again, err := cuda.Execute(t.Context(), []*tensor.Tensor{out}, feeds)
-		testcheck.NoError(t, err)
+		again := testcheck.Must(cuda.Execute(t.Context(), []*tensor.Tensor{out}, feeds))(t)
 		compare(t, again[out].Data, first[out].Data, accuracyExact)
 	}
 	testcheck.NoError(t, cuda.Close())

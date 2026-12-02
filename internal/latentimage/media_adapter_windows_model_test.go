@@ -14,7 +14,6 @@ import (
 	"sync"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/graphruntime"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
@@ -38,7 +37,6 @@ const unmergedAdapterTolerance = 1e-4
 // program that dropped the adapter would fail it; and a second program compiled with the adapter binds its tensors from
 // those already resident, uploading nothing.
 func TestAnUnmergedAdapterMatchesItsMergedWeight(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	moss := testutil.ModelArtifactDir(t, "MOSS-Image-SFT-797fa8e678b4f")
 	transformer := filepath.Join(moss, "transformer")

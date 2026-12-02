@@ -12,13 +12,11 @@ import (
 	"testing"
 	"time"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
 func TestRealResidentGenerationLeadership(t *testing.T) {
-	cudatest.Require(t)
 	const seed, steps, size = int64(7), 2, 64
 	model := loadArtifactModel(t)
 	hostDurations := make([]time.Duration, 3)

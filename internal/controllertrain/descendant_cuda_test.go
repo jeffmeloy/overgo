@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package controllertrain_test
 
 import (
@@ -9,7 +11,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/controllertrain"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -21,7 +22,6 @@ import (
 )
 
 func TestDescendantBeatsParent(t *testing.T) {
-	cudatest.Require(t)
 	commit := controllerSourceCommit(t)
 	verifyControllerSources(t, commit)
 	corpus := testcheck.Must(controllertrain.Compile(controllertrain.Spec{

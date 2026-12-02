@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
 	"overgo/internal/modeltest"
@@ -27,7 +26,6 @@ import (
 // Choose a model under 2 GB; the pass reads it once.
 func TestLoaderRealModelResidentBytesMatchTheFile(t *testing.T) {
 	requireIntegration(t)
-	cudatest.Require(t)
 	// The smallest registered Qwen2 GGUF.
 	path := modeltest.GGUF(t, "qwen2")
 	file := testcheck.Must(gguf.Open(path))(t)

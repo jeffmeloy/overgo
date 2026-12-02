@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package inference
 
 import (
@@ -5,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -22,7 +23,6 @@ func TestPromptCacheRetainsDecodedTokensDevice(t *testing.T) {
 // appends beside the entry in place, and a follow-up that keeps the turns before it reads on from there to a cold
 // read's tokens.
 func TestRecurrentPromptCacheReadsOnFromItsTurn(t *testing.T) {
-	cudatest.Require(t)
 	runner := testcheck.Must(openF32FixtureRunner(writeHermeticQwen35GGUFLast(t, chatMLStart), OpenOptions{}))(t)
 	defer runner.Close()
 	// Token 7 opens a turn: the prompt's history is 1 4 5 and the follow-up keeps it and that turn's opening token.

@@ -1,15 +1,13 @@
+//go:build cudatest
+
 package latentimage
 
 import (
 	"context"
-	"io"
 	"math"
-	"path/filepath"
 	"testing"
 
 	"overgo/internal/cuda/executor"
-	cudatest "overgo/internal/cuda/testutil"
-	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -23,7 +21,6 @@ import (
 // the 4090D and matches the host golden. Model-free (synthetic weights); the real
 // fusion rides resident BF16 weights (TestFusionResidentRealCheckpoint).
 func TestFusionProgramCUDAMatchesReference(t *testing.T) {
-	cudatest.Require(t)
 	const textSeq = 4
 	spec := syntheticSpec()
 	store := syntheticStore(spec)
@@ -66,42 +63,4 @@ func TestFusionProgramCUDAMatchesReference(t *testing.T) {
 	if maxAbs > 5e-3 {
 		t.Fatalf("fusion CUDA/reference divergence max_abs=%.3e exceeds 5e-3", maxAbs)
 	}
-}
-
-// loadFusionStoreF32 streams only the text-fusion + txt_in tensors from the real
-// transformer checkpoint as F32 (a ~1.6 GB subset, NOT the 12.82B-param net), so a
-// host f64 textConditioning reference is tractable CPU-only.
-func loadFusionStoreF32(t *testing.T, dir string, spec TransformerSpec) map[string][]float32 {
-	t.Helper()
-	src, err := safetensors.OpenSource(filepath.Join(dir, "transformer"))
-	if err != nil {
-		t.Fatalf("open transformer: %v", err)
-	}
-	defer src.Close()
-	shapes := FusionTensorShapes(spec)
-	store := make(map[string][]float32, len(shapes))
-	for name := range shapes {
-		tt, ok := src.Tensors[name]
-		if !ok {
-			t.Fatalf("checkpoint missing fusion tensor %s", name)
-		}
-		reader, rerr := safetensors.F32Reader(tt)
-		if rerr != nil {
-			t.Fatalf("F32Reader %s: %v", name, rerr)
-		}
-		elements := 1
-		for _, d := range tt.Shape {
-			elements *= int(d)
-		}
-		raw := make([]byte, elements*4)
-		if _, err := io.ReadFull(reader, raw); err != nil {
-			t.Fatalf("read %s: %v", name, err)
-		}
-		vals := make([]float32, elements)
-		for i := range vals {
-			vals[i] = math.Float32frombits(uint32(raw[4*i]) | uint32(raw[4*i+1])<<8 | uint32(raw[4*i+2])<<16 | uint32(raw[4*i+3])<<24)
-		}
-		store[name] = vals
-	}
-	return store
 }

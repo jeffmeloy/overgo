@@ -1,9 +1,10 @@
+//go:build cudatest
+
 package inference
 
 import (
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -17,7 +18,6 @@ import (
 func TestACellRunnerDecodesPlainlyOutsideWindows(t *testing.T) {
 	// Serial: device fixtures share the one card.
 	requireIntegration(t)
-	cudatest.Require(t)
 	family := qwen35Geometry{embedding: 64, ffn: 64, inner: 256, state: 128, groups: 1, rank: 2, gates: dtype.Q8_0}
 	path := writeQwen35Fixture(t, family, "p", qwen35CellsContext, qwen35CellsWidth, qwen35CellsHeads, qwen35CellsKVHeads)
 	runner := testcheck.Must(openF32FixtureRunner(path, OpenOptions{}))(t)

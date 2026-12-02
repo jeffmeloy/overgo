@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package oscillatorimage
 
 import (
@@ -7,18 +9,11 @@ import (
 	"testing"
 
 	"overgo/internal/checkpointtest"
-	cudatest "overgo/internal/cuda/testutil"
-	"overgo/internal/optimizer"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingprogram"
 )
 
-func testTrainingConfig() optimizer.Config {
-	return optimizer.Config{BaseLearningRate: 0.02, Momentum: 0.95, Schedule: optimizer.ScheduleConstant}
-}
-
 func TestTrainerDecreasesBootstrapLossTiny(t *testing.T) {
-	cudatest.Require(t)
 	m := tinyModel()
 	trainer := testcheck.Must(NewTrainer(m, testTrainingConfig(), 11))(t)
 	defer trainer.Close()
@@ -47,7 +42,6 @@ func TestTrainerDecreasesBootstrapLossTiny(t *testing.T) {
 }
 
 func TestTrainerUpdatesModelFieldsInPlace(t *testing.T) {
-	cudatest.Require(t)
 	m := tinyModel()
 	trainer := testcheck.Must(NewTrainer(m, testTrainingConfig(), 11))(t)
 	defer trainer.Close()
@@ -71,7 +65,6 @@ func TestTrainerUpdatesModelFieldsInPlace(t *testing.T) {
 // trainer's weights and optimizer state as a checkpoint, and reads both back
 // bit for bit as the model fields the forward reads.
 func TestTrainerCheckpointRoundTripIsBitExact(t *testing.T) {
-	cudatest.Require(t)
 	m := tinyModel()
 	trainer := testcheck.Must(NewTrainer(m, testTrainingConfig(), 11))(t)
 	defer trainer.Close()
@@ -87,7 +80,6 @@ func TestTrainerCheckpointRoundTripIsBitExact(t *testing.T) {
 }
 
 func TestTrainerRefusesGradientsOutsidePack(t *testing.T) {
-	cudatest.Require(t)
 	m := tinyModel()
 	trainer := testcheck.Must(NewTrainer(m, testTrainingConfig(), 11))(t)
 	defer trainer.Close()

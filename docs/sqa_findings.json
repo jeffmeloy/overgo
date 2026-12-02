@@ -3,32 +3,6 @@
   "branch": "master",
   "findings": [
     {
-      "actual": "A lane that yields records no run, so the models lane, which yields in every run, still sorts ahead of the two lanes that have never run, and needle-reference and sequences still never run while commits land.",
-      "expected": "A lane's turn counts when it is taken, not only when it finishes: a run that yields writes the lane's record as a finished run does, as no pass, so the existing sort puts a yielded lane behind every lane that has not run since, and each lane runs within one pass through the others while landings continue. This changes when the existing record is written and adds no field or record.",
-      "files": [
-        "cmd/validate/lane_reach.go",
-        "cmd/validate/run.go",
-        "internal/plan/test_passes.go"
-      ],
-      "id": "SQA-608",
-      "input": "81f75cbef (13:59 on 2026-12-02) orders the cycle's lanes by each lane's last finished run, oldest first: cmd/validate/lane_reach.go:73-79 is a stable sort on the Ended time of the lane's plan.LaneTest record, so lanes with no finished run keep the declared order, and that record is written only for a lane that finishes, not for one that yields. The run at 81f75cbef (.overgo-runtime/lanes.log:16492-16577, 14:00:16 to 15:16:35) replayed model-journey's pass, began with models, ran it for 1h16m, paused seven of its tests for a waiter on the turn and yielded to 2fbc1a1df; needle-reference, sequences and audio did not run. The models lane so still has no finished run and ties with the two lanes that never ran, and the next run at 2fbc1a1df (lanes.log:16579-16580, 15:16:38) began with models again; it has been in TestModelsAnswerAsTransformersDoes since 15:19. lanes.log now reads 'cycle lane needle-reference does not run' 71 times and the same for sequences, with no run of either since the log starts on 2026-11-29; go run ./cmd/loop -status reads models, needle-reference and sequences 'never run'.",
-      "severity": "P1"
-    },
-    {
-      "actual": "The size is measured against the tree as it stood at 13:51 on 2026-12-02, not against Wan's start 189885c1a, so the status and every landing show about 6% of the campaign's production growth (+2,977 against +44,901), and a refactor campaign aimed at that number would close with most of Wan's growth in place; each landing still prints its own count.",
-      "expected": "The baseline is the size at the commit the campaign started from, written once with that commit beside it (Wan: 189885c1a, production 2,433,791, test 2,558,048, doctrine 296), and setting the campaign line does not measure it again, so the status and the landing lines show the campaign's whole growth and the reviewer can re-derive it. The per-landing node counts in the rules line and the count wording in landing.go's comments go. Size stays pressure, never a refusal. This adds one field (the start commit) and deletes output.",
-      "files": [
-        "docs/plan.json",
-        "cmd/plan/main.go",
-        "internal/plan/campaign_size.go",
-        "internal/landing/rules.go",
-        "internal/landing/landing.go"
-      ],
-      "id": "SQA-595",
-      "input": "77006c542 (13:50 on 2026-12-02) deleted the per-landing count refusal, plan.Budget, cmd/plan -setcount and Changed-Count, and added plan.MeasureCampaignSize (internal/plan/campaign_size.go:56) and Plan.Baseline; 4cefcb86f (13:51) stamped docs/plan.json's baseline as production 2475924, test 2627904, doctrine 88, the size of the tree at that moment. The Wan campaign started at 189885c1a: run over a git archive of 189885c1a, plan.MeasureCampaignSize gives production 2,433,791, test 2,558,048, doctrine 296 (non-empty skill.md lines); over HEAD 926290a0d it gives 2,478,692, 2,630,437 and 88 (Go lines over the same exports: production 451,090 to 459,013, test 392,334 to 403,019). go run ./cmd/loop -status prints 'campaign size: production 2478901 (+2977), test 2631819 (+3915), doctrine 88 (+0)', and 2fbc1a1df's measured line says 'vs baseline: production 2478653 (+2729)', where the campaign has added 44,901 production and 72,389 test nodes and removed 208 doctrine lines. cmd/plan -campaign (cmd/plan/main.go:207-216) measures the tree again whenever the campaign line is set, so rewording the line mid-campaign moves the baseline to that moment. Each landing's rules line still prints its own counts ('production +1697 nodes, test code +551 nodes' at 2fbc1a1df, internal/landing/rules.go:52-60), and internal/landing/landing.go:9-12 and :680-684 still describe a count each row may add.",
-      "severity": "P1"
-    },
-    {
       "actual": "Since the fallback went, store records that name a Windows path resolve to nothing on Linux, so the audio lane is red and three accepted-evidence tests fail in the models lane on data that is on disk.",
       "expected": "Owner's call: the store's recorded legacy locations are rewritten with cmd/validate -migrate-locations, a store migration, after which these four tests read their data again and the audio and models lanes each lose reds no model produced. No code changes.",
       "files": [
@@ -42,25 +16,15 @@
       "severity": "P2"
     },
     {
-      "actual": "A check that names one package more than it needs is refused although the packages it needs run its tests, and the session clears it with a plan-only edit of the check that the refusal already spelled out; this cause has refused four times.",
-      "expected": "The form stage refuses a check only when the packages it names, taken together, hold no test it runs; a named package that holds none beside others that do is run as written, and go test reports that it had no tests to run. The per-package refusal goes, and with it the plan-only check repairs it causes; a check that runs no test at all, as wan-t2v-clock/harness's did, is still refused. This loosens one condition and adds nothing.",
+      "actual": "A change that needs one file more than its step lists cannot land until a separate plan-only landing widens the list, so a quarter of the commits since 13:00 exist only to widen a list, some after a refused or abandoned attempt, and even a list as wide as internal and cmd costs one.",
+      "expected": "A landing commits the files the plan it carries gives its step and writes the list old and new in its own commit's Changed-Files trailer, as skill.md:16 already requires, while the step's check stays judged by HEAD's plan; widening a list never takes a landing of its own. The plan-only scope landings go, with the refused and abandoned attempts around them and the files-frozen branch of commitScope, and skill.md:26 says a code step commits the files its plan lists when it lands. This deletes a rule and its landings and adds nothing.",
       "files": [
-        "internal/landing/form.go"
-      ],
-      "id": "SQA-610",
-      "input": "internal/landing/form.go:30-46 lists the tests of each package a row's check names (go test -list) and refuses the landing when any one package holds no test the check's -run pattern selects, even when the other packages do. A check that runs no test at all is already refused by the verify stage (internal/planverify/verify.go, ErrVacuous), and the undo run already says whether the check fails without the change. .overgo-runtime/landing_refusals.json holds four refusals of this cause, all in preflight: lane-yield-incomplete-outcome/do (2026-12-01 22:33, ./internal/processcontrol), wan-t2v-clock/harness (2026-12-02 00:18, ./internal/latentvideo, a -run '^$' check that runs no test at all), cuda-lane-no-real-models/do (02:45, ./internal/landing) and cycle-lane-round-robin/do (13:55, a 106 s preflight, ./internal/landing named beside ./cmd/validate and ./cmd/loop, which held the tests). The last was cleared by the plan-only landing 6c9158208, which took ./internal/landing and ./internal/plan out of the check by hand, and the step landed at 13:59.",
-      "severity": "P2"
-    },
-    {
-      "actual": "Every commit attempt hands its tests a value unique to that attempt, so internal/landing and cmd/validate rerun in every attempt whatever changed, and nothing keeps the next per-attempt value out of the tests' inputs: the GOTMPDIR fix removed only its own instance.",
-      "expected": "A gate's tests see the same inputs in every attempt when the change does not reach them: the turn a process hands to the processes it starts is read in a way go test does not key on, because it decides only whether a child waits and never what a test computes (for example syscall.Getenv in heldTurns in place of envsetting.Neutral), and a value the gate changes per attempt is not given to go test at all. internal/landing and cmd/validate then replay from the cache in attempts their change does not reach. This changes one read and adds nothing.",
-      "files": [
-        "internal/processcontrol/turn.go",
+        "internal/landing/scope.go",
         "internal/landing/landing.go",
-        "internal/envsetting/envsetting.go"
+        "skill.md"
       ],
-      "id": "SQA-609",
-      "input": "In a git clone --shared of 926290a0d with a warm build cache, go test ./internal/landing ./cmd/loop ./cmd/validate -skip '^TestPublishedMatricesAreCurrent$' with OVERGO_TURNS_HELD set to {\"overgo-commit-attempt:\u003cpid\u003e\":\u003cpid\u003e} ran all three, then replayed all three from the cache; with nothing changed but the pid, it ran internal/landing (13.3 s) and cmd/validate (19.5 s) again. Touching or editing docs/plan.json, or touching internal/server/run_ledger.go, left both cached. Each commit attempt takes a turn named for its own process id (internal/landing/landing.go:216), and setHeldTurn (internal/processcontrol/turn.go:412-427) writes it into OVERGO_TURNS_HELD, which every go test the gate starts inherits; heldTurns (:403-409) reads it through envsetting.Neutral, which is os.Getenv, so go test keys the result on it (internal/landing's tests log getenv OVERGO_TURNS_HELD among 22 settings under -test.testlogfile). In the gate, 2fbc1a1df's test stage, for a change to internal/server and internal/operation, neither of which internal/landing's 70-package test closure imports, ran internal/landing for 28 s, the stage's longest package (stage 32 s). The same class cost more just before: c6c94faa2 (SQA-565) gave each landing its own GOTMPDIR, the next four landings ran all 148 packages (test stage 3m8s to 3m11s, against 28-32 s before and after), and 2f62f13f7 removed that one value.",
+      "id": "SQA-611",
+      "input": "internal/landing/scope.go:20-28 and internal/landing/landing.go:749 commit only the files a step lists in the plan at HEAD (files-frozen), so a change that turns out to need one file more lands a plan-only change of the list first. Since 13:00 on 2026-12-02, 11 of the 44 commits were such landings, each carrying a Changed-Files trailer (135aad643, 1f69e0002, 6c9158208, eb3ed1bca, 257ff98a0, 039758735, 38c1fa633, e23147905, b6db44eac, 749174870, 46e165b6b), beside 26 /do landings. In the 15:00-17:30 window three followed an attempt that found the change needed a file it did not list: e23147905 (internal/landing/terms_test.go) after the 15:54:49 preflight refusal, b6db44eac (internal/landing/judge_test.go) after the 16:29:21 preflight refusal, and 749174870 (internal/landing/lanes.go, cmd/gate/land_test.go) after the session ended the 16:48:23 commit attempt (.overgo-runtime/landing_refusals.json: 'landing process 801052 ended without finishing'); the scope landing campaign-baseline-start-commit/scope was itself refused once (15:56:10, verify). 46e165b6b (17:30) widened package-level-cuda-gate/do to docs/sqa_findings.json, which commitScope adds to every landing (scope.go:59), while the same step already lists internal and cmd, which hold nearly every package, so its frozen list holds nothing back. The worker, the one actor such a list could restrain, is already held to its step's files by its edit tool (cmd/loop/tools.go:106-108).",
       "severity": "P2"
     },
     {
@@ -74,45 +38,6 @@
       "severity": "P2"
     },
     {
-      "actual": "Every dispatch and every session start reprints most of the doctrine the session already holds, chosen by path prefixes and a test-name guess that pick nearly every rule for a wide step and the wrong ones for a skill.md step.",
-      "expected": "The dispatch notice names the step and how to preflight and land it, and leaves the doctrine to skill.md, which the session-start hook and the worker prompt already point every session to; MatchingSkillRules, the notice's Rules field and TestPlanNextPrintsMatchingSkillRules go.",
-      "files": [
-        "internal/plan/skill_rules.go",
-        "internal/plan/session_notice.go",
-        "cmd/plan/plan_next_rules_test.go",
-        "cmd/loophook/main.go"
-      ],
-      "id": "SQA-576",
-      "input": "27b308bed makes every dispatch notice reprint skill.md lines: MatchingSkillRules (internal/plan/skill_rules.go:12-52) takes a rule when a step's file equals a cited check's package, lies under it or is a parent of it, or when the step lists skill.md and the check's test name contains Skill (:54-72). The notice is printed by go run ./cmd/plan -next (cmd/plan/dispatch.go:159) and at every session start beside the doctrine pointer (runDoctrine, cmd/loophook/main.go:465-497). For the step dispatched now it printed 29 of skill.md's 41 rule lines (go run ./cmd/plan -next | grep -c '^rule: '); a step listing internal or cmd, as two open rows do, matches 40 of 41; a step that edits only skill.md gets the 2 rules whose test names contain Skill, not the line it edits. The commit deleted nothing (production +456 nodes).",
-      "severity": "P2"
-    },
-    {
-      "actual": "The cap is held only by a test of the committed plan, so the rows the measurement run writes, nine in ten of them over it, are found when a later landing's tests refuse them, and a session must shorten by hand text the loop wrote.",
-      "expected": "A plan with a rationale over the cap cannot be written: the cap is checked where plan.Save validates, so -add, -note and Propose are refused at the write rather than at a later landing, and Propose files gap rows inside the cap, leaving the detail to the scorecard its verifier reads. TestLivePlanStepsStayConcise then goes.",
-      "files": [
-        "internal/plan/step_fields_test.go",
-        "internal/plan/plan.go",
-        "cmd/loop/improve.go",
-        "cmd/plan/main.go"
-      ],
-      "id": "SQA-574",
-      "input": "3b71d999e caps each open step's rationale at 512 bytes with a test over the committed docs/plan.json (TestLivePlanStepsStayConcise, internal/plan/step_fields_test.go:45-62). Nothing that writes the plan checks the cap: plan.Save (internal/plan/plan.go:279) and the Validate it calls (:330) do not, cmd/plan -add and -addstep take any rationale and -note appends to one (cmd/plan/main.go:546-550), and the measurement run's Propose (cmd/loop/improve.go:357-361) writes each gap's Detail plus a fixed suffix of about 210 bytes. Of the 80 distinct gap rows the loop has filed into docs/plan.json (git log -S'Serves: measure and find the gap' -- docs/plan.json, every version read), 72 had rationales over 512 bytes, the longest 2790 (scorecard-regressed-82d99de4d4606223 at ce63df7b1). The campaign's closing step in docs/plan.json is a full measurement run. On 2026-12-01 the lead's own row retire-auto-rewritten-pins/do grew to a 552-byte rationale in the working tree and was found only by a preflight's invariants stage (.overgo-runtime/landing_refusals.json, run started 2026-12-01T09:20:57, the attempt 2m29s by landing_waits.json), after which the session shortened the row by hand.",
-      "severity": "P2"
-    },
-    {
-      "actual": "Two callers no longer publish by hand, but the bare ID remains a second way in, so a caller can still bind an environment it has not published, and the recipe verifier still publishes after binding.",
-      "expected": "A plan can name only an environment that is in the store: binding takes the environment record and the bare ID field goes, so no caller publishes it by hand, none can forget, and the mismatch refusal between the two fields goes with it.",
-      "files": [
-        "internal/evaluation/plan.go",
-        "cmd/recipe/inference_verify.go",
-        "cmd/evaluate/transcription.go",
-        "internal/libraryintake/intake.go"
-      ],
-      "id": "SQA-543",
-      "input": "3007f92b8 added ExactAuthorities.EnvironmentRecord (internal/evaluation/plan.go:123-126), which the plan's authority batch now publishes, and moved two callers to it (internal/libraryintake/intake.go, internal/evaluation/campaign.go:132). The bare ExactAuthorities.Environment artifact.ID stays beside it (plan.go:122), and binding gained a refusal of a mismatch between the two fields (plan.go:278-289). cmd/recipe/inference_verify.go:451-467 still binds environment.ID and then publishes the record by hand under recipe/exact-environment/ only where the store lacks it, and cmd/evaluate/transcription.go:101 and :183 bind manifest.Environment, an ID read from a file. A plan naming an ID the store lacks is found only when its authority batch fails lineage, as in the incident 88a3df23a fixed.",
-      "severity": "P2"
-    },
-    {
       "actual": "Every device test must remember one call, and forgetting it is found only when a landing's test stage reaches the card.",
       "expected": "A device test cannot reach the card without its gate: the gate is applied once per device-test package (its TestMain) or by the driver itself when it runs inside a test without the lane's variable, so the per-test calls and the run-time refusal go. Packages mixing host and device tests split first.",
       "files": [
@@ -122,6 +47,17 @@
       "id": "SQA-564",
       "input": "501 calls to testutil.Require(t) or cudatest.Require(t) stand in 358 test files, three of them added on 2026-12-02 by the Wan model tests of 4a805a497, 15d93c2fe and c86986ef7 (internal/latentvideo/wan_block_parity_modeltest_test.go, internal/latentvideo/wan_conditioning_modeltest_test.go, internal/vitencoder/clip_vision_modeltest_test.go), and internal/cuda/driver/host_test_reach.go:21 refuses at run time a test that reached the card without OVERGO_CUDA_TEST=1, telling its author to add the call. On 2026-11-29 cmd/train/route_seq2seq_test.go:35 tripped it in a landing.",
       "severity": "P2"
+    },
+    {
+      "actual": "The doctrine states a tool count the code contradicts by three.",
+      "expected": "skill.md:27 drops the count and keeps what the code cannot say elsewhere (shell-free, held to its step's files, escalating down loop.json's worker list), so the line cannot go stale when a tool is added or removed. One line edited, nothing added.",
+      "files": [
+        "skill.md",
+        "cmd/loop/tools.go"
+      ],
+      "id": "SQA-612",
+      "input": "skill.md:27 defines the worker as a session with a fixed number of tools, six. cmd/loop/tools.go:125-229 serves nine (read_file, read_lines, search_files, edit_file, delete_file, run_check, run_tests, show_step, run_probe), and the -tools flag's help at cmd/loop/main.go:138 says nine.",
+      "severity": "P3"
     }
   ],
   "master_lead_triage": {
@@ -239,9 +175,9 @@
         "plan_row": "candidate-only-generators/do"
       },
       "SQA-564": {
-        "action": "planned",
-        "answered": "e03cb74c40ce",
-        "note": "Filed package-level-cuda-gate/do to enforce OVERGO_CUDA_TEST=1 at package/driver level rather than per-test Require calls.",
+        "action": "implemented",
+        "answered": "4e1c50d218ce",
+        "note": "Replaced per-test cudatest.Require/testutil.Require calls across all 367 CUDA test files with compile-time //go:build cudatest gating (splitting 22 mixed host/device files into sibling *_cudatest_test.go files), deleted testutil.Require, keyed driver.IdentityEnvironment automatically inside driver.hostTestReach, updated cmd/device-lane to pass -tags cudatest, and switched internal/landing cuda lane discovery from text-grepping cudatest.Require( to build-tag inspection.",
         "plan_row": "package-level-cuda-gate/do"
       },
       "SQA-565": {
@@ -521,9 +457,9 @@
       }
     }
   },
-  "next_finding_number": 611,
+  "next_finding_number": 613,
   "priority_assessment": [
-    "Two P1s: the models lane yields in every run yet still sorts ahead of the two lanes that have never run (SQA-608), and the campaign size compares against a baseline stamped at 13:51 today, showing +2,977 of Wan's +44,901 production nodes (SQA-595). The form stage's per-package rule has refused four times (SQA-610), and a per-attempt turn value reruns internal/landing and cmd/validate in every attempt (SQA-609). SQA-567, 568, 569, 571, 572, 573, 575 and 596 are fixed at HEAD and closed."
+    "No P1 stands: SQA-608, 595, 610, 609, 576, 574 and 543 are fixed at HEAD and closed. The step-file freeze makes most code steps land a plan-only widening first, 11 of 44 commits since 13:00 (SQA-611), and the audio lane stays red behind the owner's store migration (SQA-600)."
   ],
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json and the plan the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",

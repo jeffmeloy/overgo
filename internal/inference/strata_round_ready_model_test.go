@@ -5,7 +5,6 @@ package inference
 import (
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
@@ -16,7 +15,6 @@ import (
 // after load does not: the round's stores with its converted weights and CPU pool, and the tier, its route counts and
 // its PCIe share from the link's probe. The drafter is the first drafting request's (readyStrataRound).
 func TestFlashNextRoundIsReadyAtOpen(t *testing.T) {
-	cudatest.Require(t)
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	model, draft := roots.ResolveModelPath(strataRoundModel), roots.ResolveModelPath(strataDraftModel)
 	requireFlashNext(t, model, draft)

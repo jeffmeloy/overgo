@@ -1,28 +1,16 @@
 package devicemath
 
 import (
-	"reflect"
 	"testing"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/hostmath"
-	"overgo/internal/testcheck"
 )
 
-func verifyHybridCachedBackward(t *testing.T, worker *device.Worker, x []float32, w hostmath.HybridLayerWeights, d hostmath.HybridLayerDims, state, incoming []float32, want hostmath.HybridDecoderLayerGrads) {
-	t.Helper()
-	_, cache, err := HybridDecoderLayerForwardDevice(worker, x, w, d, state)
-	testcheck.NoError(t, err)
-	got := testcheck.Must(hybridLayerBackwardCachedW(worker, x, hybridHostMatW(w), w, d, state, incoming, &cache))(t)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatal("retained and prepared forward gradients differ")
-	}
-	if !reflect.DeepEqual(cache, HybridLayerDeviceCache{}) {
-		t.Fatal("backward retained its consumed cache")
-	}
-	if _, err := hybridLayerBackwardCachedW(nil, x, hybridHostMatW(w), w, d, state, incoming, &cache); err == nil {
-		t.Fatal("consumed cache reused")
-	}
+// HybridDecoderLayerBackwardDevice is the device VJP of hostmath's qwen3.5 hybrid
+// decoder layer (hostmath.HybridDecoderLayerForward).
+func HybridDecoderLayerBackwardDevice(worker *device.Worker, x []float32, w hostmath.HybridLayerWeights, d hostmath.HybridLayerDims, state, dOut []float32) (hostmath.HybridDecoderLayerGrads, error) {
+	return hybridLayerBackwardW(worker, x, hybridHostMatW(w), w, d, state, dOut)
 }
 
 func TestHybridBackwardCacheRefusals(t *testing.T) {

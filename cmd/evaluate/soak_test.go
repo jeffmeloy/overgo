@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
@@ -50,7 +49,6 @@ var soakRepeats = []int{1, 3, 7, 15, 31, 63, 2, 30, 62, 8, 4, 16}
 // start. It runs under the device lane with the store resolved through the
 // data-root contract.
 func TestGenerationSoakSurvivesLengthSweep(t *testing.T) {
-	cudatest.Require(t)
 	roots, err := dataroot.ResolveCurrent()
 	if err != nil {
 		t.Skip("data root is not resolvable: " + err.Error())

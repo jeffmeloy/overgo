@@ -10,7 +10,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/safetensors"
@@ -27,7 +26,6 @@ import (
 // guidance-off baseline against ComfyUI's recorded pass-1 ablations and seed-2
 // floors.
 func TestTheOfficialWanGuidanceMeetsItsFloors(t *testing.T) {
-	cudatest.Require(t)
 	root := testutil.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)

@@ -1,9 +1,10 @@
+//go:build cudatest
+
 package scratchtrain
 
 import (
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/scratchmodel"
 	"overgo/internal/scratchmodeltest"
 	"overgo/internal/testcheck"
@@ -11,7 +12,6 @@ import (
 )
 
 func TestProfilePromotedByDescendantQuality(t *testing.T) {
-	cudatest.Require(t)
 	oracle := loadOracle(t)
 	candidate := scratchmodeltest.Profile(t)
 	incumbent := candidate

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package speechrecognition
 
 import (
@@ -9,13 +11,11 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/driver"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
 func TestASRResidentCUDA(t *testing.T) {
-	cudatest.Require(t)
 	t.Run("encoder", func(t *testing.T) {
 		fixture, _, e := smallEncoder(t)
 		before := driver.ProcessCurrentBytes()

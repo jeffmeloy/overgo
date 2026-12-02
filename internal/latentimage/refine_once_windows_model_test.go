@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -28,7 +27,6 @@ const refinedSteps = 2
 // The refiner reads the prompt and the text's rotary rows alone, no timestep and no latent, and had run in each of a
 // 50-step guided request's 100 passes.
 func TestThePromptIsRefinedOnceARequest(t *testing.T) {
-	cudatest.Require(t)
 	ctx := t.Context()
 	root := ultraModelRoot(t)
 	ultraDepth(t, root)

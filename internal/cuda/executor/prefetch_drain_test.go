@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -5,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -18,7 +19,6 @@ const prefetchDrainBytes = 128 << 20
 // experts' loan.
 func TestAFailedPrefetchDrainsItsCopies(t *testing.T) {
 	// Serial: device fixtures share the one card.
-	cudatest.Require(t)
 	worker := newFixtureWorker(t)
 	testcheck.NoError(t, worker.Do(t.Context(), func(state *device.State) (err error) {
 		host, _, err := state.Driver.MemHostAlloc(prefetchDrainBytes)

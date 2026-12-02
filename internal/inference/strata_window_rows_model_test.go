@@ -8,7 +8,6 @@ import (
 	"slices"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
@@ -24,7 +23,6 @@ import (
 // bit for bit. Plain decoding twice gives the same rows. Each request reads its prompt afresh: a read that reuses an
 // earlier request's cache, or keeps its rows' streams for the drafter, sums otherwise (TestFlashNextDecodeRoundIsStratas).
 func TestFlashNextWindowRowsAreTheSingleTokenSteps(t *testing.T) {
-	cudatest.Require(t)
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	model, draft := roots.ResolveModelPath(strataRoundModel), roots.ResolveModelPath(strataDraftModel)
 	requireFlashNext(t, model, draft)

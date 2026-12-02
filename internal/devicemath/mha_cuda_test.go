@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package devicemath
 
 import (
@@ -6,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/testcheck"
 )
 
@@ -52,7 +53,6 @@ func hostMHA(q, k, v []float32, seq, nh, nkv, hd int, scale float64) (p []float3
 // MultiHeadAttentionBackward (GQA) against float64 finite differences of
 // L = sum(dOut ⊙ out) for Q, K, V.
 func TestMultiHeadAttentionBackwardGradCheck(t *testing.T) {
-	cudatest.Require(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 

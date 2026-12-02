@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package executor
 
 import (
@@ -573,7 +575,6 @@ const (
 	strataIndexerBlock   = 4
 	strataIndexerRotated = 64
 	strataFreqBase       = 1e7
-	strataRMSEpsilon     = float32(1e-6)
 )
 
 // strataPoolingReading names qsa_parity.cpp's rival readings of the pooling; the zero value is the source's.

@@ -1,3 +1,5 @@
+//go:build cudatest
+
 package latentimage
 
 import (
@@ -5,7 +7,6 @@ import (
 	"context"
 	"testing"
 
-	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -17,7 +18,6 @@ import (
 // inputs bound and released at every decode, 77 to 79 ms of each MOSS Ultra section (png-level/clock), where Krea's
 // resident pipeline keeps its VAE.
 func TestTheDecoderIsCompiledOnceASession(t *testing.T) {
-	cudatest.Require(t)
 	root, _ := compactGeneratorFixture(t)
 	profile := testcheck.Must(ResolveProfile(root))(t)
 	load := func(request Request) *Generator {

@@ -188,7 +188,7 @@ func TestVerifyOutput(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := VerifyOutput(test.goTest, test.output) != nil; got != test.wantErr {
+			if got := testskip.VerifyOutput(test.goTest, test.output) != nil; got != test.wantErr {
 				t.Fatalf("error = %v, want %v", got, test.wantErr)
 			}
 		})

@@ -9,7 +9,6 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/processcontrol"
-	"overgo/internal/testevidence"
 	"overgo/internal/testskip"
 )
 
@@ -54,7 +53,7 @@ func MeasurementProcess(t *testing.T, _ int) bool {
 		if err != nil || receipt.ExitCode != 0 {
 			t.Fatalf("isolated measurement exit %d: %v", receipt.ExitCode, err)
 		}
-		if err := testevidence.VerifyOutput(true, output); err != nil {
+		if err := testskip.VerifyOutput(true, output); err != nil {
 			t.Fatal(err)
 		}
 		return true

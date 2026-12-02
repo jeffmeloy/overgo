@@ -18,6 +18,7 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/runrecord"
 	"overgo/internal/testevidence"
+	"overgo/internal/testskip"
 )
 
 // ErrFailed marks a verifier whose command exited unsuccessfully, so a caller
@@ -98,7 +99,7 @@ func ExecuteShowing(ctx context.Context, directory, command string, overrides []
 		err = testevidence.VerifyGoTestEvidence(command, first)
 	} else {
 		// The parse found no go test in the command, whatever its text names.
-		err = testevidence.VerifyOutput(false, first)
+		err = testskip.VerifyOutput(false, first)
 	}
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrVacuous, err)

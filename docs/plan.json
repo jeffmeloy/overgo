@@ -523,28 +523,6 @@
       ]
     },
     {
-      "id": "cuda-testutil-drop-testevidence",
-      "title": "internal/cuda/testutil drops its internal/testevidence import so CPU-only changes do not pull CUDA kernel packages into the device lane",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Move the 17-line test output check out of internal/testevidence so internal/cuda/testutil no longer imports the run-record closure",
-          "verify": "go test ./internal/cuda/testutil ./internal/testevidence ./internal/landing -count=1 -run '^(TestVerifyOutput|TestCUDAHelperDoesNotImportRunRecordClosure)$'",
-          "files": [
-            "internal/cuda/testutil",
-            "internal/testevidence",
-            "internal/testskip",
-            "internal/planverify",
-            "internal/diffusionimage",
-            "internal/landing",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-588: extract VerifyOutput into a tiny dependency-free helper (or into internal/cuda/testutil/shared package) and delete the internal/cuda/testutil -\u003e internal/testevidence import edge so sampler/media/recipe edits no longer invalidate CUDA kernel tests."
-        }
-      ]
-    },
-    {
       "id": "gate-overhead-model-verify",
       "title": "Gate overhead counts kernel and browser lanes as overhead and model verifies as model time",
       "steps": [

@@ -446,29 +446,6 @@ func VerifyGoTestNames(out string, short bool, names []string) error {
 	return nil
 }
 
-// VerifyOutput rejects successful shell verification whose output shows a
-// filter that matched no test, a package with none or a skipped test, and,
-// where goTest says the command ran a go test, as its caller knows it, one
-// that did not prove its tests ran. A command running none keeps ordinary
-// exit-code semantics, whatever its text names.
-func VerifyOutput(goTest bool, out string) error {
-	if strings.Contains(out, "[no tests to run]") {
-		return fmt.Errorf("go test filter matched no tests")
-	}
-	if strings.Contains(out, "[no test files]") {
-		return fmt.Errorf("package has no tests")
-	}
-	if strings.Contains(out, "--- SKIP:") {
-		return fmt.Errorf("go test skipped a test")
-	}
-	if goTest &&
-		!strings.Contains(out, "--- PASS:") &&
-		!(strings.Contains(out, "Benchmark") && strings.Contains(out, "ns/op") && strings.Contains(out, "\nPASS\n")) {
-		return fmt.Errorf("go test output contains no explicit passing test")
-	}
-	return nil
-}
-
 // goTestSegment is one go test invocation of a chained verifier: the packages
 // it names and the -run selector it declares, if any.
 type goTestSegment struct {

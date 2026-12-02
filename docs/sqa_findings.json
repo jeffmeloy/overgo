@@ -536,10 +536,10 @@
         "note": "Filed gate-overhead-model-verify/do to count kernel/browser lanes as overhead and real model verifies as model time."
       },
       "SQA-588": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "1b92faa2c4b3",
         "plan_row": "cuda-testutil-drop-testevidence/do",
-        "note": "Filed cuda-testutil-drop-testevidence/do to remove internal/cuda/testutil dependency on internal/testevidence and cut 42 unrelated packages from CUDA test closures."
+        "note": "Moved VerifyOutput into dependency-free internal/testskip and dropped internal/cuda/testutil's import of internal/testevidence, removing 42 unrelated packages from CUDA kernel test closures."
       },
       "SQA-589": {
         "action": "implemented",

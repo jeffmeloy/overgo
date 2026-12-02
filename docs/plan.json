@@ -9,23 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "skill-drop-worker-tool-count",
-      "title": "Drop stale fixed worker tool count from skill.md (SQA-612)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove stale six-tool count from worker definition in skill.md (SQA-612)",
-          "verify": "go test -count=1 ./internal/repoanalysis -run \"^TestTheDoctrineHoldsItsOwnForm$\"",
-          "files": [
-            "skill.md",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-612: skill.md:27 says six-tool while cmd/loop/tools.go serves nine; drop the hardcoded count so the line stays true."
-        }
-      ]
-    },
-    {
       "id": "wan-campaign-close",
       "title": "The Wan campaign closes with a full measurement run, its scorecard, and the README written from it, with a clip made from a picture, a redraw of it and an edit of it",
       "steps": [

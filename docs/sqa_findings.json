@@ -462,9 +462,9 @@
         "plan_row": "landing-drop-files-frozen/do"
       },
       "SQA-612": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "71986aa787f2",
-        "note": "Filed skill-drop-worker-tool-count/do to drop the stale fixed tool count ('six-tool') from skill.md:27.",
+        "note": "Dropped the hardcoded 'six-tool' count from the worker definition in skill.md:27 so the doctrine stays accurate as worker tools change.",
         "plan_row": "skill-drop-worker-tool-count/do"
       }
     }

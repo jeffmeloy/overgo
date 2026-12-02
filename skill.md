@@ -24,7 +24,7 @@ A term used in this file is plain English or is defined here.
 - row and step = a work item in `docs/plan.json` and one landing's slice of it with a `verify` check
 - run step = a step with `-run` and `-record` that the driver executes and lands with no worker
 - code step = a step listing `-files` whose landing commits the files its plan lists when it lands, the plan and regenerated outputs while leaving and naming any other dirty path
-- worker = the driver's six-tool shell-free session (`go run ./cmd/loop -tools`) held to its step's files, escalating down loop.json's worker list before filing a finding
+- worker = the driver's shell-free session (`go run ./cmd/loop -tools`) held to its step's files, escalating down loop.json's worker list before filing a finding
 - gate, landing, lane, cycle and cell = the automated commit checks, a commit landed through them, a longer test run (device, browser, cuda), the measurement run (`go run ./cmd/loop -improve`) and one scorecard measure
 - home = the one package owning a mechanic
 - leftover and place = an unreferenced run or build file and a declared directory where leftovers accumulate

@@ -9,6 +9,58 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "landing-drop-files-frozen",
+      "title": "Allow widening a step's file list inside the same landing with Changed-Files trailer (SQA-611)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Read commitScope from the landing's carried plan while keeping verify judged by HEAD's plan (SQA-611)",
+          "verify": "go test -count=1 ./internal/landing -run \"^TestWideningAStepsFilesLandsInTheSameCommit$\"",
+          "files": [
+            "internal/landing",
+            "skill.md",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-611: eliminates separate plan-only scope landings by committing the files listed by the carried plan and recording old and new in Changed-Files, while verify remains judged by HEAD."
+        }
+      ]
+    },
+    {
+      "id": "webui-drop-census-ratchet",
+      "title": "Keep WebUI refactor census informational by removing HEAD comparison and per-landing failure (SQA-607)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove headWebUIRefactor, compareRefactor, webUIChanged, and the failure branch from internal/webuilane/refactor_census_test.go (SQA-607)",
+          "verify": "go test -count=1 ./internal/webuilane -run \"^TestWebUIReviewCountsWhatTheRefactorRemoves$\"",
+          "files": [
+            "internal/webuilane",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-607: per-landing WebUI shape counts refused capability steps; keep the census logging counts for refactor campaigns without git HEAD ratchets."
+        }
+      ]
+    },
+    {
+      "id": "skill-drop-worker-tool-count",
+      "title": "Drop stale fixed worker tool count from skill.md (SQA-612)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove stale six-tool count from worker definition in skill.md (SQA-612)",
+          "verify": "go test -count=1 ./internal/repoanalysis -run \"^TestTheDoctrineHoldsItsOwnForm$\"",
+          "files": [
+            "skill.md",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-612: skill.md:27 says six-tool while cmd/loop/tools.go serves nine; drop the hardcoded count so the line stays true."
+        }
+      ]
+    },
+    {
       "id": "wan-campaign-close",
       "title": "The Wan campaign closes with a full measurement run, its scorecard, and the README written from it, with a clip made from a picture, a redraw of it and an edit of it",
       "steps": [
@@ -31,23 +83,6 @@
             "video-page/from-held",
             "video-page/made-from"
           ]
-        }
-      ]
-    },
-    {
-      "id": "webui-drop-census-ratchet",
-      "title": "Keep WebUI refactor census informational by removing HEAD comparison and per-landing failure (SQA-607)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove headWebUIRefactor, compareRefactor, webUIChanged, and the failure branch from internal/webuilane/refactor_census_test.go (SQA-607)",
-          "verify": "go test -count=1 ./internal/webuilane -run \"^TestWebUIReviewCountsWhatTheRefactorRemoves$\"",
-          "files": [
-            "internal/webuilane",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-607: per-landing WebUI shape counts refused capability steps; keep the census logging counts for refactor campaigns without git HEAD ratchets."
         }
       ]
     }

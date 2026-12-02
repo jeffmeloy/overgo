@@ -454,6 +454,18 @@
         "answered": "e3c58583f62c",
         "note": "Updated internal/landing/form.go list() to refuse only when a named package fails to build or when all packages named by a go test segment taken together hold zero matching tests, eliminating per-package refusals on multi-package checks; updated TestAChecksFormIsReadBeforeItRuns.",
         "plan_row": "form-check-combined-packages/do"
+      },
+      "SQA-611": {
+        "action": "planned",
+        "answered": "f376b20ba0da",
+        "note": "Filed landing-drop-files-frozen/do to read commitScope from the landing's carried plan so widening a step's files lands in the same commit with its Changed-Files trailer while verify stays judged by HEAD's plan.",
+        "plan_row": "landing-drop-files-frozen/do"
+      },
+      "SQA-612": {
+        "action": "planned",
+        "answered": "71986aa787f2",
+        "note": "Filed skill-drop-worker-tool-count/do to drop the stale fixed tool count ('six-tool') from skill.md:27.",
+        "plan_row": "skill-drop-worker-tool-count/do"
       }
     }
   },

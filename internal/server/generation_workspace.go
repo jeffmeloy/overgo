@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -409,9 +410,8 @@ func (h *Handler) workflowRun(response http.ResponseWriter, request *http.Reques
 // startWorkflow submits once under the request number and identifies its owner.
 // Only the owner binds execution cancellation and provisional output.
 func (h *Handler) startWorkflow(ctx, wait context.Context, kind WorkflowKind, capability WorkflowCapability, body workflowRequest) (artifact.ID, bool, error) {
-	submit := func() (artifact.ID, error) { return h.submitWorkflow(ctx, kind, capability, body.Input, body.Sources) }
 	if body.Request == "" {
-		id, err := submit()
+		id, err := h.submitWorkflow(ctx, kind, capability, body.Input, body.Sources)
 		return id, true, err
 	}
 	fingerprint, err := submissionFingerprint(body)
@@ -424,12 +424,89 @@ func (h *Handler) startWorkflow(ctx, wait context.Context, kind WorkflowKind, ca
 		return artifact.ID{}, false, err
 	}
 	var id artifact.ID
+	started := false
 	if owner {
-		id, err = h.runs.run(key, entry, submit)
+		id, err = h.runs.run(key, entry, func() (artifact.ID, error) {
+			opID, didStart, submitErr := h.submitNumberedWorkflow(ctx, kind, capability, body.Input, body.Sources, key, fingerprint)
+			started = didStart
+			return opID, submitErr
+		})
 	} else {
 		id, err = entry.wait(wait)
 	}
-	return id, owner, err
+	return id, owner && started, err
+}
+
+// submitNumberedWorkflow binds a numbered submission atomically to a durable
+// operation identity in OvergoDB before starting execution, returning or
+// recovering the same operation across retries and server restarts (SQA-571).
+// started is true only when this call actually started or recovered execution.
+func (h *Handler) submitNumberedWorkflow(
+	ctx context.Context,
+	kind WorkflowKind,
+	capability WorkflowCapability,
+	input json.RawMessage,
+	sources []artifact.ID,
+	key string,
+	fingerprint [sha256.Size]byte,
+) (artifact.ID, bool, error) {
+	if h.repository == nil {
+		return artifact.ID{}, false, errors.New("workflow workspace: durable repository required")
+	}
+	if boundID, found, completed, completion, err := resolveDurableSubmission(ctx, h.repository, key, fingerprint); err != nil {
+		return artifact.ID{}, false, err
+	} else if found {
+		return h.resumeOrReturnSubmission(ctx, kind, capability, input, sources, key, fingerprint, boundID, completed, completion)
+	}
+	normalized, err := h.prepareWorkflowInput(ctx, kind, capability, input)
+	if err != nil {
+		return artifact.ID{}, false, err
+	}
+	opID, alreadyBound, completed, completion, err := claimDurableSubmission(ctx, h.repository, key, fingerprint, capability.Task, capability.Recipe)
+	if err != nil {
+		return artifact.ID{}, false, err
+	}
+	if alreadyBound {
+		return h.resumeOrReturnSubmission(ctx, kind, capability, input, sources, key, fingerprint, opID, completed, completion)
+	}
+	id, err := h.operations.Submit(ctx, operation.Request{Task: capability.Task, Recipe: capability.Recipe, OperationID: opID},
+		h.workflowExecutor(kind, capability, normalized, sources, key, fingerprint))
+	return id, err == nil, err
+}
+
+// resumeOrReturnSubmission answers a retry of an already-bound numbered
+// submission: if the operation is live in this server or already completed
+// before a restart it returns boundID without re-executing (restoring completed
+// status so Wait/Status succeed across restarts); otherwise (a crash after
+// binding and before completion) it recovers boundID under the same ID.
+func (h *Handler) resumeOrReturnSubmission(
+	ctx context.Context,
+	kind WorkflowKind,
+	capability WorkflowCapability,
+	input json.RawMessage,
+	sources []artifact.ID,
+	key string,
+	fingerprint [sha256.Size]byte,
+	boundID artifact.ID,
+	completed bool,
+	completion operation.Completion,
+) (artifact.ID, bool, error) {
+	if _, live := h.operations.Status(boundID); live {
+		return boundID, false, nil
+	}
+	if completed {
+		if err := h.operations.RestoreCompleted(boundID, operation.Request{Task: capability.Task, Recipe: capability.Recipe}, completion); err != nil {
+			return artifact.ID{}, false, err
+		}
+		return boundID, false, nil
+	}
+	normalized, err := h.prepareWorkflowInput(ctx, kind, capability, input)
+	if err != nil {
+		return artifact.ID{}, false, err
+	}
+	id, err := h.operations.Recover(ctx, boundID, operation.Request{Task: capability.Task, Recipe: capability.Recipe},
+		h.workflowExecutor(kind, capability, normalized, sources, key, fingerprint))
+	return id, err == nil, err
 }
 
 // workflowCommand is one way to reproduce a submission outside the page:
@@ -519,6 +596,58 @@ func (h *Handler) workflowPreview(response http.ResponseWriter, request *http.Re
 	writeJSON(response, http.StatusOK, preview)
 }
 
+// prepareWorkflowInput validates controls and device admission before a
+// workflow operation is claimed or submitted.
+func (h *Handler) prepareWorkflowInput(
+	ctx context.Context,
+	kind WorkflowKind,
+	capability WorkflowCapability,
+	input json.RawMessage,
+) (json.RawMessage, error) {
+	if h.repository == nil {
+		return nil, errors.New("workflow workspace: durable repository required")
+	}
+	input, err := withDefaults(capability.Controls, input)
+	if err != nil {
+		return nil, err
+	}
+	if input, err = wholeRequest(capability.Controls, input); err != nil {
+		return nil, err
+	}
+	if kind == WorkflowTraining && !capability.Host && capability.Refusal == "" {
+		if err := h.admitDeviceRun(ctx, capability.Recipe); err != nil {
+			return nil, err
+		}
+	}
+	return input, nil
+}
+
+// workflowExecutor builds the observed workflow executor, optionally marking
+// the durable numbered submission complete once execution succeeds.
+func (h *Handler) workflowExecutor(
+	kind WorkflowKind,
+	capability WorkflowCapability,
+	input json.RawMessage,
+	sources []artifact.ID,
+	key string,
+	fingerprint [sha256.Size]byte,
+) operation.Executor {
+	return func(ctx context.Context, reporter operation.Reporter) (operation.Completion, error) {
+		completion, err := h.executeObservedOperation(ctx, reporter, capability.Task, capability.Recipe, capability.model,
+			func(ctx context.Context, reporter operation.Reporter) (operation.Completion, error) {
+				return operation.ExecuteHeld(ctx, h.repository, func(ctx context.Context) (operation.Completion, error) {
+					return h.config.Workflows.ExecuteWorkflow(withWorkflowSources(ctx, sources), kind, capability, input, reporter)
+				})
+			})
+		if key != "" && err == nil && completion.Run.Kind() == artifact.KindRun {
+			if markErr := markDurableSubmissionDone(context.WithoutCancel(ctx), h.repository, key, fingerprint, capability.Task, capability.Recipe, completion); markErr != nil {
+				return completion, markErr
+			}
+		}
+		return completion, err
+	}
+}
+
 // submitWorkflow runs the capability as its listing resolved it.
 func (h *Handler) submitWorkflow(
 	ctx context.Context,
@@ -527,35 +656,12 @@ func (h *Handler) submitWorkflow(
 	input json.RawMessage,
 	sources []artifact.ID,
 ) (artifact.ID, error) {
-	if h.repository == nil {
-		return artifact.ID{}, errors.New("workflow workspace: durable repository required")
-	}
-	input, err := withDefaults(capability.Controls, input)
+	normalized, err := h.prepareWorkflowInput(ctx, kind, capability, input)
 	if err != nil {
 		return artifact.ID{}, err
 	}
-	if input, err = wholeRequest(capability.Controls, input); err != nil {
-		return artifact.ID{}, err
-	}
-	// Judged here, behind the request ledger: a repeat of a numbered run that
-	// started is answered from the ledger, not weighed against the memory its
-	// own run now holds. A capability listed with a refusal is not weighed:
-	// its workspace refuses the run with that reason, which a run that did
-	// not fit would otherwise hide.
-	if kind == WorkflowTraining && !capability.Host && capability.Refusal == "" {
-		if err := h.admitDeviceRun(ctx, capability.Recipe); err != nil {
-			return artifact.ID{}, err
-		}
-	}
-	execute := func(ctx context.Context, reporter operation.Reporter) (operation.Completion, error) {
-		return h.executeObservedOperation(ctx, reporter, capability.Task, capability.Recipe, capability.model,
-			func(ctx context.Context, reporter operation.Reporter) (operation.Completion, error) {
-				return operation.ExecuteHeld(ctx, h.repository, func(ctx context.Context) (operation.Completion, error) {
-					return h.config.Workflows.ExecuteWorkflow(withWorkflowSources(ctx, sources), kind, capability, input, reporter)
-				})
-			})
-	}
-	return h.operations.Submit(ctx, operation.Request{Task: capability.Task, Recipe: capability.Recipe}, execute)
+	return h.operations.Submit(ctx, operation.Request{Task: capability.Task, Recipe: capability.Recipe},
+		h.workflowExecutor(kind, capability, normalized, sources, "", [sha256.Size]byte{}))
 }
 
 func validateWorkflowCapabilities(capabilities []WorkflowCapability) error {

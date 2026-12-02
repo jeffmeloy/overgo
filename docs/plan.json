@@ -8,22 +8,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "durable-submission-ledger",
-      "title": "Resolve SQA-571: bind numbered submission identity and fingerprint to a durable operation record across server restarts",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve SQA-571: bind numbered submission identity and fingerprint to a durable operation record across server restarts",
-          "verify": "go test -count=1 ./internal/server ./internal/operation -run '^(TestWorkflowRunIsIdempotentByRequestID|TestRunLedger|TestDurableSubmission|TestOperationSubmitWithID)'",
-          "files": [
-            "internal/server",
-            "internal/operation",
-            "docs/sqa_findings.json"
-          ]
-        }
-      ]
-    },
-    {
       "id": "explicit-run-request-ref",
       "title": "Resolve SQA-572: name the request explicitly on generation run records and share one fallback reader between workbench and samples",
       "steps": [

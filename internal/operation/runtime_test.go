@@ -271,3 +271,31 @@ func TestAFailureWithoutARunNamesItsCause(t *testing.T) {
 		t.Fatalf("the failed operation's status is %+v; want it failed, naming its cause and the run it lacks", status)
 	}
 }
+
+// TestOperationSubmitWithIDPreservesIdentityAcrossManagers verifies SQA-571:
+// two fresh managers with independent random salts both admit a caller-supplied
+// durable OperationID under that exact identity and refuse a non-evidence kind.
+func TestOperationSubmitWithIDPreservesIdentityAcrossManagers(t *testing.T) {
+	t.Parallel()
+	recipeID := testutil.ArtifactID(t, artifact.KindRecipe, "deterministic-op-recipe")
+	runID := testutil.ArtifactID(t, artifact.KindRun, "deterministic-op-run")
+	durableID := testutil.ArtifactID(t, artifact.KindEvidence, "deterministic-submission-record")
+	runOnce := func(context.Context, Reporter) (Completion, error) {
+		return Completion{Run: runID}, nil
+	}
+
+	first := newTestManager(t)
+	id1 := testcheck.Must(first.Submit(t.Context(), Request{Task: recipe.TaskGeneration, Recipe: recipeID, OperationID: durableID}, runOnce))(t)
+	testcheck.Must(first.Wait(t.Context(), id1))(t)
+
+	second := newTestManager(t)
+	id2 := testcheck.Must(second.Submit(t.Context(), Request{Task: recipe.TaskGeneration, Recipe: recipeID, OperationID: durableID}, runOnce))(t)
+	testcheck.Must(second.Wait(t.Context(), id2))(t)
+
+	if id1 != durableID || id2 != durableID {
+		t.Fatalf("submitted IDs = (%s, %s); want deterministic %s across both managers", id1, id2, durableID)
+	}
+	if _, err := second.Submit(t.Context(), Request{Task: recipe.TaskGeneration, Recipe: recipeID, OperationID: runID}, runOnce); err == nil {
+		t.Fatal("Submit accepted a non-evidence OperationID; want refusal")
+	}
+}

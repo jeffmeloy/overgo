@@ -88,6 +88,11 @@ const textBytesMost = 1 << 16
 type Request struct {
 	Task   recipe.Task
 	Recipe artifact.ID
+	// OperationID, when valid, binds the operation to a caller-supplied
+	// durable evidence identity rather than a process-salted ticket so a
+	// numbered submission keeps the same identity across server restarts
+	// (SQA-571).
+	OperationID artifact.ID
 }
 
 type Completion struct {
@@ -162,12 +167,21 @@ func (manager *Manager) Submit(parent context.Context, request Request, execute 
 	if !request.Task.Valid() || request.Recipe.Kind() != artifact.KindRecipe {
 		return artifact.ID{}, errors.New("operation: invalid task or recipe")
 	}
-	id, err := artifact.JSONID(artifact.KindEvidence, ticket{
-		Salt: manager.salt, Sequence: manager.sequence.Add(operationSequenceStep),
-		Task: request.Task, Recipe: request.Recipe,
-	})
-	if err != nil {
-		return artifact.ID{}, err
+	var id artifact.ID
+	if request.OperationID.Valid() {
+		if request.OperationID.Kind() != artifact.KindEvidence {
+			return artifact.ID{}, errors.New("operation: invalid operation identity")
+		}
+		id = request.OperationID
+	} else {
+		var err error
+		id, err = artifact.JSONID(artifact.KindEvidence, ticket{
+			Salt: manager.salt, Sequence: manager.sequence.Add(operationSequenceStep),
+			Task: request.Task, Recipe: request.Recipe,
+		})
+		if err != nil {
+			return artifact.ID{}, err
+		}
 	}
 	return manager.start(parent, id, request, execute, false)
 }
@@ -178,6 +192,40 @@ func (manager *Manager) Recover(parent context.Context, id artifact.ID, request 
 		return artifact.ID{}, errors.New("operation: invalid recovery identity")
 	}
 	return manager.start(parent, id, request, execute, true)
+}
+
+// RestoreCompleted seeds a completed durable operation status after a server
+// restart so Status and Wait answer a retried numbered submission without
+// starting a second execution (SQA-571).
+func (manager *Manager) RestoreCompleted(id artifact.ID, request Request, completion Completion) error {
+	if manager == nil || id.Kind() != artifact.KindEvidence || !request.Task.Valid() || request.Recipe.Kind() != artifact.KindRecipe {
+		return errors.New("operation: invalid completed restoration")
+	}
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	if manager.closed {
+		return errors.New("operation: manager is closed")
+	}
+	if manager.entries[id] != nil {
+		return nil
+	}
+	done := make(chan struct{})
+	close(done)
+	status := Status{
+		ID:      id,
+		Task:    request.Task,
+		Recipe:  request.Recipe,
+		State:   StateCompleted,
+		Outputs: slices.Clone(completion.Outputs),
+	}
+	if completion.Run.Valid() {
+		run := completion.Run
+		status.Run = &run
+	}
+	manager.entries[id] = &entry{status: status, request: request, done: done}
+	manager.order = append(manager.order, id)
+	manager.trimLocked()
+	return nil
 }
 
 func (manager *Manager) start(parent context.Context, id artifact.ID, request Request, execute Executor, recover bool) (artifact.ID, error) {

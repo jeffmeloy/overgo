@@ -256,13 +256,14 @@ func TestWebUIBrowserBackgroundWork(t *testing.T) {
 	check(`(() => {overgo.showOperation(` + strconv.Quote(work.String()) + `);return true;})()`)
 	settle(`document.querySelector('.operation-detail').textContent.includes('Download result')`)
 	check(`!![...document.querySelectorAll('.operation-detail a')].find(link=>new URL(link.href).searchParams.get('id')===` + strconv.Quote(outputID.String()) + `)`)
-	check(`(() => {
+	check(`(async () => {
   window.backgroundAnchorClick=HTMLAnchorElement.prototype.click;window.backgroundBlob=overgo.api.blob;window.backgroundOutputRead='';window.backgroundOutputDownload=false;
-  HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('blob:')){backgroundOutputDownload=true;return;}return backgroundAnchorClick.call(this);};
+  let downloaded;const done=new Promise(resolve=>downloaded=resolve);
+  HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('blob:')){backgroundOutputDownload=true;downloaded();return;}return backgroundAnchorClick.call(this);};
   overgo.api.blob=async function(path,options){const body=await backgroundBlob.call(this,path,options);backgroundOutputRead=await body.text();return body;};
-  [...document.querySelectorAll('.operation-detail a')].find(link=>new URL(link.href).searchParams.get('id')===` + strconv.Quote(outputID.String()) + `).click();return true;
+  [...document.querySelectorAll('.operation-detail a')].find(link=>new URL(link.href).searchParams.get('id')===` + strconv.Quote(outputID.String()) + `).click();
+  await done;return backgroundOutputDownload && backgroundOutputRead==='Completed background output';
 })()`)
-	settle(`backgroundOutputDownload && backgroundOutputRead==='Completed background output'`)
 	check(`(() => {HTMLAnchorElement.prototype.click=backgroundAnchorClick;overgo.api.blob=backgroundBlob;return true;})()`)
 	// A failed decision remains retryable; the actual receipt supplies completion.
 	check(`(() => {overgo.showOperation(` + strconv.Quote(blocked.String()) + `);return true;})()`)

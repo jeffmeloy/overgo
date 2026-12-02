@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
@@ -107,16 +108,11 @@ func mustJSON(t *testing.T, value any) string {
 	return testutil.JSON(t, value)
 }
 
-// TestRunLedgerForgetsAFailureAndTheOldest checks a submission that failed may be
-// numbered again, and that the ledger holds a bounded number of finished
-// submissions, the newest, and every unfinished one.
-//
-// A submission that is still being submitted keeps its key however many
-// others finish after it: a repeat of it waits on the same entry and starts
-// none of its own, and its key under another fingerprint is still another
-// submission's. Once it has finished it is forgotten in its turn, the oldest
-// of the finished, and the ledger is back within its capacity.
-func TestRunLedgerForgetsAFailureAndTheOldest(t *testing.T) {
+// TestRunLedgerCoalescesInFlightAndReleasesOnFailureOrPanic verifies the shrunk
+// in-flight runLedger (SQA-571): concurrent callers on the same key wait on one
+// entry, a conflicting fingerprint is refused, finishing clears the in-flight
+// slot (durable state lives in OvergoDB), and a panic abandons waiters cleanly.
+func TestRunLedgerCoalescesInFlightAndReleasesOnFailureOrPanic(t *testing.T) {
 	t.Parallel()
 	var ledger runLedger
 	fingerprint := [32]byte{1}
@@ -128,87 +124,123 @@ func TestRunLedgerForgetsAFailureAndTheOldest(t *testing.T) {
 	if err != nil || owner || waiting != entry {
 		t.Fatalf("second claim = (owner %t, same entry %t, %v), want to wait on the first", owner, waiting == entry, err)
 	}
-	ledger.finish("a", entry, artifact.ID{}, errors.New("refused"))
-	unfinished, owner, err := ledger.begin("a", fingerprint)
-	if err != nil || !owner {
-		t.Fatalf("after a failed submission, a claim = (owner %t, %v), want to own it again", owner, err)
-	}
-	// finished submits and finishes so many others, each under its own key.
-	finished := func(prefix string, count int) {
-		for index := range count {
-			other, _, _ := ledger.begin(fmt.Sprintf("%s%d", prefix, index), fingerprint)
-			ledger.finish(fmt.Sprintf("%s%d", prefix, index), other, artifact.ID{}, nil)
-		}
-	}
-	finished("n", ledgerCapacity)
-	if repeated, owner, err := ledger.begin("a", fingerprint); err != nil || owner || repeated != unfinished {
-		t.Fatalf("a repeat of a submission still being submitted, after %d others finished = (owner %t, same entry %t, %v); want it to wait on the first and start none of its own", ledgerCapacity, owner, repeated == unfinished, err)
-	}
 	if _, _, err := ledger.begin("a", [32]byte{2}); !errors.Is(err, errRequestIDReused) {
-		t.Fatalf("the unfinished submission's key under another fingerprint = %v, want it refused as another submission's", err)
+		t.Fatalf("mismatched fingerprint during in-flight claim = %v, want errRequestIDReused", err)
 	}
-	ledger.finish("a", unfinished, artifact.ID{}, nil)
-	finished("m", ledgerCapacity)
-	if _, owner, _ := ledger.begin("a", fingerprint); !owner || len(ledger.entries) > ledgerCapacity+1 || len(ledger.order) != len(ledger.entries) {
-		t.Fatalf("once finished, the oldest submission is owned again %t with %d entries in an order of %d; want it forgotten in its turn and the ledger within its capacity of %d and the one being claimed", owner, len(ledger.entries), len(ledger.order), ledgerCapacity)
-	}
-}
-
-// TestRunLedgerSurvivesAFailedSubmissionAndAPanic holds the ledger's order to its
-// entries and its owner to a release: a failed submission takes no slot, so the
-// retry that follows it is not evicted early by the failed one's stale place; and
-// a submission that panics finishes as abandoned, so the callers waiting on it are
-// released with an error and the next try owns a submission of its own.
-func TestRunLedgerSurvivesAFailedSubmissionAndAPanic(t *testing.T) {
-	t.Parallel()
-	var ledger runLedger
-	fingerprint := [32]byte{2}
-	first, _, _ := ledger.begin("a", fingerprint)
-	ledger.finish("a", first, artifact.ID{}, errors.New("refused"))
-	retry, owner, err := ledger.begin("a", fingerprint)
-	if err != nil || !owner {
-		t.Fatalf("the retry of a failed submission = (owner %t, %v)", owner, err)
-	}
-	if len(ledger.order) != 1 {
-		t.Fatalf("the order holds %d places after a failure and its retry, want 1", len(ledger.order))
-	}
-	// The ledger fills to its capacity with the retry as its oldest: it is the one evicted last of the others, never
-	// before them, and a failed submission among them leaves its slot free.
-	for index := range ledgerCapacity - 1 {
-		key := fmt.Sprintf("n%d", index)
-		other, _, _ := ledger.begin(key, fingerprint)
-		if index == 0 {
-			ledger.finish(key, other, artifact.ID{}, errors.New("refused"))
-			continue
-		}
-		ledger.finish(key, other, artifact.ID{}, nil)
-	}
-	if held, owner, _ := ledger.begin("a", fingerprint); owner || held != retry {
-		t.Fatalf("the retry was evicted with the ledger at %d of %d submissions", len(ledger.entries), ledgerCapacity)
+	ledger.finish("a", entry, artifact.ID{}, errors.New("refused"))
+	if len(ledger.entries) != 0 {
+		t.Fatalf("after finish ledger still holds %d entries; want 0", len(ledger.entries))
 	}
 
-	waiting, owner, err := ledger.begin("panics", fingerprint)
+	panicking, owner, err := ledger.begin("panics", fingerprint)
 	if err != nil || !owner {
 		t.Fatalf("claim = (owner %t, %v)", owner, err)
 	}
 	other, owner, _ := ledger.begin("panics", fingerprint)
-	if owner || other != waiting {
+	if owner || other != panicking {
 		t.Fatal("a second caller did not wait on the first")
 	}
 	released := make(chan error, 1)
-	go func() { _, err := waiting.wait(t.Context()); released <- err }()
+	go func() { _, err := panicking.wait(t.Context()); released <- err }()
 	func() {
 		defer func() {
 			if recover() == nil {
 				t.Error("the panic was swallowed")
 			}
 		}()
-		_, _ = ledger.run("panics", waiting, func() (artifact.ID, error) { panic("submitting failed") })
+		_, _ = ledger.run("panics", panicking, func() (artifact.ID, error) { panic("submitting failed") })
 	}()
 	if err := <-released; !errors.Is(err, errSubmissionAbandoned) {
 		t.Fatalf("a caller waiting on a submission that panicked got %v, want it abandoned", err)
 	}
 	if _, owner, _ := ledger.begin("panics", fingerprint); !owner {
 		t.Fatal("the next try after a panic does not own a submission of its own")
+	}
+}
+
+// TestDurableSubmissionSurvivesServerRestart verifies SQA-571: a numbered
+// submission is bound atomically in OvergoDB before execution, so across a full
+// server restart a retry returns the same operation without re-executing, a
+// reused request number with different input is refused, and a submission bound
+// before a crash recovers under that exact same operation ID.
+func TestDurableSubmissionSurvivesServerRestart(t *testing.T) {
+	t.Parallel()
+	storeDir := t.TempDir()
+	store := overgodbtest.Open(t, storeDir)
+	recipeID := testutil.ArtifactID(t, artifact.KindRecipe, "restart workflow recipe")
+	runID := testutil.ArtifactID(t, artifact.KindRun, "restart workflow run")
+	newServer := func(s *overgodb.Store) (*Handler, *generationWorkspaceGenerator) {
+		t.Helper()
+		gen := &generationWorkspaceGenerator{
+			fakeGenerator: &fakeGenerator{}, repository: s, run: runID,
+			capability: WorkflowCapability{
+				Task: recipe.TaskGeneration, Recipe: recipeID,
+				Stages:   []recipe.Stage{{Node: recipe.Node{ID: "generate", Module: "test.generate"}}},
+				Controls: []workflowControl{{Name: "text", Type: workflowControlText, Required: true}},
+			},
+		}
+		h := testcheck.Must(New(Config{Repository: s, Workflows: gen}, gen))(t)
+		return h, gen
+	}
+	post := func(h *Handler, request, text string) (int, workflowResponse, string) {
+		t.Helper()
+		body := mustJSON(t, workflowRequest{Task: recipe.TaskGeneration, Recipe: recipeID, Input: json.RawMessage(fmt.Sprintf(`{"text":%q}`, text)), Request: request})
+		resp := serveTestRequest(h, http.MethodPost, "/generation/run", body)
+		var sub workflowResponse
+		if resp.Code == http.StatusAccepted {
+			testcheck.NoError(t, json.Unmarshal(resp.Body.Bytes(), &sub))
+		}
+		return resp.Code, sub, resp.Body.String()
+	}
+
+	// 1. Server 1 submits and completes "run-restart", then shuts down.
+	h1, gen1 := newServer(store)
+	code, sub1, body := post(h1, "run-restart", "hello")
+	if code != http.StatusAccepted || !sub1.Operation.Valid() {
+		t.Fatalf("server 1 submit = (%d, %s)", code, body)
+	}
+	if waited := serveTestRequest(h1, http.MethodGet, "/operations/wait?id="+sub1.Operation.String(), ""); waited.Code != http.StatusOK {
+		t.Fatalf("server 1 wait = %d %s", waited.Code, waited.Body.String())
+	}
+	testcheck.NoError(t, h1.Close())
+	if gen1.executions != 1 {
+		t.Fatalf("server 1 executions = %d; want 1", gen1.executions)
+	}
+
+	// 2. Server 2 starts fresh on the same store: retry returns the same operation with 0 executions,
+	// and reusing the request number with different input is refused across the restart.
+	h2, gen2 := newServer(store)
+	t.Cleanup(func() { _ = h2.Close() })
+	code, sub2, body := post(h2, "run-restart", "hello")
+	if code != http.StatusAccepted || sub2.Operation != sub1.Operation {
+		t.Fatalf("server 2 retry = (%d, %v, %s); want same operation %s", code, sub2.Operation, body, sub1.Operation)
+	}
+	if waited := serveTestRequest(h2, http.MethodGet, "/operations/wait?id="+sub2.Operation.String(), ""); waited.Code != http.StatusOK {
+		t.Fatalf("server 2 wait after restart = %d %s", waited.Code, waited.Body.String())
+	}
+	if gen2.executions != 0 {
+		t.Fatalf("server 2 started %d duplicate executions on retry after restart; want 0", gen2.executions)
+	}
+	if code, _, body := post(h2, "run-restart", "different"); code != http.StatusConflict || !strings.Contains(body, "request_id_reused") {
+		t.Fatalf("server 2 reused id = (%d, %s); want 409 request_id_reused", code, body)
+	}
+
+	// 3. A submission bound durably before a crash (no completion marker) recovers under the exact same ID.
+	crashReq := workflowRequest{Task: recipe.TaskGeneration, Recipe: recipeID, Input: json.RawMessage(`{"text":"recover-me"}`), Request: "run-crashed"}
+	fp := testcheck.Must(submissionFingerprint(crashReq))(t)
+	claimedID, alreadyBound, completed, _, err := claimDurableSubmission(t.Context(), store, string(workflowGeneration)+"/run-crashed", fp, recipe.TaskGeneration, recipeID)
+	testcheck.NoError(t, err)
+	if alreadyBound || completed || !claimedID.Valid() {
+		t.Fatalf("pre-crash claim = (%s, already=%t, done=%t)", claimedID, alreadyBound, completed)
+	}
+	code, recovered, body := post(h2, "run-crashed", "recover-me")
+	if code != http.StatusAccepted || recovered.Operation != claimedID {
+		t.Fatalf("post-crash recovery = (%d, %v, %s); want exact claimed ID %s", code, recovered.Operation, body, claimedID)
+	}
+	if waited := serveTestRequest(h2, http.MethodGet, "/operations/wait?id="+recovered.Operation.String(), ""); waited.Code != http.StatusOK {
+		t.Fatalf("recovered wait = %d %s", waited.Code, waited.Body.String())
+	}
+	if gen2.executions != 1 {
+		t.Fatalf("post-crash recovery executions = %d; want 1", gen2.executions)
 	}
 }

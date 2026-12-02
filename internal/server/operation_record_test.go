@@ -257,17 +257,17 @@ func TestAnOperationsRecordIsFoundAgainOrIsNotWritten(t *testing.T) {
 		t.Errorf("workflow: two submissions ran as %s and %s with %d executions, want two operations that each executed", first, second, plainRuns.executions.Load())
 	}
 
-	// A numbered workflow's repeat is the first's operation by the ledger's memory, and a later server starts another.
-	if first, second := twice("numbered workflow", server, "/generation/run", plain.request("run-one"), operation.StateCompleted); first != second || plainRuns.executions.Load() != 3 {
-		t.Errorf("numbered workflow: a repeat ran as %s after %s with %d executions in all, want the one operation and three", second, first, plainRuns.executions.Load())
+	// A numbered workflow's repeat finds the first's durable operation both in this server and across a restart (SQA-571).
+	numberedFirst, numberedSecond := twice("numbered workflow", server, "/generation/run", plain.request("run-one"), operation.StateCompleted)
+	if numberedFirst != numberedSecond || plainRuns.executions.Load() != 3 {
+		t.Errorf("numbered workflow: a repeat ran as %s after %s with %d executions in all, want the one operation and three", numberedSecond, numberedFirst, plainRuns.executions.Load())
 	}
 	later := serve()
 	restarted := submit(later, "/generation/run", plain.request("run-one"))
-	if state := ended(later, restarted); state != operation.StateCompleted || driven[restarted] != "" || plainRuns.executions.Load() != 4 {
-		t.Errorf("numbered workflow on a later server: ran as %s and ended %s with %d executions in all, want an operation of its own that executed", restarted, state, plainRuns.executions.Load())
+	if state := ended(later, restarted); state != operation.StateCompleted || restarted != numberedFirst || plainRuns.executions.Load() != 3 {
+		t.Errorf("numbered workflow on a later server: ran as %s and ended %s with %d executions in all, want the same operation %s with no duplicate execution", restarted, state, plainRuns.executions.Load(), numberedFirst)
 	}
-	t.Logf("numbered workflow on a later server: the request ran as %s", restarted)
-	driven[restarted] = "numbered workflow on a later server"
+	t.Logf("numbered workflow on a later server: the request found %s", restarted)
 
 	// A model build runs its stages under the manager's id, which is another id for the same corpus, seed and steps.
 	build, err := builder.WorkflowCapabilities(ctx, workflowModelBuild)
@@ -321,14 +321,12 @@ func TestAnOperationsRecordIsFoundAgainOrIsNotWritten(t *testing.T) {
 		}
 	}
 	receipts := map[artifact.ID]int{}
-	if err := store.VisitAliases(ctx, runrecord.StageReceiptAliasRoot, func(alias overgodb.AliasView) error {
+	testcheck.NoError(t, store.VisitAliases(ctx, runrecord.StageReceiptAliasRoot, func(alias overgodb.AliasView) error {
 		name, _, _ := strings.Cut(strings.TrimPrefix(alias.Name, runrecord.StageReceiptAliasRoot), "/")
 		operationID, err := artifact.ParseID(name)
 		receipts[operationID]++
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	tools := 0
 	for operationID := range receipts {
 		if driven[operationID] == "" {
@@ -349,7 +347,7 @@ func TestAnOperationsRecordIsFoundAgainOrIsNotWritten(t *testing.T) {
 
 	// Every alias that names a driven operation lies in a family a reader finds again.
 	named := 0
-	if err := store.VisitAliases(ctx, "", func(alias overgodb.AliasView) error {
+	testcheck.NoError(t, store.VisitAliases(ctx, "", func(alias overgodb.AliasView) error {
 		for operationID, entry := range driven {
 			if !strings.Contains(alias.Name, operationID.String()) {
 				continue
@@ -364,9 +362,7 @@ func TestAnOperationsRecordIsFoundAgainOrIsNotWritten(t *testing.T) {
 			}
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if named == 0 {
 		t.Fatalf("no alias names any of the %d driven operations, so the test held nothing: want the stage receipts of the model builds and the tool calls", len(driven))
 	}

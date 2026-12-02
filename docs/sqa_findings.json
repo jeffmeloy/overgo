@@ -355,9 +355,9 @@
         "plan_row": "nested-checkout-resolved-roots/do"
       },
       "SQA-571": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "fbf67b2e1736",
-        "note": "Filed durable-submission-ledger/do to persist submission request identity and fingerprint durably across restarts.",
+        "note": "Added optional deterministic OperationID on operation.Request, replaced the bounded in-memory runLedger eviction table with OvergoDB durable submission records (overgo.workflow-submission.v1 under create-only workflow/submission/\u003ckey\u003e and workflow/submission-done/\u003cid\u003e aliases), and wired startWorkflow to resolve or recover the same operation identity across server restarts.",
         "plan_row": "durable-submission-ledger/do"
       },
       "SQA-572": {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"overgo/internal/gitauthority"
@@ -56,11 +57,33 @@ func testKey(pkg, test string) string {
 	return plan.PassedTest(modulePrefix+strings.TrimPrefix(pkg, "./"), test)
 }
 
+// orderKeptSuites orders suites oldest-finished-first using the test results
+// kept at kept, returning suites unchanged when kept is empty.
+func orderKeptSuites(suites []SelectedSuite, kept string) []SelectedSuite {
+	if kept == "" || len(suites) <= 1 {
+		return suites
+	}
+	return orderSuitesOldestFinished(suites, plan.ReadTestResults(kept))
+}
+
+// orderSuitesOldestFinished orders cycle suites by each lane's last finished
+// run record (plan.LaneTest), oldest first (never-run lanes first, preserving
+// declaration order on ties), so steady landings that yield partway through do
+// not starve later lanes (SQA-608).
+func orderSuitesOldestFinished(suites []SelectedSuite, results map[string]plan.TestResult) []SelectedSuite {
+	ordered := slices.Clone(suites)
+	slices.SortStableFunc(ordered, func(a, b SelectedSuite) int {
+		return results[plan.LaneTest(a.Lane)].Ended.Compare(results[plan.LaneTest(b.Lane)].Ended)
+	})
+	return ordered
+}
+
 // reachedSuites are the cycle's lanes as a run on a row's close runs them (lanes-record): a lane run test by test takes
 // each test whose last result kept at kept is not a pass current at root's HEAD, and a lane run whole runs unless its own
 // is; it says on output each lane it leaves out.
 func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]SelectedSuite, error) {
-	current := stillCurrent(root, plan.ReadTestResults(kept), func(base string) ([]string, error) {
+	results := plan.ReadTestResults(kept)
+	current := stillCurrent(root, results, func(base string) ([]string, error) {
 		listed, err := gitauthority.Query(ctx, root, "diff", "--name-only", base, "HEAD")
 		return strings.Fields(string(listed)), err
 	})
@@ -74,5 +97,5 @@ func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]
 		suite.Current = func(pkg, test string) bool { return current(lane, pkg, testKey(pkg, test)) }
 		suites = append(suites, suite)
 	}
-	return suites, nil
+	return orderSuitesOldestFinished(suites, results), nil
 }

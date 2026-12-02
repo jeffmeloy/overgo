@@ -257,6 +257,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		return false
 	}
+	suites = orderKeptSuites(suites, plan.LanesKept)
 	keep, err := resultKeeper(ctx, output, root, plan.LanesKept, len(suites) > 0)
 	if err != nil {
 		return err
@@ -382,8 +383,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			err = errors.Join(err, verdict)
 		}
 		record("cycle lane "+suite.Lane, err)
-		// A lane run whole is kept as one result, which a close reads its reach from (stillCurrent).
-		if len(suite.Each) == 0 && !errors.Is(err, errYielded) && !errors.Is(err, errInapplicable) {
+		// Every finished lane keeps its own lane result (plan.LaneTest) so
+		// oldest-finished-first ordering and status standings read each lane's
+		// own run record without conflating gate test-stage passes (SQA-608).
+		laneIncomplete := yielded != "" || errors.Is(err, errYielded) || slices.ContainsFunc(verdicts, func(v error) bool {
+			return errors.Is(v, errYielded)
+		})
+		if !laneIncomplete && !errors.Is(err, errInapplicable) {
 			keep(err != nil, testKey("", suite.Lane))
 		}
 	}

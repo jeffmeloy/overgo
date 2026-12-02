@@ -579,10 +579,10 @@
         "note": "Filed consolidation row webui-drop-census-ratchet/do to remove HEAD comparison and per-landing failure from internal/webuilane/refactor_census_test.go."
       },
       "SQA-608": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "e8a87fcc652b",
         "plan_row": "cycle-lane-round-robin/do",
-        "note": "Filed P1 row cycle-lane-round-robin/do to order cycle lanes by last finished run (oldest/never-run first) across yields and read cmd/loop -status lane standings from plan.LaneTest records."
+        "note": "Ordered cycle lanes oldest-finished-first via orderSuitesOldestFinished in cmd/validate (both reachedSuites and executeMeasured), recorded plan.LaneTest on every finished lane (including test-by-test Each lanes) while excluding yielded/incomplete runs, and changed cmd/loop laneStandings to read each lane's own plan.LaneTest record only."
       }
     }
   },

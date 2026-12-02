@@ -55,31 +55,23 @@ type laneStanding struct {
 	Newest plan.TestResult `json:"newest,omitzero"`
 }
 
-// laneStandings reads where each of the cycle's declared lanes stands in the results kept at root, in the cycle's order:
-// a lane run whole by its own result, a lane run test by test by its packages' tests'; a result no declared lane holds
-// goes unread, as the seven fixture lanes a test of the runner had written into the trunk's record were printed
-// (lane-record/do).
+// laneStandings reads where each of the cycle's declared lanes stands in the
+// results kept at root, in the cycle's order, from each lane's own run record
+// (plan.LaneTest): a lane that has not finished a run says so, and gate
+// test-stage passes for the same packages are never counted as a lane run
+// (SQA-608).
 func laneStandings(root string) []laneStanding {
 	results := plan.ReadTestResults(root)
 	var standings []laneStanding
 	for _, lane := range landing.CycleLanes() {
 		standing := laneStanding{Lane: lane.Name}
-		packages := map[string]bool{}
-		for _, arguments := range lane.Each {
-			packages["overgo/"+strings.TrimPrefix(arguments[len(arguments)-1], "./")] = true
-		}
-		for key, result := range results {
-			if pkg, _, _ := strings.Cut(key, " "); key != plan.LaneTest(lane.Name) && !packages[pkg] {
-				continue
-			}
+		if result, ok := results[plan.LaneTest(lane.Name)]; ok {
 			if result.Failed {
-				standing.Failed++
+				standing.Failed = 1
 			} else {
-				standing.Passed++
+				standing.Passed = 1
 			}
-			if result.Ended.After(standing.Newest.Ended) {
-				standing.Newest = result
-			}
+			standing.Newest = result
 		}
 		standings = append(standings, standing)
 	}

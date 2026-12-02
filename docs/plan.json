@@ -8,23 +8,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "cycle-lane-round-robin",
-      "title": "Order cycle lanes oldest-finished-first across yields and report lane standings from each lane's own records (SQA-608)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Order cycle lanes by last finished run (oldest/never-run first) so steady landings do not starve later lanes, and read cmd/loop -status lane standings from plan.LaneTest records (SQA-608)",
-          "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^(TestCycleLaneOrder|TestLaneStandings|TestValidateRunCycleLanes)'",
-          "files": [
-            "cmd/validate",
-            "cmd/loop",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses P1 SQA-608: prevents steady landings from starving models, needle-reference, and sequences lanes, and stops cmd/loop -status from hiding starved lanes behind gate test-stage passes."
-        }
-      ]
-    },
-    {
       "id": "validate-cached-lane-tests",
       "title": "Pass root into landing.CycleLanes and use fixture trees in cmd/validate ordinary tests so unrelated landings replay from cache (SQA-596)",
       "class": "consolidation",

@@ -191,25 +191,24 @@ const editSaid = "edit: "
 // after a finding the cut ended.
 func saidFirst(first, rest string) string {
 	if before, edit, found := strings.Cut(first, editSaid); found {
-		return editSaid + strings.TrimSuffix(strings.TrimSpace(edit), ")") + "; " + strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(before), "("))
+		return editSaid + strings.TrimSuffix(strings.TrimSpace(edit), ")") + "; " + strings.TrimRight(strings.TrimSpace(before), " (")
 	}
-	if !strings.Contains(first, testevidence.FailedTests) {
-		return first
-	}
-	var assertion string
-	for line := range strings.Lines(rest) {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "--- FAIL") {
-			break
+	if strings.Contains(first, testevidence.FailedTests) {
+		var assertion string
+		for line := range strings.Lines(rest) {
+			line = strings.TrimSpace(line)
+			if assertion != "" && strings.HasPrefix(line, "--- FAIL") {
+				break
+			}
+			if file, _, found := strings.Cut(line, ": "); found && strings.Contains(file, "_test.go:") {
+				assertion = line
+			}
 		}
-		if file, _, found := strings.Cut(line, ": "); found && strings.Contains(file, "_test.go:") {
-			assertion = line
+		if assertion != "" {
+			return editSaid + assertion + "; " + first
 		}
 	}
-	if assertion == "" {
-		return first
-	}
-	return editSaid + assertion + "; " + first
+	return first
 }
 
 // stateRecords reads the list the checkout at root keeps under name in its

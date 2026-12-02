@@ -21,6 +21,7 @@ import (
 	"overgo/internal/inferencesurface"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
+	"overgo/internal/testevidence"
 )
 
 // reachFile is one production Go file the walk reads.
@@ -781,18 +782,9 @@ func TestEveryProcessDeclarationIsReachedByACommand(t *testing.T) {
 		sizes[declaration.key] += declaration.lines
 	}
 	missing, stale := listDrift(slices.Compact(keys), kept)
-	for _, key := range missing {
-		t.Errorf("no command reaches %s, so wire it to a command, move it beside its tests or delete it, because %s only shrinks", key, unreachedList)
-	}
-	for _, key := range stale {
-		t.Errorf("%s lists %s, which a command reaches or the tree no longer declares, so delete its line and take it out of its group in %s", unreachedList, key, sortRecord)
-	}
 	inside := surfaceDirectories(t)
 	groups := recordGroups(t)
 	held, differs := heldEntries(groups, func(group sortGroup) []string { return group.members }, kept, classOf)
-	for _, differ := range append(differs, groupFigures(groups, held, sizes, func(directory string) bool { return inside[directory] })...) {
-		t.Errorf("%s: %s", sortRecord, differ)
-	}
 	for _, class := range sortClasses {
 		var within, beyond struct{ declarations, lines int }
 		for _, entry := range kept {
@@ -809,7 +801,17 @@ func TestEveryProcessDeclarationIsReachedByACommand(t *testing.T) {
 		}
 		t.Logf("class=%s inside=%d of %d lines outside=%d of %d lines", class, within.declarations, within.lines, beyond.declarations, beyond.lines)
 	}
+	t.Logf("%sunreached_declarations=%d", testevidence.ShapeCountPrefix, len(found))
 	t.Logf("declarations=%d unreached=%d lines=%d groups=%d", universe, len(found), lines, len(groups))
+	for _, key := range missing {
+		t.Errorf("no command reaches %s, so wire it to a command, move it beside its tests or delete it, because %s only shrinks", key, unreachedList)
+	}
+	for _, key := range stale {
+		t.Errorf("%s lists %s, which a command reaches or the tree no longer declares, so delete its line and take it out of its group in %s", unreachedList, key, sortRecord)
+	}
+	for _, differ := range append(differs, groupFigures(groups, held, sizes, func(directory string) bool { return inside[directory] })...) {
+		t.Errorf("%s: %s", sortRecord, differ)
+	}
 	t.Run("record schema writers", func(t *testing.T) {
 		found, named, records, err := unwrittenRecordSchemas(snapshot, outside)
 		testcheck.NoError(t, err)
@@ -821,6 +823,8 @@ func TestEveryProcessDeclarationIsReachedByACommand(t *testing.T) {
 			t.Fatalf("%s: %v", schemaList, err)
 		}
 		missing, stale := listDrift(found, kept)
+		t.Logf("%sunwritten_schemas=%d", testevidence.ShapeCountPrefix, len(found))
+		t.Logf("schemas=%d records=%d unwritten=%d", named, records, len(found))
 		for _, key := range missing {
 			t.Errorf("no command reaches a writer of %s, so reach its writer from a command or delete its type, validator and codec, because %s only shrinks", key, schemaList)
 		}
@@ -831,7 +835,6 @@ func TestEveryProcessDeclarationIsReachedByACommand(t *testing.T) {
 		for _, differ := range differs {
 			t.Errorf("%s: %s", sortRecord, differ)
 		}
-		t.Logf("schemas=%d records=%d unwritten=%d", named, records, len(found))
 	})
 }
 

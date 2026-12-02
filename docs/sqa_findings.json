@@ -545,7 +545,7 @@
       },
       "SQA-585": {
         "action": "implemented",
-        "answered": "b24d36121a65",
+        "answered": "8ce64489aafd",
         "plan_row": "models-lane-clean-reds/do",
         "note": "Deleted cmd/comfy-reference/smoke_modeltest_test.go (cmd/comfy-reference -smoke stays), replaced t.TempDir()+linkOrSymlink with sameVolumeTempDir+os.Link in internal/latentimage model tests so MOSS roots hard-link shards on the model volume without symlink escapes, deleted fixtures/answer_log_probabilities/Qwen3.8-Flash-Next.json, fixtures/picture_answers/Qwen3.8-Flash-Next.json, and cmd/evaluate/picture_answers_model_test.go, and marked Qwen3.8 Flash Next deferred in internal/scorecard/path_comparisons.json."
       },
@@ -645,10 +645,10 @@
         "note": "Ordered card-bound verify after invariants and test (and excluded it from preflight) in internal/landing/landing.go checks(), removed the mid-run verify card-turn release block, and updated stage-order and preflight tests."
       },
       "SQA-602": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "383c435d97a1",
         "plan_row": "repoanalysis-actionable-refusals/do",
-        "note": "Filed consolidation row repoanalysis-actionable-refusals/do so TestRepeatedProductionBodiesStayUnderTheirCeiling and TestEveryProcessDeclarationIsReachedByACommand print exact offending file:line details."
+        "note": "Updated internal/landing/refusal.go saidFirst to continue past empty parent --- FAIL headers into failing subtests, separated added file:line vs existing home in production_repeats_test.go judgeAddedRepeats while logging shape counts before assertions, and moved whole-tree declaration/schema counts before t.Errorf (and into ShapeCountPrefix) in declaration_reach_test.go."
       },
       "SQA-603": {
         "action": "planned",

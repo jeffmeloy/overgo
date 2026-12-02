@@ -202,18 +202,29 @@ func bodyRepeats(skeletons map[string][]bodySite, most int) ([][]string, int) {
 	return formatted, repeated
 }
 
-// judgeAddedRepeats logs the whole-tree repeated-node count for metric without
-// failing on pre-existing code, and refuses any repeat group that contains a
-// body overlapping lines added by the change.
-func judgeAddedRepeats(t *testing.T, where, kind, metric string, groups []bodyRepeatGroup, repeated int, added addedLineSet) {
+// judgeAddedRepeats refuses any repeat group that contains a body overlapping
+// lines added by the change, naming the added file:line and any existing home
+// it repeats.
+func judgeAddedRepeats(t *testing.T, where, kind string, groups []bodyRepeatGroup, added addedLineSet) {
 	t.Helper()
-	t.Logf("%s%s=%d", testevidence.ShapeCountPrefix, metric, repeated)
 	for _, group := range groups {
-		touchesAdded := slices.ContainsFunc(group.sites, func(site bodySite) bool {
-			return added.hasAny(site.file, site.startLine, site.endLine)
-		})
-		if touchesAdded {
-			t.Errorf("added production code %s repeats %d nodes (%s): %s; fold the copy into one body", where, group.nodes, kind, strings.Join(group.at, " "))
+		var addedAt, existingAt []string
+		for _, site := range group.sites {
+			if added.hasAny(site.file, site.startLine, site.endLine) {
+				addedAt = append(addedAt, site.at)
+			} else {
+				existingAt = append(existingAt, site.at)
+			}
+		}
+		if len(addedAt) == 0 {
+			continue
+		}
+		if len(existingAt) > 0 {
+			t.Errorf("added production code %s at %s repeats %d nodes (%s) of existing %s; call the existing home",
+				where, strings.Join(addedAt, " "), group.nodes, kind, strings.Join(existingAt, " "))
+		} else {
+			t.Errorf("added production code %s repeats %d nodes (%s) at %s; fold the copies into one body",
+				where, group.nodes, kind, strings.Join(addedAt, " "))
 		}
 	}
 }
@@ -264,17 +275,21 @@ func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 	added := readAddedLines(t, checkoutRoot)
 	t.Run("outside the inference surface", func(t *testing.T) {
 		outside := productionBodies(load, linked, func(directory string) bool { return inside[directory] })
-		groups, repeated := bodyRepeatGroups(outside, 0)
-		judgeAddedRepeats(t, "outside the inference surface", "body", "outside_repeat", groups, repeated, added)
-		groups, repeated = bodyRepeatGroups(outside, parameterLeast)
-		judgeAddedRepeats(t, "outside the inference surface", "parameterised body", "outside_param_repeat", groups, repeated, added)
+		exact, exactRepeated := bodyRepeatGroups(outside, 0)
+		param, paramRepeated := bodyRepeatGroups(outside, parameterLeast)
+		t.Logf("%soutside_repeat=%d", testevidence.ShapeCountPrefix, exactRepeated)
+		t.Logf("%soutside_param_repeat=%d", testevidence.ShapeCountPrefix, paramRepeated)
+		judgeAddedRepeats(t, "outside the inference surface", "body", exact, added)
+		judgeAddedRepeats(t, "outside the inference surface", "parameterised body", param, added)
 	})
 	t.Run("inside the inference surface", func(t *testing.T) {
 		surface := productionBodies(load, linked, func(directory string) bool { return !inside[directory] })
-		groups, repeated := bodyRepeatGroups(surface, 0)
-		judgeAddedRepeats(t, "inside the inference surface", "body", "surface_repeat", groups, repeated, added)
-		groups, repeated = bodyRepeatGroups(surface, parameterLeast)
-		judgeAddedRepeats(t, "inside the inference surface", "parameterised body", "surface_param_repeat", groups, repeated, added)
+		exact, exactRepeated := bodyRepeatGroups(surface, 0)
+		param, paramRepeated := bodyRepeatGroups(surface, parameterLeast)
+		t.Logf("%ssurface_repeat=%d", testevidence.ShapeCountPrefix, exactRepeated)
+		t.Logf("%ssurface_param_repeat=%d", testevidence.ShapeCountPrefix, paramRepeated)
+		judgeAddedRepeats(t, "inside the inference surface", "body", exact, added)
+		judgeAddedRepeats(t, "inside the inference surface", "parameterised body", param, added)
 	})
 	t.Run("local forwarders", func(t *testing.T) {
 		fixture := fixtureModule(t, map[string]string{

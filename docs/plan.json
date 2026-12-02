@@ -3,24 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "repoanalysis-actionable-refusals",
-      "title": "Report exact added file:line and matched existing home or unreached declarations in repoanalysis refusals (SQA-602)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Include offending added body/home file:line and added unreached declarations in production_repeats_test.go and declaration_reach_test.go failures (SQA-602)",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^(TestRepeatedProductionBodiesStayUnderTheirCeiling|TestEveryProcessDeclarationIsReachedByACommand)$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/landing",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-602: print the exact added body and matching home or newly unreached declaration directly in the failure message so fixes take one edit instead of manual searching."
-        }
-      ]
-    },
-    {
       "id": "fix-rewrite-call-value-check",
       "title": "Have the gate fix stage rewrite value-then-error-check test pairs into testcheck.Must automatically (SQA-603)",
       "class": "consolidation",

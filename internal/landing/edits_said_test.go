@@ -20,6 +20,13 @@ func TestEveryFailingCheckSaysItsEdit(t *testing.T) {
 	if want := "edit: count_test.go:12: the ceiling is 2: remove a file or raise the ceiling with the row that adds it; test: "; !strings.HasPrefix(failed.Cause, want) {
 		t.Errorf("a failed test's refusal is recorded as %q; want it to lead with %q", failed.Cause, want)
 	}
+	subtestFailed := Classify("row/do", "gate: land: invariants: failed tests/packages: overgo/internal/x: TestParent/child, overgo/internal/x: TestParent, overgo/internal/x\n"+
+		"overgo/internal/x: TestParent:\n=== RUN   TestParent\n--- FAIL: TestParent (0.01s)\n"+
+		"overgo/internal/x: TestParent/child:\n=== RUN   TestParent/child\n"+
+		"    child_test.go:42: added production code at internal/a.go:9 repeats 24 nodes of existing internal/b.go:3; call the existing home\n--- FAIL: TestParent/child (0.01s)\n")
+	if want := "edit: child_test.go:42: added production code at internal/a.go:9 repeats 24 nodes of existing internal/b.go:3; call the existing home; invariants: "; !strings.HasPrefix(subtestFailed.Cause, want) {
+		t.Errorf("a failing subtest's refusal is recorded as %q; want it to lead with %q", subtestFailed.Cause, want)
+	}
 	long := strings.Repeat("internal/x/pinned_file.go, ", 12)
 	pinned := Classify("row/do", "gate: land: rules: changes bytes a record pins: "+long+"(pinned by docs/record.json; edit: run go run ./cmd/pins -update)\n")
 	if want := "edit: run go run ./cmd/pins -update; rules: changes bytes a record pins: "; !strings.HasPrefix(pinned.Cause, want) {

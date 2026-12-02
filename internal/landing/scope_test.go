@@ -55,9 +55,15 @@ func TestALandingCommitsOnlyItsStepsFiles(t *testing.T) {
 	}
 
 	open := newRowFixture(t, map[string]string{"internal/y/y.go": "package y\n"})
+	editPlan(t, open, func(document *plan.Plan) { document.Items[0].Steps[0].Files = nil })
+	open.git("add", plan.Path)
+	open.git("commit", "-q", "-m", "step without explicit files")
 	open.write("internal/y/y.go", "package y\n\nfunc y() {}\n")
-	if l, _ := taken(open); open.git("show", l.candidate+":internal/y/y.go") != "package y\n\nfunc y() {}" {
-		t.Fatal("a step that lists nothing did not take the whole tree")
+	unscoped := &landing{Options: Options{Repo: open.repo, Ref: "row/do", Log: io.Discard}, scratch: t.TempDir(), details: map[string]string{}}
+	testcheck.NoError(t, unscoped.parents(t.Context()))
+	err := unscoped.shipSet(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "lists no files") || !strings.Contains(err.Error(), "plan -setfiles") {
+		t.Fatalf("a step that lists no files gave %v; want refusal requiring explicit files via plan -setfiles", err)
 	}
 }
 

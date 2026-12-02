@@ -92,8 +92,8 @@ func TestScorecardGapsBecomeProposals(t *testing.T) {
 		if item.ID == decline {
 			verify += " -target 0.5"
 		}
-		if len(item.Steps) != 1 || item.Steps[0].Verify != verify || !strings.Contains(item.Steps[0].Rationale, published.Name) {
-			t.Fatalf("row %+v is not verified by its gap closing on the store's scorecard", item)
+		if len(item.Steps) != 1 || item.Steps[0].Verify != verify || !slices.Equal(item.Steps[0].Files, []string{plan.Path}) || !strings.Contains(item.Steps[0].Rationale, published.Name) {
+			t.Fatalf("row %+v is not verified by its gap closing on the store's scorecard with triage file scope [%s]", item, plan.Path)
 		}
 	}
 	want := []string{

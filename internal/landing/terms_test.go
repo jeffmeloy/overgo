@@ -41,7 +41,7 @@ func (f *sliceFixture) commitPlan(document plan.Plan) {
 func rowPlan(steps ...[2]string) plan.Plan {
 	row := plan.Item{ID: "row", Title: "row"}
 	for _, step := range steps {
-		row.Steps = append(row.Steps, plan.Step{ID: step[0], Title: step[0], Verify: step[1]})
+		row.Steps = append(row.Steps, plan.Step{ID: step[0], Title: step[0], Verify: step[1], Files: []string{"a.txt", "b.txt", "docs", "internal", "p", "q"}})
 	}
 	return plan.Plan{Campaign: "fixture", Items: []plan.Item{row}}
 }
@@ -136,7 +136,7 @@ func TestANewRowLandsWithItsWork(t *testing.T) {
 	document := rowPlan([2]string{"later", "true"})
 	document.Items = append(document.Items, plan.Item{
 		ID: "new", Title: "new", Class: plan.ClassConsolidation, Budget: plan.Budget{Nodes: grown, Reason: "the new row's count"},
-		Steps: []plan.Step{{ID: "do", Title: "new", Verify: "test -f internal/p/marker"}},
+		Steps: []plan.Step{{ID: "do", Title: "new", Verify: "test -f internal/p/marker", Files: []string{"internal/p"}}},
 	})
 	testcheck.NoError(t, plan.Save(fixture.planPath(), document))
 	fixture.write("internal/p/p.go", oneFunction)

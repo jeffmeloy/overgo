@@ -48,7 +48,7 @@ func TestTrunkCheckoutFollowsWithItsOwnChangesKept(t *testing.T) {
 	row := func(id string, steps ...string) plan.Item {
 		item := plan.Item{ID: id, Title: id, Class: plan.ClassConsolidation, Budget: plan.Budget{Nodes: grown + spare, Reason: "the fixture's count"}}
 		for _, step := range steps {
-			item.Steps = append(item.Steps, plan.Step{ID: step, Title: step, Verify: "true"})
+			item.Steps = append(item.Steps, plan.Step{ID: step, Title: step, Verify: "true", Files: []string{"a.txt", "docs", "internal"}})
 		}
 		return item
 	}

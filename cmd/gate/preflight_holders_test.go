@@ -76,7 +76,7 @@ func TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine(t *testing.T) {
 		Campaign: "fixture",
 		Items: []plan.Item{{
 			ID: "row", Title: "row",
-			Steps: []plan.Step{{ID: "do", Title: "row", Verify: "true"}},
+			Steps: []plan.Step{{ID: "do", Title: "row", Verify: "true", Files: []string{"a.txt", "p"}}},
 		}},
 	}))
 	git := func(args ...string) {

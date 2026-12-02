@@ -41,7 +41,7 @@ func TestSmallGateLandsAChange(t *testing.T) {
 		"\tfor _, candidate := range values {\n\t\tif candidate == value {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n")
 	row := func(id string) plan.Item {
 		return plan.Item{ID: id, Title: id, Steps: []plan.Step{{
-			ID: "do", Title: id, Verify: "go test ./internal/p -run '^TestValue$' -count=1",
+			ID: "do", Title: id, Verify: "go test ./internal/p -run '^TestValue$' -count=1", Files: []string{"internal/p"},
 		}}}
 	}
 	document := plan.Plan{Campaign: "fixture", Items: []plan.Item{row("first"), row("second")}}

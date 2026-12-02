@@ -36,7 +36,7 @@ func TestOtherFilePresent(t *testing.T) {
 	testcheck.NoError(t, plan.Save(fixture.planPath(), plan.Plan{
 		Campaign: "fixture",
 		Items: []plan.Item{
-			{ID: "row", Title: "row", Steps: []plan.Step{{ID: "do", Title: "row", Verify: "go test ./p -count=1 -run '^TestOtherFilePresent$'"}}},
+			{ID: "row", Title: "row", Steps: []plan.Step{{ID: "do", Title: "row", Verify: "go test ./p -count=1 -run '^TestOtherFilePresent$'", Files: []string{"p"}}}},
 		},
 	}))
 	fixture.git("add", "-A")

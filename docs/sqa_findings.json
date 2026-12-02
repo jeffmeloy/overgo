@@ -443,9 +443,9 @@
         "plan_row": "webui-lane-drop-discovery/do"
       },
       "SQA-562": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "a51913d615cd",
-        "note": "Filed landing-require-explicit-files/do to require explicit file lists and keep unscoped scorecard gaps in triage.",
+        "note": "Removed whole-tree scope fallback in internal/landing/scope.go (ordinary landings now refuse steps without explicit files or run records with a plan -setfiles directive), scoped cmd/loop/improve.go Propose gap rows to [docs/plan.json] until widened, and updated cmd/loophook heldNotice and test fixtures.",
         "plan_row": "landing-require-explicit-files/do"
       },
       "SQA-563": {

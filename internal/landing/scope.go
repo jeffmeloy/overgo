@@ -22,10 +22,9 @@ import (
 // lists it wrote it (held). A listed directory holds everything under it, tests and fixtures among them. The list a
 // step is judged by is the one the commit it builds on holds (doctrine-to-code/files-frozen): widening a step's files
 // lands first as its own plan change naming old and new, rather than widening inside the same landing. A step the
-// change itself adds is read from the plan it holds. A step that lists nothing, a merge, or a plan that cannot be read
-// leaves the scope open: the whole tree, as every landing took before. On 2026-11-08 another session's untracked
-// document in the lead's checkout stopped every landing for forty minutes, since the landing took the whole folder
-// though each step names what it may change.
+// change itself adds is read from the plan it holds. Only a merge leaves the scope open to the whole tree; an ordinary
+// landing whose step names no files (and no run record) is refused so an omitted list never silently widens to the
+// checkout (SQA-562).
 func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 	named, err := rows(l.Ref)
 	if err != nil || len(l.merging) > 0 {
@@ -44,10 +43,18 @@ func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 		if !found {
 			step, found = plan.ExactStep(document, row.item, row.step)
 		}
-		if !found || len(step.Files) == 0 {
-			return nil, nil
+		if !found {
+			return nil, fmt.Errorf("land: %s/%s is not an open step in %s; cannot scope commit", row.item, row.step, plan.Path)
 		}
-		listed = append(listed, step.Files...)
+		files := step.Files
+		if len(files) == 0 && step.Record != "" {
+			files = []string{step.Record}
+		}
+		if len(files) == 0 {
+			return nil, fmt.Errorf("land: %s/%s lists no files; an ordinary landing requires an explicit file list — set one and land that plan change first: go run ./cmd/plan -setfiles -files <paths> -reason %q %s %s",
+				row.item, row.step, "scope "+row.item+"/"+row.step, row.item, row.step)
+		}
+		listed = append(listed, files...)
 	}
 	return append(listed, plan.Path, findingsRegister), nil
 }

@@ -25,14 +25,26 @@ func newRowFixture(t *testing.T, stub map[string]string) *sliceFixture {
 // production restored, as the undo run asks of every check (undo-every-check/every-kind), where true passes either way.
 const shippedCheck = "grep -q shipped internal/p/p.go"
 
-// newCheckedFixture is newRowFixture with its row's check named.
+// newCheckedFixture is newRowFixture with its row's check named and its step
+// scoped to the top-level paths present in stub (or plan.Path when stub is empty).
 func newCheckedFixture(t *testing.T, stub map[string]string, check string) *sliceFixture {
 	t.Helper()
 	fixture := newSliceFixture(t, stub)
 	fixture.git("config", "user.name", "fixture")
 	fixture.git("config", "user.email", "fixture@example.com")
+	var files []string
+	for p := range stub {
+		top, _, _ := strings.Cut(filepath.ToSlash(p), "/")
+		if top != "" && !slices.Contains(files, top) {
+			files = append(files, top)
+		}
+	}
+	slices.Sort(files)
+	if len(files) == 0 {
+		files = []string{plan.Path}
+	}
 	document := plan.Plan{Campaign: "fixture", Items: []plan.Item{{ID: "row", Title: "row",
-		Steps: []plan.Step{{ID: "do", Title: "row", Verify: check}}}}}
+		Steps: []plan.Step{{ID: "do", Title: "row", Verify: check, Files: files}}}}}
 	testcheck.NoError(t, plan.Save(fixture.planPath(), document))
 	fixture.git("add", "-A")
 	fixture.git("commit", "-q", "-m", "plan")
@@ -97,11 +109,11 @@ func TestLandingCompletesSeveralSteps(t *testing.T) {
 	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n"})
 	document := plan.Plan{Campaign: "fixture", Items: []plan.Item{
 		{ID: "row", Title: "row", Class: plan.ClassConsolidation, Budget: plan.Budget{Nodes: 10},
-			Steps: []plan.Step{{ID: "do", Title: "row", Verify: "true"}, {ID: "later", Title: "later", Verify: "true"}}},
+			Steps: []plan.Step{{ID: "do", Title: "row", Verify: "true", Files: []string{"a.txt"}}, {ID: "later", Title: "later", Verify: "true", Files: []string{"a.txt"}}}},
 		{ID: "other", Title: "other", Class: plan.ClassConsolidation, Budget: plan.Budget{Nodes: 5},
-			Steps: []plan.Step{{ID: "do", Title: "other", Verify: "true"}}},
+			Steps: []plan.Step{{ID: "do", Title: "other", Verify: "true", Files: []string{"a.txt"}}}},
 		{ID: "failing", Title: "failing",
-			Steps: []plan.Step{{ID: "do", Title: "failing", Verify: "false"}}},
+			Steps: []plan.Step{{ID: "do", Title: "failing", Verify: "false", Files: []string{"a.txt"}}}},
 	}}
 	testcheck.NoError(t, plan.Save(fixture.planPath(), document))
 	fixture.git("add", "-A")
@@ -149,7 +161,7 @@ func TestAChangedCheckOrCountIsWrittenInTheCommit(t *testing.T) {
 	t.Parallel()
 	row := func(id, verify string, nodes int) plan.Item {
 		return plan.Item{ID: id, Title: id, Class: plan.ClassConsolidation, Budget: plan.Budget{Nodes: nodes, Reason: "the first estimate"},
-			Steps: []plan.Step{{ID: "do", Title: id, Verify: verify}}}
+			Steps: []plan.Step{{ID: "do", Title: id, Verify: verify, Files: []string{"a.txt"}}}}
 	}
 	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n"})
 	document := plan.Plan{Campaign: "fixture", Items: []plan.Item{row("weakened", "go test ./strict", 2), row("untouched", "true", 2)}}

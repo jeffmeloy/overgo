@@ -37,6 +37,7 @@ func TestVerifyRunsANamedStepsCheck(t *testing.T) {
 					ID:        "later",
 					Title:     "later step",
 					Verify:    "go test ./p -count=1 -run '^TestLater$'",
+					Files:     []string{"p"},
 					DependsOn: []string{"first/one"},
 				}},
 			},

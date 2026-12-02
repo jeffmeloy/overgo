@@ -45,7 +45,7 @@ func TestTwoWorktreesLandThroughOneQueue(t *testing.T) {
 	grown := packageNodes(t, oneFunction)
 	row := func(id string) plan.Item {
 		return plan.Item{ID: id, Title: id, Class: plan.ClassConsolidation, Budget: plan.Budget{Nodes: grown, Reason: "the fixture's count"},
-			Steps: []plan.Step{{ID: "do", Title: id, Verify: "true"}}}
+			Steps: []plan.Step{{ID: "do", Title: id, Verify: "true", Files: []string{"a.txt", "internal"}}}}
 	}
 	fixture.commitPlan(plan.Plan{Campaign: "fixture", Items: []plan.Item{row("first"), row("second"), row("third")}})
 	base := fixture.git("rev-parse", "HEAD")

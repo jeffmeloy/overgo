@@ -355,8 +355,8 @@ func (w improvement) Propose(published scorecard.Record, gaps []scorecard.Gap) (
 			id = gap.Key + "-" + strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(published.Name, "scorecard-"), ".json"))
 		}
 		document.Items = append(document.Items, plan.Item{ID: id, Title: gap.Title, Steps: []plan.Step{{
-			ID: proposalStep, Title: gap.Title, Verify: verify,
-			Rationale: gap.Detail + "\nServes: measure and find the gap; the loop proposed this row from scorecard " + published.Name +
+			ID: proposalStep, Title: gap.Title, Verify: verify, Files: []string{plan.Path},
+			Rationale: gap.Detail + "\nServes: triage and scope the gap (plan -setfiles before code edits); the loop proposed this row from scorecard " + published.Name +
 				". Evidence: the verifier reads the scorecard the store holds, compared with the measurements before it.",
 		}}})
 		added++

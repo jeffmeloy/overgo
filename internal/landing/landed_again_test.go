@@ -18,13 +18,11 @@ func TestEveryStageFailureLeavesTheTrunkAlone(t *testing.T) {
 	t.Parallel()
 	const source = "// Package p is a fixture.\npackage p\n"
 	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n", "b.txt": "base\n", "p/p.go": source})
-	if err := plan.Save(fixture.planPath(), plan.Plan{Campaign: "fixture", Items: []plan.Item{
-		{ID: "row", Title: "row", Steps: []plan.Step{{ID: "do", Title: "row", Verify: "true"}}},
-		{ID: "other", Title: "other", Steps: []plan.Step{{ID: "do", Title: "other", Verify: "true"}}},
-		{ID: "failing", Title: "failing", Steps: []plan.Step{{ID: "do", Title: "failing", Verify: "false"}}},
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, plan.Save(fixture.planPath(), plan.Plan{Campaign: "fixture", Items: []plan.Item{
+		{ID: "row", Title: "row", Steps: []plan.Step{{ID: "do", Title: "row", Verify: "true", Files: []string{"a.txt", "b.txt", "p"}}}},
+		{ID: "other", Title: "other", Steps: []plan.Step{{ID: "do", Title: "other", Verify: "true", Files: []string{"a.txt", "b.txt", "p"}}}},
+		{ID: "failing", Title: "failing", Steps: []plan.Step{{ID: "do", Title: "failing", Verify: "false", Files: []string{"a.txt", "b.txt", "p"}}}},
+	}}))
 	fixture.git("add", "-A")
 	fixture.git("commit", "-q", "-m", "plan of three rows")
 	land := func(reference string) (string, error) {

@@ -23,7 +23,7 @@ func TestCheckingAStepJudgesItsCheckAsTheAttemptDoes(t *testing.T) {
 		asked = "package p\n\nimport \"testing\"\n\nfunc TestValue(t *testing.T) {\n\tt.Parallel()\n\tif Value() != %s {\n\t\tt.Fatal(Value())\n\t}\n}\n"
 	)
 	root, _ := editFixture(t, plan.Plan{Campaign: "fixture", Items: []plan.Item{
-		{ID: "row", Title: "row", Steps: []plan.Step{{ID: "do", Title: "row", Verify: check}}},
+		{ID: "row", Title: "row", Steps: []plan.Step{{ID: "do", Title: "row", Verify: check, Files: []string{"p"}}}},
 	}})
 	write := func(name, content string) {
 		path := filepath.Join(root, filepath.FromSlash(name))

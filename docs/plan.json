@@ -3,27 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "landing-require-explicit-files",
-      "title": "Require explicit file lists on ordinary landings and keep generated scorecard gaps in triage until scoped (SQA-562)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove whole-tree scope fallback in internal/landing/scope.go and ensure cmd/loop/improve.go never files unscoped steps (SQA-562)",
-          "verify": "go test -count=1 ./internal/landing ./cmd/loop ./cmd/gate ./cmd/loophook ./cmd/plan -run 'Scope|Files|Improve|Propose|HeldNotice|SmallGate|PreflightNames|VerifyRuns|JudgesItsCheck'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/gate",
-            "cmd/loophook",
-            "cmd/plan"
-          ],
-          "depends_on": [
-            "landing-require-explicit-files/scope-plan"
-          ]
-        }
-      ]
-    },
-    {
       "id": "candidate-only-generators",
       "title": "Run landing generators strictly inside the candidate worktree and remove live-checkout snapshot/restore code (SQA-563)",
       "steps": [

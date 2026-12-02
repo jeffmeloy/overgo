@@ -3,29 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "wan-t2v-clock",
-      "title": "The official text-to-video workflow is timed whole in overgo against ComfyUI's recording, at its own settings and at the scorecard's, first and warm, each part beside ComfyUI's, and the timing appended to a record",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The official text-to-video workflow is timed whole in overgo against ComfyUI's recording, at its own settings and at the scorecard's, first and warm, each part beside ComfyUI's, and the timing appended to a record",
-          "verify": "git log --format=%s -n 200 | grep -qF 'wan-t2v-run/served:' \u0026\u0026 tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF \"\\\"commit\\\":\\\"$(git rev-parse HEAD)\\\"\" \u0026\u0026 tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF '\"committed\":true'",
-          "files": [
-            "docs/verification",
-            "internal/latentvideo"
-          ],
-          "needs_card": true,
-          "rationale": "Time served Wan T2V quiet, first and warm, via media-common/clock at both 33f/30 steps and scorecard 81f/50 steps (prompt, steps, decode, clip write) beside ComfyUI's recordings; append to the timing record naming HEAD.",
-          "depends_on": [
-            "wan-t2v-clock/harness",
-            "wan-t2v-run/served",
-            "media-common/clock",
-            "wan-references/budget"
-          ]
-        }
-      ]
-    },
-    {
       "id": "video-step-cures",
       "title": "The one cure of the shared video step that is known ahead is made where the clock shows its cost, and the workflow is timed again",
       "steps": [
@@ -680,6 +657,26 @@
             "docs/sqa_findings.json"
           ],
           "rationale": "Addresses SQA-594: have plan.RecordLaneInventory replace the stored receipt map with the current commit's inventory so lane_inventory.json stays bounded to one commit while older commits continue using the existing listing fallback."
+        }
+      ]
+    },
+    {
+      "id": "campaign-growth-control",
+      "title": "Replace per-landing consolidation node refusals with campaign-level baseline size tracking and refactor-campaign close criteria (SQA-595)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Record campaign baseline syntax-node counts on docs/plan.json, enforce size close criterion on refactor campaigns, and remove per-landing consolidation node refusal",
+          "verify": "go test ./internal/plan ./internal/landing ./cmd/loop -count=1 -run '^(TestCampaignBaseline|TestRefactorCampaignClose)'",
+          "files": [
+            "internal/plan",
+            "internal/landing",
+            "cmd/loop",
+            "skill.md",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-595 (owner decision 2026-12-02): record pre-campaign syntax-node baseline, drop per-landing consolidation node refusal and feature exception, and hold refactor campaigns to closing at or below baseline with non-regressing scorecard/lanes/gate overhead."
         }
       ]
     }

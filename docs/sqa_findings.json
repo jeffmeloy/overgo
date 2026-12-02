@@ -264,6 +264,19 @@
       "input": "cmd/loop/leftovers.go:155 deletes every local branch but the trunk that is wholly in the trunk and checked out in no worktree (removeBranch, git branch -d). With overgo.trunk set to refs/heads/linux-colab, local master (6b0face0b, tracking origin/master, which origin/HEAD names) qualified. .overgo-runtime/leftovers-removed.txt shows four attempts refused while the reference-transaction hook hard-coded master, then line 106 removed refs/heads/master at 6b0face0b after 630a66ebd (SQA-557, 2026-11-30 23:29) made the hook guard only the configured trunk. The hook's hard-coded name had been the only thing keeping the cleanup off the project's main branch.",
       "expected": "The cleanup deletes only branches the system itself made (a helper copy's branch, a branch with no upstream), never a branch that tracks a remote, so the project's main branch and any branch the owner keeps survive whatever the trunk is; local master is restored from origin/master once that holds, and the commit that restores it says so.",
       "actual": "Any merged local branch counts as debris, so moving the trunk to a side branch deleted the local main branch without anyone deciding it; nothing was lost because origin/master holds the same commit."
+    },
+    {
+      "id": "SQA-595",
+      "severity": "P2",
+      "files": [
+        "internal/plan/plan.go",
+        "internal/landing",
+        "cmd/loop",
+        "skill.md"
+      ],
+      "input": "Owner's decision of 2026-12-02 on growth control: measure the system's size before a capability campaign, implement the campaign, then run a refactor campaign that brings the size back down to the pre-campaign measure. Today growth is controlled only per landing and only for rows marked consolidation (skill.md:16 and skill.md:41; internal/plan/plan.go: an undeclared row is a feature with no count), by refusing the landing. In the two days to 2026-12-02 that refusal produced three retries squeezing 50, 5 and 4 nodes from one step, and a +276-node step refused as a consolidation that landed as an uncapped feature. Since the Wan campaign's start at 189885c1a (2026-11-29), production Go has grown from 451,090 to 456,306 lines and test Go from 392,334 to 398,341, with 18 Wan steps still open. A survey of c578e60d2 from outside the repo (deadcode from every cmd/* main on Linux and on Windows, intersected; go list import graph; command use) found 24 dead production functions (552 lines), 53 unused test helpers (1,316), 110 production functions only tests reach (1,937), 28 commands nothing uses (about 7,600 lines) and 187 library functions (3,888 lines) only those commands reach, more than Wan's growth so far; it needed golang.org/x/tools, which overgo's go.mod does not carry.",
+      "expected": "Each capability campaign records its baseline size at its start (production, test and doctrine syntax nodes, evidence data such as reference recordings and fixtures excluded), and is followed by a refactor campaign that closes only when the size is at or below that baseline, the campaign's scorecard rows and the real-model lanes are no worse, and the gate's non-model minutes on a fixed set of past landings are no higher. The close condition reads only the node counts the gate already records for every landing, so the lead never certifies its own growth; what is dead, only test-reached or unused is audited independently, by the reviewer running the survey from outside the repo at each campaign's start and end and before a refactor campaign closes, so overgo adds no reachability tool and no dependency. During campaigns only the write-time guards stay (a repeated body names the existing home to call). The per-landing count, its refusal, the consolidation-only count rule and the without-a-count exception for features go.",
+      "actual": "Growth is refused per landing only where a row is labeled consolidation, which invites squeezing nodes and relabeling, and nothing brings the system back to its size after a campaign adds capability."
     }
   ],
   "master_lead_triage": {
@@ -565,10 +578,16 @@
         "answered": "a702546292d5",
         "plan_row": "lane-inventory-single-receipt/do",
         "note": "Filed consolidation row lane-inventory-single-receipt/do so plan.RecordLaneInventory replaces the stored receipt with the latest commit instead of growing lane_inventory.json per commit."
+      },
+      "SQA-595": {
+        "action": "planned",
+        "answered": "2552118ccabd",
+        "plan_row": "campaign-growth-control/do",
+        "note": "Filed consolidation row campaign-growth-control/do to implement the 2026-12-02 campaign-level baseline size tracking and refactor-campaign close criteria, replacing per-landing consolidation node refusals."
       }
     }
   },
-  "next_finding_number": 595,
+  "next_finding_number": 596,
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3

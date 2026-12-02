@@ -30,8 +30,8 @@ func TestACommitsCardLanesShareTheCard(t *testing.T) {
 	ran := func(refused bool) (int, error) {
 		runs := 0
 		err := ShareLaneTurn("a lane of the test", func() error {
-			if !strings.Contains(os.Getenv(processcontrol.TurnEnvironment), name) {
-				t.Errorf("the work's processes start in %q, want them to ride the lane's place on %s", os.Getenv(processcontrol.TurnEnvironment), name)
+			if !strings.Contains(uncachedHeldTurns(), name) {
+				t.Errorf("the work's processes start in %q, want them to ride the lane's place on %s", uncachedHeldTurns(), name)
 			}
 			if runs++; runs > 1 {
 				return nil

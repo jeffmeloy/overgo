@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -30,7 +31,15 @@ func TestCycleLanePausesRunningTestForTurnWaiter(t *testing.T) {
 		testcheck.NoError(t, release())
 		return
 	}
-	t.Setenv(processcontrol.TurnEnvironment, "")
+	origTurns, hadTurns := syscall.Getenv(processcontrol.TurnEnvironment)
+	testcheck.NoError(t, os.Unsetenv(processcontrol.TurnEnvironment))
+	t.Cleanup(func() {
+		if hadTurns {
+			_ = os.Setenv(processcontrol.TurnEnvironment, origTurns)
+		} else {
+			_ = os.Unsetenv(processcontrol.TurnEnvironment)
+		}
+	})
 	root, head := fixtureRepository(t)
 	noopStop := testcheck.Must(processcontrol.WatchTurnWaiters(func() {}))(t)
 	noopStop()

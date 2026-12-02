@@ -2,16 +2,20 @@ package landing
 
 import (
 	"io"
-	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"overgo/internal/envsetting"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
+
+func uncachedHeldTurns() string {
+	return envsetting.UncachedNeutral(processcontrol.TurnEnvironment, "test checks inherited turn without keying go test cache")
+}
 
 // TestALandingsLanesRideOnTheCardTurnItTakes holds a landing's lanes on the card to one wait for the card's turn
 // (card-handover/lane-turn): the landing takes the turn once, and the lanes' processes, started in the landing's
@@ -33,7 +37,14 @@ func TestALandingsLanesRideOnTheCardTurnItTakes(t *testing.T) {
 	_, shared := splitLanes([]lane{{name: "device"}})
 	testcheck.NoError(t, l.inTurnFor(t.Context(), shared, func() error {
 		if !rides() {
-			t.Errorf("a lane starts in %q, want it to ride on the landing's card turn", os.Getenv(processcontrol.TurnEnvironment))
+			t.Errorf("a lane starts in %q, want it to ride on the landing's card turn", uncachedHeldTurns())
+		}
+		// goTests must also inherit TurnEnvironment so nested cmd/gate tests can ride overgo-test-turn.
+		fixture := newRowFixture(t, map[string]string{
+			"p/p_test.go": "package p\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestRides(t *testing.T) {\n\tif !strings.Contains(os.Getenv(\"" + processcontrol.TurnEnvironment + "\"), \"" + name + "\") {\n\t\tt.Fatalf(\"missing inherited turn in %q\", os.Getenv(\"" + processcontrol.TurnEnvironment + "\"))\n\t}\n}\n",
+		})
+		if _, err := fixture.candidate().goTests(t.Context(), "test", []string{"-count=1", "./p"}); err != nil {
+			t.Errorf("goTests did not inherit %s: %v", processcontrol.TurnEnvironment, err)
 		}
 		return nil
 	}))
@@ -99,12 +110,12 @@ func TestALandingHoldsTheCardForItsCardStagesAlone(t *testing.T) {
 		t.Errorf("a check on the card should run after host tests and before lanes: %v", order)
 	}
 	rides := func() bool {
-		return strings.Contains(os.Getenv(processcontrol.TurnEnvironment), name)
+		return strings.Contains(uncachedHeldTurns(), name)
 	}
 	l := &landing{Options: Options{Log: io.Discard, Ref: "row/step"}}
 	testcheck.NoError(t, l.holdCard(t.Context()))
 	if !rides() {
-		t.Fatalf("the landing's processes start in %q after it took the card's turn, want them to ride on it", os.Getenv(processcontrol.TurnEnvironment))
+		t.Fatalf("the landing's processes start in %q after it took the card's turn, want them to ride on it", uncachedHeldTurns())
 	}
 	_, shared := splitLanes([]lane{{name: "device"}})
 	testcheck.NoError(t, l.inTurnFor(t.Context(), shared, func() error {

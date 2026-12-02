@@ -585,7 +585,7 @@ var ErrNoMoreSteps = errors.New("no more steps")
 // commit's tests have the machine's commit to themselves (testTurn).
 func (l *landing) testInTurn(ctx context.Context) error {
 	waiting := time.Now()
-	release, err := processcontrol.TakeTurn(testTurn(), "the tests of "+l.Ref, l.Log)
+	release, err := processcontrol.TakeTurn(cmp.Or(l.TestTurn, testTurn()), "the tests of "+l.Ref, l.Log)
 	if err != nil {
 		return err
 	}

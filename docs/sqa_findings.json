@@ -510,7 +510,7 @@
       "SQA-609": {
         "action": "implemented",
         "answered": "f5a29f4d71a5",
-        "note": "Added envsetting.UncachedNeutral (syscall.Getenv), switched internal/processcontrol/turn.go heldTurns to use it so go test does not key its cache on OVERGO_TURNS_HELD, and stripped OVERGO_TURNS_HELD from the environment passed to go test in internal/landing/landing.go goTests so per-attempt turn PIDs never reach go test; pinned by TestHeldTurnsDoesNotKeyGoTestCache.",
+        "note": "Added envsetting.UncachedNeutral (syscall.Getenv), switched internal/processcontrol/turn.go heldTurns and TurnEnvironment test readers in internal/landing and cmd/validate to read/clear OVERGO_TURNS_HELD without calling os.Getenv/t.Setenv, keeping OVERGO_TURNS_HELD inherited by goTests so cmd/gate rides overgo-test-turn while internal/landing, cmd/validate, and cmd/gate record zero getenv OVERGO_TURNS_HELD in go test's cache key.",
         "plan_row": "gate-turn-env-cache-key/do"
       },
       "SQA-610": {

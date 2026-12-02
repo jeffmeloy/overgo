@@ -3,24 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "trim-unused-guidance-fields",
-      "title": "Delete the Wan no-op TemporalAttentionMultiply node wiring and unused SkipLayerGuidance Interval/RescalingScale fields (SQA-599)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove TemporalAttentionMultiply, DenoiserProgram.weightNames, SkipLayerGuidance.Interval and RescalingScale, and the redundant only-temp-attn test pass",
-          "verify": "go test ./internal/sampling ./internal/latentvideo -count=1 -run '^(TestOfficialWanGuidanceForms|TestWanDenoiserRunsOfficialGuidanceForms)$'",
-          "files": [
-            "internal/sampling",
-            "internal/latentvideo",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Addresses SQA-599: UNetTemporalAttentionMultiply patches no Wan DiT tensor and SkipLayerGuidance's Interval and RescalingScale fields are unused; delete them and keep only the percent-band SLG and denoised CFG-Zero* forms."
-        }
-      ]
-    },
-    {
       "id": "drop-unhelpful-guidance-pair",
       "title": "Delete the batch-2 guided CFG graph build, memory admission, and rank-4 Batch option whose measured speedup was \u003c= 0.6% at 2x working VRAM (SQA-597)",
       "class": "consolidation",

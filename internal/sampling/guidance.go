@@ -16,15 +16,13 @@ import (
 // output by its projection onto the conditioned one (Projected in velocity space, or ProjectedDenoised in denoised x0
 // space matching ComfyUI's CFGZeroStar post-CFG node); a guidance interval (arXiv 2404.07724) guides only the steps
 // whose noise level lies within it, the rest running no unconditioned pass; SkipLayer runs ComfyUI's
-// SkipLayerGuidanceDiT post-CFG pass with selected blocks set to identity; TemporalAttention records ComfyUI's
-// UNetTemporalAttentionMultiply weight multipliers. The zero value changes nothing.
+// SkipLayerGuidanceDiT post-CFG pass with selected blocks set to identity. The zero value changes nothing.
 type Guidance struct {
-	ZeroSteps         int                       `json:"zero_steps,omitzero"`
-	Projected         bool                      `json:"projected,omitzero"`
-	ProjectedDenoised bool                      `json:"projected_denoised,omitzero"`
-	Interval          NoiseInterval             `json:"interval,omitzero"`
-	SkipLayer         SkipLayerGuidance         `json:"skip_layer,omitzero"`
-	TemporalAttention TemporalAttentionMultiply `json:"temporal_attention,omitzero"`
+	ZeroSteps         int               `json:"zero_steps,omitzero"`
+	Projected         bool              `json:"projected,omitzero"`
+	ProjectedDenoised bool              `json:"projected_denoised,omitzero"`
+	Interval          NoiseInterval     `json:"interval,omitzero"`
+	SkipLayer         SkipLayerGuidance `json:"skip_layer,omitzero"`
 	// Adaptive is APG, which combines with the sample a step denoises (AdaptiveGuider).
 	Adaptive Adaptive `json:"adaptive,omitzero"`
 	// Attention is NAG, which guides each cross-attention away from a negative prompt's at no extra model pass.
@@ -35,17 +33,15 @@ type Guidance struct {
 // a step's sigma lies within its active noise band, a third pass evaluates the
 // positive prompt with Blocks (comma-separated block indices, e.g. "9,10") set
 // to identity and adds Scale * (cond - skipped) to the CFG output. The band is
-// given either directly via Interval or via ComfyUI's (StartPercent,
-// EndPercent, Shift) converted by time_snr_shift. Kept comparable so Guidance
-// remains comparable across presets and runtime caches.
+// given via ComfyUI's (StartPercent, EndPercent, Shift) converted by
+// time_snr_shift. Kept comparable so Guidance remains comparable across presets
+// and runtime caches.
 type SkipLayerGuidance struct {
-	Blocks         string        `json:"blocks,omitzero"`
-	Scale          float64       `json:"scale,omitzero"`
-	Interval       NoiseInterval `json:"interval,omitzero"`
-	StartPercent   float64       `json:"start_percent,omitzero"`
-	EndPercent     float64       `json:"end_percent,omitzero"`
-	Shift          float64       `json:"shift,omitzero"`
-	RescalingScale float64       `json:"rescaling_scale,omitzero"`
+	Blocks       string  `json:"blocks,omitzero"`
+	Scale        float64 `json:"scale,omitzero"`
+	StartPercent float64 `json:"start_percent,omitzero"`
+	EndPercent   float64 `json:"end_percent,omitzero"`
+	Shift        float64 `json:"shift,omitzero"`
 }
 
 // On reports whether skip-layer guidance is active.
@@ -95,9 +91,6 @@ func percentToFlowSigma(shift, percent float64) float64 {
 }
 
 func (s SkipLayerGuidance) sigmaBand() NoiseInterval {
-	if s.Interval != (NoiseInterval{}) {
-		return s.Interval
-	}
 	if s.StartPercent == 0 && s.EndPercent == 0 {
 		return NoiseInterval{}
 	}
@@ -119,17 +112,10 @@ func (s SkipLayerGuidance) Validate() error {
 	if !checked.Finite64(s.Scale) || s.Scale < 0 {
 		return fmt.Errorf("guidance: skip-layer scale %g must be non-negative", s.Scale)
 	}
-	if !checked.Finite64(s.RescalingScale) || s.RescalingScale < 0 {
-		return fmt.Errorf("guidance: skip-layer rescaling scale %g must be non-negative", s.RescalingScale)
-	}
 	if _, err := s.ParsedBlocks(); err != nil {
 		return err
 	}
-	if s.Interval != (NoiseInterval{}) {
-		if !(0 <= s.Interval.Low && s.Interval.Low < s.Interval.High && s.Interval.High <= unguided) {
-			return fmt.Errorf("guidance: skip-layer interval [%g, %g] is no ordered band within [0, 1]", s.Interval.Low, s.Interval.High)
-		}
-	} else if s.StartPercent != 0 || s.EndPercent != 0 || s.Shift != 0 {
+	if s.StartPercent != 0 || s.EndPercent != 0 || s.Shift != 0 {
 		if !checked.UnitInterval64(s.StartPercent) || !checked.UnitInterval64(s.EndPercent) || s.StartPercent > s.EndPercent {
 			return fmt.Errorf("guidance: skip-layer percent span [%g, %g] lies outside [0, 1]", s.StartPercent, s.EndPercent)
 		}
@@ -168,63 +154,10 @@ func (s SkipLayerGuidance) ApplyVelocity(out, conditional, skipped []float32) er
 	if !checked.Equal(len(out), len(conditional)) || !checked.Equal(len(out), len(skipped)) {
 		return fmt.Errorf("guidance: skip-layer buffer lengths %d/%d/%d differ", len(out), len(conditional), len(skipped))
 	}
-	if s.RescalingScale != 0 {
-		return fmt.Errorf("guidance: skip-layer rescaling scale %g is not implemented in velocity space", s.RescalingScale)
-	}
 	for i := range out {
 		out[i] = float32(float64(out[i]) + s.Scale*(float64(conditional[i])-float64(skipped[i])))
 	}
 	return nil
-}
-
-// TemporalAttentionMultiply is ComfyUI's UNetTemporalAttentionMultiply weight
-// scaling on attention output projections (attn1/attn2.to_out.0.{weight,bias},
-// split by .time_stack.). DiT checkpoints without those UNet names receive 1.
-type TemporalAttentionMultiply struct {
-	SelfStructural  float64 `json:"self_structural,omitzero"`
-	SelfTemporal    float64 `json:"self_temporal,omitzero"`
-	CrossStructural float64 `json:"cross_structural,omitzero"`
-	CrossTemporal   float64 `json:"cross_temporal,omitzero"`
-}
-
-// On reports whether any temporal attention multiplier is set.
-func (t TemporalAttentionMultiply) On() bool { return t != TemporalAttentionMultiply{} }
-
-// Validate refuses negative or non-finite multipliers.
-func (t TemporalAttentionMultiply) Validate() error {
-	if !t.On() {
-		return nil
-	}
-	for _, value := range [...]float64{t.SelfStructural, t.SelfTemporal, t.CrossStructural, t.CrossTemporal} {
-		if !checked.Finite64(value) || value < 0 {
-			return fmt.Errorf("guidance: temporal attention multiplier %g must be finite and non-negative", value)
-		}
-	}
-	return nil
-}
-
-// WeightScale returns the multiplier applied to tensor name, or 1 when
-// TemporalAttentionMultiply is off or the name does not match a UNet
-// attention output projection.
-func (t TemporalAttentionMultiply) WeightScale(name string) float64 {
-	if !t.On() {
-		return 1
-	}
-	isTemporal := strings.Contains(name, ".time_stack.")
-	switch {
-	case strings.HasSuffix(name, "attn1.to_out.0.weight") || strings.HasSuffix(name, "attn1.to_out.0.bias"):
-		if isTemporal {
-			return t.SelfTemporal
-		}
-		return t.SelfStructural
-	case strings.HasSuffix(name, "attn2.to_out.0.weight") || strings.HasSuffix(name, "attn2.to_out.0.bias"):
-		if isTemporal {
-			return t.CrossTemporal
-		}
-		return t.CrossStructural
-	default:
-		return 1
-	}
 }
 
 // projectionFloor is what CFG-Zero*'s appendix code adds to the unconditioned output's squared norm, so an output of
@@ -261,7 +194,7 @@ func (g Guidance) Validate() error {
 	if g.Adaptive.On() && g.Attention.On() {
 		return errors.New("guidance: APG's guider is handed APG's settings alone (AdaptiveGuider), so a NAG beside it would go unread")
 	}
-	return errors.Join(g.Adaptive.validate(), g.Attention.Validate(), g.SkipLayer.Validate(), g.TemporalAttention.Validate())
+	return errors.Join(g.Adaptive.validate(), g.Attention.Validate(), g.SkipLayer.Validate())
 }
 
 // At is the guider for the step at index step, whose noise level is sigma: one that gives no velocity on a step

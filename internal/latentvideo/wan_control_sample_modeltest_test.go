@@ -148,9 +148,6 @@ func TestTheControlLatentMeetsItsFloor(t *testing.T) {
 	officialGuidance := sampling.Guidance{
 		SkipLayer:         sampling.SkipLayerGuidance{Blocks: "9,10", Scale: 3, StartPercent: 0.01, EndPercent: 0.8, Shift: 8},
 		ProjectedDenoised: true,
-		TemporalAttention: sampling.TemporalAttentionMultiply{
-			SelfStructural: 1.0, SelfTemporal: 1.0, CrossStructural: 1.2, CrossTemporal: 1.3,
-		},
 	}
 
 	cases := []struct {

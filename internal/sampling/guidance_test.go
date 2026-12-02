@@ -58,7 +58,6 @@ func TestTheGuiderTakesCFGZeroAndAGuidanceInterval(t *testing.T) {
 		{SkipLayer: SkipLayerGuidance{Blocks: "9,a", Scale: 3}},
 		{SkipLayer: SkipLayerGuidance{Blocks: "9,10", Scale: -1}},
 		{SkipLayer: SkipLayerGuidance{Blocks: "9,10", Scale: 3, StartPercent: 0.8, EndPercent: 0.2}},
-		{TemporalAttention: TemporalAttentionMultiply{CrossStructural: -0.1}},
 	} {
 		if invalid.Validate() == nil {
 			t.Errorf("guidance %+v was admitted", invalid)
@@ -125,22 +124,6 @@ func TestOfficialWanGuidanceForms(t *testing.T) {
 		gotX0 := float64(sample[i]) - sigma*float64(vOut[i])
 		if math.Abs(gotX0-wantX0) > 1e-5 {
 			t.Fatalf("ProjectedDenoised x0[%d]=%v, want %v", i, gotX0, wantX0)
-		}
-	}
-
-	// 3. TemporalAttentionMultiply matches ComfyUI's UNet suffix rules and leaves Wan DiT weights at 1.
-	ta := TemporalAttentionMultiply{SelfStructural: 1.0, SelfTemporal: 1.1, CrossStructural: 1.2, CrossTemporal: 1.3}
-	testcheck.NoError(t, ta.Validate())
-	for name, want := range map[string]float64{
-		"down_blocks.0.attentions.0.transformer_blocks.0.attn1.to_out.0.weight": 1.0,
-		"down_blocks.0.attentions.0.time_stack.0.attn1.to_out.0.bias":           1.1,
-		"up_blocks.1.attentions.0.transformer_blocks.0.attn2.to_out.0.weight":   1.2,
-		"up_blocks.1.attentions.0.time_stack.0.attn2.to_out.0.bias":             1.3,
-		"blocks.0.self_attn.o.weight":                                           1.0,
-		"blocks.0.cross_attn.o.weight":                                          1.0,
-	} {
-		if got := ta.WeightScale(name); got != want {
-			t.Errorf("WeightScale(%q)=%v, want %v", name, got, want)
 		}
 	}
 }

@@ -452,7 +452,6 @@ type DenoiserProgram struct {
 	blockOptions     model.ConditionedDiffusionBlockOptions
 	history          denoiserHistory
 	attention        sampling.NormalizedAttention
-	weightNames      []string
 
 	weights         *DenoiserWeights
 	timestepWeights TimestepConditioningWeights
@@ -679,14 +678,6 @@ func compileDenoiserProgram(c DenoiserConfig, weights *DenoiserWeights, geometry
 	program.currentSelfKeys, program.currentSelfVals = single.currentSelfKeys, single.currentSelfVals
 	program.stepWeightInputs = single.weightInputs
 	program.Blocks, program.Head = single.blocks, single.head
-	for _, node := range single.weightInputs {
-		program.weightNames = append(program.weightNames, node.Name)
-	}
-	for _, node := range singleCtx.weightInputs {
-		if single.weightInputs.Node(node.Name) == nil {
-			program.weightNames = append(program.weightNames, node.Name)
-		}
-	}
 
 	if !attention.On() && !checked.PositiveInts(history.Tokens) {
 		pairCtx, err := buildContext(tensor.PairedExtent)
@@ -1155,13 +1146,6 @@ func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request Den
 	}
 	if err := request.Guidance.SkipLayer.ValidateLayers(p.Config.NumLayers); err != nil {
 		return result, fmt.Errorf("denoise: %w", err)
-	}
-	if request.Guidance.TemporalAttention.On() {
-		for _, name := range p.weightNames {
-			if scale := request.Guidance.TemporalAttention.WeightScale(name); scale != 1 {
-				return result, fmt.Errorf("denoise: temporal attention multiplier %g matched weight %s on a resident session", scale, name)
-			}
-		}
 	}
 	elements := p.Geometry.Elements()
 	condNeed := p.Geometry.InputElements() - elements

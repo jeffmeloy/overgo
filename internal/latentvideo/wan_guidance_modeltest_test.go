@@ -22,10 +22,10 @@ import (
 )
 
 // TestTheOfficialWanGuidanceMeetsItsFloors holds each of the official Wan 2.1
-// Fun workflows' three guidance nodes on alone — SkipLayerGuidanceDiT (blocks
-// 9-10, scale 3, 0.01-0.8), CFGZeroStar (denoised projection), and
-// UNetTemporalAttentionMultiply (1, 1, 1.2, 1.3) — plus the guidance-off
-// baseline against ComfyUI's recorded pass-1 ablations and seed-2 floors.
+// Fun workflows' active guidance nodes on alone — SkipLayerGuidanceDiT (blocks
+// 9-10, scale 3, 0.01-0.8) and CFGZeroStar (denoised projection) — plus the
+// guidance-off baseline against ComfyUI's recorded pass-1 ablations and seed-2
+// floors.
 func TestTheOfficialWanGuidanceMeetsItsFloors(t *testing.T) {
 	cudatest.Require(t)
 	root := testutil.RepoRoot(t)
@@ -49,7 +49,6 @@ func TestTheOfficialWanGuidanceMeetsItsFloors(t *testing.T) {
 	recOffS2 := readRec("seed-2", "inp-guidance-off")
 	recSLG := readRec("pass-1", "inp-only-slg")
 	recCFG := readRec("pass-1", "inp-only-cfg-zero-star")
-	recTA := readRec("pass-1", "inp-only-temp-attn")
 
 	// Project ComfyUI's recorded UMT5 text tensors through Wan's text_embedding
 	// and recorded CLIP-vision penultimate hidden states through img_emb.
@@ -138,16 +137,6 @@ func TestTheOfficialWanGuidanceMeetsItsFloors(t *testing.T) {
 			rec:      recCFG,
 			guidance: sampling.Guidance{ProjectedDenoised: true},
 			distinct: true,
-		},
-		{
-			name:    "only-temp-attn",
-			section: "inp-only-temp-attn",
-			rec:     recTA,
-			guidance: sampling.Guidance{
-				TemporalAttention: sampling.TemporalAttentionMultiply{
-					SelfStructural: 1.0, SelfTemporal: 1.0, CrossStructural: 1.2, CrossTemporal: 1.3,
-				},
-			},
 		},
 	}
 

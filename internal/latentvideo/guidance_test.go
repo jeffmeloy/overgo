@@ -93,16 +93,11 @@ func TestWanDenoiserRunsOfficialGuidanceForms(t *testing.T) {
 		t.Fatalf("skip-layer ran %d skip passes, want %d (non-zero)", backend.skipPasses, wantSkip)
 	}
 
-	// ProjectedDenoised and TemporalAttention both validate and run cleanly on Wan.
-	for _, g := range []sampling.Guidance{
-		{ProjectedDenoised: true},
-		{TemporalAttention: sampling.TemporalAttentionMultiply{SelfStructural: 1, SelfTemporal: 1, CrossStructural: 1.2, CrossTemporal: 1.3}},
-	} {
-		b := &skipCountingBackend{}
-		request.Guidance = g
-		testcheck.Must(program.DenoiseWithBackend(b, request))(t)
-		if b.passes != 2*request.Steps || b.skipPasses != 0 {
-			t.Fatalf("guidance %+v ran %d normal / %d skip passes; want %d / 0", g, b.passes, b.skipPasses, 2*request.Steps)
-		}
+	// ProjectedDenoised validates and runs cleanly on Wan.
+	b := &skipCountingBackend{}
+	request.Guidance = sampling.Guidance{ProjectedDenoised: true}
+	testcheck.Must(program.DenoiseWithBackend(b, request))(t)
+	if b.passes != 2*request.Steps || b.skipPasses != 0 {
+		t.Fatalf("guidance %+v ran %d normal / %d skip passes; want %d / 0", request.Guidance, b.passes, b.skipPasses, 2*request.Steps)
 	}
 }

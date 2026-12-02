@@ -19,7 +19,8 @@
           "files": [
             "internal/cuda",
             "internal",
-            "cmd"
+            "cmd",
+            "docs/sqa_findings.json"
           ]
         }
       ]

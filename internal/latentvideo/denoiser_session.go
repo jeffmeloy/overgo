@@ -33,7 +33,16 @@ type DenoiserCUDASession struct {
 	headBuffer  *executor.DeviceBuffer
 	headTargets *executor.RetainedTargets
 
-	branches []*sessionBranchContext
+	// Paired CFG execution graphs (batch=2) sharing weightAllocs with the
+	// single-branch graphs; nil when live free VRAM does not fit both passes.
+	pairContextCompiled *executor.IndexedGraph
+	pairCompiled        *executor.IndexedGraph
+	pairCrossSlots      []crossInputSlots
+	pairHeadBuffer      *executor.DeviceBuffer
+	pairHeadTargets     *executor.RetainedTargets
+
+	branches   []*sessionBranchContext
+	pairBranch *sessionPairBranchContext
 
 	ctx context.Context
 }
@@ -43,6 +52,14 @@ type sessionBranchContext struct {
 	owner    *DenoiserCUDASession
 	retained *executor.RetainedOutputs
 	inputs   *executor.DeviceInputs
+}
+
+// sessionPairBranchContext: one paired K/V retention shared by the paired step
+// graph and both individual branch handles (at offset 0 and +singleKVBytes).
+type sessionPairBranchContext struct {
+	cond, uncond *sessionBranchContext
+	retained     *executor.RetainedOutputs
+	inputs       *executor.DeviceInputs
 }
 
 type crossInputSlots struct {
@@ -76,7 +93,7 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 			session = nil
 		}
 	}()
-	session.contextCompiled, err = executor.CompileIndexed(contextGraphOutputs(program)...)
+	session.contextCompiled, err = executor.CompileIndexed(contextOutputs(program.contextKeys, program.contextValues)...)
 	if err != nil {
 		return session, fmt.Errorf("denoiser session context graph: %w", err)
 	}
@@ -95,17 +112,13 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 	if err := cuda.CheckRetainedMemory(session.ctx, session.stepCompiled.Graph, session.stepCompiled.Inputs, []executor.OutputSlot{headSlot}, []uint64{headBytes}); err != nil {
 		return session, fmt.Errorf("denoiser session memory admission: %w", err)
 	}
-	if err = session.uploadWeights(); err != nil {
+	uploaded, err := session.uploadWeights()
+	if err != nil {
 		return session, err
 	}
-	session.stepCrossSlots = make([]crossInputSlots, len(program.stepCrossKeys))
-	for layer := range program.stepCrossKeys {
-		key, keyOK := session.stepCompiled.Graph.InputSlot(program.stepCrossKeys[layer])
-		value, valueOK := session.stepCompiled.Graph.InputSlot(program.stepCrossValues[layer])
-		if !keyOK || !valueOK {
-			return session, fmt.Errorf("denoiser session cross input layer %d is not compiled", layer)
-		}
-		session.stepCrossSlots[layer] = crossInputSlots{key: key, value: value}
+	session.stepCrossSlots, err = resolveCrossSlots(session.stepCompiled.Graph, program.stepCrossKeys, program.stepCrossValues)
+	if err != nil {
+		return session, err
 	}
 	session.headBuffer, err = cuda.AllocateDeviceBuffer(session.ctx, headBytes)
 	if err != nil {
@@ -119,27 +132,132 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 	if err = session.headTargets.Set(program.Head, headValue); err != nil {
 		return session, err
 	}
+	if err = session.tryEnablePaired(uploaded); err != nil {
+		return session, err
+	}
 	program.weights = nil
 	program.contextWeightInputs = nil
 	program.stepWeightInputs = nil
+	program.pairContextWeightInputs = nil
+	program.pairStepWeightInputs = nil
 	return session, nil
 }
 
-func contextGraphOutputs(program *DenoiserProgram) []*tensor.Tensor {
-	outputs := make([]*tensor.Tensor, 0, 2*len(program.contextKeys))
-	outputs = append(outputs, program.contextKeys...)
-	outputs = append(outputs, program.contextValues...)
+// PairedReady reports whether this session admitted the batched CFG step graph
+// under live free device memory. When false, guided steps run sequentially.
+func (s *DenoiserCUDASession) PairedReady() bool {
+	return s != nil && s.pairCompiled != nil && s.pairContextCompiled != nil && s.pairHeadBuffer != nil
+}
+
+func (s *DenoiserCUDASession) tryEnablePaired(uploaded map[string]driver.DevicePtr) error {
+	if s.Program.PairHead == nil || len(s.Program.pairContextKeys) == 0 {
+		return nil
+	}
+	pairContextCompiled, err := executor.CompileIndexed(contextOutputs(s.Program.pairContextKeys, s.Program.pairContextValues)...)
+	if err != nil {
+		return fmt.Errorf("denoiser session paired context graph: %w", err)
+	}
+	pairCompiled, err := executor.CompileIndexed(s.Program.PairHead)
+	if err != nil {
+		return fmt.Errorf("denoiser session paired step graph: %w", err)
+	}
+	for _, binding := range [...]struct {
+		program *executor.IndexedGraph
+		inputs  tensor.WeightBindings
+	}{
+		{pairContextCompiled, s.Program.pairContextWeightInputs},
+		{pairCompiled, s.Program.pairStepWeightInputs},
+	} {
+		for _, node := range binding.inputs {
+			pointer, ok := uploaded[node.Name]
+			if !ok {
+				return fmt.Errorf("denoiser session paired weight %s is not uploaded", node.Name)
+			}
+			slot, ok := binding.program.Graph.InputSlot(node)
+			if !ok {
+				return fmt.Errorf("denoiser session paired weight %s is not compiled", node.Name)
+			}
+			binding.program.Inputs.Pointers[slot] = pointer
+		}
+	}
+	pairHeadSlot, ok := pairCompiled.Graph.OutputSlot(s.Program.PairHead)
+	if !ok {
+		return errors.New("denoiser session paired head output is not compiled")
+	}
+	pairHeadBytes, err := s.Program.PairHead.Shape.Bytes(dtype.F32)
+	if err != nil {
+		return err
+	}
+	pairKeyBytes, err := s.Program.pairContextKeys[0].Shape.Bytes(dtype.F32)
+	if err != nil {
+		return err
+	}
+	pairContextBytes := uint64(2*len(s.Program.pairContextKeys)) * pairKeyBytes
+	// Check whether live remaining VRAM (after weights and single-branch head)
+	// fits the paired step graph's working set plus its head and paired K/V.
+	if err := s.cuda.CheckRetainedMemory(
+		s.ctx, pairCompiled.Graph, pairCompiled.Inputs,
+		[]executor.OutputSlot{pairHeadSlot}, []uint64{pairHeadBytes, pairContextBytes},
+	); err != nil {
+		if _, capacityErr := errors.AsType[*executor.MemoryCapacityError](err); capacityErr {
+			return nil
+		}
+		return fmt.Errorf("denoiser session paired memory admission: %w", err)
+	}
+	crossSlots, err := resolveCrossSlots(pairCompiled.Graph, s.Program.pairStepCrossKeys, s.Program.pairStepCrossValues)
+	if err != nil {
+		return err
+	}
+	pairHeadBuffer, err := s.cuda.AllocateDeviceBuffer(s.ctx, pairHeadBytes)
+	if err != nil {
+		return err
+	}
+	headValue, err := pairHeadBuffer.Value(s.Program.PairHead.Shape)
+	if err != nil {
+		return errors.Join(err, pairHeadBuffer.Release(context.WithoutCancel(s.ctx)))
+	}
+	pairHeadTargets := pairCompiled.Graph.NewRetainedTargets()
+	if err := pairHeadTargets.Set(s.Program.PairHead, headValue); err != nil {
+		return errors.Join(err, pairHeadBuffer.Release(context.WithoutCancel(s.ctx)))
+	}
+	s.pairContextCompiled = pairContextCompiled
+	s.pairCompiled = pairCompiled
+	s.pairCrossSlots = crossSlots
+	s.pairHeadBuffer = pairHeadBuffer
+	s.pairHeadTargets = pairHeadTargets
+	return nil
+}
+
+func resolveCrossSlots(graph *executor.CompiledGraph, keys, values []*tensor.Tensor) ([]crossInputSlots, error) {
+	slots := make([]crossInputSlots, len(keys))
+	for layer := range keys {
+		key, keyOK := graph.InputSlot(keys[layer])
+		value, valueOK := graph.InputSlot(values[layer])
+		if !keyOK || !valueOK {
+			return nil, fmt.Errorf("denoiser session cross input layer %d is not compiled", layer)
+		}
+		slots[layer] = crossInputSlots{key: key, value: value}
+	}
+	return slots, nil
+}
+
+func contextOutputs(keys, values []*tensor.Tensor) []*tensor.Tensor {
+	outputs := make([]*tensor.Tensor, 0, len(keys)+len(values))
+	outputs = append(outputs, keys...)
+	outputs = append(outputs, values...)
 	return outputs
 }
 
-// uploadWeights binds each loaded tensor once across both programs.
-func (s *DenoiserCUDASession) uploadWeights() error {
+// uploadWeights binds each loaded tensor once across both programs and returns
+// the uploaded device pointers by tensor name for optional paired graph binding.
+func (s *DenoiserCUDASession) uploadWeights() (map[string]driver.DevicePtr, error) {
 	want := len(s.Program.stepWeightInputs)
 	for _, node := range s.Program.contextWeightInputs {
 		if s.Program.stepWeightInputs.Node(node.Name) == nil {
 			want++
 		}
 	}
+	uploaded := make(map[string]driver.DevicePtr, want)
 	bound := 0
 	// An opened set decodes each tensor as it is taken, so the host holds one at a time.
 	err := s.Program.weights.each(func(name string, data []float32) error {
@@ -167,6 +285,7 @@ func (s *DenoiserCUDASession) uploadWeights() error {
 			return fmt.Errorf("denoiser session upload %s: %w", name, err)
 		}
 		s.WeightBytes += uint64(len(payload))
+		uploaded[name] = pointer
 		for _, binding := range [...]struct {
 			program *executor.IndexedGraph
 			node    *tensor.Tensor
@@ -186,12 +305,12 @@ func (s *DenoiserCUDASession) uploadWeights() error {
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if bound != want {
-		return fmt.Errorf("denoiser session bound %d weights, need %d", bound, want)
+		return nil, fmt.Errorf("denoiser session bound %d weights, need %d", bound, want)
 	}
-	return nil
+	return uploaded, nil
 }
 
 func encodeWeightPayload(data []float32, storage dtype.Type) ([]byte, error) {
@@ -215,6 +334,9 @@ func (s *DenoiserCUDASession) ProjectBranchContexts(conditional, unconditional [
 	if err := s.ReleaseRequestResources(); err != nil {
 		return nil, nil, err
 	}
+	if s.PairedReady() {
+		return s.projectPairedBranchContexts(conditional, unconditional)
+	}
 	cond, err := s.projectBranchContext(conditional)
 	if err != nil {
 		return nil, nil, err
@@ -224,6 +346,53 @@ func (s *DenoiserCUDASession) ProjectBranchContexts(conditional, unconditional [
 		return nil, nil, errors.Join(err, s.ReleaseRequestResources())
 	}
 	return cond, uncond, err
+}
+
+func (s *DenoiserCUDASession) projectPairedBranchContexts(conditional, unconditional []float32) (any, any, error) {
+	combined := make([]float32, len(conditional)+len(unconditional))
+	copy(combined, conditional)
+	copy(combined[len(conditional):], unconditional)
+	value, err := feedValue(s.Program.pairContextInput, combined, "paired context")
+	if err != nil {
+		return nil, nil, err
+	}
+	hostFeeds := map[*tensor.Tensor]reference.Value{s.Program.pairContextInput: value}
+	retained, err := s.cuda.ExecuteRetainedCompiled(s.ctx, s.pairContextCompiled.Graph, hostFeeds, s.pairContextCompiled.Inputs, nil, nil)
+	if err != nil {
+		return nil, nil, fmt.Errorf("denoiser session paired context projection: %w", err)
+	}
+	singleKVBytes, err := s.Program.contextKeys[0].Shape.Bytes(dtype.F32)
+	if err != nil {
+		return nil, nil, errors.Join(err, retained.Release(context.WithoutCancel(s.ctx)))
+	}
+	pairInputs := s.pairCompiled.Graph.NewDeviceInputs()
+	copy(pairInputs.Pointers, s.pairCompiled.Inputs.Pointers)
+	condBranch := &sessionBranchContext{owner: s, inputs: s.stepCompiled.Graph.NewDeviceInputs()}
+	uncondBranch := &sessionBranchContext{owner: s, inputs: s.stepCompiled.Graph.NewDeviceInputs()}
+	copy(condBranch.inputs.Pointers, s.stepCompiled.Inputs.Pointers)
+	copy(uncondBranch.inputs.Pointers, s.stepCompiled.Inputs.Pointers)
+	for layer := range s.Program.pairStepCrossKeys {
+		key, keyOK := retained.Value(s.Program.pairContextKeys[layer])
+		val, valueOK := retained.Value(s.Program.pairContextValues[layer])
+		if !keyOK || !valueOK {
+			return nil, nil, errors.Join(fmt.Errorf("denoiser session paired context layer %d is not retained", layer), retained.Release(context.WithoutCancel(s.ctx)))
+		}
+		pSlots := s.pairCrossSlots[layer]
+		pairInputs.Pointers[pSlots.key] = key.Pointer
+		pairInputs.Pointers[pSlots.value] = val.Pointer
+		sSlots := s.stepCrossSlots[layer]
+		condBranch.inputs.Pointers[sSlots.key] = key.Pointer
+		condBranch.inputs.Pointers[sSlots.value] = val.Pointer
+		uncondBranch.inputs.Pointers[sSlots.key] = key.Pointer + driver.DevicePtr(singleKVBytes)
+		uncondBranch.inputs.Pointers[sSlots.value] = val.Pointer + driver.DevicePtr(singleKVBytes)
+	}
+	s.pairBranch = &sessionPairBranchContext{
+		cond:     condBranch,
+		uncond:   uncondBranch,
+		retained: retained,
+		inputs:   pairInputs,
+	}
+	return condBranch, uncondBranch, nil
 }
 
 // projectBranchContext runs one projection and retains its per-block K/V.
@@ -265,14 +434,76 @@ func (s *DenoiserCUDASession) branchContext(branchContext any) (*sessionBranchCo
 	if branch.owner != s {
 		return nil, errors.New("denoiser session forward: branch context belongs to another session")
 	}
-	key, ok := checked.First(s.Program.contextKeys)
-	if !ok {
-		return nil, errors.New("denoiser session forward: context graph is unavailable")
+	if branch.retained != nil {
+		key, ok := checked.First(s.Program.contextKeys)
+		if !ok {
+			return nil, errors.New("denoiser session forward: context graph is unavailable")
+		}
+		if _, live := branch.retained.Value(key); !live {
+			return nil, errors.New("denoiser session forward: branch context was released")
+		}
+		return branch, nil
 	}
-	if _, live := branch.retained.Value(key); !live {
-		return nil, errors.New("denoiser session forward: branch context was released")
+	if s.pairBranch != nil && (branch == s.pairBranch.cond || branch == s.pairBranch.uncond) {
+		key, ok := checked.First(s.Program.pairContextKeys)
+		if !ok || s.pairBranch.retained == nil {
+			return nil, errors.New("denoiser session forward: paired branch context was released")
+		}
+		if _, live := s.pairBranch.retained.Value(key); !live {
+			return nil, errors.New("denoiser session forward: paired branch context was released")
+		}
+		return branch, nil
 	}
-	return branch, nil
+	return nil, errors.New("denoiser session forward: branch context was released")
+}
+
+// ForwardHeadPair executes the conditional and unconditional branches together
+// in one batched step-graph launch when live device memory admitted the paired
+// graph, returning paired=false to fall back to sequential ForwardHead calls.
+func (s *DenoiserCUDASession) ForwardHeadPair(patchTokens, blockE, headE []float32, condHandle, uncondHandle any) ([]float32, []float32, bool, error) {
+	if !s.PairedReady() || s.pairBranch == nil {
+		return nil, nil, false, nil
+	}
+	if condHandle != s.pairBranch.cond || uncondHandle != s.pairBranch.uncond {
+		return nil, nil, false, nil
+	}
+	if _, err := s.branchContext(condHandle); err != nil {
+		return nil, nil, false, err
+	}
+	pairPatch := make([]float32, 2*len(patchTokens))
+	copy(pairPatch, patchTokens)
+	copy(pairPatch[len(patchTokens):], patchTokens)
+	hostFeeds := make(map[*tensor.Tensor]reference.Value, tensor.TripleExtent)
+	for _, feed := range []struct {
+		node *tensor.Tensor
+		data []float32
+		what string
+	}{
+		{s.Program.pairStepPatch, pairPatch, "paired patch tokens"},
+		{s.Program.pairStepBlockE, blockE, "block conditioning"},
+		{s.Program.pairStepHeadE, headE, "head conditioning"},
+	} {
+		value, err := feedValue(feed.node, feed.data, feed.what)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		hostFeeds[feed.node] = value
+	}
+	retained, err := s.cuda.ExecuteRetainedCompiled(
+		s.ctx, s.pairCompiled.Graph, hostFeeds, s.pairBranch.inputs, s.pairHeadTargets, nil,
+	)
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("denoiser session paired step execution: %w", err)
+	}
+	value, err := retained.CopyToHost(s.ctx, s.Program.PairHead)
+	if releaseErr := retained.Release(context.WithoutCancel(s.ctx)); releaseErr != nil {
+		err = errors.Join(err, releaseErr)
+	}
+	if err != nil {
+		return nil, nil, false, err
+	}
+	half := len(value.Data) / 2
+	return value.Data[:half], value.Data[half:], true, nil
 }
 
 // ForwardHead: one step-graph execution into the stable retained head
@@ -344,6 +575,12 @@ func (s *DenoiserCUDASession) ReleaseRequestResources() error {
 		}
 	}
 	s.branches = nil
+	if s.pairBranch != nil {
+		if s.pairBranch.retained != nil {
+			errs = append(errs, s.pairBranch.retained.Release(context.WithoutCancel(s.ctx)))
+		}
+		s.pairBranch = nil
+	}
 	return errors.Join(errs...)
 }
 
@@ -355,6 +592,10 @@ func (s *DenoiserCUDASession) ReleaseDenoiseResources() error {
 		errs = append(errs, s.headBuffer.Release(context.WithoutCancel(s.ctx)))
 		s.headBuffer = nil
 	}
+	if s.pairHeadBuffer != nil {
+		errs = append(errs, s.pairHeadBuffer.Release(context.WithoutCancel(s.ctx)))
+		s.pairHeadBuffer = nil
+	}
 	errs = append(errs, s.weightAllocs.Close(context.WithoutCancel(s.ctx)))
 	if s.contextCompiled != nil {
 		s.contextCompiled.Inputs = nil
@@ -362,7 +603,14 @@ func (s *DenoiserCUDASession) ReleaseDenoiseResources() error {
 	if s.stepCompiled != nil {
 		s.stepCompiled.Inputs = nil
 	}
+	if s.pairContextCompiled != nil {
+		s.pairContextCompiled.Inputs = nil
+	}
+	if s.pairCompiled != nil {
+		s.pairCompiled.Inputs = nil
+	}
 	s.stepCrossSlots = nil
+	s.pairCrossSlots = nil
 	return errors.Join(errs...)
 }
 

@@ -112,7 +112,7 @@ func newReferenceEditDenoiserCUDASession(
 			session = nil
 		}
 	}()
-	session.contextExecution, err = executor.CompileIndexed(contextGraphOutputs(cold)...)
+	session.contextExecution, err = executor.CompileIndexed(contextOutputs(cold.contextKeys, cold.contextValues)...)
 	if err == nil {
 		session.coldExecution, err = executor.CompileExternalIndexed(stepHistoryOutputs(cold)...)
 	}

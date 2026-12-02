@@ -65,6 +65,11 @@ type ConditionedDiffusionBlockOptions struct {
 	// Attention is NAG on each block's cross-attention, which a block given a negative context runs
 	// (BuildGuidedBlock); its zero value guides nothing.
 	Attention sampling.NormalizedAttention
+	// Batch packs Batch independent sequences along the token axis ([dim, tokens*Batch])
+	// so self- and cross-attention run rank-4 [headWidth, heads, tokens, Batch] in one
+	// launch while every projection and norm runs over all Batch*tokens columns together.
+	// Zero defaults to 1.
+	Batch uint64
 }
 
 // conditionedDiffusionProgram owns validated geometry.
@@ -297,17 +302,29 @@ func buildConditionedDiffusionBlock(
 		return result, errors.New("conditioned diffusion block cross norm affine pair is incomplete")
 	}
 	dim, heads := options.Dim, options.Heads
-	tokens, validInput := tensor.MatrixRows(input.Shape, dim)
-	if !validInput {
+	batch := max(options.Batch, 1)
+	totalTokens, validInput := tensor.MatrixRows(input.Shape, dim)
+	if !validInput || totalTokens%batch != 0 {
 		return result, errors.New("conditioned diffusion block input shape is incompatible")
 	}
+	tokens := totalTokens / batch
 	headWidth, validHeads := tensor.EqualPartition(dim, heads)
 	if !validHeads || !tensor.PartitionsCover(headWidth, options.AxisChannels[:]...) {
 		return result, fmt.Errorf("conditioned diffusion block axis channels %v do not cover head width %d", options.AxisChannels, headWidth)
 	}
+	var ropePositions [3][]uint32
 	for axis := range options.AxisPositions {
 		if uint64(len(options.AxisPositions[axis])) != tokens {
 			return result, fmt.Errorf("conditioned diffusion block axis %d has %d positions, need %d", axis, len(options.AxisPositions[axis]), tokens)
+		}
+		if batch == 1 {
+			ropePositions[axis] = options.AxisPositions[axis]
+		} else {
+			repeated := make([]uint32, totalTokens)
+			for b := range batch {
+				copy(repeated[b*tokens:(b+1)*tokens], options.AxisPositions[axis])
+			}
+			ropePositions[axis] = repeated
 		}
 	}
 	if !conditioning.Shape.Equal(weights.Modulation.Shape) {
@@ -329,14 +346,17 @@ func buildConditionedDiffusionBlock(
 	result.SelfValueProjected = buildBiasedProjection(builder, weights.SelfAttention.Value, weights.SelfAttention.ValueBias, selfIn)
 	result.SelfQueryNormed = builder.WeightedRMSNorm(result.SelfQueryProjected, weights.SelfAttention.QueryNorm, options.Epsilon)
 	result.SelfKeyNormed = builder.WeightedRMSNorm(result.SelfKeyProjected, weights.SelfAttention.KeyNorm, options.Epsilon)
-	query := builder.Reshape(result.SelfQueryNormed, headWidth, heads, tokens)
-	key := builder.Reshape(result.SelfKeyNormed, headWidth, heads, tokens)
-	value := builder.Reshape(result.SelfValueProjected, headWidth, heads, tokens)
-	result.SelfQueryRotated = buildAxisPartitionedRoPE(builder, query, options.AxisChannels, options.AxisPositions, options.RotaryBase)
-	result.SelfKeyRotated = buildAxisPartitionedRoPE(builder, key, options.AxisChannels, options.AxisPositions, options.RotaryBase)
+	query := builder.Reshape(result.SelfQueryNormed, headWidth, heads, totalTokens)
+	key := builder.Reshape(result.SelfKeyNormed, headWidth, heads, totalTokens)
+	value := builder.Reshape(result.SelfValueProjected, headWidth, heads, totalTokens)
+	result.SelfQueryRotated = buildAxisPartitionedRoPE(builder, query, options.AxisChannels, ropePositions, options.RotaryBase)
+	result.SelfKeyRotated = buildAxisPartitionedRoPE(builder, key, options.AxisChannels, ropePositions, options.RotaryBase)
 	result.SelfValue = value
-	attentionKey, attentionValue := result.SelfKeyRotated, value
+	attentionQuery, attentionKey, attentionValue := result.SelfQueryRotated, result.SelfKeyRotated, value
 	if historyKey != nil || historyValue != nil {
+		if batch != 1 {
+			return result, errors.New("conditioned diffusion batched block does not support self-attention history")
+		}
 		if historyKey == nil || historyValue == nil {
 			return result, errors.New("conditioned diffusion self history shape is incompatible")
 		}
@@ -354,11 +374,16 @@ func buildConditionedDiffusionBlock(
 		}
 		return x
 	}
+	if batch > 1 {
+		attentionQuery = builder.Reshape(attentionQuery, headWidth, heads, tokens, batch)
+		attentionKey = builder.Reshape(attentionKey, headWidth, heads, tokens, batch)
+		attentionValue = builder.Reshape(attentionValue, headWidth, heads, tokens, batch)
+	}
 	attention := builder.AttentionWithOptions(
-		roundStorage(result.SelfQueryRotated), roundStorage(attentionKey),
+		roundStorage(attentionQuery), roundStorage(attentionKey),
 		roundStorage(attentionValue), tensor.AttentionOptions{Scale: attentionScale, Causal: false, EightBit: options.EightBitAttention})
 
-	result.SelfAttention = builder.Reshape(attention, dim, tokens)
+	result.SelfAttention = builder.Reshape(attention, dim, totalTokens)
 	result.SelfProjected = buildBiasedProjection(builder, weights.SelfAttention.Output, weights.SelfAttention.OutputBias, result.SelfAttention)
 	result.SelfResidual = builder.Add(input, builder.Multiply(result.SelfProjected, chunk(conditionedSelfGate)))
 
@@ -373,10 +398,15 @@ func buildConditionedDiffusionBlock(
 		buildBiasedProjection(builder, weights.CrossAttention.Query, weights.CrossAttention.QueryBias, crossIn),
 		weights.CrossAttention.QueryNorm, options.Epsilon,
 	)
-	crossHeads := roundStorage(builder.Reshape(crossQuery, headWidth, heads, tokens))
+	var crossHeads *tensor.Tensor
+	if batch > 1 {
+		crossHeads = roundStorage(builder.Reshape(crossQuery, headWidth, heads, tokens, batch))
+	} else {
+		crossHeads = roundStorage(builder.Reshape(crossQuery, headWidth, heads, tokens))
+	}
 	attend := func(key, value *tensor.Tensor) *tensor.Tensor {
 		return builder.Reshape(builder.AttentionWithOptions(crossHeads, roundStorage(key), roundStorage(value),
-			tensor.AttentionOptions{Scale: attentionScale, Causal: false, EightBit: options.EightBitAttention}), dim, tokens)
+			tensor.AttentionOptions{Scale: attentionScale, Causal: false, EightBit: options.EightBitAttention}), dim, totalTokens)
 	}
 	result.CrossAttention = attend(crossKey, crossValue)
 	if negativeKey != nil {

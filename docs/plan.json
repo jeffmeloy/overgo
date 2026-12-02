@@ -7,19 +7,6 @@
       "title": "The one cure of the shared video step that is known ahead is made where the clock shows its cost, and the workflow is timed again",
       "steps": [
         {
-          "id": "guidance-pair",
-          "title": "A guided step runs its prompted and unprompted passes together where the card holds both, and in turn where it does not",
-          "verify": "OVERGO_CUDA_TEST=1 go test -tags modeltest ./internal/latentvideo -count=1 -run '^TestAGuidedStepRunsItsTwoPassesTogether$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/model"
-          ],
-          "rationale": "Batch prompted and unprompted CFG passes in one launch via internal/model ConditionedDiffusionBlockOptions.Batch and internal/latentvideo/denoiser.go when live free VRAM fits both, falling back to sequential passes when it does not, with unchanged clip output.",
-          "depends_on": [
-            "wan-t2v-clock/do"
-          ]
-        },
-        {
           "id": "clock",
           "title": "The official text-to-video workflow is timed again after the cure, each part named, and the timing appended to the record",
           "verify": "git log --format=%s -n 200 | grep -qF 'video-step-cures/guidance-pair:' \u0026\u0026 tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF \"\\\"commit\\\":\\\"$(git rev-parse HEAD)\\\"\" \u0026\u0026 tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF '\"committed\":true'",
@@ -678,6 +665,24 @@
             "docs/sqa_findings.json"
           ],
           "rationale": "Addresses SQA-595 (owner decision 2026-12-02): record pre-campaign syntax-node baseline, drop per-landing consolidation node refusal and feature exception, and hold refactor campaigns to closing at or below baseline with non-regressing scorecard/lanes/gate overhead."
+        }
+      ]
+    },
+    {
+      "id": "validate-drop-tree-scans",
+      "title": "Move tree-wide test-data origin and retained-publication checks out of cmd/validate into internal/repoanalysis so cmd/validate replays from Go's test cache (SQA-596)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Move TestEveryTestsDataNamesItsOrigin and TestRetainedModelPublications from cmd/validate to internal/repoanalysis",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^(TestEveryTestsDataNamesItsOrigin|TestRetainedModelPublications)$'",
+          "files": [
+            "cmd/validate",
+            "internal/repoanalysis",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Addresses SQA-596: stop cmd/validate tests from scanning internal/, cmd/, fixtures/, docs/plan.json, and docs/verification so unrelated landings replay cmd/validate from Go's test cache."
         }
       ]
     }

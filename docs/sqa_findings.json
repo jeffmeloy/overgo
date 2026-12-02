@@ -1,24 +1,10 @@
 {
   "advisory_notice": "All SQA findings, rankings and assessments are recommendations. Master decides whether, when and how to act through docs/plan.json.",
   "priority_assessment": [
-    "The lanes now give the test turn up to a waiter, so the day's four-hour stall cannot recur (SQA-589 closed). What every code landing still pays is about 23 minutes of kernel and browser lanes: the kernel tests rerun uncached on changes that cannot affect them (SQA-588), and the cuda lane runs real 12B parity that its guard misses, which cost one 24-minute refusal tonight (SQA-593). Recorded models still resolve to the NTFS copy until the lead's work in progress on SQA-592 lands."
+    "Recorded models now resolve through the bound data roots (SQA-592 closed). The largest cost a code landing still pays is the device lane rerunning the kernel tests uncached on changes that cannot affect them, 16 minutes again tonight for a change to internal/artifact (SQA-588), beside the cuda lane's real-model parity (SQA-593). Smaller but on most landings, cmd/validate reruns whole because one of its tests lists the tree (SQA-596)."
   ],
   "branch": "master",
   "findings": [
-    {
-      "id": "SQA-592",
-      "severity": "P2",
-      "files": [
-        "internal/artifact/drive_paths.go",
-        "internal/artifact/location.go",
-        "internal/discovery/servable.go",
-        "internal/modeltest/modeltest.go",
-        "internal/dataroot"
-      ],
-      "input": "On 2026-12-01 the data was copied off the Windows drive into /home/ai/Projects/overgo_data (models 363G, models_base 433G, checkpoints_base 213G, datasets 93G, references 63G) and local-models.json now names those Linux paths. 395 files in the store still record Windows locations, the most frequent C:\\Users\\jeffm\\adaptive_new\\checkpoints\\overgo-hfconvert\\Qwen3.5-4B-f16.gguf and its gemma-4 and Qwen2.5 siblings. internal/artifact/drive_paths.go LocalLocationCandidates maps such a location onto this host's data root only when it contains /overgo_data/ and only from the OVERGO_DATA_ROOT environment variable, not from the resolved roots in local-models.json, and otherwise falls back to /mnt/windows plus the path. adaptive_new locations never contain /overgo_data/, so every model and checkpoint recorded under it resolves to the NTFS copy on /mnt/windows, which still exists. The same day a models-lane test read 3.1 TB from NTFS at about 117 MB/s over 7.4 hours.",
-      "expected": "A recorded location resolves through the same data roots every other read uses (local-models.json's models, checkpoints and datasets, resolved once), so a copy that moves the data moves every read with it; a location no root covers is refused with its path rather than guessed onto /mnt/windows. The OVERGO_DATA_ROOT-only branch and the /mnt/windows guess go, and Windows keeps resolving its own drive paths as now.",
-      "actual": "Moving the data to the Linux disk changes where new reads go but not where recorded models resolve, so models and checkpoints recorded under adaptive_new keep loading from the slow, now-stale NTFS copy without any sign of it."
-    },
     {
       "id": "SQA-585",
       "severity": "P2",
@@ -79,9 +65,21 @@
         "internal/landing/landing.go",
         "internal/landing/touched.go"
       ],
-      "input": "goTests (internal/landing/landing.go:1043-1056) runs every go test of the gate, the verify, test (./...), invariants and touched stages, with -timeout=0 (:1049), a choice made in f3e18a05f on 2026-09-27 on the reasoning that a test bounds its own wait (the comment at :955-957). The test turn is taken in the gate before go test starts (testInTurn, internal/landing/lanes.go:505-511), so no wait counts against a test binary's clock. At 21:27:55 on 2026-12-01 the lane-yield-on-waiter/do preflight's verify ran its test binary with -test.timeout=0s (pid 3212476), while the same two tests run by hand at 21:24:50 carried go test's default -test.timeout=10m0s (pid 3130806). TestCycleLanePausesRunningTestForTurnWaiter and its child TestBlocksUntilPaused sat for five minutes until both runs were killed before 21:33:28, and .overgo-runtime/landing_waits.json keeps that preflight with ended 0001-01-01 and no stage after vet. landing_refusals.json holds 13 refusals that say only that the landing process ended without finishing (interrupted or killed). None of the 32 go test verifies in docs/plan.json carries a build tag, so none runs a real model, and the slowest package any test stage measured in the last 40 commits' Measured by the gate: lines took 170 s (internal/capabilityruntime, 1925dd0e2's window).",
+      "input": "goTests (internal/landing/landing.go:1043-1056) runs every go test of the gate, the verify, test (./...), invariants and touched stages, with -timeout=0 (:1049), a choice made in f3e18a05f on 2026-09-27 on the reasoning that a test bounds its own wait (the comment at :955-957). The test turn is taken in the gate before go test starts (testInTurn, internal/landing/lanes.go:600-606), so no wait counts against a test binary's clock. At 21:27:55 on 2026-12-01 the lane-yield-on-waiter/do preflight's verify ran its test binary with -test.timeout=0s (pid 3212476), while the same two tests run by hand at 21:24:50 carried go test's default -test.timeout=10m0s (pid 3130806). TestCycleLanePausesRunningTestForTurnWaiter and its child TestBlocksUntilPaused sat for five minutes until both runs were killed before 21:33:28, and .overgo-runtime/landing_waits.json keeps that preflight with ended 0001-01-01 and no stage after vet. landing_refusals.json holds 13 refusals that say only that the landing process ended without finishing (interrupted or killed). None of the 32 go test verifies in docs/plan.json carries a build tag, so none runs a real model, and the slowest package any test stage measured in the last 40 commits' Measured by the gate: lines took 170 s (internal/capabilityruntime, 1925dd0e2's window).",
       "expected": "A CPU test that hangs ends its own attempt: the gate's go test runs keep go test's default timeout per package, so the stage refuses with the hung test's name and its goroutines' stacks, and the landing and test turns are released without anyone killing the gate. The lanes, which run real models, keep their own -timeout=0. This only deletes the flag at landing.go:1049 and the comment at :955-957; a verify that ever needs longer says so in its own line.",
       "actual": "A hung test in any gate stage holds the gate, and the turns it holds, until a person kills it, and the refusal then names no test and keeps no stack."
+    },
+    {
+      "id": "SQA-596",
+      "severity": "P2",
+      "files": [
+        "cmd/validate/test_data_origins_test.go",
+        "cmd/validate/retained_publication_test.go",
+        "internal/repoanalysis/tracked_documents_test.go"
+      ],
+      "input": "13ce89a08 changed only docs/plan.json, docs/sqa_findings.json and one line of docs/verification/wan-workflow-time.jsonl; c578e60d2 changed only internal/latentvideo/wan_t2v_clock_modeltest_test.go, which only the modeltest tag builds. Neither reaches cmd/validate's imports (go list -test -deps ./cmd/validate: 150 overgo packages), yet each one's Measured by the gate: line shows cmd/validate executed, 26 s and 27 s (4d5b70551, a plan line and that test file: 27 s). Of the 39 landings since 2026-12-01 01:30 whose test stage ran, 11 executed cmd/validate, 20 to 44 s, with no changed package in that closure on HEAD's package graph. cmd/validate/test_data_origins_test.go (TestEveryTestsDataNamesItsOrigin) reads docs/plan.json (:77) and walks every directory of internal/, cmd/ and fixtures/ (:112-125); retained_publication_test.go:36 globs docs/verification. go test replays a package only while every file and directory listing its tests opened is unchanged in size and modification time. In a scratch clone of d8f89811b, go test -run '^TestEveryTestsDataNamesItsOrigin$' ./cmd/validate ran, replayed from the cache, then ran again after nothing but a touch of internal/latentvideo/wan_t2v_clock_modeltest_test.go, and again after nothing but a touch of docs/plan.json; -run '^TestRetainedModelPublications$' ran again after one line was appended to docs/verification/wan-workflow-time.jsonl. One such test reruns the whole package, its two private-store tests of about 19 s each (TestImageVideoInventoryAcceptance, TestMediaPendingAdditions) included.",
+      "expected": "A landing whose change does not reach cmd/validate's imports replays cmd/validate from the cache: its tests open only the inputs their results depend on. The tree-wide rule over test data and the rule that every retained publication on disk is declared live with the reader rules internal/repoanalysis already holds over every tracked file (tracked_documents_test.go:33, :51), a package that reruns on every landing anyway, and the two directory listings leave cmd/validate. This moves two checks and adds nothing. cmd/validate's 20-44 s package run leaves those landings; their test stage's wall then falls only to the next package that reruns on any change (internal/landing, about 25 s, which in the same clone also reran after the same two touches), so the gain is mostly CPU the parallel test stage gets back.",
+      "actual": "Any landing that touches a file under internal/, cmd/ or fixtures/, docs/plan.json or docs/verification reruns all of cmd/validate, about 26 s including its private-store tests, though nothing it tests changed; 11 of the last 39 test-running landings paid that with no import reach."
     },
     {
       "id": "SQA-587",
@@ -584,11 +582,17 @@
         "answered": "2552118ccabd",
         "plan_row": "campaign-growth-control/do",
         "note": "Filed consolidation row campaign-growth-control/do to implement the 2026-12-02 campaign-level baseline size tracking and refactor-campaign close criteria, replacing per-landing consolidation node refusals."
+      },
+      "SQA-596": {
+        "action": "planned",
+        "answered": "e39a4b8101b7",
+        "plan_row": "validate-drop-tree-scans/do",
+        "note": "Filed consolidation row validate-drop-tree-scans/do to move TestEveryTestsDataNamesItsOrigin and TestRetainedModelPublications from cmd/validate into internal/repoanalysis so cmd/validate replays from Go's test cache when its imports are untouched."
       }
     }
   },
-  "next_finding_number": 596,
+  "next_finding_number": 597,
   "repository": "/home/ai/Projects/overgo",
-  "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json, which the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
+  "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json and the plan the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",
   "schema_version": 3
 }

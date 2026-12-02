@@ -119,7 +119,7 @@ func TestWanChangedNegativeConditioning(t *testing.T) {
 		if !ok {
 			t.Fatal("unexpected projected branch type")
 		}
-		for _, node := range contextGraphOutputs(reused.denoiser.Program) {
+		for _, node := range contextOutputs(reused.denoiser.Program.contextKeys, reused.denoiser.Program.contextValues) {
 			if _, live := branch.retained.Value(node); !live {
 				t.Fatal("projected guidance pair contains a released context")
 			}

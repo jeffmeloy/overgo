@@ -77,7 +77,7 @@ func TestABlocksNAGIsThePapersEquations(t *testing.T) {
 	unguidedUnderNAG := block(program(wan).BuildBlock(builder, input, conditioning, key, value, weights))
 	negativeAlone := block(plain.BuildBlock(builder, input, conditioning, negativeKey, negativeValue, weights))
 	guided := map[sampling.NormalizedAttention]ConditionedDiffusionBlockResult{}
-	outputs := []*tensor.Tensor{unguided.Output, unguidedUnderNAG.Output, unguided.CrossAttention, negativeAlone.CrossAttention}
+	outputs := []*tensor.Tensor{unguided.Output, unguidedUnderNAG.Output, unguided.CrossAttention, negativeAlone.CrossAttention, negativeAlone.Output}
 	for _, guidance := range []sampling.NormalizedAttention{wan, unbounded} {
 		guided[guidance] = block(program(guidance).BuildGuidedBlock(builder, input, conditioning, key, value, negativeKey, negativeValue, nil, nil, weights))
 		outputs = append(outputs, guided[guidance].CrossAttention, guided[guidance].CrossProjected, guided[guidance].Output)
@@ -86,6 +86,26 @@ func TestABlocksNAGIsThePapersEquations(t *testing.T) {
 	values := testcheck.Must(reference.Execute(outputs, feeds))(t)
 	if !slices.Equal(values[unguided.Output].Data, values[unguidedUnderNAG.Output].Data) {
 		t.Fatal("a program with NAG given no negative context builds another block than one without NAG")
+	}
+	// Batched (Batch: 2) block on [input, input] with [key, negativeKey] must match
+	// running the two single-branch blocks bit-for-bit on reference.Execute.
+	pairOpts := options
+	pairOpts.Attention = sampling.NormalizedAttention{}
+	pairOpts.Batch = 2
+	pairProg := testcheck.Must(CompileConditionedDiffusionProgram(pairOpts))(t)
+	pairInput := builder.Concat(input, input, 1)
+	pairKey := builder.Reshape(builder.Concat(key, negativeKey, 2), dim/heads, heads, contextTokens, 2)
+	pairVal := builder.Reshape(builder.Concat(value, negativeValue, 2), dim/heads, heads, contextTokens, 2)
+	paired := block(pairProg.BuildBlock(builder, pairInput, conditioning, pairKey, pairVal, weights))
+	testcheck.NoError(t, builder.Err())
+	pairValues := testcheck.Must(reference.Execute([]*tensor.Tensor{paired.Output, paired.SelfAttention, paired.CrossAttention}, feeds))(t)
+	half := len(values[unguided.Output].Data)
+	gotPair := pairValues[paired.Output].Data
+	if !slices.Equal(gotPair[:half], values[unguided.Output].Data) {
+		t.Fatalf("batch 0 output differed from single-branch positive block")
+	}
+	if !slices.Equal(gotPair[half:], values[negativeAlone.Output].Data) {
+		t.Fatalf("batch 1 output differed from single-branch negative block")
 	}
 	positive, negative := values[unguided.CrossAttention].Data, values[negativeAlone.CrossAttention].Data
 	for _, guidance := range []sampling.NormalizedAttention{wan, unbounded} {

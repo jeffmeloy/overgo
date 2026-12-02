@@ -3,27 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "video-step-cures",
-      "title": "The one cure of the shared video step that is known ahead is made where the clock shows its cost, and the workflow is timed again",
-      "steps": [
-        {
-          "id": "clock",
-          "title": "The official text-to-video workflow is timed again after the cure, each part named, and the timing appended to the record",
-          "verify": "git log --format=%s -n 200 | grep -qF 'video-step-cures/guidance-pair:' \u0026\u0026 tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF \"\\\"commit\\\":\\\"$(git rev-parse HEAD)\\\"\" \u0026\u0026 tail -n 1 docs/verification/wan-workflow-time.jsonl | grep -qF '\"committed\":true'",
-          "files": [
-            "docs/verification",
-            "internal/latentvideo"
-          ],
-          "needs_card": true,
-          "rationale": "Re-time official Wan T2V (33f/30 steps and 81f/50 steps) via the shared clock after the cure and append HEAD's timing to the record.",
-          "depends_on": [
-            "video-step-cures/guidance-pair",
-            "media-common/clock"
-          ]
-        }
-      ]
-    },
-    {
       "id": "wan-conditioning",
       "title": "The three conditioned workflows' shared parts are each made once: the network's input width from its file, one conditioning builder, the CLIP vision reading, and the official guidance",
       "steps": [

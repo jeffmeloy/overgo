@@ -131,3 +131,55 @@ func TestALanesPackageWaitingForTheCardHoldsNoTestTurn(t *testing.T) {
 		t.Error("the package did not run once it held the card and the test turn")
 	}
 }
+
+type funcWriter func([]byte) (int, error)
+
+func (f funcWriter) Write(p []byte) (int, error) { return f(p) }
+
+// TestTestInTurnRecordsWaitInSpentTurn verifies that testInTurn attributes time
+// spent waiting on overgo-test-turn to spent.Turn (SQA-586).
+func TestTestInTurnRecordsWaitInSpentTurn(t *testing.T) {
+	// Serial: it names the test turn testInTurn takes.
+	turn := testTurn
+	testTurn = func() string { return "overgo-test-in-turn-wait" }
+	t.Cleanup(func() { testTurn = turn })
+
+	holder := exec.Command(os.Args[0], "-test.run=^TestLaneTurnHolder$")
+	holder.Env = append(slices.DeleteFunc(os.Environ(), func(setting string) bool {
+		return strings.HasPrefix(setting, processcontrol.TurnEnvironment+"=")
+	}), laneTurnHolderEnvironment+"="+testTurn())
+	input := testcheck.Must(holder.StdinPipe())(t)
+	output := testcheck.Must(holder.StdoutPipe())(t)
+	testcheck.NoError(t, holder.Start())
+	said := bufio.NewScanner(output)
+	if !said.Scan() || said.Text() != "taken" {
+		_ = holder.Process.Kill()
+		t.Fatalf("holder said %q, want taken", said.Text())
+	}
+
+	var released atomic.Bool
+	releaseCh := make(chan error, 1)
+	logWriter := funcWriter(func(p []byte) (int, error) {
+		if strings.Contains(string(p), "waits for the turn") && released.CompareAndSwap(false, true) {
+			go func() {
+				// Spawn a no-op test binary to let measurable wait time elapse without a fixed timer.
+				_ = exec.Command(os.Args[0], "-test.run=^$").Run()
+				_ = input.Close()
+				releaseCh <- holder.Wait()
+			}()
+		}
+		return len(p), nil
+	})
+
+	l := &landing{Options: Options{Repo: t.TempDir(), Ref: "row/do", Log: logWriter}}
+	_ = l.testInTurn(t.Context())
+	if !released.Load() {
+		_ = input.Close()
+		_ = holder.Wait()
+		t.Fatal("testInTurn did not wait on the held test turn")
+	}
+	testcheck.NoError(t, <-releaseCh)
+	if l.spent.Turn <= 0 {
+		t.Fatalf("testInTurn recorded spent.Turn=%s after waiting on held turn; want > 0", l.spent.Turn)
+	}
+}

@@ -550,10 +550,10 @@
         "note": "Deleted cmd/comfy-reference/smoke_modeltest_test.go (cmd/comfy-reference -smoke stays), replaced t.TempDir()+linkOrSymlink with sameVolumeTempDir+os.Link in internal/latentimage model tests so MOSS roots hard-link shards on the model volume without symlink escapes, deleted fixtures/answer_log_probabilities/Qwen3.8-Flash-Next.json, fixtures/picture_answers/Qwen3.8-Flash-Next.json, and cmd/evaluate/picture_answers_model_test.go, and marked Qwen3.8 Flash Next deferred in internal/scorecard/path_comparisons.json."
       },
       "SQA-586": {
-        "action": "planned",
+        "action": "implemented",
         "answered": "1c34906c971a",
         "plan_row": "landing-test-turn-wait/do",
-        "note": "Filed landing-test-turn-wait/do to attribute overgo-test-turn waits in testInTurn and touched into spent.Turn."
+        "note": "Recorded overgo-test-turn wait duration in l.spent.Turn inside internal/landing/lanes.go testInTurn (and scoped lanes card wait to the delta across inTurnFor), plus added TestTestInTurnRecordsWaitInSpentTurn."
       },
       "SQA-587": {
         "action": "planned",

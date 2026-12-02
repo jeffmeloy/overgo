@@ -599,10 +599,12 @@ var ErrNoMoreSteps = errors.New("no more steps")
 // testInTurn runs the commit's tests in the test turn, after any package of a cycle lane that holds it ends, so the
 // commit's tests have the machine's commit to themselves (testTurn).
 func (l *landing) testInTurn(ctx context.Context) error {
+	waiting := time.Now()
 	release, err := processcontrol.TakeTurn(testTurn(), "the tests of "+l.Ref, l.Log)
 	if err != nil {
 		return err
 	}
+	l.spent.Turn += time.Since(waiting).Round(time.Millisecond)
 	return errors.Join(l.test(ctx), release())
 }
 
@@ -913,8 +915,9 @@ func (l *landing) lanes(ctx context.Context) error {
 	}
 	beside, shared := splitLanes(reached)
 	// The card's turn is the landing's from its first stage on the card (holdCard), and its wait is measured there.
+	beforeCard := l.spent.Turn
 	return l.inTurnFor(ctx, shared, func() error {
-		turnWait := l.spent.Turn
+		turnWait := l.spent.Turn - beforeCard
 		entries, err := l.runLanes(ctx, beside, shared, func(ctx context.Context, candidate lane) (string, error) {
 			arguments := append(candidate.arguments(changed.Name()), entered[candidate.name]...)
 			if tests := named[candidate.name]; len(tests) > 0 {

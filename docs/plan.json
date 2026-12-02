@@ -3,22 +3,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "landing-test-turn-wait",
-      "title": "Resolve SQA-586: attribute overgo-test-turn waits in testInTurn and touched to spent.Turn rather than test/touched wall",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Record overgo-test-turn wait in spent.Turn in internal/landing testInTurn and touched so overhead reports separate waits from test execution (SQA-586)",
-          "verify": "go test -count=1 ./internal/landing",
-          "files": [
-            "internal/landing",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "SQA-586: testInTurn and touched take overgo-test-turn without attributing wait duration to spent.Turn, inflating reported test/touched time with background lane waits."
-        }
-      ]
-    },
-    {
       "id": "gate-overhead-model-verify",
       "title": "Gate overhead counts kernel and browser lanes as overhead and model verifies as model time",
       "steps": [

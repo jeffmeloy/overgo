@@ -194,19 +194,21 @@ func TestTheOfficialWanT2VWorkflowIsTimedInItsOrder(t *testing.T) {
 							DenoiserPrecision{MatmulWeights: dtype.BF16, RoundAttentionStorage: profile.Precision.RoundAttentionStorage},
 							denoiserHistory{}, sampling.NormalizedAttention{},
 						)
+						if err != nil {
+							_ = weights.Close()
+							loadStage()
+							return workflowclock.SectionResult{}, err
+						}
+						session, err = NewDenoiserCUDASession(program, 0)
 						closeErr := weights.Close()
 						if err != nil {
 							loadStage()
 							return workflowclock.SectionResult{}, err
 						}
 						if closeErr != nil {
+							_ = session.Close()
 							loadStage()
 							return workflowclock.SectionResult{}, closeErr
-						}
-						session, err = NewDenoiserCUDASession(program, 0)
-						if err != nil {
-							loadStage()
-							return workflowclock.SectionResult{}, err
 						}
 						sessions[tc.variant] = session
 					}

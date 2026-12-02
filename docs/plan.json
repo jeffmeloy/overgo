@@ -17,6 +17,7 @@
           "needs_card": true,
           "rationale": "Time served Wan T2V quiet, first and warm, via media-common/clock at both 33f/30 steps and scorecard 81f/50 steps (prompt, steps, decode, clip write) beside ComfyUI's recordings; append to the timing record naming HEAD.",
           "depends_on": [
+            "wan-t2v-clock/harness",
             "wan-t2v-run/served",
             "media-common/clock",
             "wan-references/budget"

@@ -9,23 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "fix-training-managed-locations",
-      "title": "Resolve managed dataset locations in trainingdata materializer so preflight passes 111/111",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve managed and legacy dataset paths through artifact.LocalLocationCandidates in internal/trainingdata",
-          "verify": "go test -count=1 ./internal/trainingdata -run \"^TestLocalLocationResolvesManagedPath$\"",
-          "files": [
-            "internal/trainingdata/materializer.go",
-            "internal/trainingdata/materializer_test.go"
-          ],
-          "rationale": "Three training-proof preflight cells fail with open managed:datasets/... because internal/trainingdata/materializer.go localLocation returns raw recorded location values instead of resolving managed locations via artifact.LocalLocationCandidates."
-        }
-      ]
-    },
-    {
       "id": "fix-lanes-card-rerun-stop",
       "title": "Do not stop lanes or falsely credit a lane passed when a shared-card rerun passes (SQA-621)",
       "class": "consolidation",

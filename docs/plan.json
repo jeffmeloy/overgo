@@ -9,6 +9,42 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "fix-sensenova-linux-paths",
+      "title": "Replace raw Windows backslash paths in SenseNova fixtures and parity flags",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Use filepath-joined paths in sensenovarecipe fixture and validate parity defaults",
+          "verify": "OVERGO_CUDA_TEST=1 go test -count=1 -tags modeltest ./internal/sensenovarecipe -run \"^TestSenseNovaSeededLatentMatchesOracle$\"",
+          "files": [
+            "internal/sensenovarecipe/generation_fixture_test.go",
+            "cmd/validate/parity_sensenova.go",
+            "cmd/validate/parity_vqa.go"
+          ],
+          "rationale": "All 11 internal/sensenovarecipe lane tests failed on Linux because generation_fixture_test.go hard-coded ..\\..\\fixtures\\sensenova\\generation_native_256.json; parity_sensenova.go and parity_vqa.go had the same raw-backslash log path class."
+        }
+      ]
+    },
+    {
+      "id": "fix-mediacapability-and-liveedit-reds",
+      "title": "Fix Linux cross-device link skip, stale LiveEdit clip size, and out-of-root LiveEdit reference",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Eliminate EXDEV hard-link skip, stale clip dimensions, and out-of-root LiveEdit read",
+          "verify": "OVERGO_CUDA_TEST=1 go test -count=1 -tags modeltest ./internal/mediacapability -run \"^Test(ImageEmbeddingCapability|VideoEditClipActivation)$\"",
+          "files": [
+            "internal/mediacapability/image_embedding_test.go",
+            "internal/mediacapability/video_edit_clip_cuda_test.go",
+            "internal/adaptiveparity/video_edit_served_cuda_test.go"
+          ],
+          "rationale": "TestImageEmbeddingCapability skipped on Linux EXDEV when linking across /tmp and overgo_data; TestVideoEditClipActivation checked stale 16x32 instead of EditSourceSize; TestServedEditMatchesTheReferenceEdit escaped to adaptive_new and skipped."
+        }
+      ]
+    },
+    {
       "id": "fix-moss-linux-checkpoint",
       "title": "Resolve the four MOSS-Image-SFT checkpoint failures on Linux",
       "class": "consolidation",
@@ -22,6 +58,59 @@
             "internal/latentimage/rotary_sampling_gpu.go"
           ],
           "rationale": "All four MOSS frozen checkpoint tests fail on Linux (max_abs 4 at text_refinement, 256 at block.0, 0.0625 at prediction.0 — 1 BF16 ULP or real divergence). Pin the exact cause and fix the code or recording cleanly."
+        }
+      ]
+    },
+    {
+      "id": "delete-unused-code-and-commands",
+      "title": "Delete unused commands, dead declarations, JSON round-trips, and single-caller hops (SQA-616)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove the 22 unused commands and unreached declarations after post-Wan measurement publishes (SQA-616)",
+          "verify": "go test -count=1 ./internal/repoanalysis -run \"^TestNoDeclarationIsReachedByNothing$\"",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Executes SQA-616 right after the post-Wan measurement run publishes cleanly: deletes all 22 unused commands and unreached declarations from the 2026-12-02 survey, replaces the 5 JSON round-trips, and inlines single-caller hops."
+        }
+      ]
+    },
+    {
+      "id": "wan-comfyui-speed-memory-parity",
+      "title": "Match ComfyUI wall time and peak VRAM on all four Wan 2.1 1.3B workflows (SQA-614)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Close Wan transformer pass time, FP8 UMT5 VRAM, warm re-read, and scorecard ComfyUI references (SQA-614)",
+          "verify": "go test -count=1 ./cmd/comfy-reference -run \"^TestTheWanPassBudgetAddsUpToItsRecording$\"",
+          "files": [
+            "internal/latentvideo/umt5_device_gpu.go",
+            "docs/verification/wan-workflow-time.jsonl",
+            "fixtures/comfy/wan-official/pass_budget.json",
+            "cmd/comfy-reference/wan_budget_test.go"
+          ],
+          "rationale": "Executes SQA-614 after SQA-616 using shared executor components and recipes: close per-pass attention/transformer time, keep UMT5 FP8 on GPU without BF16 widening, stop warm 6.7 GB encoder re-read, and wire ComfyUI warm time/peak into scorecard."
+        }
+      ]
+    },
+    {
+      "id": "unbind-gate-data-roots",
+      "title": "Unbind data roots in commit-check test processes so CPU real-model tests stay in models lane (SQA-619)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Clear data-root resolution in gate goTests and tag live-store/model CPU tests with modeltest (SQA-619)",
+          "verify": "go test -count=1 ./internal/landing -run \"^TestTheGateRunsNoRealModelTest$\"",
+          "files": [
+            "internal/capabilityruntime/native_asr_session_test.go",
+            "cmd/validate/image_video_inventory_test.go",
+            "cmd/validate/image_video_pending_test.go",
+            "internal/landing/cuda_synthetic_wholetree_test.go"
+          ],
+          "rationale": "Addresses SQA-619: unbind data roots inside the commit check so CPU real-model and live-store tests run only in the models lane, cutting 45-95 s per landing and letting us delete the dataRootReaders walk."
         }
       ]
     }

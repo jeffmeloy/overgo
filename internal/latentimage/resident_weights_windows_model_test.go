@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/heldfile"
 	"overgo/internal/testcheck"
 )
 
@@ -123,14 +124,28 @@ func TestAKeptMergeFollowsItsAdaptersContent(t *testing.T) {
 		testcheck.Must(file.WriteAt(last, size-4))(t)
 		return file.Close()
 	}
-	if change() == nil {
-		t.Error("the adapter its session keeps a merge for was changed under its name while the session lived; want the writer refused")
+	if heldfile.RefusesWriters {
+		if change() == nil {
+			t.Error("the adapter its session keeps a merge for was changed under its name while the session lived; want the writer refused")
+		}
+		closeReporting(t, context.WithoutCancel(ctx), generator)
+		closed = true
+		if err := change(); err != nil {
+			t.Errorf("the adapter stayed held after its session closed: %v; want it the writer's", err)
+		}
+		return
+	}
+	// On hosts without mandatory share locks, writers may modify the adapter while the session lives,
+	// so heldfile invalidates the cached identity and the live session must re-merge rather than
+	// serving the stale merge.
+	testcheck.NoError(t, change())
+	remerged, rekept := copied(), copied()
+	t.Logf("after modifying the adapter on a live session, requests copied %d bytes, then %d", remerged, rekept)
+	if remerged <= kept*2 || rekept*4 >= remerged {
+		t.Errorf("after modifying the adapter under a live session, requests copied %d and then %d bytes (prior kept=%d); want re-merge then kept", remerged, rekept, kept)
 	}
 	closeReporting(t, context.WithoutCancel(ctx), generator)
 	closed = true
-	if err := change(); err != nil {
-		t.Errorf("the adapter stayed held after its session closed: %v; want it the writer's", err)
-	}
 }
 
 // mirroredModel is a model directory that is root's own files, linked, except the file at changeable, which is a copy

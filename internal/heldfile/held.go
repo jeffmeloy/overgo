@@ -27,9 +27,11 @@ type Set struct {
 	owners map[string]int
 }
 
-// held is one file a Set holds: the handle that keeps it as it was named, and its identity by those bytes.
+// held is one file a Set holds: the handle that keeps it as it was named, its stat snapshot for hosts
+// without mandatory write refusal, and its identity by those bytes.
 type held struct {
 	file *os.File
+	info os.FileInfo
 	id   artifact.ID
 }
 
@@ -82,8 +84,10 @@ func (s *Set) owned(path string) bool {
 }
 
 // Identity is the identity by its bytes of the file at path. A file an owner holds (Own) is held from its first naming:
-// the first opens it sharing reading alone and hashes it through that handle, and a later one reads nothing. One no
-// owner holds is opened, hashed and closed. An absent file holds nothing and is fs.ErrNotExist.
+// on hosts that refuse concurrent writers (RefusesWriters), the first open locks out writers and later calls read
+// nothing; on hosts without mandatory share locks, later calls verify inode, size, and modification time so an in-place
+// edit, replacement, or deletion invalidates the held handle and re-hashes the live file rather than returning a stale
+// digest. One no owner holds is opened, hashed and closed. An absent file holds nothing and is fs.ErrNotExist.
 func (s *Set) Identity(path string) (artifact.ID, error) {
 	key, err := filepath.Abs(path)
 	if err != nil {
@@ -91,8 +95,16 @@ func (s *Set) Identity(path string) (artifact.ID, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if file, ok := s.files[key]; ok {
-		return file.id, nil
+	if existing, ok := s.files[key]; ok {
+		if RefusesWriters {
+			return existing.id, nil
+		}
+		if current, statErr := os.Stat(key); statErr == nil && existing.info != nil &&
+			os.SameFile(existing.info, current) && existing.info.Size() == current.Size() && existing.info.ModTime().Equal(current.ModTime()) {
+			return existing.id, nil
+		}
+		_ = existing.file.Close()
+		delete(s.files, key)
 	}
 	opener := s.Open
 	if opener == nil {
@@ -102,6 +114,10 @@ func (s *Set) Identity(path string) (artifact.ID, error) {
 	if err != nil {
 		return artifact.ID{}, err
 	}
+	info, statErr := file.Stat()
+	if statErr != nil {
+		return artifact.ID{}, errors.Join(statErr, file.Close())
+	}
 	id, _, err := artifact.Identify(artifact.KindFile, file)
 	if err != nil || !s.owned(key) {
 		return id, errors.Join(err, file.Close())
@@ -109,6 +125,6 @@ func (s *Set) Identity(path string) (artifact.ID, error) {
 	if s.files == nil {
 		s.files = map[string]*held{}
 	}
-	s.files[key] = &held{file: file, id: id}
+	s.files[key] = &held{file: file, info: info, id: id}
 	return id, nil
 }

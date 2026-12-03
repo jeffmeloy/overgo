@@ -32,8 +32,7 @@ func senseNovaPicture(t testing.TB, encoded []byte) string {
 func newProductionGenerationFixture(t testing.TB) (*overgodb.Store, recipe.Program, *Generator) {
 	t.Helper()
 	ctx := t.Context()
-	store, err := overgodb.Open(t.TempDir())
-	testcheck.NoError(t, err)
+	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
@@ -41,21 +40,16 @@ func newProductionGenerationFixture(t testing.TB) (*overgodb.Store, recipe.Progr
 	})
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "sensenova-production")
 	testutil.PublishArtifact(t, store, modelID)
-	flowProfile, err := routedlm.InspectFlowProfile(senseNovaModelDir)
-	testcheck.NoError(t, err)
-	flowContent, err := flowProfile.Content()
-	testcheck.NoError(t, err)
+	flowProfile := testcheck.Must(routedlm.InspectFlowProfile(senseNovaModelDir))(t)
+	flowContent := testcheck.Must(flowProfile.Content())(t)
 	if _, err := store.Commit(ctx, artifact.Batch{
 		Key: "fixture/sensenova/runtime-flow-profile", Contents: []artifact.Content{flowContent},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	definition, err := modelrecipe.GenerationDefinition(modelrecipe.ModuleRoutedImagePrepare, modelID, flowProfile.ID)
-	testcheck.NoError(t, err)
-	program, err := modelrecipe.CompileCapability(definition)
-	testcheck.NoError(t, err)
-	generator, err := LoadGenerator(ctx, store, senseNovaModelDir, definition)
-	testcheck.NoError(t, err)
+	definition := testcheck.Must(modelrecipe.GenerationDefinition(modelrecipe.ModuleRoutedImagePrepare, modelID, flowProfile.ID))(t)
+	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
+	generator := testcheck.Must(LoadGenerator(ctx, store, senseNovaModelDir, definition))(t)
 	t.Cleanup(func() {
 		if err := generator.Close(context.WithoutCancel(t.Context())); err != nil {
 			t.Errorf("close: %v", err)
@@ -64,7 +58,7 @@ func newProductionGenerationFixture(t testing.TB) (*overgodb.Store, recipe.Progr
 	return store, program, generator
 }
 
-const senseNovaGenerationGold = `..\..\fixtures\sensenova\generation_native_256.json`
+var senseNovaGenerationGold = filepath.FromSlash("../../fixtures/sensenova/generation_native_256.json")
 
 type generationLeadershipOracle struct {
 	Schema string `json:"schema"`

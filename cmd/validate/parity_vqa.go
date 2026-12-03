@@ -55,7 +55,7 @@ func vqaParity(flags *flag.FlagSet, args []string) error {
 	}
 	modelDir := flags.String("model", roots.ResolveModelPath(vqaModel), "checkpoint dir")
 	fixturesDir := flags.String("fixtures", referenceFixtures(roots), "fixture dir")
-	logPath := flags.String("log", `build\rxbrain_port_log.txt`, "liveness log path")
+	logPath := flags.String("log", filepath.Join("build", "rxbrain_port_log.txt"), "liveness log path")
 	fromStage := flags.String("from", "", "skip stages before this name")
 	toStage := flags.String("to", "", "stop after this stage name")
 	deviceMode := flags.Bool("device", false, "run the CUDA device terminal parity + measurement")

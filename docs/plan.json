@@ -9,24 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "fix-sensenova-linux-paths",
-      "title": "Replace raw Windows backslash paths in SenseNova fixtures and parity flags",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Use filepath-joined paths in sensenovarecipe fixture and validate parity defaults",
-          "verify": "OVERGO_CUDA_TEST=1 go test -count=1 -tags modeltest ./internal/sensenovarecipe -run \"^TestSenseNovaSeededLatentMatchesOracle$\"",
-          "files": [
-            "internal/sensenovarecipe/generation_fixture_test.go",
-            "cmd/validate/parity_sensenova.go",
-            "cmd/validate/parity_vqa.go"
-          ],
-          "rationale": "All 11 internal/sensenovarecipe lane tests failed on Linux because generation_fixture_test.go hard-coded ..\\..\\fixtures\\sensenova\\generation_native_256.json; parity_sensenova.go and parity_vqa.go had the same raw-backslash log path class."
-        }
-      ]
-    },
-    {
       "id": "fix-mediacapability-and-liveedit-reds",
       "title": "Fix Linux cross-device link skip, stale LiveEdit clip size, and out-of-root LiveEdit reference",
       "class": "consolidation",

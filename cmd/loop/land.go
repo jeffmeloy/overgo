@@ -242,9 +242,11 @@ func (w *execRowWorld) Landed(reference string) (string, error) {
 		return "", err
 	}
 	commit, body, _ := strings.Cut(string(message), "\n")
-	for row := range strings.SplitSeq(reference, ",") {
-		if !strings.Contains(body, "\n"+plan.LandedRowTrailer+": "+strings.TrimSpace(row)+"\n") {
-			return "", fmt.Errorf("loop: the gate reported success but %.12s is not the landing of %s", commit, row)
+	if !landing.IsPlanOnlyRef(reference) {
+		for row := range strings.SplitSeq(reference, ",") {
+			if !strings.Contains(body, "\n"+plan.LandedRowTrailer+": "+strings.TrimSpace(row)+"\n") {
+				return "", fmt.Errorf("loop: the gate reported success but %.12s is not the landing of %s", commit, row)
+			}
 		}
 	}
 	if _, err := gitauthority.Query(context.Background(), loopWorktree, "merge-base", "--is-ancestor", commit, "HEAD"); err != nil {
@@ -272,8 +274,8 @@ const standardInput = "-"
 // change or a cause outside it refused the landing, and how often that
 // class of refusal recurred.
 func landCommand(reference, messageFile string, input io.Reader, output io.Writer) error {
-	if strings.Count(reference, "/") != strings.Count(reference, ",")+1 {
-		return fmt.Errorf("usage: loop -land <item>/<step>[,<item>/<step>...] [-message-file <file, or - for standard input>]")
+	if !landing.IsPlanOnlyRef(reference) && strings.Count(reference, "/") != strings.Count(reference, ",")+1 {
+		return fmt.Errorf("usage: loop -land <item>/<step>[,<item>/<step>...]|%s [-message-file <file, or - for standard input>]", landing.PlanOnlyRef)
 	}
 	if err := commitReady(loopWorktree); err != nil {
 		return err
@@ -341,8 +343,8 @@ func commitReady(root string) error {
 // on a test the gate's preflight had passed minutes before, the card setting standing at 1 for the commit and unset
 // for the session (2026-11-25).
 func preflightCommand(reference string) error {
-	if strings.Count(reference, "/") != strings.Count(reference, ",")+1 {
-		return fmt.Errorf("usage: loop -preflight <item>/<step>[,<item>/<step>...]")
+	if !landing.IsPlanOnlyRef(reference) && strings.Count(reference, "/") != strings.Count(reference, ",")+1 {
+		return fmt.Errorf("usage: loop -preflight <item>/<step>[,<item>/<step>...]|%s", landing.PlanOnlyRef)
 	}
 	if err := commitReady(loopWorktree); err != nil {
 		return err

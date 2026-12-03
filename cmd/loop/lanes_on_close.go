@@ -57,6 +57,9 @@ type lanesDue struct {
 // closedRows are the rows of reference that commit's plan no longer holds: the landing that completes a row's last open
 // step removes the row (plan.Item).
 func closedRows(root, reference, commit string) ([]string, error) {
+	if landing.IsPlanOnlyRef(reference) {
+		return nil, nil
+	}
 	published, err := gitauthority.Query(context.Background(), root, "show", commit+":"+plan.Path)
 	if err != nil {
 		return nil, err

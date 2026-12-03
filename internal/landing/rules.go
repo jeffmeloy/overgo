@@ -43,7 +43,11 @@ func (l *landing) rules(ctx context.Context) error {
 	}
 	if len(strays) != 0 {
 		named, _ := rows(l.Ref)
-		fmt.Fprintln(l.Log, "land: "+strayNote(strays, named[0].item))
+		row := PlanOnlyRef
+		if len(named) > 0 {
+			row = named[0].item
+		}
+		fmt.Fprintln(l.Log, "land: "+strayNote(strays, row))
 	}
 	if len(findings) != 0 {
 		return errors.New(strings.Join(findings, "; "))

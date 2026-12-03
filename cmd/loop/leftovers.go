@@ -1416,6 +1416,9 @@ const scratchPlace = "tmp"
 
 // landedRows are the rows a landing's reference names, item/step each, comma-separated.
 func landedRows(reference string) []string {
+	if landing.IsPlanOnlyRef(reference) {
+		return nil
+	}
 	var rows []string
 	for named := range strings.SplitSeq(reference, ",") {
 		if row, _, _ := strings.Cut(strings.TrimSpace(named), "/"); row != "" {

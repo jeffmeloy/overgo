@@ -191,3 +191,61 @@ func TestWideningAStepsFilesLandsInTheSameCommit(t *testing.T) {
 		}
 	}
 }
+
+// TestPlanOnlyLandingNeedsNoPlaceholderStep holds SQA-615: a change to docs/plan.json and
+// docs/sqa_findings.json lands with PlanOnlyRef ("plan") or an empty ref without naming a
+// placeholder step, leaves unrelated dirty files untouched outside the commit, records the
+// plan delta under "Plan, since the last landing:", validates the plan, and refuses an empty
+// plan-only landing.
+func TestPlanOnlyLandingNeedsNoPlaceholderStep(t *testing.T) {
+	t.Parallel()
+	fixture := newRowFixture(t, map[string]string{"cmd/x/x.go": "package main\n"})
+
+	// Empty plan-only landing with only an unrelated dirty code file is refused.
+	fixture.write("cmd/x/x.go", "package main\n\nfunc main() {}\n")
+	if _, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: PlanOnlyRef, Log: io.Discard}); err == nil || !strings.Contains(err.Error(), "no changes") {
+		t.Fatalf("empty plan-only landing = %v, want refusal for no plan/register changes", err)
+	}
+
+	// Filing a step in docs/plan.json and updating docs/sqa_findings.json lands via PlanOnlyRef
+	// without touching cmd/x/x.go and without naming a placeholder step.
+	editPlan(t, fixture, func(document *plan.Plan) {
+		document.Items = append(document.Items, plan.Item{
+			ID:    "filed-row",
+			Title: "Filed row",
+			Class: plan.ClassConsolidation,
+			Steps: []plan.Step{{ID: "do", Title: "Do filed work", Verify: "true", Files: []string{"cmd/x"}}},
+		})
+	})
+	fixture.write(findingsRegister, `{"findings":[]}`+"\n")
+	landed := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: PlanOnlyRef, Log: io.Discard}))(t)
+	changed := strings.Fields(fixture.git("diff-tree", "--no-commit-id", "--name-only", "-r", landed))
+	if !slices.Equal(changed, []string{plan.Path, findingsRegister}) {
+		t.Fatalf("plan-only commit touched %v, want [%s %s]", changed, plan.Path, findingsRegister)
+	}
+	if fixture.read("cmd/x/x.go") != "package main\n\nfunc main() {}\n" {
+		t.Fatal("unrelated dirty file was altered by plan-only landing")
+	}
+	msg := fixture.git("log", "-1", "--format=%B", landed)
+	if strings.Contains(msg, plan.LandedRowTrailer+":") {
+		t.Fatalf("plan-only commit unexpectedly wrote a %s trailer:\n%s", plan.LandedRowTrailer, msg)
+	}
+	if !strings.Contains(msg, "Plan, since the last landing:") || !strings.Contains(msg, "filed-row/do filed: Do filed work") {
+		t.Fatalf("plan-only commit message missing plan delta:\n%s", msg)
+	}
+
+	// Empty Ref also lands a plan-only change, and a malformed plan is still refused.
+	validPlan := fixture.read(plan.Path)
+	fixture.write(plan.Path, "{not valid json\n")
+	if _, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "", Log: io.Discard}); err == nil {
+		t.Fatal("malformed plan was accepted by plan-only landing")
+	}
+	fixture.write(plan.Path, validPlan)
+	editPlan(t, fixture, func(document *plan.Plan) {
+		document.Campaign = "next-campaign"
+	})
+	second := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "", Log: io.Discard}))(t)
+	if !strings.Contains(fixture.git("log", "-1", "--format=%B", second), "the campaign is now: next-campaign") {
+		t.Fatalf("second plan-only landing missing campaign delta")
+	}
+}

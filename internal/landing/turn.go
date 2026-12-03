@@ -233,7 +233,7 @@ func (l *landing) termsMoved(ctx context.Context, base, tip string) string {
 // and is that commit's: no second one is made and no row is removed twice.
 func (l *landing) landedAs(ctx context.Context) string {
 	named, err := rows(l.Ref)
-	if err != nil || len(l.paths) != 0 {
+	if err != nil || len(named) == 0 || len(l.paths) != 0 {
 		return ""
 	}
 	arguments := []string{"log", "-1", "--format=%H%n%B", "--fixed-strings", "--all-match"}

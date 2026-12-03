@@ -189,12 +189,24 @@ type landing struct {
 	produced map[string]bool
 }
 
+// PlanOnlyRef names a landing that changes only docs/plan.json and docs/sqa_findings.json without naming a step.
+const PlanOnlyRef = "plan"
+
+// IsPlanOnlyRef reports whether reference selects a plan-and-register-only landing with no named step.
+func IsPlanOnlyRef(reference string) bool {
+	trimmed := strings.TrimSpace(reference)
+	return trimmed == "" || trimmed == PlanOnlyRef
+}
+
 // Run lands the row and returns the commit. Every check runs over the
 // candidate; the first that fails refuses the landing and nothing is
 // committed.
 func Run(ctx context.Context, options Options) (landed string, err error) {
 	if _, err := rows(options.Ref); err != nil {
 		return "", err
+	}
+	if IsPlanOnlyRef(options.Ref) {
+		options.Ref = PlanOnlyRef
 	}
 	root, err := filepath.Abs(options.Repo)
 	if err != nil {
@@ -347,7 +359,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	// nothing compiles it, so only the row's verify can speak to it, and
 	// the tests that read the plan run with the next code landing.
 	if l.planOnly() {
-		checks = slices.DeleteFunc(checks, func(check check) bool { return check.name != "verify" })
+		checks = slices.DeleteFunc(checks, func(check check) bool { return check.name != "verify" || len(l.verifiers) == 0 })
 	}
 	// Free space is read first whatever the run keeps: a preflight and a
 	// change to the plan alone build too.
@@ -731,7 +743,10 @@ func (l *landing) row(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if l.Dispatch != nil {
+	if len(named) == 0 && len(l.paths) == 0 {
+		return fmt.Errorf("land: plan-only landing has no changes to %s or %s", plan.Path, findingsRegister)
+	}
+	if l.Dispatch != nil && len(named) > 0 {
 		refs := make([]plan.Ref, len(named))
 		for index, row := range named {
 			refs[index] = plan.Ref{Item: row.item, Step: row.step}
@@ -838,6 +853,9 @@ func (r ref) String() string { return r.item + "/" + r.step }
 // land together in one commit, each with its trailer, under one gate run. A step named twice, or
 // a name that is not item/step, is refused.
 func rows(reference string) ([]ref, error) {
+	if IsPlanOnlyRef(reference) {
+		return nil, nil
+	}
 	var named []ref
 	for part := range strings.SplitSeq(reference, ",") {
 		item, step, found := strings.Cut(strings.TrimSpace(part), "/")

@@ -9,25 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "plan-only-land-no-placeholder",
-      "title": "Allow plan-only landings without naming a placeholder step (SQA-615)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Allow landing changes to docs/plan.json and docs/sqa_findings.json alone without a placeholder plan-triage step (SQA-615)",
-          "verify": "go test -count=1 ./internal/landing -run \"^TestPlanOnlyLandingNeedsNoPlaceholderStep$\"",
-          "files": [
-            "internal/landing/scope.go",
-            "internal/landing/landing.go",
-            "internal/landing/scope_test.go",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "SQA-615: filing rows required writing and retiring a placeholder plan-triage step every time; let a plan-and-register-only landing commit cleanly with its plan delta and validation."
-        }
-      ]
-    },
-    {
       "id": "drop-out-of-root-tests",
       "title": "Remove live adaptive_new comparisons and bind all test reference/fixture reads through dataroot (SQA-617)",
       "class": "consolidation",

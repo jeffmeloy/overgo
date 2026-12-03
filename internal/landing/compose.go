@@ -54,15 +54,24 @@ func (l *landing) compose(ctx context.Context, before, document plan.Plan, named
 		}
 	}
 	authored := strings.TrimSpace(string(l.Message))
+	changes := planChanges(before, document)
 	message := authored
-	if !strings.HasPrefix(authored, named[0].String()) {
+	if len(named) == 0 {
+		if authored == "" {
+			if len(changes) > 0 {
+				message = PlanOnlyRef + ": " + changes[0]
+			} else {
+				message = PlanOnlyRef + ": update plan and findings register"
+			}
+		}
+	} else if !strings.HasPrefix(authored, named[0].String()) {
 		message = strings.TrimSpace(l.Ref + ": " + strings.Join(titles, "; ") + "\n\n" + authored)
 	}
 	for _, part := range []struct {
 		label string
 		lines []string
 	}{
-		{causeSection, causes}, {changeSection, change}, {planSection, planChanges(before, document)},
+		{causeSection, causes}, {changeSection, change}, {planSection, changes},
 		{findingsSection, touching}, {predictedSection, serves},
 	} {
 		message += l.section(part.label, part.lines)

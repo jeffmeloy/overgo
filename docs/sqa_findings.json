@@ -490,9 +490,9 @@
         "note": "Queued per owner directive immediately after the post-Wan measurement cycle publishes cleanly and SQA-616 unused-code cleanup lands."
       },
       "SQA-615": {
-        "action": "filed",
+        "action": "implemented",
         "answered": "bd7f7d4b127a",
-        "note": "Filed plan-only-land-no-placeholder/do to allow plan-and-register-only landings without placeholder plan-triage steps.",
+        "note": "Added landing.PlanOnlyRef (\"plan\") and landing.IsPlanOnlyRef so docs/plan.json and docs/sqa_findings.json changes land via -land plan or empty Ref without a placeholder step, composing the commit subject and body from Plan, since the last landing while validating the plan and keeping unrelated dirty files outside the commit.",
         "plan_row": "plan-only-land-no-placeholder/do"
       },
       "SQA-616": {

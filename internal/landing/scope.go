@@ -29,6 +29,9 @@ func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 	if err != nil || len(l.merging) > 0 {
 		return nil, err
 	}
+	if len(named) == 0 {
+		return []string{plan.Path, findingsRegister}, nil
+	}
 	var document, terms plan.Plan
 	if written, err := os.ReadFile(filepath.Join(l.Repo, filepath.FromSlash(plan.Path))); err == nil {
 		document, _ = plan.Parse(written)
@@ -112,6 +115,9 @@ func (l *landing) leftOut() string {
 		return ""
 	}
 	said := fmt.Sprintf("land: the commit left out %s, which %s does not list", strings.Join(l.left, ", "), l.Ref)
+	if len(named) == 0 {
+		return said
+	}
 	var step plan.Step
 	var found bool
 	if document, loadErr := plan.Load(filepath.Join(l.Repo, filepath.FromSlash(plan.Path))); loadErr == nil {

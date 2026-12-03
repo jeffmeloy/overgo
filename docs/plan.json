@@ -7,25 +7,5 @@
     "doctrine": 296
   },
   "lane": "master-lead",
-  "items": [
-    {
-      "id": "migrate-live-store-locations",
-      "title": "Migrate live OvergoDB legacy Windows paths to portable managed locations after btrfs reflink backup (SQA-600)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "run",
-          "title": "Copy AMI dataset into datasets root, snapshot overgodb-store via reflink, run -migrate-locations dry-run then live write, and verify all four SQA-600 tests pass",
-          "verify": "OVERGO_STORE_ACCEPTANCE=1 go test -count=1 ./internal/audioparity -run \"^TestSpeechAlignmentAcceptance$\" \u0026\u0026 go test -count=1 -tags modeltest ./cmd/validate -run \"^(TestAcceptedProtocolCoverageProjection|TestAcceptedTextVisionEvidence)$\"",
-          "files": [
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "SQA-600: after instant btrfs reflink backup and read-only write:false dry-run verification, migrate live overgodb-store legacy Windows locations in place under its write lock so audio and models lanes resolve local Linux data.",
-          "depends_on": [
-            "migrate-dedupe-events/do"
-          ]
-        }
-      ]
-    }
-  ]
+  "items": []
 }

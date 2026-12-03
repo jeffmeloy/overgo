@@ -357,9 +357,9 @@
         "plan_row": "trim-unused-guidance-fields/do"
       },
       "SQA-600": {
-        "action": "filed",
+        "action": "implemented",
         "answered": "1345de8636c4",
-        "note": "Filed portable-location-migration-prep/do (paginate -migrate-locations, support LegacyPathMapping.Relative and verified directory-view migration, and resolve managed directories in discovery.presence) followed by migrate-live-store-locations/run (copy ami dataset, btrfs reflink backup, write:false dry-run, in-place write:true, and verify all four SQA-600 tests).",
+        "note": "Landed portable-location-migration-prep/do (6beecb615202) and migrate-dedupe-events/do (752cf6a20b01), copied ami (231 MiB) into overgo_data/datasets/ami, created instant btrfs reflink backup at overgo_data/overgodb-store.pre-migrate, verified write:false dry-run, and committed in-place write:true migration (515 locations migrated, 6 overwritten-in-place superseded records left unmigrated, zero unowned mismatches). TestSpeechAlignmentAcceptance, TestAcceptedProtocolCoverageProjection, and TestAcceptedTextVisionEvidence all pass on Linux.",
         "plan_row": "migrate-live-store-locations/run"
       },
       "SQA-601": {

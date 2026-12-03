@@ -33,10 +33,11 @@ func TestVideoEditClipActivation(t *testing.T) {
 	edit := modeltest.Directory(t, "LiveEdit")
 	wan, checkpoint := latentvideo.LiveEditArtifacts(edit)
 	for _, required := range []string{checkpoint, latentvideo.WanTextConditioningSpec(wan, 1).EncoderCheckpoint} {
-		if _, err := os.Stat(required); err != nil {
-			t.Skipf("UNAVAILABLE: %v", err)
-		}
+		_, err := os.Stat(required)
+		testcheck.NoError(t, err)
 	}
+	wantWidth, wantHeight, err := latentvideo.EditSourceSize(edit)
+	testcheck.NoError(t, err)
 	profile := testcheck.Must(latentvideo.ResolveProfile(wan))(t)
 	profileContent := testcheck.Must(profile.Content())(t)
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "liveedit-clip-activation")
@@ -67,8 +68,8 @@ func TestVideoEditClipActivation(t *testing.T) {
 		}
 		animation := testcheck.Must(gif.DecodeAll(bytes.NewReader(video.Data)))(t)
 		if video.MediaType != media.GIFMediaType || video.Frames != 21 || len(animation.Image) != 21 ||
-			video.Height != 16 || video.Width != 32 || video.ResidentRun != residentRun(run) {
-			t.Fatalf("run %d video=%+v decoded_frames=%d", run, video, len(animation.Image))
+			video.Height != wantHeight || video.Width != wantWidth || video.ResidentRun != residentRun(run) {
+			t.Fatalf("run %d video=%+v decoded_frames=%d want=%dx%d", run, video, len(animation.Image), wantWidth, wantHeight)
 		}
 		hash := sha256.Sum256(video.Data)
 		encodedHash := hex.EncodeToString(hash[:])

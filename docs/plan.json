@@ -9,24 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "fix-mediacapability-and-liveedit-reds",
-      "title": "Fix Linux cross-device link skip, stale LiveEdit clip size, and out-of-root LiveEdit reference",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Eliminate EXDEV hard-link skip, stale clip dimensions, and out-of-root LiveEdit read",
-          "verify": "OVERGO_CUDA_TEST=1 go test -count=1 -tags modeltest ./internal/mediacapability -run \"^Test(ImageEmbeddingCapability|VideoEditClipActivation)$\"",
-          "files": [
-            "internal/mediacapability/image_embedding_test.go",
-            "internal/mediacapability/video_edit_clip_cuda_test.go",
-            "internal/adaptiveparity/video_edit_served_cuda_test.go"
-          ],
-          "rationale": "TestImageEmbeddingCapability skipped on Linux EXDEV when linking across /tmp and overgo_data; TestVideoEditClipActivation checked stale 16x32 instead of EditSourceSize; TestServedEditMatchesTheReferenceEdit escaped to adaptive_new and skipped."
-        }
-      ]
-    },
-    {
       "id": "fix-moss-linux-checkpoint",
       "title": "Resolve the four MOSS-Image-SFT checkpoint failures on Linux",
       "class": "consolidation",

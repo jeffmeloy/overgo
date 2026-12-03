@@ -14,11 +14,13 @@ import (
 
 	"overgo/internal/artifact"
 	cudatest "overgo/internal/cuda/testutil"
+	"overgo/internal/dataroot"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
+	"overgo/internal/testutil"
 )
 
 // The reference case of the edit model: the clip its own repository tests
@@ -66,13 +68,13 @@ const (
 func TestServedEditMatchesTheReferenceEdit(t *testing.T) {
 	edit := modeltest.Directory(t, "LiveEdit")
 	wan, checkpoint := latentvideo.LiveEditArtifacts(edit)
-	evidence := filepath.Join(filepath.Dir(filepath.Dir(edit)), ".claude", "worktrees", "image_gen", ".media_artifacts", "video_artifacts")
-	sourcePixels := filepath.Join(evidence, "liveedit_native_go_currants_seed42.mp4.tensors", "source_pixels.f32le")
+	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	evidence := filepath.Join(roots.References(), "liveedit-currants-seed42")
+	sourcePixels := filepath.Join(evidence, "source_pixels.f32le")
 	referenceClip := filepath.Join(evidence, "liveedit_native_no_pruning_current_seed42.mp4")
 	for _, required := range []string{checkpoint, latentvideo.WanTextConditioningSpec(wan, 1).EncoderCheckpoint, sourcePixels, referenceClip} {
-		if _, err := os.Stat(required); err != nil {
-			t.Skipf("UNAVAILABLE: %v", err)
-		}
+		_, err := os.Stat(required)
+		testcheck.NoError(t, err)
 	}
 	ffmpeg, err := media.ResolveFFmpeg(os.Getenv("OVERGO_FFMPEG"))
 	if err != nil {

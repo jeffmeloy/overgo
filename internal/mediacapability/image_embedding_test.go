@@ -68,17 +68,17 @@ func TestImageEmbeddingCapability(t *testing.T) {
 		t.Fatalf("different images embed alike: cosine %.4f", cosine(first, other))
 	}
 	// A copy of the checkpoint's configuration naming another family is
-	// refused before its weights are read.
-	foreign := t.TempDir()
+	// refused before its weights are read. Place the scratch dir beside
+	// directory so os.Link stays on the same filesystem on Linux.
+	foreign := testcheck.Must(os.MkdirTemp(filepath.Dir(directory), ".overgo-test-*"))(t)
+	t.Cleanup(func() { _ = os.RemoveAll(foreign) })
 	for _, name := range []string{"config.json", "preprocessor_config.json", "model.safetensors"} {
 		source := filepath.Join(directory, name)
 		if name == "config.json" {
 			testcheck.NoError(t, os.WriteFile(filepath.Join(foreign, name), bytes.Replace(data, []byte(`"dinov2"`), []byte(`"unreviewed"`), 1), 0o600))
 			continue
 		}
-		if err := os.Link(source, filepath.Join(foreign, name)); err != nil {
-			t.Skip("hard links are unavailable here: " + err.Error())
-		}
+		testcheck.NoError(t, os.Link(source, filepath.Join(foreign, name)))
 	}
 	if _, err := embed(t, foreign, gradient); err == nil || !strings.Contains(err.Error(), "no reviewed declaration") {
 		t.Fatalf("a checkpoint without a reviewed declaration was bound: %v", err)

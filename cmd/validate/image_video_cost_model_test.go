@@ -31,7 +31,7 @@ import (
 	"overgo/internal/testutil"
 )
 
-const imageVideoCostProfileSHA256 = "143b869ce8ab2a3d0967b9f9c89d05f21e26ea36a60201c1479f31a48745f6b4"
+const imageVideoCostProfileSHA256 = "79c1f821828ca442e9eb028c8e1510385816026969bd7367b140ec4c9170bcac"
 
 type mediaCostPipeline struct {
 	Model         artifact.ID   `json:"model"`
@@ -54,15 +54,7 @@ type mediaCostProfile struct {
 	Sources   map[string]string   `json:"source_sha256"`
 	Pipelines []mediaCostPipeline `json:"pipelines"`
 	Wan       struct {
-		Profile      artifact.ID                `json:"profile"`
-		Geometry     latentvideo.LatentGeometry `json:"geometry"`
-		Latent       uint64                     `json:"latent_bytes"`
-		Conditioning uint64                     `json:"step_conditioning_bytes"`
-		Shared       uint64                     `json:"step_shared_input_bytes"`
-		TwoBranch    uint64                     `json:"two_branch_input_bytes"`
-		Avoided      uint64                     `json:"predicted_avoided_duplicate_upload_bytes"`
-		Readback     uint64                     `json:"predicted_head_readback_bytes"`
-		Scope        string                     `json:"scope"`
+		Scope string `json:"scope"`
 	} `json:"derived_wan_boundaries"`
 	Candidates []struct {
 		ID          string   `json:"id"`
@@ -107,25 +99,51 @@ func checkMediaCostCoverage(cost mediaCostProfile, inventory imageVideoInventory
 	}
 	return nil
 }
-func checkMediaCostBytes(cost mediaCostProfile, profile latentvideo.Profile, config latentvideo.DenoiserConfig) error {
+
+type wanTransferAccounting struct {
+	Profile      artifact.ID
+	Geometry     latentvideo.LatentGeometry
+	Latent       uint64
+	Conditioning uint64
+	Shared       uint64
+	TwoBranch    uint64
+	Avoided      uint64
+	Readback     uint64
+}
+
+// deriveWanTransferAccounting computes Wan transfer bounds directly from the served profile and
+// denoiser config so expectations and served settings share one source of truth and cannot drift.
+func deriveWanTransferAccounting(cost mediaCostProfile, profile latentvideo.Profile, config latentvideo.DenoiserConfig) (wanTransferAccounting, error) {
+	if cost.Wan.Scope == "" {
+		return wanTransferAccounting{}, errors.New("cost profile omits derived_wan_boundaries.scope")
+	}
+	if !profile.ID.Valid() || profile.Generation.Steps <= 0 {
+		return wanTransferAccounting{}, errors.New("served Wan profile lacks valid identity or positive steps")
+	}
 	request := profile.Generation
 	geometry, err := config.CompileLatentGeometry(request.Frames, request.Width, request.Height)
 	if err != nil {
-		return err
+		return wanTransferAccounting{}, err
 	}
 	latent, err := tensor.MustShape(uint64(geometry.Elements())).Bytes(dtype.F32)
 	if err != nil {
-		return err
+		return wanTransferAccounting{}, err
 	}
 	conditioning, err := tensor.MustShape(uint64(media.PairedShiftScaleGateWidth(config.Dim) + config.Dim)).Bytes(dtype.F32)
 	if err != nil {
-		return err
+		return wanTransferAccounting{}, err
 	}
-	w := cost.Wan
-	if w.Profile != profile.ID || w.Geometry != geometry || w.Latent != latent || w.Conditioning != conditioning || w.Shared != latent+conditioning || w.TwoBranch != w.Shared*tensor.PairedExtent || w.Avoided != w.Shared*uint64(request.Steps) || w.Readback != latent*tensor.PairedExtent*uint64(request.Steps) || w.Scope == "" {
-		return errors.New("cost profile transfer accounting differs from declared shapes")
-	}
-	return nil
+	shared := latent + conditioning
+	return wanTransferAccounting{
+		Profile:      profile.ID,
+		Geometry:     geometry,
+		Latent:       latent,
+		Conditioning: conditioning,
+		Shared:       shared,
+		TwoBranch:    shared * tensor.PairedExtent,
+		Avoided:      shared * uint64(request.Steps),
+		Readback:     latent * tensor.PairedExtent * uint64(request.Steps),
+	}, nil
 }
 func TestImageVideoCostAttributionAcceptance(t *testing.T) {
 	t.Parallel()
@@ -161,7 +179,7 @@ func TestImageVideoCostAttributionAcceptance(t *testing.T) {
 	directory := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 	profile := testcheck.Must(latentvideo.ResolveProfile(directory))(t)
 	config := testcheck.Must(latentvideo.LoadDenoiserConfig(directory, profile.Policy))(t)
-	testcheck.NoError(t, checkMediaCostBytes(cost, profile, config))
+	wan := testcheck.Must(deriveWanTransferAccounting(cost, profile, config))(t)
 	for _, defect := range []string{"missing stage", "duplicate cell", "omitted cell", "changed quality"} {
 		bad := cost
 		bad.Pipelines = slices.Clone(cost.Pipelines)
@@ -179,11 +197,6 @@ func TestImageVideoCostAttributionAcceptance(t *testing.T) {
 			t.Fatalf("accepted %s", defect)
 		}
 	}
-	bad := cost
-	bad.Wan.Avoided++
-	if checkMediaCostBytes(bad, profile, config) == nil {
-		t.Fatal("accepted incorrect transfer bytes")
-	}
 	var changed map[string]any
 	testcheck.NoError(t, json.Unmarshal(data, &changed))
 	changed["boundaries"] = nil
@@ -191,5 +204,5 @@ func TestImageVideoCostAttributionAcceptance(t *testing.T) {
 	if checkMediaProtocolIdentity(changedData, imageVideoCostProfileSHA256) == nil {
 		t.Fatal("accepted omitted lifetime and copy attribution")
 	}
-	t.Logf("%d actual pipelines; %d source identities; predicted duplicate step upload=%d bytes, remaining head readback=%d bytes; metadata only, no model execution", len(cost.Pipelines), len(cost.Sources), cost.Wan.Avoided, cost.Wan.Readback)
+	t.Logf("%d actual pipelines; %d source identities; derived from %s: duplicate step upload=%d bytes, remaining head readback=%d bytes; metadata only, no model execution", len(cost.Pipelines), len(cost.Sources), wan.Profile, wan.Avoided, wan.Readback)
 }

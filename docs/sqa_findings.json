@@ -3,35 +3,6 @@
   "branch": "master",
   "findings": [
     {
-      "actual": "The measurement run at db986cbfd spent over three hours of the card on a lanes phase that reds already on record were bound to fail, after a preflight that failed and was ignored, so the run ends without measuring or publishing a cell; meanwhile -next said the plan was complete while those reds stood.",
-      "expected": "A lane test whose latest record failed is work: -next names it, as it names an unrowed finding, so a red is fixed or deleted the day it appears. A measurement run whose preflight fails ends there, and its lanes phase ends at its first failing test, since the passes already recorded stand and the rerun after the fix runs only the tests that fix reaches. A run then reaches its lanes only when nothing already on record will refuse it, and spends the card on at most one unknown red.",
-      "files": [
-        "cmd/loop/improve.go",
-        "internal/plan/dispatch.go",
-        "internal/plan/test_passes.go"
-      ],
-      "id": "SQA-618",
-      "input": "The run began 21:08 on 2026-12-02 (.overgo-runtime/measurement_run.json). Its preflight (21:17-21:25) did not pass: cmd/longform refused 'not servable model locations' for seven models (gemma-4-12B-it-fp8, qwen3.5-4b, qwen2.5-0.5b, minicpm5-1b among them) and cmd/recipe found 'no registered generation source profile for task \"video-gen\"'; cmd/loop/improve.go:680 discards the preflight's verdict and runs the lanes, and :684-685 return before cells and publication when the lanes fail. At 00:26 the lanes phase had 14 failed tests: the four SQA-617 names, TestMMLUProReadsAsLmEvalReadsIt, TestMOSSRotaryRefinementCheckpoint, TestMOSSRotaryDenoiserCheckpoint (block.0 max_abs 256, 3,600,533 of 126M values unequal), TestMOSSSamplingCheckpoint, TestMOSSGenerationCheckpoint, TestAKeptMergeFollowsItsAdaptersContent (5,727,321,604 bytes copied, a changed adapter not refused), TestFlashNextLongContextAcceptance (CUDA_ERROR_OUT_OF_MEMORY), TestImageVideoCostAttributionAcceptance (transfer accounting differs from declared shapes), TestSharedModelValidationAdmission (no complete package evidence) and TestLandedStepsReplayForAWorker. The MOSS checkpoint tests and TestAKeptMergeFollowsItsAdaptersContent failed in every lanes run that reached them since 2026-11-30 18:49 (.overgo-runtime/lanes.log:8083, 9382, 12078, 12847), and test_passes.json records each failure, but internal/plan/dispatch.go:31 and :92 dispatch only steps and open findings, and lane status prints a lane that yielded and one that failed alike as '0 passed, 1 failed'.",
-      "severity": "P1"
-    },
-    {
-      "actual": "The measurement run at db986cbfd cannot pass its lanes phase on Linux: four lane tests take the adaptive_new checkout to be the parent of the models root, which here is overgo_data, so they fail whatever the change, and a lanes phase that fails ends the cycle before any cell is measured or published. The ban on tests reading adaptive_new checks only string literals, so it does not see these paths.",
-      "expected": "No test finds a reference through the models root's parent, which skill.md:84 already intends. The four live comparisons with adaptive_new are deleted with what only they use (the four test files, process_harness_windows_model_test.go and testdata/adaptive_carbon_process_probe_test.go, 747 lines of test Go). Where the lead keeps a number one of them measured, it becomes a recorded golden under references/ beside the store, read through the data roots as the ban's own message already says, and the three fixture readers and the MMLU-Pro test read their files the same way. A measurement run's lanes phase then fails only on what the change or a model did, and it reaches the cells on Linux and Windows alike, with nothing added.",
-      "files": [
-        "internal/adaptiveparity/video_generation_leadership_cuda_test.go",
-        "internal/adaptiveparity/needle_process_peak_windows_model_test.go",
-        "internal/adaptiveparity/simplediffusion_process_peak_windows_model_test.go",
-        "internal/adaptiveparity/process_harness_windows_model_test.go",
-        "internal/inference/carbon_process_comparison_windows_model_test.go",
-        "internal/inference/testdata/adaptive_carbon_process_probe_test.go",
-        "internal/repoanalysis/reference_tree_readers_test.go",
-        "internal/evaluation/mmlu_pro_lm_eval_windows_model_test.go"
-      ],
-      "id": "SQA-617",
-      "input": ".overgo-runtime/measurement_run.json (run began 21:08 on 2026-12-02; its lanes phase began at 21:25 and was still running at 23:34 with the card held) lists 10 failed lane tests. Four of them build adaptive_new's location from filepath.Dir(roots.Models): internal/inference/carbon_process_comparison_windows_model_test.go:58 runs git archive of a pinned adaptive commit there, internal/adaptiveparity/needle_process_peak_windows_model_test.go:21 and simplediffusion_process_peak_windows_model_test.go:19 build adaptive's go module there, and internal/adaptiveparity/video_generation_leadership_cuda_test.go:42-43 reads evidence under its .claude/worktrees/image_gen and a Windows venv's ffmpeg-win-x86_64-v7.1.exe. local-models.json binds the models root to /home/ai/Projects/overgo_data/models_base, and /home/ai/Projects/overgo_data holds no .git, go, .claude or .env, so each test stops at a Fatalf marked UNAVAILABLE before it measures anything; the checkout they want is at /mnt/windows/Users/jeffm/adaptive_new. Before the roots moved, when the models root was adaptive_new's own, TestCarbonColdLifecyclePhases instead failed building the pinned reference on Linux (.overgo-runtime/lanes.log:10030-10050, undefined: matrix.CUDAResidentMul). cmd/loop/improve.go measurePhasesLimited returns after a lanes phase that did not pass, before the cells and publication phases. skill.md:84 keeps adaptive_new read-only with no Go path naming it, and TestNoTestReadsAdaptiveNew (internal/repoanalysis/reference_tree_readers_test.go:35-65) enforces that by walking string literals only. Three fixture readers make the same guess for a fixtures directory (cmd/validate/parity_vqa_recipe_verify_test.go:30, internal/adaptiveparity/multimodal_input_test.go:113, internal/projector/fixture_test.go:35); on this machine a fixtures directory sits beside models_base, so they find one. A fifth test of the same kind, internal/evaluation/mmlu_pro_lm_eval_windows_model_test.go:49, opens its reference.json at a fixed C:/Users/... path, which no Linux root binds, and failed in the same run.",
-      "severity": "P1"
-    },
-    {
       "actual": "The Wan campaign closed with every official workflow at 1.5-1.9x ComfyUI's wall time and 1.4-2.1x its peak card memory on the same card and files, and nothing in the tree reads the gap, so the measurement loop files no row for it.",
       "expected": "Each of the four Wan workflows runs in no more wall time and no more peak card memory than ComfyUI's recording of the same workflow on the same card. The simplest way to make the loop find and keep that: the Wan scorecard rows read ComfyUI's recorded warm time and peak card bytes for their workflow as the reference a cell is read against, so the measurement run files the shortfall as a gap the way it files others and a later regression past the reference shows on the next run, with no row filed by hand; that adds a reference read to the scorecard. The measured levers, largest first: per-pass transformer time (sampling is 88% of InP's wall), the UMT5 matrices kept on the card as their stored FP8 with scales rather than widened to BF16, then conditioning, decode and the per-request re-read of the encoder file.",
       "files": [
@@ -45,19 +16,21 @@
       "severity": "P1"
     },
     {
-      "actual": "Filing rows first needs a placeholder step; landing before writing it, or under another name, is refused, 4 times on 2026-12-02 and 3 of them in the last 150 minutes.",
-      "expected": "A change to the plan and the register alone lands without naming a step, its commit described by the plan delta the gate already writes under 'Plan, since the last landing', with the plan validated as it is now. The not-an-open-step refusal cannot happen to a plan-only change, and the placeholder plan-triage rows (their titles, files and verify checks, filed and retired in the same commit) are no longer written.",
+      "id": "SQA-619",
+      "severity": "P2",
       "files": [
-        "internal/landing/scope.go",
-        "internal/landing/landing.go"
+        "internal/capabilityruntime/native_asr_session_test.go",
+        "cmd/validate/image_video_inventory_test.go",
+        "cmd/validate/image_video_pending_test.go",
+        "internal/landing/cuda_synthetic_wholetree_test.go"
       ],
-      "id": "SQA-615",
-      "input": ".overgo-runtime/landing_refusals.json: 'plan-triage/\u003cname\u003e is not an open step in docs/plan.json; cannot scope commit' refused plan-triage/sqa-608-595-609-610 (2026-12-02 15:48), plan-triage/sqa-613-600 (20:08, dry run) and plan-triage/migrate-dedupe twice (20:56:21 and 20:56:34, the second a recurrence) before cda6af356 landed at 20:57. The 7 plan-triage/* commits of the last two days (git log --since='2 days ago' --format=%s, prefix plan-triage/) each change only docs/plan.json and the register and file a placeholder step whose only use is to give the landing a name: internal/landing/scope.go:40-47 refuses any reference that is not an open step, while for such a change internal/landing/landing.go:349-351 already drops every check but the named row's verify (3-4 ms on these commits) and scope.go:58 already adds docs/plan.json and the register to every commit.",
-      "severity": "P2"
+      "input": "Gate lines of the window: dd139ba39 and 96263e64e spent 78.8 s and 77.0 s in the test stage, internal/capabilityruntime 73 s and 71 s of it (TestNativeASRSessionAcceptance 72 s and 70 s), against 28.7-32.4 s for the three landings that did not reach that package. Over the last three days (git log --since='3 days ago', 164 'Measured by the gate:' lines) TestNativeASRSessionAcceptance is listed in 29 landings for 2,769 s, and cmd/validate's TestImageVideoInventoryAcceptance and TestMediaPendingAdditions in 88 and 93 landings for 2,019 s and 2,129 s, 21-32 s each, the slowest tests of most landings' test stage. None calls the card; each resolves the data roots from the checkout's local-models.json and reads what lies there: internal/speechrecognitiontest/native.go:66-99 opens roots.AudioReference and publishes the registered transducer model's directory, whose real weights the test then streams every capture through, in process and again in a child process (native_asr_session_test.go:69-75); the two cmd/validate tests open the live store under roots.Store and read its whole registered catalog (image_video_inventory_test.go:265-291, image_video_pending_test.go:120-123), so their result moves when the store moves, not when the commit does. 45 untagged test files call dataroot.Resolve. TestTheGateRunsNoRealModelTest (internal/landing/cuda_synthetic_wholetree_test.go:35) and its dataRootReaders walk look only at test files that call the card, so a CPU test that opens a real model or the live store stays in the commit check; each guards only with testskip.Short, which the gate does not pass.",
+      "expected": "The commit check judges the commit alone: its test processes see no data root, as they already see no card without OVERGO_CUDA_TEST, so a test that opens a registered model or the live store fails there at once, naming the modeltest tag, and runs in the models lane, whose cycle checkout already binds the roots. Landings that reach capabilityruntime lose about 45 s of test stage, cmd/validate's catalog reads leave every landing's test stage, a store change no longer decides an unrelated landing, and the dataRootReaders walk in TestTheGateRunsNoRealModelTest and the testskip.Short guards on these tests are deleted. This adds the unbinding of the roots in the gate's test environment.",
+      "actual": "The commit check runs a real speech-recognition model and two reads of the live store's catalog on the CPU whenever a landing reaches their packages, 70-95 s and 21-32 s each, because the rule that keeps real-model tests out of the gate looks only at tests that call the card."
     },
     {
-      "actual": "Wan closed 8,420 production and 10,738 test lines over its baseline with the plan empty, and the deletions the morning's survey named stand at HEAD unchanged within a few lines.",
-      "expected": "The owner said on 2026-12-02 'need to cleanup unused stuff' and 'I don't use anything now': none of the 22 commands is kept for use by hand. The refactor after Wan deletes what nothing uses and keeps Wan's capability: the 22 commands and the code only they reach; the dead functions; each test-only production function, wired into a program or deleted, until skill.md:42 holds without a ratchet and unreached_declarations.txt carries no entries; the five round trips replaced by the typed value they re-decode; and the single-caller hops inlined. Where a retired command was the only writer of a record kind, the store still opens and reads the records of that kind it already holds. Each deletion is done or answered with a reason, and the remaining gap is reported against 189885c1a.",
+      "id": "SQA-616",
+      "severity": "P1",
       "files": [
         "internal/inference/external_cross_attention.go",
         "internal/composition/composite_generation_evidence.go",
@@ -65,9 +38,9 @@
         "internal/repoanalysis/testdata/unreached_declarations.txt",
         "skill.md"
       ],
-      "id": "SQA-616",
-      "input": "Wan baseline 189885c1a: production Go 451,090 lines, test Go 392,334. At db986cbfd, by line count of git ls-tree: 459,510 (+8,420) and 403,072 (+10,738); go run ./cmd/loop -status: production 2,481,210 nodes (+47,419), test 2,630,409 (+72,361), doctrine 88 (-208). docs/plan.json holds no items since wan-campaign-close/run (7ed00ca3c). The tagged two-OS survey at db986cbfd (/home/ai/Projects/overgo_survey/2026-12-02-db986cbfd/README.md, tags crashpoints,cuda,cudatest,integration,models,modeltest,pairtest,wholetree) matches the morning's at c578e60d2 within a few lines: 6 dead production functions, 140 lines (inference.OpenExternalCrossAttention and compileExternalCrossAttentionPlan, composition.CompositeGenerationEvidenceAuthority.Load, testprocess.MedianProcessWall, thoughtbank.FastWeightBankLMDecodeState.Pos, modelrecipetest.PublishModelDefinition); 123 production functions, 2,286 lines, outside test-support packages that only tests reach (adaptiveparity 463, hostmath 242, evaluation 208), while skill.md:42 rules such paths out and unreached_declarations.txt carries 329 entries; 22 commands nothing references outside their own directory, the API manifest, SBOM, guard corpus and testdata (3,389 production and 1,391 test lines, named in the README); 5 same-bytes JSON round trips (hfconvert.writeDeepSeekOCRModel, latentimage.PresetSettings, mediacapability.PersonRequest, overgodbimport.catalogPolicyBase, server.projectNativeResponse); 46 single-caller forwarding hops, 243 lines.",
-      "severity": "P1"
+      "input": "Wan baseline 189885c1a: production Go 451,090 lines, test Go 392,334. At 96263e64e, by line count of git grep -c '' over *.go: 459,734 (+8,644) and 402,401 (+10,067); go run ./cmd/loop -status: production 2,482,428 nodes (+48,637), test 2,627,750 (+69,702), doctrine 88 (-208). docs/plan.json holds four open rows (fix-moss-linux-checkpoint, fix-cost-profile-single-source, fix-worker-replay-linux-paths, fix-flash-next-oom), each a lane red, and none names a deletion below. The tagged two-OS survey at db986cbfd (/home/ai/Projects/overgo_survey/2026-12-02-db986cbfd/README.md, tags crashpoints,cuda,cudatest,integration,models,modeltest,pairtest,wholetree) named: 6 dead production functions, 140 lines (inference.OpenExternalCrossAttention and compileExternalCrossAttentionPlan, composition.CompositeGenerationEvidenceAuthority.Load, testprocess.MedianProcessWall, thoughtbank.FastWeightBankLMDecodeState.Pos, modelrecipetest.PublishModelDefinition), all six still declared at 96263e64e; 123 production functions, 2,286 lines, outside test-support packages that only tests reach (adaptiveparity 463, hostmath 242, evaluation 208), while skill.md:42 rules such paths out and unreached_declarations.txt still carries 329 entries; 22 commands nothing references outside their own directory, the API manifest, SBOM, guard corpus and testdata (3,389 production and 1,391 test lines, named in the README); 5 same-bytes JSON round trips (hfconvert.writeDeepSeekOCRModel, latentimage.PresetSettings, mediacapability.PersonRequest, overgodbimport.catalogPolicyBase, server.projectNativeResponse); 46 single-caller forwarding hops, 243 lines. The window's landings deleted 1,098 test lines (the adaptive_new comparisons) and added 224 net production lines.",
+      "expected": "The owner said on 2026-12-02 'need to cleanup unused stuff' and 'I don't use anything now': none of the 22 commands is kept for use by hand. The refactor after Wan deletes what nothing uses and keeps Wan's capability: the 22 commands and the code only they reach; the dead functions; each test-only production function, wired into a program or deleted, until skill.md:42 holds without a ratchet and unreached_declarations.txt carries no entries; the five round trips replaced by the typed value they re-decode; and the single-caller hops inlined. Where a retired command was the only writer of a record kind, the store still opens and reads the records of that kind it already holds. Each deletion is done or answered with a reason, and the remaining gap is reported against 189885c1a.",
+      "actual": "Wan stands 8,644 production and 10,067 test lines over its baseline at 96263e64e; the plan's four open rows fix lane reds, and the deletions the survey named stand at HEAD unchanged."
     }
   ],
   "master_lead_triage": {
@@ -135,7 +108,7 @@
       "SQA-555": {
         "action": "implemented",
         "answered": "d48f3fd42ef6",
-        "note": "Reverted the uncommitted trunk-cannot-run edits and retired doctrine-to-code/trunk-cannot-run: Windows and Linux implement all host controls natively and the remaining stubs build only under !windows \u0026\u0026 !linux, so no candidate-checker fallback, flag, trailer, or message-matching list is added."
+        "note": "Reverted the uncommitted trunk-cannot-run edits and retired doctrine-to-code/trunk-cannot-run: Windows and Linux implement all host controls natively and the remaining stubs build only under !windows && !linux, so no candidate-checker fallback, flag, trailer, or message-matching list is added."
       },
       "SQA-556": {
         "action": "implemented",
@@ -229,7 +202,7 @@
       "SQA-571": {
         "action": "implemented",
         "answered": "fbf67b2e1736",
-        "note": "Added optional deterministic OperationID on operation.Request, replaced the bounded in-memory runLedger eviction table with OvergoDB durable submission records (overgo.workflow-submission.v1 under create-only workflow/submission/\u003ckey\u003e and workflow/submission-done/\u003cid\u003e aliases), and wired startWorkflow to resolve or recover the same operation identity across server restarts.",
+        "note": "Added optional deterministic OperationID on operation.Request, replaced the bounded in-memory runLedger eviction table with OvergoDB durable submission records (overgo.workflow-submission.v1 under create-only workflow/submission/<key> and workflow/submission-done/<id> aliases), and wired startWorkflow to resolve or recover the same operation identity across server restarts.",
         "plan_row": "durable-submission-ledger/do"
       },
       "SQA-572": {
@@ -514,9 +487,9 @@
       }
     }
   },
-  "next_finding_number": 619,
+  "next_finding_number": 620,
   "priority_assessment": [
-    "A measurement run cannot pass its lanes on Linux while four tests take adaptive_new to be the models root's parent, a path the ban on reading adaptive_new does not see (SQA-617). Wan closed at 1.5-1.9x ComfyUI's wall time and 1.4-2.1x its peak card memory with nothing reading the gap (SQA-614). Then the placeholder row every plan-only landing needs (SQA-615) and the size gap the empty plan leaves open (SQA-616)."
+    "Wan closed at 1.5-1.9x ComfyUI's wall time and 1.4-2.1x its peak card memory with nothing reading the gap (SQA-614). The commit check runs a real speech model and two reads of the live store's catalog on the CPU, 70-95 s and 21-32 s on the landings that reach them (SQA-619). Wan's size gap stands with none of the survey's deletions in the plan (SQA-616)."
   ],
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json and the plan the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",

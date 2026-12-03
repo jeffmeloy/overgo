@@ -211,37 +211,8 @@
     }
   ],
   "derived_wan_boundaries": {
-    "config_dim": 1536,
     "dtype": "f32",
-    "geometry": {
-      "Channels": 16,
-      "LatentFrames": 21,
-      "LatentHeight": 60,
-      "LatentWidth": 104,
-      "Grid": [
-        21,
-        30,
-        52
-      ],
-      "Seq": 32760
-    },
-    "latent_bytes": 8386560,
-    "predicted_avoided_duplicate_upload_bytes": 421478400,
-    "predicted_head_readback_bytes": 838656000,
-    "profile": "profile:sha256:5dff72b6d581a9d1df3de903ef0d9321fd912d21de91a715c9dd11277722c641",
-    "request": {
-      "frames": 81,
-      "width": 832,
-      "height": 480,
-      "steps": 50,
-      "shift": 5,
-      "guide_scale": 6,
-      "seed": 31
-    },
-    "scope": "Derived from declared profile, checkpoint configuration and graph input shapes; not measured candidate savings. Context projection, weights and decoder transfers remain separate.",
-    "step_conditioning_bytes": 43008,
-    "step_shared_input_bytes": 8429568,
-    "two_branch_input_bytes": 16859136
+    "scope": "Derived live from latentvideo.ResolveProfile and latentvideo.LoadDenoiserConfig; not hand-duplicated in JSON and not measured candidate savings. Context projection, weights and decoder transfers remain separate."
   },
   "historical_wan_observation": {
     "decode_seconds": 41.9580797,

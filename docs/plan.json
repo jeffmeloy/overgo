@@ -26,23 +26,6 @@
       ]
     },
     {
-      "id": "fix-cost-profile-single-source",
-      "title": "Derive Wan image/video cost attribution expectations from served settings so they cannot drift",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Derive Wan transfer/cost expectations in TestImageVideoCostAttributionAcceptance from the same source as Wan's served settings",
-          "verify": "go test -count=1 -tags modeltest ./cmd/validate -run \"^TestImageVideoCostAttributionAcceptance$\"",
-          "files": [
-            "cmd/validate/image_video_cost_model_test.go",
-            "docs/image_video_costs.json"
-          ],
-          "rationale": "Hand-kept Wan cost profile drifted from served Wan settings after the Wan campaign; derive expectations from the served configuration so the two cannot diverge again."
-        }
-      ]
-    },
-    {
       "id": "fix-worker-replay-linux-paths",
       "title": "Make TestLandedStepsReplayForAWorker replay cleanly on Linux",
       "class": "consolidation",

@@ -18,7 +18,7 @@ import (
 // commit-delta read still materializes and validates payloads for the
 // consumers that need the bytes.
 func TestMemoryMovementTraceReduction(t *testing.T) {
-	t.Parallel()
+	// Serial: it measures process-wide runtime.MemStats.TotalAlloc, so no other test may allocate beside it.
 	store := testcheck.Must(Open(t.TempDir()))(t)
 	defer store.Close()
 	ctx := t.Context()

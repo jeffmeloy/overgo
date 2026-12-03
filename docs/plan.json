@@ -9,27 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "portable-location-migration-prep",
-      "title": "Fix location migration pagination, relative prefix mapping, HF-directory view verification, and discovery directory resolution (SQA-600)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Paginate cmd/validate -migrate-locations, support LegacyPathMapping.Relative and verified directory-view migration, and resolve managed directories in discovery.presence (SQA-600)",
-          "verify": "go test -count=1 ./internal/artifact ./internal/discovery ./cmd/validate -run \"^(TestLegacyPathsMigrateWithVerifiedIdentity|TestManagedDirectoryPresenceResolvesThroughBoundRoots|TestMigrateLocationsPaginatesAndVerifiesDirectoryViews)$\"",
-          "files": [
-            "internal/artifact/drive_paths.go",
-            "internal/artifact/drive_paths_test.go",
-            "internal/discovery/servable.go",
-            "internal/discovery/execution_directory_test.go",
-            "cmd/validate/migrate_locations.go",
-            "cmd/validate/migrate_locations_test.go"
-          ],
-          "rationale": "Live store migration truncates at catalogLimit=4096, hits 7 legacy HF-dir LocationFile records, and needs explicit Relative target mapping for ami; discovery.presence also must resolve LocationDirectory through LocalLocationCandidates for managed: paths."
-        }
-      ]
-    },
-    {
       "id": "migrate-live-store-locations",
       "title": "Migrate live OvergoDB legacy Windows paths to portable managed locations after btrfs reflink backup (SQA-600)",
       "class": "consolidation",

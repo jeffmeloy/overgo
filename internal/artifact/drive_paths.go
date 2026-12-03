@@ -25,11 +25,13 @@ type ManagedLocation struct {
 	Relative string        `json:"relative"`
 }
 
-// LegacyPathMapping maps a legacy path prefix onto a managed dataroot.Role so
-// historical host paths migrate explicitly without guessing mount points.
+// LegacyPathMapping maps a legacy path prefix onto a managed dataroot.Role
+// (and optional target Relative prefix under that role) so historical host
+// paths migrate explicitly without guessing mount points.
 type LegacyPathMapping struct {
-	Prefix string        `json:"prefix"`
-	Role   dataroot.Role `json:"role"`
+	Prefix   string        `json:"prefix"`
+	Role     dataroot.Role `json:"role"`
+	Relative string        `json:"relative,omitempty"`
 }
 
 // IsWindowsDrivePath reports whether raw starts with an ASCII Windows drive
@@ -265,6 +267,13 @@ func MapLegacyPath(raw string, mappings []LegacyPathMapping) (ManagedLocation, b
 			bestLen = len(prefix)
 			bestRole = mapping.Role
 			bestRel = strings.TrimPrefix(rest, "/")
+			if baseRel := strings.Trim(NormalizeSlashes(strings.TrimSpace(mapping.Relative)), "/"); baseRel != "" {
+				if bestRel == "" {
+					bestRel = baseRel
+				} else {
+					bestRel = baseRel + "/" + bestRel
+				}
+			}
 			found = true
 		}
 	}

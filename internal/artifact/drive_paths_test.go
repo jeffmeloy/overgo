@@ -248,6 +248,24 @@ func TestLegacyPathsMigrateWithVerifiedIdentity(t *testing.T) {
 		t.Errorf("MigrateLegacyLocation accepted file as LocationDirectory")
 	}
 
+	// LegacyPathMapping.Relative maps a specific legacy subdirectory under a bound role.
+	amiDir := filepath.Join(roots.Datasets, "ami")
+	testcheck.NoError(t, os.MkdirAll(amiDir, 0o700))
+	amiID := testcheck.Must(IdentifyBytes(KindDataset, []byte("ami-manifest")))(t)
+	amiMappings := append(mappings, LegacyPathMapping{
+		Prefix:   `C:\Users\jeffm\legacy_home\docs\repodb\content\ami`,
+		Role:     dataroot.RoleDatasets,
+		Relative: "ami",
+	})
+	migratedAMI := testcheck.Must(MigrateLegacyLocation(roots, Location{
+		Artifact: amiID,
+		Kind:     LocationDirectory,
+		Value:    `C:\Users\jeffm\legacy_home\docs\repodb\content\ami`,
+	}, amiMappings))(t)
+	if migratedAMI.Value != "managed:datasets/ami" {
+		t.Fatalf("migrated relative dataset dir = %q, want managed:datasets/ami", migratedAMI.Value)
+	}
+
 	// Unmapped legacy path is refused without guessing.
 	unmapped := Location{Artifact: weightsID, Kind: LocationFile, Value: `C:\Users\jeffm\other_place\Qwen3.5-4B-f16.gguf`}
 	if _, err := MigrateLegacyLocation(roots, unmapped, mappings); err == nil {

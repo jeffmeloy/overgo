@@ -200,9 +200,11 @@ func presence(
 		// is served from its own files, and a conversion whose image its directory's view is (Carbon-500M's, to the
 		// byte) is the same model, its file a duplicate.
 		for _, location := range locations {
-			if location.Kind == artifact.LocationDirectory && holds(location.Value, descriptor, identities, memo) {
-				found = location.Value
-				break
+			if location.Kind == artifact.LocationDirectory {
+				if resolved := heldPath(location.Value, descriptor, identities, memo); resolved != "" {
+					found = resolved
+					break
+				}
 			}
 		}
 		// Prefer a component file located inside this manifest's own registered
@@ -213,8 +215,8 @@ func presence(
 					continue
 				}
 				componentRecorded = cmp.Or(componentRecorded, location.Value)
-				if holds(location.Value, descriptor, identities, memo) {
-					found = location.Value
+				if resolved := heldPath(location.Value, descriptor, identities, memo); resolved != "" {
+					found = resolved
 					break
 				}
 			}
@@ -232,8 +234,8 @@ func presence(
 				continue
 			}
 			componentRecorded = cmp.Or(componentRecorded, location.Value)
-			if holds(location.Value, descriptor, identities, memo) {
-				found = location.Value
+			if resolved := heldPath(location.Value, descriptor, identities, memo); resolved != "" {
+				found = resolved
 				break
 			}
 		}
@@ -273,11 +275,26 @@ func holds(path string, descriptor artifact.Descriptor, identities map[string]fi
 	return identity.present && identity.id == descriptor.ID && identity.size == descriptor.Size
 }
 
+func heldPath(recorded string, descriptor artifact.Descriptor, identities map[string]fileIdentity, memo *Memo) string {
+	for _, candidate := range artifact.LocalLocationCandidates(recorded) {
+		if holds(candidate, descriptor, identities, memo) {
+			return candidate
+		}
+	}
+	return ""
+}
+
 func withinDirectories(path string, dirs []string) bool {
-	clean := filepath.Clean(path)
+	pathCandidates := append([]string{path}, artifact.LocalLocationCandidates(path)...)
 	for _, dir := range dirs {
-		if rel, err := filepath.Rel(filepath.Clean(dir), clean); err == nil && filepath.IsLocal(rel) {
-			return true
+		dirCandidates := append([]string{dir}, artifact.LocalLocationCandidates(dir)...)
+		for _, p := range pathCandidates {
+			cleanP := filepath.Clean(p)
+			for _, d := range dirCandidates {
+				if rel, err := filepath.Rel(filepath.Clean(d), cleanP); err == nil && filepath.IsLocal(rel) {
+					return true
+				}
+			}
 		}
 	}
 	return false
@@ -324,7 +341,17 @@ func moved(recorded string, descriptor artifact.Descriptor, identities map[strin
 // is not hashed again. A path that does not name present bytes returns
 // an error.
 func WeightsIdentity(path string, memo *Memo) (artifact.ID, error) {
-	identity := identifyLocation(path, artifact.KindTensorSet, map[string]fileIdentity{}, memo)
+	candidates := artifact.LocalLocationCandidates(path)
+	if len(candidates) == 0 {
+		candidates = []string{path}
+	}
+	var identity fileIdentity
+	for _, candidate := range candidates {
+		if found := identifyLocation(candidate, artifact.KindTensorSet, map[string]fileIdentity{}, memo); found.present {
+			identity = found
+			break
+		}
+	}
 	if !identity.present {
 		return artifact.ID{}, fmt.Errorf("discovery: %s does not name present weights", path)
 	}

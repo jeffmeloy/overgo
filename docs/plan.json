@@ -9,6 +9,23 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "migrate-dedupe-events",
+      "title": "Deduplicate LocationAdd events in cmd/validate -migrate-locations when multiple legacy locations map to one managed target",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Deduplicate LocationAdd and LocationRemove events per artifact in cmd/validate/migrate_locations.go",
+          "verify": "go test -count=1 ./cmd/validate -run \"^TestMigrateLocationsPaginatesAndVerifiesDirectoryViews$\"",
+          "files": [
+            "cmd/validate/migrate_locations.go",
+            "cmd/validate/migrate_locations_test.go"
+          ],
+          "rationale": "When an artifact carries two legacy paths (such as adaptive_new and overgo_data) mapping to the same managed target, emitting LocationAdd twice makes overgodb.Commit reject the batch with duplicate location mutation."
+        }
+      ]
+    },
+    {
       "id": "migrate-live-store-locations",
       "title": "Migrate live OvergoDB legacy Windows paths to portable managed locations after btrfs reflink backup (SQA-600)",
       "class": "consolidation",
@@ -22,7 +39,7 @@
           ],
           "rationale": "SQA-600: after instant btrfs reflink backup and read-only write:false dry-run verification, migrate live overgodb-store legacy Windows locations in place under its write lock so audio and models lanes resolve local Linux data.",
           "depends_on": [
-            "portable-location-migration-prep/do"
+            "migrate-dedupe-events/do"
           ]
         }
       ]

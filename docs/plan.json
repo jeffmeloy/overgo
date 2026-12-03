@@ -7,32 +7,5 @@
     "doctrine": 296
   },
   "lane": "master-lead",
-  "items": [
-    {
-      "id": "wan-campaign-close",
-      "title": "The Wan campaign closes with a full measurement run, its scorecard, and the README written from it, with a clip made from a picture, a redraw of it and an edit of it",
-      "steps": [
-        {
-          "id": "run",
-          "title": "The full measurement run measures every model's scorecard row at the campaign's last commit, the three new models' among them, and the README is written from it with a clip made from a picture overgo drew, a redraw of that clip and an edit of it",
-          "verify": "go run ./cmd/validate -scorecard | grep -oE '^\\| Wan2.1-Fun-1.3B-(InP|Control|Camera) \\| video-gen \\| [0-9]' | sort -u | wc -l | grep -qx 3 \u0026\u0026 go run ./cmd/validate -readme \u0026\u0026 grep -qF 'Wan2.1-Fun-1.3B-InP' README.md",
-          "files": [
-            "README.md",
-            "assets",
-            "docs"
-          ],
-          "needs_card": true,
-          "rationale": "Close via cmd/loop's measurement entry (single lock, no concurrent commits/model runs): run slow tests and scorecard for all models including the 3 new Wan models, publish scorecard, and write README with overgo-made clips at served sizes. Check: single pipeline with no shell assignment.",
-          "depends_on": [
-            "wan-workflow-clock/do",
-            "wan-workflows-surface/do",
-            "video-step-cures/clock",
-            "video-page/edit-clip",
-            "video-page/from-held",
-            "video-page/made-from"
-          ]
-        }
-      ]
-    }
-  ]
+  "items": []
 }

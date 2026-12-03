@@ -37,6 +37,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1055,12 +1056,16 @@ func testFailure(output string, err error) error {
 // goTests runs go test once with each set of arguments, a run with none skipped, and says which packages ran rather
 // than replayed over them all, under the stage's name; it returns what the runs said.
 func (l *landing) goTests(ctx context.Context, stage string, runs ...[]string) (string, error) {
+	environment, err := stableTestEnvironment(nil)
+	if err != nil {
+		return "", err
+	}
 	var outputs strings.Builder
 	for _, arguments := range runs {
 		if len(arguments) == 0 {
 			continue
 		}
-		output, err := l.runIn(ctx, l.stageRoot(), nil, "go", append([]string{"test", "-json"}, arguments...)...)
+		output, err := l.runIn(ctx, l.stageRoot(), environment, "go", append([]string{"test", "-json"}, arguments...)...)
 		if err != nil {
 			return "", testFailure(output, err)
 		}
@@ -1069,6 +1074,131 @@ func (l *landing) goTests(ctx context.Context, stage string, runs ...[]string) (
 	}
 	l.details[stage] = ranPackages(outputs.String())
 	return outputs.String(), nil
+}
+
+// stableTestEnvironment builds an environment for gate go test runs whose PATH
+// and temp directories come from the host rather than the invoking session, so
+// unchanged packages replay from Go's test cache across sessions (SQA-613).
+func stableTestEnvironment(base []string) ([]string, error) {
+	if base == nil {
+		base = os.Environ()
+	}
+	tempDir, err := stableGateTempDir(base)
+	if err != nil {
+		return nil, err
+	}
+	pathValue := stableGatePath(base)
+	cleaned := make([]string, 0, len(base)+5)
+	for _, entry := range base {
+		name, _, ok := strings.Cut(entry, "=")
+		if ok && (strings.EqualFold(name, "PATH") || strings.EqualFold(name, "TMPDIR") ||
+			strings.EqualFold(name, "GOTMPDIR") || strings.EqualFold(name, "TEMP") || strings.EqualFold(name, "TMP")) {
+			continue
+		}
+		cleaned = append(cleaned, entry)
+	}
+	return append(cleaned,
+		"PATH="+pathValue,
+		"TMPDIR="+tempDir,
+		"GOTMPDIR="+tempDir,
+		"TEMP="+tempDir,
+		"TMP="+tempDir,
+	), nil
+}
+
+func envLookup(env []string, key string) string {
+	value := ""
+	for _, entry := range env {
+		if name, rest, ok := strings.Cut(entry, "="); ok && strings.EqualFold(name, key) {
+			value = rest
+		}
+	}
+	return value
+}
+
+func stableGateTempDir(base []string) (string, error) {
+	tempBase := ""
+	if info, err := os.Stat("/tmp"); err == nil && info.IsDir() {
+		tempBase = "/tmp"
+	} else if localAppData := envLookup(base, "LOCALAPPDATA"); localAppData != "" {
+		tempBase = filepath.Join(localAppData, "Temp")
+	} else if systemRoot := envLookup(base, "SystemRoot"); systemRoot != "" {
+		tempBase = filepath.Join(systemRoot, "Temp")
+	} else {
+		tempBase = os.TempDir()
+	}
+	dir := filepath.Join(tempBase, "overgo-gate-tmp")
+	if err := os.MkdirAll(dir, 0o777); err != nil {
+		return "", fmt.Errorf("land: create gate temp dir: %w", err)
+	}
+	return dir, nil
+}
+
+func stableGatePath(base []string) string {
+	hasTool := func(dir string, names ...string) bool {
+		if dir == "" {
+			return false
+		}
+		for _, name := range names {
+			if info, err := os.Stat(filepath.Join(dir, name)); err == nil && !info.IsDir() {
+				return true
+			}
+		}
+		return false
+	}
+	findToolDir := func(preferred []string, names ...string) string {
+		for _, dir := range preferred {
+			if hasTool(dir, names...) {
+				return dir
+			}
+		}
+		for _, dir := range filepath.SplitList(envLookup(base, "PATH")) {
+			if hasTool(dir, names...) {
+				return dir
+			}
+		}
+		return ""
+	}
+	var goCandidates []string
+	for _, root := range []string{envLookup(base, "GOROOT"), runtime.GOROOT()} {
+		if root != "" {
+			goCandidates = append(goCandidates, filepath.Join(root, "bin"))
+		}
+	}
+	systemDirs := []string{
+		"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/opt/cuda/bin",
+	}
+	if systemRoot := envLookup(base, "SystemRoot"); systemRoot != "" {
+		systemDirs = append(systemDirs,
+			filepath.Join(systemRoot, "System32"),
+			systemRoot,
+			filepath.Join(systemRoot, "System32", "Wbem"),
+			filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0"),
+		)
+	}
+	gitPreferred := append([]string{`C:\Program Files\Git\cmd`, `C:\Program Files\Git\bin`}, systemDirs...)
+	candidates := append([]string{
+		findToolDir(goCandidates, "go", "go.exe"),
+		findToolDir(gitPreferred, "git", "git.exe"),
+	}, systemDirs...)
+	seen := make(map[string]bool, len(candidates))
+	kept := make([]string, 0, len(candidates))
+	for _, dir := range candidates {
+		if dir == "" {
+			continue
+		}
+		cleaned := filepath.Clean(dir)
+		key := strings.ToLower(cleaned)
+		if seen[key] {
+			continue
+		}
+		if info, err := os.Stat(cleaned); err != nil || !info.IsDir() {
+			continue
+		}
+		seen[key] = true
+		kept = append(kept, cleaned)
+	}
+	return strings.Join(kept, string(os.PathListSeparator))
 }
 
 // passedTests names the tests go test's -json output says passed, a replayed pass among them, as their passes are

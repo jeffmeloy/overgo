@@ -450,10 +450,15 @@ func cycleLanesOf(repo string) ([]lane, error) {
 	return found, nil
 }
 
-// laneEnvironment is the environment a lane's command runs in: the gate's own, what the lane adds, and the CUDA
-// driver the host runs, which cudatest.Require reads so go test keys a cached CUDA pass on its driver.
+// laneEnvironment is the environment a lane's command runs in: the gate's own
+// stable test environment, what the lane adds, and the CUDA driver the host
+// runs, which keys a cached CUDA pass on its driver.
 func laneEnvironment(candidate lane) []string {
-	return append(append(os.Environ(), candidate.environment...), driver.IdentityEnvironment+"="+driver.LibraryIdentity())
+	base, err := stableTestEnvironment(nil)
+	if err != nil {
+		base = os.Environ()
+	}
+	return append(append(base, candidate.environment...), driver.IdentityEnvironment+"="+driver.LibraryIdentity())
 }
 
 // CycleLane is one lane of the improvement cycle: the go command's arguments that run it, the environment it adds, and,

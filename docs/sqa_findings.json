@@ -435,9 +435,9 @@
         "plan_row": "skill-drop-worker-tool-count/do"
       },
       "SQA-613": {
-        "action": "filed",
+        "action": "implemented",
         "answered": "b7da2257ec8e",
-        "note": "Filed gate-stable-test-env/do to construct session-independent PATH, TMPDIR, and GOTMPDIR (TEMP/TMP on Windows) in internal/processcontrol and apply them in landing.goTests and laneEnvironment.",
+        "note": "Added stableTestEnvironment in internal/landing/landing.go to derive session-independent PATH, TMPDIR, GOTMPDIR, TEMP, and TMP from host roots and tool directories, and applied it in landing.goTests and laneEnvironment; verified cache replay across session PATH/TMPDIR changes in TestGoTestsReplayFromCacheAcrossSessionPATHAndTMPDIR.",
         "plan_row": "gate-stable-test-env/do"
       }
     }

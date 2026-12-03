@@ -110,7 +110,7 @@ func testGemma4InputParity(t *testing.T) {
 	root := testutil.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
 	testcheck.NoError(t, err)
-	fixtureRoot := filepath.Join(filepath.Dir(roots.Models), "fixtures")
+	fixtureRoot := filepath.Join(roots.References(), "fixtures")
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-12B-it-fp8-mmproj-bf16.gguf")
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-12B-it-fp8-native.gguf")
 	imagePath := filepath.Join(fixtureRoot, "gemma4_mm_image.png")
@@ -239,8 +239,7 @@ func testGemma4InputParity(t *testing.T) {
 
 func mustProjectorSession(t *testing.T, source projector.Projector) projector.Session {
 	t.Helper()
-	session, err := projector.NewSession(source)
-	testcheck.NoError(t, err)
+	session := testcheck.Must(projector.NewSession(source))(t)
 	return session
 }
 
@@ -266,9 +265,10 @@ func testQwen35ImageVideoParity(t *testing.T) {
 	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen3.5-4B-mmproj-bf16-facts-v2.gguf")
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen3.5-4B-f16.gguf")
-	imagePath := filepath.Join(roots.Models, "..", "fixtures", "qwen35_mm_image.png")
-	imageGoldenPath := filepath.Join(roots.Models, "..", "fixtures", "qwen35_mm_golden.json")
-	videoGoldenPath := filepath.Join(roots.Models, "..", "fixtures", "qwen35_video_golden.json")
+	fixtureRoot := filepath.Join(roots.References(), "fixtures")
+	imagePath := filepath.Join(fixtureRoot, "qwen35_mm_image.png")
+	imageGoldenPath := filepath.Join(fixtureRoot, "qwen35_mm_golden.json")
+	videoGoldenPath := filepath.Join(fixtureRoot, "qwen35_video_golden.json")
 	assertSHA256(t, projectorPath, "7b92fcb9bd3c70ef66bfdf6f9dc085ca8335cb85190ecd2eb6273aa1d057496e")
 	assertSHA256(t, imagePath, "ccacbf46fc6dfe7545aed8a791f8ac343e1302ffbb7a1e899297afb68aa517b7")
 	assertSHA256(t, imageGoldenPath, "774a9e8ffe2ea3ba37e142123ee35ddcf91c24baa43647b0a9af96fce74f8ea1")
@@ -334,8 +334,7 @@ func testQwen35ImageVideoParity(t *testing.T) {
 
 func decodeJSONEvidence(t *testing.T, path string, destination any) {
 	t.Helper()
-	raw, err := os.ReadFile(path)
-	testcheck.NoError(t, err)
+	raw := testcheck.Must(os.ReadFile(path))(t)
 	testcheck.NoError(t, json.Unmarshal(raw, destination))
 }
 
@@ -690,8 +689,7 @@ func testGemmaE4BImageParity(t *testing.T) {
 
 func testGemmaE4BResizeParity(t *testing.T) {
 	root := testutil.RepoRoot(t)
-	roots, err := dataroot.Resolve(root)
-	testcheck.NoError(t, err)
+	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
 	imagePath := testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_resize_image.png")
 	goldenPath := testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_resize_golden.json")
@@ -705,11 +703,9 @@ func testGemmaE4BResizeParity(t *testing.T) {
 			ProbeValue []float64 `json:"probe_value"`
 		} `json:"resized_uint8"`
 	}
-	raw, err := os.ReadFile(goldenPath)
-	testcheck.NoError(t, err)
+	raw := testcheck.Must(os.ReadFile(goldenPath))(t)
 	testcheck.NoError(t, json.Unmarshal(raw, &golden))
-	file, err := os.Open(imagePath)
-	testcheck.NoError(t, err)
+	file := testcheck.Must(os.Open(imagePath))(t)
 	source, decodeErr := png.Decode(file)
 	closeErr := file.Close()
 	if decodeErr != nil {
@@ -718,11 +714,9 @@ func testGemmaE4BResizeParity(t *testing.T) {
 	if closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	runner, err := projector.OpenAs[*projector.Gemma4TowerRunner](t.Context(), projectorPath, projector.OpenOptions{})
-	testcheck.NoError(t, err)
+	runner := testcheck.Must(projector.OpenAs[*projector.Gemma4TowerRunner](t.Context(), projectorPath, projector.OpenOptions{}))(t)
 	defer runner.Close()
-	input, err := projector.PreprocessVisionTowerImage(source, runner.Spec().Vision)
-	testcheck.NoError(t, err)
+	input := testcheck.Must(projector.PreprocessVisionTowerImage(source, runner.Spec().Vision))(t)
 	if len(golden.ResizeOutHW) != 2 || input.GridH*runner.Spec().Vision.PatchSize != golden.ResizeOutHW[0] ||
 		input.GridW*runner.Spec().Vision.PatchSize != golden.ResizeOutHW[1] ||
 		len(input.PixelValues)/(runner.Spec().Vision.PatchSize*runner.Spec().Vision.PatchSize*3)/9 != golden.NumSoftTokens {
@@ -765,12 +759,10 @@ func gemmaE4BInputCHW(input projector.Gemma4VisionTowerInput, patchSize int) []f
 
 func testGemmaE4BVideoOrder(t *testing.T) {
 	root := testutil.RepoRoot(t)
-	roots, err := dataroot.Resolve(root)
-	testcheck.NoError(t, err)
+	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
 	imagePath := testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")
-	file, err := os.Open(imagePath)
-	testcheck.NoError(t, err)
+	file := testcheck.Must(os.Open(imagePath))(t)
 	first, decodeErr := png.Decode(file)
 	closeErr := file.Close()
 	if decodeErr != nil {
@@ -780,13 +772,10 @@ func testGemmaE4BVideoOrder(t *testing.T) {
 		t.Fatal(closeErr)
 	}
 	second := flipHorizontal(first)
-	runner, err := projector.OpenAs[*projector.Gemma4TowerRunner](t.Context(), projectorPath, projector.OpenOptions{CUDA: true})
-	testcheck.NoError(t, err)
+	runner := testcheck.Must(projector.OpenAs[*projector.Gemma4TowerRunner](t.Context(), projectorPath, projector.OpenOptions{CUDA: true}))(t)
 	defer runner.Close()
-	forward, err := runner.EncodeVisionFrames(t.Context(), []image.Image{first, second})
-	testcheck.NoError(t, err)
-	reverse, err := runner.EncodeVisionFrames(t.Context(), []image.Image{second, first})
-	testcheck.NoError(t, err)
+	forward := testcheck.Must(runner.EncodeVisionFrames(t.Context(), []image.Image{first, second}))(t)
+	reverse := testcheck.Must(runner.EncodeVisionFrames(t.Context(), []image.Image{second, first}))(t)
 	if forward.Frames != 2 || forward.TokensPerFrame != runner.Spec().Vision.MaxVideoTokens ||
 		reverse.TokensPerFrame != forward.TokensPerFrame {
 		t.Fatalf("E4B video contract forward=%+v reverse=%+v", forward, reverse)

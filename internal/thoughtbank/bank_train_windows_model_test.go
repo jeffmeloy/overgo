@@ -13,11 +13,13 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/hfbpe"
 	"overgo/internal/modeltest"
 	"overgo/internal/optimizer"
 	"overgo/internal/recipecontract"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 	"overgo/internal/trainingdata"
 )
 
@@ -37,15 +39,12 @@ func (stepper hostBankStepper) Restore(state optimizer.State) error {
 func (hostBankStepper) Close() error { return nil }
 
 func TestFractaleRealTrainingParity(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	modelDirectory := modeltest.Directory(t, "Fractale-350M-base")
-	datasetPath := os.Getenv("OVERGO_WIKITEXT_DATASET")
-	if datasetPath == "" {
-		datasetPath = `C:\Users\jeffm\overgo\build\datasets\wikitext-2\train.txt`
-	}
+	datasetPath := filepath.Join(roots.Datasets, "wikitext2_train.txt")
 	for _, path := range []string{filepath.Join(modelDirectory, "model.pt"), datasetPath} {
-		if _, err := os.Stat(path); err != nil {
-			t.Skipf("real Fractale training input unavailable: %v", err)
-		}
+		_, err := os.Stat(path)
+		testcheck.NoError(t, err)
 	}
 	weights, _, err := LoadCheckpoint(filepath.Join(modelDirectory, "model.pt"))
 	testcheck.NoError(t, err)

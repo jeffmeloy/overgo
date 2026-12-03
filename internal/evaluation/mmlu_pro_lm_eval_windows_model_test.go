@@ -23,10 +23,9 @@ import (
 	"overgo/internal/testutil"
 )
 
-// lmEvalRoot is the lm-eval install overgo's leaderboard reading of MMLU-Pro is held to: its dataset cache, which
-// overgo's MMLU-Pro import reads, and the reference lm-eval's own reading of Qwen2.5-0.5B left there
-// (scripts/python_golden_references/mmlu_pro_lm_eval_reference.py).
-const lmEvalRoot = "C:/Users/jeffm/eval"
+// mmluProReferenceRel is the recorded lm-eval 0.4.9.1 float32 reference of Qwen2.5-0.5B
+// under the bound references root (scripts/python_golden_references/mmlu_pro_lm_eval_reference.py).
+const mmluProReferenceRel = "mmlu-pro-lm-eval/reference.json"
 
 // The bar mmlu-pro-lm-eval/matches-lm-eval declared before either reading: over the questions both read alike,
 // overgo's accuracy within a point of lm-eval's, and the same letter chosen on at least nine questions in ten.
@@ -35,18 +34,20 @@ const (
 	lmEvalAgreementBar = 0.9
 )
 
-// TestMMLUProReadsAsLmEvalReadsIt reads Qwen2.5-0.5B, a model lm-eval in lmEvalRoot loads too, by overgo's leaderboard
-// reading of MMLU-Pro (five validation demonstrations, plain text, each letter after the target delimiter) over the
-// whole test split, imported from the cache lm-eval reads, and holds it to lm-eval 0.4.9.1's own reading of the model
-// by leaderboard_mmlu_pro within the bar declared before either reading: the reference admitted before the model opens
-// for the questions at their places in the split, by content (admitLmEvalReference), the revised ones set aside,
-// accuracy within lmEvalAccuracyBar and the same letter chosen on at least lmEvalAgreementBar of them. lm-eval reads the model in float32: read in bfloat16 (its config's), 1,547 of the
-// questions had its top two letters round to a tie, which its argmax broke to the first (the row's note).
+// TestMMLUProReadsAsLmEvalReadsIt reads Qwen2.5-0.5B by overgo's leaderboard reading of MMLU-Pro
+// (five validation demonstrations, plain text, each letter after the target delimiter) over the
+// whole test split imported from the bound datasets root, and holds it to lm-eval 0.4.9.1's recorded
+// reference under the bound references root within the bar declared before either reading: the
+// reference admitted before the model opens for the questions at their places in the split, by
+// content (admitLmEvalReference), the revised ones set aside, accuracy within lmEvalAccuracyBar and
+// the same letter chosen on at least lmEvalAgreementBar of them. lm-eval reads the model in float32:
+// read in bfloat16 (its config's), 1,547 of the questions had its top two letters round to a tie,
+// which its argmax broke to the first (the row's note).
 func TestMMLUProReadsAsLmEvalReadsIt(t *testing.T) {
 	// Serial: the model is loaded alone on the card.
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	var reference lmEvalReference
-	data := testcheck.Must(os.ReadFile(filepath.Join(lmEvalRoot, "overgo_qwen25_mmlu_pro_float32_results", "reference.json")))(t)
+	data := testcheck.Must(os.ReadFile(filepath.Join(roots.References(), filepath.FromSlash(mmluProReferenceRel))))(t)
 	testcheck.NoError(t, json.Unmarshal(data, &reference))
 	if reference.Task != "leaderboard_mmlu_pro" || reference.NumFewshot != leaderboardShots || reference.FewshotSplit != "validation" ||
 		reference.TestSplit != "test" || reference.Model != "Qwen2.5-0.5B" || reference.Dtype != "torch.float32" {
@@ -54,9 +55,9 @@ func TestMMLUProReadsAsLmEvalReadsIt(t *testing.T) {
 			reference.Task, reference.Model, reference.Dtype, reference.NumFewshot, reference.FewshotSplit, reference.TestSplit, leaderboardShots)
 	}
 
-	// The MMLU-Pro splits of the cache lm-eval reads, imported as the import reads them, into a store of the test's own.
+	// The MMLU-Pro splits under the bound datasets root, imported into a store of the test's own.
 	var declarations []benchmarkDeclaration
-	for _, seed := range testcheck.Must(deriveHFCacheBenchmarks(filepath.Join(lmEvalRoot, "datasets")))(t) {
+	for _, seed := range testcheck.Must(deriveHFCacheBenchmarks(roots.Datasets))(t) {
 		if strings.HasPrefix(seed.Name, "mmlu-pro/") {
 			declarations = append(declarations, benchmarkDeclaration{Name: seed.Name, Path: seed.Path, Spec: seed.Spec})
 		}
@@ -78,7 +79,7 @@ func TestMMLUProReadsAsLmEvalReadsIt(t *testing.T) {
 	}
 	suite := suites[0]
 
-	runner := testcheck.Must(modelcli.OpenRunner(t.Context(), roots.Store, filepath.Join(roots.Models, "Qwen2.5-0.5B"), inference.OpenOptions{}))(t)
+	runner := testcheck.Must(modelcli.OpenRunner(t.Context(), roots.Store, roots.ResolveModelPath("Qwen2.5-0.5B"), inference.OpenOptions{}))(t)
 	defer func() { testcheck.NoError(t, runner.Close()) }()
 	publishPlanFixtureAuthorities(t, answers, suite.plan)
 	result := testcheck.Must(suite.execute(context.WithoutCancel(t.Context()), answers, runner))(t)

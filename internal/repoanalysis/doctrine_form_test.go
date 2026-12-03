@@ -59,7 +59,6 @@ var unsoundCitations = []struct{ rule, test string }{
 	{"native `go test` selects", "TestSelectionAnalyzersGone"},
 	{"an A/B => its failed requests counted beside its rates", "TestServingCountsWhatUsersHit"},
 	{"scale up <=> measured benefit", "TestDispatchSchedulingPreservesResults"},
-	{"`adaptive_new` = read-only", "TestNoTestReadsAdaptiveNew"},
 }
 
 // TestNoRuleCitesACheckThatDoesNotProveIt refuses each unsound citation the doctrine's review found, written back: a

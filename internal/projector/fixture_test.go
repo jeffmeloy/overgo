@@ -25,14 +25,12 @@ const (
 	qwen35Projector = "Qwen3.5-4B-mmproj-bf16-facts-v2.gguf"
 )
 
-// realProjectorFile is a real file a projector test reads, which skips the test as inapplicable where this machine
-// holds none: a converted projector under the checkpoints' overgo-hfconvert, else a fixture beside the models, as
-// adaptiveparity's TestMultimodalInputMatrix finds them. Each had been named by a variable no lane set, so the tests
-// ran nowhere (opt-in-tests/run-or-remove).
+// realProjectorFile is a real file a projector test reads from the bound roots: a converted
+// projector under the checkpoints' overgo-hfconvert, else a fixture under references/fixtures.
 func realProjectorFile(t *testing.T, name string) string {
 	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
-	path := filepath.Join(filepath.Dir(roots.Models), "fixtures", name)
+	path := filepath.Join(roots.References(), "fixtures", name)
 	if strings.HasSuffix(name, ".gguf") {
 		path = filepath.Join(roots.Checkpoints, "overgo-hfconvert", name)
 	}

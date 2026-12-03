@@ -45,8 +45,8 @@ func TestALanesRunYieldsAtAPackageToANewerClose(t *testing.T) {
 	}
 	first := results["fixture/first TestRuns"]
 	lane := results[plan.LaneTest("models")]
-	if first.Commit != head || first.Failed || lane.Commit != head || !lane.Failed || len(results) != 2 {
-		t.Errorf("a run that yielded after its first package kept %+v; want the first package's test's pass and the yielded lane's non-pass record at %s", results, head)
+	if first.Commit != head || first.Failed || lane.Commit != head || lane.Failed || !lane.Yielded || len(results) != 2 {
+		t.Errorf("a run that yielded after its first package kept %+v; want the first package's test's pass and the yielded lane's Yielded=true record at %s", results, head)
 	}
 
 	due := filepath.Join(t.TempDir(), "lanes_due.json")

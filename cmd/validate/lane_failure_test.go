@@ -17,20 +17,19 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestALaneTestThatFailsIsRecordedBeforeTheNextPackageEnds runs a lane over a module of three packages, in the
-// order the models lane runs its own: the first's test fails, the second's lane tests took an hour in the runs before,
-// and the third's took no wall worth recording. The failing test is reported with its output and added to the run
-// record the moment it fails; the long package and the short one still run to their ends, so the run names every break
-// there is (a failed lane's long packages were skipped by their walls, no-clocks/own-budgets), and the short one's
-// test inherits no run record. The lane's verdict names the failure and nothing skipped.
-func TestALaneTestThatFailsIsRecordedBeforeTheNextPackageEnds(t *testing.T) {
-	root := t.TempDir()
+// TestALaneStopsAtItsFirstFailingTest verifies SQA-618: a lane records earlier
+// passes and the failing test immediately (in both measurement_run.json and
+// test_passes.json), stops before running subsequent tests, packages, or lanes,
+// and inherits no measurement-run variable inside the lane's own tests.
+func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
+	root, head := fixtureRepository(t)
 	write := func(name, content string) { testutil.WriteTextFile(t, root, name, content, 0o600) }
 	write("go.mod", "module lanefixture\n\ngo 1.26\n")
-	write("first/first_test.go", "package first\n\nimport \"testing\"\n\nfunc TestFails(t *testing.T) { t.Fatal(\"the answer is 5, want 4\") }\n")
-	write("long/long_test.go", "package long\n\nimport \"testing\"\n\nfunc TestRuns(t *testing.T) {}\n")
-	write("short/short_test.go", "package short\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n"+
-		"func TestRuns(t *testing.T) {\n\tif os.Getenv(\""+clioptions.MeasurementRunEnvironment+"\") != \"\" {\n\t\tt.Fatal(\"the lane's test was given the run record\")\n\t}\n}\n")
+	write("alpha/alpha_test.go", "package alpha\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n"+
+		"func TestPasses(t *testing.T) {\n\tif os.Getenv(\""+clioptions.MeasurementRunEnvironment+"\") != \"\" {\n\t\tt.Fatal(\"the lane's test was given the run record\")\n\t}\n}\n"+
+		"func TestFails(t *testing.T) { t.Fatal(\"the answer is 5, want 4\") }\n")
+	write("beta/beta_test.go", "package beta\n\nimport \"testing\"\n\nfunc TestShouldNotRun(t *testing.T) { t.Fatal(\"beta ran after alpha failed\") }\n")
+	write("gamma/gamma_test.go", "package gamma\n\nimport \"testing\"\n\nfunc TestLaterLaneShouldNotRun(t *testing.T) { t.Fatal(\"gamma lane ran after models failed\") }\n")
 	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
 	record := filepath.Join(t.TempDir(), "measurement_run.json")
 	started := time.Now()
@@ -40,24 +39,49 @@ func TestALaneTestThatFailsIsRecordedBeforeTheNextPackageEnds(t *testing.T) {
 	testcheck.NoError(t, jsonfile.Write(record, running, clioptions.PrivateFileMode))
 	t.Setenv(clioptions.MeasurementRunEnvironment, record)
 
-	var output bytes.Buffer
-	_, err := acquire(t.Context(), &output, root, "go", []string{"test", "-count=1", "-p=1", "-timeout=0", "./first", "./long", "./short"})
-	if err == nil || !strings.Contains(err.Error(), "lanefixture/first: TestFails failed") || strings.Contains(err.Error(), "skipped") {
-		t.Fatalf("the lane's verdict = %v, want the failed test named and nothing skipped:\n%s", err, output.String())
+	kept := t.TempDir()
+	suites := Plan{
+		LanesKept: kept,
+		Suites: []SelectedSuite{
+			{
+				Lane:      "models",
+				Arguments: []string{"test", "-count=1", "-p=1", "./alpha", "./beta"},
+				Each:      [][]string{{"test", "-count=1", "./alpha"}, {"test", "-count=1", "./beta"}},
+			},
+			{
+				Lane:      "later",
+				Arguments: []string{"test", "-count=1", "./gamma"},
+			},
+		},
 	}
+	var output bytes.Buffer
+	err := executeRun(t.Context(), &output, root, "C:/stores/selected", nil, suites, scopeLanes)
 	reported := output.String()
-	if !strings.Contains(reported, "validate -run: lanefixture/first TestFails failed:") || !strings.Contains(reported, "the answer is 5, want 4") {
+	if err == nil || !strings.Contains(err.Error(), "TestFails") {
+		t.Fatalf("executeRun = %v; want failure naming TestFails\n%s", err, reported)
+	}
+	if !strings.Contains(reported, "validate -run: lanefixture/alpha TestFails failed:") || !strings.Contains(reported, "the answer is 5, want 4") {
 		t.Fatalf("the failing test was not reported with its output:\n%s", reported)
 	}
-	if !strings.Contains(reported, "pass\tlanefixture/long") || !strings.Contains(reported, "pass\tlanefixture/short") {
-		t.Fatalf("the long package or the short one did not run to its end after the failure:\n%s", reported)
+	if strings.Contains(reported, "TestShouldNotRun") || strings.Contains(reported, "TestLaterLaneShouldNotRun") {
+		t.Fatalf("tests after the first failure still ran:\n%s", reported)
 	}
-	var kept plan.MeasurementRun
-	testcheck.NoError(t, jsonfile.Decode(record, &kept))
-	if lanes := kept.Phases[1]; !slices.Equal(lanes.Failed, []string{"lanefixture/first TestFails"}) || len(kept.Phases[0].Failed) != 0 {
-		t.Fatalf("the run record's phases = %+v, want the failed test in the running lanes phase alone", kept.Phases)
+	if !strings.Contains(reported, "cycle lane later does not run: stopped at first failing test") {
+		t.Fatalf("later lane was not reported stopped on earlier failure:\n%s", reported)
 	}
-	if report := kept.Report(); !strings.Contains(report, "lanes running since") || !strings.Contains(report, "failed: lanefixture/first TestFails") {
+	results := plan.ReadTestResults(kept)
+	if pass := results["lanefixture/alpha TestPasses"]; pass.Commit != head || pass.Failed {
+		t.Fatalf("earlier pass was not preserved: %+v", results)
+	}
+	if fail := results["lanefixture/alpha TestFails"]; fail.Commit != head || !fail.Failed {
+		t.Fatalf("failing test was not recorded failed: %+v", results)
+	}
+	var keptRun plan.MeasurementRun
+	testcheck.NoError(t, jsonfile.Decode(record, &keptRun))
+	if lanes := keptRun.Phases[1]; !slices.Equal(lanes.Failed, []string{"lanefixture/alpha TestFails"}) || len(keptRun.Phases[0].Failed) != 0 {
+		t.Fatalf("the run record's phases = %+v, want the failed test in the running lanes phase alone", keptRun.Phases)
+	}
+	if report := keptRun.Report(); !strings.Contains(report, "lanes running since") || !strings.Contains(report, "failed: lanefixture/alpha TestFails") {
 		t.Fatalf("the run reads %q", report)
 	}
 }

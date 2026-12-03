@@ -159,6 +159,9 @@ func testsPassedSince(output io.Writer, results map[string]plan.TestResult, comm
 		case !held:
 			fmt.Fprintf(output, "%s: no result kept\n", named)
 			missing = append(missing, named)
+		case result.Yielded:
+			fmt.Fprintf(output, "%s: yielded at %.12s on %s\n", named, result.Commit, result.Ended.Format("2006-01-02 15:04"))
+			missing = append(missing, named)
 		case result.Failed:
 			fmt.Fprintf(output, "%s: failed at %.12s on %s\n", named, result.Commit, result.Ended.Format("2006-01-02 15:04"))
 			missing = append(missing, named)

@@ -1,11 +1,14 @@
 package plan
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"overgo/internal/authoritylock"
@@ -13,14 +16,13 @@ import (
 	"overgo/internal/processlock"
 )
 
-// TestResult is a test's last result: the commit the run that ran it read, whether it failed, and when it ended. It is
-// the one record of what the slow tests proved (lanes-record): a lane's pass and its packages' passes had been kept
-// beside it, at units coarser than the test the run works in, so a run cut short kept no package pass and every close
-// ran its tests again (TestMOSSGenerationCheckpoint in 7 runs on 2026-11-24 and 25).
+// TestResult is a test's last result: the commit the run that ran it read,
+// whether it failed or yielded before finishing, and when it ended.
 type TestResult struct {
-	Commit string    `json:"commit"`
-	Failed bool      `json:"failed,omitzero"`
-	Ended  time.Time `json:"ended"`
+	Commit  string    `json:"commit"`
+	Failed  bool      `json:"failed,omitzero"`
+	Yielded bool      `json:"yielded,omitzero"`
+	Ended   time.Time `json:"ended"`
 }
 
 // testResultsFile keeps each test's last result in the trunk checkout's state, which a landing and a run of the cycle's
@@ -111,4 +113,58 @@ func RecordLaneInventory(root, commit, lane string, tests []LaneTestEntry) (err 
 	})
 	lanes[lane] = sorted
 	return jsonfile.Write(filepath.Join(root, processlock.StateDirectory, laneInventoryFile), map[string]map[string][]LaneTestEntry{commit: lanes}, runRecordMode)
+}
+
+// FailedLaneTests returns every sorted test in test_passes.json whose latest
+// record is a failure (not a yield) and whose test function still exists in
+// root when root holds a Go module. Whole-lane failures are returned only when
+// no individual failing test is recorded.
+func FailedLaneTests(root string) []string {
+	results := ReadTestResults(root)
+	_, hasModule := os.Stat(filepath.Join(root, "go.mod"))
+	checkTree := hasModule == nil
+	var tests, lanes []string
+	for name, result := range results {
+		if !result.Failed || result.Yielded {
+			continue
+		}
+		if strings.HasPrefix(name, "cycle lane ") {
+			lanes = append(lanes, name)
+			continue
+		}
+		if checkTree && !testFunctionExists(root, name) {
+			continue
+		}
+		tests = append(tests, name)
+	}
+	slices.Sort(tests)
+	if len(tests) > 0 {
+		return tests
+	}
+	slices.Sort(lanes)
+	return lanes
+}
+
+func testFunctionExists(root, key string) bool {
+	pkg, name, ok := strings.Cut(key, " ")
+	if !ok || name == "" {
+		return false
+	}
+	rel := strings.TrimPrefix(pkg, "overgo/")
+	dir := filepath.Join(root, filepath.FromSlash(rel))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	needle := []byte("func " + name + "(")
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		data, readErr := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if readErr == nil && bytes.Contains(data, needle) {
+			return true
+		}
+	}
+	return false
 }

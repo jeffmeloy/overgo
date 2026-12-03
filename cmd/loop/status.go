@@ -47,28 +47,32 @@ type campaignSizeStatus struct {
 }
 
 // laneStanding is a cycle lane as the status says it, from the results its tests keep wherever they ran
-// (plan.RecordTestResults, lanes-record): how many passed and failed, and the newest.
+// (plan.RecordTestResults, lanes-record): how many passed, failed, or yielded, and the newest.
 type laneStanding struct {
-	Lane   string          `json:"lane"`
-	Passed int             `json:"passed"`
-	Failed int             `json:"failed"`
-	Newest plan.TestResult `json:"newest,omitzero"`
+	Lane    string          `json:"lane"`
+	Passed  int             `json:"passed"`
+	Failed  int             `json:"failed"`
+	Yielded int             `json:"yielded,omitzero"`
+	Newest  plan.TestResult `json:"newest,omitzero"`
 }
 
 // laneStandings reads where each of the cycle's declared lanes stands in the
 // results kept at root, in the cycle's order, from each lane's own run record
-// (plan.LaneTest): a lane that has not finished a run says so, and gate
-// test-stage passes for the same packages are never counted as a lane run
-// (SQA-608).
+// (plan.LaneTest): a lane that has not finished a run says so, a yielded lane
+// is distinguished from a failed lane (SQA-618), and gate test-stage passes
+// for the same packages are never counted as a lane run (SQA-608).
 func laneStandings(root string) []laneStanding {
 	results := plan.ReadTestResults(root)
 	var standings []laneStanding
 	for _, lane := range landing.CycleLanes(root) {
 		standing := laneStanding{Lane: lane.Name}
 		if result, ok := results[plan.LaneTest(lane.Name)]; ok {
-			if result.Failed {
+			switch {
+			case result.Yielded:
+				standing.Yielded = 1
+			case result.Failed:
 				standing.Failed = 1
-			} else {
+			default:
 				standing.Passed = 1
 			}
 			standing.Newest = result
@@ -78,11 +82,15 @@ func laneStandings(root string) []laneStanding {
 	return standings
 }
 
-// String is a lane's standing in a line: how many of its results passed and failed and when the newest was taken, or
-// that it never ran.
+// String is a lane's standing in a line: how many of its results passed and failed and when the newest was taken,
+// whether it yielded before finishing, or that it never ran.
 func (standing laneStanding) String() string {
 	if standing.Newest.Commit == "" {
 		return "lane " + standing.Lane + ": never run"
+	}
+	if standing.Yielded > 0 {
+		return fmt.Sprintf("lane %s: yielded at %.12s, %s", standing.Lane,
+			standing.Newest.Commit, standing.Newest.Ended.Local().Format("Jan 2 15:04"))
 	}
 	return fmt.Sprintf("lane %s: %d passed, %d failed; the newest at %.12s, %s", standing.Lane, standing.Passed, standing.Failed,
 		standing.Newest.Commit, standing.Newest.Ended.Local().Format("Jan 2 15:04"))

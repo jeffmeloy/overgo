@@ -95,7 +95,7 @@ func TestALaneRunTestByTestIsJudgedAsItsPackages(t *testing.T) {
 		return suite
 	}
 	lanes := Plan{Suites: []SelectedSuite{
-		lane("passing", "./passes"), lane("failing", "./fails"), lane("declared", "./declared"), lane("lent", "./passes", "./declared"),
+		lane("passing", "./passes"), lane("declared", "./declared"), lane("lent", "./passes", "./declared"), lane("failing", "./fails"),
 	}}
 	var out bytes.Buffer
 	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)

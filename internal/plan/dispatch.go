@@ -31,6 +31,9 @@ type Dispatch struct {
 	// Findings, of an empty plan, are the open P1 and P2 findings no row names, to be filed as rows before the
 	// measurement run (FindingsToFile).
 	Findings []string `json:"findings,omitempty"`
+	// FailedTests names every recorded lane test whose latest result failed and
+	// is not named by an open row (FailedLaneTests, SQA-618).
+	FailedTests []string `json:"failed_tests,omitempty"`
 	// Answer names each unanswered decision that changes a standing rule and holds a waiting row: the lead answers it
 	// now, and a session's turn does not end on it (doctrine-answer).
 	Answer []string `json:"answer,omitempty"`
@@ -88,17 +91,30 @@ func dispatchLine(dispatch Dispatch) string {
 	switch {
 	case dispatch.Waiting != "":
 		return "plan waiting: " + dispatch.Waiting
-	case dispatch.Complete && len(dispatch.Findings) != 0:
-		return "plan complete: every item is done; before the measurement run, file as rows the open findings no row names: " +
-			strings.Join(dispatch.Findings, "; ")
+	case dispatch.Complete && (len(dispatch.FailedTests) != 0 || len(dispatch.Findings) != 0):
+		var parts []string
+		if len(dispatch.FailedTests) != 0 {
+			parts = append(parts, "fix or retire the failed lane tests: "+strings.Join(dispatch.FailedTests, ", "))
+		}
+		if len(dispatch.Findings) != 0 {
+			parts = append(parts, "file as rows the open findings no row names: "+strings.Join(dispatch.Findings, "; "))
+		}
+		return "plan complete: every item is done; before the measurement run, " + strings.Join(parts, "; and ")
 	case dispatch.Complete:
 		return "plan complete: every item is done"
 	case dispatch.Step == ".":
 		return fmt.Sprintf("%s: %s -- open the rung (define its steps)", dispatch.Item, dispatch.ItemTitle) + decidedNote(dispatch)
 	default:
 		return firstP1(dispatch) + fmt.Sprintf("%s / %s: %s -- %s", dispatch.Item, dispatch.Step, dispatch.ItemTitle, dispatch.StepTitle) +
-			decidedNote(dispatch) + findingsNote(dispatch)
+			decidedNote(dispatch) + failedTestsNote(dispatch) + findingsNote(dispatch)
 	}
+}
+
+func failedTestsNote(dispatch Dispatch) string {
+	if len(dispatch.FailedTests) == 0 {
+		return ""
+	}
+	return " (failed lane tests: " + strings.Join(dispatch.FailedTests, ", ") + ")"
 }
 
 // firstP1 puts an unanswered P1 finding no row names ahead of the step, until a row names it or the triage answers it.
@@ -186,8 +202,9 @@ func ResolveDispatch(ctx context.Context, root string, request DispatchRequest) 
 		if dispatch.Findings, err = FindingsToFile(document, register); err != nil {
 			return Dispatch{}, err
 		}
-		dispatch.Line = dispatchLine(dispatch)
 	}
+	dispatch.FailedTests = failedLaneTestsFor(document, repository)
+	dispatch.Line = dispatchLine(dispatch)
 	if stop.State != stopAbsent {
 		dispatch.Stop = &stop
 	}
@@ -468,4 +485,42 @@ func (decision Decision) holds() string {
 		return "it changes a standing rule, so no unattended run takes its recommendation: the lead answers it now (go run ./cmd/plan -answer -title <option> " + decision.ID + "), and its rows go on"
 	}
 	return "answered " + strconv.Quote(decision.Answer) + ", and the row was written for another answer; rewrite or retire it"
+}
+
+// failedLaneTestsFor returns every recorded failed lane test in root that no
+// open plan row already names (by full key or test name).
+func failedLaneTestsFor(document Plan, root string) []string {
+	failed := FailedLaneTests(root)
+	if len(failed) == 0 || len(document.Items) == 0 {
+		return failed
+	}
+	var out []string
+	for _, entry := range failed {
+		_, testName, _ := strings.Cut(entry, " ")
+		covered := false
+		for _, item := range document.Items {
+			if strings.Contains(item.Title, entry) || (testName != "" && strings.Contains(item.Title, testName)) {
+				covered = true
+				break
+			}
+			for _, step := range item.Steps {
+				for _, text := range []string{step.Title, step.Verify, step.Rationale} {
+					if strings.Contains(text, entry) || (testName != "" && strings.Contains(text, testName)) {
+						covered = true
+						break
+					}
+				}
+				if covered {
+					break
+				}
+			}
+			if covered {
+				break
+			}
+		}
+		if !covered {
+			out = append(out, entry)
+		}
+	}
+	return out
 }

@@ -99,8 +99,8 @@ func TestCycleLaneOrderRunsOldestFinishedFirst(t *testing.T) {
 	}
 	yieldResults := plan.ReadTestResults(keptYield)
 	modelsRec, recorded := yieldResults[plan.LaneTest("models")]
-	if !recorded || !modelsRec.Failed || modelsRec.Commit != head {
-		t.Fatalf("yielded models lane record = %+v (recorded=%t); want Failed=true at %s", modelsRec, recorded, head)
+	if !recorded || modelsRec.Failed || !modelsRec.Yielded || modelsRec.Commit != head {
+		t.Fatalf("yielded models lane record = %+v (recorded=%t); want Yielded=true Failed=false at %s", modelsRec, recorded, head)
 	}
 	var out4 bytes.Buffer
 	testcheck.NoError(t, executeRun(t.Context(), &out4, root, "C:/stores/selected", nil, Plan{

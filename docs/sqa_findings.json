@@ -507,9 +507,9 @@
         "plan_row": "drop-out-of-root-tests/do"
       },
       "SQA-618": {
-        "action": "filed",
+        "action": "implemented",
         "answered": "24dd501bcc48",
-        "note": "Filed cycle-fail-fast-and-dispatch-reds/do to stop cmd/loop -improve on failed preflight, stop lanes at the first failing test, distinguish yielded from failed lanes, and dispatch failed lane tests in cmd/plan -next.",
+        "note": "Updated cmd/loop/improve.go to return immediately when preflight fails, updated cmd/validate/run.go and test_steps.go to stop lanes at the first failing test (with -failfast and ErrNoMoreSteps while preserving earlier passes), added TestResult.Yielded to distinguish yielded from failed lanes in cmd/loop/status.go and cmd/validate, and added plan.FailedLaneTests + Dispatch.FailedTests so cmd/plan -next names every active failed lane test.",
         "plan_row": "cycle-fail-fast-and-dispatch-reds/do"
       }
     }

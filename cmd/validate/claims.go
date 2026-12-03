@@ -168,7 +168,7 @@ func claimStandings(ctx context.Context, output io.Writer, root string) error {
 func lastPass(results map[string]plan.TestResult, directory, test string) (plan.TestResult, bool) {
 	for name, result := range results {
 		pkg, named, found := strings.Cut(name, " ")
-		if found && named == test && !result.Failed && samePackage("./"+directory, pkg) {
+		if found && named == test && !result.Failed && !result.Yielded && samePackage("./"+directory, pkg) {
 			return result, true
 		}
 	}

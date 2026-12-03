@@ -628,16 +628,10 @@ func fillCycle(checkout, store string, run *runRecorder, root string, phaseLimit
 // the cells and the publication, in that order, skipping the lanes, the cells and the
 // publication the state at statePath records as passed for that key. The
 // preflight and the lanes are the checks the cells depend on: the preflight always runs, since it measures nothing,
-// and the lanes once a key, so a retry runs no lane it has passed (SQA-502). The lanes run what the changes since each
-// test's kept pass reach (validate -reached), as a row's close runs them, so a test whose pass is current is not run
-// again: run whole, they took 7 h 35 min at efa59bd59, most of their tests' passes current there (measure-reached).
-// A lane that fails ends the cycle there, since numbers measured on a build
-// its tests refuse are spent before they are read. A cell the preflight
-// refuses is named before any cell is measured, and the cycle goes on: one
-// model's missing precondition leaves every other model's numbers sound, and
-// the cell, refused again in its own run, fails the cells phase by name. The
-// cells run again whenever they did not pass, and the scorecard publishes
-// again after them, since it then holds fresher numbers.
+// and a failed preflight ends the cycle there (SQA-618) before spending card time on lanes or cells. The lanes run
+// once a key, so a retry runs no lane it has passed (SQA-502), running what the changes since each test's kept pass
+// reach (validate -reached), and stopping at the first failing test. The cells run again whenever they did not pass,
+// and the scorecard publishes again after them, since it then holds fresher numbers.
 // When the publication is in hand, published runs, so what the scorecard
 // found is filed. The report says what a resumed cycle credited and, for each
 // phase it ran, how long it took and whether it passed.
@@ -677,7 +671,9 @@ func measurePhasesLimited(statePath, key string, report io.Writer, published fun
 		run.credited(name)
 		fmt.Fprintf(report, "loop: cycle phase %s credited from the interrupted run of this key: not run again\n", name)
 	}
-	phase("preflight", "-run", "-preflight")
+	if !phase("preflight", "-run", "-preflight") {
+		return errors.Join(failed...)
+	}
 	if state.Lanes {
 		credit("lanes")
 	} else {

@@ -52,3 +52,23 @@ func TestLaneStandingsReadsLaneOwnRecordOnly(t *testing.T) {
 		t.Fatalf("models standing = %q; want its own lane record at lane1, ignoring gate1 package pass", said["models"])
 	}
 }
+
+// TestLaneStatusDistinguishesYieldedFromFailed verifies SQA-618: a yielded
+// lane reports yielded rather than 0 passed, 1 failed.
+func TestLaneStatusDistinguishesYieldedFromFailed(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	now := time.Now()
+	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "yield1", Yielded: true, Ended: now}, plan.LaneTest("models")))
+	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "fail1", Failed: true, Ended: now}, plan.LaneTest("audio")))
+	said := map[string]string{}
+	for _, standing := range laneStandings(root) {
+		said[standing.Lane] = standing.String()
+	}
+	if !strings.HasPrefix(said["models"], "lane models: yielded at yield1") {
+		t.Fatalf("yielded models standing = %q; want yielded at yield1", said["models"])
+	}
+	if !strings.HasPrefix(said["audio"], "lane audio: 0 passed, 1 failed; the newest at fail1") {
+		t.Fatalf("failed audio standing = %q; want 0 passed, 1 failed", said["audio"])
+	}
+}

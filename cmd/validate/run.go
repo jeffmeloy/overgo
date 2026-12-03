@@ -268,10 +268,15 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	}
 	// yielded is the newer commit due the run yielded to as a lane turned to another package (Plan.Yields,
 	// lanes-first/yield): no step after runs, and a lane after runs none.
-	var yielded string
+	// failedFast names the first failing test that ended the lanes phase (SQA-618).
+	var yielded, failedFast string
 	for _, suite := range suites {
 		if yielded != "" {
 			fmt.Fprintf(output, "validate -run: cycle lane %s does not run: the run yielded to %.12s\n", suite.Lane, yielded)
+			continue
+		}
+		if failedFast != "" {
+			fmt.Fprintf(output, "validate -run: cycle lane %s does not run: stopped at first failing test %s\n", suite.Lane, failedFast)
 			continue
 		}
 		fmt.Fprintf(output, "validate -run cycle lane %s\n", suite.Lane)
@@ -354,8 +359,22 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				if step.test != "" && err != nil && !errors.Is(err, errInapplicable) {
 					broke = append(broke, testKey(step.arguments[len(step.arguments)-1], step.test))
 				}
-				keep(false, passed...)
-				keep(true, broke...)
+				keep(false, false, passed...)
+				keep(true, false, broke...)
+				if err != nil && !errors.Is(err, errInapplicable) {
+					failedFast = step.test
+					if failedFast == "" {
+						if len(broke) > 0 {
+							failedFast = broke[0]
+						} else {
+							failedFast = suite.Lane
+						}
+					}
+					for rest := index + 1; rest < len(steps); rest++ {
+						verdicts[rest] = errStoppedOnFailure
+					}
+					return landing.ErrNoMoreSteps
+				}
 				return nil
 			}
 		}
@@ -386,17 +405,17 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		record("cycle lane "+suite.Lane, err)
 		// Every lane that finished or took a turn before yielding keeps its own
-		// lane result (plan.LaneTest): a yielded lane writes it as no pass
-		// (Failed: true) so oldest-finished-first rotates it behind never-run
-		// lanes without ever crediting it as passed (SQA-608).
+		// lane result (plan.LaneTest): a yielded lane writes Yielded: true (not
+		// Failed) so oldest-finished-first rotates it behind never-run lanes
+		// while status and -next distinguish a yield from a failure (SQA-608, SQA-618).
 		laneIncomplete := yielded != "" || errors.Is(err, errYielded) || slices.ContainsFunc(verdicts, func(v error) bool {
 			return errors.Is(v, errYielded)
 		})
 		switch {
 		case !laneIncomplete && !errors.Is(err, errInapplicable):
-			keep(err != nil, testKey("", suite.Lane))
+			keep(err != nil, false, testKey("", suite.Lane))
 		case laneIncomplete && tookTurn:
-			keep(true, testKey("", suite.Lane))
+			keep(false, true, testKey("", suite.Lane))
 		}
 	}
 	if len(failed)+len(inapplicable)+len(incomplete) > 0 && len(cells) > 0 {
@@ -698,10 +717,14 @@ func acquire(ctx context.Context, output io.Writer, root, name string, args []st
 	inherited := slices.DeleteFunc(os.Environ(), func(variable string) bool {
 		return strings.HasPrefix(variable, clioptions.MeasurementRunEnvironment+"=")
 	})
-	// Every package the lane names runs to its end after a failure too, so a run names every break there is: a failed
-	// lane's queued packages were skipped by their walls before, and the run named fewer (no-clocks/own-budgets).
+	// Stop at the first failing test (SQA-618) so a multi-test lane never
+	// spends hours running remaining tests after a red.
+	testArgs := slices.Insert(slices.Clone(args), 1, "-json")
+	if !slices.Contains(testArgs, "-failfast") {
+		testArgs = slices.Insert(testArgs, 2, "-failfast")
+	}
 	report, err := testevidence.RunGoTestCommand(ctx, processcontrol.Command{
-		Path: name, Args: slices.Insert(slices.Clone(args), 1, "-json"), Dir: root, Env: append(inherited, environment...),
+		Path: name, Args: testArgs, Dir: root, Env: append(inherited, environment...),
 	}, testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Progress: func(done testevidence.PackageProgress) {
 		fmt.Fprintf(output, "%s\t%s\t%s\tpeak %.1f GiB\n", done.Action, done.Package, done.Elapsed, float64(done.PeakBytes)/(1<<30))
 		watch.ran(done)
@@ -912,17 +935,17 @@ func trunkCheckout(ctx context.Context, root string) string {
 // resultKeeper keeps a run's lane tests' results as each ends (plan.RecordTestResults), at the commit root holds, which
 // may be a worktree of the trunk's, in the state of the checkout kept, so a run cut short or yielded keeps what it ran
 // (lanes-record); it keeps nothing where none is kept or no lane runs.
-func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (func(failed bool, tests ...string), error) {
+func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (func(failed, yielded bool, tests ...string), error) {
 	if kept == "" || !lanes {
-		return func(bool, ...string) {}, nil
+		return func(bool, bool, ...string) {}, nil
 	}
 	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
 	if err != nil {
 		return nil, err
 	}
 	commit := strings.TrimSpace(string(head))
-	return func(failed bool, tests ...string) {
-		if err := plan.RecordTestResults(kept, plan.TestResult{Commit: commit, Failed: failed, Ended: time.Now()}, tests...); err != nil {
+	return func(failed, yielded bool, tests ...string) {
+		if err := plan.RecordTestResults(kept, plan.TestResult{Commit: commit, Failed: failed, Yielded: yielded, Ended: time.Now()}, tests...); err != nil {
 			fmt.Fprintf(output, "validate -run: the results of %s are not kept: %v\n", strings.Join(tests, ", "), err)
 		}
 	}, nil

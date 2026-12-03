@@ -52,15 +52,14 @@ func TestCycleReportsWhatItCreditedAndEachPhaseWall(t *testing.T) {
 }
 
 // TestChecksRunBeforeTheCells holds a cycle to running the checks its cells depend on, each
-// cell's preflight and then the lanes, before it measures anything. A lane that fails ends the
-// cycle there, with no cell measured, no scorecard published and nothing filed. A preflight that
-// refuses a cell names it first and the cycle goes on, since one model's missing precondition
-// leaves the others' numbers sound. The cycle's error names the check that failed.
+// cell's preflight and then the lanes, before it measures anything. A preflight or lane that
+// fails ends the cycle there, with no cell measured, no scorecard published and nothing filed
+// (SQA-618). The cycle's error names the check that failed.
 func TestChecksRunBeforeTheCells(t *testing.T) {
 	t.Parallel()
 	const preflight, lanes, cells, publish = "-run -preflight", "-run -lanes -reached", "-run -cells -reached", "-scorecard -publish"
 	for failing, want := range map[string][]string{
-		preflight: {preflight, lanes, cells, publish, "filed"},
+		preflight: {preflight},
 		lanes:     {preflight, lanes},
 		"":        {preflight, lanes, cells, publish, "filed"},
 	} {
@@ -156,12 +155,10 @@ func TestCycleCreditFollowsTheInputsARunConsumes(t *testing.T) {
 
 	state := filepath.Join(t.TempDir(), cycleStateFile)
 	var told [][]string
-	if err := measurePhases(state, "commit|store|obligations", io.Discard, nil, nil, func(environment []string, _ ...string) error {
+	testcheck.NoError(t, measurePhases(state, "commit|store|obligations", io.Discard, nil, nil, func(environment []string, _ ...string) error {
 		told = append(told, environment)
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	want := clioptions.CycleCreditEnvironment + "=" + filepath.Join(filepath.Dir(state), cycleCreditFile)
 	if len(told) != 4 {
 		t.Fatalf("the cycle ran %d phases, want four", len(told))

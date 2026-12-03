@@ -9,37 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "cycle-fail-fast-and-dispatch-reds",
-      "title": "Fail measurement cycle fast on preflight or first failing lane test and dispatch failed lane tests in -next (SQA-618)",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Stop cmd/loop -improve on failed preflight, stop cmd/validate lanes at first failing test, distinguish yielded lanes, and surface failed lane tests in plan -next (SQA-618)",
-          "verify": "go test -count=1 ./cmd/loop ./cmd/validate ./internal/plan -run \"^(TestChecksRunBeforeTheCells|TestALaneStopsAtItsFirstFailingTest|TestALanesRunYieldsAtAPackageToANewerClose|TestOrderSuitesOldestFinishedAndYieldRecordsNoPass|TestResolveDispatchNamesFailedLaneTests|TestLaneStatusDistinguishesYieldedFromFailed)$\"",
-          "files": [
-            "cmd/loop/improve.go",
-            "cmd/loop/improve_resume_test.go",
-            "cmd/loop/status.go",
-            "cmd/loop/lane_declared_test.go",
-            "cmd/validate/run.go",
-            "cmd/validate/test_steps.go",
-            "cmd/validate/lane_reach.go",
-            "cmd/validate/claims.go",
-            "cmd/validate/passed_since.go",
-            "cmd/validate/lane_failure_test.go",
-            "cmd/validate/lanes_yield_test.go",
-            "cmd/validate/lane_order_test.go",
-            "internal/plan/test_passes.go",
-            "internal/plan/dispatch.go",
-            "internal/plan/dispatch_failed_tests_test.go",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "SQA-618: prevent 3+ hour wasted measurement runs by ending on failed preflight, stopping lanes at the first failing test while keeping earlier passes, separating yielded from failed lane status, and surfacing every recorded failed lane test in cmd/plan -next."
-        }
-      ]
-    },
-    {
       "id": "plan-only-land-no-placeholder",
       "title": "Allow plan-only landings without naming a placeholder step (SQA-615)",
       "class": "consolidation",
@@ -83,6 +52,108 @@
             "docs/sqa_findings.json"
           ],
           "rationale": "SQA-617: remove the class of tests guessing adaptive_new or C:/Users paths outside bound data roots; bind remaining reference/fixture reads through dataroot and delete the obsolete string-literal adaptive_new walker."
+        }
+      ]
+    },
+    {
+      "id": "fix-preflight-and-longform-roots",
+      "title": "Resolve managed locations in filtered model discovery, longform preflight/validation, and recipe video-gen preflight",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Match local paths against managed: locations in discovery.matchesSelectedInput and fix longform/recipe preflight and TestSharedModelValidationAdmission",
+          "verify": "go test -count=1 -tags modeltest ./internal/discovery ./cmd/longform -run \"^(TestManagedLocationsResolveThroughBoundRoots|TestSharedModelValidationAdmission)$\"",
+          "files": [
+            "internal/discovery/servable.go",
+            "internal/discovery/execution_directory_test.go",
+            "cmd/longform/main.go",
+            "internal/modelrecipe/generation_source.go"
+          ],
+          "rationale": "Filtered discovery compared location.Value literally instead of via artifact.SameRecordedLocation, breaking longform preflight and TestSharedModelValidationAdmission after the 21:08 migration; also resolve recipe video-gen preflight."
+        }
+      ]
+    },
+    {
+      "id": "fix-adapter-merge-cache-linux",
+      "title": "Make resident adapter merge cache detect adapter file replacement on Linux as well as Windows",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Detect modified adapter files on Linux in latentimage resident adapter cache so TestAKeptMergeFollowsItsAdaptersContent holds cross-OS",
+          "verify": "go test -count=1 -tags modeltest ./internal/latentimage -run \"^TestAKeptMergeFollowsItsAdaptersContent$\"",
+          "files": [
+            "internal/latentimage/resident_weights_windows_model_test.go",
+            "internal/latentimage/rotary_sampling_gpu.go"
+          ],
+          "rationale": "On Windows heldfile blocks concurrent writes to a held adapter; on Linux POSIX allows writers, letting a live session serve a stale merged adapter. Detect file identity/stat changes cross-OS so stale adapter merges are impossible."
+        }
+      ]
+    },
+    {
+      "id": "fix-moss-linux-checkpoint",
+      "title": "Resolve the four MOSS-Image-SFT checkpoint failures on Linux",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Confirm root cause of TestMOSSRotaryRefinementCheckpoint, Denoiser, Sampling, and Generation failures on Linux and fix without loosening tolerances",
+          "verify": "go test -count=1 -tags modeltest ./internal/latentimage -run \"^TestMOSS(RotaryRefinement|RotaryDenoiser|Sampling|Generation)Checkpoint$\"",
+          "files": [
+            "internal/latentimage/moss_rotary_refinement_windows_model_test.go",
+            "internal/latentimage/rotary_sampling_gpu.go"
+          ],
+          "rationale": "All four MOSS frozen checkpoint tests fail on Linux (max_abs 4 at text_refinement, 256 at block.0, 0.0625 at prediction.0 — 1 BF16 ULP or real divergence). Pin the exact cause and fix the code or recording cleanly."
+        }
+      ]
+    },
+    {
+      "id": "fix-cost-profile-single-source",
+      "title": "Derive Wan image/video cost attribution expectations from served settings so they cannot drift",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Derive Wan transfer/cost expectations in TestImageVideoCostAttributionAcceptance from the same source as Wan's served settings",
+          "verify": "go test -count=1 -tags modeltest ./cmd/validate -run \"^TestImageVideoCostAttributionAcceptance$\"",
+          "files": [
+            "cmd/validate/image_video_cost_model_test.go",
+            "docs/image_video_costs.json"
+          ],
+          "rationale": "Hand-kept Wan cost profile drifted from served Wan settings after the Wan campaign; derive expectations from the served configuration so the two cannot diverge again."
+        }
+      ]
+    },
+    {
+      "id": "fix-worker-replay-linux-paths",
+      "title": "Make TestLandedStepsReplayForAWorker replay cleanly on Linux",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Fix TestLandedStepsReplayForAWorker failing on Windows-backslash paths when replayed on Linux",
+          "verify": "go test -count=1 -tags modeltest ./cmd/loop -run \"^TestLandedStepsReplayForAWorker$\"",
+          "files": [
+            "cmd/loop/worker_replay_model_test.go"
+          ],
+          "rationale": "TestLandedStepsReplayForAWorker replays a pre-Linux commit of internal/discovery/name.go whose filepath.Base did not split Windows backslashes on Linux; select or normalize replay targets so cross-OS replay stays valid."
+        }
+      ]
+    },
+    {
+      "id": "fix-flash-next-oom",
+      "title": "Resolve Qwen3.8-Flash-Next long-context GPU out-of-memory failure on 48 GiB Linux",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Diagnose and fix TestFlashNextLongContextAcceptance CUDA_ERROR_OUT_OF_MEMORY on 48 GiB RTX 4090 D",
+          "verify": "go test -count=1 -tags modeltest ./internal/evaluation -run \"^TestFlashNextLongContextAcceptance$\"",
+          "files": [
+            "internal/evaluation/flashnext_long_context_model_test.go"
+          ],
+          "rationale": "TestFlashNextLongContextAcceptance failed with CUDA_ERROR_OUT_OF_MEMORY when serving Qwen3.8-Flash-Next-UD-IQ4_XS beside mmproj-Qwen3.8-Flash-Next-BF16.gguf on 48 GiB Linux; trace VRAM allocation and fix the root cause."
         }
       ]
     }

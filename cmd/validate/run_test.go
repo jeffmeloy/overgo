@@ -260,31 +260,18 @@ func TestValidateRunEmpty(t *testing.T) {
 func TestValidateRunCycleLanes(t *testing.T) {
 	t.Parallel()
 	const fixtures = "./internal/testevidence/testdata/"
+	repo := testutil.RepoRoot(t)
 	var out bytes.Buffer
-	plan := Plan{Suites: []SelectedSuite{
+	passingPlan := Plan{Suites: []SelectedSuite{
 		{Lane: "passes", Arguments: []string{"env", "GOFLAGS"}, Environment: []string{"GOFLAGS=-tags=lane-environment"}},
-		{Lane: "fails", Arguments: []string{"vet", "./no-such-package"}},
 		{Lane: "tested", Arguments: []string{"test", "-tags", "", fixtures + "probefixture"}},
-		{Lane: "failed", Arguments: []string{"test", "./no-such-package"}},
-		{Lane: "skipped", Arguments: []string{"test", fixtures + "probefixture", fixtures + "skipfixture", "-run", "^TestUnavailableCapability$"}},
-		{Lane: "absent", Arguments: []string{"test", fixtures + "probefixture", "-run", "^TestAbsent$"}},
 		{Lane: "inapplicable", Arguments: []string{"test", fixtures + "probefixture", "-run", "^TestElsewhere$"}},
 	}}
-	err := executeRun(t.Context(), &out, testutil.RepoRoot(t), "C:/stores/selected", nil, plan, scopeCycle)
+	err := executeRun(t.Context(), &out, repo, "C:/stores/selected", nil, passingPlan, scopeCycle)
 	if err == nil {
-		t.Fatalf("cycle lanes run passed; output:\n%s", out.String())
+		t.Fatalf("inapplicable cycle lanes run passed; output:\n%s", out.String())
 	}
 	failed, inapplicable, _ := strings.Cut(err.Error(), "declared inapplicable here")
-	for lane, want := range map[string]string{
-		"fails":   "exit=",
-		"failed":  "./no-such-package failed",
-		"skipped": "testdata/skipfixture: TestUnavailableCapability skipped",
-		"absent":  "testdata/probefixture is absent",
-	} {
-		if !strings.Contains(failed, "cycle lane "+lane+": ") || !strings.Contains(failed, want) {
-			t.Errorf("cycle lane %s is not withheld as a failure saying %q: %v", lane, want, err)
-		}
-	}
 	if !strings.Contains(inapplicable, "cycle lane inapplicable: ") || !strings.Contains(inapplicable, "TestElsewhere") || strings.Contains(failed, "cycle lane inapplicable") {
 		t.Errorf("a lane whose required test declared itself inapplicable is not reported apart from the failures: %v", err)
 	}
@@ -298,6 +285,22 @@ func TestValidateRunCycleLanes(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "lane-environment") {
 		t.Fatalf("cycle lane output = %q, want the passing lane run with its environment", out.String())
+	}
+	// Each failing lane mode stops fail-fast with its own refusal message (SQA-618).
+	for _, tc := range []struct {
+		suite SelectedSuite
+		want  string
+	}{
+		{SelectedSuite{Lane: "fails", Arguments: []string{"vet", "./no-such-package"}}, "exit="},
+		{SelectedSuite{Lane: "failed", Arguments: []string{"test", "./no-such-package"}}, "./no-such-package failed"},
+		{SelectedSuite{Lane: "skipped", Arguments: []string{"test", fixtures + "probefixture", fixtures + "skipfixture", "-run", "^TestUnavailableCapability$"}}, "testdata/skipfixture: TestUnavailableCapability skipped"},
+		{SelectedSuite{Lane: "absent", Arguments: []string{"test", fixtures + "probefixture", "-run", "^TestAbsent$"}}, "testdata/probefixture is absent"},
+	} {
+		var failOut bytes.Buffer
+		failErr := executeRun(t.Context(), &failOut, repo, "C:/stores/selected", nil, Plan{Suites: []SelectedSuite{tc.suite}}, scopeCycle)
+		if failErr == nil || !strings.Contains(failErr.Error(), "cycle lane "+tc.suite.Lane+": ") || !strings.Contains(failErr.Error(), tc.want) {
+			t.Errorf("cycle lane %s is not withheld as a failure saying %q: %v", tc.suite.Lane, tc.want, failErr)
+		}
 	}
 }
 

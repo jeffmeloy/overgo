@@ -21,7 +21,7 @@ func stillCurrent(root string, results map[string]plan.TestResult, diff func(bas
 	reached := map[[2]string]map[string]bool{}
 	return func(lane, pkg, key string) bool {
 		result, held := results[key]
-		if !held || result.Failed || result.Commit == "" {
+		if !held || result.Failed || result.Yielded || result.Commit == "" {
 			return false
 		}
 		at := [2]string{result.Commit, lane}

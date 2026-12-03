@@ -111,9 +111,15 @@ func migrateLocations(
 	}
 
 	fileDigestCache := map[string]string{}
+	addedLocations := map[artifact.Location]bool{}
+	removedLocations := map[artifact.Location]bool{}
 	var report locationMigrationReport
 	var events []artifact.LocationEvent
 	for _, locations := range allLocations {
+		existing := make(map[artifact.Location]bool, len(locations))
+		for _, loc := range locations {
+			existing[loc] = true
+		}
 		for _, loc := range locations {
 			if loc.Kind != artifact.LocationFile && loc.Kind != artifact.LocationDirectory {
 				continue
@@ -138,10 +144,14 @@ func migrateLocations(
 			}
 			report.Migrated++
 			report.Changes = append(report.Changes, fmt.Sprintf("%s (%s -> %s): %s -> %s", loc.Artifact, loc.Kind, target.Kind, loc.Value, target.Value))
-			events = append(events,
-				artifact.LocationEvent{Location: target, Action: artifact.LocationAdd},
-				artifact.LocationEvent{Location: loc, Action: artifact.LocationRemove},
-			)
+			if !existing[target] && !addedLocations[target] {
+				addedLocations[target] = true
+				events = append(events, artifact.LocationEvent{Location: target, Action: artifact.LocationAdd})
+			}
+			if !removedLocations[loc] {
+				removedLocations[loc] = true
+				events = append(events, artifact.LocationEvent{Location: loc, Action: artifact.LocationRemove})
+			}
 		}
 	}
 	if spec.Write && len(events) > 0 {

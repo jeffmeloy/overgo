@@ -49,6 +49,7 @@ func TestMigrateLocationsPaginatesAndVerifiesDirectoryViews(t *testing.T) {
 		},
 		Locations: []artifact.LocationEvent{
 			{Location: artifact.Location{Artifact: idOne, Kind: artifact.LocationFile, Value: `C:\Users\jeffm\overgo_data\models\one.bin`}, Action: artifact.LocationAdd},
+			{Location: artifact.Location{Artifact: idOne, Kind: artifact.LocationFile, Value: `C:\Users\jeffm\legacy_home\models\one.bin`}, Action: artifact.LocationAdd},
 			{Location: artifact.Location{Artifact: idSuperseded, Kind: artifact.LocationFile, Value: `C:\Users\jeffm\overgo_data\models\one.bin`}, Action: artifact.LocationAdd},
 			{Location: artifact.Location{Artifact: idTwo, Kind: artifact.LocationFile, Value: `C:\Users\jeffm\overgo_data\models\two.bin`}, Action: artifact.LocationAdd},
 			{Location: artifact.Location{Artifact: idAMI, Kind: artifact.LocationDirectory, Value: `C:\Users\jeffm\legacy_home\docs\repodb\content\ami`}, Action: artifact.LocationAdd},
@@ -80,21 +81,22 @@ func TestMigrateLocationsPaginatesAndVerifiesDirectoryViews(t *testing.T) {
 	}, &dry))
 	var dryReport locationMigrationReport
 	testcheck.NoError(t, json.Unmarshal(dry.Bytes(), &dryReport))
-	if dryReport.Migrated != 4 || len(dryReport.Superseded) != 1 || dryReport.Written {
-		t.Fatalf("dry-run report = %+v, want Migrated=4 Superseded=1 Written=false", dryReport)
+	if dryReport.Migrated != 5 || len(dryReport.Superseded) != 1 || dryReport.Written {
+		t.Fatalf("dry-run report = %+v, want Migrated=5 Superseded=1 Written=false", dryReport)
 	}
 
-	// Live write migrates all 4 valid locations across pages, leaves the
-	// superseded record unmigrated, and converts the verified HF-directory
-	// LocationFile into a portable LocationDirectory.
+	// Live write migrates all 5 valid locations across pages (deduplicating the
+	// duplicate LocationAdd for idOne), leaves the superseded record unmigrated,
+	// and converts the verified HF-directory LocationFile into a portable
+	// LocationDirectory.
 	var written bytes.Buffer
 	testcheck.NoError(t, migrateLocations(ctx, roots, storeRoot, locationMigrationSpec{Mappings: mappings, Write: true}, 2, func(string) (artifact.ID, error) {
 		return idView, nil
 	}, &written))
 	var writeReport locationMigrationReport
 	testcheck.NoError(t, json.Unmarshal(written.Bytes(), &writeReport))
-	if writeReport.Migrated != 4 || len(writeReport.Superseded) != 1 || !writeReport.Written {
-		t.Fatalf("write report = %+v, want Migrated=4 Superseded=1 Written=true", writeReport)
+	if writeReport.Migrated != 5 || len(writeReport.Superseded) != 1 || !writeReport.Written {
+		t.Fatalf("write report = %+v, want Migrated=5 Superseded=1 Written=true", writeReport)
 	}
 
 	reopened := testcheck.Must(overgodb.OpenReadOnly(storeRoot))(t)

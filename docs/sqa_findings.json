@@ -3,6 +3,16 @@
   "branch": "master",
   "findings": [
     {
+      "id": "SQA-613",
+      "severity": "P2",
+      "files": [
+        "internal/landing/landing.go"
+      ],
+      "input": "internal/landing/landing.go:1467-1469 (runIn) hands go test the environment of whatever session invoked the gate (os.Environ()). The lead's processes running at 19:34 on 2026-12-02 carry three different PATH values (pids 1948889 and 1949203, the cycle lanes, and 1973316, a recipe run: the same entries with /home/ai/.local/go/bin once, twice, or after the harness's antigravity-acp/bin), and TMPDIR is the harness's per-run directory (/home/ai/.t3/userdata/antigravity-tmp/\u003cid\u003e/run-eVTiwV). In a scratch clone of cc361cff3 with internal/trainingworkflow, internal/audioparity and cmd/validate cached, touching docs/plan.json, docs/sqa_findings.json and skill.md leaves all three cached, while running them again with only PATH carrying one more /home/ai/.local/go/bin entry reruns all three (internal/tensor, which reads no PATH, stays cached); -test.testlogfile shows trainingworkflow reading PATH 162 times (its git lookups) and TMPDIR 192 times, as every test using t.TempDir reads TMPDIR. In the window the doc-only landing 6a3392327 (skill.md, docs/plan.json and the register) spent 112 s in the gate's test stage, 109 s of it internal/trainingworkflow, beside internal/audioparity 25 s and cmd/validate 24 s, and 2839713fd reran internal/trainingworkflow for 109 s though its test closure holds no package that landing changed (internal/landing).",
+      "expected": "go test in the gate sees an environment no invoking session can change: the gate sets PATH, TMPDIR and GOTMPDIR (TEMP and TMP on Windows) to stable values of its own, such as the running go's own directory ahead of the system's and one fixed temp directory outside the module, so a landing that changes nothing a package reads replays it from the cache whichever session or harness started it. That closes the class SQA-565's per-landing GOTMPDIR and SQA-609's attempt pid met one variable at a time, and the test stage of a doc-only landing falls to the packages that read what changed. It adds the environment's construction to the gate, a few lines, and deletes nothing.",
+      "actual": "Whenever the invoking session's PATH or TMPDIR differs from the last run's, the gate reruns every test package that looks up a program or makes a temp directory though nothing it reads changed, 109 s of internal/trainingworkflow on a landing that changed only skill.md and two JSON records."
+    },
+    {
       "actual": "Since the fallback went, store records that name a Windows path resolve to nothing on Linux, so the audio lane is red and three accepted-evidence tests fail in the models lane on data that is on disk.",
       "expected": "The owner asked (2026-12-02) why a copy does not do for this; it does, so the migration no longer waits on the owner. The lead first copies the store with cp -a --reflink=always overgo_data/overgodb-store overgo_data/overgodb-store.pre-migrate, instant on btrfs and sharing its 16 GB of blobs, then runs the spec with write:false, which opens the store read-only without its write lock, lists every change and fails on any identity mismatch before anything is written, then runs it with write:true on the live store in place, under its write lock, as one journal commit; never on the copy swapped back, which would drop the commits lanes make in between. Afterwards these four tests read their data again and the audio and models lanes each lose reds no model produced. No code changes.",
       "files": [
@@ -12,52 +22,8 @@
         "internal/audioparity/alignment_acceptance_test.go"
       ],
       "id": "SQA-600",
-      "input": "941d9d244 (2026-12-02 00:03, SQA-592) removed the /mnt/windows fallback from internal/artifact/drive_paths.go and added cmd/validate -migrate-locations to rewrite the store's recorded legacy locations as managed:\u003crole\u003e/\u003crel\u003e with verified identity; nothing has run it on the live store. TestSpeechAlignmentAcceptance passed in the audio lane through the run at 8f7790ad9 (.overgo-runtime/lanes.log:13814) and failed in every run since (:14383, :14570, through :16453 at b38008617), a dataset that 'has no available directory', so go run ./cmd/loop -status reads lane audio 0 passed, 1 failed. In the run at ed4f73f98, cmd/validate's TestAcceptedProtocolCoverageProjection, TestAcceptedModalityCoverage and TestAcceptedTextVisionEvidence fail (:14813-14915) on an activation of gemma-4-12B-it-fp8 recorded at a C:\\Users\\...\\adaptive_new\\models path that 'is not on disk', while that model sits under the models root local-models.json binds (overgo_data/models_base/gemma-4-12B-it-fp8).",
+      "input": "941d9d244 (2026-12-02 00:03, SQA-592) removed the /mnt/windows fallback from internal/artifact/drive_paths.go and added cmd/validate -migrate-locations to rewrite the store's recorded legacy locations as managed:\u003crole\u003e/\u003crel\u003e with verified identity; nothing has run it on the live store. TestSpeechAlignmentAcceptance passed in the audio lane through the run at 8f7790ad9 (.overgo-runtime/lanes.log:13814) and failed in every run since (:14383, :14570, through :16976 at cc361cff3, each run about 220 s), a dataset that 'has no available directory', so go run ./cmd/loop -status reads lane audio 0 passed, 1 failed. In the run at ed4f73f98, cmd/validate's TestAcceptedProtocolCoverageProjection, TestAcceptedModalityCoverage and TestAcceptedTextVisionEvidence fail (:14813-14915) on an activation of gemma-4-12B-it-fp8 recorded at a C:\\Users\\...\\adaptive_new\\models path that 'is not on disk', while that model sits under the models root local-models.json binds (overgo_data/models_base/gemma-4-12B-it-fp8).",
       "severity": "P2"
-    },
-    {
-      "actual": "A change that needs one file more than its step lists cannot land until a separate plan-only landing widens the list, so a quarter of the commits since 13:00 exist only to widen a list, some after a refused or abandoned attempt, and even a list as wide as internal and cmd costs one.",
-      "expected": "A landing commits the files the plan it carries gives its step and writes the list old and new in its own commit's Changed-Files trailer, as skill.md:16 already requires, while the step's check stays judged by HEAD's plan; widening a list never takes a landing of its own. The plan-only scope landings go, with the refused and abandoned attempts around them and the files-frozen branch of commitScope, and skill.md:26 says a code step commits the files its plan lists when it lands. This deletes a rule and its landings and adds nothing.",
-      "files": [
-        "internal/landing/scope.go",
-        "internal/landing/landing.go",
-        "skill.md"
-      ],
-      "id": "SQA-611",
-      "input": "internal/landing/scope.go:20-28 and internal/landing/landing.go:749 commit only the files a step lists in the plan at HEAD (files-frozen), so a change that turns out to need one file more lands a plan-only change of the list first. Since 13:00 on 2026-12-02, 11 of the 44 commits were such landings, each carrying a Changed-Files trailer (135aad643, 1f69e0002, 6c9158208, eb3ed1bca, 257ff98a0, 039758735, 38c1fa633, e23147905, b6db44eac, 749174870, 46e165b6b), beside 26 /do landings. In the 15:00-17:30 window three followed an attempt that found the change needed a file it did not list: e23147905 (internal/landing/terms_test.go) after the 15:54:49 preflight refusal, b6db44eac (internal/landing/judge_test.go) after the 16:29:21 preflight refusal, and 749174870 (internal/landing/lanes.go, cmd/gate/land_test.go) after the session ended the 16:48:23 commit attempt (.overgo-runtime/landing_refusals.json: 'landing process 801052 ended without finishing'); the scope landing campaign-baseline-start-commit/scope was itself refused once (15:56:10, verify). 46e165b6b (17:30) widened package-level-cuda-gate/do to docs/sqa_findings.json, which commitScope adds to every landing (scope.go:59), while the same step already lists internal and cmd, which hold nearly every package, so its frozen list holds nothing back. The worker, the one actor such a list could restrain, is already held to its step's files by its edit tool (cmd/loop/tools.go:106-108).",
-      "severity": "P2"
-    },
-    {
-      "actual": "A per-landing count refuses a capability step when a page-shape number grows past HEAD's, so the session trims class names to fit a number rather than the change being judged on what it adds.",
-      "expected": "A capability step is judged on what it adds, not on whether a page-shape number rose past HEAD's: the census at most logs its counts for the refactor campaign, and the HEAD comparison (headWebUIRefactor, compareRefactor, webUIChanged with its git calls from a test) and the failure go. This only deletes.",
-      "files": [
-        "internal/webuilane/refactor_census_test.go"
-      ],
-      "id": "SQA-607",
-      "input": "TestWebUIReviewCountsWhatTheRefactorRemoves (internal/webuilane/refactor_census_test.go:232-253) counts seven shapes of the page's scripts and stylesheet (hand-built controls, typed buttons, false headings, interval timers, longest function, unstyled and unused classes) and, when a change touches the page (webUIChanged, :218, runs git status from the test), compares them with HEAD's (headWebUIRefactor, :183; compareRefactor, :169) and fails on any count above it (:251). At 09:48 on 2026-12-02 it refused video-page/from-held, a campaign step, for unstyled classes grown from 35 at HEAD to 40 (.overgo-runtime/landing_refusals.json; the attempt ran 81 s by landing_waits.json). f7e04213e then landed at 09:56 changing no stylesheet (generation.js, workflow.js and a browser test only) with its census reading unstyled:35, so five class names left the scripts to fit the count. The same comparison refused video-page/player's preflight on 2026-11-30. The owner's growth control of 2026-12-02 makes size pressure on a refactor campaign, with no per-landing counts or size-enforcement code.",
-      "severity": "P2"
-    },
-    {
-      "actual": "Every device test must remember one call, and forgetting it is found only when a landing's test stage reaches the card.",
-      "expected": "A device test cannot reach the card without its gate: the gate is applied once per device-test package (its TestMain) or by the driver itself when it runs inside a test without the lane's variable, so the per-test calls and the run-time refusal go. Packages mixing host and device tests split first.",
-      "files": [
-        "internal/cuda/driver/host_test_reach.go",
-        "internal/cuda/testutil/require.go"
-      ],
-      "id": "SQA-564",
-      "input": "501 calls to testutil.Require(t) or cudatest.Require(t) stand in 358 test files, three of them added on 2026-12-02 by the Wan model tests of 4a805a497, 15d93c2fe and c86986ef7 (internal/latentvideo/wan_block_parity_modeltest_test.go, internal/latentvideo/wan_conditioning_modeltest_test.go, internal/vitencoder/clip_vision_modeltest_test.go), and internal/cuda/driver/host_test_reach.go:21 refuses at run time a test that reached the card without OVERGO_CUDA_TEST=1, telling its author to add the call. On 2026-11-29 cmd/train/route_seq2seq_test.go:35 tripped it in a landing.",
-      "severity": "P2"
-    },
-    {
-      "actual": "The doctrine states a tool count the code contradicts by three.",
-      "expected": "skill.md:27 drops the count and keeps what the code cannot say elsewhere (shell-free, held to its step's files, escalating down loop.json's worker list), so the line cannot go stale when a tool is added or removed. One line edited, nothing added.",
-      "files": [
-        "skill.md",
-        "cmd/loop/tools.go"
-      ],
-      "id": "SQA-612",
-      "input": "skill.md:27 defines the worker as a session with a fixed number of tools, six. cmd/loop/tools.go:125-229 serves nine (read_file, read_lines, search_files, edit_file, delete_file, run_check, run_tests, show_step, run_probe), and the -tools flag's help at cmd/loop/main.go:138 says nine.",
-      "severity": "P3"
     }
   ],
   "master_lead_triage": {
@@ -469,9 +435,9 @@
       }
     }
   },
-  "next_finding_number": 613,
+  "next_finding_number": 614,
   "priority_assessment": [
-    "No P1 stands: SQA-608, 595, 610, 609, 576, 574 and 543 are fixed at HEAD and closed. The step-file freeze makes most code steps land a plan-only widening first, 11 of 44 commits since 13:00 (SQA-611), and the audio lane stays red behind the owner's store migration (SQA-600)."
+    "No P1 stands: SQA-564, 607, 611 and 612 are fixed at HEAD and closed. The gate's go test inherits the invoking session's PATH and TMPDIR, so landings that change nothing a package reads still rerun it for minutes (SQA-613), and the audio lane stays red behind a store migration a reflink copy makes undoable (SQA-600)."
   ],
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json and the plan the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",

@@ -3,14 +3,14 @@
   "branch": "master",
   "findings": [
     {
-      "id": "SQA-613",
-      "severity": "P2",
+      "actual": "Whenever the invoking session's PATH or TMPDIR differs from the last run's, the gate reruns every test package that looks up a program or makes a temp directory though nothing it reads changed, 109 s of internal/trainingworkflow on a landing that changed only skill.md and two JSON records.",
+      "expected": "go test in the gate sees an environment no invoking session can change: the gate sets PATH, TMPDIR and GOTMPDIR (TEMP and TMP on Windows) to stable values of its own, such as the running go's own directory ahead of the system's and one fixed temp directory outside the module, so a landing that changes nothing a package reads replays it from the cache whichever session or harness started it. That closes the class SQA-565's per-landing GOTMPDIR and SQA-609's attempt pid met one variable at a time, and the test stage of a doc-only landing falls to the packages that read what changed. It adds the environment's construction to the gate, a few lines, and deletes nothing.",
       "files": [
         "internal/landing/landing.go"
       ],
+      "id": "SQA-613",
       "input": "internal/landing/landing.go:1467-1469 (runIn) hands go test the environment of whatever session invoked the gate (os.Environ()). The lead's processes running at 19:34 on 2026-12-02 carry three different PATH values (pids 1948889 and 1949203, the cycle lanes, and 1973316, a recipe run: the same entries with /home/ai/.local/go/bin once, twice, or after the harness's antigravity-acp/bin), and TMPDIR is the harness's per-run directory (/home/ai/.t3/userdata/antigravity-tmp/\u003cid\u003e/run-eVTiwV). In a scratch clone of cc361cff3 with internal/trainingworkflow, internal/audioparity and cmd/validate cached, touching docs/plan.json, docs/sqa_findings.json and skill.md leaves all three cached, while running them again with only PATH carrying one more /home/ai/.local/go/bin entry reruns all three (internal/tensor, which reads no PATH, stays cached); -test.testlogfile shows trainingworkflow reading PATH 162 times (its git lookups) and TMPDIR 192 times, as every test using t.TempDir reads TMPDIR. In the window the doc-only landing 6a3392327 (skill.md, docs/plan.json and the register) spent 112 s in the gate's test stage, 109 s of it internal/trainingworkflow, beside internal/audioparity 25 s and cmd/validate 24 s, and 2839713fd reran internal/trainingworkflow for 109 s though its test closure holds no package that landing changed (internal/landing).",
-      "expected": "go test in the gate sees an environment no invoking session can change: the gate sets PATH, TMPDIR and GOTMPDIR (TEMP and TMP on Windows) to stable values of its own, such as the running go's own directory ahead of the system's and one fixed temp directory outside the module, so a landing that changes nothing a package reads replays it from the cache whichever session or harness started it. That closes the class SQA-565's per-landing GOTMPDIR and SQA-609's attempt pid met one variable at a time, and the test stage of a doc-only landing falls to the packages that read what changed. It adds the environment's construction to the gate, a few lines, and deletes nothing.",
-      "actual": "Whenever the invoking session's PATH or TMPDIR differs from the last run's, the gate reruns every test package that looks up a program or makes a temp directory though nothing it reads changed, 109 s of internal/trainingworkflow on a landing that changed only skill.md and two JSON records."
+      "severity": "P2"
     },
     {
       "actual": "Since the fallback went, store records that name a Windows path resolve to nothing on Linux, so the audio lane is red and three accepted-evidence tests fail in the models lane on data that is on disk.",
@@ -357,9 +357,10 @@
         "plan_row": "trim-unused-guidance-fields/do"
       },
       "SQA-600": {
-        "action": "deferred",
-        "answered": "208343d99fb8",
-        "note": "Owner's call: live store migration via `go run ./cmd/validate -migrate-locations` has no code changes; awaiting owner approval before mutating recorded locations in the live artifact store."
+        "action": "filed",
+        "answered": "1345de8636c4",
+        "note": "Filed portable-location-migration-prep/do (paginate -migrate-locations, support LegacyPathMapping.Relative and verified directory-view migration, and resolve managed directories in discovery.presence) followed by migrate-live-store-locations/run (copy ami dataset, btrfs reflink backup, write:false dry-run, in-place write:true, and verify all four SQA-600 tests).",
+        "plan_row": "migrate-live-store-locations/run"
       },
       "SQA-601": {
         "action": "implemented",
@@ -432,6 +433,12 @@
         "answered": "71986aa787f2",
         "note": "Dropped the hardcoded 'six-tool' count from the worker definition in skill.md:27 so the doctrine stays accurate as worker tools change.",
         "plan_row": "skill-drop-worker-tool-count/do"
+      },
+      "SQA-613": {
+        "action": "filed",
+        "answered": "b7da2257ec8e",
+        "note": "Filed gate-stable-test-env/do to construct session-independent PATH, TMPDIR, and GOTMPDIR (TEMP/TMP on Windows) in internal/processcontrol and apply them in landing.goTests and laneEnvironment.",
+        "plan_row": "gate-stable-test-env/do"
       }
     }
   },

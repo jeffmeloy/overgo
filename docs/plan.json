@@ -7,5 +7,68 @@
     "doctrine": 296
   },
   "lane": "master-lead",
-  "items": []
+  "items": [
+    {
+      "id": "gate-stable-test-env",
+      "title": "Give gate go test runs a session-independent PATH and temp directory (SQA-613)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Construct stable PATH, TMPDIR, and GOTMPDIR (TEMP/TMP on Windows) in internal/processcontrol and pass them from landing.goTests and laneEnvironment (SQA-613)",
+          "verify": "go test -count=1 ./internal/landing -run \"^TestGoTestsReplayFromCacheAcrossSessionPATHAndTMPDIR$\"",
+          "files": [
+            "internal/processcontrol/test_env.go",
+            "internal/processcontrol/test_env_unix.go",
+            "internal/processcontrol/test_env_windows.go",
+            "internal/landing/landing.go",
+            "internal/landing/lanes.go",
+            "internal/landing/test_stage_test.go",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "SQA-613: invoking sessions vary PATH and TMPDIR (such as harness per-run tmp dirs), busting Go's test cache for 109s+ packages on doc-only or unrelated landings. Build a deterministic test env in internal/processcontrol and apply it in goTests and laneEnvironment."
+        }
+      ]
+    },
+    {
+      "id": "portable-location-migration-prep",
+      "title": "Fix location migration pagination, relative prefix mapping, HF-directory view verification, and discovery directory resolution (SQA-600)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Paginate cmd/validate -migrate-locations, support LegacyPathMapping.Relative and verified directory-view migration, and resolve managed directories in discovery.presence (SQA-600)",
+          "verify": "go test -count=1 ./internal/artifact ./internal/discovery ./cmd/validate -run \"^(TestLegacyPathsMigrateWithVerifiedIdentity|TestManagedDirectoryPresenceResolvesThroughBoundRoots|TestMigrateLocationsPaginatesAndVerifiesDirectoryViews)$\"",
+          "files": [
+            "internal/artifact/drive_paths.go",
+            "internal/artifact/drive_paths_test.go",
+            "internal/discovery/servable.go",
+            "internal/discovery/execution_directory_test.go",
+            "cmd/validate/migrate_locations.go",
+            "cmd/validate/migrate_locations_test.go"
+          ],
+          "rationale": "Live store migration truncates at catalogLimit=4096, hits 7 legacy HF-dir LocationFile records, and needs explicit Relative target mapping for ami; discovery.presence also must resolve LocationDirectory through LocalLocationCandidates for managed: paths."
+        }
+      ]
+    },
+    {
+      "id": "migrate-live-store-locations",
+      "title": "Migrate live OvergoDB legacy Windows paths to portable managed locations after btrfs reflink backup (SQA-600)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "run",
+          "title": "Copy AMI dataset into datasets root, snapshot overgodb-store via reflink, run -migrate-locations dry-run then live write, and verify all four SQA-600 tests pass",
+          "verify": "OVERGO_STORE_ACCEPTANCE=1 go test -count=1 ./internal/audioparity -run \"^TestSpeechAlignmentAcceptance$\" \u0026\u0026 go test -count=1 -tags modeltest ./cmd/validate -run \"^(TestAcceptedProtocolCoverageProjection|TestAcceptedTextVisionEvidence)$\"",
+          "files": [
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "SQA-600: after instant btrfs reflink backup and read-only write:false dry-run verification, migrate live overgodb-store legacy Windows locations in place under its write lock so audio and models lanes resolve local Linux data.",
+          "depends_on": [
+            "portable-location-migration-prep/do"
+          ]
+        }
+      ]
+    }
+  ]
 }

@@ -93,4 +93,36 @@ func TestStandaloneWanFunDirectoriesResolveDistinctIdentitiesAndDefaults(t *test
 				tc.wantWidth, tc.wantHeight, tc.wantFrames, tc.wantSteps)
 		}
 	}
+
+	// A multi-checkpoint wan-official directory holds all four checkpoints in
+	// one diffusion_models/ directory with identical tensor names; each must
+	// inventory under its own component namespace without colliding.
+	shared := filepath.Join(t.TempDir(), "wan-official")
+	for _, sub := range []string{"diffusion_models", "text_encoders", "vae", "clip_vision"} {
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(shared, sub), 0o755))
+	}
+	for index, checkpoint := range []string{
+		"wan2.1_t2v_1.3B_fp16.safetensors",
+		"wan2.1_fun_inp_1.3B_bf16.safetensors",
+		"wan2.1_fun_control_1.3B_bf16.safetensors",
+		"wan2.1_fun_camera_v1.1_1.3B_bf16.safetensors",
+	} {
+		patch := make([]float32, 128*16*1*2*2)
+		patch[0] = float32(index + 1)
+		testcheck.NoError(t, safetensors.Save(
+			filepath.Join(shared, "diffusion_models", checkpoint),
+			map[string][]float32{"blocks.0.self_attn.q.weight": make([]float32, 128*128), "patch_embedding.weight": patch},
+			map[string][]int{"blocks.0.self_attn.q.weight": {128, 128}, "patch_embedding.weight": {128, 16, 1, 2, 2}},
+			nil,
+		))
+	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(shared, "text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"), []byte("umt5"), 0o600))
+	testcheck.NoError(t, safetensors.Save(filepath.Join(shared, "vae", "wan_2.1_vae.safetensors"), map[string][]float32{"w": {1}}, map[string][]int{"w": {1}}, nil))
+	testcheck.NoError(t, safetensors.Save(filepath.Join(shared, "clip_vision", "clip_vision_h.safetensors"), map[string][]float32{"w": {1}}, map[string][]int{"w": {1}}, nil))
+	sharedSource := testcheck.Must(resolveVideoSource(t.Context(), shared))(t)
+	for _, namespace := range []string{"denoiser/t2v", "denoiser/fun_inp", "denoiser/fun_control", "denoiser/fun_camera"} {
+		if _, ok := sharedSource.Inventory.TensorInventory.Tensor(namespace + "/blocks.0.self_attn.q.weight"); !ok {
+			t.Fatalf("wan-official inventory missing %s/blocks.0.self_attn.q.weight", namespace)
+		}
+	}
 }

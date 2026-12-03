@@ -150,16 +150,34 @@ func TestFromFilesNamespacesDualHeadTensors(t *testing.T) {
 	}
 }
 
-// TestFromFilesRejectsSharedWeightsDirectory: a weights file must stand alone
-// in its directory; sibling safetensors would smuggle facts.
-func TestFromFilesRejectsSharedWeightsDirectory(t *testing.T) {
+// TestFromFilesReadsExplicitSafetensorsWithSiblings verifies that standalone
+// ComponentWeights specs open only their declared safetensors file: unlisted
+// sibling files contribute no tensor facts, and multiple declared sibling files
+// in one directory that share tensor names stay distinct under their namespaces.
+func TestFromFilesReadsExplicitSafetensorsWithSiblings(t *testing.T) {
 	directory := t.TempDir()
-	writeSafetensor(t, filepath.Join(directory, "model.safetensors"), "first")
-	writeSafetensor(t, filepath.Join(directory, "extra.safetensors"), "second")
-	_, err := FromFiles(directory, []FileSpec{
-		{Path: filepath.Join(directory, "model.safetensors"), Name: "weights", Role: artifact.ComponentWeights},
-	})
-	if err == nil {
-		t.Fatal("accepted a weights file with safetensors siblings")
+	first := filepath.Join(directory, "first.safetensors")
+	second := filepath.Join(directory, "second.safetensors")
+	writeSafetensor(t, first, "shared.weight")
+	writeSafetensor(t, second, "shared.weight")
+
+	single := testcheck.Must(FromFiles(directory, []FileSpec{
+		{Path: first, Name: "primary", Role: artifact.ComponentWeights},
+	}))(t)
+	if len(single.TensorInventory.Tensors) != 1 || single.TensorInventory.Tensors[0].Name != "primary/shared.weight" {
+		t.Fatalf("single-file inventory = %+v, want only primary/shared.weight", single.TensorInventory.Tensors)
+	}
+
+	both := testcheck.Must(FromFiles(directory, []FileSpec{
+		{Path: first, Name: "primary", Role: artifact.ComponentWeights},
+		{Path: second, Name: "secondary", Role: artifact.ComponentWeights},
+	}))(t)
+	for _, want := range []string{"primary/shared.weight", "secondary/shared.weight"} {
+		if _, ok := both.TensorInventory.Tensor(want); !ok {
+			t.Fatalf("tensor fact %q absent from %+v", want, both.TensorInventory.Tensors)
+		}
+	}
+	if len(both.TensorInventory.Tensors) != 2 {
+		t.Fatalf("two-file inventory count = %d, want 2", len(both.TensorInventory.Tensors))
 	}
 }

@@ -41,6 +41,14 @@ func fromFilesContext(ctx context.Context, directory string, specs []FileSpec) (
 	if err != nil {
 		return Inventory{}, fmt.Errorf("model artifact: inventory root: %w", err)
 	}
+	shardedDirs := map[string]bool{}
+	for _, spec := range specs {
+		if spec.Role == artifact.ComponentShardIndex || spec.Role == artifact.ComponentWeightsShard {
+			if abs, canonErr := pathidentity.Canonical(spec.Path); canonErr == nil {
+				shardedDirs[filepath.Dir(abs)] = true
+			}
+		}
+	}
 	roleOrdinals := map[artifact.ComponentRole]uint32{}
 	components := make([]artifact.Component, 0, len(specs))
 	descriptors := make([]artifact.Descriptor, 0, len(specs))
@@ -73,15 +81,20 @@ func fromFilesContext(ctx context.Context, directory string, specs []FileSpec) (
 		if mediaType == safetensorsMediaType {
 			hasSafetensors = true
 			sourceDir := filepath.Dir(absolute)
-			source := sources[sourceDir]
-			if source == nil {
-				source, err = safetensors.OpenSource(sourceDir)
-				if err != nil {
-					return Inventory{}, err
+			var weightFacts []TensorFact
+			if shardedDirs[sourceDir] {
+				source := sources[sourceDir]
+				if source == nil {
+					source, err = safetensors.OpenSource(sourceDir)
+					if err != nil {
+						return Inventory{}, err
+					}
+					sources[sourceDir] = source
 				}
-				sources[sourceDir] = source
+				weightFacts, err = namespacedTensorFacts(source, absolute, spec.Name)
+			} else {
+				weightFacts, err = singleFileSafetensorsFacts(absolute, spec.Name)
 			}
-			weightFacts, err := namespacedTensorFacts(source, absolute, spec.Name)
 			if err != nil {
 				return Inventory{}, fmt.Errorf("model artifact: component %s: %w", spec.Name, err)
 			}
@@ -175,14 +188,29 @@ func fileContract(role artifact.ComponentRole, path string) (artifact.Kind, stri
 	}
 }
 
-// namespacedTensorFacts reads one safetensors file's logical facts. The
-// source contract is directory-scoped, so the parent open must resolve to
-// exactly this file.
+// singleFileSafetensorsFacts opens exactly one declared safetensors file so
+// sibling safetensors in the same directory can neither smuggle facts nor
+// collide on tensor names.
+func singleFileSafetensorsFacts(path, namespace string) (facts []TensorFact, err error) {
+	source, err := safetensors.OpenFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, source.Close()) }()
+	return shardTensorFacts(source, filepath.Base(path), namespace), nil
+}
+
+// namespacedTensorFacts reads one indexed shard's logical facts from a
+// directory-scoped safetensors source.
 func namespacedTensorFacts(source *safetensors.Source, path, namespace string) ([]TensorFact, error) {
 	base := filepath.Base(path)
-	if !source.ContainsOnlyShard(base) && (!source.Indexed() || !source.ContainsShard(base)) {
-		return nil, fmt.Errorf("weights file %s does not stand alone in its directory (shards %v)", base, source.Shards())
+	if !source.Indexed() || !source.ContainsShard(base) {
+		return nil, fmt.Errorf("weights shard %s is not indexed in its directory (shards %v)", base, source.Shards())
 	}
+	return shardTensorFacts(source, base, namespace), nil
+}
+
+func shardTensorFacts(source *safetensors.Source, base, namespace string) []TensorFact {
 	var names []string
 	for _, name := range source.Names() {
 		if source.Tensors[name].Shard == base {
@@ -197,7 +225,7 @@ func namespacedTensorFacts(source *safetensors.Source, path, namespace string) (
 			Storage: strings.ToLower(tensor.DType), Bytes: uint64(tensor.Size()),
 		}
 	}
-	return facts, nil
+	return facts
 }
 
 // FromSafetensorsDirectory inventories one weight file and its declared companions.

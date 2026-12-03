@@ -25,10 +25,11 @@ import (
 // mapped host memory.
 type fakeExpertDevice struct {
 	*fakeDevice
-	pinned    map[*byte]driver.DevicePtr
-	failHost  int // the host allocation that fails; 0 for none
-	hostCalls int
-	freeBytes uint64 // the card memory the fake reports free
+	pinned        map[*byte]driver.DevicePtr
+	failHost      int // the host allocation that fails; 0 for none
+	hostCalls     int
+	freeBytes     uint64 // the card memory the fake reports free
+	trackFreeCard bool   // when true, freeing a card allocation adds its size to freeBytes
 	// queued are the copies a stream holds, which land when the residency asks after them unless hold is set.
 	queued  []func() error
 	hold    bool
@@ -108,6 +109,19 @@ func (d *fakeExpertDevice) available(context.Context) (uint64, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.freeBytes, nil
+}
+
+func (d *fakeExpertDevice) free(ctx context.Context, pointers []driver.DevicePtr) error {
+	if d.trackFreeCard {
+		d.mu.Lock()
+		var reclaimed uint64
+		for _, pointer := range pointers {
+			reclaimed += uint64(len(d.live[pointer]))
+		}
+		d.freeBytes += reclaimed
+		d.mu.Unlock()
+	}
+	return d.fakeDevice.free(ctx, pointers)
 }
 
 func newFakeExpertDevice() *fakeExpertDevice {
@@ -1000,6 +1014,43 @@ func TestALayersBanksShareOneBlob(t *testing.T) {
 	together(t, []uint32{2})
 	if downBytes != cache.banks[names[2]].bytes {
 		t.Fatalf("the down bank holds %d bytes an expert", cache.banks[names[2]].bytes)
+	}
+}
+
+// TestReserveExpertMemoryPreservesSpareHeadroom verifies that ReserveExpertMemory
+// releases owned experts until free memory covers both the caller's request and
+// expertSpareHeadroomBytes, so non-reserving CUDA driver and cuBLAS lazy allocations
+// still have room on Linux after the caller allocates its requested bytes.
+func TestReserveExpertMemoryPreservesSpareHeadroom(t *testing.T) {
+	t.Parallel()
+	f := writeFixture(t, rand.New(rand.NewPCG(41, 43)), []fixtureTensor{
+		{name: "gate", shape: []uint64{2, 2, 3}, kind: dtype.BF16},
+		{name: "up", shape: []uint64{128, 2, 3}, kind: dtype.BF16},
+	}, 0, 0)
+	file := f.parse(t)
+	const (
+		experts    = 3
+		tableBytes = 2 * experts * 8
+		narrow     = 256
+		wide       = 512
+		twoEach    = tableBytes + 2*narrow + 2*wide
+		required   = uint64(64 << 20)
+	)
+	mem := newFakeExpertDevice()
+	mem.trackFreeCard = true
+	weights := testcheck.Must(mem.loadExperts(t.Context(), file, twoEach, nil))(t)
+	cache := weights.experts
+	t.Cleanup(residencyClosed(t, cache, mem))
+	// Start with enough free bytes for required alone, but short of expertSpareHeadroomBytes.
+	mem.freeBytes = required + (16 << 20)
+	if err := weights.ReserveExpertMemory(nil, required); err != nil {
+		t.Fatalf("ReserveExpertMemory(%d) failed: %v", required, err)
+	}
+	if cache.owned() != 0 {
+		t.Fatalf("owned=%d after reserving with headroom deficit, want 0", cache.owned())
+	}
+	if mem.freeBytes <= required+(16<<20) {
+		t.Fatalf("freeBytes=%d did not grow after releasing experts", mem.freeBytes)
 	}
 }
 

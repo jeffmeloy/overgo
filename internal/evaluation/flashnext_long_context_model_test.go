@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/modelswap"
@@ -59,7 +60,7 @@ var longContextCodes = []struct {
 // which the server reports, stays under the device's memory. It builds and serves the server itself, so it runs in
 // the model lane.
 func TestFlashNextLongContextAcceptance(t *testing.T) {
-	t.Parallel()
+	// Serial: serves 48 GiB Flash-Next long context alone on the card.
 	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
 	ctx := t.Context()
 	name, location := flashNextServable(t, ctx, roots.Store)
@@ -67,12 +68,12 @@ func TestFlashNextLongContextAcceptance(t *testing.T) {
 	if _, err := os.Stat(articles); err != nil {
 		testskip.NotApplicable(t, "no article directory at "+articles)
 	}
-	frozen := filepath.Join(filepath.Dir(roots.Store), "references", "strata", "baseline-20261016", "representative.json")
+	frozen := filepath.Join(roots.References(), "strata", "baseline-20261016", "representative.json")
 	image, imageTokens, err := frozenCase(frozen, longContextImageCase)
 	if err != nil {
 		testskip.NotApplicable(t, err.Error())
 	}
-	binary := filepath.Join(t.TempDir(), "overgo-server.exe")
+	binary := filepath.Join(t.TempDir(), artifact.ExecutableName("overgo-server"))
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path: "go", Args: []string{"build", "-o", binary, "overgo/cmd/server"}, Stdout: os.Stderr, Stderr: os.Stderr,
 	})

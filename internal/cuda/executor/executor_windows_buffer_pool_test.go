@@ -1,6 +1,11 @@
 package executor
 
-import "testing"
+import (
+	"errors"
+	"testing"
+
+	"overgo/internal/cuda/driver"
+)
 
 // TestDeviceBufferClass: the exact range keeps alignment, the classed
 // range rounds up by an eighth of its octave and never below the request.
@@ -26,4 +31,71 @@ func TestDeviceBufferClass(t *testing.T) {
 	if _, ok := deviceBufferClass(0); ok {
 		t.Fatal("zero size classed")
 	}
+}
+
+// TestAllocateWithReserveReclaimsPastReportedFree verifies that when MemAlloc
+// returns CUDA_ERROR_OUT_OF_MEMORY despite MemInfo reporting free >= bytes
+// (Linux fragmentation/allocator overhead without WDDM paging), allocateWithReserveOps
+// asks reserve to release additional memory past the current free count until
+// MemAlloc succeeds, and surfaces MemoryCapacityError once reserve cannot free more.
+func TestAllocateWithReserveReclaimsPastReportedFree(t *testing.T) {
+	t.Parallel()
+	const wantBytes = uint64(64 << 20)
+	oom := &driver.ResultError{Operation: "cuMemAlloc_v2", Code: 2}
+
+	t.Run("retries_until_alloc_succeeds", func(t *testing.T) {
+		t.Parallel()
+		free := wantBytes + (8 << 20)
+		var reservedTargets []uint64
+		attempts := 0
+		ptr, err := allocateWithReserveOps(
+			func(bytes uint64) (driver.DevicePtr, error) {
+				attempts++
+				if free < wantBytes+(128<<20) {
+					return 0, oom
+				}
+				return driver.DevicePtr(0x1000), nil
+			},
+			func() (uint64, error) { return free, nil },
+			func(target uint64) error {
+				reservedTargets = append(reservedTargets, target)
+				if free < target {
+					free += 64 << 20
+				}
+				return nil
+			},
+			wantBytes,
+		)
+		if err != nil {
+			t.Fatalf("allocateWithReserveOps failed: %v", err)
+		}
+		if ptr != driver.DevicePtr(0x1000) {
+			t.Fatalf("got pointer %#x, want 0x1000", ptr)
+		}
+		if attempts != 3 || len(reservedTargets) != 3 {
+			t.Fatalf("attempts=%d reservedTargets=%v, want 3 attempts and 3 reserve calls", attempts, reservedTargets)
+		}
+		if reservedTargets[1] != wantBytes+(8<<20)+1 {
+			t.Fatalf("second reserve target = %d, want free+1 (%d)", reservedTargets[1], wantBytes+(8<<20)+1)
+		}
+	})
+
+	t.Run("capacity_error_when_reserve_exhausted", func(t *testing.T) {
+		t.Parallel()
+		free := wantBytes + (8 << 20)
+		_, err := allocateWithReserveOps(
+			func(uint64) (driver.DevicePtr, error) { return 0, oom },
+			func() (uint64, error) { return free, nil },
+			func(target uint64) error {
+				if target > free {
+					return oom
+				}
+				return nil
+			},
+			wantBytes,
+		)
+		if _, ok := errors.AsType[*MemoryCapacityError](err); !ok {
+			t.Fatalf("got err=%v, want MemoryCapacityError", err)
+		}
+	})
 }

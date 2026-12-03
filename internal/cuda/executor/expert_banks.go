@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
@@ -173,16 +174,61 @@ func scanExpertUses(compiled *CompiledGraph, source ExpertBanks) (bool, uint64, 
 }
 
 func (r *executorResources) allocate(state *device.State, bytes uint64) (driver.DevicePtr, error) {
-	if r.buffers.reserve != nil {
-		if err := r.buffers.reserve(state, bytes); err != nil {
+	return allocateWithReserve(state, r.buffers.reserve, bytes)
+}
+
+// allocateWithReserve asks reserve for room before MemAlloc and, when cuMemAlloc_v2 still
+// returns CUDA_ERROR_OUT_OF_MEMORY despite cuMemGetInfo_v2 reporting free >= bytes (Linux
+// allocator fragmentation/overhead without Windows WDDM paging), asks reserve to free
+// additional expert chunks beyond current free until MemAlloc succeeds or no owned experts remain.
+func allocateWithReserve(state *device.State, reserve func(*device.State, uint64) error, bytes uint64) (driver.DevicePtr, error) {
+	var reserveBytes func(uint64) error
+	if reserve != nil {
+		reserveBytes = func(need uint64) error { return reserve(state, need) }
+	}
+	return allocateWithReserveOps(
+		state.Driver.MemAlloc,
+		func() (uint64, error) {
+			free, _, err := state.Driver.MemInfo()
+			return free, err
+		},
+		reserveBytes,
+		bytes,
+	)
+}
+
+func allocateWithReserveOps(
+	alloc func(uint64) (driver.DevicePtr, error),
+	freeMem func() (uint64, error),
+	reserve func(uint64) error,
+	bytes uint64,
+) (driver.DevicePtr, error) {
+	if reserve != nil {
+		if err := reserve(bytes); err != nil {
 			// Room the experts cannot free is a capacity refusal, which a prompt's read answers by releasing the prompt
 			// caches it does not extend, then with a smaller chunk (a new 240,000-token prompt asked 15 GB beside the
 			// cache of the last).
-			if free, _, infoErr := state.Driver.MemInfo(); infoErr == nil && free < bytes {
+			if free, infoErr := freeMem(); infoErr == nil && free < bytes {
 				return 0, errors.Join(err, &MemoryCapacityError{Required: bytes, Available: free})
 			}
 			return 0, err
 		}
 	}
-	return state.Driver.MemAlloc(bytes)
+	pointer, err := alloc(bytes)
+	for driver.IsOutOfMemory(err) && reserve != nil {
+		free, infoErr := freeMem()
+		if infoErr != nil || free == math.MaxUint64 {
+			break
+		}
+		target := max(bytes, free+1)
+		if reserveErr := reserve(target); reserveErr != nil {
+			return 0, errors.Join(err, reserveErr, &MemoryCapacityError{Required: bytes, Available: free})
+		}
+		after, afterErr := freeMem()
+		pointer, err = alloc(bytes)
+		if err != nil && afterErr == nil && after <= free {
+			return 0, errors.Join(err, &MemoryCapacityError{Required: bytes, Available: after})
+		}
+	}
+	return pointer, err
 }

@@ -120,22 +120,14 @@ func (p *deviceBufferPool) acquireBucket(
 	if err := p.trim(state, bucket); err != nil {
 		return deviceBufferLease{}, err
 	}
-	allocate := func() (driver.DevicePtr, error) {
-		if p.reserve != nil {
-			if err := p.reserve(state, bucket); err != nil {
-				return 0, err
-			}
-		}
-		return state.Driver.MemAlloc(bucket)
-	}
-	pointer, err := allocate()
+	pointer, err := allocateWithReserve(state, p.reserve, bucket)
 	if driver.IsOutOfMemory(err) && p.freeBytes > 0 {
 		before := p.freeBytes
 		if releaseErr := p.trim(state, p.freeLimit); releaseErr != nil {
 			return deviceBufferLease{}, errors.Join(err, releaseErr)
 		}
 		if p.freeBytes < before {
-			pointer, err = allocate()
+			pointer, err = allocateWithReserve(state, p.reserve, bucket)
 		}
 	}
 	if err != nil {

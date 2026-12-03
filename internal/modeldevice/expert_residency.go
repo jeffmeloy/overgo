@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/bits"
 	"os"
 	"slices"
@@ -1380,23 +1381,32 @@ func (c *expertResidency) publishOnHost(ctx context.Context) error {
 
 // ReserveExpertMemory makes room for another executor owner before allocation.
 // It frees the card allocations whose freeing moves the coldest experts to
-// host memory (release) until the request fits.
+// host memory (release) until the request fits alongside expertSpareHeadroomBytes,
+// keeping room for non-reserving CUDA driver and cuBLAS lazy allocations on
+// Linux where VRAM cannot page to host memory.
 func (w *DeviceWeights) ReserveExpertMemory(state *device.State, required uint64) error {
 	if w == nil || w.experts == nil || w.experts.state != state {
 		return errors.New("expert memory reservation requires its owning worker")
 	}
-	free, _, err := state.Driver.MemInfo()
-	if err != nil || free >= required {
+	target := required + expertSpareHeadroomBytes
+	if target < required {
+		target = math.MaxUint64
+	}
+	ctx := context.Background()
+	free, err := w.experts.mem.available(ctx)
+	if err != nil || free >= target {
 		return err
 	}
-	if err = state.Driver.StreamSynchronize(state.Stream); err != nil {
-		return err
-	}
-	for free < required && w.experts.owned() > 0 {
-		if err = w.experts.release(context.Background()); err != nil {
+	if state != nil {
+		if err = state.Driver.StreamSynchronize(state.Stream); err != nil {
 			return err
 		}
-		if free, _, err = state.Driver.MemInfo(); err != nil {
+	}
+	for free < target && w.experts.owned() > 0 {
+		if err = w.experts.release(ctx); err != nil {
+			return err
+		}
+		if free, err = w.experts.mem.available(ctx); err != nil {
 			return err
 		}
 	}

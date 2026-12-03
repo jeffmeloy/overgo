@@ -85,7 +85,7 @@ const (
 
 // ensure allocates the doorbell for slots routed slots of tokens width wide,
 // once, and again when a graph needs more, and starts the CPU's workers.
-func (d *moeDoorbell) ensure(state *device.State, slots, width uint64) error {
+func (d *moeDoorbell) ensure(state *device.State, reserve func(*device.State, uint64) error, slots, width uint64) error {
 	if d.host != nil && slots <= d.slots && width <= d.width {
 		return nil
 	}
@@ -104,7 +104,7 @@ func (d *moeDoorbell) ensure(state *device.State, slots, width uint64) error {
 	rowsAt := idsAt + driver.DevicePtr(idBytes)
 	// The CUDA moe_doorbell: four counts, each zero at first, in two eight-byte fields, then the four addresses.
 	fields := []uint64{0, 0, uint64(mapped), uint64(idsAt), uint64(rowsAt), uint64(rowsAt) + rowBytes}
-	descriptor, err := state.Driver.MemAlloc(uint64(len(fields)) * uint64(unsafe.Sizeof(uint64(0))))
+	descriptor, err := allocateWithReserve(state, reserve, uint64(len(fields))*uint64(unsafe.Sizeof(uint64(0))))
 	if err == nil {
 		if err = state.Driver.MemcpyHtoD(descriptor, driver.Bytes(fields)); err != nil {
 			err = errors.Join(err, state.Driver.MemFree(descriptor))

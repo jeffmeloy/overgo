@@ -24,22 +24,6 @@
           "rationale": "All four MOSS frozen checkpoint tests fail on Linux (max_abs 4 at text_refinement, 256 at block.0, 0.0625 at prediction.0 — 1 BF16 ULP or real divergence). Pin the exact cause and fix the code or recording cleanly."
         }
       ]
-    },
-    {
-      "id": "fix-flash-next-oom",
-      "title": "Resolve Qwen3.8-Flash-Next long-context GPU out-of-memory failure on 48 GiB Linux",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Diagnose and fix TestFlashNextLongContextAcceptance CUDA_ERROR_OUT_OF_MEMORY on 48 GiB RTX 4090 D",
-          "verify": "go test -count=1 -tags modeltest ./internal/evaluation -run \"^TestFlashNextLongContextAcceptance$\"",
-          "files": [
-            "internal/evaluation/flashnext_long_context_model_test.go"
-          ],
-          "rationale": "TestFlashNextLongContextAcceptance failed with CUDA_ERROR_OUT_OF_MEMORY when serving Qwen3.8-Flash-Next-UD-IQ4_XS beside mmproj-Qwen3.8-Flash-Next-BF16.gguf on 48 GiB Linux; trace VRAM allocation and fix the root cause."
-        }
-      ]
     }
   ]
 }

@@ -2178,7 +2178,7 @@ func (e *Executor) runCompiled(
 			resources.promptRouted = routedTokens > q8InputSpanColumns
 			// A captured run's decode groups ring for the CPU's experts; its doorbell is sized before the capture.
 			if retain && cacheGraph && compiled.doorbellSlots > 0 && resources.blas != nil {
-				if err := resources.blas.doorbell.ensure(state, compiled.doorbellSlots, compiled.doorbellWidth); err != nil {
+				if err := resources.blas.doorbell.ensure(state, resources.buffers.reserve, compiled.doorbellSlots, compiled.doorbellWidth); err != nil {
 					return err
 				}
 			}

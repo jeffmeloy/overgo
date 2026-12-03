@@ -501,9 +501,9 @@
         "note": "Queued per owner directive immediately after the post-Wan measurement cycle publishes cleanly (ahead of SQA-614)."
       },
       "SQA-617": {
-        "action": "filed",
+        "action": "implemented",
         "answered": "ce58d44cdd13",
-        "note": "Filed drop-out-of-root-tests/do to delete the four live adaptive_new comparisons and helpers, move MMLU-Pro and the three fixture readers onto bound data roots, and delete TestNoTestReadsAdaptiveNew.",
+        "note": "Deleted the four live adaptive_new comparison tests and helpers (video_generation_leadership_cuda_test.go, needle_process_peak_windows_model_test.go, simplediffusion_process_peak_windows_model_test.go, process_harness_windows_model_test.go, carbon_process_comparison_windows_model_test.go, adaptive_carbon_process_probe_test.go), moved MMLU-Pro, RxBrain VQA, Gemma4/Qwen3.5/E4B fixtures, and Fractale WikiText reads onto bound dataroot roots (references/fixtures/datasets), and deleted the obsolete string-literal walker TestNoTestReadsAdaptiveNew.",
         "plan_row": "drop-out-of-root-tests/do"
       },
       "SQA-618": {

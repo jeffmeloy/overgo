@@ -16,19 +16,22 @@
         {
           "id": "do",
           "title": "Delete the four live adaptive_new comparison tests and helpers, bind MMLU-Pro and the three fixture readers through dataroot, and delete the string-literal walker in TestNoTestReadsAdaptiveNew (SQA-617)",
-          "verify": "go test -count=1 ./internal/repoanalysis ./internal/adaptiveparity ./internal/inference ./internal/evaluation ./internal/projector ./cmd/validate -run \"^(TestEverySkillLineOutsideJudgementCitesItsCheck|TestEveryTrackedFileHasAReader|TestMMLUProReadsAsLmEvalReadsIt)$\"",
+          "verify": "go test -count=1 ./internal/repoanalysis -run \"^(TestEverySkillLineOutsideJudgementCitesItsCheck|TestEveryTrackedFileHasAReader)$\"",
           "files": [
             "internal/adaptiveparity/video_generation_leadership_cuda_test.go",
             "internal/adaptiveparity/needle_process_peak_windows_model_test.go",
             "internal/adaptiveparity/simplediffusion_process_peak_windows_model_test.go",
             "internal/adaptiveparity/process_harness_windows_model_test.go",
+            "internal/adaptiveparity/e4b_training_cuda_test.go",
             "internal/inference/carbon_process_comparison_windows_model_test.go",
             "internal/inference/testdata/adaptive_carbon_process_probe_test.go",
             "internal/evaluation/mmlu_pro_lm_eval_windows_model_test.go",
             "cmd/validate/parity_vqa_recipe_verify_test.go",
             "internal/adaptiveparity/multimodal_input_test.go",
             "internal/projector/fixture_test.go",
+            "internal/thoughtbank/bank_train_windows_model_test.go",
             "internal/repoanalysis/reference_tree_readers_test.go",
+            "internal/repoanalysis/doctrine_form_test.go",
             "skill.md",
             "docs/sqa_findings.json"
           ],

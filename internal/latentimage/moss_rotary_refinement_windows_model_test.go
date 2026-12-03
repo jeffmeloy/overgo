@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 )
 
@@ -51,7 +50,7 @@ func verifyMOSSModelStage(t *testing.T, stage string) {
 	// The frozen reference the checkpoint's goldens were drawn from stands beside the store, as every reference does.
 	referenceRoot := filepath.Join(testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t).References(), "moss-image", "goldens-797fa8e678b4f")
 	if _, err := os.Stat(referenceRoot); err != nil {
-		testskip.NotApplicable(t, "no frozen MOSS reference is at "+referenceRoot)
+		t.Fatalf("MOSS frozen reference base is absent at %s: %v", referenceRoot, err)
 	}
 	var report bytes.Buffer
 	err := VerifyMOSSTransformer(t.Context(), modelRoot, referenceRoot, filepath.Join("..", "..", "fixtures", "moss"), stage, &report)

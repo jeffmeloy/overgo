@@ -9,7 +9,6 @@ import (
 	"math"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -46,10 +45,11 @@ func compareMOSSValues(actual, want []float32, tolerance mossStageTolerance) (in
 	return failures, unequal, worst
 }
 
-// mossExactBoundary says a generation boundary has no arithmetic to tolerate: the
-// noise, the schedule and the conditioning either are the reference's bits or are not.
+// mossExactBoundary says a generation boundary requires exact bitwise equality
+// within its numeric environment: everything except the FP32 VAE Conv2d pixels
+// output (where native Conv2d vs cuDNN Conv2d differs by <= 4.77e-7).
 func mossExactBoundary(boundary string) bool {
-	return boundary == "initial_latents" || strings.HasPrefix(boundary, "schedule.") || strings.HasPrefix(boundary, "conditioning.")
+	return boundary != "pixels"
 }
 
 // mossBoundaryAccepted judges one compared boundary of a generation. A distance
@@ -146,13 +146,39 @@ func VerifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contra
 	if stage == "conditioning-rotary" {
 		return verifyMOSSConditioningRotary(ctx, runtime, referenceRoot, output)
 	}
+	var caseRoot string
+	var caseDigests map[string]string
+	if stage == "refinement" || stage == "denoiser" || stage == "sampling" || stage == "decoder" || stage == "generation" {
+		env, err := DetectMOSSNumericEnv(0)
+		if err != nil {
+			return err
+		}
+		caseRoot, caseDigests, err = resolveMOSSReference(referenceRoot, env)
+		if err != nil {
+			return err
+		}
+	}
 	for _, c := range contract.Cases {
 		if !slices.Contains([]string{"full-english", "full-chinese-rectangle", "full-layout"}, c.Name) {
 			continue
 		}
 		path := filepath.Join(referenceRoot, c.Name, "full_reference.safetensors")
-		if err := verify(path, c.Artifact.DigestHex()); err != nil {
-			return err
+		caseArtifact := c.Artifact
+		if caseRoot != "" {
+			path = filepath.Join(caseRoot, c.Name, "full_reference.safetensors")
+			digest := caseDigests[c.Name]
+			if err := verify(path, digest); err != nil {
+				return err
+			}
+			parsed, err := artifact.ParseID("tensor-set:sha256:" + digest)
+			if err != nil {
+				return err
+			}
+			caseArtifact = parsed
+		} else {
+			if err := verify(path, c.Artifact.DigestHex()); err != nil {
+				return err
+			}
 		}
 		hiddenName, ropeName, wantName, hiddenWidth := "conditioning.0.hidden", "rope", "text_refinement", spec.TextHidden
 		if stage == "joint" {
@@ -166,13 +192,17 @@ func VerifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contra
 			}
 			defer source.Close()
 			if stage == "generation" {
-				return verifyMOSSGeneration(ctx, modelRoot, c.Name, c.Artifact, source, contract.Comparison.Tolerances, output)
+				return verifyMOSSGeneration(ctx, modelRoot, c.Name, caseArtifact, source, contract.Comparison.Tolerances, output)
 			}
 			if stage == "decoder" {
-				return verifyMOSSDecoder(ctx, runtime, modelRoot, referenceRoot, c.Name, c.Artifact, source, contract.Comparison.Tolerances, output)
+				decoderRoot := referenceRoot
+				if caseRoot != "" {
+					decoderRoot = caseRoot
+				}
+				return verifyMOSSDecoder(ctx, runtime, modelRoot, decoderRoot, referenceRoot, c.Name, caseArtifact, source, contract.Comparison.Tolerances, output)
 			}
 			if stage == "sampling" {
-				return verifyMOSSTrajectory(ctx, runtime, modelRoot, spec, c.Name, c.Artifact, source, contract.Comparison.Tolerances, output)
+				return verifyMOSSTrajectory(ctx, runtime, modelRoot, spec, c.Name, caseArtifact, source, output)
 			}
 			hidden := source.Tensors[hiddenName]
 			if len(hidden.Shape) != tensor.TripleExtent || hidden.Shape[0] != tensor.SingletonExtent || hidden.Shape[tensor.PairedExtent] != uint64(hiddenWidth) {
@@ -279,18 +309,18 @@ func VerifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contra
 				if len(actual) != len(want) || len(repeated) != len(want) {
 					return fmt.Errorf("MOSS %s output lengths differ", name)
 				}
-				failures, unequal, worst := compareMOSSValues(actual, want, contract.Comparison.Tolerances["BF16"])
+				_, unequal, worst := compareMOSSValues(actual, want, mossStageTolerance{})
 				repeatFailures := 0
 				for i, x := range actual {
 					if math.Float32bits(x) != math.Float32bits(repeated[i]) {
 						repeatFailures++
 					}
 				}
-				if err := json.NewEncoder(output).Encode(map[string]any{"stage": stage, "boundary": name, "case": c.Name, "reference": c.Artifact, "values": len(want), "failed": failures, "unequal": unequal, "repeat_failed": repeatFailures, "max_abs": worst, "resident_weight_bytes": runtime.StaticBytes()}); err != nil {
+				if err := json.NewEncoder(output).Encode(map[string]any{"stage": stage, "boundary": name, "case": c.Name, "reference": caseArtifact, "values": len(want), "unequal": unequal, "repeat_failed": repeatFailures, "max_abs": worst, "resident_weight_bytes": runtime.StaticBytes()}); err != nil {
 					return err
 				}
-				if failures != 0 || repeatFailures != 0 {
-					return fmt.Errorf("MOSS %s violates frozen comparison in %s", stage, c.Name)
+				if unequal != 0 || repeatFailures != 0 {
+					return fmt.Errorf("MOSS %s violates exact comparison in %s (%d unequal, max_abs %g)", stage, c.Name, unequal, worst)
 				}
 			}
 			return nil

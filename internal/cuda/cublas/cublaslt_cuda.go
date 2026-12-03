@@ -48,6 +48,7 @@ type ltHeuristicResult struct {
 
 // ltProcs holds the cuBLASLt entry points used by native tensor-core products.
 type ltProcs struct {
+	getVersion                                                  *dynlib.Proc
 	create, destroy                                             *dynlib.Proc
 	descCreate, descDestroy, descSetAttribute                   *dynlib.Proc
 	layoutCreate, layoutDestroy                                 *dynlib.Proc
@@ -57,6 +58,7 @@ type ltProcs struct {
 
 func (p *ltProcs) bindings() []Binding {
 	return []Binding{
+		{"cublasLtGetVersion", &p.getVersion},
 		{"cublasLtCreate", &p.create},
 		{"cublasLtDestroy", &p.destroy},
 		{"cublasLtMatmulDescCreate", &p.descCreate},
@@ -70,6 +72,15 @@ func (p *ltProcs) bindings() []Binding {
 		{"cublasLtMatmulAlgoGetHeuristic", &p.heuristic},
 		{"cublasLtMatmul", &p.matmul},
 	}
+}
+
+// LtVersion returns the loaded cuBLASLt library version from cublasLtGetVersion
+// (for example 130800 for cuBLASLt 13.8.0).
+func (l *Library) LtVersion() int {
+	if l == nil || l.lt.getVersion == nil {
+		return 0
+	}
+	return int(l.lt.getVersion.Call())
 }
 
 // CreateLt creates a cuBLASLt context.

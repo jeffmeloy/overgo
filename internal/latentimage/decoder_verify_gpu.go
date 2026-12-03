@@ -19,7 +19,7 @@ import (
 	"overgo/internal/tensor/reference"
 )
 
-func verifyMOSSDecoder(ctx context.Context, runtime *graphruntime.ResidentSession, modelRoot, referenceRoot, name string, identity artifact.ID, source *safetensors.Source, tolerances map[string]mossStageTolerance, output io.Writer) error {
+func verifyMOSSDecoder(ctx context.Context, runtime *graphruntime.ResidentSession, modelRoot, caseRoot, baseRoot, name string, identity artifact.ID, source *safetensors.Source, tolerances map[string]mossStageTolerance, output io.Writer) error {
 	d, err := loadSpatialVAEDecoder(modelRoot)
 	if err != nil {
 		return err
@@ -55,8 +55,8 @@ func verifyMOSSDecoder(ctx context.Context, runtime *graphruntime.ResidentSessio
 		expected[key] = v
 		references[key] = identity
 	}
-	if name == "full-english" {
-		path := filepath.Join(referenceRoot, "decoder-english.safetensors")
+	if name == "full-english" && caseRoot == baseRoot {
+		path := filepath.Join(baseRoot, "decoder-english.safetensors")
 		id, e := artifact.IdentifyFile(artifact.KindFile, path)
 		if e != nil {
 			return e

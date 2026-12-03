@@ -30,7 +30,7 @@ const (
 	mossGuidanceBits  = 32
 )
 
-func verifyMOSSTrajectory(ctx context.Context, runtime *graphruntime.ResidentSession, modelRoot string, spec TransformerSpec, name string, identity artifact.ID, source *safetensors.Source, tolerances map[string]mossStageTolerance, output io.Writer) error {
+func verifyMOSSTrajectory(ctx context.Context, runtime *graphruntime.ResidentSession, modelRoot string, spec TransformerSpec, name string, identity artifact.ID, source *safetensors.Source, output io.Writer) error {
 	var scheduler struct {
 		Total    int     `json:"num_train_timesteps"`
 		Shift    float64 `json:"shift"`
@@ -107,11 +107,7 @@ func verifyMOSSTrajectory(ctx context.Context, runtime *graphruntime.ResidentSes
 			if len(want) != len(actual) {
 				return fmt.Errorf("MOSS %s length differs", boundary)
 			}
-			tolerance := tolerances[source.Tensors[boundary].DType]
-			if mossExactBoundary(boundary) {
-				tolerance = mossStageTolerance{}
-			}
-			failed, unequal, worst := compareMOSSValues(actual, want, tolerance)
+			_, unequal, worst := compareMOSSValues(actual, want, mossStageTolerance{})
 			hash := sha256.Sum256(driver.Bytes(actual))
 			repeatEqual := true
 			if pass == 0 {
@@ -120,11 +116,11 @@ func verifyMOSSTrajectory(ctx context.Context, runtime *graphruntime.ResidentSes
 				previous, ok := hashes[boundary]
 				repeatEqual = ok && previous == hash
 			}
-			if e := json.NewEncoder(output).Encode(map[string]any{"stage": "sampling", "case": name, "boundary": boundary, "reference": identity, "pass": pass, "values": len(want), "failed": failed, "unequal": unequal, "max_abs": worst, "repeat_checked": pass != 0, "repeat_equal": repeatEqual, "resident_weight_and_static_bytes": runtime.StaticBytes()}); e != nil {
+			if e := json.NewEncoder(output).Encode(map[string]any{"stage": "sampling", "case": name, "boundary": boundary, "reference": identity, "pass": pass, "values": len(want), "unequal": unequal, "max_abs": worst, "repeat_checked": pass != 0, "repeat_equal": repeatEqual, "resident_weight_and_static_bytes": runtime.StaticBytes()}); e != nil {
 				return e
 			}
-			if !mossBoundaryAccepted(boundary, failed, unequal, repeatEqual) {
-				return fmt.Errorf("MOSS sampling violates frozen comparison in %s/%s", name, boundary)
+			if unequal != 0 || !repeatEqual {
+				return fmt.Errorf("MOSS sampling violates exact comparison in %s/%s (%d unequal, max_abs %g)", name, boundary, unequal, worst)
 			}
 			return nil
 		})

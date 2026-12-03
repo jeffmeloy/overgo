@@ -270,3 +270,20 @@ func TestMatmulIntegration(t *testing.T) {
 	})
 	testutil.RequireSliceClose(t, "output", got, want, 0)
 }
+
+func TestCuBLASLtGetVersion(t *testing.T) {
+	lib, err := Open()
+	if err != nil {
+		t.Fatalf("open cuBLAS: %v", err)
+	}
+	defer func() {
+		if err := lib.Close(); err != nil {
+			t.Errorf("close cuBLAS: %v", err)
+		}
+	}()
+	version := lib.LtVersion()
+	if version < 110000 {
+		t.Fatalf("cublasLtGetVersion() = %d, want >= 110000", version)
+	}
+	t.Logf("cublasLtGetVersion() = %d", version)
+}

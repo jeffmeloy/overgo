@@ -9,29 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "fix-moss-linux-checkpoint",
-      "title": "Key MOSS goldens to runtime (cuBLASLt, arch, SM count) and record CUDA 13.8 PyTorch golden",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Bind cublasLtGetVersion, key MOSS goldens by runtime numeric env, record 13.8 PyTorch golden, fail hard on missing env, and tighten to exact equality",
-          "verify": "OVERGO_CUDA_TEST=1 go test -count=1 -tags modeltest ./internal/latentimage -run \"^TestMOSS(NumericEnvKeyAndHardFailureOnMissingGolden|VerifierFailsExactBoundaries|RotaryRefinementCheckpoint|RotaryJointCheckpoint|RotaryDenoiserCheckpoint|DecoderCheckpoint)$\"",
-          "files": [
-            "internal/cuda/cublas/cublas_cuda_cudatest_test.go",
-            "internal/cuda/cublas/cublaslt_cuda.go",
-            "internal/latentimage/decoder_verify_gpu.go",
-            "internal/latentimage/moss_env.go",
-            "internal/latentimage/moss_rotary_refinement_windows_model_test.go",
-            "internal/latentimage/refinement_verify_gpu.go",
-            "internal/latentimage/refinement_verify_test.go",
-            "internal/latentimage/sampling_verify_gpu.go"
-          ],
-          "rationale": "Key MOSS goldens to runtime cublasLtGetVersion + GPU arch + SM count with provenance, record the 13.8.0.4/sm_89 golden from upstream PyTorch on system libcublasLt, fail hard if no golden matches, and tighten to exact equality where unequal=0."
-        }
-      ]
-    },
-    {
       "id": "delete-unused-code-and-commands",
       "title": "Delete unused commands, dead declarations, JSON round-trips, and single-caller hops (SQA-616)",
       "class": "consolidation",

@@ -26,22 +26,6 @@
       ]
     },
     {
-      "id": "fix-worker-replay-linux-paths",
-      "title": "Make TestLandedStepsReplayForAWorker replay cleanly on Linux",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Fix TestLandedStepsReplayForAWorker failing on Windows-backslash paths when replayed on Linux",
-          "verify": "go test -count=1 -tags modeltest ./cmd/loop -run \"^TestLandedStepsReplayForAWorker$\"",
-          "files": [
-            "cmd/loop/worker_replay_model_test.go"
-          ],
-          "rationale": "TestLandedStepsReplayForAWorker replays a pre-Linux commit of internal/discovery/name.go whose filepath.Base did not split Windows backslashes on Linux; select or normalize replay targets so cross-OS replay stays valid."
-        }
-      ]
-    },
-    {
       "id": "fix-flash-next-oom",
       "title": "Resolve Qwen3.8-Flash-Next long-context GPU out-of-memory failure on 48 GiB Linux",
       "class": "consolidation",

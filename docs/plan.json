@@ -9,19 +9,64 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "fix-moss-linux-checkpoint",
-      "title": "Resolve the four MOSS-Image-SFT checkpoint failures on Linux",
+      "id": "fix-training-managed-locations",
+      "title": "Resolve managed dataset locations in trainingdata materializer so preflight passes 111/111",
       "class": "consolidation",
       "steps": [
         {
           "id": "do",
-          "title": "Confirm root cause of TestMOSSRotaryRefinementCheckpoint, Denoiser, Sampling, and Generation failures on Linux and fix without loosening tolerances",
-          "verify": "go test -count=1 -tags modeltest ./internal/latentimage -run \"^TestMOSS(RotaryRefinement|RotaryDenoiser|Sampling|Generation)Checkpoint$\"",
+          "title": "Resolve managed and legacy dataset paths through artifact.LocalLocationCandidates in internal/trainingdata",
+          "verify": "go test -count=1 ./internal/trainingdata -run \"^TestLocalLocationResolvesManagedPath$\"",
           "files": [
-            "internal/latentimage/moss_rotary_refinement_windows_model_test.go",
-            "internal/latentimage/rotary_sampling_gpu.go"
+            "internal/trainingdata/materializer.go",
+            "internal/trainingdata/materializer_test.go"
           ],
-          "rationale": "All four MOSS frozen checkpoint tests fail on Linux (max_abs 4 at text_refinement, 256 at block.0, 0.0625 at prediction.0 — 1 BF16 ULP or real divergence). Pin the exact cause and fix the code or recording cleanly."
+          "rationale": "Three training-proof preflight cells fail with open managed:datasets/... because internal/trainingdata/materializer.go localLocation returns raw recorded location values instead of resolving managed locations via artifact.LocalLocationCandidates."
+        }
+      ]
+    },
+    {
+      "id": "fix-lanes-card-rerun-stop",
+      "title": "Do not stop lanes or falsely credit a lane passed when a shared-card rerun passes (SQA-621)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Reset HoldTestTurnEach stop state on rerun and remove silent errStoppedOnFailure in laneVerdict (SQA-621)",
+          "verify": "go test -count=1 ./internal/landing ./cmd/validate -run \"^Test(HoldTestTurnEach|LaneVerdict|CycleLanes)\"",
+          "files": [
+            "internal/landing/lanes.go",
+            "internal/landing/lanes_test.go",
+            "cmd/validate/run.go",
+            "cmd/validate/test_steps.go",
+            "cmd/validate/test_steps_test.go"
+          ],
+          "rationale": "Fixes SQA-621: ShareLaneTurn rerunning a step on the whole card left HoldTestTurnEach's stopped flag and failedFast set from attempt 1, skipping remaining tests and crediting the lane as passed because laneVerdict ignored errStoppedOnFailure."
+        }
+      ]
+    },
+    {
+      "id": "fix-moss-linux-checkpoint",
+      "title": "Key MOSS goldens to runtime (cuBLASLt, arch, SM count) and record CUDA 13.8 PyTorch golden",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Bind cublasLtGetVersion, key MOSS goldens by runtime numeric env, record 13.8 PyTorch golden, fail hard on missing env, and tighten to exact equality",
+          "verify": "OVERGO_CUDA_TEST=1 go test -count=1 -tags modeltest ./internal/latentimage -run \"^TestMOSS(RotaryRefinement|RotaryJoint|RotaryDenoiser|Sampling|Decoder|Generation)Checkpoint$\"",
+          "files": [
+            "internal/cuda/cublas/cublaslt_cuda.go",
+            "internal/cuda/cublas/cublas_cuda.go",
+            "internal/cuda/cublas/cublas_stub.go",
+            "internal/latentimage/moss_rotary_refinement_windows_model_test.go",
+            "internal/latentimage/refinement_verify_gpu.go",
+            "internal/latentimage/sampling_verify_gpu.go",
+            "internal/latentimage/generation_verify_gpu.go",
+            "internal/latentimage/decoder_verify_gpu.go",
+            "internal/latentimage/refinement_verify_test.go",
+            "fixtures/moss/oracle-contract.json"
+          ],
+          "rationale": "Key MOSS goldens to runtime cublasLtGetVersion + GPU arch + SM count with provenance, record the 13.8.0.4/sm_89 golden from upstream PyTorch on system libcublasLt, fail hard if no golden matches, and tighten to exact equality where unequal=0."
         }
       ]
     },
@@ -75,6 +120,24 @@
             "internal/landing/cuda_synthetic_wholetree_test.go"
           ],
           "rationale": "Addresses SQA-619: unbind data roots inside the commit check so CPU real-model and live-store tests run only in the models lane, cutting 45-95 s per landing and letting us delete the dataRootReaders walk."
+        }
+      ]
+    },
+    {
+      "id": "unify-card-verify-detection",
+      "title": "Derive card verify behavior from cycle build tags instead of hand-typed env vars (SQA-620)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Make gate supply OVERGO_CUDA_TEST=1 and card turn for cycle-tag verify commands (SQA-620)",
+          "verify": "go test -count=1 ./internal/plan ./internal/landing -run \"^Test(OnTheCard|Plan)\"",
+          "files": [
+            "internal/plan/card.go",
+            "internal/landing/landing.go",
+            "cmd/loop/mutants.go"
+          ],
+          "rationale": "Addresses SQA-620: infer card execution once from cycle build tags so cycle-tag verify checks run once under the card turn with OVERGO_CUDA_TEST=1 set by the gate, eliminating hand-typed env prefixes and duplicate preflight card runs."
         }
       ]
     }

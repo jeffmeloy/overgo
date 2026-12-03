@@ -3,6 +3,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -36,7 +37,8 @@ func TestSharedModelValidationAdmission(t *testing.T) {
 	}
 	report := testcheck.Must(testevidence.RunGoTestCommand(t.Context(), processcontrol.Command{
 		Path: "go", Dir: root,
-		Args: []string{"test", "-json", "./internal/cuda/device", "-run", "^TestCUDAContextSharedAdmission$", "-count=1"},
+		Env:  append(os.Environ(), "OVERGO_CUDA_TEST=1"),
+		Args: []string{"test", "-tags=cudatest", "-json", "./internal/cuda/device", "-run", "^TestCUDAContextSharedAdmission$", "-count=1"},
 	}, testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes}))(t)
 	testcheck.NoError(t, testevidence.RequireComplete(report))
 	if !report.PackagePassed("overgo/internal/cuda/device") {

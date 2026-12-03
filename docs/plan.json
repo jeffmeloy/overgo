@@ -9,27 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "fix-preflight-and-longform-roots",
-      "title": "Resolve managed locations in filtered model discovery, longform preflight/validation, and recipe video-gen preflight",
-      "class": "consolidation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Match local paths against managed: locations in discovery.matchesSelectedInput and fix longform/recipe preflight and TestSharedModelValidationAdmission",
-          "verify": "OVERGO_CUDA_TEST=1 go test -count=1 -tags modeltest ./internal/discovery ./internal/evaluation ./cmd/longform -run \"^(TestManagedLocationsResolveThroughBoundRoots|TestLatestEvidenceIndexesManagedLocationsByLocalPath|TestSharedModelValidationAdmission)$\"",
-          "files": [
-            "internal/discovery/servable.go",
-            "internal/discovery/execution_directory.go",
-            "internal/discovery/execution_directory_test.go",
-            "internal/evaluation/evidence_index.go",
-            "internal/evaluation/evidence_index_test.go",
-            "cmd/longform/shared_model_test.go"
-          ],
-          "rationale": "Filtered discovery compared location.Value literally instead of via artifact.SameRecordedLocation, breaking longform preflight and TestSharedModelValidationAdmission after the 21:08 migration; also resolve recipe video-gen preflight."
-        }
-      ]
-    },
-    {
       "id": "fix-adapter-merge-cache-linux",
       "title": "Make resident adapter merge cache detect adapter file replacement on Linux as well as Windows",
       "class": "consolidation",

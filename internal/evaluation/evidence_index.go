@@ -625,6 +625,9 @@ func LatestEvidence(
 			for _, location := range locations {
 				if location.Kind == served {
 					add(location.Value)
+					for _, candidate := range artifact.LocalLocationCandidates(location.Value) {
+						add(candidate)
+					}
 				}
 			}
 		}

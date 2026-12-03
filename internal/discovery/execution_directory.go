@@ -4,10 +4,23 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"overgo/internal/artifact"
 	"overgo/internal/pathidentity"
 )
+
+// managedContains reports whether child is a managed location strictly nested
+// beneath parent under the same dataroot role, even when parent and child live
+// under different local roots of that role (e.g. StoreModels vs Models).
+func managedContains(parent, child string) bool {
+	p, okP := artifact.ParseManagedLocation(parent)
+	c, okC := artifact.ParseManagedLocation(child)
+	if !okP || !okC || p.Role != c.Role || c.Relative == "" || p.Relative == c.Relative {
+		return false
+	}
+	return p.Relative == "" || strings.HasPrefix(c.Relative, p.Relative+"/")
+}
 
 // ExecutionDirectory names the directory a model's capability runs from:
 // the most specific of its live recorded directories. A composite whose
@@ -21,7 +34,7 @@ func ExecutionDirectory(ctx context.Context, reader artifact.Reader, model artif
 	if err != nil {
 		return "", err
 	}
-	directory := ""
+	directory, recorded := "", ""
 	for _, fallback := range []bool{false, true} {
 		if fallback && directory != "" {
 			break
@@ -42,10 +55,10 @@ func ExecutionDirectory(ctx context.Context, reader artifact.Reader, model artif
 				if err != nil {
 					continue
 				}
-				if directory == "" {
-					directory = live.Value
+				if directory == "" || managedContains(recorded, location.Value) {
+					directory, recorded = live.Value, location.Value
 				} else if nested, _ := pathidentity.Contains(directory, live.Value); nested {
-					directory = live.Value
+					directory, recorded = live.Value, location.Value
 				}
 				break
 			}

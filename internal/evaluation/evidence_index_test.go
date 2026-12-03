@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/benchmarkrecord"
+	"overgo/internal/dataroot"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -384,5 +385,37 @@ func TestASplitModelsBenchmarkIsFoundUnderItsShards(t *testing.T) {
 	}
 	if summary := index.BenchmarksByLocation[directory]; summary.Record != viewed.ID {
 		t.Errorf("the directory model's benchmark = %+v, want record %s under its directory", summary, viewed.ID)
+	}
+}
+
+func TestLatestEvidenceIndexesManagedLocationsByLocalPath(t *testing.T) {
+	// Serial: binds OVERGO_DATA_ROOT to map a managed:models location onto a local directory.
+	dataRoot := t.TempDir()
+	modelDir := filepath.Join(dataRoot, "models", "Qwen2.5-0.5B")
+	testcheck.NoError(t, os.MkdirAll(modelDir, 0o700))
+	t.Setenv(dataroot.Env, dataRoot)
+
+	store := overgodbtest.Open(t, t.TempDir())
+	weights := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte("managed-qwen"))
+	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
+		Role: artifact.ComponentWeights, Name: "weights", Artifact: weights,
+	}}))(t)
+	_ = testcheck.Must(store.Commit(t.Context(), artifact.Batch{
+		Key:       "fixture/managed-benchmark",
+		Manifests: []artifact.Manifest{manifest},
+		Artifacts: []artifact.Descriptor{{ID: weights, Size: 12}},
+		Locations: []artifact.LocationEvent{
+			{Location: artifact.Location{Artifact: weights, Kind: artifact.LocationDirectory, Value: "managed:models/Qwen2.5-0.5B"}, Action: artifact.LocationAdd},
+			{Location: artifact.Location{Artifact: manifest.ID, Kind: artifact.LocationDirectory, Value: "managed:models/Qwen2.5-0.5B"}, Action: artifact.LocationAdd},
+		},
+	}))(t)
+	data := testcheck.Must(json.Marshal(map[string]any{"summary": map[string]float64{"decode_tokens_per_second_p50": 88, "prompt_tokens_per_second_p50": 144, "ttft_ms_p50": 42}}))(t)
+	evidence := testcheck.Must(artifact.IdentifyBytes(artifact.KindEvidence, data))(t)
+	record := testcheck.Must(runrecord.NewModelVerification(manifest.ID, "fixture", []runrecord.CapabilityClaim{{Capability: "benchmark", Tier: runrecord.TierCapabilityMeasured, Commit: planTestCommit, Evidence: []artifact.ID{evidence}}}))(t)
+	testcheck.NoError(t, runrecord.CommitVerificationClaim(t.Context(), store, record, data, evidence, "managed:models/Qwen2.5-0.5B"))
+
+	index := LatestEvidence(t.Context(), store, nil, 0)
+	if summary := index.BenchmarksByLocation[modelDir]; summary.Record != record.ID || summary.DecodeTokensPerSecond != 88 || summary.PromptTokensPerSecond != 144 {
+		t.Fatalf("BenchmarksByLocation[%q] = %+v, want record %s with its rates", modelDir, summary, record.ID)
 	}
 }

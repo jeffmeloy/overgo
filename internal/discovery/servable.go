@@ -151,7 +151,8 @@ func matchesSelectedInput(ctx context.Context, store artifact.Reader, manifest a
 				continue
 			}
 			for _, path := range selected {
-				if strings.EqualFold(filepath.ToSlash(filepath.Clean(location.Value)), filepath.ToSlash(filepath.Clean(path))) {
+				if strings.EqualFold(filepath.ToSlash(filepath.Clean(location.Value)), filepath.ToSlash(filepath.Clean(path))) ||
+					artifact.SameRecordedLocation(location.Value, path) {
 					return true, nil
 				}
 			}

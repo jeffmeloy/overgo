@@ -152,6 +152,8 @@ func TestManagedLocationsResolveThroughBoundRoots(t *testing.T) {
 			t.Fatalf("ExecutionDirectory(legacy checkpoint) = %q, want %q", gotLegacy, wantLegacy)
 		}
 	}
+
+	t.Run("filtered-selection-and-split-composite", testManagedSelectionAndSplitComposite)
 }
 
 func TestManagedDirectoryPresenceResolvesThroughBoundRoots(t *testing.T) {
@@ -187,5 +189,68 @@ func TestManagedDirectoryPresenceResolvesThroughBoundRoots(t *testing.T) {
 	location, present := presence(ctx, store, manifest, identities, nil)
 	if !present || location != modelDir {
 		t.Fatalf("presence(managed:models/gemma-4-12B-it-fp8) = (%q, %t), want (%q, true)", location, present, modelDir)
+	}
+}
+
+// testManagedSelectionAndSplitComposite holds filtered model discovery and composite
+// execution directory resolution to portable managed: locations across split StoreModels/Models
+// roots: matchesSelectedInput matches local paths against managed: locations, and
+// ExecutionDirectory prefers a nested managed:models/LiveEdit directory in Models over its
+// managed:models composite parent in StoreModels.
+func testManagedSelectionAndSplitComposite(t *testing.T) {
+	// Serial: binds local-models.json via chdir with OVERGO_DATA_ROOT unset.
+	t.Setenv(dataroot.Env, "")
+	work := t.TempDir()
+	storeRoot := filepath.Join(t.TempDir(), "data")
+	storeModels := filepath.Join(storeRoot, "models")
+	modelsBase := filepath.Join(t.TempDir(), "models_base")
+	liveEditDir := filepath.Join(modelsBase, "LiveEdit")
+	qwenDir := filepath.Join(storeModels, "Qwen2.5-0.5B")
+	for _, dir := range []string{filepath.Join(storeRoot, "overgodb-store"), qwenDir, liveEditDir} {
+		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
+	}
+	config := `{"store":` + strconv.Quote(filepath.ToSlash(filepath.Join(storeRoot, "overgodb-store"))) +
+		`,"models":` + strconv.Quote(filepath.ToSlash(modelsBase)) + `}`
+	testcheck.NoError(t, os.WriteFile(filepath.Join(work, dataroot.ConfigFile), []byte(config), 0o600))
+	t.Chdir(work)
+
+	ctx := t.Context()
+	store := overgodbtest.Open(t, t.TempDir())
+
+	qwenComp := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte("qwen-managed"))
+	qwenManifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
+		Role: artifact.ComponentWeights, Name: "weights", Artifact: qwenComp,
+	}}))(t)
+	_ = testcheck.Must(store.Commit(ctx, artifact.Batch{
+		Key:       "fixture/discovery/managed-select",
+		Artifacts: []artifact.Descriptor{{ID: qwenComp, Size: 12}},
+		Manifests: []artifact.Manifest{qwenManifest},
+		Locations: []artifact.LocationEvent{
+			{Location: artifact.Location{Artifact: qwenManifest.ID, Kind: artifact.LocationDirectory, Value: "managed:models/Qwen2.5-0.5B"}, Action: artifact.LocationAdd},
+			{Location: artifact.Location{Artifact: qwenComp, Kind: artifact.LocationDirectory, Value: "managed:models/Qwen2.5-0.5B"}, Action: artifact.LocationAdd},
+		},
+	}))(t)
+	matched := testcheck.Must(matchesSelectedInput(ctx, store, qwenManifest, []string{qwenDir}))(t)
+	if !matched {
+		t.Fatalf("matchesSelectedInput(%q) = false against managed:models/Qwen2.5-0.5B, want true", qwenDir)
+	}
+
+	editComp := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte("liveedit-managed"))
+	editManifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
+		Role: artifact.ComponentWeights, Name: "weights", Artifact: editComp,
+	}}))(t)
+	_ = testcheck.Must(store.Commit(ctx, artifact.Batch{
+		Key:       "fixture/discovery/managed-composite-execdir",
+		Artifacts: []artifact.Descriptor{{ID: editComp, Size: 16}},
+		Manifests: []artifact.Manifest{editManifest},
+		Locations: []artifact.LocationEvent{
+			{Location: artifact.Location{Artifact: editManifest.ID, Kind: artifact.LocationDirectory, Value: "managed:models"}, Action: artifact.LocationAdd},
+			{Location: artifact.Location{Artifact: editManifest.ID, Kind: artifact.LocationDirectory, Value: "managed:models/LiveEdit"}, Action: artifact.LocationAdd},
+		},
+	}))(t)
+	gotDir := testcheck.Must(ExecutionDirectory(ctx, store, editManifest.ID))(t)
+	wantDir := testcheck.Must(pathidentity.Canonical(liveEditDir))(t)
+	if gotDir != wantDir {
+		t.Fatalf("ExecutionDirectory(managed composite across split roots) = %q, want %q", gotDir, wantDir)
 	}
 }

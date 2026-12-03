@@ -16,10 +16,10 @@
         {
           "id": "do",
           "title": "Reset HoldTestTurnEach stop state on rerun and remove silent errStoppedOnFailure in laneVerdict (SQA-621)",
-          "verify": "go test -count=1 ./internal/landing ./cmd/validate -run \"^Test(HoldTestTurnEach|LaneVerdict|CycleLanes)\"",
+          "verify": "go test -count=1 ./internal/landing ./cmd/validate -run \"^Test(AStepThatEndsTheStepsTakesNoMoreTurns|ARerunThatPassesContinuesTheRemainingSteps|ACardRerunThatPassesContinuesTheLaneAndLaterLanes|ALaneRunTestByTestIsJudgedAsItsPackages|LanesPhaseStopsAtFirstFailingTest)\"",
           "files": [
             "internal/landing/lanes.go",
-            "internal/landing/lanes_test.go",
+            "internal/landing/no_more_steps_test.go",
             "cmd/validate/run.go",
             "cmd/validate/test_steps.go",
             "cmd/validate/test_steps_test.go"

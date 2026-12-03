@@ -3,27 +3,71 @@
   "branch": "master",
   "findings": [
     {
-      "actual": "Whenever the invoking session's PATH or TMPDIR differs from the last run's, the gate reruns every test package that looks up a program or makes a temp directory though nothing it reads changed, 109 s of internal/trainingworkflow on a landing that changed only skill.md and two JSON records.",
-      "expected": "go test in the gate sees an environment no invoking session can change: the gate sets PATH, TMPDIR and GOTMPDIR (TEMP and TMP on Windows) to stable values of its own, such as the running go's own directory ahead of the system's and one fixed temp directory outside the module, so a landing that changes nothing a package reads replays it from the cache whichever session or harness started it. That closes the class SQA-565's per-landing GOTMPDIR and SQA-609's attempt pid met one variable at a time, and the test stage of a doc-only landing falls to the packages that read what changed. It adds the environment's construction to the gate, a few lines, and deletes nothing.",
+      "actual": "The measurement run at db986cbfd spent over three hours of the card on a lanes phase that reds already on record were bound to fail, after a preflight that failed and was ignored, so the run ends without measuring or publishing a cell; meanwhile -next said the plan was complete while those reds stood.",
+      "expected": "A lane test whose latest record failed is work: -next names it, as it names an unrowed finding, so a red is fixed or deleted the day it appears. A measurement run whose preflight fails ends there, and its lanes phase ends at its first failing test, since the passes already recorded stand and the rerun after the fix runs only the tests that fix reaches. A run then reaches its lanes only when nothing already on record will refuse it, and spends the card on at most one unknown red.",
       "files": [
+        "cmd/loop/improve.go",
+        "internal/plan/dispatch.go",
+        "internal/plan/test_passes.go"
+      ],
+      "id": "SQA-618",
+      "input": "The run began 21:08 on 2026-12-02 (.overgo-runtime/measurement_run.json). Its preflight (21:17-21:25) did not pass: cmd/longform refused 'not servable model locations' for seven models (gemma-4-12B-it-fp8, qwen3.5-4b, qwen2.5-0.5b, minicpm5-1b among them) and cmd/recipe found 'no registered generation source profile for task \"video-gen\"'; cmd/loop/improve.go:680 discards the preflight's verdict and runs the lanes, and :684-685 return before cells and publication when the lanes fail. At 00:26 the lanes phase had 14 failed tests: the four SQA-617 names, TestMMLUProReadsAsLmEvalReadsIt, TestMOSSRotaryRefinementCheckpoint, TestMOSSRotaryDenoiserCheckpoint (block.0 max_abs 256, 3,600,533 of 126M values unequal), TestMOSSSamplingCheckpoint, TestMOSSGenerationCheckpoint, TestAKeptMergeFollowsItsAdaptersContent (5,727,321,604 bytes copied, a changed adapter not refused), TestFlashNextLongContextAcceptance (CUDA_ERROR_OUT_OF_MEMORY), TestImageVideoCostAttributionAcceptance (transfer accounting differs from declared shapes), TestSharedModelValidationAdmission (no complete package evidence) and TestLandedStepsReplayForAWorker. The MOSS checkpoint tests and TestAKeptMergeFollowsItsAdaptersContent failed in every lanes run that reached them since 2026-11-30 18:49 (.overgo-runtime/lanes.log:8083, 9382, 12078, 12847), and test_passes.json records each failure, but internal/plan/dispatch.go:31 and :92 dispatch only steps and open findings, and lane status prints a lane that yielded and one that failed alike as '0 passed, 1 failed'.",
+      "severity": "P1"
+    },
+    {
+      "actual": "The measurement run at db986cbfd cannot pass its lanes phase on Linux: four lane tests take the adaptive_new checkout to be the parent of the models root, which here is overgo_data, so they fail whatever the change, and a lanes phase that fails ends the cycle before any cell is measured or published. The ban on tests reading adaptive_new checks only string literals, so it does not see these paths.",
+      "expected": "No test finds a reference through the models root's parent, which skill.md:84 already intends. The four live comparisons with adaptive_new are deleted with what only they use (the four test files, process_harness_windows_model_test.go and testdata/adaptive_carbon_process_probe_test.go, 747 lines of test Go). Where the lead keeps a number one of them measured, it becomes a recorded golden under references/ beside the store, read through the data roots as the ban's own message already says, and the three fixture readers and the MMLU-Pro test read their files the same way. A measurement run's lanes phase then fails only on what the change or a model did, and it reaches the cells on Linux and Windows alike, with nothing added.",
+      "files": [
+        "internal/adaptiveparity/video_generation_leadership_cuda_test.go",
+        "internal/adaptiveparity/needle_process_peak_windows_model_test.go",
+        "internal/adaptiveparity/simplediffusion_process_peak_windows_model_test.go",
+        "internal/adaptiveparity/process_harness_windows_model_test.go",
+        "internal/inference/carbon_process_comparison_windows_model_test.go",
+        "internal/inference/testdata/adaptive_carbon_process_probe_test.go",
+        "internal/repoanalysis/reference_tree_readers_test.go",
+        "internal/evaluation/mmlu_pro_lm_eval_windows_model_test.go"
+      ],
+      "id": "SQA-617",
+      "input": ".overgo-runtime/measurement_run.json (run began 21:08 on 2026-12-02; its lanes phase began at 21:25 and was still running at 23:34 with the card held) lists 10 failed lane tests. Four of them build adaptive_new's location from filepath.Dir(roots.Models): internal/inference/carbon_process_comparison_windows_model_test.go:58 runs git archive of a pinned adaptive commit there, internal/adaptiveparity/needle_process_peak_windows_model_test.go:21 and simplediffusion_process_peak_windows_model_test.go:19 build adaptive's go module there, and internal/adaptiveparity/video_generation_leadership_cuda_test.go:42-43 reads evidence under its .claude/worktrees/image_gen and a Windows venv's ffmpeg-win-x86_64-v7.1.exe. local-models.json binds the models root to /home/ai/Projects/overgo_data/models_base, and /home/ai/Projects/overgo_data holds no .git, go, .claude or .env, so each test stops at a Fatalf marked UNAVAILABLE before it measures anything; the checkout they want is at /mnt/windows/Users/jeffm/adaptive_new. Before the roots moved, when the models root was adaptive_new's own, TestCarbonColdLifecyclePhases instead failed building the pinned reference on Linux (.overgo-runtime/lanes.log:10030-10050, undefined: matrix.CUDAResidentMul). cmd/loop/improve.go measurePhasesLimited returns after a lanes phase that did not pass, before the cells and publication phases. skill.md:84 keeps adaptive_new read-only with no Go path naming it, and TestNoTestReadsAdaptiveNew (internal/repoanalysis/reference_tree_readers_test.go:35-65) enforces that by walking string literals only. Three fixture readers make the same guess for a fixtures directory (cmd/validate/parity_vqa_recipe_verify_test.go:30, internal/adaptiveparity/multimodal_input_test.go:113, internal/projector/fixture_test.go:35); on this machine a fixtures directory sits beside models_base, so they find one. A fifth test of the same kind, internal/evaluation/mmlu_pro_lm_eval_windows_model_test.go:49, opens its reference.json at a fixed C:/Users/... path, which no Linux root binds, and failed in the same run.",
+      "severity": "P1"
+    },
+    {
+      "actual": "The Wan campaign closed with every official workflow at 1.5-1.9x ComfyUI's wall time and 1.4-2.1x its peak card memory on the same card and files, and nothing in the tree reads the gap, so the measurement loop files no row for it.",
+      "expected": "Each of the four Wan workflows runs in no more wall time and no more peak card memory than ComfyUI's recording of the same workflow on the same card. The simplest way to make the loop find and keep that: the Wan scorecard rows read ComfyUI's recorded warm time and peak card bytes for their workflow as the reference a cell is read against, so the measurement run files the shortfall as a gap the way it files others and a later regression past the reference shows on the next run, with no row filed by hand; that adds a reference read to the scorecard. The measured levers, largest first: per-pass transformer time (sampling is 88% of InP's wall), the UMT5 matrices kept on the card as their stored FP8 with scales rather than widened to BF16, then conditioning, decode and the per-request re-read of the encoder file.",
+      "files": [
+        "internal/latentvideo/umt5_device_gpu.go",
+        "docs/verification/wan-workflow-time.jsonl",
+        "fixtures/comfy/wan-official/pass_budget.json",
+        "cmd/comfy-reference/wan_budget_test.go"
+      ],
+      "id": "SQA-614",
+      "input": "go run ./cmd/validate -scorecard at db986cbfd: Wan2.1-T2V-1.3B 336 s and 18.1 GiB (832x480, 81 frames, 50 steps), Fun-InP 201 s and 27 GiB (480x768, 81 frames, 20 steps), Fun-Control 319 s and 32 GiB (960x544, 77 frames), Fun-Camera 166 s and 23.5 GiB (832x480, 81 frames). ComfyUI 0.46.0 on the same card with the same official workflows and weight files (fixtures/comfy/wan-official/recordings pass-1, pass-2 and seed-2, fields milliseconds and peak_card_bytes): t2v-81f 213-231 s and 12.2-12.6 GiB (one pass 25.3), inp-published 105-110 s and 13.3-13.8 GiB, control-published 172-178 s and 14.7-15.1 GiB, camera 95-97 s and 13.7-14.3 GiB. The newest line of docs/verification/wan-workflow-time.jsonl (169864c27, warm pass-2) splits overgo's time: at the same pass counts (55, 55, 40) sampling takes 163.2 s, 265.0 s and 137.0 s for InP, Control and Camera against ComfyUI's sampler parts 99.3 s, 164.0 s and 88.6 s in pass_budget.json, 2.97, 4.82 and 3.43 s per transformer pass, 1.55-1.64x; InP conditioning takes 11.3 s against ComfyUI's 3.7 s cold, decode 6.8 s against 3.9 s, and the warm request reads the 6.7 GB text-encoder file again (2.6 s). internal/latentvideo/umt5_device_gpu.go:114-129 places the UMT5 matrices on the card as BF16 read from umt5_xxl_fp8_e4m3fn_scaled.safetensors, twice the bytes of the FP8 weights ComfyUI loads from the same file. TestTheWanPassBudgetAddsUpToItsRecording checks only that ComfyUI's budget sums, the workflow clock tests record overgo beside ComfyUI without holding it, and no scorecard cell reads either reference.",
+      "severity": "P1"
+    },
+    {
+      "actual": "Filing rows first needs a placeholder step; landing before writing it, or under another name, is refused, 4 times on 2026-12-02 and 3 of them in the last 150 minutes.",
+      "expected": "A change to the plan and the register alone lands without naming a step, its commit described by the plan delta the gate already writes under 'Plan, since the last landing', with the plan validated as it is now. The not-an-open-step refusal cannot happen to a plan-only change, and the placeholder plan-triage rows (their titles, files and verify checks, filed and retired in the same commit) are no longer written.",
+      "files": [
+        "internal/landing/scope.go",
         "internal/landing/landing.go"
       ],
-      "id": "SQA-613",
-      "input": "internal/landing/landing.go:1467-1469 (runIn) hands go test the environment of whatever session invoked the gate (os.Environ()). The lead's processes running at 19:34 on 2026-12-02 carry three different PATH values (pids 1948889 and 1949203, the cycle lanes, and 1973316, a recipe run: the same entries with /home/ai/.local/go/bin once, twice, or after the harness's antigravity-acp/bin), and TMPDIR is the harness's per-run directory (/home/ai/.t3/userdata/antigravity-tmp/\u003cid\u003e/run-eVTiwV). In a scratch clone of cc361cff3 with internal/trainingworkflow, internal/audioparity and cmd/validate cached, touching docs/plan.json, docs/sqa_findings.json and skill.md leaves all three cached, while running them again with only PATH carrying one more /home/ai/.local/go/bin entry reruns all three (internal/tensor, which reads no PATH, stays cached); -test.testlogfile shows trainingworkflow reading PATH 162 times (its git lookups) and TMPDIR 192 times, as every test using t.TempDir reads TMPDIR. In the window the doc-only landing 6a3392327 (skill.md, docs/plan.json and the register) spent 112 s in the gate's test stage, 109 s of it internal/trainingworkflow, beside internal/audioparity 25 s and cmd/validate 24 s, and 2839713fd reran internal/trainingworkflow for 109 s though its test closure holds no package that landing changed (internal/landing).",
+      "id": "SQA-615",
+      "input": ".overgo-runtime/landing_refusals.json: 'plan-triage/\u003cname\u003e is not an open step in docs/plan.json; cannot scope commit' refused plan-triage/sqa-608-595-609-610 (2026-12-02 15:48), plan-triage/sqa-613-600 (20:08, dry run) and plan-triage/migrate-dedupe twice (20:56:21 and 20:56:34, the second a recurrence) before cda6af356 landed at 20:57. The 7 plan-triage/* commits of the last two days (git log --since='2 days ago' --format=%s, prefix plan-triage/) each change only docs/plan.json and the register and file a placeholder step whose only use is to give the landing a name: internal/landing/scope.go:40-47 refuses any reference that is not an open step, while for such a change internal/landing/landing.go:349-351 already drops every check but the named row's verify (3-4 ms on these commits) and scope.go:58 already adds docs/plan.json and the register to every commit.",
       "severity": "P2"
     },
     {
-      "actual": "Since the fallback went, store records that name a Windows path resolve to nothing on Linux, so the audio lane is red and three accepted-evidence tests fail in the models lane on data that is on disk.",
-      "expected": "The owner asked (2026-12-02) why a copy does not do for this; it does, so the migration no longer waits on the owner. The lead first copies the store with cp -a --reflink=always overgo_data/overgodb-store overgo_data/overgodb-store.pre-migrate, instant on btrfs and sharing its 16 GB of blobs, then runs the spec with write:false, which opens the store read-only without its write lock, lists every change and fails on any identity mismatch before anything is written, then runs it with write:true on the live store in place, under its write lock, as one journal commit; never on the copy swapped back, which would drop the commits lanes make in between. Afterwards these four tests read their data again and the audio and models lanes each lose reds no model produced. No code changes.",
+      "actual": "Wan closed 8,420 production and 10,738 test lines over its baseline with the plan empty, and the deletions the morning's survey named stand at HEAD unchanged within a few lines.",
+      "expected": "The owner said on 2026-12-02 'need to cleanup unused stuff' and 'I don't use anything now': none of the 22 commands is kept for use by hand. The refactor after Wan deletes what nothing uses and keeps Wan's capability: the 22 commands and the code only they reach; the dead functions; each test-only production function, wired into a program or deleted, until skill.md:42 holds without a ratchet and unreached_declarations.txt carries no entries; the five round trips replaced by the typed value they re-decode; and the single-caller hops inlined. Where a retired command was the only writer of a record kind, the store still opens and reads the records of that kind it already holds. Each deletion is done or answered with a reason, and the remaining gap is reported against 189885c1a.",
       "files": [
-        "cmd/validate/migrate_locations.go",
-        "internal/artifact/drive_paths.go",
-        "cmd/validate/accepted_modalities_model_test.go",
-        "internal/audioparity/alignment_acceptance_test.go"
+        "internal/inference/external_cross_attention.go",
+        "internal/composition/composite_generation_evidence.go",
+        "internal/testprocess/process.go",
+        "internal/repoanalysis/testdata/unreached_declarations.txt",
+        "skill.md"
       ],
-      "id": "SQA-600",
-      "input": "941d9d244 (2026-12-02 00:03, SQA-592) removed the /mnt/windows fallback from internal/artifact/drive_paths.go and added cmd/validate -migrate-locations to rewrite the store's recorded legacy locations as managed:\u003crole\u003e/\u003crel\u003e with verified identity; nothing has run it on the live store. TestSpeechAlignmentAcceptance passed in the audio lane through the run at 8f7790ad9 (.overgo-runtime/lanes.log:13814) and failed in every run since (:14383, :14570, through :16976 at cc361cff3, each run about 220 s), a dataset that 'has no available directory', so go run ./cmd/loop -status reads lane audio 0 passed, 1 failed. In the run at ed4f73f98, cmd/validate's TestAcceptedProtocolCoverageProjection, TestAcceptedModalityCoverage and TestAcceptedTextVisionEvidence fail (:14813-14915) on an activation of gemma-4-12B-it-fp8 recorded at a C:\\Users\\...\\adaptive_new\\models path that 'is not on disk', while that model sits under the models root local-models.json binds (overgo_data/models_base/gemma-4-12B-it-fp8).",
-      "severity": "P2"
+      "id": "SQA-616",
+      "input": "Wan baseline 189885c1a: production Go 451,090 lines, test Go 392,334. At db986cbfd, by line count of git ls-tree: 459,510 (+8,420) and 403,072 (+10,738); go run ./cmd/loop -status: production 2,481,210 nodes (+47,419), test 2,630,409 (+72,361), doctrine 88 (-208). docs/plan.json holds no items since wan-campaign-close/run (7ed00ca3c). The tagged two-OS survey at db986cbfd (/home/ai/Projects/overgo_survey/2026-12-02-db986cbfd/README.md, tags crashpoints,cuda,cudatest,integration,models,modeltest,pairtest,wholetree) matches the morning's at c578e60d2 within a few lines: 6 dead production functions, 140 lines (inference.OpenExternalCrossAttention and compileExternalCrossAttentionPlan, composition.CompositeGenerationEvidenceAuthority.Load, testprocess.MedianProcessWall, thoughtbank.FastWeightBankLMDecodeState.Pos, modelrecipetest.PublishModelDefinition); 123 production functions, 2,286 lines, outside test-support packages that only tests reach (adaptiveparity 463, hostmath 242, evaluation 208), while skill.md:42 rules such paths out and unreached_declarations.txt carries 329 entries; 22 commands nothing references outside their own directory, the API manifest, SBOM, guard corpus and testdata (3,389 production and 1,391 test lines, named in the README); 5 same-bytes JSON round trips (hfconvert.writeDeepSeekOCRModel, latentimage.PresetSettings, mediacapability.PersonRequest, overgodbimport.catalogPolicyBase, server.projectNativeResponse); 46 single-caller forwarding hops, 243 lines.",
+      "severity": "P1"
     }
   ],
   "master_lead_triage": {
@@ -439,12 +483,40 @@
         "answered": "b7da2257ec8e",
         "note": "Added stableTestEnvironment in internal/landing/landing.go to derive session-independent PATH, TMPDIR, GOTMPDIR, TEMP, and TMP from host roots and tool directories, and applied it in landing.goTests and laneEnvironment; verified cache replay across session PATH/TMPDIR changes in TestGoTestsReplayFromCacheAcrossSessionPATHAndTMPDIR.",
         "plan_row": "gate-stable-test-env/do"
+      },
+      "SQA-614": {
+        "action": "deferred",
+        "answered": "2d39bcc6721f",
+        "note": "Queued per owner directive immediately after the post-Wan measurement cycle publishes cleanly and SQA-616 unused-code cleanup lands."
+      },
+      "SQA-615": {
+        "action": "filed",
+        "answered": "bd7f7d4b127a",
+        "note": "Filed plan-only-land-no-placeholder/do to allow plan-and-register-only landings without placeholder plan-triage steps.",
+        "plan_row": "plan-only-land-no-placeholder/do"
+      },
+      "SQA-616": {
+        "action": "deferred",
+        "answered": "f2daa08b3c59",
+        "note": "Queued per owner directive immediately after the post-Wan measurement cycle publishes cleanly (ahead of SQA-614)."
+      },
+      "SQA-617": {
+        "action": "filed",
+        "answered": "ce58d44cdd13",
+        "note": "Filed drop-out-of-root-tests/do to delete the four live adaptive_new comparisons and helpers, move MMLU-Pro and the three fixture readers onto bound data roots, and delete TestNoTestReadsAdaptiveNew.",
+        "plan_row": "drop-out-of-root-tests/do"
+      },
+      "SQA-618": {
+        "action": "filed",
+        "answered": "24dd501bcc48",
+        "note": "Filed cycle-fail-fast-and-dispatch-reds/do to stop cmd/loop -improve on failed preflight, stop lanes at the first failing test, distinguish yielded from failed lanes, and dispatch failed lane tests in cmd/plan -next.",
+        "plan_row": "cycle-fail-fast-and-dispatch-reds/do"
       }
     }
   },
-  "next_finding_number": 614,
+  "next_finding_number": 619,
   "priority_assessment": [
-    "No P1 stands: SQA-564, 607, 611 and 612 are fixed at HEAD and closed. The gate's go test inherits the invoking session's PATH and TMPDIR, so landings that change nothing a package reads still rerun it for minutes (SQA-613), and the audio lane stays red behind a store migration a reflink copy makes undoable (SQA-600)."
+    "A measurement run cannot pass its lanes on Linux while four tests take adaptive_new to be the models root's parent, a path the ban on reading adaptive_new does not see (SQA-617). Wan closed at 1.5-1.9x ComfyUI's wall time and 1.4-2.1x its peak card memory with nothing reading the gap (SQA-614). Then the placeholder row every plan-only landing needs (SQA-615) and the size gap the empty plan leaves open (SQA-616)."
   ],
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Claude session in T3 Code. The same reviewer wrote /home/ai/Projects/cleanup_plan.json and the plan the lead folded into docs/plan.json on 2026-11-29; that overlap is disclosed, not independent third-party review.",

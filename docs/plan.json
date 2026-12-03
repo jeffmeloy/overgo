@@ -7,5 +7,84 @@
     "doctrine": 296
   },
   "lane": "master-lead",
-  "items": []
+  "items": [
+    {
+      "id": "cycle-fail-fast-and-dispatch-reds",
+      "title": "Fail measurement cycle fast on preflight or first failing lane test and dispatch failed lane tests in -next (SQA-618)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Stop cmd/loop -improve on failed preflight, stop cmd/validate lanes at first failing test, distinguish yielded lanes, and surface failed lane tests in plan -next (SQA-618)",
+          "verify": "go test -count=1 ./cmd/loop ./cmd/validate ./internal/plan -run \"^(TestChecksRunBeforeTheCells|TestALaneStopsAtItsFirstFailingTest|TestALanesRunYieldsAtAPackageToANewerClose|TestOrderSuitesOldestFinishedAndYieldRecordsNoPass|TestResolveDispatchNamesFailedLaneTests|TestLaneStatusDistinguishesYieldedFromFailed)$\"",
+          "files": [
+            "cmd/loop/improve.go",
+            "cmd/loop/improve_resume_test.go",
+            "cmd/loop/status.go",
+            "cmd/loop/lane_declared_test.go",
+            "cmd/validate/run.go",
+            "cmd/validate/test_steps.go",
+            "cmd/validate/lane_reach.go",
+            "cmd/validate/claims.go",
+            "cmd/validate/passed_since.go",
+            "cmd/validate/lane_failure_test.go",
+            "cmd/validate/lanes_yield_test.go",
+            "cmd/validate/lane_order_test.go",
+            "internal/plan/test_passes.go",
+            "internal/plan/dispatch.go",
+            "internal/plan/dispatch_failed_tests_test.go",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "SQA-618: prevent 3+ hour wasted measurement runs by ending on failed preflight, stopping lanes at the first failing test while keeping earlier passes, separating yielded from failed lane status, and surfacing every recorded failed lane test in cmd/plan -next."
+        }
+      ]
+    },
+    {
+      "id": "plan-only-land-no-placeholder",
+      "title": "Allow plan-only landings without naming a placeholder step (SQA-615)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Allow landing changes to docs/plan.json and docs/sqa_findings.json alone without a placeholder plan-triage step (SQA-615)",
+          "verify": "go test -count=1 ./internal/landing -run \"^TestPlanOnlyLandingNeedsNoPlaceholderStep$\"",
+          "files": [
+            "internal/landing/scope.go",
+            "internal/landing/landing.go",
+            "internal/landing/scope_test.go",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "SQA-615: filing rows required writing and retiring a placeholder plan-triage step every time; let a plan-and-register-only landing commit cleanly with its plan delta and validation."
+        }
+      ]
+    },
+    {
+      "id": "drop-out-of-root-tests",
+      "title": "Remove live adaptive_new comparisons and bind all test reference/fixture reads through dataroot (SQA-617)",
+      "class": "consolidation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Delete the four live adaptive_new comparison tests and helpers, bind MMLU-Pro and the three fixture readers through dataroot, and delete the string-literal walker in TestNoTestReadsAdaptiveNew (SQA-617)",
+          "verify": "go test -count=1 ./internal/repoanalysis ./internal/adaptiveparity ./internal/inference ./internal/evaluation ./internal/projector ./cmd/validate -run \"^(TestEverySkillLineOutsideJudgementCitesItsCheck|TestEveryTrackedFileHasAReader|TestMMLUProReadsAsLmEvalReadsIt)$\"",
+          "files": [
+            "internal/adaptiveparity/video_generation_leadership_cuda_test.go",
+            "internal/adaptiveparity/needle_process_peak_windows_model_test.go",
+            "internal/adaptiveparity/simplediffusion_process_peak_windows_model_test.go",
+            "internal/adaptiveparity/process_harness_windows_model_test.go",
+            "internal/inference/carbon_process_comparison_windows_model_test.go",
+            "internal/inference/testdata/adaptive_carbon_process_probe_test.go",
+            "internal/evaluation/mmlu_pro_lm_eval_windows_model_test.go",
+            "cmd/validate/parity_vqa_recipe_verify_test.go",
+            "internal/adaptiveparity/multimodal_input_test.go",
+            "internal/projector/fixture_test.go",
+            "internal/repoanalysis/reference_tree_readers_test.go",
+            "skill.md",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "SQA-617: remove the class of tests guessing adaptive_new or C:/Users paths outside bound data roots; bind remaining reference/fixture reads through dataroot and delete the obsolete string-literal adaptive_new walker."
+        }
+      ]
+    }
+  ]
 }

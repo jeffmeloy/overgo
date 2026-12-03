@@ -22,3 +22,36 @@ func TestAStepThatEndsTheStepsTakesNoMoreTurns(t *testing.T) {
 		t.Errorf("three steps whose second ends them took %d turns and ran %d; want two of each", turns, ran)
 	}
 }
+
+// TestARerunThatPassesContinuesTheRemainingSteps holds HoldTestTurnEach to SQA-621:
+// when outer reruns a step (as ShareLaneTurn does on a card memory refusal) and the
+// first attempt returned ErrNoMoreSteps while the rerun returns nil, the rerun is the
+// step's answer and the remaining steps still run.
+func TestARerunThatPassesContinuesTheRemainingSteps(t *testing.T) {
+	attempts, ran := 0, 0
+	steps := []func() error{
+		func() error { ran++; return nil },
+		func() error {
+			ran++
+			attempts++
+			if attempts == 1 {
+				return ErrNoMoreSteps
+			}
+			return nil
+		},
+		func() error { ran++; return nil },
+	}
+	outer := func(work func() error) error {
+		if err := work(); err != nil {
+			return err
+		}
+		if attempts == 1 {
+			return work()
+		}
+		return nil
+	}
+	testcheck.NoError(t, HoldTestTurnEach("a fixture lane", outer, steps))
+	if attempts != 2 || ran != 4 {
+		t.Fatalf("attempts=%d ran=%d; want step 2 rerun once and step 3 executed (attempts=2, ran=4)", attempts, ran)
+	}
+}

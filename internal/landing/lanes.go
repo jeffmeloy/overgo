@@ -565,6 +565,9 @@ func HoldTestTurnEach(purpose string, outer func(work func() error) error, steps
 	for index, step := range steps {
 		var taking, stopped error
 		failed = errors.Join(failed, outer(func() error {
+			// Reset per-attempt state so a whole-card rerun under ShareLaneTurn
+			// replaces an earlier shared-card failure's stop signal (SQA-621).
+			taking, stopped = nil, nil
 			name := testTurn()
 			release, err := processcontrol.TakeTurn(name, fmt.Sprintf("%s, %d of %d", purpose, index+1, len(steps)), os.Stderr)
 			if taking = err; err != nil {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/landing"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 )
@@ -135,5 +136,97 @@ func TestAPackageWhosePassIsKeptPassesBesideItsProbes(t *testing.T) {
 	var out bytes.Buffer
 	if err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, Plan{Suites: []SelectedSuite{suite}}, scopeLanes); err != nil {
 		t.Fatalf("a package whose test's pass is kept, beside a probe that declares itself inapplicable, failed its lane: %v\n%s", err, out.String())
+	}
+}
+
+// TestACardRerunThatPassesContinuesTheLaneAndLaterLanes holds executeRun to SQA-621:
+// when a step fails on its first shared-card attempt and HoldsCard reruns it on the
+// whole card where it passes, the rest of the lane and subsequent lanes still run.
+func TestACardRerunThatPassesContinuesTheLaneAndLaterLanes(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module fixture\n\ngo 1.26\n"), 0o644))
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "p"), 0o755))
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "q"), 0o755))
+	marker := filepath.Join(t.TempDir(), "first-attempt-failed")
+	record := filepath.Join(t.TempDir(), "ran.txt")
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "p", "p_test.go"), []byte(`package p
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+func logRun(t *testing.T) {
+	f, err := os.OpenFile(os.Getenv("LANE_RUN_LOG"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fmt.Fprintln(f, t.Name())
+}
+
+func TestOne(t *testing.T) {
+	t.Parallel()
+	logRun(t)
+	marker := os.Getenv("LANE_FAIL_ONCE_MARKER")
+	if _, err := os.Stat(marker); os.IsNotExist(err) {
+		_ = os.WriteFile(marker, []byte("1"), 0o644)
+		t.Fatal("simulated shared-card memory refusal")
+	}
+}
+
+func TestTwo(t *testing.T) { logRun(t) }
+`), 0o644))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "q", "q_test.go"), []byte(`package q
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+func TestLaterLane(t *testing.T) {
+	t.Parallel()
+	f, err := os.OpenFile(os.Getenv("LANE_RUN_LOG"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fmt.Fprintln(f, t.Name())
+}
+`), 0o644))
+	env := []string{
+		"OVERGO_CUDA_TEST=1",
+		"LANE_FAIL_ONCE_MARKER=" + marker,
+		"LANE_RUN_LOG=" + record,
+	}
+	rerunDone := false
+	lanes := Plan{
+		Suites: []SelectedSuite{
+			{Lane: "models", Arguments: []string{"test", "-count=1", "./p"}, Each: [][]string{{"test", "-count=1", "./p"}}, Environment: env},
+			{Lane: "later", Arguments: []string{"test", "-count=1", "./q"}, Each: [][]string{{"test", "-count=1", "./q"}}, Environment: env},
+		},
+		TakesTurns: landing.HoldTestTurnEach,
+		HoldsCard: func(_ string, work func() error) error {
+			err := work()
+			if !rerunDone {
+				if _, statErr := os.Stat(marker); statErr == nil {
+					rerunDone = true
+					return work()
+				}
+			}
+			return err
+		},
+	}
+	var out bytes.Buffer
+	if err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes); err != nil {
+		t.Fatalf("expected passing card rerun to continue lane and later lanes: %v\n%s", err, out.String())
+	}
+	got := strings.Fields(string(testcheck.Must(os.ReadFile(record))(t)))
+	want := []string{"TestOne", "TestOne", "TestTwo", "TestLaterLane"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ran tests = %v, want %v\n%s", got, want, out.String())
 	}
 }

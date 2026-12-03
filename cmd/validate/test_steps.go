@@ -106,7 +106,6 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int) error {
 			case step.pkg != pkg:
 			case verdict == nil:
 				passed = true
-			case errors.Is(verdict, errStoppedOnFailure):
 			case errors.Is(verdict, errInapplicable):
 				excluded = append(excluded, verdict)
 			case errors.Is(verdict, errYielded):
@@ -137,10 +136,6 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int) error {
 // errYielded is the verdict of a step a run of the lanes did not run because it yielded to a newer commit due
 // (lanes-first/yield): its package neither passes nor fails, and the lane is not passed.
 var errYielded = errors.New("yielded to the newer commit due")
-
-// errStoppedOnFailure marks remaining steps skipped after a lane stopped at
-// its first failing test (SQA-618), so laneVerdict reports only the failure.
-var errStoppedOnFailure = errors.New("stopped at first failing test")
 
 // errNotRun is the verdict of a lane's step before it runs, which a step that never ran keeps: it lends its package no
 // pass.

@@ -370,11 +370,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 							failedFast = suite.Lane
 						}
 					}
-					for rest := index + 1; rest < len(steps); rest++ {
-						verdicts[rest] = errStoppedOnFailure
-					}
 					return landing.ErrNoMoreSteps
 				}
+				failedFast = ""
 				return nil
 			}
 		}

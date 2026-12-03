@@ -167,6 +167,9 @@ type fileIdentity struct {
 }
 
 // presence requires recorded bytes, not a path that now names replacement bytes.
+// When the manifest records directory locations of its own, component files
+// residing inside those directories are preferred over identically-hashed files
+// registered under sibling model directories.
 func presence(
 	ctx context.Context,
 	store *overgodb.Store,
@@ -174,6 +177,14 @@ func presence(
 	identities map[string]fileIdentity,
 	memo *Memo,
 ) (string, bool) {
+	var manifestDirs []string
+	if ownLocations, err := store.Locations(ctx, manifest.ID); err == nil {
+		for _, location := range ownLocations {
+			if location.Kind == artifact.LocationDirectory && location.Value != "" {
+				manifestDirs = append(manifestDirs, location.Value)
+			}
+		}
+	}
 	recorded, servingLocation := "", ""
 	for _, component := range manifest.Components {
 		descriptor, ok, err := store.Artifact(ctx, component.Artifact)
@@ -192,6 +203,20 @@ func presence(
 			if location.Kind == artifact.LocationDirectory && holds(location.Value, descriptor, identities, memo) {
 				found = location.Value
 				break
+			}
+		}
+		// Prefer a component file located inside this manifest's own registered
+		// directory ahead of identically-hashed copies in another model directory.
+		if found == "" && len(manifestDirs) > 0 {
+			for _, location := range locations {
+				if location.Kind != artifact.LocationFile || !withinDirectories(location.Value, manifestDirs) {
+					continue
+				}
+				componentRecorded = cmp.Or(componentRecorded, location.Value)
+				if holds(location.Value, descriptor, identities, memo) {
+					found = location.Value
+					break
+				}
 			}
 		}
 		for _, location := range locations {
@@ -246,6 +271,16 @@ func presence(
 func holds(path string, descriptor artifact.Descriptor, identities map[string]fileIdentity, memo *Memo) bool {
 	identity := identifyLocation(path, descriptor.ID.Kind(), identities, memo)
 	return identity.present && identity.id == descriptor.ID && identity.size == descriptor.Size
+}
+
+func withinDirectories(path string, dirs []string) bool {
+	clean := filepath.Clean(path)
+	for _, dir := range dirs {
+		if rel, err := filepath.Rel(filepath.Clean(dir), clean); err == nil && filepath.IsLocal(rel) {
+			return true
+		}
+	}
+	return false
 }
 
 // moved finds bytes whose recorded file is gone by their identity: the

@@ -15,11 +15,12 @@
       "steps": [
         {
           "id": "do",
-          "title": "Detect modified adapter files on Linux in latentimage resident adapter cache so TestAKeptMergeFollowsItsAdaptersContent holds cross-OS",
-          "verify": "go test -count=1 -tags modeltest ./internal/latentimage -run \"^TestAKeptMergeFollowsItsAdaptersContent$\"",
+          "title": "Detect modified held files on Linux in internal/heldfile so TestAKeptMergeFollowsItsAdaptersContent holds cross-OS",
+          "verify": "OVERGO_CUDA_TEST=1 go test -count=1 -tags modeltest ./internal/heldfile ./internal/latentimage -run \"^(TestHeldFileFollowsContentWhenWritersAreNotRefused|TestAKeptMergeFollowsItsAdaptersContent)$\"",
           "files": [
-            "internal/latentimage/resident_weights_windows_model_test.go",
-            "internal/latentimage/rotary_sampling_gpu.go"
+            "internal/heldfile/held.go",
+            "internal/heldfile/held_test.go",
+            "internal/latentimage/resident_weights_windows_model_test.go"
           ],
           "rationale": "On Windows heldfile blocks concurrent writes to a held adapter; on Linux POSIX allows writers, letting a live session serve a stale merged adapter. Detect file identity/stat changes cross-OS so stale adapter merges are impossible."
         }

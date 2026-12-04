@@ -3,7 +3,6 @@ package webuilane
 
 import (
 	"bufio"
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -45,7 +44,37 @@ const (
 	webSocketPong            byte = 0xA
 	webSocketLength16             = 126
 	webSocketLength64             = 127
+	browserOutputTailBytes        = 8 * 1024
 )
+
+// browserOutput retains the newest bytes written to the Chromium process's
+// stdout and stderr behind a mutex so a failed browser wait can surface codec,
+// GPU, or renderer diagnostics without racing the child's output pipes.
+type browserOutput struct {
+	mu   sync.Mutex
+	data []byte
+}
+
+// Write appends p to the bounded tail of browser stdout and stderr.
+func (o *browserOutput) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.data = append(o.data, p...)
+	if len(o.data) > browserOutputTailBytes {
+		o.data = append(o.data[:0], o.data[len(o.data)-browserOutputTailBytes:]...)
+	}
+	return len(p), nil
+}
+
+// String returns the trimmed newest tail of browser output.
+func (o *browserOutput) String() string {
+	if o == nil {
+		return ""
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return strings.TrimSpace(string(o.data))
+}
 
 // Browser is one isolated Chromium target controlled through its DevTools socket.
 type Browser struct {
@@ -53,7 +82,7 @@ type Browser struct {
 	wait       context.Context
 	profile    string
 	socket     *webSocket
-	output     *bytes.Buffer
+	output     *browserOutput
 }
 
 // FindBrowser resolves an explicit path or an installed Chromium browser.
@@ -127,7 +156,7 @@ func Open(ctx context.Context, executable, pageURL string) (*Browser, error) {
 	if err := os.WriteFile(filepath.Join(profile, "Default", "Preferences"), preferences, clioptions.PrivateFileMode); err != nil {
 		return nil, errors.Join(err, removeProfile(profile))
 	}
-	output := &bytes.Buffer{}
+	output := &browserOutput{}
 	// The browser announces its debugging endpoint on its own output; the
 	// announcement, not a poll of the profile directory, is the signal.
 	announced := processcontrol.WatchLine(output, devToolsAnnouncement)
@@ -291,14 +320,19 @@ func (browser *Browser) loadsFailed() string {
 	return "; the browser reported each failed load: " + strings.Join(browser.socket.failedLoads, "; ")
 }
 
-// withPageState adds to a wait's failure what the page last reported.
+// withPageState adds to a wait's failure what the page last reported and any
+// recent output written by the browser process.
 func (browser *Browser) withPageState(err error) error {
 	if browser == nil || browser.socket == nil {
 		return err
 	}
 	browser.socket.mu.Lock()
-	defer browser.socket.mu.Unlock()
-	return fmt.Errorf("%w; the page last reported %s", err, cmp.Or(browser.socket.pageState, "nothing"))
+	reported := cmp.Or(browser.socket.pageState, "nothing")
+	browser.socket.mu.Unlock()
+	if tail := browser.output.String(); tail != "" {
+		return fmt.Errorf("%w; the page last reported %s; browser output: %s", err, reported, tail)
+	}
+	return fmt.Errorf("%w; the page last reported %s", err, reported)
 }
 
 // Reload reloads the page and returns once the new document has loaded, so

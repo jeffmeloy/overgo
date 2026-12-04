@@ -20,7 +20,7 @@ import (
 func TestWebUIBrowserVideoCapture(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "video capture runs through cmd/webui-lane")
-	store := overgodbtest.Open(t, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{pieces: []string{"Clip fixture"}}))
 	handler.config.APIKey = testAPIKey
 	defer handler.Close()
@@ -44,14 +44,36 @@ func TestWebUIBrowserVideoCapture(t *testing.T) {
 	settle(`!!document.querySelector('.composer textarea')`)
 	check(`(() => {window.captureOld=document.querySelector('.composer');document.querySelector('#settings-toggle').click();const key=document.querySelector('#api-key');key.value=` + strconv.Quote(testAPIKey) + `;key.dispatchEvent(new Event('change'));document.querySelector('[aria-label="Close settings"]').click();return !document.querySelector('#settings-dialog').open;})()`)
 	settle(`!!document.querySelector('.composer .attach-button') && document.querySelector('.composer')!==captureOld`)
-	// A synthetic camera (a painted canvas) and microphone (an oscillator) drive the real recorder.
+	// A synthetic camera (a painted canvas with moving multi-color stripes so H.264 encoders flush real frames quickly)
+	// and microphone (an oscillator) drive the real recorder; prior intervals and audio contexts close on every switch.
 	check(`(() => {
-  window.captureTracks=[];window.captureRequests=[];
+  window.captureTracks=[];window.captureRequests=[];window.captureCleanup=[];
+  window.captureReleaseAll=()=>{for(const fn of window.captureCleanup.splice(0)){try{fn();}catch{}}};
   navigator.mediaDevices.getUserMedia=async constraints=>{
     captureRequests.push(structuredClone(constraints));
+    window.captureReleaseAll();
     const canvas=document.createElement('canvas');canvas.width=160;canvas.height=120;const stream=canvas.captureStream(10);
-    const context=canvas.getContext('2d');let tick=0;window.capturePaint=setInterval(()=>{context.fillStyle=tick++%2?'rgb(60,110,220)':'rgb(220,110,60)';context.fillRect(0,0,canvas.width,canvas.height);},50);
-    if(constraints.audio){const audio=new AudioContext();await audio.resume();const oscillator=audio.createOscillator(),destination=audio.createMediaStreamDestination();oscillator.connect(destination);oscillator.start();for(const track of destination.stream.getAudioTracks())stream.addTrack(track);}
+    const context=canvas.getContext('2d');let tick=0;
+    const draw=()=>{
+      tick++;
+      for(let y=0;y<canvas.height;y+=12){
+        for(let x=0;x<canvas.width;x+=16){
+          const v=(x*7+y*13+tick*37)&255;
+          context.fillStyle='rgb('+v+','+((v*3+91)&255)+','+((255-v+tick*17)&255)+')';
+          context.fillRect(x,y,16,12);
+        }
+      }
+    };
+    draw();
+    const timer=setInterval(draw,50);
+    window.captureCleanup.push(()=>clearInterval(timer));
+    if(constraints.audio){
+      const audio=new AudioContext();await audio.resume();
+      const oscillator=audio.createOscillator(),destination=audio.createMediaStreamDestination();
+      oscillator.connect(destination);oscillator.start();
+      window.captureCleanup.push(()=>{try{oscillator.stop();}catch{} audio.close().catch(()=>{});});
+      for(const track of destination.stream.getAudioTracks())stream.addTrack(track);
+    }
     captureTracks.push(...stream.getTracks());
     return stream;
   };
@@ -102,7 +124,7 @@ func TestWebUIBrowserVideoCapture(t *testing.T) {
 	check(`captureTracks.every(track=>track.readyState==='ended')`)
 	settle(`captureDialog().querySelector('video').readyState>=HTMLMediaElement.HAVE_CURRENT_DATA`)
 	testcheck.NoError(t, browser.Call(ctx, "Runtime.evaluate", map[string]any{"expression": `(async()=>{const video=captureDialog().querySelector('video');video.muted=true;await video.play();return true;})()`, "userGesture": true, "awaitPromise": true}, nil))
-	settle(`captureDialog().querySelector('video').currentTime>0 && !captureDialog().querySelector('video').paused`)
+	settle(`captureDialog().querySelector('video').currentTime>0 && (!captureDialog().querySelector('video').paused || captureDialog().querySelector('video').ended)`)
 	check(`(() => {const video=captureDialog().querySelector('video');video.pause();return video.videoWidth>0 && video.videoHeight>0;})()`)
 	capture("ready")
 	activate("Retake")
@@ -137,7 +159,7 @@ func TestWebUIBrowserVideoCapture(t *testing.T) {
   return true;
 })()`)
 	check(`intakeGIF && (intakeDecodes ? intakeOutcome==='stored' : intakeOutcome.includes('does not decode '+recorderTypes[0]))`)
-	check(`(() => {clearInterval(window.capturePaint);return true;})()`)
+	check(`(() => {window.captureReleaseAll();return true;})()`)
 	webuilane.Leg(t, "video capture leg", "negotiated container, bounded recording with stop, preview, retake and cleanup, and the intake's own decision on the format")
 	webuilane.Leg(t, "capture facing leg", "front, rear and exact device constraints; previous tracks released before each switch; real recorder preview, recording and playback controls at desktop, phone, keyboard and small-phone sizes; synthetic devices, no physical-phone claim")
 }

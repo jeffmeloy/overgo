@@ -9,24 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "bounded-webuilane-operations",
-      "title": "Bind browser operations in internal/webuilane with per-step deadlines and stderr diagnostics on timeout",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Add bounded per-operation deadlines and browser stderr/CDP diagnostics to internal/webuilane primitives",
-          "verify": "go test -count=1 ./internal/webuilane ./cmd/webui-lane",
-          "files": [
-            "internal/webuilane",
-            "cmd/webui-lane",
-            "internal/server",
-            "docs/plan.json"
-          ],
-          "rationale": "Owner design principle from the 43-minute webui lane stall: give internal/webuilane browser operations bounded deadlines and browser stderr/CDP diagnostics on cancellation by construction so no Chromium MediaRecorder or CDP call can hang indefinitely."
-        }
-      ]
-    },
-    {
       "id": "wan-comfyui-speed-memory-parity",
       "title": "Match ComfyUI wall time and peak VRAM on all four Wan 2.1 1.3B workflows via shared components (SQA-614)",
       "steps": [

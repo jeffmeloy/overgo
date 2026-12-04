@@ -19,6 +19,7 @@ import (
 // answers to is refused rather than measuring nothing. With -validation it holds to the named model's cells of that
 // validation, the one cell a timing decline is read from, and refuses -validation without -model.
 func TestOneModelsCellsAreMeasuredAlone(t *testing.T) {
+	t.Parallel()
 	cell := func(name, validation string) ModelValidation {
 		return ModelValidation{
 			Model: testutil.ArtifactID(t, artifact.KindModel, name), ModelName: name + ".gguf", Location: "C:/models/" + name + ".gguf",
@@ -64,20 +65,18 @@ func TestOneModelsCellsAreMeasuredAlone(t *testing.T) {
 
 	// The command takes -model beside -run, or alone for the plan, and reaches the selection: a store that holds no
 	// cell of the model refuses it by name.
-	dataRoot := t.TempDir()
-	storePath := dataroot.ForBase(dataRoot).Store
-	t.Setenv(dataroot.Env, dataRoot)
-	store := testcheck.Must(overgodb.Create(storePath))(t)
+	roots := dataroot.ForBase(t.TempDir())
+	store := testcheck.Must(overgodb.Create(roots.Store))(t)
 	served := testcheck.Must(modelNamed(t.Context(), store, "Bonsai-27B.gguf", servingValidation))(t)
 	testcheck.NoError(t, store.Close())
 	one := testcheck.Must(plan.OnlyModel("Bonsai-27B serving", served))(t)
 	if kept := append(append(one.Run, one.Background...), one.OperatorOwned...); len(kept) != 1 || kept[0].ModelName != "Bonsai-27B.gguf" || kept[0].Validation != servingValidation {
 		t.Errorf("one validation of one model kept %v, want its serving cell alone", kept)
 	}
-	if err := runArgs(t.Context(), []string{"-root", fixtureRoot, "-model", "Carbon-500M"}, io.Discard); err == nil || !strings.Contains(err.Error(), "no cell of the plan is that model's") {
+	if err := runArgsIn(t.Context(), roots, []string{"-root", fixtureRoot, "-model", "Carbon-500M"}, io.Discard); err == nil || !strings.Contains(err.Error(), "no cell of the plan is that model's") {
 		t.Errorf("validate -model on a store without the model gave %v, want the selection's refusal", err)
 	}
-	if err := runArgs(t.Context(), []string{"-validation", servingValidation}, io.Discard); err == nil || !strings.Contains(err.Error(), "-validation goes with -model") {
+	if err := runArgsIn(t.Context(), roots, []string{"-validation", servingValidation}, io.Discard); err == nil || !strings.Contains(err.Error(), "-validation goes with -model") {
 		t.Errorf("-validation without -model gave %v, want it refused", err)
 	}
 }

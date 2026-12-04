@@ -2,13 +2,11 @@ package main
 
 import (
 	"bytes"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
 	"overgo/internal/recipe"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
@@ -24,6 +22,7 @@ import (
 // model's score; a training reading, a verdict against a base model, is in
 // neither list. A scorecard with no held-out reading says nothing of paths.
 func TestScorecardReadingStatesItsStanding(t *testing.T) {
+	t.Parallel()
 	comparisons := testcheck.Must(scorecard.PathComparisons())(t)
 	at := slices.IndexFunc(comparisons, func(entry scorecard.PathComparison) bool { return entry.Test != "" })
 	if at < 0 {
@@ -45,9 +44,8 @@ func TestScorecardReadingStatesItsStanding(t *testing.T) {
 	if !found || !strings.Contains(before, compared) || !strings.Contains(after, "- an unchecked model image-gen\n") || strings.Contains(before, "an unchecked model") || strings.Contains(text, "a trained model") {
 		t.Fatalf("the standing reads:\n%s\nwant %q under the compared readings, the unchecked model under the readings no comparison is named for, and the trained model under neither", text, compared)
 	}
-	t.Setenv(dataroot.Env, filepath.Dir(scorecardFixture(t)))
 	var output bytes.Buffer
-	testcheck.NoError(t, runArgs(t.Context(), []string{"-scorecard", "-publish"}, &output))
+	testcheck.NoError(t, runArgsIn(t.Context(), scorecardFixture(t), []string{"-scorecard", "-publish"}, &output))
 	if strings.Contains(output.String(), "served path") {
 		t.Fatalf("a scorecard with no held-out reading speaks of served paths:\n%s", output.String())
 	}

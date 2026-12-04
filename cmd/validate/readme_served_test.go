@@ -27,20 +27,20 @@ import (
 // training line names each model under the strongest tier of its training evidence, with the span its bounded runs
 // took, and each held-out verdict against its base.
 func TestTheReadmesServedModelsAreTheScorecards(t *testing.T) {
+	t.Parallel()
 	published := string(testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), readmeFile)))(t))
 	for _, part := range readmeParts {
 		if strings.Count(published, part.begin) != 1 || strings.Count(published, part.end) != 1 {
 			t.Errorf("README.md holds the lines %q and %q other than once each", part.begin, part.end)
 		}
 	}
-	root, dataRoot := t.TempDir(), t.TempDir()
-	store := dataroot.ForBase(dataRoot).Store
-	testcheck.NoError(t, os.MkdirAll(store, 0o700))
-	t.Setenv(dataroot.Env, dataRoot)
-	records := scorecard.Directory(store)
+	root := t.TempDir()
+	roots := dataroot.ForBase(t.TempDir())
+	testcheck.NoError(t, os.MkdirAll(roots.Store, 0o700))
+	records := scorecard.Directory(roots.Store)
 	readme := filepath.Join(root, readmeFile)
 	run := func(args ...string) error {
-		return runArgs(t.Context(), append([]string{"-root", root}, args...), io.Discard)
+		return runArgsIn(t.Context(), roots, append([]string{"-root", root}, args...), io.Discard)
 	}
 	opening, closing := "### Served models\n\n", "\nThe full scorecard is go run ./cmd/validate -scorecard.\n"
 	testcheck.NoError(t, os.WriteFile(readme, []byte(opening+readmeServedBegin+"\n"+readmeServedEnd+closing), readmeMode))

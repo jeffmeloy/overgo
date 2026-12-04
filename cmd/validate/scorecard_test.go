@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"io"
 	"maps"
 	"os/exec"
 	"path/filepath"
@@ -24,15 +26,22 @@ import (
 	"overgo/internal/testutil"
 )
 
+// runArgsIn invokes validate with private roots bound directly so tests stay
+// parallel without mutating process-global OVERGO_DATA_ROOT.
+func runArgsIn(ctx context.Context, roots dataroot.Roots, args []string, output io.Writer) error {
+	return runArgs(ctx, args, func() (dataroot.Roots, error) { return roots, nil }, output)
+}
+
 // TestScorecardRowsEveryServableModel holds the scorecard to its contract on
 // a fixture store: every activation is a row, a cell the store's records
 // measure shows its value, and every cell no record measures renders as a
 // dash and is listed with its reason.
 func TestScorecardRowsEveryServableModel(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	t.Setenv(dataroot.Env, filepath.Dir(scorecardFixture(t)))
+	roots := scorecardFixture(t)
 	var output bytes.Buffer
-	if err := runArgs(ctx, []string{"-scorecard"}, &output); err == nil || !strings.Contains(err.Error(), "no published scorecard") {
+	if err := runArgsIn(ctx, roots, []string{"-scorecard"}, &output); err == nil || !strings.Contains(err.Error(), "no published scorecard") {
 		t.Fatalf("scorecard without a published record = %v, want failure naming no published scorecard", err)
 	}
 	text := output.String()
@@ -84,11 +93,11 @@ func TestScorecardRowsEveryServableModel(t *testing.T) {
 // record with a cell that does neither is refused on publish and on read,
 // so the loop never judges or proposes work from it.
 func TestScorecardHasNoUnexplainedCell(t *testing.T) {
-	directory := scorecardFixture(t)
-	t.Setenv(dataroot.Env, filepath.Dir(directory))
+	t.Parallel()
+	roots := scorecardFixture(t)
 	var output bytes.Buffer
-	testcheck.NoError(t, runArgs(t.Context(), []string{"-scorecard", "-publish"}, &output))
-	records := scorecard.Directory(directory)
+	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-scorecard", "-publish"}, &output))
+	records := scorecard.Directory(roots.Store)
 	published, err := scorecard.Records(records)
 	if err != nil || len(published) != 1 || len(published[0].Rows) == 0 {
 		t.Fatalf("published records = %+v, %v; want the fixture's one scorecard", published, err)
@@ -123,19 +132,20 @@ func TestScorecardHasNoUnexplainedCell(t *testing.T) {
 // the scorecard the store holds now: a gap the store still shows fails it
 // with the rows that fall short, and a gap its records close passes.
 func TestProposedGapVerifierReadsTheStore(t *testing.T) {
-	t.Setenv(dataroot.Env, filepath.Dir(scorecardFixture(t)))
+	t.Parallel()
+	roots := scorecardFixture(t)
 	var output bytes.Buffer
-	err := runArgs(t.Context(), []string{"-scorecard", "-gap", "scorecard-unmeasured-image-gen"}, &output)
+	err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", "scorecard-unmeasured-image-gen"}, &output)
 	if err == nil || !strings.Contains(err.Error(), "no benchmark time to first token") {
 		t.Fatalf("an image model never served passes its first-output verifier: %v", err)
 	}
 	// A task's gap lists each unmeasured cell: the first output the serving
 	// attempts measure leaves it, while the task's other cells keep it open.
-	err = runArgs(t.Context(), []string{"-scorecard", "-gap", "scorecard-unmeasured-forecast"}, &output)
+	err = runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", "scorecard-unmeasured-forecast"}, &output)
 	if err == nil || strings.Contains(err.Error(), "first-output") {
 		t.Fatalf("the forecast gap still lists the first output the serving attempts measure: %v", err)
 	}
-	if err := runArgs(t.Context(), []string{"-scorecard", "-gap", "scorecard-failing-forecast"}, &output); err == nil {
+	if err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", "scorecard-failing-forecast"}, &output); err == nil {
 		t.Fatal("a failed forecast attempt passes the failing-attempts verifier")
 	}
 }
@@ -145,16 +155,17 @@ func TestProposedGapVerifierReadsTheStore(t *testing.T) {
 // the catalog lacks read as errors, not as gaps closed, while a well-formed
 // key whose gap is absent still passes.
 func TestOpenGapRefusesAKeyThatNamesNoGap(t *testing.T) {
-	t.Setenv(dataroot.Env, filepath.Dir(scorecardFixture(t)))
+	t.Parallel()
+	roots := scorecardFixture(t)
 	for _, key := range []string{"projection", "scorecard-unmeasured", "scorecard-unmeasured-", "scorecard-unmeasured-nonsense", "scorecard-unmeasure-forecast", "unmeasured-forecast"} {
 		var output bytes.Buffer
-		err := runArgs(t.Context(), []string{"-scorecard", "-gap", key}, &output)
+		err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", key}, &output)
 		if err == nil || !strings.Contains(err.Error(), "names no gap") || strings.Contains(output.String(), "closed") {
 			t.Fatalf("the key %q was not refused: %v %q", key, err, output.String())
 		}
 	}
 	var output bytes.Buffer
-	if err := runArgs(t.Context(), []string{"-scorecard", "-gap", "scorecard-failing-image-gen"}, &output); err != nil || !strings.Contains(output.String(), "is closed") {
+	if err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", "scorecard-failing-image-gen"}, &output); err != nil || !strings.Contains(output.String(), "is closed") {
 		t.Fatalf("a well-formed key whose gap is absent did not read closed: %v %q", err, output.String())
 	}
 }
@@ -165,12 +176,11 @@ func TestOpenGapRefusesAKeyThatNamesNoGap(t *testing.T) {
 // median of skewed prefill samples, not their mean or newest) and its
 // failure rate; a cancelled attempt and an attempt under a retired recipe
 // move neither.
-func scorecardFixture(t *testing.T) string {
+func scorecardFixture(t *testing.T) dataroot.Roots {
 	t.Helper()
 	ctx := t.Context()
-	dataRoot := t.TempDir()
-	directory := dataroot.ForBase(dataRoot).Store
-	store := testcheck.Must(overgodb.Create(directory))(t)
+	roots := dataroot.ForBase(t.TempDir())
+	store := testcheck.Must(overgodb.Create(roots.Store))(t)
 	forecastModel := testutil.ArtifactID(t, artifact.KindModel, "scorecard-forecast")
 	imageModel := testutil.ArtifactID(t, artifact.KindModel, "scorecard-image")
 	retired := testutil.ArtifactID(t, artifact.KindRecipe, "scorecard-retired-recipe")
@@ -211,7 +221,7 @@ func scorecardFixture(t *testing.T) string {
 		}
 	}
 	testcheck.NoError(t, store.Close())
-	return directory
+	return roots
 }
 
 // TestTheGapVerifierRefusesWhatNoCellCarries holds the verifier of a proposed row to what it
@@ -219,7 +229,8 @@ func scorecardFixture(t *testing.T) string {
 // ever), and so does the key of a decline that no cell of the scorecard the store holds carries,
 // whatever target the row names, rather than reading as restored.
 func TestTheGapVerifierRefusesWhatNoCellCarries(t *testing.T) {
-	t.Setenv(dataroot.Env, filepath.Dir(scorecardFixture(t)))
+	t.Parallel()
+	roots := scorecardFixture(t)
 	const absent = "scorecard-regressed-0123456789abcdef"
 	for name, test := range map[string]struct {
 		arguments []string
@@ -233,7 +244,7 @@ func TestTheGapVerifierRefusesWhatNoCellCarries(t *testing.T) {
 		"a decline with a zero target": {[]string{"-gap", absent, "-target", "0"}, "no cell of the scorecard"},
 	} {
 		var output bytes.Buffer
-		err := runArgs(t.Context(), append([]string{"-scorecard"}, test.arguments...), &output)
+		err := runArgsIn(t.Context(), roots, append([]string{"-scorecard"}, test.arguments...), &output)
 		if test.want == "is closed" {
 			// With no target the key is read as a gap of the live scorecard, which no cell opens.
 			if err != nil || !strings.Contains(output.String(), test.want) {
@@ -252,6 +263,7 @@ func TestTheGapVerifierRefusesWhatNoCellCarries(t *testing.T) {
 // commit touches the measured surface, passes after -scorecard -publish and across commits
 // outside the surface, and prints the scorecard table in every case (SQA-632).
 func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	repo := t.TempDir()
 	git := func(args ...string) {
@@ -272,9 +284,9 @@ func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
 	git("add", "-A")
 	git("commit", "-q", "-m", "initial surface")
 
-	t.Setenv(dataroot.Env, filepath.Dir(scorecardFixture(t)))
+	roots := scorecardFixture(t)
 	var out bytes.Buffer
-	if err := runArgs(ctx, []string{"-scorecard", "-root", repo}, &out); err == nil || !strings.Contains(err.Error(), "no published scorecard") {
+	if err := runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out); err == nil || !strings.Contains(err.Error(), "no published scorecard") {
 		t.Fatalf("unpublished scorecard = %v, want no published scorecard error", err)
 	}
 	if !strings.Contains(out.String(), "| Model |") {
@@ -282,23 +294,23 @@ func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
 	}
 
 	out.Reset()
-	testcheck.NoError(t, runArgs(ctx, []string{"-scorecard", "-publish", "-root", repo}, &out))
+	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-publish", "-root", repo}, &out))
 	out.Reset()
-	testcheck.NoError(t, runArgs(ctx, []string{"-scorecard", "-root", repo}, &out))
+	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out))
 
 	// A commit outside the measured surface keeps the published scorecard current.
 	testcheck.WriteTextFile(t, repo, "docs/plan.json", "{}\n")
 	git("add", "-A")
 	git("commit", "-q", "-m", "plan update")
 	out.Reset()
-	testcheck.NoError(t, runArgs(ctx, []string{"-scorecard", "-root", repo}, &out))
+	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out))
 
 	// A commit touching a command the cycle measures fails -scorecard until republished.
 	testcheck.WriteTextFile(t, repo, "cmd/validate/main.go", "package main\n\n// moved\nfunc main() {}\n")
 	git("add", "-A")
 	git("commit", "-q", "-m", "move validate surface")
 	out.Reset()
-	if err := runArgs(ctx, []string{"-scorecard", "-root", repo}, &out); err == nil || !strings.Contains(err.Error(), "what a cycle measures moved in 1 commit") {
+	if err := runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out); err == nil || !strings.Contains(err.Error(), "what a cycle measures moved in 1 commit") {
 		t.Fatalf("stale scorecard after surface move = %v, want moved-surface error", err)
 	}
 	if !strings.Contains(out.String(), "| Model |") {
@@ -306,7 +318,7 @@ func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
 	}
 
 	out.Reset()
-	testcheck.NoError(t, runArgs(ctx, []string{"-scorecard", "-publish", "-root", repo}, &out))
+	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-publish", "-root", repo}, &out))
 	out.Reset()
-	testcheck.NoError(t, runArgs(ctx, []string{"-scorecard", "-root", repo}, &out))
+	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out))
 }

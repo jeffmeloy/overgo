@@ -9,22 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "roots-injected-cli-tests",
-      "title": "Pass dataroot.Roots into in-process CLI entrypoints so ParallelSuites tests never mutate OVERGO_DATA_ROOT",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Inject dataroot.Roots into cmd/validate and parallel CLI entrypoints so in-process tests stay parallel without t.Setenv",
-          "verify": "go test -count=1 ./cmd/validate ./internal/testutil",
-          "files": [
-            "cmd/validate",
-            "docs/plan.json"
-          ],
-          "rationale": "Owner design principle from TestScorecardReadingStatesItsStanding t.Parallel()+t.Setenv panic: pass dataroot.Roots explicitly to in-process CLI test seams (main supplies dataroot.Resolve) so tests stay parallel without touching process-global OVERGO_DATA_ROOT."
-        }
-      ]
-    },
-    {
       "id": "bounded-webuilane-operations",
       "title": "Bind browser operations in internal/webuilane with per-step deadlines and stderr diagnostics on timeout",
       "steps": [

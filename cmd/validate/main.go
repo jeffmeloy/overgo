@@ -55,10 +55,13 @@ func main() { clioptions.MainNamed("validate", run) }
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	return runArgs(ctx, os.Args[1:], os.Stdout)
+	return runArgs(ctx, os.Args[1:], dataroot.Resolve, os.Stdout)
 }
 
-func runArgs(ctx context.Context, args []string, output io.Writer) error {
+// runArgs runs the validate CLI with an explicit data-root resolver so main
+// resolves OVERGO_DATA_ROOT while in-process tests pass private roots directly
+// without mutating process-global environment variables.
+func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.Roots, error), output io.Writer) error {
 	flags := flag.NewFlagSet("validate", flag.ContinueOnError)
 	root := flags.String("root", ".", "repository root: the grounding files are read from it, and the commands run in it")
 	trained := flags.Bool("trained", false, "take every trained model not yet measured to its one measurement: admit it, run its cells and record that they finished; train runs this when a training ends")
@@ -148,7 +151,11 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 		return fmt.Errorf("validate: unexpected arguments %v", flags.Args())
 	}
 	if *smoke {
-		return runSmoke(ctx, output, *budget, *smokeModel, *diagnostic)
+		roots, err := resolveRoots()
+		if err != nil {
+			return err
+		}
+		return runSmoke(ctx, output, roots.Store, *budget, *smokeModel, *diagnostic)
 	}
 	if *budget != 0 || *diagnostic {
 		return errors.New("-budget and -diagnostic go with -smoke")
@@ -170,14 +177,14 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 		if !*readme {
 			return errors.New("-check goes with -readme")
 		}
-		roots, err := dataroot.Resolve()
+		roots, err := resolveRoots()
 		if err != nil {
 			return err
 		}
 		return writeReadme(*root, scorecard.Directory(roots.Store), *readmeCheck, output)
 	}
 	if *scorecardView {
-		roots, err := dataroot.Resolve()
+		roots, err := resolveRoots()
 		if err != nil {
 			return err
 		}
@@ -210,7 +217,7 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 		return errors.New("-media renders markdown or json, and -media-scope narrows -export-samples alone; the media report always renders every media task")
 	}
 	if *models || *media != "" || *exportSamples || *publishCensus || *checkCensus != "" || len(censusBindings) != 0 || *acceptPath != "" || *recordVerification != "" {
-		roots, err := dataroot.Resolve()
+		roots, err := resolveRoots()
 		if err != nil {
 			return err
 		}
@@ -277,7 +284,7 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 
 	// One store, resolved once and absolute: the store this command reads is
 	// the one every producer it launches at the repository root writes.
-	roots, err := dataroot.Resolve()
+	roots, err := resolveRoots()
 	if err != nil {
 		return err
 	}

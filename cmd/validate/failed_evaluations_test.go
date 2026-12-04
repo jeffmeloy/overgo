@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
-	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/plan"
 	"overgo/internal/recipe"
@@ -59,8 +58,7 @@ func TestAFailedBenchmarkReachesItsPublication(t *testing.T) {
 
 	// The scorecard reads the record of the run: one it cannot read refuses, rather than print what may have failed as holding.
 	t.Setenv(clioptions.MeasurementRunEnvironment, filepath.Join(t.TempDir(), "no-run.json"))
-	t.Setenv(dataroot.Env, filepath.Dir(scorecardFixture(t)))
-	if err := runArgs(t.Context(), []string{"-scorecard"}, &output); err == nil || !strings.Contains(err.Error(), "the run record") {
+	if err := runArgsIn(t.Context(), scorecardFixture(t), []string{"-scorecard"}, &output); err == nil || !strings.Contains(err.Error(), "the run record") {
 		t.Fatalf("a scorecard under a run with no record = %v, want it refused", err)
 	}
 }

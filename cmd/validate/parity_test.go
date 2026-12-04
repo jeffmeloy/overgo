@@ -31,14 +31,14 @@ func TestParitySubcommandsReplaceTheirCommands(t *testing.T) {
 				t.Errorf("cmd/%s still exists beside validate -parity %s (%v)", former, name, err)
 			}
 			var usage bytes.Buffer
-			if err := runArgs(t.Context(), []string{"-parity", name, "-h"}, &usage); !errors.Is(err, flag.ErrHelp) ||
+			if err := runArgs(t.Context(), []string{"-parity", name, "-h"}, nil, &usage); !errors.Is(err, flag.ErrHelp) ||
 				!strings.Contains(usage.String(), "validate -parity "+name) || !strings.Contains(usage.String(), "-model") || strings.Contains(usage.String(), "-repo") {
 				t.Errorf("validate -parity %s -h = %v with usage %q, want its own flags without -repo", name, err, usage.String())
 			}
 		})
 	}
 	for _, args := range [][]string{{"-parity"}, {"-parity", "absent"}} {
-		if err := runArgs(t.Context(), args, io.Discard); err == nil || !strings.Contains(err.Error(), "audio-oracle, moss-transformer, sensenova, vqa") {
+		if err := runArgs(t.Context(), args, nil, io.Discard); err == nil || !strings.Contains(err.Error(), "audio-oracle, moss-transformer, sensenova, vqa") {
 			t.Errorf("validate %v = %v, want the parities listed", args, err)
 		}
 	}

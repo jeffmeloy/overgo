@@ -32,10 +32,10 @@ import (
 // census of the rebuilt store, which names the same models and a checkpoint
 // that store holds, and writes a binding the acceptance tests' check passes.
 func TestACensusIsTakenAgainOnARebuiltStore(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	roots, source := overgodbtest.DataRoot(t)
 	sourcePath := roots.Store
-	t.Setenv(dataroot.Env, filepath.Dir(sourcePath))
 	commit := strings.Repeat("c", 40)
 	registerCensusModel(t, source, "frozen", true, true)
 	base := testcheck.Must(buildCapabilityCensus(ctx, source, commit, catalogLimit, discovery.NewMemo()))(t)
@@ -45,10 +45,10 @@ func TestACensusIsTakenAgainOnARebuiltStore(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "binding.json")
 	testcheck.NoError(t, os.WriteFile(path, []byte(`{"Base": "`+base.ID.String()+`"}`), 0o600))
-	if err := runArgs(ctx, []string{"-check-census-binding", path}, io.Discard); err != nil {
+	if err := runArgsIn(ctx, roots, []string{"-check-census-binding", path}, io.Discard); err != nil {
 		t.Fatalf("original census binding: %v", err)
 	}
-	if err := runArgs(ctx, []string{"-check-census-binding", path, "-check-census-binding", path + ".missing"}, io.Discard); err == nil {
+	if err := runArgsIn(ctx, roots, []string{"-check-census-binding", path, "-check-census-binding", path + ".missing"}, io.Discard); err == nil {
 		t.Fatal("second missing census binding was ignored")
 	}
 	beforeBinding := testcheck.Must(os.ReadFile(path))(t)
@@ -69,8 +69,7 @@ func TestACensusIsTakenAgainOnARebuiltStore(t *testing.T) {
 		t.Fatalf("reading the census's verifications on the rebuilt store = %v, want its checkpoint absent", err)
 	}
 	testcheck.NoError(t, rebuilt.Close())
-	t.Setenv(dataroot.Env, rebuiltBase)
-	if err := runArgs(ctx, []string{"-check-census-binding", path}, io.Discard); !errors.Is(err, errCensusCheckpointAbsent) {
+	if err := runArgsIn(ctx, rebuiltRoots, []string{"-check-census-binding", path}, io.Discard); !errors.Is(err, errCensusCheckpointAbsent) {
 		t.Fatalf("candidate binding: %v, want absent checkpoint", err)
 	}
 	afterBinding, err := os.ReadFile(path)
@@ -84,7 +83,7 @@ func TestACensusIsTakenAgainOnARebuiltStore(t *testing.T) {
 	if err := acceptCensus(rebuiltPath, commit, path, "the store was rebuilt", io.Discard); err != nil {
 		t.Fatalf("accepting the census again on the rebuilt store: %v", err)
 	}
-	if err := runArgs(ctx, []string{"-check-census-binding", path}, io.Discard); err != nil {
+	if err := runArgsIn(ctx, rebuiltRoots, []string{"-check-census-binding", path}, io.Discard); err != nil {
 		t.Fatalf("reaccepted candidate binding: %v", err)
 	}
 	var binding acceptedCensus

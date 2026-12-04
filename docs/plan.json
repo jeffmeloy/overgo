@@ -9,25 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "judge-carried-verify-in-landing",
-      "title": "Judge open step by carried verify with Changed-Check trailer and eliminate plan-only retype commits (SQA-624)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Judge every open step by the carried plan verify and record Changed-Check in the landing commit",
-          "verify": "go test -count=1 ./internal/landing",
-          "files": [
-            "internal/landing/landing.go",
-            "internal/landing/terms_test.go",
-            "skill.md",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-624: removes the HEAD-plan verify branch so retyping a step check lands in the same commit with its Changed-Check trailer instead of an unjudged plan-only commit."
-        }
-      ]
-    },
-    {
       "id": "derive-card-verify-from-tags",
       "title": "Derive card verify from cycle build tags and delete hand-typed OVERGO_CUDA_TEST parsing (SQA-620)",
       "steps": [

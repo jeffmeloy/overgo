@@ -162,11 +162,10 @@ type landing struct {
 	treeHolds string
 	treeHeld  func() error
 	// planned is the plan the candidate holds and advanced is it with the
-	// landed steps removed. terms is the plan the change is judged by, and
-	// verifiers the landed steps' checks as it states them.
+	// landed steps removed. verifiers are the landed steps' checks as the
+	// carried plan states them (SQA-624).
 	planned   []byte
 	advanced  plan.Plan
-	terms     plan.Plan
 	verifiers []string
 	// checkFiles are the files the steps a check judges list, by the check: the undo run restores the production the
 	// change wrote among them for that check alone (undo-every-check/per-step). A check one of whose steps lists no
@@ -689,14 +688,10 @@ func (l *landing) capture(ctx context.Context) (string, error) {
 }
 
 // row reads the plan the candidate holds, which the commit publishes with the
-// landed steps removed, and the terms the change is judged by: each landed
-// step's check. The terms come from the plan of the commit the landing builds
-// on, so a change that edits its own row's check is held to the one it started
-// with, and a step the change itself adds is judged by its own check, which
-// the undo run proves as any step's (undo-every-check/added). Two changes have
-// no earlier terms and are judged by the plan they hold: a change to the plan
-// alone, which is how a row is filed, and a merge, whose row is named for the
-// head it joins.
+// landed steps removed, and the checks the change is judged by from that carried
+// plan (SQA-624): any retyped check or file list is recorded old and new in the
+// landing commit's Changed-Check / Changed-Files trailers (termsChanged), and
+// every production-growing change still proves its check through the undo run.
 func (l *landing) row(ctx context.Context) error {
 	data, err := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.candidate+":"+plan.Path)
 	if err != nil {
@@ -706,16 +701,7 @@ func (l *landing) row(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	l.terms = document
 	held, heldErr := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.head+":"+plan.Path)
-	if len(l.merging) == 0 && !l.planOnly() {
-		if heldErr != nil {
-			return heldErr
-		}
-		if l.terms, err = plan.Parse(held); err != nil {
-			return err
-		}
-	}
 	// A plan the commit it builds on does not hold has no terms to change.
 	var before plan.Plan
 	if heldErr == nil {
@@ -757,17 +743,11 @@ func (l *landing) row(ctx context.Context) error {
 	}
 	l.advanced, l.verifiers, l.checkFiles = document, nil, map[string][]string{}
 	for _, row := range named {
-		if step, judged := plan.ExactStep(l.terms, row.item, row.step); !judged {
-			if err := l.judgeAdded(document, row); err != nil {
-				return err
-			}
-		} else {
-			// The step's check stays judged by HEAD's plan, while its committed files come from the carried plan (SQA-611).
-			if carried, ok := plan.ExactStep(document, row.item, row.step); ok && len(carried.Files) > 0 {
-				step.Files = carried.Files
-			}
-			l.judgeBy(step)
+		step, found := plan.ExactStep(document, row.item, row.step)
+		if !found {
+			return fmt.Errorf("land: %s is not a step of the plan this change carries", row)
 		}
+		l.judgeBy(step)
 		if l.advanced, err = plan.Advance(l.advanced, row.item, row.step); err != nil {
 			return fmt.Errorf("land: %s cannot leave the plan: %w", row, err)
 		}
@@ -1314,23 +1294,6 @@ func (l *landing) judgeBy(step plan.Step) {
 	if !seen {
 		l.verifiers = append(l.verifiers, step.Verify)
 	}
-}
-
-// judgeAdded takes a step the change itself adds: nothing earlier states its terms, so its own check and count judge it.
-func (l *landing) judgeAdded(document plan.Plan, row ref) error {
-	for _, item := range document.Items {
-		for _, step := range item.Steps {
-			if item.ID != row.item || step.ID != row.step {
-				continue
-			}
-			l.judgeBy(step)
-			if !slices.ContainsFunc(l.terms.Items, func(held plan.Item) bool { return held.ID == item.ID }) {
-				l.terms.Items = append(slices.Clone(l.terms.Items), item)
-			}
-			return nil
-		}
-	}
-	return fmt.Errorf("land: %s is not a step of the plan this change carries", row)
 }
 
 // regularFile is the Git mode the advanced plan is staged with.

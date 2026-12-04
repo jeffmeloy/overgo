@@ -614,6 +614,12 @@
         "note": "Deleted plan.ClassConsolidation, its Validate entry, cmd/plan -class consolidation help, and landing.consolidates(); undoable now derives undo-proof skips from git diff --numstat shrinking production Go (added \u003c deleted), so any production-growing change runs its undo proof.",
         "plan_row": "derive-undo-proof-from-diff/do"
       },
+      "SQA-624": {
+        "action": "implemented",
+        "answered": "128f7a2d76ae",
+        "note": "Deleted l.terms and judgeAdded in internal/landing/landing.go so every landed step is judged by the carried plan's verify and records old and new verify in Changed-Check; updated TestChangeIsJudgedByCarriedCheckAndWritesChangedCheck and skill.md:15.",
+        "plan_row": "judge-carried-verify-in-landing/do"
+      },
       "SQA-625": {
         "action": "implemented",
         "answered": "ee390eadfbd7",

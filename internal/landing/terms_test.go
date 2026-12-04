@@ -37,14 +37,12 @@ func rowPlan(steps ...[2]string) plan.Plan {
 	return plan.Plan{Campaign: "fixture", Items: []plan.Item{row}}
 }
 
-// TestChangeIsJudgedByTheTermsItStartedWith holds a change to the check its row
-// had at the commit it builds on. A change that carries code and also replaces
-// its own step's check with one that passes, and adds a step, is checked by the
-// earlier check, admitted with no per-landing count refusal, and the step it
-// added answers to a check that must fail without the change. The same edit to
-// the plan alone lands by the plan it holds, which is how a row is filed and
-// its terms changed; and the code then lands under the terms that landing left.
-func TestChangeIsJudgedByTheTermsItStartedWith(t *testing.T) {
+// TestChangeIsJudgedByCarriedCheckAndWritesChangedCheck holds that an open step
+// is judged by the check in the plan its landing carries (SQA-624), with the
+// check's old and new text written in the landing commit's Changed-Check
+// trailer, while the undo run still refuses a check that passes without the
+// change.
+func TestChangeIsJudgedByCarriedCheckAndWritesChangedCheck(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": emptyPackage})
@@ -53,15 +51,17 @@ func TestChangeIsJudgedByTheTermsItStartedWith(t *testing.T) {
 	testcheck.NoError(t, plan.Save(fixture.planPath(), edited))
 	fixture.write("internal/p/p.go", oneFunction)
 
-	l := fixture.candidateOf("row/do")
-	if !slices.Equal(l.verifiers, []string{"false"}) {
-		t.Fatalf("a change that edits its row's check is judged by %q, want the check of the commit it builds on", l.verifiers)
+	// A retyped check that passes without the change is judged as carried and refused by undo.
+	weak := fixture.candidateOf("row/do")
+	weak.Log = io.Discard
+	if !slices.Equal(weak.verifiers, []string{"true"}) {
+		t.Fatalf("a change that retypes its row's check is judged by %q, want the carried check", weak.verifiers)
 	}
-	if err := l.verify(ctx); err == nil {
-		t.Error("a change passed the check it wrote for itself")
+	if err := weak.verify(ctx); err == nil || !strings.Contains(err.Error(), "proves nothing") {
+		t.Errorf("a retyped check that passes without the change ended as %v, want undo refusal", err)
 	}
-	if err := l.rules(ctx); err != nil {
-		t.Errorf("a feature's growth: %v, %q, want it admitted with no count refusal", err, l.details["rules"])
+	if err := weak.rules(ctx); err != nil {
+		t.Errorf("a feature's growth: %v, %q, want it admitted with no count refusal", err, weak.details["rules"])
 	}
 	added := fixture.candidateOf("row/file")
 	added.Log = io.Discard
@@ -69,22 +69,23 @@ func TestChangeIsJudgedByTheTermsItStartedWith(t *testing.T) {
 		t.Errorf("a step added with a check that passes without the change: %v", err)
 	}
 
-	// The plan's edit alone is judged by the plan it holds, and files the terms.
-	fixture.write("internal/p/p.go", emptyPackage)
-	filing := fixture.candidateOf("row/file")
-	if !slices.Equal(filing.verifiers, []string{"true"}) {
-		t.Fatalf("a change to the plan alone is checked by %q, want the check its plan gives the step", filing.verifiers)
+	// A retyped check that fails without the change lands in the same commit and writes Changed-Check.
+	const carriedCheck = "grep -q 'func a()' internal/p/p.go"
+	testcheck.NoError(t, plan.Save(fixture.planPath(), rowPlan([2]string{"do", carriedCheck})))
+	l := fixture.candidateOf("row/do")
+	l.Log = io.Discard
+	if !slices.Equal(l.verifiers, []string{carriedCheck}) {
+		t.Fatalf("a change that retypes its row's check is judged by %q, want %q", l.verifiers, carriedCheck)
 	}
-	if _, err := filing.commit(ctx); err != nil {
-		t.Fatal(err)
+	if err := l.verify(ctx); err != nil {
+		t.Fatalf("the carried check failed: %v", err)
 	}
-	fixture.write("internal/p/p.go", oneFunction)
-	l = fixture.candidateOf("row/do")
-	if !slices.Equal(l.verifiers, []string{"true"}) {
-		t.Fatalf("after its terms landed, the change is judged by the check %q, want the filed check", l.verifiers)
+	if _, err := l.commit(ctx); err != nil {
+		t.Fatalf("commit with carried check: %v", err)
 	}
-	if err := l.rules(ctx); err != nil {
-		t.Fatalf("the change did not pass under the terms a landing before it filed: %v", err)
+	wantTrailer := `Changed-Check: row/do: "false" -> "` + carriedCheck + `"`
+	if body := fixture.git("log", "-1", "--format=%B"); !strings.Contains(body, wantTrailer) {
+		t.Fatalf("the landed commit does not record %q:\n%s", wantTrailer, body)
 	}
 }
 

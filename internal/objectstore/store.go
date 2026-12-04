@@ -13,6 +13,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/binaryschema"
+	"overgo/internal/dataroot"
 	"overgo/internal/fsatomic"
 )
 
@@ -106,7 +107,7 @@ func (store *Store) Publish(ctx context.Context, request PublishRequest) (Public
 		return Publication{}, err
 	}
 	keepTemporary = false
-	location, err := artifact.CanonicalLocalLocation(id, artifact.LocationFile, target)
+	location, err := store.managedLocation(id, target)
 	if err != nil {
 		return Publication{}, err
 	}
@@ -135,7 +136,7 @@ func (store *Store) Retire(ctx context.Context, id artifact.ID) error {
 		return errors.New("object store: invalid retirement")
 	}
 	path := store.objectPath(id)
-	location, err := artifact.CanonicalLocalLocation(id, artifact.LocationFile, path)
+	location, err := store.managedLocation(id, path)
 	if err != nil {
 		return err
 	}
@@ -149,6 +150,21 @@ func (store *Store) Retire(ctx context.Context, id artifact.ID) error {
 		return fmt.Errorf("object store: remove retired object: %w", err)
 	}
 	return nil
+}
+
+func (store *Store) managedLocation(id artifact.ID, path string) (artifact.Location, error) {
+	if _, err := artifact.CanonicalLocalLocation(id, artifact.LocationFile, path); err != nil {
+		return artifact.Location{}, err
+	}
+	rel, err := filepath.Rel(store.root, path)
+	if err != nil {
+		return artifact.Location{}, fmt.Errorf("object store: relative path for %q: %w", path, err)
+	}
+	managed, err := artifact.NewManagedLocation(dataroot.RoleStore, filepath.Join(Directory, rel))
+	if err != nil {
+		return artifact.Location{}, err
+	}
+	return artifact.Location{Artifact: id, Kind: artifact.LocationFile, Value: managed.String()}, nil
 }
 
 // transitionKey names a batch by the head it was built at.

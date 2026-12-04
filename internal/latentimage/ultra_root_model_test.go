@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -60,12 +61,15 @@ func ultraModelRoot(t *testing.T) string {
 	return root
 }
 
-// sameVolumeTempDir creates a temporary directory beside peer on the same
-// filesystem so os.Link hard-links model shards without copying or creating
-// cross-root symlinks that safetensors containment refuses (SQA-585).
-func sameVolumeTempDir(t *testing.T, peer string) string {
+// sameVolumeTempDir creates a temporary directory under overgo_data/scratch on
+// the same volume as the data root so os.Link hard-links model shards without
+// copying or leaving temporary folders inside a role directory (SQA-622).
+func sameVolumeTempDir(t *testing.T, _ string) string {
 	t.Helper()
-	dir := testcheck.Must(os.MkdirTemp(filepath.Dir(peer), ".overgo-test-*"))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	scratch := roots.Scratch()
+	testcheck.NoError(t, os.MkdirAll(scratch, 0o755))
+	dir := testcheck.Must(os.MkdirTemp(scratch, "overgo-test-*"))(t)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	return dir
 }

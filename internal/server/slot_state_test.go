@@ -17,7 +17,6 @@ import (
 	"overgo/internal/objectstore"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
-	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
@@ -32,8 +31,8 @@ import (
 // refused.
 func TestSlotSaveRestoresPromptCache(t *testing.T) {
 	t.Parallel()
-	directory := t.TempDir()
-	store := overgodbtest.Create(t, directory)
+	roots, store := overgodbtest.DataRoot(t)
+	directory := roots.Store
 	configured := func(config *Config) { config.OvergoDBPath = directory }
 	serveRunner := func(runner *inference.Runner, configure ...func(*Config)) *Handler {
 		t.Helper()
@@ -169,7 +168,7 @@ func TestSlotSaveRestoresPromptCache(t *testing.T) {
 	slot(other, restore, "prefix", http.StatusNotFound)
 	// The same model under another recipe finds the state and refuses it, since the recipe binds its numeric path.
 	path := testutil.HermeticLlamaGGUFWith(t, 64, testutil.GGUFScalar("tokenizer.chat_template", gguf.ValueTypeString, joinedMessagesTemplate))
-	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(path, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference))(t)
+	loaded := resolveHermeticGGUFWithPolicy(t, path, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference)
 	otherRecipe := testcheck.Must(inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{}))(t)
 	defer otherRecipe.Close()
 	if otherRecipe.ModelID() != firstRunner.ModelID() {

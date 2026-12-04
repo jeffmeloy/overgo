@@ -55,8 +55,9 @@ func TestGGUFInventoryUsesPhysicalContent(t *testing.T) {
 }
 
 func TestHFInventoryIsRelocationStable(t *testing.T) {
-	first := writeHFRepository(t)
-	second := writeHFRepository(t)
+	roots, store := overgodbtest.DataRoot(t)
+	first := writeHFRepositoryIn(t, filepath.Join(roots.Models, "first"))
+	second := writeHFRepositoryIn(t, filepath.Join(roots.Models, "second"))
 	firstRepository := testcheck.Must(hfrepo.Open(first))(t)
 	defer firstRepository.Close()
 	secondRepository := testcheck.Must(hfrepo.Open(second))(t)
@@ -77,8 +78,7 @@ func TestHFInventoryIsRelocationStable(t *testing.T) {
 		len(batch.Locations) != len(firstInventory.Locations) {
 		t.Fatalf("batch = %+v", batch)
 	}
-	store := overgodbtest.Open(t, t.TempDir())
-	if _, err := store.Commit(t.Context(), batch); err != nil {
+	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
 	loaded, ok, err := LoadTensorInventory(t.Context(), store, firstInventory.Manifest.ID)
@@ -111,9 +111,9 @@ func TestHFShardedInventoryUsesOrderedLogicalSlots(t *testing.T) {
 	}
 }
 
-func writeHFRepository(t *testing.T) string {
+func writeHFRepositoryIn(t *testing.T, directory string) string {
 	t.Helper()
-	directory := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(directory, 0o700))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "config.json"), []byte(fixtureConfig), 0o600))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "tokenizer.json"), []byte(fixtureTokenizer), 0o600))
 	writeSafetensor(t, filepath.Join(directory, "model.safetensors"), fixtureTensorName)

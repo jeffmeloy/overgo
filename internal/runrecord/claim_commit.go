@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 
 	"overgo/internal/artifact"
 )
@@ -41,17 +40,38 @@ func CommitVerificationClaim(
 	if _, ok, err := store.Artifact(ctx, record.Model); err != nil {
 		return err
 	} else if !ok {
-		absolute, err := filepath.Abs(modelFile)
-		if err != nil {
-			return err
+		var loc artifact.Location
+		var size uint64
+		if managed, ok := artifact.ParseManagedLocation(modelFile); ok {
+			loc = artifact.Location{Artifact: record.Model, Kind: artifact.LocationFile, Value: managed.String()}
+			if provider, hasRoots := store.(artifact.DataRootProvider); hasRoots {
+				if resolved, resErr := managed.Resolve(provider.DataRoots()); resErr == nil {
+					if info, statErr := os.Stat(resolved); statErr == nil {
+						size = uint64(info.Size())
+						if info.IsDir() {
+							loc.Kind = artifact.LocationDirectory
+						}
+					}
+				}
+			}
+		} else {
+			info, err := os.Stat(modelFile)
+			if err != nil {
+				return err
+			}
+			size = uint64(info.Size())
+			kind := artifact.LocationFile
+			if info.IsDir() {
+				kind = artifact.LocationDirectory
+			}
+			loc, err = artifact.CanonicalManagedFor(store, record.Model, kind, modelFile)
+			if err != nil {
+				return err
+			}
 		}
-		info, err := os.Stat(modelFile)
-		if err != nil {
-			return err
-		}
-		batch.Artifacts = append(batch.Artifacts, artifact.Descriptor{ID: record.Model, Size: uint64(info.Size())})
+		batch.Artifacts = append(batch.Artifacts, artifact.Descriptor{ID: record.Model, Size: size})
 		batch.Locations = append(batch.Locations, artifact.LocationEvent{
-			Location: artifact.Location{Artifact: record.Model, Kind: artifact.LocationFile, Value: absolute},
+			Location: loc,
 			Action:   artifact.LocationAdd,
 		})
 	}

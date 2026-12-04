@@ -20,7 +20,7 @@ import (
 func TestUn0RoutePublishesCheckpoint(t *testing.T) {
 	testskip.Short(t, "trains the real Un-0 checkpoint")
 	repository := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(repository))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	model := roots.ResolveModelPath("Un-0")
 	if _, err := os.Stat(filepath.Join(model, "config.json")); err != nil {
 		testskip.NotApplicable(t, "the Un-0 checkpoint is absent at "+model)

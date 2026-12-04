@@ -40,7 +40,7 @@ import (
 // are reported FRONTIER with the exact blocker and the exact next stage — a
 // weak check is never dressed up as parity.
 func senseNovaParity(flags *flag.FlagSet, args []string) error {
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}

@@ -43,7 +43,7 @@ func TestImageVideoMergedCapabilitiesAcceptance(t *testing.T) {
 	if value.Version != artifact.InitialDocumentVersion || !gitauthority.ValidObjectID(value.Local) || !gitauthority.ValidObjectID(value.Incoming) || !gitauthority.ValidObjectID(value.Merged) || value.Scope == "" || len(value.Checks) == 0 {
 		t.Fatal("incomplete merged media evidence")
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	for _, check := range value.Checks {
 		content, found, err := artifact.ReadContent(t.Context(), store, check.Evidence)

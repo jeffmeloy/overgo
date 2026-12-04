@@ -74,7 +74,7 @@ type promptReference struct {
 // differing still, so that the entry cannot outlive the fault.
 func TestPromptsReachEachModelAsItsOwnTokenizerGivesThem(t *testing.T) {
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	fixtures, err := filepath.Glob(filepath.Join(root, "fixtures/prompt_ids/*.json"))
 	if err != nil || len(fixtures) == 0 {
 		t.Fatalf("no model's own tokens are on file (%v); write them with %s", err, promptIDsScript)

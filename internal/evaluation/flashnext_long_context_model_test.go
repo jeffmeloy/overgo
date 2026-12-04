@@ -60,7 +60,7 @@ var longContextCodes = []struct {
 // the model lane.
 func TestFlashNextLongContextAcceptance(t *testing.T) {
 	// Serial: serves 48 GiB Flash-Next long context alone on the card.
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	ctx := t.Context()
 	name, location := flashNextServable(t, ctx, roots.Store)
 	articles := filepath.Join(roots.Datasets, "wikitext2_train_articles")

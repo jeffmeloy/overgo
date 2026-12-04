@@ -133,7 +133,13 @@ func heldoutTraining(t *testing.T, store artifact.Repository, source, training a
 	muon.Step()
 	state := muon.Snapshot()
 	model, rng := derived(artifact.KindModel, "model"), derived(artifact.KindProfile, "rng")
-	directory := filepath.Join(t.TempDir(), "checkpoint")
+	parent := t.TempDir()
+	if provider, ok := store.(artifact.DataRootProvider); ok {
+		checkpointsRoot := provider.DataRoots().Checkpoints
+		testcheck.NoError(t, os.MkdirAll(checkpointsRoot, 0o700))
+		parent = testcheck.Must(os.MkdirTemp(checkpointsRoot, "heldout-*"))(t)
+	}
+	directory := filepath.Join(parent, "checkpoint")
 	checkpoint := testcheck.Must(trainingprogram.PublishCheckpoint(directory, trainingprogram.CheckpointSpec{
 		RunPlan: derived(artifact.KindRecipe, "run plan"), Program: derived(artifact.KindRecipe, "program"), Model: model,
 		Dataset: source, Split: training, Stream: trainingprogram.DatasetState{Identity: derived(artifact.KindProfile, "stream"), Position: 1},

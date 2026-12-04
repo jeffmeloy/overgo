@@ -22,9 +22,9 @@ import (
 // activated model names none.
 func TestTheCatalogSaysWhatAnUnactivatedModelRuns(t *testing.T) {
 	t.Parallel()
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	weights := func(name string) string {
-		location := filepath.Join(t.TempDir(), name)
+		location := filepath.Join(roots.Models, name)
 		testcheck.NoError(t, os.WriteFile(location, []byte(name), 0o600))
 		return location
 	}

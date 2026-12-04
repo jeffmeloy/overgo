@@ -29,7 +29,7 @@ import (
 // cells.
 func TestARenderedClipIsAnMP4TheJudgeReads(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	tool := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, ffmpeg))(t)
 	const clips, seed, width, height = 2, 17, 832, 480

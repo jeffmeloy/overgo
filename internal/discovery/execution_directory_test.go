@@ -3,11 +3,9 @@ package discovery
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/pathidentity"
 	"overgo/internal/testcheck"
@@ -23,8 +21,8 @@ import (
 func TestExecutionDirectoryPrefersTheMostSpecificLiveDirectory(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
-	parent := testcheck.Must(pathidentity.Canonical(t.TempDir()))(t)
+	roots, store := overgodbtest.DataRoot(t)
+	parent := testcheck.Must(pathidentity.Canonical(roots.Models))(t)
 	child, dead := filepath.Join(parent, "LiveEdit"), filepath.Join(parent, "Moved")
 	for _, directory := range []string{child, filepath.Join(parent, "Wan2.1-T2V-1.3B")} {
 		testcheck.NoError(t, os.Mkdir(directory, 0o700))
@@ -45,7 +43,7 @@ func TestExecutionDirectoryPrefersTheMostSpecificLiveDirectory(t *testing.T) {
 				Artifact: manifest.ID, Kind: artifact.LocationDirectory, Value: directory,
 			}, Action: artifact.LocationAdd})
 		}
-		if _, err := store.Commit(ctx, batch); err != nil {
+		if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
 			t.Fatal(err)
 		}
 		return manifest.ID
@@ -70,17 +68,13 @@ func TestExecutionDirectoryPrefersTheMostSpecificLiveDirectory(t *testing.T) {
 }
 
 func TestExecutionDirectoryResolvesCrossOSLocation(t *testing.T) {
-	// Serial: sets OVERGO_DATA_ROOT to map a Windows-recorded model path onto this host.
+	t.Parallel()
 	dataRoot := t.TempDir()
 	modelDir := filepath.Join(dataRoot, "models", "tabfm-1.0.0-pytorch")
 	testcheck.NoError(t, os.MkdirAll(modelDir, 0o700))
-	t.Setenv("OVERGO_DATA_ROOT", dataRoot)
-	recorded := `C:\Users\jeffm\overgo_data\models\tabfm-1.0.0-pytorch`
-	if candidates := artifact.LocalLocationCandidates(recorded); len(candidates) == 0 || candidates[0] == recorded {
-		return
-	}
+	recorded := "managed:models/tabfm-1.0.0-pytorch"
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	store := overgodbtest.Create(t, filepath.Join(dataRoot, "overgodb-store"))
 	component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte("tabfm"))
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
 		Role: artifact.ComponentWeights, Name: "weights", Artifact: component,
@@ -102,22 +96,16 @@ func TestExecutionDirectoryResolvesCrossOSLocation(t *testing.T) {
 }
 
 func TestManagedLocationsResolveThroughBoundRoots(t *testing.T) {
-	// Serial: binds local-models.json via chdir with OVERGO_DATA_ROOT unset.
-	t.Setenv(dataroot.Env, "")
-	work := t.TempDir()
-	modelsBase := filepath.Join(t.TempDir(), "models_base")
-	checkpointsBase := filepath.Join(t.TempDir(), "checkpoints_base")
-	modelDir := filepath.Join(modelsBase, "wan-portable")
-	ckptDir := filepath.Join(checkpointsBase, "overgo-hfconvert")
+	t.Parallel()
+	dataRoot := t.TempDir()
+	modelDir := filepath.Join(dataRoot, "models", "wan-portable")
+	ckptDir := filepath.Join(dataRoot, "checkpoints", "overgo-hfconvert")
 	for _, dir := range []string{modelDir, ckptDir} {
 		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
 	}
-	config := `{"models":` + strconv.Quote(filepath.ToSlash(modelsBase)) + `,"checkpoints":` + strconv.Quote(filepath.ToSlash(checkpointsBase)) + `}`
-	testcheck.NoError(t, os.WriteFile(filepath.Join(work, dataroot.ConfigFile), []byte(config), 0o600))
-	t.Chdir(work)
 
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	store := overgodbtest.Create(t, filepath.Join(dataRoot, "overgodb-store"))
 	record := func(name, value string) artifact.ID {
 		t.Helper()
 		component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte(name))
@@ -143,32 +131,24 @@ func TestManagedLocationsResolveThroughBoundRoots(t *testing.T) {
 		t.Fatalf("ExecutionDirectory(managed:models/wan-portable) = %q, want %q", gotPortable, wantPortable)
 	}
 
-	legacyRecorded := `C:\Users\jeffm\legacy_home\checkpoints\overgo-hfconvert`
-	if candidates := artifact.LocalLocationCandidates(legacyRecorded); len(candidates) > 0 && candidates[0] != legacyRecorded {
-		legacyCkpt := record("legacy-ckpt", legacyRecorded)
-		gotLegacy := testcheck.Must(ExecutionDirectory(ctx, store, legacyCkpt))(t)
-		wantLegacy := testcheck.Must(pathidentity.Canonical(ckptDir))(t)
-		if gotLegacy != wantLegacy {
-			t.Fatalf("ExecutionDirectory(legacy checkpoint) = %q, want %q", gotLegacy, wantLegacy)
-		}
+	portableCkpt := record("portable-ckpt", "managed:checkpoints/overgo-hfconvert")
+	gotCkpt := testcheck.Must(ExecutionDirectory(ctx, store, portableCkpt))(t)
+	wantCkpt := testcheck.Must(pathidentity.Canonical(ckptDir))(t)
+	if gotCkpt != wantCkpt {
+		t.Fatalf("ExecutionDirectory(managed:checkpoints/overgo-hfconvert) = %q, want %q", gotCkpt, wantCkpt)
 	}
 
 	t.Run("filtered-selection-and-split-composite", testManagedSelectionAndSplitComposite)
 }
 
 func TestManagedDirectoryPresenceResolvesThroughBoundRoots(t *testing.T) {
-	// Serial: binds local-models.json via chdir with OVERGO_DATA_ROOT unset.
-	t.Setenv(dataroot.Env, "")
-	work := t.TempDir()
-	modelsBase := filepath.Join(t.TempDir(), "models_base")
-	modelDir := filepath.Join(modelsBase, "gemma-4-12B-it-fp8")
+	t.Parallel()
+	dataRoot := t.TempDir()
+	modelDir := filepath.Join(dataRoot, "models", "gemma-4-12B-it-fp8")
 	testcheck.NoError(t, os.MkdirAll(modelDir, 0o700))
-	config := `{"models":` + strconv.Quote(filepath.ToSlash(modelsBase)) + `}`
-	testcheck.NoError(t, os.WriteFile(filepath.Join(work, dataroot.ConfigFile), []byte(config), 0o600))
-	t.Chdir(work)
 
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	store := overgodbtest.Create(t, filepath.Join(dataRoot, "overgodb-store"))
 	component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte("gemma-view"))
 	descriptor := artifact.Descriptor{ID: component, Size: 10}
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
@@ -192,30 +172,17 @@ func TestManagedDirectoryPresenceResolvesThroughBoundRoots(t *testing.T) {
 	}
 }
 
-// testManagedSelectionAndSplitComposite holds filtered model discovery and composite
-// execution directory resolution to portable managed: locations across split StoreModels/Models
-// roots: matchesSelectedInput matches local paths against managed: locations, and
-// ExecutionDirectory prefers a nested managed:models/LiveEdit directory in Models over its
-// managed:models composite parent in StoreModels.
 func testManagedSelectionAndSplitComposite(t *testing.T) {
-	// Serial: binds local-models.json via chdir with OVERGO_DATA_ROOT unset.
-	t.Setenv(dataroot.Env, "")
-	work := t.TempDir()
-	storeRoot := filepath.Join(t.TempDir(), "data")
-	storeModels := filepath.Join(storeRoot, "models")
-	modelsBase := filepath.Join(t.TempDir(), "models_base")
-	liveEditDir := filepath.Join(modelsBase, "LiveEdit")
-	qwenDir := filepath.Join(storeModels, "Qwen2.5-0.5B")
-	for _, dir := range []string{filepath.Join(storeRoot, "overgodb-store"), qwenDir, liveEditDir} {
+	t.Parallel()
+	dataRoot := t.TempDir()
+	liveEditDir := filepath.Join(dataRoot, "models", "LiveEdit")
+	qwenDir := filepath.Join(dataRoot, "models", "Qwen2.5-0.5B")
+	for _, dir := range []string{qwenDir, liveEditDir} {
 		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
 	}
-	config := `{"store":` + strconv.Quote(filepath.ToSlash(filepath.Join(storeRoot, "overgodb-store"))) +
-		`,"models":` + strconv.Quote(filepath.ToSlash(modelsBase)) + `}`
-	testcheck.NoError(t, os.WriteFile(filepath.Join(work, dataroot.ConfigFile), []byte(config), 0o600))
-	t.Chdir(work)
 
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	store := overgodbtest.Create(t, filepath.Join(dataRoot, "overgodb-store"))
 
 	qwenComp := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte("qwen-managed"))
 	qwenManifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
@@ -251,6 +218,6 @@ func testManagedSelectionAndSplitComposite(t *testing.T) {
 	gotDir := testcheck.Must(ExecutionDirectory(ctx, store, editManifest.ID))(t)
 	wantDir := testcheck.Must(pathidentity.Canonical(liveEditDir))(t)
 	if gotDir != wantDir {
-		t.Fatalf("ExecutionDirectory(managed composite across split roots) = %q, want %q", gotDir, wantDir)
+		t.Fatalf("ExecutionDirectory(managed composite) = %q, want %q", gotDir, wantDir)
 	}
 }

@@ -21,7 +21,7 @@ import (
 // the rest of the budget, is the uninterrupted turn token for token.
 func TestChatDefaults(t *testing.T) {
 	t.Parallel()
-	store := overgodbtest.Open(t, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
 	handler := newTestHandlerForRepository(t, store, openSessionRunner(t, 64))
 	var manifest workspaceManifestResponse
 	if err := json.Unmarshal(serveTestRequest(handler, http.MethodGet, "/workspace/manifest", "").Body.Bytes(), &manifest); err != nil || manifest.Model == nil {

@@ -76,7 +76,7 @@ func TestImageVideoProtocolAcceptance(t *testing.T) {
 	if protocol.Version != artifact.InitialDocumentVersion || protocol.Census != inventory.Census {
 		t.Fatal("protocol inventory identity differs")
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	coverage := map[artifact.ID]int{}
 	for _, cell := range inventory.Cells {

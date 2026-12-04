@@ -32,7 +32,7 @@ import (
 // so chain windows must stay k-aligned. Drafter wall is measured per token
 // to price the future pair.
 func TestCarbonSpeculativeChain(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Carbon-500M-f16-ropefix.gguf")
 	if _, err := os.Stat(modelPath); err != nil {
 		t.Fatalf("UNAVAILABLE: converted Carbon artifact absent at %s", modelPath)

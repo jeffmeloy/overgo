@@ -8,8 +8,8 @@ import (
 )
 
 // TestStoreRoot proves the shared resolver: a non-empty -repo flag overrides
-// the contract verbatim (trimmed), and an empty flag falls back to the
-// resolved store root, so every command resolves the store the same way.
+// the contract verbatim (trimmed), and an empty flag resolves
+// OVERGO_DATA_ROOT/overgodb-store.
 func TestStoreRoot(t *testing.T) {
 	t.Run("flag overrides the contract", func(t *testing.T) {
 		root := testcheck.Must(StoreRoot("  C:/somewhere/overgodb-store  "))(t)
@@ -18,17 +18,16 @@ func TestStoreRoot(t *testing.T) {
 		}
 	})
 
-	t.Run("empty flag falls back to the contract store", func(t *testing.T) {
-		dir := t.TempDir()
-		t.Chdir(dir)
+	t.Run("empty flag resolves OVERGO_DATA_ROOT store", func(t *testing.T) {
+		dir := makeDataRoot(t)
 		t.Setenv(Env, dir)
 		root := testcheck.Must(StoreRoot(""))(t)
-		roots := testcheck.Must(ResolveCurrent())(t)
+		roots := testcheck.Must(Resolve())(t)
 		if root != roots.Store {
-			t.Fatalf("fallback %q differs from the resolved store %q", root, roots.Store)
+			t.Fatalf("resolved %q differs from roots.Store %q", root, roots.Store)
 		}
 		if root != filepath.Join(dir, "overgodb-store") {
-			t.Fatalf("fallback store %q is not the working-directory default", root)
+			t.Fatalf("store %q is not under %s", root, Env)
 		}
 	})
 }

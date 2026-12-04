@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/evaluation"
 	"overgo/internal/optimizer"
@@ -174,9 +175,10 @@ const clipCorpusFiles = 12
 // clip-corpus dataset in a fresh store and returns the store's root.
 func registerClipCorpus(t *testing.T) string {
 	t.Helper()
-	repository := t.TempDir()
-	store := testcheck.Must(overgodb.Create(repository))(t)
-	corpus := t.TempDir()
+	roots := dataroot.ForBase(t.TempDir())
+	store := testcheck.Must(overgodb.Create(roots.Store))(t)
+	corpus := filepath.Join(roots.Datasets, "clip-corpus")
+	testcheck.NoError(t, os.MkdirAll(corpus, 0o755))
 	for index := range clipCorpusFiles - 1 {
 		// Distinct bytes per clip: identical files deduplicate to one record.
 		clip := make([]byte, 2048)
@@ -188,7 +190,7 @@ func registerClipCorpus(t *testing.T) string {
 		t.Fatal(err)
 	}
 	testcheck.NoError(t, store.Close())
-	return repository
+	return roots.Store
 }
 
 // clipObjectiveArgs publishes a text-to-video flow-matching objective over

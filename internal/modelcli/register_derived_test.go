@@ -19,10 +19,9 @@ import (
 // the store holding it as a candidate and no more, and the next open claims its identity instead of hashing it.
 func TestAServedOpenRegistersWhatItsRecordsNeed(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	storeRoot, path := filepath.Join(root, "store"), filepath.Join(root, "model.gguf")
+	roots, created := overgodbtest.DataRoot(t)
+	storeRoot, path := roots.Store, filepath.Join(roots.Models, "model.gguf")
 	writeServingFixture(t, path, 300)
-	created := testcheck.Must(overgodb.Create(storeRoot))(t)
 	testcheck.NoError(t, created.Close())
 	reader := testcheck.Must(overgodb.OpenReadOnly(storeRoot))(t)
 	loaded := testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), reader, path, nil))(t)

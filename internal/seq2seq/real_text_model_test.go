@@ -13,7 +13,7 @@ import (
 )
 
 func TestRealTextGeneration(t *testing.T) {
-	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	generator, err := LoadGenerator(roots.ResolveModelPath("needle"))
 	if err != nil {

@@ -19,7 +19,7 @@ import (
 
 func TestSharedModelValidationAdmission(t *testing.T) {
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	path := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen2.5-0.5B-f16.gguf")
 	runner := testcheck.Must(modelcli.OpenRunner(t.Context(), roots.Store, path, inference.OpenOptions{}))(t)
 	defer runner.Close()

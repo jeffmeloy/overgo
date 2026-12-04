@@ -20,7 +20,7 @@ import (
 
 func TestBBHNativeProtocolAcceptance(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	parse := func(text string) artifact.ID {
 		t.Helper()

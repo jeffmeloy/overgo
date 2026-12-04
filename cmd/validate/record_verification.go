@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"time"
 
 	"overgo/internal/artifact"
@@ -119,13 +118,13 @@ func runRecordVerification(specPath, recordStore string, output io.Writer) error
 		if identity != record.Model {
 			return fmt.Errorf("model file %s identifies as %s, spec claims %s", specification.ModelFile, identity, record.Model)
 		}
-		absolute, err := filepath.Abs(specification.ModelFile)
+		loc, err := artifact.CanonicalManagedFor(store, identity, artifact.LocationFile, specification.ModelFile)
 		if err != nil {
 			return err
 		}
 		batch.Artifacts = append(batch.Artifacts, artifact.Descriptor{ID: identity, Size: size})
 		batch.Locations = append(batch.Locations, artifact.LocationEvent{
-			Location: artifact.Location{Artifact: identity, Kind: artifact.LocationFile, Value: absolute},
+			Location: loc,
 			Action:   artifact.LocationAdd,
 		})
 	}

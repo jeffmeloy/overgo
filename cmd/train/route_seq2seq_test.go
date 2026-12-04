@@ -25,11 +25,11 @@ import (
 // dataset of text pairs and holds the route to publishing the trained model
 // as a checkpoint recorded in the store, one tensor per trained parameter.
 func TestSeq2SeqRoutePublishesCheckpoint(t *testing.T) {
-	root := t.TempDir()
-	model := writeTinySeq2Seq(t, filepath.Join(root, "model"))
-	dataset := filepath.Join(root, "pairs.jsonl")
+	roots := newRouteDataRoot(t)
+	model := writeTinySeq2Seq(t, filepath.Join(roots.models, "model"))
+	dataset := filepath.Join(roots.datasets, "pairs.jsonl")
 	testcheck.NoError(t, os.WriteFile(dataset, []byte("{\"question\":\"a b\",\"answer\":\"c\"}\n"), 0o600))
-	checkpoint, out := requireRoutePublishes(t, "seq2seq", "-model", model, "-dataset", dataset, "-input-field", "question", "-target-field", "answer")
+	checkpoint, out := requireRoutePublishesIn(t, roots, "seq2seq", "-model", model, "-dataset", dataset, "-input-field", "question", "-target-field", "answer")
 	weights := testcheck.Must(safetensors.OpenFile(filepath.Join(out, trainingprogram.CheckpointWeights)))(t)
 	defer weights.Close()
 	var elements uint64

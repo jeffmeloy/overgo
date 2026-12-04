@@ -290,13 +290,13 @@ func moved(recorded string, descriptor artifact.Descriptor, identities map[strin
 	if _, err := os.Stat(recorded); err == nil {
 		return ""
 	}
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return ""
 	}
 	normalized := strings.ReplaceAll(recorded, "\\", "/")
 	parts := strings.Split(filepath.ToSlash(filepath.Clean(normalized)), "/")
-	searchRoots := append(roots.ModelRoots(), roots.CheckpointRoots()...)
+	searchRoots := []string{roots.Models, roots.Checkpoints}
 	for first := range parts {
 		tail := filepath.Join(parts[first:]...)
 		for _, root := range searchRoots {

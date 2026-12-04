@@ -64,7 +64,7 @@ type chatModeReference struct {
 // tokens are held to what the model's own template and tokenizer give.
 func TestChatModesReachAModelAsItsOwnTemplateGivesThem(t *testing.T) {
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	fixtures, err := filepath.Glob(filepath.Join(root, "fixtures/chat_modes/*.json"))
 	if err != nil || len(fixtures) == 0 {
 		t.Fatalf("no model's own conversations are on file (%v); write them with %s", err, chatModesScript)

@@ -19,8 +19,8 @@ import (
 func TestPresencePrefersComponentInsideManifestDirectory(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
-	root := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	root := roots.Models
 
 	register := func(name string, unique float32) artifact.ID {
 		t.Helper()
@@ -36,7 +36,7 @@ func TestPresencePrefersComponentInsideManifestDirectory(t *testing.T) {
 			{Path: denoiser, Name: "denoiser/weights", Role: artifact.ComponentWeights},
 		}))(t)
 		batch := testcheck.Must(inv.Batch("test/" + name))(t)
-		testcheck.Must(store.Commit(ctx, batch))(t)
+		testcheck.Must(artifact.CommitBatch(ctx, store, batch))(t)
 		return inv.Manifest.ID
 	}
 

@@ -153,9 +153,28 @@ func checkCapabilityCensus(ctx context.Context, store *overgodb.Store, value cap
 // registered identities, availability and task/recipe sets, in order.
 func sameCensusModels(expected, actual []censusModel) bool {
 	return slices.EqualFunc(expected, actual, func(expected, actual censusModel) bool {
-		return expected.Model == actual.Model && artifact.SameRecordedLocation(expected.Location, actual.Location) && expected.Present == actual.Present &&
+		return expected.Model == actual.Model && sameCensusLocation(expected.Location, actual.Location) && expected.Present == actual.Present &&
 			slices.Equal(expected.Capabilities, actual.Capabilities)
 	})
+}
+
+func sameCensusLocation(expected, actual string) bool {
+	if expected == actual {
+		return true
+	}
+	normExp := strings.ToLower(artifact.NormalizeSlashes(expected))
+	normAct := strings.ToLower(artifact.NormalizeSlashes(actual))
+	if normExp == normAct {
+		return true
+	}
+	for _, role := range []string{"/models/", "/checkpoints/", "/datasets/", "/references/"} {
+		_, expRel, okExp := strings.Cut(normExp, role)
+		_, actRel, okAct := strings.Cut(normAct, role)
+		if okExp && okAct && expRel == actRel {
+			return true
+		}
+	}
+	return false
 }
 
 type censusVerification struct {

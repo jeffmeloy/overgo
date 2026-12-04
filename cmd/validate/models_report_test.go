@@ -26,7 +26,7 @@ var modelsReportRender = sync.OnceValues(func() (modelsReport, error) {
 	if err != nil {
 		return modelsReport{}, err
 	}
-	roots, err := dataroot.Resolve(root)
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return modelsReport{}, err
 	}

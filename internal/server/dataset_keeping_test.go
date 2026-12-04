@@ -40,8 +40,8 @@ type keepReceipt struct {
 // refused, as is a response the store does not hold and a server with no datasets directory.
 func TestAKeptReplyBecomesAnExample(t *testing.T) {
 	t.Parallel()
-	store := overgodbtest.Open(t, t.TempDir())
-	datasets := filepath.Join(t.TempDir(), "datasets")
+	roots, store := overgodbtest.DataRoot(t)
+	datasets := roots.Datasets
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{pieces: []string{"Paris, I think."}}), func(config *Config) {
 		config.LibraryIntake.DatasetRoot = datasets
 	})
@@ -133,7 +133,7 @@ func TestAKeptReplyBecomesAnExample(t *testing.T) {
 	}
 
 	// A dataset registered from another place is not written to, and no folder is made for its name.
-	outside := filepath.Join(t.TempDir(), "outside")
+	outside := filepath.Join(roots.References(), "outside")
 	testcheck.NoError(t, os.MkdirAll(outside, 0o755))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(outside, "1.json"), []byte(`{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"}]}`), 0o644))
 	if _, err := dataset.RegisterDirectoryDatasetAs(t.Context(), store, "elsewhere", outside, dataset.ModalityStructured); err != nil {

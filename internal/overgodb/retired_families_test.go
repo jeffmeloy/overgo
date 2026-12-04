@@ -284,7 +284,7 @@ func newRetiredFixture(t *testing.T) retiredFixture {
 		}
 		lone, size := one(at, anchor)
 		commit(Producer{}, artifact.Batch{Key: fmt.Sprintf("kept/location/%d", at), Locations: []artifact.LocationEvent{{
-			Location: artifact.Location{Artifact: lone, Kind: artifact.LocationFile, Value: fmt.Sprintf("C:/retired/%d", at)}, Action: artifact.LocationAdd,
+			Location: artifact.Location{Artifact: lone, Kind: artifact.LocationFile, Value: fmt.Sprintf("managed:models/retired/%d", at)}, Action: artifact.LocationAdd,
 		}}})
 		count := &fixture.want[at]
 		count.leftOut, count.edges, count.locations = 1, 1, 1

@@ -15,13 +15,15 @@ import (
 // short shape, every rung, the judged verdict, the prompt tail, and the
 // head of the output.
 func TestOptionsAndReport(t *testing.T) {
-	t.Setenv(dataroot.Env, "")
+	dataDir := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(dataDir, "overgodb-store"), 0o700))
+	t.Setenv(dataroot.Env, dataDir)
 	if _, err := parseOptions(nil); err == nil {
 		t.Fatal("no target accepted")
 	}
 	options, err := parseOptions([]string{"-publish", "-budget", "1m", "-show", "12", "a.gguf", "b.gguf"})
 	if err != nil || !options.Publish || options.OutputPrefix != 12 || len(options.Models) != 2 ||
-		options.Repository != "overgodb-store" {
+		options.Repository != filepath.Join(dataDir, "overgodb-store") {
 		t.Fatalf("options = %+v, %v", options, err)
 	}
 	floors := longform.DeclaredFloors()
@@ -58,6 +60,7 @@ func TestOptionsAndReport(t *testing.T) {
 
 func TestLongformRepositoryResolution(t *testing.T) {
 	root := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "overgodb-store"), 0o700))
 	t.Setenv(dataroot.Env, root)
 	parse := func(args ...string) (options, error) {
 		return parseOptions(append(args, "-budget", "1m", "model.gguf"))
@@ -74,8 +77,7 @@ func TestLongformRepositoryResolution(t *testing.T) {
 		t.Fatalf("explicit repository lost authority: %+v, %v", explicit, err)
 	}
 	t.Setenv(dataroot.Env, "")
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, dataroot.ConfigFile), []byte(`{"store":"local-store"}`), 0o644))
-	if local, err := parse("-root", root); err != nil || local.Repository != filepath.Join(root, "local-store") {
-		t.Fatalf("repository-local data root: %+v, %v", local, err)
+	if _, err := parse("-root", root); err == nil {
+		t.Fatal("unset OVERGO_DATA_ROOT accepted without explicit -repo")
 	}
 }

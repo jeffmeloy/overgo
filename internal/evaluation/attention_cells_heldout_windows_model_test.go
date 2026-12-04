@@ -48,7 +48,7 @@ func (r cellsRuntime) ShapeChatPrompt(prompt string) (string, error) {
 // do past chance. Each path answers into a store of its own, so neither reads the other's answers.
 func TestAttentionCellsHoldHeldOut(t *testing.T) {
 	// Serial: both paths share the one card and each model is loaded alone.
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	parts := map[string]prompting{"bbh": PromptingRawCompletion, "ifeval": PromptingChatTemplate}
 	suites := map[string]CompiledSuite{}
 	store := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)

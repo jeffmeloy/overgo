@@ -10,38 +10,39 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestStoreLocationsResolveManagedAndLegacyAtRead verifies SQA-622: Store.Locations
-// resolves managed: and legacy Windows recorded locations through the bound data
-// roots so every reader sees local paths by construction, while Store.RawLocations
-// keeps the raw journal spelling for migration inspection.
-func TestStoreLocationsResolveManagedAndLegacyAtRead(t *testing.T) {
+// TestStoreLocationsResolveRelativeToStoreFolder verifies SQA-622:
+// Store.Locations resolves managed:<role>/<relative> locations against the
+// folder the store itself lies in (ignoring OVERGO_DATA_ROOT and cwd), while
+// Store.RawLocations keeps the managed spelling and an unreadable store root
+// fails the read rather than handing back unresolved managed strings.
+func TestStoreLocationsResolveRelativeToStoreFolder(t *testing.T) {
 	dataRoot := t.TempDir()
+	storeRoot := filepath.Join(dataRoot, "overgodb-store")
 	modelFile := filepath.Join(dataRoot, "models", "sample", "weights.safetensors")
 	datasetFile := filepath.Join(dataRoot, "datasets", "corpus.txt")
 	for _, p := range []string{modelFile, datasetFile} {
 		testcheck.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
 		testcheck.NoError(t, os.WriteFile(p, []byte("bytes"), 0o600))
 	}
-	t.Setenv(dataroot.Env, dataRoot)
+	// Point OVERGO_DATA_ROOT elsewhere (and unset) to prove store resolution uses
+	// the store's own folder, not the process environment.
+	t.Setenv(dataroot.Env, "")
 
 	ctx := t.Context()
-	store := testcheck.Must(Open(t.TempDir()))(t)
+	store := testcheck.Must(Create(storeRoot))(t)
 	defer store.Close()
 
 	modelID := testcheck.Must(artifact.IdentifyBytes(artifact.KindTensorSet, []byte("model")))(t)
 	datasetID := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, []byte("dataset")))(t)
-	legacyID := testcheck.Must(artifact.IdentifyBytes(artifact.KindTensorSet, []byte("legacy")))(t)
 	testcheck.Must(store.Commit(ctx, artifact.Batch{
 		Key: "fixture/overgodb/resolve-at-read",
 		Artifacts: []artifact.Descriptor{
 			{ID: modelID, Size: 5},
 			{ID: datasetID, Size: 5},
-			{ID: legacyID, Size: 5},
 		},
 		Locations: []artifact.LocationEvent{
 			{Location: artifact.Location{Artifact: modelID, Kind: artifact.LocationFile, Value: "managed:models/sample/weights.safetensors"}, Action: artifact.LocationAdd},
 			{Location: artifact.Location{Artifact: datasetID, Kind: artifact.LocationFile, Value: "managed:datasets/corpus.txt"}, Action: artifact.LocationAdd},
-			{Location: artifact.Location{Artifact: legacyID, Kind: artifact.LocationFile, Value: `C:\Users\jeffm\overgo_data\models\sample\weights.safetensors`}, Action: artifact.LocationAdd},
 		},
 	}))(t)
 
@@ -57,29 +58,22 @@ func TestStoreLocationsResolveManagedAndLegacyAtRead(t *testing.T) {
 	if len(gotDataset) != 1 || gotDataset[0].Value != datasetFile {
 		t.Fatalf("Store.Locations(managed dataset) = %+v, want %q", gotDataset, datasetFile)
 	}
-	gotLegacy := testcheck.Must(store.Locations(ctx, legacyID))(t)
-	if len(gotLegacy) != 1 || gotLegacy[0].Value != modelFile {
-		t.Fatalf("Store.Locations(legacy windows model) = %+v, want %q", gotLegacy, modelFile)
-	}
-
-	// Committing both legacy and managed spellings for one artifact deduplicates
-	// to a single local location at read so store copies never hit duplicate mutations.
-	dupID := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("dup")))(t)
-	testcheck.Must(store.Commit(ctx, artifact.Batch{
-		Key:       "fixture/overgodb/resolve-dedup",
-		Artifacts: []artifact.Descriptor{{ID: dupID, Size: 3}},
-		Locations: []artifact.LocationEvent{
-			{Location: artifact.Location{Artifact: dupID, Kind: artifact.LocationFile, Value: "managed:models/sample/weights.safetensors"}, Action: artifact.LocationAdd},
-			{Location: artifact.Location{Artifact: dupID, Kind: artifact.LocationFile, Value: `C:\Users\jeffm\overgo_data\models\sample\weights.safetensors`}, Action: artifact.LocationAdd},
-		},
-	}))(t)
-	gotDup := testcheck.Must(store.Locations(ctx, dupID))(t)
-	if len(gotDup) != 1 || gotDup[0].Value != modelFile {
-		t.Fatalf("Store.Locations(legacy+managed duplicate) = %+v, want single %q", gotDup, modelFile)
-	}
 
 	outside := testcheck.Must(store.OutsideLocations(ctx, []string{dataRoot}))(t)
 	if len(outside) != 0 {
 		t.Fatalf("OutsideLocations(%q) flagged resolved managed locations: %+v", dataRoot, outside)
+	}
+
+	// Unreadable data root stops the read with an error rather than returning raw managed strings.
+	store.mu.Lock()
+	savedRoot := store.root
+	store.root = filepath.Join(t.TempDir(), "missing-parent", "overgodb-store")
+	store.mu.Unlock()
+	_, readErr := store.Locations(ctx, modelID)
+	store.mu.Lock()
+	store.root = savedRoot
+	store.mu.Unlock()
+	if readErr == nil {
+		t.Fatal("Store.Locations succeeded with an unreadable data root; want error")
 	}
 }

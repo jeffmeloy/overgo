@@ -37,10 +37,11 @@ const servedAgreement = 1e-5
 // Two fixtures are the same model and prompts in two stores.
 func rewardGGUFFixture(t *testing.T) Request {
 	t.Helper()
-	model := writeTrainingGGUF(t)
-	prompts := filepath.Join(filepath.Dir(model), "prompts.json")
+	roots, store := overgodbtest.DataRoot(t)
+	model := writeTrainingGGUFTo(t, roots.Models)
+	prompts := filepath.Join(roots.Datasets, "prompts.json")
 	testcheck.NoError(t, os.WriteFile(prompts, []byte(rewardPrompts), 0o600))
-	store, recipeID := trainingAuthority(t, model, "", prompts, trainingprogram.ObjectiveGRPO)
+	recipeID := trainingAuthority(t, store, model, "", prompts, trainingprogram.ObjectiveGRPO)
 	if _, err := modelrecipe.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +85,7 @@ func TestRewardSamplerDrawsARealModelsCurrentWeights(t *testing.T) {
 func heldToHostSampler(t *testing.T, request Request, onHost bool, agreement float64) {
 	t.Helper()
 	ctx := t.Context()
-	root := filepath.Dir(request.ModelDirectory)
+	root := request.Repository.(*overgodb.Store).DataRoots().Checkpoints
 	model := testcheck.Must(loadTrainableModel(request.ModelDirectory))(t)
 	tokens, err := loadTrainableTokenizer(request.ModelDirectory)
 	if err != nil || !slices.Equal(tokens.ends, []int{tokens.end}) {
@@ -195,22 +196,22 @@ const bootstrappedRewardGroups = 3
 func bootstrappedRewardSession(t *testing.T, model string) Request {
 	t.Helper()
 	ctx := t.Context()
-	root := t.TempDir()
-	prompts := filepath.Join(root, "prompts.json")
+	roots, store := overgodbtest.DataRoot(t)
+	stagedModel := stageFile(t, model, roots.Models)
+	prompts := filepath.Join(roots.Datasets, "prompts.json")
 	testcheck.NoError(t, os.WriteFile(prompts, []byte(rewardPrompts), 0o600))
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
 	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	recipeID := testcheck.Must(bootstrapRewardRecipe(ctx, store, model, []byte(rewardPrompts)))(t)
-	if again, err := bootstrapRewardRecipe(ctx, store, model, []byte(rewardPrompts)); err != nil || again != recipeID {
+	recipeID := testcheck.Must(bootstrapRewardRecipe(ctx, store, stagedModel, []byte(rewardPrompts)))(t)
+	if again, err := bootstrapRewardRecipe(ctx, store, stagedModel, []byte(rewardPrompts)); err != nil || again != recipeID {
 		t.Fatalf("published again the recipe is %s (%v), want %s", again, err, recipeID)
 	}
-	if _, err := bootstrapRewardRecipe(ctx, store, model, []byte("a b c d")); err == nil {
+	if _, err := bootstrapRewardRecipe(ctx, store, stagedModel, []byte("a b c d")); err == nil {
 		t.Fatal("text that is no suite of prompts published a reward recipe")
 	}
 	return Request{
-		Repository: store, Observations: store, Recipe: recipeID, ModelDirectory: model, DatasetPath: prompts, OutputDirectory: filepath.Join(root, "out"), Steps: bootstrappedRewardGroups,
+		Repository: store, Observations: store, Recipe: recipeID, ModelDirectory: stagedModel, DatasetPath: prompts, OutputDirectory: filepath.Join(roots.Checkpoints, "out"), Steps: bootstrappedRewardGroups,
 		Rewards: &RewardSampling{
 			Protocol: evaluation.InstructionProtocol{Scorer: evaluation.InstructionScorer, Template: rewardPlain, Thinking: rewardThinking, Sampling: rewardSampling, Stop: rewardStop, Window: 16, MaxTokens: 4},
 			Training: testutil.ArtifactID(t, artifact.KindProfile, "bootstrapped reward training"), Seed: 5, Draws: 4, Code: "bootstrapped reward code",

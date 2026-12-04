@@ -48,7 +48,7 @@ func TestRecipeSpecAssemblesARegistration(t *testing.T) {
 		got[0].License != want.License || got[0].Directory != want.Directory {
 		t.Fatalf("assembled %+v\nwant %+v", got, want)
 	}
-	if err := registerModels([]string{"-repo", t.TempDir(), "-root", root, "-spec", output}); err != nil {
+	if err := registerModels([]string{"-repo", filepath.Join(filepath.Dir(root), "overgodb-store"), "-root", root, "-spec", output}); err != nil {
 		t.Fatalf("register refused what spec wrote: %v", err)
 	}
 
@@ -90,5 +90,5 @@ func TestAModelWithoutALicenceIsServed(t *testing.T) {
 	if len(got) != 1 || got[0].Model != want.Model || got[0].License.Path != "" || got[0].License.SPDX != "" || got[0].License.Artifact.Valid() {
 		t.Fatalf("a model with no licence assembled as %+v, want its identities and no licence", got)
 	}
-	testcheck.NoError(t, registerModels([]string{"-repo", t.TempDir(), "-root", root, "-spec", output}))
+	testcheck.NoError(t, registerModels([]string{"-repo", filepath.Join(filepath.Dir(root), "overgodb-store"), "-root", root, "-spec", output}))
 }

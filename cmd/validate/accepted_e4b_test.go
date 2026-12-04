@@ -37,7 +37,7 @@ func TestAcceptedE4BModalitiesNameTheServedDefinition(t *testing.T) {
 		spec.Projector.String() != "projector:sha256:fd74ad68955dc65da2ccd2498b6ae39b05685120d2cc9ed1bd3c41f4c9933686" {
 		t.Fatal("E4B model/projector identity differs")
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	testcheck.NoError(t, checkModelValidation(t.Context(), store, spec, e4bValidationCells()))
 	served, active, err := modelrecipe.ActiveRecord(t.Context(), store, spec.Model, recipe.TaskInference)

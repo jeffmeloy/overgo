@@ -43,7 +43,7 @@ const pictureObjectiveAlias = "objective.registered.pictures"
 // record.
 func registerPictureObjective(t *testing.T, ctx context.Context, store *overgodb.Store, root string, count, side int) (trainingprogram.ObjectiveDocument, string) {
 	t.Helper()
-	corpus := t.TempDir()
+	corpus := testcheck.Must(os.MkdirTemp(store.DataRoots().Datasets, "pictures-"))(t)
 	rng := rand.New(rand.NewPCG(7, 7))
 	for index := range count {
 		picture := image.NewNRGBA(image.Rect(0, 0, side, side))
@@ -75,10 +75,10 @@ func registerPictureObjective(t *testing.T, ctx context.Context, store *overgodb
 func TestCodecAdaptationPublishesItsHeldOutVerdict(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	root := t.TempDir()
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	roots, store := overgodbtest.DataRoot(t)
+	root := roots.Checkpoints
 	const pictures, side = 12, 8
-	objective, weights := registerPictureObjective(t, ctx, store, root, pictures, side)
+	objective, weights := registerPictureObjective(t, ctx, store, roots.Models, pictures, side)
 
 	data, digests, err := codecPictures(ctx, store, objective, side)
 	if err != nil || !data.Training.Valid() || !data.Heldout.Valid() {
@@ -261,13 +261,13 @@ func writeBridgedPair(t *testing.T, models string) rae.BridgedPair {
 func TestCodecCheckpointNamesEveryFileOfThePairItTrained(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	root := t.TempDir()
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	roots, store := overgodbtest.DataRoot(t)
+	root := roots.Checkpoints
 	const pictures, side = 12, 8
-	objective, _ := registerPictureObjective(t, ctx, store, root, pictures, side)
+	objective, _ := registerPictureObjective(t, ctx, store, roots.Models, pictures, side)
 	data, _, err := codecPictures(ctx, store, objective, side)
 	testcheck.NoError(t, err)
-	pair := writeBridgedPair(t, filepath.Join(root, "models"))
+	pair := writeBridgedPair(t, roots.Models)
 
 	// The base model draws every value a tenth off and the trained one a
 	// hundredth, so the run has a verdict to publish.

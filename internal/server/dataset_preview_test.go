@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -66,8 +67,10 @@ func TestDatasetPreviewUsesProductionProcessor(t *testing.T) {
 // without a store says so.
 func TestDatasetPreviewOpensRegisteredDataset(t *testing.T) {
 	t.Parallel()
-	handler := newTestHandlerWithRepository(t, responseRecipeGenerator(t, &fakeGenerator{}))
-	corpus := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{}))
+	corpus := filepath.Join(roots.Datasets, "notes")
+	testcheck.NoError(t, os.MkdirAll(corpus, 0o755))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, "notes.txt"), []byte("the sea is wide"), 0o644))
 	directory := testcheck.Must(json.Marshal(corpus))(t)
 	if registered := serveTestRequest(handler, http.MethodPost, "/library/register",

@@ -75,7 +75,7 @@ func readComfySection(t *testing.T, run, slug string) comfySection {
 		}
 		section.request[node].Inputs[input] = value
 	}
-	section.folder = filepath.Join(testcheck.Must(dataroot.Resolve(repo))(t).References(), "comfy", "moss-ultra", run, slug)
+	section.folder = filepath.Join(testcheck.Must(dataroot.Resolve())(t).References(), "comfy", "moss-ultra", run, slug)
 	return section
 }
 
@@ -115,7 +115,7 @@ func (s comfySection) latent(t *testing.T, node string) []float32 {
 // ultraPictureBytes is the picture the recorder gave the image sections, by its SHA-256.
 func ultraPictureBytes(t *testing.T) []byte {
 	t.Helper()
-	path := filepath.Join(testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t).References(), "comfy", "moss-ultra", "overgo-recorder-input.png")
+	path := filepath.Join(testcheck.Must(dataroot.Resolve())(t).References(), "comfy", "moss-ultra", "overgo-recorder-input.png")
 	picture := testcheck.Must(os.ReadFile(path))(t)
 	if sum := sha256.Sum256(picture); hex.EncodeToString(sum[:]) != ultraPicture {
 		t.Fatalf("the recorder's picture hashes %x; want %s", sum, ultraPicture)

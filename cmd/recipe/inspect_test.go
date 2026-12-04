@@ -28,7 +28,7 @@ func TestComponentImportInspectionRoutes(t *testing.T) {
 	if err != nil || model != path || projector != "" {
 		t.Fatalf("library directory route: %s %s %v", model, projector, err)
 	}
-	store := overgodbtest.Open(t, t.TempDir())
+	store := overgodbtest.Open(t, filepath.Join(filepath.Dir(root), "overgodb-store"))
 	for range 2 {
 		receipt := testcheck.Must(libraryintake.Register(t.Context(), store, model, projector))(t)
 		if receipt["inspection"] != expected.Content.Descriptor.ID || receipt["recipe"] != nil || receipt["activation"] != nil {

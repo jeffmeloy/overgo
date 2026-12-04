@@ -31,6 +31,12 @@ const (
 // same representation a converted checkpoint carries.
 func writeTrainingGGUF(t *testing.T) string {
 	t.Helper()
+	return writeTrainingGGUFTo(t, t.TempDir())
+}
+
+// writeTrainingGGUFTo writes the hermetic dense qwen2 GGUF fixture inside directory.
+func writeTrainingGGUFTo(t *testing.T, directory string) string {
+	t.Helper()
 	metadata := []gguf.Metadata{
 		testutil.GGUFScalar("general.architecture", gguf.ValueTypeString, "qwen2"),
 		testutil.GGUFScalar("general.name", gguf.ValueTypeString, "gguf-training-fixture"),
@@ -65,7 +71,7 @@ func writeTrainingGGUF(t *testing.T) string {
 		testutil.GGUFTensorF32("blk.0.ffn_up.weight", []uint64{ggufFixtureEmbedding, ggufFixtureFFN}, 11),
 		testutil.GGUFTensorF32("blk.0.ffn_down.weight", []uint64{ggufFixtureFFN, ggufFixtureEmbedding}, 12),
 	}
-	path := filepath.Join(t.TempDir(), "training-fixture.gguf")
+	path := filepath.Join(directory, "training-fixture.gguf")
 	file, err := os.Create(path)
 	testcheck.NoError(t, err)
 	if err = gguf.Write(file, metadata, tensors, gguf.WriteOptions{}); err != nil {
@@ -76,6 +82,24 @@ func writeTrainingGGUF(t *testing.T) string {
 	return path
 }
 
+// stageFile copies a fixture file into destDir and returns the staged path.
+func stageFile(t *testing.T, source, destDir string) string {
+	t.Helper()
+	testcheck.NoError(t, os.MkdirAll(destDir, 0o700))
+	dest := filepath.Join(destDir, filepath.Base(source))
+	data := testcheck.Must(os.ReadFile(source))(t)
+	testcheck.NoError(t, os.WriteFile(dest, data, 0o600))
+	return dest
+}
+
+// stageDir copies a fixture directory tree into destDir and returns destDir.
+func stageDir(t *testing.T, source, destDir string) string {
+	t.Helper()
+	testcheck.NoError(t, os.MkdirAll(destDir, 0o700))
+	testcheck.NoError(t, os.CopyFS(destDir, os.DirFS(source)))
+	return destDir
+}
+
 // TestTrainingLoadsGGUFWeights pins GGUF training parity: a GGUF model
 // file trains through exactly the same workflow as a safetensors
 // directory — the recipe bootstraps against the file's own identity,
@@ -84,12 +108,11 @@ func writeTrainingGGUF(t *testing.T) string {
 // produces a finite loss, and the checkpoint records the GGUF model as
 // its lineage parent.
 func TestTrainingLoadsGGUFWeights(t *testing.T) {
-	root := t.TempDir()
-	modelPath := writeTrainingGGUF(t)
-	datasetPath := filepath.Join(root, "dataset.txt")
+	roots, store := overgodbtest.DataRoot(t)
+	modelPath := writeTrainingGGUFTo(t, roots.Models)
+	datasetPath := filepath.Join(roots.Datasets, "dataset.txt")
 	corpus := bytes.Repeat([]byte("a b c d "), 64)
 	testcheck.NoError(t, os.WriteFile(datasetPath, corpus, 0o600))
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
 	ctx := t.Context()
 	// The trained model registers against the store's architecture profiles.
 	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
@@ -99,7 +122,7 @@ func TestTrainingLoadsGGUFWeights(t *testing.T) {
 	result := testcheck.Must(Execute(ctx, Request{
 		Repository: store, Recipe: recipeID, Observations: store,
 		ModelDirectory: modelPath, DatasetPath: datasetPath,
-		OutputDirectory: filepath.Join(root, "out"),
+		OutputDirectory: filepath.Join(roots.Checkpoints, "out"),
 		Steps:           1, MaximumSequence: 16, Host: true,
 	}))(t)
 	if len(result.Losses) == 0 || math.IsNaN(result.Losses[0]) || math.IsInf(result.Losses[0], 0) {
@@ -115,11 +138,11 @@ func TestTrainingLoadsGGUFWeights(t *testing.T) {
 	// A run over a GGUF publishes the trained model in the GGUF's layout and
 	// resumes from it with its resume sidecar exactly as an uninterrupted
 	// run continues.
-	verifyWorkflowResume(t, filepath.Join(root, "resume"), Request{
+	verifyWorkflowResume(t, filepath.Join(roots.Checkpoints, "resume"), Request{
 		Repository: store, Recipe: recipeID, Observations: store,
 		ModelDirectory: modelPath, DatasetPath: datasetPath, MaximumSequence: 16, Host: true,
 	})
-	verifyWorkflowResume(t, filepath.Join(root, "legacy-resume"), Request{
+	verifyWorkflowResume(t, filepath.Join(roots.Checkpoints, "legacy-resume"), Request{
 		Repository: store, Recipe: recipeID,
 		ModelDirectory: modelPath, DatasetPath: datasetPath, MaximumSequence: 16, Host: true,
 	}, legacySingleGGUFCheckpoint)

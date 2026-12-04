@@ -40,7 +40,7 @@ func TestAcceptedRxBrainVQA(t *testing.T) {
 		t.Fatal("acceptance exceeds the single canonical text claim")
 	}
 	claim := spec.Claims[0]
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	read := func(id artifact.ID, value any) artifact.Content {
 		t.Helper()

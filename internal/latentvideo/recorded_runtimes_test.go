@@ -1,10 +1,12 @@
 package latentvideo
 
 import (
+	"path/filepath"
 	"testing"
 
 	"overgo/internal/jsonfile"
 	"overgo/internal/media"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
@@ -12,7 +14,8 @@ import (
 // runtimes, written as it stands, so a runtime the machine does not hold can be named. Its caller runs serially.
 func recordedRuntimes(t *testing.T, runtimes media.ClipRuntimes) {
 	t.Helper()
-	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv("OVERGO_DATA_ROOT", filepath.Dir(roots.Store))
 	_, record, err := media.ReadClipRuntimes()
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, jsonfile.Write(record, runtimes, 0o600))

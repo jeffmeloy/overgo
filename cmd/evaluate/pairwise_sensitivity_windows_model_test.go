@@ -28,7 +28,7 @@ import (
 // kept in a store of the test's own.
 func TestThePairwiseJudgeSeesAPictureOfAnotherPrompt(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	referenceDirectory := filepath.Join(roots.Datasets, "tifa_v1.0", "moss-image-sft-person")
 	reference := testcheck.Must(readRender(referenceDirectory))(t)
 	keys := slices.Sorted(maps.Keys(reference.Draws))

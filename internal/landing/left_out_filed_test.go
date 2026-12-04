@@ -2,11 +2,13 @@ package landing
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/finding"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
@@ -95,7 +97,9 @@ func TestAPathLeftOutOfAStepIsFiledAsAFinding(t *testing.T) {
 // found for a checkout, fileLeftOut logs that it could not file the left-out
 // paths instead of returning silently.
 func TestLeftOutLogsWhenNoStoreExists(t *testing.T) {
-	t.Parallel()
+	dataDir := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(dataDir, "overgodb-store"), 0o700))
+	t.Setenv(dataroot.Env, dataDir)
 	fixture := newCheckedFixture(t, map[string]string{
 		"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n",
 		"internal/q/q.go": "package q\n\nfunc b() string { return \"base\" }\n",

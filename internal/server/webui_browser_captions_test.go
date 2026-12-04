@@ -33,7 +33,7 @@ func TestWebUIBrowserPicturesAreCaptionedIntoADataset(t *testing.T) {
 	requireWebUILane(t, "the captions leg uses Chromium through cmd/webui-lane")
 	media, workspace, _, _ := nativeMediaProtocolFixture(t)
 	store := media.config.Repository
-	datasets := filepath.Join(t.TempDir(), "datasets")
+	datasets := store.DataRoots().Datasets
 	media.config.LibraryIntake.DatasetRoot = datasets
 	answer := []byte("a square of one colour, flat light, plain")
 	answerID := testutil.ArtifactBytesID(t, artifact.KindOutput, answer)

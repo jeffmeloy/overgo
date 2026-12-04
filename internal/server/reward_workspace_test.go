@@ -101,9 +101,7 @@ type rewardTrainingFixture struct {
 func newRewardFixture(t *testing.T, rewards func(context.Context, trainingworkflow.Request) (trainingworkflow.Result, error)) rewardTrainingFixture {
 	t.Helper()
 	ctx := t.Context()
-	root := t.TempDir()
-	roots := dataroot.Roots{Models: filepath.Join(root, "models"), Datasets: filepath.Join(root, "datasets"), Checkpoints: filepath.Join(root, "checkpoints")}
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	roots, store := overgodbtest.DataRoot(t)
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 11,
 	})
@@ -148,7 +146,7 @@ func newRewardFixture(t *testing.T, rewards func(context.Context, trainingworkfl
 	} {
 		descriptors = append(descriptors, artifact.Descriptor{ID: id})
 	}
-	if _, err := store.Commit(ctx, artifact.Batch{
+	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 		Key: "fixture/reward-workspace/artifacts", Artifacts: descriptors,
 		Contents: []artifact.Content{objectiveContent, optimizerContent},
 		Locations: []artifact.LocationEvent{

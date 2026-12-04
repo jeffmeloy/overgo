@@ -139,13 +139,13 @@ func checkImageVideoReference(root string, reference imageVideoReference) error 
 		return errors.New("media inventory: invalid reference identity")
 	}
 	var file *os.File
-	candidates := artifact.LocalLocationCandidates(reference.Path)
+	candidates := []string{reference.Path}
 	if mapped, ok := frozenMediaReferenceFixture(reference.Path); ok {
 		candidates = append(candidates, mapped)
 	}
 	for _, candidate := range candidates {
 		target := candidate
-		if !filepath.IsAbs(target) && !isExternalPath(target) {
+		if !filepath.IsAbs(target) && !artifact.IsWindowsDrivePath(target) {
 			target = filepath.Join(root, target)
 		}
 		if opened, openErr := os.Open(target); openErr == nil {
@@ -261,7 +261,7 @@ func TestImageVideoInventoryAcceptance(t *testing.T) {
 	testcheck.NoError(t, err)
 	pending, err := loadMediaPending(root)
 	testcheck.NoError(t, err)
-	roots, err := dataroot.Resolve(root)
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	store, err := overgodb.OpenReadOnly(retainedReferenceStore(roots.Store))
 	testcheck.NoError(t, err)

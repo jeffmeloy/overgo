@@ -63,7 +63,7 @@ func TestRequestLogitsMatchUpstream(t *testing.T) {
 		} `json:"cases"`
 	}
 	testcheck.NoError(t, json.Unmarshal(raw, &fixture))
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	directory := filepath.Join(roots.Datasets, requestDirectory)
 	if _, err := os.Stat(directory); err != nil {
 		t.Fatalf("UNAVAILABLE: held-out requests absent at %s; parity NOT verified", directory)

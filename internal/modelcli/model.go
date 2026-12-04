@@ -73,7 +73,7 @@ func (flags *ModelFlags) OpenRunnerWithOptions(
 	if flags == nil || flags.Repository == nil {
 		return nil, errors.New("model recipe repository is required")
 	}
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +93,7 @@ func (flags *ModelFlags) OpenRunnerFromStore(
 	path string,
 	options inference.OpenOptions,
 ) (*inference.Runner, error) {
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err == nil && (flags == nil || flags.Repository == nil) {
 		err = errors.New("model recipe repository is required")
 	}
@@ -112,11 +112,7 @@ func (flags *ModelFlags) RepositoryPath() (string, error) {
 	if flags == nil || flags.Repository == nil {
 		return "", errors.New("model recipe repository is required")
 	}
-	roots, err := dataroot.ResolveCurrent()
-	if err != nil {
-		return "", err
-	}
-	return flags.repositoryPath(roots)
+	return dataroot.StoreRoot(*flags.Repository)
 }
 
 func (flags *ModelFlags) repositoryPath(roots dataroot.Roots) (string, error) {
@@ -125,7 +121,7 @@ func (flags *ModelFlags) repositoryPath(roots dataroot.Roots) (string, error) {
 		return repository, nil
 	}
 	if _, err := os.Stat(roots.Store); err != nil {
-		return "", fmt.Errorf("model recipe repository is required: no -repo flag and no store at %s (%s)", roots.Store, roots.Source)
+		return "", fmt.Errorf("model recipe repository is required: no -repo flag and no store at %s (%s)", roots.Store, dataroot.Env)
 	}
 	return roots.Store, nil
 }

@@ -70,7 +70,7 @@ func TestImageVideoLifecycleAcceptance(t *testing.T) {
 	if bundle.Version != artifact.InitialDocumentVersion || bundle.Scope == "" || len(bundle.Checks) == 0 || len(bundle.Failed) == 0 {
 		t.Fatal("incomplete lifecycle evidence")
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	read := evidenceReader(t, store, "lifecycle evidence")
 	var protocol struct {

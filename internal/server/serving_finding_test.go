@@ -27,7 +27,7 @@ import (
 func TestServingFailureBecomesAFinding(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
 	modelID := activatedImageModel(t, store)
 	activation, found, err := modelrecipe.ActiveRecord(ctx, store, modelID, recipe.TaskImageGen)
 	if err != nil || !found {

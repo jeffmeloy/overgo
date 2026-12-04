@@ -36,7 +36,8 @@ import (
 func TestEncoderBridgeTrainsACaptionProjector(t *testing.T) {
 	const encoderWidth, textWidth, rows, steps = 6, 8, 3, 3
 	const placeholder, end = "<|image_pad|>", "<|endoftext|>"
-	work := t.TempDir()
+	roots := newRouteDataRoot(t)
+	work := roots.base
 	captions := []string{"a cat sat", "the dog ran far", "a big bird", strings.Repeat("red cars ", captionTokens)}
 	// The tokenizer holds a symbol for every character the question and the captions write, a space as a byte-level
 	// vocabulary writes it, and the placeholder and end tokens beside them.
@@ -51,7 +52,7 @@ func TestEncoderBridgeTrainsACaptionProjector(t *testing.T) {
 		}
 	}
 	placeholderID, endID := len(vocabulary), len(vocabulary)+1
-	textModel := filepath.Join(work, "text")
+	textModel := filepath.Join(roots.models, "text")
 	testcheck.NoError(t, os.MkdirAll(textModel, 0o755))
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: endID + 1, Hidden: textWidth, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 11,
@@ -117,28 +118,27 @@ func TestEncoderBridgeTrainsACaptionProjector(t *testing.T) {
 		}
 	}
 
-	store, from := filepath.Join(work, "store"), filepath.Join(work, "from.safetensors")
-	testcheck.NoError(t, testcheck.Must(overgodb.Create(store))(t).Close())
+	store, from := roots.store, filepath.Join(roots.checkpoints, "from.safetensors")
 	run := func(out string, more ...string) []string {
 		return append([]string{"caption-projector", "-capture", capturePath, "-placeholder", placeholder, "-from", from, "-out", out,
 			"-steps", strconv.Itoa(steps), "-batch", "2", "-store", store}, more...)
 	}
-	if err := runRoute(t.Context(), slices.DeleteFunc(run(filepath.Join(work, "refused")), func(argument string) bool { return argument == "-from" || argument == from })); err == nil || !strings.Contains(err.Error(), "from") {
+	if err := runRoute(t.Context(), slices.DeleteFunc(run(filepath.Join(roots.checkpoints, "refused")), func(argument string) bool { return argument == "-from" || argument == from })); err == nil || !strings.Contains(err.Error(), "from") {
 		t.Fatalf("a run naming no bridge to train from was not refused for it: %v", err)
 	}
-	testcheck.NoError(t, runRoute(t.Context(), run(filepath.Join(work, "card"))))
+	testcheck.NoError(t, runRoute(t.Context(), run(filepath.Join(roots.checkpoints, "card"))))
 	zero := testcheck.Must(rae.LoadEncoderBridge(from))(t)
 	if len(zero.Weight) != textWidth*encoderWidth || len(zero.Bias) != textWidth || slices.ContainsFunc(append(zero.Weight, zero.Bias...), func(value float32) bool { return value != 0 }) {
 		t.Fatalf("the run wrote a bridge of %d weights and %d offsets to start from; want the zero-output bridge from %d channels to %d", len(zero.Weight), len(zero.Bias), encoderWidth, textWidth)
 	}
-	testcheck.NoError(t, runRoute(t.Context(), run(filepath.Join(work, "host"), "-host")))
+	testcheck.NoError(t, runRoute(t.Context(), run(filepath.Join(roots.checkpoints, "host"), "-host")))
 	if held := testcheck.Must(os.ReadFile(filepath.Join(textModel, trainingprogram.CheckpointWeights)))(t); !bytes.Equal(held, frozen) {
 		t.Fatal("training the bridge changed the text model's weights")
 	}
 	model := testcheck.Must(densecausal.Load(textModel))(t)
 	losses := map[string]float64{}
 	for _, side := range []string{"card", "host"} {
-		out := filepath.Join(work, side)
+		out := filepath.Join(roots.checkpoints, side)
 		checkpoint := testcheck.Must(trainingprogram.LoadCheckpoint(out))(t)
 		opened := testcheck.Must(overgodb.Open(store))(t)
 		_, recorded, err := opened.Artifact(t.Context(), checkpoint.ID())

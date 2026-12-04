@@ -10,7 +10,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
@@ -26,12 +26,13 @@ import (
 // a case put to it is refused.
 func TestAQualityCellsPreflightReachesItsSetup(t *testing.T) {
 	root := testcheck.RepoRoot(t)
-	repository := t.TempDir()
-	store := testcheck.Must(overgodb.Create(repository))(t)
-	model := testutil.HermeticLlamaGGUF(t, 64)
+	roots, store := overgodbtest.DataRoot(t)
+	repository := roots.Store
+	model := filepath.Join(roots.Models, "hermetic.gguf")
+	testcheck.NoError(t, os.WriteFile(model, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, 64)))(t), 0o600))
 	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(t.Context(), store, model, recipe.PlacementHost, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
 	fixture := testcheck.Must(os.ReadFile(filepath.Join(root, "internal", "dataset", "testdata", "mmlu-dev.arrow")))(t)
-	cache := t.TempDir()
+	cache := filepath.Join(roots.Datasets, "hf-cache")
 	target := filepath.Join(cache, "cais___mmlu", "abstract_algebra", "0.0.0", "aa11", "mmlu-test.arrow")
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(target), 0o700))
 	testcheck.NoError(t, os.WriteFile(target, fixture, clioptions.OutputFileMode))

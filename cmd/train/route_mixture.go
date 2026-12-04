@@ -53,7 +53,7 @@ func trainMixture(ctx context.Context, flags *flag.FlagSet, args []string) (err 
 	if *modelDir == "" || *datasetPath == "" || *out == "" || *steps <= 0 || *seq < 0 {
 		return fmt.Errorf("%s: model, dataset, out, positive steps, and nonnegative sequence override required", name)
 	}
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}

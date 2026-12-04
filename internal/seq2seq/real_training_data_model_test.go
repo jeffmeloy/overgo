@@ -27,7 +27,7 @@ func realGSM8KTrainingPair(t *testing.T, ordinal int) (*Generator, TrainingPair,
 	if ordinal < 0 {
 		t.Fatal("negative GSM8K record ordinal")
 	}
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	recordPath := filepath.Join(roots.Datasets, "openai_gsm8k_train.jsonl")
 	file, err := os.Open(recordPath)
 	if err != nil {

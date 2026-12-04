@@ -41,7 +41,7 @@ func TestEveryGoldenStillNeededIsKept(t *testing.T) {
 	if len(record.Goldens) == 0 || record.Kept == "" {
 		t.Fatal("the record keeps no golden")
 	}
-	roots := testcheck.Must(dataroot.Resolve(repo))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	for _, golden := range record.Goldens {
 		path := filepath.Join(roots.References(), filepath.FromSlash(record.Kept), golden.Name)
 		bytes, err := os.ReadFile(path)

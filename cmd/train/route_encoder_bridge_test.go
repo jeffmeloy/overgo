@@ -52,7 +52,7 @@ func variedPicture(side int, seed uint64) []float32 {
 // from the bridged tokens what it draws from its own encoder's.
 func TestEncoderBridgeIsJudgedByHeldOutReconstruction(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	collection := roots.ResolveModelPath("RAE-collections")
 	resolved, held, err := rae.ResolveCollection(collection)
 	if err != nil || !held {

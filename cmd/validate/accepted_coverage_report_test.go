@@ -28,7 +28,7 @@ func acceptedProtocolCoverageProjection(t *testing.T) mediaReportOutput {
 	t.Run("image-video", TestAcceptedImageVideoEvidence)
 	t.Run("specialized", TestAcceptedSpecializedTaskEvidence)
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := testcheck.Must(overgodb.OpenReadOnly(retainedReferenceStore(roots.Store)))(t)
 	defer store.Close()
 	entries, truncated, err := discovery.RegisteredCatalog(t.Context(), store, catalogLimit, discovery.LoadMemo(t.Context(), store))

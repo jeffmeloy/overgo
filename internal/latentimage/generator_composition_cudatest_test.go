@@ -18,6 +18,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 	"overgo/internal/workflowruntime"
 	"path/filepath"
 	"testing"
@@ -148,17 +149,17 @@ func TestResidentWeightShapeRefusal(t *testing.T) {
 }
 
 func TestMOSSGeneratorWorkflow(t *testing.T) {
-	root, _ := compactGeneratorFixture(t)
+	roots, store := overgodbtest.DataRoot(t)
+	root := testutil.ExtractTarGzipInto(t, filepath.Join("..", "..", "fixtures", "moss", "generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db", filepath.Join(roots.Models, "moss"))
 	profile, err := ResolveProfile(root)
 	testcheck.NoError(t, err)
 	inventory := testcheck.Must(modelartifact.FromHFPath(root))(t)
 	definition := testcheck.Must(modelrecipe.GenerationDefinition(modelrecipe.ModuleLatentImagePrepare, inventory.Manifest.ID, profile.ID))(t)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
-	store := overgodbtest.Open(t, t.TempDir())
 	content := testcheck.Must(profile.Content())(t)
 	batch := testcheck.Must(inventory.Batch(t.Name()))(t)
 	batch.Contents = append(batch.Contents, content)
-	if _, err = store.Commit(t.Context(), batch); err != nil {
+	if _, err = artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
 	request := Request{Prompt: "blue cube", NegativePrompt: "red", Width: 48, Height: 32, Steps: 3, Seed: 42}

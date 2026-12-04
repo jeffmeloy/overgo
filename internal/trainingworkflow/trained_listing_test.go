@@ -20,10 +20,10 @@ import (
 // recorded, is read from the catalog every run of every model selects from, a retried run recording nothing new.
 func TestATrainedModelIsListedWhenItsTrainingEnds(t *testing.T) {
 	t.Parallel()
-	for name, base := range map[string]func(t *testing.T) string{
-		"gguf": writeTrainingGGUF,
-		"directory": func(t *testing.T) string {
-			directory := filepath.Join(t.TempDir(), "model")
+	for name, base := range map[string]func(t *testing.T, modelsDir string) string{
+		"gguf": writeTrainingGGUFTo,
+		"directory": func(t *testing.T, modelsDir string) string {
+			directory := filepath.Join(modelsDir, "model")
 			weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 				Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 5,
 			})
@@ -34,11 +34,10 @@ func TestATrainedModelIsListedWhenItsTrainingEnds(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			root := t.TempDir()
-			model := base(t)
-			dataset := filepath.Join(root, "dataset.txt")
+			roots, store := overgodbtest.DataRoot(t)
+			model := base(t, roots.Models)
+			dataset := filepath.Join(roots.Datasets, "dataset.txt")
 			testcheck.NoError(t, os.WriteFile(dataset, bytes.Repeat([]byte("abcd"), 64), 0o600))
-			store := overgodbtest.Create(t, filepath.Join(root, "store"))
 			if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 				t.Fatal(err)
 			}
@@ -46,7 +45,7 @@ func TestATrainedModelIsListedWhenItsTrainingEnds(t *testing.T) {
 			recipeID := testcheck.Must(BootstrapTokenRecipe(ctx, store, weights, dataset))(t)
 			result := testcheck.Must(Execute(ctx, Request{
 				Repository: store, Recipe: recipeID, Observations: store, ModelDirectory: model, DatasetPath: dataset,
-				OutputDirectory: filepath.Join(root, "out"), Steps: 1, MaximumSequence: 8, Host: true,
+				OutputDirectory: filepath.Join(roots.Checkpoints, "out"), Steps: 1, MaximumSequence: 8, Host: true,
 			}))(t)
 			definition, err := recipe.RequireDefinition(ctx, store, result.Candidate)
 			if err != nil {

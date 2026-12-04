@@ -177,7 +177,7 @@ func inspectAudio(ctx context.Context, flags *flag.FlagSet, args []string, outpu
 	if requested.Valid() && requested != id {
 		return errors.New("gguf audio: input bytes differ from registered artifact")
 	}
-	location, err := artifact.CanonicalLocalLocation(id, artifact.LocationFile, inputPath)
+	location, err := artifact.CanonicalManagedFor(store, id, artifact.LocationFile, inputPath)
 	if err != nil {
 		return err
 	}

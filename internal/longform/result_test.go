@@ -17,8 +17,8 @@ import (
 // record, whatever the spelling of the path.
 func TestPublishedRunIsTheLatestRecordOfItsLocation(t *testing.T) {
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
-	weightsPath := filepath.Join(t.TempDir(), "weights.gguf")
+	roots, store := overgodbtest.DataRoot(t)
+	weightsPath := filepath.Join(roots.Models, "weights.gguf")
 	testcheck.NoError(t, os.WriteFile(weightsPath, []byte("weights fixture bytes"), 0o644))
 	weights := testcheck.Must(os.Open(weightsPath))(t)
 	model, _, err := artifact.Identify(artifact.KindModel, weights)

@@ -20,12 +20,13 @@ import (
 func TestInventoryRecordsReadTheirFiles(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	corpus := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	corpus := filepath.Join(roots.Datasets, "texts")
+	testcheck.NoError(t, os.MkdirAll(corpus, 0o755))
 	contents := map[string]string{"alpha.txt": "alpha text", "beta.txt": "beta text"}
 	for name, content := range contents {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, name), []byte(content), 0o600))
 	}
-	store := overgodbtest.Create(t, filepath.Join(t.TempDir(), "store"))
 	registered := testcheck.Must(dataset.RegisterDirectoryDataset(ctx, store, "texts", corpus))(t)
 	source := registered.Dataset
 	records := []dataset.Record{

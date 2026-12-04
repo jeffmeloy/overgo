@@ -148,7 +148,7 @@ func promoteObjective(
 	}
 	root := strings.TrimSpace(repository)
 	if root == "" {
-		roots, err := dataroot.ResolveCurrent()
+		roots, err := dataroot.Resolve()
 		if err != nil {
 			return err
 		}

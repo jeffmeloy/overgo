@@ -67,12 +67,18 @@ func TestTrainingIdentifiesRecordedInputs(t *testing.T) {
 		t.Fatal("empty directory identified")
 	}
 	t.Run("registered-gguf", func(t *testing.T) {
-		store := overgodbtest.Create(t, filepath.Join(t.TempDir(), "store"))
-		registration := testcheck.Must(inventory.Batch("registered/" + expected.String()))(t)
+		roots, store := overgodbtest.DataRoot(t)
+		stagedGGUF := stageFile(t, ggufPath, roots.Models)
+		stagedFile := testcheck.Must(gguf.Open(stagedGGUF))(t)
+		stagedInventory, err := modelartifact.FromGGUF(stagedFile, artifact.KindModel)
+		if closeErr := stagedFile.Close(); err != nil || closeErr != nil {
+			t.Fatal(err, closeErr)
+		}
+		registration := testcheck.Must(stagedInventory.Batch("registered/" + expected.String()))(t)
 		if _, err := artifact.CommitBatch(t.Context(), store, registration); err != nil {
 			t.Fatal(err)
 		}
-		recorded, err := identifyAndRecordWeights(t.Context(), store, ggufPath)
+		recorded, err := identifyAndRecordWeights(t.Context(), store, stagedGGUF)
 		if err != nil || recorded != expected {
 			t.Fatalf("bootstrap of a GGUF the store already holds = (%s, %v), want %s: it has nothing to record and still trains", recorded, err, expected)
 		}
@@ -101,10 +107,9 @@ func TestTrainingIdentifiesRecordedInputs(t *testing.T) {
 		}
 	})
 	t.Run("split-gguf", func(t *testing.T) {
-		root := t.TempDir()
-		store := overgodbtest.Create(t, filepath.Join(root, "store"))
-		base := writeTrainedFixtureBase(t, root)
-		directory := filepath.Join(root, "split")
+		roots, store := overgodbtest.DataRoot(t)
+		base := writeTrainedFixtureBase(t, roots.Models)
+		directory := filepath.Join(roots.Checkpoints, "split")
 		testcheck.NoError(t, os.Mkdir(directory, 0o755))
 		testcheck.NoError(t, WriteTrainedModel(t.Context(), store, base, directory, 1, lookupTrained(map[string][]float32{"changed.weight": {5, 6}})))
 		path := filepath.Join(directory, trainingprogram.CheckpointModel)

@@ -20,16 +20,14 @@ import (
 func TestWebUIBrowserDatasetImport(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the dataset import leg uses Chromium through cmd/webui-lane")
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	sources := t.TempDir()
 	chats := filepath.Join(sources, "chats.jsonl")
-	if err := os.WriteFile(chats, []byte(`{"instruction":"Add","input":"2 and 3","output":"5"}`+"\n"+
-		`{"conversations":[{"from":"human","value":"Hi"},{"from":"gpt","value":"Hello"}]}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(chats, []byte(`{"instruction":"Add","input":"2 and 3","output":"5"}`+"\n"+
+		`{"conversations":[{"from":"human","value":"Hi"},{"from":"gpt","value":"Hello"}]}`+"\n"), 0o644))
 	plain := filepath.Join(sources, "plain.jsonl")
 	testcheck.NoError(t, os.WriteFile(plain, []byte(`{"text":"not a conversation"}`+"\n"), 0o644))
-	datasets := t.TempDir()
+	datasets := roots.Datasets
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{}), func(config *Config) {
 		config.LibraryIntake.DatasetRoot = datasets
 	})

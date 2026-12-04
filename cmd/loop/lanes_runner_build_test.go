@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/dataroot"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
@@ -21,7 +20,6 @@ func TestALanesRunNamesTheBuildThatSupervisedIt(t *testing.T) {
 	root := t.TempDir()
 	gitFixture(t, root, "init", "-q", "-b", "master")
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "notes.md"), []byte("fixture\n"), 0o644))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, dataroot.ConfigFile), []byte(`{"models": "C:/fixture/models"}`), 0o600))
 	gitFixture(t, root, "add", "notes.md")
 	gitFixture(t, root, "commit", "-q", "-m", "fixture")
 	commit := gitFixture(t, root, "rev-parse", "HEAD")

@@ -13,7 +13,7 @@ import (
 	"overgo/internal/discovery"
 	"overgo/internal/finding"
 	"overgo/internal/jsonfile"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
@@ -32,13 +32,8 @@ import (
 func TestCensusAcceptanceIsOneCommand(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	storePath := t.TempDir()
-	store := testcheck.Must(overgodb.Create(storePath))(t)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	roots, store := overgodbtest.DataRoot(t)
+	storePath := roots.Store
 	commit := strings.Repeat("b", 40)
 	registerCensusModel(t, store, "frozen", true, true)
 	base := testcheck.Must(buildCapabilityCensus(ctx, store, commit, catalogLimit, discovery.NewMemo()))(t)

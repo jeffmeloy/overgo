@@ -34,7 +34,7 @@ import (
 // answers with the same picture.
 func TestPictureRoundTripsThroughTheRepresentationAutoencoder(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	directory := roots.ResolveModelPath("RAE-collections")
 	collection, held, err := rae.ResolveCollection(directory)
 	if err != nil || !held {

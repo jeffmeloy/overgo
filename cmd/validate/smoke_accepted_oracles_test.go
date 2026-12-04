@@ -117,7 +117,7 @@ func TestAcceptedSmokeOracles(t *testing.T) {
 	selectedReference := referenceStore != ""
 	if referenceStore != "" || os.Getenv(dataroot.Env) != "" {
 		if referenceStore == "" {
-			roots := testcheck.Must(dataroot.Resolve(root))(t)
+			roots := testcheck.Must(dataroot.Resolve())(t)
 			referenceStore = roots.Store
 		}
 		store := overgodbtest.OpenReadOnly(t, referenceStore)

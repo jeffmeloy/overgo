@@ -16,7 +16,7 @@ import (
 
 func TestIFEvalRetainedTextAcceptance(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	parse := func(text string) artifact.ID {
 		t.Helper()
@@ -88,7 +88,7 @@ func retainedIFEvalResponses(t *testing.T, store *overgodb.Store, selection, pro
 
 func TestNativeIFEvalInputBinding(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	id := testcheck.Must(artifact.ParseID("evidence:sha256:1850c0aa24d39471d3a36a1a528760c953a8c4ed17619dc24bb2b73c3e46b37d"))(t)
 	var original nativeIFEvalInput

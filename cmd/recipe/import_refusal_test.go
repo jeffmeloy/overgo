@@ -12,6 +12,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -22,7 +23,9 @@ import (
 // of whose files holds other bytes is refused, the links it made removed and the store's head unmoved. It held the
 // refusal only through the library, in a model test that needed the six installed files.
 func TestAnImportOfChangedBytesIsRefused(t *testing.T) {
-	data, repository := t.TempDir(), t.TempDir()
+	roots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	data, repository := filepath.Dir(roots.Store), roots.Store
 	t.Setenv(dataroot.Env, data)
 	header := `{"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}`
 	weights := append(binary.LittleEndian.AppendUint64(nil, uint64(len(header))), header+"\x00\x00\x00\x00"...)

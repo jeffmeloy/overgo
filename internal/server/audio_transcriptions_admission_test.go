@@ -14,13 +14,12 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
-	"overgo/internal/speechrecognitiontest"
 	"overgo/internal/testcheck"
 )
 
 func testAudioTranscriptionsLifecycle(t *testing.T) {
-	store := overgodbtest.Open(t, t.TempDir())
-	candidate := speechrecognitiontest.Publish(t, store, "../speechrecognition/testdata/encoder.json")
+	_, store := overgodbtest.DataRoot(t)
+	candidate := publishTranscriptionFixture(t, store, "../speechrecognition/testdata/encoder.json")
 	policy := TranscriptionPolicy{Recipe: candidate.Definition.ID, MemoryBytes: 1 << 20, Inspection: candidate.Policy}
 	if workspace, err := NewTranscriptionWorkspace(t.Context(), store, policy, transcriptionHTTPCommit); err == nil || workspace != nil {
 		t.Fatalf("unverified candidate served: workspace=%v err=%v", workspace, err)
@@ -35,10 +34,8 @@ func testAudioTranscriptionsLifecycle(t *testing.T) {
 	if _, err := artifact.CommitBatch(t.Context(), writer, batch); err != nil {
 		t.Fatal(err)
 	}
-	if err := modelrecipe.RetireActiveCapability(t.Context(), writer, definition,
-		modelrecipe.Verification{Gate: failed.Result.ID, Run: failed.Run.ID}, "synthetic fixture retirement, not model-quality evidence"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, modelrecipe.RetireActiveCapability(t.Context(), writer, definition,
+		modelrecipe.Verification{Gate: failed.Result.ID, Run: failed.Run.ID}, "synthetic fixture retirement, not model-quality evidence"))
 	if err := fixture.workspace.checkActivation(t.Context()); err == nil {
 		t.Fatal("stream admission ignored retirement committed by another store handle")
 	}

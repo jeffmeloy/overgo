@@ -1,11 +1,14 @@
 package longform
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"overgo/internal/inference"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/servingtest"
@@ -15,8 +18,12 @@ import (
 )
 
 func TestGenerationMeasurementClock(t *testing.T) {
-	path := testutil.HermeticLlamaGGUF(t, 16)
-	program := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))(t)
+	roots, store := overgodbtest.DataRoot(t)
+	src := testutil.HermeticLlamaGGUF(t, 16)
+	path := filepath.Join(roots.Models, filepath.Base(src))
+	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(src))(t), 0o600))
+	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(t.Context(), store, path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
+	program := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, path))(t)
 	runner := testcheck.Must(inference.OpenWithProgram(t.Context(), &program, inference.OpenOptions{}))(t)
 	defer runner.Close()
 	before := testcheck.Must(processmeasure.Counter())(t)

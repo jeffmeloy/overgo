@@ -17,7 +17,9 @@ import (
 )
 
 func TestPublishDatasetCatalogCommand(t *testing.T) {
-	repository, legacyRoot, contentRoot := t.TempDir(), t.TempDir(), t.TempDir()
+	roots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	repository, legacyRoot, contentRoot := roots.Store, t.TempDir(), roots.Datasets
 	testcheck.NoError(t, os.WriteFile(filepath.Join(legacyRoot, "datasets.log"), nil, 0o600))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(contentRoot, "fixture.txt"), []byte("x"), 0o600))
 	var output bytes.Buffer
@@ -36,10 +38,13 @@ func TestPublishDatasetCatalogCommand(t *testing.T) {
 // reading its normalized weights back: every four records the stream draws
 // three from the first and one from the second.
 func TestCatalogPublishesAMixture(t *testing.T) {
-	repository := t.TempDir()
+	roots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	repository := roots.Store
 	corpora := map[string]string{"alpha": "alpha record", "beta": "beta record"}
 	for name, text := range corpora {
-		root := t.TempDir()
+		root := filepath.Join(roots.Datasets, name)
+		testcheck.NoError(t, os.MkdirAll(root, 0o700))
 		testcheck.NoError(t, os.WriteFile(filepath.Join(root, name+".txt"), []byte(text), 0o600))
 		testcheck.NoError(t, run([]string{"-repo", repository, "-register", name, "-root", root, "-modality", "text"}, io.Discard))
 	}

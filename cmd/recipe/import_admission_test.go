@@ -11,7 +11,7 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -22,10 +22,10 @@ import (
 // holds no file at all, a declared size the install's file does not have is refused by its size, and a store that
 // cannot be opened is refused, each with no file linked into the models folder.
 func TestALocalImportRefusesItsDeclarationBeforeHashing(t *testing.T) {
-	data := t.TempDir()
+	roots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	data, repository := filepath.Dir(roots.Store), roots.Store
 	t.Setenv(dataroot.Env, data)
-	repository := t.TempDir()
-	testcheck.NoError(t, testcheck.Must(overgodb.Create(repository))(t).Close())
 	header := `{"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}`
 	content := append(binary.LittleEndian.AppendUint64(nil, uint64(len(header))), append([]byte(header), 0, 0, 0, 0)...)
 	sum := sha256.Sum256(content)

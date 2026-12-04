@@ -9,6 +9,7 @@ import (
 	"overgo/internal/inference"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
@@ -20,12 +21,10 @@ import (
 // identity it has no device to answer with.
 func TestDraftJudgementLeavesAHostRunnerAlone(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	storeRoot, path := filepath.Join(root, "store"), filepath.Join(root, "model.gguf")
+	roots, store := overgodbtest.DataRoot(t)
+	storeRoot, path := roots.Store, filepath.Join(roots.Models, "model.gguf")
 	writeServingFixture(t, path, 0)
-	store, err := overgodb.Create(storeRoot)
-	testcheck.NoError(t, err)
-	err = servingtest.PublishActiveGGUFWithPolicy(t.Context(), store, path, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference)
+	err := servingtest.PublishActiveGGUFWithPolicy(t.Context(), store, path, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, store.Close())
 	for name, opened := range map[string]func(context.Context) (*inference.Runner, error){

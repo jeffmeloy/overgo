@@ -50,7 +50,7 @@ func TestARunPublishesTheOutputItsStageStored(t *testing.T) {
 		t.Run(string(test.task), func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			store := overgodbtest.Open(t, t.TempDir())
+			_, store := overgodbtest.DataRoot(t)
 			activateModel(t, store, func(model artifact.ID) (recipe.Definition, error) {
 				return modelrecipe.CapabilityDefinition(test.task, model)
 			})

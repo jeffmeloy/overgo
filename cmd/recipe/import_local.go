@@ -32,7 +32,7 @@ func importLocal(args []string) error {
 	if err != nil {
 		return err
 	}
-	roots, err := dataroot.Resolve(".")
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
@@ -43,7 +43,7 @@ func importLocal(args []string) error {
 	ctx := context.Background()
 	// The models folder beside the store is where a model of the store is found first; on a data root whose models are
 	// kept there already, StoreModels is empty and the folder is Models (moss-ultra-import/refusal-fixture).
-	models := roots.ModelRoots()[0]
+	models := roots.Models
 	// The store the import publishes to is opened before any file is linked or read, so a store that cannot be opened
 	// leaves no link behind (SQA-387).
 	opened, err := overgodb.Open(store)

@@ -20,7 +20,6 @@ import (
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
-	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
@@ -67,8 +66,8 @@ func (workspace *nativeMediaWorkspace) ExecuteWorkflow(
 
 func nativeMediaProtocolFixture(t *testing.T) (*Handler, *nativeMediaWorkspace, []byte, []byte) {
 	t.Helper()
-	root := t.TempDir()
-	store := testcheck.Must(overgodb.Create(root))(t)
+	roots, store := overgodbtest.DataRoot(t)
+	root := roots.Store
 	image, audio := []byte("image-output"), tinyPCM16WAV()
 	imageID := testutil.ArtifactBytesID(t, artifact.KindOutput, image)
 	audioID := testutil.ArtifactBytesID(t, artifact.KindOutput, audio)
@@ -111,7 +110,6 @@ func nativeMediaProtocolFixture(t *testing.T) (*Handler, *nativeMediaWorkspace, 
 	handler := testcheck.Must(New(Config{Repository: store, Workflows: workspace}, workspace))(t)
 	t.Cleanup(func() {
 		_ = handler.Close()
-		_ = store.Close()
 	})
 	return handler, workspace, image, audio
 }
@@ -234,7 +232,7 @@ func TestAbortedContentResponsesReleaseTheirFiles(t *testing.T) {
 // controls once, so the declarations count the listings.
 func TestMediaRequestResolvesItsCapabilityOnce(t *testing.T) {
 	t.Parallel()
-	store := overgodbtest.Open(t, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
 	activatedImageModel(t, store)
 	var listings, executions atomic.Int32
 	catalog := map[recipe.Task]mediacapability.Capability{recipe.TaskImageGen: {

@@ -32,7 +32,7 @@ import (
 func studentRows(t *testing.T) (ctx context.Context, store *overgodb.Store, student, base scorecard.Row) {
 	t.Helper()
 	ctx = t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store = overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	capability := mediacapability.Catalog[recipe.TaskVideoGen]
 	rows := testcheck.Must(scorecard.BuildOver(ctx, store, discovery.LoadMemo(ctx, store)))(t)

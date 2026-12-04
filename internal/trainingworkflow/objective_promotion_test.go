@@ -30,8 +30,7 @@ import (
 // alone: it needs a held-out verdict.
 func TestPromoteObjectiveAdaptive(t *testing.T) {
 	ctx := t.Context()
-	root := t.TempDir()
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	roots, store := overgodbtest.DataRoot(t)
 	derived := derivedIdentity(t, "overgo/test-objective/")
 	objective := testcheck.Must(trainingprogram.NewObjective(trainingprogram.ObjectiveSpec{
 		Name: "test-pair", Kind: trainingprogram.ObjectiveFlowMatching,
@@ -46,7 +45,7 @@ func TestPromoteObjectiveAdaptive(t *testing.T) {
 		Authority: trainingprogram.ObjectiveDeclared,
 	}))(t)
 	const alias = "objective.registered.test-pair"
-	observation := observedTraining(t, ctx, store, root, objective, alias)
+	observation := observedTraining(t, ctx, store, roots.Models, objective, alias)
 
 	fabricated := derived(artifact.KindEvidence, "fabricated-observation")
 	if _, err := PromoteObjectiveAdaptive(ctx, store, alias, []artifact.ID{fabricated}); err == nil {
@@ -90,8 +89,7 @@ func TestPromoteObjectiveAdaptive(t *testing.T) {
 // and a passed benchmark report may accompany the verdict.
 func TestObjectiveApprovalAcceptsHeldOutTargetReports(t *testing.T) {
 	ctx := t.Context()
-	root := t.TempDir()
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	roots, store := overgodbtest.DataRoot(t)
 	derived := derivedIdentity(t, "overgo/heldout-approval-test/")
 	source := derived(artifact.KindDataset, "dataset")
 	training, heldout := commitSeriesSplit(t, ctx, store, source, 12)
@@ -108,7 +106,7 @@ func TestObjectiveApprovalAcceptsHeldOutTargetReports(t *testing.T) {
 	}
 	declared := testcheck.Must(trainingprogram.NewObjective(spec))(t)
 	const alias = "objective.registered.forecast-heldout"
-	observation := observedTraining(t, ctx, store, root, declared, alias)
+	observation := observedTraining(t, ctx, store, roots.Models, declared, alias)
 	if _, err := PromoteObjectiveAdaptive(ctx, store, alias, []artifact.ID{observation}); err != nil {
 		t.Fatal(err)
 	}

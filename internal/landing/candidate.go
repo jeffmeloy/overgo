@@ -106,7 +106,7 @@ func (l *landing) bindRoots() error {
 	if l.roots != nil {
 		return nil
 	}
-	_, bound, err := dataroot.ResolveEnvironment(l.Repo)
+	_, bound, err := dataroot.ResolveEnvironment()
 	if err == nil {
 		l.roots = bound
 	}

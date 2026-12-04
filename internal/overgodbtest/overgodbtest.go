@@ -3,11 +3,25 @@
 package overgodbtest
 
 import (
+	"os"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 )
+
+// DataRoot creates a temporary single-root layout (overgodb-store, models,
+// checkpoints, datasets, references) and opens its store for the test.
+func DataRoot(t testing.TB) (dataroot.Roots, *overgodb.Store) {
+	t.Helper()
+	base := t.TempDir()
+	roots := dataroot.ForBase(base)
+	for _, dir := range []string{roots.Models, roots.Checkpoints, roots.Datasets, roots.References()} {
+		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
+	}
+	return roots, Create(t, roots.Store)
+}
 
 // Open opens the store at directory, as overgodb.Open does, for the rest of the test.
 func Open(t testing.TB, directory string) *overgodb.Store {

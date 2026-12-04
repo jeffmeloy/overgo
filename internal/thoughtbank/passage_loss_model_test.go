@@ -71,7 +71,7 @@ func TestPassageLossMatchesUpstream(t *testing.T) {
 	}
 	var fixture passageLoss
 	testcheck.NoError(t, json.Unmarshal(raw, &fixture))
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	suitePath := filepath.Join(roots.Datasets, filepath.FromSlash(passageSuite))
 	data, err := os.ReadFile(suitePath)
 	if err != nil {

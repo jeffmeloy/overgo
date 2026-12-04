@@ -23,7 +23,7 @@ const (
 
 func readMiniNativeCaptures(t testing.TB) {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := testcheck.Must(overgodb.OpenReadOnly(retainedReferenceStore(roots.Store)))(t)
 	defer store.Close()
 	id := testcheck.Must(artifact.ParseID("evidence:sha256:39ce1caf0a126eb35fb73510350972a27d6acf8a483e326e80b80425b1311d5a"))(t)

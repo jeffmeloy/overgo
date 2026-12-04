@@ -236,7 +236,7 @@ func replay(ctx context.Context, root, checkout string, step replayed, worker re
 		return replayRecord{Worker: worker.name, Kind: stepKind(step.step.Files, step.step.NeedsTheCard()), Step: step.reference, Landed: step.landed,
 			Skipped: "a measurement: its landing wrote " + strings.Join(records, ", ") + ", which a model run makes and no worker's tools can"}, err
 	}
-	_, bound, err := dataroot.ResolveEnvironment(root)
+	_, bound, err := dataroot.ResolveEnvironment()
 	if err != nil {
 		return replayRecord{}, err
 	}

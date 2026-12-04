@@ -38,7 +38,7 @@ func trainOscillatorImage(ctx context.Context, flags *flag.FlagSet, args []strin
 	if *model == "" || *stimulus == "" || *out == "" || *steps <= 0 {
 		return fmt.Errorf("%s: model, stimulus, out, and positive steps required", flags.Name())
 	}
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}

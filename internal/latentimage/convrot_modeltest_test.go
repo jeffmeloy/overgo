@@ -44,8 +44,8 @@ func TestConvRotDecodesAsComfyKitchenDoes(t *testing.T) {
 	}
 	root := testcheck.RepoRoot(t)
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(root, "fixtures", "comfy", "moss-ultra", "convrot_decode.json")))(t), &golden))
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
-	ultra := filepath.Join(roots.StoreModels, "moss-ultra")
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	ultra := filepath.Join(roots.Models, "moss-ultra")
 	if len(golden.Readings) == 0 {
 		t.Fatal("the golden reads no tensor")
 	}

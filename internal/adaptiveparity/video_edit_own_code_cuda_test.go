@@ -84,7 +84,7 @@ func TestServedEditMatchesTheModelsOwnEdit(t *testing.T) {
 	if err := jsonfile.DecodeStrict(filepath.Join(root, filepath.FromSlash("fixtures/liveedit/own_edit.json")), &own); err != nil {
 		t.Fatalf("the model's own edit is absent (%v); write it with %s", err, ownEditScript)
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	required := []string{checkpoint, latentvideo.WanTextConditioningSpec(wan, 1).EncoderCheckpoint}
 	for _, clip := range own.Clips {
 		required = append(required, filepath.Join(roots.Datasets, "VidGen", clip.Name+".mp4"))

@@ -12,6 +12,7 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -35,7 +36,7 @@ type modelRegistration struct {
 func TestModelRegistrationIsAtomicIdempotentAndInactive(t *testing.T) {
 	root, specification := registrationFixture(t)
 	declaration := filepath.Join(t.TempDir(), "registration.json")
-	repository := t.TempDir()
+	repository := filepath.Join(filepath.Dir(root), "overgodb-store")
 	write := func(values []modelRegistration) {
 		testutil.WriteJSON(t, declaration, values)
 	}
@@ -114,7 +115,9 @@ func TestModelRegistrationIsAtomicIdempotentAndInactive(t *testing.T) {
 
 func registrationFixture(t *testing.T) (string, modelRegistration) {
 	t.Helper()
-	root := t.TempDir()
+	roots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	root := roots.Models
 	directory := filepath.Join(root, "fixture")
 	testcheck.NoError(t, os.Mkdir(directory, 0o700))
 	header := `{"weight":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}`

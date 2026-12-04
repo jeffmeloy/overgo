@@ -22,7 +22,7 @@ func TestIFEvalTokenizerAcceptance(t *testing.T) {
 		id := testcheck.Must(artifact.ParseID(text))(t)
 		return id
 	}
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	var selection struct {
 		Oracle   artifact.ID

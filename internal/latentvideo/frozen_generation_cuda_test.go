@@ -37,7 +37,7 @@ import (
 // cadence and LiveEdit's signed pixel range without changing model arithmetic.
 func TestFrozenLatentVideoGeneration(t *testing.T) {
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	reference := testcheck.Must(overgodb.OpenReadOnly(cmp.Or(os.Getenv("OVERGO_SMOKE_REFERENCE_STORE"), roots.Store)))(t)
 	t.Cleanup(func() {
 		if err := reference.Close(); err != nil {

@@ -85,9 +85,9 @@ func TestDNAGuardBindsTheSmokeLane(t *testing.T) {
 // model's serving cell measures the weights file it serves.
 func TestRunBindsMediaMeasurement(t *testing.T) {
 	t.Parallel()
-	ctx, models := t.Context(), t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	ctx, models := t.Context(), roots.Models
 	const selected = "C:/stores/selected"
-	store := overgodbtest.Open(t, t.TempDir())
 	write := func(path, text string) {
 		t.Helper()
 		err := os.MkdirAll(filepath.Dir(path), 0o755)

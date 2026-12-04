@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/discovery"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 )
@@ -23,10 +24,10 @@ import (
 // runs on the host, needing no device memory.
 func TestRunMemoryEstimateFromMeasuredRecords(t *testing.T) {
 	t.Parallel()
-	handler := newTestHandlerWithRepository(t, &fakeGenerator{})
+	roots, store := overgodbtest.DataRoot(t)
+	handler := newTestHandlerForRepository(t, store, &fakeGenerator{})
 	ctx := t.Context()
-	store := handler.config.Repository
-	weightsPath := filepath.Join(t.TempDir(), "measured.gguf")
+	weightsPath := filepath.Join(roots.Models, "measured.gguf")
 	testcheck.NoError(t, os.WriteFile(weightsPath, []byte("measured memory weights"), 0o644))
 	weights := testcheck.Must(os.Open(weightsPath))(t)
 	model, _, err := artifact.Identify(artifact.KindModel, weights)

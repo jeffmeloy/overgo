@@ -20,8 +20,8 @@ import (
 func TestWebUIBrowserDemoDatasets(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the demo datasets leg uses Chromium through cmd/webui-lane")
-	store := overgodbtest.Open(t, t.TempDir())
-	datasets := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	datasets := roots.Datasets
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{}), func(config *Config) {
 		config.LibraryIntake.DatasetRoot = datasets
 	})

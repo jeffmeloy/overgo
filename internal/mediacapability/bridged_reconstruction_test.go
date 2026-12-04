@@ -31,7 +31,7 @@ import (
 // same picture back.
 func TestPictureRoundTripsThroughABridgedPair(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	directory := roots.ResolveModelPath("webssl-dino-to-rae-bridge")
 	if _, held, err := rae.ResolveBridgedPair(directory); err != nil || !held {
 		testskip.NotApplicable(t, "no bridged pair with its encoder and collection is at "+directory)

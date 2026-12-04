@@ -193,6 +193,11 @@ type timedMeasurement func(ctx context.Context, output io.Writer, run func() err
 
 // executeMeasured is executeRun with the measurement its timed cells run under.
 func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot string, store *overgodb.Store, plan Plan, scope runScope, measure timedMeasurement) error {
+	if store != nil && (scope == scopeCycle || scope == scopeLanes || scope == scopeCells) {
+		if scratch := store.DataRoots().Scratch(); scratch != "" {
+			_ = os.RemoveAll(scratch)
+		}
+	}
 	for _, sel := range plan.OperatorOwned {
 		fmt.Fprintf(output, "validate -run: %s %s is not run: %s\n", sel.Validation, displayName(sel.ModelValidation), sel.Reason)
 	}

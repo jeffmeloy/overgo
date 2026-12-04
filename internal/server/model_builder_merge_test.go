@@ -21,7 +21,6 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // ggufTensorValues decodes one tensor of a GGUF file.
@@ -42,20 +41,20 @@ func ggufTensorValues(t *testing.T, path, name string) []float32 {
 }
 
 // writeTunedGGUF writes a fine-tuned copy of base, named tuned.gguf in a
-// directory of its own, with every weight shift higher.
-func writeTunedGGUF(t *testing.T, base string, shift float32) string {
+// directory of its own under modelsDir, with every weight shift higher.
+func writeTunedGGUF(t *testing.T, modelsDir, base string, shift float32) string {
 	t.Helper()
-	tuned := filepath.Join(t.TempDir(), "tuned.gguf")
+	testcheck.NoError(t, os.MkdirAll(modelsDir, 0o755))
+	dir := testcheck.Must(os.MkdirTemp(modelsDir, "tuned-*"))(t)
+	tuned := filepath.Join(dir, "tuned.gguf")
 	source := testcheck.Must(gguf.Open(base))(t)
 	destination := testcheck.Must(os.Create(tuned))(t)
-	if err := source.RewriteTo(destination, gguf.DTypeF32, func(_ gguf.TensorInfo, values []float32) error {
+	testcheck.NoError(t, source.RewriteTo(destination, gguf.DTypeF32, func(_ gguf.TensorInfo, values []float32) error {
 		for index := range values {
 			values[index] += shift
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	testcheck.NoError(t, errors.Join(source.Close(), destination.Close()))
 	return tuned
 }
@@ -64,8 +63,9 @@ func writeTunedGGUF(t *testing.T, base string, shift float32) string {
 // its tensor inventory with every weight one higher.
 func mergeFixture(t *testing.T, store *overgodb.Store) (base, tuned string) {
 	t.Helper()
-	base = testutil.HermeticLlamaGGUF(t, 64)
-	tuned = writeTunedGGUF(t, base, 1)
+	modelsDir := store.DataRoots().Models
+	base = stageHermeticGGUF(t, modelsDir, 64)
+	tuned = writeTunedGGUF(t, modelsDir, base, 1)
 	for _, path := range []string{base, tuned} {
 		testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(t.Context(), store, path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
 	}
@@ -81,9 +81,9 @@ func mergeFixture(t *testing.T, store *overgodb.Store) (base, tuned string) {
 func TestModelBuilderMergeRun(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	base, tuned := mergeFixture(t, store)
-	root := t.TempDir()
+	root := roots.Checkpoints
 	workspace := NewGGUFWorkspace(store, root, 64, GGUFWriters{Types: export.GGUFTypes(), Export: export.GGUF, Merge: export.MergeGGUF}, "")
 	capabilities, err := workspace.WorkflowCapabilities(ctx, workflowModelBuild)
 	if err != nil || len(capabilities) != 3 {
@@ -138,13 +138,13 @@ func TestModelBuilderMergeRun(t *testing.T) {
 func TestModelBuilderTellsModelsOfOneFileNameApart(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
-	base := testutil.HermeticLlamaGGUF(t, 64)
-	first, second := writeTunedGGUF(t, base, 1), writeTunedGGUF(t, base, 2)
+	roots, store := overgodbtest.DataRoot(t)
+	base := stageHermeticGGUF(t, roots.Models, 64)
+	first, second := writeTunedGGUF(t, roots.Models, base, 1), writeTunedGGUF(t, roots.Models, base, 2)
 	for _, path := range []string{base, first, second} {
 		testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(ctx, store, path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
 	}
-	workspace := NewGGUFWorkspace(store, t.TempDir(), 64, GGUFWriters{Types: export.GGUFTypes(), Export: export.GGUF, Merge: export.MergeGGUF}, "")
+	workspace := NewGGUFWorkspace(store, roots.Checkpoints, 64, GGUFWriters{Types: export.GGUFTypes(), Export: export.GGUF, Merge: export.MergeGGUF}, "")
 	capabilities, err := workspace.WorkflowCapabilities(ctx, workflowModelBuild)
 	testcheck.NoError(t, err)
 	merge := capabilities[slices.IndexFunc(capabilities, func(capability WorkflowCapability) bool { return capability.Name == "hermetic.gguf" })]

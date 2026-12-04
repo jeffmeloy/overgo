@@ -6,7 +6,7 @@
     "docs/verification/qwen25-external-mmlu-abstract-algebra.json"
   ],
   "dataset_files": [
-    "C:/Users/jeffm/eval/datasets/cais___mmlu/abstract_algebra/0.0.0/c30699e8356da336a370243923dbaf21066bb9fe/mmlu-test.arrow"
+    "managed:datasets/cais___mmlu/abstract_algebra/0.0.0/c30699e8356da336a370243923dbaf21066bb9fe/mmlu-test.arrow"
   ],
   "claims": [
     {

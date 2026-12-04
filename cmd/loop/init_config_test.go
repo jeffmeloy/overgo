@@ -68,7 +68,7 @@ func TestInitSetsACloneUpWhole(t *testing.T) {
 		if err == nil {
 			t.Fatal("-init set up a clone git can author no commit in and that holds no store")
 		}
-		for _, named := range []string{"user.name", "user.email", dataroot.Env, dataroot.ConfigFile} {
+		for _, named := range []string{"user.name", "user.email", dataroot.Env} {
 			if !strings.Contains(err.Error(), named) {
 				t.Errorf("the refusal does not name %s: %v", named, err)
 			}
@@ -117,22 +117,6 @@ func TestInitSetsACloneUpWhole(t *testing.T) {
 		testcheck.NoError(t, os.Remove(filepath.Join(processlock.StateDirectory, written.Prompt)))
 		if err := run([]string{"-init"}); err == nil || !strings.Contains(err.Error(), "writes over nothing") {
 			t.Fatalf("-init beside a configuration without its prompt = %v; want it refused", err)
-		}
-	})
-	t.Run("the checkout's own data file names the store", func(t *testing.T) {
-		root, _ := cloneFixture(t)
-		gitFixture(t, root, "config", "user.name", "fixture")
-		gitFixture(t, root, "config", "user.email", "fixture@example.invalid")
-		_, store := storeUnder(t)
-		testcheck.NoError(t, jsonfile.Write(filepath.Join(root, dataroot.ConfigFile), map[string]string{"store": store}, 0o600))
-		testcheck.NoError(t, run([]string{"-init"}))
-		var written config
-		testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(processlock.StateDirectory, "loop.json"), &written))
-		// The checkout itself is the data folder a commit's tools are given: its data file is read from there by a tool
-		// that runs in another folder.
-		named, here := testcheck.Must(os.Stat(written.Environment[dataroot.Env]))(t), testcheck.Must(os.Stat(root))(t)
-		if !os.SameFile(named, here) {
-			t.Fatalf("the configuration's data folder = %q; want the checkout %q, whose data file names the store", written.Environment[dataroot.Env], root)
 		}
 	})
 }

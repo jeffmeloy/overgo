@@ -82,8 +82,9 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 		t.Error("the credit of the earlier commit survived a run of the next")
 	}
 
-	store := overgodbtest.Open(t, t.TempDir())
-	directory, kept := t.TempDir(), filepath.Join(t.TempDir(), "cycle_credit.json")
+	roots, store := overgodbtest.DataRoot(t)
+	directory, kept := filepath.Join(roots.Models, "dir"), filepath.Join(t.TempDir(), "cycle_credit.json")
+	testcheck.NoError(t, os.MkdirAll(directory, 0o700))
 	weights, beside := filepath.Join(directory, "model.bin"), filepath.Join(directory, "processor", "config.json")
 	write := func(path, text string) {
 		t.Helper()
@@ -186,7 +187,7 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 		t.Fatal("undeclared directory content retained credit")
 	}
 	testcheck.NoError(t, os.Remove(filepath.Join(directory, "unlisted.bin")))
-	linked := filepath.Join(t.TempDir(), "tokenizer.json")
+	linked := filepath.Join(roots.References(), "tokenizer.json")
 	write(linked, "{}")
 	link := filepath.Join(directory, "tokenizer.json")
 	if err := os.Symlink(linked, link); err != nil {
@@ -228,7 +229,7 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 			t.Fatalf("unknown input retained credit: %s", location)
 		}
 	}
-	apart := filepath.Join(t.TempDir(), "config.json")
+	apart := filepath.Join(roots.Models, "apart", "config.json")
 	write(apart, "{}")
 	apartModel := creditModel(t, store, apart)
 	together := func() []ModelValidation {
@@ -254,10 +255,10 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 func TestResumedRunStartsAgainACellWhoseWeightsChanged(t *testing.T) {
 	// Serial: it names the cycle's credit file in the process environment.
 	root, head := fixtureRepository(t)
-	storeRoot := testcheck.Must(filepath.Abs(filepath.Join(t.TempDir(), "overgodb-store")))(t)
-	kept, weights := filepath.Join(t.TempDir(), "cycle_credit.json"), filepath.Join(t.TempDir(), "model.gguf")
+	roots, store := overgodbtest.DataRoot(t)
+	storeRoot := testcheck.Must(filepath.Abs(roots.Store))(t)
+	kept, weights := filepath.Join(t.TempDir(), "cycle_credit.json"), filepath.Join(roots.Models, "model.gguf")
 	t.Setenv(clioptions.CycleCreditEnvironment, kept)
-	store := overgodbtest.Create(t, storeRoot)
 	testcheck.NoError(t, os.WriteFile(weights, []byte("weights"), 0o600))
 	model := creditModel(t, store, weights)
 	bound := func() Plan {
@@ -306,8 +307,9 @@ func creditView(t *testing.T, store *overgodb.Store, directory string) artifact.
 // and a view whose directory is gone earns none.
 func TestCellCreditCoversADirectoryView(t *testing.T) {
 	t.Parallel()
-	store := overgodbtest.Open(t, t.TempDir())
-	directory := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	directory := filepath.Join(roots.Models, "view")
+	testcheck.NoError(t, os.MkdirAll(directory, 0o700))
 	weights, config := filepath.Join(directory, "model.safetensors"), filepath.Join(directory, "config.json")
 	write := func(path, text string) {
 		testcheck.WriteTextFile(t, filepath.Dir(path), filepath.Base(path), text, 0o600)
@@ -348,8 +350,9 @@ func TestCellCreditCoversADirectoryView(t *testing.T) {
 // hashed 127 paths and 15.65 GB there, two of them a second copy of Gemma's weight shards; a changed weight costs it.
 func TestAModelViewNamesNoGitAdministration(t *testing.T) {
 	t.Parallel()
-	store := overgodbtest.Open(t, t.TempDir())
-	directory := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	directory := filepath.Join(roots.Models, "git-view")
+	testcheck.NoError(t, os.MkdirAll(directory, 0o700))
 	weights, log := filepath.Join(directory, "model.safetensors"), filepath.Join(directory, ".git", "logs", "HEAD")
 	write := func(path, text string) {
 		testcheck.WriteTextFile(t, filepath.Dir(path), filepath.Base(path), text, 0o600)

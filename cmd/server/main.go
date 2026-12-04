@@ -228,7 +228,7 @@ func run() error {
 		clioptions.ApplyDefault(explicit, "response-store-entries", responseStoreEntries, serving.StoredResponses)
 		clioptions.ApplyDefault(explicit, "response-store-bytes", responseStoreBytes, serving.ResponseStoreBytes)
 		hubRoot := ""
-		if roots, rootsErr := dataroot.ResolveCurrent(); rootsErr == nil {
+		if roots, rootsErr := dataroot.Resolve(); rootsErr == nil {
 			hubRoot = roots.Models
 		}
 		// What serves holds its own stores; the start's read-only one closes before it does.
@@ -325,7 +325,7 @@ func run() error {
 	clioptions.ApplyDefault(explicit, "video-fps", videoFPS, serving.Video.FPS)
 	clioptions.ApplyDefault(explicit, "video-max-frames", videoMaxFrames, serving.Video.MaxFrames)
 	// Browse roots remain optional unless training is enabled.
-	roots, rootsErr := dataroot.ResolveCurrent()
+	roots, rootsErr := dataroot.Resolve()
 	repoPath, hubRoot := strings.TrimSpace(*modelFlags.Repository), ""
 	if rootsErr == nil {
 		hubRoot = roots.Models

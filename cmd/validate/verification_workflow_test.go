@@ -25,7 +25,7 @@ import (
 func TestMediaEvidenceBinding(t *testing.T) {
 	testskip.Short(t)
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	raw := testcheck.Must(os.ReadFile(filepath.Join(root, "docs/image_video_capacity.json")))(t)
 	testcheck.NoError(t, checkMediaProtocolIdentity(raw, imageVideoCapacitySHA256))

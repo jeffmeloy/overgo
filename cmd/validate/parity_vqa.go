@@ -49,7 +49,7 @@ func referenceFixtures(roots dataroot.Roots) string {
 // device and recipe flags run one device stage or the activated VQA recipe
 // instead.
 func vqaParity(flags *flag.FlagSet, args []string) error {
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}

@@ -20,12 +20,13 @@ func TestTransducerCapturePublication(t *testing.T) {
 	t.Parallel()
 	// Synthetic publication evidence only: this test does not claim ASR parity.
 	election := qualificationElection(t)
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	batch := testcheck.Must(election.Batch("transducer-capture-test/model"))(t)
 	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
+	dir := filepath.Join(roots.References(), "transducer-capture")
+	testcheck.NoError(t, os.MkdirAll(dir, 0o700))
 	tensorPath := filepath.Join(dir, "tensors.safetensors")
 	testcheck.NoError(t, safetensors.Save(tensorPath, map[string][]float32{"probe": {1}}, map[string][]int{"probe": {1}}, nil))
 	tensorBytes := testcheck.Must(os.ReadFile(tensorPath))(t)

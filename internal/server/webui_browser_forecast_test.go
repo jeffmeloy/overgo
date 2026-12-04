@@ -46,7 +46,7 @@ func TestWebUIBrowserASeriesIsForecastAndDrawn(t *testing.T) {
 	})
 	workspace.completion[recipe.TaskForecast] = operation.Completion{Run: forecastRun, Outputs: []artifact.ID{answerID}}
 	// A registered table, one of its cells a quoted one that holds a comma.
-	readings := filepath.Join(t.TempDir(), "readings")
+	readings := filepath.Join(store.DataRoots().Datasets, "readings")
 	testcheck.NoError(t, os.MkdirAll(readings, 0o755))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(readings, "readings.csv"), []byte("day,degrees,note\n1,10.5,\"mild, dry\"\n2,11,cold\n3,12.5,warm\n"), 0o644))
 	testcheck.Must(dataset.RegisterDirectoryDatasetAs(t.Context(), store, "readings", readings, dataset.ModalityStructured))(t)

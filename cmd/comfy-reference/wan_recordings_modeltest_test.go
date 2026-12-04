@@ -60,7 +60,7 @@ var wanRecordingFiles = []string{
 // on one seed, and distinct latents/outputs across two seeds.
 func TestTheWanRecordingsAgreeAndParseStrictly(t *testing.T) {
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	references := filepath.Join(roots.References(), "comfy", "wan-official")
 	recipe := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	pins := map[string]string{}

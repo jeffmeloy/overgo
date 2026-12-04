@@ -21,9 +21,9 @@ import (
 func TestMaterializeIndexesMembershipAndDeduplicates(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	root := t.TempDir()
-	firstPath := filepath.Join(root, "first.jsonl")
-	secondPath := filepath.Join(root, "second.jsonl")
+	roots, store := overgodbtest.DataRoot(t)
+	firstPath := filepath.Join(roots.Datasets, "first.jsonl")
+	secondPath := filepath.Join(roots.Datasets, "second.jsonl")
 	testcheck.NoError(t, os.WriteFile(firstPath, []byte("alpha\nbeta\n"), 0o644))
 	testcheck.NoError(t, os.WriteFile(secondPath, []byte("alpha\ngamma\n"), 0o644))
 	firstID, firstDescriptor := identifyFile(t, firstPath)
@@ -48,7 +48,6 @@ func TestMaterializeIndexesMembershipAndDeduplicates(t *testing.T) {
 	if !membership.ID.Valid() {
 		t.Fatal("nonempty membership absent")
 	}
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
 	batch := testcheck.Must(plan.PublicationBatch("split", nil))(t)
 	content := testcheck.Must(version.Content())(t)
 	batch.Contents = append(batch.Contents, content)
@@ -58,7 +57,7 @@ func TestMaterializeIndexesMembershipAndDeduplicates(t *testing.T) {
 		artifact.LocationEvent{Location: artifact.Location{Artifact: firstID, Kind: artifact.LocationFile, Value: firstPath}, Action: artifact.LocationAdd},
 		artifact.LocationEvent{Location: artifact.Location{Artifact: secondID, Kind: artifact.LocationFile, Value: secondPath}, Action: artifact.LocationAdd},
 	)
-	if _, err := store.Commit(ctx, batch); err != nil {
+	if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
 		t.Fatal(err)
 	}
 	processor := profileID(t, "text-lines")

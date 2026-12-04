@@ -89,7 +89,7 @@ type generationLeadershipOracle struct {
 // function of a test, because the pinned production-oracle test reads it as
 // one.
 var senseNovaModelDir = func() string {
-	roots, err := dataroot.Resolve(filepath.Join("..", ".."))
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		panic(err)
 	}

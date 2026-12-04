@@ -30,7 +30,7 @@ const (
 // greedy tokens Overgo's own decoding gives for a chat; its windows of the pending token and up to three drafts, some
 // drafts wrong, give its plain decoding's tokens, each window committing the tokens it kept.
 func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
-	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	model, draftFile := roots.ResolveModelPath(strataRoundModel), roots.ResolveModelPath(strataDraftModel)
 	requireFlashNext(t, model, draftFile)

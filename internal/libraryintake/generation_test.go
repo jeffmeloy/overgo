@@ -18,8 +18,10 @@ import (
 )
 
 func TestMOSSGenerationRegistration(t *testing.T) {
-	root := testutil.ExtractTarGzip(t, testcheck.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
-	store := overgodbtest.Open(t, t.TempDir())
+	extracted := testutil.ExtractTarGzip(t, testcheck.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+	roots, store := overgodbtest.DataRoot(t)
+	root := filepath.Join(roots.Models, "moss")
+	testcheck.NoError(t, os.CopyFS(root, os.DirFS(extracted)))
 	var err error
 	python := []byte("# Source metadata reuse fixture\n")
 	if err = os.WriteFile(filepath.Join(root, "pipeline_moss_image.py"), python, 0600); err != nil {

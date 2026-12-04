@@ -26,7 +26,7 @@ func TestTheUltraRecipeListsItsSixFilesByHash(t *testing.T) {
 	if len(declared.Files) != 6 {
 		t.Fatalf("the declaration names %d files; want the workflow's six", len(declared.Files))
 	}
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, roots.Store)
 	for _, file := range declared.Files {
 		kind := artifact.KindTensorSet
@@ -37,7 +37,7 @@ func TestTheUltraRecipeListsItsSixFilesByHash(t *testing.T) {
 		testcheck.Must(hex.Decode(digest[:], []byte(file.SHA256)))(t)
 		id := testcheck.Must(artifact.NewID(kind, digest))(t)
 		located := testcheck.Must(store.Locations(t.Context(), id))(t)
-		want := filepath.Join(roots.StoreModels, declared.Name, filepath.FromSlash(file.Path))
+		want := filepath.Join(roots.Models, declared.Name, filepath.FromSlash(file.Path))
 		if !slices.ContainsFunc(located, func(location artifact.Location) bool { return filepath.Clean(location.Value) == want }) {
 			t.Errorf("the store locates %s (%s) at %v; want it at %s", file.Path, id, located, want)
 		}

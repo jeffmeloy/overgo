@@ -19,10 +19,12 @@ import (
 // and captions, and returns the checkpoint and the manifest.
 func mossRouteFixture(t *testing.T) (root, manifest string) {
 	t.Helper()
-	root = testutil.ExtractTarGzip(t, filepath.Join("..", "..", "fixtures", "moss", "generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+	base := t.TempDir()
+	root = testutil.ExtractTarGzipInto(t, filepath.Join("..", "..", "fixtures", "moss", "generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db", filepath.Join(base, "models", "moss"))
 	// The checkpoint's layout: its weights are all in the components model_index.json names.
 	testcheck.NoError(t, os.Remove(filepath.Join(root, "reference.safetensors")))
-	directory := t.TempDir()
+	directory := filepath.Join(base, "datasets", "pictures")
+	testcheck.NoError(t, os.MkdirAll(directory, 0o700))
 	var lines bytes.Buffer
 	for index, caption := range []string{"a red square", "a green square", "a blue square"} {
 		picture := image.NewRGBA(image.Rect(0, 0, mossRouteSize, mossRouteSize))

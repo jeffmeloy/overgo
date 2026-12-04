@@ -21,7 +21,6 @@ import (
 // at the landed one alone: a replay runs it there first, then at the parent, then after the worker's attempt; and a step
 // whose check fails at its landed commit is no task, said so, with nothing run at the parent.
 func TestAReplayedCheckRunsAtItsLandedCommitFirst(t *testing.T) {
-	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	git := func(arguments ...string) string {
@@ -41,7 +40,9 @@ func TestAReplayedCheckRunsAtItsLandedCommitFirst(t *testing.T) {
 	}
 	git("init", "-q")
 	parent, landed := commit("parent"), commit("landed")
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, dataroot.ConfigFile), []byte("{}"), 0o644))
+	dataDir := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(dataDir, "overgodb-store"), 0o700))
+	t.Setenv(dataroot.Env, dataDir)
 	ran := filepath.ToSlash(filepath.Join(t.TempDir(), "ran.log"))
 	hold := testcheck.Must(holdReplayCheckout(root))(t)
 	t.Cleanup(func() { testcheck.NoError(t, hold.lock.Close()) })
@@ -50,13 +51,10 @@ func TestAReplayedCheckRunsAtItsLandedCommitFirst(t *testing.T) {
 		return replayed{reference: "row/do", landed: landed, parent: parent, step: plan.Step{ID: "do", Title: "do", Verify: verify, Files: []string{"marker.txt"}}}
 	}
 
-	record := testcheck.Must(replay(ctx, root, hold.checkout, step("test -n \"$OVERGO_BOUND_DATA_ROOTS\" && cat marker.txt >> '"+ran+"' && grep -q landed marker.txt"), worker, 1))(t)
+	record := testcheck.Must(replay(ctx, root, hold.checkout, step("test -n \"$OVERGO_DATA_ROOT\" && cat marker.txt >> '"+ran+"' && grep -q landed marker.txt"), worker, 1))(t)
 	runs := strings.Fields(string(testcheck.Must(os.ReadFile(ran))(t)))
 	if want := []string{"landed", "parent", "parent"}; !slices.Equal(runs, want) || record.Skipped != "" || record.Attempts != 1 || record.Passed {
 		t.Errorf("the replay ran its check at %v and recorded %+v; want %v, one attempt that left it failing", runs, record, want)
-	}
-	if _, err := os.Stat(filepath.Join(hold.checkout, dataroot.ConfigFile)); !os.IsNotExist(err) {
-		t.Errorf("the replay checkout copied %s (%v); want resolved roots via env instead", dataroot.ConfigFile, err)
 	}
 
 	testcheck.NoError(t, os.Remove(filepath.FromSlash(ran)))

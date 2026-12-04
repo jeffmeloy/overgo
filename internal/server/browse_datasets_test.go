@@ -11,15 +11,13 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
+	"overgo/internal/testcheck"
 )
 
 func TestBrowseDatasetsUsesCatalog(t *testing.T) {
 	t.Parallel()
-	store, err := overgodb.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	_, store := overgodbtest.DataRoot(t)
 	publishDatasetFixture(t, store)
 	handler := newTestHandlerForRepository(t, store, &fakeGenerator{})
 	response := serveTestRequest(handler, http.MethodGet, "/datasets", "")
@@ -27,9 +25,7 @@ func TestBrowseDatasetsUsesCatalog(t *testing.T) {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
 	var result browseDatasetsResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.Count != 1 || len(result.Datasets) != result.Count || result.Datasets[0].Name != "fixture" ||
 		result.Datasets[0].Source != "test" || !result.Datasets[0].Available || result.Catalog == "" {
 		t.Fatalf("result = %+v", result)
@@ -70,36 +66,26 @@ func TestBrowseDatasetsRejectsNonGet(t *testing.T) {
 
 func publishDatasetFixture(t *testing.T, store *overgodb.Store) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "fixture.txt")
-	if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	datasetsDir := store.DataRoots().Datasets
+	testcheck.NoError(t, os.MkdirAll(datasetsDir, 0o755))
+	path := filepath.Join(datasetsDir, "fixture.txt")
+	testcheck.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
 	inventory, err := dataset.NewInventory([]dataset.InventoryFile{{
 		Path: filepath.Base(path), OriginalName: filepath.Base(path), Modality: "text", Format: "txt", Bytes: 1,
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	version, err := dataset.NewVersion([]dataset.Asset{{Name: "inventory", Artifact: inventory.ID, Records: 1}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	catalog, err := dataset.NewCatalog([]dataset.CatalogEntry{{
 		Name: "fixture", Dataset: version.ID, Inventory: inventory.ID, StorageKind: "file",
 		Source: "test", Modality: "text", Formats: []string{"txt"}, Files: 1, Bytes: 1,
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	location, err := artifact.CanonicalLocalLocation(version.ID, artifact.LocationFile, path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	_, err = dataset.PublishCatalog(t.Context(), store, dataset.CompiledCatalog{
 		Catalog: catalog, Datasets: []dataset.Document{version}, Inventories: []dataset.Inventory{inventory},
 		Locations: []artifact.Location{location},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 }

@@ -51,7 +51,7 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 	environment := testcheck.Must(runrecord.CurrentEnvironment("cuda:0", "cuda"))(t)
 	var observations []runrecord.ServingObservation
 	var steps []runrecord.GateStep
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	ctx := t.Context()
 	store := overgodbtest.OpenReadOnly(t, roots.Store)
 	var paths []string

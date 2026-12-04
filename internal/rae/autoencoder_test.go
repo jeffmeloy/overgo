@@ -32,7 +32,7 @@ const roundTripMarginDB = 4
 // another size is scaled and cropped to the size the pair works at.
 func TestRepresentationAutoencoderRoundTripsAPicture(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	collection := roots.ResolveModelPath("RAE-collections")
 	resolved, held, err := ResolveCollection(collection)
 	if err != nil || !held {

@@ -38,8 +38,7 @@ const (
 
 func TestMultimodalTrainingMatrix(t *testing.T) {
 	ctx := t.Context()
-	root := testcheck.RepoRoot(t)
-	roots, err := dataroot.Resolve(root)
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	textPath := filepath.Join(roots.Datasets, "wikitext2_train.txt")
 	imagePath := filepath.Join(roots.Datasets, "P2datasetFull", "val1", "2", "test2 (934).jpg")

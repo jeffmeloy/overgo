@@ -14,9 +14,9 @@ import (
 	"overgo/internal/testcheck"
 )
 
-func registerFixture(t *testing.T) string {
+func registerFixtureIn(t *testing.T, root string) string {
 	t.Helper()
-	root := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(root, 0o700))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "clip-a.mp4"), make([]byte, 4096), 0o600))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "clip-b.mp4"), make([]byte, 4096), 0o600))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "captions.json"), []byte(`[{"vid":"clip-a","caption":"a"}]`), 0o600))
@@ -29,13 +29,13 @@ func registerFixture(t *testing.T) string {
 // idempotent, and coverage reports the dataset available on disk.
 func TestRegisterDirectoryDataset(t *testing.T) {
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
-	legacyRoot, legacyContent := legacyCatalogFixture(t)
+	roots, store := overgodbtest.DataRoot(t)
+	legacyRoot, legacyContent := legacyCatalogFixtureIn(t, filepath.Join(roots.Datasets, "legacy"))
 	if _, err := PublishLegacyCatalog(ctx, store, legacyRoot, legacyContent); err != nil {
 		t.Fatal(err)
 	}
 	before := testcheck.Must(InspectCatalog(ctx, store))(t)
-	root := registerFixture(t)
+	root := registerFixtureIn(t, filepath.Join(roots.Datasets, "clip-corpus"))
 	registered := testcheck.Must(RegisterDirectoryDataset(ctx, store, "clip-corpus", root))(t)
 	if !registered.Changed || registered.Files != 3 {
 		t.Fatalf("registration = %+v", registered)
@@ -71,9 +71,9 @@ func TestRegisterDirectoryDataset(t *testing.T) {
 func TestRegisterContentIdentity(t *testing.T) {
 	ctx := t.Context()
 	build := func(payload []byte) artifact.ID {
-		store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
-		defer store.Close()
-		root := t.TempDir()
+		roots, store := overgodbtest.DataRoot(t)
+		root := filepath.Join(roots.Datasets, "clip-corpus")
+		testcheck.NoError(t, os.MkdirAll(root, 0o700))
 		path := filepath.Join(root, "clip.mp4")
 		testcheck.NoError(t, os.WriteFile(path, payload, 0o600))
 		fixed := time.Unix(1700000000, 0)
@@ -94,8 +94,9 @@ func TestRegisterContentIdentity(t *testing.T) {
 // an idempotent no-op, because identity follows bytes alone.
 func TestRegisterTouchDoesNotReidentify(t *testing.T) {
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
-	root := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	root := filepath.Join(roots.Datasets, "clip-corpus")
+	testcheck.NoError(t, os.MkdirAll(root, 0o700))
 	path := filepath.Join(root, "clip.mp4")
 	testcheck.NoError(t, os.WriteFile(path, bytes.Repeat([]byte{0xCC}, 4096), 0o600))
 	first := testcheck.Must(RegisterDirectoryDataset(ctx, store, "clip-corpus", root))(t)
@@ -113,8 +114,8 @@ func TestRegisterTouchDoesNotReidentify(t *testing.T) {
 // of an undeclared mixed corpus is "mixed", never a byte-volume winner.
 func TestRegisterModalitySetAndDeclaration(t *testing.T) {
 	ctx := t.Context()
-	mixedCorpus := func() string {
-		root := t.TempDir()
+	mixedCorpus := func(root string) string {
+		testcheck.NoError(t, os.MkdirAll(root, 0o700))
 		testcheck.NoError(t, os.WriteFile(filepath.Join(root, "a.mp4"), make([]byte, 2048), 0o600))
 		testcheck.NoError(t, os.WriteFile(filepath.Join(root, "b.json"), []byte("[]"), 0o600))
 		return root
@@ -133,26 +134,27 @@ func TestRegisterModalitySetAndDeclaration(t *testing.T) {
 		return CatalogEntry{}
 	}
 
-	declaredStore := overgodbtest.Open(t, t.TempDir())
-	if _, err := RegisterDirectoryDatasetAs(ctx, declaredStore, "corpus", mixedCorpus(), "video"); err != nil {
+	declaredRoots, declaredStore := overgodbtest.DataRoot(t)
+	if _, err := RegisterDirectoryDatasetAs(ctx, declaredStore, "corpus", mixedCorpus(filepath.Join(declaredRoots.Datasets, "mixed-a")), "video"); err != nil {
 		t.Fatal(err)
 	}
 	if entry := primaryOf(declaredStore, "corpus"); entry.Modality != "video" ||
 		!slices.Equal(entry.Modalities, []string{"structured", "video"}) {
 		t.Fatalf("declared entry = %+v, want video primary over the full set", entry)
 	}
-	if _, err := RegisterDirectoryDatasetAs(ctx, declaredStore, "corpus", mixedCorpus(), "audio"); err == nil {
+	if _, err := RegisterDirectoryDatasetAs(ctx, declaredStore, "corpus", mixedCorpus(filepath.Join(declaredRoots.Datasets, "mixed-b")), "audio"); err == nil {
 		t.Fatal("declared modality absent from the corpus was accepted")
 	}
 
-	undeclaredStore := overgodbtest.Open(t, t.TempDir())
-	if _, err := RegisterDirectoryDataset(ctx, undeclaredStore, "corpus", mixedCorpus()); err != nil {
+	undeclaredRoots, undeclaredStore := overgodbtest.DataRoot(t)
+	if _, err := RegisterDirectoryDataset(ctx, undeclaredStore, "corpus", mixedCorpus(filepath.Join(undeclaredRoots.Datasets, "mixed"))); err != nil {
 		t.Fatal(err)
 	}
 	if entry := primaryOf(undeclaredStore, "corpus"); entry.Modality != MixedModality {
 		t.Fatalf("undeclared mixed primary = %q, want %q", entry.Modality, MixedModality)
 	}
-	single := t.TempDir()
+	single := filepath.Join(undeclaredRoots.Datasets, "single")
+	testcheck.NoError(t, os.MkdirAll(single, 0o700))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(single, "only.mp4"), make([]byte, 1024), 0o600))
 	if _, err := RegisterDirectoryDataset(ctx, undeclaredStore, "single", single); err != nil {
 		t.Fatal(err)

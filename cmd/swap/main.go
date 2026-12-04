@@ -117,7 +117,7 @@ func idleWorkbench(repository *overgodb.Store, intake server.LibraryIntake, cata
 		return nil, fmt.Errorf("swap: inference runtime policy: %w", cmp.Or(err, errors.New("absent from the catalog")))
 	}
 	hubRoot := ""
-	if roots, err := dataroot.Resolve("."); err == nil {
+	if roots, err := dataroot.Resolve(); err == nil {
 		hubRoot = roots.Models
 	}
 	// Media recipes execute through the existing store workspace without loading a chat model.

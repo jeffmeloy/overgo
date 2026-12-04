@@ -116,7 +116,7 @@ func TestMediaPendingAdditions(t *testing.T) {
 	root := testcheck.RepoRoot(t)
 	pending := testcheck.Must(loadMediaPending(root))(t)
 	inventory := testcheck.Must(loadFrozenMediaInventory(root))(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	live, truncated, err := discovery.RegisteredCatalog(t.Context(), store, catalogLimit, discovery.LoadMemo(t.Context(), store))
 	if err != nil || truncated {

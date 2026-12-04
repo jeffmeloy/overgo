@@ -49,7 +49,7 @@ func run() error {
 	if strings.TrimSpace(*reason) == "" {
 		return errors.New("-reason is required: the alarm budget is a recorded decision, not a default")
 	}
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -63,13 +65,24 @@ func openSessionRunner(t *testing.T, contextLength uint32, adapters ...inference
 	return openTemplateRunner(t, contextLength, joinedMessagesTemplate, adapters...)
 }
 
+// resolveHermeticGGUFWithPolicy moves a generated GGUF into a fresh test data
+// root's models directory, publishes its active serving recipe, and resolves it.
+func resolveHermeticGGUFWithPolicy(t *testing.T, src string, placement recipe.Placement, session modelrecipe.DecodeSessionPolicy, residency recipe.ResidencyPolicy) modelrecipe.LoadedProgram {
+	t.Helper()
+	roots, store := overgodbtest.DataRoot(t)
+	path := filepath.Join(roots.Models, filepath.Base(src))
+	testcheck.NoError(t, os.Rename(src, path))
+	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(t.Context(), store, path, placement, session, residency))
+	return testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, path))(t)
+}
+
 // openTemplateRunner serves the hermetic model on the host path with the
 // chat template and any adapters loaded.
 func openTemplateRunner(t *testing.T, contextLength uint32, template string, adapters ...inference.LoRAConfig) *inference.Runner {
 	t.Helper()
 	path := testutil.HermeticLlamaGGUFWith(t, contextLength,
 		testutil.GGUFScalar("tokenizer.chat_template", gguf.ValueTypeString, template))
-	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))(t)
+	loaded := resolveHermeticGGUFWithPolicy(t, path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference)
 	runner := testcheck.Must(inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{LoRAAdapters: adapters}))(t)
 	t.Cleanup(func() { _ = runner.Close() })
 	return runner
@@ -83,7 +96,7 @@ func openTemplateRunner(t *testing.T, contextLength uint32, template string, ada
 // sampler state, is refused with why.
 func TestContinuationRestoresSamplerState(t *testing.T) {
 	t.Parallel()
-	store := overgodbtest.Open(t, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
 	runner := &stoppingRunner{Runner: openSessionRunner(t, 64), stopAt: 3, reached: make(chan struct{})}
 	handler := newTestHandlerForRepository(t, store, runner)
 	post := func(target *Handler, body map[string]any) (int, map[string]any) {
@@ -203,10 +216,8 @@ func TestContinuationRestoresSamplerState(t *testing.T) {
 	testcheck.NoError(t, err)
 	transcript := testcheck.Must(runrecord.RequireInteractionTranscript(t.Context(), store, interaction.Message))(t)
 	kept := turnRecord{context: &runrecord.InteractionContext{Tokens: stoppedTokens.Tokens, Sampling: stateless, Held: stoppedTokens.Held}}
-	if err := handler.publishResponseInteraction(t.Context(), "resp_stateless", interaction.Parent,
-		responseMessages(transcript.Messages), runrecord.OutcomeCancelled, "", kept); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, handler.publishResponseInteraction(t.Context(), "resp_stateless", interaction.Parent,
+		responseMessages(transcript.Messages), runrecord.OutcomeCancelled, "", kept))
 	code, refused = post(handler, map[string]any{"previous_response_id": "resp_stateless", "continue": true, "max_output_tokens": 5})
 	if code != http.StatusConflict || !strings.Contains(refused["error"].(map[string]any)["message"].(string), "cannot resume its sampler") {
 		t.Fatalf("stateless continuation status=%d %v", code, refused)

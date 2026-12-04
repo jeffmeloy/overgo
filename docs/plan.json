@@ -9,30 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "single-overgo-data-root",
-      "title": "Use one configurable OVERGO_DATA_ROOT, store-relative resolution, and complete data consolidation (SQA-622)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Enforce single OVERGO_DATA_ROOT, store-relative location resolution, no absolute writes, scratch temp dirs, and Windows/Linux data consolidation",
-          "verify": "go test -count=1 ./internal/dataroot ./internal/artifact ./internal/overgodb ./cmd/validate",
-          "files": [
-            "internal/dataroot",
-            "internal/artifact",
-            "internal/overgodb",
-            "cmd/validate",
-            "cmd/loop",
-            "internal/latentimage",
-            "internal/server",
-            "docs/verification/needle-training.json",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-622 per owner direction: single OVERGO_DATA_ROOT with fixed role folders, no local-models.json/dual roots/CWD fallback, store-relative resolution refusing absolute writes, scratch temp dirs, full Windows/Linux consolidation including adaptive_new/docs/repodb/content, needle-training.json managed path, and deleting allowExternal in cmd/validate/training.go."
-        }
-      ]
-    },
-    {
       "id": "delete-unused-code-and-commands",
       "title": "Delete unused commands, dead/test-only production code, JSON round-trips, and forwarding hops (SQA-616)",
       "steps": [

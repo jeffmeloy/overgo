@@ -327,7 +327,7 @@ func publishTensorCapture(ctx context.Context, repository artifact.Repository, g
 		return artifact.ID{}, err
 	}
 	batch.Artifacts = append(batch.Artifacts, artifact.Descriptor{ID: tensorID, Size: size, MediaType: "application/vnd.safetensors"})
-	location, err := artifact.CanonicalLocalLocation(tensorID, artifact.LocationFile, tensorsPath)
+	location, err := artifact.CanonicalManagedFor(repository, tensorID, artifact.LocationFile, tensorsPath)
 	if err != nil {
 		return artifact.ID{}, err
 	}

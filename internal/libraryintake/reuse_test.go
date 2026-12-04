@@ -14,6 +14,7 @@ import (
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -22,19 +23,24 @@ import (
 func TestDeterministicImportAcrossFamilies(t *testing.T) {
 	for _, family := range []string{"moss", "krea", "gguf"} {
 		t.Run(family, func(t *testing.T) {
+			roots, store := overgodbtest.DataRoot(t)
+			storeRoot := roots.Store
 			var root string
 			switch family {
 			case "moss":
-				root = testutil.ExtractTarGzip(t, testcheck.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+				extracted := testutil.ExtractTarGzip(t, testcheck.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+				root = filepath.Join(roots.Models, "moss")
+				testcheck.NoError(t, os.CopyFS(root, os.DirFS(extracted)))
 			case "krea":
-				root = t.TempDir()
+				root = filepath.Join(roots.Models, "krea")
+				testcheck.NoError(t, os.MkdirAll(root, 0o700))
 				testutil.WriteImageInventoryFixture(t, root)
 			case "gguf":
-				root = testutil.HermeticLlamaGGUF(t, 16)
+				src := testutil.HermeticLlamaGGUF(t, 16)
+				root = filepath.Join(roots.Models, filepath.Base(src))
+				testcheck.NoError(t, os.WriteFile(root, testcheck.Must(os.ReadFile(src))(t), 0o600))
 			}
 			inspection := testcheck.Must(modelintake.InspectImport(t.Context(), root, ""))(t)
-			storeRoot := t.TempDir()
-			store := testcheck.Must(overgodb.Create(storeRoot))(t)
 			defer func() {
 				if store != nil {
 					store.Close()
@@ -98,7 +104,7 @@ func TestDeterministicImportAcrossFamilies(t *testing.T) {
 			if after, next := store.Head(); after != before || next != sequence {
 				t.Fatal("restart duplicated registration")
 			}
-			relocated := filepath.Join(t.TempDir(), "source")
+			relocated := filepath.Join(roots.Models, "relocated-source")
 			if family == "gguf" {
 				data := testcheck.Must(os.ReadFile(root))(t)
 				relocated += ".gguf"

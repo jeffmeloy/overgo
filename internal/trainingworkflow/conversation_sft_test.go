@@ -12,6 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
@@ -48,27 +49,21 @@ func letters(messages []dataset.ChatMessage, generationPrompt bool) (string, err
 func registerConversations(t *testing.T, conversations []dataset.Conversation) conversationRun {
 	t.Helper()
 	ctx := t.Context()
-	root := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 5,
 	})
-	model := filepath.Join(root, "model")
+	model := filepath.Join(roots.Models, "model")
 	writeModel(t, model, weights, shapes)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(model, "generation_config.json"), []byte(`{"eos_token_id":0}`), 0o600))
-	directory := filepath.Join(root, "conversations")
+	directory := filepath.Join(roots.Datasets, "conversations")
 	testcheck.NoError(t, os.MkdirAll(directory, 0o755))
 	for index, conversation := range conversations {
 		data := testcheck.Must(json.Marshal(conversation))(t)
 		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, fmt.Sprintf("%02d.json", index+1)), data, 0o600))
 	}
-	store := testcheck.Must(overgodb.Create(filepath.Join(root, "store")))(t)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	registered := testcheck.Must(dataset.RegisterDirectoryDatasetAs(ctx, store, "chats", directory, dataset.ModalityStructured))(t)
-	return conversationRun{store: store, model: model, source: registered.Dataset, work: filepath.Join(root, "work"), root: root}
+	return conversationRun{store: store, model: model, source: registered.Dataset, work: filepath.Join(roots.Datasets, "work"), root: roots.Checkpoints}
 }
 
 // periodic returns count two-message conversations, each its own: the first

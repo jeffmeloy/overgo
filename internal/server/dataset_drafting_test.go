@@ -18,9 +18,11 @@ import (
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/inference"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
+	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
 
@@ -90,12 +92,9 @@ type draftReceipt struct {
 // fails a test whose reply stopped being longer than the default.
 func draftFixture(t *testing.T, pairless int32) (*Handler, *draftingGenerator, string) {
 	t.Helper()
-	store, err := overgodb.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	datasets := filepath.Join(t.TempDir(), "datasets")
+	roots := dataroot.ForBase(t.TempDir())
+	store := overgodbtest.Create(t, roots.Store)
+	datasets := roots.Datasets
 	generator := &draftingGenerator{pairless: pairless, fakeGenerator: &fakeGenerator{
 		pieces: strings.SplitAfter(`Here it is: {"question": "`+draftQuestion+`", "answer": "`+draftAnswer+`"} Done.`, " "),
 	}}
@@ -115,9 +114,7 @@ func draftFixture(t *testing.T, pairless int32) (*Handler, *draftingGenerator, s
 func workspacesTold(t *testing.T, handler *Handler) func() []string {
 	t.Helper()
 	events, _, unsubscribe, err := handler.events.subscribe(handler.config.MaxStoredResponses)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(unsubscribe)
 	return func() []string {
 		inventories := []string{}
@@ -163,10 +160,7 @@ func draftedPassages(t *testing.T, directory, question, answer string) []string 
 	t.Helper()
 	var passages []string
 	for _, name := range directoryNames(t, directory) {
-		data, err := os.ReadFile(filepath.Join(directory, name))
-		if err != nil {
-			t.Fatal(err)
-		}
+		data := testcheck.Must(os.ReadFile(filepath.Join(directory, name)))(t)
 		var conversation dataset.Conversation
 		if err := json.Unmarshal(data, &conversation); err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -274,14 +268,8 @@ func TestDatasetDraftingRegistersPairs(t *testing.T) {
 	}
 
 	// Every refusal comes before the model generates and leaves no directory.
-	png, err := base64.StdEncoding.DecodeString(tinyPNGBase64(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	unstored, err := artifact.IdentifyBytes(artifact.KindFile, []byte("never stored"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	png := testcheck.Must(base64.StdEncoding.DecodeString(tinyPNGBase64(t)))(t)
+	unstored := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("never stored")))(t)
 	refusals := []struct {
 		why    string
 		fields map[string]string
@@ -312,15 +300,8 @@ func TestDatasetDraftingRegistersPairs(t *testing.T) {
 
 	// A server that cannot draft says what it lacks. The one with no chat
 	// model shares the datasets root, so the listing below covers it too.
-	chatless, err := overgodb.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = chatless.Close() })
-	silent, err := New(Config{Repository: chatless, RuntimePolicy: testRuntimePolicy(), LibraryIntake: LibraryIntake{DatasetRoot: datasets}}, GenerationRefused{Reason: "No chat model is loaded"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, chatless := overgodbtest.DataRoot(t)
+	silent := testcheck.Must(New(Config{Repository: chatless, RuntimePolicy: testRuntimePolicy(), LibraryIntake: LibraryIntake{DatasetRoot: datasets}}, GenerationRefused{Reason: "No chat model is loaded"}))(t)
 	t.Cleanup(func() { _ = silent.Close() })
 	storeless := newTestHandler(t, &fakeGenerator{})
 	t.Cleanup(func() { _ = storeless.Close() })

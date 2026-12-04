@@ -131,6 +131,10 @@ func PublishResolvedModelDefinition(
 // as a conflict. A repeat, or facts the store already holds, change nothing.
 // Readers find each fact by its identity, never by this key.
 func PublishFacts(ctx context.Context, store artifact.Repository, batch artifact.Batch) error {
+	batch, err := artifact.ManagedBatch(store, batch)
+	if err != nil {
+		return fmt.Errorf("publish model facts: %w", err)
+	}
 	data, err := json.Marshal(batch)
 	if err != nil {
 		return err

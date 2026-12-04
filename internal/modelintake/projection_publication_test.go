@@ -1,6 +1,8 @@
 package modelintake
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,7 +17,7 @@ import (
 )
 
 func TestProjectionFactsPublicationBindsCompleteCandidate(t *testing.T) {
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	inventory := func(kind artifact.Kind, name string) modelartifact.Inventory {
 		t.Helper()
 		weights := testutil.ArtifactID(t, artifact.KindTensorSet, name)
@@ -47,6 +49,8 @@ func TestProjectionFactsPublicationBindsCompleteCandidate(t *testing.T) {
 	}
 	// A location is a fact too. Relocation must not reuse a different batch's key.
 	moved := changed
-	moved.Model.Locations = []artifact.Location{{Artifact: model.Manifest.ID, Kind: artifact.LocationDirectory, Value: t.TempDir()}}
+	movedDir := filepath.Join(roots.Models, "moved-projection")
+	testcheck.NoError(t, os.MkdirAll(movedDir, 0o700))
+	moved.Model.Locations = []artifact.Location{{Artifact: model.Manifest.ID, Kind: artifact.LocationDirectory, Value: movedDir}}
 	testcheck.NoError(t, RegisterProjectionCandidate(t.Context(), store, moved))
 }

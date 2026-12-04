@@ -37,7 +37,7 @@ func TestAGemma4DirectoryIsTheBytesItsConversionWrites(t *testing.T) {
 	if os.Getenv(dataroot.Env) == "" {
 		testskip.NotApplicable(t, "integration: set OVERGO_DATA_ROOT for the Gemma 4 directory")
 	}
-	roots := testcheck.Must(dataroot.ResolveCurrent())(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	directory := roots.ResolveModelPath("gemma-4-12B-it")
 	if !Viewed(directory) {
 		t.Fatalf("%s is not served from its own files", directory)

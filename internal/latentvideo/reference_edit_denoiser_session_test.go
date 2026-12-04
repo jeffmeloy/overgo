@@ -21,8 +21,7 @@ import (
 )
 
 func TestLiveEditRetainedDenoiser(t *testing.T) {
-	repo := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(repo))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	wanDir := roots.ResolveModelPath("Wan2.1-T2V-1.3B")
 	if _, err := os.Stat(filepath.Join(wanDir, "config.json")); os.IsNotExist(err) {
 		t.Fatalf("UNAVAILABLE: Wan denoiser config: %v", err)
@@ -112,8 +111,7 @@ func TestLiveEditRetainedDenoiser(t *testing.T) {
 }
 
 func TestLiveEditRetainedDenoiserReplaysExactly(t *testing.T) {
-	repo := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(repo))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	wanDir := roots.ResolveModelPath("Wan2.1-T2V-1.3B")
 	if _, err := os.Stat(filepath.Join(wanDir, "config.json")); os.IsNotExist(err) {
 		t.Fatalf("UNAVAILABLE: Wan denoiser config: %v", err)

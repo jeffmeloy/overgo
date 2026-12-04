@@ -52,9 +52,19 @@ func TestStreamPublicationContract(t *testing.T) {
 		ctx := t.Context()
 		root := t.TempDir()
 		repository := overgodbtest.Create(t, filepath.Join(root, "repodb"))
-		objectRoot := filepath.Join(root, "objects")
+		objectRoot := filepath.Join(root, "repodb", Directory)
 		observed := observedRepository{Repository: repository, beforeCommit: func(batch artifact.Batch) error {
-			for _, location := range batch.Locations {
+			resolved, err := artifact.ResolveLocationsFor(repository.DataRoots(), func() []artifact.Location {
+				out := make([]artifact.Location, len(batch.Locations))
+				for i, ev := range batch.Locations {
+					out[i] = ev.Location
+				}
+				return out
+			}())
+			if err != nil {
+				return err
+			}
+			for _, location := range resolved {
 				info, err := os.Stat(location.Value)
 				if err != nil {
 					return err

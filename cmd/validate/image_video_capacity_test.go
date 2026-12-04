@@ -165,7 +165,7 @@ func TestImageVideoCapacityAcceptance(t *testing.T) {
 	if err := json.Unmarshal(raw, &bundle); err != nil || bundle.Version != 1 || !gitauthority.ValidObjectID(bundle.Source) || len(bundle.Checks) == 0 || len(bundle.Limitations) == 0 {
 		t.Fatal("incomplete capacity record", err)
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	read := evidenceReader(t, store, "capacity evidence")
 	protocol := read(bundle.Protocol)

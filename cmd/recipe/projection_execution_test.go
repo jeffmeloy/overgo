@@ -27,7 +27,7 @@ import (
 // float32 and bfloat16; capture source SHA256
 // 44a5922da8725064fe6028c157d53c003b1fbc2147f88b29d0762c5b0dcc556c.
 func TestProjectionExecutionE4B(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, roots.Store)
 	var paths []string
 	for _, reference := range []string{

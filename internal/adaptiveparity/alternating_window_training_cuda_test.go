@@ -19,7 +19,7 @@ import (
 )
 
 func TestAlternatingWindowTrainingCells(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	e4bPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")

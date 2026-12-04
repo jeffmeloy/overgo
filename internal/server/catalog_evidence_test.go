@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -18,11 +19,11 @@ import (
 // evaluation surfaces per recipe under its derived suite name.
 func TestCatalogEvidenceIndex(t *testing.T) {
 	t.Parallel()
-	handler := newTestHandlerWithRepository(t, &fakeGenerator{})
+	roots, store := overgodbtest.DataRoot(t)
+	handler := newTestHandlerForRepository(t, store, &fakeGenerator{})
 	ctx := t.Context()
-	store := handler.config.Repository
 
-	weightsPath := filepath.Join(t.TempDir(), "weights.gguf")
+	weightsPath := filepath.Join(roots.Models, "weights.gguf")
 	testcheck.NoError(t, os.WriteFile(weightsPath, []byte("catalog evidence weights"), 0o644))
 	weights := testcheck.Must(os.Open(weightsPath))(t)
 	model, _, err := artifact.Identify(artifact.KindModel, weights)

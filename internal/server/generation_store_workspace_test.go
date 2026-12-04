@@ -36,9 +36,7 @@ import (
 // can declare, with no profile and host placement.
 func activatedImageModel(t *testing.T, store *overgodb.Store) artifact.ID {
 	t.Helper()
-	location := filepath.Join(t.TempDir(), "model.safetensors")
-	testcheck.NoError(t, os.WriteFile(location, []byte("oscillator-weights"), 0o600))
-	return activateModelAt(t, store, location, oscillatorImageDefinition)
+	return activateModel(t, store, oscillatorImageDefinition)
 }
 
 func oscillatorImageDefinition(modelID artifact.ID) (recipe.Definition, error) {
@@ -49,7 +47,10 @@ func oscillatorImageDefinition(modelID artifact.ID) (recipe.Definition, error) {
 // activation of the definition built over it.
 func activateModel(t *testing.T, store *overgodb.Store, define func(artifact.ID) (recipe.Definition, error)) artifact.ID {
 	t.Helper()
-	location := filepath.Join(t.TempDir(), "model.safetensors")
+	modelsDir := store.DataRoots().Models
+	testcheck.NoError(t, os.MkdirAll(modelsDir, 0o755))
+	dir := testcheck.Must(os.MkdirTemp(modelsDir, "model-*"))(t)
+	location := filepath.Join(dir, "model.safetensors")
 	testcheck.NoError(t, os.WriteFile(location, []byte("oscillator-weights"), 0o600))
 	return activateModelAt(t, store, location, define)
 }
@@ -81,7 +82,7 @@ func candidateModelAt(t *testing.T, store *overgodb.Store, location string, defi
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
 		Role: artifact.ComponentWeights, Name: "weights", Artifact: weights,
 	}}))(t)
-	if _, err := store.Commit(ctx, artifact.Batch{
+	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 		Key:       "fixture/generation/model/" + manifest.ID.String(),
 		Artifacts: []artifact.Descriptor{{ID: weights, Size: uint64(len(payload))}},
 		Manifests: []artifact.Manifest{manifest},
@@ -121,7 +122,7 @@ func (r *recordingReporter) Publishing()              { r.published = true }
 // retain the digest memo while still rejecting changed model bytes.
 func TestGenerationWorkspaceIdentityRefresh(t *testing.T) {
 	t.Parallel()
-	store := overgodbtest.Open(t, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
 	activatedImageModel(t, store)
 	workspace := NewStoreGenerationWorkspace(store, BindGenerationCatalog(mediacapability.Catalog, mediacapability.Controls, mediacapability.OutputContent), 16)
 	capabilities, err := workspace.WorkflowCapabilities(t.Context(), workflowGeneration)
@@ -164,7 +165,7 @@ func TestGenerationWorkspaceIdentityRefresh(t *testing.T) {
 func TestGenerationWorkspaceListsAndRunsStoreActivations(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
 	modelID := activatedImageModel(t, store)
 	var executedPath, executedInput string
 	// The executor records the request it decoded, as the runtime does, and

@@ -2,8 +2,6 @@ package landing
 
 import (
 	"bytes"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,20 +54,20 @@ func TestTheChecksReadTheCommitNotTheFolder(t *testing.T) {
 // holds it, and child processes in the worktree receive the main checkout's resolved absolute data roots via
 // environment without copying local-models.json (SQA-570, SQA-582).
 func TestTheGeneratorsDeriveFromTheCommit(t *testing.T) {
-	t.Setenv(dataroot.Env, "")
+	dataDir := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(dataDir, "overgodb-store"), 0o700))
+	t.Setenv(dataroot.Env, dataDir)
 	boundFile := filepath.Join(t.TempDir(), "bound.txt")
 	fixture := newRowFixture(t, map[string]string{
 		"cmd/api-manifest/main.go": "package main\n\nimport \"os\"\n\nfunc main() {\n\tsource, _ := os.ReadFile(\"internal/y/y.go\")\n\tos.WriteFile(\"docs/api_manifest.json\", source, 0o644)\n\tos.WriteFile(" +
-			"`" + boundFile + "`" + ", []byte(os.Getenv(\"OVERGO_DATA_ROOT\")+\"\\n\"+os.Getenv(\"OVERGO_BOUND_DATA_ROOTS\")), 0o600)\n}\n",
+			"`" + boundFile + "`" + ", []byte(os.Getenv(\"OVERGO_DATA_ROOT\")), 0o600)\n}\n",
 		"cmd/x/x.go":             "package main\n\nfunc main() {}\n",
 		"internal/y/y.go":        "package y\n",
 		"docs/api_manifest.json": "package y\n",
-		".gitignore":             "local-models.json\n",
 	})
 	editPlan(t, fixture, func(document *plan.Plan) { document.Items[0].Steps[0].Files = []string{"cmd/x"} })
 	fixture.git("add", "-A")
 	fixture.git("commit", "-q", "-m", "a step that lists its files")
-	fixture.write("local-models.json", "{\"models\": \"elsewhere\"}\n")
 	fixture.write("cmd/x/x.go", "package main\n\nfunc main() { println() }\n")
 	fixture.write("internal/y/y.go", "package y\n\nfunc y() {}\n")
 	l := fixture.candidate()
@@ -77,13 +75,9 @@ func TestTheGeneratorsDeriveFromTheCommit(t *testing.T) {
 	if derived := fixture.git("show", l.candidate+":docs/api_manifest.json"); derived != "package y" || fixture.read("docs/api_manifest.json") != "package y\n" {
 		t.Fatalf("the commit takes the manifest %q and the checkout keeps %q, want both derived from the commit's internal/y/y.go", derived, fixture.read("docs/api_manifest.json"))
 	}
-	if _, err := os.Stat(filepath.Join(l.tree, dataroot.ConfigFile)); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("the worktree copied %s (%v); want resolved roots bound via env instead", dataroot.ConfigFile, err)
-	}
 	bound := string(testcheck.Must(os.ReadFile(boundFile))(t))
-	wantModels := filepath.Join(fixture.repo, "elsewhere")
-	if !strings.Contains(bound, fixture.repo) || !strings.Contains(bound, wantModels) {
-		t.Fatalf("child process in candidate worktree saw %q; want main checkout %q and resolved models %q", bound, fixture.repo, wantModels)
+	if bound != dataDir {
+		t.Fatalf("child process in candidate worktree saw OVERGO_DATA_ROOT=%q; want %q", bound, dataDir)
 	}
 }
 

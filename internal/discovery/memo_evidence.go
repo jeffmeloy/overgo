@@ -101,8 +101,8 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 		if artifact.IsWindowsDrivePath(row.Path) && !filepath.IsAbs(row.Path) {
 			if !rootsResolved {
 				rootsResolved = true
-				if roots, rootErr := dataroot.ResolveCurrent(); rootErr == nil {
-					for _, root := range append(roots.ModelRoots(), roots.CheckpointRoots()...) {
+				if roots, rootErr := dataroot.Resolve(); rootErr == nil {
+					for _, root := range []string{roots.Models, roots.Checkpoints} {
 						if root != "" {
 							localRoots = append(localRoots, root)
 						}

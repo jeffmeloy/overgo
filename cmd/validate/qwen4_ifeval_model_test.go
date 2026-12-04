@@ -42,7 +42,7 @@ func checkQwenIFEvalResponse(row qwenIFEvalResponse, name, prompt string) error 
 
 func TestQwenFourIFEvalAcquisitionAcceptance(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	parse := func(value string) artifact.ID {
 		t.Helper()

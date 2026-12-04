@@ -18,6 +18,7 @@ import (
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/cuda/driver"
 	cudatest "overgo/internal/cuda/testutil"
+	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
@@ -108,7 +109,16 @@ func TestMediaStagePeaksAreRecorded(t *testing.T) {
 	}
 	closed(pictures)
 
-	moss, pictures := catalogPictures(t, modeltest.Directory(t, "MOSS-Image-SFT-797fa8e678b4f")), pictureService(t)
+	liveRoots := testcheck.Must(dataroot.Resolve())(t)
+	scratch := liveRoots.Scratch()
+	testcheck.NoError(t, os.MkdirAll(scratch, 0o755))
+	mossBase := testcheck.Must(os.MkdirTemp(scratch, "moss-stage-peaks-*"))(t)
+	t.Cleanup(func() { _ = os.RemoveAll(mossBase) })
+	mossRoots := dataroot.ForBase(mossBase)
+	for _, dir := range []string{mossRoots.Models, mossRoots.Checkpoints, mossRoots.Datasets, mossRoots.References()} {
+		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
+	}
+	moss, pictures := catalogPicturesIn(t, overgodbtest.Create(t, mossRoots.Store), mossRoots.Models, modeltest.Directory(t, "MOSS-Image-SFT-797fa8e678b4f")), pictureService(t)
 	for _, size := range []int{stagePeaksSquare, stagePeaksLargest} {
 		read("moss", strconv.Itoa(size), latentimage.Request{Prompt: stagePeaksPrompt, Width: size, Height: size, Seed: 1}, moss, pictures.Executor())
 	}

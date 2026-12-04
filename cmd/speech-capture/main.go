@@ -55,9 +55,9 @@ func run(args []string, output io.Writer) error {
 	if err := speechCodeAt(ctx, root, request.commit); err != nil {
 		return err
 	}
-	resolve := dataroot.ResolveCurrent
+	resolve := dataroot.Resolve
 	if request.dataRoot != "" {
-		resolve = func() (dataroot.Roots, error) { return dataroot.Resolve(request.dataRoot) }
+		resolve = func() (dataroot.Roots, error) { return dataroot.OpenBase(request.dataRoot) }
 	}
 	roots, err := resolve()
 	if err != nil {

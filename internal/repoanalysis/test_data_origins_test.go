@@ -148,7 +148,7 @@ func TestAGoldenOriginIsItsDataProducer(t *testing.T) {
 	for _, golden := range kept.Goldens {
 		digests[golden.Name] = golden.SHA256
 	}
-	references := testcheck.Must(dataroot.Resolve(repo))(t).References()
+	references := testcheck.Must(dataroot.Resolve())(t).References()
 	for _, record := range origins.Records {
 		ids := artifactIDs(testcheck.Must(os.ReadFile(filepath.Join(repo, filepath.FromSlash(record.Path))))(t))
 		var producers []string

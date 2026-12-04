@@ -11,7 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingprogram"
@@ -101,17 +101,16 @@ func TestProposalRetirementPreservesTrainingAndEvidence(t *testing.T) {
 
 	t.Run("a run trains and a second run resumes its checkpoint", func(t *testing.T) {
 		t.Parallel()
-		directory := t.TempDir()
-		base, dataset, storePath := writeServingFixture(t, directory), filepath.Join(directory, "dataset.txt"), filepath.Join(directory, "store")
+		roots, store := overgodbtest.DataRoot(t)
+		base, dataset, storePath := writeServingFixture(t, roots.Models), filepath.Join(roots.Datasets, "dataset.txt"), roots.Store
 		testcheck.NoError(t, os.WriteFile(dataset, bytes.Repeat([]byte("a b c d "), 64), 0o600))
-		store := testcheck.Must(overgodb.Create(storePath))(t)
 		if _, err := modelrecipe.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
 			t.Fatal(err)
 		}
 		recipeID := testcheck.Must(trainingworkflow.BootstrapTokenRecipe(t.Context(), store, base, dataset))(t)
 		// The command writes through a handle of its own.
 		testcheck.NoError(t, store.Close())
-		first, resumed := filepath.Join(directory, "first"), filepath.Join(directory, "resumed")
+		first, resumed := filepath.Join(roots.Checkpoints, "first"), filepath.Join(roots.Checkpoints, "resumed")
 		shared := []string{"-store", storePath, "-recipe", recipeID.String(), "-dataset", dataset, "-steps", "1", "-seq", "16", "-host"}
 		for _, run := range []struct {
 			what      string

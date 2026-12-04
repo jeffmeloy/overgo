@@ -23,7 +23,7 @@ const publishedGemma = "gemma-4-12B-it"
 // convert-gemma4 opened it (2026-11-09). Its spec is the checkpoint's: a 16-pixel patch pooled by 3, 3840 wide, 1120
 // positions; it embeds a picture on the host, and nothing is written beside the checkpoint.
 func TestGemmaTwelvesProjectorOpensFromItsPublishedDirectory(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	directory := roots.ResolveModelPath(publishedGemma)
 	if _, err := os.Stat(filepath.Join(directory, "model.safetensors")); err != nil {
 		testskip.NotApplicable(t, publishedGemma+" is not on this machine: "+err.Error())

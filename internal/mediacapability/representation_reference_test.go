@@ -90,7 +90,7 @@ func TestRepresentationRoundTripMatchesReference(t *testing.T) {
 	if err := jsonfile.DecodeStrict(filepath.Join("..", "..", filepath.FromSlash("fixtures/rae/round_trip.json")), &reference); err != nil {
 		t.Fatalf("the reference round trip is absent (%v); write it with %s", err, roundTripScript)
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	directory := roots.ResolveModelPath("RAE-collections")
 	collection, held, err := rae.ResolveCollection(directory)
 	if err != nil || !held {

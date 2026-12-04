@@ -36,8 +36,9 @@ import (
 )
 
 func TestExactVerificationCandidateBinding(t *testing.T) {
-	path := testutil.HermeticLlamaGGUF(t, 32)
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
+	path := filepath.Join(roots.Models, "hermetic.gguf")
+	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, 32)))(t), 0o600))
 	ctx := t.Context()
 	if _, err := prepareExactCandidate(ctx, store, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative); err == nil {
 		t.Fatal("missing registered profile accepted")
@@ -86,10 +87,14 @@ func TestExactVerificationCandidateBinding(t *testing.T) {
 }
 
 func TestPrepareCapabilityReusesPublishedFacts(t *testing.T) {
-	path := gguftest.TempGGUF(t, "facts.gguf", nil, []gguf.TensorData{{
+	roots, store := overgodbtest.DataRoot(t)
+	directory := roots.Store
+	src := gguftest.TempGGUF(t, "facts.gguf", nil, []gguf.TensorData{{
 		Name: "weight", Shape: []uint64{1}, Type: gguf.DTypeF32,
 		Data: bytes.NewReader(make([]byte, binary.Size(float32(0)))),
 	}})
+	path := filepath.Join(roots.Models, "facts.gguf")
+	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(src))(t), 0o600))
 	file := testcheck.Must(gguf.Open(path))(t)
 	defer file.Close()
 	inventory := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
@@ -97,11 +102,8 @@ func TestPrepareCapabilityReusesPublishedFacts(t *testing.T) {
 		return mediacapability.Source{Inventory: inventory}, nil
 	}}
 	want := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskSeq2Seq, inventory.Manifest.ID))(t)
-	directory := t.TempDir()
-	store := testcheck.Must(overgodb.Create(directory))(t)
-	t.Cleanup(func() { store.Close() })
 	batch := testcheck.Must(inventory.Batch("fixture/another-publisher"))(t)
-	if _, err := store.Commit(t.Context(), batch); err != nil {
+	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
 	head, sequence := store.Head()
@@ -147,13 +149,17 @@ func TestPrepareCapabilityReusesPublishedFacts(t *testing.T) {
 func TestModelFactsFollowTheModel(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	original := testutil.HermeticLlamaGGUF(t, 32)
-	data := testcheck.Must(os.ReadFile(original))(t)
-	moved := filepath.Join(t.TempDir(), filepath.Base(original))
+	src := testutil.HermeticLlamaGGUF(t, 32)
+	data := testcheck.Must(os.ReadFile(src))(t)
+	original := filepath.Join(roots.Models, "orig", filepath.Base(src))
+	moved := filepath.Join(roots.Models, "moved", filepath.Base(src))
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(original), 0o700))
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(moved), 0o700))
+	testcheck.NoError(t, os.WriteFile(original, data, 0o600))
 	testcheck.NoError(t, os.WriteFile(moved, data, 0o600))
 	for _, step := range []struct{ path, derived string }{
 		{original, "first derivation"}, {moved, "first derivation"}, {moved, "second derivation"},
@@ -246,7 +252,6 @@ func TestCapabilityVerificationActivatesCandidate(t *testing.T) {
 func TestMeasurementNeedsExecutableInput(t *testing.T) {
 	whole := measuredContent(t, "overgo.fixture-input.v1", `{"prompt":"verified"}`)
 	unrelated := measuredContent(t, "overgo.fixture-input.v1", `{"prompt":"another run's"}`)
-	inventory := measuredModel(t)
 	for name, test := range map[string]struct {
 		accepted artifact.Content
 		want     string
@@ -259,8 +264,11 @@ func TestMeasurementNeedsExecutableInput(t *testing.T) {
 		"nothing at all":   {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			directory := t.TempDir()
-			handoff := filepath.Join(directory, "attempt.json")
+			roots, created := overgodbtest.DataRoot(t)
+			testcheck.NoError(t, created.Close())
+			directory := roots.Store
+			inventory := measuredModel(t, roots.Models)
+			handoff := filepath.Join(t.TempDir(), "attempt.json")
 			t.Setenv(servingattempt.OutputEnvironment, handoff)
 			// Another run of the recipe retained a whole request; it is not
 			// the accepted verification's.
@@ -319,7 +327,6 @@ func TestMeasurementNeedsExecutableInput(t *testing.T) {
 func TestCapabilityMeasurementRecordsLoadAndDevicePeak(t *testing.T) {
 	const executorPeak, processPeak = 3 << 30, 5 << 30
 	failed := errors.New("fixture execution failed")
-	inventory := measuredModel(t)
 	verified := measuredContent(t, "overgo.fixture-input.v1", `{"prompt":"verified"}`)
 	for name, test := range map[string]struct {
 		loads             bool
@@ -346,7 +353,10 @@ func TestCapabilityMeasurementRecordsLoadAndDevicePeak(t *testing.T) {
 			if test.cause != nil {
 				outcome = runrecord.OutcomeFailed
 			}
-			directory := t.TempDir()
+			roots, created := overgodbtest.DataRoot(t)
+			testcheck.NoError(t, created.Close())
+			directory := roots.Store
+			inventory := measuredModel(t, roots.Models)
 			activateMeasured(t, directory, recipe.TaskSeq2Seq, inventory, verified)
 			var load time.Duration
 			capability := mediacapability.Capability{
@@ -401,8 +411,10 @@ func TestCapabilityMeasurementRecordsLoadAndDevicePeak(t *testing.T) {
 // attempt records a decode.
 func TestCapabilityMeasurementRunsTheModel(t *testing.T) {
 	const request = `[1,2,3]`
-	inventory := measuredModel(t)
-	directory := t.TempDir()
+	roots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	directory := roots.Store
+	inventory := measuredModel(t, roots.Models)
 	activateMeasured(t, directory, recipe.TaskForecast, inventory, measuredContent(t, "overgo.forecast-input.v1", request))
 	var runs atomic.Int32
 	var terminal error
@@ -511,8 +523,10 @@ func (model *decodingModel) OutputTokens() uint64 { return model.selected }
 // alone, within the attempt's whole wall.
 func TestCapabilityMeasurementRecordsDecodeAndOutputTokens(t *testing.T) {
 	const tokens = 4
-	inventory := measuredModel(t)
-	directory := t.TempDir()
+	roots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	directory := roots.Store
+	inventory := measuredModel(t, roots.Models)
 	activateMeasured(t, directory, recipe.TaskSeq2Seq, inventory, measuredContent(t, "overgo.seq2seq-input.v1", `{"text":"source","max_tokens":4}`))
 	timed := func() { tick(t, tick(t, 0)) }
 	execute := capabilityruntime.JSONScalar[textgeneration.Request, *decodingModel, string](
@@ -577,13 +591,15 @@ func measuredContent(t *testing.T, schema, body string) artifact.Content {
 	return content
 }
 
-// measuredModel inventories a model of one tensor.
-func measuredModel(t *testing.T) modelartifact.Inventory {
+// measuredModel inventories a model of one tensor inside dir.
+func measuredModel(t *testing.T, dir string) modelartifact.Inventory {
 	t.Helper()
-	path := gguftest.TempGGUF(t, "measured.gguf", nil, []gguf.TensorData{{
+	src := gguftest.TempGGUF(t, "measured.gguf", nil, []gguf.TensorData{{
 		Name: "weight", Shape: []uint64{1}, Type: gguf.DTypeF32,
 		Data: bytes.NewReader(make([]byte, binary.Size(float32(0)))),
 	}})
+	path := filepath.Join(dir, "measured.gguf")
+	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(src))(t), 0o600))
 	file := testcheck.Must(gguf.Open(path))(t)
 	defer file.Close()
 	inventory := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
@@ -599,7 +615,7 @@ func activateMeasured(t *testing.T, directory string, task recipe.Task, inventor
 	ctx := t.Context()
 	store := testcheck.Must(overgodb.Create(directory))(t)
 	batch := testcheck.Must(inventory.Batch("fixture/measured/model"))(t)
-	if _, err := store.Commit(ctx, batch); err != nil {
+	if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
 		t.Fatal(err)
 	}
 	definition := testcheck.Must(modelrecipe.CapabilityDefinition(task, inventory.Manifest.ID))(t)
@@ -621,8 +637,9 @@ func activateMeasured(t *testing.T, directory string, task recipe.Task, inventor
 // TestAPolicyEditLeavesPublishedRecipesServable: a candidate is verified under the policy the store binds to it, the one it
 // serves, where the catalog may since have moved on.
 func TestAPolicyEditLeavesPublishedRecipesServable(t *testing.T) {
-	path := testutil.HermeticLlamaGGUF(t, 32)
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
+	path := filepath.Join(roots.Models, "hermetic.gguf")
+	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, 32)))(t), 0o600))
 	ctx := t.Context()
 	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)

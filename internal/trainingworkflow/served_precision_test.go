@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/overgodbtest"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -20,22 +21,22 @@ func TestATrainedCheckpointServesAtItsBasesPrecision(t *testing.T) {
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 5,
 	})
-	root := t.TempDir()
-	model := filepath.Join(root, "model")
+	roots, store := overgodbtest.DataRoot(t)
+	model := filepath.Join(roots.Models, "model")
 	writeModel(t, model, weights, shapes)
 	types := map[string]string{}
 	for name := range weights {
 		types[name] = servedBF16
 	}
 	testcheck.NoError(t, safetensors.SaveTyped(filepath.Join(model, trainingprogram.CheckpointWeights), weights, shapes, types, nil))
-	dataset := filepath.Join(root, "dataset.txt")
+	dataset := filepath.Join(roots.Datasets, "dataset.txt")
 	testcheck.NoError(t, os.WriteFile(dataset, []byte("abcd"), 0o600))
-	store, recipeID := trainingAuthority(t, model, "", dataset, trainingprogram.ObjectiveTokenPrediction)
-	verifyWorkflowResume(t, root, Request{
+	recipeID := trainingAuthority(t, store, model, "", dataset, trainingprogram.ObjectiveTokenPrediction)
+	verifyWorkflowResume(t, roots.Checkpoints, Request{
 		Repository: store, Recipe: recipeID, ModelDirectory: model, DatasetPath: dataset,
 		Host: true, Observations: store,
 	})
-	checkpoint := filepath.Join(root, "uninterrupted")
+	checkpoint := filepath.Join(roots.Checkpoints, "uninterrupted")
 	served := testcheck.Must(safetensors.OpenFile(filepath.Join(checkpoint, trainingprogram.CheckpointWeights)))(t)
 	defer served.Close()
 	resumed := testcheck.Must(safetensors.OpenFile(filepath.Join(checkpoint, resumeDirectory, resumeWeightsFile)))(t)

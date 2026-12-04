@@ -88,7 +88,7 @@ func TestImageVideoResourceProtocolAcceptance(t *testing.T) {
 
 	// Query metadata only. Discovery holds no device reservation and does not
 	// imply that any model's live ranges fit the values observed here.
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	var stdout, stderr bytes.Buffer
 	command := processcontrol.Command{
 		Path: "powershell.exe", Args: []string{"-NoProfile", "-NonInteractive", "-Command", `$mediaOS=Get-CimInstance Win32_OperatingSystem; $mediaCPU=Get-CimInstance Win32_Processor; $mediaDisk=Get-CimInstance Win32_LogicalDisk | Where-Object DeviceID -eq $env:OVERGO_MEDIA_DISK_ROOT; [ordered]@{host_available_bytes=([uint64]$mediaOS.FreePhysicalMemory*1024);host_total_bytes=([uint64]$mediaOS.TotalVisibleMemorySize*1024);cpu_logical_processors=(($mediaCPU|Measure-Object NumberOfLogicalProcessors -Sum).Sum);cpu_load_percent=(($mediaCPU|Measure-Object LoadPercentage -Average).Average);disk_available_bytes=[uint64]$mediaDisk.FreeSpace}|ConvertTo-Json -Compress`},

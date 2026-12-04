@@ -14,6 +14,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/safetensors"
@@ -110,16 +111,10 @@ func newPreferenceVariantFixture(t *testing.T) preferenceVariantFixture {
 func newPreferenceFixture(t *testing.T, documents []map[string]any, processorProfile string, metric trainingprogram.EvaluationMetric) preferenceVariantFixture {
 	t.Helper()
 	ctx := t.Context()
-	root := t.TempDir()
-	store := testcheck.Must(overgodb.Create(filepath.Join(root, "store")))(t)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	roots, store := overgodbtest.DataRoot(t)
 	fixture := preferenceVariantFixture{
-		store: store, root: root, policy: filepath.Join(root, "policy"), reference: filepath.Join(root, "reference"),
-		dataset: filepath.Join(root, "preference.jsonl"),
+		store: store, root: roots.Checkpoints, policy: filepath.Join(roots.Models, "policy"), reference: filepath.Join(roots.Models, "reference"),
+		dataset: filepath.Join(roots.Datasets, "preference.jsonl"),
 	}
 	policy := writePreferenceModel(t, fixture.policy, 9)
 	reference := writePreferenceModel(t, fixture.reference, 10)

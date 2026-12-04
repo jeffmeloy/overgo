@@ -84,12 +84,15 @@ type standInPictures struct {
 func newStandInPictures(t *testing.T, opened func(artifact.Repository) latentimage.EnhancerOpener) *standInPictures {
 	t.Helper()
 	pictures := &standInPictures{t: t}
-	pictures.root = testutil.ExtractTarGzip(t, testcheck.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+	roots, store := overgodbtest.DataRoot(t)
+	extracted := testutil.ExtractTarGzip(t, testcheck.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+	pictures.root = filepath.Join(roots.Models, "moss-generator")
+	testcheck.NoError(t, os.Rename(extracted, pictures.root))
 	source := testcheck.Must(Catalog[recipe.TaskImageGen].Resolve(t.Context(), pictures.root))(t)
 	definition, facts, err := source.Define(source.Inventory.Manifest.ID)
 	testcheck.NoError(t, err)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
-	pictures.store = countedStore{Store: overgodbtest.Open(t, t.TempDir()), reads: map[artifact.ID]int{}}
+	pictures.store = countedStore{Store: store, reads: map[artifact.ID]int{}}
 	batch := testcheck.Must(source.Inventory.Batch(t.Name()))(t)
 	batch.Contents = append(batch.Contents, facts...)
 	batch.Manifests = append(batch.Manifests, source.Manifests...)

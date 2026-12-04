@@ -30,11 +30,12 @@ import (
 // media type a fact the store keeps, so the run goes on and the fact stands.
 func TestBootstrapKeepsRecordedFileFacts(t *testing.T) {
 	t.Parallel()
-	root := testutil.ExtractTarGzip(t, filepath.Join("..", "..", "fixtures", "moss", "generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+	extracted := testutil.ExtractTarGzip(t, filepath.Join("..", "..", "fixtures", "moss", "generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+	roots, store := overgodbtest.DataRoot(t)
+	root := stageDir(t, extracted, filepath.Join(roots.Models, "moss"))
 	testcheck.NoError(t, os.Remove(filepath.Join(root, "reference.safetensors")))
 	source := []byte("class MOSSImagePipeline:\n    pass\n")
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "pipeline_moss_image.py"), source, 0o600))
-	store := overgodbtest.Open(t, t.TempDir())
 	id := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, source))(t)
 	const recorded = "text/plain"
 	if _, err := artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "registered", Artifacts: []artifact.Descriptor{{ID: id, Size: uint64(len(source)), MediaType: recorded}}}); err != nil {
@@ -50,12 +51,11 @@ func TestBootstrapKeepsRecordedFileFacts(t *testing.T) {
 }
 
 func TestBootstrapRecordsModelLocation(t *testing.T) {
-	root := t.TempDir()
-	modelPath := filepath.Join(root, "model.safetensors")
-	datasetPath := filepath.Join(root, "dataset.txt")
+	roots, store := overgodbtest.DataRoot(t)
+	modelPath := filepath.Join(roots.Models, "model.safetensors")
+	datasetPath := filepath.Join(roots.Datasets, "dataset.txt")
 	testcheck.NoError(t, os.WriteFile(modelPath, []byte("weights"), 0o600))
 	testcheck.NoError(t, os.WriteFile(datasetPath, []byte("training data"), 0o600))
-	store := overgodbtest.Create(t, filepath.Join(root, "repodb"))
 
 	ctx := t.Context()
 	if _, err := BootstrapTokenRecipe(ctx, store, modelPath, datasetPath); err != nil {
@@ -89,11 +89,10 @@ func TestBootstrapVerifiesWithARealRun(t *testing.T) {
 	if slices.Contains(sources.Imports, "overgo/internal/modelrecipetest") {
 		t.Fatal("production training workflow imports the modelrecipetest fixture")
 	}
-	root := t.TempDir()
-	modelPath := writeTrainingGGUF(t)
-	datasetPath := filepath.Join(root, "dataset.txt")
+	roots, store := overgodbtest.DataRoot(t)
+	modelPath := writeTrainingGGUFTo(t, roots.Models)
+	datasetPath := filepath.Join(roots.Datasets, "dataset.txt")
 	testcheck.NoError(t, os.WriteFile(datasetPath, bytes.Repeat([]byte("a b c d "), 64), 0o600))
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
 	ctx := t.Context()
 	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
@@ -113,7 +112,7 @@ func TestBootstrapVerifiesWithARealRun(t *testing.T) {
 		t.Helper()
 		result := testcheck.Must(Execute(ctx, Request{
 			Repository: store, Recipe: recipeID, Observations: store,
-			ModelDirectory: modelPath, DatasetPath: datasetPath, OutputDirectory: filepath.Join(root, output),
+			ModelDirectory: modelPath, DatasetPath: datasetPath, OutputDirectory: filepath.Join(roots.Checkpoints, output),
 			Steps: 1, MaximumSequence: 16, Host: true,
 		}))(t)
 		return result
@@ -151,14 +150,16 @@ func TestBootstrapVerifiesWithARealRun(t *testing.T) {
 // publishes rather than failing there after it trained.
 func TestBootstrapGroundsAStoredObjectivesReferences(t *testing.T) {
 	t.Parallel()
-	root, ctx := t.TempDir(), t.Context()
-	modelPath, data := filepath.Join(root, "model.safetensors"), []byte("training data")
+	ctx := t.Context()
+	sourceRoots, source := overgodbtest.DataRoot(t)
+	modelPath, data := filepath.Join(sourceRoots.Models, "model.safetensors"), []byte("training data")
 	testcheck.NoError(t, os.WriteFile(modelPath, []byte("weights"), 0o600))
-	source := overgodbtest.Create(t, filepath.Join(root, "source"))
 	recipeID := testcheck.Must(BootstrapRecipe(ctx, source, modelPath, data, TokenContract))(t)
 	dataset, split, _, err := TextAuthority(data)
 	testcheck.NoError(t, err)
-	rebuilt := overgodbtest.Create(t, filepath.Join(root, "rebuilt"))
+	rebuiltRoots, rebuilt := overgodbtest.DataRoot(t)
+	rebuiltModelPath := filepath.Join(rebuiltRoots.Models, "model.safetensors")
+	testcheck.NoError(t, os.WriteFile(rebuiltModelPath, []byte("weights"), 0o600))
 	_, head := source.Head()
 	for sequence := uint64(1); sequence <= head; sequence++ {
 		delta, _, err := source.CommitDeltaAt(ctx, sequence)
@@ -177,7 +178,7 @@ func TestBootstrapGroundsAStoredObjectivesReferences(t *testing.T) {
 	if _, err := trainingprogram.CompileObjectiveMatrix(ctx, rebuilt, []artifact.ID{objective}); err == nil {
 		t.Fatal("the rebuilt store resolves an objective whose dataset and split it never declared")
 	}
-	if again, err := BootstrapRecipe(ctx, rebuilt, modelPath, data, TokenContract); err != nil || again != recipeID {
+	if again, err := BootstrapRecipe(ctx, rebuilt, rebuiltModelPath, data, TokenContract); err != nil || again != recipeID {
 		t.Fatalf("rerun bootstrap = (%s, %v), want the published recipe %s", again, err, recipeID)
 	}
 	if _, err := trainingprogram.CompileObjectiveMatrix(ctx, rebuilt, []artifact.ID{objective}); err != nil {
@@ -186,12 +187,11 @@ func TestBootstrapGroundsAStoredObjectivesReferences(t *testing.T) {
 }
 
 func TestBootstrapTokenRecipeBindsStoredOptimizerPolicy(t *testing.T) {
-	root := t.TempDir()
-	modelPath := filepath.Join(root, "model.safetensors")
-	datasetPath := filepath.Join(root, "dataset.txt")
+	roots, store := overgodbtest.DataRoot(t)
+	modelPath := filepath.Join(roots.Models, "model.safetensors")
+	datasetPath := filepath.Join(roots.Datasets, "dataset.txt")
 	testcheck.NoError(t, os.WriteFile(modelPath, []byte("model"), 0o600))
 	testcheck.NoError(t, os.WriteFile(datasetPath, []byte("training data"), 0o600))
-	store := overgodbtest.Create(t, filepath.Join(root, "repodb"))
 
 	ctx := t.Context()
 	definitionID := testcheck.Must(BootstrapTokenRecipe(ctx, store, modelPath, datasetPath))(t)

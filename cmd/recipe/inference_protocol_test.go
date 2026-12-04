@@ -129,11 +129,13 @@ func TestVerifyPublishesProtocolAcceptance(t *testing.T) {
 	for _, wrong := range []string{"", "43"} {
 		t.Run("wrong="+wrong, func(t *testing.T) {
 			ctx := t.Context()
-			store := overgodbtest.Open(t, t.TempDir())
+			roots, store := overgodbtest.DataRoot(t)
 			if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 				t.Fatal(err)
 			}
-			candidate := testcheck.Must(prepareExactCandidate(ctx, store, testutil.HermeticLlamaGGUF(t, servedContext), modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
+			modelPath := filepath.Join(roots.Models, "hermetic.gguf")
+			testcheck.NoError(t, os.WriteFile(modelPath, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, servedContext)))(t), 0o600))
+			candidate := testcheck.Must(prepareExactCandidate(ctx, store, modelPath, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
 			head, sequence := store.Head()
 			model := &protocolFixture{wrong: wrong}
 			verification, err := acceptProtocol(ctx, store, candidate.Definition, candidate.Resolved.Document.ID, strings.Repeat("a", 40), string(document),

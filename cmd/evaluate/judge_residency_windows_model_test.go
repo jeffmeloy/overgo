@@ -99,7 +99,7 @@ func TestJudgeResidencyStage(t *testing.T) {
 	if root == "" {
 		testskip.NotApplicable(t, "the stages run in the processes TestAJudgeBesideAResidentVideoModelAnswersAtItsOwnSpeed starts")
 	}
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	switch stage {
 	case "draw":
 		suite := drawResidencyPictures(t, roots, root, filepath.Join(root, "drawn"))
@@ -119,7 +119,7 @@ func TestJudgeResidencyStage(t *testing.T) {
 // beside the student and about 2 s alone. A question beside it takes at most residencyBound times its time alone, and
 // where each judge's weights were placed is said.
 func TestAJudgeBesideAResidentVideoModelAnswersAtItsOwnSpeed(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	root := t.TempDir()
 	for _, stage := range []string{"draw", "alone"} {
 		var logged bytes.Buffer

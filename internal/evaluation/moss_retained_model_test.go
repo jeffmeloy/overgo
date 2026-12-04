@@ -99,7 +99,7 @@ type mossTrainingReading struct {
 func TestMOSSRetainedEvidence(t *testing.T) {
 	t.Parallel()
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	t.Run("complete", func(t *testing.T) {
 		t.Parallel()

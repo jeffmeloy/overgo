@@ -19,23 +19,44 @@ import (
 	"overgo/internal/trainingprogram"
 )
 
+type routeDataRoot struct {
+	base, store, models, checkpoints, datasets string
+}
+
+func newRouteDataRoot(t *testing.T) routeDataRoot {
+	t.Helper()
+	base := t.TempDir()
+	r := routeDataRoot{
+		base:        base,
+		store:       filepath.Join(base, "overgodb-store"),
+		models:      filepath.Join(base, "models"),
+		checkpoints: filepath.Join(base, "checkpoints"),
+		datasets:    filepath.Join(base, "datasets"),
+	}
+	for _, dir := range []string{r.models, r.checkpoints, r.datasets} {
+		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
+	}
+	testcheck.NoError(t, testcheck.Must(overgodb.Create(r.store))(t).Close())
+	return r
+}
+
 // TestTrainRoutesReachTheMediaTrainers publishes diffusion training through the command route.
 func TestTrainRoutesReachTheMediaTrainers(t *testing.T) {
 	t.Run("diffusionimage", func(t *testing.T) {
-		root := t.TempDir()
-		model := writeTinyDiffusionImage(t, filepath.Join(root, "model"))
+		roots := newRouteDataRoot(t)
+		model := writeTinyDiffusionImage(t, filepath.Join(roots.models, "model"))
 		picture := image.NewRGBA(image.Rect(0, 0, tinyImageSide, tinyImageSide))
 		for x := range tinyImageSide {
 			for y := range tinyImageSide {
 				picture.Set(x, y, color.RGBA{R: uint8(x * tinyImageStride), G: uint8(y * tinyImageStride), B: uint8((x + y) * tinyImageStride), A: math.MaxUint8})
 			}
 		}
-		file := testcheck.Must(os.Create(filepath.Join(root, "gradient.png")))(t)
+		file := testcheck.Must(os.Create(filepath.Join(roots.datasets, "gradient.png")))(t)
 		testcheck.NoError(t, png.Encode(file, picture))
 		testcheck.NoError(t, file.Close())
-		manifest := filepath.Join(root, "manifest.txt")
+		manifest := filepath.Join(roots.datasets, "manifest.txt")
 		testcheck.NoError(t, os.WriteFile(manifest, []byte("gradient.png\n"), 0o600))
-		requireRoutePublishes(t, "diffusionimage", "-model", model, "-images", manifest)
+		requireRoutePublishesIn(t, roots, "diffusionimage", "-model", model, "-images", manifest)
 	})
 
 }
@@ -48,8 +69,13 @@ const routeTestSteps = 2
 // at its last step, which it returns.
 func requireRoutePublishes(t *testing.T, route string, args ...string) (trainingprogram.Checkpoint, string) {
 	t.Helper()
-	root := t.TempDir()
-	storePath, out := t.TempDir(), filepath.Join(root, "checkpoint")
+	return requireRoutePublishesIn(t, newRouteDataRoot(t), route, args...)
+}
+
+// requireRoutePublishesIn trains route inside roots and verifies the published checkpoint.
+func requireRoutePublishesIn(t *testing.T, roots routeDataRoot, route string, args ...string) (trainingprogram.Checkpoint, string) {
+	t.Helper()
+	storePath, out := roots.store, filepath.Join(roots.checkpoints, "checkpoint")
 	args = append([]string{route, "-steps", fmt.Sprint(routeTestSteps), "-store", storePath, "-out", out}, args...)
 	if err := runRoute(t.Context(), args); err != nil {
 		t.Fatalf("%s route: %v", route, err)

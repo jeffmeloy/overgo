@@ -2,10 +2,13 @@ package modelrecipe
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
 	"overgo/internal/gguftest"
 	"overgo/internal/model"
@@ -26,12 +29,11 @@ func assertRunsBroken(t *testing.T, store artifact.Reader, path, reason string) 
 }
 
 func TestResolveActiveGGUFRequiresExactActiveProgram(t *testing.T) {
-	path := t.TempDir() + "/model.gguf"
-	writeServingDefinitionGGUF(t, path, false)
-
 	t.Run("incompatible", func(t *testing.T) {
 		store := openProgramStore(t)
 		defer store.Close()
+		path := filepath.Join(store.DataRoots().Models, "model.gguf")
+		writeServingDefinitionGGUF(t, path, false)
 		inventory, _ := publishProgramFacts(t, store, path)
 		definition := testcheck.Must(inferenceFixture(
 			inventory.Manifest.ID, recipe.PlacementHybrid, DecodeSessionCapacity,
@@ -43,8 +45,10 @@ func TestResolveActiveGGUFRequiresExactActiveProgram(t *testing.T) {
 	t.Run("mismatched", func(t *testing.T) {
 		store := openProgramStore(t)
 		defer store.Close()
+		path := filepath.Join(store.DataRoots().Models, "model.gguf")
+		writeServingDefinitionGGUF(t, path, false)
 		inventory, _ := publishProgramFacts(t, store, path)
-		otherPath := t.TempDir() + "/other.gguf"
+		otherPath := filepath.Join(store.DataRoots().Models, "other.gguf")
 		writeServingDefinitionGGUF(t, otherPath, true)
 		_, other := publishProgramFacts(t, store, otherPath)
 		definition := testcheck.Must(InferenceWithModelDefinition(
@@ -57,10 +61,10 @@ func TestResolveActiveGGUFRequiresExactActiveProgram(t *testing.T) {
 }
 
 func TestResolveActiveGGUFProducesIdentityBoundProgram(t *testing.T) {
-	path := t.TempDir() + "/model.gguf"
-	writeServingDefinitionGGUF(t, path, false)
 	store := openProgramStore(t)
 	defer store.Close()
+	path := filepath.Join(store.DataRoots().Models, "model.gguf")
+	writeServingDefinitionGGUF(t, path, false)
 	inventory, resolved := publishProgramFacts(t, store, path)
 	definition := definitionRecipe(t, inventory, resolved)
 	activateProgram(t, store, definition)
@@ -89,10 +93,10 @@ func TestResolveActiveGGUFProducesIdentityBoundProgram(t *testing.T) {
 // hands it over with the claim, and a claim for other bytes finds no recipe, so it derives, the claim still there for
 // its taker to prove.
 func TestResolveClaimedGGUFLooksTheRecipeUpByTheClaim(t *testing.T) {
-	path := t.TempDir() + "/model.gguf"
-	writeServingDefinitionGGUF(t, path, false)
 	store := openProgramStore(t)
 	defer store.Close()
+	path := filepath.Join(store.DataRoots().Models, "model.gguf")
+	writeServingDefinitionGGUF(t, path, false)
 	inventory, resolved := publishProgramFacts(t, store, path)
 	activateProgram(t, store, definitionRecipe(t, inventory, resolved))
 	claimTrue := func(string) (artifact.ID, uint64, bool) {
@@ -132,10 +136,10 @@ func TestResolveClaimedGGUFLooksTheRecipeUpByTheClaim(t *testing.T) {
 }
 
 func TestResolveCandidateGGUFRequiresExactDefinition(t *testing.T) {
-	path := t.TempDir() + "/model.gguf"
-	writeServingDefinitionGGUF(t, path, false)
 	store := openProgramStore(t)
 	defer store.Close()
+	path := filepath.Join(store.DataRoots().Models, "model.gguf")
+	writeServingDefinitionGGUF(t, path, false)
 	inventory, resolved := publishProgramFacts(t, store, path)
 	definition := definitionRecipe(t, inventory, resolved)
 
@@ -154,7 +158,7 @@ func TestResolveCandidateGGUFRequiresExactDefinition(t *testing.T) {
 		t.Fatalf("claimed candidate carries claims %v", claimed.state.Claims)
 	}
 
-	otherPath := t.TempDir() + "/other.gguf"
+	otherPath := filepath.Join(store.DataRoots().Models, "other.gguf")
 	writeServingDefinitionGGUF(t, otherPath, true)
 	otherInventory, otherResolved := publishProgramFacts(t, store, otherPath)
 	otherDefinition := definitionRecipe(t, otherInventory, otherResolved)
@@ -167,8 +171,11 @@ func TestResolveCandidateGGUFRequiresExactDefinition(t *testing.T) {
 
 func openProgramStore(t *testing.T) *overgodb.Store {
 	t.Helper()
-	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
-	return store
+	roots := dataroot.ForBase(t.TempDir())
+	for _, dir := range []string{roots.Models, roots.Checkpoints, roots.Datasets, roots.References()} {
+		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
+	}
+	return testcheck.Must(overgodb.Create(roots.Store))(t)
 }
 
 func publishProgramFacts(
@@ -264,7 +271,7 @@ func writeServingDefinitionGGUF(t *testing.T, path string, distinct bool) {
 }
 
 // openedProgramStore opens a program store the test closes at its end.
-func openedProgramStore(t *testing.T) artifact.Repository {
+func openedProgramStore(t *testing.T) *overgodb.Store {
 	t.Helper()
 	store := openProgramStore(t)
 	t.Cleanup(func() { store.Close() })

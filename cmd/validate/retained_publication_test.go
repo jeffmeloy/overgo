@@ -103,7 +103,7 @@ func checkRetainedModelPublication(t *testing.T, fixture retainedPublicationFixt
 			t.Fatal("incomplete, duplicate or changed claim received publication credit")
 		}
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := testcheck.Must(overgodb.OpenReadOnly(retainedReferenceStore(roots.Store)))(t)
 	defer store.Close()
 	for _, id := range append(slices.Clone(fixture.Preserve), record.ID) {

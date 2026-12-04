@@ -41,8 +41,8 @@ func TestWebUIBrowserDatasetLibrary(t *testing.T) {
 	})
 	hub := httptest.NewServer(mux)
 	defer hub.Close()
-	store := overgodbtest.Open(t, t.TempDir())
-	root := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	root := roots.Datasets
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{}), func(config *Config) {
 		config.HubEndpoint, config.HubDownloadRoot = hub.URL, root
 	})

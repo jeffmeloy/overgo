@@ -150,7 +150,7 @@ func run() error {
 		return fmt.Errorf("usage: latentvideo-run [options] -cond-context FILE -uncond-context FILE <model-directory>")
 	}
 
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}

@@ -176,20 +176,20 @@ func stubExecutableCodeCommit(t *testing.T, commit string) {
 
 func moeWorkflowFixture(t *testing.T) (string, string, string, *overgodb.Store, artifact.ID) {
 	t.Helper()
-	root := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
 	spec := testutil.DenseCausalSpec{
 		Vocab: 32, Hidden: 16, Heads: 2, HeadDim: 8,
 		KVHeads: 2, Intermediate: 32, Layers: 2, Seed: 17,
 		MoELayer: 1, MoEExperts: 4, MoEIntermediate: 8, MoEShared: 8,
 	}
 	weights, shapes := testutil.DenseCausalWeights(t, spec)
-	model := filepath.Join(root, "model")
+	model := filepath.Join(roots.Models, "model")
 	mixtureConfig := `{"model_type":"deepseek_v2","num_attention_heads":2,"head_dim":8,"max_position_embeddings":16,"rope_theta":10000.0,"rms_norm_eps":1e-6,"tie_word_embeddings":true,"num_experts_per_tok":2,"moe_intermediate_size":8,"routed_scaling_factor":1,"norm_topk_prob":true,"scoring_func":"softmax"}`
 	writeModelDocument(t, model, weights, shapes, mixtureConfig)
-	dataset := filepath.Join(root, "dataset.txt")
+	dataset := filepath.Join(roots.Datasets, "dataset.txt")
 	testcheck.NoError(t, os.WriteFile(dataset, []byte("abcd"), 0o600))
-	store, recipeID := trainingAuthority(t, model, "", dataset, trainingprogram.ObjectiveTokenPrediction)
-	return root, model, dataset, store, recipeID
+	recipeID := trainingAuthority(t, store, model, "", dataset, trainingprogram.ObjectiveTokenPrediction)
+	return roots.Checkpoints, model, dataset, store, recipeID
 }
 
 func TestTrainingObjectiveAdmissionMatrix(t *testing.T) {
@@ -231,19 +231,19 @@ func TestGRPOUsesSharedRecipeTrainingRuntime(t *testing.T) {
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 9,
 	})
-	root := t.TempDir()
-	model := filepath.Join(root, "model")
+	roots, store := overgodbtest.DataRoot(t)
+	model := filepath.Join(roots.Models, "model")
 	writeModel(t, model, weights, shapes)
 	evaluator := testutil.ArtifactID(t, artifact.KindEvidence, "group reward evaluator")
-	dataset := filepath.Join(root, "rollouts.jsonl")
+	dataset := filepath.Join(roots.Datasets, "rollouts.jsonl")
 	rows := `{"id":"candidate-a","group":"prompt-a","prompt":"ab","completion":"c","reward":1,"evaluator":"` + evaluator.String() + `"}` + "\n" +
 		`{"id":"candidate-b","group":"prompt-a","prompt":"ab","completion":"d","reward":-1,"evaluator":"` + evaluator.String() + `"}` + "\n"
 	testcheck.NoError(t, os.WriteFile(dataset, []byte(rows), 0o600))
-	store, recipeID := trainingAuthority(t, model, "", dataset, trainingprogram.ObjectiveGRPO)
+	recipeID := trainingAuthority(t, store, model, "", dataset, trainingprogram.ObjectiveGRPO)
 	var observed []trainingprogram.GRPOObservation
 	result := testcheck.Must(Execute(t.Context(), Request{
 		Repository: store, Recipe: recipeID, ModelDirectory: model, DatasetPath: dataset,
-		OutputDirectory: filepath.Join(root, "output"), Steps: 1, Device: hostWeightedStep,
+		OutputDirectory: filepath.Join(roots.Checkpoints, "output"), Steps: 1, Device: hostWeightedStep,
 		ObserveGRPO: func(value trainingprogram.GRPOObservation) { observed = append(observed, value) },
 	}))(t)
 	if result.Objective != trainingprogram.ObjectiveGRPO || result.Backend != "cuda" ||
@@ -257,13 +257,13 @@ func testTokenResume(t *testing.T) {
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 5,
 	})
-	root := t.TempDir()
-	model := filepath.Join(root, "model")
+	roots, store := overgodbtest.DataRoot(t)
+	model := filepath.Join(roots.Models, "model")
 	writeModel(t, model, weights, shapes)
-	dataset := filepath.Join(root, "dataset.txt")
+	dataset := filepath.Join(roots.Datasets, "dataset.txt")
 	testcheck.NoError(t, os.WriteFile(dataset, []byte("abcd"), 0o600))
-	store, recipeID := trainingAuthority(t, model, "", dataset, trainingprogram.ObjectiveTokenPrediction)
-	verifyWorkflowResume(t, root, Request{
+	recipeID := trainingAuthority(t, store, model, "", dataset, trainingprogram.ObjectiveTokenPrediction)
+	verifyWorkflowResume(t, roots.Checkpoints, Request{
 		Repository: store, Recipe: recipeID, ModelDirectory: model, DatasetPath: dataset,
 		Host: true, Observations: store,
 	})
@@ -286,15 +286,15 @@ func TestDenseProofVerifiesOnItsCheckpointsIdentityAndKeepsNoFile(t *testing.T) 
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 5,
 	})
-	root := t.TempDir()
-	model, dataset := filepath.Join(root, "model"), filepath.Join(root, "dataset.txt")
+	roots, store := overgodbtest.DataRoot(t)
+	model, dataset := filepath.Join(roots.Models, "model"), filepath.Join(roots.Datasets, "dataset.txt")
 	writeModel(t, model, weights, shapes)
 	testcheck.NoError(t, os.WriteFile(dataset, []byte("abcd"), 0o600))
-	store, recipeID := trainingAuthority(t, model, "", dataset, trainingprogram.ObjectiveTokenPrediction)
+	recipeID := trainingAuthority(t, store, model, "", dataset, trainingprogram.ObjectiveTokenPrediction)
 	ctx := t.Context()
 	request := Request{
 		Repository: store, Recipe: recipeID, Observations: store, ModelDirectory: model, DatasetPath: dataset,
-		OutputDirectory: filepath.Join(root, "proof"), Steps: 2, Host: true, Proof: true,
+		OutputDirectory: filepath.Join(roots.Checkpoints, "proof"), Steps: 2, Host: true, Proof: true,
 	}
 	proof := testcheck.Must(Execute(ctx, request))(t)
 	if _, err := os.Stat(request.OutputDirectory); !os.IsNotExist(err) {
@@ -321,7 +321,7 @@ func TestDenseProofVerifiesOnItsCheckpointsIdentityAndKeepsNoFile(t *testing.T) 
 	}
 	// The handoff file must be new for each run that writes one.
 	testcheck.NoError(t, os.Remove(resultPath))
-	request.Proof, request.OutputDirectory = false, filepath.Join(root, "full")
+	request.Proof, request.OutputDirectory = false, filepath.Join(roots.Checkpoints, "full")
 	full := testcheck.Must(Execute(ctx, request))(t)
 	if published, err := trainingprogram.LoadCheckpoint(request.OutputDirectory); err != nil || published.ID() != full.Checkpoint.ID() || full.Checkpoint.ID() != proof.Checkpoint.ID() {
 		t.Fatalf("the session that is no proof published checkpoint (%s, %v) at its output and returned %s, want the checkpoint %s the proof identified",
@@ -347,15 +347,15 @@ func testDPOResume(t *testing.T) {
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 7,
 	})
-	root := t.TempDir()
-	policy := filepath.Join(root, "policy")
-	reference := filepath.Join(root, "reference")
+	roots, store := overgodbtest.DataRoot(t)
+	policy := filepath.Join(roots.Models, "policy")
+	reference := filepath.Join(roots.Models, "reference")
 	writeModel(t, policy, weights, shapes)
 	writeModel(t, reference, weights, shapes)
-	dataset := filepath.Join(root, "preference.jsonl")
+	dataset := filepath.Join(roots.Datasets, "preference.jsonl")
 	testcheck.NoError(t, os.WriteFile(dataset, []byte("{\"id\":\"pair\",\"prompt\":\"ab\",\"chosen\":\"c\",\"rejected\":\"d\"}\n"), 0o600))
-	store, recipeID := trainingAuthority(t, policy, reference, dataset, trainingprogram.ObjectiveDPO)
-	verifyWorkflowResume(t, root, Request{
+	recipeID := trainingAuthority(t, store, policy, reference, dataset, trainingprogram.ObjectiveDPO)
+	verifyWorkflowResume(t, roots.Checkpoints, Request{
 		Repository: store, Recipe: recipeID,
 		ModelDirectory: policy, ReferenceDirectory: reference, DatasetPath: dataset,
 		ObjectiveScale: 0.1, Host: true,
@@ -386,11 +386,12 @@ func TestRewardSessionPassesATiedGroupAcrossACheckpoint(t *testing.T) {
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 13,
 	})
-	root := t.TempDir()
-	model := filepath.Join(root, "model")
+	roots, store := overgodbtest.DataRoot(t)
+	root := roots.Checkpoints
+	model := filepath.Join(roots.Models, "model")
 	writeModel(t, model, weights, shapes)
 	evaluator := testutil.ArtifactID(t, artifact.KindEvidence, "tied reward evaluator").String()
-	dataset := filepath.Join(root, "rollouts.jsonl")
+	dataset := filepath.Join(roots.Datasets, "rollouts.jsonl")
 	var rows strings.Builder
 	for _, row := range []struct {
 		id, group, completion string
@@ -399,7 +400,7 @@ func TestRewardSessionPassesATiedGroupAcrossACheckpoint(t *testing.T) {
 		fmt.Fprintf(&rows, `{"id":"candidate-%s","group":"prompt-%s","prompt":"ab","completion":"%s","reward":%d,"evaluator":"%s"}`+"\n", row.id, row.group, row.completion, row.reward, evaluator)
 	}
 	testcheck.NoError(t, os.WriteFile(dataset, []byte(rows.String()), 0o600))
-	store, recipeID := trainingAuthority(t, model, "", dataset, trainingprogram.ObjectiveGRPO)
+	recipeID := trainingAuthority(t, store, model, "", dataset, trainingprogram.ObjectiveGRPO)
 	request := Request{Repository: store, Recipe: recipeID, ModelDirectory: model, DatasetPath: dataset, Device: hostWeightedStep}
 	for _, held := range []bool{false, true} {
 		scaled := request
@@ -575,16 +576,9 @@ func writeModelDocument(t *testing.T, directory string, weights map[string][]flo
 	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "tokenizer.json"), []byte(tokenizer), 0o600))
 }
 
-func trainingAuthority(t *testing.T, policyDirectory, referenceDirectory, datasetPath string, objectiveKind trainingprogram.ObjectiveKind) (*overgodb.Store, artifact.ID) {
+func trainingAuthority(t *testing.T, store *overgodb.Store, policyDirectory, referenceDirectory, datasetPath string, objectiveKind trainingprogram.ObjectiveKind) artifact.ID {
 	t.Helper()
 	ctx := t.Context()
-	store, err := overgodb.Create(filepath.Join(t.TempDir(), "repodb"))
-	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	policy := testcheck.Must(identifyModel(policyDirectory))(t)
 	var reference artifact.ID
 	if referenceDirectory != "" {
@@ -654,6 +648,7 @@ func trainingAuthority(t *testing.T, policyDirectory, referenceDirectory, datase
 	}
 	dependencies := append([]recipe.Dependency{{Role: recipe.DependencyModel, Artifact: policy}}, modelrecipetest.PolicyDependencies(policies)...)
 	var definition recipe.Definition
+	var err error
 	if objectiveKind == trainingprogram.ObjectiveDPO {
 		dependencies = append(dependencies, recipe.Dependency{Role: recipe.DependencyModel, Slot: 1, Artifact: reference})
 		definition, err = modelrecipetest.DPODefinition(dependencies)
@@ -671,7 +666,7 @@ func trainingAuthority(t *testing.T, policyDirectory, referenceDirectory, datase
 	}
 	verification := testcheck.Must(modelrecipetest.PublishVerification(ctx, store, "training/workflow/verification", definition.ID))(t)
 	testcheck.NoError(t, modelrecipe.ActivateCapability(ctx, store, definition, verification, recipe.EvidenceVerified, "training workflow fixture"))
-	return store, definition.ID
+	return definition.ID
 }
 
 func grpoDefinition(dependencies []recipe.Dependency) (recipe.Definition, error) {

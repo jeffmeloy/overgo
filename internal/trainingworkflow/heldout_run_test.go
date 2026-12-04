@@ -2,6 +2,7 @@ package trainingworkflow
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,8 +28,7 @@ import (
 // A held-out record with no example is refused rather than skipped.
 func TestHeldoutRunTrainsOnlyOnTrainingRecords(t *testing.T) {
 	ctx := t.Context()
-	root := t.TempDir()
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	roots, store := overgodbtest.DataRoot(t)
 	derived := derivedIdentity(t, "overgo/heldout-run-test/")
 	source := derived(artifact.KindDataset, "dataset")
 	training, heldout := commitSeriesSplit(t, ctx, store, source, 12)
@@ -44,7 +44,7 @@ func TestHeldoutRunTrainsOnlyOnTrainingRecords(t *testing.T) {
 		Authority: trainingprogram.ObjectiveDeclared,
 	}))(t)
 	const alias = "objective.registered.forecast-run"
-	modelPath, modelID := registerObjective(t, ctx, store, root, objective, alias)
+	modelPath, modelID := registerObjective(t, ctx, store, roots.Models, objective, alias)
 
 	// Every series continues at level 5; the forecaster starts at 0 and
 	// training moves it to the mean target of what it is shown.
@@ -119,7 +119,8 @@ func recordedCheckpoint(t *testing.T, store *overgodb.Store, model, source, spli
 	muon.Step()
 	state := muon.Snapshot()
 	rng := derived(artifact.KindProfile, "rng")
-	directory := filepath.Join(t.TempDir(), "checkpoint")
+	parent := testcheck.Must(os.MkdirTemp(store.DataRoots().Checkpoints, "recorded-*"))(t)
+	directory := filepath.Join(parent, "checkpoint")
 	checkpoint := testcheck.Must(trainingprogram.PublishCheckpoint(directory, trainingprogram.CheckpointSpec{
 		RunPlan: derived(artifact.KindRecipe, "run plan"), Program: derived(artifact.KindRecipe, "program"), Model: model,
 		Dataset: source, Split: split, Stream: trainingprogram.DatasetState{Identity: derived(artifact.KindProfile, "stream"), Position: 1},
@@ -140,8 +141,7 @@ func recordedCheckpoint(t *testing.T, store *overgodb.Store, model, source, spli
 // first record is handed over, each candidate is charged once, and a second candidate on the same set reads as the second.
 func TestAnObjectiveRunChargesExposureBeforeItReads(t *testing.T) {
 	ctx := t.Context()
-	root := t.TempDir()
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	roots, store := overgodbtest.DataRoot(t)
 	derived := derivedIdentity(t, "overgo/heldout-charge-test/")
 	source := derived(artifact.KindDataset, "dataset")
 	training, heldout := commitSeriesSplit(t, ctx, store, source, 12)
@@ -157,7 +157,7 @@ func TestAnObjectiveRunChargesExposureBeforeItReads(t *testing.T) {
 		Authority: trainingprogram.ObjectiveDeclared,
 	}))(t)
 	const alias = "objective.registered.forecast-charge"
-	modelPath, modelID := registerObjective(t, ctx, store, root, objective, alias)
+	modelPath, modelID := registerObjective(t, ctx, store, roots.Models, objective, alias)
 	examples := map[string]HeldoutExample{}
 	for _, record := range slices.Concat(training.Records, heldout.Records) {
 		examples[record.ID] = HeldoutExample{Input: []float64{5, 5, 5}, Target: []float64{5, 5}}

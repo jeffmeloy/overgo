@@ -22,6 +22,11 @@ import (
 
 func contractResult(t *testing.T, name string) longform.Result {
 	t.Helper()
+	return contractResultIn(t, t.TempDir(), name)
+}
+
+func contractResultIn(t *testing.T, dir, name string) longform.Result {
+	t.Helper()
 	model, _, err := artifact.Identify(artifact.KindModel, strings.NewReader(name))
 	testcheck.NoError(t, err)
 	floors := longform.DeclaredFloors()
@@ -35,7 +40,7 @@ func contractResult(t *testing.T, name string) longform.Result {
 		Score: longform.ContextScore{ScoreTokens: floors.ScoreTokens, LongContextNLL: 1.1, ShortContextNLL: 1.5, ContextGain: 0.4}}
 	result := longform.Result{Inputs: longform.BindInputs(model, "fixed corpus", []tokenizer.TokenID{1, 2, 3}, longform.RawContinuation),
 		RealizedResidency: recipe.RealizedHostReference,
-		ModelPath:         filepath.Join(t.TempDir(), name+".gguf"), ModelName: name,
+		ModelPath:         filepath.Join(dir, name+".gguf"), ModelName: name,
 		Commit: strings.Repeat("a", 40), Surface: strings.Repeat("b", 64), Floors: floors,
 		Measure: measure, Short: longform.ShortRates{PromptTokensPerSecond: 3000, DecodeTokensPerSecond: 100},
 		Shape: longform.ShortShape{PromptTokens: floors.ShortPromptTokens, OutputIDs: ids, NLL: 1.1, Measure: measure},
@@ -112,8 +117,10 @@ func TestCampaignMeasurementContract(t *testing.T) {
 		}
 	})
 	t.Run("aggregate cancellation preserves earlier publication", func(t *testing.T) {
-		repository := t.TempDir()
-		record := contractResult(t, "first")
+		roots, created := overgodbtest.DataRoot(t)
+		testcheck.NoError(t, created.Close())
+		repository := roots.Store
+		record := contractResultIn(t, roots.Models, "first")
 		ctx, cancel := context.WithCancelCause(t.Context())
 		defer cancel(nil)
 		calls := 0

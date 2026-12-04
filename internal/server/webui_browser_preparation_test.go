@@ -33,7 +33,7 @@ type browserJourneyConfig struct {
 func prepareBrowserJourney(t *testing.T) (browserJourneyConfig, error) {
 	t.Helper()
 	root := testcheck.RepoRoot(t)
-	roots, err := dataroot.Resolve(root)
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return browserJourneyConfig{}, err
 	}

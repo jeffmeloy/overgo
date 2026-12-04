@@ -34,7 +34,7 @@ func TestImageVideoWanGIFRejectsAlteredSequence(t *testing.T) {
 		t.Fatal("Wan case lacks its protocol observation")
 	}
 	observation := protocol.Cases[index].Observations[0]
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	content, found, err := artifact.ReadContent(t.Context(), store, bundle.Cases[0].Output)
 	if err != nil || !found {

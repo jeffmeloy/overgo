@@ -33,7 +33,7 @@ const registeredBound = 4096
 // says so.
 func Directory(t testing.TB, name string) string {
 	t.Helper()
-	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	if _, err := os.Stat(roots.Store); errors.Is(err, fs.ErrNotExist) {
 		testskip.NotApplicable(t, "no store holds model registrations here")

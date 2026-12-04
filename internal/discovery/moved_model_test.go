@@ -19,15 +19,15 @@ import (
 // Serial: sets OVERGO_DATA_ROOT.
 func TestMovedModelResolvesByIdentity(t *testing.T) {
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	payload := []byte("moved-model-weights")
 	component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, payload)
-	recorded := filepath.Join(t.TempDir(), "models", "family-1.0", "head", "model.safetensors")
+	recorded := filepath.Join(roots.Models, "family-1.0", "head", "model.safetensors")
 	writeFile(t, recorded, payload)
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
 		Role: artifact.ComponentWeights, Name: "weights", Artifact: component,
 	}}))(t)
-	if _, err := store.Commit(ctx, artifact.Batch{
+	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 		Key:       "fixture/discovery/moved/facts",
 		Artifacts: []artifact.Descriptor{{ID: component, Size: uint64(len(payload))}},
 		Manifests: []artifact.Manifest{manifest},
@@ -38,6 +38,7 @@ func TestMovedModelResolvesByIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(dataroot.ForBase(base).Store, 0o700))
 	t.Setenv(dataroot.Env, base)
 	testcheck.NoError(t, os.Remove(recorded))
 	moved := filepath.Join(base, "models", "family-1.0", "head", "model.safetensors")

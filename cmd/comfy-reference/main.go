@@ -59,11 +59,11 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		roots, err := dataroot.ResolveCurrent()
+		roots, err := dataroot.Resolve()
 		if err != nil {
 			return err
 		}
-		return validateExtraModelPaths(installDir, roots.StoreModels)
+		return validateExtraModelPaths(installDir, roots.Models)
 	}
 	if *smoke {
 		installDir, err := resolveInstallDir(*install)
@@ -93,7 +93,7 @@ func run() error {
 		}
 		dataOut := *out
 		if dataOut == "" {
-			roots, err := dataroot.ResolveCurrent()
+			roots, err := dataroot.Resolve()
 			if err != nil {
 				return err
 			}

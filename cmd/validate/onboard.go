@@ -55,7 +55,7 @@ type onboarding struct {
 // the output the steps print to, with the store resolved once and absolute
 // for every step.
 func newOnboarding(root, repository string, output io.Writer) (onboarding, error) {
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return onboarding{}, err
 	}

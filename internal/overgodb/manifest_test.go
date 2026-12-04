@@ -7,7 +7,7 @@ import (
 	"overgo/internal/testcheck"
 )
 
-const fixtureManifestLocation = "C:/models/fixture.gguf"
+const fixtureManifestLocation = "managed:models/fixture.gguf"
 
 // TestManifestRecommitReplaysAsFixedPoint pins the write/replay
 // canonical symmetry: a manifest committed after its descriptor and

@@ -22,8 +22,8 @@ import (
 // again and sees the change. A file that could not be hashed keeps no digest.
 func TestARunHashesEachModelFileOnce(t *testing.T) {
 	// Serial: it names the measurement run's record in the process environment.
-	store := overgodbtest.Create(t, filepath.Join(t.TempDir(), "overgodb-store"))
-	weights := filepath.Join(t.TempDir(), "model.gguf")
+	roots, store := overgodbtest.DataRoot(t)
+	weights := filepath.Join(roots.Models, "model.gguf")
 	testcheck.NoError(t, os.WriteFile(weights, []byte("weights"), 0o600))
 	model := creditModel(t, store, weights)
 	bound := func() string {

@@ -16,12 +16,11 @@ import (
 // active recipe this build compiles reads verified, and one the store never verified reads not verified.
 func TestAJudgeWithStaleEvidenceIsVerifiedBeforeItJudges(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	judge, unverified := filepath.Join(root, "judge.gguf"), filepath.Join(root, "unverified.gguf")
+	roots, store := overgodbtest.DataRoot(t)
+	judge, unverified := filepath.Join(roots.Models, "judge.gguf"), filepath.Join(roots.Models, "unverified.gguf")
 	writeServingFixture(t, judge, 0)
 	writeServingFixture(t, unverified, 300)
 	ctx := t.Context()
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
 	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(ctx, store, judge, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference))
 	if state := testcheck.Must(CurrentState(ctx, store, judge, recipe.TaskInference))(t); state.Verification != modelrecipe.StateVerified {
 		t.Fatalf("an activated model reads %+v, want verified", state)

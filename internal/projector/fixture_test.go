@@ -29,7 +29,7 @@ const (
 // projector under the checkpoints' overgo-hfconvert, else a fixture under references/fixtures.
 func realProjectorFile(t *testing.T, name string) string {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	path := filepath.Join(roots.References(), "fixtures", name)
 	if strings.HasSuffix(name, ".gguf") {
 		path = filepath.Join(roots.Checkpoints, "overgo-hfconvert", name)

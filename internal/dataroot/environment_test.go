@@ -1,9 +1,6 @@
 package dataroot
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,58 +9,26 @@ import (
 )
 
 func TestResolvedEnvironment(t *testing.T) {
-	t.Setenv(Env, "")
-	t.Setenv(boundEnvironment, "")
-	base := t.TempDir()
-	config := filepath.Join(base, ConfigFile)
-	testcheck.NoError(t, os.WriteFile(config, []byte(`{"models":"original-models"}`), 0o600))
-	want, bindings, err := ResolveEnvironment(base)
-	testcheck.NoError(t, err)
-	for _, binding := range bindings {
-		name, value, ok := strings.Cut(binding, "=")
-		if !ok {
-			t.Fatalf("invalid environment binding %q", binding)
-		}
-		t.Setenv(name, value)
-	}
-	if os.Getenv(Env) != base {
-		t.Fatal("data-root directory semantics changed")
-	}
-	testcheck.NoError(t, os.WriteFile(config, []byte(`{"models":"later-models"}`), 0o600))
-	want.Source = Env
-	got, rebound, err := ResolveEnvironment(t.TempDir())
-	if err != nil || got != want || !slices.Equal(rebound, bindings) {
-		t.Fatalf("bound child followed later config: %+v, %v", got, err)
-	}
-	other := t.TempDir()
-	t.Setenv(Env, other)
-	got, err = Resolve(base)
-	if err != nil || got.Models != filepath.Join(other, "models") {
-		t.Fatalf("explicit override ignored: %+v %v", got, err)
-	}
-	t.Setenv(Env, "")
-	got, err = Resolve(base)
-	if err != nil || got.Models != filepath.Join(base, "later-models") {
-		t.Fatalf("new scope retained old binding: %+v %v", got, err)
-	}
-}
-
-func TestResolvedEnvironmentRejectsInvalidBinding(t *testing.T) {
-	base := t.TempDir()
+	base := makeDataRoot(t)
 	t.Setenv(Env, base)
-	for _, raw := range []string{`{`, `{"unknown":true}`, `{}`, `{} {}`} {
-		t.Setenv(boundEnvironment, raw)
-		if _, err := Resolve(base); err == nil {
-			t.Fatalf("invalid binding accepted: %s", raw)
-		}
+	want, bindings, err := ResolveEnvironment()
+	testcheck.NoError(t, err)
+	if !slices.Equal(bindings, []string{Env + "=" + base}) {
+		t.Fatalf("bindings = %v, want [%s=%s]", bindings, Env, base)
 	}
-	for _, path := range []string{"", "relative"} {
-		roots := fallback(base)
-		roots.Models = path
-		raw := testcheck.Must(json.Marshal(environmentBinding{Base: base, Roots: roots}))(t)
-		t.Setenv(boundEnvironment, string(raw))
-		if _, err := Resolve(base); err == nil {
-			t.Fatalf("incomplete binding accepted: %s", raw)
-		}
+	name, value, ok := strings.Cut(bindings[0], "=")
+	if !ok {
+		t.Fatalf("invalid environment binding %q", bindings[0])
+	}
+	t.Setenv(name, value)
+	got, rebound, err := ResolveEnvironment()
+	if err != nil || got != want || !slices.Equal(rebound, bindings) {
+		t.Fatalf("rebound environment = (%+v, %v, %v), want (%+v, %v)", got, rebound, err, want, bindings)
+	}
+	other := makeDataRoot(t)
+	t.Setenv(Env, other)
+	got, err = Resolve()
+	if err != nil || got.Models != ForBase(other).Models {
+		t.Fatalf("explicit override ignored: %+v %v", got, err)
 	}
 }

@@ -33,7 +33,8 @@ func TestLegacyProfileUpgradeAddsCurrentProvenance(t *testing.T) {
 }
 
 func TestImportResolvesFilesDocumentsManifestsAndLineage(t *testing.T) {
-	root := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	root := roots.Models
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "weights.bin"), []byte("weights"), 0o600))
 	records := []wireRecord{
 		{Type: "artifact", Name: "weights", Kind: "tensor-set", Path: "weights.bin"},
@@ -47,7 +48,6 @@ func TestImportResolvesFilesDocumentsManifestsAndLineage(t *testing.T) {
 		{Type: "alias", Name: "models/active", Target: "definition"},
 	}
 	input := importStream(t, records, nil)
-	store := overgodbtest.Open(t, t.TempDir())
 	result := testcheck.Must(importRecords(t.Context(), store, root, nil, bytes.NewReader(input)))(t)
 	if !result.Commit.Valid() || result.Source.Kind() != artifact.KindEvidence || len(result.Names) != 3 {
 		t.Fatalf("import result = %+v", result)
@@ -83,12 +83,12 @@ func TestImportRejectsCountDriftPathEscapeAndReferenceCycle(t *testing.T) {
 }
 
 func TestImportRequiresRootAndUsesFullDigestIdentity(t *testing.T) {
-	root := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	root := roots.Models
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "value.bin"), []byte("value"), 0o600))
 	input := importStream(t, []wireRecord{{
 		Type: "artifact", Name: "value", Kind: "file", Path: "value.bin",
 	}}, nil)
-	store := overgodbtest.Open(t, t.TempDir())
 	if _, err := importRecords(t.Context(), store, "", nil, bytes.NewReader(input)); err == nil {
 		t.Fatal("empty artifact root accepted")
 	}

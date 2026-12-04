@@ -48,7 +48,7 @@ const gemmaProbabilityTolerance = 0.02
 // prompts read on the card, gemma judges a question no slower than Qwen, and every probability is the host's.
 func TestGemmaTwelveJudgesNoSlowerThanTheLargerJudge(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	root := t.TempDir()
 	pictures, _ := calibrationSuites(roots)

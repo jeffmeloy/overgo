@@ -89,7 +89,7 @@ func TestImageVideoWanAcceptance(t *testing.T) {
 	if bundle.Version != artifact.InitialDocumentVersion || bundle.Scope == "" || len(bundle.Numerical) != 5 || len(bundle.Frames) != 4 {
 		t.Fatal("incomplete Wan bundle")
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	read := evidenceReader(t, store, "Wan content")
 	decode := func(id artifact.ID, value any) {

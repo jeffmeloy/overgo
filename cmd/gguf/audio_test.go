@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -32,7 +33,9 @@ func TestAudioDecodeCommand(t *testing.T) {
 		{"silent", []int16{0, 0}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			root := t.TempDir()
+			roots, store := overgodbtest.DataRoot(t)
+			testcheck.NoError(t, store.Close())
+			root := roots.Datasets
 			input := filepath.Join(root, "input.wav")
 			encoded := testutil.MonoPCM16WAV(16000, test.samples)
 			testcheck.NoError(t, os.WriteFile(input, encoded, 0o600))
@@ -42,7 +45,7 @@ func TestAudioDecodeCommand(t *testing.T) {
 			testcheck.NoError(t, err)
 			policyPath := filepath.Join(root, "policy.json")
 			testcheck.NoError(t, os.WriteFile(policyPath, data, 0o600))
-			args := []string{"-repo", t.TempDir(), "-input", input, "-policy", policyPath}
+			args := []string{"-repo", roots.Store, "-input", input, "-policy", policyPath}
 			var output bytes.Buffer
 			err = runAudio(t, args, &output)
 			if (err == nil) != test.accepted {

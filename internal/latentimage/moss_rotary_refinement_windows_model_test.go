@@ -48,7 +48,7 @@ func verifyMOSSModelStage(t *testing.T, stage string) {
 	t.Helper()
 	modelRoot := testutil.ModelArtifactDir(t, "MOSS-Image-SFT-797fa8e678b4f")
 	// The frozen reference the checkpoint's goldens were drawn from stands beside the store, as every reference does.
-	referenceRoot := filepath.Join(testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t).References(), "moss-image", "goldens-797fa8e678b4f")
+	referenceRoot := filepath.Join(testcheck.Must(dataroot.Resolve())(t).References(), "moss-image", "goldens-797fa8e678b4f")
 	if _, err := os.Stat(referenceRoot); err != nil {
 		t.Fatalf("MOSS frozen reference base is absent at %s: %v", referenceRoot, err)
 	}

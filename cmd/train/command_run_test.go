@@ -18,6 +18,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/recipe"
@@ -148,8 +149,14 @@ type rewardCommandFixture struct {
 func newRewardCommandFixture(t *testing.T) rewardCommandFixture {
 	t.Helper()
 	ctx := t.Context()
-	root := t.TempDir()
-	fixture := rewardCommandFixture{root: root, storePath: filepath.Join(root, "store"), model: filepath.Join(root, "model"), dataset: filepath.Join(root, "rollouts.jsonl")}
+	roots, store := overgodbtest.DataRoot(t)
+	fixture := rewardCommandFixture{
+		root:      roots.Checkpoints,
+		storePath: roots.Store,
+		model:     filepath.Join(roots.Models, "model"),
+		dataset:   filepath.Join(roots.Datasets, "rollouts.jsonl"),
+		store:     store,
+	}
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 11,
 	})
@@ -165,15 +172,8 @@ func newRewardCommandFixture(t *testing.T) rewardCommandFixture {
 	} {
 		testcheck.NoError(t, os.WriteFile(path, []byte(document), 0o600))
 	}
-	store, err := overgodb.Create(fixture.storePath)
-	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	fixture.store = store
 	weightsPath := testcheck.Must(trainingworkflow.IdentifyModelWeights(fixture.model))(t)
+	var err error
 	if fixture.policy, err = trainingworkflow.WeightsIdentity(weightsPath); err != nil {
 		t.Fatal(err)
 	}

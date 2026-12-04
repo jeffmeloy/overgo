@@ -96,7 +96,7 @@ func runCompositeGeneration(root string) error {
 	if err := jsonfile.Decode(filepath.Join(fixtureDirectory, "composite_generation_lane.json"), &config); err != nil {
 		return err
 	}
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}

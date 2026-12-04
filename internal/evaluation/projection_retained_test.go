@@ -37,7 +37,7 @@ func TestRetainedProjectionResults(t *testing.T) {
 	if len(fixtures) == 0 {
 		t.Fatal("projection denominator is empty")
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	for _, fixture := range fixtures {
 		t.Run(fixture.Name, func(t *testing.T) {

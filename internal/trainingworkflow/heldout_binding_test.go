@@ -31,9 +31,10 @@ import (
 // objective resolves its own split's held-out membership; a checkpoint that
 // trained on the other split's membership is refused as the trained result.
 func TestHeldoutApprovalReconstructsTheTrainedResult(t *testing.T) {
-	ctx, root := t.Context(), t.TempDir()
-	base := writeTrainingGGUF(t)
-	corpus := filepath.Join(root, "corpus")
+	ctx := t.Context()
+	roots, store := overgodbtest.DataRoot(t)
+	base := writeTrainingGGUFTo(t, roots.Models)
+	corpus := filepath.Join(roots.Datasets, "corpus")
 	testcheck.NoError(t, os.MkdirAll(corpus, 0o755))
 	const documents = 12
 	for index := range documents {
@@ -42,7 +43,6 @@ func TestHeldoutApprovalReconstructsTheTrainedResult(t *testing.T) {
 		document := strings.Repeat("abcd", 5)[:6+index]
 		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, fmt.Sprintf("text-%02d.txt", index)), []byte(document), 0o600))
 	}
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
 	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestHeldoutApprovalReconstructsTheTrainedResult(t *testing.T) {
 	}
 
 	const alias = "objective.registered.texts-halves"
-	result, err := RunTextHeldout(ctx, store, TextHeldoutRequest{Alias: alias, ModelDirectory: base, OutputDirectory: filepath.Join(root, "trained"), Steps: 48, Host: true})
+	result, err := RunTextHeldout(ctx, store, TextHeldoutRequest{Alias: alias, ModelDirectory: base, OutputDirectory: filepath.Join(roots.Checkpoints, "trained"), Steps: 48, Host: true})
 	if err != nil || !result.Passed {
 		t.Fatalf("text held-out run = (passed=%t, %v), want a passed verdict", result.Passed, err)
 	}

@@ -37,7 +37,7 @@ import (
 // Exact output equality retains the original reviews, including smoke defects.
 func TestFrozenSenseNovaGeneration(t *testing.T) {
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	referenceStore := testcheck.Must(overgodb.OpenReadOnly(cmp.Or(os.Getenv("OVERGO_SMOKE_REFERENCE_STORE"), roots.Store)))(t)
 	t.Cleanup(func() {
 		if err := referenceStore.Close(); err != nil {

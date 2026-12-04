@@ -13,6 +13,8 @@ import (
 	"overgo/internal/densecausal"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
+	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
@@ -52,16 +54,16 @@ func rewardFixture(t *testing.T) (string, Request) {
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 17,
 	})
-	root := t.TempDir()
-	model, prompts := filepath.Join(root, "model"), filepath.Join(root, "prompts.json")
+	roots, store := overgodbtest.DataRoot(t)
+	model, prompts := filepath.Join(roots.Models, "model"), filepath.Join(roots.Datasets, "prompts.json")
 	writeModel(t, model, weights, shapes)
 	// The end token is declared in config.json, which a checkpoint carries with it.
 	config := testcheck.Must(os.ReadFile(filepath.Join(model, "config.json")))(t)
 	for path, content := range map[string]string{filepath.Join(model, "config.json"): strings.Replace(string(config), "{", `{"eos_token_id":0,`, 1), prompts: rewardPrompts} {
 		testcheck.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	}
-	store, recipeID := trainingAuthority(t, model, "", prompts, trainingprogram.ObjectiveGRPO)
-	return root, Request{
+	recipeID := trainingAuthority(t, store, model, "", prompts, trainingprogram.ObjectiveGRPO)
+	return roots.Checkpoints, Request{
 		Repository: store, Observations: store, Recipe: recipeID, ModelDirectory: model, DatasetPath: prompts, Device: hostWeightedStep,
 		Rewards: &RewardSampling{
 			Protocol: evaluation.InstructionProtocol{Scorer: evaluation.InstructionScorer, Template: "none", Thinking: rewardThinking, Sampling: rewardSampling, Stop: rewardStop, Window: 16, MaxTokens: 4},
@@ -110,13 +112,15 @@ func TestRewardRunSamplesAndScoresItsOwnGroups(t *testing.T) {
 	root, request := rewardFixture(t)
 	run := func(request Request, name string, steps int) Result {
 		t.Helper()
-		request.Steps, request.OutputDirectory = steps, filepath.Join(filepath.Dir(request.ModelDirectory), name)
+		checkpoints := request.Repository.(*overgodb.Store).DataRoots().Checkpoints
+		request.Steps, request.OutputDirectory = steps, filepath.Join(checkpoints, name)
 		result := testcheck.Must(Execute(ctx, request))(t)
 		return result
 	}
 	trained := func(request Request, name string) map[string][]float32 {
 		t.Helper()
-		model := testcheck.Must(loadTrainableModel(filepath.Join(filepath.Dir(request.ModelDirectory), name)))(t)
+		checkpoints := request.Repository.(*overgodb.Store).DataRoots().Checkpoints
+		model := testcheck.Must(loadTrainableModel(filepath.Join(checkpoints, name)))(t)
 		return model.Weights
 	}
 	const prompts, passes = 5, 2

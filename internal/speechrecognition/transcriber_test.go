@@ -19,7 +19,7 @@ import (
 	"overgo/internal/hfrepo"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/safetensors"
@@ -35,10 +35,9 @@ func TestTranscriptionRecipeLineage(t *testing.T) {
 
 func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 	t.Helper()
-	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
-	defer store.Close()
+	roots, store := overgodbtest.DataRoot(t)
 
-	modelDirectory, declaration := transcriptionFixtureModel(t)
+	modelDirectory, declaration := transcriptionFixtureModelIn(t, filepath.Join(roots.Models, "transcription-fixture"))
 	hf := testcheck.Must(hfrepo.Open(modelDirectory))(t)
 	inventory, err := modelartifact.FromHFRepository(hf)
 	if closeErr := hf.Close(); err == nil {
@@ -231,6 +230,12 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 
 func transcriptionFixtureModel(t testing.TB) (string, Declaration) {
 	t.Helper()
+	return transcriptionFixtureModelIn(t, t.TempDir())
+}
+
+func transcriptionFixtureModelIn(t testing.TB, directory string) (string, Declaration) {
+	t.Helper()
+	testcheck.NoError(t, os.MkdirAll(directory, 0o755))
 	encoded, err := os.ReadFile("testdata/encoder.json")
 	testcheck.NoError(t, err)
 	var fixture smallFixture
@@ -242,7 +247,6 @@ func transcriptionFixtureModel(t testing.TB) (string, Declaration) {
 	for name, tensor := range fixture.Weights {
 		values[name], shapes[name] = tensor.Values, tensor.Shape
 	}
-	directory := t.TempDir()
 	if err = safetensors.Save(filepath.Join(directory, "model.safetensors"), values, shapes, nil); err != nil {
 		t.Fatal(err)
 	}

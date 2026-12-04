@@ -94,7 +94,7 @@ func TestGemma4FP8Leadership(t *testing.T) {
 	}
 	slices.Sort(referenceWalls)
 	referenceWall := referenceWalls[len(referenceWalls)/2]
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-12B-it-fp8-native.gguf")
 	assertSHA256(t, modelPath, evidence.CandidateArtifactSHA256)
 	started := time.Now()

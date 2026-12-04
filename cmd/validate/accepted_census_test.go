@@ -4,7 +4,6 @@ import (
 	"errors"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -27,7 +26,7 @@ func TestAcceptedCapabilityCensus(t *testing.T) {
 	if os.Getenv(dataroot.Env) == "" {
 		testskip.NotApplicable(t, "integration: set OVERGO_DATA_ROOT to check the exact capability census; no models execute")
 	}
-	roots := testcheck.Must(dataroot.Resolve(filepath.Join("..", "..")))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	// The binding file names its own base, the historical census held below
 	// by its producer and counts, so no identity is typed here or by whoever

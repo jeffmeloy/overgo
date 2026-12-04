@@ -15,9 +15,11 @@ import (
 )
 
 func TestPublicationStoreLifetime(t *testing.T) {
-	repository := t.TempDir()
-	record := contractResult(t, "completed measurement")
-	otherRecord := contractResult(t, "concurrent writer")
+	roots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	repository := roots.Store
+	record := contractResultIn(t, roots.Models, "completed measurement")
+	otherRecord := contractResultIn(t, roots.Models, "concurrent writer")
 	var retained publishModel
 	err := withPublisher(options{Publish: true, Repository: repository}, func(publish publishModel) error {
 		retained = publish
@@ -69,13 +71,11 @@ func TestPublicationStoreLifetime(t *testing.T) {
 		if err := withPublisher(options{Publish: true, Repository: path}, func(publishModel) error { called = true; return nil }); err == nil || called {
 			t.Fatalf("measurement started without publication admission: called=%t err=%v", called, err)
 		}
-		if err := withPublisher(options{Repository: path}, func(publish publishModel) error {
+		testcheck.NoError(t, withPublisher(options{Repository: path}, func(publish publishModel) error {
 			if publish != nil {
 				t.Fatal("dry run admitted a writer")
 			}
 			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 	})
 }

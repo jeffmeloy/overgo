@@ -75,18 +75,17 @@ func writeServingFixture(t *testing.T, directory string) string {
 // from the base it trained from.
 func TestTrainedModelLoadsForServing(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	base := writeServingFixture(t, root)
-	dataset := filepath.Join(root, "dataset.txt")
+	roots, store := overgodbtest.DataRoot(t)
+	base := writeServingFixture(t, roots.Models)
+	dataset := filepath.Join(roots.Datasets, "dataset.txt")
 	testcheck.NoError(t, os.WriteFile(dataset, bytes.Repeat([]byte("a b c d "), 64), 0o600))
-	storeRoot := filepath.Join(root, "store")
-	store := overgodbtest.Create(t, storeRoot)
+	storeRoot := roots.Store
 	ctx := t.Context()
 	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}
 	recipeID := testcheck.Must(trainingworkflow.BootstrapTokenRecipe(ctx, store, base, dataset))(t)
-	out := filepath.Join(root, "trained")
+	out := filepath.Join(roots.Checkpoints, "trained")
 	result := testcheck.Must(trainingworkflow.Execute(ctx, trainingworkflow.Request{
 		Repository: store, Recipe: recipeID, Observations: store,
 		ModelDirectory: base, DatasetPath: dataset, OutputDirectory: out,
@@ -120,7 +119,11 @@ func TestTrainedModelLoadsForServing(t *testing.T) {
 	testcheck.NoError(t, store.Close())
 	served := testcheck.Must(modelcli.OpenRunner(ctx, storeRoot, trained, inference.OpenOptions{}))(t)
 	defer served.Close()
-	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(base, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference))(t)
+	baseRoots, baseStore := overgodbtest.DataRoot(t)
+	baseCopy := filepath.Join(baseRoots.Models, filepath.Base(base))
+	testcheck.NoError(t, os.WriteFile(baseCopy, testcheck.Must(os.ReadFile(base))(t), 0o600))
+	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(ctx, baseStore, baseCopy, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference))
+	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(ctx, baseStore, baseCopy))(t)
 	baseline := testcheck.Must(inference.OpenWithProgram(ctx, &loaded, inference.OpenOptions{}))(t)
 	defer baseline.Close()
 	prompt, continuation := "a b", []string{" c d"}

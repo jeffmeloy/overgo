@@ -50,10 +50,10 @@ func TestCommonFormatsConvert(t *testing.T) {
 		}
 	}
 
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	source := filepath.Join(t.TempDir(), "chats.jsonl")
 	testcheck.NoError(t, os.WriteFile(source, []byte(alpaca+"\n"+shareGPT+"\n"+openAI+"\n"), 0o644))
-	root := t.TempDir()
+	root := roots.Datasets
 	registered, formats, err := ImportCommonFormat(t.Context(), store, "chats", source, root)
 	if err != nil || registered.Files != 3 || !registered.Dataset.Valid() || len(formats) != 3 {
 		t.Fatalf("import = %+v formats=%v err=%v", registered, formats, err)

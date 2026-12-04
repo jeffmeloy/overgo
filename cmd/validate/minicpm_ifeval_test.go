@@ -48,7 +48,7 @@ func checkIFEvalSelection(cells []ifevalCell, retained map[string]bool) error {
 
 func TestMiniCPMIFEvalAcquisitionAcceptance(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	parse := func(value string) artifact.ID { return testutil.ParseID(t, value) }
 	read := func(id artifact.ID, target any) { testutil.ReadTypedJSON(t, store, id, target) }
@@ -205,7 +205,7 @@ func checkMiniIFEvalNativeScores(rows []miniIFEvalNativeRow, counts map[string]i
 
 func TestMiniCPMIFEvalNativeScoringAcceptance(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	read := func(id artifact.ID, target any) { testutil.ReadTypedJSON(t, store, id, target) }
 	profile := testcheck.Must(artifact.ParseID(miniIFEvalProfile))(t)

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/model"
 	"overgo/internal/modelrecipe"
@@ -43,7 +44,9 @@ func TestProfileCatalogQueryReportsExactCoverage(t *testing.T) {
 }
 
 func TestDatasetCatalogQueryReportsExactCoverage(t *testing.T) {
-	root, path := t.TempDir(), filepath.Join(t.TempDir(), "fixture.txt")
+	roots := dataroot.ForBase(t.TempDir())
+	testcheck.NoError(t, os.MkdirAll(roots.Datasets, 0o700))
+	root, path := roots.Store, filepath.Join(roots.Datasets, "fixture.txt")
 	testcheck.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
 	store := testcheck.Must(overgodb.Create(root))(t)
 	inventory := testcheck.Must(dataset.NewInventory([]dataset.InventoryFile{{

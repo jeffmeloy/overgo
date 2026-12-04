@@ -27,9 +27,9 @@ import (
 // floors.
 func TestTheOfficialWanGuidanceMeetsItsFloors(t *testing.T) {
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
-	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
+	wanRoot := filepath.Join(roots.Models, declared.Name)
 	refRoot := filepath.Join(roots.References(), "comfy", "wan-official")
 	profile := testcheck.Must(declaredProfile())(t)
 

@@ -16,6 +16,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/tensor/dtype"
@@ -414,24 +415,18 @@ func registerTextObjective(t *testing.T, documents []string, metric trainingprog
 func registerScoredText(t *testing.T, documents []string, metric trainingprogram.EvaluationMetric, scored uint32) registeredText {
 	t.Helper()
 	ctx := t.Context()
-	root := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 5,
 	})
-	modelDirectory := filepath.Join(root, "model")
+	modelDirectory := filepath.Join(roots.Models, "model")
 	writeModel(t, modelDirectory, weights, shapes)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(modelDirectory, "generation_config.json"), []byte(`{"eos_token_id":0}`), 0o600))
-	corpus := filepath.Join(root, "corpus")
+	corpus := filepath.Join(roots.Datasets, "corpus")
 	testcheck.NoError(t, os.MkdirAll(corpus, 0o755))
 	for index, document := range documents {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, fmt.Sprintf("text-%02d.txt", index)), []byte(document), 0o600))
 	}
-	store := testcheck.Must(overgodb.Create(filepath.Join(root, "store")))(t)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	registered := testcheck.Must(dataset.RegisterDirectoryDataset(ctx, store, "texts", corpus))(t)
 	var records []dataset.Record
 	for index := range uint64(len(documents)) {
@@ -458,6 +453,6 @@ func registerScoredText(t *testing.T, documents []string, metric trainingprogram
 		Authority: trainingprogram.ObjectiveDeclared,
 	}))(t)
 	const alias = "objective.registered.texts"
-	registerObjective(t, ctx, store, root, objective, alias)
-	return registeredText{store: store, root: root, model: modelDirectory, objective: objective, alias: alias}
+	registerObjective(t, ctx, store, roots.Models, objective, alias)
+	return registeredText{store: store, root: roots.Checkpoints, model: modelDirectory, objective: objective, alias: alias}
 }

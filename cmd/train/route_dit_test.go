@@ -24,32 +24,41 @@ import (
 // cancellation and publishes nothing.
 func TestDiTRouteRecordsItsProgram(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	stack, fixtures := filepath.Join(root, "stack"), filepath.Join(root, "fixtures")
-	weights, stimulus := filepath.Join(stack, "diffusion_pytorch_model.safetensors"), filepath.Join(root, "stimulus.txt")
-	// The run stops at the stand-in stack before it uses the fixture's
-	// request, so the fixture requests nothing.
-	for path, data := range map[string]string{
-		weights: "weights", stimulus: routeFixtureDataset, filepath.Join(fixtures, "g3_denoise.json"): "{}",
-	} {
-		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-		testcheck.NoError(t, os.WriteFile(path, []byte(data), 0o600))
+	writeStandIn := func(t *testing.T, modelsDir, datasetsDir string) (stack, weights, fixtures, stimulus string) {
+		t.Helper()
+		stack = filepath.Join(modelsDir, "stack")
+		weights = filepath.Join(stack, "diffusion_pytorch_model.safetensors")
+		fixtures = filepath.Join(datasetsDir, "fixtures")
+		stimulus = filepath.Join(datasetsDir, "stimulus.txt")
+		// The run stops at the stand-in stack before it uses the fixture's
+		// request, so the fixture requests nothing.
+		for path, data := range map[string]string{
+			weights: "weights", stimulus: routeFixtureDataset, filepath.Join(fixtures, "g3_denoise.json"): "{}",
+		} {
+			testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+			testcheck.NoError(t, os.WriteFile(path, []byte(data), 0o600))
+		}
+		return stack, weights, fixtures, stimulus
 	}
-	run := func(ctx context.Context) (store, out string, err error) {
-		scratch := t.TempDir()
-		store, out = t.TempDir(), filepath.Join(scratch, "checkpoint")
+	run := func(t *testing.T, ctx context.Context) (store, out string, err error) {
+		t.Helper()
+		roots, created := overgodbtest.DataRoot(t)
+		testcheck.NoError(t, created.Close())
+		stack, _, fixtures, stimulus := writeStandIn(t, roots.Models, roots.Datasets)
+		store, out = roots.Store, filepath.Join(roots.Checkpoints, "checkpoint")
 		return store, out, runRoute(ctx, []string{"dit", "-model-dir", stack, "-fixtures", fixtures, "-stimulus", stimulus,
 			"-schedule-index", "0", "-steps", "1", "-store", store, "-out", out})
 	}
 	t.Run("flow matching, text to video", func(t *testing.T) {
-		identities := overgodbtest.Create(t, filepath.Join(t.TempDir(), "identities"))
+		roots, identities := overgodbtest.DataRoot(t)
+		_, weights, _, _ := writeStandIn(t, roots.Models, roots.Datasets)
 		recipeOf := func(contract trainingworkflow.RecipeContract) artifact.ID {
 			id := testcheck.Must(trainingworkflow.BootstrapRecipe(t.Context(), identities, weights, []byte(routeFixtureDataset), contract))(t)
 			return id
 		}
 		flow := recipeOf(generationContract(trainingprogram.ObjectiveFlowMatching, recipecontract.ModalityText, recipecontract.ModalityVideo, trainingprogram.MetricVideoPSNRUnit))
 		token := recipeOf(trainingworkflow.TokenContract)
-		storePath, _, ran := run(t.Context())
+		storePath, _, ran := run(t, t.Context())
 		if ran == nil {
 			t.Fatal("the dit route trained a stand-in stack that loads no model")
 		}
@@ -69,7 +78,7 @@ func TestDiTRouteRecordsItsProgram(t *testing.T) {
 	t.Run("cancelled", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		_, out, err := run(ctx)
+		_, out, err := run(t, ctx)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("a dit run whose context ended = %v, want its cancellation", err)
 		}

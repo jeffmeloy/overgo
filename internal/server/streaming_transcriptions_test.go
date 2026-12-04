@@ -16,11 +16,11 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
-	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechrecognitiontest"
+	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 	"overgo/internal/workflowruntime"
@@ -29,33 +29,18 @@ import (
 func TestStreamingTranscriptionAcceptance(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t, "authenticated native streaming requires registered waveform and model captures")
-	store, err := overgodb.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
+	store := newNativeTranscriptionStore(t)
 	native := speechrecognitiontest.PublishNative(t, store)
-	verification, err := modelrecipetest.PublishVerification(t.Context(), store, "streaming/fixture", native.Definition.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := modelrecipe.ActivateCapability(t.Context(), store, native.Definition, verification, recipe.EvidenceParity, "isolated native HTTP acceptance; not production promotion"); err != nil {
-		t.Fatal(err)
-	}
+	verification := testcheck.Must(modelrecipetest.PublishVerification(t.Context(), store, "streaming/fixture", native.Definition.ID))(t)
+	testcheck.NoError(t, modelrecipe.ActivateCapability(t.Context(), store, native.Definition, verification, recipe.EvidenceParity, "isolated native HTTP acceptance; not production promotion"))
 	clip := native.Clips[0]
 	wave := speechrecognitiontest.NativeWave(t, clip.PCM, native.Profile.Frontend.SampleRate)
 	policy := TranscriptionPolicy{Recipe: native.Definition.ID, MemoryBytes: 4 << 30,
 		Inspection: dataset.AudioInspectionPolicy{MaximumEncodedBytes: uint64(len(wave)), MaximumSamples: uint64(len(clip.PCM)), ClipThreshold: .999,
 			Admission: recipecontract.AudioAdmissionPolicy{MinimumChannels: 1, MaximumChannels: 1, MaximumAbsoluteDCOffset: .1}}}
-	workspace, err := NewTranscriptionWorkspace(t.Context(), store, policy, transcriptionHTTPCommit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	workspace := testcheck.Must(NewTranscriptionWorkspace(t.Context(), store, policy, transcriptionHTTPCommit))(t)
 	t.Cleanup(func() { workspace.Close(context.WithoutCancel(t.Context())) })
-	handler, err := New(Config{Repository: store, APIKey: testAPIKey, Workflows: WorkflowWorkspaceSet{workspace}}, &fakeGenerator{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	handler := testcheck.Must(New(Config{Repository: store, APIKey: testAPIKey, Workflows: WorkflowWorkspaceSet{workspace}}, &fakeGenerator{}))(t)
 	t.Cleanup(func() { handler.Close() })
 	server := httptest.NewUnstartedServer(handler)
 	server.Config.ErrorLog = log.New(testutil.UnexpectedLog{Test: t}, "", 0)
@@ -63,15 +48,9 @@ func TestStreamingTranscriptionAcceptance(t *testing.T) {
 	t.Cleanup(server.Close)
 	source, chunks := native.PublishStream(t, store, clip, native.Profile.Frontend.SampleRate+1)
 	t.Run("authentication-before-input", func(t *testing.T) {
-		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/v1/audio/transcriptions", strings.NewReader("invalid input"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		request := testcheck.Must(http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/v1/audio/transcriptions", strings.NewReader("invalid input")))(t)
 		request.Header.Set("Content-Type", "application/x-ndjson")
-		response, err := server.Client().Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
+		response := testcheck.Must(server.Client().Do(request))(t)
 		defer response.Body.Close()
 		if response.StatusCode != http.StatusUnauthorized || workspace.sessions.Snapshot().Active != 0 {
 			t.Fatal("unauthenticated stream was admitted")
@@ -85,9 +64,7 @@ func TestStreamingTranscriptionAcceptance(t *testing.T) {
 	for i, chunk := range chunks {
 		name, data := client.send(t, chunk)
 		var event transcriptionStreamEvent
-		if err := json.Unmarshal(data, &event); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, json.Unmarshal(data, &event))
 		if event.Transcript.Sequence != chunk.Sequence || event.Transcript.Source != source || event.Transcript.Final != chunk.Final || !event.Output.Valid() || !event.Checkpoint.Valid() || !event.Admission.Valid() {
 			t.Fatalf("invalid HTTP event %s: %s", name, data)
 		}
@@ -105,13 +82,8 @@ func TestStreamingTranscriptionAcceptance(t *testing.T) {
 			client.close()
 			// Acquiring the existing component waits for disconnect cleanup;
 			// no polling delay or parallel serving owner is introduced.
-			lease, err := workspace.sessions.Lease(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := lease.Release(); err != nil {
-				t.Fatal(err)
-			}
+			lease := testcheck.Must(workspace.sessions.Lease(t.Context()))(t)
+			testcheck.NoError(t, lease.Release())
 			initial.Resume = event.Checkpoint
 			client = openTranscriptionClient(t, server, initial)
 		}
@@ -120,13 +92,8 @@ func TestStreamingTranscriptionAcceptance(t *testing.T) {
 	if text.String() != clip.Streaming || partial == 0 || final < partial {
 		t.Fatalf("native HTTP transcript=%q want=%q partial=%s final=%s", text.String(), clip.Streaming, partial, final)
 	}
-	lease, err := workspace.sessions.Lease(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := lease.Release(); err != nil {
-		t.Fatal(err)
-	}
+	lease := testcheck.Must(workspace.sessions.Lease(t.Context()))(t)
+	testcheck.NoError(t, lease.Release())
 	t.Run("out-of-order-refusal", func(t *testing.T) {
 		initial.Resume = artifact.ID{}
 		client := openTranscriptionClient(t, server, initial)
@@ -151,10 +118,7 @@ func openTranscriptionClient(t *testing.T, server *httptest.Server, initial tran
 	t.Helper()
 	ctx, cancel := context.WithCancelCause(t.Context())
 	reader, writer := io.Pipe()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/v1/audio/transcriptions", reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	request := testcheck.Must(http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/v1/audio/transcriptions", reader))(t)
 	request.Header.Set("Content-Type", "application/x-ndjson")
 	request.Header.Set("Authorization", "Bearer "+testAPIKey)
 	type received struct {
@@ -168,9 +132,7 @@ func openTranscriptionClient(t *testing.T, server *httptest.Server, initial tran
 	}()
 	client := &transcriptionClient{writer: writer, encoder: json.NewEncoder(writer), cancel: cancel}
 	t.Cleanup(client.close)
-	if err := client.encoder.Encode(initial); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, client.encoder.Encode(initial))
 	result := <-ready
 	if result.err != nil {
 		t.Fatal(result.err)
@@ -206,9 +168,7 @@ func (client *transcriptionClient) event(t *testing.T) (string, []byte) {
 
 func (client *transcriptionClient) send(t *testing.T, chunk workflowruntime.AudioStreamChunk) (string, []byte) {
 	t.Helper()
-	if err := client.encoder.Encode(chunk); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, client.encoder.Encode(chunk))
 	return client.event(t)
 }
 

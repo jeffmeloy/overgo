@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
@@ -296,10 +297,12 @@ type recipeLifecycle struct {
 
 func newRecipeLifecycle(t *testing.T) *recipeLifecycle {
 	t.Helper()
-	root, ctx := t.TempDir(), t.Context()
-	lifecycle := &recipeLifecycle{t: t, directory: filepath.Join(root, "store")}
+	base, ctx := t.TempDir(), t.Context()
+	roots := dataroot.ForBase(base)
+	testcheck.NoError(t, os.MkdirAll(roots.Models, 0o700))
+	lifecycle := &recipeLifecycle{t: t, directory: roots.Store}
 	lifecycle.open()
-	modelPath := filepath.Join(root, "model.safetensors")
+	modelPath := filepath.Join(roots.Models, "model.safetensors")
 	testcheck.NoError(t, os.WriteFile(modelPath, []byte("weights"), 0o600))
 	for index := range lifecycleRecipes {
 		id := testcheck.Must(BootstrapRecipe(ctx, lifecycle.store, modelPath, fmt.Appendf(nil, "the dataset of objective %d", index), TokenContract))(t)

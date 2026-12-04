@@ -101,7 +101,7 @@ func TestImageVideoConditionedVideoAcceptance(t *testing.T) {
 	if bundle.Version != artifact.InitialDocumentVersion || bundle.Source == "" || bundle.Scope == "" || len(bundle.Cases) != 4 || len(bundle.Numerical) != 3 || len(bundle.Inspection) == 0 {
 		t.Fatal("incomplete conditioned video bundle")
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	read := evidenceReader(t, store, "conditioned video evidence")
 	decode := func(id artifact.ID, value any) {

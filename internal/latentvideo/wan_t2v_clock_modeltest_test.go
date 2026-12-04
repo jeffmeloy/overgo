@@ -93,9 +93,9 @@ func TestWanPassBudgetCoversOfficialT2VVariants(t *testing.T) {
 func TestTheOfficialWanT2VWorkflowIsTimedInItsOrder(t *testing.T) {
 	recordPath, repository := os.Getenv(workflowclock.RecordEnv), testcheck.RepoRoot(t)
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(repository))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(repository, "internal", "modelrecipe", "wan_official_import.json")))(t)
-	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
+	wanRoot := filepath.Join(roots.Models, declared.Name)
 	profile := testcheck.Must(declaredProfile())(t)
 	budgets := readWanPassBudget(t)
 

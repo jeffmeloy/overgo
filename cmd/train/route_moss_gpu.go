@@ -202,7 +202,7 @@ func trainMOSS(ctx context.Context, flags *flag.FlagSet, args []string) (err err
 	if err != nil {
 		return err
 	}
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}

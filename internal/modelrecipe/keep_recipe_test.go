@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"path/filepath"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -16,12 +17,12 @@ import (
 // the model's verification.
 func TestABrokenVerificationKeepsItsRecipe(t *testing.T) {
 	t.Parallel()
-	path := t.TempDir() + "/model.gguf"
-	writeServingDefinitionGGUF(t, path, false)
 	t.Run("a tuned recipe with no evidence behind it", func(t *testing.T) {
 		t.Parallel()
 		store := openProgramStore(t)
 		t.Cleanup(func() { store.Close() })
+		path := filepath.Join(store.DataRoots().Models, "model.gguf")
+		writeServingDefinitionGGUF(t, path, false)
 		inventory, resolved := publishProgramFacts(t, store, path)
 		tuned := testcheck.Must(InferenceWithModelDefinition(
 			inventory.Manifest.ID, resolved.Profile.ID, resolved.Document.ID, recipe.PlacementHybrid, DecodeSessionRequest, recipe.ResidencyHybridNative,
@@ -50,6 +51,8 @@ func TestABrokenVerificationKeepsItsRecipe(t *testing.T) {
 		t.Parallel()
 		store := openProgramStore(t)
 		t.Cleanup(func() { store.Close() })
+		path := filepath.Join(store.DataRoots().Models, "model.gguf")
+		writeServingDefinitionGGUF(t, path, false)
 		inventory, resolved := publishProgramFacts(t, store, path)
 		activateProgram(t, store, definitionRecipe(t, inventory, resolved))
 		failure := errors.New("the store did not answer")

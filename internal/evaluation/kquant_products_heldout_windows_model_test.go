@@ -29,10 +29,10 @@ var kQuantModel = filepath.Join("Qwen3.8-27B-UD-Q6_K", "Qwen3.8-27B-UD-Q6_K.gguf
 // answers into a store of its own, so neither reads the other's answers.
 func TestKQuantProductsHoldHeldOut(t *testing.T) {
 	// Serial: both paths share the one card and the model is loaded alone.
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	// The model is read where the roots find it first, beside the store before the configured root.
 	var path string
-	for _, root := range roots.ModelRoots() {
+	for _, root := range []string{roots.Models} {
 		if candidate := filepath.Join(root, kQuantModel); path == "" {
 			if _, err := os.Stat(candidate); err == nil {
 				path = candidate
@@ -40,7 +40,7 @@ func TestKQuantProductsHoldHeldOut(t *testing.T) {
 		}
 	}
 	if path == "" {
-		t.Skipf("Qwen3.8-27B's held-out check needs %s beneath one of %q", kQuantModel, roots.ModelRoots())
+		t.Skipf("Qwen3.8-27B's held-out check needs %s beneath one of %q", kQuantModel, []string{roots.Models})
 	}
 	store := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
 	suites := map[string]CompiledSuite{}

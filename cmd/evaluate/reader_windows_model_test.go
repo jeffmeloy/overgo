@@ -25,7 +25,7 @@ import (
 func TestUnlimitedOCRReadsAPictureForTheSuite(t *testing.T) {
 	ctx := t.Context()
 	repository := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(repository))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	fixtures := filepath.Join(roots.References(), "fixtures")
 	// The reference decode's tokens, rendered as the reader renders its own, without the detection markers its stored
 	// text keeps, as TestUnlimitedOCRProductionParity compares them.

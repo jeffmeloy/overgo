@@ -33,8 +33,8 @@ import (
 func TestACensusIsTakenAgainOnARebuiltStore(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	sourcePath := t.TempDir()
-	source := overgodbtest.Create(t, sourcePath)
+	roots, source := overgodbtest.DataRoot(t)
+	sourcePath := roots.Store
 	commit := strings.Repeat("c", 40)
 	registerCensusModel(t, source, "frozen", true, true)
 	base := testcheck.Must(buildCapabilityCensus(ctx, source, commit, catalogLimit, discovery.NewMemo()))(t)
@@ -51,7 +51,7 @@ func TestACensusIsTakenAgainOnARebuiltStore(t *testing.T) {
 		t.Fatal("second missing census binding was ignored")
 	}
 	beforeBinding := testcheck.Must(os.ReadFile(path))(t)
-	rebuiltPath := filepath.Join(t.TempDir(), "rebuilt")
+	rebuiltPath := filepath.Join(filepath.Dir(roots.Store), "rebuilt")
 	if _, err := overgodb.Rebuild(ctx, source, rebuiltPath, nil, runrecord.RetiredGateAliasesAtRest, false); err != nil {
 		t.Fatal(err)
 	}

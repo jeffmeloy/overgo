@@ -22,7 +22,7 @@ import (
 func TestEveryReadGeneratorHasAnActiveRecipe(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	for name, task := range map[string]recipe.Task{
 		"Krea-2-Turbo":                       recipe.TaskImageGen,

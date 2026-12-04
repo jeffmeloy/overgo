@@ -46,7 +46,6 @@ func mutantFixture(t *testing.T) string {
 	git("config", "user.email", "fixture@example.invalid")
 	git("config", "user.name", "fixture")
 	write("go.mod", "module fixture\n\ngo 1.26\n")
-	write("local-models.json", "{}\n")
 	write("p/doc.go", "// Package p is a fixture.\npackage p\n")
 	write("docs/plan.json", string(data))
 	git("add", "-A")

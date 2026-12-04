@@ -35,7 +35,7 @@ const (
 // trained at.
 func TestSelfForcingMatchesItsUpstreamGolden(t *testing.T) {
 	t.Parallel()
-	golden := filepath.Join(testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t).References(), "self-forcing-golden")
+	golden := filepath.Join(testcheck.Must(dataroot.Resolve())(t).References(), "self-forcing-golden")
 	var record struct {
 		Prompt       string `json:"prompt"`
 		Seed         int64  `json:"seed"`

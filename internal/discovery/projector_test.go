@@ -41,8 +41,10 @@ func componentFixture(t *testing.T, store *overgodb.Store, binding componentBind
 	modelPayload, componentPayload := []byte("model-weights-"+suffix), []byte(binding.name+"-weights-"+suffix)
 	modelComponent := testutil.ArtifactBytesID(t, artifact.KindTensorSet, modelPayload)
 	componentWeights := testutil.ArtifactBytesID(t, artifact.KindTensorSet, componentPayload)
-	modelPath := filepath.Join(t.TempDir(), "model.gguf")
-	componentPath := filepath.Join(t.TempDir(), binding.name+".gguf")
+	dir := filepath.Join(store.DataRoots().Models, suffix)
+	testcheck.NoError(t, os.MkdirAll(dir, 0o700))
+	modelPath := filepath.Join(dir, "model.gguf")
+	componentPath := filepath.Join(dir, binding.name+".gguf")
 	for path, payload := range map[string][]byte{modelPath: modelPayload, componentPath: componentPayload} {
 		testcheck.NoError(t, os.WriteFile(path, payload, 0o600))
 	}
@@ -53,7 +55,7 @@ func componentFixture(t *testing.T, store *overgodb.Store, binding componentBind
 		Role: artifact.ComponentWeights, Name: "weights", Artifact: componentWeights,
 	}}))(t)
 	key := "fixture/discovery/" + binding.name + "/" + suffix
-	if _, err := store.Commit(ctx, artifact.Batch{
+	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 		Key: key,
 		Artifacts: []artifact.Descriptor{
 			{ID: modelComponent, Size: uint64(len(modelPayload))},
@@ -91,7 +93,7 @@ func TestActiveComponentsResolveDeclaredBytes(t *testing.T) {
 	for _, binding := range componentBindings {
 		t.Run(binding.name, func(t *testing.T) {
 			ctx := t.Context()
-			store := overgodbtest.Open(t, t.TempDir())
+			_, store := overgodbtest.DataRoot(t)
 			modelID, componentPath := componentFixture(t, store, binding, "bound")
 			location, ok, err := binding.resolve(ctx, store, modelID, LoadMemo(ctx, store))
 			if err != nil || !ok || location != componentPath {

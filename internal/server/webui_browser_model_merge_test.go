@@ -20,9 +20,9 @@ func TestWebUIBrowserModelMerge(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the model merge leg uses Chromium through cmd/webui-lane")
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	mergeFixture(t, store)
-	root := t.TempDir()
+	root := roots.Checkpoints
 	workspace := NewGGUFWorkspace(store, root, 64, GGUFWriters{Types: export.GGUFTypes(), Export: export.GGUF, Merge: export.MergeGGUF}, "")
 	handler := testcheck.Must(New(Config{Repository: store, Workflows: workspace}, &fakeGenerator{}))(t)
 	defer handler.Close()

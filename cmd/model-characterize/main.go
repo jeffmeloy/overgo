@@ -44,7 +44,7 @@ func main() {
 
 func run(storePath string, limit int, policy modelartifact.MeasurementPolicy) error {
 	if storePath == "" {
-		roots, err := dataroot.ResolveCurrent()
+		roots, err := dataroot.Resolve()
 		if err != nil {
 			return fmt.Errorf("resolve data roots: %w", err)
 		}

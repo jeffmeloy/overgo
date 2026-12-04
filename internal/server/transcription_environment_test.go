@@ -6,10 +6,9 @@ import (
 
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
-	"overgo/internal/speechrecognitiontest"
 	"overgo/internal/testcheck"
 )
 
@@ -28,13 +27,12 @@ func TestTranscriptionWorkspaceRecordsWhereItsRecipeRuns(t *testing.T) {
 func workspaceDevice(t *testing.T, resident bool) string {
 	t.Helper()
 	ctx := t.Context()
-	store, err := overgodb.Open(t.TempDir())
-	testcheck.NoError(t, err)
-	defer store.Close()
-	fixture := speechrecognitiontest.Publish(t, store, "../speechrecognition/testdata/encoder.json")
+	_, store := overgodbtest.DataRoot(t)
+	fixture := publishTranscriptionFixture(t, store, "../speechrecognition/testdata/encoder.json")
 	definition, name := fixture.Definition, "host"
 	if resident {
 		name = "resident"
+		var err error
 		if definition, err = modelrecipe.DeviceTranscriptionDefinition(definition); err != nil {
 			t.Fatal(err)
 		}

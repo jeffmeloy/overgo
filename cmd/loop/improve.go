@@ -732,7 +732,7 @@ func validateTo(ctx context.Context, output io.Writer, checkout, store string, e
 	if err != nil {
 		return err
 	}
-	_, bound, err := dataroot.ResolveEnvironment(loopWorktree)
+	_, bound, err := dataroot.ResolveEnvironment()
 	if err != nil {
 		return err
 	}

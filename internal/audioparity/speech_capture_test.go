@@ -161,14 +161,14 @@ func TestACaptureNamesOneMaker(t *testing.T) {
 func TestARemadeEncoderCaptureIsRecordedWhereTheAcceptanceReadsIt(t *testing.T) {
 	t.Parallel()
 	election := qualificationElection(t)
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	testcheck.Must(artifact.CommitBatch(t.Context(), store, testcheck.Must(election.Batch("speech-capture-test/election"))(t)))(t)
 	var capture encoderCapture
 	testcheck.NoError(t, strictjson.DecodeBytes(testcheck.Must(os.ReadFile("testdata/encoder_capture.json"))(t), &capture))
 	capture.Runtime = encoderCapture{}.Runtime
 	tensors := &captureTensors{}
 	tensors.f32("probe", []float32{1}, 1)
-	path := testcheck.Must(tensors.write(filepath.Join(t.TempDir(), "speech-captures", "asr-reference")))(t)
+	path := testcheck.Must(tensors.write(filepath.Join(roots.References(), "speech-captures", "asr-reference")))(t)
 	recordPath := filepath.Join(t.TempDir(), "encoder_capture.json")
 	id := testcheck.Must(recordEncoderCapture(t.Context(), store, election, capture, overgoMade, path, recordPath))(t)
 	var recorded encoderCapture
@@ -196,13 +196,13 @@ func TestARemadeEncoderCaptureIsRecordedWhereTheAcceptanceReadsIt(t *testing.T) 
 func TestARemadeTransducerCaptureTakesThePlaceOfTheOneItRemakes(t *testing.T) {
 	t.Parallel()
 	election := qualificationElection(t)
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	testcheck.Must(artifact.CommitBatch(t.Context(), store, testcheck.Must(election.Batch("speech-capture-test/model"))(t)))(t)
 	capture := syntheticTransducerCapture(t, election, strings.Repeat("b", 64))
 	capture.Runtime = transducerCapture{}.Runtime
 	tensors := &captureTensors{}
 	tensors.f32("waveform", []float32{1}, 1)
-	path := testcheck.Must(tensors.write(filepath.Join(t.TempDir(), "speech-captures", "transducer-synthetic")))(t)
+	path := testcheck.Must(tensors.write(filepath.Join(roots.References(), "speech-captures", "transducer-synthetic")))(t)
 	replaced := testcheck.Must(artifact.ParseID("evidence:sha256:" + strings.Repeat("c", 64)))(t)
 	kept := testcheck.Must(artifact.ParseID("evidence:sha256:" + strings.Repeat("d", 64)))(t)
 	listPath := filepath.Join(t.TempDir(), "transducer_captures.json")
@@ -240,13 +240,38 @@ func TestARemadeTransducerCaptureTakesThePlaceOfTheOneItRemakes(t *testing.T) {
 func TestTheEncoderPathKeepsEveryBoundaryTheAcceptanceReads(t *testing.T) {
 	t.Parallel()
 	const oracle = "../speechrecognition/testdata/encoder.json"
-	store := overgodbtest.Open(t, t.TempDir())
-	fixture := speechrecognitiontest.Publish(t, store, oracle)
-	directory := testcheck.Must(artifact.AvailablePath(t.Context(), store, fixture.Definition.Model, artifact.LocationDirectory))(t)
+	roots, store := overgodbtest.DataRoot(t)
 	var captured struct {
 		Declaration speechrecognition.Declaration `json:"declaration"`
+		Weights     map[string]struct {
+			Shape  []int     `json:"shape"`
+			Values []float32 `json:"values"`
+		} `json:"weights"`
 	}
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(oracle))(t), &captured))
+	values, shapes := make(map[string][]float32), make(map[string][]int)
+	for name, weight := range captured.Weights {
+		values[name], shapes[name] = weight.Values, weight.Shape
+	}
+	modelDir := filepath.Join(roots.Models, "encoder")
+	testcheck.NoError(t, os.MkdirAll(modelDir, 0o700))
+	testcheck.NoError(t, safetensors.Save(filepath.Join(modelDir, "model.safetensors"), values, shapes, nil))
+	for name, body := range map[string]string{
+		"config.json":    `{"model_type":"fixture"}`,
+		"tokenizer.json": `{"added_tokens":[],"model":{"type":"BPE","vocab":{"a":0,"b":1,"c":2,"x":3,"y":4},"merges":[],"byte_fallback":false}}`,
+	} {
+		testcheck.NoError(t, os.WriteFile(filepath.Join(modelDir, name), []byte(body), 0o600))
+	}
+	frontend := audiodsp.FrontendConfig{
+		SampleRate: 16000, Geometry: recipecontract.AudioFrameGeometry{WindowSamples: 4, HopSamples: 2, FeatureBins: 4},
+		FFTLength: 16, FrameSpan: 4, Padding: "zero", Window: "rectangular",
+		Mel: audiodsp.MelConfig{Scale: "htk", MinFrequency: 20, MaxFrequency: 7000},
+		Log: audiodsp.LogConfig{Power: true, Base: "natural", GuardMode: "clamp", Guard: 1e-8, Scale: 1},
+	}
+	profile := testcheck.Must(speechrecognition.NewExecutionProfile(speechrecognition.ExecutionProfile{Frontend: frontend,
+		Grouping: audiodsp.GroupedFeatureConfig{StackFrames: 1, FinalFrameSamples: 4}, Encoder: captured.Declaration, BlankToken: 0, Language: "en"}))(t)
+	definition := speechrecognitiontest.PublishModel(t, store, modelDir, profile)
+	directory := testcheck.Must(artifact.AvailablePath(t.Context(), store, definition.Model, artifact.LocationDirectory))(t)
 	weights := testcheck.Must(safetensors.OpenSource(directory))(t)
 	t.Cleanup(func() { weights.Close() })
 	encoder := testcheck.Must(speechrecognition.LoadEncoder(t.Context(), weights, captured.Declaration, 1<<24))(t)

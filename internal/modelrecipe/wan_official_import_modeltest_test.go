@@ -61,9 +61,9 @@ func TestTheWanImportNamesItsFiles(t *testing.T) {
 		}
 	}
 
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	for _, file := range declared.Files {
-		fullPath := filepath.Join(roots.StoreModels, declared.Name, filepath.FromSlash(file.Path))
+		fullPath := filepath.Join(roots.Models, declared.Name, filepath.FromSlash(file.Path))
 		info := testcheck.Must(os.Stat(fullPath))(t)
 		if info.Size() != file.Bytes {
 			t.Fatalf("%s has %d bytes; want %d", fullPath, info.Size(), file.Bytes)

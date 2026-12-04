@@ -119,7 +119,7 @@ func servedWorkerModel(t *testing.T) (target, name string) {
 	t.Helper()
 	ctx := t.Context()
 	repository := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(repository))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	db := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
 	entries, _, err := discovery.CapabilityCatalog(ctx, db, discovery.CatalogBound, discovery.LoadMemo(ctx, db))
 	testcheck.NoError(t, errors.Join(err, db.Close()))

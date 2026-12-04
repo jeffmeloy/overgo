@@ -30,7 +30,7 @@ func load(bindings []cublas.Binding) (*dynlib.Library, error) {
 			return dll, nil
 		}
 		failed := ErrAbsent
-		if roots, err := dataroot.ResolveCurrent(); err == nil {
+		if roots, err := dataroot.Resolve(); err == nil {
 			libDir := roots.Libraries()
 			for _, name := range names {
 				if dll, loadErr := cublas.Load(filepath.Join(libDir, name), bindings); loadErr == nil {
@@ -47,7 +47,7 @@ func load(bindings []cublas.Binding) (*dynlib.Library, error) {
 		return dll, errors.Join(err, searched.Close())
 	}
 	directories := dynlib.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME"))
-	if roots, err := dataroot.ResolveCurrent(); err == nil {
+	if roots, err := dataroot.Resolve(); err == nil {
 		directories = append(directories, roots.Libraries())
 	}
 	failed := ErrAbsent

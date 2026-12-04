@@ -49,7 +49,7 @@ func TestDinov2WithRegistersMatchesReference(t *testing.T) {
 	testcheck.NoError(t, jsonfile.Decode(filepath.Join("testdata", "dinov2_registers_golden.json"), &reference))
 	// The encoder is no registered model of its own: it sits beside the
 	// collection whose decoder reads its tokens.
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	directory := roots.ResolveModelPath("dinov2-with-registers-base")
 	if _, err := os.Stat(filepath.Join(directory, "model.safetensors")); err != nil {
 		testskip.NotApplicable(t, "the with-registers encoder is absent: "+directory)

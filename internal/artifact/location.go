@@ -147,14 +147,13 @@ func AvailablePath(ctx context.Context, reader Reader, id ID, kind LocationKind)
 			} else if location.Kind != kind {
 				continue
 			}
-			for _, candidate := range LocalLocationCandidates(location.Value) {
-				if fallback {
-					candidate = filepath.Dir(candidate)
-				}
-				canonical, canonicalErr := CanonicalLocalLocation(id, kind, candidate)
-				if canonicalErr == nil {
-					return canonical.Value, nil
-				}
+			candidate := location.Value
+			if fallback {
+				candidate = filepath.Dir(candidate)
+			}
+			canonical, canonicalErr := CanonicalLocalLocation(id, kind, candidate)
+			if canonicalErr == nil {
+				return canonical.Value, nil
 			}
 		}
 	}

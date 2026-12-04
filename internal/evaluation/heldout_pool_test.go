@@ -35,7 +35,7 @@ const (
 // records. It returns the store, the objective and both memberships.
 func poolObjective(t *testing.T) (*overgodb.Store, trainingprogram.ObjectiveDocument, dataset.Membership, dataset.Membership) {
 	t.Helper()
-	store := overgodbtest.Open(t, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
 	objective, training, heldout := poolObjectiveOver(t, store, "pool-corpus", poolFixtureDocuments)
 	return store, objective, training, heldout
 }
@@ -46,7 +46,9 @@ func poolObjective(t *testing.T) (*overgodb.Store, trainingprogram.ObjectiveDocu
 func poolObjectiveOver(t *testing.T, store *overgodb.Store, name string, documents int) (trainingprogram.ObjectiveDocument, dataset.Membership, dataset.Membership) {
 	t.Helper()
 	ctx := t.Context()
-	corpus := t.TempDir()
+	datasetsRoot := store.DataRoots().Datasets
+	testcheck.NoError(t, os.MkdirAll(datasetsRoot, 0o700))
+	corpus := testcheck.Must(os.MkdirTemp(datasetsRoot, name+"-*"))(t)
 	for index := range documents {
 		text := fmt.Sprintf("document %d of the pool's corpus\n", index%(poolFixtureDocuments-poolFixtureCopies))
 		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, fmt.Sprintf("document-%03d.txt", index)), []byte(text), 0o600))

@@ -22,17 +22,24 @@ const (
 // ExtractTarGzip verifies a pinned fixture and extracts regular files into a test directory.
 func ExtractTarGzip(t testing.TB, path, digest string) string {
 	t.Helper()
+	return ExtractTarGzipInto(t, path, digest, t.TempDir())
+}
+
+// ExtractTarGzipInto verifies a pinned fixture and extracts regular files into root.
+func ExtractTarGzipInto(t testing.TB, path, digest, root string) string {
+	t.Helper()
 	id, err := artifact.IdentifyFile(artifact.KindFile, path)
 	if err != nil || id.DigestHex() != digest {
 		t.Fatal("fixture identity", path, err)
 	}
+	testcheck.NoError(t, os.MkdirAll(root, fixtureDirectoryMode))
 	f, err := os.Open(path)
 	testcheck.NoError(t, err)
 	defer f.Close()
 	gz, err := gzip.NewReader(f)
 	testcheck.NoError(t, err)
 	defer gz.Close()
-	tr, root := tar.NewReader(gz), t.TempDir()
+	tr := tar.NewReader(gz)
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {

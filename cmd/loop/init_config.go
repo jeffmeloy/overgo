@@ -139,11 +139,10 @@ func setUpClone(ctx context.Context, root, configured string, said io.Writer) (s
 	return dataRoot, nil
 }
 
-// openingDataRoot is the data folder a commit from the checkout at root runs with, made absolute, once its store has
-// opened for reading: the folder the session's environment names, else configured, else the checkout itself. A folder's
-// own data file may send its store elsewhere (dataroot.Resolve), and it is that store which is opened.
+// openingDataRoot is the data folder a commit from the checkout runs with, made absolute, once its store has
+// opened for reading: the folder OVERGO_DATA_ROOT names, else configured.
 func openingDataRoot(root, configured string) (string, error) {
-	base := root
+	base := ""
 	for _, named := range []string{os.Getenv(dataroot.Env), configured} {
 		if strings.TrimSpace(named) != "" {
 			base = strings.TrimSpace(named)
@@ -151,14 +150,13 @@ func openingDataRoot(root, configured string) (string, error) {
 		}
 	}
 	lack := func(why string) error {
-		return fmt.Errorf("no data folder holds a store that opens (%s): set %s to the folder that holds the store, or name the store in %s in this checkout",
-			why, dataroot.Env, dataroot.ConfigFile)
+		return fmt.Errorf("no data folder holds a store that opens (%s): set %s to the overgo_data folder that holds overgodb-store",
+			why, dataroot.Env)
 	}
-	base, err := filepath.Abs(base)
-	if err != nil {
-		return "", lack(err.Error())
+	if base == "" {
+		return "", lack(dataroot.Env + " is unset")
 	}
-	roots, err := dataroot.Resolve(base)
+	roots, err := dataroot.OpenBase(base)
 	if err != nil {
 		return "", lack(err.Error())
 	}
@@ -166,7 +164,7 @@ func openingDataRoot(root, configured string) (string, error) {
 	if err != nil {
 		return "", lack(fmt.Sprintf("%s: %v", roots.Store, err))
 	}
-	return base, store.Close()
+	return filepath.Dir(roots.Store), store.Close()
 }
 
 // readsStore says the repository at root holds the store's package, so its tests read a store: a fixture repository

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
@@ -20,9 +21,10 @@ import (
 // library leg drives the Library tab's register and validate.
 func TestFrontPageLibrary(t *testing.T) {
 	t.Parallel()
-	handler := newTestHandlerWithRepository(t, responseRecipeGenerator(t, &fakeGenerator{}))
-	defer handler.Close()
-	corpus := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{}))
+	corpus := filepath.Join(roots.Datasets, "lane-notes")
+	testcheck.NoError(t, os.MkdirAll(corpus, 0o755))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, "notes.txt"), []byte("the sea is wide\nthe sky is high\n"), 0o644))
 	quoted := func(value string) string {
 		data, _ := json.Marshal(value)

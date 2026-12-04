@@ -150,7 +150,7 @@ func mutate(ctx context.Context, root, checkout string, step replayed) (mutantRe
 		record.Skipped = "its landing wrote no comparison in production Go"
 		return record, nil
 	}
-	_, bound, err := dataroot.ResolveEnvironment(root)
+	_, bound, err := dataroot.ResolveEnvironment()
 	if err != nil {
 		return record, err
 	}

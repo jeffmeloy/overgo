@@ -106,8 +106,7 @@ func TestMultimodalInputMatrix(t *testing.T) {
 }
 
 func testGemma4InputParity(t *testing.T) {
-	root := testcheck.RepoRoot(t)
-	roots, err := dataroot.Resolve(root)
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	fixtureRoot := filepath.Join(roots.References(), "fixtures")
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-12B-it-fp8-mmproj-bf16.gguf")
@@ -259,8 +258,7 @@ func generatePromptFirstToken(t *testing.T, runner *inference.Runner, prompt pro
 }
 
 func testQwen35ImageVideoParity(t *testing.T) {
-	root := testcheck.RepoRoot(t)
-	roots, err := dataroot.Resolve(root)
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen3.5-4B-mmproj-bf16-facts-v2.gguf")
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen3.5-4B-f16.gguf")
@@ -420,8 +418,7 @@ func qwen35GoldenFrames() []image.Image {
 }
 
 func testGemmaE4BImageLanguageParity(t *testing.T) {
-	root := testcheck.RepoRoot(t)
-	roots, err := dataroot.Resolve(root)
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")
@@ -505,8 +502,7 @@ func testGemmaE4BImageLanguageParity(t *testing.T) {
 }
 
 func testGemmaE4BAudioParity(t *testing.T) {
-	root := testcheck.RepoRoot(t)
-	roots, err := dataroot.Resolve(root)
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
 	featurePath := testcheck.FixturePath(t, "fixtures/e4b_audio/input_features.f32")
@@ -604,8 +600,7 @@ func readFloat32Evidence(t *testing.T, path, label string) []float32 {
 }
 
 func testGemmaE4BImageParity(t *testing.T) {
-	root := testcheck.RepoRoot(t)
-	roots, err := dataroot.Resolve(root)
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
 	imagePath := testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")
@@ -687,8 +682,7 @@ func testGemmaE4BImageParity(t *testing.T) {
 }
 
 func testGemmaE4BResizeParity(t *testing.T) {
-	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
 	imagePath := testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_resize_image.png")
 	goldenPath := testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_resize_golden.json")
@@ -757,8 +751,7 @@ func gemmaE4BInputCHW(input projector.Gemma4VisionTowerInput, patchSize int) []f
 }
 
 func testGemmaE4BVideoOrder(t *testing.T) {
-	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
 	imagePath := testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")
 	file := testcheck.Must(os.Open(imagePath))(t)

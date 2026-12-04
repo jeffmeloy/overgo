@@ -37,7 +37,7 @@ func runObjective(ctx context.Context, storeRoot, alias, modelDir, out string, s
 	if objective.Kind != trainingprogram.ObjectiveForecast {
 		return fmt.Errorf("train -route seriesforecast:objective %q trains %q, not forecasting", alias, objective.Kind)
 	}
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}

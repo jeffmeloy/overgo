@@ -26,7 +26,7 @@ var wanBlockCaptureFiles = []string{
 func TestTheWanBlockCapturesParseStrictly(t *testing.T) {
 	t.Parallel()
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	refRoot := filepath.Join(roots.References(), "comfy", "wan-official")
 
 	requiredTensors := []string{"block_input", "block_output", "context", "modulation", "rope"}

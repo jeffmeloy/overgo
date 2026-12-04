@@ -63,9 +63,9 @@ func PublishNative(t *testing.T, destination artifact.Repository) NativeFixture 
 	if len(captures) == 0 {
 		t.Fatal("native stream fixture has no registered captures")
 	}
-	roots, err := dataroot.Resolve(repo)
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
-	source, err := overgodb.OpenReadOnly(roots.AudioReference)
+	source, err := overgodb.OpenReadOnly(roots.Store)
 	testcheck.NoError(t, err)
 	defer source.Close()
 	profile, err := speechrecognition.NewExecutionProfile(speechrecognition.ExecutionProfile{
@@ -96,6 +96,26 @@ func PublishNative(t *testing.T, destination artifact.Repository) NativeFixture 
 		if !fixture.Definition.ID.Valid() {
 			directory, err := artifact.AvailablePath(t.Context(), source, capture.Model, artifact.LocationDirectory)
 			testcheck.NoError(t, err)
+			if provider, ok := destination.(artifact.DataRootProvider); ok {
+				destRoots := provider.DataRoots()
+				if _, underErr := artifact.CanonicalManagedLocation(destRoots, capture.Model, artifact.LocationDirectory, directory); underErr != nil {
+					staged := filepath.Join(destRoots.Models, filepath.Base(directory))
+					testcheck.NoError(t, os.MkdirAll(staged, 0o755))
+					entries, readErr := os.ReadDir(directory)
+					testcheck.NoError(t, readErr)
+					for _, entry := range entries {
+						if entry.IsDir() {
+							continue
+						}
+						src := filepath.Join(directory, entry.Name())
+						dst := filepath.Join(staged, entry.Name())
+						if _, statErr := os.Lstat(dst); os.IsNotExist(statErr) {
+							testcheck.NoError(t, os.Link(src, dst))
+						}
+					}
+					directory = staged
+				}
+			}
 			fixture.Definition = PublishModel(t, destination, directory, profile)
 		}
 		if fixture.Definition.Model != capture.Model {

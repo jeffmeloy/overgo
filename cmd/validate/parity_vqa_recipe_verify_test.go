@@ -21,7 +21,7 @@ func TestRxBrainProductionParity(t *testing.T) {
 	t.Cleanup(func() { vqaCodeCommit = resolveCommit })
 	vqaCodeCommit = func(string) (string, error) { return strings.Repeat("ef", 20), nil }
 	testskip.Short(t)
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	model := modeltest.Directory(t, "Hy-Embodied-RxBrain-1.0")
 	image := filepath.Join(model, "Hy-Embodied-RxBrain-1.0", "demo_cases", "bridgev2_move_toy", "input", "obs_1.jpg")
 	l := &campaignContext{

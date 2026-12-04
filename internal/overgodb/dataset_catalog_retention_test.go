@@ -14,7 +14,9 @@ import (
 func TestDatasetCatalogCompactionRetainsAuthorityAndLocation(t *testing.T) {
 	t.Parallel()
 	ctx, root := t.Context(), t.TempDir()
-	path := filepath.Join(root, "fixture.txt")
+	datasetsDir := filepath.Join(root, "datasets")
+	testcheck.NoError(t, os.MkdirAll(datasetsDir, 0o700))
+	path := filepath.Join(datasetsDir, "fixture.txt")
 	testcheck.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
 	inventory := testcheck.Must(dataset.NewInventory([]dataset.InventoryFile{{
 		Path: filepath.Base(path), OriginalName: filepath.Base(path), Modality: "text", Format: "txt", Bytes: 1,
@@ -24,8 +26,8 @@ func TestDatasetCatalogCompactionRetainsAuthorityAndLocation(t *testing.T) {
 		Name: "fixture", Dataset: version.ID, Inventory: inventory.ID, StorageKind: "file", Source: "test",
 		Modality: "text", Formats: []string{"txt"}, Files: 1, Bytes: 1,
 	}}))(t)
-	location := testcheck.Must(artifact.CanonicalLocalLocation(version.ID, artifact.LocationFile, path))(t)
-	source := testcheck.Must(overgodb.Create(filepath.Join(root, "source")))(t)
+	source := testcheck.Must(overgodb.Create(filepath.Join(root, "overgodb-store")))(t)
+	location := testcheck.Must(artifact.CanonicalManagedLocation(source.DataRoots(), version.ID, artifact.LocationFile, path))(t)
 	if _, err := dataset.PublishCatalog(ctx, source, dataset.CompiledCatalog{
 		Catalog: catalog, Datasets: []dataset.Document{version}, Inventories: []dataset.Inventory{inventory},
 		Locations: []artifact.Location{location},

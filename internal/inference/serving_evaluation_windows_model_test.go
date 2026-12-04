@@ -48,7 +48,7 @@ func TestServingGoldenEvidenceCatalog(t *testing.T) {
 }
 
 func TestServingGoldenEvidence(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	for _, test := range servingGoldenCases {
 		t.Run(test.Name, func(t *testing.T) {
 			modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", test.Model)

@@ -36,7 +36,7 @@ type qwen35TrainingFixture struct {
 
 func TestQwen35RealTraining(t *testing.T) {
 	root := testcheck.RepoRoot(t)
-	roots, err := dataroot.Resolve(root)
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	checkpoint := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen3.5-4B-f16.gguf")
 	if got := qwenFileSHA256(t, checkpoint); got != qwen35CheckpointSHA {

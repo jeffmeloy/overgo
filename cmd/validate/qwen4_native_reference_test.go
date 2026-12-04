@@ -23,7 +23,7 @@ func TestQwenFourNativeReferenceAcceptance(t *testing.T) {
 	if os.Getenv(dataroot.Env) == "" {
 		testskip.NotApplicable(t, "integration: set OVERGO_DATA_ROOT for retained Qwen4 native evidence")
 	}
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, roots.Store)
 	read := func(id artifact.ID, target any) { testutil.ReadTypedJSON(t, store, id, target) }
 	id := testcheck.Must(artifact.ParseID("evidence:sha256:0a4c2403d85cda517e4145d295552303b3a3a0414ff8f72abdb180d907132b2c"))(t)

@@ -41,9 +41,8 @@ func sessionlessVQADefinition(modelID artifact.ID) (recipe.Definition, error) {
 func TestGenerationWorkspaceListsUnresolvableActivationWithRefusal(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	root := t.TempDir()
-	store := overgodbtest.Create(t, root)
-	publisher := overgodbtest.Create(t, root)
+	roots, store := overgodbtest.DataRoot(t)
+	publisher := overgodbtest.Create(t, roots.Store)
 	modelID := activateModel(t, publisher, sessionlessVQADefinition)
 	catalog := map[recipe.Task]mediacapability.Capability{recipe.TaskVQA: {
 		Execute: func(context.Context, artifact.Repository, string, modelrecipe.CapabilityEvidenceSelection, string) (any, error) {

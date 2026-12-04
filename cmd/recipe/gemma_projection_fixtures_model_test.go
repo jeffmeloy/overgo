@@ -60,7 +60,7 @@ type gemmaCase struct {
 // OVERGO_WRITE_GEMMA_FIXTURES=1 it writes them; otherwise the committed fixtures must be what it draws.
 func TestGemmaProjectionFixturesAreDrawnFromLibriSpeech(t *testing.T) {
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	parquet := filepath.Join(roots.Datasets, "librispeech_asr-clean-xet", "clean", "test", "0000.parquet")
 	if _, err := os.Stat(parquet); err != nil {
 		testskip.NotApplicable(t, "LibriSpeech test-clean is not on this machine: "+err.Error())

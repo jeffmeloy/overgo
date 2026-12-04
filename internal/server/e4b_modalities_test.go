@@ -108,7 +108,7 @@ func TestE4BHTTPModalities(t *testing.T) {
 		revision = testcheck.Must(runrecord.VerifyingCommit(testcheck.RepoRoot(t)))(t)
 	}
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	storeRoot := cmp.Or(os.Getenv("OVERGO_E4B_PUBLISH_STORE"), roots.Store)
 	ctx := t.Context()
 	store := overgodbtest.OpenReadOnly(t, storeRoot)

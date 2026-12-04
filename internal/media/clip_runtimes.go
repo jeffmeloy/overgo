@@ -37,7 +37,7 @@ const RecordClipRuntimesCommand = "go run ./cmd/generate -clip-runtimes -ffmpeg 
 
 // clipRuntimesPath is where the current data root keeps the record.
 func clipRuntimesPath() (string, error) {
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return "", err
 	}

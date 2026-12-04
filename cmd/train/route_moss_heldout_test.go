@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
@@ -66,7 +67,11 @@ func TestMOSSRouteRefusesAHeldOutCopyOfATrainedPicture(t *testing.T) {
 // and a training grid shifted from the model's.
 func TestAMOSSRunIsRefusedBeforeItsFirstPicture(t *testing.T) {
 	t.Parallel()
-	root, manifest := mossRouteFixture(t)
+	roots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	srcRoot, manifest := mossRouteFixture(t)
+	root := filepath.Join(roots.Models, "moss")
+	testcheck.NoError(t, os.Rename(srcRoot, root))
 	directory := filepath.Dir(manifest)
 	write := func(path, content string) {
 		testcheck.WriteTextFile(t, filepath.Dir(path), filepath.Base(path), content, 0o600)
@@ -76,10 +81,13 @@ func TestAMOSSRunIsRefusedBeforeItsFirstPicture(t *testing.T) {
 	held := filepath.Join(directory, "heldout.tsv")
 	write(held, "held-0.png\ta red square\n")
 	route := func(extra ...string) error {
-		scratch := t.TempDir()
+		testcheck.NoError(t, os.RemoveAll(roots.Store))
+		store := overgodbtest.Create(t, roots.Store)
+		testcheck.NoError(t, store.Close())
+		scratch := testcheck.Must(os.MkdirTemp(roots.Checkpoints, "run-"))(t)
 		return runRoute(t.Context(), append([]string{
 			"moss", "-model", root, "-pictures", manifest, "-size", "32", "-rank", "2", "-alpha", "2", "-steps", "1",
-			"-store", t.TempDir(), "-out", filepath.Join(scratch, "checkpoint"),
+			"-store", roots.Store, "-out", filepath.Join(scratch, "checkpoint"),
 		}, extra...))
 	}
 	report := filepath.Join(t.TempDir(), "heldout.json")

@@ -35,7 +35,7 @@ func run() error {
 	if *in == "" || *out == "" {
 		return errors.New("depth: -in and -out name the picture and the map")
 	}
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}

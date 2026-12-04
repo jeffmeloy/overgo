@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/densecausal"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/trainingdata"
@@ -28,11 +29,11 @@ func orderedRewardFixture(t *testing.T, answers ...string) (string, Request) {
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 11,
 	})
-	root := t.TempDir()
-	model := filepath.Join(root, "model")
+	roots, store := overgodbtest.DataRoot(t)
+	model := filepath.Join(roots.Models, "model")
 	writeModel(t, model, weights, shapes)
 	evaluator := testutil.ArtifactID(t, artifact.KindEvidence, "resume reward evaluator")
-	dataset := filepath.Join(root, "rollouts.jsonl")
+	dataset := filepath.Join(roots.Datasets, "rollouts.jsonl")
 	var rows strings.Builder
 	for index, answer := range answers {
 		// The rewards step down by two about nothing: one and its negative for two answers.
@@ -40,8 +41,8 @@ func orderedRewardFixture(t *testing.T, answers ...string) (string, Request) {
 			'a'+rune(index), orderedPrompt, answer, len(answers)-1-2*index, evaluator)
 	}
 	testcheck.NoError(t, os.WriteFile(dataset, []byte(rows.String()), 0o600))
-	store, recipeID := trainingAuthority(t, model, "", dataset, trainingprogram.ObjectiveGRPO)
-	return root, Request{Repository: store, Recipe: recipeID, ModelDirectory: model, DatasetPath: dataset, Device: hostWeightedStep}
+	recipeID := trainingAuthority(t, store, model, "", dataset, trainingprogram.ObjectiveGRPO)
+	return roots.Checkpoints, Request{Repository: store, Recipe: recipeID, ModelDirectory: model, DatasetPath: dataset, Device: hostWeightedStep}
 }
 
 // hostWeightedStep stands in for the device trainer and takes its step for

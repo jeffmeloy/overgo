@@ -200,7 +200,9 @@ func TestVoicePreparation(t *testing.T) {
 
 func testPreparedVoiceBinding(t *testing.T, fixture codecFixture, shapes map[string][]int) {
 	t.Helper()
-	directory := t.TempDir()
+	base := t.TempDir()
+	directory := filepath.Join(base, "models", "pockettts-fixture")
+	testcheck.NoError(t, os.MkdirAll(directory, 0o700))
 	fixture.Config.FlowLM.Transformer.NumHeads = tensor.PairedExtent
 	fixture.Config.FlowLM.Transformer.MaxPeriod = fixture.Config.Mimi.Transformer.MaxPeriod
 	config := testcheck.Must(json.Marshal(fixture.Config))(t)
@@ -214,7 +216,7 @@ func testPreparedVoiceBinding(t *testing.T, fixture codecFixture, shapes map[str
 	testcheck.NoError(t, safetensors.Save(filepath.Join(directory, "model.safetensors"), tensors, shapes, nil))
 	inventory := testcheck.Must(Inventory(directory))(t)
 	definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskSpeech, inventory.Manifest.ID))(t)
-	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
+	store := testcheck.Must(overgodb.Create(filepath.Join(base, "overgodb-store")))(t)
 	defer store.Close()
 	batch := testcheck.Must(inventory.Batch("fixture-model"))(t)
 	if _, err := artifact.Publish(t.Context(), store, batch); err != nil {

@@ -2,11 +2,13 @@ package main
 
 import (
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
@@ -19,9 +21,10 @@ import (
 // model failed before it checked anything; this one fails later, at the oracle declarations the fixture leaves out.
 func TestASmokeWithNoBudgetRunsPastDiscovery(t *testing.T) {
 	t.Parallel()
-	repository := t.TempDir()
-	store := testcheck.Must(overgodb.Create(repository))(t)
-	model := testutil.HermeticLlamaGGUF(t, 64)
+	roots, store := overgodbtest.DataRoot(t)
+	repository := roots.Store
+	model := filepath.Join(roots.Models, "hermetic.gguf")
+	testcheck.NoError(t, os.WriteFile(model, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, 64)))(t), 0o600))
 	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(t.Context(), store, model, recipe.PlacementHost, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
 	testcheck.NoError(t, store.Close())
 	err := runArgs(t.Context(), []string{"-smoke", "-repo", repository}, io.Discard)

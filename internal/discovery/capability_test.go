@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
@@ -23,12 +24,13 @@ func activatedForecaster(t *testing.T, store *overgodb.Store) (artifact.Manifest
 	ctx := t.Context()
 	payload := []byte("capability-catalog-weights")
 	component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, payload)
-	location := filepath.Join(t.TempDir(), "forecaster.bin")
+	location := filepath.Join(store.DataRoots().Models, "forecaster.bin")
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(location), 0o700))
 	testcheck.NoError(t, os.WriteFile(location, payload, 0o600))
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
 		Role: artifact.ComponentWeights, Name: "weights", Artifact: component,
 	}}))(t)
-	if _, err := store.Commit(ctx, artifact.Batch{
+	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 		Key:       "fixture/discovery/capability/facts",
 		Artifacts: []artifact.Descriptor{{ID: component, Size: uint64(len(payload))}},
 		Manifests: []artifact.Manifest{manifest},
@@ -65,7 +67,7 @@ func activatedForecaster(t *testing.T, store *overgodb.Store) (artifact.Manifest
 // that hashed nothing publishes nothing, so the alias does not move.
 func TestRememberedCapabilityCatalogPersistsWhatItHashed(t *testing.T) {
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
 	manifest, _, location := activatedForecaster(t, store)
 	if _, bound, err := artifact.ResolveAlias(ctx, store, IdentityEvidenceAlias); err != nil || bound {
 		t.Fatalf("a store nothing has listed holds identity evidence (%t, %v)", bound, err)
@@ -96,11 +98,12 @@ func TestRememberedCapabilityCatalogPersistsWhatItHashed(t *testing.T) {
 // reads the store this way, and it read "store is read-only" after every registration.
 func TestRememberedCapabilityCatalogAnswersAStoreItCannotWrite(t *testing.T) {
 	ctx := t.Context()
-	root := t.TempDir()
-	store := testcheck.Must(overgodb.Create(root))(t)
+	roots := dataroot.ForBase(t.TempDir())
+	testcheck.NoError(t, os.MkdirAll(roots.Models, 0o700))
+	store := testcheck.Must(overgodb.Create(roots.Store))(t)
 	manifest, _, _ := activatedForecaster(t, store)
 	testcheck.NoError(t, store.Close())
-	reader := overgodbtest.OpenReadOnly(t, root)
+	reader := overgodbtest.OpenReadOnly(t, roots.Store)
 	entries, _, err := RememberedCapabilityCatalog(ctx, reader, 100)
 	if err != nil || len(entries) != 1 || entries[0].Model != manifest.ID || !entries[0].Present {
 		t.Fatalf("a read-only listing = (%+v, %v), want the forecast model present", entries, err)
@@ -117,7 +120,7 @@ func TestRememberedCapabilityCatalogAnswersAStoreItCannotWrite(t *testing.T) {
 // its task and tier.
 func TestCapabilityCatalogListsNonInferenceActivations(t *testing.T) {
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
 	manifest, definition, location := activatedForecaster(t, store)
 	servable := testcheck.Must(Servable(ctx, store, 10))(t)
 	if len(servable) != 0 {
@@ -236,7 +239,7 @@ func TestCapabilityCatalogListsNonInferenceActivations(t *testing.T) {
 // discarded by its caller.
 func TestCapabilityCatalogForTasksSkipsUnselectedPresence(t *testing.T) {
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
 
 	forecastModel, forecastLocation := publishCatalogCapability(t, store, "forecast", recipe.TaskForecast)
 	tabularModel, tabularLocation := publishCatalogCapability(t, store, "tabular", recipe.TaskTabular)
@@ -277,12 +280,13 @@ func publishCatalogCapability(
 	ctx := t.Context()
 	payload := []byte("capability-catalog-" + name + "-weights")
 	component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, payload)
-	location := filepath.Join(t.TempDir(), name+".bin")
+	location := filepath.Join(store.DataRoots().Models, name+".bin")
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(location), 0o700))
 	testcheck.NoError(t, os.WriteFile(location, payload, 0o600))
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
 		Role: artifact.ComponentWeights, Name: "weights", Artifact: component,
 	}}))(t)
-	if _, err := store.Commit(ctx, artifact.Batch{
+	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 		Key:       "fixture/discovery/task-catalog/" + name + "/facts",
 		Artifacts: []artifact.Descriptor{{ID: component, Size: uint64(len(payload))}},
 		Manifests: []artifact.Manifest{manifest},

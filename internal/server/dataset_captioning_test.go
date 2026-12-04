@@ -35,8 +35,8 @@ type captionsReceipt struct {
 // an id the store does not hold, a caption of no words; and a server with no datasets directory says what it needs.
 func TestCaptionedPicturesBecomeADatasetMOSSReads(t *testing.T) {
 	t.Parallel()
-	store := overgodbtest.Open(t, t.TempDir())
-	datasets := filepath.Join(t.TempDir(), "datasets")
+	roots, store := overgodbtest.DataRoot(t)
+	datasets := roots.Datasets
 	handler := newTestHandlerForRepository(t, store, &fakeGenerator{}, func(config *Config) { config.LibraryIntake.DatasetRoot = datasets })
 	harbour, lighthouse, note := []byte("a picture of a harbour"), []byte("a picture of a lighthouse"), []byte("words, not a picture")
 	stored := func(data []byte, mediaType string) artifact.Content {

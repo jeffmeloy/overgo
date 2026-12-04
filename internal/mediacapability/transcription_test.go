@@ -31,7 +31,9 @@ func TestTranscriptionCapabilityCompilesTheSpeechRecipe(t *testing.T) {
 		t.Run(modelType, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			directory := speechCheckpoint(t, modelType)
+			roots, store := overgodbtest.DataRoot(t)
+			directory := filepath.Join(roots.Models, modelType)
+			testcheck.NoError(t, os.Rename(speechCheckpoint(t, modelType), directory))
 			source := testcheck.Must(Catalog[recipe.TaskTranscription].Resolve(t.Context(), directory))(t)
 			definition, facts, err := source.Define(source.Inventory.Manifest.ID)
 			testcheck.NoError(t, err)
@@ -44,7 +46,6 @@ func TestTranscriptionCapabilityCompilesTheSpeechRecipe(t *testing.T) {
 				t.Fatalf("recipe binds model %s and inventory %s, want the checkpoint's Hugging Face %s and %s",
 					model, inventory, source.Inventory.Manifest.ID, source.Inventory.TensorInventory.ID)
 			}
-			store := overgodbtest.Open(t, t.TempDir())
 			registration := testcheck.Must(source.Inventory.Batch("transcription/registration"))(t)
 			registration.Contents = append(registration.Contents, facts...)
 			if _, err := artifact.Publish(ctx, store, registration); err != nil {

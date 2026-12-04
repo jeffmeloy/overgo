@@ -1627,7 +1627,11 @@ func withdrawRegistrations(h hygiene, directory, token string, output io.Writer)
 		entry := leftover{place: line.name, path: location.Value, state: stateKept, rule: "not a run's checkpoint: a location of " + location.Artifact.String()}
 		if slices.ContainsFunc(owned[location.Artifact], func(folder string) bool { return under(folder, location.Value) }) {
 			entry.state, entry.rule = stateFinished, "a location of "+location.Artifact.String()+", which a checkpoint in the folder accounts for"
-			withdrawn = append(withdrawn, artifact.LocationEvent{Location: location, Action: artifact.LocationRemove})
+			removed := location
+			if managed, ok := artifact.EncodeManagedLocation(store.DataRoots(), removed.Value); ok {
+				removed.Value = managed.String()
+			}
+			withdrawn = append(withdrawn, artifact.LocationEvent{Location: removed, Action: artifact.LocationRemove})
 		} else {
 			if location.Artifact.Kind() != artifact.KindModel {
 				staying[location.Artifact]++
@@ -1704,7 +1708,7 @@ func realMachine(store string) (h hygiene, err error) {
 		return h, err
 	}
 	h.checkoutCache = int64(fall)
-	roots, err := dataroot.Resolve(h.checkout)
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return h, err
 	}
@@ -1720,7 +1724,7 @@ func realMachine(store string) (h hygiene, err error) {
 	}
 	h.store, h.data, h.cache = roots.Store, filepath.Dir(roots.Store), strings.TrimSpace(cache)
 	h.sessions = filepath.Join(os.TempDir(), "claude", sessionFolderName.Replace(h.checkout))
-	h.kept = []string{roots.Store, roots.Models, roots.StoreModels, roots.Datasets, roots.Checkpoints, roots.AudioReference, roots.References(), roots.Libraries(), scorecard.Directory(roots.Store)}
+	h.kept = []string{roots.Store, roots.Models, roots.Models, roots.Datasets, roots.Checkpoints, roots.Store, roots.References(), roots.Libraries(), scorecard.Directory(roots.Store)}
 	h.stores = func() ([]leftover, error) {
 		printed, err := readTool(loopEnvironment(), "go", "-C", h.checkout, "run", "./cmd/overgodb", "precheck", "-leftovers", "-repo", roots.Store, "-checkout", h.checkout)
 		if err != nil {

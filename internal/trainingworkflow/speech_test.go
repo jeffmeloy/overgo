@@ -30,9 +30,8 @@ import (
 
 func speechDatasetFixture(t *testing.T) (*overgodb.Store, Request, string) {
 	t.Helper()
-	root := t.TempDir()
-	directory := writeTinySpeech(t, filepath.Join(root, "model"))
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	roots, store := overgodbtest.DataRoot(t)
+	directory := writeTinySpeech(t, filepath.Join(roots.Models, "model"))
 	commit := func(batch artifact.Batch) {
 		t.Helper()
 		if _, err := artifact.Publish(t.Context(), store, batch); err != nil {
@@ -67,7 +66,7 @@ func speechDatasetFixture(t *testing.T) (*overgodb.Store, Request, string) {
 		testcheck.NoError(t, json.NewEncoder(&raw).Encode(trainingdata.SpeechLatentRecord{Profile: profileContent.Descriptor.ID, Source: source,
 			SourceRecord: fmt.Sprintf("source-%d", index), Text: text, Frames: 2, Seed: int64(index + 7), Latents: []float32{0.5 + float32(index)/8, -0.25, 0.75, 0.125}}))
 	}
-	path := filepath.Join(root, "targets.jsonl")
+	path := filepath.Join(roots.Datasets, "targets.jsonl")
 	testcheck.NoError(t, os.WriteFile(path, raw.Bytes(), 0o600))
 	asset := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, raw.Bytes()))(t)
 	version := testcheck.Must(dataset.NewVersion([]dataset.Asset{{Name: "latents", Artifact: asset, Records: 3}}))(t)
@@ -85,17 +84,18 @@ func speechDatasetFixture(t *testing.T) (*overgodb.Store, Request, string) {
 		Loss: testutil.ArtifactID(t, artifact.KindProfile, "loss"), Evaluation: testutil.ArtifactID(t, artifact.KindProfile, "evaluation"), Metric: trainingprogram.MetricAudioSNR,
 		Evidence: []artifact.ID{testutil.ArtifactID(t, artifact.KindEvidence, "synthetic training fixture; no model quality claim")}, Authority: trainingprogram.ObjectiveApproved}))(t)
 	trainingRecipe := testcheck.Must(BootstrapObjectiveForModel(t.Context(), store, base.Model, objective))(t)
-	return store, Request{Repository: store, Recipe: trainingRecipe, Host: true, Steps: 2, OutputDirectory: filepath.Join(root, "checkpoint"),
+	return store, Request{Repository: store, Recipe: trainingRecipe, Host: true, Steps: 2, OutputDirectory: filepath.Join(roots.Checkpoints, "checkpoint"),
 		Speech: &SpeechTrainingSpec{BaseRecipe: base.ID, Profile: profile, MemoryBytes: 4096, Seed: 19, Shuffle: true}}, directory
 }
 
 func TestSpeechDatasetTraining(t *testing.T) {
 	t.Parallel()
 	store, request, _ := speechDatasetFixture(t)
+	checkpoints := store.DataRoots().Checkpoints
 	whole := testcheck.Must(Execute(t.Context(), request))(t)
-	request.Steps, request.OutputDirectory = 1, filepath.Join(t.TempDir(), "first")
+	request.Steps, request.OutputDirectory = 1, filepath.Join(checkpoints, "first")
 	first := testcheck.Must(Execute(t.Context(), request))(t)
-	request.ResumeDirectory, request.OutputDirectory = request.OutputDirectory, filepath.Join(t.TempDir(), "resumed")
+	request.ResumeDirectory, request.OutputDirectory = request.OutputDirectory, filepath.Join(checkpoints, "resumed")
 	resumed := testcheck.Must(Execute(t.Context(), request))(t)
 	if whole.Checkpoint.Weights != resumed.Checkpoint.Weights || !reflect.DeepEqual(whole.Checkpoint.Optimizer, resumed.Checkpoint.Optimizer) ||
 		!reflect.DeepEqual(whole.Checkpoint.Stream, resumed.Checkpoint.Stream) || !reflect.DeepEqual(whole.Checkpoint.RNG, resumed.Checkpoint.RNG) ||
@@ -106,7 +106,7 @@ func TestSpeechDatasetTraining(t *testing.T) {
 		t.Run(failure, func(t *testing.T) {
 			bad := request
 			spec := *bad.Speech
-			bad.Speech, bad.OutputDirectory = &spec, filepath.Join(t.TempDir(), "rejected")
+			bad.Speech, bad.OutputDirectory = &spec, filepath.Join(checkpoints, "rejected-"+failure)
 			ctx := t.Context()
 			switch failure {
 			case "order":
@@ -238,8 +238,8 @@ func (speechMissingLineage) Parents(context.Context, artifact.ID) ([]artifact.Li
 func TestSpeechDatasetCommand(t *testing.T) {
 	t.Parallel()
 	store, request, _ := speechDatasetFixture(t)
-	storePath := filepath.Join(filepath.Dir(request.OutputDirectory), "store")
-	manifest := filepath.Join(filepath.Dir(request.OutputDirectory), "training.json")
+	storePath := store.DataRoots().Store
+	manifest := filepath.Join(t.TempDir(), "training.json")
 	data := testcheck.Must(json.Marshal(request.Speech))(t)
 	testcheck.NoError(t, os.WriteFile(manifest, data, 0o600))
 	definition := testcheck.Must(recipe.RequireDefinition(t.Context(), store, request.Recipe))(t)

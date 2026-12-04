@@ -20,7 +20,9 @@ import (
 // any of its files ends the claim, and a directory gguf does not serve names nothing.
 func TestADirectoryModelIsItsViewsIdentity(t *testing.T) {
 	t.Parallel()
-	directory := testutil.Qwen35Directory(t)
+	roots, store := overgodbtest.DataRoot(t)
+	directory := filepath.Join(roots.Models, "qwen35")
+	testcheck.NoError(t, os.Rename(testutil.Qwen35Directory(t), directory))
 	file := testcheck.Must(gguf.Open(directory))(t)
 	inventory, _, err := modelartifact.FromGGUFClaimed(file, artifact.KindModel, nil)
 	if closeErr := file.Close(); err != nil || closeErr != nil {
@@ -44,12 +46,11 @@ func TestADirectoryModelIsItsViewsIdentity(t *testing.T) {
 		t.Errorf("a directory gguf does not serve = %+v, want nothing", empty)
 	}
 	// A command that names the directory selects the model it serves, as one naming a file selects that file's.
-	store := overgodbtest.Open(t, t.TempDir())
 	batch := artifact.Batch{Key: "fixture/directory-model", Manifests: []artifact.Manifest{inventory.Manifest}, Artifacts: inventory.Components, Locations: make([]artifact.LocationEvent, 0, len(inventory.Locations))}
 	for _, location := range inventory.Locations {
 		batch.Locations = append(batch.Locations, artifact.LocationEvent{Location: location, Action: artifact.LocationAdd})
 	}
-	if _, err := store.Commit(t.Context(), batch); err != nil {
+	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
 	if selected, err := matchesSelectedInput(t.Context(), store, inventory.Manifest, []string{directory}); err != nil || !selected {

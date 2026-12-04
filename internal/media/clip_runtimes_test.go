@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
@@ -37,7 +38,8 @@ func main() {
 // NVIDIA's installer names is the one found. No production code reads either setting.
 func TestTheClipRuntimesAreFoundWithoutASessionSetting(t *testing.T) {
 	// Serial: it names the data root and empties the two settings, both read from the process's environment.
-	root := t.TempDir()
+	roots, _ := overgodbtest.DataRoot(t)
+	root := filepath.Dir(roots.Store)
 	t.Setenv("OVERGO_DATA_ROOT", root)
 	t.Setenv("OVERGO_FFMPEG", "")
 	t.Setenv("OVERGO_NVVFX", "")

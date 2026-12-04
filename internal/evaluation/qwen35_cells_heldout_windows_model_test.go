@@ -28,10 +28,10 @@ func qwen35CellsModels(roots dataroot.Roots) []struct {
 		name, file string
 		under      []string
 	}{
-		{"Qwen3.8-27B", kQuantModel, roots.ModelRoots()},
-		{"Qwen3.5-9B", "Qwen3.5-9B-Q8_0.gguf", roots.ModelRoots()},
-		{"Qwen3.5-4B", "Qwen3.5-4B", roots.ModelRoots()},
-		{"Bonsai-27B", filepath.Join("bonzai", "Bonsai-27B-Q1_0.gguf"), roots.ModelRoots()},
+		{"Qwen3.8-27B", kQuantModel, []string{roots.Models}},
+		{"Qwen3.5-9B", "Qwen3.5-9B-Q8_0.gguf", []string{roots.Models}},
+		{"Qwen3.5-4B", "Qwen3.5-4B", []string{roots.Models}},
+		{"Bonsai-27B", filepath.Join("bonzai", "Bonsai-27B-Q1_0.gguf"), []string{roots.Models}},
 	}
 }
 
@@ -42,7 +42,7 @@ func qwen35CellsModels(roots dataroot.Roots) []struct {
 // chance (cellsChance, the sign test gemma-4-12B's cells were held to). Each path answers into a store of its own.
 func TestQwen35CellsHoldHeldOut(t *testing.T) {
 	// Serial: both paths share the one card and each model is loaded alone.
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
 	type family struct {
 		name   string

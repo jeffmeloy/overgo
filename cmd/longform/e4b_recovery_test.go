@@ -33,7 +33,7 @@ func TestE4BResourceRecovery(t *testing.T) {
 		return
 	}
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	ctx := t.Context()
 	observer := testcheck.Must(device.New(0))(t)
 	defer func() {

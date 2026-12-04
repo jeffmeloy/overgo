@@ -28,7 +28,7 @@ import (
 
 func TestFrozenKreaGeneration(t *testing.T) {
 	root := testcheck.RepoRoot(t)
-	roots, err := dataroot.Resolve(root)
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	reference, err := overgodb.OpenReadOnly(cmp.Or(os.Getenv("OVERGO_SMOKE_REFERENCE_STORE"), roots.Store))
 	testcheck.NoError(t, err)

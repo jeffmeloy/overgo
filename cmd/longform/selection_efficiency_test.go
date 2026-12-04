@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -18,12 +19,15 @@ import (
 )
 
 func TestSelectedGuardAdmissionScope(t *testing.T) {
-	repository := t.TempDir()
-	store := overgodbtest.Create(t, repository)
+	roots, store := overgodbtest.DataRoot(t)
+	repository := roots.Store
 	r := guardResult(t)
+	managedPath := filepath.Join(roots.Models, filepath.Base(r.ModelPath))
+	testcheck.NoError(t, os.WriteFile(managedPath, testcheck.Must(os.ReadFile(r.ModelPath))(t), 0o600))
+	r.ModelPath = managedPath
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{Role: artifact.ComponentWeights, Name: "weights", Artifact: r.Inputs.Model}}))(t)
 	info := testcheck.Must(os.Stat(r.ModelPath))(t)
-	testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "guard/selected-model",
+	testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "guard/selected-model",
 		Artifacts: []artifact.Descriptor{{ID: r.Inputs.Model, Size: uint64(info.Size())}}, Manifests: []artifact.Manifest{manifest},
 		Locations: []artifact.LocationEvent{{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: r.Inputs.Model, Kind: artifact.LocationFile, Value: r.ModelPath}}},
 	}))(t)

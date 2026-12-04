@@ -60,7 +60,7 @@ func TestVideoSuperResBeatsBicubicOnSourceClips(t *testing.T) {
 		testskip.NotApplicable(t, "OVERGO_NVVFX names no NVIDIA Video Effects runtime here")
 	}
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	clips, names := superResSources(t, roots, ffmpeg)
 	scratch := t.TempDir()

@@ -32,8 +32,8 @@ import (
 func TestARunOverAFileOfALargerModelRetiresTheFilesOwnActivation(t *testing.T) {
 	// Serial: it replaces how a run names its code revision.
 	ctx := t.Context()
-	root := t.TempDir()
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	roots, store := overgodbtest.DataRoot(t)
+	root := roots.Models
 	shard := func(directory, file, tensor string, value float32) string {
 		t.Helper()
 		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, directory), 0o700))
@@ -63,10 +63,8 @@ func TestARunOverAFileOfALargerModelRetiresTheFilesOwnActivation(t *testing.T) {
 
 	// The model gains a second file and an index: the first file is now a part of it.
 	shard("model", "model-00002-of-00002.safetensors", "second", 2)
-	if err := os.WriteFile(filepath.Join(root, "model", "model.safetensors.index.json"),
-		[]byte(`{"weight_map":{"first":"model-00001-of-00002.safetensors","second":"model-00002-of-00002.safetensors"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "model", "model.safetensors.index.json"),
+		[]byte(`{"weight_map":{"first":"model-00001-of-00002.safetensors","second":"model-00002-of-00002.safetensors"}}`), 0o600))
 	whole, err := WeightsIdentity(first)
 	if err != nil || whole == lone {
 		t.Fatalf("a run over the first of two files binds %s (%v), want a model other than the file's own %s", whole, err, lone)

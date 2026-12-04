@@ -76,7 +76,7 @@ func (intake Intake) Keys(ctx context.Context, store *overgodb.Store, reference,
 // model, is the caller's.
 func (intake Intake) Library(modelFiles func(path, explicitProjector string) (string, string, error), register func(context.Context, *overgodb.Store, string, string) (map[string]any, error)) server.LibraryIntake {
 	library := server.LibraryIntake{ModelFiles: modelFiles, Register: register, DeclareProvider: intake.Declare, ListProviderModels: intake.ListModels, RetireProvider: intake.Retire}
-	if roots, err := dataroot.ResolveCurrent(); err == nil {
+	if roots, err := dataroot.Resolve(); err == nil {
 		library.DatasetRoot = roots.Datasets
 	}
 	return library

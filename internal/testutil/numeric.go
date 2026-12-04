@@ -14,7 +14,7 @@ import (
 // absent, when none does.
 func ModelArtifactDir(t testing.TB, name string) string {
 	t.Helper()
-	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	if resolved := roots.ResolveModelPath(name); filepath.IsAbs(resolved) {
 		return resolved

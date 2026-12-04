@@ -255,7 +255,7 @@ func registerBatch(
 	batch.Contents = append(batch.Contents, inventoryContent, versionContent, catalogContent)
 	batch.Lineage = append(batch.Lineage, version.Lineage()...)
 	batch.Lineage = append(batch.Lineage, catalog.Lineage()...)
-	location, err := artifact.CanonicalLocalLocation(version.ID, artifact.LocationDirectory, root)
+	location, err := artifact.CanonicalManagedFor(repository, version.ID, artifact.LocationDirectory, root)
 	if err != nil {
 		return artifact.Batch{}, false, err
 	}
@@ -283,7 +283,7 @@ func registerBatch(
 		}
 		batch.Aliases = append(batch.Aliases, aliasBinding)
 	}
-	if err := ensureRegisteredLocation(ctx, repository, version.ID, location, &changed); err != nil {
+	if err := ensureRegisteredLocation(ctx, repository, version.ID, location, root, &changed); err != nil {
 		return artifact.Batch{}, false, err
 	}
 	batch.Key = fmt.Sprintf("dataset/register/%s/%x", name, digest.Sum(nil))
@@ -297,6 +297,7 @@ func ensureRegisteredLocation(
 	reader artifact.Reader,
 	dataset artifact.ID,
 	location artifact.Location,
+	localRoot string,
 	changed *bool,
 ) error {
 	if *changed {
@@ -305,13 +306,21 @@ func ensureRegisteredLocation(
 	recorded, err := reader.Locations(ctx, dataset)
 	if err != nil {
 		// The dataset document may not exist yet on first registration.
-		if _, statErr := os.Stat(location.Value); statErr != nil {
+		if _, statErr := os.Stat(localRoot); statErr != nil {
 			return statErr
 		}
 		*changed = true
 		return nil
 	}
-	if !slices.Contains(recorded, location) {
+	comparable := location
+	if provider, ok := reader.(artifact.DataRootProvider); ok {
+		resolved, resolveErr := artifact.ResolveLocationsFor(provider.DataRoots(), []artifact.Location{location})
+		if resolveErr != nil {
+			return resolveErr
+		}
+		comparable = resolved[0]
+	}
+	if !slices.Contains(recorded, comparable) {
 		*changed = true
 	}
 	return nil

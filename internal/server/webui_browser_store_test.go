@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
@@ -104,11 +105,21 @@ func prepareBrowserJourneyStore(ctx context.Context, source, destination string)
 		for _, parent := range parents {
 			pending = append(pending, parent.Parent)
 		}
-		locations, err := store.Locations(ctx, id)
+		locations, err := store.RawLocations(ctx, id)
 		if err != nil {
 			return err
 		}
+		seenLoc := map[artifact.Location]bool{}
 		for _, location := range locations {
+			if location.Kind == artifact.LocationFile || location.Kind == artifact.LocationDirectory {
+				if _, managed := artifact.ParseManagedLocation(location.Value); !managed {
+					continue
+				}
+			}
+			if seenLoc[location] {
+				continue
+			}
+			seenLoc[location] = true
 			batch.Locations = append(batch.Locations, artifact.LocationEvent{Location: location, Action: artifact.LocationAdd})
 		}
 	}
@@ -125,6 +136,26 @@ func prepareBrowserJourneyStore(ctx context.Context, source, destination string)
 		return nil
 	}); err != nil {
 		return err
+	}
+	// Expose the source data root's role folders beside the private store so
+	// copied managed:<role>/<relative> locations resolve to the real weights
+	// while all store writes stay isolated in destination.
+	srcRoots := store.DataRoots()
+	dstBase := filepath.Dir(destination)
+	for _, pair := range [][2]string{
+		{"models", srcRoots.Models},
+		{"checkpoints", srcRoots.Checkpoints},
+		{"datasets", srcRoots.Datasets},
+		{"references", srcRoots.References()},
+	} {
+		link := filepath.Join(dstBase, pair[0])
+		if _, err := os.Lstat(link); os.IsNotExist(err) {
+			if _, statErr := os.Stat(pair[1]); statErr == nil {
+				if symErr := os.Symlink(pair[1], link); symErr != nil {
+					return symErr
+				}
+			}
+		}
 	}
 	// The destination is a store of the journey's own, which opening alone no longer starts (c4af5a1b6).
 	private, err := overgodb.Create(destination)
@@ -152,12 +183,12 @@ func namesOnly(name string, copied map[artifact.ID]bool) bool {
 func TestBrowserJourneyStoreIsolation(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	source := t.TempDir()
-	store := overgodbtest.Create(t, source)
+	roots, store := overgodbtest.DataRoot(t)
+	source := roots.Store
 	payload := []byte("browser fixture shared weights")
 	weights := testutil.ArtifactBytesID(t, artifact.KindTensorSet, payload)
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{Role: artifact.ComponentWeights, Name: "weights", Artifact: weights}}))(t)
-	location := filepath.Join(t.TempDir(), "weights.bin")
+	location := filepath.Join(roots.Models, "weights.bin")
 	testcheck.NoError(t, os.WriteFile(location, payload, 0o600))
 	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 		Key: "browser-fixture/model", Artifacts: []artifact.Descriptor{{ID: weights, Size: uint64(len(payload))}},
@@ -201,7 +232,7 @@ func TestBrowserJourneyStoreIsolation(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("source identity memo: %v", err)
 	}
-	destination := t.TempDir()
+	destination := dataroot.ForBase(t.TempDir()).Store
 	testcheck.NoError(t, prepareBrowserJourneyStore(ctx, source, destination))
 	private := overgodbtest.Create(t, destination)
 	aliases := 0
@@ -231,8 +262,13 @@ func TestBrowserJourneyStoreIsolation(t *testing.T) {
 		t.Fatalf("exact digest memo was not reused: %s %v", copied, err)
 	}
 	locations, err := private.Locations(ctx, weights)
-	if err != nil || len(locations) != 1 || locations[0].Value != location {
+	if err != nil || len(locations) != 1 {
 		t.Fatalf("weights were relocated: %v %v", locations, err)
+	}
+	wantInfo, wantErr := os.Stat(location)
+	gotInfo, gotErr := os.Stat(locations[0].Value)
+	if wantErr != nil || gotErr != nil || !os.SameFile(wantInfo, gotInfo) {
+		t.Fatalf("weights were relocated: got %q (%v), want same file as %q (%v)", locations[0].Value, gotErr, location, wantErr)
 	}
 	if stored, err := private.HasContent(ctx, weights); err != nil || stored {
 		t.Fatalf("weights were copied into store content: %t %v", stored, err)

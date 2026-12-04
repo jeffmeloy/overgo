@@ -12,6 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
 	"overgo/internal/tabularicl"
 	"overgo/internal/testcheck"
@@ -80,10 +81,8 @@ func TestTrainTabularRegressionObjective(t *testing.T) {
 func approveTableObjective(t *testing.T, metric trainingprogram.EvaluationMetric, tables []tabularicl.Request, untrained func(float32) float32, base, trained float64) {
 	t.Helper()
 	ctx := t.Context()
-	root := t.TempDir()
-	store := testcheck.Must(overgodb.Create(filepath.Join(root, "store")))(t)
-	defer store.Close()
-	objective, modelPath := registerTableSplit(t, ctx, store, root, tables, nil, metric)
+	roots, store := overgodbtest.DataRoot(t)
+	objective, modelPath := registerTableSplit(t, ctx, store, roots.Models, tables, nil, metric)
 
 	task := tableObjectiveTasks[metric]
 	if task != tables[0].Task {
@@ -146,7 +145,7 @@ func approveTableObjective(t *testing.T, metric trainingprogram.EvaluationMetric
 // objective judged by metric over its training membership.
 func registerTableSplit(t *testing.T, ctx context.Context, store *overgodb.Store, root string, tables []tabularicl.Request, groups []string, metric trainingprogram.EvaluationMetric) (trainingprogram.ObjectiveDocument, string) {
 	t.Helper()
-	corpus := t.TempDir()
+	corpus := testcheck.Must(os.MkdirTemp(store.DataRoots().Datasets, "tables-"))(t)
 	for table, request := range tables {
 		data := testcheck.Must(json.Marshal(request))(t)
 		// Names that sort in table order keep record i table i.

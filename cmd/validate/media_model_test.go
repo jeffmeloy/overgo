@@ -23,7 +23,7 @@ func TestMediaMeasurementRetainedProjection(t *testing.T) {
 	t.Parallel()
 	scope := testcheck.Must(resolveMediaReportScope("image-video"))(t)
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	retained := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	var protocol imageVideoProtocol
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, "docs/image_video_protocol.json"), &protocol))

@@ -22,6 +22,17 @@ import (
 	"overgo/internal/testutil"
 )
 
+// stageHermeticGGUF writes a hermetic GGUF model into modelsDir so its location
+// lies inside the test store's managed models root.
+func stageHermeticGGUF(t *testing.T, modelsDir string, contextLength uint32, extra ...gguf.Metadata) string {
+	t.Helper()
+	testcheck.NoError(t, os.MkdirAll(modelsDir, 0o755))
+	src := testutil.HermeticLlamaGGUFWith(t, contextLength, extra...)
+	dst := filepath.Join(modelsDir, filepath.Base(src))
+	testcheck.NoError(t, os.Rename(src, dst))
+	return dst
+}
+
 // TestExportQuantizedGGUF: every catalogued GGUF model is an export
 // capability whose types are those written without an importance matrix;
 // an export writes the quantized GGUF and an Ollama Modelfile naming it in a
@@ -31,10 +42,10 @@ import (
 func TestExportQuantizedGGUF(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
-	source := testutil.HermeticLlamaGGUF(t, 64)
+	roots, store := overgodbtest.DataRoot(t)
+	source := stageHermeticGGUF(t, roots.Models, 64)
 	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(ctx, store, source, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
-	root := t.TempDir()
+	root := roots.Checkpoints
 	workspace := NewGGUFWorkspace(store, root, 64, GGUFWriters{Types: export.GGUFTypes(), Export: export.GGUF, Merge: export.MergeGGUF}, "")
 	capabilities, err := workspace.WorkflowCapabilities(ctx, workflowExport)
 	if err != nil || len(capabilities) != 1 {
@@ -105,11 +116,11 @@ const ggufTestCommit = "0123456789abcdef0123456789abcdef01234567"
 func TestGGUFRunsBindTheirSource(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
-	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(ctx, store, testutil.HermeticLlamaGGUF(t, 64), recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
+	roots, store := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(ctx, store, stageHermeticGGUF(t, roots.Models, 64), recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
 	exportRun := func(commit, output string) runrecord.Run {
 		t.Helper()
-		workspace := NewGGUFWorkspace(store, t.TempDir(), 64, GGUFWriters{Types: export.GGUFTypes(), Export: export.GGUF, Merge: export.MergeGGUF}, commit)
+		workspace := NewGGUFWorkspace(store, roots.Checkpoints, 64, GGUFWriters{Types: export.GGUFTypes(), Export: export.GGUF, Merge: export.MergeGGUF}, commit)
 		capabilities, err := workspace.WorkflowCapabilities(ctx, workflowExport)
 		if err != nil || len(capabilities) != 1 {
 			t.Fatalf("export capabilities = %+v, %v", capabilities, err)
@@ -136,9 +147,9 @@ func TestGGUFRunsBindTheirSource(t *testing.T) {
 func TestRepeatExportKeepsItsOutput(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
-	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(ctx, store, testutil.HermeticLlamaGGUF(t, 64), recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
-	root := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(ctx, store, stageHermeticGGUF(t, roots.Models, 64), recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
+	root := roots.Checkpoints
 	workspace := NewGGUFWorkspace(store, root, 64, GGUFWriters{Types: export.GGUFTypes(), Export: export.GGUF, Merge: export.MergeGGUF}, "")
 	capabilities, err := workspace.WorkflowCapabilities(ctx, workflowExport)
 	if err != nil || len(capabilities) != 1 {
@@ -171,9 +182,9 @@ func TestRepeatExportKeepsItsOutput(t *testing.T) {
 func TestModelBuilderListsNothingWithoutAMerge(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
-	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(ctx, store, testutil.HermeticLlamaGGUF(t, 64), recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
-	workspace := NewGGUFWorkspace(store, t.TempDir(), 64, GGUFWriters{Types: export.GGUFTypes(), Export: export.GGUF, Merge: export.MergeGGUF}, "")
+	roots, store := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(ctx, store, stageHermeticGGUF(t, roots.Models, 64), recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
+	workspace := NewGGUFWorkspace(store, roots.Checkpoints, 64, GGUFWriters{Types: export.GGUFTypes(), Export: export.GGUF, Merge: export.MergeGGUF}, "")
 	if capabilities, err := workspace.WorkflowCapabilities(ctx, workflowModelBuild); err != nil || len(capabilities) != 0 {
 		t.Fatalf("one model lists %+v for Model Builder, %v", capabilities, err)
 	}

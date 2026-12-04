@@ -119,7 +119,7 @@ func MaterializeSpeechDataset(ctx context.Context, repository artifact.Repositor
 		}
 		batch.Artifacts = append(batch.Artifacts, descriptor)
 		batch.Lineage = append(batch.Lineage, artifact.Lineage{Child: content.Descriptor.ID, Parent: container, Relation: artifact.RelationDerivedFrom}, artifact.Lineage{Child: content.Descriptor.ID, Parent: result.Profile, Relation: artifact.RelationDependsOn})
-		location, err := artifact.CanonicalLocalLocation(container, artifact.LocationFile, path)
+		location, err := artifact.CanonicalManagedFor(repository, container, artifact.LocationFile, path)
 		if err != nil {
 			return result, err
 		}

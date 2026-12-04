@@ -46,7 +46,7 @@ var namedAway = []struct{ prompt, thing string }{
 // answered a typed negative prompt, both pictures of a pair were one picture and every pair tied.
 func TestATypedNegativePromptRemovesWhatItNames(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	krea := modeltest.Directory(t, "Krea-2-Turbo")
 	store := testcheck.Must(overgodb.OpenContext(ctx, roots.Store))(t)
 	defer func() { testcheck.NoError(t, store.Close()) }()

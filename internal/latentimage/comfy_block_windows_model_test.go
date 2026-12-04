@@ -118,7 +118,7 @@ func comfyValues(t *testing.T, references string, captured comfyCaptured) []floa
 func TestAMOSSBlockIsHeldToComfyUIs(t *testing.T) {
 	ctx := t.Context()
 	repo := testcheck.RepoRoot(t)
-	references := filepath.Join(testcheck.Must(dataroot.Resolve(repo))(t).References(), "comfy", "moss-ultra", "block")
+	references := filepath.Join(testcheck.Must(dataroot.Resolve())(t).References(), "comfy", "moss-ultra", "block")
 	root := ultraModelRoot(t)
 	spec := testcheck.Must(ReadRotaryTransformer(root))(t)
 	readCapture := func(fixture string) comfyBlockCapture {

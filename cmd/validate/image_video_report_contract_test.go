@@ -37,8 +37,8 @@ func TestImageVideoReportContract(t *testing.T) {
 	})
 	ctx := t.Context()
 	root := t.TempDir()
-	storePath := filepath.Join(root, "store")
-	store := overgodbtest.Create(t, storePath)
+	roots, store := overgodbtest.DataRoot(t)
+	storePath := roots.Store
 	writeEmptyAcceptedCoverage(t, root)
 	register := func(task recipe.Task) recipe.Definition {
 		t.Helper()
@@ -46,9 +46,9 @@ func TestImageVideoReportContract(t *testing.T) {
 		component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, payload)
 		manifest, err := artifact.NewManifest(artifact.KindModel, []artifact.Component{{Role: artifact.ComponentWeights, Name: "weights", Artifact: component}})
 		testcheck.NoError(t, err)
-		path := filepath.Join(root, string(task)+".bin")
+		path := filepath.Join(roots.Models, string(task)+".bin")
 		testcheck.NoError(t, os.WriteFile(path, payload, 0o600))
-		if _, err := store.Commit(ctx, artifact.Batch{Key: "report/model/" + string(task), Artifacts: []artifact.Descriptor{{ID: component, Size: uint64(len(payload))}}, Manifests: []artifact.Manifest{manifest}, Locations: []artifact.LocationEvent{{Location: artifact.Location{Artifact: component, Kind: artifact.LocationFile, Value: path}, Action: artifact.LocationAdd}}}); err != nil {
+		if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{Key: "report/model/" + string(task), Artifacts: []artifact.Descriptor{{ID: component, Size: uint64(len(payload))}}, Manifests: []artifact.Manifest{manifest}, Locations: []artifact.LocationEvent{{Location: artifact.Location{Artifact: component, Kind: artifact.LocationFile, Value: path}, Action: artifact.LocationAdd}}}); err != nil {
 			t.Fatal(err)
 		}
 		var definition recipe.Definition

@@ -13,14 +13,21 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/audiodsp"
+	"overgo/internal/dataroot"
+	"overgo/internal/dataset"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
+	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
+	"overgo/internal/safetensors"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechrecognitiontest"
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
@@ -37,12 +44,8 @@ func TestTranscriptionPolicyAndModelBindings(t *testing.T) {
 			candidate.Recipe = artifact.ID{}
 		}
 		data, err := json.Marshal(candidate)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, data, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
+		testcheck.NoError(t, os.WriteFile(path, data, 0o600))
 		loaded, err := LoadTranscriptionPolicy(path)
 		if err != nil || loaded != candidate {
 			t.Fatalf("policy pin=%t changed: %v", pinned, err)
@@ -79,39 +82,81 @@ type transcriptionHTTPFixture struct {
 	wave      []byte
 }
 
+// publishTranscriptionFixture writes the small captured encoder fixture inside
+// store's managed models directory and publishes it through speechrecognitiontest.
+func publishTranscriptionFixture(t *testing.T, store *overgodb.Store, oraclePath string) speechrecognitiontest.Fixture {
+	t.Helper()
+	data := testcheck.Must(os.ReadFile(oraclePath))(t)
+	var captured struct {
+		Declaration speechrecognition.Declaration `json:"declaration"`
+		Weights     map[string]struct {
+			Shape  []int     `json:"shape"`
+			Values []float32 `json:"values"`
+		} `json:"weights"`
+	}
+	testcheck.NoError(t, json.Unmarshal(data, &captured))
+	values, shapes := make(map[string][]float32), make(map[string][]int)
+	for name, weight := range captured.Weights {
+		values[name], shapes[name] = weight.Values, weight.Shape
+	}
+	modelsDir := store.DataRoots().Models
+	testcheck.NoError(t, os.MkdirAll(modelsDir, 0o755))
+	directory := testcheck.Must(os.MkdirTemp(modelsDir, "speech-fixture-*"))(t)
+	testcheck.NoError(t, safetensors.Save(filepath.Join(directory, "model.safetensors"), values, shapes, nil))
+	for name, body := range map[string]string{
+		"config.json":    `{"model_type":"fixture"}`,
+		"tokenizer.json": `{"added_tokens":[],"model":{"type":"BPE","vocab":{"a":0,"b":1,"c":2,"x":3,"y":4},"merges":[],"byte_fallback":false}}`,
+	} {
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), []byte(body), 0o600))
+	}
+	frontend := audiodsp.FrontendConfig{
+		SampleRate: 16000, Geometry: recipecontract.AudioFrameGeometry{WindowSamples: 4, HopSamples: 2, FeatureBins: 4},
+		FFTLength: 16, FrameSpan: 4, Padding: "zero", Window: "rectangular",
+		Mel: audiodsp.MelConfig{Scale: "htk", MinFrequency: 20, MaxFrequency: 7000},
+		Log: audiodsp.LogConfig{Power: true, Base: "natural", GuardMode: "clamp", Guard: 1e-8, Scale: 1},
+	}
+	profile := testcheck.Must(speechrecognition.NewExecutionProfile(speechrecognition.ExecutionProfile{Frontend: frontend,
+		Grouping: audiodsp.GroupedFeatureConfig{StackFrames: 1, FinalFrameSamples: 4}, Encoder: captured.Declaration, BlankToken: 0, Language: "en"}))(t)
+	definition := speechrecognitiontest.PublishModel(t, store, directory, profile)
+	return speechrecognitiontest.Fixture{Definition: definition, Policy: dataset.AudioInspectionPolicy{
+		MaximumEncodedBytes: 1 << 20, MaximumSamples: 1 << 16, ClipThreshold: .999,
+		Admission: recipecontract.AudioAdmissionPolicy{MinimumChannels: 1, MaximumChannels: 1,
+			SilenceRMSThreshold: .001, MaximumAbsoluteDCOffset: .1},
+	}}
+}
+
+// newNativeTranscriptionStore opens an isolated test store whose managed models
+// directory links to the host data root's models so PublishNative can register
+// the on-disk native streaming model under a managed:<role>/<relative> path.
+func newNativeTranscriptionStore(t *testing.T) *overgodb.Store {
+	t.Helper()
+	realRoots := testcheck.Must(dataroot.Resolve())(t)
+	roots := dataroot.ForBase(t.TempDir())
+	for _, dir := range []string{roots.Checkpoints, roots.Datasets, roots.References()} {
+		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
+	}
+	testcheck.NoError(t, os.Symlink(realRoots.Models, roots.Models))
+	return overgodbtest.Create(t, roots.Store)
+}
+
 func newTranscriptionHTTPFixture(t *testing.T, configure func(*TranscriptionPolicy)) transcriptionHTTPFixture {
 	t.Helper()
-	storePath := t.TempDir()
-	store, err := overgodb.Open(storePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	fixture := speechrecognitiontest.Publish(t, store, "../speechrecognition/testdata/encoder.json")
-	verification, err := modelrecipetest.PublishVerification(t.Context(), store, "transcription/fixture-verification", fixture.Definition.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := modelrecipe.ActivateCapability(t.Context(), store, fixture.Definition, verification, recipe.EvidenceParity, "isolated HTTP fixture activation; not production model-quality evidence"); err != nil {
-		t.Fatal(err)
-	}
+	roots, store := overgodbtest.DataRoot(t)
+	storePath := roots.Store
+	fixture := publishTranscriptionFixture(t, store, "../speechrecognition/testdata/encoder.json")
+	verification := testcheck.Must(modelrecipetest.PublishVerification(t.Context(), store, "transcription/fixture-verification", fixture.Definition.ID))(t)
+	testcheck.NoError(t, modelrecipe.ActivateCapability(t.Context(), store, fixture.Definition, verification, recipe.EvidenceParity, "isolated HTTP fixture activation; not production model-quality evidence"))
 	policy := TranscriptionPolicy{Recipe: fixture.Definition.ID, MemoryBytes: 1 << 20, Inspection: fixture.Policy}
 	if configure != nil {
 		configure(&policy)
 	}
-	workspace, err := NewTranscriptionWorkspace(t.Context(), store, policy, transcriptionHTTPCommit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	workspace := testcheck.Must(NewTranscriptionWorkspace(t.Context(), store, policy, transcriptionHTTPCommit))(t)
 	t.Cleanup(func() {
 		if err := workspace.Close(context.WithoutCancel(t.Context())); err != nil {
 			t.Error(err)
 		}
 	})
-	handler, err := New(Config{Repository: store, APIKey: testAPIKey, Workflows: workspace}, &fakeGenerator{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	handler := testcheck.Must(New(Config{Repository: store, APIKey: testAPIKey, Workflows: workspace}, &fakeGenerator{}))(t)
 	t.Cleanup(func() { _ = handler.Close() })
 	// A co-hosted text model must never become the ASR observation's model.
 	textModel := testutil.ArtifactID(t, artifact.KindModel, "unrelated text model")
@@ -127,26 +172,17 @@ func (fixture transcriptionHTTPFixture) request(t *testing.T, data []byte, field
 	t.Helper()
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("file", "clip.wav")
-	if err != nil {
-		t.Fatal(err)
-	}
+	part := testcheck.Must(writer.CreateFormFile("file", "clip.wav"))(t)
 	if _, err := part.Write(data); err != nil {
 		t.Fatal(err)
 	}
 	if fields == nil {
-		if err := writer.WriteField("model", fixture.workspace.policy.Recipe.String()); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, writer.WriteField("model", fixture.workspace.policy.Recipe.String()))
 	}
 	for name, value := range fields {
-		if err := writer.WriteField(name, value); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, writer.WriteField(name, value))
 	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, writer.Close())
 	request := httptest.NewRequest(http.MethodPost, "/v1/audio/transcriptions", &body)
 	request.Header.Set("Content-Type", writer.FormDataContentType())
 	request.Header.Set("Authorization", "Bearer "+testAPIKey)
@@ -170,10 +206,7 @@ func testAudioTranscriptionsFLAC(t *testing.T) {
 	// Independently encoded and round-trip checked against Wave's 128 PCM samples:
 	// SoundFile 0.14.0, libsndfile 1.2.2; SHA256
 	// e5d8371b075ab406db365306e2ad28ddb5d3c11803fb2fe049cd1a19d6f33347.
-	data, err := hex.DecodeString("664c6143000000221000100000006300006303e800f0000000804da079258be0ec51abb4c859ae07606e84000028200000007265666572656e6365206c6962464c414320312e342e3320323032333036323300000000fff86508007f8f4980000c3e2d407641000b4223c30382e5685280776b4bfeefb9cc295dd76b4bfeefb9cc295dd76b4bfeefb9cc295dd76b4bfeefb9cc295dd76b4bfeefb9cc295dd76b4bfeefb9cc295dd76b4bfeefb9cc295dd76b4bfeefb9c02971")
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := testcheck.Must(hex.DecodeString("664c6143000000221000100000006300006303e800f0000000804da079258be0ec51abb4c859ae07606e84000028200000007265666572656e6365206c6962464c414320312e342e3320323032333036323300000000fff86508007f8f4980000c3e2d407641000b4223c30382e5685280776b4bfeefb9cc295dd76b4bfeefb9cc295dd76b4bfeefb9cc295dd76b4bfeefb9cc295dd76b4bfeefb9cc295dd76b4bfeefb9cc295dd76b4bfeefb9cc295dd76b4bfeefb9c02971"))(t)
 	response := httptest.NewRecorder()
 	fixture.handler.ServeHTTP(response, fixture.request(t, data, map[string]string{
 		"model": fixture.workspace.policy.Recipe.String(), "response_format": "json", "stream": "false",
@@ -318,9 +351,7 @@ func (workspace observedTranscriptionWorkspace) ExecuteWorkflow(ctx context.Cont
 func testAudioTranscriptionsCancellation(t *testing.T) {
 	fixture := newTranscriptionHTTPFixture(t, nil)
 	lease, err := fixture.workspace.sessions.Lease(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer lease.Release()
 	entered := make(chan artifact.ID, 1)
 	fixture.handler.config.Workflows = observedTranscriptionWorkspace{fixture.workspace, entered}
@@ -349,9 +380,7 @@ func testAudioTranscriptionsCancellation(t *testing.T) {
 	if err != nil || run.Outcome != runrecord.OutcomeCancelled {
 		t.Fatalf("cancelled run=%+v err=%v", run, err)
 	}
-	if err := lease.Release(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, lease.Release())
 	if snapshot := fixture.workspace.sessions.Snapshot(); snapshot.Active != 0 || snapshot.Waiting != 0 {
 		t.Fatalf("cancellation leaked admission: %+v", snapshot)
 	}

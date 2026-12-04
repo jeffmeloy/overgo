@@ -16,7 +16,7 @@ import (
 	"overgo/internal/mediatest"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
@@ -33,21 +33,22 @@ func TestFrozenUn0Modalities(t *testing.T) {
 			t.Fatalf("required acceptance fixture %s: %v", path, err)
 		}
 	}
-	inventory := testcheck.Must(modelartifact.FromFiles(directory, []modelartifact.FileSpec{
-		{Path: filepath.Join(directory, "config.json"), Name: "config", Role: artifact.ComponentConfig},
-		{Path: filepath.Join(directory, "model.safetensors"), Name: "weights", Role: artifact.ComponentWeights},
+	roots, store := overgodbtest.DataRoot(t)
+	staged := filepath.Join(roots.Models, filepath.Base(directory))
+	testcheck.NoError(t, os.MkdirAll(staged, 0o755))
+	for _, name := range []string{"config.json", "model.safetensors"} {
+		data := testcheck.Must(os.ReadFile(filepath.Join(directory, name)))(t)
+		testcheck.NoError(t, os.WriteFile(filepath.Join(staged, name), data, 0o600))
+	}
+	inventory := testcheck.Must(modelartifact.FromFiles(staged, []modelartifact.FileSpec{
+		{Path: filepath.Join(staged, "config.json"), Name: "config", Role: artifact.ComponentConfig},
+		{Path: filepath.Join(staged, "model.safetensors"), Name: "weights", Role: artifact.ComponentWeights},
 	}))(t)
 	if got := inventory.Manifest.ID.String(); got != "model:sha256:04097c8ba3345cdb75cb258c4424643da57dd649cb0b46fb1bad63640303bb81" {
 		t.Fatalf("frozen model changed: %s", got)
 	}
-	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	batch := testcheck.Must(inventory.Batch(t.Name() + "/inventory"))(t)
-	if _, err := store.Commit(t.Context(), batch); err != nil {
+	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
 	model := loadArtifactModel(t)

@@ -12,7 +12,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
 )
 
@@ -24,9 +23,9 @@ func TestWebUIBrowserExportGGUF(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the export gguf leg uses Chromium through cmd/webui-lane")
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
-	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(ctx, store, testutil.HermeticLlamaGGUF(t, 64), recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
-	root := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(ctx, store, stageHermeticGGUF(t, roots.Models, 64), recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
+	root := roots.Checkpoints
 	workspace := NewGGUFWorkspace(store, root, 64, GGUFWriters{Types: export.GGUFTypes(), Export: export.GGUF, Merge: export.MergeGGUF}, "")
 	handler := testcheck.Must(New(Config{Repository: store, Workflows: workspace}, &fakeGenerator{}))(t)
 	defer handler.Close()

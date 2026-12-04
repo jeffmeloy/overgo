@@ -15,7 +15,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -45,11 +45,11 @@ func testSpeechReferenceRejections(t *testing.T) {
 	}
 	testcheck.NoError(t, json.Unmarshal(speechNullableGolden, &fixture))
 	encoded := testcheck.Must(base64.StdEncoding.DecodeString(fixture.Parquet))(t)
-	root := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	root := filepath.Join(roots.Datasets, "nullable")
+	testcheck.NoError(t, os.MkdirAll(root, 0o700))
 	path := filepath.Join(root, "nullable.parquet")
 	testcheck.NoError(t, os.WriteFile(path, encoded, 0600))
-	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
-	defer store.Close()
 	registered := testcheck.Must(dataset.RegisterDirectoryDataset(t.Context(), store, "nullable", root))(t)
 	spec := dataset.SpeechMaterializationSpec{Source: registered.Dataset, AudioColumn: "audio.bytes", TargetColumn: "text"}
 	result, err := dataset.MaterializeSpeechDataset(t.Context(), store, root, spec, uint64(len(encoded)))
@@ -92,8 +92,7 @@ func testSpeechReferenceRejections(t *testing.T) {
 }
 
 func testSpeechSignalAdmission(t *testing.T) {
-	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
-	defer store.Close()
+	roots, store := overgodbtest.DataRoot(t)
 	var policy dataset.AudioInspectionPolicy
 	testcheck.NoError(t, json.Unmarshal(speechInspectionPolicy, &policy))
 	source := testcheck.Must(dataset.NewAudioPayloadReader(policy.MaximumEncodedBytes))(t)
@@ -111,7 +110,7 @@ func testSpeechSignalAdmission(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			id, _ := artifact.IdentifyBytes(artifact.KindFile, tc.data)
-			path := filepath.Join(t.TempDir(), tc.name+".wav")
+			path := filepath.Join(roots.Datasets, tc.name+".wav")
 			testcheck.NoError(t, os.WriteFile(path, tc.data, 0600))
 			batch := artifact.Batch{Key: "signal/" + tc.name, Artifacts: []artifact.Descriptor{{ID: id, Size: uint64(len(tc.data))}}, Locations: []artifact.LocationEvent{{Location: artifact.Location{Artifact: id, Kind: artifact.LocationFile, Value: path}, Action: artifact.LocationAdd}}}
 			if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {

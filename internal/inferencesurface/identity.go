@@ -175,7 +175,7 @@ func processEnvironment(read string) string {
 // processLibraries are this process's libraries, read once.
 var processLibraries = sync.OnceValue(func() string {
 	executable, _ := os.Executable()
-	roots, _ := dataroot.ResolveCurrent()
+	roots, _ := dataroot.Resolve()
 	return libraryFacts(os.Getenv, executable, roots.Libraries())
 })
 

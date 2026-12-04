@@ -59,7 +59,7 @@ func TestNeedleCallsMatchUpstreamOnEvaluationCases(t *testing.T) {
 	if len(fixture.Cases) == 0 || fixture.GeneratedTokens <= 0 {
 		t.Fatalf("the fixture holds %d cases of %d tokens", len(fixture.Cases), fixture.GeneratedTokens)
 	}
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	generator, err := LoadGenerator(roots.ResolveModelPath("needle"))
 	if err != nil {
 		t.Fatalf("Needle artifact unavailable: %v", err)

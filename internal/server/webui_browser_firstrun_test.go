@@ -57,7 +57,7 @@ func TestModelJourneyFirstRun(t *testing.T) {
 	}
 	journey := testcheck.Must(prepareBrowserJourney(t))(t)
 	binary, store := journey.binary, journey.store
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	sourceInfo, sourceErr := os.Stat(roots.Store)
 	storeInfo, storeErr := os.Stat(store)
 	if sourceErr == nil && storeErr == nil && os.SameFile(sourceInfo, storeInfo) {

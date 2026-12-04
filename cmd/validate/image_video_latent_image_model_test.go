@@ -132,7 +132,7 @@ func TestImageVideoLatentImageAcceptance(t *testing.T) {
 	if bundle.Version != artifact.InitialDocumentVersion || bundle.Source == "" || len(bundle.Numerical) != 5 || bundle.Scope == "" || len(bundle.Failed) != 3 {
 		t.Fatal("incomplete image bundle")
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	read := func(id artifact.ID) []byte {
 		t.Helper()

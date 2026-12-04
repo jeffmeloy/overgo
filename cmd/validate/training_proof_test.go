@@ -59,9 +59,9 @@ const fixtureCommit = "0123456789abcdef0123456789abcdef01234567"
 // and an exact verification of another suite grounds nothing.
 func TestEveryScorecardCellHasABoundCommandOrIsRetired(t *testing.T) {
 	t.Parallel()
-	ctx, root, models := t.Context(), testcheck.RepoRoot(t), t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	ctx, root, models := t.Context(), testcheck.RepoRoot(t), roots.Models
 	const selected = "C:/stores/selected"
-	store := overgodbtest.Open(t, t.TempDir())
 	var err error
 	publish := func(content artifact.Content, err error) artifact.ID {
 		t.Helper()
@@ -152,7 +152,7 @@ func TestEveryScorecardCellHasABoundCommandOrIsRetired(t *testing.T) {
 		}
 		model := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{Role: artifact.ComponentWeights, Name: "weights", Artifact: modelComponent}}))(t)
 		projector := testcheck.Must(artifact.NewManifest(artifact.KindProjector, []artifact.Component{{Role: artifact.ComponentWeights, Name: "weights", Artifact: projectorComponent}}))(t)
-		if _, err := store.Commit(ctx, artifact.Batch{
+		if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 			Key: key + "/facts",
 			Artifacts: []artifact.Descriptor{
 				{ID: modelComponent, Size: uint64(len(modelWeights))}, {ID: projectorComponent, Size: uint64(len(projectorWeights))},

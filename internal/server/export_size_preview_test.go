@@ -12,9 +12,10 @@ import (
 	"overgo/internal/export"
 	"overgo/internal/gguf"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/servingtest"
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
@@ -48,29 +49,18 @@ func sizedWriters() GGUFWriters {
 // the other tests of this package do.
 func newSizePreview(t *testing.T, writers GGUFWriters, inSet bool) sizePreview {
 	t.Helper()
-	store, err := overgodb.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	roots, store := overgodbtest.DataRoot(t)
 	base, _ := mergeFixture(t, store)
-	padded := filepath.Join(t.TempDir(), "padded.gguf")
-	if err := os.Rename(testutil.HermeticLlamaGGUFWith(t, 64, testutil.GGUFScalar("tokenizer.ggml.padding_token_id", gguf.ValueTypeUint32, uint32(0))), padded); err != nil {
-		t.Fatal(err)
-	}
-	if err := servingtest.PublishActiveGGUFWithPolicy(t.Context(), store, padded, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference); err != nil {
-		t.Fatal(err)
-	}
-	root := t.TempDir()
+	padded := filepath.Join(roots.Models, "padded.gguf")
+	testcheck.NoError(t, os.Rename(testutil.HermeticLlamaGGUFWith(t, 64, testutil.GGUFScalar("tokenizer.ggml.padding_token_id", gguf.ValueTypeUint32, uint32(0))), padded))
+	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(t.Context(), store, padded, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
+	root := roots.Checkpoints
 	workspace := NewGGUFWorkspace(store, root, 64, writers, "")
 	var served WorkflowWorkspaceAPI = workspace
 	if inSet {
 		served = WorkflowWorkspaceSet{workspace}
 	}
-	handler, err := New(Config{Repository: store, Workflows: served}, &fakeGenerator{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	handler := testcheck.Must(New(Config{Repository: store, Workflows: served}, &fakeGenerator{}))(t)
 	t.Cleanup(func() { _ = handler.Close() })
 	return sizePreview{root: root, base: base, workspace: workspace, handler: handler}
 }
@@ -78,10 +68,7 @@ func newSizePreview(t *testing.T, writers GGUFWriters, inSet bool) sizePreview {
 // capability is the one capability of a tab that match picks.
 func (preview sizePreview) capability(t *testing.T, kind WorkflowKind, match func(WorkflowCapability) bool) WorkflowCapability {
 	t.Helper()
-	capabilities, err := preview.workspace.WorkflowCapabilities(t.Context(), kind)
-	if err != nil {
-		t.Fatal(err)
-	}
+	capabilities := testcheck.Must(preview.workspace.WorkflowCapabilities(t.Context(), kind))(t)
 	index := slices.IndexFunc(capabilities, match)
 	if index < 0 {
 		t.Fatalf("%s lists no such capability among %+v", kind, capabilities)
@@ -137,10 +124,7 @@ func (preview sizePreview) run(t *testing.T, kind WorkflowKind, capability Workf
 // writtenBytes is the size of a file a run wrote.
 func writtenBytes(t *testing.T, elements ...string) uint64 {
 	t.Helper()
-	info, err := os.Stat(filepath.Join(elements...))
-	if err != nil {
-		t.Fatal(err)
-	}
+	info := testcheck.Must(os.Stat(filepath.Join(elements...)))(t)
 	return uint64(info.Size())
 }
 
@@ -204,9 +188,7 @@ func TestExportSizePreviewAnswersTheBytesAMergeWrites(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(preview.root, "merged")); !os.IsNotExist(err) {
 		t.Fatalf("asking the size of a merge left its directory: %v", err)
 	}
-	if err := preview.run(t, workflowModelBuild, merge, input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, preview.run(t, workflowModelBuild, merge, input))
 	if wrote, source := writtenBytes(t, preview.root, "merged", "hermetic.merged.gguf"), writtenBytes(t, preview.base); wrote != answer.bytes || source == answer.bytes {
 		t.Fatalf("a merge was sized at %d bytes and wrote %d, onto a base of %d: the size must be the written file's, and no echo of the base", answer.bytes, wrote, source)
 	}

@@ -70,7 +70,7 @@ func TestTheUltraEncoderConditionsAsComfyUIDoes(t *testing.T) {
 	if !slices.Contains(recipe.Files, pinned{Path: encoderPath, SHA256: golden.SHA256}) || ultraFiles["text_encoder"] != encoderPath {
 		t.Fatalf("the golden read %s at %s; the import recipe pins no such file, or the Ultra root reads another", golden.Encoder, golden.SHA256)
 	}
-	roots := testcheck.Must(dataroot.Resolve(repo))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	root := ultraModelRoot(t)
 	conditioner := testcheck.Must(loadModelConditioner(root, textTemplate{MaxTokens: mossConditioningTokens, EnableThinking: true}))(t)
 	t.Cleanup(func() { testcheck.NoError(t, conditioner.close()) })

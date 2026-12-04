@@ -24,7 +24,9 @@ func TestEncoderCapturePublication(t *testing.T) {
 	if err = strictjson.DecodeBytes(encoded, &capture); err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	dir := filepath.Join(roots.References(), "encoder-capture")
+	testcheck.NoError(t, os.MkdirAll(dir, 0o700))
 	tensorPath := filepath.Join(dir, "tensors.safetensors")
 	if err = safetensors.Save(tensorPath, map[string][]float32{"probe": {1}}, map[string][]int{"probe": {1}}, nil); err != nil {
 		t.Fatal(err)
@@ -49,7 +51,6 @@ func TestEncoderCapturePublication(t *testing.T) {
 		}
 	}
 	writeReport()
-	store := overgodbtest.Open(t, t.TempDir())
 	batch := testcheck.Must(election.Batch("capture-test/election"))(t)
 	if _, err = artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
@@ -65,7 +66,9 @@ func TestEncoderCapturePublication(t *testing.T) {
 	if err != nil || again != golden {
 		t.Fatalf("replay=%s %v", again, err)
 	}
-	installed := filepath.Join(t.TempDir(), "tensors.safetensors")
+	installedDir := filepath.Join(roots.References(), "encoder-capture-copy")
+	testcheck.NoError(t, os.MkdirAll(installedDir, 0o700))
+	installed := filepath.Join(installedDir, "tensors.safetensors")
 	if err = os.WriteFile(installed, data, 0o600); err != nil {
 		t.Fatal(err)
 	}

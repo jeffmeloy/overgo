@@ -82,7 +82,7 @@ func identifyDataset(t *testing.T, path string) artifact.ID {
 
 func supernovaDataset(t *testing.T, split string) string {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
 	defer store.Close()
 	id, found, err := store.ResolveAlias(t.Context(), "dataset.registered.supernova-timeseries")

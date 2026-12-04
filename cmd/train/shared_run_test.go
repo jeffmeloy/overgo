@@ -107,14 +107,12 @@ func TestProofWritesOnlyWhatItsClaimReads(t *testing.T) {
 		plan := testcheck.Must(probeSession(session.authority.Objective, 3, testMatrix.End, 0))(t)
 		matrix := newHostMatrix(t, session.authority.Objective, plan.Optimizer())
 		target, full := filepath.Join(root, "proof"), filepath.Join(root, "full")
-		if err := (boundedRun{name: "proof", plan: plan, session: session, loss: matrix.loss,
+		testcheck.NoError(t, (boundedRun{name: "proof", plan: plan, session: session, loss: matrix.loss,
 			step: func(int) (optimizer.ObservedStepResult, error) { return matrix.step(), nil },
 			publish: func(ctx context.Context) error {
 				return session.publishPlanned(ctx, target, matrix, plan.Updates())
 			},
-		}).train(ctx); err != nil {
-			t.Fatal(err)
-		}
+		}).train(ctx))
 		proved := *session.published
 		requireProofFootprint(t, store, target, proved, session.model)
 		// The same trained state, published by a session that is not a proof.
@@ -164,10 +162,10 @@ func TestProofWritesOnlyWhatItsClaimReads(t *testing.T) {
 	})
 	t.Run("the dense workflow and a text objective, by the command's own flags", func(t *testing.T) {
 		ctx := t.Context()
-		root := t.TempDir()
-		base, dataset, storePath := writeServingFixture(t, root), filepath.Join(root, "dataset.txt"), filepath.Join(root, "store")
+		roots, store := overgodbtest.DataRoot(t)
+		root := roots.Checkpoints
+		base, dataset, storePath := writeServingFixture(t, roots.Models), filepath.Join(roots.Datasets, "dataset.txt"), roots.Store
 		testcheck.NoError(t, os.WriteFile(dataset, bytes.Repeat([]byte("a b c d "), 64), 0o600))
-		store := overgodbtest.Create(t, storePath)
 		if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 			t.Fatal(err)
 		}
@@ -243,7 +241,7 @@ func TestProofWritesOnlyWhatItsClaimReads(t *testing.T) {
 		requireFullPublication(t, store, full, proved)
 		// A text objective, by train -objective: each file of the corpus is one
 		// record, of a length of its own.
-		corpus := filepath.Join(root, "corpus")
+		corpus := filepath.Join(roots.Datasets, "corpus")
 		testcheck.NoError(t, os.Mkdir(corpus, 0o700))
 		const documents = 8
 		for index := range documents {
@@ -252,7 +250,7 @@ func TestProofWritesOnlyWhatItsClaimReads(t *testing.T) {
 		}
 		source, training := registerSplit(t, ctx, store, "texts", corpus, documents, nil)
 		const alias = "objective.registered.texts"
-		registerObjective(t, ctx, store, root, alias, trainingprogram.ObjectiveSpec{
+		registerObjective(t, ctx, store, roots.Models, alias, trainingprogram.ObjectiveSpec{
 			Name: "texts", Kind: trainingprogram.ObjectiveTokenPrediction, Metric: trainingprogram.MetricTokenAccuracy,
 			Signature: recipecontract.ModalitySignature{Inputs: []recipecontract.Modality{recipecontract.ModalityText}, Outputs: []recipecontract.Modality{recipecontract.ModalityText}},
 			Dataset:   source, Split: training,
@@ -311,12 +309,12 @@ const routeFixtureDataset = "training data"
 // grounds, and opens a store for the session.
 func routeFixture(t *testing.T) (root string, store *overgodb.Store, modelPath, datasetPath string) {
 	t.Helper()
-	root = t.TempDir()
-	modelPath, datasetPath = filepath.Join(root, "model.safetensors"), filepath.Join(root, "dataset.txt")
+	roots, store := overgodbtest.DataRoot(t)
+	root = roots.Checkpoints
+	modelPath, datasetPath = filepath.Join(roots.Models, "model.safetensors"), filepath.Join(roots.Datasets, "dataset.txt")
 	for path, data := range map[string]string{modelPath: "weights", datasetPath: routeFixtureDataset} {
 		testcheck.NoError(t, os.WriteFile(path, []byte(data), 0o600))
 	}
-	store = overgodbtest.Create(t, filepath.Join(root, "store"))
 	return root, store, modelPath, datasetPath
 }
 
@@ -345,14 +343,12 @@ func TestRoutePublicationRecordsActualAuthority(t *testing.T) {
 		plan := testcheck.Must(probeSession(trainingprogram.ObjectiveLatentL2, 3, testMatrix.End, 0))(t)
 		matrix := newHostMatrix(t, trainingprogram.ObjectiveLatentL2, plan.Optimizer())
 		target := filepath.Join(root, "checkpoint")
-		if err := (boundedRun{name: "scratch", plan: plan, session: session, loss: matrix.loss,
+		testcheck.NoError(t, (boundedRun{name: "scratch", plan: plan, session: session, loss: matrix.loss,
 			step: func(int) (optimizer.ObservedStepResult, error) { return matrix.step(), nil },
 			publish: func(ctx context.Context) error {
 				return session.publishPlanned(ctx, target, matrix, plan.Updates())
 			},
-		}).train(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		}).train(t.Context()))
 		checkpoint := testcheck.Must(trainingprogram.LoadCheckpoint(target))(t)
 		scratch := trainingprogram.LineageParent{Artifact: construction.ID(), Relation: artifact.RelationDependsOn}
 		if checkpoint.Model != construction.InitializedModel() || checkpoint.Program != matrix.program.ID() || !slices.Contains(checkpoint.Lineage, scratch) {
@@ -522,7 +518,7 @@ func publishUnderObjective(t *testing.T, ctx context.Context, store *overgodb.St
 	}
 	matrix := newHostMatrix(t, kind, config)
 	result := matrix.step()
-	target := filepath.Join(t.TempDir(), "checkpoint")
+	target := filepath.Join(testcheck.Must(os.MkdirTemp(store.DataRoots().Checkpoints, "run-"))(t), "checkpoint")
 	published, err := publishTrained(ctx, store, recipeID, target, matrix, trainingdata.StreamState{Identity: stream, Position: uint64(result.Step)}, false)
 	if err != nil {
 		return trainingprogram.Checkpoint{}, err

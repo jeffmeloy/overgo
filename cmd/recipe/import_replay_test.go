@@ -19,7 +19,7 @@ func TestFrozenComponentImportRegistration(t *testing.T) {
 	frozen := filepath.Join(t.TempDir(), "inspection.json")
 	testcheck.NoError(t, inspectModel([]string{"-output", frozen, path}))
 	expected := testcheck.Must(modelintake.InspectImport(t.Context(), path, ""))(t)
-	repository := t.TempDir()
+	repository := filepath.Join(filepath.Dir(root), "overgodb-store")
 	args := []string{"-repo", repository, "-inspection", frozen, path}
 	testcheck.NoError(t, registerModels(args))
 	readHead := func() artifact.CommitID {

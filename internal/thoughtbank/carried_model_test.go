@@ -74,7 +74,7 @@ func TestCarriedNotesGainOnTheNextChunk(t *testing.T) {
 	}
 	var fixture carriedGain
 	testcheck.NoError(t, json.Unmarshal(raw, &fixture))
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	suitePath := filepath.Join(roots.Datasets, filepath.FromSlash(carriedSuite))
 	data, err := os.ReadFile(suitePath)
 	if err != nil {

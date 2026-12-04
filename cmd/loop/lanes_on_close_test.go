@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/dataroot"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
@@ -19,11 +18,10 @@ import (
 
 // closingFixture is a repository whose plan a commit rewrites: it answers the repository, which keeps roots as its data
 // roots, and a function that commits a plan of the rows named, a step each, and answers the commit.
-func closingFixture(t *testing.T, roots string) (string, func(rows ...string) string) {
+func closingFixture(t *testing.T, _ string) (string, func(rows ...string) string) {
 	t.Helper()
 	root := t.TempDir()
 	gitFixture(t, root, "init", "-q", "-b", "master")
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, dataroot.ConfigFile), []byte(roots), 0o600))
 	return root, func(rows ...string) string {
 		document := plan.Plan{Campaign: "lanes", Lane: "master-lead"}
 		for _, row := range rows {
@@ -99,9 +97,6 @@ func TestARowsClosingRunsTheLanesAtItsCommit(t *testing.T) {
 			t.Errorf("the lanes ran in %s; want the lanes checkout %s", at, checkout)
 		}
 		ran = append(ran, gitFixture(t, at, "rev-parse", "HEAD"))
-		if _, err := os.Stat(filepath.Join(at, dataroot.ConfigFile)); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("the lanes checkout copied %s (%v); want resolved roots via env instead", dataroot.ConfigFile, err)
-		}
 		if len(ran) > 1 {
 			return nil
 		}

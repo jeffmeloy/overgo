@@ -18,7 +18,9 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/trainingdata"
 )
@@ -84,10 +86,7 @@ func demoSetsOnDisk(t *testing.T) []string {
 // fields alone.
 func demoRecords(t *testing.T, name string) []demoRecord {
 	t.Helper()
-	file, err := os.Open(filepath.Join("demo", name+".jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	file := testcheck.Must(os.Open(filepath.Join("demo", name+".jsonl")))(t)
 	defer file.Close()
 	decoder := json.NewDecoder(file)
 	decoder.DisallowUnknownFields()
@@ -124,12 +123,8 @@ func registerDemo(handler http.Handler, name string) (int, string, demoReceipt) 
 // works.
 func TestDemoDatasetsRegisterInOneAction(t *testing.T) {
 	t.Parallel()
-	store, err := overgodb.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	datasets := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	datasets := roots.Datasets
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{}), func(config *Config) {
 		config.LibraryIntake.DatasetRoot = datasets
 	})
@@ -159,13 +154,11 @@ func TestDemoDatasetsRegisterInOneAction(t *testing.T) {
 			t.Errorf("registering %s a second time: status=%d body=%s, want the dataset %s it already is", name, status, body, receipt.Dataset)
 		}
 		// A store that lists nothing, over the datasets directory the demo was written to.
-		restored, err := overgodb.Open(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer restored.Close()
+		restoredRoots := dataroot.ForBase(t.TempDir())
+		testcheck.NoError(t, os.Symlink(datasets, restoredRoots.Datasets))
+		restored := overgodbtest.Create(t, restoredRoots.Store)
 		over := newTestHandlerForRepository(t, restored, responseRecipeGenerator(t, &fakeGenerator{}), func(config *Config) {
-			config.LibraryIntake.DatasetRoot = datasets
+			config.LibraryIntake.DatasetRoot = restoredRoots.Datasets
 		})
 		status, body, left := registerDemo(over, name)
 		relisted := serveTestRequest(over, http.MethodGet, "/datasets", "")
@@ -196,21 +189,15 @@ func TestDemoDatasetsRegisterInOneAction(t *testing.T) {
 		t.Errorf("a demo set on a server with no datasets directory: status=%d body=%s, want it to say it needs one", status, body)
 	}
 	// The shell that answers before any model is chosen registers a demo set the same way.
-	idleStore, err := overgodb.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer idleStore.Close()
-	idle := &IdleShell{Repository: idleStore, Intake: LibraryIntake{DatasetRoot: t.TempDir()}}
+	idleRoots, idleStore := overgodbtest.DataRoot(t)
+	idle := &IdleShell{Repository: idleStore, Intake: LibraryIntake{DatasetRoot: idleRoots.Datasets}}
 	if status, body, receipt := registerDemo(idle, demoSets[0]); status != http.StatusOK || receipt.Name != demoSets[0] || receipt.Files == 0 {
 		t.Errorf("a demo set while no model serves: status=%d body=%s, want it registered", status, body)
 	}
 
 	// The same route still imports a file by its path, and refuses a path that names none.
 	source := filepath.Join(t.TempDir(), "chats.jsonl")
-	if err := os.WriteFile(source, []byte(`{"instruction":"Add","input":"2 and 3","output":"5"}`+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(source, []byte(`{"instruction":"Add","input":"2 and 3","output":"5"}`+"\n"), 0o600))
 	for name, scenario := range map[string]struct {
 		path string
 		want int
@@ -266,9 +253,7 @@ func TestDemoDatasetsTrainOnTheTinyModel(t *testing.T) {
 	root := t.TempDir()
 	roots := dataroot.Roots{Models: filepath.Join(root, "models"), Datasets: filepath.Join(root, "datasets"), Checkpoints: filepath.Join(root, "checkpoints")}
 	store, err := overgodb.Create(filepath.Join(root, "store"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	vocabulary := byteVocabulary()
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
@@ -280,22 +265,16 @@ func TestDemoDatasetsTrainOnTheTinyModel(t *testing.T) {
 	// token; the demo sets need the byte vocabulary, a window that holds a conversation
 	// and the token that separates the conversations packed into one.
 	tokenizer, err := json.Marshal(map[string]any{"model": map[string]any{"type": "BPE", "vocab": vocabulary, "merges": []string{}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	config := fmt.Sprintf(`{"model_type":"llama","num_attention_heads":2,"head_dim":4,"max_position_embeddings":%d,"rope_theta":10000.0,"rms_norm_eps":1e-6,"tie_word_embeddings":true}`, demoContext)
 	for name, document := range map[string]string{"tokenizer.json": string(tokenizer), "config.json": config, "generation_config.json": `{"eos_token_id":0}`} {
-		if err := os.WriteFile(filepath.Join(served, name), []byte(document), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.WriteFile(filepath.Join(served, name), []byte(document), 0o600))
 	}
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{}), func(config *Config) {
 		config.LibraryIntake.DatasetRoot = roots.Datasets
 	})
 	workspace, err := NewSFTWorkspace(store, roots, SFTTrainer{Model: model, File: served, Render: sftLetters})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	capabilities, err := workspace.WorkflowCapabilities(ctx, WorkflowTraining)
 	if err != nil || len(capabilities) == 0 {
 		t.Fatalf("training capabilities = %+v, %v, want fine-tuning the whole model first", capabilities, err)
@@ -351,12 +330,8 @@ func TestDemoDatasetsLeaveNoTemporaryFile(t *testing.T) {
 	for _, variable := range []string{"TMPDIR", "TMP", "TEMP"} {
 		t.Setenv(variable, temporary)
 	}
-	store, err := overgodb.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	datasets := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	datasets := roots.Datasets
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{}), func(config *Config) {
 		config.LibraryIntake.DatasetRoot = datasets
 	})
@@ -395,14 +370,8 @@ func TestDemoDatasetsLeaveNoTemporaryFile(t *testing.T) {
 // (TestWebUIBrowserDemoDatasets).
 func TestDemoDatasetsPageOffersEachSet(t *testing.T) {
 	t.Parallel()
-	source, err := fs.ReadFile(webuiFS, "mod/datasets.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	carried, err := demoDatasets.ReadDir("demo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := testcheck.Must(fs.ReadFile(webuiFS, "mod/datasets.js"))(t)
+	carried := testcheck.Must(demoDatasets.ReadDir("demo"))(t)
 	var held []string
 	for _, entry := range carried {
 		held = append(held, strings.TrimSuffix(entry.Name(), ".jsonl"))

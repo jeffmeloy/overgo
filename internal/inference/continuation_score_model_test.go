@@ -23,7 +23,7 @@ import (
 // these tests with no variable of their own.
 func parityModel(t *testing.T) string {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store, err := overgodb.OpenReadOnly(roots.Store)
 	if err != nil {
 		testskip.NotApplicable(t, "no store to find a local model in: "+err.Error())

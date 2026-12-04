@@ -38,7 +38,7 @@ func TestRecipeSpecPipelineRegistration(t *testing.T) {
 	if len(got) != 1 || got[0].Model != want.Manifest.ID || got[0].TensorInventory != want.TensorInventory.ID {
 		t.Fatalf("declaration does not bind pipeline: %+v", got)
 	}
-	if err := registerModels([]string{"-repo", t.TempDir(), "-root", root, "-spec", output}); err != nil {
+	if err := registerModels([]string{"-repo", filepath.Join(filepath.Dir(root), "overgodb-store"), "-root", root, "-spec", output}); err != nil {
 		t.Fatalf("register refused assembled pipeline: %v", err)
 	}
 }

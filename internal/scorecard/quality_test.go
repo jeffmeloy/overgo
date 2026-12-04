@@ -14,7 +14,6 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/hostoptimizer"
 	"overgo/internal/optimizer"
-	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
@@ -307,8 +306,7 @@ func TestQualityReadsHeldoutVerdicts(t *testing.T) {
 func testQualityReadsHeldoutVerdict(t *testing.T, complete, losing, missingCheckpoint, wrongModel, unreadableObservation bool) {
 	t.Parallel()
 	ctx := t.Context()
-	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
-	defer store.Close()
+	roots, store := overgodbtest.DataRoot(t)
 	id := func(kind artifact.Kind, name string) artifact.ID { return testutil.ArtifactID(t, kind, name) }
 	// The session trained a head's weights file, which the served model
 	// directory names as a weights component of the same bytes.
@@ -405,7 +403,7 @@ func testQualityReadsHeldoutVerdict(t *testing.T, complete, losing, missingCheck
 	if _, err := artifact.CommitBatch(ctx, store, registration); err != nil {
 		t.Fatal(err)
 	}
-	checkpoint, checkpointBatch := trainedCheckpoint(t, trainedWeights, source, view.TrainingMembership)
+	checkpoint, checkpointBatch := trainedCheckpoint(t, filepath.Join(roots.Checkpoints, "checkpoint"), trainedWeights, source, view.TrainingMembership)
 	if missingCheckpoint {
 		checkpointBatch = artifact.Batch{Key: checkpointBatch.Key, Artifacts: []artifact.Descriptor{{ID: checkpoint.ID()}}}
 	}
@@ -505,7 +503,7 @@ func testQualityReadsHeldoutVerdict(t *testing.T, complete, losing, missingCheck
 // trainedCheckpoint publishes, into a scratch directory, a one-step
 // checkpoint that trained model on split of source: the trained output a
 // held-out verdict names.
-func trainedCheckpoint(t *testing.T, model, source, split artifact.ID) (trainingprogram.Checkpoint, artifact.Batch) {
+func trainedCheckpoint(t *testing.T, directory string, model, source, split artifact.ID) (trainingprogram.Checkpoint, artifact.Batch) {
 	t.Helper()
 	id := func(kind artifact.Kind, name string) artifact.ID { return testutil.ArtifactID(t, kind, name) }
 	const parameters = 4
@@ -516,7 +514,6 @@ func trainedCheckpoint(t *testing.T, model, source, split artifact.ID) (training
 	muon.Step()
 	state := muon.Snapshot()
 	rng := id(artifact.KindProfile, "rng")
-	directory := filepath.Join(t.TempDir(), "checkpoint")
 	checkpoint := testcheck.Must(trainingprogram.PublishCheckpoint(directory, trainingprogram.CheckpointSpec{
 		RunPlan: id(artifact.KindRecipe, "run plan"), Program: id(artifact.KindRecipe, "program"), Model: model,
 		Dataset: source, Split: split, Stream: trainingprogram.DatasetState{Identity: id(artifact.KindProfile, "stream"), Position: 1},

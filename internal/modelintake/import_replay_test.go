@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/hfgguf"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
@@ -22,13 +23,14 @@ func TestFrozenComponentImportReplay(t *testing.T) {
 			original := testcheck.Must(InspectImport(t.Context(), root, purpose))(t)
 			var formatted bytes.Buffer
 			testcheck.NoError(t, json.Indent(&formatted, original.Content.Data, "", "  "))
-			relocated := filepath.Join(t.TempDir(), "relocated")
+			roots := dataroot.ForBase(t.TempDir())
+			relocated := filepath.Join(roots.Models, "relocated")
 			testcheck.NoError(t, os.CopyFS(relocated, os.DirFS(root)))
 			replay := testcheck.Must(ReplayImport(t.Context(), relocated, formatted.Bytes()))(t)
 			if replay.Content.Descriptor.ID != original.Content.Descriptor.ID || !bytes.Equal(replay.Content.Data, original.Content.Data) {
 				t.Fatal("replay changed canonical description")
 			}
-			storePath := t.TempDir()
+			storePath := roots.Store
 			publish := func() artifact.CommitID {
 				t.Helper()
 				store := testcheck.Must(overgodb.Create(storePath))(t)

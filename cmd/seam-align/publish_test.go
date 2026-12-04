@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/composition"
+	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelcli"
@@ -31,20 +32,24 @@ import (
 func TestAJudgedBridgePublishesAnInactiveComposite(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	work := t.TempDir()
+	roots := dataroot.ForBase(t.TempDir())
+	work := roots.References()
+	testcheck.NoError(t, os.MkdirAll(roots.Models, 0o700))
+	testcheck.NoError(t, os.MkdirAll(work, 0o700))
 	// The encoder gives a picture tokens of encoderWidth channels; the hermetic text model embeds in textWidth.
 	const encoderWidth, textWidth, tokens = 4, 8, 5
-	encoder := filepath.Join(work, "encoder")
+	encoder := filepath.Join(roots.Models, "encoder")
 	testcheck.NoError(t, os.MkdirAll(encoder, 0o700))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(encoder, "config.json"), []byte(`{"model_type":"dinov2","hidden_size":4}`), 0o600))
 	testcheck.NoError(t, safetensors.Save(filepath.Join(encoder, "model.safetensors"),
 		map[string][]float32{"embeddings.cls_token": {1, 2, 3, 4}}, map[string][]int{"embeddings.cls_token": {1, 1, encoderWidth}}, nil))
-	text := testutil.HermeticLlamaGGUF(t, 64)
+	text := filepath.Join(roots.Models, "hermetic.gguf")
+	testcheck.NoError(t, os.WriteFile(text, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, 64)))(t), 0o600))
 	bridge := rae.EncoderBridge{Weight: make([]float32, textWidth*encoderWidth), Bias: make([]float32, textWidth)}
 	for index := range bridge.Weight {
 		bridge.Weight[index] = float32(index%7) - 3
 	}
-	adapter := filepath.Join(work, "bridge.safetensors")
+	adapter := filepath.Join(roots.Models, "bridge.safetensors")
 	testcheck.NoError(t, rae.SaveBridgeWeights(adapter, bridge))
 	cited := map[string]string{
 		"held-out.json": `{"cases":["held-out"]}`, "regression.json": `{"cases":["regression"]}`,
@@ -78,7 +83,7 @@ func TestAJudgedBridgePublishesAnInactiveComposite(t *testing.T) {
 	specPath, refusedPath := filepath.Join(work, "publish.json"), filepath.Join(work, "refused.json")
 	testcheck.NoError(t, jsonfile.Write(specPath, spec, 0o600))
 	testcheck.NoError(t, jsonfile.Write(refusedPath, refused, 0o600))
-	repository := filepath.Join(work, "store")
+	repository := roots.Store
 	head := func() artifact.CommitID {
 		t.Helper()
 		store := testcheck.Must(overgodb.Create(repository))(t)

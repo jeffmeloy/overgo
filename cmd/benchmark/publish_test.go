@@ -36,7 +36,8 @@ func TestBenchmarkClaimCommits(t *testing.T) {
 	}
 	commit := "0123456789abcdef0123456789abcdef01234567"
 	bindFixtureBenchmarkIdentity(t, &result, commit)
-	weightsPath := filepath.Join(t.TempDir(), "weights.gguf")
+	roots, store := overgodbtest.DataRoot(t)
+	weightsPath := filepath.Join(roots.Models, "weights.gguf")
 	testcheck.NoError(t, os.WriteFile(weightsPath, []byte("weights fixture bytes"), 0o644))
 	weights := testcheck.Must(os.Open(weightsPath))(t)
 	model, _, err := artifact.Identify(artifact.KindModel, weights)
@@ -58,7 +59,6 @@ func TestBenchmarkClaimCommits(t *testing.T) {
 		t.Fatal("publication attached measured evidence to different weights")
 	}
 	record := testcheck.Must(runrecord.NewModelVerification(model, result.ModelName, []runrecord.CapabilityClaim{claim}))(t)
-	store := overgodbtest.Open(t, t.TempDir())
 	testcheck.NoError(t, runrecord.CommitVerificationClaim(ctx, store, record, evidenceData, evidence, weightsPath))
 
 	content, found, err := artifact.ReadContent(ctx, store, record.ID)

@@ -35,7 +35,7 @@ func studentClipFeed(tb testing.TB) func(VideoFrameSink) error {
 	if _, err := nvvfx.Found(); err != nil {
 		testskip.NotApplicable(tb, err.Error())
 	}
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(tb)))(tb)
+	roots := testcheck.Must(dataroot.Resolve())(tb)
 	path := filepath.Join(roots.Datasets, "VidGen", "self-forcing-generated", studentClip)
 	if _, err := os.Stat(path); err != nil {
 		testskip.NotApplicable(tb, "the Wan student's VidGen clips are not on this machine: "+err.Error())

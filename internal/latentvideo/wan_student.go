@@ -38,7 +38,7 @@ func resolveWanStudent(modelDirectory string) (wanStudent, error) {
 		checkpoint: filepath.Join(modelDirectory, filepath.FromSlash(wanStudentCheckpoint)),
 	}
 	if !IsWan(student.base) {
-		roots, err := dataroot.ResolveCurrent()
+		roots, err := dataroot.Resolve()
 		if err != nil {
 			return wanStudent{}, err
 		}

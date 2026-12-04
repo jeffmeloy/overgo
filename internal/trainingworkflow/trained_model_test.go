@@ -24,13 +24,11 @@ func writeTrainedFixtureBase(t *testing.T, root string) string {
 	t.Helper()
 	base := filepath.Join(root, "base.gguf")
 	half := []byte{0x00, 0x3c, 0x00, 0x40, 0x00, 0x42, 0x00, 0x44} // 1, 2, 3, 4
-	if err := gguf.WriteFileExclusive(base, []gguf.Metadata{testutil.GGUFScalar("general.architecture", gguf.ValueTypeString, "fixture")}, []gguf.TensorData{
+	testcheck.NoError(t, gguf.WriteFileExclusive(base, []gguf.Metadata{testutil.GGUFScalar("general.architecture", gguf.ValueTypeString, "fixture")}, []gguf.TensorData{
 		testutil.GGUFTensorF32("untrained.weight", []uint64{2}, 2),
 		{Name: "unchanged.weight", Shape: []uint64{4}, Type: gguf.DTypeF16, Data: bytes.NewReader(half)},
 		testutil.GGUFTensorF32("changed.weight", []uint64{2}, 1),
-	}, gguf.WriteOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	}, gguf.WriteOptions{}))
 	return base
 }
 
@@ -61,11 +59,10 @@ func readStored(t *testing.T, file *gguf.File, name string) (gguf.TensorInfo, []
 // refuses.
 func TestTrainedModelKeepsUnchangedTensorsAsStored(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	base := writeTrainedFixtureBase(t, root)
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	roots, store := overgodbtest.DataRoot(t)
+	base := writeTrainedFixtureBase(t, roots.Models)
 	trained := map[string][]float32{"unchanged.weight": {1, 2, 3, 4}, "changed.weight": {5, 6}}
-	directory := filepath.Join(root, "trained")
+	directory := filepath.Join(roots.Checkpoints, "trained")
 	testcheck.NoError(t, os.Mkdir(directory, 0o755))
 	testcheck.NoError(t, WriteTrainedModel(t.Context(), store, base, directory, len(trained), lookupTrained(trained)))
 	original := testcheck.Must(gguf.Open(base))(t)
@@ -90,7 +87,7 @@ func TestTrainedModelKeepsUnchangedTensorsAsStored(t *testing.T) {
 		t.Fatalf("changed.weight = %s %x in shard %d, want f32 5 and 6 in the first shard", changed.Type, changedData, changed.Shard)
 	}
 	trained["absent.weight"] = []float32{1}
-	refused := filepath.Join(root, "refused")
+	refused := filepath.Join(roots.Checkpoints, "refused")
 	testcheck.NoError(t, os.Mkdir(refused, 0o755))
 	if err := WriteTrainedModel(t.Context(), store, base, refused, len(trained), lookupTrained(trained)); err == nil {
 		t.Fatal("a trained tensor the base does not hold was accepted")
@@ -105,11 +102,10 @@ func TestTrainedModelKeepsUnchangedTensorsAsStored(t *testing.T) {
 // reads the weights the trained model held.
 func TestTrainedLlamaModelKeepsItsAttentionRowsInTheBaseOrder(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	base := testutil.QuantizedLlamaGGUF(t, 1)
+	roots, store := overgodbtest.DataRoot(t)
+	base := stageFile(t, testutil.QuantizedLlamaGGUF(t, 1), roots.Models)
 	model := testcheck.Must(densecausal.LoadGGUF(base))(t)
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
-	directory := filepath.Join(root, "trained")
+	directory := filepath.Join(roots.Checkpoints, "trained")
 	testcheck.NoError(t, os.Mkdir(directory, 0o755))
 	testcheck.NoError(t, WriteTrainedModel(t.Context(), store, base, directory, len(model.Weights), trainedGGUFTensors(model)))
 	again := testcheck.Must(densecausal.LoadGGUF(filepath.Join(directory, trainingprogram.CheckpointModel)))(t)
@@ -128,12 +124,11 @@ func TestTrainedLlamaModelKeepsItsAttentionRowsInTheBaseOrder(t *testing.T) {
 // run writes its own trained shard.
 func TestTrainedModelSharesTheFrozenShard(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	base := writeTrainedFixtureBase(t, root)
+	roots, store := overgodbtest.DataRoot(t)
+	base := writeTrainedFixtureBase(t, roots.Models)
 	ctx := t.Context()
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
-	publish := func(name string, store artifact.Reader, changed float32) string {
-		directory := filepath.Join(root, name)
+	publish := func(parent, name string, store artifact.Reader, changed float32) string {
+		directory := filepath.Join(parent, name)
 		testcheck.NoError(t, os.Mkdir(directory, 0o755))
 		trained := map[string][]float32{"unchanged.weight": {1, 2, 3, 4}, "changed.weight": {changed, changed}}
 		testcheck.NoError(t, WriteTrainedModel(ctx, store, base, directory, len(trained), lookupTrained(trained)))
@@ -148,7 +143,7 @@ func TestTrainedModelSharesTheFrozenShard(t *testing.T) {
 		return os.SameFile(leftInfo, rightInfo)
 	}
 
-	first := publish("first", store, 5)
+	first := publish(roots.Checkpoints, "first", store, 5)
 	file := testcheck.Must(gguf.Open(filepath.Join(first, trainingprogram.CheckpointModel)))(t)
 	inventory, err := modelartifact.FromGGUF(file, artifact.KindModel)
 	if closeErr := file.Close(); err != nil || closeErr != nil {
@@ -158,7 +153,7 @@ func TestTrainedModelSharesTheFrozenShard(t *testing.T) {
 	if _, err := artifact.Publish(ctx, store, batch); err != nil {
 		t.Fatal(err)
 	}
-	second := publish("second", store, 7)
+	second := publish(roots.Checkpoints, "second", store, 7)
 	if !same(filepath.Join(first, trainingprogram.CheckpointFrozenShard), filepath.Join(second, trainingprogram.CheckpointFrozenShard)) {
 		t.Fatal("the second run wrote the frozen shard the store records, want it linked")
 	}
@@ -169,15 +164,16 @@ func TestTrainedModelSharesTheFrozenShard(t *testing.T) {
 	// A store whose only copy of the frozen shard is a file holding other
 	// bytes records no copy.
 	frozen := inventory.Components[1]
-	stale := overgodbtest.Create(t, filepath.Join(root, "stale"))
-	other := testcheck.Must(artifact.CanonicalLocalLocation(frozen.ID, artifact.LocationFile, filepath.Join(first, trainingprogram.CheckpointModel)))(t)
+	staleRoots, stale := overgodbtest.DataRoot(t)
+	staleOtherPath := stageFile(t, filepath.Join(first, trainingprogram.CheckpointModel), staleRoots.Checkpoints)
+	other := testcheck.Must(artifact.CanonicalLocalLocation(frozen.ID, artifact.LocationFile, staleOtherPath))(t)
 	if _, err := artifact.Publish(ctx, stale, artifact.Batch{
 		Key: "fixture/stale-frozen-shard", Artifacts: []artifact.Descriptor{frozen},
 		Locations: []artifact.LocationEvent{{Location: other, Action: artifact.LocationAdd}},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	third := publish("third", stale, 9)
+	third := publish(staleRoots.Checkpoints, "third", stale, 9)
 	if same(other.Value, filepath.Join(third, trainingprogram.CheckpointFrozenShard)) {
 		t.Fatal("the third run linked a recorded copy that holds other bytes")
 	}

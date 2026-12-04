@@ -13,11 +13,12 @@ import (
 )
 
 func TestReinspectStoredFilesRefusesPhysicalDrift(t *testing.T) {
-	root := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	root := filepath.Join(roots.Models, "stored-fixture")
+	testcheck.NoError(t, os.MkdirAll(root, 0o700))
 	path := filepath.Join(root, "model.safetensors")
 	writeSafetensor(t, path, "first")
 	inventory := testcheck.Must(FromFiles(root, []FileSpec{{Path: path, Name: "weights", Role: artifact.ComponentWeights}}))(t)
-	store := overgodbtest.Open(t, t.TempDir())
 	batch := testcheck.Must(inventory.Batch("test/model"))(t)
 	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)

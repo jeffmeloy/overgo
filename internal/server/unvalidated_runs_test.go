@@ -24,8 +24,8 @@ import (
 // executes that candidate and publishes its output under it, as an activated model's run does.
 func TestAnUnvalidatedModelRunsWithItsStateShown(t *testing.T) {
 	t.Parallel()
-	store := overgodbtest.Open(t, t.TempDir())
-	location := filepath.Join(t.TempDir(), "model.safetensors")
+	roots, store := overgodbtest.DataRoot(t)
+	location := filepath.Join(roots.Models, "model.safetensors")
 	testcheck.NoError(t, os.WriteFile(location, []byte("oscillator-weights"), 0o600))
 	model, candidate := candidateModelAt(t, store, location, oscillatorImageDefinition)
 	var executed modelrecipe.CapabilityEvidenceSelection

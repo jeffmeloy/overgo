@@ -236,7 +236,7 @@ func trainingRun(cell ModelValidation, store string) (args []string, err error) 
 	case at < 0:
 		inputs = append(inputs, "-recipe", cell.Recipe.String())
 	case cell.Grounding == motGrounding:
-		roots, err := dataroot.ResolveCurrent()
+		roots, err := dataroot.Resolve()
 		if err != nil {
 			return nil, err
 		}

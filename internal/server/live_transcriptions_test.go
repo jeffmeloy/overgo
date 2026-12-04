@@ -12,7 +12,6 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
-	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/speechrecognitiontest"
@@ -33,8 +32,7 @@ import (
 func TestLiveTranscriptionTakesAChunkARequest(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t, "the live route runs the registered native streaming model on its captured waveform")
-	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
-	t.Cleanup(func() { store.Close() })
+	store := newNativeTranscriptionStore(t)
 	native := speechrecognitiontest.PublishNative(t, store)
 	verification := testcheck.Must(modelrecipetest.PublishVerification(t.Context(), store, "live/fixture", native.Definition.ID))(t)
 	testcheck.NoError(t, modelrecipe.ActivateCapability(t.Context(), store, native.Definition, verification, recipe.EvidenceParity, "isolated live HTTP test; not production promotion"))

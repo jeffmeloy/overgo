@@ -27,8 +27,8 @@ const quantizedFixtureLayers = 6
 // and the quantized run's model is the base as stored with the adapter beside it
 // in its checkpoint, which is what a quantized base can honestly publish.
 func TestQuantizedBaseAdapterRunMatchesTheDenseRun(t *testing.T) {
-	base := testutil.QuantizedDenseGGUF(t, quantizedFixtureLayers)
 	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
+	base := stageFile(t, testutil.QuantizedDenseGGUF(t, quantizedFixtureLayers), text.store.DataRoots().Models)
 	ctx := t.Context()
 	// A GGUF base registers against the store's architecture profiles.
 	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, text.store); err != nil {
@@ -90,8 +90,8 @@ func TestQuantizedBaseAdapterRunMatchesTheDenseRun(t *testing.T) {
 // some projections and not others would be served with the adapter applied twice
 // to those.
 func TestQuantizedBaseOfALlamaPublishesTheBaseAsStored(t *testing.T) {
-	base := testutil.QuantizedLlamaGGUF(t, 2)
 	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
+	base := stageFile(t, testutil.QuantizedLlamaGGUF(t, 2), text.store.DataRoots().Models)
 	ctx := t.Context()
 	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, text.store); err != nil {
 		t.Fatal(err)

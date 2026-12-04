@@ -115,7 +115,7 @@ func run() error {
 	if *recorded && (verb != "verify" || recipe.Task(*task) != recipe.TaskInference || strings.TrimSpace(*input) != "") {
 		return errors.New("-recorded re-verifies an inference recipe on the suite the store recorded: it goes with verify -task inference and no -input")
 	}
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}

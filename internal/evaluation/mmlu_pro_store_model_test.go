@@ -24,7 +24,7 @@ import (
 func TestTheStoresMMLUProCasesKeepTheirIdentities(t *testing.T) {
 	t.Parallel()
 	protocols := mmluProProtocols()
-	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		t.Skipf("no store to read MMLU-Pro cases from: %v", err)
 	}

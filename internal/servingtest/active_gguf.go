@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
 	"overgo/internal/modelartifact"
@@ -28,13 +30,27 @@ func ResolveActiveGGUFWithPolicy(
 		return modelrecipe.LoadedProgram{}, err
 	}
 	defer os.RemoveAll(root)
-	store, err := overgodb.Open(root)
+	roots := dataroot.ForBase(root)
+	if err := os.MkdirAll(roots.Models, 0o755); err != nil {
+		return modelrecipe.LoadedProgram{}, err
+	}
+	staged := filepath.Join(roots.Models, filepath.Base(path))
+	if err := os.Link(path, staged); err != nil {
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return modelrecipe.LoadedProgram{}, readErr
+		}
+		if writeErr := os.WriteFile(staged, data, 0o600); writeErr != nil {
+			return modelrecipe.LoadedProgram{}, writeErr
+		}
+	}
+	store, err := overgodb.Create(roots.Store)
 	if err != nil {
 		return modelrecipe.LoadedProgram{}, err
 	}
 	defer store.Close()
 	ctx := context.Background()
-	if err := PublishActiveGGUFWithPolicy(ctx, store, path, placement, session, residency); err != nil {
+	if err := PublishActiveGGUFWithPolicy(ctx, store, staged, placement, session, residency); err != nil {
 		return modelrecipe.LoadedProgram{}, err
 	}
 	return modelrecipe.ResolveActiveGGUF(ctx, store, path)

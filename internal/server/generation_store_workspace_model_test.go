@@ -27,7 +27,7 @@ import (
 func TestGenerationWorkspaceServesStoreMedia(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t, "generating from store models is integration")
-	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		t.Fatalf("store media unavailable: %v", err)
 	}

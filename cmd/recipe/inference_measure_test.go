@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +18,7 @@ import (
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -145,9 +148,10 @@ func servingAttempts(t *testing.T, directory string) []runrecord.ServingObservat
 func measuredFixture(t *testing.T) (directory, path string, model *servedFixture, active artifact.ID, first evaluation.ExactCase) {
 	t.Helper()
 	ctx := t.Context()
-	path = testutil.HermeticLlamaGGUF(t, servedContext)
-	directory = t.TempDir()
-	store := testcheck.Must(overgodb.Create(directory))(t)
+	roots, store := overgodbtest.DataRoot(t)
+	directory = roots.Store
+	path = filepath.Join(roots.Models, "hermetic.gguf")
+	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, servedContext)))(t), 0o600))
 	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}

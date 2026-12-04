@@ -2,7 +2,7 @@
  "model": "model:sha256:c5f9a3016e4537e492c362da5cb8ba05107d8595bec0d5ea5d8a65801db46531",
  "name": "Needle-seq2seq",
  "evidence_files": ["docs/verification/capability-needle-training.txt"],
- "dataset_files": ["C:/Users/jeffm/adaptive_new/docs/repodb/content/openai_gsm8k_train.jsonl"],
+ "dataset_files": ["managed:datasets/openai_gsm8k_train.jsonl"],
  "claims": [
   {
    "capability": "training",

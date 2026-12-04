@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
@@ -20,15 +21,17 @@ import (
 func TestBrowserJourneyPreparation(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	root := t.TempDir()
+	roots := dataroot.ForBase(t.TempDir())
+	testcheck.NoError(t, os.MkdirAll(roots.Models, 0o700))
+	root := roots.Store
 	store := testcheck.Must(overgodb.Create(root))(t)
 	t.Cleanup(func() { store.Close() })
 	payload := []byte("lane fixture weights")
 	weights := testutil.ArtifactBytesID(t, artifact.KindTensorSet, payload)
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{Role: artifact.ComponentWeights, Name: "weights", Artifact: weights}}))(t)
-	path := filepath.Join(t.TempDir(), "weights.bin")
+	path := filepath.Join(roots.Models, "weights.bin")
 	testcheck.NoError(t, os.WriteFile(path, payload, 0o600))
-	if _, err := store.Commit(ctx, artifact.Batch{
+	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 		Key: "lane-fixture/model", Artifacts: []artifact.Descriptor{{ID: weights, Size: uint64(len(payload))}},
 		Manifests: []artifact.Manifest{manifest},
 		Locations: []artifact.LocationEvent{{Location: artifact.Location{Artifact: weights, Kind: artifact.LocationFile, Value: path}, Action: artifact.LocationAdd}},

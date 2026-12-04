@@ -60,7 +60,7 @@ func readGolden(t *testing.T) *goldenFile {
 // contract; absent artifact skips LOUDLY (UNAVAILABLE is never green).
 func headDir(t *testing.T, task string) string {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	dir := roots.ResolveModelPath(filepath.Join("tabfm-1.0.0-pytorch", task))
 	if _, err := os.Stat(filepath.Join(dir, "model.safetensors")); err != nil {
 		t.Fatalf("UNAVAILABLE: tabfm %s head absent at %s; parity NOT verified", task, dir)

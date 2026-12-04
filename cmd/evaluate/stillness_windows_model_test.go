@@ -28,7 +28,7 @@ const stillnessClips = 4
 // pass).
 func TestAFrozenClipReadsAsTooStill(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	sources := filepath.Join(roots.Datasets, "VidGen")
 	listed := testcheck.Must(os.ReadDir(filepath.Join(roots.Datasets, "VidGen_frames")))(t)

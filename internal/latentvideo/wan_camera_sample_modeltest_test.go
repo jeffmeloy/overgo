@@ -48,8 +48,7 @@ func readRecordedCameraTensor(t *testing.T, refRoot, run, section string) []floa
 // ComfyUI's recorded overgo-save-camera tensors for both recorded camera moves
 // ("Zoom In" and "Pan Right" at 832x480, 81 frames, speed 1.0).
 func TestTheCameraEmbeddingMatchesComfyUIs(t *testing.T) {
-	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	refRoot := filepath.Join(roots.References(), "comfy", "wan-official")
 
 	cases := []struct {
@@ -90,9 +89,9 @@ func TestTheCameraEmbeddingMatchesComfyUIs(t *testing.T) {
 func TestTheCameraLatentMeetsItsFloor(t *testing.T) {
 	ctx := t.Context()
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
-	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
+	wanRoot := filepath.Join(roots.Models, declared.Name)
 	refRoot := filepath.Join(roots.References(), "comfy", "wan-official")
 	inputsDir := filepath.Join(refRoot, "inputs")
 	profile := testcheck.Must(declaredProfile())(t)

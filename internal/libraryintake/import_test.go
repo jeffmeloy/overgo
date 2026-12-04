@@ -15,11 +15,12 @@ import (
 )
 
 func TestComponentImportInspectionRoutes(t *testing.T) {
-	path := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	path := filepath.Join(roots.Models, "unregistered")
+	testcheck.NoError(t, os.MkdirAll(path, 0o700))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(path, "config.json"), []byte(`{"model_type":"unregistered","architectures":["RemoteModel"]}`), 0600))
 	weights := filepath.Join(path, "model.safetensors")
 	testcheck.NoError(t, safetensors.Save(weights, map[string][]float32{"weight": {1}}, map[string][]int{"weight": {1}}, nil))
-	store := overgodbtest.Open(t, t.TempDir())
 	model, projector, err := ModelFiles(path, "")
 	testcheck.NoError(t, err)
 	initial, _ := store.Head()
@@ -52,11 +53,12 @@ func TestComponentImportInspectionRoutes(t *testing.T) {
 // it registers by, as a trained model's directory must to have its measurement.
 func TestARegisteredDirectoryRunsUnderItsRegisteredIdentity(t *testing.T) {
 	t.Parallel()
-	store := overgodbtest.Create(t, filepath.Join(t.TempDir(), "store"))
+	roots, store := overgodbtest.DataRoot(t)
 	if _, err := modelrecipe.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
 		t.Fatal(err)
 	}
-	directory := testutil.Qwen35Directory(t)
+	directory := filepath.Join(roots.Models, "qwen35")
+	testcheck.NoError(t, os.CopyFS(directory, os.DirFS(testutil.Qwen35Directory(t))))
 	request, execute, err := validationAt(t.Context(), store, directory, "", "a revision", validationPolicy{})
 	if err != nil || execute == nil {
 		t.Fatalf("the directory does not validate: %v", err)

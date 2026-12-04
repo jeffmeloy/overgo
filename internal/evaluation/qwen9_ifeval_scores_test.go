@@ -56,7 +56,7 @@ func TestGemmaNativeIFEvalAcceptance(t *testing.T) {
 
 func checkFullNativeIFEvalScores(t *testing.T, requestText, prefix, nativeText, expectedModel string) {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := testcheck.Must(overgodb.OpenReadOnly(retainedReferenceStore(roots.Store)))(t)
 	defer store.Close()
 	parse := func(value string) artifact.ID { return testutil.ParseID(t, value) }

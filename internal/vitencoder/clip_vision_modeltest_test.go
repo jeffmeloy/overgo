@@ -30,9 +30,9 @@ type wanClipRecording struct {
 func TestTheClipVisionReadingMatchesComfyUIs(t *testing.T) {
 	ctx := t.Context()
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
-	clipPath := filepath.Join(roots.StoreModels, declared.Name, "clip_vision", "clip_vision_h.safetensors")
+	clipPath := filepath.Join(roots.Models, declared.Name, "clip_vision", "clip_vision_h.safetensors")
 	refRoot := filepath.Join(roots.References(), "comfy", "wan-official")
 	inputsDir := filepath.Join(refRoot, "inputs")
 

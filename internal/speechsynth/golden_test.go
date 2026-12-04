@@ -138,7 +138,7 @@ func loadArtifactModel(t *testing.T) *Model {
 	if testing.Short() {
 		t.Skip(testskip.ShortIntegration)
 	}
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	dir := roots.ResolveModelPath("pocket-tts")
 	if _, err := os.Stat(filepath.Join(dir, configFileName)); err != nil {
 		t.Fatalf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)

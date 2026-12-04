@@ -19,7 +19,12 @@ import (
 
 func importFixture(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
+	return importFixtureIn(t, t.TempDir())
+}
+
+func importFixtureIn(t *testing.T, root string) string {
+	t.Helper()
+	testcheck.NoError(t, os.MkdirAll(root, 0o700))
 	config := `{"model_type":"llama","architectures":["LlamaForCausalLM"],"max_position_embeddings":16,"hidden_size":8,"num_hidden_layers":1,"intermediate_size":16,"num_attention_heads":2,"num_key_value_heads":1,"head_dim":4,"rope_theta":10000,"rms_norm_eps":0.000001,"vocab_size":32}`
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "config.json"), []byte(config), 0600))
 	shapes := map[string][]int{
@@ -42,7 +47,9 @@ func importFixture(t *testing.T) string {
 }
 
 func TestDeterministicComponentImportDescription(t *testing.T) {
-	firstRoot, secondRoot := importFixture(t), importFixture(t)
+	roots, store := overgodbtest.DataRoot(t)
+	firstRoot := importFixtureIn(t, filepath.Join(roots.Models, "first"))
+	secondRoot := importFixtureIn(t, filepath.Join(roots.Models, "second"))
 	first := testcheck.Must(InspectImport(t.Context(), firstRoot, hfgguf.LanguageHidden))(t)
 	second := testcheck.Must(InspectImport(t.Context(), secondRoot, hfgguf.LanguageHidden))(t)
 	if first.Content.Descriptor.ID != second.Content.Descriptor.ID || !bytes.Equal(first.Content.Data, second.Content.Data) {
@@ -59,7 +66,6 @@ func TestDeterministicComponentImportDescription(t *testing.T) {
 	if bytes.Contains(first.Content.Data, []byte(firstRoot)) {
 		t.Fatal("identity contains local root")
 	}
-	store := overgodbtest.Open(t, t.TempDir())
 	testcheck.NoError(t, RegisterImport(t.Context(), store, first))
 	before, _ := store.Head()
 	testcheck.NoError(t, RegisterImport(t.Context(), store, first))
@@ -99,7 +105,8 @@ func TestDeterministicComponentImportDescription(t *testing.T) {
 		t.Fatal("inspection published against a different source identity")
 	}
 	t.Run("shared-profile-pipeline", func(t *testing.T) {
-		pipeline := t.TempDir()
+		pipeline := filepath.Join(roots.Models, "shared-profile-pipeline")
+		testcheck.NoError(t, os.MkdirAll(pipeline, 0o700))
 		for _, name := range []string{"encoder_a", "encoder_b"} {
 			testcheck.NoError(t, os.CopyFS(filepath.Join(pipeline, name), os.DirFS(firstRoot)))
 		}

@@ -22,7 +22,7 @@ import (
 // their requests once each is activated over a profile derived with it.
 func TestDenseModelsServePromptTensorCores(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, roots.Store)
 	claim := discovery.LoadMemo(t.Context(), store).Claim
 	for _, served := range []struct {

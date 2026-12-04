@@ -1,6 +1,7 @@
 package modelrecipe
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,10 +15,10 @@ import (
 // better stands, and the model's state carries the recorded failure.
 func TestARefusedRecipeSaysWhyItIsNotVerified(t *testing.T) {
 	t.Parallel()
-	path := t.TempDir() + "/model.gguf"
-	writeServingDefinitionGGUF(t, path, false)
 	store := openProgramStore(t)
 	defer store.Close()
+	path := filepath.Join(store.DataRoots().Models, "model.gguf")
+	writeServingDefinitionGGUF(t, path, false)
 	inventory, resolved := publishProgramFacts(t, store, path)
 	definition := definitionRecipe(t, inventory, resolved)
 	if _, _, err := PublishCandidate(t.Context(), store, "fixture/reason/candidate", definition); err != nil {

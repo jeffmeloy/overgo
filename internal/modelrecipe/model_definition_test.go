@@ -3,6 +3,7 @@ package modelrecipe
 import (
 	"bytes"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -69,10 +70,11 @@ func TestGGUFModelDefinitionOvergoDBResolution(t *testing.T) {
 	t.Parallel()
 	profile, _ := model.LookupArchitecture(definitionArchitecture)
 	profileDocument := testcheck.Must(NewProfileDocument(profile))(t)
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	ctx := t.Context()
 	var definition artifact.ID
-	for _, path := range []string{filepath.Join(t.TempDir(), "definition.gguf"), filepath.Join(t.TempDir(), "definition.gguf")} {
+	for _, path := range []string{filepath.Join(roots.Models, "first", "definition.gguf"), filepath.Join(roots.Models, "second", "definition.gguf")} {
+		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 		writeDefinitionGGUF(t, path)
 		file := testcheck.Must(gguf.Open(path))(t)
 		inventory, err := modelartifact.FromGGUF(file, artifact.KindModel)
@@ -105,7 +107,8 @@ func TestGGUFModelDefinitionOvergoDBResolution(t *testing.T) {
 }
 
 func TestPublishResolvedModelDefinitionSeparatesProfiles(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "definition.gguf")
+	roots, store := overgodbtest.DataRoot(t)
+	path := filepath.Join(roots.Models, "definition.gguf")
 	writeDefinitionGGUF(t, path)
 	file := testcheck.Must(gguf.Open(path))(t)
 	defer file.Close()
@@ -114,7 +117,6 @@ func TestPublishResolvedModelDefinitionSeparatesProfiles(t *testing.T) {
 	spec := testcheck.Must(model.ReadSpecWithProfile(file, base))(t)
 	profiles := []model.ArchitectureProfile{base, base}
 	profiles[1].LayerTopology = model.LayerTopologyCausalPostQKNormSkip
-	store := overgodbtest.Open(t, t.TempDir())
 	for _, profile := range profiles {
 		profileDocument := testcheck.Must(NewProfileDocument(profile))(t)
 		document := testcheck.Must(NewModelDefinitionDocument(profileDocument, inventory.TensorInventory, spec))(t)

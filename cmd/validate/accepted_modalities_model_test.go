@@ -129,7 +129,7 @@ func requireAcceptedCoverage(t *testing.T, root string, coverage acceptedCoverag
 	if coverage.Version != artifact.InitialDocumentVersion || coverage.Scope == "" {
 		t.Fatal("coverage: acceptance scope absent")
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := testcheck.Must(overgodb.OpenReadOnly(retainedReferenceStore(roots.Store)))(t)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {

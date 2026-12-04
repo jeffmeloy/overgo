@@ -61,9 +61,9 @@ func relativeUpdateL2(input, got, want []float32) float64 {
 func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
 	ctx := t.Context()
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
-	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
+	wanRoot := filepath.Join(roots.Models, declared.Name)
 	blocksRef := filepath.Join(roots.References(), "comfy", "wan-official", "blocks")
 	profile := testcheck.Must(declaredProfile())(t)
 

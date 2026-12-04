@@ -103,7 +103,7 @@ func servability(provider remoteprovider.Provider) string {
 
 func openStore(repository string) (*overgodb.Store, error) {
 	if repository == "" {
-		roots, err := dataroot.ResolveCurrent()
+		roots, err := dataroot.Resolve()
 		if err != nil {
 			return nil, err
 		}

@@ -24,7 +24,7 @@ import (
 // stale entry is reported and never measured.
 func TestServableReportsStaleActivationsWithoutFailing(t *testing.T) {
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	publish := func(name string, payloads ...string) artifact.ID {
 		if len(payloads) == 0 {
 			payloads = []string{"discovery-weights-" + name}
@@ -33,7 +33,7 @@ func TestServableReportsStaleActivationsWithoutFailing(t *testing.T) {
 		var components []artifact.Component
 		for ordinal, payload := range payloads {
 			component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte(payload))
-			location := filepath.Join(t.TempDir(), fmt.Sprintf("%s-%d.gguf", name, ordinal))
+			location := filepath.Join(roots.Models, fmt.Sprintf("%s-%d.gguf", name, ordinal))
 			testcheck.NoError(t, os.WriteFile(location, []byte(payload), 0o600))
 			role := artifact.ComponentWeights
 			if ordinal != 0 {
@@ -51,7 +51,7 @@ func TestServableReportsStaleActivationsWithoutFailing(t *testing.T) {
 		}
 		manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, components))(t)
 		batch.Manifests = []artifact.Manifest{manifest}
-		if _, err := store.Commit(ctx, batch); err != nil {
+		if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
 			t.Fatal(err)
 		}
 		return manifest.ID
@@ -123,15 +123,15 @@ func publishVerifiedActivation(t *testing.T, store *overgodb.Store, modelID arti
 
 func TestServableSkipsReplacedArtifactActivation(t *testing.T) {
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	oldPayload, currentPayload := []byte("old-weights"), []byte("current-weights")
 	oldComponent := testutil.ArtifactBytesID(t, artifact.KindTensorSet, oldPayload)
-	location := filepath.Join(t.TempDir(), "weights.gguf")
+	location := filepath.Join(roots.Models, "weights.gguf")
 	testcheck.NoError(t, os.WriteFile(location, currentPayload, 0o600))
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
 		Role: artifact.ComponentWeights, Name: "weights", Artifact: oldComponent,
 	}}))(t)
-	if _, err := store.Commit(ctx, artifact.Batch{
+	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 		Key:       "fixture/discovery/replaced",
 		Artifacts: []artifact.Descriptor{{ID: oldComponent, Size: uint64(len(oldPayload))}},
 		Manifests: []artifact.Manifest{manifest},
@@ -193,11 +193,11 @@ func publishLegacyActivation(t *testing.T, store artifact.Repository, modelID ar
 func TestEveryPresentModelListsWithItsState(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	register := func(name string, kind artifact.LocationKind, present bool) artifact.ID {
 		payload := []byte("catalog-weights-" + name)
 		component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, payload)
-		location := filepath.Join(t.TempDir(), name+".gguf")
+		location := filepath.Join(roots.Models, name+".gguf")
 		if kind == artifact.LocationRemote {
 			location = "remote://retired/" + name
 		}
@@ -207,7 +207,7 @@ func TestEveryPresentModelListsWithItsState(t *testing.T) {
 		manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{
 			{Role: artifact.ComponentWeights, Name: "weights", Artifact: component},
 		}))(t)
-		if _, err := store.Commit(ctx, artifact.Batch{
+		if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 			Key:       "fixture/discovery/states/" + name,
 			Artifacts: []artifact.Descriptor{{ID: component, Size: uint64(len(payload))}},
 			Locations: []artifact.LocationEvent{{Location: artifact.Location{

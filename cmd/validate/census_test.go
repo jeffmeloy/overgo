@@ -13,6 +13,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
@@ -29,11 +30,12 @@ func registerCensusModel(t *testing.T, store *overgodb.Store, name string, prese
 	payload := []byte(name)
 	component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, payload)
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{Role: artifact.ComponentWeights, Name: "weights", Artifact: component}}))(t)
-	path := filepath.Join(t.TempDir(), name+".bin")
+	path := filepath.Join(store.DataRoots().Models, name+".bin")
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	if present {
 		testcheck.NoError(t, os.WriteFile(path, payload, 0o600))
 	}
-	if _, err := store.Commit(ctx, artifact.Batch{
+	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 		Key:       "census-fixture/" + name,
 		Artifacts: []artifact.Descriptor{{ID: component, Size: uint64(len(payload))}},
 		Manifests: []artifact.Manifest{manifest},
@@ -51,13 +53,8 @@ func registerCensusModel(t *testing.T, store *overgodb.Store, name string, prese
 func TestCapabilityCensusContract(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	storePath := t.TempDir()
-	store := testcheck.Must(overgodb.Create(storePath))(t)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	roots, store := overgodbtest.DataRoot(t)
+	storePath := roots.Store
 	register := func(name string, present, active bool) (artifact.ID, string) {
 		t.Helper()
 		return registerCensusModel(t, store, name, present, active)

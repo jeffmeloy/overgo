@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/runrecord"
@@ -145,7 +146,7 @@ func validateTrainingSpecification(root string, specification verificationSpecif
 			claimedEvidence[evidence] = true
 		}
 	}
-	localEvidence, err := referencedFileIDs(root, specification.EvidenceFiles, artifact.KindEvidence, claimedEvidence, false)
+	localEvidence, err := referencedFileIDs(root, specification.EvidenceFiles, artifact.KindEvidence, claimedEvidence)
 	if err != nil {
 		return fmt.Errorf("evidence files: %w", err)
 	}
@@ -157,25 +158,27 @@ func validateTrainingSpecification(root string, specification verificationSpecif
 			return fmt.Errorf("capability %q has no locally grounded evidence", claim.Capability)
 		}
 	}
-	if _, err := referencedFileIDs(root, specification.DatasetFiles, artifact.KindDatasetShard, claimedDatasets, true); err != nil {
+	if _, err := referencedFileIDs(root, specification.DatasetFiles, artifact.KindDatasetShard, claimedDatasets); err != nil {
 		return fmt.Errorf("dataset files: %w", err)
 	}
 	return nil
 }
 
-// isExternalPath reports whether path is absolute on the current OS or a Windows drive-rooted path.
-func isExternalPath(path string) bool {
-	return filepath.IsAbs(path) || artifact.IsWindowsDrivePath(path)
-}
-
-func referencedFileIDs(root string, paths []string, kind artifact.Kind, claimed map[artifact.ID]bool, allowExternal bool) (map[artifact.ID]bool, error) {
+func referencedFileIDs(root string, paths []string, kind artifact.Kind, claimed map[artifact.ID]bool) (map[artifact.ID]bool, error) {
 	result := make(map[artifact.ID]bool, len(paths))
 	seen := make(map[string]bool, len(paths))
 	for _, path := range paths {
-		if allowExternal && isExternalPath(path) {
-			continue
+		var full string
+		var err error
+		if managed, ok := artifact.ParseManagedLocation(path); ok {
+			roots, resolveErr := dataroot.Resolve()
+			if resolveErr != nil {
+				return nil, fmt.Errorf("%s: %w", path, resolveErr)
+			}
+			full, err = managed.Resolve(roots)
+		} else {
+			full, err = repositoryFile(root, path)
 		}
-		full, err := repositoryFile(root, path)
 		if err != nil {
 			return nil, err
 		}

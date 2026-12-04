@@ -44,7 +44,7 @@ const (
 // which its argmax broke to the first (the row's note).
 func TestMMLUProReadsAsLmEvalReadsIt(t *testing.T) {
 	// Serial: the model is loaded alone on the card.
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	var reference lmEvalReference
 	data := testcheck.Must(os.ReadFile(filepath.Join(roots.References(), filepath.FromSlash(mmluProReferenceRel))))(t)
 	testcheck.NoError(t, json.Unmarshal(data, &reference))

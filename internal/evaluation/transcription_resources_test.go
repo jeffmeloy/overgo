@@ -1,6 +1,7 @@
 package evaluation
 
 import (
+	"encoding/json"
 	"math"
 	"os"
 	"os/exec"
@@ -10,10 +11,13 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/audiodsp"
 	"overgo/internal/dataset"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
+	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
+	"overgo/internal/safetensors"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechrecognitiontest"
 	"overgo/internal/testcheck"
@@ -243,14 +247,44 @@ func testTranscriptionResourcesProfileRefusal(t *testing.T) {
 
 func newTranscriptionResourceFixture(t *testing.T) transcriptionResourceFixture {
 	t.Helper()
-	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	fixture := speechrecognitiontest.Publish(t, store, "../speechrecognition/testdata/encoder.json")
-	metadata := testcheck.Must(modelrecipe.PublishTaskModelDefinition(t.Context(), store, fixture.Definition.ID))(t)
+	roots, store := overgodbtest.DataRoot(t)
+	data := testcheck.Must(os.ReadFile("../speechrecognition/testdata/encoder.json"))(t)
+	var captured struct {
+		Declaration speechrecognition.Declaration `json:"declaration"`
+		Weights     map[string]struct {
+			Shape  []int     `json:"shape"`
+			Values []float32 `json:"values"`
+		} `json:"weights"`
+	}
+	testcheck.NoError(t, json.Unmarshal(data, &captured))
+	values, shapes := make(map[string][]float32), make(map[string][]int)
+	for name, weight := range captured.Weights {
+		values[name], shapes[name] = weight.Values, weight.Shape
+	}
+	modelDir := filepath.Join(roots.Models, "speech-encoder")
+	testcheck.NoError(t, os.MkdirAll(modelDir, 0o700))
+	testcheck.NoError(t, safetensors.Save(filepath.Join(modelDir, "model.safetensors"), values, shapes, nil))
+	for name, body := range map[string]string{
+		"config.json":    `{"model_type":"fixture"}`,
+		"tokenizer.json": `{"added_tokens":[],"model":{"type":"BPE","vocab":{"a":0,"b":1,"c":2,"x":3,"y":4},"merges":[],"byte_fallback":false}}`,
+	} {
+		testcheck.NoError(t, os.WriteFile(filepath.Join(modelDir, name), []byte(body), 0o600))
+	}
+	frontend := audiodsp.FrontendConfig{
+		SampleRate: 16000, Geometry: recipecontract.AudioFrameGeometry{WindowSamples: 4, HopSamples: 2, FeatureBins: 4},
+		FFTLength: 16, FrameSpan: 4, Padding: "zero", Window: "rectangular",
+		Mel: audiodsp.MelConfig{Scale: "htk", MinFrequency: 20, MaxFrequency: 7000},
+		Log: audiodsp.LogConfig{Power: true, Base: "natural", GuardMode: "clamp", Guard: 1e-8, Scale: 1},
+	}
+	profile := testcheck.Must(speechrecognition.NewExecutionProfile(speechrecognition.ExecutionProfile{Frontend: frontend,
+		Grouping: audiodsp.GroupedFeatureConfig{StackFrames: 1, FinalFrameSamples: 4}, Encoder: captured.Declaration, BlankToken: 0, Language: "en"}))(t)
+	definition := speechrecognitiontest.PublishModel(t, store, modelDir, profile)
+	policy := dataset.AudioInspectionPolicy{
+		MaximumEncodedBytes: 1 << 20, MaximumSamples: 1 << 16, ClipThreshold: .999,
+		Admission: recipecontract.AudioAdmissionPolicy{MinimumChannels: 1, MaximumChannels: 1,
+			SilenceRMSThreshold: .001, MaximumAbsoluteDCOffset: .1},
+	}
+	metadata := testcheck.Must(modelrecipe.PublishTaskModelDefinition(t.Context(), store, definition.ID))(t)
 	datasetID := testutil.ArtifactID(t, artifact.KindDataset, "resource corpus")
 	splitID := testutil.ArtifactID(t, artifact.KindDatasetShard, "resource split")
 	environment := planEnvironment(t, "resource CPU")
@@ -258,7 +292,6 @@ func newTranscriptionResourceFixture(t *testing.T) transcriptionResourceFixture 
 	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
-	policy := fixture.Policy
 	var cases []TranscriptionCase
 	var inputs []TranscriptionResourceInput
 	for _, name := range []string{"speech", "silence"} {
@@ -276,7 +309,7 @@ func newTranscriptionResourceFixture(t *testing.T) transcriptionResourceFixture 
 		}
 		cases = append(cases, TranscriptionCase{Name: name, Group: "fixture", Source: inspection.Signal.Source,
 			Reference: reference, SampleCount: sampleCount, SampleRate: 16000, SilentControl: name == "silence"})
-		path := filepath.Join(t.TempDir(), name+".wav")
+		path := filepath.Join(roots.Datasets, name+".wav")
 		testcheck.NoError(t, os.WriteFile(path, wave, 0600))
 		inputs = append(inputs, TranscriptionResourceInput{Name: name, Policy: policy,
 			Reference: dataset.AudioPayloadReference{Path: path, Audio: id, Origin: origin}})
@@ -285,7 +318,7 @@ func newTranscriptionResourceFixture(t *testing.T) transcriptionResourceFixture 
 		Kind: TranscriptionKind, Schema: "fixture/resource/v2", Source: "small encoder oracle and deterministic PCM controls",
 		Dataset: datasetID, Split: splitID, Normalization: []TranscriptionNormalization{TranscriptionCollapseWhitespace}, Cases: cases,
 	}))(t)
-	plan := testcheck.Must(BindTranscription(compiled, ExactAuthorities{ModelDefinition: metadata, RuntimeRecipe: fixture.Definition.ID,
+	plan := testcheck.Must(BindTranscription(compiled, ExactAuthorities{ModelDefinition: metadata, RuntimeRecipe: definition.ID,
 		CodeCommit: transcriptionTestCommit, Environment: environment, Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}))(t)
-	return transcriptionResourceFixture{store: store, compiled: compiled, plan: plan, model: fixture.Definition.Model, environment: environment, inputs: inputs}
+	return transcriptionResourceFixture{store: store, compiled: compiled, plan: plan, model: definition.Model, environment: environment, inputs: inputs}
 }

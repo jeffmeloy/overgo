@@ -34,7 +34,7 @@ import (
 // of the pair, FFmpeg and the clips this machine lacks.
 func installedBridgedPair(t *testing.T, work string, count int) (pair, manifest string) {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	pair = roots.ResolveModelPath("webssl-dino-to-rae-bridge")
 	if _, held, err := rae.ResolveBridgedPair(pair); err != nil || !held {
 		testskip.NotApplicable(t, "no bridged pair with its encoder and collection is at "+pair)

@@ -32,7 +32,7 @@ import (
 // become canonical model verification or isolated performance evidence.
 func TestE4BProjectedTranscription(t *testing.T) {
 	ctx := t.Context()
-	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	canonical := overgodbtest.OpenReadOnly(t, roots.Store)
 	store := overgodbtest.Open(t, t.TempDir())

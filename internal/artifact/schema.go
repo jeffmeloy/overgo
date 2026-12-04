@@ -315,7 +315,11 @@ func CommitBatch(ctx context.Context, repository Repository, batch Batch) (Commi
 	if err := batch.Validate(); err != nil {
 		return CommitID{}, err
 	}
-	return repository.Commit(ctx, batch)
+	encoded, err := ManagedBatch(repository, batch)
+	if err != nil {
+		return CommitID{}, err
+	}
+	return repository.Commit(ctx, encoded)
 }
 
 // Publish commits a batch whose repeat is success: a batch the repository

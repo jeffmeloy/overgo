@@ -290,29 +290,27 @@ func TestCycleRunsInItsOwnCheckout(t *testing.T) {
 // the nested worktree (SQA-570, SQA-582), while dataroot.ResolveEnvironment binds the main checkout's relative roots to
 // absolute paths that child processes in the nested checkout resolve identically.
 func TestTheCycleCheckoutHoldsTheDataRoots(t *testing.T) {
-	t.Setenv(dataroot.Env, "")
+	dataDir := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(dataDir, "overgodb-store"), 0o700))
+	t.Setenv(dataroot.Env, dataDir)
 	repository := t.TempDir()
 	git := func(arguments ...string) string { return gitFixture(t, repository, arguments...) }
 	git("init", "-q", "-b", "master")
-	testcheck.NoError(t, os.WriteFile(filepath.Join(repository, ".gitignore"), []byte("local-models.json\n"), 0o600))
-	git("add", ".gitignore")
+	testcheck.NoError(t, os.WriteFile(filepath.Join(repository, "README.md"), []byte("measured\n"), 0o600))
+	git("add", "README.md")
 	git("commit", "-q", "-m", "measured")
-	testcheck.NoError(t, os.WriteFile(filepath.Join(repository, dataroot.ConfigFile), []byte(`{"models": "relative-models"}`), 0o600))
-	_, bound, err := dataroot.ResolveEnvironment(repository)
+	_, bound, err := dataroot.ResolveEnvironment()
 	testcheck.NoError(t, err)
 	improver := improvement{root: repository}
 	for _, move := range []string{"the first", "the next"} {
 		testcheck.NoError(t, improver.inCycle(git("rev-parse", "HEAD"), func(checkout string) error {
-			if _, err := os.Stat(filepath.Join(checkout, dataroot.ConfigFile)); !errors.Is(err, os.ErrNotExist) {
-				t.Errorf("%s move copied %s into the cycle checkout (%v)", move, dataroot.ConfigFile, err)
-			}
 			for _, entry := range bound {
 				name, value, _ := strings.Cut(entry, "=")
 				t.Setenv(name, value)
 			}
-			got := testcheck.Must(dataroot.Resolve(checkout))(t)
-			if want := filepath.Join(repository, "relative-models"); got.Models != want {
-				t.Errorf("%s move resolved models %q in nested checkout; want main checkout's %q", move, got.Models, want)
+			got := testcheck.Must(dataroot.Resolve())(t)
+			if want := filepath.Join(dataDir, "models"); got.Models != want {
+				t.Errorf("%s move resolved models %q in nested checkout; want %q", move, got.Models, want)
 			}
 			return nil
 		}))

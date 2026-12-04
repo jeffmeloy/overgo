@@ -20,6 +20,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/fsatomic"
 	"overgo/internal/processlock"
 	"overgo/internal/strictjson"
@@ -218,8 +219,6 @@ type Store struct {
 	// anchored is the sequence of the checkpoint the state was loaded from, zero when it was
 	// replayed whole, and tail is how many records past it a writer may leave when it closes.
 	anchored, tail uint64
-	// locationRoots are the roots its local locations must lie in (LocationRootsFile), none where it keeps no record.
-	locationRoots []string
 }
 
 // checkpointTail is how many records a writer may leave in the journal past
@@ -231,6 +230,15 @@ type Store struct {
 // and a tail of this size in about 0.3 s. Writing the checkpoint took 8 s
 // beside other work, which a writer then pays once in this many records.
 const checkpointTail = 4096
+
+// Initialized reports whether root holds an initialized OvergoDB journal.
+func Initialized(root string) bool {
+	if root == "" {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(root, storeFilename))
+	return err == nil && !info.IsDir()
+}
 
 // Open replays the store and returns a writable handle without waiting for a writer.
 func Open(root string) (*Store, error) {
@@ -319,11 +327,7 @@ func open(ctx context.Context, root string, mode openMode) (*Store, error) {
 			}
 		}
 	}
-	locationRoots, err := readLocationRoots(root)
-	if err != nil {
-		return nil, err
-	}
-	store := &Store{readOnly: readOnly, root: root, blobs: newBlobStore(root), tail: checkpointTail, locationRoots: locationRoots}
+	store := &Store{readOnly: readOnly, root: root, blobs: newBlobStore(root), tail: checkpointTail}
 	if err := store.replayLocked(); err != nil {
 		return nil, err
 	}
@@ -676,7 +680,7 @@ func (s *Store) CommitAs(ctx context.Context, producer Producer, batch artifact.
 	if err := contextError(ctx); err != nil {
 		return artifact.CommitID{}, err
 	}
-	if err := refuseOutsideRoots(s.locationRoots, batch); err != nil {
+	if err := refuseAbsoluteLocations(batch); err != nil {
 		return artifact.CommitID{}, err
 	}
 	batch.Producer = ""
@@ -949,15 +953,44 @@ func (s *Store) Children(ctx context.Context, id artifact.ID) ([]artifact.Lineag
 	return s.lineageFor(ctx, id, false)
 }
 
+// DataRoots returns the fixed single-root layout derived from the folder this
+// store lies in, with Store bound to this store's own root directory.
+func (s *Store) DataRoots() dataroot.Roots {
+	roots := dataroot.ForBase(filepath.Dir(s.root))
+	roots.Store = s.root
+	return roots
+}
+
+func (s *Store) dataRoots() (dataroot.Roots, error) {
+	if s.root == "" {
+		return dataroot.Roots{}, errors.New("overgodb: store has no root directory")
+	}
+	base := filepath.Dir(s.root)
+	info, err := os.Stat(base)
+	if err != nil {
+		return dataroot.Roots{}, fmt.Errorf("overgodb: data root %q is unreadable: %w", base, err)
+	}
+	if !info.IsDir() {
+		return dataroot.Roots{}, fmt.Errorf("overgodb: data root %q is not a directory", base)
+	}
+	roots := dataroot.ForBase(base)
+	roots.Store = s.root
+	return roots, nil
+}
+
 // Locations returns the committed on-disk locations recorded for id, resolving
-// managed and legacy recorded locations through the bound data roots so callers
-// always receive local filesystem paths (SQA-622).
+// managed locations once against the data root this store itself lies in so
+// every reader holds local paths by construction (SQA-622).
 func (s *Store) Locations(ctx context.Context, id artifact.ID) ([]artifact.Location, error) {
 	recorded, err := s.RawLocations(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	return artifact.ResolveLocations(recorded), nil
+	roots, err := s.dataRoots()
+	if err != nil {
+		return nil, err
+	}
+	return artifact.ResolveLocationsFor(roots, recorded)
 }
 
 // RawLocations returns the raw committed location entries recorded for id

@@ -81,7 +81,7 @@ func trainFlowOrgan(ctx context.Context, flags *flag.FlagSet, args []string) (er
 	if *model == "" || *stimulusPath == "" || *out == "" || *steps <= 0 || *rows <= 0 {
 		return fmt.Errorf("%s: model, stimulus, and out are required; steps and rows must be positive", flags.Name())
 	}
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}

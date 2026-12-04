@@ -3,11 +3,13 @@ package modelrecipe
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/gguf"
 	"overgo/internal/modelartifact"
+	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -17,9 +19,13 @@ import (
 // that cannot be trusted being a state and not a failure.
 func TestModelStateReadsFromItsRecords(t *testing.T) {
 	t.Parallel()
-	path := t.TempDir() + "/model.gguf"
-	writeServingDefinitionGGUF(t, path, false)
-	open := openedProgramStore
+	open := func(t *testing.T) (*overgodb.Store, string) {
+		t.Helper()
+		store := openedProgramStore(t)
+		path := filepath.Join(store.DataRoots().Models, "model.gguf")
+		writeServingDefinitionGGUF(t, path, false)
+		return store, path
+	}
 	read := func(t *testing.T, store artifact.Reader, modelID artifact.ID) (Activation, ModelState) {
 		t.Helper()
 		activation, state, err := ReadModelState(t.Context(), store, modelID, recipe.TaskInference)
@@ -28,7 +34,7 @@ func TestModelStateReadsFromItsRecords(t *testing.T) {
 	}
 	t.Run("nothing recorded", func(t *testing.T) {
 		t.Parallel()
-		store := open(t)
+		store, path := open(t)
 		file := testcheck.Must(gguf.Open(path))(t)
 		defer file.Close()
 		inventory := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
@@ -38,7 +44,7 @@ func TestModelStateReadsFromItsRecords(t *testing.T) {
 	})
 	t.Run("a candidate nothing activated", func(t *testing.T) {
 		t.Parallel()
-		store := open(t)
+		store, path := open(t)
 		inventory, resolved := publishProgramFacts(t, store, path)
 		if _, _, err := PublishCandidate(t.Context(), store, "fixture/state/candidate", definitionRecipe(t, inventory, resolved)); err != nil {
 			t.Fatal(err)
@@ -49,7 +55,7 @@ func TestModelStateReadsFromItsRecords(t *testing.T) {
 	})
 	t.Run("an activation against the compiled profile", func(t *testing.T) {
 		t.Parallel()
-		store := open(t)
+		store, path := open(t)
 		inventory, resolved := publishProgramFacts(t, store, path)
 		definition := definitionRecipe(t, inventory, resolved)
 		activateProgram(t, store, definition)
@@ -60,7 +66,7 @@ func TestModelStateReadsFromItsRecords(t *testing.T) {
 	})
 	t.Run("an activation against an earlier profile", func(t *testing.T) {
 		t.Parallel()
-		store := open(t)
+		store, path := open(t)
 		inventory, resolved := publishProgramFacts(t, store, path)
 		earlier := testutil.ArtifactID(t, artifact.KindProfile, "a profile an earlier build compiled")
 		testutil.PublishArtifact(t, store, earlier)
@@ -75,7 +81,7 @@ func TestModelStateReadsFromItsRecords(t *testing.T) {
 	})
 	t.Run("an activation whose profile is no architecture's", func(t *testing.T) {
 		t.Parallel()
-		store := open(t)
+		store, path := open(t)
 		inventory, _ := publishProgramFacts(t, store, path)
 		contract := testutil.ArtifactID(t, artifact.KindProfile, "a contract no build compiles")
 		testutil.PublishArtifact(t, store, contract)
@@ -89,7 +95,7 @@ func TestModelStateReadsFromItsRecords(t *testing.T) {
 	})
 	t.Run("an activation with no evidence behind it", func(t *testing.T) {
 		t.Parallel()
-		store := open(t)
+		store, path := open(t)
 		inventory, resolved := publishProgramFacts(t, store, path)
 		definition := definitionRecipe(t, inventory, resolved)
 		if _, _, err := PublishCandidate(t.Context(), store, "fixture/state/unactivated", definition); err != nil {
@@ -108,7 +114,7 @@ func TestModelStateReadsFromItsRecords(t *testing.T) {
 	})
 	t.Run("a canceled read", func(t *testing.T) {
 		t.Parallel()
-		store := open(t)
+		store, path := open(t)
 		inventory, _ := publishProgramFacts(t, store, path)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()

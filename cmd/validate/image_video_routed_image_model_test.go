@@ -65,7 +65,7 @@ func TestImageVideoRoutedImageAcceptance(t *testing.T) {
 	if bundle.Version != artifact.InitialDocumentVersion || bundle.Source == "" || bundle.Previous == "" || bundle.Scope == "" || bundle.ReuseScope == "" || len(bundle.Numerical) != 3 || len(bundle.Failed) != 1 {
 		t.Fatal("incomplete routed image bundle")
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	read := func(id artifact.ID) []byte {
 		t.Helper()

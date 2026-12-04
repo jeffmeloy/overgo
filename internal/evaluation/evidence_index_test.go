@@ -26,10 +26,10 @@ func TestBenchmarkProducerFactsFollowEvidence(t *testing.T) {
 	for _, mode := range []string{"known", "legacy", "foreign-code", "foreign-environment", "foreign-model", "missing-workload", "foreign-workload", "foreign-options", "malformed-options", "missing-protocol", "missing-order", "missing-eog"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			store := overgodbtest.Open(t, t.TempDir())
+			roots, store := overgodbtest.DataRoot(t)
 			weights := []byte("benchmark producer weights")
 			model := testcheck.Must(artifact.IdentifyBytes(artifact.KindModel, weights))(t)
-			path := filepath.Join(t.TempDir(), "model.gguf")
+			path := filepath.Join(roots.Models, "model.gguf")
 			testcheck.NoError(t, os.WriteFile(path, weights, 0o600))
 			platform := testcheck.Must(runrecord.NewEnvironment(runrecord.Environment{Host: "fixture", OS: "windows", Arch: "amd64", Device: "fixture-gpu", Backend: "cuda", Driver: "fixture"}))(t)
 			body := map[string]any{"code_commit": planTestCommit, "environment_id": platform.ID, "environment": platform,
@@ -335,13 +335,13 @@ func TestEvaluationAlternativesKeepFullContract(t *testing.T) {
 // long-form guard was refused for want of one in every cycle from 2026-10-25.
 func TestASplitModelsBenchmarkIsFoundUnderItsShards(t *testing.T) {
 	t.Parallel()
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	batch := artifact.Batch{Key: "fixture/split-benchmark"}
 	var components []artifact.Component
 	var shards []string
 	for ordinal, payload := range []string{"split shard zero", "split shard one"} {
 		part := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte(payload))
-		path := filepath.Join(t.TempDir(), "split-"+string(rune('0'+ordinal))+".gguf")
+		path := filepath.Join(roots.Models, "split-"+string(rune('0'+ordinal))+".gguf")
 		testcheck.NoError(t, os.WriteFile(path, []byte(payload), 0o600))
 		role := artifact.ComponentWeights
 		if ordinal != 0 {
@@ -354,7 +354,7 @@ func TestASplitModelsBenchmarkIsFoundUnderItsShards(t *testing.T) {
 	}
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, components))(t)
 	batch.Manifests = []artifact.Manifest{manifest}
-	if _, err := store.Commit(t.Context(), batch); err != nil {
+	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
 	data := testcheck.Must(json.Marshal(map[string]any{"summary": map[string]float64{"decode_tokens_per_second_p50": 92, "prompt_tokens_per_second_p50": 117, "ttft_ms_p50": 95}}))(t)
@@ -362,10 +362,11 @@ func TestASplitModelsBenchmarkIsFoundUnderItsShards(t *testing.T) {
 	record := testcheck.Must(runrecord.NewModelVerification(manifest.ID, "fixture", []runrecord.CapabilityClaim{{Capability: "benchmark", Tier: runrecord.TierCapabilityMeasured, Commit: planTestCommit, Evidence: []artifact.ID{evidence}}}))(t)
 	testcheck.NoError(t, runrecord.CommitVerificationClaim(t.Context(), store, record, data, evidence, shards[0]))
 	// A model served from its own files registers its directory and no file, and its benchmark is found there.
-	directory := t.TempDir()
+	directory := filepath.Join(roots.Models, "directory-model")
+	testcheck.NoError(t, os.MkdirAll(directory, 0o700))
 	image := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte("the image a directory serves"))
 	served := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{Role: artifact.ComponentWeights, Name: "weights", Artifact: image}}))(t)
-	if _, err := store.Commit(t.Context(), artifact.Batch{
+	if _, err := artifact.CommitBatch(t.Context(), store, artifact.Batch{
 		Key: "fixture/directory-benchmark", Manifests: []artifact.Manifest{served},
 		Artifacts: []artifact.Descriptor{{ID: image, Size: uint64(len("the image a directory serves"))}},
 		Locations: []artifact.LocationEvent{
@@ -395,7 +396,7 @@ func TestLatestEvidenceIndexesManagedLocationsByLocalPath(t *testing.T) {
 	testcheck.NoError(t, os.MkdirAll(modelDir, 0o700))
 	t.Setenv(dataroot.Env, dataRoot)
 
-	store := overgodbtest.Open(t, t.TempDir())
+	store := overgodbtest.Create(t, filepath.Join(dataRoot, "overgodb-store"))
 	weights := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte("managed-qwen"))
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
 		Role: artifact.ComponentWeights, Name: "weights", Artifact: weights,

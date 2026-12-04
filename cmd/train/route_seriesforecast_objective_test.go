@@ -34,7 +34,9 @@ func TestForecastObjectiveProbeScoresOnlyHeldoutRecords(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	const curves, patchLen, horizon = 12, 4, 2
-	corpus := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	corpus := filepath.Join(roots.Datasets, "curves")
+	testcheck.NoError(t, os.MkdirAll(corpus, 0o700))
 	for curve := range curves {
 		var values []float64
 		for sample := range 12 {
@@ -43,8 +45,6 @@ func TestForecastObjectiveProbeScoresOnlyHeldoutRecords(t *testing.T) {
 		data := fmt.Sprintf(`{"x":%s}`, jsonFloats(values))
 		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, fmt.Sprintf("curve-%02d.json", curve)), []byte(data), 0o600))
 	}
-	root := t.TempDir()
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
 	registered := testcheck.Must(dataset.RegisterDirectoryDataset(ctx, store, "curves", corpus))(t)
 	var records []dataset.Record
 	for index := range uint64(curves) {
@@ -70,7 +70,7 @@ func TestForecastObjectiveProbeScoresOnlyHeldoutRecords(t *testing.T) {
 		Authority: trainingprogram.ObjectiveDeclared,
 	}))(t)
 	const alias = "objective.registered.forecast-probe"
-	modelPath := commitForecastObjective(t, ctx, store, root, split, objective, alias)
+	modelPath := commitForecastObjective(t, ctx, store, roots.Models, split, objective, alias)
 
 	data, err := objectiveExamples(ctx, store, objective, patchLen, horizon)
 	if err != nil || !data.Training.Valid() || !data.Heldout.Valid() {

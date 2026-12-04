@@ -31,7 +31,7 @@ import (
 func TestStructuredMediaReportProjection(t *testing.T) {
 	t.Parallel()
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	storePath := retainedReferenceStore(roots.Store)
 	store := overgodbtest.OpenReadOnly(t, storePath)
 	t.Run("shared retained projection", func(t *testing.T) {
@@ -149,7 +149,7 @@ func TestMediaReceiptRetainedContracts(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t)
 	root := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	var bindings map[string]map[string][]string
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, mediaAssertionsPath), &bindings))

@@ -28,7 +28,6 @@ import (
 )
 
 func TestVideoProductionActivation(t *testing.T) {
-	repo := testcheck.RepoRoot(t)
 	wan := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 	edit := modeltest.Directory(t, "LiveEdit")
 	profile := testcheck.Must(latentvideo.ResolveProfile(wan))(t)
@@ -49,7 +48,7 @@ func TestVideoProductionActivation(t *testing.T) {
 		InferenceSteps: 2, TrainTimesteps: profile.Policy.NumTrainTimesteps,
 		Shift: 5, SigmaMin: 0, SigmaMax: 1, ExtraStep: true,
 	}, []int64{900}))(t)
-	roots := testcheck.Must(dataroot.Resolve(repo))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	request := latentvideo.ReferenceEditRequest{
 		Condition: latentvideo.ReferenceEditCondition{
 			TextContext:  readVideoF32(t, testcheck.FixturePath(t, "fixtures/wan/raw/g1_cond_context.f32le"), base.TextLen*base.Dim),

@@ -169,14 +169,9 @@ func (l *landing) fileLeftOut(ctx context.Context, landed string) {
 		return
 	}
 	slices.Sort(paths)
-	storeRoot := l.findingStoreRoot()
-	if storeRoot == "" {
-		fmt.Fprintf(l.Log, "land: no OvergoDB store found for %s; could not file left-out paths: %s\n", l.Repo, strings.Join(paths, ", "))
-		return
-	}
-	store, err := overgodb.Open(storeRoot)
+	store, err := l.openFindingStore()
 	if err != nil {
-		fmt.Fprintf(l.Log, "land: could not open store %s to file left-out paths (%s): %v\n", storeRoot, strings.Join(paths, ", "), err)
+		fmt.Fprintf(l.Log, "land: no OvergoDB store found for %s; could not file left-out paths: %s (%v)\n", l.Repo, strings.Join(paths, ", "), err)
 		return
 	}
 	defer store.Close()
@@ -198,21 +193,18 @@ func (l *landing) fileLeftOut(ctx context.Context, landed string) {
 	}
 }
 
-// findingStoreRoot locates the OvergoDB store belonging to l.Repo, preferring a
-// store inside the repository directory and falling back to local-models.json
-// when present in l.Repo so isolated test repositories never write to the host
-// store.
-func (l *landing) findingStoreRoot() string {
-	localStore := filepath.Join(l.Repo, "overgodb-store")
-	if info, err := os.Stat(localStore); err == nil && info.IsDir() {
-		return localStore
+// openFindingStore opens the OvergoDB store belonging to l.Repo, preferring a
+// store inside the repository directory and falling back to OVERGO_DATA_ROOT.
+func (l *landing) openFindingStore() (*overgodb.Store, error) {
+	candidates := []string{filepath.Join(l.Repo, "overgodb-store")}
+	if roots, err := dataroot.Resolve(); err == nil && roots.Store != "" && roots.Store != candidates[0] {
+		candidates = append(candidates, roots.Store)
 	}
-	if _, err := os.Stat(filepath.Join(l.Repo, dataroot.ConfigFile)); err == nil {
-		if roots, err := dataroot.Resolve(l.Repo); err == nil && roots.Store != "" {
-			if info, statErr := os.Stat(roots.Store); statErr == nil && info.IsDir() {
-				return roots.Store
-			}
+	for _, root := range candidates {
+		if !overgodb.Initialized(root) {
+			continue
 		}
+		return overgodb.Open(root)
 	}
-	return ""
+	return nil, os.ErrNotExist
 }

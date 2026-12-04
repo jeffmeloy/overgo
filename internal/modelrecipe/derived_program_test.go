@@ -1,11 +1,13 @@
 package modelrecipe
 
 import (
+	"path/filepath"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/gguf"
 	"overgo/internal/modelartifact"
+	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -15,16 +17,18 @@ import (
 // prototype compiled for its architecture, its state saying what the store holds of it; a recipe that stands still wins.
 func TestAGGUFNothingRecordsResolvesFromItsFile(t *testing.T) {
 	t.Parallel()
-	path := t.TempDir() + "/model.gguf"
-	writeServingDefinitionGGUF(t, path, false)
-	file := testcheck.Must(gguf.Open(path))(t)
-	defer file.Close()
-	inventory := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
 	catalog, found, err := CatalogRuntimePolicy(recipe.TaskInference)
 	if err != nil || !found {
 		t.Fatalf("catalog policy: %v, %v", found, err)
 	}
-	resolve := func(t *testing.T, store artifact.Reader) (ProgramIdentity, ModelState, RuntimePolicy) {
+	open := func(t *testing.T) (*overgodb.Store, string) {
+		t.Helper()
+		store := openedProgramStore(t)
+		path := filepath.Join(store.DataRoots().Models, "model.gguf")
+		writeServingDefinitionGGUF(t, path, false)
+		return store, path
+	}
+	resolve := func(t *testing.T, store artifact.Reader, path string) (ProgramIdentity, ModelState, RuntimePolicy) {
 		t.Helper()
 		loaded := testcheck.Must(ResolveActiveGGUF(t.Context(), store, path))(t)
 		t.Cleanup(func() { loaded.Close() })
@@ -33,10 +37,13 @@ func TestAGGUFNothingRecordsResolvesFromItsFile(t *testing.T) {
 		policy := testcheck.Must(loaded.RuntimePolicy())(t)
 		return identity, state, policy
 	}
-	open := openedProgramStore
 	t.Run("nothing recorded", func(t *testing.T) {
 		t.Parallel()
-		identity, state, policy := resolve(t, open(t))
+		store, path := open(t)
+		file := testcheck.Must(gguf.Open(path))(t)
+		defer file.Close()
+		inventory := testcheck.Must(modelartifact.FromGGUF(file, artifact.KindModel))(t)
+		identity, state, policy := resolve(t, store, path)
 		if state.Verification != StateNotVerified || identity.Model != inventory.Manifest.ID {
 			t.Fatalf("state %+v, model %v, want not verified %v", state, identity.Model, inventory.Manifest.ID)
 		}
@@ -46,18 +53,18 @@ func TestAGGUFNothingRecordsResolvesFromItsFile(t *testing.T) {
 	})
 	t.Run("a candidate nothing activated", func(t *testing.T) {
 		t.Parallel()
-		store := open(t)
+		store, path := open(t)
 		facts, resolved := publishProgramFacts(t, store, path)
 		if _, _, err := PublishCandidate(t.Context(), store, "fixture/derived/candidate", definitionRecipe(t, facts, resolved)); err != nil {
 			t.Fatal(err)
 		}
-		if _, state, _ := resolve(t, store); state.Verification != StateNotVerified {
+		if _, state, _ := resolve(t, store, path); state.Verification != StateNotVerified {
 			t.Fatalf("state %+v", state)
 		}
 	})
 	t.Run("an activation with no evidence behind it", func(t *testing.T) {
 		t.Parallel()
-		store := open(t)
+		store, path := open(t)
 		facts, resolved := publishProgramFacts(t, store, path)
 		definition := definitionRecipe(t, facts, resolved)
 		if _, _, err := PublishCandidate(t.Context(), store, "fixture/derived/unactivated", definition); err != nil {
@@ -69,13 +76,13 @@ func TestAGGUFNothingRecordsResolvesFromItsFile(t *testing.T) {
 		if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 			t.Fatal(err)
 		}
-		if _, state, _ := resolve(t, store); state.Verification != StateBroken || state.Reason == "" {
+		if _, state, _ := resolve(t, store, path); state.Verification != StateBroken || state.Reason == "" {
 			t.Fatalf("state %+v", state)
 		}
 	})
 	t.Run("a recipe whose policy cannot be read", func(t *testing.T) {
 		t.Parallel()
-		store := open(t)
+		store, path := open(t)
 		facts, resolved := publishProgramFacts(t, store, path)
 		definition := definitionRecipe(t, facts, resolved)
 		activateProgram(t, store, definition)
@@ -86,18 +93,18 @@ func TestAGGUFNothingRecordsResolvesFromItsFile(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		identity, state, policy := resolve(t, store)
+		identity, state, policy := resolve(t, store, path)
 		if state.Verification != StateVerified || identity.Recipe != definition.ID || policy.Serving.OutputTokens != catalog.Serving.OutputTokens {
 			t.Fatalf("state %+v, recipe %v, policy %+v", state, identity.Recipe, policy.Serving)
 		}
 	})
 	t.Run("a recipe that stands", func(t *testing.T) {
 		t.Parallel()
-		store := open(t)
+		store, path := open(t)
 		facts, resolved := publishProgramFacts(t, store, path)
 		definition := definitionRecipe(t, facts, resolved)
 		activateProgram(t, store, definition)
-		identity, state, _ := resolve(t, store)
+		identity, state, _ := resolve(t, store, path)
 		if state.Verification != StateVerified || identity.Recipe != definition.ID {
 			t.Fatalf("state %+v, recipe %v, want %v", state, identity.Recipe, definition.ID)
 		}

@@ -164,8 +164,8 @@ func TestTheWanFilesAreReadAsPublished(t *testing.T) {
 		t.Fatalf("inventory names import %q; want wan_official_import.json", record.Import)
 	}
 
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
-	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	wanRoot := filepath.Join(roots.Models, declared.Name)
 	var authorsDir string
 	t.Run("resolve-authors-wan", func(t *testing.T) {
 		authorsDir = wanModelDir(t)

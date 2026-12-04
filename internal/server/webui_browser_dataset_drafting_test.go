@@ -26,8 +26,8 @@ import (
 func TestWebUIBrowserDatasetDrafting(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the dataset drafting leg uses Chromium through cmd/webui-lane")
-	store := overgodbtest.Open(t, t.TempDir())
-	datasets := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
+	datasets := roots.Datasets
 	const question, answer = "What is wide?", "The sea."
 	generator := &fakeGenerator{pieces: []string{`{"question": `, `"` + question + `", `, `"answer": `, `"` + answer + `"}`}}
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, generator), func(config *Config) {

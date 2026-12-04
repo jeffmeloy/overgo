@@ -3,12 +3,14 @@ package mediacapability
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/latentvideo"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/pathidentity"
@@ -67,7 +69,10 @@ const (
 func TestABridgedPairTrainsUnderTheModelItIsServedAs(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	models := testcheck.Must(pathidentity.Canonical(t.TempDir()))(t)
+	base := t.TempDir()
+	roots := dataroot.ForBase(base)
+	testcheck.NoError(t, os.MkdirAll(roots.Models, 0o700))
+	models := testcheck.Must(pathidentity.Canonical(roots.Models))(t)
 	write := func(data []byte, parts ...string) string {
 		t.Helper()
 		path := filepath.Join(append([]string{models}, parts...)...)
@@ -201,7 +206,7 @@ func TestABridgedPairTrainsUnderTheModelItIsServedAs(t *testing.T) {
 	// model runs from. That holds whether or not serving recorded the pair
 	// first under a key of its own.
 	for _, registered := range []bool{false, true} {
-		store := overgodbtest.Create(t, filepath.Join(t.TempDir(), "store"))
+		store := overgodbtest.Create(t, filepath.Join(base, fmt.Sprintf("overgodb-store-%t", registered)))
 		if registered {
 			registration := testcheck.Must(source.Inventory.Batch("registered/" + first.String()))(t)
 			if _, err := artifact.CommitBatch(ctx, store, registration); err != nil {

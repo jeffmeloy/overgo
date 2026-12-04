@@ -38,7 +38,7 @@ func (stepper hostBankStepper) Restore(state optimizer.State) error {
 func (hostBankStepper) Close() error { return nil }
 
 func TestFractaleRealTrainingParity(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	modelDirectory := modeltest.Directory(t, "Fractale-350M-base")
 	datasetPath := filepath.Join(roots.Datasets, "wikitext2_train.txt")
 	for _, path := range []string{filepath.Join(modelDirectory, "model.pt"), datasetPath} {

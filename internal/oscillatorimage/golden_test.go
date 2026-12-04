@@ -28,7 +28,7 @@ const (
 // references beside the store, not inside the artifact directory.
 func referenceFixturePath(t *testing.T, name string) string {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	return filepath.Join(roots.References(), "fixtures", name)
 }
 
@@ -95,7 +95,7 @@ func artifactDir(t *testing.T) string {
 	if testing.Short() {
 		t.Skip(testskip.ShortIntegration + ": requires the Un-0 model artifact")
 	}
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	return roots.ResolveModelPath("Un-0")
 }
 

@@ -21,7 +21,7 @@ import (
 // projection recipe binds a projector with bytes on disk.
 func storedProjectorPair(t *testing.T) (modelPath, projectorPath string) {
 	t.Helper()
-	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		t.Fatalf("projector pair unavailable: %v", err)
 	}

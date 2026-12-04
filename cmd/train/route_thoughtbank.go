@@ -44,7 +44,7 @@ func trainThoughtBank(ctx context.Context, flags *flag.FlagSet, args []string) (
 	if *model == "" || *datasetPath == "" || *out == "" || *steps <= 0 || *rows <= 0 || *layer < 0 {
 		return fmt.Errorf("%s: model, dataset, out, positive steps and rows, and a nonnegative layer required", name)
 	}
-	roots, err := dataroot.ResolveCurrent()
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}

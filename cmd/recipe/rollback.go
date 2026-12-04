@@ -43,7 +43,7 @@ func rollbackActivation(arguments []string) error {
 	}
 	repository := strings.TrimSpace(*repoFlag)
 	if repository == "" {
-		roots, err := dataroot.ResolveCurrent()
+		roots, err := dataroot.Resolve()
 		if err != nil {
 			return err
 		}

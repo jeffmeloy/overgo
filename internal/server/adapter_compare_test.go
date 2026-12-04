@@ -73,7 +73,7 @@ func responseText(t *testing.T, body []byte) (string, string) {
 // neither comparison run is stored, and an adapter not loaded is refused.
 func TestAdapterComparisonTurn(t *testing.T) {
 	t.Parallel()
-	store := overgodbtest.Open(t, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
 	handler := newTestHandlerForRepository(t, store, adapterSessionRunner(t))
 	listed := serveTestRequest(handler, http.MethodGet, "/lora-adapters", "")
 	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), `"path":`) || !strings.Contains(listed.Body.String(), `move-d.gguf`) {

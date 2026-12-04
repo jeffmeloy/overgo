@@ -17,9 +17,8 @@ import (
 func TestADirectoryThatIsItsConversionsImageServesFromItself(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
-	root := t.TempDir()
-	conversion, directory := filepath.Join(root, "Tiny-LM-f16.gguf"), filepath.Join(root, "Tiny-LM")
+	roots, store := overgodbtest.DataRoot(t)
+	conversion, directory := filepath.Join(roots.Models, "Tiny-LM-f16.gguf"), filepath.Join(roots.Models, "Tiny-LM")
 	component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte("tiny-lm"))
 	descriptor := artifact.Descriptor{ID: component, Size: 7}
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
@@ -32,7 +31,7 @@ func TestADirectoryThatIsItsConversionsImageServesFromItself(t *testing.T) {
 	} {
 		batch.Locations = append(batch.Locations, artifact.LocationEvent{Location: location, Action: artifact.LocationAdd})
 	}
-	if _, err := store.Commit(ctx, batch); err != nil {
+	if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
 		t.Fatal(err)
 	}
 	held := fileIdentity{present: true, id: component, size: descriptor.Size}

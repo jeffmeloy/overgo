@@ -21,7 +21,7 @@ import (
 func openRecipeStore(repo string) (*overgodb.Store, error) {
 	repository := repo
 	if repository == "" {
-		roots, err := dataroot.ResolveCurrent()
+		roots, err := dataroot.Resolve()
 		if err != nil {
 			return nil, err
 		}

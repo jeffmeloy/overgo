@@ -1,21 +1,29 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+	"testing"
+
 	"overgo/internal/gguf"
 	"overgo/internal/inference"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"testing"
 )
 
 func TestReasoningAdapterUsesDeclaredClosure(t *testing.T) {
 	for _, markers := range [][2]string{{"<think>", "</think>"}, {"<|channel>thought", "<channel|>"}} {
 		t.Run(markers[0], func(t *testing.T) {
-			path := testutil.HermeticLlamaGGUFWith(t, 64, gguf.StringMetadata("tokenizer.chat_template", markers[0]+markers[1]))
-			loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(path, recipe.PlacementHost, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))(t)
+			roots, store := overgodbtest.DataRoot(t)
+			src := testutil.HermeticLlamaGGUFWith(t, 64, gguf.StringMetadata("tokenizer.chat_template", markers[0]+markers[1]))
+			path := filepath.Join(roots.Models, "hermetic.gguf")
+			testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(src))(t), 0o600))
+			testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(t.Context(), store, path, recipe.PlacementHost, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
+			loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, path))(t)
 			runner, err := inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{})
 			if err != nil {
 				_ = loaded.Close()

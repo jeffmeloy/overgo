@@ -22,8 +22,7 @@ import (
 const sourceCodecTolerance = 1e-5
 
 func TestLiveEditSourceCodec(t *testing.T) {
-	repo := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(repo))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	checkpoint := filepath.Join(roots.ResolveModelPath("Wan2.1-T2V-1.3B"), "Wan2.1_VAE.pth")
 	if _, err := os.Stat(checkpoint); os.IsNotExist(err) {
 		t.Fatalf("UNAVAILABLE: Wan source codec: %v", err)
@@ -77,7 +76,7 @@ func loadRealSourceCrops(t testing.TB, shape SourceVideoShape) []float32 {
 	t.Helper()
 	// The gate binds the original data root while source runs in a candidate.
 	// This retained capture is data, not an output to regenerate in that tree.
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	base := filepath.Dir(roots.Store)
 	path := filepath.Join(base, "build", "latentvideo", "current_prod50", "frame_00.f32le")
 	raw, err := os.ReadFile(path)

@@ -40,11 +40,11 @@ func TestModelJourneyThePageWithRealModels(t *testing.T) {
 	journey := testcheck.Must(prepareBrowserJourney(t))(t)
 	// The data root declares its transcription policy beside its store, where a server the proxy launches finds it;
 	// the private store is given the same declaration, the recipe it names being among the activations copied.
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	policy := testcheck.Must(os.ReadFile(filepath.Join(filepath.Dir(roots.Store), "transcription_policy.json")))(t)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(journey.store), "transcription_policy.json"), policy, 0o644))
 	// A recording of speech, the native recognizer's own captured clip, is what the microphone hears.
-	clip := speechrecognitiontest.PublishNative(t, overgodbtest.Open(t, t.TempDir()))
+	clip := speechrecognitiontest.PublishNative(t, newNativeTranscriptionStore(t))
 	spoken := base64.StdEncoding.EncodeToString(speechrecognitiontest.NativeWave(t, clip.Clips[0].PCM, clip.Profile.Frontend.SampleRate))
 	supervisor := testcheck.Must(modelswap.New(modelswap.ServerLauncher{Binary: journey.binary, Store: journey.store, Dir: testcheck.RepoRoot(t)}, 0))(t)
 	defer supervisor.Close()

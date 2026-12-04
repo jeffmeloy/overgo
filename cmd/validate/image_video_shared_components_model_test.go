@@ -60,7 +60,7 @@ func TestImageVideoSharedComponentsAcceptance(t *testing.T) {
 	if len(candidate.Acquisitions) != len(baseline.Acquisitions) || len(candidate.Sources) != len(baseline.Sources) || len(candidate.SourceEvidence) != len(baseline.Sources) {
 		t.Fatal("candidate coverage differs")
 	}
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	read := func(id artifact.ID) []byte {
 		t.Helper()

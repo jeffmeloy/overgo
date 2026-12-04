@@ -13,6 +13,7 @@ import (
 	"os"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
+	"overgo/internal/overgodb"
 	"overgo/internal/peft"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
@@ -28,10 +29,15 @@ import (
 // base's. A cancelled run publishes nothing and releases the device.
 func TestMOSSRoute(t *testing.T) {
 	root, manifest := mossRouteFixture(t)
-	scratch := t.TempDir()
-	store, out, adapterOut, served := t.TempDir(), filepath.Join(scratch, "checkpoint"), filepath.Join(scratch, "adapter"), filepath.Join(scratch, "served")
+	dataBase := filepath.Dir(filepath.Dir(root))
+	checkpoints, models := filepath.Join(dataBase, "checkpoints"), filepath.Join(dataBase, "models")
+	for _, dir := range []string{checkpoints, models} {
+		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
+	}
+	store, out, adapterOut, served := filepath.Join(dataBase, "overgodb-store"), filepath.Join(checkpoints, "checkpoint"), filepath.Join(checkpoints, "adapter"), filepath.Join(models, "served")
+	testcheck.NoError(t, testcheck.Must(overgodb.Create(store))(t).Close())
 	arguments := []string{"moss", "-model", root, "-pictures", manifest, "-size", fmt.Sprint(mossRouteSize), "-rank", "2", "-alpha", "2", "-steps", "6", "-store", store, "-out", out, "-adapter", adapterOut, "-served", served}
-	heldout, report := filepath.Join(filepath.Dir(manifest), "heldout.tsv"), filepath.Join(scratch, "heldout.json")
+	heldout, report := filepath.Join(filepath.Dir(manifest), "heldout.tsv"), filepath.Join(checkpoints, "heldout.json")
 	testcheck.NoError(t, os.WriteFile(heldout, []byte("held-0.png\ta red square\n"), 0o600))
 	// The held-out picture is another red square, its gradient running the other way, which no trained picture is: a
 	// trained one with a byte appended had stood here and passed, the refusal reading files' bytes (SQA-506).
@@ -94,9 +100,9 @@ func TestMOSSRoute(t *testing.T) {
 	t.Run("cancelled", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		out := filepath.Join(t.TempDir(), "checkpoint")
+		out := filepath.Join(checkpoints, "cancelled")
 		cancelled := append([]string{}, arguments[:len(arguments)-10]...)
-		cancelled = append(cancelled, "-store", t.TempDir(), "-out", out)
+		cancelled = append(cancelled, "-store", store, "-out", out)
 		if err := runRoute(ctx, cancelled); !errors.Is(err, context.Canceled) {
 			t.Fatal("cancellation lost", err)
 		}

@@ -52,7 +52,7 @@ func checkRetainedNativeSequence(native retainedNativeSequence, actual inference
 func TestQwenSmallRetainedTextAcceptance(t *testing.T) {
 	t.Parallel()
 	root := testcheck.RepoRoot(t)
-	roots, err := dataroot.Resolve(root)
+	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	parse := func(value string) artifact.ID { return testutil.ParseID(t, value) }

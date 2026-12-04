@@ -53,7 +53,7 @@ func loadTransducerFixture(t *testing.T) *transducerFixture {
 	if err := strictjson.DecodeBytes(data, &f.captures); err != nil || len(f.captures) != 2 {
 		t.Fatalf("capture denominator: %v", err)
 	}
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	f.store = testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
 	t.Cleanup(func() { f.store.Close() })
 	first := f.capture(t, f.captures[0])

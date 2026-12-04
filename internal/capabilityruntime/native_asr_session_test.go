@@ -6,17 +6,18 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipecontract"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechrecognitiontest"
+	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/workflowruntime"
 )
@@ -33,12 +34,14 @@ func TestNativeASRSessionAcceptance(t *testing.T) {
 		return
 	}
 	testskip.Short(t, "native recurrent sessions require registered model and corpus captures")
-	directory := t.TempDir()
-	storePath := filepath.Join(directory, "store")
-	store, err := overgodb.Create(storePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	liveRoots := testcheck.Must(dataroot.Resolve())(t)
+	scratch := liveRoots.Scratch()
+	testcheck.NoError(t, os.MkdirAll(scratch, 0o755))
+	base := testcheck.Must(os.MkdirTemp(scratch, "native-asr-*"))(t)
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	roots := dataroot.ForBase(base)
+	storePath := roots.Store
+	store := testcheck.Must(overgodb.Create(storePath))(t)
 	t.Cleanup(func() { store.Close() })
 	fixture := speechrecognitiontest.PublishNative(t, store)
 	// The longest capture crosses the bounded attention-history rollover.
@@ -63,13 +66,9 @@ func TestNativeASRSessionAcceptance(t *testing.T) {
 		// The request rides in the environment, so the child reads no path
 		// its source does not name.
 		data, err := json.Marshal(restart)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		// The child owns the store while it runs; the parent reopens it for its cleanup.
-		if err := store.Close(); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, store.Close())
 		command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestNativeASRSessionAcceptance$", "-test.count=1", "-test.v")
 		command.Env = append(os.Environ(), nativeRestartChildEnvironment+"="+string(data))
 		output, err := command.CombinedOutput()
@@ -96,22 +95,16 @@ func verifyNativeStreamBoundaries(t *testing.T, store *overgodb.Store, fixture s
 		Format:          recipecontract.AudioFormat{SampleRate: uint64(rate), Channels: 1, Encoding: "pcm-f32le"},
 		MaxChunkSamples: uint64(rate + 1 + hop), MaxOverlapSamples: uint64(hop)}
 	batch, err := policy.Batch("native-stream/overlap-policy")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil && !errors.Is(err, artifact.ErrNoChange) {
 		t.Fatal(err)
 	}
 	source.Profile = batch.Contents[0].Descriptor.ID
 	session, err := speechrecognition.LoadSession(t.Context(), store, fixture.Definition.ID, 4<<30)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { session.Close(context.WithoutCancel(t.Context())) })
 	stream, err := session.OpenStream(t.Context(), speechrecognition.StreamRequest{Source: source})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { stream.Close(context.WithoutCancel(t.Context())) })
 	// Execute a prefix, then explicitly abandon its acoustic and text state.
 	if _, err := stream.Process(t.Context(), chunks[0]); err != nil {
@@ -126,10 +119,7 @@ func verifyNativeStreamBoundaries(t *testing.T, store *overgodb.Store, fixture s
 		if i != 0 {
 			chunk.Span.Start -= uint64(hop)
 			data := speechrecognitiontest.NativeWave(t, clip.PCM[chunk.Span.Start:chunk.Span.End], rate)
-			id, err := artifact.IdentifyBytes(artifact.KindFile, data)
-			if err != nil {
-				t.Fatal(err)
-			}
+			id := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, data))(t)
 			payload := artifact.Content{Descriptor: artifact.Descriptor{ID: id, Size: uint64(len(data))}, Data: data}
 			if _, err := artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "native-stream/overlap/" + id.String(), Contents: []artifact.Content{payload}}); err != nil && !errors.Is(err, artifact.ErrNoChange) {
 				t.Fatal(err)
@@ -139,9 +129,7 @@ func verifyNativeStreamBoundaries(t *testing.T, store *overgodb.Store, fixture s
 		chunk.Span.Start += origin
 		chunk.Span.End += origin
 		result, err := stream.Process(t.Context(), chunk)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		output, err := speechrecognition.RequireTranscriptionChunk(t.Context(), store, result.Output)
 		if err != nil || output.Span.Start != original.Span.Start+origin {
 			t.Fatalf("overlap was not excluded: %+v, %v", output.Span, err)
@@ -150,9 +138,7 @@ func verifyNativeStreamBoundaries(t *testing.T, store *overgodb.Store, fixture s
 	}
 	end := origin + uint64(len(clip.PCM))
 	result, err := stream.Process(t.Context(), workflowruntime.AudioStreamChunk{Sequence: uint64(len(chunks) + 1), Span: recipecontract.SampleSpan{Start: end, End: end}, Final: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	output, err := speechrecognition.RequireTranscriptionChunk(t.Context(), store, result.Output)
 	if err != nil || !output.Final || output.Span.Start != end || output.Span.End != end {
 		t.Fatalf("empty finalization differs: %+v, %v", output, err)
@@ -182,14 +168,8 @@ func verifyNativeSession(t *testing.T, store *overgodb.Store, fixture speechreco
 	source, chunks := fixture.PublishStream(t, store, clip, fixture.Profile.Frontend.SampleRate+1)
 	var reference []workflowruntime.AudioStreamResult
 	for _, restart := range []bool{false, true} {
-		session, err := speechrecognition.LoadSession(t.Context(), store, fixture.Definition.ID, 4<<30)
-		if err != nil {
-			t.Fatal(err)
-		}
-		stream, err := session.OpenStream(t.Context(), speechrecognition.StreamRequest{Source: source, Resume: artifact.ID{}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		session := testcheck.Must(speechrecognition.LoadSession(t.Context(), store, fixture.Definition.ID, 4<<30))(t)
+		stream := testcheck.Must(session.OpenStream(t.Context(), speechrecognition.StreamRequest{Source: source, Resume: artifact.ID{}}))(t)
 		var text strings.Builder
 		var results []workflowruntime.AudioStreamResult
 		started := time.Now()
@@ -199,20 +179,10 @@ func verifyNativeSession(t *testing.T, store *overgodb.Store, fixture speechreco
 				batch, err := stream.CheckpointBatch("native-stream/restart/" + clip.Name)
 				commit(batch, err)
 				resume = batch.Contents[0].Descriptor.ID
-				if err := stream.Close(t.Context()); err != nil {
-					t.Fatal(err)
-				}
-				if err := session.Close(t.Context()); err != nil {
-					t.Fatal(err)
-				}
-				session, err = speechrecognition.LoadSession(t.Context(), store, fixture.Definition.ID, 4<<30)
-				if err != nil {
-					t.Fatal(err)
-				}
-				stream, err = session.OpenStream(t.Context(), speechrecognition.StreamRequest{Source: source, Resume: batch.Contents[0].Descriptor.ID})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, stream.Close(t.Context()))
+				testcheck.NoError(t, session.Close(t.Context()))
+				session = testcheck.Must(speechrecognition.LoadSession(t.Context(), store, fixture.Definition.ID, 4<<30))(t)
+				stream = testcheck.Must(session.OpenStream(t.Context(), speechrecognition.StreamRequest{Source: source, Resume: batch.Contents[0].Descriptor.ID}))(t)
 			}
 			bad := chunk
 			bad.Sequence++
@@ -220,9 +190,7 @@ func verifyNativeSession(t *testing.T, store *overgodb.Store, fixture speechreco
 				t.Fatal("out-of-order input was accepted")
 			}
 			result, err := stream.Process(t.Context(), chunk)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			output, err := speechrecognition.RequireTranscriptionChunk(t.Context(), store, result.Output)
 			if err != nil || output.Source != source || output.Recipe != fixture.Definition.ID || output.Sequence != chunk.Sequence || output.State != result.State || output.Final != chunk.Final {
 				t.Fatalf("stream output authority differs: %v", err)
@@ -243,12 +211,8 @@ func verifyNativeSession(t *testing.T, store *overgodb.Store, fixture speechreco
 		if session.Snapshot().Active != 0 {
 			t.Fatal("finalization retained an active component lease")
 		}
-		if err := stream.Close(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		if err := session.Close(context.WithoutCancel(t.Context())); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, stream.Close(t.Context()))
+		testcheck.NoError(t, session.Close(context.WithoutCancel(t.Context())))
 		if snapshot := session.Snapshot(); !snapshot.Closed || snapshot.Active != 0 || snapshot.Entries != 0 {
 			t.Fatalf("session did not drain: %+v", snapshot)
 		}

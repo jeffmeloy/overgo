@@ -23,11 +23,11 @@ import (
 // holds the route to publishing the trained bank, and only the bank, as a
 // checkpoint recorded in the store.
 func TestThoughtBankRoutePublishesCheckpoint(t *testing.T) {
-	root := t.TempDir()
-	model := writeTinyThoughtBank(t, filepath.Join(root, "model"))
-	dataset := filepath.Join(root, "dataset.txt")
+	roots := newRouteDataRoot(t)
+	model := writeTinyThoughtBank(t, filepath.Join(roots.models, "model"))
+	dataset := filepath.Join(roots.datasets, "dataset.txt")
 	testcheck.NoError(t, os.WriteFile(dataset, []byte("abcdabcd"), 0o600))
-	_, out := requireRoutePublishes(t, "thoughtbank", "-model", model, "-dataset", dataset, "-rows", "3")
+	_, out := requireRoutePublishesIn(t, roots, "thoughtbank", "-model", model, "-dataset", dataset, "-rows", "3")
 	weights := testcheck.Must(safetensors.OpenFile(filepath.Join(out, trainingprogram.CheckpointWeights)))(t)
 	defer weights.Close()
 	bank := []string{"bank.fw_a", "bank.fw_b", "bank.fw_o", "bank.norm"}

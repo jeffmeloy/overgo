@@ -6,7 +6,6 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -19,19 +18,10 @@ const managedLocationPrefix = "managed:"
 // ManagedLocation addresses a managed file or directory by its dataroot.Role
 // and slash-normalized relative path (serialized as "managed:<role>/<relative>"
 // or "managed:<role>" for the root itself). It is portable across hosts and
-// resolves strictly through bound dataroot.Roots.
+// resolves strictly through the store's own data root.
 type ManagedLocation struct {
 	Role     dataroot.Role `json:"role"`
 	Relative string        `json:"relative"`
-}
-
-// LegacyPathMapping maps a legacy path prefix onto a managed dataroot.Role
-// (and optional target Relative prefix under that role) so historical host
-// paths migrate explicitly without guessing mount points.
-type LegacyPathMapping struct {
-	Prefix   string        `json:"prefix"`
-	Role     dataroot.Role `json:"role"`
-	Relative string        `json:"relative,omitempty"`
 }
 
 // IsWindowsDrivePath reports whether raw starts with an ASCII Windows drive
@@ -144,19 +134,20 @@ func EncodeManagedLocation(roots dataroot.Roots, localPath string) (ManagedLocat
 	cleanedPath := filepath.Clean(localPath)
 	canonicalPath, _ := pathidentity.Canonical(localPath)
 	for _, role := range dataroot.ManagedRoles() {
-		for _, root := range roots.RoleRoots(role) {
-			if rel, ok := relativeWithinRoot(root, cleanedPath); ok {
-				if loc, err := NewManagedLocation(role, rel); err == nil {
-					return loc, true
-				}
+		root := roots.RoleRoot(role)
+		if root == "" {
+			continue
+		}
+		if rel, ok := relativeWithinRoot(root, cleanedPath); ok {
+			if loc, err := NewManagedLocation(role, rel); err == nil {
+				return loc, true
 			}
-			if canonicalPath != "" {
-				canonicalRoot, err := pathidentity.Canonical(root)
-				if err == nil {
-					if rel, ok := relativeWithinRoot(canonicalRoot, canonicalPath); ok {
-						if loc, err := NewManagedLocation(role, rel); err == nil {
-							return loc, true
-						}
+		}
+		if canonicalPath != "" {
+			if canonicalRoot, err := pathidentity.Canonical(root); err == nil {
+				if rel, ok := relativeWithinRoot(canonicalRoot, canonicalPath); ok {
+					if loc, err := NewManagedLocation(role, rel); err == nil {
+						return loc, true
 					}
 				}
 			}
@@ -183,388 +174,116 @@ func relativeWithinRoot(root, target string) (string, bool) {
 	return slashed, true
 }
 
-// Candidates returns the ordered local filesystem paths bound for m under roots.
-func (m ManagedLocation) Candidates(roots dataroot.Roots) []string {
+// Path returns the local filesystem path for m under roots without probing disk.
+func (m ManagedLocation) Path(roots dataroot.Roots) (string, error) {
 	if err := m.Validate(); err != nil {
-		return nil
+		return "", err
 	}
-	roleRoots := roots.RoleRoots(m.Role)
-	candidates := make([]string, 0, len(roleRoots))
-	for _, root := range roleRoots {
-		candidate := root
-		if m.Relative != "" {
-			candidate = filepath.Join(root, filepath.FromSlash(m.Relative))
-		}
-		if !slices.Contains(candidates, candidate) {
-			candidates = append(candidates, candidate)
-		}
+	roleRoot := roots.RoleRoot(m.Role)
+	if roleRoot == "" {
+		return "", fmt.Errorf("artifact: managed location %q has no root for role %q", m.String(), m.Role)
 	}
-	return candidates
+	return joinManagedPath(roleRoot, m.Relative), nil
 }
 
-// Resolve returns the first existing local path for m under roots.
+// Resolve returns the local filesystem path for m under roots and verifies that
+// it exists on disk.
 func (m ManagedLocation) Resolve(roots dataroot.Roots) (string, error) {
-	candidates := m.Candidates(roots)
-	if len(candidates) == 0 {
-		return "", fmt.Errorf("artifact: managed location %q has no bound root for role %q", m.String(), m.Role)
+	candidate, err := m.Path(roots)
+	if err != nil {
+		return "", err
 	}
-	for _, candidate := range candidates {
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate, nil
-		}
+	if _, err := os.Stat(candidate); err != nil {
+		return "", fmt.Errorf("artifact: managed location %q not found at %s: %w", m.String(), candidate, err)
 	}
-	return "", fmt.Errorf("artifact: managed location %q not found under bound %s roots (%s)", m.String(), m.Role, strings.Join(candidates, ", "))
+	return candidate, nil
 }
 
-// CanonicalManagedLocation validates a live local file or directory and records
-// its portable ManagedLocation when it lies inside roots; otherwise it records
-// its canonical local path.
+// DataRootProvider is implemented by repositories (such as *overgodb.Store)
+// that know the fixed single-root layout they belong to.
+type DataRootProvider interface {
+	DataRoots() dataroot.Roots
+}
+
+// ManagedBatch encodes every local file or directory LocationAdd in batch into
+// its portable managed:<role>/<relative> spelling relative to repository's data
+// roots, refusing any path outside those managed role folders.
+func ManagedBatch(repository Repository, batch Batch) (Batch, error) {
+	if len(batch.Locations) == 0 {
+		return batch, nil
+	}
+	provider, ok := repository.(DataRootProvider)
+	if !ok {
+		return batch, nil
+	}
+	roots := provider.DataRoots()
+	encoded := make([]LocationEvent, len(batch.Locations))
+	for i, event := range batch.Locations {
+		loc := event.Location
+		if event.Action == LocationAdd && (loc.Kind == LocationFile || loc.Kind == LocationDirectory) {
+			if _, already := ParseManagedLocation(loc.Value); !already {
+				managed, inRoot := EncodeManagedLocation(roots, loc.Value)
+				if !inRoot {
+					return Batch{}, fmt.Errorf("artifact: local path %q lies outside data root %q managed role folders", loc.Value, filepath.Dir(roots.Store))
+				}
+				loc.Value = managed.String()
+			}
+		}
+		encoded[i] = LocationEvent{Location: loc, Action: event.Action}
+	}
+	batch.Locations = encoded
+	return batch, nil
+}
+
+// CanonicalManagedFor validates a live local file or directory and encodes it
+// as a portable ManagedLocation under repository's data roots.
+func CanonicalManagedFor(repository Repository, id ID, kind LocationKind, localPath string) (Location, error) {
+	if provider, ok := repository.(DataRootProvider); ok {
+		return CanonicalManagedLocation(provider.DataRoots(), id, kind, localPath)
+	}
+	return CanonicalLocalLocation(id, kind, localPath)
+}
+
+// CanonicalManagedLocation validates a live local file or directory and encodes
+// it as a portable ManagedLocation under roots, refusing any path outside
+// roots' managed role directories.
 func CanonicalManagedLocation(roots dataroot.Roots, id ID, kind LocationKind, localPath string) (Location, error) {
 	canonical, err := CanonicalLocalLocation(id, kind, localPath)
 	if err != nil {
 		return Location{}, err
 	}
-	if managed, ok := EncodeManagedLocation(roots, canonical.Value); ok {
-		loc := Location{Artifact: id, Kind: kind, Value: managed.String()}
-		if err := loc.Validate(); err != nil {
-			return Location{}, err
-		}
-		return loc, nil
+	managed, ok := EncodeManagedLocation(roots, canonical.Value)
+	if !ok {
+		return Location{}, fmt.Errorf("artifact: local path %q lies outside data root %q managed role folders", canonical.Value, filepath.Dir(roots.Store))
 	}
-	return canonical, nil
-}
-
-// MapLegacyPath maps raw through explicit legacy prefix mappings (longest prefix
-// wins) into a portable ManagedLocation.
-func MapLegacyPath(raw string, mappings []LegacyPathMapping) (ManagedLocation, bool) {
-	normalized := strings.TrimRight(NormalizeSlashes(strings.TrimSpace(raw)), "/")
-	if normalized == "" {
-		return ManagedLocation{}, false
-	}
-	var bestLen int
-	var bestRole dataroot.Role
-	var bestRel string
-	found := false
-	for _, mapping := range mappings {
-		if !dataroot.ValidRole(mapping.Role) {
-			continue
-		}
-		prefix := strings.TrimRight(NormalizeSlashes(strings.TrimSpace(mapping.Prefix)), "/")
-		if prefix == "" || len(normalized) < len(prefix) {
-			continue
-		}
-		caseFold := IsWindowsDrivePath(prefix) || IsWindowsDrivePath(normalized)
-		head := normalized[:len(prefix)]
-		matched := head == prefix || (caseFold && strings.EqualFold(head, prefix))
-		if !matched {
-			continue
-		}
-		rest := normalized[len(prefix):]
-		if rest != "" && !strings.HasPrefix(rest, "/") {
-			continue
-		}
-		if len(prefix) > bestLen {
-			bestLen = len(prefix)
-			bestRole = mapping.Role
-			bestRel = strings.TrimPrefix(rest, "/")
-			if baseRel := strings.Trim(NormalizeSlashes(strings.TrimSpace(mapping.Relative)), "/"); baseRel != "" {
-				if bestRel == "" {
-					bestRel = baseRel
-				} else {
-					bestRel = baseRel + "/" + bestRel
-				}
-			}
-			found = true
-		}
-	}
-	if !found {
-		return ManagedLocation{}, false
-	}
-	loc, err := NewManagedLocation(bestRole, bestRel)
-	if err != nil {
-		return ManagedLocation{}, false
-	}
-	return loc, true
-}
-
-// MigrateLegacyLocation maps a legacy recorded Location through explicit prefix
-// mappings, resolves it under roots, and verifies the target's kind and content
-// identity before returning the portable managed Location.
-func MigrateLegacyLocation(roots dataroot.Roots, loc Location, mappings []LegacyPathMapping) (Location, error) {
+	loc := Location{Artifact: id, Kind: kind, Value: managed.String()}
 	if err := loc.Validate(); err != nil {
 		return Location{}, err
 	}
-	if loc.Kind != LocationFile && loc.Kind != LocationDirectory {
-		return Location{}, fmt.Errorf("artifact: cannot migrate %s location %q", loc.Kind, loc.Value)
-	}
-	var managed ManagedLocation
-	if parsed, ok := ParseManagedLocation(loc.Value); ok {
-		managed = parsed
-	} else if mapped, ok := MapLegacyPath(loc.Value, mappings); ok {
-		managed = mapped
-	} else {
-		return Location{}, fmt.Errorf("artifact: legacy location %q does not match any explicit mapping", loc.Value)
-	}
-	resolved, err := managed.Resolve(roots)
-	if err != nil {
-		return Location{}, fmt.Errorf("artifact: migrate %q: %w", loc.Value, err)
-	}
-	info, err := os.Stat(resolved)
-	if err != nil {
-		return Location{}, fmt.Errorf("artifact: inspect migrated location %q -> %q: %w", loc.Value, resolved, err)
-	}
-	if info.IsDir() != (loc.Kind == LocationDirectory) {
-		return Location{}, fmt.Errorf("artifact: migrated location %q -> %q kind differs from %s", loc.Value, resolved, loc.Kind)
-	}
-	if loc.Kind == LocationFile {
-		actualID, err := IdentifyFile(loc.Artifact.Kind(), resolved)
-		if err != nil {
-			return Location{}, fmt.Errorf("artifact: verify migrated location %q -> %q: %w", loc.Value, resolved, err)
-		}
-		if actualID != loc.Artifact {
-			return Location{}, fmt.Errorf("artifact: migrated location %q -> %q identity mismatch: have %s want %s", loc.Value, resolved, actualID, loc.Artifact)
-		}
-	}
-	migrated := Location{Artifact: loc.Artifact, Kind: loc.Kind, Value: managed.String()}
-	if err := migrated.Validate(); err != nil {
-		return Location{}, err
-	}
-	return migrated, nil
+	return loc, nil
 }
 
-// legacyManagedLocation extracts a ManagedLocation from a historical path that
-// contains a managed role directory segment (/models, /checkpoints, /datasets,
-// /references). It does not guess mount points.
-func legacyManagedLocation(raw string) (ManagedLocation, bool) {
-	slashed := strings.TrimRight(NormalizeSlashes(strings.TrimSpace(raw)), "/")
-	if slashed == "" {
-		return ManagedLocation{}, false
-	}
-	lower := strings.ToLower(slashed)
-	bestIndex := -1
-	var bestRole dataroot.Role
-	var bestRel string
-	for _, role := range dataroot.ManagedRoles() {
-		segment := "/" + string(role)
-		if idx := strings.Index(lower, segment+"/"); idx >= 0 {
-			if bestIndex < 0 || idx < bestIndex {
-				bestIndex = idx
-				bestRole = role
-				bestRel = slashed[idx+len(segment)+1:]
-			}
-		} else if strings.HasSuffix(lower, segment) {
-			idx := len(lower) - len(segment)
-			if bestIndex < 0 || idx < bestIndex {
-				bestIndex = idx
-				bestRole = role
-				bestRel = ""
-			}
-		}
-	}
-	if bestIndex < 0 {
-		return ManagedLocation{}, false
-	}
-	loc, err := NewManagedLocation(bestRole, bestRel)
-	if err != nil {
-		return ManagedLocation{}, false
-	}
-	return loc, true
-}
-
-func managedIdentityFor(roots dataroot.Roots, raw string) (ManagedLocation, bool) {
-	if managed, ok := ParseManagedLocation(raw); ok {
-		return managed, true
-	}
-	if managed, ok := EncodeManagedLocation(roots, raw); ok {
-		return managed, true
-	}
-	return legacyManagedLocation(raw)
-}
-
-// SameRecordedLocation reports whether two recorded model locations name the
-// same file or directory across hosts and bound data roots.
-func SameRecordedLocation(expected, actual string) bool {
-	if expected == actual {
-		return true
-	}
-	roots, _ := dataroot.ResolveCurrent()
-	return SameRecordedLocationFor(roots, expected, actual)
-}
-
-// SameRecordedLocationFor reports whether expected and actual identify the same
-// recorded location under roots.
-func SameRecordedLocationFor(roots dataroot.Roots, expected, actual string) bool {
-	if expected == actual {
-		return true
-	}
-	expectedManaged, okE := managedIdentityFor(roots, expected)
-	actualManaged, okA := managedIdentityFor(roots, actual)
-	if !okE || !okA || expectedManaged.Role != actualManaged.Role {
-		return false
-	}
-	if IsWindowsDrivePath(expected) || IsWindowsDrivePath(actual) || runtime.GOOS == "windows" {
-		return strings.EqualFold(expectedManaged.Relative, actualManaged.Relative)
-	}
-	return expectedManaged.Relative == actualManaged.Relative
-}
-
-// LocalLocationCandidatesFor returns local filesystem paths to probe for a
-// recorded location using bound dataroot.Roots, with no mount-point guesses.
-func LocalLocationCandidatesFor(roots dataroot.Roots, raw string) []string {
-	if managed, ok := ParseManagedLocation(raw); ok {
-		return managed.Candidates(roots)
-	}
-	if runtime.GOOS != "windows" && IsWindowsDrivePath(raw) {
-		if managed, ok := legacyManagedLocation(raw); ok {
-			return managed.Candidates(roots)
-		}
-		return nil
-	}
-	candidates := []string{raw}
-	if managed, ok := legacyManagedLocation(raw); ok {
-		for _, candidate := range managed.Candidates(roots) {
-			if !slices.Contains(candidates, candidate) {
-				candidates = append(candidates, candidate)
-			}
-		}
-	}
-	return candidates
-}
-
-// LocalLocationCandidates returns local filesystem paths to probe for a
-// recorded location value through the current process's resolved dataroot.Roots.
-func LocalLocationCandidates(raw string) []string {
-	roots, err := dataroot.ResolveCurrent()
-	if err != nil {
-		if _, managed := ParseManagedLocation(raw); managed {
-			return nil
-		}
-		if runtime.GOOS != "windows" && IsWindowsDrivePath(raw) {
-			return nil
-		}
-		return []string{raw}
-	}
-	return LocalLocationCandidatesFor(roots, raw)
-}
-
-// ResolveRecordedLocation resolves a recorded location through bound roots,
-// refusing with its path when no bound root covers it.
-func ResolveRecordedLocation(roots dataroot.Roots, raw string) (string, error) {
-	candidates := LocalLocationCandidatesFor(roots, raw)
-	if len(candidates) == 0 {
-		return "", fmt.Errorf("artifact: location %s is not covered by any bound data root", raw)
-	}
-	for _, candidate := range candidates {
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate, nil
-		}
-	}
-	return "", fmt.Errorf("artifact: location %s not found under bound data roots (%s)", raw, strings.Join(candidates, ", "))
-}
-
-// ResolveLocations resolves managed and legacy recorded file/directory
-// locations through the current process's bound dataroot.Roots so store
-// readers receive local filesystem paths at the read boundary (SQA-622).
-func ResolveLocations(recorded []Location) []Location {
+// ResolveLocationsFor resolves managed file and directory locations through
+// roots once at the store read boundary, failing if any managed location cannot
+// resolve under roots.
+func ResolveLocationsFor(roots dataroot.Roots, recorded []Location) ([]Location, error) {
 	if len(recorded) == 0 {
-		return nil
+		return nil, nil
 	}
-	needsResolve := false
-	for _, loc := range recorded {
-		if loc.Kind != LocationFile && loc.Kind != LocationDirectory {
-			continue
-		}
-		if _, managed := ParseManagedLocation(loc.Value); managed || IsWindowsDrivePath(loc.Value) {
-			needsResolve = true
-			break
-		}
-	}
-	if !needsResolve {
-		return slices.Clone(recorded)
-	}
-	roots, err := dataroot.ResolveCurrent()
-	if err != nil {
-		return slices.Clone(recorded)
-	}
-	return ResolveLocationsFor(roots, recorded)
-}
-
-// ResolveLocationsFor resolves managed and legacy file/directory locations
-// through roots. When an artifact records both a role root (e.g. managed:models)
-// and a nested path under the same role (e.g. managed:models/LiveEdit), the
-// root hosting the live nested path is preferred so parent/child containment
-// holds across split roots.
-func ResolveLocationsFor(roots dataroot.Roots, recorded []Location) []Location {
-	if len(recorded) == 0 {
-		return nil
-	}
-	preferredRoot := map[dataroot.Role]string{}
-	for _, loc := range recorded {
-		if loc.Kind != LocationFile && loc.Kind != LocationDirectory {
-			continue
-		}
-		managed, ok := managedForRead(loc.Value)
-		if !ok || managed.Relative == "" {
-			continue
-		}
-		if _, set := preferredRoot[managed.Role]; set {
-			continue
-		}
-		for _, root := range roots.RoleRoots(managed.Role) {
-			if _, statErr := os.Stat(joinManagedPath(root, managed.Relative)); statErr == nil {
-				preferredRoot[managed.Role] = root
-				break
-			}
-		}
-	}
-	resolved := make([]Location, 0, len(recorded))
-	seen := make(map[Location]bool, len(recorded))
-	for _, loc := range recorded {
+	resolved := make([]Location, len(recorded))
+	for index, loc := range recorded {
 		if loc.Kind == LocationFile || loc.Kind == LocationDirectory {
-			if managed, ok := managedForRead(loc.Value); ok {
-				keepRaw := false
-				if runtime.GOOS == "windows" && IsWindowsDrivePath(loc.Value) {
-					if _, statErr := os.Stat(loc.Value); statErr == nil {
-						keepRaw = true
-					}
+			if managed, ok := ParseManagedLocation(loc.Value); ok {
+				localPath, err := managed.Path(roots)
+				if err != nil {
+					return nil, err
 				}
-				if !keepRaw {
-					candidates := managed.Candidates(roots)
-					if pref := preferredRoot[managed.Role]; pref != "" {
-						preferred := joinManagedPath(pref, managed.Relative)
-						candidates = append([]string{preferred}, slices.DeleteFunc(slices.Clone(candidates), func(c string) bool {
-							return c == preferred
-						})...)
-					}
-					if len(candidates) > 0 {
-						chosen := candidates[0]
-						for _, candidate := range candidates {
-							if _, statErr := os.Stat(candidate); statErr == nil {
-								chosen = candidate
-								break
-							}
-						}
-						loc.Value = chosen
-					}
-				}
+				loc.Value = localPath
 			}
 		}
-		if !seen[loc] {
-			seen[loc] = true
-			resolved = append(resolved, loc)
-		}
+		resolved[index] = loc
 	}
-	return resolved
-}
-
-func managedForRead(raw string) (ManagedLocation, bool) {
-	if managed, ok := ParseManagedLocation(raw); ok {
-		return managed, true
-	}
-	if IsWindowsDrivePath(raw) {
-		return legacyManagedLocation(raw)
-	}
-	return ManagedLocation{}, false
+	return resolved, nil
 }
 
 func joinManagedPath(root, relative string) string {

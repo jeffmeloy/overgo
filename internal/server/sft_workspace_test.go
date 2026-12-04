@@ -62,9 +62,7 @@ type sftFixture struct {
 func newSFTFixture(t *testing.T) sftFixture {
 	t.Helper()
 	ctx := t.Context()
-	root := t.TempDir()
-	roots := dataroot.Roots{Models: filepath.Join(root, "models"), Datasets: filepath.Join(root, "datasets"), Checkpoints: filepath.Join(root, "checkpoints")}
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	roots, store := overgodbtest.DataRoot(t)
 	weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 		Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: 11,
 	})
@@ -76,7 +74,7 @@ func newSFTFixture(t *testing.T) sftFixture {
 	for name, document := range map[string]string{"config.json": config, "generation_config.json": `{"eos_token_id":0}`} {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(served, name), []byte(document), 0o600))
 	}
-	directory := filepath.Join(root, "conversations")
+	directory := filepath.Join(roots.Datasets, "conversations")
 	testcheck.NoError(t, os.MkdirAll(directory, 0o755))
 	for index := range 12 {
 		user, assistant := strings.Repeat("ab", 4), strings.Repeat("cd", 4)

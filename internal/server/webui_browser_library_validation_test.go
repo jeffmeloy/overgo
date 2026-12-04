@@ -69,7 +69,7 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
 		testskip.NotApplicable(t, "library validation runs through cmd/webui-lane -journeys")
 	}
 	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	small := roots.ResolveModelPath("overgo-hfconvert/Qwen2.5-0.5B-f16.gguf")
 	if _, err := os.Stat(small); err != nil {
 		t.Fatalf("library validation unavailable: the small text model is absent: %v", err)

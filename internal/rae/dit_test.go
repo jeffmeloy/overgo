@@ -37,7 +37,7 @@ func TestRAEDiTVelocityMatchesReference(t *testing.T) {
 	fixtures := filepath.Join(root, "fixtures", "rae")
 	var reference ditReference
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join("..", "..", filepath.FromSlash("fixtures/rae/dit.json")), &reference))
-	roots := testcheck.Must(dataroot.Resolve(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	checkpoint := filepath.Join(roots.ResolveModelPath("RAE-collections"), filepath.FromSlash(reference.Checkpoint))
 	if _, err := os.Stat(checkpoint); err != nil {
 		testskip.NotApplicable(t, "the RAE DiT checkpoint is absent: "+checkpoint)

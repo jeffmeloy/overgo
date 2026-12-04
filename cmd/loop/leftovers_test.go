@@ -205,7 +205,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 	register := func(name string, kind artifact.LocationKind, value string) {
 		t.Helper()
 		id := testutil.ArtifactID(t, artifact.KindTensorSet, name)
-		if _, err := store.Commit(ctx, artifact.Batch{
+		if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 			Key:       "leftovers-fixture/" + name,
 			Artifacts: []artifact.Descriptor{{ID: id, Size: uint64(len(name))}},
 			Locations: []artifact.LocationEvent{{Location: artifact.Location{Artifact: id, Kind: kind, Value: value}, Action: artifact.LocationAdd}},
@@ -1147,7 +1147,7 @@ func TestLeftoversDeletesOnlyWhatItsTableMarksFinished(t *testing.T) {
 	store := testcheck.Must(overgodb.Create(storePath))(t)
 	prototype := testutil.ArtifactID(t, artifact.KindTensorSet, "prototype")
 	s.write("data/experiments/pilot/run/reward/weights.bin", "a prototype")
-	if _, err := store.Commit(ctx, artifact.Batch{
+	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
 		Key:       "removal-fixture/prototype",
 		Artifacts: []artifact.Descriptor{{ID: prototype, Size: 1}},
 		Locations: []artifact.LocationEvent{{Location: artifact.Location{Artifact: prototype, Kind: artifact.LocationFile, Value: s.at("data/experiments/pilot/run/reward/weights.bin")}, Action: artifact.LocationAdd}},
@@ -2188,7 +2188,7 @@ func (missingMetadata) Info() (fs.FileInfo, error) { return nil, fs.ErrNotExist 
 // commit commits one batch of a fixture to its store.
 func (s sandbox) commit(store *overgodb.Store, batch artifact.Batch) {
 	s.t.Helper()
-	if _, err := store.Commit(s.t.Context(), batch); err != nil {
+	if _, err := artifact.CommitBatch(s.t.Context(), store, batch); err != nil {
 		s.t.Fatalf("the batch %s: %v", batch.Key, err)
 	}
 }

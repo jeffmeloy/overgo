@@ -2,16 +2,13 @@ package overgodb
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"overgo/internal/artifact"
-	"overgo/internal/jsonfile"
 )
 
 // OutsideArtifact is an artifact the store records a local location of outside a set of roots with no live copy inside
@@ -29,10 +26,8 @@ func (a OutsideArtifact) Lost() bool {
 }
 
 // OutsideLocations lists the artifacts the store records a local file or directory of outside roots (the repository
-// and the data roots), with no live copy inside them and no content the store holds: each whose live copies lie only
-// outside, and each with none left (store-roots, the owner's review of 2026-11-20: a test's data lies in the repository
-// or the data root, and a capture whose only copy sat in a removed worktree's tmp was lost with it). Listed by their
-// first location.
+// and the data root), with no live copy inside them and no content the store holds: each whose live copies lie only
+// outside, and each with none left. Listed by their first location.
 func (s *Store) OutsideLocations(ctx context.Context, roots []string) ([]OutsideArtifact, error) {
 	if err := contextError(ctx); err != nil {
 		return nil, err
@@ -42,10 +37,18 @@ func (s *Store) OutsideLocations(ctx context.Context, roots []string) ([]Outside
 	if err := s.ready(false); err != nil {
 		return nil, err
 	}
+	dataRoots, err := s.dataRoots()
+	if err != nil {
+		return nil, err
+	}
 	var listed []OutsideArtifact
 	for id, locations := range s.state.locations.byArtifact {
+		resolved, resolveErr := artifact.ResolveLocationsFor(dataRoots, locations)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
 		entry, outside, kept := OutsideArtifact{Artifact: id}, false, s.state.contents.has(id)
-		for _, location := range artifact.ResolveLocations(locations) {
+		for _, location := range resolved {
 			if location.Kind != artifact.LocationFile && location.Kind != artifact.LocationDirectory {
 				continue
 			}
@@ -71,49 +74,17 @@ func (s *Store) OutsideLocations(ctx context.Context, roots []string) ([]Outside
 	return listed, nil
 }
 
-// LocationRootsFile is the record in a store's home of the roots its local locations must lie in, the repository and
-// the data roots, written from a checkout's resolved data roots (WriteLocationRoots, overgodb roots). A store that
-// keeps none records a location anywhere, as a test's own store does.
-const LocationRootsFile = "location-roots.json"
-
-// locationRootsRecord is LocationRootsFile's content.
-type locationRootsRecord struct {
-	Roots []string `json:"roots"`
-}
-
-// WriteLocationRoots records roots as the roots the store at root's local locations must lie in.
-func WriteLocationRoots(root string, roots []string) error {
-	if len(roots) == 0 {
-		return errors.New("overgodb: a store's location roots name at least one")
-	}
-	return jsonfile.Write(filepath.Join(root, LocationRootsFile), locationRootsRecord{Roots: roots}, storeFileMode)
-}
-
-// readLocationRoots is the roots the store at root's local locations must lie in, none where it keeps no record.
-func readLocationRoots(root string) ([]string, error) {
-	var record locationRootsRecord
-	if err := jsonfile.Decode(filepath.Join(root, LocationRootsFile), &record); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	} else if err != nil {
-		return nil, fmt.Errorf("overgodb: location roots: %w", err)
-	}
-	return record.Roots, nil
-}
-
-// refuseOutsideRoots refuses a batch that adds a local file or directory outside roots (store-roots): what a test
-// depends on lies in the repository or the data root, and a capture whose only copy a store named in a removed
-// worktree's tmp was lost with it. A store with no roots refuses nothing; a removal, and a remote location, are any.
-func refuseOutsideRoots(roots []string, batch artifact.Batch) error {
-	if len(roots) == 0 {
-		return nil
-	}
+// refuseAbsoluteLocations refuses a batch that adds any file or directory
+// location not encoded as managed:<role>/<relative> (SQA-622). Removals and
+// remote locations pass unchanged.
+func refuseAbsoluteLocations(batch artifact.Batch) error {
 	for _, event := range batch.Locations {
 		location := event.Location
-		if event.Action != artifact.LocationAdd || location.Kind != artifact.LocationFile && location.Kind != artifact.LocationDirectory {
+		if event.Action != artifact.LocationAdd || (location.Kind != artifact.LocationFile && location.Kind != artifact.LocationDirectory) {
 			continue
 		}
-		if !withinRoots(roots, location.Value) {
-			return fmt.Errorf("overgodb: %s lies outside the repository and the data roots (%s); keep it inside them", location.Value, strings.Join(roots, ", "))
+		if _, managed := artifact.ParseManagedLocation(location.Value); !managed {
+			return fmt.Errorf("overgodb: location %s must be a managed:<role>/<relative> path; absolute and host paths are refused", location.Value)
 		}
 	}
 	return nil

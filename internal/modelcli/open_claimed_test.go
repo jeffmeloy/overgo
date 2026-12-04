@@ -84,17 +84,16 @@ func capturedStderr(t *testing.T, open func()) string {
 // that identity: the open refuses, hashes the file, and serves it under the
 // identity it has now, or refuses it when no recipe names that identity.
 func TestOpenRunnerProvesTheRememberedIdentity(t *testing.T) {
-	root := t.TempDir()
-	storeRoot := filepath.Join(root, "store")
-	path := filepath.Join(root, "model.gguf")
-	rewritten := filepath.Join(root, "rewritten.gguf")
-	unknown := filepath.Join(root, "unknown.gguf")
+	roots, store := overgodbtest.DataRoot(t)
+	storeRoot := roots.Store
+	path := filepath.Join(roots.Models, "model.gguf")
+	rewritten := filepath.Join(roots.Models, "rewritten.gguf")
+	unknown := filepath.Join(roots.Models, "unknown.gguf")
 	writeServingFixture(t, path, 0)
 	writeServingFixture(t, rewritten, 100)
 	writeServingFixture(t, unknown, 200)
 
 	ctx := t.Context()
-	store := overgodbtest.Create(t, storeRoot)
 	for _, published := range []string{path, rewritten} {
 		err := servingtest.PublishActiveGGUFWithPolicy(
 			ctx, store, published, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference,
@@ -158,20 +157,17 @@ func TestOpenRunnerProvesTheRememberedIdentity(t *testing.T) {
 // under the registered model's identity and leaves the memo claiming the copy, so the next open claims it instead of
 // hashing again. A copy derives nothing, and a derived open alone had remembered what it hashed.
 func TestAnOpenRemembersTheFileItHashed(t *testing.T) {
-	root := t.TempDir()
-	storeRoot := filepath.Join(root, "store")
-	path, copied := filepath.Join(root, "model.gguf"), filepath.Join(root, "copy.gguf")
+	roots, store := overgodbtest.DataRoot(t)
+	storeRoot := roots.Store
+	path, copied := filepath.Join(roots.Models, "model.gguf"), filepath.Join(roots.Models, "copy.gguf")
 	writeServingFixture(t, path, 0)
 	data, err := os.ReadFile(path)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, os.WriteFile(copied, data, 0o600))
 	ctx := t.Context()
-	store := testcheck.Must(overgodb.Create(storeRoot))(t)
-	if err := servingtest.PublishActiveGGUFWithPolicy(
+	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(
 		ctx, store, path, recipe.PlacementHost, modelrecipe.DecodeSessionRequest, recipe.ResidencyHostReference,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	testcheck.NoError(t, store.Close())
 	inventory := testcheck.Must(modelartifact.FromGGUFPath(path))(t)
 	runner := testcheck.Must(OpenRunner(ctx, storeRoot, copied, inference.OpenOptions{}))(t)

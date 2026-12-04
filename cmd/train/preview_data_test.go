@@ -18,10 +18,10 @@ import (
 )
 
 func TestTrainSpeechDatasetPreview(t *testing.T) {
-	store := overgodbtest.Open(t, t.TempDir())
+	roots, store := overgodbtest.DataRoot(t)
 	wave := testutil.MonoPCM16WAV(16000, []int16{8192, -8192})
 	audio, _ := artifact.IdentifyBytes(artifact.KindFile, wave)
-	path := filepath.Join(t.TempDir(), "source.wav")
+	path := filepath.Join(roots.Datasets, "source.wav")
 	testcheck.NoError(t, os.WriteFile(path, wave, 0600))
 	metadata := testcheck.Must(json.Marshal(dataset.SpeechRecord{Audio: audio, Origin: dataset.AudioPayloadOrigin{Container: audio}, Target: "isolated training target"}))(t)
 	metadataID, _ := artifact.IdentifyBytes(artifact.KindDatasetShard, metadata)

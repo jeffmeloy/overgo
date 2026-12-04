@@ -62,7 +62,7 @@ func loadArtifactModel(t *testing.T) *Model {
 	if testing.Short() {
 		t.Skip(testskip.ShortIntegration + ": loads the full artifact")
 	}
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	dir := roots.ResolveModelPath("needle")
 	if _, err := os.Stat(filepath.Join(dir, "model.safetensors")); err != nil {
 		t.Fatalf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)

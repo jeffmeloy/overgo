@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
-	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
@@ -23,8 +22,8 @@ const (
 )
 
 func TestDatasetCatalogPublishReplayAndLocations(t *testing.T) {
-	legacyRoot, contentRoot := legacyCatalogFixture(t)
-	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
+	roots, store := overgodbtest.DataRoot(t)
+	legacyRoot, contentRoot := legacyCatalogFixtureIn(t, roots.Datasets)
 	stale := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, []byte("stale")))(t)
 	if _, err := store.Commit(t.Context(), artifact.Batch{
 		Key: "fixture/stale-dataset-alias", Artifacts: []artifact.Descriptor{{ID: stale}},
@@ -40,7 +39,6 @@ func TestDatasetCatalogPublishReplayAndLocations(t *testing.T) {
 	if replay.Changed || replay.Commit != publication.Commit {
 		t.Fatalf("replay = %+v", replay)
 	}
-	testcheck.NoError(t, store.Close())
 }
 
 func TestDatasetCatalogIncludesRootOnlyContentWithoutSemanticInference(t *testing.T) {
@@ -56,7 +54,13 @@ func TestDatasetCatalogIncludesRootOnlyContentWithoutSemanticInference(t *testin
 
 func legacyCatalogFixture(t *testing.T) (string, string) {
 	t.Helper()
-	legacyRoot, contentRoot := t.TempDir(), t.TempDir()
+	return legacyCatalogFixtureIn(t, t.TempDir())
+}
+
+func legacyCatalogFixtureIn(t *testing.T, contentRoot string) (string, string) {
+	t.Helper()
+	legacyRoot := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(contentRoot, 0o700))
 	testcheck.NoError(t, os.Mkdir(filepath.Join(contentRoot, fixtureDirectoryName), 0o700))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(contentRoot, fixtureDirectoryName, "part.txt"), []byte("part"), 0o600))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(contentRoot, fixtureFileName), []byte(fixtureFileBody), 0o600))
@@ -151,10 +155,10 @@ func testCompiledCatalog(t *testing.T, path string) CompiledCatalog {
 // bytes appear, and the converged catalog is then idempotent again.
 func TestDatasetCatalogPublishRecordsLateArrivals(t *testing.T) {
 	ctx := t.Context()
-	legacyRoot, contentRoot := legacyCatalogFixture(t)
+	roots, store := overgodbtest.DataRoot(t)
+	legacyRoot, contentRoot := legacyCatalogFixtureIn(t, roots.Datasets)
 	moved := filepath.Join(t.TempDir(), fixtureFileName)
 	testcheck.NoError(t, os.Rename(filepath.Join(contentRoot, fixtureFileName), moved))
-	store := overgodbtest.Open(t, t.TempDir())
 	first := testcheck.Must(PublishLegacyCatalog(ctx, store, legacyRoot, contentRoot))(t)
 	if !first.Changed || !first.Coverage.Complete || first.Coverage.Available >= first.Coverage.Registered {
 		t.Fatalf("first publication = %+v, want complete aliases with the moved dataset unavailable", first)
@@ -177,14 +181,12 @@ func TestDatasetCatalogPublishRecordsLateArrivals(t *testing.T) {
 // recorded under managed:datasets/... resolve at the store read boundary so
 // InspectCatalog reports Available=true with the local filesystem path.
 func TestInspectCatalogResolvesManagedDatasetLocations(t *testing.T) {
-	dataRoot := t.TempDir()
-	corpus := filepath.Join(dataRoot, "datasets", "fixture.txt")
-	testcheck.NoError(t, os.MkdirAll(filepath.Dir(corpus), 0o755))
+	roots, store := overgodbtest.DataRoot(t)
+	corpus := filepath.Join(roots.Datasets, "fixture.txt")
 	testcheck.NoError(t, os.WriteFile(corpus, []byte("x"), 0o600))
-	t.Setenv(dataroot.Env, dataRoot)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
 	compiled := testCompiledCatalog(t, corpus)
 	compiled.Locations[0].Value = "managed:datasets/fixture.txt"
 	testcheck.Must(PublishCatalog(ctx, store, compiled))(t)

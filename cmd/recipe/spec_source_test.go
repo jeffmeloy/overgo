@@ -15,6 +15,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/hfrepo"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
@@ -22,7 +23,9 @@ func TestRecipeSpecSourceReceipt(t *testing.T) {
 	original, want := registrationFixture(t)
 	files := testcheck.Must(os.ReadDir(filepath.Join(original, want.Directory)))(t)
 	source := hfrepo.SourceReceipt{Source: want.SourceRepository, Revision: want.SourceCommit}
-	root := t.TempDir()
+	roots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	root := roots.Models
 	directory := filepath.Join(root, want.Directory)
 	testcheck.NoError(t, os.MkdirAll(directory, 0700))
 	for _, file := range files {
@@ -48,7 +51,7 @@ func TestRecipeSpecSourceReceipt(t *testing.T) {
 	if len(got) != 1 || got[0].Model != want.Model || got[0].TensorInventory != want.TensorInventory || got[0].SourceCommit != want.SourceCommit || got[0].SourceRepository != want.SourceRepository {
 		t.Fatalf("source-backed declaration differs: %+v", got)
 	}
-	storePath := t.TempDir()
+	storePath := roots.Store
 	register := []string{"-repo", storePath, "-root", root, "-spec", output}
 	testcheck.NoError(t, registerModels(register))
 	head := func() artifact.CommitID {

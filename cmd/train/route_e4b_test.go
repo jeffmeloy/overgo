@@ -204,7 +204,7 @@ func (u unstepped) Snapshot() optimizer.State {
 func TestE4BZeroStepPublishKeepsEveryTensorAsStored(t *testing.T) {
 	t.Parallel()
 	root, store, _, datasetPath := routeFixture(t)
-	base := writeTinyE4B(t, root)
+	base := writeTinyE4B(t, store.DataRoots().Models)
 	ctx := t.Context()
 	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)

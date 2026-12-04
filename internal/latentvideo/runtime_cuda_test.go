@@ -191,7 +191,7 @@ func TestWanLifecycleAcceptance(t *testing.T) {
 		t.Skip("integration excluded by -short: checks real Wan lifecycle and references")
 	}
 	if os.Getenv("OVERGO_WAN_MODEL") == "" {
-		roots := testcheck.Must(dataroot.ResolveCurrent())(t)
+		roots := testcheck.Must(dataroot.Resolve())(t)
 		t.Setenv("OVERGO_WAN_MODEL", filepath.Join(roots.Models, "Wan2.1-T2V-1.3B"))
 	}
 	t.Run("partial-initialization", TestWanPartialInitialization)

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -111,14 +113,41 @@ func (ctx checkedContext) Err() error {
 // its recipe defined from the directory as the catalog defines it.
 func catalogPictures(t *testing.T, root string) servedPictures {
 	t.Helper()
-	source := testcheck.Must(Catalog[recipe.TaskImageGen].Resolve(t.Context(), root))(t)
+	roots, store := overgodbtest.DataRoot(t)
+	return catalogPicturesIn(t, store, roots.Models, root)
+}
+
+func catalogPicturesIn(t *testing.T, store *overgodb.Store, modelsDir, root string) servedPictures {
+	t.Helper()
+	staged := filepath.Join(modelsDir, filepath.Base(root))
+	testcheck.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(staged, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(dst, 0o700)
+		}
+		if err := os.Link(path, dst); err == nil {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dst, data, 0o600)
+	}))
+	source := testcheck.Must(Catalog[recipe.TaskImageGen].Resolve(t.Context(), staged))(t)
 	definition, facts, err := source.Define(source.Inventory.Manifest.ID)
 	testcheck.NoError(t, err)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
-	store := overgodbtest.Open(t, t.TempDir())
 	batch := testcheck.Must(source.Inventory.Batch(t.Name()))(t)
 	batch.Contents = append(batch.Contents, facts...)
 	batch.Manifests = append(batch.Manifests, source.Manifests...)
 	testcheck.NoError(t, modelrecipe.PublishFacts(t.Context(), store, batch))
-	return servedPictures{store: store, directory: root, execution: modelrecipetest.CandidateExecution(t, store, program)}
+	return servedPictures{store: store, directory: staged, execution: modelrecipetest.CandidateExecution(t, store, program)}
 }

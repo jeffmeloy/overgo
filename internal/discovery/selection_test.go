@@ -21,16 +21,16 @@ func TestSelectedServableScope(t *testing.T) {
 				}
 				return strings.ToUpper(filepath.ToSlash(path))
 			}
-			store := overgodbtest.Open(t, t.TempDir())
+			roots, store := overgodbtest.DataRoot(t)
 			paths := make([]string, 0, 2)
 			models := make([]artifact.ID, 0, 2)
 			for _, name := range []string{"selected", "unrelated"} {
 				payload := []byte(name)
 				id := testutil.ArtifactBytesID(t, artifact.KindModel, payload)
-				path := filepath.Join(t.TempDir(), name+".gguf")
+				path := filepath.Join(roots.Models, name+".gguf")
 				testcheck.NoError(t, os.WriteFile(path, payload, 0o600))
 				manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{Role: artifact.ComponentWeights, Name: "weights", Artifact: id}}))(t)
-				testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "selection/" + name,
+				testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "selection/" + name,
 					Artifacts: []artifact.Descriptor{{ID: id, Size: uint64(len(payload))}}, Manifests: []artifact.Manifest{manifest},
 					Locations: []artifact.LocationEvent{{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: id, Kind: artifact.LocationFile, Value: path}}},
 				}))(t)

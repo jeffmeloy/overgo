@@ -187,6 +187,12 @@ func run(args []string) error {
 	if *leftovers || *closeout {
 		return leftoversFor(*repoPath, *deletePlace, *withdrawRun, *confirmToken, *closeout, os.Stdout)
 	}
+	if *initialize {
+		if *configPath == "" {
+			*configPath, _ = processlock.StateFile(".", processcontrol.LoopConfigFile, processcontrol.LegacyLoopConfigFile)
+		}
+		return writeDefaultConfig(*configPath, os.Stdout)
+	}
 	resolved, err := dataroot.StoreRoot(*repoPath)
 	if err != nil {
 		return err
@@ -247,8 +253,6 @@ func run(args []string) error {
 		*configPath, _ = processlock.StateFile(".", processcontrol.LoopConfigFile, processcontrol.LegacyLoopConfigFile)
 	}
 	switch {
-	case *initialize:
-		return writeDefaultConfig(*configPath, os.Stdout)
 	case *replaySince != "":
 		if *localServer == "" || *localModel == "" {
 			return errors.New("loop: -replay names the local worker's server with -local-worker and its model with -local-model")

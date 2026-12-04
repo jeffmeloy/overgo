@@ -37,11 +37,11 @@ func TestOnlyMissingPartsRefuseARun(t *testing.T) {
 	})
 	t.Run("an activated path that holds other bytes", func(t *testing.T) {
 		t.Parallel()
-		directory := t.TempDir()
+		store := open(t)
+		directory := store.DataRoots().Models
 		path, other := filepath.Join(directory, "model.gguf"), filepath.Join(directory, "other.gguf")
 		writeServingDefinitionGGUF(t, path, false)
 		writeServingDefinitionGGUF(t, other, true)
-		store := open(t)
 		inventory, resolved := publishProgramFacts(t, store, path)
 		activateProgram(t, store, definitionRecipe(t, inventory, resolved))
 		testcheck.NoError(t, os.Rename(other, path))
@@ -54,11 +54,11 @@ func TestOnlyMissingPartsRefuseARun(t *testing.T) {
 	})
 	t.Run("a path nothing activated", func(t *testing.T) {
 		t.Parallel()
-		directory := t.TempDir()
+		store := open(t)
+		directory := store.DataRoots().Models
 		path, other := filepath.Join(directory, "model.gguf"), filepath.Join(directory, "other.gguf")
 		writeServingDefinitionGGUF(t, path, false)
 		writeServingDefinitionGGUF(t, other, true)
-		store := open(t)
 		publishProgramFacts(t, store, path)
 		testcheck.NoError(t, os.Rename(other, path))
 		loaded := testcheck.Must(ResolveActiveGGUF(t.Context(), store, path))(t)

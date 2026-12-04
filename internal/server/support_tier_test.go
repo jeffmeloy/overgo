@@ -10,6 +10,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
@@ -24,10 +25,10 @@ import (
 // training recipe -- and a stale row stays registered with its reason.
 func TestModelSupportTier(t *testing.T) {
 	t.Parallel()
-	handler := newTestHandlerWithRepository(t, &fakeGenerator{})
+	roots, store := overgodbtest.DataRoot(t)
+	handler := newTestHandlerForRepository(t, store, &fakeGenerator{})
 	ctx := t.Context()
-	store := handler.config.Repository
-	weightsPath := filepath.Join(t.TempDir(), "guarded.gguf")
+	weightsPath := filepath.Join(roots.Models, "guarded.gguf")
 	testcheck.NoError(t, os.WriteFile(weightsPath, []byte("support tier weights"), 0o644))
 	weights := testcheck.Must(os.Open(weightsPath))(t)
 	model, _, err := artifact.Identify(artifact.KindModel, weights)
@@ -100,10 +101,10 @@ func TestModelSupportTier(t *testing.T) {
 // its floors at a commit the record never stated.
 func TestUnreadableGuardEvidenceIsNoGuard(t *testing.T) {
 	t.Parallel()
-	handler := newTestHandlerWithRepository(t, &fakeGenerator{})
+	roots, store := overgodbtest.DataRoot(t)
+	handler := newTestHandlerForRepository(t, store, &fakeGenerator{})
 	ctx := t.Context()
-	store := handler.config.Repository
-	weightsPath := filepath.Join(t.TempDir(), "unreadable.gguf")
+	weightsPath := filepath.Join(roots.Models, "unreadable.gguf")
 	testcheck.NoError(t, os.WriteFile(weightsPath, []byte("unreadable guard weights"), 0o644))
 	weights := testcheck.Must(os.Open(weightsPath))(t)
 	model, _, err := artifact.Identify(artifact.KindModel, weights)

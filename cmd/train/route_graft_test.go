@@ -19,8 +19,9 @@ import (
 // publishes under -out: one step of the bridge's two matrices, recorded in
 // the store.
 func TestGraftPublishesEachSeedsBridge(t *testing.T) {
-	root := t.TempDir()
-	targetDir, donorDir := filepath.Join(root, "target"), filepath.Join(root, "donor")
+	roots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	targetDir, donorDir := filepath.Join(roots.Models, "target"), filepath.Join(roots.Models, "donor")
 	for directory, seed := range map[string]int64{targetDir: 3, donorDir: 5} {
 		weights, shapes := testutil.DenseCausalWeights(t, testutil.DenseCausalSpec{
 			Vocab: 8, Hidden: 8, Heads: 2, HeadDim: 4, KVHeads: 1, Intermediate: 16, Layers: 1, Seed: seed,
@@ -30,12 +31,10 @@ func TestGraftPublishesEachSeedsBridge(t *testing.T) {
 		config := `{"model_type":"llama","num_attention_heads":2,"head_dim":4,"rope_theta":10000.0,"rms_norm_eps":1e-6,"tie_word_embeddings":true}`
 		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "config.json"), []byte(config), 0o600))
 	}
-	tokens, storePath, out := filepath.Join(root, "tokens.json"), t.TempDir(), filepath.Join(root, "bridges")
+	tokens, storePath, out := filepath.Join(roots.Datasets, "tokens.json"), roots.Store, filepath.Join(roots.Checkpoints, "bridges")
 	testcheck.NoError(t, os.WriteFile(tokens, []byte("[1, 2, 3, 4, 2, 3, 4, 1, 1, 3, 2, 4]"), 0o600))
-	if err := runRoute(t.Context(), []string{"graft", "-target", targetDir, "-donor", donorDir, "-tokens", tokens,
-		"-record", storePath, "-out", out, "-steps", "1", "-window", "4"}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runRoute(t.Context(), []string{"graft", "-target", targetDir, "-donor", donorDir, "-tokens", tokens,
+		"-record", storePath, "-out", out, "-steps", "1", "-window", "4"}))
 	store := overgodbtest.Create(t, storePath)
 	for _, seed := range graftSeeds {
 		checkpoint := testcheck.Must(trainingprogram.LoadCheckpoint(filepath.Join(out, fmt.Sprintf("seed-%d", seed))))(t)

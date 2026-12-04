@@ -33,7 +33,7 @@ var speechDecodeGolden []byte
 // The real corpus exercises source traversal and the universal stream, not
 // model inference or parameter training.
 func TestSpeechMaterializationAcceptance(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	if reference := os.Getenv("OVERGO_AUDIO_REFERENCE_STORE"); reference != "" {
 		roots.Datasets = filepath.Join(filepath.Dir(reference), "datasets")
 	}

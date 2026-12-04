@@ -105,7 +105,7 @@ func parseOptions(args []string) (options, error) {
 		return options{}, errors.New("usage: longform [-repo <store>] [-device N] [-publish] <model.gguf>...")
 	}
 	if result.Repository == "" {
-		roots, err := dataroot.Resolve(result.Root)
+		roots, err := dataroot.Resolve()
 		if err != nil {
 			return options{}, err
 		}

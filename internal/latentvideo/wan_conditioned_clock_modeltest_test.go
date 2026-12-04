@@ -79,9 +79,9 @@ func TestWanPassBudgetCoversOfficialConditionedVariants(t *testing.T) {
 func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 	recordPath, repository := os.Getenv(workflowclock.RecordEnv), testcheck.RepoRoot(t)
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(repository))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(repository, "internal", "modelrecipe", "wan_official_import.json")))(t)
-	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
+	wanRoot := filepath.Join(roots.Models, declared.Name)
 	refRoot := filepath.Join(roots.References(), "comfy", "wan-official")
 	inputsDir := filepath.Join(refRoot, "inputs")
 	profile := testcheck.Must(declaredProfile())(t)

@@ -9,6 +9,22 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "post-wan-measurement",
+      "title": "Run post-Wan full measurement cycle once lanes are green for the Linux baseline",
+      "steps": [
+        {
+          "id": "run",
+          "title": "Execute cmd/loop -improve on green lanes and publish the Linux baseline post-Wan scorecard",
+          "verify": "go run ./cmd/validate -scorecard",
+          "files": [
+            "docs/plan.json"
+          ],
+          "needs_card": true,
+          "rationale": "Ordinary measurement row placed ahead of SQA-622, SQA-616, and SQA-614 to establish a full Linux baseline scorecard (replacing the Windows-measured 217/233 cells) once every cycle lane is green."
+        }
+      ]
+    },
+    {
       "id": "single-overgo-data-root",
       "title": "Use one configurable OVERGO_DATA_ROOT, store-relative resolution, and complete data consolidation (SQA-622)",
       "steps": [
@@ -28,22 +44,6 @@
             "docs/sqa_findings.json"
           ],
           "rationale": "Closes SQA-622 per owner direction (2026-12-03): single OVERGO_DATA_ROOT with fixed role folders, no local-models.json/dual roots/CWD fallback, store resolves locations relative to its own folder and refuses absolute writes, tests use overgo_data/scratch, and one-time Windows/Linux consolidation after reflink backup."
-        }
-      ]
-    },
-    {
-      "id": "post-wan-measurement",
-      "title": "Run post-Wan full measurement cycle once lanes are green",
-      "steps": [
-        {
-          "id": "run",
-          "title": "Execute cmd/loop -improve on green lanes and publish the post-Wan scorecard",
-          "verify": "go run ./cmd/validate -scorecard",
-          "files": [
-            "docs/plan.json"
-          ],
-          "needs_card": true,
-          "rationale": "Ordinary measurement row placed after SQA-622 and before SQA-616/SQA-614; runs go run ./cmd/loop -improve once every cycle lane is green to publish the post-Wan scorecard."
         }
       ]
     },

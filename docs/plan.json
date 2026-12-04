@@ -9,25 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "lane-holder-parts-to-child",
-      "title": "Let lane test processes use the share holder's 2 card parts so Flash-Next never fails on an idle card (SQA-626)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Transfer or credit the share holder's reserved parts to its own lane test process",
-          "verify": "go test -count=1 ./internal/processcontrol ./internal/landing",
-          "files": [
-            "internal/processcontrol/card.go",
-            "internal/landing/lanes.go",
-            "internal/cuda/driver/driver_cuda.go",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-626: eliminates the 2-part self-contention that caused all six Flash-Next tests in the models lane to fail on an idle card and spend ~8.5 min reloading under whole-card rerun."
-        }
-      ]
-    },
-    {
       "id": "check-lane-reds-after-wait",
       "title": "Re-check recorded lane reds in Measure after waiting on the lanes lock before preflight (SQA-633)",
       "steps": [

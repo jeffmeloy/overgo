@@ -614,6 +614,12 @@
         "note": "Removed all measurement-waiting rows from docs/plan.json and kept deferrals solely in master_lead_triage.findings (SQA-266) so the plan empties cleanly upon landing fix-fromfiles-sibling-safetensors/do and cmd/loop -improve is immediately due once lanes clear.",
         "plan_row": "fix-fromfiles-sibling-safetensors/do"
       },
+      "SQA-626": {
+        "action": "implemented",
+        "answered": "0b4820e37e01",
+        "note": "Credited a delegating TakeCardShare holder's leastParts (2) reservation to its child processes via shareCarryTurn in internal/processcontrol/card.go so a lone lane test can claim all 48 card parts on an idle card without self-refusal, and guarded ShareLaneTurn and landing.againAlone in internal/landing/lanes.go so passing work never reruns on the whole card.",
+        "plan_row": "lane-holder-parts-to-child/do"
+      },
       "SQA-627": {
         "action": "implemented",
         "answered": "060e6b7861a4",

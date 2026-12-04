@@ -660,7 +660,7 @@ func ShareLaneTurn(purpose string, work func() error) error {
 	if err := errors.Join(err, release()); err != nil {
 		return errors.Join(ran, err)
 	}
-	if !refused {
+	if ran == nil || !refused {
 		return ran
 	}
 	fmt.Fprintf(os.Stderr, "%s was refused memory of the card that other runs held: it runs again with the whole card\n", purpose)
@@ -837,7 +837,7 @@ func (l *landing) againAlone(ctx context.Context, name string, run func() (strin
 		return output, err
 	}
 	refused, asked := laneRefused()
-	if asked != nil || !refused {
+	if asked != nil || err == nil || !refused {
 		return output, errors.Join(err, asked)
 	}
 	fmt.Fprintf(l.Log, "land: lane %s was refused memory of the card that other runs held: it runs again with the whole card\n", name)

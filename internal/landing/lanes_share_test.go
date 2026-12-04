@@ -49,6 +49,16 @@ func TestACommitsCardLanesShareTheCard(t *testing.T) {
 	if runs, err := ran(true); runs != 2 || err != nil {
 		t.Fatalf("work refused memory under its share ran %d times and ended with %v, want a second run with the whole card as its answer", runs, err)
 	}
+	// Passing work never reruns with the whole card even if a subtest exercised and noted a card refusal (SQA-626).
+	passedRuns := 0
+	testcheck.NoError(t, ShareLaneTurn("a lane of the test", func() error {
+		passedRuns++
+		processcontrol.NoteCardRefusal(name)
+		return nil
+	}))
+	if passedRuns != 1 {
+		t.Fatalf("passing work that noted a card refusal ran %d times, want 1", passedRuns)
+	}
 
 	// A commit: a share for its lanes, the whole card for a lane refused under it and for the stage after.
 	var said bytes.Buffer
@@ -56,6 +66,14 @@ func TestACommitsCardLanesShareTheCard(t *testing.T) {
 	testcheck.NoError(t, l.takeCard(t.Context(), true))
 	if !l.cardShared {
 		t.Fatal("a commit's lanes hold the whole card instead of taking a dynamic share")
+	}
+	passedRuns = 0
+	if out, err := l.againAlone(t.Context(), "device", func() (string, error) {
+		passedRuns++
+		processcontrol.NoteCardRefusal(name)
+		return "passed", nil
+	}); passedRuns != 1 || err != nil || out != "passed" || !l.cardShared {
+		t.Fatalf("passing lane that noted a card refusal ran %d times (out=%q err=%v shared=%v), want 1 and still shared", passedRuns, out, err, l.cardShared)
 	}
 	runs := 0
 	output, err := l.againAlone(t.Context(), "device", func() (string, error) {

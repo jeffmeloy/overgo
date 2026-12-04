@@ -338,12 +338,17 @@ func TestAHolderReadsThatAProcessUnderItsShareWasRefused(t *testing.T) {
 		asked, want string
 	}{
 		{holder, "refused", "refused false"},
-		// The holder's two parts and the 41 beside it leave five: a process it started holds three gibibytes in four.
-		{holder, "child 3", "child rode held"},
+		// The holder's two parts are credited to its child and 5 more are free beside the 41 held elsewhere:
+		// a process it started holds 5 GiB (6 parts = holder's 2 + 4 free), while 8 GiB (9 parts) is refused.
+		{holder, "child 5", "child rode held"},
 		{holder, "refused", "refused false"},
 		{holder, "child 8", "child rode refused"},
 		// The refusal is read once.
 		{holder, "refused", "refused true"},
+		{holder, "refused", "refused false"},
+		// Once the other run leaves, the idle card gives a child of TakeCardShare all 48 parts (SQA-626).
+		{beside, "give", "given"},
+		{holder, "child 47", "child rode held"},
 		{holder, "refused", "refused false"},
 		// Exclusive holder (no claim): has the whole card, nothing under it is refused, and no second run holds it beside.
 		{alone, "child 47", "child rode held"},

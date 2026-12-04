@@ -81,6 +81,9 @@ type cardPlace struct {
 	// shared says the place is a share, the process's own or its starter's, so the process's memory is held to the
 	// parts it holds itself (HoldCardMemory).
 	shared bool
+	// carry is the parts a delegating share holder (TakeCardShare) holds on the card strictly for its child processes,
+	// credited toward a child's HoldCardMemory demand so a lone child can use all cardUnits parts on an idle card.
+	carry int
 	// refused says whether a process under the share was refused memory since it was last asked, and is nil where
 	// the place is no share of the process's own (CardRefused).
 	refused func() (bool, error)
@@ -177,6 +180,10 @@ func HoldCardMemory(name string, live uint64) error {
 	if whole := (live-1)/unit + 2; whole < cardUnits {
 		want = int(whole)
 	}
+	need := max(0, want-hold.carry)
+	if need == 0 {
+		return nil
+	}
 	hold.memory.Lock()
 	defer hold.memory.Unlock()
 	if hold.gone {
@@ -190,14 +197,14 @@ func HoldCardMemory(name string, live uint64) error {
 		}
 		hold.parts = parts
 	}
-	held, err := hold.parts.hold(want)
+	held, err := hold.parts.hold(need)
 	if err != nil {
 		return err
 	}
-	if held < want {
+	if held < need {
 		// The share's holder reads the refusal: it is of memory another run holds, and says nothing of the work.
 		NoteCardRefusal(name)
-		return fmt.Errorf("%d bytes of the card %s are %d of its %d parts and this process holds %d: %w", live, name, want, cardUnits, held, ErrCardShare)
+		return fmt.Errorf("%d bytes of the card %s are %d of its %d parts and this process holds %d: %w", live, name, want, cardUnits, held+hold.carry, ErrCardShare)
 	}
 	return nil
 }
@@ -222,7 +229,7 @@ func TakeCard(name string, capacity uint64, purpose string, output io.Writer) (f
 	if err != nil {
 		return nil, err
 	}
-	release, _, err := holdCard(name, capacity, cardNeed(claim, capacity), purpose, output)
+	release, _, err := holdCard(name, capacity, cardNeed(claim, capacity), false, purpose, output)
 	return release, err
 }
 
@@ -231,18 +238,19 @@ func TakeCard(name string, capacity uint64, purpose string, output io.Writer) (f
 const leastParts = 2
 
 // TakeCardShare takes a share of the card named for a holder whose work on it nothing times and runs in processes it
-// starts, a commit's tests on the card (card-held/lanes): it holds the least of the card's parts, and each process it
-// starts holds the memory it loads in parts of its own (HoldCardMemory), so the work runs beside a served model and
-// beside another commit's tests while another GPU user is active, and grows freely up to the whole card when no other
-// run holds parts. Timed or exclusive runs hold the card's turn and all parts alone. Where its own starter holds the
-// card it rides that place. It says whether the place is a share of its own: the holder of one reads whether a process
-// under it was refused memory (CardRefused), which says nothing of the work, and runs the work again with the whole card.
+// starts, a commit's tests on the card (card-held/lanes): it holds the least of the card's parts for its children, and
+// each process it starts holds any further memory it loads in parts of its own (HoldCardMemory), so the work runs
+// beside a served model and beside another commit's tests while another GPU user is active, and grows freely up to the
+// whole card when no other run holds parts. Timed or exclusive runs hold the card's turn and all parts alone. Where its
+// own starter holds the card it rides that place. It says whether the place is a share of its own: the holder of one
+// reads whether a process under it was refused memory (CardRefused), which says nothing of the work, and runs the work
+// again with the whole card.
 func TakeCardShare(name, purpose string, output io.Writer) (release func() error, shared bool, err error) {
 	if !strings.HasPrefix(name, CardTurnPrefix) {
 		release, err := TakeTurn(name, purpose, output)
 		return release, false, err
 	}
-	return holdCard(name, 0, leastParts, purpose, output)
+	return holdCard(name, 0, leastParts, true, purpose, output)
 }
 
 // heldCard is this process's hold of the card named once it is taken, nil where it holds none.
@@ -291,7 +299,7 @@ func NoteCardRefusal(name string) {
 
 // holdCard takes this process's place on the card named, need of its parts where the place is its own, and says
 // whether the place is a share of its own.
-func holdCard(name string, capacity uint64, need int, purpose string, output io.Writer) (release func() error, shared bool, err error) {
+func holdCard(name string, capacity uint64, need int, carry bool, purpose string, output io.Writer) (release func() error, shared bool, err error) {
 	cardMu.Lock()
 	hold, placed := cardHolds[name]
 	if !placed {
@@ -302,7 +310,7 @@ func holdCard(name string, capacity uint64, need int, purpose string, output io.
 	cardMu.Unlock()
 	if !placed {
 		hold.capacity = capacity
-		hold.cardPlace, hold.err = takeCardPlace(name, need, purpose, output)
+		hold.cardPlace, hold.err = takeCardPlace(name, need, carry, purpose, output)
 		close(hold.taken)
 	}
 	<-hold.taken
@@ -334,12 +342,21 @@ func holdCard(name string, capacity uint64, need int, purpose string, output io.
 // one that rides a holder of the whole card is held to nothing.
 func shareTurn(name string) string { return name + "#share" }
 
+// shareCarryTurn names, among the turns a delegating share holder (TakeCardShare) hands to its children, that the
+// holder itself allocates no device memory and its leastParts reservation is credited toward its child's demand.
+func shareCarryTurn(name string) string { return name + "#carry" }
+
 // takeCardPlace gives this process its place on a card: its holder's, where the holder started it, and
 // nothing to give up, else need parts of the card, taken while it holds the turn.
-func takeCardPlace(name string, need int, purpose string, output io.Writer) (cardPlace, error) {
+func takeCardPlace(name string, need int, carry bool, purpose string, output io.Writer) (cardPlace, error) {
 	if rides, err := ridesTurn(name); err != nil || rides {
 		held := heldTurns()
-		return cardPlace{shared: rides && held[shareTurn(name)] == held[name]}, err
+		shared := rides && held[shareTurn(name)] == held[name]
+		carried := 0
+		if shared && held[shareCarryTurn(name)] == held[name] {
+			carried = leastParts
+		}
+		return cardPlace{shared: shared, carry: carried}, err
 	}
 	gate, err := TakeTurn(name, purpose, output)
 	if err != nil {
@@ -368,9 +385,17 @@ func takeCardPlace(name string, need int, purpose string, output io.Writer) (car
 		return cardPlace{}, errors.Join(err, unrecord(), parts.release())
 	}
 	give := func() error {
-		return errors.Join(setHeldTurn(shareTurn(name), false), setHeldTurn(name, false), unrecord(), closed())
+		var carryErr error
+		if carry {
+			carryErr = setHeldTurn(shareCarryTurn(name), false)
+		}
+		return errors.Join(carryErr, setHeldTurn(shareTurn(name), false), setHeldTurn(name, false), unrecord(), closed())
 	}
-	if err := errors.Join(setHeldTurn(name, true), setHeldTurn(shareTurn(name), true)); err != nil {
+	var setCarry error
+	if carry {
+		setCarry = setHeldTurn(shareCarryTurn(name), true)
+	}
+	if err := errors.Join(setHeldTurn(name, true), setHeldTurn(shareTurn(name), true), setCarry); err != nil {
 		return cardPlace{}, errors.Join(err, give(), parts.release())
 	}
 	return cardPlace{give: give, parts: parts, shared: true, refused: refused}, nil

@@ -97,6 +97,9 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 			testcheck.NoError(t, strictjson.DecodeBytes(input.Data, &request))
 			want, err := os.ReadFile(filepath.Join(root, "assets", tc.output+".png"))
 			testcheck.NoError(t, err)
+			if testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, want))(t).DigestHex() != tc.output {
+				t.Fatal("frozen asset file changed")
+			}
 			operation, err := workflowruntime.ExecutionID(definition.ID, t.Name())
 			testcheck.NoError(t, err)
 			before := library.ExecutionStats()
@@ -114,11 +117,11 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 			if !ok {
 				t.Fatal("missing scalar image")
 			}
-			// The picture is held by its pixels, its canonical PNG the frozen one (testutil.CanonicalPNG), whatever level it
-			// is written at (one-png-writer).
+			// The picture is held by its decoded RGBA pixels and dimensions through testutil.CanonicalPixels
+			// so PNG deflate bitstream changes across Go toolchains or compression levels never reject bit-identical pixels.
 			image, ok := value.Value.(latentimage.EncodedImage)
-			if !ok || image.Width != request.Width || image.Height != request.Height || testutil.CanonicalDigest(t, image.Data) != tc.output ||
-				!bytes.Equal(testutil.CanonicalPNG(t, image.Data), want) {
+			if !ok || image.Width != request.Width || image.Height != request.Height ||
+				!bytes.Equal(testutil.CanonicalPixels(t, image.Data), testutil.CanonicalPixels(t, want)) {
 				t.Fatal("frozen pixels or dimensions changed")
 			}
 			// The served picture records the preset it ran, which the scorecard reads its time with (image-presets).

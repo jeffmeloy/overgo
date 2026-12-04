@@ -78,9 +78,9 @@ func TestMOSSBoundedResidency(t *testing.T) {
 	native := finish(g)
 	g.observe = nil
 	// Verify native pixels against the frozen float authority rather than a single
-	// GPU/cuDNN PNG digest; canonical PNG decoding confirms the encoded bytes are
+	// GPU/cuDNN PNG digest; decoding canonical pixels confirms the encoded PNG is
 	// well-formed, and the reuse cases below hold every later run to exact match.
-	_ = testutil.CanonicalPNG(t, native)
+	_ = testutil.CanonicalPixels(t, native)
 	var contract struct {
 		Comparison struct {
 			Tolerances map[string]mossStageTolerance `json:"dtype_tolerances"`

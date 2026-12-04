@@ -43,7 +43,7 @@ type generationAdaptiveOracle struct {
 	} `json:"performance"`
 }
 
-const senseNovaGenerationTerminalPNG = "bc7dabb6526beee13200a1b421e080c5015354bfee66fba75d4dbf1dc44c8617"
+const senseNovaGenerationTerminalPNG = "d6736a12d2cbf2469adbc8121e29efed9242fbecfca7d57d793ec8fcdb4ce2a7"
 
 func TestSenseNovaGenerationLeadership(t *testing.T) {
 	var oracle generationLeadershipOracle

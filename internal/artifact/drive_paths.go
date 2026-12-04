@@ -517,39 +517,42 @@ func ResolveLocationsFor(roots dataroot.Roots, recorded []Location) []Location {
 			}
 		}
 	}
-	resolved := make([]Location, len(recorded))
-	for i, loc := range recorded {
-		resolved[i] = loc
-		if loc.Kind != LocationFile && loc.Kind != LocationDirectory {
-			continue
-		}
-		managed, ok := managedForRead(loc.Value)
-		if !ok {
-			continue
-		}
-		if runtime.GOOS == "windows" && IsWindowsDrivePath(loc.Value) {
-			if _, statErr := os.Stat(loc.Value); statErr == nil {
-				continue
+	resolved := make([]Location, 0, len(recorded))
+	seen := make(map[Location]bool, len(recorded))
+	for _, loc := range recorded {
+		if loc.Kind == LocationFile || loc.Kind == LocationDirectory {
+			if managed, ok := managedForRead(loc.Value); ok {
+				keepRaw := false
+				if runtime.GOOS == "windows" && IsWindowsDrivePath(loc.Value) {
+					if _, statErr := os.Stat(loc.Value); statErr == nil {
+						keepRaw = true
+					}
+				}
+				if !keepRaw {
+					candidates := managed.Candidates(roots)
+					if pref := preferredRoot[managed.Role]; pref != "" {
+						preferred := joinManagedPath(pref, managed.Relative)
+						candidates = append([]string{preferred}, slices.DeleteFunc(slices.Clone(candidates), func(c string) bool {
+							return c == preferred
+						})...)
+					}
+					if len(candidates) > 0 {
+						chosen := candidates[0]
+						for _, candidate := range candidates {
+							if _, statErr := os.Stat(candidate); statErr == nil {
+								chosen = candidate
+								break
+							}
+						}
+						loc.Value = chosen
+					}
+				}
 			}
 		}
-		candidates := managed.Candidates(roots)
-		if pref := preferredRoot[managed.Role]; pref != "" {
-			preferred := joinManagedPath(pref, managed.Relative)
-			candidates = append([]string{preferred}, slices.DeleteFunc(slices.Clone(candidates), func(c string) bool {
-				return c == preferred
-			})...)
+		if !seen[loc] {
+			seen[loc] = true
+			resolved = append(resolved, loc)
 		}
-		if len(candidates) == 0 {
-			continue
-		}
-		chosen := candidates[0]
-		for _, candidate := range candidates {
-			if _, statErr := os.Stat(candidate); statErr == nil {
-				chosen = candidate
-				break
-			}
-		}
-		resolved[i].Value = chosen
 	}
 	return resolved
 }

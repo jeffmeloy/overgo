@@ -95,7 +95,7 @@ func TestMOSSResidentSession(t *testing.T) {
 		t.Fatal("direct workflow image missing")
 	}
 	directImage, ok := directOut.Value.(latentimage.EncodedImage)
-	if !ok || !bytes.Equal(testutil.CanonicalPNG(t, pixels.Data), testutil.CanonicalPNG(t, directImage.Data)) {
+	if !ok || !bytes.Equal(testutil.CanonicalPixels(t, pixels.Data), testutil.CanonicalPixels(t, directImage.Data)) {
 		t.Fatal("serving changed verified composition")
 	}
 	for _, change := range []func(*latentimage.Request){

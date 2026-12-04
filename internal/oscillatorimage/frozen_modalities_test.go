@@ -18,6 +18,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/workflowruntime"
 )
@@ -32,29 +33,20 @@ func TestFrozenUn0Modalities(t *testing.T) {
 			t.Fatalf("required acceptance fixture %s: %v", path, err)
 		}
 	}
-	inventory, err := modelartifact.FromFiles(directory, []modelartifact.FileSpec{
+	inventory := testcheck.Must(modelartifact.FromFiles(directory, []modelartifact.FileSpec{
 		{Path: filepath.Join(directory, "config.json"), Name: "config", Role: artifact.ComponentConfig},
 		{Path: filepath.Join(directory, "model.safetensors"), Name: "weights", Role: artifact.ComponentWeights},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	if got := inventory.Manifest.ID.String(); got != "model:sha256:04097c8ba3345cdb75cb258c4424643da57dd649cb0b46fb1bad63640303bb81" {
 		t.Fatalf("frozen model changed: %s", got)
 	}
-	store, err := overgodb.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	batch, err := inventory.Batch(t.Name() + "/inventory")
-	if err != nil {
-		t.Fatal(err)
-	}
+	batch := testcheck.Must(inventory.Batch(t.Name() + "/inventory"))(t)
 	if _, err := store.Commit(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
@@ -78,41 +70,24 @@ func TestFrozenUn0Modalities(t *testing.T) {
 			{VideoRequest{Class: 1, Seed: 111, Frames: 12, Scale: 2}, "0bf08dc9e7fa42a77c7a375466cf0809af3cfc223fe31a027b8efdd064d6e48e", "5ce8cb116444a2bfbafbe9c8700a898c2e98ae1a20b7b6ca6ba7bcde0b954aee", "4869d07c17d398a6c5081b00c96a5a99402fbd4504980e659d81d68c6ef7c658.gif"},
 		}},
 	} {
-		definition, err := modelrecipe.GenerationDefinition(group.prepare, inventory.Manifest.ID, artifact.ID{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		definition := testcheck.Must(modelrecipe.GenerationDefinition(group.prepare, inventory.Manifest.ID, artifact.ID{}))(t)
 		if definition.ID.String() != group.recipeID {
 			t.Fatalf("%s recipe changed: %s", group.name, definition.ID)
 		}
-		program, err := modelrecipe.CompileCapability(definition)
-		if err != nil {
-			t.Fatal(err)
-		}
-		executor, err := workflowruntime.NewForProgram(store, program)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := RegisterRuntime(executor, inventory.Manifest.ID, model); err != nil {
-			t.Fatal(err)
-		}
+		program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
+		executor := testcheck.Must(workflowruntime.NewForProgram(store, program))(t)
+		testcheck.NoError(t, RegisterRuntime(executor, inventory.Manifest.ID, model))
 		for index, tc := range group.cases {
 			t.Run(fmt.Sprintf("%s/%d", group.name, index+1), func(t *testing.T) {
 				input, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo."+group.name+"-gen-input.v1"), tc.request)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				if input.Descriptor.ID.String() != "file:sha256:"+tc.input {
 					t.Fatal("frozen input changed")
 				}
 				want, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "assets", tc.sample))
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				operation, err := workflowruntime.ExecutionID(definition.ID, t.Name())
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				var before, after runtime.MemStats
 				runtime.ReadMemStats(&before)
 				started := time.Now()
@@ -121,9 +96,7 @@ func TestFrozenUn0Modalities(t *testing.T) {
 				})
 				wall := time.Since(started)
 				runtime.ReadMemStats(&after)
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				if result.Run.Outcome != runrecord.OutcomeSucceeded || len(result.Run.Outputs) != 1 {
 					t.Fatalf("frozen output/lineage changed: %+v", result.Run)
 				}
@@ -131,11 +104,11 @@ func TestFrozenUn0Modalities(t *testing.T) {
 				if !ok {
 					t.Fatal("missing scalar output")
 				}
-				// A picture is held by its pixels, its canonical PNG the frozen one (testutil.CanonicalPNG), whatever level
-				// it is written at (one-png-writer); a clip by its bytes and its run's output identity.
+				// A picture is held by its decoded RGBA pixels (testutil.CanonicalPixels), independent of PNG deflate
+				// version or level; a clip by its bytes and its run's output identity.
 				switch output := value.Value.(type) {
 				case latentimage.EncodedImage:
-					if testutil.CanonicalDigest(t, output.Data) != testutil.CanonicalDigest(t, want) || !bytes.Equal(testutil.CanonicalPNG(t, output.Data), testutil.CanonicalPNG(t, want)) {
+					if !bytes.Equal(testutil.CanonicalPixels(t, output.Data), testutil.CanonicalPixels(t, want)) {
 						t.Fatal("encoded pixels changed")
 					}
 				case EncodedVideo:
@@ -157,10 +130,7 @@ func TestFrozenUn0Modalities(t *testing.T) {
 					frames = r.Frames
 				}
 				for frame := range frames {
-					pixels, err := generatePlanar(t, model, Request{Class: request.Class, Seed: request.Seed + int64(frame)})
-					if err != nil {
-						t.Fatal(err)
-					}
+					pixels := testcheck.Must(generatePlanar(t, model, Request{Class: request.Class, Seed: request.Seed + int64(frame)}))(t)
 					for _, pixel := range pixels {
 						if math.IsNaN(float64(pixel)) || math.IsInf(float64(pixel), 0) {
 							t.Fatal("non-finite prequantization pixel")
@@ -175,9 +145,7 @@ func TestFrozenUn0Modalities(t *testing.T) {
 					Stages                            []workflowruntime.NodeWall `json:"stages"`
 					Scope                             string                     `json:"scope"`
 				}{t.Name(), inventory.Manifest.ID, definition.ID, input.Descriptor.ID, result.Run.Outputs[0], result.Run.ID, wall.Nanoseconds(), after.TotalAlloc - before.TotalAlloc, result.NodeWalls, "CPU recipe execution and temporary-store publication; one shared model residency; no GPU allocation or isolated performance claim. Float inspection and native reference checks are separate."})
-				if err != nil {
-					t.Fatal(err)
-				}
+				testcheck.NoError(t, err)
 				t.Logf("CURRENT_MEDIA %s", measurement)
 			})
 		}

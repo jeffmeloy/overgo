@@ -62,6 +62,22 @@ func TestStoreLocationsResolveManagedAndLegacyAtRead(t *testing.T) {
 		t.Fatalf("Store.Locations(legacy windows model) = %+v, want %q", gotLegacy, modelFile)
 	}
 
+	// Committing both legacy and managed spellings for one artifact deduplicates
+	// to a single local location at read so store copies never hit duplicate mutations.
+	dupID := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("dup")))(t)
+	testcheck.Must(store.Commit(ctx, artifact.Batch{
+		Key:       "fixture/overgodb/resolve-dedup",
+		Artifacts: []artifact.Descriptor{{ID: dupID, Size: 3}},
+		Locations: []artifact.LocationEvent{
+			{Location: artifact.Location{Artifact: dupID, Kind: artifact.LocationFile, Value: "managed:models/sample/weights.safetensors"}, Action: artifact.LocationAdd},
+			{Location: artifact.Location{Artifact: dupID, Kind: artifact.LocationFile, Value: `C:\Users\jeffm\overgo_data\models\sample\weights.safetensors`}, Action: artifact.LocationAdd},
+		},
+	}))(t)
+	gotDup := testcheck.Must(store.Locations(ctx, dupID))(t)
+	if len(gotDup) != 1 || gotDup[0].Value != modelFile {
+		t.Fatalf("Store.Locations(legacy+managed duplicate) = %+v, want single %q", gotDup, modelFile)
+	}
+
 	outside := testcheck.Must(store.OutsideLocations(ctx, []string{dataRoot}))(t)
 	if len(outside) != 0 {
 		t.Fatalf("OutsideLocations(%q) flagged resolved managed locations: %+v", dataRoot, outside)

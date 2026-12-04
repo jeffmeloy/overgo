@@ -9,6 +9,23 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "sync-skill-undo-proof-rule",
+      "title": "Align skill.md:49 with undo.go undo-proof skip cases (SQA-634)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "State all three undo-proof skip cases in skill.md:49",
+          "verify": "go test -count=1 ./internal/landing -run '^TestTheLandingUndoesItsChangeAndTheCheckFails$'",
+          "files": [
+            "skill.md",
+            "docs/plan.json",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Closes SQA-634: skill.md:49 names only one undo-proof skip case (check does not build without the change) while internal/landing/undo.go also skips when no production Go is written or production Go shrinks (added \u003c deleted). Edit line 49 so doctrine matches code."
+        }
+      ]
+    },
+    {
       "id": "delete-unused-code-and-commands",
       "title": "Delete unused commands, dead/test-only production code, JSON round-trips, and forwarding hops (SQA-616)",
       "steps": [
@@ -186,6 +203,23 @@
             "docs/plan.json"
           ],
           "rationale": "- Wan2.1-Fun-1.3B-Camera held-out-quality: no held-out evaluation for video-gen yet; proposed: held-out VidGen-1M captions (on disk), each clip matched to its caption by a local vision-language model\n- Wan2.1-Fun-1.3B-Control held-out-quality: no held-out evaluation for video-gen yet; proposed: held-out VidGen-1M captions (on disk), each clip matched to its caption by a local...\nScorecard scorecard-20261204T142017Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "readme-capability-and-performance-summary",
+      "title": "Comprehensive README.md refactor and store-generated capability/performance summary",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Extend cmd/validate -readme and refactor README.md to summarize system capabilities and performance",
+          "verify": "go test -count=1 ./cmd/validate -run 'Readme'",
+          "files": [
+            "README.md",
+            "cmd/validate",
+            "docs/plan.json"
+          ],
+          "rationale": "Owner-requested capstone README.md refactor after SQA-616, SQA-614, gate cleanups, and scorecard gaps: extend cmd/validate -readme to generate host/OS/GPU metadata, at-a-glance capability \u0026 performance highlights, ComfyUI reference parity, and served/speed/training tables directly from the newest scorecard; update Quick Start for Linux/Windows single OVERGO_DATA_ROOT; move capabilities \u0026 architecture ahead of sample outputs; and drop retired commands and hardcoded counts."
         }
       ]
     }

@@ -1162,7 +1162,7 @@ func TestBuildDeepSeek4CompressedHashBlock(t *testing.T) {
 			attention, hcInit, hcPre, hcPost, hcHead, moe, result.States)
 	}
 	feeds := make(map[*tensor.Tensor]reference.Value)
-	for _, node := range builder.Nodes() {
+	for _, node := range testcheck.Must(tensor.CompileProgram(outputs...))(t).Order() {
 		if node.Op != tensor.OpInput {
 			continue
 		}

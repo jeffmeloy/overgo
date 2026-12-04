@@ -54,26 +54,6 @@ func relationalTensorPointer(
 	}
 }
 
-func requiredRelationalTensorPointer(
-	name string,
-	destination **gguf.TensorInfo,
-	rank uint32,
-	nonempty bool,
-	storages ...dtype.Type,
-) tensorBinding {
-	return relationalTensorPointer(name, destination, rank, nonempty, false, storages...)
-}
-
-func optionalRelationalTensorPointer(
-	name string,
-	destination **gguf.TensorInfo,
-	rank uint32,
-	nonempty bool,
-	storages ...dtype.Type,
-) tensorBinding {
-	return relationalTensorPointer(name, destination, rank, nonempty, true, storages...)
-}
-
 func requiredTensor(name string, destination *gguf.TensorInfo, shape ...uint64) tensorBinding {
 	return tensorBinding{name: name, shapes: [][]uint64{shape}, destination: destination}
 }

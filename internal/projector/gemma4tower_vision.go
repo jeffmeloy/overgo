@@ -21,11 +21,6 @@ type gemma4VisionTowerOutput struct {
 	SoftTokens int
 }
 
-// gemma4VisionTowerTrace: sampled leading rows; parity evidence only.
-type gemma4VisionTowerTrace struct {
-	Stages map[string]reference.Value
-}
-
 type Gemma4VisionTowerInput struct {
 	PixelValues []float32
 	Positions   []int32
@@ -130,7 +125,7 @@ func (r *Gemma4TowerRunner) EncodeVisionImage(
 	if r == nil || r.file == nil {
 		return gemma4VisionTowerOutput{}, errRunnerClosed
 	}
-	input, err := PreprocessVisionTowerImage(source, r.spec.Vision)
+	input, err := PreprocessVisionTowerImage(source, r.Spec.Vision)
 	if err != nil {
 		return gemma4VisionTowerOutput{}, err
 	}
@@ -147,7 +142,7 @@ func (r *Gemma4TowerRunner) EncodeVisionFrames(
 	if len(frames) == tensor.FirstOffset {
 		return gemma4VisionTowerVideoOutput{}, errors.New("projector: video has no frames")
 	}
-	videoSpec := r.spec.Vision
+	videoSpec := r.Spec.Vision
 	videoSpec.MaxImageTokens = videoSpec.MaxVideoTokens
 	var combined []float32
 	tokensPerFrame := tensor.FirstOffset
@@ -168,7 +163,7 @@ func (r *Gemma4TowerRunner) EncodeVisionFrames(
 		combined = append(combined, output.Embeddings.Data...)
 	}
 	value, err := reference.NewValue(
-		tensor.MustShape(uint64(r.spec.Vision.ProjectionDim), uint64(tokensPerFrame*len(frames))), combined,
+		tensor.MustShape(uint64(r.Spec.Vision.ProjectionDim), uint64(tokensPerFrame*len(frames))), combined,
 	)
 	if err != nil {
 		return gemma4VisionTowerVideoOutput{}, err
@@ -181,54 +176,36 @@ func (r *Gemma4TowerRunner) EncodeVisionPatches(
 	pixels []float32,
 	positions []int32,
 ) (gemma4VisionTowerOutput, error) {
-	output, _, err := r.encodeVisionPatches(ctx, pixels, positions, false)
-	return output, err
-}
-
-func (r *Gemma4TowerRunner) EncodeVisionPatchesTrace(
-	ctx context.Context,
-	pixels []float32,
-	positions []int32,
-) (gemma4VisionTowerOutput, gemma4VisionTowerTrace, error) {
-	return r.encodeVisionPatches(ctx, pixels, positions, true)
-}
-
-func (r *Gemma4TowerRunner) encodeVisionPatches(
-	ctx context.Context,
-	pixels []float32,
-	positions []int32,
-	trace bool,
-) (gemma4VisionTowerOutput, gemma4VisionTowerTrace, error) {
 	if r == nil || r.file == nil {
-		return gemma4VisionTowerOutput{}, gemma4VisionTowerTrace{}, errRunnerClosed
+		return gemma4VisionTowerOutput{}, errRunnerClosed
 	}
-	spec := r.spec.Vision
+	spec := r.Spec.Vision
 	patchArea, areaOK := checked.MulInt(spec.PatchSize, spec.PatchSize)
 	patchWidth, widthOK := checked.MulInt(patchArea, media.RGBChannels)
 	rows, rowsOK := checked.DivExactInt(len(pixels), patchWidth)
 	if !areaOK || !widthOK || !rowsOK || !checked.PositiveInts(rows) {
-		return gemma4VisionTowerOutput{}, gemma4VisionTowerTrace{}, fmt.Errorf(
+		return gemma4VisionTowerOutput{}, fmt.Errorf(
 			"projector: Gemma 4 vision pixels=%d, patch width=%d", len(pixels), patchWidth)
 	}
 	if err := validateRowStorage(rows, rowStorage{elements: len(positions), width: tensor.PairedExtent}); err != nil {
-		return gemma4VisionTowerOutput{}, gemma4VisionTowerTrace{}, fmt.Errorf(
+		return gemma4VisionTowerOutput{}, fmt.Errorf(
 			"projector: Gemma 4 vision positions=%d: %w", len(positions), err)
 	}
 	for row := range rows {
 		for axis := range tensor.PairedExtent {
 			position := positions[tensor.PairedExtent*row+axis]
 			if position >= int32(spec.PositionCount) {
-				return gemma4VisionTowerOutput{}, gemma4VisionTowerTrace{}, fmt.Errorf(
+				return gemma4VisionTowerOutput{}, fmt.Errorf(
 					"projector: Gemma 4 vision position=%d exceeds table=%d", position, spec.PositionCount)
 			}
 		}
 	}
 	softTokens, pool, err := compileSpatialPool(positions, rows, spec.PoolKernel)
 	if err != nil {
-		return gemma4VisionTowerOutput{}, gemma4VisionTowerTrace{}, err
+		return gemma4VisionTowerOutput{}, err
 	}
 	if softTokens > spec.MaxImageTokens {
-		return gemma4VisionTowerOutput{}, gemma4VisionTowerTrace{}, fmt.Errorf(
+		return gemma4VisionTowerOutput{}, fmt.Errorf(
 			"projector: Gemma 4 vision soft tokens=%d exceed %d", softTokens, spec.MaxImageTokens)
 	}
 
@@ -248,8 +225,6 @@ func (r *Gemma4TowerRunner) encodeVisionPatches(
 		builder.GetRows(positionTable, positionRows.x), builder.GetRows(positionTable, positionRows.offsetY),
 	))
 
-	stageNames := []string{"patch_embed"}
-	stages := []*tensor.Tensor{hidden}
 	headWidth := uint64(spec.HeadDim)
 	heads := uint64(spec.Heads)
 	kvHeads := uint64(spec.KVHeads)
@@ -282,45 +257,23 @@ func (r *Gemma4TowerRunner) encodeVisionPatches(
 		down := clippedLinearGraph(graph, activated, prefix+"ffn_down")
 		down = builder.WeightedRMSNorm(down, graph.weight(prefix+"post_ffw_norm.weight"), spec.RMSNormEpsilon)
 		hidden = builder.Add(hidden, down)
-		stageNames = append(stageNames, fmt.Sprintf("enc%d", layer))
-		stages = append(stages, hidden)
 	}
 
 	poolInput := builder.Input("vision_pool", dtype.F32, tensor.MustShape(uint64(rows), uint64(softTokens)))
 	graph.hostFeeds[poolInput] = reference.Value{Shape: poolInput.Shape, Data: pool}
 	pooled := builder.Transpose2D(builder.MulMat(poolInput, builder.Transpose2D(hidden)))
 	pooled = builder.Scale(pooled, float32(math.Sqrt(float64(spec.Hidden))))
-	stageNames = append(stageNames, "pooler")
-	stages = append(stages, pooled)
 	normalized := builder.RMSNorm(pooled, spec.RMSNormEpsilon)
 	embeddings := builder.MulMat(graph.weight(multimodalInputProjection), normalized)
 
-	targets := []*tensor.Tensor{embeddings}
-	if trace {
-		for _, stage := range stages {
-			targets = append(targets, builder.FlatSlice(stage, tensor.FirstOffset,
-				stage.Shape.Dims[tensor.FirstOffset], uint64(min(4, int(stage.Shape.Dims[tensor.SingletonExtent])))))
-		}
-		targets = append(targets, builder.FlatSlice(embeddings, tensor.FirstOffset,
-			embeddings.Shape.Dims[tensor.FirstOffset], uint64(min(4, softTokens))))
-	}
-	results, err := graph.execute(targets...)
+	results, err := graph.execute(embeddings)
 	if err != nil {
-		return gemma4VisionTowerOutput{}, gemma4VisionTowerTrace{}, fmt.Errorf(
+		return gemma4VisionTowerOutput{}, fmt.Errorf(
 			"projector: execute Gemma 4 vision tower: %w", err)
 	}
-	output := gemma4VisionTowerOutput{
+	return gemma4VisionTowerOutput{
 		Embeddings: results[embeddings], PatchCount: rows, SoftTokens: softTokens,
-	}
-	traced := gemma4VisionTowerTrace{}
-	if trace {
-		traced.Stages = make(map[string]reference.Value, len(stageNames)+tensor.SingletonExtent)
-		for index, name := range stageNames {
-			traced.Stages[name] = results[targets[index+tensor.SingletonExtent]]
-		}
-		traced.Stages["soft_tokens"] = results[targets[len(targets)-tensor.SingletonExtent]]
-	}
-	return output, traced, nil
+	}, nil
 }
 
 func clippedLinearGraph(

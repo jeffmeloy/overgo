@@ -1257,7 +1257,7 @@ func CompileExternal(outputs ...*tensor.Tensor) (*CompiledGraph, error) {
 	if err != nil {
 		return nil, err
 	}
-	return CompileExternalProgram(program)
+	return compileGraph(true, program)
 }
 
 // CompileIndexed compiles managed outputs and allocates indexed inputs.
@@ -1280,11 +1280,6 @@ func indexedGraph(graph *CompiledGraph, err error) (*IndexedGraph, error) {
 // CompileProgram plans one validated neutral tensor program for CUDA.
 func CompileProgram(program tensor.Program) (*CompiledGraph, error) {
 	return compileGraph(false, program)
-}
-
-// CompileExternalProgram plans a neutral program with caller-owned outputs.
-func CompileExternalProgram(program tensor.Program) (*CompiledGraph, error) {
-	return compileGraph(true, program)
 }
 
 func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph, error) {
@@ -1598,7 +1593,7 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 	}
 	compiled.retainedMemory = memory
 	if !externalOutputs {
-		memory, err = planner.BuildWithRewrites(outputs, deviceAllocationAlignment, dependencies, compiled.skipped)
+		memory, err = planner.BuildReleasing(outputs, deviceAllocationAlignment, dependencies, compiled.skipped, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -1928,32 +1923,6 @@ func (e *Executor) Metrics(ctx context.Context) (ExecutionMetrics, error) {
 		return nil
 	})
 	return metrics, err
-}
-
-// Execute: evaluates outputs and returns host copies of those tensors
-func (e *Executor) Execute(
-	ctx context.Context,
-	outputs []*tensor.Tensor,
-	feeds map[*tensor.Tensor]reference.Value,
-) (map[*tensor.Tensor]reference.Value, error) {
-	program, err := tensor.CompileProgram(outputs...)
-	if err != nil {
-		return nil, err
-	}
-	return e.ExecuteProgram(ctx, program, feeds)
-}
-
-// ExecuteProgram evaluates one validated neutral tensor program on CUDA.
-func (e *Executor) ExecuteProgram(
-	ctx context.Context,
-	program tensor.Program,
-	feeds map[*tensor.Tensor]reference.Value,
-) (map[*tensor.Tensor]reference.Value, error) {
-	compiled, err := CompileProgram(program)
-	if err != nil {
-		return nil, err
-	}
-	return e.ExecuteCompiled(ctx, compiled, feeds, nil)
 }
 
 // ExecuteCompiled: reuses validated topology and memory planning.

@@ -148,13 +148,6 @@ func TestCodecAdaptationPublishesItsHeldOutVerdict(t *testing.T) {
 		math.Abs(verdict.BaselineValue-20) > tolerance || math.Abs(verdict.CandidateValue-40) > tolerance {
 		t.Fatalf("verdict = %+v (%v), want %s from 20 dB to 40 dB", verdict, err, trainingprogram.MetricImagePSNRUnit)
 	}
-	if _, err := trainingworkflow.PromoteObjectiveAdaptive(ctx, store, pictureObjectiveAlias, []artifact.ID{result.Observation}); err != nil {
-		t.Fatal(err)
-	}
-	approved, err := trainingworkflow.PromoteObjectiveApproved(ctx, store, pictureObjectiveAlias, []artifact.ID{result.Verdict})
-	if err != nil || approved.Authority != trainingprogram.ObjectiveApproved {
-		t.Fatalf("approval = (%q, %v), want approved on the held-out verdict", approved.Authority, err)
-	}
 }
 
 // TestCodecProofTakesARecipeAndNoTokenCache holds what the codec route takes

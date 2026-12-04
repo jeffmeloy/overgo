@@ -41,7 +41,7 @@ func TestEncoderProgramCUDAMatchesReference(t *testing.T) {
 	}
 	defer exec.Close()
 	cudaRun := func(outputs []*tensor.Tensor, feeds map[*tensor.Tensor]reference.Value) (map[*tensor.Tensor]reference.Value, error) {
-		return exec.Execute(context.WithoutCancel(t.Context()), outputs, feeds)
+		return executeCUDA(context.WithoutCancel(t.Context()), exec, outputs, feeds)
 	}
 	got, err := prog.RunHostFeed(cudaRun, weightAt, embed)
 	if err != nil {

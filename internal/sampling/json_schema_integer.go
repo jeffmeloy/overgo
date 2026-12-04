@@ -133,10 +133,6 @@ func schemaDigitCount(count int) string {
 	return fmt.Sprintf("[0-9]{%d}", count)
 }
 
-func buildSchemaIntegerMinimum(minimum int64) (string, error) {
-	return buildSchemaIntegerMinimumDepth(minimum, 16, true)
-}
-
 func buildSchemaIntegerMinimumDepth(
 	minimum int64,
 	digitsLeft int,
@@ -221,10 +217,6 @@ func buildSchemaIntegerMinimumDepth(
 		)
 	}
 	return strings.Join(alternatives, " | "), nil
-}
-
-func buildSchemaIntegerMaximum(maximum int64) (string, error) {
-	return buildSchemaIntegerMaximumDepth(maximum, 16, true)
 }
 
 func buildSchemaIntegerMaximumDepth(

@@ -2,7 +2,6 @@ package overgodb
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"overgo/internal/artifact"
@@ -61,25 +60,6 @@ func IsOperationalSignalSchema(schema string) bool {
 		}
 	}
 	return false
-}
-
-// LayoutStorageClass classifies one store-owned path by the layout
-// rules: the journal and sealed segments carry canonical facts, the
-// blob tree carries immutable bytes, and checkpoints and snapshots are
-// rebuildable projections. Paths outside the layout are operational.
-func LayoutStorageClass(path string) StorageClass {
-	cleaned := filepath.ToSlash(path)
-	switch {
-	case strings.HasSuffix(cleaned, storeFilename),
-		strings.Contains(cleaned, "/"+segmentDirectory+"/"):
-		return ClassCanonicalFact
-	case strings.Contains(cleaned, "/"+blobDirectory+"/"):
-		return ClassImmutableBlob
-	case strings.Contains(cleaned, "/"+checkpointDirectory+"/"),
-		strings.Contains(cleaned, "/"+snapshotDirectory+"/"):
-		return ClassRebuildableProjection
-	}
-	return ClassOperationalSignal
 }
 
 // refuseOperationalSignals is the transition boundary's teeth: a

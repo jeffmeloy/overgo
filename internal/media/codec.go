@@ -642,11 +642,3 @@ func ExecuteCodecProgram[Bindings, Storage, State any](
 	}
 	return current, nil
 }
-
-func (p CodecProgram[Bindings]) Names() []string {
-	names := make([]string, len(p.Operations))
-	for index, operation := range p.Operations {
-		names[index] = operation.Name
-	}
-	return names
-}

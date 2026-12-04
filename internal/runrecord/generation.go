@@ -78,10 +78,6 @@ func ParseGenerationRecord(data []byte) (GenerationRecord, error) {
 	return generationCodec.Parse(data)
 }
 
-func (value GenerationRecord) ValidateIdentity() error {
-	return generationCodec.ValidateIdentity(value)
-}
-
 func (value GenerationRecord) Content() (artifact.Content, error) {
 	return generationCodec.Content(value)
 }

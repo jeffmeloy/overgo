@@ -77,8 +77,7 @@ func TestRepositoryDocumentDeclarationsResolveKnownAuthorities(t *testing.T) {
 	selection := testcheck.Must(gosource.TargetBuildSelection(root, "", "", "./internal/...", "./cmd/..."))(t)
 	declarations := testcheck.Must(DocumentDeclarations(snapshot, []gosource.BuildSelection{selection}))(t)
 	want := map[string]bool{
-		"overgo/api-manifest/v1":        false,
-		"overgo/vocabulary-artifact/v1": false,
+		"overgo/api-manifest/v1": false,
 	}
 	seen := map[string]string{}
 	for _, declaration := range declarations {

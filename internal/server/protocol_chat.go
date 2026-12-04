@@ -98,8 +98,10 @@ func (h *Handler) parseChatSingleMultimodalPrompt(
 	}
 	// The mode is attached where every chat prompt is normalized (normalizeChatPrompt); this path takes no other
 	// template options.
-	if _, err := chatThinkingEnabled(body.TemplateKwargs); err != nil {
+	if _, extras, err := chatTemplateKwargs(body.TemplateKwargs); err != nil {
 		return nativePrompt{}, err
+	} else if len(extras) != 0 {
+		return nativePrompt{}, errors.New("chat_template_kwargs beyond enable_thinking are unsupported for this request")
 	}
 	message := body.Messages[0]
 	if message.Name != "" || message.ReasoningContent != "" ||
@@ -398,16 +400,6 @@ func chatTemplateKwargs(kwargs map[string]any) (bool, map[string]any, error) {
 		}
 	}
 	return enabled, extras, nil
-}
-
-// chatThinkingEnabled admits the thinking toggle alone for request paths
-// that cannot carry pass-through template variables.
-func chatThinkingEnabled(kwargs map[string]any) (bool, error) {
-	enabled, extras, err := chatTemplateKwargs(kwargs)
-	if err == nil && len(extras) != 0 {
-		return false, errors.New("chat_template_kwargs beyond enable_thinking are unsupported for this request")
-	}
-	return enabled, err
 }
 
 func (h *Handler) chatInputTokens(response http.ResponseWriter, request *http.Request) {

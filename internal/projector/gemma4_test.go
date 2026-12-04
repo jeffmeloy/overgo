@@ -270,9 +270,9 @@ func TestGemma4RealFixture(t *testing.T) {
 	testcheck.NoError(t, err)
 	runner := testcheck.Must(openGemma4Fixture(projectorPath))(t)
 	defer runner.Close()
-	processed := testcheck.Must(preprocessGemma4Image(input, runner.Spec()))(t)
-	if len(golden.ImageHW) != 2 || processed.GridH != golden.ImageHW[0]/runner.Spec().ModelPatch ||
-		processed.GridW != golden.ImageHW[1]/runner.Spec().ModelPatch {
+	processed := testcheck.Must(preprocessGemma4Image(input, runner.Spec))(t)
+	if len(golden.ImageHW) != 2 || processed.GridH != golden.ImageHW[0]/runner.Spec.ModelPatch ||
+		processed.GridW != golden.ImageHW[1]/runner.Spec.ModelPatch {
 		t.Fatalf("grid = %dx%d for image %v", processed.GridH, processed.GridW, golden.ImageHW)
 	}
 	if len(processed.PixelValues) != golden.Preprocess.PixelValues.Shape[1]*golden.Preprocess.PixelValues.Shape[2] {
@@ -297,11 +297,11 @@ func TestGemma4RealFixture(t *testing.T) {
 	}
 	output := testcheck.Must(runner.encodeWithTrace(t.Context(), processed, func(name string, values []float32) {
 		if name == "patch_ln1" {
-			values = gemma4InterleavePatchRows(values, runner.Spec().PatchWidth)
+			values = gemma4InterleavePatchRows(values, runner.Spec.PatchWidth)
 		}
 		compareGemma4StageProbes(t, "Gemma 4 "+name, values, stages[name])
 	}))(t)
-	if !output.Embeddings.Shape.Equal(mustShape(uint64(runner.Spec().Hidden), uint64(golden.NumImagePlaceholderTokens))) {
+	if !output.Embeddings.Shape.Equal(mustShape(uint64(runner.Spec.Hidden), uint64(golden.NumImagePlaceholderTokens))) {
 		t.Fatalf("embedding shape = %v", output.Embeddings.Shape)
 	}
 	compareProbes(t, "Gemma 4 embeddings", output.Embeddings.Data, golden.ProjectorIntermediates.EmbeddingProjection, 0.08)
@@ -425,11 +425,11 @@ func TestGemma4RealResizeFixture(t *testing.T) {
 	testcheck.NoError(t, err)
 	runner := testcheck.Must(openGemma4Fixture(projectorPath))(t)
 	defer runner.Close()
-	processed := testcheck.Must(preprocessGemma4Image(input, runner.Spec()))(t)
-	if len(golden.ResizeOutHW) != 2 || processed.GridH*runner.Spec().ModelPatch != golden.ResizeOutHW[0] ||
-		processed.GridW*runner.Spec().ModelPatch != golden.ResizeOutHW[1] || processed.GridH*processed.GridW != golden.NumSoft {
+	processed := testcheck.Must(preprocessGemma4Image(input, runner.Spec))(t)
+	if len(golden.ResizeOutHW) != 2 || processed.GridH*runner.Spec.ModelPatch != golden.ResizeOutHW[0] ||
+		processed.GridW*runner.Spec.ModelPatch != golden.ResizeOutHW[1] || processed.GridH*processed.GridW != golden.NumSoft {
 		t.Fatalf("resize = %dx%d grid %dx%d, want %v and %d tokens",
-			processed.GridW*runner.Spec().ModelPatch, processed.GridH*runner.Spec().ModelPatch,
+			processed.GridW*runner.Spec.ModelPatch, processed.GridH*runner.Spec.ModelPatch,
 			processed.GridW, processed.GridH, golden.ResizeOutHW, golden.NumSoft)
 	}
 	for probe, offset := range golden.PixelValues.ProbeIndex {

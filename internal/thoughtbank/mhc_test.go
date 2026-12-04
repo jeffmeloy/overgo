@@ -377,7 +377,7 @@ func HyperConnectionBackward(x, hOut, dRes []float32, rows int,
 	for i, v := range dBDS {
 		dBDS32[i] = float32(v)
 	}
-	dLogits := hostmath.SinkhornFromLogitsBackward(bLogits, dBDS32, rows, n, w.SinkhornIters)
+	dLogits := sinkhornFromLogitsBackward(bLogits, dBDS32, rows, n, w.SinkhornIters)
 
 	for r := range rows {
 		hat := xHat[r*flat : (r+1)*flat]
@@ -474,3 +474,114 @@ type HyperConnectionGradients struct {
 // layer is: h_in feeds the sub-layer and dh_in can only come back through it, so
 // the dependency is genuinely circular.
 type HyperConnectionSubBackwardFn func(dHOut []float32, rows, d int) []float32
+
+func sinkhornFromLogitsBackward(logits, dOut []float32, count, n, iters int) []float32 {
+	stride := n * n
+	dLogits := make([]float32, count*stride)
+	if len(logits) != count*stride || len(dOut) != count*stride {
+		return dLogits
+	}
+	m := make([]float64, stride)
+	tape := make([][]float64, 0, 2*iters)
+	rowSums := make([]float64, n)
+	colSums := make([]float64, n)
+	for b := range count {
+		lg := logits[b*stride : (b+1)*stride]
+		maxLogit := float64(lg[0])
+		argmax := 0
+		for i, v := range lg[1:] {
+			if f := float64(v); f > maxLogit {
+				maxLogit, argmax = f, i+1
+			}
+		}
+		for i, v := range lg {
+			m[i] = math.Exp(float64(v) - maxLogit)
+		}
+		expM := make([]float64, stride)
+		copy(expM, m)
+
+		tape = tape[:0]
+		for range iters {
+			snap := make([]float64, stride)
+			copy(snap, m)
+			tape = append(tape, snap)
+			for i := range n {
+				s := 0.0
+				for j := range n {
+					s += m[i*n+j]
+				}
+				rowSums[i] = s + hostmath.SinkhornEpsilon
+				for j := range n {
+					m[i*n+j] /= rowSums[i]
+				}
+			}
+			snap2 := make([]float64, stride)
+			copy(snap2, m)
+			tape = append(tape, snap2)
+			for j := range n {
+				s := 0.0
+				for i := range n {
+					s += m[i*n+j]
+				}
+				colSums[j] = s + hostmath.SinkhornEpsilon
+				for i := range n {
+					m[i*n+j] /= colSums[j]
+				}
+			}
+		}
+
+		g := make([]float64, stride)
+		for i := range g {
+			g[i] = float64(dOut[b*stride+i])
+		}
+		cur := make([]float64, stride)
+		for it := iters - 1; it >= 0; it-- {
+			pre := tape[2*it+1]
+			copy(cur, pre)
+			for j := range n {
+				s := 0.0
+				for i := range n {
+					s += cur[i*n+j]
+				}
+				den := s + hostmath.SinkhornEpsilon
+				coupled := 0.0
+				for i := range n {
+					coupled += g[i*n+j] * (cur[i*n+j] / den)
+				}
+				for i := range n {
+					g[i*n+j] = (g[i*n+j] - coupled) / den
+				}
+			}
+			pre = tape[2*it]
+			copy(cur, pre)
+			for i := range n {
+				s := 0.0
+				for j := range n {
+					s += cur[i*n+j]
+				}
+				den := s + hostmath.SinkhornEpsilon
+				coupled := 0.0
+				for j := range n {
+					coupled += g[i*n+j] * (cur[i*n+j] / den)
+				}
+				for j := range n {
+					g[i*n+j] = (g[i*n+j] - coupled) / den
+				}
+			}
+		}
+
+		shift := 0.0
+		for i := range stride {
+			shift += g[i] * expM[i]
+		}
+		out := dLogits[b*stride : (b+1)*stride]
+		for i := range stride {
+			v := g[i] * expM[i]
+			if i == argmax {
+				v -= shift
+			}
+			out[i] = float32(v)
+		}
+	}
+	return dLogits
+}

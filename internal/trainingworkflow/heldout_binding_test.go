@@ -15,7 +15,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/gguf"
 	"overgo/internal/modelartifact"
-	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingprogram"
@@ -43,7 +43,7 @@ func TestHeldoutApprovalReconstructsTheTrainedResult(t *testing.T) {
 		document := strings.Repeat("abcd", 5)[:6+index]
 		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, fmt.Sprintf("text-%02d.txt", index)), []byte(document), 0o600))
 	}
-	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
+	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}
 	registered := testcheck.Must(dataset.RegisterDirectoryDataset(ctx, store, "texts", corpus))(t)
@@ -57,11 +57,14 @@ func TestHeldoutApprovalReconstructsTheTrainedResult(t *testing.T) {
 	derived := derivedIdentity(t, "overgo/heldout-binding-test/")
 	objectives := map[string]trainingprogram.ObjectiveDocument{}
 	partners := map[string]artifact.ID{}
-	for name, weights := range map[string][]dataset.SplitPartition{
-		"halves": {{Name: "heldout", Weight: 1}, {Name: "train", Weight: 1}},
-		"thirds": {{Name: "heldout", Weight: 1}, {Name: "train", Weight: 2}},
+	for name, cut := range map[string]int{
+		"halves": len(records) / 2,
+		"thirds": len(records) / 3,
 	} {
-		split := testcheck.Must(dataset.BuildGroupSplit(registered.Dataset, records, 17, weights))(t)
+		split := testcheck.Must(dataset.SplitOf(registered.Dataset, 17, []dataset.PartitionRecords{
+			{Name: "heldout", Records: records[:cut]},
+			{Name: "train", Records: records[cut:]},
+		}))(t)
 		batch := testcheck.Must(split.PublicationBatch("test-split-"+name, nil))(t)
 		if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
 			t.Fatal(err)
@@ -108,12 +111,6 @@ func TestHeldoutApprovalReconstructsTheTrainedResult(t *testing.T) {
 	result, err := RunTextHeldout(ctx, store, TextHeldoutRequest{Alias: alias, ModelDirectory: base, OutputDirectory: filepath.Join(roots.Checkpoints, "trained"), Steps: 48, Host: true})
 	if err != nil || !result.Passed {
 		t.Fatalf("text held-out run = (passed=%t, %v), want a passed verdict", result.Passed, err)
-	}
-	if _, err := PromoteObjectiveAdaptive(ctx, store, alias, []artifact.ID{result.Observation}); err != nil {
-		t.Fatal(err)
-	}
-	if approved, err := PromoteObjectiveApproved(ctx, store, alias, []artifact.ID{result.Verdict}); err != nil || approved.Authority != trainingprogram.ObjectiveApproved {
-		t.Fatalf("approval = (%q, %v), want approved on the held-out verdict", approved.Authority, err)
 	}
 
 	// Everything below starts from the committed verdict.

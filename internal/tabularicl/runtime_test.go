@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+func (trainer *Trainer) ParameterCount() int { return trainer.pack.ParameterCount() }
+
 const (
 	tabularFixtureRows  = 2
 	tabularFixtureCols  = 1

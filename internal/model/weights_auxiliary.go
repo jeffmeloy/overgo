@@ -45,7 +45,7 @@ func readHiddenFusionWeightCatalog(catalog weightCatalog, spec Spec) (Weights, e
 	draftVocabulary := uint64(spec.VocabularySize)
 	result := Weights{Layers: make([]LayerWeights, tensor.SingletonExtent)}
 	if err := bindTensorProgram(catalog, "", []tensorBinding{
-		optionalRelationalTensorPointer("d2t", &result.DraftToTarget, tensor.SingletonExtent, true, dtype.I64),
+		relationalTensorPointer("d2t", &result.DraftToTarget, tensor.SingletonExtent, true, true, dtype.I64),
 	}); err != nil {
 		return Weights{}, err
 	}

@@ -131,9 +131,6 @@ func NewGenerator(config GeneratorConfig) (generator *Generator, err error) {
 // Geometry: immutable compiled latent geometry.
 func (g *Generator) Geometry() LatentGeometry { return g.geometry }
 
-// ContextElements returns the compiled conditioning extent.
-func (g *Generator) ContextElements() int { return g.contextElements }
-
 // Generate: denoise then stream decoded frames; sessions remain resident.
 func (g *Generator) Generate(ctx context.Context, request GenerateRequest) (result GenerationResult, err error) {
 	if g == nil {

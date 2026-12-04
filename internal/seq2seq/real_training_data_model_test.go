@@ -20,6 +20,7 @@ import (
 	"overgo/internal/modeltest"
 	"overgo/internal/recipecontract"
 	"overgo/internal/trainingdata"
+	"overgo/internal/trainingprogram"
 )
 
 func realGSM8KTrainingPair(t *testing.T, ordinal int) (*Generator, TrainingPair, trainingdata.Example) {
@@ -83,8 +84,14 @@ func TestNeedleRealGSM8KCompiledTraining(t *testing.T) {
 	before := testcheck.Must(generator.model.Loss(pair))(t)
 	trainer := testcheck.Must(newConstantTrainer(generator.model, 3, 0.001, 0.9))(t)
 	defer trainer.Close()
-	operators := trainer.Program().Operators()
-	if len(operators) != 3 || operators[0].ID != trainingForward || operators[1].ID != trainingBackward || operators[2].ID != trainingMuon {
+	var operators []string
+	exec := testcheck.Must(trainingprogram.Bind(trainer.Program(), []trainingprogram.Binding[struct{}]{
+		{Operator: trainingForward, Execute: func(*struct{}) error { operators = append(operators, trainingForward); return nil }},
+		{Operator: trainingBackward, Execute: func(*struct{}) error { operators = append(operators, trainingBackward); return nil }},
+		{Operator: trainingMuon, Execute: func(*struct{}) error { operators = append(operators, trainingMuon); return nil }},
+	}))(t)
+	testcheck.NoError(t, exec.Run(&struct{}{}))
+	if len(operators) != 3 || operators[0] != trainingForward || operators[1] != trainingBackward || operators[2] != trainingMuon {
 		t.Fatalf("compiled operators = %+v", operators)
 	}
 	probe := trainingStep{pair: pair}

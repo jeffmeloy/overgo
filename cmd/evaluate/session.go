@@ -106,7 +106,7 @@ func openEvaluationSession(ctx context.Context, value manifest, request modelReq
 		return session, nil
 	}
 	if request.Projector != "" {
-		session, err := openProjectionSession(ctx, store, value, request)
+		session, err := openProjectionInto(ctx, store, store, value, request)
 		if err != nil {
 			return fail(err)
 		}

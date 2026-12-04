@@ -96,6 +96,13 @@ func (o *layerOps) scale(in, out driver.DevicePtr, sc float32, n int) error {
 		unsafe.Pointer(&in), unsafe.Pointer(&out), unsafe.Pointer(&sc), unsafe.Pointer(&cU))
 }
 
+type headMajorDirection string
+
+const (
+	headMajorPack   headMajorDirection = "head_major_f32"
+	headMajorUnpack headMajorDirection = "head_major_inverse_f32"
+)
+
 func (o *layerOps) headMajor(in, out driver.DevicePtr, nHeads int, direction headMajorDirection) error {
 	seqU, nhU, hdU := uint32(o.d.seq), uint32(nHeads), uint32(o.d.hd)
 	return o.s.launch1D(o.fns[string(direction)], uint32(o.d.seq*nHeads*o.d.hd),

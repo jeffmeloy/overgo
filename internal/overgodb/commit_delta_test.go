@@ -1,6 +1,7 @@
 package overgodb
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,10 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/testcheck"
 )
+
+func (s *Store) CommitDeltaAt(ctx context.Context, sequence uint64) (CommitDelta, bool, error) {
+	return s.commitDeltaAt(ctx, sequence, true)
+}
 
 func TestCommitDeltaAtReturnsOneExactCanonicalTransaction(t *testing.T) {
 	t.Parallel()

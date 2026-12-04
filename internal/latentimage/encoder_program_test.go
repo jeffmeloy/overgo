@@ -108,7 +108,7 @@ func (p *EncoderProgram) RunHostFeed(run graphruntime.Runner, weightAt EncoderFe
 		return nil, fmt.Errorf("encoder RunHostFeed: embed rows: %w", err)
 	}
 	feeds := make(map[*tensor.Tensor]reference.Value, len(p.weightInputs)+1)
-	if err := graphruntime.AddHostWeights(feeds, p.weightInputs, weightAt); err != nil {
+	if err := addHostWeights(feeds, p.weightInputs, weightAt); err != nil {
 		return nil, fmt.Errorf("encoder RunHostFeed: %w", err)
 	}
 	feeds[p.Embed] = embedValue
@@ -121,6 +121,28 @@ func (p *EncoderProgram) RunHostFeed(run graphruntime.Runner, weightAt EncoderFe
 		return nil, fmt.Errorf("encoder RunHostFeed: %w", err)
 	}
 	return p.assemble(results)
+}
+
+func addHostWeights(
+	feeds map[*tensor.Tensor]reference.Value,
+	bindings tensor.WeightBindings,
+	load func(string) ([]float32, error),
+) error {
+	for _, node := range bindings {
+		if node.Type != dtype.F32 {
+			return fmt.Errorf("weight %s: host feed requires F32 storage, compiled %s", node.Name, node.Type)
+		}
+		data, err := load(node.Name)
+		if err != nil {
+			return err
+		}
+		elements, err := node.Shape.Elements()
+		if err != nil || uint64(len(data)) != elements {
+			return fmt.Errorf("weight %s: have %d elements, need %d", node.Name, len(data), elements)
+		}
+		feeds[node] = reference.Value{Shape: node.Shape, Data: data}
+	}
+	return nil
 }
 
 // assemble gathers the per-slot [Hidden, seq] outputs into a single

@@ -40,27 +40,6 @@ func NewDeviceWeights(worker *device.Worker) (*DeviceWeights, error) {
 	}, nil
 }
 
-// Do exposes loaded device pointers only inside the owning worker callback.
-func (w *DeviceWeights) Do(
-	ctx context.Context,
-	function func(*device.State, map[string]DeviceTensor) error,
-) error {
-	if function == nil {
-		return errors.New("device weights: nil callback")
-	}
-	if w == nil || w.deviceTensorStore == nil {
-		return errors.New("device weights are closed")
-	}
-	w.mu.RLock()
-	defer w.mu.RUnlock()
-	if w.closed {
-		return errors.New("device weights are closed")
-	}
-	return w.worker.Do(ctx, func(state *device.State) error {
-		return function(state, w.tensors)
-	})
-}
-
 // Input adds a graph input using the tensor's original GGUF storage type.
 func (w *DeviceWeights) Input(
 	builder *tensor.Builder,

@@ -8,6 +8,9 @@ import (
 	"overgo/internal/tensorstats"
 )
 
+// falseGain is the false-positive rate threshold for significance tests.
+const falseGain = 0.05
+
 // ReadingRoom is what a reading against a reference could show at best, read from the reference's own answers
 // before any arm is drawn (reading-power/do, the owner's direction of 2026-11-16): a preset can turn right only an
 // answer the reference gives wrong, so the media holding one are the room a gain has, and a preset turning every wrong

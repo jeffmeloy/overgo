@@ -9,17 +9,17 @@ type LaunchTrace struct {
 	Probe bool
 	// Census, where set, counts each kernel's launches by its name instead of logging their configuration.
 	Census map[string]int
-	data   []byte
+	Data   []byte
 }
 
 func (t *LaunchTrace) Reset(probe bool) {
 	t.Probe = probe
-	t.data = t.data[:0]
+	t.Data = t.Data[:0]
 }
 
 func (t *LaunchTrace) Words(words ...uint64) {
 	for _, word := range words {
-		t.data = append(t.data,
+		t.Data = append(t.Data,
 			byte(word), byte(word>>8), byte(word>>16), byte(word>>24),
 			byte(word>>32), byte(word>>40), byte(word>>48), byte(word>>56),
 		)
@@ -27,9 +27,5 @@ func (t *LaunchTrace) Words(words ...uint64) {
 }
 
 func (t *LaunchTrace) Bytes(raw []byte) {
-	t.data = append(t.data, raw...)
-}
-
-func (t *LaunchTrace) Data() []byte {
-	return t.data
+	t.Data = append(t.Data, raw...)
 }

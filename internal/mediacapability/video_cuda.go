@@ -286,13 +286,3 @@ func deviceReconstruction() capabilityruntime.Executor {
 	)
 	return sessionExecutor(director, err)
 }
-
-// openDeviceAutoencoder loads the Wan autoencoder in a directory onto the
-// device and holds it until the caller closes it.
-func openDeviceAutoencoder(path string) (Autoencoder, error) {
-	runtime, err := latentvideo.LoadAutoencoderRuntime(path)
-	if err != nil {
-		return nil, err
-	}
-	return runtime, nil
-}

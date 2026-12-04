@@ -1,7 +1,6 @@
 package inference
 
 import (
-	"math"
 	"testing"
 
 	"overgo/internal/gguf"
@@ -9,7 +8,6 @@ import (
 	"overgo/internal/modeltest"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
-	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
 
@@ -84,18 +82,6 @@ func TestSelectedModelTensorsIncludesStep35MTP(t *testing.T) {
 	}
 }
 
-func TestGreedyLogitProbability(t *testing.T) {
-	token, probability, err := greedyLogit([]float32{0, 1, 1})
-	testcheck.NoError(t, err)
-	want := math.Exp(1) / (1 + 2*math.Exp(1))
-	if token != 1 || math.Abs(probability-want) > 1e-12 {
-		t.Fatalf("greedy result = %d/%g, want 1/%g", token, probability, want)
-	}
-	if _, _, err := greedyLogit([]float32{0, float32(math.NaN())}); err == nil {
-		t.Fatal("NaN greedy logits were accepted")
-	}
-}
-
 func TestSingleHeadMTPRequiresCompiledCatalog(t *testing.T) {
 	runner := &Runner{preparedModel: preparedModel{spec: model.Spec{CommonSpec: model.CommonSpec{Architecture: "qwen35", NextNPredictLayers: 1}},
 		weights: model.Weights{SingleCatalogDraft: &model.SingleDraftWeights{}}},
@@ -118,9 +104,6 @@ func TestQwen35MTPOnlyRequiresCompatibleTarget(t *testing.T) {
 	vocab := &tokenizer.Vocab{Tokens: []tokenizer.Token{{Text: "a"}, {Text: "b"}}}
 	draft := fixtureRunner(spec, model.Weights{SingleCatalogDraft: &model.SingleDraftWeights{MTPOnly: true}})
 	draft.path, draft.vocab = "draft", vocab
-	target := fixtureRunner(spec, model.Weights{Layers: make([]model.LayerWeights, spec.BlockCount)})
-	target.path, target.vocab = "target", vocab
-	testcheck.NoError(t, draft.validateMTPTarget(target))
 	cache := &KVCache{
 		Tokens: 1, Position: 1,
 		Layers: []LayerCache{
@@ -139,9 +122,5 @@ func TestQwen35MTPOnlyRequiresCompatibleTarget(t *testing.T) {
 	}
 	if _, _, err := draft.forwardCachedLocked(t.Context(), []tokenizer.TokenID{0}, nil); err == nil {
 		t.Fatal("ordinary forward accepted Qwen3.5 MTP-only model")
-	}
-	target.vocab = &tokenizer.Vocab{Tokens: []tokenizer.Token{{Text: "a"}, {Text: "c"}}}
-	if err := draft.validateMTPTarget(target); err == nil {
-		t.Fatal("Qwen3.5 MTP sidecar accepted mismatched target vocabulary")
 	}
 }

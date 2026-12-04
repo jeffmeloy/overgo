@@ -81,7 +81,7 @@ func TestTrainedModelLoadsForServing(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(dataset, bytes.Repeat([]byte("a b c d "), 64), 0o600))
 	storeRoot := roots.Store
 	ctx := t.Context()
-	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
+	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}
 	recipeID := testcheck.Must(trainingworkflow.BootstrapTokenRecipe(ctx, store, base, dataset))(t)

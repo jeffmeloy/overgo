@@ -128,7 +128,11 @@ func newPreferenceFixture(t *testing.T, documents []map[string]any, processorPro
 	testcheck.NoError(t, os.WriteFile(fixture.dataset, lines.Bytes(), 0o600))
 	source := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, lines.Bytes()))(t)
 	const splitSeed = 17
-	split := testcheck.Must(dataset.BuildGroupSplit(source, records, splitSeed, []dataset.SplitPartition{{Name: "heldout", Weight: 1}, {Name: "train", Weight: 1}}))(t)
+	mid := len(records) / 2
+	split := testcheck.Must(dataset.SplitOf(source, splitSeed, []dataset.PartitionRecords{
+		{Name: "heldout", Records: records[:mid]},
+		{Name: "train", Records: records[mid:]},
+	}))(t)
 	batch := testcheck.Must(split.PublicationBatch("fixture/preference-variants/split", nil))(t)
 	batch.Artifacts = append(batch.Artifacts, artifact.Descriptor{ID: source, Size: uint64(lines.Len())})
 	if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {

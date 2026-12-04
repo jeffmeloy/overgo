@@ -99,7 +99,7 @@ func RunFlashNextSparseAttention(t *testing.T, run func([]*tensor.Tensor, map[*t
 				result := testcheck.Must(executeAttentionOperator(options, plan, layerOperatorAttentionGatedProjection, operands, &layerExecution{current: context.Input}))(t)
 				outputs := result.States.AppendValues([]*tensor.Tensor{result.Output, result.Key, result.Value})
 				var selected *tensor.Tensor
-				for _, node := range builder.Nodes() {
+				for _, node := range testcheck.Must(tensor.CompileProgram(outputs...))(t).Order() {
 					if node.Op == tensor.OpTopK && node.Attrs.(tensor.TopKAttributes).BlockSize != 0 {
 						selected = node
 						outputs = append(outputs, node)

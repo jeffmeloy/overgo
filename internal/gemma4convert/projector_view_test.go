@@ -73,8 +73,8 @@ func TestAProjectorIsReadFromItsPublishedFiles(t *testing.T) {
 	defer fromFile.Close()
 	fromDirectory := testcheck.Must(projector.OpenAs[*projector.Gemma4Runner](t.Context(), directory, projector.OpenOptions{}))(t)
 	defer fromDirectory.Close()
-	if fromFile.Spec() != fromDirectory.Spec() {
-		t.Fatalf("the projector read from the directory has spec %+v, the converted one %+v", fromDirectory.Spec(), fromFile.Spec())
+	if fromFile.Spec != fromDirectory.Spec {
+		t.Fatalf("the projector read from the directory has spec %+v, the converted one %+v", fromDirectory.Spec, fromFile.Spec)
 	}
 	picture := image.NewRGBA(image.Rect(0, 0, 8, 8))
 	for index := range picture.Pix {

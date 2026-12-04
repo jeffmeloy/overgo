@@ -2,22 +2,59 @@ package audioparity
 
 import (
 	"archive/zip"
+	"context"
+	"errors"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/speechactivity"
 	"overgo/internal/testcheck"
 )
+
+var errVADPublication = errors.New("injected VAD publication failure")
+
+type vadFaultRepository struct {
+	artifact.Repository
+	fail          bool
+	hidden        artifact.ID
+	manifestDrift bool
+}
+
+func (r *vadFaultRepository) Commit(ctx context.Context, batch artifact.Batch) (artifact.CommitID, error) {
+	if r.fail {
+		return artifact.CommitID{}, errVADPublication
+	}
+	return r.Repository.Commit(ctx, batch)
+}
+
+func (r *vadFaultRepository) OpenContent(ctx context.Context, id artifact.ID) (artifact.Descriptor, io.Reader, bool, error) {
+	if id == r.hidden {
+		return artifact.Descriptor{}, nil, false, nil
+	}
+	return r.Repository.OpenContent(ctx, id)
+}
+
+func (r *vadFaultRepository) Manifest(ctx context.Context, id artifact.ID) (artifact.Manifest, bool, error) {
+	manifest, found, err := r.Repository.Manifest(ctx, id)
+	if r.manifestDrift && found && len(manifest.Components) > 0 {
+		manifest.Components = slices.Clone(manifest.Components)
+		manifest.Components[0].Name += "-altered"
+	}
+	return manifest, found, err
+}
 
 // verifyVADArtifactRefusals runs once, as TestVADOfflineAcceptance's
 // artifact-refusals subtest.
 func verifyVADArtifactRefusals(t *testing.T) {
 	t.Parallel()
 	reference, store, _ := loadVADReference(t)
-	l := newVADLifecycle(t, store, reference.Models[0], false)
+	l := newVADLifecycle(t, store, reference.Models[0])
 	// No model is ever distributed, so the detector loads whatever its licence: one whose licence file is missing is
 	// admitted (the owner's rule, 2026-11-08).
 	t.Run("missing-license", func(t *testing.T) {

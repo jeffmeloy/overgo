@@ -35,7 +35,8 @@ func TestUnpromotedBridgeRefused(t *testing.T) {
 	candidate := authority.Recipe
 	candidate.Promotion = testutil.ArtifactID(t, artifact.KindEvidence, "missing bridge promotion")
 	candidate = testcheck.Must(composition.NewCompositionRecipe(candidate))(t)
-	batch := testcheck.Must(candidate.Batch("fixture/composition/unpromoted-recipe"))(t)
+	content := testcheck.Must(candidate.Content())(t)
+	batch := testcheck.Must(artifact.NewDocumentBatch("fixture/composition/unpromoted-recipe", []artifact.Content{content}, candidate.Lineage(), nil))(t)
 	batch.Artifacts = append(batch.Artifacts, artifact.Descriptor{ID: candidate.Promotion})
 	if _, err := store.Commit(ctx, batch); err != nil {
 		t.Fatal(err)
@@ -52,7 +53,8 @@ func TestUnpromotedBridgeRefused(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	batch = testcheck.Must(candidate.Batch("fixture/composition/unowned-policy-recipe"))(t)
+	content = testcheck.Must(candidate.Content())(t)
+	batch = testcheck.Must(artifact.NewDocumentBatch("fixture/composition/unowned-policy-recipe", []artifact.Content{content}, candidate.Lineage(), nil))(t)
 	if _, err := store.Commit(ctx, batch); err != nil {
 		t.Fatal(err)
 	}

@@ -98,7 +98,7 @@ func TestDeviceNewtonSchulzMatchesHost(t *testing.T) {
 						for i, v := range input {
 							host[i] = float64(v)
 						}
-						hostoptimizer.NewtonSchulz(host, tc.rows, tc.cols, hostoptimizer.NewtonSchulzStage1Iterations)
+						hostNewtonSchulz(host, tc.rows, tc.cols, hostoptimizer.NewtonSchulzStage1Iterations)
 						// Retain the established FP32 versus FP64 host-oracle bound.
 						const tolerance = 1e-5
 						for i, v := range got {
@@ -154,4 +154,95 @@ func deviceNewtonSchulz(worker *device.Worker, ops *deviceOps, buffers nsBuffers
 		return nil, 0, err
 	}
 	return result, normSquared[0], nil
+}
+
+// hostNewtonSchulz is the fp64 two-stage Newton-Schulz host oracle for device parity tests.
+func hostNewtonSchulz(input []float64, rows, cols, stage1 int) {
+	var normSquared float64
+	for _, value := range input {
+		normSquared += value * value
+	}
+	norm := math.Sqrt(normSquared)
+	if math.IsNaN(norm) || math.IsInf(norm, 0) || norm < hostoptimizer.NewtonSchulzFrobeniusGuard {
+		return
+	}
+	for index := range input {
+		input[index] /= norm
+	}
+	tall := rows >= cols
+	dim := min(rows, cols)
+	gram := make([]float64, dim*dim)
+	square := make([]float64, dim*dim)
+	output := make([]float64, rows*cols)
+	for iteration := range stage1 + hostoptimizer.NewtonSchulzStage2Iterations {
+		coeffs := hostoptimizer.NewtonSchulzStage1
+		if iteration >= stage1 {
+			coeffs = hostoptimizer.NewtonSchulzStage2
+		}
+		if tall {
+			for left := range cols {
+				for right := left; right < cols; right++ {
+					var sum float64
+					for row := range rows {
+						sum += input[row*cols+left] * input[row*cols+right]
+					}
+					gram[left*cols+right] = sum
+					gram[right*cols+left] = sum
+				}
+			}
+		} else {
+			for upper := range rows {
+				for lower := upper; lower < rows; lower++ {
+					var sum float64
+					for col := range cols {
+						sum += input[upper*cols+col] * input[lower*cols+col]
+					}
+					gram[upper*rows+lower] = sum
+					gram[lower*rows+upper] = sum
+				}
+			}
+		}
+		for row := range dim {
+			for col := row; col < dim; col++ {
+				var sum float64
+				for inner := range dim {
+					sum += gram[row*dim+inner] * gram[inner*dim+col]
+				}
+				square[row*dim+col] = sum
+				square[col*dim+row] = sum
+			}
+		}
+		for row := range dim {
+			for col := range dim {
+				index := row*dim + col
+				value := coeffs[1]*gram[index] + coeffs[2]*square[index]
+				if row == col {
+					value += coeffs[0]
+				}
+				square[index] = value
+			}
+		}
+		if tall {
+			for row := range rows {
+				for col := range cols {
+					var sum float64
+					for inner := range cols {
+						sum += input[row*cols+inner] * square[inner*cols+col]
+					}
+					output[row*cols+col] = sum
+				}
+			}
+		} else {
+			for row := range rows {
+				for col := range cols {
+					var sum float64
+					for inner := range rows {
+						sum += square[row*rows+inner] * input[inner*cols+col]
+					}
+					output[row*cols+col] = sum
+				}
+			}
+		}
+		copy(input, output)
+	}
 }

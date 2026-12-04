@@ -30,10 +30,9 @@ func registerFixtureIn(t *testing.T, root string) string {
 func TestRegisterDirectoryDataset(t *testing.T) {
 	ctx := t.Context()
 	roots, store := overgodbtest.DataRoot(t)
-	legacyRoot, legacyContent := legacyCatalogFixtureIn(t, filepath.Join(roots.Datasets, "legacy"))
-	if _, err := PublishLegacyCatalog(ctx, store, legacyRoot, legacyContent); err != nil {
-		t.Fatal(err)
-	}
+	seedFile := filepath.Join(roots.Datasets, "seed.txt")
+	testcheck.NoError(t, os.WriteFile(seedFile, []byte("x"), 0o600))
+	testcheck.NoError(t, publishCatalog(ctx, store, testCompiledCatalog(t, seedFile)))
 	before := testcheck.Must(InspectCatalog(ctx, store))(t)
 	root := registerFixtureIn(t, filepath.Join(roots.Datasets, "clip-corpus"))
 	registered := testcheck.Must(RegisterDirectoryDataset(ctx, store, "clip-corpus", root))(t)

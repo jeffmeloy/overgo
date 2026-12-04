@@ -23,7 +23,7 @@ func TestMADNormDeviceMatchesHost(t *testing.T) {
 	rng := rand.New(rand.NewSource(7))
 	input, incoming := randSlice(rng, rows*width), randSlice(rng, rows*width)
 	wantForward := testcheck.Must(hostmath.MADNorm(input, rows, width, epsilon))(t)
-	wantBackward := testcheck.Must(hostmath.MADNormBackward(incoming, input, rows, width, epsilon))(t)
+	wantBackward := hostMADNormBackward(incoming, input, rows, width, epsilon)
 	gotForward := testcheck.Must(MADNormForward(worker, input, rows, width, epsilon))(t)
 	gotBackward := testcheck.Must(MADNormBackward(worker, incoming, input, rows, width, epsilon))(t)
 	forwardDelta, backwardDelta := 0.0, 0.0
@@ -158,4 +158,98 @@ func MADNormBackward(worker *device.Worker, incoming, input []float32, rows, wid
 		return scope.finish(cudaDownload{gradient, gradientPtr})
 	})
 	return gradient, err
+}
+
+func hostMADNormBackward(incoming, input []float32, rows, width int, epsilon float64) []float32 {
+	normW, rawW := make([]float32, width), make([]float32, width)
+	for index := range width {
+		rawW[index] = float32(2*(float64(index)+0.5)/float64(width) - 1)
+		normW[index] = rawW[index] / float32(width)
+	}
+	twoOver := 2 / float64(width)
+	result := make([]float32, len(incoming))
+	for row := range rows {
+		start := row * width
+		inRow, incRow := input[start:start+width], incoming[start:start+width]
+		type ranked struct {
+			value float32
+			index int
+		}
+		rankedValues := make([]ranked, width)
+		for index, value := range inRow {
+			rankedValues[index] = ranked{value, index}
+		}
+		for left := 1; left < width; left++ {
+			for right := left; right > 0 && rankedValues[right].value < rankedValues[right-1].value; right-- {
+				rankedValues[right], rankedValues[right-1] = rankedValues[right-1], rankedValues[right]
+			}
+		}
+		var location float64
+		for index, value := range rankedValues {
+			location += float64(value.value) * float64(normW[index])
+		}
+		split := 0
+		for split < width && float64(rankedValues[split].value) < location {
+			split++
+		}
+		type dist struct {
+			value float64
+			index int
+		}
+		distances := make([]dist, width)
+		left, right := split-1, split
+		for index := range distances {
+			switch {
+			case left < 0:
+				distances[index] = dist{float64(rankedValues[right].value) - location, right}
+				right++
+			case right >= width:
+				distances[index] = dist{location - float64(rankedValues[left].value), left}
+				left--
+			case location-float64(rankedValues[left].value) <= float64(rankedValues[right].value)-location:
+				distances[index] = dist{location - float64(rankedValues[left].value), left}
+				left--
+			default:
+				distances[index] = dist{float64(rankedValues[right].value) - location, right}
+				right++
+			}
+		}
+		var scale float64
+		for index, d := range distances {
+			scale += d.value * float64(rawW[index])
+		}
+		inverse := 1 / (scale*twoOver + epsilon)
+		distanceRank := make([]int, width)
+		for index, d := range distances {
+			distanceRank[d.index] = index
+		}
+		bc := make([]float64, width)
+		var c float64
+		for index := range bc {
+			boundary := -1.0
+			if float64(rankedValues[index].value) >= location {
+				boundary = 1
+			}
+			bc[index] = float64(rawW[distanceRank[index]]) * twoOver * boundary
+			c += bc[index]
+		}
+		originalRank := make([]int, width)
+		for index, value := range rankedValues {
+			originalRank[value.index] = index
+		}
+		var sum, weighted float64
+		for index := range width {
+			out := float32((float64(inRow[index]) - location) * inverse)
+			sum += float64(incRow[index])
+			weighted += float64(incRow[index]) * float64(out)
+		}
+		t1 := inverse * (sum + c*weighted)
+		t2 := inverse * weighted
+		for index := range width {
+			a := normW[originalRank[index]]
+			b := float32(bc[originalRank[index]])
+			result[start+index] = float32(inverse*float64(incRow[index]) - float64(a)*t1 - float64(b)*t2)
+		}
+	}
+	return result
 }

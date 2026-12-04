@@ -20,7 +20,7 @@ func TestLiveEditSourceCodecGraph(t *testing.T) {
 	}
 	metas := catalog.Tensors
 	plan := testcheck.Must(CompileVAEEncoderPlan(metas))(t)
-	prefixes := plan.Names()
+	prefixes := codecOperationNames(plan.Operations)
 	if plan.InputChannels != 3 || plan.LatentChannels != 16 || plan.MomentChannels != 32 ||
 		plan.Stride != [3]int{4, 8, 8} || len(plan.Operations) != 17 ||
 		len(prefixes) != 17 || prefixes[0] != "encoder.conv1" || prefixes[15] != "encoder.head" || prefixes[16] != "conv1" ||

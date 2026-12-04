@@ -37,7 +37,7 @@ func TestAveragedTrainingEqualsTheAverageOfItsSteps(t *testing.T) {
 	stepped := tinyMuonModel(t)
 	var state *TrainState
 	for update, batch := range batches {
-		_, next, err := stepped.Train([][]int{batch}, rate, momentum, state, nil)
+		_, next, err := stepped.TrainWith([][]int{batch}, rate, momentum, state, nil, TrainOptions{})
 		testcheck.NoError(t, err)
 		state = &next
 		keep := min(averageDecay, float64(1+update+1)/float64(10+update+1))

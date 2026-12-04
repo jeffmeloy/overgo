@@ -25,13 +25,13 @@ func TestAbsentGradientLeavesAGroupAlone(t *testing.T) {
 	}
 	fill()
 	optimizer.Step()
-	stepped, momentum := slices.Clone(weights), slices.Clone(optimizer.Momentum())
+	stepped, momentum := slices.Clone(weights), slices.Clone(optimizer.momentum)
 	optimizer.Receiving(func(group Group) bool { return group.Name != "absent" })
 	fill()
 	clear(gradients[:elements/2])
 	result := optimizer.Step()
-	if !slices.Equal(weights[:elements/2], stepped[:elements/2]) || !slices.Equal(optimizer.Momentum()[:elements/2], momentum[:elements/2]) {
-		t.Fatalf("the absent group moved: weights %v from %v, momentum %v from %v", weights[:elements/2], stepped[:elements/2], optimizer.Momentum()[:elements/2], momentum[:elements/2])
+	if !slices.Equal(weights[:elements/2], stepped[:elements/2]) || !slices.Equal(optimizer.momentum[:elements/2], momentum[:elements/2]) {
+		t.Fatalf("the absent group moved: weights %v from %v, momentum %v from %v", weights[:elements/2], stepped[:elements/2], optimizer.momentum[:elements/2], momentum[:elements/2])
 	}
 	if slices.Equal(weights[elements/2:], stepped[elements/2:]) || result.Step != 2 {
 		t.Fatalf("the present group did not step: weights %v, step %d", weights[elements/2:], result.Step)

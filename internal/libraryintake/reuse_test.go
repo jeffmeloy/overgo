@@ -13,6 +13,7 @@ import (
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -46,7 +47,7 @@ func TestDeterministicImportAcrossFamilies(t *testing.T) {
 					store.Close()
 				}
 			}()
-			if _, err := modelrecipe.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
+			if _, err := modelrecipetest.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
 				t.Fatal(err)
 			}
 			if family == "krea" {

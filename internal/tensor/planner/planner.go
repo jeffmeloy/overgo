@@ -31,20 +31,10 @@ type freeBlock struct {
 	size   uint64
 }
 
-// BuildWithRewrites extends liveness for fused dependencies, aliases, and eliminated nodes.
-func BuildWithRewrites(
-	outputs []*tensor.Tensor,
-	alignment uint64,
-	dependencies map[*tensor.Tensor][]*tensor.Tensor,
-	excluded map[*tensor.Tensor]struct{},
-) (Plan, error) {
-	return BuildReleasing(outputs, alignment, dependencies, excluded, nil)
-}
-
-// BuildReleasing plans as BuildWithRewrites does, except that an output in
-// released, a view the executor copies into storage of its own where it
-// stands in the order, holds its storage root only to its last use rather
-// than to the end of the run.
+// BuildReleasing plans liveness for fused dependencies, aliases, and eliminated
+// nodes. An output in released, a view the executor copies into storage of its
+// own where it stands in the order, holds its storage root only to its last use
+// rather than to the end of the run.
 func BuildReleasing(
 	outputs []*tensor.Tensor,
 	alignment uint64,

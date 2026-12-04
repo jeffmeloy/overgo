@@ -35,7 +35,10 @@ func TestUnpairedPreferenceObjectiveApprovesOnHeldOutGain(t *testing.T) {
 	for index := range 12 {
 		records = append(records, dataset.Record{ID: fmt.Sprintf("completion/%02d", index), Group: fmt.Sprintf("prompt-%02d", index)})
 	}
-	split, err := dataset.BuildGroupSplit(source, records, 17, []dataset.SplitPartition{{Name: "heldout", Weight: 1}, {Name: "train", Weight: 1}})
+	split, err := dataset.SplitOf(source, 17, []dataset.PartitionRecords{
+		{Name: "heldout", Records: records[:6]},
+		{Name: "train", Records: records[6:]},
+	})
 	testcheck.NoError(t, err)
 	var training, heldout dataset.Membership
 	for _, membership := range split.Memberships {

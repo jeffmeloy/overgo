@@ -130,13 +130,6 @@ func approveTableObjective(t *testing.T, metric trainingprogram.EvaluationMetric
 	if err := json.Unmarshal(document, &verdict); err != nil || verdict.Metric != metric || verdict.BaselineValue != base || verdict.CandidateValue != trained {
 		t.Fatalf("verdict = %+v (%v), want %s from %g to %g", verdict, err, metric, base, trained)
 	}
-	if _, err := trainingworkflow.PromoteObjectiveAdaptive(ctx, store, tableObjectiveAlias, []artifact.ID{result.Observation}); err != nil {
-		t.Fatal(err)
-	}
-	approved, err := trainingworkflow.PromoteObjectiveApproved(ctx, store, tableObjectiveAlias, []artifact.ID{result.Verdict})
-	if err != nil || approved.Authority != trainingprogram.ObjectiveApproved {
-		t.Fatalf("approval = (%q, %v), want approved on the held-out verdict", approved.Authority, err)
-	}
 }
 
 // registerTableSplit registers the tables as a dataset, one request file per
@@ -171,7 +164,20 @@ func registerSplit(t *testing.T, ctx context.Context, store *overgodb.Store, nam
 		}
 		records = append(records, dataset.Record{ID: id, Group: group})
 	}
-	split := testcheck.Must(dataset.BuildGroupSplit(registered.Dataset, records, 17, []dataset.SplitPartition{{Name: "heldout", Weight: 1}, {Name: "train", Weight: 1}}))(t)
+	groupPart := map[string]int{}
+	var partRecords [2][]dataset.Record
+	for _, record := range records {
+		part, ok := groupPart[record.Group]
+		if !ok {
+			part = len(groupPart) % 2
+			groupPart[record.Group] = part
+		}
+		partRecords[part] = append(partRecords[part], record)
+	}
+	split := testcheck.Must(dataset.SplitOf(registered.Dataset, 17, []dataset.PartitionRecords{
+		{Name: "heldout", Records: partRecords[0]},
+		{Name: "train", Records: partRecords[1]},
+	}))(t)
 	splitBatch := testcheck.Must(split.PublicationBatch("test-split", nil))(t)
 	if _, err := artifact.CommitBatch(ctx, store, splitBatch); err != nil {
 		t.Fatal(err)

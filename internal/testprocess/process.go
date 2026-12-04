@@ -86,16 +86,6 @@ func MeasureTestProcesses(t testing.TB, runs int, directory, binary, testName, m
 	return results
 }
 
-// MedianProcessWall is the median wall time of the measured runs.
-func MedianProcessWall(results []Result) time.Duration {
-	values := make([]time.Duration, len(results))
-	for index, result := range results {
-		values[index] = result.Wall
-	}
-	slices.Sort(values)
-	return values[len(values)/2]
-}
-
 // MedianProcessPeak is the median peak working set of the measured runs.
 func MedianProcessPeak(results []Result) uint64 {
 	values := make([]uint64, len(results))

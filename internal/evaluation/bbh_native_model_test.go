@@ -160,7 +160,7 @@ func TestBBHNativeProtocolAcceptance(t *testing.T) {
 	legacy, _, err := assembleChoiceGroups("bbh", "lm-eval/leaderboard-bbh/v1.0", cases)
 	testcheck.NoError(t, err)
 	old := testcheck.Must(CompileGroupedChoice(legacy.(GroupedChoiceSuite)))(t)
-	if old.choice.identity.String() != "profile:sha256:15e6dbe88da49d3bd37f49542e2d4743528f7400e40e07f8330adf62d505c356" {
+	if old.Choice.identity.String() != "profile:sha256:15e6dbe88da49d3bd37f49542e2d4743528f7400e40e07f8330adf62d505c356" {
 		t.Fatal("retained generated-letter case identity changed")
 	}
 	changedPrompts, changedOptions := 0, 0
@@ -173,7 +173,7 @@ func TestBBHNativeProtocolAcceptance(t *testing.T) {
 		}
 	}
 	native := testcheck.Must(CompileGroupedChoice(suite))(t)
-	if native.choice.identity == old.choice.identity {
+	if native.Choice.identity == old.Choice.identity {
 		t.Fatal("native raw protocol reused the generated case identity")
 	}
 	authorities := ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), Environment: planEnvironment(t, "environment"), CodeCommit: planTestCommit, Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}
@@ -184,9 +184,9 @@ func TestBBHNativeProtocolAcceptance(t *testing.T) {
 		if err != nil || len(derived) != 1 || len(dropped) != 0 || derived[0].Descriptor().Cases != 5761 {
 			t.Fatalf("BBH protocol dispatch failed: %v drops=%v", err, dropped)
 		}
-		want := native.choice.identity
+		want := native.Choice.identity
 		if prompting == PromptingChatTemplate {
-			want = old.choice.identity
+			want = old.Choice.identity
 		}
 		if derived[0].Plan().body.CaseProfile != want {
 			t.Fatal("BBH dispatch selected the wrong protocol")

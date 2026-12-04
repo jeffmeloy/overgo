@@ -1,6 +1,10 @@
 package trainingprogram
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -12,6 +16,62 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
+
+var objectiveModalities = []recipecontract.Modality{
+	recipecontract.ModalityText,
+	recipecontract.ModalityImage,
+	recipecontract.ModalityAudio,
+	recipecontract.ModalityVideo,
+	recipecontract.ModalityTimeSeries,
+	recipecontract.ModalityTable,
+}
+
+func objectivePairKey(signature recipecontract.ModalitySignature) string {
+	return string(signature.Inputs[0]) + "->" + string(signature.Outputs[0])
+}
+
+func SameContract(left, right ObjectiveDocument) bool {
+	encode := func(value ObjectiveDocument) ([]byte, error) {
+		value.Authority, value.Evidence = "", nil
+		return objectiveCodec.Encode(value)
+	}
+	leftBody, leftErr := encode(left)
+	rightBody, rightErr := encode(right)
+	return leftErr == nil && rightErr == nil && bytes.Equal(leftBody, rightBody)
+}
+
+func CompileObjectiveMatrix(ctx context.Context, reader artifact.Reader, objectives []artifact.ID) ([]ObjectiveRow, error) {
+	if ctx == nil || reader == nil {
+		return nil, errors.New("training objective: nil matrix authority")
+	}
+	approved := make(map[string]ObjectiveDocument, len(objectives))
+	for _, id := range objectives {
+		document, err := LoadObjective(ctx, reader, id)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateObjectiveReferences(ctx, reader, document); err != nil {
+			return nil, fmt.Errorf("training objective %q: %w", document.Name, err)
+		}
+		key := objectivePairKey(document.Signature)
+		if _, duplicate := approved[key]; duplicate {
+			return nil, fmt.Errorf("training objective: duplicate pair %s", key)
+		}
+		approved[key] = document
+	}
+	rows := make([]ObjectiveRow, 0, len(objectiveModalities)*len(objectiveModalities))
+	for _, input := range objectiveModalities {
+		for _, output := range objectiveModalities {
+			signature := recipecontract.ModalitySignature{Inputs: []recipecontract.Modality{input}, Outputs: []recipecontract.Modality{output}}
+			row := ObjectiveRow{Signature: signature, Disposition: ObjectiveRefused, Reason: "no OvergoDB objective with corpus and evidence"}
+			if objective, ok := approved[objectivePairKey(signature)]; ok {
+				row.Objective, row.Disposition, row.Reason = objective.ID, ObjectiveTrainable, ""
+			}
+			rows = append(rows, row)
+		}
+	}
+	return rows, nil
+}
 
 func TestObjectiveMatrixUsesOnlyStoredCorpusBoundObjectives(t *testing.T) {
 	t.Parallel()

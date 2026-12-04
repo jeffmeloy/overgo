@@ -76,8 +76,8 @@ func TestResidentScheduleIsRecordedAndJudged(t *testing.T) {
 	for index, value := range input {
 		short[index], full[index] = float64(value), float64(value)
 	}
-	hostoptimizer.NewtonSchulz(short, rows, cols, residentNewtonSchulzStage1Iterations)
-	hostoptimizer.NewtonSchulz(full, rows, cols, hostoptimizer.NewtonSchulzStage1Iterations)
+	hostNewtonSchulz(short, rows, cols, residentNewtonSchulzStage1Iterations)
+	hostNewtonSchulz(full, rows, cols, hostoptimizer.NewtonSchulzStage1Iterations)
 	var difference, shortSquared, fullSquared float64
 	for index := range short {
 		difference += math.Pow(float64(got[index])-short[index], 2)

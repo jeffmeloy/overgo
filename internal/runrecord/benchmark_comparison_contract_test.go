@@ -44,12 +44,11 @@ func TestBenchmarkComparisonRecord(t *testing.T) {
 			Baseline: observation(10), Candidate: observation(9),
 		}},
 	}))(t)
-	testcheck.NoError(t, record.ValidateIdentity())
 	content, err := record.Content()
 	if err != nil || len(content.Data) == 0 {
 		t.Fatalf("shared record content = %+v, %v", content, err)
 	}
-	if _, err := record.Batch("benchmark/comparison"); err != nil {
+	if _, err := artifact.NewDocumentBatch("benchmark/comparison", []artifact.Content{content}, record.Lineage(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if record.Outcome != "all-pairs-faster" || record.MedianDeltaMilliseconds != -1 {

@@ -446,10 +446,6 @@ func (e Evaluation) Lineage() []artifact.Lineage {
 	}
 }
 
-func (e Evaluation) Batch(key string) (artifact.Batch, error) {
-	return evaluationCodec.Batch(key, e, e.Lineage(), []artifact.AliasBinding{{Name: EvaluationRunAlias(e.Run), Target: e.ID}})
-}
-
 // EvaluationRunAlias identifies a run's metric record.
 func EvaluationRunAlias(run artifact.ID) string { return evaluationRunAliasRoot + run.String() }
 

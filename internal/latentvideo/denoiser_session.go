@@ -501,14 +501,6 @@ func (s *DenoiserCUDASession) ForwardHeadSkip(patchTokens, blockE, headE []float
 	return value.Data, nil
 }
 
-// Denoise: the shared guided UniPC loop over this session.
-func (s *DenoiserCUDASession) Denoise(ctx context.Context, request DenoiseRequest) (denoiseResult, error) {
-	if ctx != nil {
-		s.ctx = ctx
-	}
-	return s.Program.DenoiseWithBackend(s, request)
-}
-
 // MemoryStats: runtime-owned device allocation accounting.
 func (s *DenoiserCUDASession) MemoryStats() (driver.MemoryStats, error) {
 	return s.worker.MemoryStats(s.ctx)

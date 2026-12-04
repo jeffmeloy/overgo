@@ -84,16 +84,13 @@ func TestRSLoRAAndLoRAPlus(t *testing.T) {
 		deltas := make([]map[string][]float32, 2)
 		for index, up := range []float64{0, rate} {
 			model, _, _ := tinyModel(t)
-			trainer, err := New(model, Config{Rank: 2, Alpha: 6, Seed: 1, UpRate: up})
-			testcheck.NoError(t, err)
+			trainer := testcheck.Must(New(model, Config{Rank: 2, Alpha: 6, Seed: 1, UpRate: up}))(t)
 			if _, err := trainer.Step(periodic, nil, 0.02, 0.9); err != nil {
 				t.Fatal(err)
 			}
 			deltas[index] = map[string][]float32{}
 			for name := range trainer.Adapter().Modules {
-				if deltas[index][name], err = trainer.Adapter().Delta(name); err != nil {
-					t.Fatal(err)
-				}
+				deltas[index][name] = moduleDelta(t, trainer.Adapter(), name)
 			}
 		}
 		compared := 0

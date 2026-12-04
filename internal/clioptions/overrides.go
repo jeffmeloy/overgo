@@ -19,13 +19,6 @@ func Int64Override(flags *flag.FlagSet, name, usage string) *int64 {
 	return value
 }
 
-// Uint64Override registers an unset unsigned 64-bit override.
-func Uint64Override(flags *flag.FlagSet, name, usage string) *uint64 {
-	value := new(uint64)
-	flags.Uint64Var(value, name, *value, usage)
-	return value
-}
-
 // Float64Override registers an unset floating-point override.
 func Float64Override(flags *flag.FlagSet, name, usage string) *float64 {
 	value := new(float64)

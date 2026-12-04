@@ -19,6 +19,7 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/routedlm"
 	"overgo/internal/safetensors"
+	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 	"overgo/internal/torchrng"
 )
@@ -108,9 +109,13 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 		t.Context(), worker, cuda, source, cfg, binding, rope, resident[1], image, conditional, unconditional,
 	))(t)
 	defer generation.Close(t.Context())
-	sessionStats := generation.Stats()
+	sessionStats := generation.SetupStats
 	t.Logf("SenseNova retained generation session: graphs=%d setup=%.3fs prefix=%.3fGiB",
 		sessionStats.Graphs, sessionStats.SetupWall.Seconds(), float64(sessionStats.PrefixBytes)/(1<<30))
+	flowSession := testcheck.Must(routedlm.NewDeviceFlowPeripheralSession(
+		t.Context(), worker, cuda, flow, image, vision, flowTerminal, terminal.FinalNorm[1], cfg.RMSNormEps,
+	))(t)
+	defer flowSession.Close(t.Context())
 	var z []float32
 	err = worker.Do(t.Context(), func(state *device.State) error {
 		stream := torchrng.NewStream(oracle.Request.Seed)
@@ -126,10 +131,7 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 		}
 		checkGenerationSample(t, "z", z, want.Z, zFloor)
 		planar := testcheck.Must(media.UnpackPlanar(z, flow.VisionChannels, image.TokenHeight, image.TokenWidth, image.TokenPatch, media.PatchChannelsLast))(t)
-		hidden, gotImage, err := routedlm.VisionEmbedTokens(vision, flow, planar, image.Width, image.Height)
-		if err != nil || gotImage != image {
-			t.Fatalf("vision embedding: shape=%+v err=%v", gotImage, err)
-		}
+		hidden := testcheck.Must(flowSession.VisionEmbedTokens(t.Context(), planar))(t)
 		condition := testcheck.Must(routedlm.FlowConditionRow(flowTerminal, flow, want.Timestep, flow.NormalizedNoiseScale(image.NoiseScale)))(t)
 		testcheck.NoError(t, routedlm.AddConditionRows(hidden, condition))
 		observedLayers := []int(nil)
@@ -159,7 +161,7 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 		}
 		final := make([][]float32, len(branches))
 		for index := range branches {
-			final[index] = testcheck.Must(routedlm.GenerationFinalHidden(branches[index], terminal.FinalNorm[1], image.Tokens, cfg.HiddenSize, cfg.RMSNormEps))(t)
+			final[index] = testcheck.Must(generationFinalHidden(branches[index], terminal.FinalNorm[1], image.Tokens, cfg.HiddenSize, cfg.RMSNormEps))(t)
 		}
 		if stepIndex == 0 {
 			checkAdaptiveValues(t, "conditional boundary", final[0], adaptive.Step0.ConditionalBoundary)
@@ -280,4 +282,24 @@ func checkAdaptiveValues(t *testing.T, name string, got, want []float32) {
 		t.Fatalf("%s adaptive cosine=%.9f floor=%.9f got=%v want=%v", name, cosine, floor, samples, want)
 	}
 	t.Logf("%s adaptive probes=%d cosine=%.9f worst=%.3e", name, len(samples), cosine, worst)
+}
+
+func generationFinalHidden(hidden, weight []float32, rows, dim int, eps float64) ([]float32, error) {
+	if rows <= 0 || dim <= 0 || len(hidden) != rows*dim || len(weight) != dim || eps <= 0 {
+		return nil, fmt.Errorf("generation terminal: invalid shape")
+	}
+	out := make([]float32, len(hidden))
+	for row := range rows {
+		base := row * dim
+		var sum float64
+		for _, value := range hidden[base : base+dim] {
+			sum += float64(value) * float64(value)
+		}
+		inv := 1 / math.Sqrt(sum/float64(dim)+eps)
+		for column := range dim {
+			normalized := dtype.RoundBF16(float32(float64(hidden[base+column]) * inv))
+			out[base+column] = dtype.RoundBF16(normalized * weight[column])
+		}
+	}
+	return out, nil
 }

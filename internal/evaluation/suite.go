@@ -148,8 +148,6 @@ type CompiledSuite struct {
 
 func (suite CompiledSuite) Descriptor() SuiteDescriptor { return suite.descriptor }
 
-func (suite CompiledSuite) Plan() Plan { return suite.plan }
-
 func CompileSuite(data []byte, authorities ExactAuthorities) (CompiledSuite, error) {
 	suite, err := compileSuite(data, authorities)
 	if err != nil {
@@ -248,7 +246,7 @@ func compileSuite(data []byte, authorities ExactAuthorities) (CompiledSuite, err
 		if err != nil {
 			return CompiledSuite{}, err
 		}
-		plan, err := BindGroupedChoice(compiled, authorities)
+		plan, err := BindMultipleChoice(compiled.Choice, authorities)
 		return newCompiledSuite(envelope.Kind, source.Source, uint64(len(source.Cases)), plan, err, accuracyMetricContract(compiled.groups),
 			func(ctx context.Context, repository artifact.Repository, runtime Runtime) (suiteResult, error) {
 				report, err := EvaluateGroupedChoice(ctx, repository, runtime, compiled, plan)

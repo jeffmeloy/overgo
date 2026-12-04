@@ -125,8 +125,15 @@ func TestExecutorConditionedDiffusionBlockMatchesReference(t *testing.T) {
 	}
 	feeds[blockWeights.CrossNormWeight] = patternedValue(blockWeights.CrossNormWeight.Shape, seed, 0.03, 1)
 	seed++
+	outputs := []*tensor.Tensor{
+		result.SelfQueryProjected, result.SelfQueryNormed, result.SelfQueryRotated,
+		result.SelfKeyNormed, result.SelfKeyRotated, result.SelfValueProjected,
+		result.SelfAttention, result.SelfProjected, result.SelfResidual,
+		result.CrossProjected, result.CrossResidual, result.FeedForward,
+		result.Output, head,
+	}
 	headWeights := []*tensor.Tensor{}
-	for _, node := range builder.Nodes() {
+	for _, node := range testcheck.Must(tensor.CompileProgram(outputs...))(t).Order() {
 		if node.Op == tensor.OpInput {
 			if _, fed := feeds[node]; !fed {
 				headWeights = append(headWeights, node)
@@ -136,13 +143,6 @@ func TestExecutorConditionedDiffusionBlockMatchesReference(t *testing.T) {
 	for _, node := range headWeights {
 		feeds[node] = patternedValue(node.Shape, seed, 0.05, 0)
 		seed++
-	}
-	outputs := []*tensor.Tensor{
-		result.SelfQueryProjected, result.SelfQueryNormed, result.SelfQueryRotated,
-		result.SelfKeyNormed, result.SelfKeyRotated, result.SelfValueProjected,
-		result.SelfAttention, result.SelfProjected, result.SelfResidual,
-		result.CrossProjected, result.CrossResidual, result.FeedForward,
-		result.Output, head,
 	}
 	names := []string{
 		"self_q_projected", "self_q_norm", "self_q_rope",

@@ -1,13 +1,26 @@
 package evaluation
 
 import (
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 
 	"overgo/internal/artifact"
 	"overgo/internal/strictjson"
 )
+
+// InstructionScorer names the outcome the instruction pilot is judged by
+// and the version of the code that scores it.
+const InstructionScorer = "instruction-rules/strict/1"
+
+// InstructionProtocol fixes the answering and scoring rules for instruction prompts.
+type InstructionProtocol struct {
+	Scorer    string `json:"scorer"`
+	Template  string `json:"template"`
+	Thinking  string `json:"thinking"`
+	Sampling  string `json:"sampling"`
+	Stop      string `json:"stop"`
+	Window    uint64 `json:"window"`
+	MaxTokens uint64 `json:"max_tokens"`
+}
 
 // InstructionPrompts is a set of prompts with the rules each asks for, as a
 // suite of instruction-rules cases states them, compiled: the cases a reward
@@ -35,26 +48,6 @@ func (prompts InstructionPrompts) Names() []string {
 		names[index] = asked.Name
 	}
 	return names
-}
-
-// Cases lists the prompts as the cases an instruction acceptance is fixed
-// from: each prompt's name as its record, the names of its rules, and a
-// digest of what it asks, its prompt, its output limit and its rules with
-// their arguments, which is the same wherever the case is registered and
-// under whatever name.
-func (prompts InstructionPrompts) Cases() []InstructionCase {
-	cases := make([]InstructionCase, len(prompts.plan.suite.Cases))
-	for index, asked := range prompts.plan.suite.Cases {
-		cases[index].Record = asked.Name
-		for _, rule := range asked.Rules {
-			cases[index].Rules = append(cases[index].Rules, rule.Name)
-		}
-		asked.Name = ""
-		// A case that was read marshals.
-		content, _ := json.Marshal(asked)
-		cases[index].Content = fmt.Sprintf("%x", sha256.Sum256(content))
-	}
-	return cases
 }
 
 // Evaluator names the scorer the prompts' answers are scored by, as a reward

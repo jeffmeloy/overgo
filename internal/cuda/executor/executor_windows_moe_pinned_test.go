@@ -447,7 +447,7 @@ func TestExecutorMoENativeCompute(t *testing.T) {
 							if c.biases {
 								firstProduct += 32 + 3*8 + 12*4
 							}
-							if len(trace.Data()) < firstProduct+8 || binary.LittleEndian.Uint64(trace.Data()[firstProduct:]) != uint64(kernelMoeGroupedHiddenF32) {
+							if len(trace.Data) < firstProduct+8 || binary.LittleEndian.Uint64(trace.Data[firstProduct:]) != uint64(kernelMoeGroupedHiddenF32) {
 								t.Fatal("grouped expert products did not execute")
 							}
 						})
@@ -518,7 +518,7 @@ func TestExecutorMoEExpertsUseBlockDots(t *testing.T) {
 				retained := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, feeds, pointers))(t)
 				value, copyErr := retained.CopyToHost(t.Context(), output)
 				testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
-				raw := trace.Data()
+				raw := trace.Data
 				inputs, hidden := raw[moeDecodeRecords:], raw[moeDecodeRecords+moeQuantizeRecord:]
 				activations, down := hidden[hiddenRecord:], hidden[hiddenRecord+moeQuantizeRecord:]
 				word, scalar := binary.LittleEndian.Uint64, binary.LittleEndian.Uint32
@@ -581,7 +581,7 @@ func TestExecutorMoESpanRepeatedRoutes(t *testing.T) {
 	retained := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers))(t)
 	value, copyErr := retained.CopyToHost(t.Context(), output)
 	testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
-	if kernel := binary.LittleEndian.Uint64(trace.Data()[moeDecodeRecords+moeQuantizeRecord:]); kernel != uint64(kernelMoeHiddenSpanQ8F32) {
+	if kernel := binary.LittleEndian.Uint64(trace.Data[moeDecodeRecords+moeQuantizeRecord:]); kernel != uint64(kernelMoeHiddenSpanQ8F32) {
 		t.Fatalf("hidden launch %d, want the span kernel %d", kernel, kernelMoeHiddenSpanQ8F32)
 	}
 	if !bytes.Equal(moeTokensAlone(t, c, moeTokenFeeds(host)), driver.Bytes(value.Data)) {
@@ -604,7 +604,7 @@ func TestExecutorMoEQ8SlotsPastSpanBits(t *testing.T) {
 	trace := &device.LaunchTrace{}
 	testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }))
 	got, want := c.run(t, cuda, dtype.F32)
-	if kernel := binary.LittleEndian.Uint64(trace.Data()[moeDecodeRecords+moeQuantizeRecord:]); kernel != uint64(kernelMoeHiddenQ8F32) {
+	if kernel := binary.LittleEndian.Uint64(trace.Data[moeDecodeRecords+moeQuantizeRecord:]); kernel != uint64(kernelMoeHiddenQ8F32) {
 		t.Fatalf("hidden launch %d, want the q8 kernel %d", kernel, kernelMoeHiddenQ8F32)
 	}
 	compareRelativeRMS(t, got, want, accuracyQ8Experts)
@@ -806,7 +806,7 @@ func TestPromptExpertsMultiplyEncodedWeights(t *testing.T) {
 					if run.tokens >= uint64(moeTileTokens) {
 						firstProduct = productLogits + routeRecord
 					}
-					hidden := trace.Data()[firstProduct:]
+					hidden := trace.Data[firstProduct:]
 					if !run.grouped {
 						if !moeQ8Storage(fixture.banks[1]) {
 							if word(hidden) != uint64(kernelMoeHiddenDotF32) {
@@ -891,7 +891,7 @@ func TestPromptHeaderTakesTheGroupedProducts(t *testing.T) {
 			trace := &device.LaunchTrace{}
 			testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error { state.Trace = trace; return nil }))
 			got, _ := c.run(t, cuda, dtype.F32)
-			hidden := trace.Data()[kernelLogits+routeRecord:]
+			hidden := trace.Data[kernelLogits+routeRecord:]
 			word := binary.LittleEndian.Uint64
 			if prompt {
 				// The CPU's experts gather their input rows (get_rows_f32, three pointers and two scalars), then the

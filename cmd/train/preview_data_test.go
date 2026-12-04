@@ -26,7 +26,10 @@ func TestTrainSpeechDatasetPreview(t *testing.T) {
 	metadata := testcheck.Must(json.Marshal(dataset.SpeechRecord{Audio: audio, Origin: dataset.AudioPayloadOrigin{Container: audio}, Target: "isolated training target"}))(t)
 	metadataID, _ := artifact.IdentifyBytes(artifact.KindDatasetShard, metadata)
 	version := testcheck.Must(dataset.NewVersion([]dataset.Asset{{Name: "speech", Artifact: metadataID, Records: 1}}))(t)
-	split := testcheck.Must(dataset.BuildGroupSplit(version.ID, []dataset.Record{{ID: fmt.Sprintf("%s/speech/0", version.ID), Group: "source"}}, 0, []dataset.SplitPartition{{Name: "selected", Weight: 1}, {Name: "reserved", Weight: 1}}))(t)
+	split := testcheck.Must(dataset.SplitOf(version.ID, 0, []dataset.PartitionRecords{
+		{Name: "reserved"},
+		{Name: "selected", Records: []dataset.Record{{ID: fmt.Sprintf("%s/speech/0", version.ID), Group: "source"}}},
+	}))(t)
 	var membership dataset.Membership
 	for _, candidate := range split.Memberships {
 		if len(candidate.Records) != 0 {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"slices"
 
 	"overgo/internal/binaryschema"
 	"overgo/internal/checked"
@@ -136,10 +135,6 @@ func NewLinearCTC(spec LinearCTCSpec) (*LinearCTC, error) {
 // StorageBytes reports the admitted numeric storage, including lazy optimizer
 // scratch but excluding borrowed hidden features and frozen model tensors.
 func (m *LinearCTC) StorageBytes() uint64 { return m.bytes }
-
-// WeightSnapshot copies the current input projection for immutable publication
-// or evaluation; it does not expose the borrowed frozen output projection.
-func (m *LinearCTC) WeightSnapshot() []float32 { return slices.Clone(m.weights) }
 
 // Bind binds the existing forward/backward/Muon program for one context-owned
 // session. Callers may select forward or forward/backward phases for evaluation

@@ -41,7 +41,7 @@ func TestCandidateRecipeCapabilityClosure(t *testing.T) {
 
 	store := overgodbtest.Open(t, t.TempDir())
 	ctx := t.Context()
-	definitionContent := testcheck.Must(Content(candidate))(t)
+	definitionContent := testcheck.Must(candidate.ArtifactContent())(t)
 	if _, err := store.Commit(ctx, artifact.Batch{
 		Key: "closure/candidate", Contents: []artifact.Content{definitionContent},
 	}); err != nil {

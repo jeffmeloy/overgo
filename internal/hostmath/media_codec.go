@@ -88,17 +88,6 @@ func AdaptiveAffineF64(values, conditioning []float64, table []float32, rows, wi
 	return output
 }
 
-// ApplyRotaryInterleavedF64 rotates adjacent channel pairs using interleaved
-// cosine and sine tables.
-func ApplyRotaryInterleavedF64(vector, cosine, sine []float64) {
-	for pair := range len(vector) / 2 {
-		first, second := 2*pair, 2*pair+1
-		x0, x1 := vector[first], vector[second]
-		vector[first] = x0*cosine[first] - x1*sine[first]
-		vector[second] = x1*cosine[second] + x0*sine[second]
-	}
-}
-
 // LinearFloat64 computes a row-major affine projection with float64 inputs and
 // outputs and float32 model weights.
 func LinearFloat64(input []float64, weight, bias []float32, rows, inputWidth, outputWidth int) []float64 {

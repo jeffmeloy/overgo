@@ -1,3 +1,4 @@
+// Package modelmerge compares GGUF model metadata and tensor compatibility.
 package modelmerge
 
 import (

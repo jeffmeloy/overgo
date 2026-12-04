@@ -18,7 +18,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processlock"
 	"overgo/internal/remoteprovider"
-	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -89,11 +88,11 @@ func TestWorkbenchEvidenceProcess(t *testing.T) {
 		}
 		task := testutil.ArtifactID(t, artifact.KindRecipe, "workbench gate invocation")
 		source := testutil.ArtifactID(t, artifact.KindEvidence, message.Key)
-		obligation := testcheck.Must(runrecord.NewAgentObligation(runrecord.AgentObligation{Task: task, Name: "go-test", Scope: "complete:workbench", Sources: []artifact.ID{source}}))(t)
-		content := testcheck.Must(obligation.Content())(t)
-		head := testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "gate/obligation/" + obligation.ID.String(), Artifacts: []artifact.Descriptor{{ID: task}, {ID: source}}, Contents: []artifact.Content{content}, Lineage: obligation.Lineage()}))(t)
+		content := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "test/workbench-evidence/v1"), map[string]any{"task": task.String(), "source": source.String(), "scope": "complete:workbench"}))(t)
+		obligationID := content.Descriptor.ID
+		head := testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "gate/obligation/" + obligationID.String(), Artifacts: []artifact.Descriptor{{ID: task}, {ID: source}}, Contents: []artifact.Content{content}, Lineage: artifact.DependencyLineage(obligationID, task, source)}))(t)
 		_, sequence := store.Head()
-		testcheck.NoError(t, encoder.Encode(workbenchWriterReply{State: "published", Head: head.String(), Sequence: sequence, Obligation: obligation.ID}))
+		testcheck.NoError(t, encoder.Encode(workbenchWriterReply{State: "published", Head: head.String(), Sequence: sequence, Obligation: obligationID}))
 	}
 	if held != nil {
 		held.Close()

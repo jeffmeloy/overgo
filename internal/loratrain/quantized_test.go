@@ -2,9 +2,12 @@ package loratrain
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/densecausal"
+	"overgo/internal/gguf"
+	"overgo/internal/tensorcatalog"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -74,8 +77,39 @@ func TestAdapterOnQuantizedBase(t *testing.T) {
 	if !frozen.Frozen("model.layers.0.self_attn.q_proj.weight") || !frozen.Frozen("model.layers.5.mlp.down_proj.weight") || frozen.Frozen("model.embed_tokens.weight") {
 		t.Fatal("the model froze the wrong weights: want the seven projections of every layer, and nothing else")
 	}
-	denseFull, _, _ := dense.WeightBytes()
-	frozenFull, frozenStored, frozenScratch := frozen.WeightBytes()
+	var denseFull, frozenFull, frozenStored, frozenScratch int
+	for _, values := range dense.Weights {
+		denseFull += len(values) * 4
+	}
+	for _, values := range frozen.Weights {
+		frozenFull += len(values) * 4
+	}
+	file := testcheck.Must(gguf.Open(path))(t)
+	scratchByKind := map[string]int{}
+	for _, info := range file.Tensors {
+		name, ok := tensorcatalog.HFDenseTensorName(info.Name)
+		if !ok || !frozen.Frozen(name) {
+			continue
+		}
+		frozenStored += int(info.Size)
+		kind := name
+		if rest, found := strings.CutPrefix(name, "model.layers."); found {
+			if _, suffix, found := strings.Cut(rest, "."); found {
+				kind = suffix
+			}
+		}
+		elements := 1
+		for _, extent := range frozen.Shapes[name] {
+			elements *= extent
+		}
+		if elements*4 > scratchByKind[kind] {
+			scratchByKind[kind] = elements * 4
+		}
+	}
+	testcheck.NoError(t, file.Close())
+	for _, size := range scratchByKind {
+		frozenScratch += size
+	}
 	t.Logf("weight bytes: dense %d, with frozen weights %d (%d full, %d stored, %d scratch)", denseFull, frozenFull+frozenStored+frozenScratch, frozenFull, frozenStored, frozenScratch)
 	if resident := frozenFull + frozenStored + frozenScratch; resident*2 >= denseFull {
 		t.Fatalf("the model with frozen weights holds %d bytes (%d full, %d stored, %d scratch) against the dense model's %d: want under half", resident, frozenFull, frozenStored, frozenScratch, denseFull)

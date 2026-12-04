@@ -181,11 +181,6 @@ func NewManual(manual Manual) (Manual, error) {
 	return manualCodec.New(manual)
 }
 
-// Content returns the canonical committed bytes of the manual.
-func (manual Manual) Content() ([]byte, error) {
-	return manualCodec.ContentBytes(manual)
-}
-
 func appendManualDocuments(
 	contents *[]artifact.Content,
 	lineage *[]artifact.Lineage,

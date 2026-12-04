@@ -112,7 +112,7 @@ func TestScratchTrainingLeadership(t *testing.T) {
 	trainer := testcheck.Must(scratchtrain.NewResidentTrainer(construction, oracle.Steps, policy))(t)
 	defer trainer.Close()
 	initWall := time.Since(initStarted)
-	lifecycle := testcheck.Must(trainer.Lifecycle())(t)
+	lifecycle := trainer.Lifecycle
 	testcheck.NoError(t, trainer.ResetPeakMemory())
 
 	// All interval allocations bound incremental live heap from above.

@@ -48,17 +48,27 @@ func product(module Module, scale float64) []float64 {
 	return result
 }
 
+// adapterDelta computes a module's update into a zero matrix via AddDelta.
+func adapterDelta(adapter Adapter, name string) ([]float32, error) {
+	module, found := adapter.Modules[name]
+	if !found {
+		return nil, adapter.AddDelta(nil, name)
+	}
+	delta := make([]float32, module.Out*module.In)
+	return delta, adapter.AddDelta(delta, name)
+}
+
 // TestDeltaIsTheScaledProduct: a module's update is alpha over its rank times
 // Up·Down, and alpha over the root of its rank when the adapter is rank-stabilized.
 func TestDeltaIsTheScaledProduct(t *testing.T) {
 	adapter := testAdapter()
 	module := adapter.Modules[queryModule]
-	delta := testcheck.Must(adapter.Delta(queryModule))(t)
+	delta := testcheck.Must(adapterDelta(adapter, queryModule))(t)
 	testcheck.RequireElementsWithin(t, "delta", delta, product(module, 4.0/2), 1e-6)
 	adapter.Config.RSLoRA = true
-	delta = testcheck.Must(adapter.Delta(queryModule))(t)
+	delta = testcheck.Must(adapterDelta(adapter, queryModule))(t)
 	testcheck.RequireElementsWithin(t, "rank-stabilized delta", delta, product(module, 4/math.Sqrt(2)), 1e-6)
-	if _, err := adapter.Delta("model.layers.9.self_attn.q_proj"); err == nil {
+	if _, err := adapterDelta(adapter, "model.layers.9.self_attn.q_proj"); err == nil {
 		t.Fatal("a module the adapter lacks gave an update")
 	}
 }
@@ -68,7 +78,7 @@ func TestDeltaIsTheScaledProduct(t *testing.T) {
 // of another size to a refusal that leaves it untouched.
 func TestAddDeltaAddsTheUpdateInPlace(t *testing.T) {
 	adapter := testAdapter()
-	delta := testcheck.Must(adapter.Delta(queryModule))(t)
+	delta := testcheck.Must(adapterDelta(adapter, queryModule))(t)
 	weight := make([]float32, len(delta))
 	want := make([]float32, len(delta))
 	for index := range weight {

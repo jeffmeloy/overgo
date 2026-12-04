@@ -26,7 +26,7 @@ func TestTheCardsGradientSumsRepeatBitForBit(t *testing.T) {
 	x, weight, dy := randSlice(rng, rows*width), randSlice(rng, width), randSlice(rng, rows*width)
 	var normFirst []float32
 	for repeat := range repeats {
-		_, dscale, err := RMSNormBackward(worker, x, weight, dy, rows, width, 1e-6)
+		_, dscale, err := rmsNormBackwardTest(worker, x, weight, dy, rows, width, 1e-6)
 		testcheck.NoError(t, err)
 		if normFirst == nil {
 			normFirst = dscale

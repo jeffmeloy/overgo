@@ -14,7 +14,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/hostoptimizer"
-	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
 	"overgo/internal/optimizer"
 	"overgo/internal/oscillatorimage"
 	"overgo/internal/overgodb"
@@ -166,7 +166,7 @@ func TestProofWritesOnlyWhatItsClaimReads(t *testing.T) {
 		root := roots.Checkpoints
 		base, dataset, storePath := writeServingFixture(t, roots.Models), filepath.Join(roots.Datasets, "dataset.txt"), roots.Store
 		testcheck.NoError(t, os.WriteFile(dataset, bytes.Repeat([]byte("a b c d "), 64), 0o600))
-		if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
+		if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 			t.Fatal(err)
 		}
 		recipeID := testcheck.Must(trainingworkflow.BootstrapTokenRecipe(ctx, store, base, dataset))(t)

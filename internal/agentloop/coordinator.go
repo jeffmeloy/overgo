@@ -44,8 +44,6 @@ type Session struct {
 	InspectionEffect artifact.ID
 	ceiling          artifact.ID
 	Steps            int
-	Contract         *ContractState
-	Checkpoints      *MutationCheckpointRuntime
 	// held is the last admitted stimulus boundary this session still holds;
 	// nil for a stateless or resumed session, which rebuilds the bounded
 	// full context instead of receiving a cursor delta.
@@ -160,9 +158,6 @@ func (c *Coordinator) propose(
 	if err != nil {
 		return nil, err
 	}
-	if err := session.Contract.Admit(plannedEffect); err != nil {
-		return nil, err
-	}
 	callID := fmt.Sprintf("%s-step-%d", session.ID, session.Steps+1)
 	var stimulus runrecord.AttemptStimulusBoundary
 	var decision runrecord.HumanDecision
@@ -189,7 +184,6 @@ func (c *Coordinator) propose(
 	// marked running would claim to be running still.
 	settled := context.WithoutCancel(ctx)
 	var running runrecord.StageReceipt
-	var checkpoint runrecord.AgentMutationCheckpoint
 	if manual.Effect == agenttool.EffectMutation {
 		binding := invocation.ReceiptBinding{
 			Boundary: invocation.BoundaryAgent, Kind: invocation.MutationTool, Action: manual.Name,
@@ -200,27 +194,8 @@ func (c *Coordinator) propose(
 		if running, err = c.admitMutationReceipt(ctx, callID, manual, stimulus, binding); err != nil {
 			return nil, fmt.Errorf("agent loop: mutation %q refused without a durable receipt: %w", name, err)
 		}
-		// A checkpoint captures workspace files alone, so a mutation with no workspace target runs without one.
-		if session.Checkpoints != nil && slices.ContainsFunc(plannedEffect.Targets, func(target agenttool.InvocationTarget) bool {
-			return target.Scope == agenttool.EffectScopeWorkspace
-		}) {
-			checkpoint, err = session.Checkpoints.BeginCheckpoint(ctx, running.Operation, stimulus.Attempt, plannedEffect, uint64(session.Steps))
-			if err != nil {
-				_, _ = c.closeMutationReceipt(settled, running, nil, err)
-				return nil, err
-			}
-		}
 	}
-	result, actualEffect, invokeErr := c.executor.InvokeWithEffect(ctx, manual, arguments)
-	if checkpoint.ID.Valid() {
-		checkpoint, err = session.Checkpoints.SealCheckpoint(settled, checkpoint)
-		if err != nil {
-			invokeErr = errors.Join(invokeErr, err)
-		}
-	}
-	if invokeErr == nil {
-		session.Contract.ObserveMutation(actualEffect)
-	}
+	result, _, invokeErr := c.executor.InvokeWithEffect(ctx, manual, arguments)
 	var receipt artifact.ID
 	if running.Operation.Valid() {
 		receipt, err = c.closeMutationReceipt(settled, running, result, invokeErr)
@@ -231,7 +206,7 @@ func (c *Coordinator) propose(
 	if invokeErr != nil {
 		return nil, invokeErr
 	}
-	interaction, err := c.recordStep(settled, session, manual, arguments, result, receipt, checkpoint.ID, stimulus.ID)
+	interaction, err := c.recordStep(settled, session, manual, arguments, result, receipt, stimulus.ID)
 	if err != nil {
 		return nil, fmt.Errorf("agent loop: step executed but did not persist: %w", err)
 	}
@@ -421,9 +396,6 @@ func (c *Coordinator) approve(
 	}
 	plannedEffect, err := agenttool.DeriveInvocationEffect(manual, arguments, nil)
 	if err != nil {
-		return artifact.ID{}, err
-	}
-	if err := session.Contract.Admit(plannedEffect); err != nil {
 		return artifact.ID{}, err
 	}
 	if !session.Inspection.Valid() || !session.InspectionEffect.Valid() {
@@ -695,9 +667,6 @@ func (c *Coordinator) sessionCeiling(session *Session) artifact.ID {
 	if session != nil && session.ceiling.Kind() == artifact.KindRecipe {
 		return session.ceiling
 	}
-	if session != nil && session.Contract != nil {
-		return session.Contract.Authority()
-	}
 	return c.identity.Recipe
 }
 
@@ -781,7 +750,6 @@ func (c *Coordinator) recordStep(
 	manual agenttool.Manual,
 	arguments, result json.RawMessage,
 	receipt artifact.ID,
-	checkpoint artifact.ID,
 	stimulus artifact.ID,
 ) (artifact.ID, error) {
 	callID := fmt.Sprintf("%s-step-%d", session.ID, session.Steps+1)
@@ -790,7 +758,6 @@ func (c *Coordinator) recordStep(
 		Recipe:   c.identity.Recipe, Model: c.identity.Model, Node: c.identity.Node,
 		Parent: session.Interaction, Run: receipt,
 		Stimulus: stimulus,
-		Tools:    slices.DeleteFunc([]artifact.ID{checkpoint}, func(id artifact.ID) bool { return !id.Valid() }),
 	}, []runrecord.InteractionMessage{
 		{
 			Role: string(inference.ChatRoleAssistant),

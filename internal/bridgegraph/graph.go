@@ -87,14 +87,6 @@ type Weights struct {
 	Mask       *tensor.Tensor
 }
 
-// ConditionalLoRAWeights keep both low-rank bases fixed while a source
-// projection produces one bounded scale per sequence position.
-type ConditionalLoRAWeights struct {
-	Conditioner *tensor.Tensor
-	A           *tensor.Tensor
-	B           *tensor.Tensor
-}
-
 // Compiler is stateless; its zero value admits canonical contract bytes.
 type Compiler struct{}
 
@@ -195,8 +187,16 @@ func (Compiler) Compile(definition Definition, sourceContent, targetContent []by
 		if vocabularyDefinitionPresent(definition) || conditionalLoRADefinitionPresent(definition) {
 			return Program{}, errors.New("bridge graph: Perceiver has vocabulary settings")
 		}
-		if err := validatePerceiverDefinition(definition, source, target, sourceMin, sourceMax, targetMin, targetMax, targetSize); err != nil {
-			return Program{}, err
+		_, divisible := checked.DivExact64(targetSize, definition.HeadCount)
+		if checked.Nonzero(definition.Intermediate) || !checked.Nonzero(definition.LatentCount) ||
+			!checked.Nonzero(definition.HeadCount) || !divisible ||
+			!checked.Nonzero(definition.SourceTokenLimit) ||
+			definition.SourceTokenLimit < sourceMin || definition.SourceTokenLimit > sourceMax ||
+			targetMin != definition.LatentCount || targetMax != definition.LatentCount ||
+			source.Sequence.Mask == representation.MaskNone ||
+			target.Sequence.Mask != representation.MaskNone ||
+			target.Sequence.Padding != representation.PaddingNone {
+			return Program{}, errors.New("bridge graph: Perceiver sequence or attention bounds are invalid")
 		}
 	case OperatorConditionalLoRA:
 		if vocabularyDefinitionPresent(definition) || perceiverDefinitionPresent(definition) {
@@ -335,25 +335,6 @@ func validatePreservedSequence(
 	return nil
 }
 
-func validatePerceiverDefinition(
-	definition Definition,
-	source, target representation.Contract,
-	sourceMin, sourceMax, targetMin, targetMax, targetChannels uint64,
-) error {
-	_, divisible := checked.DivExact64(targetChannels, definition.HeadCount)
-	if checked.Nonzero(definition.Intermediate) || !checked.Nonzero(definition.LatentCount) ||
-		!checked.Nonzero(definition.HeadCount) || !divisible ||
-		!checked.Nonzero(definition.SourceTokenLimit) ||
-		definition.SourceTokenLimit < sourceMin || definition.SourceTokenLimit > sourceMax ||
-		targetMin != definition.LatentCount || targetMax != definition.LatentCount ||
-		source.Sequence.Mask == representation.MaskNone ||
-		target.Sequence.Mask != representation.MaskNone ||
-		target.Sequence.Padding != representation.PaddingNone {
-		return errors.New("bridge graph: Perceiver sequence or attention bounds are invalid")
-	}
-	return nil
-}
-
 func validateVocabularyDefinition(definition Definition, target representation.Contract) error {
 	if checked.Nonzero(definition.Intermediate) ||
 		definition.Vocabulary.Kind() != artifact.KindTokenizer ||
@@ -485,52 +466,6 @@ func (p Program) buildPerceiver(
 	outputTokens, matrix := matrixExtents(output.Shape, p.targetSize)
 	if output.Type != dtype.F32 || !matrix || outputTokens != p.definition.LatentCount {
 		return nil, errors.New("bridge graph: Perceiver output differs from fixed target contract")
-	}
-	return output, nil
-}
-
-// BuildConditionalLoRA applies fixed target-space low-rank bases with a
-// per-position scale bounded by tanh and the compiled positive limit.
-func (p Program) BuildConditionalLoRA(
-	builder *tensor.Builder,
-	condition, target *tensor.Tensor,
-	weights ConditionalLoRAWeights,
-) (*tensor.Tensor, error) {
-	if p.definition.Operator != OperatorConditionalLoRA || builder == nil || condition == nil || target == nil {
-		return nil, errors.New("bridge graph: conditional LoRA program or input is absent")
-	}
-	tokens, sourceMatrix := matrixExtents(condition.Shape, p.sourceSize)
-	targetTokens, targetMatrix := matrixExtents(target.Shape, p.targetSize)
-	if condition.Type != dtype.F32 || target.Type != dtype.F32 || !sourceMatrix || !targetMatrix ||
-		tokens != targetTokens || tokens < p.sourceMin || tokens > p.sourceMax {
-		return nil, errors.New("bridge graph: conditional LoRA input differs from contracted matrices")
-	}
-	checks := []struct {
-		name          string
-		value         *tensor.Tensor
-		input, output uint64
-	}{
-		{"conditioner", weights.Conditioner, p.sourceSize, tensor.SingletonExtent},
-		{"A", weights.A, p.targetSize, p.definition.LoRARank},
-		{"B", weights.B, p.definition.LoRARank, p.targetSize},
-	}
-	for _, check := range checks {
-		if err := validateProjection(check.value, nil, check.input, check.output, false); err != nil {
-			return nil, fmt.Errorf("bridge graph: conditional LoRA %s: %w", check.name, err)
-		}
-	}
-	scale := builder.Scale(
-		builder.Tanh(builder.MulMat(weights.Conditioner, condition)),
-		p.definition.ScaleLimit,
-	)
-	delta := builder.MulMat(weights.B, builder.MulMat(weights.A, target))
-	output := builder.Add(target, builder.Multiply(delta, scale))
-	if err := builder.Err(); err != nil {
-		return nil, fmt.Errorf("bridge graph: build conditional LoRA: %w", err)
-	}
-	outputTokens, matrix := matrixExtents(output.Shape, p.targetSize)
-	if output.Type != dtype.F32 || !matrix || outputTokens != tokens {
-		return nil, errors.New("bridge graph: conditional LoRA output differs from target contract")
 	}
 	return output, nil
 }

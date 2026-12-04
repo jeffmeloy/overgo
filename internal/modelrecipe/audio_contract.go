@@ -82,11 +82,6 @@ func (document AudioContractDocument) Lineage() []artifact.Lineage {
 	return artifact.DependencyLineage(document.ID, parents...)
 }
 
-// Batch returns one atomic contract publication with exact dependency lineage.
-func (document AudioContractDocument) Batch(key string) (artifact.Batch, error) {
-	return audioContractCodec.Batch(key, document, document.Lineage(), nil)
-}
-
 func canonicalizeAudioContract(document *AudioContractDocument) error {
 	if document == nil || document.Version != artifact.InitialDocumentVersion {
 		return errors.New("model recipe: invalid audio contract envelope")

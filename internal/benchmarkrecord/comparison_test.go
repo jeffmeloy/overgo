@@ -102,7 +102,7 @@ func TestBenchmarkComparisonRecord(t *testing.T) {
 	if err != nil || replay.ID != record.ID || replay.Outcome != record.Outcome {
 		t.Fatalf("comparison replay = %+v, %v", replay, err)
 	}
-	if _, err := record.Batch("benchmarks/fixture"); err != nil {
+	if _, err := benchmarkComparisonCodec.Batch("benchmarks/fixture", record, record.Lineage(), nil); err != nil {
 		t.Fatal(err)
 	}
 	negative := benchmarkComparisonCodec.Clone(input)

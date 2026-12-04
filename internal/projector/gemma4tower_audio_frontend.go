@@ -8,8 +8,6 @@ import (
 
 	"overgo/internal/audiodsp"
 	"overgo/internal/recipecontract"
-	"overgo/internal/tensor"
-	"overgo/internal/tensor/reference"
 )
 
 func (r *Gemma4TowerRunner) EncodeAudio(
@@ -26,30 +24,6 @@ func (r *Gemma4TowerRunner) EncodeAudio(
 		return gemma4AudioTowerOutput{}, err
 	}
 	return r.EncodeAudioFeatures(ctx, features, frames, profile)
-}
-
-func (r *Gemma4TowerRunner) EncodeAudioTrace(
-	ctx context.Context,
-	samples []float32,
-	sampleRate int,
-	profile AudioProjectionProfile,
-) (gemma4AudioTowerOutput, gemma4AudioTowerTrace, error) {
-	if r == nil || r.file == nil {
-		return gemma4AudioTowerOutput{}, gemma4AudioTowerTrace{}, errRunnerClosed
-	}
-	features, frames, err := r.audioPlan.preprocess(ctx, samples, sampleRate)
-	if err != nil {
-		return gemma4AudioTowerOutput{}, gemma4AudioTowerTrace{}, err
-	}
-	output, trace, err := r.EncodeAudioFeaturesTrace(ctx, features, frames, profile)
-	if err != nil {
-		return gemma4AudioTowerOutput{}, gemma4AudioTowerTrace{}, err
-	}
-	trace.Stages["frontend"] = reference.Value{
-		Shape: tensor.MustShape(uint64(r.spec.Audio.MelBins), uint64(frames)),
-		Data:  features,
-	}
-	return output, trace, nil
 }
 
 type audioFrontendPlan struct {

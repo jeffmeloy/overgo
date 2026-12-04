@@ -86,10 +86,6 @@ func ParseTensorMeasurementDocument(content []byte) (TensorMeasurementDocument, 
 	return tensorMeasurementCodec.Parse(content)
 }
 
-func (d TensorMeasurementDocument) Content() (artifact.Content, error) {
-	return tensorMeasurementCodec.Content(d)
-}
-
 func (d TensorMeasurementDocument) Lineage() artifact.Lineage {
 	return artifact.Lineage{Child: d.ID, Parent: d.Inventory, Relation: artifact.RelationDerivedFrom}
 }

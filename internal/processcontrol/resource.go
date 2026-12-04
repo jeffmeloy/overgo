@@ -74,27 +74,22 @@ func ClaimResource(name string) error {
 // ShareResource admits an independent consumer until its release function runs
 // or its process exits. Exclusive owners admit only their own descendants.
 // Allocation remains the device driver's authority; this claim grants no bytes.
-func ShareResource(name string) (func() error, error) {
-	if !validResourceName(name) {
-		return nil, errors.New("processcontrol: invalid physical resource name")
-	}
-	resourceMu.Lock()
-	defer resourceMu.Unlock()
-	return shareResource(name)
-}
+func ShareResource(name string) (func() error, error) { return acquireResource(name, false) }
 
 // HoldResource admits one holder alone until its release function runs or its
 // process exits: ClaimResource's exclusion that ends before the process does,
 // for a hold taken around one piece of work. Shared holders and other exclusive
 // holders see contention while it lasts, and its release wakes the waiters on
 // the resource (AwaitResource). It grants no bytes and contains no children.
-func HoldResource(name string) (func() error, error) {
+func HoldResource(name string) (func() error, error) { return acquireResource(name, true) }
+
+func acquireResource(name string, exclusive bool) (func() error, error) {
 	if !validResourceName(name) {
 		return nil, errors.New("processcontrol: invalid physical resource name")
 	}
 	resourceMu.Lock()
 	defer resourceMu.Unlock()
-	return holdResource(name)
+	return lockResource(name, exclusive)
 }
 
 func validResourceName(name string) bool {

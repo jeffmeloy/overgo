@@ -24,8 +24,8 @@ func TestExecuteCodecProgram(t *testing.T) {
 		current.Channels = operation.OutputChannels
 		return current, nil
 	}))(t)
-	if output.Channels != 1 || !slices.Equal(visited, program.Names()) {
-		t.Fatalf("output=%+v visited=%v program=%v", output, visited, program.Names())
+	if output.Channels != 1 || !slices.Equal(visited, codecProgramNames(program)) {
+		t.Fatalf("output=%+v visited=%v program=%v", output, visited, codecProgramNames(program))
 	}
 	if _, err := ExecuteCodecProgram("mismatch", program, make([]int, 1), CodecVolume[int]{Channels: 2, Frames: 1, Height: 1, Width: 1}, false, func(_ int, operation CodecOperation[struct{}], _ *int, current CodecVolume[int]) (CodecVolume[int], error) {
 		current.Channels = operation.OutputChannels
@@ -107,4 +107,12 @@ func TestVolumeGeometry(t *testing.T) {
 	if _, err := DownsampledVolumeExactSpatial(5, 15, 16, [3]int{4, 8, 8}); err == nil {
 		t.Fatal("accepted inexact spatial stride")
 	}
+}
+
+func codecProgramNames[Bindings any](p CodecProgram[Bindings]) []string {
+	names := make([]string, len(p.Operations))
+	for index, operation := range p.Operations {
+		names[index] = operation.Name
+	}
+	return names
 }

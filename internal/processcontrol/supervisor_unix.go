@@ -89,15 +89,11 @@ func claimResource(name string) error {
 	return nil
 }
 
-func shareResource(name string) (func() error, error) {
-	return lockResource(name, syscall.LOCK_SH|syscall.LOCK_NB, "shared")
-}
-
-func holdResource(name string) (func() error, error) {
-	return lockResource(name, syscall.LOCK_EX|syscall.LOCK_NB, "exclusive")
-}
-
-func lockResource(name string, mode int, kind string) (func() error, error) {
+func lockResource(name string, exclusive bool) (func() error, error) {
+	mode, kind := syscall.LOCK_SH|syscall.LOCK_NB, "shared"
+	if exclusive {
+		mode, kind = syscall.LOCK_EX|syscall.LOCK_NB, "exclusive"
+	}
 	path, err := unixLockPath(name, ".res.lock")
 	if err != nil {
 		return nil, err

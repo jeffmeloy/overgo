@@ -38,7 +38,10 @@ func TestMediaObjectiveApprovesOnHeldOutGain(t *testing.T) {
 	for index := range 12 {
 		records = append(records, dataset.Record{ID: fmt.Sprintf("utterance/%02d", index), Group: fmt.Sprintf("speaker-%02d", index)})
 	}
-	split := testcheck.Must(dataset.BuildGroupSplit(source, records, 17, []dataset.SplitPartition{{Name: "heldout", Weight: 1}, {Name: "train", Weight: 1}}))(t)
+	split := testcheck.Must(dataset.SplitOf(source, 17, []dataset.PartitionRecords{
+		{Name: "heldout", Records: records[:6]},
+		{Name: "train", Records: records[6:]},
+	}))(t)
 	var training, heldout dataset.Membership
 	for _, membership := range split.Memberships {
 		if membership.Partition == "train" {

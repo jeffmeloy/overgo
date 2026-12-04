@@ -3,10 +3,12 @@
 package routedlm
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"testing"
 
+	"overgo/internal/hostmath"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -59,7 +61,7 @@ func TestSenseNovaFlowTerminalRealArtifact(t *testing.T) {
 		for i := range image {
 			image[i] = float32(i%17)/17 - 0.5
 		}
-		tokens, tokenShape, err := VisionEmbedTokens(embedder, plan, image, 64, 64)
+		tokens, tokenShape, err := visionEmbedTokens(embedder, plan, image, 64, 64)
 		testcheck.NoError(t, err)
 		if tokenShape.Tokens != 4 || len(tokens) != 4*plan.Hidden {
 			t.Fatalf("%s: tokens = %d len = %d", prefix, tokenShape.Tokens, len(tokens))
@@ -85,4 +87,37 @@ func TestSenseNovaFlowTerminalRealArtifact(t *testing.T) {
 			t.Fatal("velocity has non-finite values")
 		}
 	}
+}
+
+func visionEmbedTokens(w VisionEmbedderWeights, plan FlowPlan, image []float32, width, height int) ([]float32, FlowImagePlan, error) {
+	shape, err := plan.ImagePlan(width, height)
+	if err != nil {
+		return nil, shape, err
+	}
+	if len(image) != plan.VisionChannels*width*height {
+		return nil, shape, fmt.Errorf("routed lm vision embed: image len=%d, want %d", len(image), plan.VisionChannels*width*height)
+	}
+	patchIn := plan.VisionChannels * plan.VisionPatch * plan.VisionPatch
+	patchRows := shape.GridHeight * shape.GridWidth
+	patches := make([]float32, patchRows*plan.VisionHidden)
+	hostmath.ParallelRangeF64(patchRows, patchIn*plan.VisionHidden, func(lo, hi int) {
+		gathered := make([]float32, patchIn)
+		for patch := lo; patch < hi; patch++ {
+			patchVector(gathered, image, patch, shape, plan.VisionChannels)
+			row := patches[patch*plan.VisionHidden : (patch+1)*plan.VisionHidden]
+			linearBiasRounded(row, gathered, w.Patch, w.PatchBias, 1)
+			geluExactRounded(row)
+			ropePatch2D(row, patch/shape.GridWidth, patch%shape.GridWidth, plan.VisionRopeTheta)
+		}
+	})
+	denseIn := plan.VisionHidden * plan.ImageMerge * plan.ImageMerge
+	tokens := make([]float32, shape.Tokens*plan.Hidden)
+	hostmath.ParallelRangeF64(shape.Tokens, denseIn*plan.Hidden, func(lo, hi int) {
+		gathered := make([]float32, denseIn)
+		for token := lo; token < hi; token++ {
+			denseVector(gathered, patches, token, shape, plan.VisionHidden)
+			linearBiasRounded(tokens[token*plan.Hidden:(token+1)*plan.Hidden], gathered, w.Dense, w.DenseBias, 1)
+		}
+	})
+	return tokens, shape, nil
 }

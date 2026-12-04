@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
 	"sync"
 
 	"overgo/internal/recipe"
@@ -53,15 +52,6 @@ type LogitCandidate struct {
 type SequenceCachePage struct {
 	Start  uint32
 	Tokens uint32
-}
-
-// SequenceBatchState: observable sequence-cache state.
-type SequenceBatchState struct {
-	ID       SequenceID
-	Tokens   uint32
-	Position uint32
-	Device   bool
-	Pages    []SequenceCachePage
 }
 
 // ContinuousBatch: dynamic independent-sequence cache set.
@@ -350,34 +340,6 @@ func (b *ContinuousBatch) Remove(ctx context.Context, id SequenceID) error {
 }
 
 // Snapshot: sorted sequence-cache metadata.
-func (b *ContinuousBatch) Snapshot() []SequenceBatchState {
-	if b == nil {
-		return nil
-	}
-	b.operation.Lock()
-	defer b.operation.Unlock()
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	states := make([]SequenceBatchState, 0, len(b.sequences))
-	for id, sequence := range b.sequences {
-		state := SequenceBatchState{ID: id}
-		if sequence.device != nil {
-			state.Tokens = sequence.device.Tokens
-			state.Position = sequence.device.Position
-			state.Device = true
-		} else if sequence.host != nil {
-			state.Tokens = sequence.host.Tokens
-			state.Position = sequence.host.Position
-		}
-		state.Pages = sequencePages(state.Tokens, b.runner.program.Decode.Session)
-		states = append(states, state)
-	}
-	sort.Slice(states, func(left, right int) bool {
-		return states[left].ID < states[right].ID
-	})
-	return states
-}
-
 // Close: releases all sequence caches.
 func (b *ContinuousBatch) Close(ctx context.Context) error {
 	if b == nil {

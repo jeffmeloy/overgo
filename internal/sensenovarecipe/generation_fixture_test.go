@@ -127,3 +127,5 @@ type generationSample struct {
 	Indices  []int     `json:"indices"`
 	Values   []float32 `json:"values"`
 }
+
+func (g *Generator) Stats() GenerationStats { return g.stats }

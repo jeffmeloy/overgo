@@ -113,17 +113,6 @@ func (adapter Adapter) Scale(name string) (float64, error) {
 	return adapter.scale(module), nil
 }
 
-// Delta returns the weight update of the module name: its scale times Up·Down,
-// Out×In row-major.
-func (adapter Adapter) Delta(name string) ([]float32, error) {
-	module, found := adapter.Modules[name]
-	if !found {
-		return nil, fmt.Errorf("peft: adapter has no module %q", name)
-	}
-	delta := make([]float32, module.Out*module.In)
-	return delta, adapter.AddDelta(delta, name)
-}
-
 // AddDelta adds the weight update of the module name into dst, Out×In
 // row-major, one row of the update at a time on the worker pool, so no matrix
 // of the update is held. Each element sums its Rank products in rank order and

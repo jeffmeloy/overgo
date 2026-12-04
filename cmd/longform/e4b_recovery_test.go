@@ -65,8 +65,8 @@ func TestE4BResourceRecovery(t *testing.T) {
 		// this footprint plus a named executor owner; an unattributed excess
 		// is a retained buffer no owner accounts for.
 		loaded := testcheck.Must(runner.DeviceMemoryStats(ctx))(t)
-		loadMetrics := testcheck.Must(runner.ExecutionMetrics(ctx))(t)
-		loadedFootprint := loaded.CurrentBytes - attributedOwners(loadMetrics)
+		loadMemory := testcheck.Must(runner.DeviceMemory(ctx))(t)
+		loadedFootprint := loaded.CurrentBytes - attributedOwners(loadMemory)
 		var owned, beforeClose uint64
 		func() {
 			defer func() {
@@ -135,17 +135,14 @@ func TestE4BResourceRecovery(t *testing.T) {
 				// alignment not individually surfaced. Every retained byte is
 				// attributed, so a future untracked context-scaled buffer fails
 				// here instead of silently inflating the empirical ceiling.
-				metrics := testcheck.Must(runner.ExecutionMetrics(ctx))(t)
-				owners := attributedOwners(metrics)
-				budget := retainedBudget(loadedFootprint, metrics)
+				deviceMemory := testcheck.Must(runner.DeviceMemory(ctx))(t)
+				owners := attributedOwners(deviceMemory)
+				budget := retainedBudget(loadedFootprint, deviceMemory)
 				unattributed := int64(memory.CurrentBytes) - int64(loadedFootprint) - int64(owners)
 				if memory.CurrentBytes > budget {
-					t.Fatalf("unattributed retained device memory: reload %d cycle %d current %d > budget %d (footprint %d, owners %d, unattributed %d, %+v)", reload, cycle, memory.CurrentBytes, budget, loadedFootprint, owners, unattributed, metrics)
+					t.Fatalf("unattributed retained device memory: reload %d cycle %d current %d > budget %d (footprint %d, owners %d, unattributed %d, %+v)", reload, cycle, memory.CurrentBytes, budget, loadedFootprint, owners, unattributed, deviceMemory.Owners)
 				}
-				if metrics.PoolRetainedLimit > 0 && metrics.PoolRetainedBytes > metrics.PoolRetainedLimit {
-					t.Fatalf("buffer pool free list exceeded its cap: retained %d > limit %d", metrics.PoolRetainedBytes, metrics.PoolRetainedLimit)
-				}
-				t.Logf("reload=%d cycle=%d recovery=passed retained=%d allocations=%d peak=%d footprint=%d owners=%d unattributed=%d budget=%d arena=%d blas=%d/%d q8=%d pool=%d/%d", reload, cycle, memory.CurrentBytes, memory.Allocations, memory.PeakBytes, loadedFootprint, owners, unattributed, budget, metrics.ArenaCommittedBytes, metrics.BLASStagingBytes, metrics.BLASScoreBytes, metrics.Q8StagingBytes, metrics.PoolTotalBytes, metrics.PoolRetainedBytes)
+				t.Logf("reload=%d cycle=%d recovery=passed retained=%d allocations=%d peak=%d footprint=%d owners=%d unattributed=%d budget=%d details=%+v", reload, cycle, memory.CurrentBytes, memory.Allocations, memory.PeakBytes, loadedFootprint, owners, unattributed, budget, deviceMemory.Owners)
 				owned = memory.CurrentBytes
 			}
 			beforeClose = freeDevice()

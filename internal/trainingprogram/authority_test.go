@@ -96,9 +96,9 @@ func TestCompiledTrainingAuthority(t *testing.T) {
 	if plan.Processors()[0] != processorA {
 		t.Fatal("plan exposed mutable processor authority")
 	}
-	signature := plan.Signature()
+	signature := plan.signature.Clone()
 	signature.Inputs[0] = recipecontract.ModalityImage
-	if plan.Signature().Inputs[0] != recipecontract.ModalityText {
+	if plan.signature.Inputs[0] != recipecontract.ModalityText {
 		t.Fatal("plan exposed mutable modality authority")
 	}
 

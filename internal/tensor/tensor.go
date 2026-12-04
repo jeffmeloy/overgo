@@ -544,10 +544,6 @@ func (b *Builder) Err() error {
 	return b.err
 }
 
-func (b *Builder) Nodes() []*Tensor {
-	return append([]*Tensor(nil), b.nodes...)
-}
-
 // SetMulMatCompute sets graph-default projection arithmetic.
 func (b *Builder) SetMulMatCompute(compute MulMatCompute) {
 	if b.err != nil {

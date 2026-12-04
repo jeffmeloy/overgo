@@ -1,16 +1,21 @@
 package projector
 
-import "testing"
+import (
+	"testing"
+
+	"overgo/internal/artifact"
+	"overgo/internal/testcheck"
+)
+
+func (p AudioProjectionProfile) Content() (artifact.Content, error) {
+	return audioProjectionProfileCodec.Content(p)
+}
 
 func TestAudioProjectionProfileRoundTrip(t *testing.T) {
 	profile, err := NewAudioProjectionProfile(10000)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	content, err := profile.Content()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	parsed, err := audioProjectionProfileCodec.Parse(content.Data)
 	if err != nil || parsed != profile {
 		t.Fatalf("audio projection profile = (%+v, %v)", parsed, err)

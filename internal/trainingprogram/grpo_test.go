@@ -128,7 +128,7 @@ func TestGroupIsWeightedByOrderAlone(t *testing.T) {
 		Operators   []OperatorSpec  `json:"operators"`
 		Parameters  []ParameterSpec `json:"parameters"`
 		OptimizerID string          `json:"optimizer_id"`
-	}{ObjectiveGRPO, program.Operators(), program.Parameters(), program.OptimizerIdentity()})
+	}{ObjectiveGRPO, program.operators, program.Parameters(), program.OptimizerIdentity()})
 	if err != nil || !before.Valid() || before == program.ID() {
 		t.Fatalf("the reward program is %s and was %s before it named its rule (%v), want another identity", program.ID(), before, err)
 	}

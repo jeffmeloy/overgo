@@ -733,22 +733,6 @@ func (p *ResidentImagePipeline) Advance(ctx context.Context, sigma, delta float6
 	return nil
 }
 
-func (p *ResidentImagePipeline) Latent(ctx context.Context) ([]float32, error) {
-	if p == nil {
-		return nil, errors.New("resident image pipeline: unavailable")
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.latent == nil {
-		return nil, errors.New("resident image pipeline: latent is unavailable")
-	}
-	value, err := p.latent.outputs.CopyToHost(ctx, p.latent.node)
-	if err != nil {
-		return nil, fmt.Errorf("resident image pipeline: download latent: %w", err)
-	}
-	return value.Data, nil
-}
-
 // DecodeHWC downloads the VAE's native HWC output without a planar copy.
 func (p *ResidentImagePipeline) DecodeHWC(ctx context.Context) ([]float32, int, int, error) {
 	if p == nil {
@@ -811,13 +795,6 @@ func (c *ResidentConditioning) Release(ctx context.Context) error {
 		c.pipeline = nil
 	}
 	return err
-}
-
-func (p *ResidentImagePipeline) ResidentBytes() uint64 {
-	if p == nil {
-		return uint64(tensor.FirstOffset)
-	}
-	return p.residentBytes
 }
 
 func (p *ResidentImagePipeline) Close(ctx context.Context) error {

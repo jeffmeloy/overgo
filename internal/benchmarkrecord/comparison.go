@@ -143,19 +143,9 @@ func NewBenchmarkComparisonRecord(value BenchmarkComparisonRecord) (BenchmarkCom
 	return benchmarkComparisonCodec.NewInitial(value)
 }
 
-// ValidateIdentity checks that the record still matches its content ID.
-func (value BenchmarkComparisonRecord) ValidateIdentity() error {
-	return benchmarkComparisonCodec.ValidateIdentity(value)
-}
-
 // Content returns the typed immutable document bytes.
 func (value BenchmarkComparisonRecord) Content() (artifact.Content, error) {
 	return benchmarkComparisonCodec.Content(value)
-}
-
-// Batch prepares the comparison and its exact source lineage for publication.
-func (value BenchmarkComparisonRecord) Batch(key string) (artifact.Batch, error) {
-	return benchmarkComparisonCodec.Batch(key, value, value.Lineage(), nil)
 }
 
 // Lineage cites the model, recipe, environment, and adapter authorities.

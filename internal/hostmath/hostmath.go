@@ -418,38 +418,6 @@ func GELUTanhPrime(x float64) float64 {
 	return 0.5*(1+t) + 0.5*x*(1-t*t)*dudx
 }
 
-// SparseGateInto: the gemma3n activation-sparsity gate. Per row of width
-// `width`, cutoff = mean + stdMult*sampleStd (sample std uses width-1), and
-// dst_i = relu(gate_i - cutoff). stdMult<=0 with a nil-effect cutoff reduces
-// to the identity relu; the caller supplies the model's std multiplier. The
-// cutoff depends on every element in the row, so this is not element-wise.
-func SparseGateInto(dst, gate []float32, rows, width int, stdMult float64) {
-	for r := range rows {
-		base := r * width
-		row := gate[base : base+width]
-		var sum float64
-		for _, g := range row {
-			sum += float64(g)
-		}
-		mean := sum / float64(width)
-		var sq float64
-		for _, g := range row {
-			d := float64(g) - mean
-			sq += d * d
-		}
-		std := math.Sqrt(sq / float64(width-1))
-		cutoff := mean + stdMult*std
-		for i, g := range row {
-			d := float64(g) - cutoff
-			if d > 0 {
-				dst[base+i] = float32(d)
-			} else {
-				dst[base+i] = 0
-			}
-		}
-	}
-}
-
 // WindowedCausalAttention: causal attention where each query qi attends only
 // keys in [max(0,qi-window+1), qi]; window<=0 is the full causal span, making
 // this a strict generalization of CausalAttention. Score scale is 1 (the

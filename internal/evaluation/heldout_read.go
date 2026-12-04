@@ -13,6 +13,8 @@ import (
 )
 
 const (
+	// poolKey prefixes the key of held-out read budget artifacts.
+	poolKey = "training/heldout-pool/"
 	// objectiveReadUnit is what an objective's held-out budget counts: one trained candidate's read of the whole membership.
 	objectiveReadUnit = "held-out read"
 	// objectiveReadsIssued refuses nothing a run reaches: an objective outside a pool states no gain to size a budget by, so

@@ -34,7 +34,7 @@ func TestDecodeStateOutputsDoNotRetainLayerHistories(t *testing.T) {
 	for _, output := range outputs {
 		retained[output] = struct{}{}
 	}
-	plan := testcheck.Must(planner.BuildWithRewrites(outputs, contract.Alignment, nil, retained))(t)
+	plan := testcheck.Must(planner.BuildReleasing(outputs, contract.Alignment, nil, retained, nil))(t)
 	historyBytes := testcheck.Must(firstHistory.Shape.Bytes(dtype.F32))(t)
 	stateBytes := testcheck.Must(firstState.Shape.Bytes(dtype.F32))(t)
 	if limit := 2*historyBytes + 2*stateBytes; plan.ArenaSize > limit {

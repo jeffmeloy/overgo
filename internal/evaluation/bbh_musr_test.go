@@ -20,8 +20,8 @@ func TestBBHAndMuSRPinnedOracleParity(t *testing.T) {
 			Demonstrations: []MultipleChoiceCase{{Name: "demo", Prompt: "Q: True and not False is\nA:", Candidates: []string{"False", "True"}, Answer: 1}},
 		}},
 	}))(t)
-	if bbh.choice.suite.Cases[0].Prompt != bbhPrompt {
-		t.Fatalf("BBH prompt = %q", bbh.choice.suite.Cases[0].Prompt)
+	if bbh.Choice.suite.Cases[0].Prompt != bbhPrompt {
+		t.Fatalf("BBH prompt = %q", bbh.Choice.suite.Cases[0].Prompt)
 	}
 	musr := testcheck.Must(CompileGroupedChoice(GroupedChoiceSuite{
 		Kind: GroupedChoiceKind, Schema: "lm-eval/leaderboard-musr/v1.0", Source: "musr-fixture",
@@ -33,7 +33,7 @@ func TestBBHAndMuSRPinnedOracleParity(t *testing.T) {
 		}},
 	}))(t)
 	for _, compiled := range []groupedChoicePlan{bbh, musr} {
-		plan := testcheck.Must(BindGroupedChoice(compiled, ExactAuthorities{
+		plan := testcheck.Must(BindMultipleChoice(compiled.Choice, ExactAuthorities{
 			ModelDefinition: planID(t, artifact.KindModelDefinition, "model"),
 			RuntimeRecipe:   planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit,
 			Environment: planEnvironment(t, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident},

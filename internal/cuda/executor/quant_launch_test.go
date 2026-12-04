@@ -9,6 +9,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 // TestAnOversizedKQuantProductKeepsItsSpanKernels: a product whose flattened size a native kernel's int32 cannot count stays
@@ -29,13 +30,8 @@ func TestAnOversizedKQuantProductKeepsItsSpanKernels(t *testing.T) {
 	weights := builder.Input("weights", dtype.Q4K, tensor.MustShape(inner, 1))
 	input := builder.Input("input", dtype.F32, tensor.MustShape(inner, columns))
 	product := builder.MulMat(weights, input)
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
-	compiled, err := Compile(product)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
+	compiled := testcheck.Must(Compile(product))(t)
 	if compiled.q81Bytes != 0 {
 		t.Fatalf("%d bytes of q8_1 staging reserved for a product the native kernels cannot take", compiled.q81Bytes)
 	}
@@ -47,11 +43,9 @@ func TestQuantMulMatSpansAdvanceOnlyColumns(t *testing.T) {
 	state := &device.State{Trace: trace}
 	function := boundKernel{id: kernelMulMatIq4XsF32, argumentCount: 6}
 	err := launchQuantMulMatSpans(state, function, dtype.IQ4XS, 16, 32, 48, inner, width, columns)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	const recordBytes = 4*8 + 3*8 + 3*4
-	raw := trace.Data()
+	raw := trace.Data
 	if len(raw) != 2*recordBytes {
 		t.Fatalf("launch bytes %d: want two launches", len(raw))
 	}
@@ -75,10 +69,8 @@ func TestQuantMulMatSpansAdvanceOnlyColumns(t *testing.T) {
 	}
 	trace.Reset(true)
 	ptr := driver.DevicePtr(0)
-	if err := launch1DABI(state, boundKernel{argumentCount: 1}, math.MaxUint32, &ptr); err != nil {
-		t.Fatal(err)
-	}
-	if blocks := binary.LittleEndian.Uint32(trace.Data()[8:]); blocks != 1<<24 {
+	testcheck.NoError(t, launch1DABI(state, boundKernel{argumentCount: 1}, math.MaxUint32, &ptr))
+	if blocks := binary.LittleEndian.Uint32(trace.Data[8:]); blocks != 1<<24 {
 		t.Fatalf("maximum launch wrapped to %d blocks", blocks)
 	}
 }

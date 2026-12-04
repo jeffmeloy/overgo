@@ -32,6 +32,14 @@ type AudioPayloadOrigin struct {
 	Row        *uint64     `json:"row,omitempty"`
 }
 
+// SpeechRecord contains source coordinates and a target, never copied audio.
+// Locations are repository facts and therefore cannot change record identity.
+type SpeechRecord struct {
+	Audio  artifact.ID        `json:"audio"`
+	Origin AudioPayloadOrigin `json:"origin"`
+	Target string             `json:"target"`
+}
+
 // Validate rejects ambiguous coordinates and unsupported container identities.
 func (origin AudioPayloadOrigin) Validate() error {
 	if origin.Container.Kind() != artifact.KindFile && origin.Container.Kind() != artifact.KindDatasetShard ||

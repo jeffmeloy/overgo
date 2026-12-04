@@ -234,20 +234,17 @@ func transducerObserver(t *testing.T, f *transducerFixture, oracle *safetensors.
 
 func TestSecondASROfflineAcceptance(t *testing.T) {
 	t.Parallel()
-	testSecondASROffline(t, false)
+	testSecondASROffline(t)
 	t.Run("first-architecture-preserved", TestCPUASRReference)
 	t.Run("native-artifact-registration", TestCanonicalAudioModelRegistration)
 }
 
-func testSecondASROffline(t *testing.T, device bool) {
+func testSecondASROffline(t *testing.T) {
 	if testing.Short() {
 		t.Skip(testskip.ShortIntegration + ": exact second-ASR acceptance requires registered native traces")
 	}
 	f := loadTransducerFixture(t)
 	defer f.model.Close(context.Background())
-	if device {
-		testcheck.NoError(t, f.model.BindDevice(t.Context(), 0))
-	}
 	for _, id := range f.captures {
 		capture := f.capture(t, id)
 		t.Run(capture.Fixture, func(t *testing.T) {

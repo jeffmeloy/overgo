@@ -36,16 +36,6 @@ func NewCodecChunkStream[Bindings, State any](program CodecProgram[Bindings]) (*
 	return &CodecChunkStream[Bindings, State]{program: program, states: make([]State, len(program.Operations))}, nil
 }
 
-// Reset starts a new cold stream. Allocation/workspace release stays with its
-// family owner; cleared temporal state cannot inherit a previous clip's cache.
-func (stream *CodecChunkStream[Bindings, State]) Reset() {
-	stream.mu.Lock()
-	defer stream.mu.Unlock()
-	clear(stream.states)
-	stream.next = CodecChunkLineage{}
-	stream.failed = false
-}
-
 // ExecuteCodecChunk checks order and intervals, then delegates numerical stage
 // execution to ExecuteCodecProgram. A refusal before execution preserves state;
 // any partial execution failure requires Reset before reuse.

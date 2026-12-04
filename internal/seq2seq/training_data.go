@@ -547,9 +547,9 @@ func backwardCrossAttentionCore(trace *attentionTrainingTrace, block *attnBlock,
 	result.q = make([]float32, len(trace.q))
 	result.k = make([]float32, len(trace.k))
 	result.v = make([]float32, len(trace.v))
-	hostmath.MaskedBidirectionalAttentionBackward(
+	hostmath.ScaledMaskedBidirectionalAttentionBackward(
 		result.q, result.k, result.v, trace.q, trace.k, trace.v, dAttention,
-		rows, len(trace.k)/(dims.KVHeads*dims.HeadDim), dims.Heads, dims.KVHeads, dims.HeadDim, nil,
+		rows, len(trace.k)/(dims.KVHeads*dims.HeadDim), dims.Heads, dims.KVHeads, dims.HeadDim, 1, nil,
 	)
 	return result, nil
 }

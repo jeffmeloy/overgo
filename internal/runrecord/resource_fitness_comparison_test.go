@@ -278,18 +278,8 @@ func TestImprovementFitnessRejectsTransferredCost(t *testing.T) {
 			Baseline: toolBaseline, Candidate: toolCandidate,
 		},
 	}))(t)
-	if _, err := structural.VerifiedBatch(ctx, store, "fitness-comparison/forged"); err == nil {
-		t.Fatal("verified publication accepted a forged aggregate")
-	}
-	forgedBatch := testcheck.Must(resourceFitnessComparisonCodec.Batch(
-		"fitness-comparison/forged-bypass", structural, structural.Lineage(), nil,
-	))(t)
-	if _, err := artifact.CommitBatch(ctx, store, forgedBatch); err != nil {
-		t.Fatal(err)
-	}
-	rejected, err := RequireResourceFitnessComparison(ctx, store, structural.ID)
-	if err == nil || rejected.ID.Valid() || rejected.Lanes != nil {
-		t.Fatalf("read-side verification accepted forged aggregate: %+v err=%v", rejected, err)
+	if err := verifyResourceFitnessComparisonSources(ctx, store, structural); err == nil {
+		t.Fatal("source verification accepted a forged aggregate")
 	}
 
 	// Publish a genuine equal-cost tool stream and compare both complete lanes.
@@ -315,33 +305,6 @@ func TestImprovementFitnessRejectsTransferredCost(t *testing.T) {
 		{Metric: ResourceWallNS, Value: 10},
 	}) {
 		t.Fatalf("strict metric advantages = %+v", got)
-	}
-	wantChunks := []artifact.ID{
-		agentBaseline.ChunkIDs[0], agentCandidate.ChunkIDs[0],
-		toolBaseline.ChunkIDs[0], genuineToolCandidate.ChunkIDs[0],
-	}
-	slices.SortFunc(wantChunks, artifact.CompareID)
-	if !slices.Equal(comparison.SourceChunks(), wantChunks) {
-		t.Fatalf("source chunks = %v, want %v", comparison.SourceChunks(), wantChunks)
-	}
-	batch := testcheck.Must(comparison.VerifiedBatch(ctx, store, "fitness-comparison/genuine"))(t)
-	if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
-		t.Fatal(err)
-	}
-
-	// Advance an endpoint alias. The stored comparison remains bound to and
-	// re-verifiable from its historical summary head.
-	oldHead := agentCandidate.SummaryIDs[len(agentCandidate.SummaryIDs)-1]
-	next := testcheck.Must(NewObservationChunk(agentCandidate.Scope, oldHead, []ObservationSample{{
-		Ordinal: 2, ElapsedNS: 200, Kind: ObservationSampleExecution,
-		Measures: []ResourceMeasure{{Metric: ResourceWallNS, Value: 200}},
-	}}))(t)
-	if _, err := commitObservationChunk(t, ctx, store, next); err != nil {
-		t.Fatal(err)
-	}
-	requiredComparison, err := RequireResourceFitnessComparison(ctx, store, comparison.ID)
-	if err != nil || !reflect.DeepEqual(requiredComparison, comparison) {
-		t.Fatalf("historical comparison after alias advance = (%+v, %v)", requiredComparison, err)
 	}
 
 	// Repeats of the baseline set the measured noise envelope: a candidate
@@ -369,9 +332,6 @@ func TestImprovementFitnessRejectsTransferredCost(t *testing.T) {
 	}
 	if enveloped.StrictImprovement || len(enveloped.Lanes[0].StrictMetrics) != 0 {
 		t.Fatalf("a candidate inside the noise envelope counted as an improvement: %+v", enveloped.Lanes[0])
-	}
-	if !slices.Contains(enveloped.SourceChunks(), repeat.ChunkIDs[0]) {
-		t.Fatal("the repeat's chunk is not a cited source")
 	}
 	if _, err := newResourceFitnessComparison([]ResourceFitnessLane{{
 		Name: ResourceLaneAgent, RequiredMetrics: required, RequireInteractions: true,

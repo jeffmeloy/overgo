@@ -74,11 +74,6 @@ func NewResidualDirection(value ResidualDirection) (ResidualDirection, error) {
 	return residualDirectionCodec.NewInitial(value)
 }
 
-// ParseResidualDirection decodes one canonical direction document.
-func ParseResidualDirection(data []byte) (ResidualDirection, error) {
-	return residualDirectionCodec.Parse(data)
-}
-
 // Content returns the immutable direction document.
 func (value ResidualDirection) Content() (artifact.Content, error) {
 	return residualDirectionCodec.Content(value)

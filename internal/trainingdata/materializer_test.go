@@ -38,7 +38,7 @@ func TestMaterializeIndexesMembershipAndDeduplicates(t *testing.T) {
 		{ID: recordID(version.ID, "second", 0), Group: "all"},
 		{ID: recordID(version.ID, "second", 1), Group: "all"},
 	}
-	plan := testcheck.Must(dataset.BuildGroupSplit(version.ID, records, 7, []dataset.SplitPartition{{Name: "train", Weight: 4}, {Name: "validation", Weight: 1}}))(t)
+	plan := testcheck.Must(dataset.SplitOf(version.ID, 7, []dataset.PartitionRecords{{Name: "train", Records: records}, {Name: "validation"}}))(t)
 	var membership dataset.Membership
 	for _, candidate := range plan.Memberships {
 		if len(candidate.Records) != 0 {

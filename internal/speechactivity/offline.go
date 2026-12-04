@@ -7,6 +7,15 @@ import (
 	"overgo/internal/checked"
 )
 
+type boundaryPhase uint8
+
+const (
+	quiet boundaryPhase = iota
+	possibleSpeech
+	speaking
+	possibleSilence
+)
+
 // OfflineConfig declares whole-recording hysteresis, gap merging, symmetric
 // padding and valley splitting. These are deliberately distinct from live
 // boundaries: offline confirmation can revise preceding frame decisions.

@@ -108,13 +108,6 @@ func (m *Model) prepare(ctx context.Context, request Request) (samplePlan, error
 	return samplePlan{request: request}, nil
 }
 
-func (m *Model) integrate(ctx context.Context, plan samplePlan) (sampleFeatures, error) {
-	request := plan.request
-	pixels, err := m.Sample(ctx, request.batch(), request.Height, request.Width, request.Steps, request.Seed)
-	return sampleFeatures{pixels: pixels, height: request.Height, width: request.Width, steps: request.Steps, batch: request.batch(),
-		sheet: request.Sheet}, err
-}
-
 func (m *Model) decode(ctx context.Context, features sampleFeatures) (latentimage.EncodedImage, error) {
 	if err := ctx.Err(); err != nil {
 		return latentimage.EncodedImage{}, err
@@ -125,14 +118,7 @@ func (m *Model) decode(ctx context.Context, features sampleFeatures) (latentimag
 	return image, err
 }
 
-type runtimeBinding interface {
-	*Model | *ResidentGenerator
-	prepare(context.Context, Request) (samplePlan, error)
-	integrate(context.Context, samplePlan) (sampleFeatures, error)
-	decode(context.Context, sampleFeatures) (latentimage.EncodedImage, error)
-}
-
-func RegisterRuntime[T runtimeBinding](runtime *workflowruntime.Runtime, modelID artifact.ID, model T) error {
+func RegisterRuntime(runtime *workflowruntime.Runtime, modelID artifact.ID, model *ResidentGenerator) error {
 	if model == nil {
 		return errors.New("diffusionimage: incomplete runtime binding")
 	}

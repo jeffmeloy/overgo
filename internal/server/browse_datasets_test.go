@@ -27,7 +27,7 @@ func TestBrowseDatasetsUsesCatalog(t *testing.T) {
 	var result browseDatasetsResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.Count != 1 || len(result.Datasets) != result.Count || result.Datasets[0].Name != "fixture" ||
-		result.Datasets[0].Source != "test" || !result.Datasets[0].Available || result.Catalog == "" {
+		result.Datasets[0].Source != "local" || !result.Datasets[0].Available || result.Catalog == "" {
 		t.Fatalf("result = %+v", result)
 	}
 	// A workflow's dataset control takes the dataset's identity, which the listing names beside it.
@@ -66,26 +66,10 @@ func TestBrowseDatasetsRejectsNonGet(t *testing.T) {
 
 func publishDatasetFixture(t *testing.T, store *overgodb.Store) {
 	t.Helper()
-	datasetsDir := store.DataRoots().Datasets
-	testcheck.NoError(t, os.MkdirAll(datasetsDir, 0o755))
-	path := filepath.Join(datasetsDir, "fixture.txt")
+	corpus := filepath.Join(store.DataRoots().Datasets, "fixture")
+	testcheck.NoError(t, os.MkdirAll(corpus, 0o755))
+	path := filepath.Join(corpus, "fixture.txt")
 	testcheck.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
-	inventory, err := dataset.NewInventory([]dataset.InventoryFile{{
-		Path: filepath.Base(path), OriginalName: filepath.Base(path), Modality: "text", Format: "txt", Bytes: 1,
-	}})
-	testcheck.NoError(t, err)
-	version, err := dataset.NewVersion([]dataset.Asset{{Name: "inventory", Artifact: inventory.ID, Records: 1}})
-	testcheck.NoError(t, err)
-	catalog, err := dataset.NewCatalog([]dataset.CatalogEntry{{
-		Name: "fixture", Dataset: version.ID, Inventory: inventory.ID, StorageKind: "file",
-		Source: "test", Modality: "text", Formats: []string{"txt"}, Files: 1, Bytes: 1,
-	}})
-	testcheck.NoError(t, err)
-	location, err := artifact.CanonicalLocalLocation(version.ID, artifact.LocationFile, path)
-	testcheck.NoError(t, err)
-	_, err = dataset.PublishCatalog(t.Context(), store, dataset.CompiledCatalog{
-		Catalog: catalog, Datasets: []dataset.Document{version}, Inventories: []dataset.Inventory{inventory},
-		Locations: []artifact.Location{location},
-	})
+	_, err := dataset.RegisterDirectoryDataset(t.Context(), store, "fixture", corpus)
 	testcheck.NoError(t, err)
 }

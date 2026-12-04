@@ -33,6 +33,14 @@ func runFlashNextCUDA(t *testing.T, check func(*testing.T, func([]*tensor.Tensor
 		}
 	})
 	check(t, func(outputs []*tensor.Tensor, feeds map[*tensor.Tensor]reference.Value) (map[*tensor.Tensor]reference.Value, error) {
-		return device.Execute(t.Context(), outputs, feeds)
+		program, err := tensor.CompileProgram(outputs...)
+		if err != nil {
+			return nil, err
+		}
+		compiled, err := executor.CompileProgram(program)
+		if err != nil {
+			return nil, err
+		}
+		return device.ExecuteCompiled(t.Context(), compiled, feeds, nil)
 	})
 }

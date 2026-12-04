@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -68,11 +69,13 @@ func TestHostedSessionScoresThroughRelay(t *testing.T) {
 	if accuracy != 0.5 {
 		t.Fatalf("metrics = %+v", result.Metrics)
 	}
-	policy, err := evaluation.ReadExecutionPolicy(t.Context(), hosted.store, compiled.Plan().Execution())
+	evidence := testcheck.Must(evaluation.RequireEvaluationEvidence(t.Context(), hosted.store, result.Evidence))(t)
+	planContent := testcheck.Must(artifact.RequireTypedContent(t.Context(), hosted.store, evidence.Plan))(t)
+	plan := testcheck.Must(evaluation.ParsePlan(planContent.Data))(t)
+	policy, err := evaluation.ReadExecutionPolicy(t.Context(), hosted.store, plan.Execution())
 	if err != nil || policy.Prompting != evaluation.PromptingHostedChat {
 		t.Fatalf("execution policy = %+v, %v", policy, err)
 	}
-	evidence := testcheck.Must(evaluation.RequireEvaluationEvidence(t.Context(), hosted.store, result.Evidence))(t)
 	environment, err := runrecord.RequireEnvironment(t.Context(), hosted.store, evidence.Environment)
 	if err != nil || environment.Reproducible() || environment.Backend != runrecord.BackendRemote {
 		t.Fatalf("environment = %+v, %v", environment, err)

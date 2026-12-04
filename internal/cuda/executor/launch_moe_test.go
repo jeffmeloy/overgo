@@ -8,6 +8,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 // TestMoELaunchesCoverTokenGroups probes a routed-expert node whose scratch
@@ -33,9 +34,7 @@ func TestMoELaunchesCoverTokenGroups(t *testing.T) {
 		Gate: gate, SelectedExperts: selected, TopK: topK, Scale: 1,
 		Routing: tensor.MoERoutingSoftmax, Activation: tensor.MoEActivationSiLU, ExpertIndexDivisor: 1,
 	})
-	if err := builder.Err(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, builder.Err())
 	// Slot 0 is the output; slots 1.. are the node's inputs in order.
 	const output, inputBase, routerInputBase, selectedBase, scores = 1 << 40, 2 << 40, 3 << 40, 8 << 40, 9 << 40
 	frame := launchPointerFrame{
@@ -49,9 +48,7 @@ func TestMoELaunchesCoverTokenGroups(t *testing.T) {
 	tokenBytes := uint64(routeBytes + topK*intermediate*4 + experts*4)
 	blas := &blasState{scores: scores, scoreBytes: group * tokenBytes}
 	trace := &device.LaunchTrace{Probe: true}
-	if err := launchMoE(&device.State{Trace: trace}, functions, blas, nil, node, node.Attrs, frame); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, launchMoE(&device.State{Trace: trace}, functions, blas, nil, node, node.Attrs, frame))
 	// A record is four header words, then each argument: eight bytes a
 	// pointer, four a scalar.
 	const (
@@ -63,7 +60,7 @@ func TestMoELaunchesCoverTokenGroups(t *testing.T) {
 		// A group's activations lead its scratch and its route words follow.
 		routeOffset = group * topK * intermediate * 4
 	)
-	raw := trace.Data()
+	raw := trace.Data
 	if want := 3 * (logitsRecord + routeRecord + hiddenBytes + downRecord); len(raw) != want {
 		t.Fatalf("launch bytes %d, want three groups of four launches (%d)", len(raw), want)
 	}
@@ -122,14 +119,12 @@ func TestMoELaunchesCoverTokenGroups(t *testing.T) {
 	attributes.Compute = tensor.MulMatComputeNativeTensorCore
 	node.Attrs = attributes
 	node.Shape = tensor.MustShape(hidden, 1)
-	if err := launchMoE(&device.State{Trace: trace}, functions, blas, nil, node, node.Attrs, frame); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, launchMoE(&device.State{Trace: trace}, functions, blas, nil, node, node.Attrs, frame))
 	const nativeHiddenBlocks = (topK*intermediate*32 + 255) / 256
-	if kernel := word(trace.Data()); kernel != uint64(kernelMoeRouterDotF32) {
+	if kernel := word(trace.Data); kernel != uint64(kernelMoeRouterDotF32) {
 		t.Fatalf("native router kernel %d, want %d with one warp per logit", kernel, kernelMoeRouterDotF32)
 	}
-	native := trace.Data()[logitsRecord+routeRecord:]
+	native := trace.Data[logitsRecord+routeRecord:]
 	if kernel, grid := word(native), word(native[8:]); kernel != uint64(kernelMoeHiddenDotF32) || grid != nativeHiddenBlocks|1<<32|1<<48 {
 		t.Fatalf("native expert kernel %d grid %#x, want kernel %d with one warp per dot product", kernel, grid, kernelMoeHiddenDotF32)
 	}
@@ -171,10 +166,7 @@ func TestCompileReservesMoEScratch(t *testing.T) {
 		}
 		up := builder.Input("up", bankType, tensor.MustShape(hidden, upRows, experts))
 		down := builder.Input("down", bankType, tensor.MustShape(intermediate, hidden, experts))
-		compiled, err := Compile(builder.MoEWithOptions(input, router, up, down, options))
-		if err != nil {
-			t.Fatal(err)
-		}
+		compiled := testcheck.Must(Compile(builder.MoEWithOptions(input, router, up, down, options)))(t)
 		if !compiled.needBlas {
 			t.Fatal("routed-expert graph did not request the score staging's owner")
 		}

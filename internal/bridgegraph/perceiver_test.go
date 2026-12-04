@@ -45,7 +45,7 @@ func TestPerceiverResampler(t *testing.T) {
 		Mask: mask, Latents: latents, Query: query, Key: key, Value: value, Output: projection,
 	}))(t)
 	attentionFound := false
-	for _, node := range builder.Nodes() {
+	for _, node := range testcheck.Must(tensor.CompileProgram(output))(t).Order() {
 		if node.Op == tensor.OpAttention && node.Attrs.(tensor.AttentionAttributes).HasKeyBias {
 			attentionFound = true
 		}

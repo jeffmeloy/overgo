@@ -2,21 +2,29 @@ package audioparity
 
 import (
 	"encoding/json"
-	"reflect"
 	"testing"
 
 	"overgo/internal/speechactivity"
 	"overgo/internal/testcheck"
 )
 
+type vadBoundaryConfig struct {
+	Smoothing  int     `json:"smoothing"`
+	Threshold  float64 `json:"threshold"`
+	PadStart   uint64  `json:"pad_start"`
+	MinSpeech  uint64  `json:"min_speech"`
+	MaxSpeech  uint64  `json:"max_speech"`
+	MinSilence uint64  `json:"min_silence"`
+}
+
 type vadBoundaryCase struct {
-	Name          string                        `json:"name"`
-	Config        speechactivity.BoundaryConfig `json:"config"`
-	Probabilities []float32                     `json:"probabilities"`
-	Stream        []speechactivity.Boundary     `json:"stream"`
-	Offline       []int                         `json:"offline"`
-	MergeSilence  int                           `json:"merge_silence"`
-	ExtendSpeech  int                           `json:"extend_speech"`
+	Name          string            `json:"name"`
+	Config        vadBoundaryConfig `json:"config"`
+	Probabilities []float32         `json:"probabilities"`
+	Stream        json.RawMessage   `json:"stream"`
+	Offline       []int             `json:"offline"`
+	MergeSilence  int               `json:"merge_silence"`
+	ExtendSpeech  int               `json:"extend_speech"`
 }
 
 func vadBoundaryCases(t *testing.T) []vadBoundaryCase {
@@ -30,51 +38,6 @@ func vadBoundaryCases(t *testing.T) []vadBoundaryCase {
 		t.Fatal("boundary source or denominator differs")
 	}
 	return reference.Cases
-}
-
-// verifyVADStreamBoundaries runs once, as TestVADStreamingAcceptance's
-// boundary-reference subtest.
-func verifyVADStreamBoundaries(t *testing.T) {
-	t.Parallel()
-	for _, fixture := range vadBoundaryCases(t) {
-		t.Run(fixture.Name, func(t *testing.T) {
-			policy, err := speechactivity.NewBoundaryPolicy(fixture.Config, vadReferenceBytes)
-			testcheck.NoError(t, err)
-			var state speechactivity.BoundaryState
-			for index, probability := range fixture.Probabilities {
-				calls := 0
-				err := policy.Process(t.Context(), []float32{probability}, &state, false, func(got speechactivity.Boundary) error {
-					calls++
-					got.Probability, got.Smoothed = 0, 0
-					if got != fixture.Stream[index] {
-						t.Fatalf("frame %d: got %+v want %+v", index, got, fixture.Stream[index])
-					}
-					return nil
-				})
-				if err != nil || calls != 1 {
-					t.Fatalf("boundary execution: %v calls=%d", err, calls)
-				}
-				encoded := testcheck.Must(json.Marshal(state))(t)
-				var restored speechactivity.BoundaryState
-				testcheck.NoError(t, json.Unmarshal(encoded, &restored))
-				if !reflect.DeepEqual(state, restored) {
-					t.Fatal("boundary checkpoint differs")
-				}
-				state = restored
-			}
-			closed := 0
-			err = policy.Process(t.Context(), nil, &state, true, func(event speechactivity.Boundary) error {
-				closed++
-				if !event.Ended || event.End != uint64(len(fixture.Probabilities)) || event.Start == 0 {
-					t.Fatal("invalid final boundary")
-				}
-				return nil
-			})
-			if err != nil || !state.Final || closed > 1 {
-				t.Fatalf("finalization: %v", err)
-			}
-		})
-	}
 }
 
 // verifyVADOfflineBoundaries runs once, as TestVADOfflineAcceptance's

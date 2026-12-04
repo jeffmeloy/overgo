@@ -52,18 +52,6 @@ func MADNorm(input []float32, rows, width int, epsilon float64) ([]float32, erro
 	return output, nil
 }
 
-// MADNormBackward returns the input VJP for rank/MAD normalization.
-func MADNormBackward(incoming, input []float32, rows, width int, epsilon float64) ([]float32, error) {
-	if rows <= 0 || width <= 0 || len(input) != rows*width || epsilon <= 0 || math.IsNaN(epsilon) || math.IsInf(epsilon, 0) {
-		return nil, errors.New("mad norm: invalid geometry or epsilon")
-	}
-	if len(incoming) != len(input) {
-		return nil, errors.New("mad norm: incoming geometry differs")
-	}
-	_, state := madForwardRows(input, rows, width, epsilon)
-	return madBackwardRows(incoming, state, rows, width), nil
-}
-
 // MADTransformerTrace: opaque forward state consumed by the VJP.
 type MADTransformerTrace struct{ forward madForward }
 

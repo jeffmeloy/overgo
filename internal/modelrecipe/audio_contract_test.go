@@ -29,7 +29,7 @@ func TestAudioTaskDefinitionsDeriveContractsFromArtifacts(t *testing.T) {
 		Context: contextContent.Descriptor.ID,
 		State:   stateContent.Descriptor.ID,
 	}))(t)
-	batch := testcheck.Must(contract.Batch("fixture/audio-contract"))(t)
+	batch := testcheck.Must(audioContractCodec.Batch("fixture/audio-contract", contract, contract.Lineage(), nil))(t)
 	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}

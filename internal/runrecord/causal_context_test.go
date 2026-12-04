@@ -1,13 +1,52 @@
 package runrecord
 
 import (
+	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
+
+func NewCausalRoot(trigger CausalTrigger, root artifact.ID, motivation ...artifact.ID) (CausalContext, error) {
+	if !slices.Contains(originatingTriggers, trigger) {
+		return CausalContext{}, errors.New("run record: trigger cannot originate a causal root")
+	}
+	context := CausalContext{Trigger: trigger, Root: root, Motivation: slices.Clone(motivation)}
+	slices.SortFunc(context.Motivation, artifact.CompareID)
+	if err := context.Validate(); err != nil {
+		return CausalContext{}, err
+	}
+	return context, nil
+}
+
+func (context CausalContext) Derive(trigger CausalTrigger, subject artifact.ID) (CausalContext, error) {
+	if err := context.Validate(); err != nil {
+		return CausalContext{}, err
+	}
+	derived := CausalContext{Trigger: trigger, Root: context.Root, Motivation: slices.Clone(context.Motivation)}
+	switch trigger {
+	case TriggerRetry:
+		derived.ParentAttempt, derived.RetryOrdinal = subject, context.RetryOrdinal+1
+	case triggerRerun:
+		derived.ReplayOf = subject
+	case TriggerDelegation:
+		derived.DelegatedFrom = subject
+	case TriggerRecovery:
+		derived.RecoveredFrom = subject
+	case TriggerFollowup:
+		derived.FollowupOf = subject
+	default:
+		return CausalContext{}, errors.New("run record: originating trigger cannot derive from a chain")
+	}
+	if err := derived.Validate(); err != nil {
+		return CausalContext{}, err
+	}
+	return derived, nil
+}
 
 // TestCausalContextLink pins the one shared context-to-projection adapter.
 func TestCausalContextLink(t *testing.T) {

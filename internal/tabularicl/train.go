@@ -100,8 +100,6 @@ func (trainer *Trainer) Snapshot() optimizer.State { return trainer.stepper.Snap
 // Snapshot pairs with.
 func (trainer *Trainer) SaveWeights(path string) error { return trainer.pack.Save(path) }
 
-func (trainer *Trainer) ParameterCount() int { return trainer.pack.ParameterCount() }
-
 // TrainableParameterCount returns decoder optimizer extent without allocation.
 func (h *Head) TrainableParameterCount() (count int) {
 	if h == nil {

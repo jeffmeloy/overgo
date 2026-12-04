@@ -158,7 +158,7 @@ func TestTrainingLowersTheLossAndFreezesTheBase(t *testing.T) {
 	adapted := map[string]bool{}
 	for name := range trainer.adapter.Modules {
 		adapted[name+".weight"] = true
-		delta := testcheck.Must(trainer.adapter.Delta(name))(t)
+		delta := moduleDelta(t, trainer.adapter, name)
 		for index, value := range model.Weights[name+".weight"] {
 			if want := original[name+".weight"][index] + delta[index]; math.Abs(float64(value-want)) > 1e-6 {
 				t.Fatalf("%s[%d] = %v, want the base plus the update %v", name, index, value, want)
@@ -373,7 +373,7 @@ func TestAveragedTrainingEqualsTheAverageOfItsSteps(t *testing.T) {
 		}
 	}
 	for name, module := range averaged.Adapter().Modules {
-		delta := testcheck.Must(averaged.Adapter().Delta(name))(t)
+		delta := moduleDelta(t, averaged.Adapter(), name)
 		weight := averagedModel.Weights[name+weightSuffix]
 		for index, value := range weight {
 			if want := original[name+weightSuffix][index] + delta[index]; math.Abs(float64(value-want)) > 1e-5 {
@@ -454,4 +454,15 @@ func TestAveragedTrainingResumesFromACheckpoint(t *testing.T) {
 
 func widen(values []float32) []float64 {
 	return testcheck.Map(values, func(value float32) float64 { return float64(value) })
+}
+
+func moduleDelta(t *testing.T, adapter peft.Adapter, name string) []float32 {
+	t.Helper()
+	module, ok := adapter.Modules[name]
+	if !ok {
+		t.Fatalf("peft: adapter has no module %q", name)
+	}
+	delta := make([]float32, module.Out*module.In)
+	testcheck.NoError(t, adapter.AddDelta(delta, name))
+	return delta
 }

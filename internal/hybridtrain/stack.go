@@ -61,97 +61,6 @@ func (m *Model) MatrixParamCount() int                    { return len(m.matW) }
 func (m *Model) VectorParamCount() int                    { return len(m.vecW) }
 func (m *Model) Program() trainingprogram.TrainingProgram { return m.program }
 
-// matSlot is one matrix's element offset and size within the flat matW buffer.
-type matSlot struct{ Off, Size int }
-
-// layerMatrixPlan binds one layer to matrix-slab ranges.
-type layerMatrixPlan struct {
-	IsLinear                                   bool
-	Gate, Up, Down                             matSlot
-	Wq, Wk, Wv, Wo                             matSlot // full_attention
-	GWq, GWk, GWv, GWbeta, GWalpha, GWz, GWout matSlot // GDN
-}
-
-// matrixPlans resolves resident ranges from compiled tensor names.
-func (m *Model) matrixPlans() ([]layerMatrixPlan, error) {
-	byName := make(map[string]matSlot, len(m.mats))
-	for _, md := range m.mats {
-		byName[md.name] = matSlot{Off: md.off, Size: md.size}
-	}
-	slot := func(li int, tensor string) (matSlot, error) {
-		s, ok := byName[name(li, tensor)]
-		if !ok {
-			return matSlot{}, fmt.Errorf("matrixPlans: missing matrix %q", name(li, tensor))
-		}
-		return s, nil
-	}
-	plans := make([]layerMatrixPlan, len(m.Cfg.Types))
-	for li, kind := range m.Cfg.Types {
-		p := layerMatrixPlan{IsLinear: kind == LinearAttention}
-		var err error
-		get := func(dst *matSlot, tensor string) {
-			if err == nil {
-				*dst, err = slot(li, tensor)
-			}
-		}
-		get(&p.Gate, "mlp.gate")
-		get(&p.Up, "mlp.up")
-		get(&p.Down, "mlp.down")
-		if p.IsLinear {
-			get(&p.GWq, "gdn.q")
-			get(&p.GWk, "gdn.k")
-			get(&p.GWv, "gdn.v")
-			get(&p.GWbeta, "gdn.beta")
-			get(&p.GWalpha, "gdn.alpha")
-			get(&p.GWz, "gdn.z")
-			get(&p.GWout, "gdn.out")
-		} else {
-			get(&p.Wq, "attn.q")
-			get(&p.Wk, "attn.k")
-			get(&p.Wv, "attn.v")
-			get(&p.Wo, "attn.o")
-		}
-		if err != nil {
-			return nil, err
-		}
-		plans[li] = p
-	}
-	return plans, nil
-}
-
-// slots returns active matrix ranges.
-func (p layerMatrixPlan) slots() []matSlot {
-	s := []matSlot{p.Gate, p.Up, p.Down}
-	if p.IsLinear {
-		return append(s, p.GWq, p.GWk, p.GWv, p.GWbeta, p.GWalpha, p.GWz, p.GWout)
-	}
-	return append(s, p.Wq, p.Wk, p.Wv, p.Wo)
-}
-
-// validateMatrixTiling requires an exact positive partition.
-func validateMatrixTiling(plans []layerMatrixPlan, total int) error {
-	covered := make([]bool, total)
-	sum := 0
-	for _, p := range plans {
-		for _, s := range p.slots() {
-			if s.Size <= 0 || s.Off < 0 || s.Off+s.Size > total {
-				return fmt.Errorf("validateMatrixTiling: slot off=%d size=%d out of [0,%d)", s.Off, s.Size, total)
-			}
-			for i := s.Off; i < s.Off+s.Size; i++ {
-				if covered[i] {
-					return fmt.Errorf("validateMatrixTiling: element %d covered twice", i)
-				}
-				covered[i] = true
-			}
-			sum += s.Size
-		}
-	}
-	if sum != total {
-		return fmt.Errorf("validateMatrixTiling: covered %d of %d matrix elements (gap or stray)", sum, total)
-	}
-	return nil
-}
-
 // layerDims resolves mix geometry.
 func (c StackConfig) layerDims(kind LayerKind) hostmath.HybridLayerDims {
 	d := hostmath.HybridLayerDims{Tokens: c.Tokens, Hidden: c.Hidden, Inter: c.Inter, Eps: c.Eps}
@@ -184,22 +93,6 @@ type builder struct {
 	matSpecs []optimizer.GroupSpec
 	vecSpecs []optimizer.GroupSpec
 	fixups   []aliasFixup
-}
-
-// randn appends configured bootstrap draws.
-func (b *builder) randn(dst *[]float32, n int) {
-	for range n {
-		*dst = append(*dst, float32(b.rng.NormFloat64()*0.3))
-	}
-}
-
-// mat appends one resident matrix group.
-func (b *builder) mat(dst *[]float32, name string, rows, cols int) {
-	off := len(b.m.matW)
-	b.randn(&b.m.matW, rows*cols)
-	b.m.mats = append(b.m.mats, matDesc{name: name, off: off, size: rows * cols, rows: rows, cols: cols})
-	b.matSpecs = append(b.matSpecs, optimizer.GroupSpec{Name: name, Start: off, End: off + rows*cols, Rows: rows, Cols: cols})
-	b.fixups = append(b.fixups, aliasFixup{dst: dst, mat: true, off: off, size: rows * cols})
 }
 
 func (b *builder) matValues(dst *[]float32, name string, rows, cols int, values []float32) error {

@@ -155,15 +155,11 @@ type Library struct {
 	cuGraphExecDestroy   *dynlib.Proc
 }
 
-func driverLibraryCandidates() []string {
-	return dynlib.DriverCandidates()
-}
-
 // Open: loads the CUDA driver library (nvcuda.dll on Windows, libcuda.so.1 on Linux) and resolves required entry points
 func Open() (*Library, error) {
 	var dll *dynlib.Library
 	var err error
-	for _, candidate := range driverLibraryCandidates() {
+	for _, candidate := range dynlib.DriverCandidates() {
 		dll, err = dynlib.Open(candidate)
 		if err == nil {
 			break

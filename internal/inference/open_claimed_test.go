@@ -14,7 +14,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
 	"overgo/internal/modelartifact"
-	"overgo/internal/modeldevice"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodbtest"
@@ -27,21 +26,21 @@ import (
 // device, by store; the runner is closed before it returns.
 func residentDigests(t *testing.T, loaded modelrecipe.LoadedProgram) map[string][sha256.Size]byte {
 	t.Helper()
-	runner, err := OpenWithProgram(t.Context(), &loaded, OpenOptions{})
-	testcheck.NoError(t, err)
+	runner := testcheck.Must(OpenWithProgram(t.Context(), &loaded, OpenOptions{}))(t)
 	defer runner.Close()
 	digests := map[string][sha256.Size]byte{}
-	err = runner.rawWeights.Do(t.Context(), func(state *device.State, tensors map[string]modeldevice.DeviceTensor) error {
-		for name, value := range tensors {
-			data := make([]byte, value.Info.Size)
-			if err := state.Driver.MemcpyDtoH(data, value.Pointer); err != nil {
-				return err
-			}
-			digests["raw "+name] = sha256.Sum256(data)
+	for _, info := range runner.file.Tensors {
+		value, found := runner.rawWeights.Lookup(info.Name)
+		if !found {
+			continue
 		}
-		return nil
-	})
-	testcheck.NoError(t, err)
+		data := make([]byte, value.Info.Size)
+		err := runner.worker.Do(t.Context(), func(state *device.State) error {
+			return state.Driver.MemcpyDtoH(data, value.Pointer)
+		})
+		testcheck.NoError(t, err)
+		digests["raw "+info.Name] = sha256.Sum256(data)
+	}
 	for _, info := range runner.file.Tensors {
 		value, found := runner.deviceWeights.Lookup(info.Name)
 		if !found {

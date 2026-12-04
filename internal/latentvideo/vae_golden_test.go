@@ -77,7 +77,7 @@ func TestVAEDecoderPlanStructureReal(t *testing.T) {
 	if len(plan.Operations) != 21 || plan.UsedTensorCount != 108 || plan.UsedWeightBytes != 293182412 || plan.LargestOpWeightBytes != 31856640 {
 		t.Fatalf("bad decoder plan: ops=%d tensors=%d bytes=%d largest=%d", len(plan.Operations), plan.UsedTensorCount, plan.UsedWeightBytes, plan.LargestOpWeightBytes)
 	}
-	prefixes := plan.Names()
+	prefixes := codecOperationNames(plan.Operations)
 	if prefixes[0] != "conv2" || prefixes[len(prefixes)-1] != "decoder.head" {
 		t.Fatalf("bad op endpoints: %v", prefixes)
 	}

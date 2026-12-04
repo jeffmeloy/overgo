@@ -46,16 +46,5 @@ func TestSFTEvaluationViewIsHeldOutAndAuthorityBound(t *testing.T) {
 }
 
 func fixtureMembership(source artifact.ID, name string, record dataset.Record) (dataset.Membership, error) {
-	plan, err := dataset.BuildGroupSplit(source, []dataset.Record{record}, 11, []dataset.SplitPartition{
-		{Name: name, Weight: 1}, {Name: name + "-unused", Weight: 1},
-	})
-	if err != nil {
-		return dataset.Membership{}, err
-	}
-	for _, membership := range plan.Memberships {
-		if len(membership.Records) != 0 {
-			return membership, nil
-		}
-	}
-	return dataset.Membership{}, nil
+	return dataset.NewMembership(source, 11, name, []dataset.Record{record})
 }

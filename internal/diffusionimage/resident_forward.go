@@ -160,22 +160,6 @@ func samplingUpdate(builder *tensor.Builder, input, velocity *tensor.Tensor) (*t
 	return delta, builder.Add(input, builder.Multiply(velocity, delta))
 }
 
-func (forward *ResidentForward) Execute(ctx context.Context, input []float32) ([]float32, error) {
-	if forward == nil || forward.session == nil || len(input) != forward.batch*forward.image.channels*forward.image.height*forward.image.width {
-		return nil, errors.New("diffusionimage: resident forward input mismatch")
-	}
-	graphInput := forward.layout(input, nchwToGraphImage)
-	value, err := reference.NewValue(forward.input.Shape, graphInput)
-	if err != nil {
-		return nil, err
-	}
-	result, err := forward.session.Execute(ctx, forward.program, map[*tensor.Tensor]reference.Value{forward.input: value})
-	if err != nil {
-		return nil, err
-	}
-	return forward.layout(result[forward.output].Data, graphImageToNCHW), nil
-}
-
 func (forward *ResidentForward) Sample(ctx context.Context, steps int, seed int64) (pixels []float32, err error) {
 	if forward == nil || forward.session == nil || steps <= 0 {
 		return nil, errors.New("diffusionimage: resident sample request is invalid")
@@ -230,13 +214,6 @@ func (forward *ResidentForward) Sample(ctx context.Context, steps int, seed int6
 		return nil, err
 	}
 	return forward.layout(result.Data, graphImageToNCHW), nil
-}
-
-func (forward *ResidentForward) Stats(ctx context.Context) (graphruntime.ResidentStats, error) {
-	if forward == nil || forward.session == nil {
-		return graphruntime.ResidentStats{}, errors.New("diffusionimage: resident forward is unavailable")
-	}
-	return forward.session.Stats(ctx)
 }
 
 func (forward *ResidentForward) Close(ctx context.Context) error {

@@ -17,6 +17,7 @@ import (
 	"overgo/internal/inference"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processmeasure"
@@ -152,7 +153,7 @@ func measuredFixture(t *testing.T) (directory, path string, model *servedFixture
 	directory = roots.Store
 	path = filepath.Join(roots.Models, "hermetic.gguf")
 	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, servedContext)))(t), 0o600))
-	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
+	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}
 	candidate := testcheck.Must(prepareExactCandidate(ctx, store, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)

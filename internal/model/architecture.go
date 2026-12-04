@@ -1,9 +1,6 @@
 package model
 
-import (
-	"reflect"
-	"slices"
-)
+import "slices"
 
 type DraftKind uint8
 
@@ -382,14 +379,6 @@ func (p ArchitectureProfile) clone() ArchitectureProfile {
 	return p
 }
 
-func (p ArchitectureProfile) equal(other ArchitectureProfile) bool {
-	if !p.Forward.equal(other.Forward) {
-		return false
-	}
-	p.Forward, other.Forward = ForwardProgram{}, ForwardProgram{}
-	return reflect.DeepEqual(p, other)
-}
-
 // DraftPlan: architecture draft catalog/session descriptor.
 func (p ArchitectureProfile) DraftPlan(heads uint32) DraftPlan {
 	plan := DraftPlan{Kind: p.DraftKind, Heads: heads, QueryCopies: p.DraftQueryCopies}
@@ -426,16 +415,6 @@ func (p ArchitectureProfile) OutputNormTensor() string {
 	default:
 		return outputNormWeightTensor
 	}
-}
-
-// PostNormTensors: post-norm tensor namespace.
-func (p ArchitectureProfile) PostNormTensors() postNormTensorNames {
-	return normalizationPlan{PostNormLayout: p.PostNormLayout}.PostNormTensors()
-}
-
-// FeedForwardNormTensor: pre-FFN tensor namespace.
-func (p ArchitectureProfile) FeedForwardNormTensor() string {
-	return normalizationPlan{FeedForwardLayout: p.FFNNormLayout}.FeedForwardNormTensor()
 }
 
 // LookupArchitecture: registered profile lookup.

@@ -44,12 +44,6 @@ func (f *audioMeasurementFixture) compareRepeats(t *testing.T, baseline audioMea
 		f.l.commit(t, batch, batchErr)
 		t.Logf("fresh unchanged-code comparison refused: %v; no performance promotion", err)
 	} else {
-		batch, batchErr := comparison.VerifiedBatch(t.Context(), f.l.store, "audio-resource/comparison/"+comparison.ID.DigestHex())
-		f.l.commit(t, batch, batchErr)
-		replayed, replayErr := runrecord.RequireResourceFitnessComparison(t.Context(), f.l.store, comparison.ID)
-		if replayErr != nil || replayed.ID != comparison.ID {
-			t.Fatalf("fitness comparison replay: %v", replayErr)
-		}
 		t.Logf("resource comparison=%s observed_envelope=%+v strict_resource_separation=%t; same implementation and identical quality, no implementation improvement or promotion", comparison.ID, comparison.Lanes[0].NoiseEnvelope, comparison.StrictImprovement)
 	}
 	unknown := lane

@@ -239,7 +239,7 @@
    "evidence": [
     {
      "path": "internal/speechactivity/execution.go",
-     "contains": "func (d *Detector) Detect(",
+     "contains": "func (d *Detector) DetectDecoded(",
      "role": "source"
     },
     {
@@ -249,30 +249,6 @@
     },
     {
      "path": "internal/audioparity/testdata/vad_reference.json",
-     "contains": "c30ec49e8cc69642b0ee65362eba11b9d11c6e54",
-     "role": "source"
-    }
-   ]
-  },
-  {
-   "id": "audio-cpu-streaming-activity",
-   "evidence_tier": "pinned-oracle",
-   "source_commit": "c30ec49e8cc69642b0ee65362eba11b9d11c6e54",
-   "artifact_identity": "model:sha256:04e117c24c7749e8a71a8d5ee92492265f6c38cb069f42c3a727bc50fc06fb61",
-   "summary": "The separately registered causal model executes through OpenAudioStream with bounded waveform overlap, finite-memory caches, serialized restart, finalization and activity/state publication. Go whole/live probabilities and caches are bit-identical on the pinned speech and silence controls. Cancellation and publication failure preserve completed progress and release residency; gaps refuse and discontinuities match fresh analysis. No native recognizer streaming, HTTP, annotated quality, throughput or GPU claim.",
-   "evidence": [
-    {
-     "path": "internal/speechactivity/execution.go",
-     "contains": "func (d *Detector) ProcessStream(",
-     "role": "source"
-    },
-    {
-     "path": "internal/audioparity/vad_acceptance_test.go",
-     "contains": "func TestVADStreamingAcceptance(",
-     "role": "artifact"
-    },
-    {
-     "path": "internal/audioparity/testdata/vad_boundaries.json",
      "contains": "c30ec49e8cc69642b0ee65362eba11b9d11c6e54",
      "role": "source"
     }
@@ -402,24 +378,6 @@
   {
    "evidence": [
     {
-     "contains": "func LoadRecurrentLayerArtifact(",
-     "path": "internal/hybridtrain/artifact.go",
-     "role": "source"
-    },
-    {
-     "contains": "func TestQwen35RealTraining(",
-     "path": "internal/adaptiveparity/qwen35_training_cuda_test.go",
-     "role": "artifact"
-    }
-   ],
-   "id": "qwen35-real-recurrent-layer-training",
-   "evidence_tier": "device-gated",
-   "artifact_identity": "sha256:c4e8dc8f885d590f146d96919562960a5d040ccc366623e986df8656539419ec+76d9880f804b116fd95e3faf739bed6ad9898430e03d25bae49d5969ec1491a3+6dcce666b1ebf776b9ee9e9df9107b068204affc602e94949e5c4c039894ea1a",
-   "summary": "Qwen3.5-4B recurrent layer 0 trains from the real GGUF and real prompt token embeddings through the compiled resident program; adaptive_new has no corresponding training oracle."
-  },
-  {
-   "evidence": [
-    {
      "contains": "func LoadArtifact(",
      "path": "internal/adaptertrain/model.go",
      "role": "source"
@@ -438,7 +396,7 @@
   {
    "evidence": [
     {
-     "contains": "func CompileObjectiveMatrix(",
+     "contains": "func CompileTrainingRunPlanFromRepository(",
      "path": "internal/trainingprogram/objective.go",
      "role": "source"
     },

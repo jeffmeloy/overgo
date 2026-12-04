@@ -13,7 +13,7 @@ import (
 
 	// The converter opens a Hugging Face directory as the model it serves (gguf.RegisterDirectoryOpener).
 	_ "overgo/internal/hfconvert"
-	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -86,7 +86,7 @@ func TestServedMossCompletesEveryUltraSection(t *testing.T) {
 	profile := testcheck.Must(ResolveProfile(root))(t)
 	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	t.Cleanup(func() { testcheck.NoError(t, store.Close()) })
-	testcheck.Must(modelrecipe.PublishArchitectureProfileCatalog(ctx, store))(t)
+	testcheck.Must(modelrecipetest.PublishArchitectureProfileCatalog(ctx, store))(t)
 	band := struct{ latentLow, latentHigh, pictureLow, pictureHigh float64 }{math.Inf(1), math.Inf(-1), math.Inf(1), math.Inf(-1)}
 	for _, section := range append(append([]goldenCase(nil), goldenCases...), sftTurboCases...) {
 		recording := readComfySection(t, section.run, section.slug)

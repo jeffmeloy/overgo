@@ -1,13 +1,11 @@
 package trainingprogram
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 
 	"overgo/internal/artifact"
@@ -213,20 +211,6 @@ func LoadObjective(ctx context.Context, reader artifact.Reader, id artifact.ID) 
 	return document, nil
 }
 
-// SameContract reports whether two objective documents declare the same
-// training contract: every field but the authority and evidence that each
-// promotion changes, so evidence gathered under one rung stays bound to the
-// objective as it climbs.
-func SameContract(left, right ObjectiveDocument) bool {
-	encode := func(value ObjectiveDocument) ([]byte, error) {
-		value.Authority, value.Evidence = "", nil
-		return objectiveCodec.Encode(value)
-	}
-	leftBody, leftErr := encode(left)
-	rightBody, rightErr := encode(right)
-	return leftErr == nil && rightErr == nil && bytes.Equal(leftBody, rightBody)
-}
-
 func canonicalizeObjective(value *ObjectiveDocument) error {
 	if value.Version != artifact.SecondDocumentVersion || strings.TrimSpace(value.Name) == "" || value.Name != strings.TrimSpace(value.Name) ||
 		value.Dataset.Kind() != artifact.KindDataset || value.Split.Kind() != artifact.KindDatasetShard ||
@@ -341,101 +325,6 @@ type TrainingObjectiveRow struct {
 	Reason      string
 }
 
-var objectiveModalities = []recipecontract.Modality{
-	recipecontract.ModalityText,
-	recipecontract.ModalityImage,
-	recipecontract.ModalityAudio,
-	recipecontract.ModalityVideo,
-	recipecontract.ModalityTimeSeries,
-	recipecontract.ModalityTable,
-}
-
-// CompileObjectiveMatrix derives trainable rows only from stored objective documents.
-func CompileObjectiveMatrix(ctx context.Context, reader artifact.Reader, objectives []artifact.ID) ([]ObjectiveRow, error) {
-	if ctx == nil || reader == nil {
-		return nil, errors.New("training objective: nil matrix authority")
-	}
-	approved := make(map[string]ObjectiveDocument, len(objectives))
-	for _, id := range objectives {
-		document, err := LoadObjective(ctx, reader, id)
-		if err != nil {
-			return nil, err
-		}
-		if err := validateObjectiveReferences(ctx, reader, document); err != nil {
-			return nil, fmt.Errorf("training objective %q: %w", document.Name, err)
-		}
-		key := objectivePairKey(document.Signature)
-		if _, duplicate := approved[key]; duplicate {
-			return nil, fmt.Errorf("training objective: duplicate pair %s", key)
-		}
-		approved[key] = document
-	}
-	rows := make([]ObjectiveRow, 0, len(objectiveModalities)*len(objectiveModalities))
-	for _, input := range objectiveModalities {
-		for _, output := range objectiveModalities {
-			signature := recipecontract.ModalitySignature{Inputs: []recipecontract.Modality{input}, Outputs: []recipecontract.Modality{output}}
-			row := ObjectiveRow{Signature: signature, Disposition: ObjectiveRefused, Reason: "no OvergoDB objective with corpus and evidence"}
-			if objective, ok := approved[objectivePairKey(signature)]; ok {
-				row.Objective, row.Disposition, row.Reason = objective.ID, ObjectiveTrainable, ""
-			}
-			rows = append(rows, row)
-		}
-	}
-	return rows, nil
-}
-
-// CompileTrainingObjectiveMatrix binds stored objective evidence to shared programs.
-func CompileTrainingObjectiveMatrix(ctx context.Context, reader artifact.Reader, objectives []artifact.ID, programs []TrainingProgram) ([]TrainingObjectiveRow, error) {
-	if ctx == nil || reader == nil {
-		return nil, errors.New("training objective: nil program matrix authority")
-	}
-	byKind := make(map[ObjectiveKind]TrainingProgram, len(programs))
-	for _, program := range programs {
-		if program.ID().Kind() != artifact.KindRecipe || !validObjectiveKind(program.Objective()) {
-			return nil, errors.New("training objective: invalid compiled program")
-		}
-		if _, duplicate := byKind[program.Objective()]; duplicate {
-			return nil, fmt.Errorf("training objective: duplicate program for %q", program.Objective())
-		}
-		byKind[program.Objective()] = program
-	}
-	documents := make([]ObjectiveDocument, len(objectives))
-	for index, id := range objectives {
-		document, err := LoadObjective(ctx, reader, id)
-		if err != nil {
-			return nil, err
-		}
-		if err := validateObjectiveReferences(ctx, reader, document); err != nil {
-			return nil, fmt.Errorf("training objective %q: %w", document.Name, err)
-		}
-		documents[index] = document
-	}
-	sort.Slice(documents, func(left, right int) bool {
-		if documents[left].Kind != documents[right].Kind {
-			return documents[left].Kind < documents[right].Kind
-		}
-		return documents[left].ID.String() < documents[right].ID.String()
-	})
-	rows := make([]TrainingObjectiveRow, len(documents))
-	seen := make(map[string]struct{}, len(documents))
-	for index, document := range documents {
-		key := string(document.Kind) + "\x00" + objectivePairKey(document.Signature)
-		if _, duplicate := seen[key]; duplicate {
-			return nil, fmt.Errorf("training objective: duplicate kind/signature %s", key)
-		}
-		seen[key] = struct{}{}
-		row := TrainingObjectiveRow{
-			Kind: document.Kind, Objective: document.ID,
-			Disposition: ObjectiveProgramRefused, Reason: "shared TrainingProgram absent",
-		}
-		if program, ok := byKind[document.Kind]; ok {
-			row.Program, row.Disposition, row.Reason = program.ID(), ObjectiveProgramCompiled, ""
-		}
-		rows[index] = row
-	}
-	return rows, nil
-}
-
 // CompileTrainingRunPlanFromRepository binds opaque run IDs to stored objective facts.
 func CompileTrainingRunPlanFromRepository(ctx context.Context, reader artifact.Reader, spec RunSpec) (TrainingRunPlan, error) {
 	plan, err := CompileTrainingRunPlan(spec)
@@ -504,10 +393,6 @@ func validateObjectiveReferences(ctx context.Context, reader artifact.Reader, do
 		}
 	}
 	return nil
-}
-
-func objectivePairKey(signature recipecontract.ModalitySignature) string {
-	return string(signature.Inputs[0]) + "->" + string(signature.Outputs[0])
 }
 
 func metricValidForModality(modality recipecontract.Modality, metric EvaluationMetric) bool {

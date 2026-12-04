@@ -54,7 +54,7 @@ func TestE4BRoutePublishesAServableModel(t *testing.T) {
 	storePath, out := filepath.Join(root, "store"), filepath.Join(root, "trained")
 	store, err := overgodb.Create(storePath)
 	testcheck.NoError(t, err)
-	_, err = modelrecipe.PublishArchitectureProfileCatalog(ctx, store)
+	_, err = modelrecipetest.PublishArchitectureProfileCatalog(ctx, store)
 	if closeErr := store.Close(); err != nil || closeErr != nil {
 		t.Fatal(err, closeErr)
 	}

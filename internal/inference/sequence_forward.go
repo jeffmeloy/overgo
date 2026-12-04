@@ -11,24 +11,6 @@ import (
 	"overgo/internal/tokenizer"
 )
 
-// DecodeAudioTokens: semantic tokens to audio-feature frames.
-func (r *Runner) DecodeAudioTokens(
-	ctx context.Context,
-	tokenIDs []tokenizer.TokenID,
-) (reference.Value, error) {
-	if r == nil {
-		return reference.Value{}, errRunnerNil
-	}
-	if err := r.lockOpen(); err != nil {
-		return reference.Value{}, err
-	}
-	defer r.mu.Unlock()
-	if r.forwardProgram().Operation != model.ForwardOperationAudioTokens {
-		return reference.Value{}, errors.New("inference: model has no audio-token decoder")
-	}
-	return r.forwardAudioTokensLocked(ctx, tokenIDs)
-}
-
 func (r *Runner) forwardNonCausalLocked(
 	ctx context.Context,
 	tokenIDs []tokenizer.TokenID,

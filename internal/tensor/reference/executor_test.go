@@ -78,12 +78,8 @@ func TestExecuteElementwiseNormSoftmax(t *testing.T) {
 	rightValue, _ := NewValue(shape, []float32{1, 1, 1, 1, 1, 1, 1, 1})
 	program := testcheck.Must(Compile(output))(t)
 	inputs := program.NewInputs()
-	if err := inputs.Bind(tensor.InputBindings[Value]{
-		{Node: left, Value: leftValue},
-		{Node: right, Value: rightValue},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, inputs.Set(left, leftValue))
+	testcheck.NoError(t, inputs.Set(right, rightValue))
 	results := testcheck.Must(program.Execute(inputs, program.NewWorkspace()))(t)
 	got := results[output]
 	for row := range 2 {
@@ -1734,7 +1730,7 @@ func TestExecuteLoRAFusedMoE(t *testing.T) {
 		}
 	}
 	merged := false
-	for _, node := range builder.Nodes() {
+	for _, node := range testcheck.Must(tensor.CompileProgram(output))(t).Order() {
 		merged = merged || node.Op == tensor.OpLoRAMerge
 	}
 	if !merged {

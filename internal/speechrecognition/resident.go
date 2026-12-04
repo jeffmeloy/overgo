@@ -179,15 +179,6 @@ func (r *Recognizer) Close(ctx context.Context) error {
 	return r.encoder.Close(ctx)
 }
 
-// BindDevice retains the acoustic encoder's feed-forward execution for whole clips.
-// Native streaming requires the CPU binding.
-func (t *Transducer) BindDevice(ctx context.Context, ordinal int) error {
-	if t == nil {
-		return errors.New("transducer: device binding requires a loaded model")
-	}
-	return t.encoder.BindDevice(ctx, ordinal)
-}
-
 // Close releases resident execution after all transducer requests finish.
 func (t *Transducer) Close(ctx context.Context) error {
 	if t == nil {

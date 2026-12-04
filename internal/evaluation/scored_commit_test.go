@@ -48,7 +48,7 @@ func TestScoredCommitIsUnknownForAnUnreadableReceipt(t *testing.T) {
 			t.Fatal(err)
 		}
 		record := testcheck.Must(runrecord.NewEvaluation(recipe, run.ID, dataset, []runrecord.Metric{{Name: "accuracy", Value: 0.5, Direction: runrecord.DirectionMaximize}}))(t)
-		if batch, err = record.Batch("scored/evaluation/" + commit); err != nil {
+		if batch, err = evaluationRecordBatch("scored/evaluation/"+commit, record); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := store.Commit(ctx, batch); err != nil {

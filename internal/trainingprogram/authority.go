@@ -93,11 +93,10 @@ func CompileScratchConstruction(spec ScratchSpec) (ScratchConstruction, error) {
 	}, nil
 }
 
-func (c ScratchConstruction) ID() artifact.ID                { return c.id }
-func (c ScratchConstruction) InitializedModel() artifact.ID  { return c.initializedModel }
-func (c ScratchConstruction) Dataset() artifact.ID           { return c.dataset }
-func (c ScratchConstruction) Split() artifact.ID             { return c.split }
-func (c ScratchConstruction) DerivationProfile() artifact.ID { return c.derivationProfile }
+func (c ScratchConstruction) ID() artifact.ID               { return c.id }
+func (c ScratchConstruction) InitializedModel() artifact.ID { return c.initializedModel }
+func (c ScratchConstruction) Dataset() artifact.ID          { return c.dataset }
+func (c ScratchConstruction) Split() artifact.ID            { return c.split }
 
 type OperatorPhase string
 
@@ -219,15 +218,8 @@ func CompileTrainingProgram(spec ProgramSpec) (TrainingProgram, error) {
 
 func (p TrainingProgram) ID() artifact.ID             { return p.id }
 func (p TrainingProgram) Objective() ObjectiveKind    { return p.objective }
-func (p TrainingProgram) Operators() []OperatorSpec   { return slices.Clone(p.operators) }
 func (p TrainingProgram) Parameters() []ParameterSpec { return slices.Clone(p.parameters) }
 func (p TrainingProgram) OptimizerIdentity() string   { return p.optimizerID }
-func (p TrainingProgram) Preference() (PreferencePolicy, bool) {
-	if p.preference == nil {
-		return PreferencePolicy{}, false
-	}
-	return *p.preference, true
-}
 
 func compilePreferencePolicy(objective ObjectiveKind, policy *PreferencePolicy) (*PreferencePolicy, error) {
 	if objective != ObjectiveDPO {
@@ -385,16 +377,15 @@ func CompileTrainingRunPlan(spec RunSpec) (TrainingRunPlan, error) {
 	}, nil
 }
 
-func (p TrainingRunPlan) ID() artifact.ID                             { return p.id }
-func (p TrainingRunPlan) InitialMode() InitialStateMode               { return p.mode }
-func (p TrainingRunPlan) Model() artifact.ID                          { return p.model }
-func (p TrainingRunPlan) Dataset() artifact.ID                        { return p.dataset }
-func (p TrainingRunPlan) Split() artifact.ID                          { return p.split }
-func (p TrainingRunPlan) Program() TrainingProgram                    { return p.program }
-func (p TrainingRunPlan) Signature() recipecontract.ModalitySignature { return p.signature.Clone() }
-func (p TrainingRunPlan) Processors() []artifact.ID                   { return slices.Clone(p.processors) }
-func (p TrainingRunPlan) Projectors() []artifact.ID                   { return slices.Clone(p.projectors) }
-func (p TrainingRunPlan) Codecs() []artifact.ID                       { return slices.Clone(p.codecs) }
+func (p TrainingRunPlan) ID() artifact.ID               { return p.id }
+func (p TrainingRunPlan) InitialMode() InitialStateMode { return p.mode }
+func (p TrainingRunPlan) Model() artifact.ID            { return p.model }
+func (p TrainingRunPlan) Dataset() artifact.ID          { return p.dataset }
+func (p TrainingRunPlan) Split() artifact.ID            { return p.split }
+func (p TrainingRunPlan) Program() TrainingProgram      { return p.program }
+func (p TrainingRunPlan) Processors() []artifact.ID     { return slices.Clone(p.processors) }
+func (p TrainingRunPlan) Projectors() []artifact.ID     { return slices.Clone(p.projectors) }
+func (p TrainingRunPlan) Codecs() []artifact.ID         { return slices.Clone(p.codecs) }
 
 func compileRNGStreams(source []RNGStreamSpec) ([]RNGStreamSpec, error) {
 	streams := slices.Clone(source)

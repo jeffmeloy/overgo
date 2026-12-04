@@ -118,27 +118,21 @@ func TestPreferenceWorkspaceScoresHeldOutPairs(t *testing.T) {
 			for index := range prompts {
 				records = append(records, dataset.Record{ID: fmt.Sprintf("pair-%02d", index), Group: fmt.Sprintf("group-%02d", index)})
 			}
-			// Assignment follows the groups and seed alone, so the held-out
-			// pairs are known before the dataset they split is written.
-			partitions := []dataset.SplitPartition{{Name: heldoutPartition, Weight: 1}, {Name: trainPartition, Weight: 1}}
-			assigned := testcheck.Must(dataset.BuildGroupSplit(testutil.ArtifactID(t, artifact.KindDataset, "unwritten"), records, splitSeed, partitions))(t)
-			heldout := map[string]bool{}
-			for _, membership := range assigned.Memberships {
-				for _, record := range membership.Records {
-					heldout[record.ID] = membership.Partition == heldoutPartition
-				}
-			}
+			half := len(records) / 2
 			var lines bytes.Buffer
 			for index, record := range records {
 				chosen, rejected := "c", "d"
-				if heldout[record.ID] {
+				if index < half {
 					chosen, rejected = test.chosen, test.rejected
 				}
 				line := testcheck.Must(json.Marshal(map[string]string{"id": record.ID, "group": record.Group, "prompt": prompts[index], "chosen": chosen, "rejected": rejected}))(t)
 				lines.Write(append(line, '\n'))
 			}
 			source := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, lines.Bytes()))(t)
-			split := testcheck.Must(dataset.BuildGroupSplit(source, records, splitSeed, partitions))(t)
+			split := testcheck.Must(dataset.SplitOf(source, splitSeed, []dataset.PartitionRecords{
+				{Name: heldoutPartition, Records: records[:half]},
+				{Name: trainPartition, Records: records[half:]},
+			}))(t)
 			var training artifact.ID
 			for _, membership := range split.Memberships {
 				if membership.Partition == trainPartition {

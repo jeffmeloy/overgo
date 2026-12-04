@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 
 	"overgo/internal/artifact"
 	"overgo/internal/processmeasure"
@@ -13,6 +12,32 @@ import (
 	"overgo/internal/scratchtrain"
 	"overgo/internal/trainingprogram"
 )
+
+// SuiteMetrics summarizes held-out controller evaluation metrics.
+type SuiteMetrics struct {
+	Loss             float64 `json:"loss"`
+	ActionAccuracy   float64 `json:"action_accuracy"`
+	ModalityAccuracy float64 `json:"modality_accuracy"`
+	ValidActionRate  float64 `json:"valid_action_rate"`
+}
+
+// SeedEvidence records one independent scratch initialization result.
+type SeedEvidence struct {
+	Seed       int64        `json:"seed"`
+	Model      artifact.ID  `json:"model"`
+	Run        artifact.ID  `json:"run"`
+	Evaluation artifact.ID  `json:"evaluation"`
+	Initial    SuiteMetrics `json:"initial"`
+	Final      SuiteMetrics `json:"final"`
+	Cost       ResourceCost `json:"cost"`
+}
+
+// ResourceCost records wall-clock and peak memory usage for one training seed.
+type ResourceCost struct {
+	WallNS          uint64 `json:"wall_ns"`
+	PeakDeviceBytes uint64 `json:"peak_device_bytes,omitzero"`
+	PeakHostBytes   uint64 `json:"peak_host_bytes,omitzero"`
+}
 
 // SeedRun: one shared-runtime controller training result.
 type SeedRun struct {
@@ -187,12 +212,4 @@ func evaluationRecords(recipeID, datasetID, model artifact.ID, metrics SuiteMetr
 		{Name: "valid-action-rate", Value: metrics.ValidActionRate, Direction: runrecord.DirectionMaximize},
 	})
 	return run, evaluation, err
-}
-
-func SeedEvidenceFrom(runs []SeedRun) []SeedEvidence {
-	result := make([]SeedEvidence, len(runs))
-	for index := range runs {
-		result[index] = runs[index].Evidence
-	}
-	return slices.Clone(result)
 }

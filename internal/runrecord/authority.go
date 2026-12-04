@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
-	"overgo/internal/recipe"
 )
 
 const (
@@ -14,36 +13,24 @@ const (
 	AdmissionBindingSchema    = "overgo/admission-binding/v1"
 )
 
-// AuthorityDomain names one independent authority: a domain name (the
-// organizational boundary -- worker pool, evaluation plane, promotion
-// authority) plus the sealed identity that exercises it. Independence is a
-// property of the DOMAIN pair, not merely of distinct artifact IDs.
+// AuthorityDomain names one independent authority.
 type AuthorityDomain struct {
 	Name     string      `json:"name"`
 	Identity artifact.ID `json:"identity"`
 }
 
 // AdmissionBinding binds one generation's proposer, evaluator and decider to
-// three distinct authority domains, names the sealed input set evaluations
-// must run against and the clean-worker environment that re-evaluates, and --
-// for every generation after the bootstrap -- carries the prior generation's
-// approval of this generation's evaluator and policy.
+// three distinct authority domains.
 type AdmissionBinding struct {
-	Version    uint16          `json:"version"`
-	Generation uint32          `json:"generation"`
-	Proposer   AuthorityDomain `json:"proposer"`
-	Evaluator  AuthorityDomain `json:"evaluator"`
-	Decider    AuthorityDomain `json:"decider"`
-	// SealedInputs is the input set evaluations run against: sealed beyond
-	// candidate-worker reach, named so re-evaluation is reproducible.
-	SealedInputs artifact.ID `json:"sealed_inputs"`
-	// CleanWorker is the evidence identity of the clean re-evaluation
-	// environment -- a worker that never touched the proposal.
-	CleanWorker artifact.ID `json:"clean_worker"`
-	// PriorApproval is the generation N-1 decider's decision approving this
-	// generation's evaluator; required for every generation after 0.
-	PriorApproval artifact.ID `json:"prior_approval,omitzero"`
-	ID            artifact.ID `json:"-"`
+	Version       uint16          `json:"version"`
+	Generation    uint32          `json:"generation"`
+	Proposer      AuthorityDomain `json:"proposer"`
+	Evaluator     AuthorityDomain `json:"evaluator"`
+	Decider       AuthorityDomain `json:"decider"`
+	SealedInputs  artifact.ID     `json:"sealed_inputs"`
+	CleanWorker   artifact.ID     `json:"clean_worker"`
+	PriorApproval artifact.ID     `json:"prior_approval,omitzero"`
+	ID            artifact.ID     `json:"-"`
 }
 
 var admissionBindingCodec = artifact.JSONDocumentCodec(
@@ -53,17 +40,8 @@ var admissionBindingCodec = artifact.JSONDocumentCodec(
 	func(value *AdmissionBinding, id artifact.ID) { value.ID = id },
 )
 
-// NewAdmissionBinding identifies one generation's authority binding.
-func NewAdmissionBinding(value AdmissionBinding) (AdmissionBinding, error) {
-	return admissionBindingCodec.NewInitial(value)
-}
-
 func ParseAdmissionBinding(content []byte) (AdmissionBinding, error) {
 	return admissionBindingCodec.Parse(content)
-}
-
-func (b AdmissionBinding) Content() (artifact.Content, error) {
-	return admissionBindingCodec.Content(b)
 }
 
 func canonicalizeAdmissionBinding(value *AdmissionBinding) error {
@@ -96,37 +74,4 @@ func canonicalizeAdmissionBinding(value *AdmissionBinding) error {
 		return errors.New("run record: the bootstrap generation has no prior authority to cite")
 	}
 	return nil
-}
-
-// ValidateAdmissionSuccession proves generation N's binding was approved by
-// generation N-1's decider authority: the approval decision must be decided
-// under the prior decider's identity, must promote the NEW evaluator identity
-// as its subject, and must be the exact approval the new binding cites.
-func ValidateAdmissionSuccession(current, prior AdmissionBinding, approval recipe.Decision) error {
-	if err := current.ValidateIdentity(); err != nil {
-		return err
-	}
-	if err := prior.ValidateIdentity(); err != nil {
-		return err
-	}
-	if current.Generation != prior.Generation+1 {
-		return fmt.Errorf("run record: generation %d does not succeed %d", current.Generation, prior.Generation)
-	}
-	if current.PriorApproval != approval.ID {
-		return errors.New("run record: binding cites a different approval")
-	}
-	if approval.Decider.Derivation != prior.Decider.Identity {
-		return errors.New("run record: approval was not decided by the prior generation's decider authority")
-	}
-	if approval.Subject != current.Evaluator.Identity {
-		return errors.New("run record: approval subject is not the new evaluator identity")
-	}
-	if approval.Outcome != recipe.DecisionAccepted {
-		return fmt.Errorf("run record: approval outcome %q does not admit the new generation", approval.Outcome)
-	}
-	return nil
-}
-
-func (b AdmissionBinding) ValidateIdentity() error {
-	return admissionBindingCodec.ValidateIdentity(b)
 }

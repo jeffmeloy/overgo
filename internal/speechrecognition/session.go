@@ -256,15 +256,6 @@ func (lease *SpeechLease) Release() error {
 	return lease.err
 }
 
-// Snapshot reports actual component residency and admission, without estimating
-// process peak memory or claiming unexecuted concurrent throughput.
-func (session *Session) Snapshot() capabilityruntime.SessionSnapshot {
-	if session == nil || session.director == nil {
-		return capabilityruntime.SessionSnapshot{}
-	}
-	return session.director.Snapshot()
-}
-
 // Close drains outstanding component leases and releases all numeric state.
 func (session *Session) Close(ctx context.Context) error {
 	if session == nil || session.director == nil {

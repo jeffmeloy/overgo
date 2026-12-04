@@ -305,11 +305,6 @@ func (verdict heldoutVerdict) ReadGain(baseline, candidate HeldoutReport) Heldou
 // minimumGainCases is the fewest records that have a spread.
 const minimumGainCases = 2
 
-// Content encodes the verdict as its canonical artifact document.
-func (verdict heldoutVerdict) Content() (artifact.Content, error) {
-	return heldoutVerdictCodec.Content(verdict)
-}
-
 // Batch stages the verdict with lineage to the objective, view, plan,
 // training observation, trained checkpoint, evaluation inputs and both
 // reports it judged; the inputs' identity is declared beside it.
@@ -341,41 +336,6 @@ func HeldoutBatch(view SFTEvaluationView, plan HeldoutPlan, baseline, candidate 
 		batch.Lineage = append(batch.Lineage, part.Lineage...)
 	}
 	return batch, nil
-}
-
-// CommittedHeldoutVerdictPassed reads one committed held-out verdict and
-// reports whether it passed for current, by a gain its cases support, re-deriving everything it claims:
-// the objective it judged declares current's contract, its view recompiles
-// from the committed training membership and the held-out one its published
-// split pairs it with, each report rescores to itself from the cases it
-// retains, its trained checkpoint is committed and trained the model its
-// observed session trained, its reports recompute to the same verdict, and
-// its training observation is evidence current already carries.
-func CommittedHeldoutVerdictPassed(
-	ctx context.Context,
-	reader artifact.Reader,
-	id artifact.ID,
-	current trainingprogram.ObjectiveDocument,
-) (bool, error) {
-	verdict, err := heldoutVerdictCodec.Require(ctx, reader, id)
-	if err != nil {
-		return false, err
-	}
-	objective, err := trainingprogram.LoadObjective(ctx, reader, verdict.Objective)
-	if err != nil {
-		return false, err
-	}
-	if !trainingprogram.SameContract(objective, current) {
-		return false, fmt.Errorf("evaluation: verdict %s judged a different objective contract", id)
-	}
-	reports, err := reconstructHeldoutVerdict(ctx, reader, verdict, objective)
-	if err != nil {
-		return false, err
-	}
-	if !slices.Contains(current.Evidence, verdict.Observation) {
-		return false, fmt.Errorf("evaluation: verdict %s training observation is not evidence of this objective", id)
-	}
-	return verdict.Passed && verdict.ReadGain(reports[0], reports[1]).Supported, nil
 }
 
 // reconstructHeldoutVerdict is the shared evidence check for approval and
@@ -550,11 +510,6 @@ func PastHeldoutVerdicts(ctx context.Context, store *overgodb.Store, through, bu
 		return nil, 0, err
 	}
 	return verdicts, page.ContentBytes, nil
-}
-
-// IsHeldoutVerdict reports whether a descriptor names a held-out verdict.
-func IsHeldoutVerdict(descriptor artifact.Descriptor) bool {
-	return descriptor.MediaType == heldoutVerdictMediaType && descriptor.Schema == heldoutVerdictSchema
 }
 
 // requireHeldout reads a committed target plan and the two reports it

@@ -150,3 +150,17 @@ func (b *builder) vec(dst *[]float32, name string, n int) {
 	b.vecSpecs = append(b.vecSpecs, optimizer.GroupSpec{Name: name, Start: off, End: off + n, Rows: 1, Cols: n})
 	b.fixups = append(b.fixups, aliasFixup{dst: dst, mat: false, off: off, size: n})
 }
+
+func (b *builder) randn(dst *[]float32, n int) {
+	for range n {
+		*dst = append(*dst, float32(b.rng.NormFloat64()*0.3))
+	}
+}
+
+func (b *builder) mat(dst *[]float32, name string, rows, cols int) {
+	off := len(b.m.matW)
+	b.randn(&b.m.matW, rows*cols)
+	b.m.mats = append(b.m.mats, matDesc{name: name, off: off, size: rows * cols, rows: rows, cols: cols})
+	b.matSpecs = append(b.matSpecs, optimizer.GroupSpec{Name: name, Start: off, End: off + rows*cols, Rows: rows, Cols: cols})
+	b.fixups = append(b.fixups, aliasFixup{dst: dst, mat: true, off: off, size: rows * cols})
+}

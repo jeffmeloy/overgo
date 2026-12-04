@@ -27,7 +27,7 @@ func publishedGenerationRecipe(t *testing.T, store *overgodb.Store, name string)
 		t.Fatal(err)
 	}
 	definition := testcheck.Must(CapabilityDefinition(recipe.TaskGeneration, manifest.ID))(t)
-	content := testcheck.Must(Content(definition))(t)
+	content := testcheck.Must(definition.ArtifactContent())(t)
 	batch := testcheck.Must(artifact.NewDocumentBatch("test/task-definition-recipe/"+definition.ID.String(), []artifact.Content{content}, nil, nil))(t)
 	if _, err := store.Commit(t.Context(), batch); err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestTaskModelDefinitionRefusesARecipeOverAModelNoManifestHolds(t *testing.T
 	t.Parallel()
 	store := overgodbtest.Open(t, t.TempDir())
 	definition := testcheck.Must(CapabilityDefinition(recipe.TaskGeneration, testutil.ArtifactID(t, artifact.KindModel, "unpublished-model")))(t)
-	content := testcheck.Must(Content(definition))(t)
+	content := testcheck.Must(definition.ArtifactContent())(t)
 	batch := testcheck.Must(artifact.NewDocumentBatch("test/task-definition-recipe/"+definition.ID.String(), []artifact.Content{content}, nil, nil))(t)
 	if _, err := store.Commit(t.Context(), batch); err != nil {
 		t.Fatal(err)

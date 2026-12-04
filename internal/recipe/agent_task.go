@@ -1,7 +1,6 @@
 package recipe
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"sort"
@@ -52,19 +51,9 @@ func NewAgentTaskContract(value AgentTaskContract) (AgentTaskContract, error) {
 	return agentTaskContractCodec.NewInitial(value)
 }
 
-// RequireAgentTaskContract loads one canonical task contract.
-func RequireAgentTaskContract(ctx context.Context, reader artifact.Reader, id artifact.ID) (AgentTaskContract, error) {
-	return agentTaskContractCodec.Require(ctx, reader, id)
-}
-
 // Content returns the canonical committed bytes of the contract.
 func (value AgentTaskContract) Content() (artifact.Content, error) {
 	return agentTaskContractCodec.Content(value)
-}
-
-// ValidateIdentity checks the contract's canonical form and content-addressed identity.
-func (value AgentTaskContract) ValidateIdentity() error {
-	return agentTaskContractCodec.ValidateIdentity(value)
 }
 
 // Lineage links the contract to its agent, budget, verification authorities,

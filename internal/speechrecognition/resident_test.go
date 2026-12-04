@@ -85,7 +85,7 @@ func TestASRResidentCUDA(t *testing.T) {
 	})
 	t.Run("stream_refused", func(t *testing.T) {
 		_, _, _, model := tinyTransducer(t)
-		testcheck.NoError(t, model.BindDevice(t.Context(), 0))
+		testcheck.NoError(t, model.encoder.BindDevice(t.Context(), 0))
 		defer model.Close(context.Background())
 		var workspace TransducerWorkspace
 		if _, err := model.RecognizeChunk(t.Context(), []float32{1, -1, 2, -2}, 2, true, &workspace, nil); err == nil || workspace.stream != nil {

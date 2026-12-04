@@ -239,6 +239,15 @@ func runDecodeOracle(t *testing.T, tag string, w *FastWeightBankLMWeights, ids [
 	}
 }
 
+// MemBank replays the single post-hoc thought write over the hidden accumulated
+// so far, returning the bank the reference forward would carry out.
+func (s *FastWeightBankLMDecodeState) MemBank() ([]float32, int, error) {
+	if s.pos == 0 {
+		return s.bank, s.slots, nil
+	}
+	return writeThoughtSlot(s.hText, s.bank, s.pos, s.slots, s.w)
+}
+
 // TestFastWeightBankLMIncrementalDecodeFixture is the primary oracle: a small
 // deterministic model, a sequence long enough to fill blocks and the window in
 // both attention variants, with a non-empty seed bank so the per-layer read is

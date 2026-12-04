@@ -9,6 +9,10 @@ import (
 	"overgo/internal/testutil"
 )
 
+func NewAttemptRecord(record AttemptRecord) (AttemptRecord, error) {
+	return attemptCodec.NewInitial(record)
+}
+
 func fixtureAttempt(t *testing.T) AttemptRecord {
 	t.Helper()
 	return AttemptRecord{

@@ -195,7 +195,7 @@ func TestTowerConvertMatchesPinnedLoader(t *testing.T) {
 	testcheck.NoError(t, file.Close())
 	runner := testcheck.Must(projector.OpenAs[*projector.Gemma4TowerRunner](t.Context(), path, projector.OpenOptions{}))(t)
 	defer runner.Close()
-	spec := runner.Spec()
+	spec := runner.Spec
 	if spec.Vision.Layers != int(config.Vision.HiddenLayers) ||
 		spec.Vision.Hidden != int(config.Vision.HiddenSize) ||
 		spec.Vision.ProjectionDim != int(config.Text.HiddenSize) ||

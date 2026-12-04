@@ -68,27 +68,6 @@ func (m *Model) OnDequantize(adjust func(name string, weights []float32) error) 
 	return nil
 }
 
-// WeightBytes are the bytes the model's weights occupy: the full-precision
-// tensors it holds, and, for a model with frozen weights, the quantized bytes
-// and the scratch they dequantize into.
-func (m *Model) WeightBytes() (full, quantized, scratch int) {
-	for _, values := range m.Weights {
-		full += len(values) * float32Bytes
-	}
-	if m.frozen != nil {
-		for _, tensor := range m.frozen.tensors {
-			quantized += len(tensor.data)
-		}
-		for _, buffer := range m.frozen.scratch {
-			scratch += len(buffer) * float32Bytes
-		}
-	}
-	return full, quantized, scratch
-}
-
-// float32Bytes is the width of one full-precision weight.
-const float32Bytes = 4
-
 // useLayer is layer index with its frozen projections dequantized into the
 // scratch the layer's slices alias, and adjusted: what a layer reads.
 func (m *Model) useLayer(index int) (layer, error) {

@@ -16,8 +16,7 @@ import (
 
 // TestAGatedStackTrainsWithItsGate trains a small stack whose attention layer carries Qwen3.5's output gate through the
 // hybrid-stack route's layer-streamed lane, its optimizer on the card, and through the host oracle: the lane's losses
-// follow the host's step by step, the gate is among the weights that move, and the lane moves it as the host does. The
-// device-layer prototype, whose layers carry no gate, refuses the stack rather than train it without one.
+// follow the host's step by step, the gate is among the weights that move, and the lane moves it as the host does.
 func TestAGatedStackTrainsWithItsGate(t *testing.T) {
 	// Serial: holds the card.
 	const relTol, gateTol = 5e-3, 1e-3
@@ -64,10 +63,6 @@ func TestAGatedStackTrainsWithItsGate(t *testing.T) {
 	start := slices.Clone(host.Weights[attention].Attn.Gate)
 	hostLosses := testcheck.Must(host.TrainHost(testSteps, ocfg, TrainingOptions{}))(t)
 	devLosses := testcheck.Must(dev.TrainHostMasterStreamed(worker, testSteps, ocfg, TrainingOptions{}))(t)
-	prototype := testcheck.Must(buildModel(cfg, testSeed, true))(t)
-	if _, _, err := prototype.TrainDeviceResident(worker, testSteps, ocfg, TrainingOptions{}); err == nil {
-		t.Error("the device-layer prototype trained a gated stack its layers carry no gate for")
-	}
 	worst := 0.0
 	for step := range hostLosses {
 		worst = max(worst, math.Abs(hostLosses[step]-devLosses[step])/(math.Abs(hostLosses[step])+1e-9))

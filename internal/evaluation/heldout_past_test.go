@@ -38,7 +38,7 @@ func TestPastHeldoutVerdictsAreReadAsTheStoreStood(t *testing.T) {
 		commit(key+"-report", candidate.Batch)
 		verdict := testcheck.Must(JudgeHeldout(forecast.objective, forecast.view, forecast.plan, base, candidate, session))(t)
 		commit(key, verdict.Batch)
-		content := testcheck.Must(verdict.Content())(t)
+		content := testcheck.Must(heldoutVerdictCodec.Content(verdict))(t)
 		return verdict.ID, content.Descriptor.Size
 	}
 	first, firstBytes := judge("first", 1)

@@ -3,7 +3,6 @@ package modelartifact
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"overgo/internal/artifact"
@@ -46,47 +45,8 @@ var componentDecompositionCodec = artifact.JSONDocumentCodec(
 	func(value *ComponentDecompositionDocument, id artifact.ID) { value.ID = id },
 )
 
-// NewComponentDecomposition classifies every tensor fact across the organ
-// axes and identifies the resulting document. Classification is deterministic
-// in the inputs, so re-decomposing an unchanged model reproduces the
-// identical artifact.
-func NewComponentDecomposition(
-	model artifact.ID,
-	family, modality string,
-	tensors []TensorFact,
-) (ComponentDecompositionDocument, error) {
-	if len(tensors) == 0 {
-		return ComponentDecompositionDocument{}, errors.New("model artifact: decomposition requires tensor facts")
-	}
-	components := make([]ComponentContract, 0, len(tensors))
-	for _, fact := range tensors {
-		if strings.TrimSpace(fact.Name) == "" {
-			return ComponentDecompositionDocument{}, errors.New("model artifact: decomposition tensor lacks a name")
-		}
-		components = append(components, ComponentContract{
-			Name: fact.Name, Shape: slices.Clone(fact.Shape), Storage: fact.Storage,
-			Contract: organ.Classify(fact.Name, fact.Storage, family, modality, ""),
-		})
-	}
-	slices.SortFunc(components, func(left, right ComponentContract) int {
-		return strings.Compare(left.Name, right.Name)
-	})
-	return componentDecompositionCodec.New(ComponentDecompositionDocument{
-		Version: ComponentDecompositionVersion, Model: model,
-		Family: family, Modality: modality, Components: components,
-	})
-}
-
 func ParseComponentDecomposition(content []byte) (ComponentDecompositionDocument, error) {
 	return componentDecompositionCodec.Parse(content)
-}
-
-func (d ComponentDecompositionDocument) Lineage() artifact.Lineage {
-	return artifact.Lineage{Child: d.ID, Parent: d.Model, Relation: artifact.RelationDerivedFrom}
-}
-
-func (d ComponentDecompositionDocument) Batch(key string) (artifact.Batch, error) {
-	return componentDecompositionCodec.Batch(key, d, []artifact.Lineage{d.Lineage()}, nil)
 }
 
 func canonicalizeComponentDecomposition(value *ComponentDecompositionDocument) error {

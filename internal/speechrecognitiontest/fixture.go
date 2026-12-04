@@ -91,8 +91,10 @@ func PublishModel(t *testing.T, store artifact.Repository, directory string, pro
 	commit(inventory.Batch("transcription-fixture/model/" + inventory.Manifest.ID.String()))
 	definition, contract, err := modelrecipe.CompileTranscription(inventory, profile.ID, uint64(profile.Frontend.SampleRate), profile.Frontend.Geometry)
 	testcheck.NoError(t, err)
-	commit(profile.Batch("transcription-fixture/profile/" + profile.ID.String()))
-	commit(contract.Batch("transcription-fixture/contract/" + contract.ID.String()))
+	profileContent := testcheck.Must(profile.Content())(t)
+	commit(artifact.NewDocumentBatch("transcription-fixture/profile/"+profile.ID.String(), []artifact.Content{profileContent}, nil, nil))
+	contractContent := testcheck.Must(contract.Content())(t)
+	commit(artifact.NewDocumentBatch("transcription-fixture/contract/"+contract.ID.String(), []artifact.Content{contractContent}, contract.Lineage(), nil))
 	if _, _, err := modelrecipe.PublishCandidate(t.Context(), store, "transcription-fixture/recipe/"+definition.ID.String(), definition); err != nil {
 		t.Fatal(err)
 	}

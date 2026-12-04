@@ -50,30 +50,9 @@ var consolidatedGroups = []consolidatedGroup{
 		name: "device-scope allocation chains",
 		functions: []string{
 			"internal/devicemath/attention_cuda.go deviceGEMM",
-			"internal/devicemath/gated_delta_net_cuda.go GatedDeltaNetBackwardDevice",
-			"internal/devicemath/gated_mlp_resident_cuda.go gatedMLPBackwardTW",
-			"internal/devicemath/l2norm_cuda.go L2NormBackwardDevice",
-			"internal/devicemath/linear_cuda.go linearBackwardTW",
-			"internal/devicemath/linear_cuda.go linearForwardTW",
-			"internal/devicemath/mha_forward_resident_cuda.go MultiHeadAttentionForwardResident",
-			"internal/devicemath/mha_resident_cuda.go MultiHeadAttentionBackwardResident",
-			"internal/devicemath/rmsnorm_cuda.go RMSNormBackward",
-			"internal/devicemath/rmsnorm_cuda.go RMSNormForward",
-			"internal/devicemath/rope_cuda.go applyRoPEHalf",
-			"internal/devicemath/short_conv_cuda.go ShortConvBackwardDevice",
-			"internal/devicemath/silu_cuda.go SiLUGateForward",
 			"internal/devicemath/softmax_cuda.go SoftmaxBackward",
 		},
 		calls: []string{"upload", "alloc", "allocRaw"},
-	},
-	{
-		name: "device-scope kernel loads",
-		functions: []string{
-			"internal/devicemath/gated_mlp_resident_cuda.go gatedMLPBackwardTW",
-			"internal/devicemath/mha_resident_cuda.go MultiHeadAttentionBackwardResident",
-			"internal/devicemath/silu_cuda.go SiLUGateForward",
-		},
-		calls: []string{"function"},
 	},
 }
 
@@ -311,10 +290,8 @@ func holdConsolidated(t *testing.T, fixture gosyntax.Snapshot, reading shapeRead
 var keptClones = map[string]string{
 	"internal/adaptiveparity/scratch_oracle.go":  "the copy makes a nil token list empty, and identity tells null from []",
 	"internal/composition/execution_plan.go":     "the copy makes empty bridge, operator and session lists nil, and identity tells null from []",
-	"internal/controllertrain/promotion.go":      "the copy trims each challenger's refusal",
 	"internal/modelartifact/tensor_inventory.go": "the copy makes a nil tensor list empty, and identity tells null from []",
 	"internal/modelrecipe/model_definition.go":   "model.Spec holds an unexported profile pointer, which DeepCopy refuses",
-	"internal/tokenizer/vocabulary_artifact.go":  "the copy makes a nil token list empty, and identity tells null from []",
 }
 
 // handWrittenClones reuses the snapshot's parse to find codec copies other than DeepCopy.

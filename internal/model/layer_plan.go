@@ -532,8 +532,6 @@ type ModelPlan struct {
 	normalization normalizationPlan
 	terminal      terminalPlan
 	draft         DraftPlan
-	cacheProject  cacheProjectionProgram
-	projections   [projectionRoleCount]projectionProgram
 	sequenceOut   sequenceOutputProgram
 	forward       ForwardProgram
 	input         projectedInputProgram
@@ -596,8 +594,6 @@ func CompileModelPlanWithProfile(spec Spec, weights Weights, profile Architectur
 		normalization: profile.Runtime.normalizationPlan(spec, profile),
 		terminal:      terminalPlan{Normalization: profile.OutputNorm},
 		draft:         profile.DraftPlan(spec.NextNPredictLayers),
-		cacheProject:  compileCacheProjectionProgram(spec, profile),
-		projections:   compileProjectionPrograms(spec, profile),
 		sequenceOut:   compileSequenceOutputProgram(spec, profile),
 		forward:       forward,
 		input:         compileProjectedInputProgram(spec, profile),
@@ -849,9 +845,6 @@ func (p ModelPlan) WithPromptTensorCores(on bool) ModelPlan {
 	return p
 }
 
-// SameExecutionProfile reports whether two sealed plans share one policy contract.
-func (p ModelPlan) SameExecutionProfile(other ModelPlan) bool { return p.profile.equal(other.profile) }
-
 // Compiled reports whether the plan has a resolved execution identity.
 func (p ModelPlan) Compiled() bool { return p.profile.Name != "" }
 
@@ -881,9 +874,6 @@ type CompiledLayerProgram struct {
 
 // Layer returns the immutable compiled layer facts.
 func (p CompiledLayerProgram) Layer() LayerPlan { return p.plan }
-
-// Spec returns the program-owned model facts.
-func (p CompiledLayerProgram) Spec() Spec { return p.spec }
 
 // LayerProgram binds one trunk layer to its validated model spec.
 func (p ModelPlan) LayerProgram(layer uint32) (CompiledLayerProgram, error) {
@@ -978,22 +968,8 @@ func (p ModelPlan) CachedGraph() CachedGraphPolicy { return p.cachedGraph }
 // Terminal: compiled output stages.
 func (p ModelPlan) Terminal() terminalPlan { return p.terminal }
 
-// Projection: compiled auxiliary projection program; absent roles fail on Build.
-func (p ModelPlan) Projection(role ProjectionRole) projectionProgram {
-	if role >= projectionRoleCount {
-		return projectionProgram{}
-	}
-	return p.projections[role]
-}
-
-// CacheProjection: compiled auxiliary K/V projection program.
-func (p ModelPlan) CacheProjection() cacheProjectionProgram { return p.cacheProject }
-
 // SequenceOutput: compiled terminal sequence program.
 func (p ModelPlan) SequenceOutput() sequenceOutputProgram { return p.sequenceOut }
-
-// AudioWaveform: compiled semantic-token waveform plan.
-func (p ModelPlan) AudioWaveform() AudioWaveformPlan { return p.forward.Waveform }
 
 // Draft: compiled speculative policy.
 func (p ModelPlan) Draft() DraftPlan { return p.draft }
@@ -1044,7 +1020,12 @@ func compileLayerProgram(plan LayerPlan, profile ArchitectureProfile) (layerProg
 	}
 	if plan.Mixer == recurrentMixerAttentionGroupedSelectiveScan {
 		return residualMixerProgram(
-			hybridLayerStage(), layerOperatorFeedForwardPolicy,
+			leafLayerStage(
+				layerOperatorHybridMix,
+				[]runtimeCacheBinding{
+					runtimeCachePrimaryKey, runtimeCachePrimaryValue, runtimeCacheConvolution, runtimeCacheSSM,
+				}, nil,
+			), layerOperatorFeedForwardPolicy,
 		)
 	}
 	if plan.Mixer == recurrentMixerScaledGroupedSelectiveScan {
@@ -1108,7 +1089,9 @@ func compileLayerProgram(plan LayerPlan, profile ArchitectureProfile) (layerProg
 		}
 		if profile.Forward.Session == ForwardSessionFeatureDraft {
 			return newLayerProgram(
-				pairedInputLayerStage(), attentionLayerStage(layerOperatorAttentionPairedCausalProjection),
+				leafLayerStage(
+					layerOperatorPairedInputNorm, nil, []runtimeTensorBinding{runtimeTensorPerLayerInput},
+				), attentionLayerStage(layerOperatorAttentionPairedCausalProjection),
 				layerStage(layerOperatorResidual), layerStage(layerOperatorFeedForwardNorm),
 				layerStage(layerOperatorFeedForwardPolicy), layerStage(layerOperatorResidual),
 			)
@@ -1304,23 +1287,8 @@ func attentionLayerStage(operator layerOperator) layerOperatorInstruction {
 	)
 }
 
-func hybridLayerStage() layerOperatorInstruction {
-	return leafLayerStage(
-		layerOperatorHybridMix,
-		[]runtimeCacheBinding{
-			runtimeCachePrimaryKey, runtimeCachePrimaryValue, runtimeCacheConvolution, runtimeCacheSSM,
-		}, nil,
-	)
-}
-
 func tokenShiftLayerStage(operator layerOperator) layerOperatorInstruction {
 	return leafLayerStage(operator, []runtimeCacheBinding{runtimeCachePrimaryKey}, nil)
-}
-
-func pairedInputLayerStage() layerOperatorInstruction {
-	return leafLayerStage(
-		layerOperatorPairedInputNorm, nil, []runtimeTensorBinding{runtimeTensorPerLayerInput},
-	)
 }
 
 func relativeEncoderProgram() (layerProgram, error) {

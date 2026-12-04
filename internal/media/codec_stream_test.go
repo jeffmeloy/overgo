@@ -52,3 +52,11 @@ func TestCodecChunkStreamOwnsCausalState(t *testing.T) {
 	run(first, 0, 4, 4)
 	run(second, 2, 2, 19)
 }
+
+func (stream *CodecChunkStream[Bindings, State]) Reset() {
+	stream.mu.Lock()
+	defer stream.mu.Unlock()
+	clear(stream.states)
+	stream.next = CodecChunkLineage{}
+	stream.failed = false
+}

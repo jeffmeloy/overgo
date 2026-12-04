@@ -86,7 +86,7 @@ func TestRunAndEvaluationPersistWithLineage(t *testing.T) {
 	evaluation := testcheck.Must(NewEvaluation(recipeID, run.ID, datasetID, []Metric{{
 		Name: "quality", Value: 1, Direction: DirectionMaximize,
 	}}))(t)
-	batch = testcheck.Must(evaluation.Batch("fixture/evaluation"))(t)
+	batch = testcheck.Must(evaluationCodec.Batch("fixture/evaluation", evaluation, evaluation.Lineage(), []artifact.AliasBinding{{Name: EvaluationRunAlias(evaluation.Run), Target: evaluation.ID}}))(t)
 	if _, err := store.Commit(ctx, batch); err != nil {
 		t.Fatal(err)
 	}

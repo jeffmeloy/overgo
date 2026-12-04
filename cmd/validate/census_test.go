@@ -84,8 +84,8 @@ func TestCapabilityCensusContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	later := testcheck.Must(runrecord.NewModelVerification(presentID, "later", []runrecord.CapabilityClaim{{Capability: "forecast", Tier: runrecord.TierRealArtifactSmoke, Commit: strings.Repeat("c", 40), Evidence: []artifact.ID{evidence}}}))(t)
-	laterContent := testcheck.Must(later.Content())(t)
-	if _, err := store.Commit(ctx, artifact.Batch{Key: "census-fixture/later-declaration", Artifacts: []artifact.Descriptor{laterContent.Descriptor}}); err != nil {
+	laterDecl := testcheck.Must(later.Batch("census-fixture/later-content"))(t)
+	if _, err := store.Commit(ctx, artifact.Batch{Key: "census-fixture/later-declaration", Artifacts: []artifact.Descriptor{laterDecl.Contents[0].Descriptor}}); err != nil {
 		t.Fatal(err)
 	}
 

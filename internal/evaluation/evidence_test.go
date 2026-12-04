@@ -13,8 +13,14 @@ import (
 	"overgo/internal/testcheck"
 )
 
-type evidenceBatchDocument interface {
-	Batch(string) (artifact.Batch, error)
+func evaluationRecordBatch(key string, record runrecord.Evaluation) (artifact.Batch, error) {
+	content, err := record.Content()
+	if err != nil {
+		return artifact.Batch{}, err
+	}
+	return artifact.NewDocumentBatch(key, []artifact.Content{content}, record.Lineage(), []artifact.AliasBinding{
+		{Name: runrecord.EvaluationRunAlias(record.Run), Target: record.ID},
+	})
 }
 
 func TestEvaluationEvidenceBindsPlanShardsAndAuthorities(t *testing.T) {
@@ -33,11 +39,10 @@ func TestEvaluationEvidenceBindsPlanShardsAndAuthorities(t *testing.T) {
 		[]runrecord.PhaseMetric{{Phase: runrecord.PhaseValidate, DurationNS: 10}},
 	))(t)
 	record := testcheck.Must(runrecord.NewEvaluation(plan.body.RuntimeRecipe, run.ID, plan.body.Dataset, metrics))(t)
-	for _, publication := range []struct {
-		key      string
-		document evidenceBatchDocument
-	}{{"run", run}, {"evaluation", record}} {
-		batch := testcheck.Must(publication.document.Batch("evaluation/evidence-test/" + publication.key))(t)
+	for _, batch := range []artifact.Batch{
+		testcheck.Must(run.Batch("evaluation/evidence-test/run"))(t),
+		testcheck.Must(evaluationRecordBatch("evaluation/evidence-test/evaluation", record))(t),
+	} {
 		if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
 			t.Fatal(err)
 		}

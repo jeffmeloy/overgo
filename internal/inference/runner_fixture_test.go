@@ -2,15 +2,46 @@ package inference
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"overgo/internal/model"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/servingtest"
+	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
+	"overgo/internal/tokenizer"
 )
+
+// Forward evaluates all layers and returns final normalized hidden states in
+// ggml shape [embedding, tokens].
+func (r *Runner) Forward(ctx context.Context, tokenIDs []tokenizer.TokenID) (reference.Value, error) {
+	if err := r.lockOpen(); err != nil {
+		return reference.Value{}, err
+	}
+	defer r.mu.Unlock()
+	return r.forwardLocked(ctx, tokenIDs)
+}
+
+func (r *Runner) ForwardCached(
+	ctx context.Context,
+	tokenIDs []tokenizer.TokenID,
+	cache *KVCache,
+) (reference.Value, *KVCache, error) {
+	if err := r.lockOpen(); err != nil {
+		return reference.Value{}, nil, err
+	}
+	defer r.mu.Unlock()
+	if r.spec.NonCausalAttention {
+		return reference.Value{}, nil, errors.New("inference: non-causal models do not support KV caching")
+	}
+	if r.forwardProgram().Session == model.ForwardSessionEncoderDecoder {
+		return reference.Value{}, nil, errors.New("inference: use the encoder-decoder session for caching")
+	}
+	return r.forwardCachedLocked(ctx, tokenIDs, cache)
+}
 
 func requireIntegration(t *testing.T) {
 	t.Helper()

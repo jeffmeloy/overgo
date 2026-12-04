@@ -1,6 +1,7 @@
 package routedlm
 
 import (
+	"fmt"
 	"testing"
 
 	"overgo/internal/testcheck"
@@ -91,6 +92,35 @@ func TestSegmentWindowsMatchSegmentRange(t *testing.T) {
 			t.Fatalf("row %d window %v, want [%d,%d)", row, windows[row], start, end)
 		}
 	}
+}
+
+// BlockCausalEnds: nondecreasing semantic time indexes into the final
+// visible row for each query. Attention may see every earlier row plus later
+// rows in the same explicit time block. Ported verbatim from adaptive
+// extmodel blockCausalEnds.
+func BlockCausalEnds(timeIndexes []int) ([]int32, error) {
+	if len(timeIndexes) == 0 {
+		return nil, fmt.Errorf("block causal indexes are empty")
+	}
+	ends := make([]int32, len(timeIndexes))
+	for start := 0; start < len(timeIndexes); {
+		if timeIndexes[start] < 0 {
+			return nil, fmt.Errorf("invalid block causal index at row %d", start)
+		}
+		end := start + 1
+		for end < len(timeIndexes) && timeIndexes[end] == timeIndexes[start] {
+			end++
+		}
+		if end < len(timeIndexes) && timeIndexes[end] < timeIndexes[start] {
+			return nil, fmt.Errorf("block causal indexes decrease at row %d", end)
+		}
+		last := int32(end - 1)
+		for row := start; row < end; row++ {
+			ends[row] = last
+		}
+		start = end
+	}
+	return ends, nil
 }
 
 // BlockCausalWindows: per-row [start, end) attention windows from row

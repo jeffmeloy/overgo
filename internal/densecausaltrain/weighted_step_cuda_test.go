@@ -173,7 +173,7 @@ func TestOneWeightedStepServesFineTuningAndRewards(t *testing.T) {
 	// steps is the trainer's own difference, its step taken in single
 	// precision on the device and in double on the host. The weighted uses
 	// are held to half as much again, over no more steps.
-	if _, _, err := hosted.Train(batches, derivedTestLearningRate(t, hosted), momentum, nil, nil); err != nil {
+	if _, _, err := hosted.TrainWith(batches, derivedTestLearningRate(t, hosted), momentum, nil, nil, densecausal.TrainOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	weightLimit := 1.5 * apart(hosted, plain)

@@ -114,10 +114,6 @@ func (r rewrite) apply(text string) string {
 	return result
 }
 
-// literal is a replacement written out as it stands, with no reference to
-// what the pattern matched.
-func literal(text string) string { return strings.ReplaceAll(text, "$", "$$") }
-
 // numberWord is a number word's value and the ending it carries, if any.
 type numberWord struct {
 	value  *big.Int
@@ -163,7 +159,7 @@ var loaded = sync.OnceValue(func() *normalizer {
 		{regexp2.MustCompile(source.Ignored), ""}, {regexp2.MustCompile(apostrophePattern), "'"},
 	}
 	for _, replacer := range source.Replacers {
-		n.before = append(n.before, rewrite{regexp2.MustCompile(replacer[0]), literal(replacer[1])})
+		n.before = append(n.before, rewrite{regexp2.MustCompile(replacer[0]), strings.ReplaceAll(replacer[1], "$", "$$")})
 	}
 	n.before = append(n.before, rewrite{regexp2.MustCompile(digitCommaPattern), "$1$2"}, rewrite{regexp2.MustCompile(periodPattern), " $1"})
 	n.numbered = []rewrite{

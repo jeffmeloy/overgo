@@ -129,7 +129,12 @@ func checkRotaryRows(name string, shape []int, heads int) error {
 // until the expert name mapping lands — an exact refusal, never a silently
 // wrong catalog.
 func LoadGGUF(path string) (*Model, error) {
-	return loadGGUF(path, nil)
+	file, err := gguf.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return loadGGUFFile(file, nil)
 }
 
 // LoadGGUFFrozen is LoadGGUF for a model whose weights hold names, by their
@@ -143,15 +148,15 @@ func LoadGGUFFrozen(path string, hold func(name string) bool) (*Model, error) {
 	if hold == nil {
 		return nil, errors.New("densecausal: freezing GGUF weights needs the predicate that names them")
 	}
-	return loadGGUF(path, hold)
-}
-
-func loadGGUF(path string, hold func(name string) bool) (*Model, error) {
 	file, err := gguf.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
+	return loadGGUFFile(file, hold)
+}
+
+func loadGGUFFile(file *gguf.File, hold func(name string) bool) (*Model, error) {
 	spec, err := model.ReadSpec(file)
 	if err != nil {
 		return nil, fmt.Errorf("densecausal: read GGUF spec: %w", err)

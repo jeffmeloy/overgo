@@ -13,16 +13,14 @@ import (
 )
 
 // Detector owns an exact stored recipe and immutable CPU execution plans.
-// Workspaces, stream serialization and publication are separate caller-owned
-// concerns; this owner creates neither a scheduler nor a background worker.
+// Workspaces and publication are separate caller-owned concerns; this owner
+// creates neither a scheduler nor a background worker.
 type Detector struct {
 	repository  artifact.Repository
 	definition  recipe.Definition
 	profile     Profile
 	network     *Network
 	frontend    *audiodsp.Frontend
-	stream      *audiodsp.StreamFrontend
-	boundary    *BoundaryPolicy
 	memoryBytes uint64
 }
 
@@ -101,19 +99,9 @@ func LoadDetector(ctx context.Context, repository artifact.Repository, definitio
 		return nil, err
 	}
 	d := &Detector{repository: repository, definition: definition, profile: profile, network: network, memoryBytes: memoryBytes}
-	if profile.Streaming != nil {
-		if !network.Causal() {
-			return nil, errors.New("speech activity: live policy requires causal filters")
-		}
-		d.stream, err = audiodsp.NewStreamFrontend(profile.Frontend, memoryBytes)
-		if err == nil {
-			d.boundary, err = NewBoundaryPolicy(*profile.Streaming, memoryBytes)
-		}
-	} else {
-		d.frontend, err = audiodsp.NewFrontend(profile.Frontend, memoryBytes)
-		if err == nil {
-			_, err = OfflineDecisions(ctx, nil, *profile.Offline, memoryBytes)
-		}
+	d.frontend, err = audiodsp.NewFrontend(profile.Frontend, memoryBytes)
+	if err == nil {
+		_, err = OfflineDecisions(ctx, nil, *profile.Offline, memoryBytes)
 	}
 	if err != nil {
 		return nil, err

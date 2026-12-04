@@ -123,7 +123,6 @@ func TestScaledAttentionScaleOneBitIdentical(t *testing.T) {
 	q := e4bRandVec(rng, querySeq*heads*headDim, 0, 1)
 	k := e4bRandVec(rng, keySeq*kvHeads*headDim, 0, 1)
 	v := e4bRandVec(rng, keySeq*kvHeads*headDim, 0, 1)
-	dOut := e4bRandVec(rng, querySeq*heads*headDim, 0, 1)
 	a := make([]float32, len(q))
 	b := make([]float32, len(q))
 	MaskedBidirectionalAttention(a, q, k, v, querySeq, keySeq, heads, kvHeads, headDim, nil)
@@ -131,20 +130,6 @@ func TestScaledAttentionScaleOneBitIdentical(t *testing.T) {
 	for i := range a {
 		if a[i] != b[i] {
 			t.Fatalf("forward diverges at %d: %g vs %g", i, a[i], b[i])
-		}
-	}
-	dqA, dkA, dvA := make([]float32, len(q)), make([]float32, len(k)), make([]float32, len(v))
-	dqB, dkB, dvB := make([]float32, len(q)), make([]float32, len(k)), make([]float32, len(v))
-	MaskedBidirectionalAttentionBackward(dqA, dkA, dvA, q, k, v, dOut, querySeq, keySeq, heads, kvHeads, headDim, nil)
-	ScaledMaskedBidirectionalAttentionBackward(dqB, dkB, dvB, q, k, v, dOut, querySeq, keySeq, heads, kvHeads, headDim, 1, nil)
-	for i := range dqA {
-		if dqA[i] != dqB[i] {
-			t.Fatalf("dq diverges at %d", i)
-		}
-	}
-	for i := range dkA {
-		if dkA[i] != dkB[i] || dvA[i] != dvB[i] {
-			t.Fatalf("dk/dv diverges at %d", i)
 		}
 	}
 }

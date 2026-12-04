@@ -164,11 +164,6 @@ func (value CompositionRecipe) Lineage() []artifact.Lineage {
 	})...)
 }
 
-// Batch prepares one composition-recipe publication.
-func (value CompositionRecipe) Batch(key string) (artifact.Batch, error) {
-	return compositionRecipeCodec.Batch(key, value, value.Lineage(), nil)
-}
-
 // Batch atomically publishes all composition documents without activating the
 // recipe. External model, weight, dataset, and evaluator facts remain under
 // their existing repository owners.

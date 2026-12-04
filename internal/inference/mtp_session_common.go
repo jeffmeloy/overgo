@@ -2,10 +2,8 @@ package inference
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
-	"slices"
 
 	"overgo/internal/gguf"
 	"overgo/internal/model"
@@ -113,74 +111,6 @@ func (r *Runner) advanceSingleHeadMTP(
 	}, nil
 }
 
-func (r *Runner) newSingleHeadMTPSession(
-	ctx context.Context,
-	tokenIDs []tokenizer.TokenID,
-) (*MTPSession, error) {
-	hidden, cache, err := r.ForwardCached(ctx, tokenIDs, nil)
-	if err != nil {
-		return nil, err
-	}
-	last := hidden.LastRowView().Clone()
-	targetModel, err := r.sessionModelSignature()
-	if err != nil {
-		return nil, err
-	}
-	position := effectiveCachePosition(cache)
-	return &MTPSession{
-		TrunkCache: cache, PendingHidden: last, MTPStart: position, Position: position,
-		targetModel: targetModel,
-	}, nil
-}
-
-func advanceTargetVerification[S any](
-	ctx context.Context,
-	target *Runner,
-	token tokenizer.TokenID,
-	cache *KVCache,
-	advance func() (S, error),
-	sync func(S, reference.Value, *KVCache),
-) (reference.Value, S, error) {
-	var zero S
-	hidden, nextCache, err := target.ForwardCached(
-		ctx, []tokenizer.TokenID{token}, cache,
-	)
-	if err != nil {
-		return reference.Value{}, zero, err
-	}
-	logits, err := target.projectHiddenLogits(ctx, hidden)
-	if err != nil {
-		return reference.Value{}, zero, err
-	}
-	next, err := advance()
-	if err != nil {
-		return reference.Value{}, zero, err
-	}
-	sync(next, hidden, nextCache)
-	return logits, next, nil
-}
-
-func (r *Runner) advanceSingleHeadMTPVerification(
-	ctx context.Context,
-	target *Runner,
-	token tokenizer.TokenID,
-	session *MTPSession,
-	targetCache *KVCache,
-	advance func(tokenizer.TokenID, *MTPSession) (reference.Value, *MTPSession, error),
-) (reference.Value, *MTPSession, error) {
-	return advanceTargetVerification(
-		ctx, target, token, targetCache,
-		func() (*MTPSession, error) {
-			_, next, err := advance(token, session)
-			return next, err
-		},
-		func(next *MTPSession, hidden reference.Value, cache *KVCache) {
-			next.PendingHidden = hidden.LastRowView().Clone()
-			next.TrunkCache = cache
-		},
-	)
-}
-
 func (r *Runner) validateSingleHeadMTPSession(
 	session *MTPSession,
 	label string,
@@ -209,53 +139,6 @@ func (r *Runner) validateSingleHeadMTPSession(
 		(!boundedContext || !session.Layer.Key.Defined() || tokens < uint64(r.spec.ContextLength))
 	if !validCache {
 		return fmt.Errorf("inference: %s layer cache is incompatible", label)
-	}
-	return nil
-}
-
-func (r *Runner) validateSingleHeadMTPTarget(
-	target *Runner,
-	mtpOnly bool,
-	targetMTPOnly bool,
-	label string,
-) error {
-	if !mtpOnly || target == nil || targetMTPOnly ||
-		!r.program.Model.SameExecutionProfile(target.program.Model) ||
-		r.spec.EmbeddingLength != target.spec.EmbeddingLength ||
-		r.spec.VocabularySize != target.spec.VocabularySize ||
-		r.spec.HeadCount != target.spec.HeadCount || r.spec.HeadCountKV != target.spec.HeadCountKV ||
-		r.spec.KeyLength != target.spec.KeyLength || r.spec.ValueLength != target.spec.ValueLength ||
-		r.spec.RopeDimensionCount != target.spec.RopeDimensionCount ||
-		r.spec.RopeSections != target.spec.RopeSections ||
-		len(target.weights.Layers) != int(target.spec.BlockCount) ||
-		r.vocab == nil || target.vocab == nil || !slices.Equal(r.vocab.Tokens, target.vocab.Tokens) {
-		return errors.New("inference: " + label + " sidecar target is incompatible")
-	}
-	return nil
-}
-
-func (r *Runner) validateSingleHeadMTPVerificationTarget(
-	target *Runner,
-	session *MTPSession,
-	mtpOnly bool,
-	label string,
-	validate func(*Runner) error,
-) error {
-	if mtpOnly {
-		if err := validate(target); err != nil {
-			return err
-		}
-	} else if r != target {
-		return fmt.Errorf(
-			"inference: bundled %s verification requires its owning target runner", label,
-		)
-	}
-	targetModel, err := target.sessionModelSignature()
-	if err != nil {
-		return err
-	}
-	if session.targetModel != targetModel {
-		return fmt.Errorf("inference: %s session belongs to a different target model", label)
 	}
 	return nil
 }

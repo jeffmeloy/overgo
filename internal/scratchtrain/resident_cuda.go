@@ -41,7 +41,7 @@ type ResidentTrainer struct {
 	programs     []residentForwardProgram
 	training     trainingprogram.Execution[residentTrainingState]
 	evaluation   trainingprogram.Execution[residentTrainingState]
-	lifecycle    ResidentLifecycle
+	Lifecycle    ResidentLifecycle
 	closed       bool
 }
 
@@ -121,7 +121,7 @@ func NewResidentTrainer(construction scratchmodel.Construction, totalSteps int, 
 	}
 	trainer := &ResidentTrainer{
 		construction: construction, worker: worker,
-		lifecycle: ResidentLifecycle{DriverPreparation: time.Since(driverStarted)},
+		Lifecycle: ResidentLifecycle{DriverPreparation: time.Since(driverStarted)},
 		config:    config,
 	}
 	fail := func(cause error) (*ResidentTrainer, error) {
@@ -163,7 +163,7 @@ func NewResidentTrainer(construction scratchmodel.Construction, totalSteps int, 
 			}
 		}
 	}
-	trainer.lifecycle.ModelInitialization = time.Since(modelStarted)
+	trainer.Lifecycle.ModelInitialization = time.Since(modelStarted)
 	programStarted := time.Now()
 	trainer.muon, err = optimizer.NewResidentMuonPlan(worker, plan, trainer.config)
 	if err != nil {
@@ -186,16 +186,8 @@ func NewResidentTrainer(construction scratchmodel.Construction, totalSteps int, 
 			return fail(err)
 		}
 	}
-	trainer.lifecycle.ProgramPreparation = residentPreparation + time.Since(programStarted)
+	trainer.Lifecycle.ProgramPreparation = residentPreparation + time.Since(programStarted)
 	return trainer, nil
-}
-
-// Lifecycle reports how long the trainer's preparation phases took.
-func (t *ResidentTrainer) Lifecycle() (ResidentLifecycle, error) {
-	if t == nil || t.closed {
-		return ResidentLifecycle{}, errors.New("scratch model: resident trainer unavailable")
-	}
-	return t.lifecycle, nil
 }
 
 // Close releases the trainer's device programs, buffers and worker.

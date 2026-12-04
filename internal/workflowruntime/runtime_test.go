@@ -22,12 +22,10 @@ func TestCancellationWhileWaitingForStageLock(t *testing.T) {
 	executor, err := NewForProgram(store, program)
 	testcheck.NoError(t, err)
 	started := false
-	if err := executor.Register(workflowrecipe.ModuleTokenize, AdapterFunc(func(context.Context, StepRequest) (map[recipe.PortName]Value, error) {
+	testcheck.NoError(t, executor.Register(workflowrecipe.ModuleTokenize, AdapterFunc(func(context.Context, StepRequest) (map[recipe.PortName]Value, error) {
 		started = true
 		return nil, errors.New("canceled stage started computation")
-	})); err != nil {
-		t.Fatal(err)
-	}
+	})))
 	entry := executor.adapterEntry(workflowrecipe.ModuleTokenize)
 	entry.Lock()
 	locked := true
@@ -209,24 +207,20 @@ func TestWorkflowRestartSkipsCompletedStages(t *testing.T) {
 	}
 	second := testcheck.Must(NewForProgram(store, program))(t)
 	tokenizeRuns := 0
-	if err := second.Register(workflowrecipe.ModuleTokenize, AdapterFunc(func(context.Context, StepRequest) (map[recipe.PortName]Value, error) {
+	testcheck.NoError(t, second.Register(workflowrecipe.ModuleTokenize, AdapterFunc(func(context.Context, StepRequest) (map[recipe.PortName]Value, error) {
 		tokenizeRuns++
 		return nil, errors.New("completed tokenize stage reran")
-	})); err != nil {
-		t.Fatal(err)
-	}
+	})))
 	copyTokens := AdapterFunc(func(_ context.Context, request StepRequest) (map[recipe.PortName]Value, error) {
 		return map[recipe.PortName]Value{"tokens": {Kind: recipe.DataTokens, Items: request.Inputs["tokens"].Items}}, nil
 	})
 	testcheck.NoError(t, second.Register(workflowrecipe.ModuleGenerate, copyTokens))
-	if err := second.Register(workflowrecipe.ModuleDetokenize, AdapterFunc(func(_ context.Context, request StepRequest) (map[recipe.PortName]Value, error) {
+	testcheck.NoError(t, second.Register(workflowrecipe.ModuleDetokenize, AdapterFunc(func(_ context.Context, request StepRequest) (map[recipe.PortName]Value, error) {
 		text := request.Inputs["tokens"].Items[0]
 		content := fixtureContent(t, artifact.KindOutput, strings.ToUpper(text.Value.(string)))
 		text.Content, text.Artifact = &content, content.Descriptor
 		return map[recipe.PortName]Value{"text": {Kind: recipe.DataText, Items: []Datum{text}}}, nil
-	})); err != nil {
-		t.Fatal(err)
-	}
+	})))
 	result, err := second.ExecuteProgram(ctx, "runtime/restart", operation, nil, program, inputs)
 	if err != nil || tokenizeRuns != 0 || result.Run.Outcome != runrecord.OutcomeSucceeded {
 		t.Fatalf("recovered workflow = (runs=%d, outcome=%s, err=%v)", tokenizeRuns, result.Run.Outcome, err)
@@ -284,7 +278,20 @@ func TestExecuteProgramRejectsAnotherCatalogAuthority(t *testing.T) {
 	store, program := runtimeFixture(t)
 	defer store.Close()
 	runtime := testcheck.Must(NewForProgram(store, program))(t)
-	foreign := testcheck.Must(recipe.NewCatalog(workflowrecipe.Catalog().Modules()...))(t)
+	seen := map[recipe.ModuleID]bool{}
+	var modules []recipe.Module
+	for _, node := range program.Definition().Nodes {
+		if seen[node.Module] {
+			continue
+		}
+		seen[node.Module] = true
+		module, ok := workflowrecipe.Catalog().Module(node.Module)
+		if !ok {
+			t.Fatalf("missing module %q", node.Module)
+		}
+		modules = append(modules, module)
+	}
+	foreign := testcheck.Must(recipe.NewCatalog(modules...))(t)
 	program = testcheck.Must(recipe.CompileProgram(program.Definition(), foreign))(t)
 	if _, err := runtime.ExecuteProgram(context.WithoutCancel(t.Context()), "runtime/foreign", runtimeExecutionID(t, program, "runtime/foreign"), nil, program, nil); err == nil {
 		t.Fatal("program compiled by another catalog accepted")
@@ -382,7 +389,7 @@ func registerGenerationAdapters(t *testing.T, runtime *Runtime, fail bool) {
 		}
 	}
 	testcheck.NoError(t, runtime.Register(workflowrecipe.ModuleGenerate, generate))
-	if err := runtime.Register(workflowrecipe.ModuleDetokenize, AdapterFunc(
+	testcheck.NoError(t, runtime.Register(workflowrecipe.ModuleDetokenize, AdapterFunc(
 		func(_ context.Context, request StepRequest) (map[recipe.PortName]Value, error) {
 			text := request.Inputs["tokens"].Items[0]
 			content := fixtureContent(t, artifact.KindOutput, strings.ToUpper(text.Value.(string)))
@@ -391,9 +398,7 @@ func registerGenerationAdapters(t *testing.T, runtime *Runtime, fail bool) {
 				"text": {Kind: recipe.DataText, Items: []Datum{text}},
 			}, nil
 		},
-	)); err != nil {
-		t.Fatal(err)
-	}
+	)))
 }
 
 func fixtureContent(t *testing.T, kind artifact.Kind, value string) artifact.Content {

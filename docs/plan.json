@@ -9,25 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "delete-unused-code-and-commands",
-      "title": "Delete unused commands, dead/test-only production code, JSON round-trips, and forwarding hops (SQA-616)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove the 22 unused commands, 6 dead functions, 123 test-only production functions, 5 JSON round-trips, and 46 forwarding hops",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
-          "files": [
-            "cmd",
-            "internal",
-            "docs/api_manifest.json",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-616 per owner directive immediately after post-Wan measurement: delete all 22 unused commands, dead functions, test-only production paths until unreached_declarations.txt is empty, the 5 same-bytes JSON round-trips, and 46 single-caller forwarding hops."
-        }
-      ]
-    },
-    {
       "id": "wan-comfyui-speed-memory-parity",
       "title": "Match ComfyUI wall time and peak VRAM on all four Wan 2.1 1.3B workflows via shared components (SQA-614)",
       "steps": [

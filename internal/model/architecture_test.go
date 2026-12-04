@@ -380,7 +380,7 @@ func TestArchitectureProfileNormTensorCatalog(t *testing.T) {
 		},
 	} {
 		profile, _ := LookupArchitecture(architecture)
-		if got := profile.PostNormTensors(); got != want {
+		if got := (normalizationPlan{PostNormLayout: profile.PostNormLayout}).PostNormTensors(); got != want {
 			t.Fatalf("%s post-norm tensors = %#v, want %#v", architecture, got, want)
 		}
 	}
@@ -389,7 +389,7 @@ func TestArchitectureProfileNormTensorCatalog(t *testing.T) {
 		"glm4moe": "attn_post_norm.weight", "qwen35": "post_attention_norm.weight",
 	} {
 		profile, _ := LookupArchitecture(architecture)
-		if got := profile.FeedForwardNormTensor(); got != want {
+		if got := (normalizationPlan{FeedForwardLayout: profile.FFNNormLayout}).FeedForwardNormTensor(); got != want {
 			t.Fatalf("%s FFN norm tensor = %q, want %q", architecture, got, want)
 		}
 	}

@@ -96,13 +96,6 @@ func TestHeldoutRunTrainsOnlyOnTrainingRecords(t *testing.T) {
 	if want := []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(counting.Load)}}; err != nil || !slices.Equal(session.Phases, want) {
 		t.Fatalf("session phases = (%+v, %v), want the run's load %+v", session.Phases, err, want)
 	}
-	if _, err := PromoteObjectiveAdaptive(ctx, store, alias, []artifact.ID{result.Observation}); err != nil {
-		t.Fatal(err)
-	}
-	approved := testcheck.Must(PromoteObjectiveApproved(ctx, store, alias, []artifact.ID{result.Verdict}))(t)
-	if approved.Authority != trainingprogram.ObjectiveApproved {
-		t.Fatalf("authority after a passed held-out run = %q", approved.Authority)
-	}
 }
 
 // recordedCheckpoint publishes one host Muon step of a stand-in matrix as

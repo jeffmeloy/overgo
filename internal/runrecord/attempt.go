@@ -151,11 +151,6 @@ func canonicalizeAttempt(value *AttemptRecord) error {
 	return nil
 }
 
-// NewAttemptRecord validates and identifies one attempt.
-func NewAttemptRecord(record AttemptRecord) (AttemptRecord, error) {
-	return attemptCodec.NewInitial(record)
-}
-
 // Content encodes the attempt for its store batch.
 func (a AttemptRecord) Content() (artifact.Content, error) {
 	return attemptCodec.Content(a)

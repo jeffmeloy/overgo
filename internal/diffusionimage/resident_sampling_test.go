@@ -3,10 +3,13 @@ package diffusionimage
 import (
 	"context"
 	"errors"
+	"math/rand"
 	"slices"
 	"sync/atomic"
 	"testing"
 
+	"overgo/internal/graphruntime"
+	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -92,4 +95,52 @@ func TestResidentSamplingContractAcceptance(t *testing.T) {
 		t.Fatal("unavailable sampler accepted")
 	}
 	testcheck.NoError(t, unavailable.Close(t.Context()))
+}
+
+func (forward *ResidentForward) Execute(ctx context.Context, input []float32) ([]float32, error) {
+	if forward == nil || forward.session == nil || len(input) != forward.batch*forward.image.channels*forward.image.height*forward.image.width {
+		return nil, errors.New("diffusionimage: resident forward input mismatch")
+	}
+	graphInput := forward.layout(input, nchwToGraphImage)
+	value, err := reference.NewValue(forward.input.Shape, graphInput)
+	if err != nil {
+		return nil, err
+	}
+	result, err := forward.session.Execute(ctx, forward.program, map[*tensor.Tensor]reference.Value{forward.input: value})
+	if err != nil {
+		return nil, err
+	}
+	return forward.layout(result[forward.output].Data, graphImageToNCHW), nil
+}
+
+func (forward *ResidentForward) Stats(ctx context.Context) (graphruntime.ResidentStats, error) {
+	if forward == nil || forward.session == nil {
+		return graphruntime.ResidentStats{}, errors.New("diffusionimage: resident forward is unavailable")
+	}
+	return forward.session.Stats(ctx)
+}
+
+func (m *Model) Sample(ctx context.Context, b, imgH, imgW, steps int, seed int64) ([]float32, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	sampler, err := autonomousFlow(steps)
+	if err != nil {
+		return nil, err
+	}
+	rng := rand.New(rand.NewSource(seed))
+	x := make([]float32, b*m.Cfg.InChannels*imgH*imgW)
+	for i := range x {
+		x[i] = float32(rng.NormFloat64())
+	}
+	return sampling.Walk(ctx, sampler, x, func(_ int, x []float32) ([]float32, error) {
+		return m.Forward(x, b, imgH, imgW)
+	})
+}
+
+func (m *Model) integrate(ctx context.Context, plan samplePlan) (sampleFeatures, error) {
+	request := plan.request
+	pixels, err := m.Sample(ctx, request.batch(), request.Height, request.Width, request.Steps, request.Seed)
+	return sampleFeatures{pixels: pixels, height: request.Height, width: request.Width, steps: request.Steps, batch: request.batch(),
+		sheet: request.Sheet}, err
 }

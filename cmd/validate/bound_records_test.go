@@ -68,7 +68,8 @@ func TestBenchmarkDoesNotReuseUnknownExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := testcheck.Must(runrecord.NewEvaluation(authorities.RuntimeRecipe, legacy.ID, suite.Descriptor().Dataset, []runrecord.Metric{{Name: "accuracy", Value: 0.5, Direction: runrecord.DirectionMaximize}}))(t)
-	batch = testcheck.Must(record.Batch("benchmark/legacy-evaluation"))(t)
+	recordContent := testcheck.Must(record.Content())(t)
+	batch = testcheck.Must(artifact.NewDocumentBatch("benchmark/legacy-evaluation", []artifact.Content{recordContent}, record.Lineage(), nil))(t)
 	if _, err := store.Commit(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}

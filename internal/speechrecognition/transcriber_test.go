@@ -63,11 +63,13 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 		recipecontract.AudioFormat{SampleRate: 16_000, Channels: 1, Encoding: "pcm-f32le"},
 		frontend.Geometry, artifact.ID{}, artifact.ID{},
 	))(t)
-	profileBatch := testcheck.Must(profile.Batch("fixture/transcription/profile"))(t)
+	profileContent := testcheck.Must(profile.Content())(t)
+	profileBatch := testcheck.Must(artifact.NewDocumentBatch("fixture/transcription/profile", []artifact.Content{profileContent}, nil, nil))(t)
 	if _, err = artifact.CommitBatch(t.Context(), store, profileBatch); err != nil {
 		t.Fatal(err)
 	}
-	contractBatch := testcheck.Must(contract.Batch("fixture/transcription/contract"))(t)
+	contractContent := testcheck.Must(contract.Content())(t)
+	contractBatch := testcheck.Must(artifact.NewDocumentBatch("fixture/transcription/contract", []artifact.Content{contractContent}, contract.Lineage(), nil))(t)
 	if _, err = artifact.CommitBatch(t.Context(), store, contractBatch); err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +157,7 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 		}
 		testcheck.NoError(t, transcriber.Release())
 		testcheck.NoError(t, session.Close(context.WithoutCancel(t.Context())))
-		if snapshot := session.Snapshot(); snapshot.Active != 0 || snapshot.Waiting != 0 {
+		if snapshot := session.director.Snapshot(); snapshot.Active != 0 || snapshot.Waiting != 0 {
 			t.Fatalf("hybrid lease leaked: %+v", snapshot)
 		}
 		return
@@ -197,7 +199,7 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 		if _, err := lease.NewOutputAdapter(t.Context(), uint64(len(input)), optimizer); err == nil {
 			t.Fatal("released lease admitted adapter")
 		}
-		if snapshot := session.Snapshot(); snapshot.Active != 0 || snapshot.Waiting != 0 {
+		if snapshot := session.director.Snapshot(); snapshot.Active != 0 || snapshot.Waiting != 0 {
 			t.Fatalf("training lease leaked: %+v", snapshot)
 		}
 	})
@@ -218,7 +220,7 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 		if _, _, err := lease.Transcribe(t.Context(), wave, dataset.AudioPayloadOrigin{Container: waveID}, policy, binding); err == nil {
 			t.Fatal("released lease executed")
 		}
-		if snapshot := session.Snapshot(); snapshot.Active != 0 || snapshot.Waiting != 0 || snapshot.Loads != 1 {
+		if snapshot := session.director.Snapshot(); snapshot.Active != 0 || snapshot.Waiting != 0 || snapshot.Loads != 1 {
 			t.Fatalf("leaked component: %+v", snapshot)
 		}
 		testcheck.NoError(t, session.Close(t.Context()))

@@ -56,12 +56,6 @@ func (s *Store) CommitAt(ctx context.Context, sequence uint64) (CommitView, bool
 	return CommitView{Key: commit.key, ID: commit.id, Sequence: commit.sequence}, true, nil
 }
 
-// CommitDeltaAt reads exactly one indexed journal coordinate. It neither
-// scans catalog contents nor replays preceding commits.
-func (s *Store) CommitDeltaAt(ctx context.Context, sequence uint64) (CommitDelta, bool, error) {
-	return s.commitDeltaAt(ctx, sequence, true)
-}
-
 // commitDeltaAt reads one indexed commit coordinate; materialize selects
 // whether content payloads load. Metadata-only consumers — head-bound delta
 // serving drops payload bytes anyway — skip the load entirely instead of

@@ -19,6 +19,47 @@ func (p *DraftPolicy) ObserveChain(tMTP, k, accepted, match int, roundMS float64
 	}
 }
 
+// ChainRate is a chained draft's acceptance for a match length.
+func (p *DraftPolicy) ChainRate(match int) float64 {
+	b := bucket(match)
+	return (p.chainOK[b] + priorN*chainPrior[b]) / (p.chainOK[b] + p.chainBad[b] + priorN)
+}
+
+// Chain is --lookup-chain's choice: how many of kAvail lookup tokens to append after an MTP window of tMTP tokens
+// whose drafts all hold with probability pMTP; 0 for none.
+func (p *DraftPolicy) Chain(tMTP int, pMTP float64, kAvail, match int) int {
+	tMTP = min(max(tMTP, 1), p.maxT)
+	kMax := min(kAvail, p.maxT-tMTP)
+	if kMax <= 0 {
+		return 0
+	}
+	e0 := p.mtpTokensOf(tMTP)
+	base, c := e0/p.CostMS(tMTP), p.ChainRate(match)
+	pMTP = min(max(pMTP, 0), 1)
+	gain, ci, best := float64(0), float64(1), float64(0)
+	bestK := 0
+	for k := 1; k <= kMax; k++ {
+		ci *= c
+		gain += ci
+		if r := (e0 + pMTP*gain) / p.CostMS(tMTP+k); r > best {
+			best, bestK = r, k
+		}
+	}
+	full := tMTP + kMax
+	if bestK > 0 && best > base*(1+p.margin) {
+		// As Choose: a profitable shorter chain must not keep a stale full size from being measured again.
+		if bestK < kMax && pMTP*c >= chainConfident && p.stale(full) {
+			return kMax
+		}
+		return bestK
+	}
+	// as Choose: a size whose cost is only guessed is tried a few times when the continuation looks likely
+	if (p.costN[full] < probes || p.stale(full)) && pMTP*c >= chainConfident {
+		return kMax
+	}
+	return 0
+}
+
 // policyCost is draft_policy_test's measured round cost (ms) by window size on the RTX 5070: ~10 ms more a token.
 func policyCost(t int) float64 { return 19.0 + 10.5*float64(t-1) }
 

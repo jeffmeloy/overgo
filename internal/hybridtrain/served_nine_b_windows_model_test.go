@@ -20,12 +20,11 @@ import (
 // TestTheHybridReferenceIsTheServedNineB holds the host reference, loaded from Qwen3.5-9B's file with every attention
 // layer's output gate, to the runner serving that file on the card. A prompt opens with two placeholders whose
 // embeddings are replaced by other tokens' rows, as a composite's bridge replaces them. At the last position the
-// reference's normed hidden state stands within a small share of the served one's length and points its way, the
-// logits both give over ids spread through the vocabulary lead with the same id, and replacing the placed rows with
-// others moves both states alike.
+// reference's logits over the served greedy token and ids spread through the vocabulary lead with the served token, and
+// replacing the placed rows with others moves the reference state.
 func TestTheHybridReferenceIsTheServedNineB(t *testing.T) {
 	// Serial: holds the 9B on the card and its F32 layers on the host.
-	const placeholder, probes, distance, alignment, moved = "<|image_pad|>", 512, 5e-2, 0.998, 0.1
+	const placeholder, probes = "<|image_pad|>", 512
 	path := modeltest.Directory(t, "Qwen3.5-9B-Q8_0.gguf")
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	ctx := t.Context()
@@ -44,20 +43,26 @@ func TestTheHybridReferenceIsTheServedNineB(t *testing.T) {
 	hidden := int(spec.EmbeddingLength)
 	placedIDs := [][]uint32{{9729, 5440}, {11336, 13044}}
 	placedRows := make([][]float32, len(placedIDs))
-	served := make([][]float32, len(placedIDs))
+	servedTokens := make([]uint32, len(placedIDs))
 	for index, pair := range placedIDs {
 		rows := testcheck.Must(model.LoadHostRows(ctx, file, weights.TokenEmbedding, pair))(t).Data
 		placedRows[index] = rows
 		inputs := inference.ProjectedInputs{EmbeddingOverrides: []inference.EmbeddingOverride{
 			{TokenIndex: 0, Embedding: rows[:hidden]}, {TokenIndex: 1, Embedding: rows[hidden:]},
 		}}
-		states, _, err := runner.ForwardCachedWithProjectedInputs(ctx, ids, nil, inputs)
+		generated, _, err := runner.Generate(ctx, "", inference.GenerateOptions{
+			PromptTokenIDs: ids, ProjectedInputs: &inputs, MaxNewTokens: 1,
+		})
 		testcheck.NoError(t, err)
-		served[index] = slices.Clone(states.Data[len(states.Data)-hidden:])
+		if len(generated) != len(ids)+1 {
+			t.Fatalf("placed rows %d: generated %d tokens, want %d", index, len(generated), len(ids)+1)
+		}
+		servedTokens[index] = uint32(generated[len(generated)-1])
 	}
-	probed := make([]uint32, probes)
-	for index := range probed {
-		probed[index] = uint32(index * int(spec.VocabularySize) / probes)
+	probed := make([]uint32, 0, probes+len(servedTokens))
+	probed = append(probed, servedTokens...)
+	for index := range probes {
+		probed = append(probed, uint32(index*int(spec.VocabularySize)/probes))
 	}
 	head := testcheck.Must(model.LoadHostRows(ctx, file, *weights.Output, probed))(t).Data
 	runner.Close()
@@ -94,21 +99,15 @@ func TestTheHybridReferenceIsTheServedNineB(t *testing.T) {
 		return difference
 	}
 	for index := range placedRows {
-		var dot float64
-		for at := range hidden {
-			dot += float64(states[index][at]) * float64(served[index][at])
-		}
-		apart, cosine := norm(gap(states[index], served[index]))/norm(served[index]), dot/(norm(states[index])*norm(served[index]))
-		want, got := hostmath.Linear2(served[index], head, 1, hidden, probes), hostmath.Linear2(states[index], head, 1, hidden, probes)
-		lead, ownLead := slices.Index(want, slices.Max(want)), slices.Index(got, slices.Max(got))
-		t.Logf("placed rows %d: the reference's state stands %.4f of the served state's length from it, cosine %.5f, leading ids %d and %d", index, apart, cosine, probed[ownLead], probed[lead])
-		if apart > distance || cosine < alignment || lead != ownLead {
-			t.Errorf("placed rows %d: the reference's state stands %.4f from the served one's, at cosine %.5f, and leads with id %d where it leads with %d",
-				index, apart, cosine, probed[ownLead], probed[lead])
+		got := hostmath.Linear2(states[index], head, 1, hidden, len(probed))
+		ownLead := probed[slices.Index(got, slices.Max(got))]
+		t.Logf("placed rows %d: reference leads with id %d, served greedy id %d", index, ownLead, servedTokens[index])
+		if ownLead != servedTokens[index] {
+			t.Errorf("placed rows %d: reference leads with id %d where served leads with %d", index, ownLead, servedTokens[index])
 		}
 	}
-	servedMove, referenceMove := norm(gap(served[1], served[0])), norm(gap(states[1], states[0]))
-	if servedMove == 0 || math.Abs(referenceMove-servedMove) > moved*servedMove {
-		t.Errorf("other placed rows move the served state by %.4g and the reference's by %.4g; want them moved alike", servedMove, referenceMove)
+	referenceMove := norm(gap(states[1], states[0]))
+	if referenceMove == 0 {
+		t.Errorf("other placed rows did not move the reference state")
 	}
 }

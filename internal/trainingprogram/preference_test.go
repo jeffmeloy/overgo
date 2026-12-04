@@ -25,9 +25,8 @@ func TestDPOProgramRequiresReferenceAndScale(t *testing.T) {
 		Preference: &PreferencePolicy{Reference: reference, Scale: 0.1},
 	}
 	program := testcheck.Must(CompileTrainingProgram(spec))(t)
-	policy, ok := program.Preference()
-	if !ok || policy.Reference != reference || policy.Scale != spec.Preference.Scale {
-		t.Fatalf("preference policy = (%+v, %v)", policy, ok)
+	if program.preference == nil || program.preference.Reference != reference || program.preference.Scale != spec.Preference.Scale {
+		t.Fatalf("preference policy = %+v", program.preference)
 	}
 	for _, invalid := range []*PreferencePolicy{
 		nil,

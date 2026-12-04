@@ -142,7 +142,7 @@ func (p *FusionProgram) RunHostFeed(run graphruntime.Runner, weightAt FusionFeed
 		return nil, fmt.Errorf("fusion RunHostFeed: encoder hidden len=%d want %d", len(encoderHidden), want)
 	}
 	feeds := make(map[*tensor.Tensor]reference.Value, len(p.weightInputs)+2)
-	if err := graphruntime.AddHostWeights(feeds, p.weightInputs, weightAt); err != nil {
+	if err := addHostWeights(feeds, p.weightInputs, weightAt); err != nil {
 		return nil, fmt.Errorf("fusion RunHostFeed: %w", err)
 	}
 	feeds[p.InEncoder] = reference.Value{Shape: p.InEncoder.Shape, Data: encoderHidden}

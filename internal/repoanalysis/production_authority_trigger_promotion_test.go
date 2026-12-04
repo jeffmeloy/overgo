@@ -4,9 +4,7 @@ import "go/ast"
 
 const (
 	runrecordImport       = "overgo/internal/runrecord"
-	compositionImport     = "overgo/internal/composition"
 	workflowruntimeImport = "overgo/internal/workflowruntime"
-	inferenceImport       = "overgo/internal/inference"
 )
 
 // auditTriggerAndPromotionAuthorities pins the constructors and callers that
@@ -14,12 +12,7 @@ const (
 // The audit is deliberately syntax-only: it is cheap enough to run for every
 // candidate snapshot and conservative when a protected selector is ambiguous.
 func auditTriggerAndPromotionAuthorities(sources []productionAuthoritySource, report *ProductionAuthorityReport) {
-	newCausalRoots := map[authoritySiteKey][]int{}
-	causalDerivations := map[authoritySiteKey][]int{}
 	causalConstructions := map[authoritySiteKey][]int{}
-	stimulusAdmissions := map[authoritySiteKey][]int{}
-	activeCompositeResolutions := map[authoritySiteKey][]int{}
-	compositeSurfaceConstructions := map[authoritySiteKey][]int{}
 	modelPromotions := map[authoritySiteKey][]int{}
 
 	for _, source := range sources {
@@ -36,11 +29,8 @@ func auditTriggerAndPromotionAuthorities(sources []productionAuthoritySource, re
 					return true
 				}
 				typeRef := triggerPromotionTypeReference(source, literal.Type)
-				switch {
-				case triggerPromotionTypeMatches(source, typeRef, runrecordImport, "internal/runrecord", "CausalContext"):
+				if triggerPromotionTypeMatches(source, typeRef, runrecordImport, "internal/runrecord", "CausalContext") {
 					recordAuthoritySite(causalConstructions, source, "<file>", literal.Pos())
-				case triggerPromotionTypeMatches(source, typeRef, inferenceImport, "internal/inference", "CompositeGenerationSurface"):
-					recordAuthoritySite(compositeSurfaceConstructions, source, "<file>", literal.Pos())
 				}
 				return true
 			})
@@ -54,21 +44,13 @@ func auditTriggerAndPromotionAuthorities(sources []productionAuthoritySource, re
 			locals := triggerPromotionLocalTypes(source, function)
 			ast.Inspect(function.Body, func(node ast.Node) bool {
 				switch typed := node.(type) {
-				case *ast.CallExpr:
-					auditTriggerPromotionCall(
-						source, functionName, locals, typed,
-						newCausalRoots, causalDerivations, stimulusAdmissions, activeCompositeResolutions,
-					)
 				case *ast.CompositeLit:
 					if len(typed.Elts) == 0 {
 						return true
 					}
 					typeRef := triggerPromotionTypeReference(source, typed.Type)
-					switch {
-					case triggerPromotionTypeMatches(source, typeRef, runrecordImport, "internal/runrecord", "CausalContext"):
+					if triggerPromotionTypeMatches(source, typeRef, runrecordImport, "internal/runrecord", "CausalContext") {
 						recordAuthoritySite(causalConstructions, source, functionName, typed.Pos())
-					case triggerPromotionTypeMatches(source, typeRef, inferenceImport, "internal/inference", "CompositeGenerationSurface"):
-						recordAuthoritySite(compositeSurfaceConstructions, source, functionName, typed.Pos())
 					}
 				case *ast.SelectorExpr:
 					if typed.Sel.Name == "Promote" && triggerPromotionIdentName(typed.X) == "session" &&
@@ -81,77 +63,10 @@ func auditTriggerAndPromotionAuthorities(sources []productionAuthoritySource, re
 		}
 	}
 
-	verifyAuthoritySites(report, "trigger", "runrecord.NewCausalRoot", newCausalRoots, []authorityAllowance{
-		{File: "internal/runrecord/stimulus_followup.go", Function: "StimulusFollowupAuthority.Admit", Count: oneAuthoritySite},
-	})
-	verifyAuthoritySites(report, "trigger", "runrecord.CausalContext.Derive", causalDerivations, []authorityAllowance{
-		{File: "internal/runrecord/stimulus_followup.go", Function: "StimulusFollowupAuthority.Admit", Count: oneAuthoritySite},
-	})
-	verifyAuthoritySites(report, "trigger", "runrecord.CausalContext construction", causalConstructions, []authorityAllowance{
-		{File: "internal/runrecord/causal_context.go", Function: "NewCausalRoot", Count: oneAuthoritySite},
-		{File: "internal/runrecord/causal_context.go", Function: "CausalContext.Derive", Count: oneAuthoritySite},
-	})
-	verifyAuthoritySites(report, "trigger", "runrecord.StimulusFollowupAuthority.Admit", stimulusAdmissions, nil)
-	verifyAuthoritySites(report, "promotion", "composition.ActiveCompositeGeneration", activeCompositeResolutions, []authorityAllowance{
-		{File: "internal/inference/composite_generation_surface.go", Function: "ResolveCompositeGenerationSurface", Count: oneAuthoritySite},
-	})
-	verifyAuthoritySites(report, "promotion", "inference.CompositeGenerationSurface construction", compositeSurfaceConstructions, []authorityAllowance{
-		{File: "internal/inference/composite_generation_surface.go", Function: "compositeGenerationSurface", Count: oneAuthoritySite},
-	})
+	verifyAuthoritySites(report, "trigger", "runrecord.CausalContext construction", causalConstructions, nil)
 	verifyAuthoritySites(report, "promotion", "workflowruntime.ModelBuildSession.Promote", modelPromotions, []authorityAllowance{
 		{File: "internal/workflowruntime/model_builder.go", Function: "ExecuteModelBuild", Count: oneAuthoritySite},
 	})
-}
-
-func auditTriggerPromotionCall(
-	source productionAuthoritySource,
-	function string,
-	locals map[string]triggerPromotionType,
-	call *ast.CallExpr,
-	newCausalRoots,
-	causalDerivations,
-	stimulusAdmissions,
-	activeCompositeResolutions map[authoritySiteKey][]int,
-) {
-	switch called := call.Fun.(type) {
-	case *ast.Ident:
-		switch {
-		case called.Name == "NewCausalRoot" && source.Package == "internal/runrecord":
-			recordAuthoritySite(newCausalRoots, source, function, called.Pos())
-		case called.Name == "ActiveCompositeGeneration" && source.Package == "internal/composition":
-			recordAuthoritySite(activeCompositeResolutions, source, function, called.Pos())
-		}
-	case *ast.SelectorExpr:
-		selectorImport := authoritySelectorImport(source, called)
-		switch {
-		case called.Sel.Name == "NewCausalRoot" && selectorImport == runrecordImport:
-			recordAuthoritySite(newCausalRoots, source, function, called.Sel.Pos())
-		case called.Sel.Name == "Derive" && triggerPromotionMayUseRunrecord(source):
-			recordAuthoritySite(causalDerivations, source, function, called.Sel.Pos())
-		case called.Sel.Name == "Admit" && triggerPromotionTypeMatches(
-			source,
-			triggerPromotionExpressionType(source, called.X, locals),
-			runrecordImport,
-			"internal/runrecord",
-			"StimulusFollowupAuthority",
-		):
-			recordAuthoritySite(stimulusAdmissions, source, function, called.Sel.Pos())
-		case called.Sel.Name == "ActiveCompositeGeneration" && selectorImport == compositionImport:
-			recordAuthoritySite(activeCompositeResolutions, source, function, called.Sel.Pos())
-		}
-	}
-}
-
-func triggerPromotionMayUseRunrecord(source productionAuthoritySource) bool {
-	if source.Package == "internal/runrecord" {
-		return true
-	}
-	for _, importPath := range source.Imports {
-		if importPath == runrecordImport {
-			return true
-		}
-	}
-	return false
 }
 
 type triggerPromotionType struct {

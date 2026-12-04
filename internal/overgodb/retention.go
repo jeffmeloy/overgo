@@ -323,10 +323,3 @@ func (writer *releaseWriter) commit(releases []artifact.ID) error {
 	}
 	return writer.commit(releases[middle:])
 }
-
-// String renders the report.
-func (report ReleaseReport) String() string {
-	return fmt.Sprintf("retained=%d pinned_roots=%d pinned_missing=%d unreachable=%d released=%d released_bytes=%d commits=%d inline=%d blobs_removed=%d blobs_absent=%d sequence %d -> %d",
-		report.Retained, report.PinnedRoots, report.PinnedMissing, report.Unreachable, report.Released, report.ReleasedBytes,
-		report.Commits, report.Inline, report.BlobsRemoved, report.BlobsAbsent, report.SequenceBefore, report.SequenceAfter)
-}

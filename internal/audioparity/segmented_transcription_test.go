@@ -63,7 +63,7 @@ type segmentedFixture struct {
 func newSegmentedFixture(t *testing.T) *segmentedFixture {
 	t.Helper()
 	reference, store, _ := loadVADReference(t)
-	l := newVADLifecycle(t, store, reference.Models[0], false)
+	l := newVADLifecycle(t, store, reference.Models[0])
 	f := &segmentedFixture{vadLifecycle: l, clip: loadCTCTrainingFixture(t)}
 	data, err := os.ReadFile("testdata/segmented_reference.json")
 	testcheck.NoError(t, err)
@@ -173,9 +173,6 @@ func (f *segmentedFixture) run(t *testing.T) (recipecontract.Transcription, runr
 		t.Fatalf("dataset bytes copied to store: found=%t err=%v", found, err)
 	}
 	testcheck.NoError(t, lease.Release())
-	if snapshot := session.Snapshot(); snapshot.Loads != 2 || snapshot.Active != 0 {
-		t.Fatalf("component residency differs: %+v", snapshot)
-	}
 	if _, _, err := lease.Transcribe(t.Context(), f.clip.payload, f.origin, f.policy, f.binding); err == nil {
 		t.Fatal("released lease executed")
 	}

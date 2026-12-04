@@ -219,8 +219,6 @@ type preparedModel struct {
 	modelSignature     [32]byte
 	modelSignatureErr  error
 	modelSignatureOnce sync.Once
-	audioTables        *audioWaveformTables
-	audioTablesOnce    sync.Once
 	// ngramRows reads the n-gram table's rows and keeps those read, built by the first request that reads them.
 	ngramRows *model.HostRows
 
@@ -478,16 +476,6 @@ func (r *Runner) lockOpen() error {
 	return nil
 }
 
-// Forward: evaluates all layers and returns final normalized hidden states in
-// ggml shape [embedding, tokens]
-func (r *Runner) Forward(ctx context.Context, tokenIDs []tokenizer.TokenID) (reference.Value, error) {
-	if err := r.lockOpen(); err != nil {
-		return reference.Value{}, err
-	}
-	defer r.mu.Unlock()
-	return r.forwardLocked(ctx, tokenIDs)
-}
-
 func (r *Runner) forwardLocked(
 	ctx context.Context,
 	tokenIDs []tokenizer.TokenID,
@@ -531,40 +519,6 @@ func forwardSessionError(r *Runner, _ context.Context, _ []tokenizer.TokenID) (r
 		return reference.Value{}, errors.New("inference: unknown compiled forward session")
 	}
 	return reference.Value{}, forwardSessionErrors[session]
-}
-
-// ForwardNonCausal: evaluates entire bidirectional token sequence without
-// creating or consuming decoder cache state
-func (r *Runner) ForwardCached(
-	ctx context.Context,
-	tokenIDs []tokenizer.TokenID,
-	cache *KVCache,
-) (reference.Value, *KVCache, error) {
-	if err := r.lockOpen(); err != nil {
-		return reference.Value{}, nil, err
-	}
-	defer r.mu.Unlock()
-	if r.spec.NonCausalAttention {
-		return reference.Value{}, nil, errors.New("inference: non-causal models do not support KV caching")
-	}
-	if r.forwardProgram().Session == model.ForwardSessionEncoderDecoder {
-		return reference.Value{}, nil, errors.New("inference: use the encoder-decoder session for caching")
-	}
-	return r.forwardCachedLocked(ctx, tokenIDs, cache)
-}
-
-// ForwardCachedWithProjectedInputs: projected base/deepstack decoder input.
-func (r *Runner) ForwardCachedWithProjectedInputs(
-	ctx context.Context,
-	tokenIDs []tokenizer.TokenID,
-	cache *KVCache,
-	inputs ProjectedInputs,
-) (reference.Value, *KVCache, error) {
-	if err := r.lockOpen(); err != nil {
-		return reference.Value{}, nil, err
-	}
-	defer r.mu.Unlock()
-	return r.forwardCachedWithProjectedInputsLocked(ctx, tokenIDs, cache, inputs)
 }
 
 func (r *Runner) forwardCachedWithProjectedInputsLocked(
@@ -633,16 +587,6 @@ func (r *Runner) forwardCachedProjectedChunkLocked(
 ) (reference.Value, *KVCache, error) {
 	return r.forwardCachedProjectedChunkModeLocked(
 		ctx, tokenIDs, cache, inputs, true, nil,
-	)
-}
-
-func (r *Runner) forwardCachedPreOutputNormLocked(
-	ctx context.Context,
-	tokenIDs []tokenizer.TokenID,
-	cache *KVCache,
-) (reference.Value, *KVCache, error) {
-	return r.forwardCachedProjectedChunkModeLocked(
-		ctx, tokenIDs, cache, ProjectedInputs{}, false, nil,
 	)
 }
 

@@ -2,12 +2,17 @@ package devicemath
 
 import (
 	"math"
+	"math/rand"
 	"testing"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/testcheck"
 )
+
+func randSlice(rng *rand.Rand, n int) []float32 {
+	return testcheck.NormalVector(rng, n, 1)
+}
 
 // residentAllocation allocates resident F32 buffers on worker, each kept in pointers for the test to free.
 func residentAllocation(t *testing.T, worker *device.Worker, pointers *[]driver.DevicePtr) func(count int, initial []float32) driver.DevicePtr {

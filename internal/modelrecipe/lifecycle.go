@@ -23,7 +23,7 @@ func publishCandidate(
 	key string,
 	definition recipe.Definition,
 ) (artifact.CommitID, recipe.LifecycleEvent, error) {
-	definitionContent, err := Content(definition)
+	definitionContent, err := definition.ArtifactContent()
 	if err != nil {
 		return artifact.CommitID{}, recipe.LifecycleEvent{}, err
 	}

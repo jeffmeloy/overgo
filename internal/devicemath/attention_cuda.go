@@ -1,3 +1,4 @@
+// Package devicemath provides GPU matrix and softmax kernels for training.
 package devicemath
 
 import (

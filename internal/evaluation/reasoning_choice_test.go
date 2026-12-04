@@ -3,7 +3,6 @@ package evaluation
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,10 +13,10 @@ import (
 	"overgo/internal/inference"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -248,8 +247,7 @@ func TestEvaluationProtocolCapturesAllPolicyInputs(t *testing.T) {
 		}
 	}
 
-	// A run, in the store a held-out pool is divided in.
-	store, objective, training, heldout := poolObjective(t)
+	store := overgodbtest.Create(t, t.TempDir())
 	model := &reasoningFixture{thought: "A first, then B.", said: []string{"So the answer is (B).", "", "Both fit, but A."}}
 	campaign, identity := reasoningCampaign(t, store, model)
 	source := testcheck.Must(json.Marshal(suite))(t)
@@ -274,65 +272,13 @@ func TestEvaluationProtocolCapturesAllPolicyInputs(t *testing.T) {
 		t.Fatalf("the evidence index reads %+v; want one %s reading of two right in three with one answer naming no option", summaries, PromptingReasoning.Label())
 	}
 
-	// Exposure.
-	exposed := testcheck.Must(choiceContent(suite.Cases[0]))(t)
-	const combinations = 140
-	var cases []InstructionCase
-	for index, record := range slices.Concat(training.Records, heldout.Records) {
-		rules := []string{fmt.Sprintf("length:%d", index%combinations), fmt.Sprintf("keywords:%d", index%combinations)}
-		cases = append(cases, InstructionCase{Record: record.ID, Rules: rules, Content: fmt.Sprintf("exposure fixture case %d", index)})
-	}
-	request := InstructionAcceptanceRequest{
-		Dataset: objective.Dataset, Base: testutil.ArtifactID(t, artifact.KindModel, "exposure fixture base"), Training: testutil.ArtifactID(t, artifact.KindProfile, "exposure fixture training"),
-		Cases: cases, Protocol: InstructionProtocol{Scorer: InstructionScorer, Template: "chat-template", Thinking: "off", Sampling: "greedy", Stop: "end of turn", Window: 4096, MaxTokens: 1280},
-		Seed: 7, Weights: [poolPartCount]uint64{1, 1, 4, 1}, Gain: 0.2,
-		Comparisons: []InstructionComparison{{Name: "reward over base", Candidate: "reward", Baseline: "base"}},
-		Pairs:       200, Discordant: 10, Basis: []artifact.ID{testutil.ArtifactID(t, artifact.KindEvaluation, "exposure fixture development reading")},
-	}
-	if _, err := artifact.Publish(ctx, store, artifact.Batch{Key: "exposure-fixture/training", Artifacts: []artifact.Descriptor{{ID: request.Training}}}); err != nil {
-		t.Fatal(err)
-	}
-	parts := testcheck.Must(InstructionGroups(request))(t)
-	holding := request
-	holding.Cases = slices.Clone(cases)
-	holding.Cases[slices.IndexFunc(holding.Cases, func(listed InstructionCase) bool { return listed.Record == parts[poolPromotion][0] })].Content = exposed
-	clean := request
-	clean.Seed = 8
-	read := 0
-	for _, confirmed := range []struct {
-		request InstructionAcceptanceRequest
-		refused bool
-	}{{holding, true}, {clean, false}} {
-		acceptance, batch, err := BuildInstructionAcceptance(confirmed.request)
-		testcheck.NoError(t, err)
-		if _, err := artifact.Publish(ctx, store, batch); err != nil {
-			t.Fatal(err)
-		}
-		before := read
-		_, _, err = ConfirmInstruction(ctx, store, acceptance.ID, request.Protocol, "reward over base", testutil.ArtifactID(t, artifact.KindModel, "reward"), request.Base,
-			func(prompts []string) ([]bool, []bool, error) {
-				read++
-				return make([]bool, len(prompts)), make([]bool, len(prompts)), nil
-			})
-		content, _, partitionErr := artifact.ReadContent(ctx, store, acceptance.Split)
-		partition, parseErr := runrecord.ParseSplitPartition(content.Data)
-		granted, budgetErr := runrecord.NewBudget(poolUnit, partition.Promotion, 1, acceptance.ID)
-		_, charges, chargesErr := runrecord.BudgetCharges(ctx, store, granted.ID)
-		if partitionErr != nil || parseErr != nil || budgetErr != nil || chargesErr != nil {
-			t.Fatal(partitionErr, parseErr, budgetErr, chargesErr)
-		}
-		refused := err != nil && strings.Contains(err.Error(), "development evidence")
-		if refused != confirmed.refused || (len(charges) == 0) != confirmed.refused || (read == before) != confirmed.refused {
-			t.Errorf("a promotion part that holds an exposed case %t is refused %t (%v) with %d charges and %d readings; want it refused with nothing charged or read exactly when it holds one",
-				confirmed.refused, refused, err, len(charges), read-before)
-		}
-	}
 	// The development part names the cases the run asked.
+	exposed := testcheck.Must(choiceContent(suite.Cases[0]))(t)
 	named := testcheck.Must(artifact.IdentifyBytes(artifact.KindEvidence, []byte(poolContent+exposed)))(t)
 	holders := testcheck.Must(store.Parents(ctx, named))(t)
 	developed := slices.ContainsFunc(holders, func(edge artifact.Lineage) bool {
 		part, found, err := dataset.LoadMembership(ctx, store, edge.Parent)
-		return err == nil && found && part.Partition == PoolParts[poolDevelopment] && len(part.Records) == len(suite.Cases)
+		return err == nil && found && part.Partition == developmentPartition && len(part.Records) == len(suite.Cases)
 	})
 	if !developed {
 		t.Errorf("what case %s asks is held by %+v, want the development part of the %d cases the run asked", suite.Cases[0].Name, holders, len(suite.Cases))

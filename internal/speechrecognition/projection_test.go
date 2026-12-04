@@ -11,10 +11,24 @@ import (
 	"overgo/internal/adaptertrain"
 	"overgo/internal/artifact"
 	"overgo/internal/binaryschema"
+	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
 )
+
+func readAdapterWeights(t *testing.T, adapter *adaptertrain.LinearCTC) []float32 {
+	t.Helper()
+	dir := t.TempDir()
+	binding := adaptertrain.InputProjectionBinding{
+		BaseRecipe:      testutil.ArtifactID(t, artifact.KindRecipe, "base"),
+		TargetTransform: testutil.ArtifactID(t, artifact.KindProfile, "transform"),
+	}
+	testcheck.NoError(t, adapter.SaveWeights(dir, binding))
+	source := testcheck.Must(safetensors.OpenSource(dir))(t)
+	defer source.Close()
+	return testcheck.Must(safetensors.ReadF32(source.Tensors["input-projection"]))(t)
+}
 
 func TestEncoderOutputAdapter(t *testing.T) {
 	fixture, _, e := smallEncoder(t)
@@ -24,6 +38,7 @@ func TestEncoderOutputAdapter(t *testing.T) {
 	}
 	var w Workspace
 	adapter := testcheck.Must(e.NewOutputAdapter(t.Context(), &w, maxFrames, 1, 0, trainingprogram.BuiltinOptimizerPolicy()))(t)
+	beforeAdapter := readAdapterWeights(t, adapter)
 	execution := testcheck.Must(adapter.Bind(t.Context()))(t)
 	forward := testcheck.Must(execution.Select(trainingprogram.PhaseForward))(t)
 	frozenWeight, frozenBias := slices.Clone(e.output.weight), slices.Clone(e.output.bias)
@@ -41,12 +56,11 @@ func TestEncoderOutputAdapter(t *testing.T) {
 	testcheck.NoError(t, err)
 	base := testcheck.Must(e.Project(t.Context(), hidden, frames, &w))(t)
 	beforeHidden, beforeBase := slices.Clone(hidden), slices.Clone(base)
-	beforeAdapter := adapter.WeightSnapshot()
 	example := adaptertrain.LinearCTCExample{Hidden: hidden, Targets: []int{1}, Frames: frames}
 	if err := execution.Run(&example); err != nil || example.Update.Step != 1 {
 		t.Fatalf("compiled CTC update: %v", err)
 	}
-	if slices.Equal(beforeAdapter, adapter.WeightSnapshot()) {
+	if slices.Equal(beforeAdapter, readAdapterWeights(t, adapter)) {
 		t.Fatal("input projection did not train")
 	}
 	if !slices.Equal(frozenWeight, e.output.weight) || !slices.Equal(frozenBias, e.output.bias) {
@@ -101,7 +115,7 @@ func TestReloadedOutputProjection(t *testing.T) {
 	if &base.output.weight[0] != &adapted.output.weight[0] || &base.blocks[0] != &adapted.blocks[0] {
 		t.Fatal("frozen base copied")
 	}
-	if adapted.weightBytes != base.weightBytes+uint64(len(adapter.WeightSnapshot()))*binaryschema.Uint32Bytes {
+	if adapted.weightBytes != base.weightBytes+uint64(len(readAdapterWeights(t, adapter)))*binaryschema.Uint32Bytes {
 		t.Fatal("adapter weights missing from admission")
 	}
 	if _, err := adapted.Project(t.Context(), hidden, frames, &workspace); err == nil {

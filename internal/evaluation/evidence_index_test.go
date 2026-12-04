@@ -196,7 +196,8 @@ func TestEvaluationExecutionDoesNotInventMissingAuthorities(t *testing.T) {
 				}
 			}
 			record := testcheck.Must(runrecord.NewEvaluation(plan.body.RuntimeRecipe, run.ID, recordDataset, []runrecord.Metric{{Name: "accuracy", Value: 0.5, Direction: runrecord.DirectionMaximize}}))(t)
-			batch := testcheck.Must(record.Batch("execution/evaluation"))(t)
+			evalContent := testcheck.Must(record.Content())(t)
+			batch := testcheck.Must(artifact.NewDocumentBatch("execution/evaluation", []artifact.Content{evalContent}, record.Lineage(), []artifact.AliasBinding{{Name: runrecord.EvaluationRunAlias(record.Run), Target: record.ID}}))(t)
 			if _, err := store.Commit(t.Context(), batch); err != nil {
 				t.Fatal(err)
 			}
@@ -291,7 +292,8 @@ func TestEvaluationAlternativesKeepFullContract(t *testing.T) {
 		}
 		value := float64(index+1) / 10
 		record := testcheck.Must(runrecord.NewEvaluation(bound.RuntimeRecipe, run.ID, compiled.dataset, []runrecord.Metric{{Name: "accuracy", Value: value, Direction: runrecord.DirectionMaximize}}))(t)
-		batch = testcheck.Must(record.Batch("comparison/evaluation/" + mode))(t)
+		evalContent := testcheck.Must(record.Content())(t)
+		batch = testcheck.Must(artifact.NewDocumentBatch("comparison/evaluation/"+mode, []artifact.Content{evalContent}, record.Lineage(), []artifact.AliasBinding{{Name: runrecord.EvaluationRunAlias(record.Run), Target: record.ID}}))(t)
 		if _, err := store.Commit(t.Context(), batch); err != nil {
 			t.Fatal(err)
 		}

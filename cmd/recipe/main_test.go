@@ -43,7 +43,7 @@ func TestExactVerificationCandidateBinding(t *testing.T) {
 	if _, err := prepareExactCandidate(ctx, store, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative); err == nil {
 		t.Fatal("missing registered profile accepted")
 	}
-	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
+	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}
 	want := testcheck.Must(modelintake.PrepareInferenceCandidate(ctx, store, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
@@ -150,7 +150,7 @@ func TestModelFactsFollowTheModel(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	roots, store := overgodbtest.DataRoot(t)
-	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
+	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}
 	src := testutil.HermeticLlamaGGUF(t, 32)
@@ -641,7 +641,7 @@ func TestAPolicyEditLeavesPublishedRecipesServable(t *testing.T) {
 	path := filepath.Join(roots.Models, "hermetic.gguf")
 	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, 32)))(t), 0o600))
 	ctx := t.Context()
-	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
+	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}
 	candidate, err := prepareExactCandidate(ctx, store, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative)

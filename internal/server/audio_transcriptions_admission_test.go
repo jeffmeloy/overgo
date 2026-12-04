@@ -46,9 +46,6 @@ func testAudioTranscriptionsLifecycle(t *testing.T) {
 		t.Fatalf("retired recipe executed: HTTP=%d operations=%+v", response.Code, statuses)
 	}
 	testcheck.NoError(t, fixture.workspace.Close(context.WithoutCancel(t.Context())))
-	if snapshot := fixture.workspace.sessions.Snapshot(); snapshot.Active != 0 || snapshot.Waiting != 0 {
-		t.Fatalf("retirement leaked session: %+v", snapshot)
-	}
 	var zero TranscriptionWorkspace
 	testcheck.NoError(t, zero.Close(t.Context()))
 	if capabilities, err := zero.WorkflowCapabilities(t.Context(), workflowGeneration); err != nil || len(capabilities) != 0 {

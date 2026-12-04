@@ -4,13 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/gguf"
-	"overgo/internal/hfrepo"
 	"overgo/internal/tensorstats"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -34,35 +31,10 @@ func TestMeasureGGUFUsesBoundedDeterministicSamples(t *testing.T) {
 		measurement.InterquartileRange <= 0 {
 		t.Fatalf("GGUF measurement = %+v", first)
 	}
-	content := testcheck.Must(first.Content())(t)
+	content := testcheck.Must(tensorMeasurementCodec.Content(first))(t)
 	parsed, err := tensorMeasurementCodec.Parse(content.Data)
 	if err != nil || parsed.ID != first.ID {
 		t.Fatalf("measurement round trip = (%+v, %v)", parsed, err)
-	}
-}
-
-func TestMeasureSafetensorsUsesElementReads(t *testing.T) {
-	directory := t.TempDir()
-	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "config.json"), []byte(fixtureConfig), 0o600))
-	header := `{"weight":{"dtype":"F32","shape":[512],"data_offsets":[0,2048]}}`
-	data := make([]byte, 8, 8+len(header)+2048)
-	binary.LittleEndian.PutUint64(data, uint64(len(header)))
-	data = append(data, header...)
-	for index := range 512 {
-		var scalar [4]byte
-		binary.LittleEndian.PutUint32(scalar[:], math.Float32bits(float32(index)))
-		data = append(data, scalar[:]...)
-	}
-	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "model.safetensors"), data, 0o600))
-	repository := testcheck.Must(hfrepo.Open(directory))(t)
-	defer repository.Close()
-	inventory := testcheck.Must(FromHFRepository(repository))(t)
-	document := testcheck.Must(MeasureSafetensors(
-		inventory.TensorInventory, repository.Tensors,
-		MeasurementPolicy{MaxSamplesPerTensor: 256, MaxReadBytes: 1024},
-	))(t)
-	if document.ReadBytes != 1024 || math.Abs(document.Measurements[0].Median-255) > 1 {
-		t.Fatalf("Safetensors measurement = %+v", document)
 	}
 }
 

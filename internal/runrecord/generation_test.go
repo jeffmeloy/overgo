@@ -36,7 +36,7 @@ func TestGenerationRecordBindsFullProvenance(t *testing.T) {
 	}
 
 	record := testcheck.Must(generationCodec.New(withGenerationVersion(valid)))(t)
-	testcheck.NoError(t, record.ValidateIdentity())
+	testcheck.NoError(t, generationCodec.ValidateIdentity(record))
 	content := testcheck.Must(record.Content())(t)
 	parsed := testcheck.Must(ParseGenerationRecord(content.Data))(t)
 	if parsed.ID != record.ID || len(parsed.Parents) != 2 || parsed.Bridge != valid.Bridge ||

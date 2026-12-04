@@ -174,29 +174,14 @@ func prepareStructuredOutput(
 	return nil
 }
 
-func projectNativeResponse(
-	response nativeCompletionResponse,
-	paths []string,
-) (map[string]any, error) {
-	encoded, err := json.Marshal(response)
-	if err != nil {
-		return nil, fmt.Errorf("marshal native response for projection: %w", err)
-	}
-	var source map[string]any
-	if err := json.Unmarshal(encoded, &source); err != nil {
-		return nil, fmt.Errorf("decode native response for projection: %w", err)
-	}
+func projectNativeResponse(response nativeCompletionResponse, paths []string) map[string]any {
 	result := make(map[string]any, len(paths))
 	for _, path := range paths {
-		var current any = source
+		var current any = response
 		valid := true
 		for component := range strings.SplitSeq(path, "/") {
-			object, ok := current.(map[string]any)
-			if !ok {
-				valid = false
-				break
-			}
-			current, ok = object[component]
+			var ok bool
+			current, ok = lookupNativeField(current, component)
 			if !ok {
 				valid = false
 				break
@@ -206,7 +191,77 @@ func projectNativeResponse(
 			result[path] = current
 		}
 	}
-	return result, nil
+	return result
+}
+
+func lookupNativeField(current any, component string) (any, bool) {
+	switch typed := current.(type) {
+	case nativeCompletionResponse:
+		switch component {
+		case "index":
+			return typed.Index, true
+		case "content":
+			return typed.Content, true
+		case "tokens":
+			return typed.Tokens, true
+		case "id_slot":
+			return typed.IDSlot, true
+		case "stop":
+			return typed.Stop, true
+		case "model":
+			return typed.Model, true
+		case "tokens_predicted":
+			return typed.TokensPredicted, true
+		case "tokens_evaluated":
+			return typed.TokensEvaluated, true
+		case "generation_settings":
+			return typed.GenerationSettings, true
+		case "prompt":
+			return typed.Prompt, true
+		case "has_new_line":
+			return typed.HasNewLine, true
+		case "truncated":
+			return typed.Truncated, true
+		case "stop_type":
+			return typed.StopType, true
+		case "stopping_word":
+			return typed.StoppingWord, true
+		case "tokens_cached":
+			return typed.TokensCached, true
+		case "timings":
+			return typed.Timings, true
+		case "completion_probabilities":
+			if len(typed.CompletionProbabilities) == 0 {
+				return nil, false
+			}
+			return typed.CompletionProbabilities, true
+		}
+	case nativeCompletionTimings:
+		switch component {
+		case "cache_n":
+			return typed.CacheN, true
+		case "prompt_n":
+			return typed.PromptN, true
+		case "prompt_ms":
+			return typed.PromptMS, true
+		case "prompt_per_token_ms":
+			return typed.PromptPerTokenMS, true
+		case "prompt_per_second":
+			return typed.PromptPerSecond, true
+		case "predicted_n":
+			return typed.PredictedN, true
+		case "predicted_ms":
+			return typed.PredictedMS, true
+		case "predicted_per_token_ms":
+			return typed.PredictedPerTokenMS, true
+		case "predicted_per_second":
+			return typed.PredictedPerSecond, true
+		}
+	case map[string]any:
+		value, ok := typed[component]
+		return value, ok
+	}
+	return nil, false
 }
 
 func (h *Handler) nativeGenerationSettings(

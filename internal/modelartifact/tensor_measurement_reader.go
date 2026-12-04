@@ -1,54 +1,17 @@
 package modelartifact
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
 	"slices"
 	"strings"
 
-	"os"
-	"path/filepath"
-
 	"overgo/internal/checked"
 	"overgo/internal/gguf"
 	"overgo/internal/quant"
-	"overgo/internal/safetensors"
-	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensorstats"
 )
-
-// MeasureAtLocation characterizes a model at a recorded location, dispatching on
-// the inventory's format. Callers address a model by its OvergoDB identity (the
-// inventory) and location, never by file type: GGUF opens the file, safetensors
-// opens its directory. The opened source is closed before returning.
-func MeasureAtLocation(
-	inventory TensorInventoryDocument, location string, policy MeasurementPolicy,
-) (TensorMeasurementDocument, error) {
-	switch inventory.Format {
-	case TensorFormatGGUF:
-		file, err := gguf.Open(location)
-		if err != nil {
-			return TensorMeasurementDocument{}, err
-		}
-		defer file.Close()
-		return MeasureGGUF(inventory, file, policy)
-	case TensorFormatSafetensors:
-		directory := location
-		if info, err := os.Stat(location); err == nil && !info.IsDir() {
-			directory = filepath.Dir(location)
-		}
-		source, err := safetensors.OpenSource(directory)
-		if err != nil {
-			return TensorMeasurementDocument{}, err
-		}
-		defer source.Close()
-		return MeasureSafetensors(inventory, source, policy)
-	default:
-		return TensorMeasurementDocument{}, fmt.Errorf("model artifact: unsupported inventory format %q", inventory.Format)
-	}
-}
 
 func MeasureGGUF(
 	inventory TensorInventoryDocument,
@@ -206,110 +169,6 @@ func sampleGGUFTensorValues(file *gguf.File, tensor gguf.TensorInfo, maxSamples 
 		}
 	}
 	return samples, elements, nil
-}
-
-func MeasureSafetensors(
-	inventory TensorInventoryDocument,
-	source *safetensors.Source,
-	policy MeasurementPolicy,
-) (TensorMeasurementDocument, error) {
-	if source == nil || inventory.Format != TensorFormatSafetensors || len(source.Tensors) != len(inventory.Tensors) {
-		return TensorMeasurementDocument{}, errors.New("model artifact: incompatible Safetensors measurement source")
-	}
-	if err := inventory.ValidateIdentity(); err != nil {
-		return TensorMeasurementDocument{}, err
-	}
-	measurements := make([]TensorMeasurement, 0, len(source.Tensors))
-	// Every tensor is sampled first; the spectra then spend what the budget has left.
-	var spectra []func() error
-	meter := readMeter{limit: policy.MaxReadBytes, format: "Safetensors"}
-	for _, name := range source.Names() {
-		tensor := source.Tensors[name]
-		width, ok := safetensors.DTypeBytes(tensor.DType)
-		if !ok {
-			return TensorMeasurementDocument{}, fmt.Errorf("model artifact: tensor %q has unsupported storage", name)
-		}
-		elements := tensor.Elements()
-		fact, ok := inventory.Tensor(name)
-		if !ok || fact.Storage != strings.ToLower(tensor.DType) || fact.Bytes != uint64(tensor.Size()) ||
-			!slices.Equal(fact.Shape, tensor.Shape) {
-			return TensorMeasurementDocument{}, fmt.Errorf("model artifact: tensor %q differs from inventory", name)
-		}
-		sampleCount := min(elements, policy.MaxSamplesPerTensor)
-		if !checked.Nonzero(sampleCount) {
-			return TensorMeasurementDocument{}, errors.New("model artifact: invalid Safetensors measurement policy")
-		}
-		if err := meter.charge(sampleCount * width); err != nil {
-			return TensorMeasurementDocument{}, err
-		}
-		readValues := func(count uint64) ([]float64, error) {
-			storage := make([]byte, width)
-			values := make([]float64, count)
-			for sample := range count {
-				element := evenlySpacedIndex(sample, count, elements)
-				if _, err := tensor.ReadAt(storage, int64(element*width)); err != nil {
-					return nil, err
-				}
-				value, err := decodeSafetensorScalar(tensor.DType, storage)
-				if err != nil {
-					return nil, fmt.Errorf("model artifact: tensor %q: %w", name, err)
-				}
-				values[sample] = value
-			}
-			return values, nil
-		}
-		samples, err := readValues(sampleCount)
-		if err != nil {
-			return TensorMeasurementDocument{}, err
-		}
-		measurement, err := measurementFromSamples(name, elements, samples)
-		if err != nil {
-			return TensorMeasurementDocument{}, err
-		}
-		index, shape := len(measurements), tensor.Shape
-		spectra = append(spectra, func() error {
-			return collectMatrixSpectrum(&measurements[index], &meter, shape, policy.SpectralMaxDim,
-				elements*width, func() ([]float64, error) { return readValues(elements) })
-		})
-		measurements = append(measurements, measurement)
-	}
-	for _, spectrum := range spectra {
-		if err := spectrum(); err != nil {
-			return TensorMeasurementDocument{}, err
-		}
-	}
-	return newTensorMeasurementDocument(inventory.ID, policy, meter.used, measurements)
-}
-
-func decodeSafetensorScalar(dataType string, data []byte) (float64, error) {
-	switch strings.ToUpper(dataType) {
-	case "BOOL", "U8":
-		return float64(data[0]), nil
-	case "I8":
-		return float64(int8(data[0])), nil
-	case "U16":
-		return float64(binary.LittleEndian.Uint16(data)), nil
-	case "I16":
-		return float64(int16(binary.LittleEndian.Uint16(data))), nil
-	case "F16":
-		return float64(dtype.Float16ToFloat32(binary.LittleEndian.Uint16(data))), nil
-	case "BF16":
-		return float64(dtype.BF16ToFloat32(binary.LittleEndian.Uint16(data))), nil
-	case "U32":
-		return float64(binary.LittleEndian.Uint32(data)), nil
-	case "I32":
-		return float64(int32(binary.LittleEndian.Uint32(data))), nil
-	case "F32":
-		return float64(math.Float32frombits(binary.LittleEndian.Uint32(data))), nil
-	case "U64":
-		return float64(binary.LittleEndian.Uint64(data)), nil
-	case "I64":
-		return float64(int64(binary.LittleEndian.Uint64(data))), nil
-	case "F64":
-		return math.Float64frombits(binary.LittleEndian.Uint64(data)), nil
-	default:
-		return 0, fmt.Errorf("unsupported measurement dtype %q", dataType)
-	}
 }
 
 func evenlySpacedIndex(sample, sampleCount, population uint64) uint64 {

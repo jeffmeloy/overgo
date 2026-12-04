@@ -13,6 +13,8 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
+	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -94,7 +96,7 @@ func TestBootstrapVerifiesWithARealRun(t *testing.T) {
 	datasetPath := filepath.Join(roots.Datasets, "dataset.txt")
 	testcheck.NoError(t, os.WriteFile(datasetPath, bytes.Repeat([]byte("a b c d "), 64), 0o600))
 	ctx := t.Context()
-	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
+	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 		t.Fatal(err)
 	}
 	recipeID := testcheck.Must(BootstrapTokenRecipe(ctx, store, modelPath, datasetPath))(t)
@@ -160,29 +162,44 @@ func TestBootstrapGroundsAStoredObjectivesReferences(t *testing.T) {
 	rebuiltRoots, rebuilt := overgodbtest.DataRoot(t)
 	rebuiltModelPath := filepath.Join(rebuiltRoots.Models, "model.safetensors")
 	testcheck.NoError(t, os.WriteFile(rebuiltModelPath, []byte("weights"), 0o600))
-	_, head := source.Head()
-	for sequence := uint64(1); sequence <= head; sequence++ {
-		delta, _, err := source.CommitDeltaAt(ctx, sequence)
-		testcheck.NoError(t, err)
-		batch := delta.Delta
-		batch.Key = fmt.Sprintf("rebuild/%06d", sequence)
-		batch.Artifacts = slices.DeleteFunc(batch.Artifacts, func(descriptor artifact.Descriptor) bool {
-			return descriptor.ID == dataset || descriptor.ID == split
-		})
-		if _, err := rebuilt.Commit(ctx, batch); err != nil {
-			t.Fatal(err)
+	queried := testcheck.Must(source.Query(ctx, overgodb.Query{Projection: overgodb.ProjectCatalog | overgodb.ProjectContentPresence, MaxResults: 1000}))(t)
+	var contents []artifact.Content
+	for _, descriptor := range queried.Contents {
+		content, found, err := artifact.ReadContent(ctx, source, descriptor.Artifact)
+		if err != nil || !found {
+			t.Fatalf("read content %s: (%t, %v)", descriptor.Artifact, found, err)
 		}
+		contents = append(contents, content)
+	}
+	aliases := make([]artifact.AliasBinding, len(queried.Aliases))
+	for index, alias := range queried.Aliases {
+		aliases[index] = artifact.AliasBinding{Name: alias.Name, Target: alias.Target}
+	}
+	artifacts := slices.DeleteFunc(slices.Clone(queried.Artifacts), func(descriptor artifact.Descriptor) bool {
+		return descriptor.ID == dataset || descriptor.ID == split
+	})
+	if _, err := rebuilt.Commit(ctx, artifact.Batch{
+		Key: "rebuild/all", Artifacts: artifacts, Contents: contents, Lineage: queried.Lineage, Aliases: aliases,
+	}); err != nil {
+		t.Fatal(err)
 	}
 	definition := testcheck.Must(recipe.RequireDefinition(ctx, rebuilt, recipeID))(t)
-	objective, _ := definition.PrimaryDependency(recipe.DependencyObjective)
-	if _, err := trainingprogram.CompileObjectiveMatrix(ctx, rebuilt, []artifact.ID{objective}); err == nil {
-		t.Fatal("the rebuilt store resolves an objective whose dataset and split it never declared")
+	objectiveID, _ := definition.PrimaryDependency(recipe.DependencyObjective)
+	objectiveDoc := testcheck.Must(trainingprogram.LoadObjective(ctx, rebuilt, objectiveID))(t)
+	if _, hasDataset, err := rebuilt.Artifact(ctx, objectiveDoc.Dataset); err != nil || hasDataset {
+		t.Fatalf("rebuilt store already declares dataset %s: (%t, %v)", objectiveDoc.Dataset, hasDataset, err)
+	}
+	if _, hasSplit, err := rebuilt.Artifact(ctx, objectiveDoc.Split); err != nil || hasSplit {
+		t.Fatalf("rebuilt store already declares split %s: (%t, %v)", objectiveDoc.Split, hasSplit, err)
 	}
 	if again, err := BootstrapRecipe(ctx, rebuilt, rebuiltModelPath, data, TokenContract); err != nil || again != recipeID {
 		t.Fatalf("rerun bootstrap = (%s, %v), want the published recipe %s", again, err, recipeID)
 	}
-	if _, err := trainingprogram.CompileObjectiveMatrix(ctx, rebuilt, []artifact.ID{objective}); err != nil {
-		t.Fatalf("after the rerun bootstrap its recipe's objective still does not resolve: %v", err)
+	if _, hasDataset, err := rebuilt.Artifact(ctx, objectiveDoc.Dataset); err != nil || !hasDataset {
+		t.Fatalf("after rerun bootstrap dataset %s still absent: (%t, %v)", objectiveDoc.Dataset, hasDataset, err)
+	}
+	if _, hasSplit, err := rebuilt.Artifact(ctx, objectiveDoc.Split); err != nil || !hasSplit {
+		t.Fatalf("after rerun bootstrap split %s still absent: (%t, %v)", objectiveDoc.Split, hasSplit, err)
 	}
 }
 

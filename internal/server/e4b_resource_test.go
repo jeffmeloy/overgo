@@ -148,7 +148,6 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 			}
 			request := func(test e4bServingCase, interrupt string) {
 				t.Helper()
-				testcheck.NoError(t, runner.ResetDeviceMemoryPeak(ctx))
 				if _, err := projection.DeviceMemoryStats(ctx, true); err != nil {
 					t.Fatal(err)
 				}

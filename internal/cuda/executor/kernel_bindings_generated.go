@@ -43,7 +43,6 @@ const (
 	kernelBroadcastMultiplyBf16RoundF32
 	kernelBroadcastMultiplyF32
 	kernelCausalSoftmaxBatchedF32
-	kernelCausalSoftmaxF32
 	kernelClampF32
 	kernelConcatBf16
 	kernelConcatF32
@@ -80,7 +79,6 @@ const (
 	kernelGatedDeltaConvPromptF32
 	kernelGatedDeltaGatesBackwardF32
 	kernelGatedDeltaGatesF32
-	kernelGatedDeltaNetBackwardF32
 	kernelGatedDeltaNetF32
 	kernelGatedDeltaNetKeyhead1F32
 	kernelGatedDeltaNetKeyhead2F32
@@ -255,7 +253,6 @@ const (
 	kernelScaleFp8ProductF32
 	kernelScaledActivationF32
 	kernelScaledActivationQ80F32
-	kernelShortConvBackwardF32
 	kernelSigmoidBf16RoundF32
 	kernelSigmoidF32
 	kernelSignedSqrtF32
@@ -554,7 +551,6 @@ var kernelFunctionNames = [...]string{
 	"broadcast_multiply_bf16_round_f32",
 	"broadcast_multiply_f32",
 	"causal_softmax_batched_f32",
-	"causal_softmax_f32",
 	"clamp_f32",
 	"concat_bf16",
 	"concat_f32",
@@ -591,7 +587,6 @@ var kernelFunctionNames = [...]string{
 	"gated_delta_conv_prompt_f32",
 	"gated_delta_gates_backward_f32",
 	"gated_delta_gates_f32",
-	"gated_delta_net_backward_f32",
 	"gated_delta_net_f32",
 	"gated_delta_net_keyhead1_f32",
 	"gated_delta_net_keyhead2_f32",
@@ -766,7 +761,6 @@ var kernelFunctionNames = [...]string{
 	"scale_fp8_product_f32",
 	"scaled_activation_f32",
 	"scaled_activation_q8_0_f32",
-	"short_conv_backward_f32",
 	"sigmoid_bf16_round_f32",
 	"sigmoid_f32",
 	"signed_sqrt_f32",
@@ -1064,7 +1058,6 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	15,
 	15,
 	4,
-	3,
 	5,
 	8,
 	8,
@@ -1101,7 +1094,6 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	11,
 	10,
 	9,
-	23,
 	15,
 	12,
 	12,
@@ -1276,7 +1268,6 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	5,
 	5,
 	6,
-	12,
 	3,
 	3,
 	4,
@@ -1575,7 +1566,6 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 4, 4},
-	{8, 8, 4},
 	{8, 8, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4, 4, 4},
@@ -1612,7 +1602,6 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4},
 	{8, 8, 8, 8, 8, 8, 4, 4, 4},
-	{8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4},
@@ -1787,7 +1776,6 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 4, 4},
 	{8, 8, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4},
-	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4},
 	{8, 8, 4},
 	{8, 8, 4},
 	{8, 8, 4, 4},
@@ -2053,9 +2041,6 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 const kernelModuleCount = 4
 
 var kernelFunctionModules = [...]uint8{
-	0,
-	0,
-	0,
 	0,
 	0,
 	0,

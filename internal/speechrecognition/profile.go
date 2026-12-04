@@ -53,11 +53,6 @@ func (profile ExecutionProfile) Content() (artifact.Content, error) {
 	return executionProfileCodec.Content(profile)
 }
 
-// Batch returns one atomic profile publication.
-func (profile ExecutionProfile) Batch(key string) (artifact.Batch, error) {
-	return executionProfileCodec.Batch(key, profile, nil, nil)
-}
-
 func canonicalizeExecutionProfile(profile *ExecutionProfile) error {
 	if profile == nil || profile.Version != artifact.InitialDocumentVersion ||
 		profile.Grouping.StackFrames <= 0 || profile.Grouping.DeltaRadius < 0 ||

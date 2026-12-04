@@ -66,9 +66,6 @@ type Network struct {
 // InputWidth is the number of declared input features per frame.
 func (n *Network) InputWidth() int { return n.inputWidth }
 
-// Causal reports whether every block has no future taps.
-func (n *Network) Causal() bool { return n.causal }
-
 type weightLoader struct {
 	reader        *pytorchzip.Reader
 	metas         []pytorchzip.TensorMeta

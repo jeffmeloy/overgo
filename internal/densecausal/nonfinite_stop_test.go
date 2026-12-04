@@ -25,10 +25,10 @@ func TestTrainingStopsOnANonFiniteDirection(t *testing.T) {
 		break
 	}
 	broken.Weights[name][0] = float32(math.NaN())
-	if _, _, err := broken.Train(batches, rate, momentum, nil, nil); !errors.Is(err, optimizer.ErrNonfiniteDirection) {
+	if _, _, err := broken.TrainWith(batches, rate, momentum, nil, nil, TrainOptions{}); !errors.Is(err, optimizer.ErrNonfiniteDirection) {
 		t.Fatalf("training on a NaN weight = %v, want it stopped", err)
 	}
-	if trajectory, _, err := tinyMuonModel(t).Train(batches, rate, momentum, nil, nil); err != nil || len(trajectory) != steps {
+	if trajectory, _, err := tinyMuonModel(t).TrainWith(batches, rate, momentum, nil, nil, TrainOptions{}); err != nil || len(trajectory) != steps {
 		t.Fatalf("training on finite weights = %d steps (%v), want %d", len(trajectory), err, steps)
 	}
 }

@@ -4,10 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"overgo/internal/artifact"
 	"overgo/internal/gguf"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestDeclaredEOGTokens(t *testing.T) {
@@ -53,11 +51,6 @@ func TestDeclaredEOGTokens(t *testing.T) {
 			}
 			if original.IsEOG(3) {
 				t.Fatal("undeclared stop was already treated as terminal")
-			}
-			identity := testutil.ArtifactID(t, artifact.KindTokenizer, "declared EOS fixture")
-			afterArtifact := testcheck.Must(vocab.Artifact(identity))(t)
-			if !slices.Contains(afterArtifact.Tokens[3].Roles, VocabularyRoleEOS) {
-				t.Fatal("declared EOS role was lost in semantic vocabulary")
 			}
 		})
 	}

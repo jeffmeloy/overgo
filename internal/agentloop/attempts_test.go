@@ -6,8 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -67,10 +65,7 @@ func TestAToolErrorLeavesTheSessionUsable(t *testing.T) {
 		}
 		w.Write([]byte(`{"done":true}`))
 	})
-	root := t.TempDir()
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, attemptTarget), []byte("state"), 0o600))
-	checkpoints := testcheck.Must(NewMutationCheckpointRuntime(root, store))(t)
-	session := &Session{ID: "attempts", Checkpoints: checkpoints}
+	session := &Session{ID: "attempts"}
 
 	failing.Store(true)
 	if _, err := coordinator.Propose(ctx, session, "attempt.look", noArguments); err == nil {
@@ -120,13 +115,12 @@ func TestAToolErrorLeavesTheSessionUsable(t *testing.T) {
 		t.Fatalf("receipt = %+v, found=%t, err=%v", tip, found, err)
 	}
 	interaction, found, err := runrecord.ResolveInteraction(ctx, store, preview.CallID)
-	if err != nil || !found || interaction.Run != tip.ID || len(interaction.Tools) != 1 {
+	if err != nil || !found || interaction.Run != tip.ID {
 		t.Fatalf("interaction = %+v, found=%t, err=%v", interaction, found, err)
 	}
-	checkpoint := testcheck.Must(runrecord.RequireAgentMutationCheckpoint(ctx, store, interaction.Tools[0]))(t)
-	stimulus, found, err := runrecord.ResolveAttemptStimulus(ctx, store, preview.Operation, checkpoint.Attempt)
+	stimulus, found, err := runrecord.ResolveAttemptStimulus(ctx, store, preview.Operation, 3)
 	if err != nil || !found || stimulus.ID != interaction.Stimulus || tip.Invocation.Preflight != stimulus.ID {
-		t.Fatalf("checkpoint attempt %d, stimulus %+v, found=%t, err=%v", checkpoint.Attempt, stimulus, found, err)
+		t.Fatalf("stimulus %+v, found=%t, err=%v", stimulus, found, err)
 	}
 }
 

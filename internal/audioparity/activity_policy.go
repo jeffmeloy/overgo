@@ -33,8 +33,15 @@ type reviewedActivityPolicy struct {
 		StreamingSHA256 string `json:"streaming_sha256"`
 		OfflineWeights  string `json:"offline_weights_sha256"`
 	} `json:"source"`
-	Offline   speechactivity.OfflineConfig  `json:"offline"`
-	Streaming speechactivity.BoundaryConfig `json:"streaming"`
+	Offline   speechactivity.OfflineConfig `json:"offline"`
+	Streaming struct {
+		Smoothing  int     `json:"smoothing"`
+		Threshold  float64 `json:"threshold"`
+		PadStart   uint64  `json:"pad_start"`
+		MinSpeech  uint64  `json:"min_speech"`
+		MaxSpeech  uint64  `json:"max_speech"`
+		MinSilence uint64  `json:"min_silence"`
+	} `json:"streaming"`
 }
 
 // ReviewedActivityDetector is what a whole-recording detector needs beside

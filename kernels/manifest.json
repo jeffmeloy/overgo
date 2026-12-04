@@ -1,8 +1,8 @@
 {
   "schema": 2,
-  "abiVersion": 65,
-  "cudaToolkit": "12.9",
-  "nvcc": "12.9.86",
+  "abiVersion": 66,
+  "cudaToolkit": "13.4",
+  "nvcc": "13.4.92",
   "target": "compute_89",
   "compilerFlags": [
     "-ptx",
@@ -17,7 +17,7 @@
       "source": "kernels/cuda/vector_add.cu",
       "sourceSha256": "7fa0eddf7b06b367f1bb2f72e8f0325eb6b00f790a860d0ccad032461e2da9e2",
       "asset": "internal/cuda/kernel/vector_add.ptx",
-      "assetSha256": "f0c6eedbbae221be3342bbbb8f782e5413c84515f362cca533905f7f9510c974",
+      "assetSha256": "df777779eb6d0248b4eddd7516adb0f38a8a6fb72844909166e29852b48c76ca",
       "functions": [
         "vector_add"
       ],
@@ -39,7 +39,7 @@
       "source": "kernels/cuda/torch_cuda_randn.cu",
       "sourceSha256": "03ade7f25eb5924fbc086538c17bad5a38c94b78b7fa6d8585852a9d33a360db",
       "asset": "internal/cuda/kernel/torch_cuda_randn.ptx",
-      "assetSha256": "e0a682f3821e61e9be8aa13192986c38010b60d588c027887a07e2681118df59",
+      "assetSha256": "b93eb4bba2a97474ae0e9c96d0ca0ba7de5e754578941d71b339d9bb4cd8cddd",
       "compilerFlags": [
         "-ptx",
         "-arch=compute_89",
@@ -112,7 +112,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_norms.cuh",
-          "sha256": "9d38ad98f76ace7387a98bcc18b34aadd98cebb449df7994feeb3a4f1dfcb645"
+          "sha256": "c2ab10a52728c2291f0c5c9a3aaeb169f4b19ce85d003a43b7567ee18eee0a30"
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
@@ -120,7 +120,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_recurrent.cuh",
-          "sha256": "9425e014f4001b5f1181d6a6a8eca764c216fb7d26e8edd2d1d47083233fa4d9"
+          "sha256": "166e57c4395ceb47cf5a1dd196bbc7b56c70b8c1e8967bda65db6f4336b29aa9"
         },
         {
           "path": "kernels/cuda/ops_f32_routing.cuh",
@@ -144,7 +144,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_unary.cuh",
-          "sha256": "07021c9a269c9718e7b82b451c7536eba0860161b5f8020847a19ce767be7001"
+          "sha256": "490b1e5df5fc12e12a1414a2b0b82c1e838fea36052a73dd13813953b7f2348f"
         },
         {
           "path": "kernels/cuda/ops_f32_vae.cuh",
@@ -160,7 +160,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "f839840aeca54e18ad6b1bd3bb1ed4f47a18bc0375cf974ac60b27fc0422941d",
+      "assetSha256": "e452c9cb23dc38e0e2fd377ca8a768488716242d11a8159a6e340b59e601da35",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -198,7 +198,6 @@
         "broadcast_multiply_bf16_round_f32",
         "broadcast_multiply_f32",
         "causal_softmax_batched_f32",
-        "causal_softmax_f32",
         "clamp_f32",
         "concat_bf16",
         "concat_f32",
@@ -235,7 +234,6 @@
         "gated_delta_conv_prompt_f32",
         "gated_delta_gates_backward_f32",
         "gated_delta_gates_f32",
-        "gated_delta_net_backward_f32",
         "gated_delta_net_f32",
         "gated_delta_net_keyhead1_f32",
         "gated_delta_net_keyhead2_f32",
@@ -410,7 +408,6 @@
         "scale_fp8_product_f32",
         "scaled_activation_f32",
         "scaled_activation_q8_0_f32",
-        "short_conv_backward_f32",
         "sigmoid_bf16_round_f32",
         "sigmoid_f32",
         "signed_sqrt_f32",
@@ -593,7 +590,6 @@
             "atan_f32",
             "bf16_round_f32",
             "bf16_to_f32",
-            "causal_softmax_f32",
             "copy_bf16",
             "copy_f32",
             "exp_f32",
@@ -1093,36 +1089,6 @@
           ],
           "functions": [
             "gated_delta_gates_f32"
-          ]
-        },
-        {
-          "parameters": [
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u32",
-            ".u32",
-            ".u32",
-            ".u32",
-            ".u32",
-            ".u32",
-            ".u32",
-            ".u32"
-          ],
-          "functions": [
-            "gated_delta_net_backward_f32"
           ]
         },
         {
@@ -2014,8 +1980,7 @@
             ".u32"
           ],
           "functions": [
-            "rwkv7_f32",
-            "short_conv_backward_f32"
+            "rwkv7_f32"
           ]
         },
         {
@@ -2525,7 +2490,7 @@
       "source": "kernels/cuda/ops_native.cu",
       "sourceSha256": "ee6ca2d243fa4c34929ad7bd1b8c8a52c602f00ee9e5e876ff22ca8f3249aa99",
       "asset": "internal/cuda/kernel/ops_native.ptx",
-      "assetSha256": "a2c8bb298d184c609fa6cef584304ab7d9a75b0135bc510995d6aa1e7e834eeb",
+      "assetSha256": "c1cc4b77c39226920ce568e654ed9b940180defca5a4c006fe65ecae4453e8d7",
       "compilerFlags": [
         "-ptx",
         "-arch=compute_89",
@@ -2690,7 +2655,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/strata_qsa.ptx",
-      "assetSha256": "9ed6ba014378718d8c5469335f00ee87a617eb2e1695feaa80e4aa4e0a80e090",
+      "assetSha256": "a264bd7a8808f8501d62242c90d78d900c286739a01abef0af1037dc27377a0b",
       "compilerFlags": [
         "-ptx",
         "-arch=compute_89",
@@ -3704,7 +3669,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/strata_native.ptx",
-      "assetSha256": "340c2ba09deddf93cc556578a364ee0e7ad0816136a569f96fc3c506c3ead954",
+      "assetSha256": "569807c9928974eeb3394b7dedfec858ec10988abf4375a18af26dd1f5b1ca12",
       "compilerFlags": [
         "-ptx",
         "-arch=compute_89",

@@ -9,14 +9,12 @@ import (
 	"slices"
 
 	"overgo/internal/checked"
-	"overgo/internal/graphruntime"
 	"overgo/internal/media"
 	"overgo/internal/model"
 	"overgo/internal/representation"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
-	"overgo/internal/tensor/reference"
 )
 
 // DenoiserProgram: the compiled step graph for one image geometry. Weight
@@ -277,76 +275,6 @@ func CompileDenoiserProgram(t TransformerSpec, eps float32, textMask []bool, tex
 type ForwardResult struct {
 	Velocity    []float32
 	BlockHidden [][]float32
-}
-
-// Forward runs one step of the step graph through run. Host boundaries
-// (timestep sinusoid/MLP, text-fusion stream) are computed with the exact host
-// reference arithmetic on d and fed in; the 28-block co-attention + final
-// projection run on run's backend. latentPatches is [imgSeq*InChannels] and
-// encoderHidden is [textSeq*TextLayers*TextHidden] (both token-major, host
-// f64). This host-feed path requires F32 weight storage (BF16 weights ride
-// resident device feeds, not host values).
-func (p *DenoiserProgram) Forward(run graphruntime.Runner, d *Denoiser, latentPatches, encoderHidden []float64, sigma float64) (ForwardResult, error) {
-	feeds, err := p.hostFeeds(d, latentPatches, encoderHidden, sigma)
-	if err != nil {
-		return ForwardResult{}, err
-	}
-	outputs := append(append([]*tensor.Tensor(nil), p.BlockOutputs...), p.Velocity)
-	results, err := run(outputs, feeds)
-	if err != nil {
-		return ForwardResult{}, fmt.Errorf("denoiser forward: %w", err)
-	}
-	full := results[p.Velocity].Data // (InChannels, seq) token-major [seq][InChannels]
-	fullWant, fullOK := checked.MulInt(p.Seq, p.T.InChannels)
-	velocityStart, startOK := checked.MulInt(p.TextSeq, p.T.InChannels)
-	if !fullOK || !startOK || len(full) != fullWant {
-		return ForwardResult{}, fmt.Errorf("denoiser forward: velocity len=%d want %d", len(full), fullWant)
-	}
-	res := ForwardResult{
-		Velocity:    append([]float32(nil), full[velocityStart:]...),
-		BlockHidden: make([][]float32, len(p.BlockOutputs)),
-	}
-	for i, node := range p.BlockOutputs {
-		res.BlockHidden[i] = results[node].Data
-	}
-	return res, nil
-}
-
-func (p *DenoiserProgram) hostFeeds(
-	d *Denoiser,
-	latentPatches, encoderHidden []float64,
-	sigma float64,
-) (map[*tensor.Tensor]reference.Value, error) {
-	if p.MatmulType != dtype.F32 {
-		return nil, fmt.Errorf("denoiser forward: host-feed path needs F32 weights, program compiled %s", p.MatmulType)
-	}
-	latentWant, latentOK := checked.MulInt(p.ImgSeq, p.T.InChannels)
-	if !latentOK || len(latentPatches) != latentWant {
-		return nil, fmt.Errorf("denoiser forward: latent patches len=%d want %d", len(latentPatches), latentWant)
-	}
-	temb, tembMod, err := d.timestepConditioning(sigma)
-	if err != nil {
-		return nil, err
-	}
-	txt, err := d.textConditioning(encoderHidden, p.TextSeq)
-	if err != nil {
-		return nil, err
-	}
-	feeds := make(map[*tensor.Tensor]reference.Value, len(p.weightInputs)+6)
-	if err := graphruntime.AddHostWeights(feeds, p.weightInputs, func(name string) ([]float32, error) {
-		return d.w(name), nil
-	}); err != nil {
-		return nil, fmt.Errorf("denoiser forward: %w", err)
-	}
-	feeds[p.InLatent] = reference.Value{Shape: p.InLatent.Shape, Data: dtype.Float64SliceToFloat32(latentPatches)}
-	feeds[p.InText] = reference.Value{Shape: p.InText.Shape, Data: dtype.Float64SliceToFloat32(txt)}
-	feeds[p.InTemb] = reference.Value{Shape: p.InTemb.Shape, Data: dtype.Float64SliceToFloat32(temb)}
-	feeds[p.InTembMod] = reference.Value{Shape: p.InTembMod.Shape, Data: dtype.Float64SliceToFloat32(tembMod)}
-	feeds[p.InDelta] = reference.Value{Shape: p.InDelta.Shape, Data: make([]float32, tensor.SingletonExtent)}
-	for _, row := range p.staticRows() {
-		feeds[row.node] = reference.Value{Shape: row.node.Shape, Data: row.data}
-	}
-	return feeds, nil
 }
 
 // staticRow is an input of a program whose rows are fixed when it compiles: a prompt's padding mask as a key bias, or

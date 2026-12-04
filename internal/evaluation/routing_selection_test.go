@@ -82,11 +82,10 @@ func publishSelectionEvaluation(
 		[]runrecord.PhaseMetric{{Phase: runrecord.PhaseValidate, DurationNS: durationNS}},
 	))(t)
 	record := testcheck.Must(runrecord.NewEvaluation(plan.body.RuntimeRecipe, run.ID, plan.body.Dataset, metrics))(t)
-	for _, publication := range []struct {
-		key      string
-		document evidenceBatchDocument
-	}{{"run", run}, {"evaluation", record}} {
-		batch := testcheck.Must(publication.document.Batch("routing/fixture/" + name + "/" + tag + "/" + publication.key))(t)
+	for _, batch := range []artifact.Batch{
+		testcheck.Must(run.Batch("routing/fixture/" + name + "/" + tag + "/run"))(t),
+		testcheck.Must(evaluationRecordBatch("routing/fixture/"+name+"/"+tag+"/evaluation", record))(t),
+	} {
 		if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
 			t.Fatal(err)
 		}

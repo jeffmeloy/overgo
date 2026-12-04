@@ -33,8 +33,8 @@ func TestGemma4RealDeviceHostParity(t *testing.T) {
 	want := testcheck.Must(cpu.EncodeImage(ctx, input))(t)
 	got := testcheck.Must(cuda.EncodeImage(ctx, input))(t)
 	rows := got.GridH * got.GridW
-	if !got.Embeddings.Shape.Equal(mustShape(uint64(cuda.Spec().Hidden), uint64(rows))) {
-		t.Fatalf("device embedding shape = %v, want [%d %d]", got.Embeddings.Shape, cuda.Spec().Hidden, rows)
+	if !got.Embeddings.Shape.Equal(mustShape(uint64(cuda.Spec.Hidden), uint64(rows))) {
+		t.Fatalf("device embedding shape = %v, want [%d %d]", got.Embeddings.Shape, cuda.Spec.Hidden, rows)
 	}
 	if len(got.Embeddings.Data) != len(want.Embeddings.Data) {
 		t.Fatalf("device values = %d, want %d", len(got.Embeddings.Data), len(want.Embeddings.Data))
@@ -69,7 +69,7 @@ func TestGemma4RealDeviceHostParity(t *testing.T) {
 		}
 	}
 	t.Logf("device==host on real 12B mmproj: rows=%d hidden=%d values=%d mismatches=%d (%.2f%%) over-golden-band=%d maxAbsDiff=%.4f",
-		rows, cuda.Spec().Hidden, len(want.Embeddings.Data), mismatches,
+		rows, cuda.Spec.Hidden, len(want.Embeddings.Data), mismatches,
 		100*float64(mismatches)/float64(len(want.Embeddings.Data)), overGolden, maxAbs)
 	if maxAbs > deviceHostBound {
 		t.Fatalf("device==host maxAbsDiff %.4f exceeds 2x golden band (%.3f)", maxAbs, deviceHostBound)

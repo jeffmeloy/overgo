@@ -108,10 +108,6 @@ func ParseModelVerification(content []byte) (ModelVerification, error) {
 	return modelVerificationCodec.Parse(content)
 }
 
-func (v ModelVerification) Content() (artifact.Content, error) {
-	return modelVerificationCodec.Content(v)
-}
-
 // Batch binds model, dataset, and evidence parents.
 func (v ModelVerification) Batch(key string) (artifact.Batch, error) {
 	seen := map[artifact.ID]bool{v.Model: true}

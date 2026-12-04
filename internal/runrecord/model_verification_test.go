@@ -41,7 +41,7 @@ func TestModelVerificationLedger(t *testing.T) {
 	if record.Claims[0].Capability != "inference" {
 		t.Fatalf("claims not sorted: %+v", record.Claims)
 	}
-	content := testcheck.Must(record.Content())(t)
+	content := testcheck.Must(modelVerificationCodec.Content(record))(t)
 	parsed, err := ParseModelVerification(content.Data)
 	if err != nil || parsed.ID != record.ID || len(parsed.Claims) != 2 {
 		t.Fatalf("roundtrip = (%+v, %v)", parsed, err)

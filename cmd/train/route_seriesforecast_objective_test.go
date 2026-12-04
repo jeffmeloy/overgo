@@ -51,7 +51,11 @@ func TestForecastObjectiveProbeScoresOnlyHeldoutRecords(t *testing.T) {
 		id := dataset.RecordID(registered.Dataset, dataset.InventoryAssetName, index)
 		records = append(records, dataset.Record{ID: id, Group: id})
 	}
-	split := testcheck.Must(dataset.BuildGroupSplit(registered.Dataset, records, 17, []dataset.SplitPartition{{Name: "heldout", Weight: 1}, {Name: "train", Weight: 1}}))(t)
+	half := len(records) / 2
+	split := testcheck.Must(dataset.SplitOf(registered.Dataset, 17, []dataset.PartitionRecords{
+		{Name: "heldout", Records: records[:half]},
+		{Name: "train", Records: records[half:]},
+	}))(t)
 	memberships := map[string]dataset.Membership{}
 	for _, membership := range split.Memberships {
 		memberships[membership.Partition] = membership

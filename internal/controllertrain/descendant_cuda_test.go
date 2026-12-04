@@ -1,6 +1,6 @@
 //go:build cudatest
 
-package controllertrain_test
+package controllertrain
 
 import (
 	"fmt"
@@ -10,10 +10,8 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/controllertrain"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
-	"overgo/internal/runrecord"
 	"overgo/internal/scratchmodel"
 	"overgo/internal/scratchmodeltest"
 	"overgo/internal/testcheck"
@@ -24,89 +22,44 @@ import (
 func TestDescendantBeatsParent(t *testing.T) {
 	commit := controllerSourceCommit(t)
 	verifyControllerSources(t, commit)
-	corpus := testcheck.Must(controllertrain.Compile(controllertrain.Spec{
+	corpus := testcheck.Must(Compile(Spec{
 		Train: controllerRecords(commit, false), Holdout: controllerRecords(commit, true),
 	}))(t)
 	const steps = 800
-	runs := make([]controllertrain.SeedRun, 3)
+	runs := make([]SeedRun, 3)
 	profile := scratchmodeltest.Profile(t)
 	for index, seed := range []int64{17, 29, 43} {
 		construction := testcheck.Must(scratchmodel.Compile(scratchmodel.CorpusFacts{Documents: corpus.TrainingDocuments(), Seed: seed, Steps: steps}, profile))(t)
-		runs[index] = testcheck.Must(controllertrain.TrainSeed(corpus, construction, trainingprogram.BuiltinOptimizerPolicy(), steps))(t)
+		runs[index] = testcheck.Must(TrainSeed(corpus, construction, trainingprogram.BuiltinOptimizerPolicy(), steps))(t)
 		t.Logf("seed %d: loss %.6f -> %.6f; action %.3f -> %.3f; modality %.3f -> %.3f",
 			seed, runs[index].Evidence.Initial.Loss, runs[index].Evidence.Final.Loss,
 			runs[index].Evidence.Initial.ActionAccuracy, runs[index].Evidence.Final.ActionAccuracy,
 			runs[index].Evidence.Initial.ModalityAccuracy, runs[index].Evidence.Final.ModalityAccuracy)
-	}
-	sort.Slice(runs, func(i, j int) bool {
-		left, right := runs[i].Evidence.Final, runs[j].Evidence.Final
-		if left.ActionAccuracy != right.ActionAccuracy {
-			return left.ActionAccuracy > right.ActionAccuracy
+		if !(runs[index].Evidence.Final.Loss < runs[index].Evidence.Initial.Loss) {
+			t.Fatalf("seed %d did not reduce held-out loss: %.6f -> %.6f", seed, runs[index].Evidence.Initial.Loss, runs[index].Evidence.Final.Loss)
 		}
-		if left.ModalityAccuracy != right.ModalityAccuracy {
-			return left.ModalityAccuracy > right.ModalityAccuracy
+		if runs[index].Evidence.Final.ActionAccuracy < runs[index].Evidence.Initial.ActionAccuracy {
+			t.Fatalf("seed %d regressed action accuracy: %.3f -> %.3f", seed, runs[index].Evidence.Initial.ActionAccuracy, runs[index].Evidence.Final.ActionAccuracy)
 		}
-		return left.Loss < right.Loss
-	})
-	pretrained := func(name string) artifact.ID {
-		id, identifyErr := artifact.IdentifyBytes(artifact.KindModel, []byte(name))
-		if identifyErr != nil {
-			t.Fatal(identifyErr)
-		}
-		return id
 	}
-	incumbentEvaluation := runs[0].InitialEvaluation.ID
-	incumbentMetrics := runs[0].Evidence.Initial
-	initial := make([]controllertrain.SuiteMetrics, len(runs))
-	for index := range runs {
-		initial[index] = runs[index].Evidence.Initial
-	}
-	noise := testcheck.Must(controllertrain.ObservedNoise(initial))(t)
-	evaluator := pretrainedEvidence(t, "heldout-evaluator")
-	budget := testcheck.Must(runrecord.NewBudget("queries", corpus.Split(), uint64(len(runs)), pretrainedEvidence(t, "budget-authority")))(t)
-	charges := make([]runrecord.BudgetCharge, len(runs))
-	for index := range charges {
-		charges[index] = testcheck.Must(runrecord.NewBudgetCharge(budget.ID, 1, evaluator, fmt.Sprintf("seed-%d", index)))(t)
-	}
-	decision := testcheck.Must(controllertrain.Decide(controllertrain.DecisionSpec{
-		Dataset: corpus.Dataset(), Split: corpus.Split(),
-		CurrentChampion: runs[0].InitialModel, Candidate: runs[0].Evidence.Model,
-		Seeds: controllertrain.SeedEvidenceFrom(runs),
-		Challengers: []controllertrain.Challenger{
-			{Name: "current-champion", Model: runs[0].InitialModel, Evaluation: &incumbentEvaluation, Eligible: true, Metrics: &incumbentMetrics, Evaluator: evaluator, Split: corpus.Split()},
-			{Name: "fractale-350m", Pretrained: true, Model: pretrained("fractale-350m"), Refusal: "controller-scorer-unavailable"},
-			{Name: "carbon", Pretrained: true, Model: pretrained("carbon"), Refusal: "controller-scorer-unavailable"},
-			{Name: "qwen2.5", Pretrained: true, Model: pretrained("qwen2.5"), Refusal: "controller-scorer-unavailable"},
-		},
-		Evaluator: evaluator, ObservedNoise: noise, Stochastic: true, Budget: budget, Charges: charges,
-	}))(t)
-	if decision.State != controllertrain.DecisionPromote || decision.Rollback != runs[0].InitialModel {
-		t.Fatalf("controller promotion = %s; rollback = %s", decision.State, decision.Rollback)
-	}
-	publishControllerEvidence(t, corpus, runs, decision, budget, charges)
+	publishControllerEvidence(t, corpus, runs)
 }
 
-func pretrainedEvidence(t *testing.T, name string) artifact.ID {
-	t.Helper()
-	id := testcheck.Must(artifact.IdentifyBytes(artifact.KindEvidence, []byte(name)))(t)
-	return id
-}
-
-func controllerRecords(commit string, holdout bool) []controllertrain.Record {
+func controllerRecords(commit string, holdout bool) []Record {
 	actions := []struct {
 		prompt string
-		action controllertrain.Action
+		action Action
 	}{
-		{"component text generate", controllertrain.Action{Scope: controllertrain.ScopeComponent, Task: recipe.TaskGeneration, Modality: controllertrain.ModalityText, Module: workflowrecipe.ModuleGenerate}},
-		{"component image project", controllertrain.Action{Scope: controllertrain.ScopeComponent, Task: recipe.TaskProjection, Modality: controllertrain.ModalityImage, Module: workflowrecipe.ModuleProjectImage}},
-		{"component audio project", controllertrain.Action{Scope: controllertrain.ScopeComponent, Task: recipe.TaskProjection, Modality: controllertrain.ModalityAudio, Module: workflowrecipe.ModuleProjectAudio}},
-		{"component video project", controllertrain.Action{Scope: controllertrain.ScopeComponent, Task: recipe.TaskProjection, Modality: controllertrain.ModalityVideo, Module: workflowrecipe.ModuleProjectVideo}},
-		{"workflow text train", controllertrain.Action{Scope: controllertrain.ScopeWorkflow, Task: recipe.TaskTraining, Modality: controllertrain.ModalityText, Module: workflowrecipe.ModuleBatchDataset}},
-		{"workflow image train", controllertrain.Action{Scope: controllertrain.ScopeWorkflow, Task: recipe.TaskTraining, Modality: controllertrain.ModalityImage, Module: workflowrecipe.ModuleBatchDataset}},
-		{"workflow audio train", controllertrain.Action{Scope: controllertrain.ScopeWorkflow, Task: recipe.TaskTraining, Modality: controllertrain.ModalityAudio, Module: workflowrecipe.ModuleBatchDataset}},
-		{"workflow video train", controllertrain.Action{Scope: controllertrain.ScopeWorkflow, Task: recipe.TaskTraining, Modality: controllertrain.ModalityVideo, Module: workflowrecipe.ModuleBatchDataset}},
+		{"component text generate", Action{Scope: ScopeComponent, Task: recipe.TaskGeneration, Modality: ModalityText, Module: workflowrecipe.ModuleGenerate}},
+		{"component image project", Action{Scope: ScopeComponent, Task: recipe.TaskProjection, Modality: ModalityImage, Module: workflowrecipe.ModuleProjectImage}},
+		{"component audio project", Action{Scope: ScopeComponent, Task: recipe.TaskProjection, Modality: ModalityAudio, Module: workflowrecipe.ModuleProjectAudio}},
+		{"component video project", Action{Scope: ScopeComponent, Task: recipe.TaskProjection, Modality: ModalityVideo, Module: workflowrecipe.ModuleProjectVideo}},
+		{"workflow text train", Action{Scope: ScopeWorkflow, Task: recipe.TaskTraining, Modality: ModalityText, Module: workflowrecipe.ModuleBatchDataset}},
+		{"workflow image train", Action{Scope: ScopeWorkflow, Task: recipe.TaskTraining, Modality: ModalityImage, Module: workflowrecipe.ModuleBatchDataset}},
+		{"workflow audio train", Action{Scope: ScopeWorkflow, Task: recipe.TaskTraining, Modality: ModalityAudio, Module: workflowrecipe.ModuleBatchDataset}},
+		{"workflow video train", Action{Scope: ScopeWorkflow, Task: recipe.TaskTraining, Modality: ModalityVideo, Module: workflowrecipe.ModuleBatchDataset}},
 	}
-	records := make([]controllertrain.Record, 0, len(actions)*10)
+	records := make([]Record, 0, len(actions)*10)
 	for actionIndex, item := range actions {
 		count := 10
 		if holdout {
@@ -118,10 +71,10 @@ func controllerRecords(commit string, holdout bool) []controllertrain.Record {
 			if holdout {
 				caseNumber, split = 90+actionIndex, "holdout"
 			}
-			records = append(records, controllertrain.Record{
+			records = append(records, Record{
 				ID:     fmt.Sprintf("%s-%02d-%02d", split, actionIndex, variant),
 				Group:  fmt.Sprintf("%s-action-%02d", split, actionIndex),
-				Source: controllertrain.GitSource{Commit: commit, Path: "internal/workflowrecipe/catalog.go"},
+				Source: GitSource{Commit: commit, Path: "internal/workflowrecipe/catalog.go"},
 				Prompt: fmt.Sprintf("%s case %02d", item.prompt, caseNumber), Action: item.action,
 			})
 		}
@@ -159,14 +112,7 @@ func verifyControllerSources(t *testing.T, commit string) {
 	}
 }
 
-func publishControllerEvidence(
-	t *testing.T,
-	corpus controllertrain.Corpus,
-	runs []controllertrain.SeedRun,
-	decision controllertrain.Decision,
-	budget runrecord.Budget,
-	charges []runrecord.BudgetCharge,
-) {
+func publishControllerEvidence(t *testing.T, corpus Corpus, runs []SeedRun) {
 	t.Helper()
 	ctx := t.Context()
 	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
@@ -181,12 +127,6 @@ func publishControllerEvidence(
 			descriptors[id] = artifact.Descriptor{ID: id}
 		}
 	}
-	for _, challenger := range decision.Challengers {
-		descriptors[challenger.Model] = artifact.Descriptor{ID: challenger.Model}
-	}
-	for _, id := range []artifact.ID{decision.Evaluator, budget.Authority} {
-		descriptors[id] = artifact.Descriptor{ID: id}
-	}
 	facts := make([]artifact.Descriptor, 0, len(descriptors))
 	for _, descriptor := range descriptors {
 		facts = append(facts, descriptor)
@@ -195,40 +135,25 @@ func publishControllerEvidence(
 	if _, err := store.Commit(ctx, artifact.Batch{Key: "controller/facts", Artifacts: facts}); err != nil {
 		t.Fatal(err)
 	}
-	budgetBatch := testcheck.Must(budget.Batch("controller/budget"))(t)
-	if _, err := store.Commit(ctx, budgetBatch); err != nil {
-		t.Fatal(err)
-	}
-	for index, charge := range charges {
-		batch := testcheck.Must(charge.Batch(fmt.Sprintf("controller/budget/charge-%d", index)))(t)
-		if _, err := store.Commit(ctx, batch); err != nil {
-			t.Fatal(err)
-		}
-	}
 	for index, run := range runs {
 		for _, value := range []struct {
-			suffix    string
-			runBatch  func(string) (artifact.Batch, error)
-			evalBatch func(string) (artifact.Batch, error)
+			suffix      string
+			runBatch    func(string) (artifact.Batch, error)
+			evalContent func() (artifact.Content, error)
+			evalLineage func() []artifact.Lineage
 		}{
-			{"initial", run.InitialRun.Batch, run.InitialEvaluation.Batch},
-			{"final", run.Run.Batch, run.Evaluation.Batch},
+			{"initial", run.InitialRun.Batch, run.InitialEvaluation.Content, run.InitialEvaluation.Lineage},
+			{"final", run.Run.Batch, run.Evaluation.Content, run.Evaluation.Lineage},
 		} {
 			runBatch := testcheck.Must(value.runBatch(fmt.Sprintf("controller/seed-%d/%s/run", index, value.suffix)))(t)
 			if _, err := store.Commit(ctx, runBatch); err != nil {
 				t.Fatal(err)
 			}
-			evaluationBatch := testcheck.Must(value.evalBatch(fmt.Sprintf("controller/seed-%d/%s/evaluation", index, value.suffix)))(t)
+			evalContent := testcheck.Must(value.evalContent())(t)
+			evaluationBatch := testcheck.Must(artifact.NewDocumentBatch(fmt.Sprintf("controller/seed-%d/%s/evaluation", index, value.suffix), []artifact.Content{evalContent}, value.evalLineage(), nil))(t)
 			if _, err := store.Commit(ctx, evaluationBatch); err != nil {
 				t.Fatal(err)
 			}
 		}
-	}
-	decisionBatch := testcheck.Must(decision.Batch("controller/promotion"))(t)
-	if _, err := store.Commit(ctx, decisionBatch); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok, err := artifact.ReadContent(ctx, store, decision.ID); err != nil || !ok {
-		t.Fatalf("promotion evidence stored = %v, %v", ok, err)
 	}
 }

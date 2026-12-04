@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/media"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/testcheck"
 )
@@ -45,7 +46,15 @@ func TestVAEEncoderPlanCompilesInventory(t *testing.T) {
 	wantPrefixes := []string{"encoder.conv1", "encoder.downsamples.0", "encoder.middle.0", "encoder.head", "conv1"}
 	if plan.InputChannels != inputChannels || plan.LatentChannels != featureChannels || plan.MomentChannels != momentChannels ||
 		plan.UsedTensorCount != len(inventory) || plan.UsedWeightBytes <= 0 ||
-		!slices.Equal(plan.Names(), wantPrefixes) {
-		t.Fatalf("encoder plan = %+v prefixes=%v", plan, plan.Names())
+		!slices.Equal(codecOperationNames(plan.Operations), wantPrefixes) {
+		t.Fatalf("encoder plan = %+v prefixes=%v", plan, codecOperationNames(plan.Operations))
 	}
+}
+
+func codecOperationNames[Bindings any](ops []media.CodecOperation[Bindings]) []string {
+	names := make([]string, len(ops))
+	for index, op := range ops {
+		names[index] = op.Name
+	}
+	return names
 }

@@ -104,16 +104,6 @@ func CompareResourceFitness(
 	return value, nil
 }
 
-// RequireResourceFitnessComparison loads a comparison and replays both exact
-// historical stream heads for every lane. It never relies on current aliases.
-func RequireResourceFitnessComparison(
-	ctx context.Context,
-	reader artifact.Reader,
-	id artifact.ID,
-) (ResourceFitnessComparison, error) {
-	return resourceFitnessComparisonCodec.RequireVerified(ctx, reader, id, verifyResourceFitnessComparisonSources)
-}
-
 func verifyResourceFitnessComparisonSources(
 	ctx context.Context,
 	reader artifact.Reader,
@@ -169,52 +159,6 @@ func (lane ResourceFitnessLane) endpoints() []resourceFitnessEndpoint {
 		endpoints = append(endpoints, resourceFitnessEndpoint{name: fmt.Sprintf("repeat %d", index+1), stream: repeat})
 	}
 	return append(endpoints, resourceFitnessEndpoint{name: "candidate", stream: lane.Candidate})
-}
-
-// SourceChunks returns the sorted unique raw chunks cited by the comparison.
-func (value ResourceFitnessComparison) SourceChunks() []artifact.ID {
-	var chunks []artifact.ID
-	for _, lane := range value.Lanes {
-		for _, endpoint := range lane.endpoints() {
-			chunks = append(chunks, endpoint.stream.ChunkIDs...)
-		}
-	}
-	slices.SortFunc(chunks, artifact.CompareID)
-	return slices.Compact(chunks)
-}
-
-// Lineage binds the comparison directly to every summary, raw chunk, and
-// resource-scope authority used by its materialized aggregates.
-func (value ResourceFitnessComparison) Lineage() []artifact.Lineage {
-	parents := make([]artifact.ID, 0)
-	for _, lane := range value.Lanes {
-		for _, endpoint := range lane.endpoints() {
-			parents = append(parents, endpoint.stream.SummaryIDs...)
-			parents = append(parents, endpoint.stream.ChunkIDs...)
-			parents = append(parents, endpoint.stream.Aggregate.Authorities()...)
-		}
-	}
-	slices.SortFunc(parents, artifact.CompareID)
-	parents = slices.Compact(parents)
-	return artifact.DependencyLineage(value.ID, parents...)
-}
-
-// VerifiedBatch replays every cited source before preparing publication. A
-// structurally canonical but forged aggregate can therefore be stored only by
-// bypassing this owner, and RequireResourceFitnessComparison will still refuse
-// it on read.
-func (value ResourceFitnessComparison) VerifiedBatch(
-	ctx context.Context,
-	reader artifact.Reader,
-	key string,
-) (artifact.Batch, error) {
-	if err := resourceFitnessComparisonCodec.ValidateIdentity(value); err != nil {
-		return artifact.Batch{}, err
-	}
-	if err := verifyResourceFitnessComparisonSources(ctx, reader, value); err != nil {
-		return artifact.Batch{}, err
-	}
-	return resourceFitnessComparisonCodec.Batch(key, value, value.Lineage(), nil)
 }
 
 func canonicalizeResourceFitnessComparison(value *ResourceFitnessComparison) error {

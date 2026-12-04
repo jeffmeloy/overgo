@@ -100,10 +100,6 @@ func (d Document) Lineage() []artifact.Lineage {
 	return edges
 }
 
-func (d Document) Batch(key string) (artifact.Batch, error) {
-	return codec.Batch(key, d, d.Lineage(), nil)
-}
-
 // NewTextBatch packages an agent-authored finding and its textual owner and
 // evidence anchors into one atomic store commit. The typed document remains
 // the authority; text inputs are content-addressed parents, not a side ledger.

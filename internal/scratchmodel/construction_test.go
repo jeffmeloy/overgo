@@ -92,17 +92,40 @@ func TestScratchProgramOwnsResidentExecution(t *testing.T) {
 	if program.OptimizerIdentity() != plan.Identity() || program.ID().Kind() != artifact.KindRecipe {
 		t.Fatalf("program/optimizer authority=%s/%s", program.ID(), program.OptimizerIdentity())
 	}
-	operators := program.Operators()
-	wantPhases := []trainingprogram.OperatorPhase{
-		trainingprogram.PhaseBatch, trainingprogram.PhaseForward, trainingprogram.PhaseBackward,
-		trainingprogram.PhaseOptimize, trainingprogram.PhaseEvaluate,
+	wantOperators := []struct {
+		id    string
+		phase trainingprogram.OperatorPhase
+	}{
+		{ScratchOperatorBatch, trainingprogram.PhaseBatch},
+		{ScratchOperatorForward, trainingprogram.PhaseForward},
+		{ScratchOperatorLossVJP, trainingprogram.PhaseBackward},
+		{ScratchOperatorMuon, trainingprogram.PhaseOptimize},
+		{ScratchOperatorEvaluate, trainingprogram.PhaseEvaluate},
 	}
-	if len(operators) != len(wantPhases) {
-		t.Fatalf("operator count=%d want=%d", len(operators), len(wantPhases))
+	var executed []string
+	bindings := make([]trainingprogram.Binding[struct{}], len(wantOperators))
+	for index, op := range wantOperators {
+		id := op.id
+		bindings[index] = trainingprogram.Binding[struct{}]{
+			Operator: id,
+			Execute:  func(*struct{}) error { executed = append(executed, id); return nil },
+		}
 	}
-	for index, phase := range wantPhases {
-		if operators[index].Phase != phase {
-			t.Fatalf("operator %d phase=%s want=%s", index, operators[index].Phase, phase)
+	execution := testcheck.Must(trainingprogram.Bind(program, bindings))(t)
+	testcheck.NoError(t, execution.Run(&struct{}{}))
+	fullOrder := append([]string(nil), executed...)
+	if len(fullOrder) != len(wantOperators) {
+		t.Fatalf("operator count=%d want=%d", len(fullOrder), len(wantOperators))
+	}
+	for index, op := range wantOperators {
+		if fullOrder[index] != op.id {
+			t.Fatalf("operator %d=%q want=%q", index, fullOrder[index], op.id)
+		}
+		phaseExec := testcheck.Must(execution.Select(op.phase))(t)
+		executed = nil
+		testcheck.NoError(t, phaseExec.Run(&struct{}{}))
+		if len(executed) != 1 || executed[0] != op.id {
+			t.Fatalf("phase %s operators=%v want=[%s]", op.phase, executed, op.id)
 		}
 	}
 	for index := 0; index < plan.GroupCount(); index++ {
@@ -178,9 +201,9 @@ func TestActiveDerivationProfileAuthority(t *testing.T) {
 	facts := CorpusFacts{Documents: oracle.Documents, Seed: oracle.Seed, Steps: oracle.Steps}
 	profile := testDerivationProfile(t)
 	construction := testcheck.Must(Compile(facts, profile))(t)
-	wantProfile := profile.ID
-	if construction.Authority().DerivationProfile() != wantProfile {
-		t.Fatal("construction derivation profile differs")
+	firstAuthority := construction.Authority().ID()
+	if !firstAuthority.Valid() {
+		t.Fatal("construction authority absent")
 	}
 	if construction.config.Epsilon != profile.Epsilon {
 		t.Fatal("construction ignored profile numerical policy")
@@ -189,7 +212,7 @@ func TestActiveDerivationProfileAuthority(t *testing.T) {
 	changed.Epsilon *= 2
 	changed = testcheck.Must(NewDerivationProfile(changed))(t)
 	second := testcheck.Must(Compile(facts, changed))(t)
-	if second.config.Epsilon != changed.Epsilon || second.Authority().DerivationProfile() == wantProfile {
+	if second.config.Epsilon != changed.Epsilon || second.Authority().ID() == firstAuthority {
 		t.Fatal("changed derivation profile did not change authority")
 	}
 	if _, err := Compile(facts, DerivationProfile{}); err == nil {
@@ -236,4 +259,19 @@ func TestScratchInitializedArtifactIdentity(t *testing.T) {
 	if third.ID() == first.ID() || third.Dataset() == first.Dataset() {
 		t.Fatal("corpus mutation preserved initialized model identity")
 	}
+}
+
+func (c Construction) Parameters() []Parameter { return slices.Clone(c.parameters) }
+
+func (c Construction) Weights(name string) ([]float32, bool) {
+	values, ok := c.weightView(name)
+	return slices.Clone(values), ok
+}
+
+func (c Construction) weightView(name string) ([]float32, bool) {
+	binding, ok := c.bindings[name]
+	if !ok || binding.start < 0 || binding.start > binding.end || binding.end > len(c.weights) {
+		return nil, false
+	}
+	return c.weights[binding.start:binding.end], true
 }

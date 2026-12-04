@@ -13,6 +13,7 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/model"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 )
@@ -29,7 +30,7 @@ func TestProfileCatalogQueryReportsExactCoverage(t *testing.T) {
 		t.Fatalf("empty coverage = %+v", empty)
 	}
 	store = testcheck.Must(overgodb.Create(repository))(t)
-	if _, err := modelrecipe.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
+	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
 		t.Fatal(err)
 	}
 	testcheck.NoError(t, store.Close())
@@ -45,23 +46,12 @@ func TestProfileCatalogQueryReportsExactCoverage(t *testing.T) {
 
 func TestDatasetCatalogQueryReportsExactCoverage(t *testing.T) {
 	roots := dataroot.ForBase(t.TempDir())
-	testcheck.NoError(t, os.MkdirAll(roots.Datasets, 0o700))
-	root, path := roots.Store, filepath.Join(roots.Datasets, "fixture.txt")
+	corpus := filepath.Join(roots.Datasets, "fixture")
+	testcheck.NoError(t, os.MkdirAll(corpus, 0o700))
+	root, path := roots.Store, filepath.Join(corpus, "fixture.txt")
 	testcheck.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
 	store := testcheck.Must(overgodb.Create(root))(t)
-	inventory := testcheck.Must(dataset.NewInventory([]dataset.InventoryFile{{
-		Path: filepath.Base(path), OriginalName: filepath.Base(path), Modality: "text", Format: "txt", Bytes: 1,
-	}}))(t)
-	version := testcheck.Must(dataset.NewVersion([]dataset.Asset{{Name: "inventory", Artifact: inventory.ID, Records: 1}}))(t)
-	catalog := testcheck.Must(dataset.NewCatalog([]dataset.CatalogEntry{{
-		Name: "fixture", Dataset: version.ID, Inventory: inventory.ID, StorageKind: "file", Source: "test",
-		Modality: "text", Formats: []string{"txt"}, Files: 1, Bytes: 1,
-	}}))(t)
-	location := testcheck.Must(artifact.CanonicalLocalLocation(version.ID, artifact.LocationFile, path))(t)
-	if _, err := dataset.PublishCatalog(t.Context(), store, dataset.CompiledCatalog{
-		Catalog: catalog, Datasets: []dataset.Document{version}, Inventories: []dataset.Inventory{inventory},
-		Locations: []artifact.Location{location},
-	}); err != nil {
+	if _, err := dataset.RegisterDirectoryDataset(t.Context(), store, "fixture", corpus); err != nil {
 		t.Fatal(err)
 	}
 	testcheck.NoError(t, store.Close())

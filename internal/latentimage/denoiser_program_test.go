@@ -264,13 +264,30 @@ func cudaVAERunner(t *testing.T) (graphruntime.Runner, func() uint64, func()) {
 	}
 	_ = worker.Do(t.Context(), func(s *device.State) error { s.Driver.ResetPeakBytes(); return nil })
 	run := func(outputs []*tensor.Tensor, feeds map[*tensor.Tensor]reference.Value) (map[*tensor.Tensor]reference.Value, error) {
-		return exec.Execute(context.WithoutCancel(t.Context()), outputs, feeds)
+		return executeCUDA(context.WithoutCancel(t.Context()), exec, outputs, feeds)
 	}
 	peak := func() uint64 {
 		stats, _ := worker.MemoryStats(t.Context())
 		return stats.PeakBytes
 	}
 	return run, peak, func() { exec.Close(); worker.Close() }
+}
+
+func executeCUDA(
+	ctx context.Context,
+	exec *executor.Executor,
+	outputs []*tensor.Tensor,
+	feeds map[*tensor.Tensor]reference.Value,
+) (map[*tensor.Tensor]reference.Value, error) {
+	program, err := tensor.CompileProgram(outputs...)
+	if err != nil {
+		return nil, err
+	}
+	compiled, err := executor.CompileProgram(program)
+	if err != nil {
+		return nil, err
+	}
+	return exec.ExecuteCompiled(ctx, compiled, feeds, nil)
 }
 
 // encoderTolerance bounds the device's F32 encoder against the CPU's: two

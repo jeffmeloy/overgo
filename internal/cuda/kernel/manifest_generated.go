@@ -3,16 +3,16 @@
 package kernel
 
 const (
-	BundleABIVersion     = 65
+	BundleABIVersion     = 66
 	BundleTarget         = "compute_89"
 	BundleDefaultThreads = 256
 	BundleVAEConvTile    = 96
-	VectorAddSHA256      = "f0c6eedbbae221be3342bbbb8f782e5413c84515f362cca533905f7f9510c974"
-	TorchCUDARandnSHA256 = "e0a682f3821e61e9be8aa13192986c38010b60d588c027887a07e2681118df59"
-	OpsF32SHA256         = "f839840aeca54e18ad6b1bd3bb1ed4f47a18bc0375cf974ac60b27fc0422941d"
-	OpsNativeSHA256      = "a2c8bb298d184c609fa6cef584304ab7d9a75b0135bc510995d6aa1e7e834eeb"
-	StrataQsaSHA256      = "9ed6ba014378718d8c5469335f00ee87a617eb2e1695feaa80e4aa4e0a80e090"
-	StrataNativeSHA256   = "340c2ba09deddf93cc556578a364ee0e7ad0816136a569f96fc3c506c3ead954"
+	VectorAddSHA256      = "df777779eb6d0248b4eddd7516adb0f38a8a6fb72844909166e29852b48c76ca"
+	TorchCUDARandnSHA256 = "b93eb4bba2a97474ae0e9c96d0ca0ba7de5e754578941d71b339d9bb4cd8cddd"
+	OpsF32SHA256         = "e452c9cb23dc38e0e2fd377ca8a768488716242d11a8159a6e340b59e601da35"
+	OpsNativeSHA256      = "c1cc4b77c39226920ce568e654ed9b940180defca5a4c006fe65ecae4453e8d7"
+	StrataQsaSHA256      = "a264bd7a8808f8501d62242c90d78d900c286739a01abef0af1037dc27377a0b"
+	StrataNativeSHA256   = "569807c9928974eeb3394b7dedfec858ec10988abf4375a18af26dd1f5b1ca12"
 )
 
 var bundleAssets = [...]bundleAsset{

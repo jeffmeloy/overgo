@@ -134,9 +134,16 @@ var observationChunkSummaryCodec = artifact.JSONDocumentCodec(
 
 // NewObservationChunk canonicalizes and identifies one bounded raw chunk.
 func NewObservationChunk(scope ResourceScope, previous artifact.ID, samples []ObservationSample) (ObservationChunk, error) {
-	return identifyObservationChunk(ObservationChunk{
+	identified, data, err := canonicalObservationChunk(ObservationChunk{
 		Version: observationChunkVersion, Scope: scope, Previous: previous, Samples: samples,
 	})
+	if err != nil {
+		return ObservationChunk{}, err
+	}
+	if _, err := summarizeObservationChunk(identified, uint64(len(data))); err != nil {
+		return ObservationChunk{}, err
+	}
+	return identified, nil
 }
 
 // NewInitialObservationChunk adapts one exact resource observation into the
@@ -375,17 +382,6 @@ func ObservationChunkAlias(attempt artifact.ID) string {
 	return observationChunkAliasRoot + attempt.String()
 }
 
-func identifyObservationChunk(value ObservationChunk) (ObservationChunk, error) {
-	identified, data, err := canonicalObservationChunk(value)
-	if err != nil {
-		return ObservationChunk{}, err
-	}
-	if _, err := summarizeObservationChunk(identified, uint64(len(data))); err != nil {
-		return ObservationChunk{}, err
-	}
-	return identified, nil
-}
-
 func canonicalObservationChunk(value ObservationChunk) (ObservationChunk, []byte, error) {
 	if len(value.Samples) == 0 || len(value.Samples) > observationChunkMaximumSamples {
 		return ObservationChunk{}, nil, errors.New("run record: invalid observation chunk sample count")
@@ -416,8 +412,8 @@ func canonicalizeObservationChunk(value *ObservationChunk) error {
 		value.Previous.Valid() && value.Previous.Kind() != artifact.KindEvidence {
 		return errors.New("run record: invalid observation chunk envelope")
 	}
-	if err := validateObservationScope(value.Scope); err != nil {
-		return err
+	if err := validateResourceScope(value.Scope); err != nil {
+		return errors.Join(errors.New("run record: invalid observation scope"), err)
 	}
 	first := value.Samples[0].Ordinal
 	if first == traceSequenceStart {
@@ -455,13 +451,6 @@ func canonicalizeObservationChunk(value *ObservationChunk) error {
 		if len(sample.Measures) == 0 && sample.Interactions == nil {
 			return errors.New("run record: observation sample records no observations")
 		}
-	}
-	return nil
-}
-
-func validateObservationScope(scope ResourceScope) error {
-	if err := validateResourceScope(scope); err != nil {
-		return errors.Join(errors.New("run record: invalid observation scope"), err)
 	}
 	return nil
 }

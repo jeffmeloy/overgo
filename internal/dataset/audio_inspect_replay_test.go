@@ -66,7 +66,7 @@ func TestAudioInspectionCanonicalReplayAcceptance(t *testing.T) {
 						}
 					}
 					head, sequence := store.Head()
-					receipt, found, err := store.CommitDeltaAt(t.Context(), sequence)
+					receipt, found, err := store.CommitAt(t.Context(), sequence)
 					if err != nil || !found {
 						t.Fatalf("receipt: found=%t err=%v", found, err)
 					}
@@ -79,7 +79,7 @@ func TestAudioInspectionCanonicalReplayAcceptance(t *testing.T) {
 						if after != head || afterSequence != sequence {
 							t.Fatal("identical inspection changed store head")
 						}
-						unchanged, found, err := store.CommitDeltaAt(t.Context(), sequence)
+						unchanged, found, err := store.CommitAt(t.Context(), sequence)
 						if err != nil || !found || !reflect.DeepEqual(receipt, unchanged) {
 							t.Fatalf("historical receipt changed: %v", err)
 						}

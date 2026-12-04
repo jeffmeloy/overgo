@@ -21,18 +21,6 @@ func compileFixtureModelPlan(spec Spec, weights Weights) (ModelPlan, error) {
 	return CompileModelPlanWithProfile(spec, weights, profile)
 }
 
-func fixtureProjection(
-	t *testing.T,
-	builder *tensor.Builder,
-	plan ModelPlan,
-	role ProjectionRole,
-	operands ProjectionOperands,
-) ProjectionResult {
-	t.Helper()
-	result := testcheck.Must(plan.Projection(role).Build(builder, operands))(t)
-	return result
-}
-
 func fixtureLayerPlan(t *testing.T, spec Spec, weights Weights, layer int) LayerPlan {
 	t.Helper()
 	plan := testcheck.Must(fixtureModelPlan(t, spec, weights).Layer(uint32(layer)))(t)

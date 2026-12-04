@@ -1,10 +1,8 @@
 package diffusionimage
 
 import (
-	"context"
 	"fmt"
 	"math"
-	"math/rand"
 
 	"overgo/internal/hostmath"
 	"overgo/internal/sampling"
@@ -520,27 +518,6 @@ func (m *Model) forward(x []float32, b, imgH, imgW int, retain bool) ([]float32,
 		return nil, trace, fmt.Errorf("diffusionimage forward: output %dx%d != %dx%d", oh, ow, imgH, imgW)
 	}
 	return out, trace, nil
-}
-
-// Sample: seeded Gaussian start, Euler-integrated autonomous flow — the
-// reference generate profile's execution (SampleContext; the model ignores
-// time conditioning, vendor forward(x, t=None) discards t).
-func (m *Model) Sample(ctx context.Context, b, imgH, imgW, steps int, seed int64) ([]float32, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	sampler, err := autonomousFlow(steps)
-	if err != nil {
-		return nil, err
-	}
-	rng := rand.New(rand.NewSource(seed))
-	x := make([]float32, b*m.Cfg.InChannels*imgH*imgW)
-	for i := range x {
-		x[i] = float32(rng.NormFloat64())
-	}
-	return sampling.Walk(ctx, sampler, x, func(_ int, x []float32) ([]float32, error) {
-		return m.Forward(x, b, imgH, imgW)
-	})
 }
 
 // autonomousFlow is the reference's walk from noise at time zero to the

@@ -273,3 +273,11 @@ func cloneScratchOracle(oracle ScratchOracle) ScratchOracle {
 func cloneMap[K comparable, V any](source map[K]V) map[K]V {
 	return maps.Clone(source)
 }
+
+func validCommit(value string) bool {
+	if len(value) != 40 {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
+}

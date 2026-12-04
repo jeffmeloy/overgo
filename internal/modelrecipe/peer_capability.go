@@ -42,11 +42,7 @@ func canonicalizeRemotePeerCapability(value *RemotePeerCapability) error {
 	if len(slices.Compact(slices.Clone(value.Tasks))) != len(value.Tasks) {
 		return errors.New("model recipe: duplicate remote peer capability task")
 	}
-	return validateRemoteEndpoint(value.Endpoint)
-}
-
-func validateRemoteEndpoint(raw string) error {
-	endpoint, err := url.ParseRequestURI(raw)
+	endpoint, err := url.ParseRequestURI(value.Endpoint)
 	if err != nil || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.Host == "" ||
 		endpoint.User != nil || endpoint.Fragment != "" {
 		return errors.New("model recipe: invalid remote peer endpoint")

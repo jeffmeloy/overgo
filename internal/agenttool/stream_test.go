@@ -51,16 +51,10 @@ func TestHTTPJSONStreamProducesSequencedEventsAndTerminal(t *testing.T) {
 			if event.Sequence != uint64(index+1) || event.Invocation.Kind() != artifact.KindRun || string(event.Value) != lines[index] {
 				t.Fatalf("event = %+v", event)
 			}
-			if _, err := event.ArtifactContent(); err != nil {
-				t.Fatal(err)
-			}
 		}
 		terminal := testcheck.Must(stream.Terminal())(t)
 		if terminal.State != row.state || terminal.Events != row.maxEvents || terminal.Bytes == 0 || !strings.Contains(terminal.Error, row.failure) {
 			t.Fatalf("terminal = %+v", terminal)
-		}
-		if _, err := terminal.ArtifactContent(); err != nil {
-			t.Fatal(err)
 		}
 	}
 }

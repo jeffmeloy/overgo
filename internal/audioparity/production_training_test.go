@@ -24,6 +24,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
+	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
@@ -34,51 +35,34 @@ func TestASRProductionTrainingAcceptance(t *testing.T) {
 	testskip.Short(t, "production CPU training runs as its exact mandatory acceptance")
 	l := newAdapterLifecycle(t)
 	reference := l.update(t, l.batcher(t, nil))
-	referenceWeights := l.adapter.WeightSnapshot()
+	referenceWeights := adapterWeights(t, l.adapter, l.binding)
 	referenceOptimizer, err := l.adapter.OptimizerSnapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Logf("independent library update complete: loss=%g parameters=%d", reference.Loss, len(referenceWeights))
 	// Register metadata only. Audio remains in its exact original Parquet row.
 	metadata, err := json.Marshal(dataset.SpeechRecord{Audio: mustAudioID(t, l.fixture.payload), Origin: l.origin, Target: l.fixture.record.Text})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	metadata = append(metadata, '\n') // One source-addressed JSONL metadata record.
 	metadataID, err := artifact.IdentifyBytes(artifact.KindDatasetShard, metadata)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	version, err := dataset.NewVersion([]dataset.Asset{{Name: "speech", Artifact: metadataID, Records: 1}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	sourceID := fmt.Sprintf("%s/speech/0", version.ID)
-	split, err := dataset.BuildGroupSplit(version.ID, []dataset.Record{{ID: sourceID, Group: l.fixture.record.RowID}}, 0,
-		[]dataset.SplitPartition{{Name: "selected", Weight: 1}, {Name: "reserved", Weight: 1}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var membership dataset.Membership
-	for _, value := range split.Memberships {
-		if len(value.Records) != 0 {
-			membership = value
-		}
-	}
-	if len(membership.Records) != 1 {
-		t.Fatal("real source selection is empty")
-	}
-	batch, err := split.PublicationBatch("production/source", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	membership, err := dataset.NewMembership(version.ID, 0, "selected", []dataset.Record{{ID: sourceID, Group: l.fixture.record.RowID}})
+	testcheck.NoError(t, err)
+	membershipContent, err := membership.Content()
+	testcheck.NoError(t, err)
 	content, err := version.Content()
-	if err != nil {
-		t.Fatal(err)
+	testcheck.NoError(t, err)
+	batch := artifact.Batch{
+		Key: "production/source",
+		Contents: []artifact.Content{
+			membershipContent,
+			content,
+			{Descriptor: artifact.Descriptor{ID: metadataID, Size: uint64(len(metadata))}, Data: metadata},
+		},
+		Lineage: append([]artifact.Lineage{membership.Lineage()}, version.Lineage()...),
 	}
-	batch.Contents = append(batch.Contents, content, artifact.Content{Descriptor: artifact.Descriptor{ID: metadataID, Size: uint64(len(metadata))}, Data: metadata})
-	batch.Lineage = append(batch.Lineage, version.Lineage()...)
 	l.commit(t, batch, nil)
 	inspection, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/audio-text-processor/v1"), l.policy)
 	l.content(t, inspection, err)
@@ -89,31 +73,19 @@ func TestASRProductionTrainingAcceptance(t *testing.T) {
 	spec := l.trainingSpec(t, version.ID, membership.ID, []artifact.ID{profile, l.transform.ID, inspection.Descriptor.ID},
 		recipecontract.ModalitySignature{Inputs: []recipecontract.Modality{recipecontract.ModalityAudio}, Outputs: []recipecontract.Modality{recipecontract.ModalityText}})
 	definition, err := recipe.RequireDefinition(t.Context(), l.store, spec.Recipe)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	verification, err := modelrecipetest.PublishVerification(t.Context(), l.store, "production/training-verification", definition.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := modelrecipe.ActivateCapability(t.Context(), l.store, definition, verification, recipe.EvidenceParity, "isolated production-command fixture; no canonical store promotion"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, modelrecipe.ActivateCapability(t.Context(), l.store, definition, verification, recipe.EvidenceParity, "isolated production-command fixture; no canonical store promotion"))
 	lowercase := true
 	request := trainingworkflow.AudioTrainingSpec{BaseRecipe: l.base.ID, MemoryBytes: adapterAcceptanceMemory, Inspection: l.policy, Lowercase: &lowercase}
 	manifest := filepath.Join(t.TempDir(), "audio.json")
 	encoded, err := json.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(manifest, encoded, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, os.WriteFile(manifest, encoded, 0600))
 	binary := filepath.Join(t.TempDir(), "train.exe")
 	baselineCommand(t, l.fixture.root, "go", "build", "-o", binary, "./cmd/train")
-	if err := l.store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, l.store.Close())
 	run := func(name, steps, resume string) (trainingprogram.Checkpoint, string, string) {
 		t.Helper()
 		directory := filepath.Join(t.TempDir(), name)
@@ -157,14 +129,9 @@ func TestASRProductionTrainingAcceptance(t *testing.T) {
 	if lastSource(resumedOutput) == "" || lastSource(uninterruptedOutput) != lastSource(resumedOutput) {
 		t.Fatal("resumed source or full-precision loss differs")
 	}
-	l.store, err = overgodb.Open(l.storePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	l.store = testcheck.Must(overgodb.Open(l.storePath))(t)
 	candidate, err := modelrecipe.AdaptedTranscriptionDefinition(l.base, resumed.ID())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := recipe.RequireDefinition(t.Context(), l.store, candidate.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -211,9 +178,6 @@ func (w cancelAudioUpdate) Write(data []byte) (int, error) {
 
 func mustAudioID(t *testing.T, data []byte) artifact.ID {
 	t.Helper()
-	id, err := artifact.IdentifyBytes(artifact.KindFile, data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, data))(t)
 	return id
 }

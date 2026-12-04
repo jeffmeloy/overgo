@@ -135,7 +135,7 @@ func TestASRCPUClosedLoop(t *testing.T) {
 	testskip.Short(t, "full CPU lifecycle runs as its exact mandatory plan acceptance")
 	l := newAdapterLifecycle(t)
 	reference, referenceStore, _ := loadVADReference(t)
-	vad := publishVADLifecycle(t, referenceStore, reference.Models[0], false, l.store)
+	vad := publishVADLifecycle(t, referenceStore, reference.Models[0], l.store)
 	activity, err := recipe.RequireDefinition(t.Context(), l.store, vad.recipe)
 	testcheck.NoError(t, err)
 	compose := func(base recipe.Definition) recipe.Definition {
@@ -153,9 +153,9 @@ func TestASRCPUClosedLoop(t *testing.T) {
 	l.content(t, content, err)
 	binding := speechrecognition.RunBinding{CodeCommit: strings.TrimSpace(baselineCommand(t, l.fixture.root, "git", "rev-parse", "HEAD")), Environment: environment.ID}
 	before := corpus.evaluate(t, l, base, binding)
-	initial := l.adapter.WeightSnapshot()
+	initial := adapterWeights(t, l.adapter, l.binding)
 	checkpoint, directory := verifyAdapterResume(t, l)
-	if slices.Equal(initial, l.adapter.WeightSnapshot()) || checkpoint.Stream.Position == 0 {
+	if slices.Equal(initial, adapterWeights(t, l.adapter, l.binding)) || checkpoint.Stream.Position == 0 {
 		t.Fatal("training performed no update")
 	}
 	batch, err := checkpoint.Batch("lifecycle/checkpoint", directory)

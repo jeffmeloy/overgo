@@ -43,11 +43,13 @@ func TestCanonicalRecipeCompilationContract(t *testing.T) {
 			return reidentify(value), authority
 		},
 		"ill-typed edge": func(value Definition, _ *Catalog) (Definition, *Catalog) {
-			modules := catalog.Modules()
-			for index := range modules {
-				if modules[index].ID == fixtureSinkModule {
-					modules[index].Inputs[0].Data = DataImage
+			modules := make([]Module, 0, len(catalog.modules))
+			for _, module := range catalog.modules {
+				m := cloneModule(module)
+				if m.ID == fixtureSinkModule {
+					m.Inputs[0].Data = DataImage
 				}
+				modules = append(modules, m)
 			}
 			authority := testcheck.Must(NewCatalog(modules...))(t)
 			return value, authority

@@ -29,7 +29,9 @@ func TestScratchTensorForwardDeviceParity(t *testing.T) {
 		graph := testcheck.Must(construction.CompileForwardGraph(tokens))(t)
 		feeds := testcheck.Must(graph.Feeds(construction, slab))(t)
 		want := testcheck.Must(reference.Execute([]*tensor.Tensor{graph.Output}, feeds))(t)
-		got := testcheck.Must(cuda.Execute(context.WithoutCancel(t.Context()), []*tensor.Tensor{graph.Output}, feeds))(t)
+		program := testcheck.Must(tensor.CompileProgram(graph.Output))(t)
+		compiled := testcheck.Must(executor.CompileProgram(program))(t)
+		got := testcheck.Must(cuda.ExecuteCompiled(context.WithoutCancel(t.Context()), compiled, feeds, nil))(t)
 		for index := range want[graph.Output].Data {
 			worstLogit = max(worstLogit, math.Abs(float64(got[graph.Output].Data[index]-want[graph.Output].Data[index])))
 		}

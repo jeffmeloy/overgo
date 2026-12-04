@@ -147,7 +147,7 @@ func TestTrainWithMaskStepsOnTheTrainedTokens(t *testing.T) {
 	for index := range all {
 		all[index] = true
 	}
-	baseline, _, err := tinyMuonModel(t).Train(batches, rate, momentum, nil, nil)
+	baseline, _, err := tinyMuonModel(t).TrainWith(batches, rate, momentum, nil, nil, TrainOptions{})
 	testcheck.NoError(t, err)
 	flagged, _, err := tinyMuonModel(t).TrainWith(batches, rate, momentum, nil, nil, TrainOptions{Trained: [][]bool{all, all}})
 	testcheck.NoError(t, err)

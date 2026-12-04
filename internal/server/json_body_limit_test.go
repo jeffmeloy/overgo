@@ -56,7 +56,7 @@ func TestEveryJSONRouteRefusesABodyPastItsLimit(t *testing.T) {
 	handler := newTestHandlerForRepository(t, repository, &fakeGenerator{}, func(config *Config) { config.HubDownloadRoot = t.TempDir() })
 	defer handler.Close()
 	past := `{"x":"` + strings.Repeat("a", maxRequestBytes) + `"}`
-	for _, path := range []string{"/compositions/generate", "/compositions/activate", "/hub/downloads"} {
+	for _, path := range []string{"/compositions/activate", "/hub/downloads"} {
 		answer := serveTestRequest(handler, http.MethodPost, path, past)
 		if answer.Code != http.StatusBadRequest || !strings.Contains(answer.Body.String(), "too large") {
 			t.Errorf("POST %s with a body past %d bytes answered %d: %.200s; want it refused as too large", path, maxRequestBytes, answer.Code, answer.Body)

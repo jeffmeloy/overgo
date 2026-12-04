@@ -48,7 +48,7 @@ type GroupedChoiceSuite struct {
 }
 
 type groupedChoicePlan struct {
-	choice multipleChoicePlan
+	Choice multipleChoicePlan
 	groups []string
 }
 
@@ -115,11 +115,7 @@ func CompileGroupedChoice(suite GroupedChoiceSuite) (groupedChoicePlan, error) {
 		return groupedChoicePlan{}, err
 	}
 	choice.delimiter = suite.Delimiter
-	return groupedChoicePlan{choice: choice, groups: groups}, nil
-}
-
-func BindGroupedChoice(compiled groupedChoicePlan, authorities ExactAuthorities) (Plan, error) {
-	return BindMultipleChoice(compiled.choice, authorities)
+	return groupedChoicePlan{Choice: choice, groups: groups}, nil
 }
 
 func EvaluateGroupedChoice(
@@ -129,22 +125,22 @@ func EvaluateGroupedChoice(
 	compiled groupedChoicePlan,
 	plan Plan,
 ) (GroupedChoiceReport, error) {
-	if ctx == nil || repository == nil || scorer == nil || compiled.choice.identity != plan.body.CaseProfile {
+	if ctx == nil || repository == nil || scorer == nil || compiled.Choice.identity != plan.body.CaseProfile {
 		return GroupedChoiceReport{}, errors.New("evaluation: grouped-choice authority differs")
 	}
-	contents, err := compiled.choice.contents()
+	contents, err := compiled.Choice.contents()
 	if err != nil {
 		return GroupedChoiceReport{}, err
 	}
 	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
 		return GroupedChoiceReport{}, err
 	}
-	observations, groups, answers, accuracy, err := scoreChoiceGroups(ctx, repository, plan, scorer, compiled.choice.delimited(), compiled.groups)
+	observations, groups, answers, accuracy, err := scoreChoiceGroups(ctx, repository, plan, scorer, compiled.Choice.delimited(), compiled.groups)
 	if err != nil {
 		return GroupedChoiceReport{}, err
 	}
 	report := GroupedChoiceReport{
-		Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.choice.dataset, Answers: answers,
+		Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.Choice.dataset, Answers: answers,
 		Observations: observations, Groups: groups, Accuracy: accuracy,
 	}
 	id, err := artifact.JSONID(artifact.KindEvaluation, report)

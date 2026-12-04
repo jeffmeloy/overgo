@@ -286,7 +286,7 @@ func TestExecutorSplitSparseAttentionMatchesReference(t *testing.T) {
 			got := testcheck.Must(cuda.ExecuteProgram(context.WithoutCancel(t.Context()), program, feeds))(t)
 			compare(t, got[attention].Data, want[attention].Data, accuracySparse)
 			geometry, _ := splitSparseAttention(width, width, heads, keyValueHeads, uint32(f.queryTokens), uint32(f.selected))
-			data := trace.Data()
+			data := trace.Data
 			if len(data) < splitRecord+8 && geometry.splits > 1 || len(data) < 8 || word(data) != uint64(kernelSparseAttentionSplitF32) {
 				t.Fatal("the split kernel did not run first")
 			}
@@ -502,7 +502,7 @@ func TestExecutorGLMDSABlockMatchesReference(t *testing.T) {
 		result.States[model.CacheStateIndexerKey].Value,
 	}
 	feeds := make(map[*tensor.Tensor]reference.Value)
-	for _, node := range builder.Nodes() {
+	for _, node := range testcheck.Must(tensor.CompileProgram(outputs...))(t).Order() {
 		if node.Op == tensor.OpInput {
 			feeds[node] = patternedValue(
 				node.Shape, int(node.ID%dsaSeedModulo)+dsaSeedBase, dsaValueScale, dsaValueOffset,
@@ -525,7 +525,7 @@ func TestExecutorDeepSeek32BlockMatchesReference(t *testing.T) {
 		result.States[model.CacheStateIndexerKey].Value,
 	}
 	feeds := make(map[*tensor.Tensor]reference.Value)
-	for _, node := range builder.Nodes() {
+	for _, node := range testcheck.Must(tensor.CompileProgram(outputs...))(t).Order() {
 		if node.Op == tensor.OpInput {
 			feeds[node] = patternedValue(
 				node.Shape, int(node.ID%dsaSeedModulo)+dsaSeedBase, dsaValueScale, dsaValueOffset,

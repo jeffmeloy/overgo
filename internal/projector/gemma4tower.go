@@ -73,15 +73,8 @@ type gemma4TowerSpec struct {
 type Gemma4TowerRunner struct {
 	projectorResources
 	mediaPreprocessOwner
-	spec      gemma4TowerSpec
+	Spec      gemma4TowerSpec
 	audioPlan *audioFrontendPlan
-}
-
-func (r *Gemma4TowerRunner) Spec() gemma4TowerSpec {
-	if r == nil {
-		return gemma4TowerSpec{}
-	}
-	return r.spec
 }
 
 func readGemma4TowerSpec(file *gguf.File) (gemma4TowerSpec, error) {

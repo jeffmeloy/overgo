@@ -80,7 +80,7 @@ func TestDecodeKernelsMatchTheirReferences(t *testing.T) {
 		got := testcheck.Must(cuda.executeWithDeviceFeeds(context.WithoutCancel(t.Context()), []*tensor.Tensor{output},
 			map[*tensor.Tensor]reference.Value{right: {Shape: rightShape, Data: input}},
 			map[*tensor.Tensor]driver.DevicePtr{left: pointer}))(t)
-		return got[output].Data, want[referenceOutput].Data, trace.Data()
+		return got[output].Data, want[referenceOutput].Data, trace.Data
 	}
 
 	// Flash-Next's Q8_0 products: linear-attention qkv, ssm_out, the hyper-connections' down and up,
@@ -133,7 +133,7 @@ func TestDecodeKernelsMatchTheirReferences(t *testing.T) {
 			cuda := newFixtureExecutor(t)
 			trace := traced(t, cuda)
 			got, want := c.run(t, cuda, dtype.F32)
-			if raw := trace.Data(); len(raw) < headerBytes || word(raw) != uint64(kernelMoeRouterDotF32) {
+			if raw := trace.Data; len(raw) < headerBytes || word(raw) != uint64(kernelMoeRouterDotF32) {
 				t.Fatal("first launch is not moe_router_dot_f32")
 			}
 			compare(t, got, want, accuracyModel)

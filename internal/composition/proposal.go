@@ -81,10 +81,6 @@ func (p BridgeProposal) Lineage() []artifact.Lineage {
 	return lineage
 }
 
-func (p BridgeProposal) Batch(key string) (artifact.Batch, error) {
-	return bridgeProposalCodec.Batch(key, p, p.Lineage(), nil)
-}
-
 func canonicalizeBridgeProposal(value *BridgeProposal) error {
 	if value == nil || value.Version != BridgeProposalVersion {
 		return errors.New("composition: invalid bridge proposal version")

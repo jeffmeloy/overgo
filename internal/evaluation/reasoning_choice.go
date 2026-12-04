@@ -225,9 +225,12 @@ func choiceContent(testCase MultipleChoiceCase) (string, error) {
 	return fmt.Sprintf("%x", sha256.Sum256(asked)), nil
 }
 
+const (
+	developmentPartition = "development"
+	poolContent          = "overgo/heldout-pool/content/"
+)
+
 // exposeDevelopment publishes cases about to be asked as a development part of the dataset source, published as containing what each case asks: the cases the reasoning protocol asks, and those a re-ask asks to choose a protocol on (PrepareReask).
-//   - a case an exploratory protocol or a protocol's choice has asked = exposed development evidence
-//   - a promotion part that holds what an exposed case asks is refused a confirmation (confirmOnPart) because its reading was not held out
 func exposeDevelopment(ctx context.Context, repository artifact.Repository, source artifact.ID, cases []MultipleChoiceCase) error {
 	records := make([]dataset.Record, len(cases))
 	contents := make(map[string]string, len(cases))
@@ -238,7 +241,7 @@ func exposeDevelopment(ctx context.Context, repository artifact.Repository, sour
 		}
 		records[index], contents[testCase.Name] = dataset.Record{ID: testCase.Name, Group: testCase.Name}, content
 	}
-	membership, err := dataset.NewMembership(source, 0, PoolParts[poolDevelopment], records)
+	membership, err := dataset.NewMembership(source, 0, developmentPartition, records)
 	if err != nil {
 		return err
 	}
@@ -252,6 +255,22 @@ func exposeDevelopment(ctx context.Context, repository artifact.Repository, sour
 	}
 	if _, err := artifact.Publish(ctx, repository, batch); err != nil {
 		return errors.Join(fmt.Errorf("evaluation: the %d cases to be asked were not published as development evidence, so none was asked", len(cases)), err)
+	}
+	return nil
+}
+
+// contain says, in batch, that a part holds the content of each of its records that has one recorded.
+func contain(batch *artifact.Batch, membership dataset.Membership, contents map[string]string) error {
+	for _, record := range membership.Records {
+		if contents[record.ID] == "" {
+			continue
+		}
+		named, err := artifact.IdentifyBytes(artifact.KindEvidence, []byte(poolContent+contents[record.ID]))
+		if err != nil {
+			return err
+		}
+		batch.Artifacts = append(batch.Artifacts, artifact.Descriptor{ID: named})
+		batch.Lineage = append(batch.Lineage, artifact.Lineage{Child: named, Parent: membership.ID, Relation: artifact.RelationContains})
 	}
 	return nil
 }

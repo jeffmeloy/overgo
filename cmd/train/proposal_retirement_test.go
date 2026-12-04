@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
@@ -104,7 +104,7 @@ func TestProposalRetirementPreservesTrainingAndEvidence(t *testing.T) {
 		roots, store := overgodbtest.DataRoot(t)
 		base, dataset, storePath := writeServingFixture(t, roots.Models), filepath.Join(roots.Datasets, "dataset.txt"), roots.Store
 		testcheck.NoError(t, os.WriteFile(dataset, bytes.Repeat([]byte("a b c d "), 64), 0o600))
-		if _, err := modelrecipe.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
+		if _, err := modelrecipetest.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
 			t.Fatal(err)
 		}
 		recipeID := testcheck.Must(trainingworkflow.BootstrapTokenRecipe(t.Context(), store, base, dataset))(t)

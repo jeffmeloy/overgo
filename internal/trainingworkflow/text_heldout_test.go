@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
+	"overgo/internal/densecausal"
 	"overgo/internal/evaluation"
 	"overgo/internal/hostoptimizer"
 	"overgo/internal/jsonfile"
@@ -150,7 +151,7 @@ func TestTextObjectivePacksTrainingRecordsIntoWindows(t *testing.T) {
 		Objective: trainingprogram.ObjectiveTokenPrediction, Updates: steps, MaximumSequence: window,
 		Parameters: muonPlan.ParameterCount(), Optimizer: policy,
 	}))(t)
-	if _, _, err := base.Train(windows, plan.Optimizer().BaseLearningRate, plan.Optimizer().Momentum, nil, nil); err != nil {
+	if _, _, err := base.TrainWith(windows, plan.Optimizer().BaseLearningRate, plan.Optimizer().Momentum, nil, nil, densecausal.TrainOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	published := testcheck.Must(loadTrainableModel(output))(t)
@@ -237,7 +238,7 @@ func TestFrozenLexicalTextRunRecordsItsFrozenPlan(t *testing.T) {
 	data, _, err := textObjectiveData(ctx, text.store, text.objective, tokenizer, 8, false, 0)
 	testcheck.NoError(t, err)
 	plan := testcheck.Must(model.TrainingPlan())(t)
-	_, state, err := model.Train([][]int{{1, 2, 3, 4}, {4, 3, 2, 1}}, 0.01, 0.9, nil, nil)
+	_, state, err := model.TrainWith([][]int{{1, 2, 3, 4}, {4, 3, 2, 1}}, 0.01, 0.9, nil, nil, densecausal.TrainOptions{})
 	testcheck.NoError(t, err)
 	publish := func(frozen bool) trainingprogram.Checkpoint {
 		request := TextHeldoutRequest{ModelDirectory: text.model, OutputDirectory: filepath.Join(text.root, fmt.Sprintf("trained-%t", frozen)), FreezeLexical: frozen}
@@ -329,8 +330,16 @@ func TestTextObjectiveProofReverifiesWithoutAVerdict(t *testing.T) {
 	if err := jsonfile.DecodeStrict(resultPath, &handoff); err != nil || handoff.Gate != verified.Gate.ID || handoff.Run != verified.Run.ID {
 		t.Errorf("producer handoff = (%+v, %v), want exact completed proof", handoff, err)
 	}
-	// Promotion retargets the objective alias. A previously selected recipe must not silently train under the replacement.
-	if _, err := PromoteObjectiveAdaptive(ctx, text.store, text.alias, []artifact.ID{full.Observation}); err != nil {
+	// Retargeting the objective alias must prevent a previously selected recipe from silently training under the replacement.
+	retargetedSpec := text.objective.ObjectiveSpec
+	retargetedSpec.Authority = trainingprogram.ObjectiveAdaptive
+	retargetedSpec.Evidence = append(slices.Clone(retargetedSpec.Evidence), full.Observation)
+	retargeted := testcheck.Must(trainingprogram.NewObjective(retargetedSpec))(t)
+	retargetedContent := testcheck.Must(retargeted.Content())(t)
+	if _, err := artifact.CommitBatch(ctx, text.store, artifact.Batch{
+		Key: "test-objective-retarget", Contents: []artifact.Content{retargetedContent},
+		Aliases: []artifact.AliasBinding{{Name: text.alias, Target: retargeted.ID, Previous: &text.objective.ID}},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = RunTextHeldout(ctx, text.store, TextHeldoutRequest{
@@ -382,13 +391,6 @@ func approveTextObjective(t *testing.T, documents []string, metric trainingprogr
 		t.Fatalf("verdict %s content = (found %t, %v)", result.Verdict, found, err)
 	}
 	t.Logf("held-out %s %.4f -> %.4f", metric, verdict.BaselineValue, verdict.CandidateValue)
-	if _, err := PromoteObjectiveAdaptive(ctx, text.store, text.alias, []artifact.ID{result.Observation}); err != nil {
-		t.Fatal(err)
-	}
-	approved, err := PromoteObjectiveApproved(ctx, text.store, text.alias, []artifact.ID{result.Verdict})
-	if err != nil || approved.Authority != trainingprogram.ObjectiveApproved {
-		t.Fatalf("approval = (%q, %v), want approved on the held-out verdict", approved.Authority, err)
-	}
 }
 
 // registeredText is a text objective a test registered: the store, the
@@ -433,7 +435,11 @@ func registerScoredText(t *testing.T, documents []string, metric trainingprogram
 		id := dataset.RecordID(registered.Dataset, dataset.InventoryAssetName, index)
 		records = append(records, dataset.Record{ID: id, Group: id})
 	}
-	split := testcheck.Must(dataset.BuildGroupSplit(registered.Dataset, records, 17, []dataset.SplitPartition{{Name: "heldout", Weight: 1}, {Name: "train", Weight: 1}}))(t)
+	mid := len(records) / 2
+	split := testcheck.Must(dataset.SplitOf(registered.Dataset, 17, []dataset.PartitionRecords{
+		{Name: "heldout", Records: records[:mid]},
+		{Name: "train", Records: records[mid:]},
+	}))(t)
 	splitBatch := testcheck.Must(split.PublicationBatch("test-split", nil))(t)
 	if _, err := artifact.CommitBatch(ctx, store, splitBatch); err != nil {
 		t.Fatal(err)

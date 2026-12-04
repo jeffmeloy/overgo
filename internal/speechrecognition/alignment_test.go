@@ -112,7 +112,7 @@ func testAlignmentLease(t *testing.T, store *overgodb.Store, base recipe.Definit
 	if _, _, err := lease.Align(t.Context(), wave, origin, policy, request, binding); err == nil {
 		t.Fatal("released lease aligned")
 	}
-	if snapshot := session.Snapshot(); snapshot.Active != 0 || snapshot.Waiting != 0 {
+	if snapshot := session.director.Snapshot(); snapshot.Active != 0 || snapshot.Waiting != 0 {
 		t.Fatalf("residency leaked: %+v", snapshot)
 	}
 }

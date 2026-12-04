@@ -41,7 +41,7 @@ type PendingOperatorDecision struct {
 }
 
 // DeriveOperatorTimeline projects one causal timeline for an operation from
-// committed stage receipts, human decisions, and stimulus follow-ups, ordered
+// committed stage receipts and human decisions, ordered
 // by exact store introduction sequence.
 func DeriveOperatorTimeline(
 	ctx context.Context,
@@ -88,11 +88,6 @@ func DeriveOperatorTimeline(
 		return nil, err
 	} else if found {
 		if err := appendEvent("human-decision", decision.ID, string(decision.Answer), decision.Request); err != nil {
-			return nil, err
-		}
-	}
-	if followup, found, err := (StimulusFollowupAuthority{Repository: store}).Current(ctx, operation); err == nil && found {
-		if err := appendEvent("stimulus-followup", followup.ID, "", followup.Boundary); err != nil {
 			return nil, err
 		}
 	}

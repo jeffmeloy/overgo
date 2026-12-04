@@ -165,7 +165,9 @@ func RunCompositionImprovementLoop(
 					attempt.Fit = true
 					promotion, err := stages.Promote(ctx, target, verdict, realization)
 					if err == nil {
-						err = requireCommitted(ctx, store, promotion)
+						if _, found, checkErr := store.Artifact(ctx, promotion); checkErr != nil || !found {
+							err = errors.Join(checkErr, fmt.Errorf("%s is not committed", promotion))
+						}
 					}
 					if err != nil {
 						attempt.Refusal = driverRefusal("promote", err)
@@ -201,15 +203,6 @@ func driverRefusal(stage string, err error) string {
 		return stage + ": no candidates"
 	}
 	return stage + ": " + err.Error()
-}
-
-// requireCommitted refuses an identity the store does not hold, so an
-// attempt record cites only evidence that exists.
-func requireCommitted(ctx context.Context, store artifact.Repository, id artifact.ID) error {
-	if _, found, err := store.Artifact(ctx, id); err != nil || !found {
-		return errors.Join(err, fmt.Errorf("%s is not committed", id))
-	}
-	return nil
 }
 
 // publishDriverAttempt commits one attempt record citing the donor and

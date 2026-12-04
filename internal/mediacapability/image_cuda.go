@@ -213,7 +213,7 @@ func imageCapability() Capability {
 		func(ctx context.Context, generator *diffusionimage.ResidentGenerator, request diffusionimage.Request) error {
 			return generator.Reset(ctx, request)
 		},
-		diffusionimage.RegisterRuntime[*diffusionimage.ResidentGenerator],
+		diffusionimage.RegisterRuntime,
 	)
 	diffusion := sessionExecutor(diffusionDirector, diffusionErr)
 	return Capability{

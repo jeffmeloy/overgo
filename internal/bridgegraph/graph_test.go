@@ -33,8 +33,9 @@ func TestMLPBridgeForwardAndValidation(t *testing.T) {
 		SecondBias: builder.Input("second.bias", dtype.F32, tensor.MustShape(3)),
 	}
 	output := testcheck.Must(program.Build(builder, input, weights))(t)
-	ops := make([]tensor.Op, 0, len(builder.Nodes()))
-	for _, node := range builder.Nodes() {
+	nodes := testcheck.Must(tensor.CompileProgram(output))(t).Order()
+	ops := make([]tensor.Op, 0, len(nodes))
+	for _, node := range nodes {
 		ops = append(ops, node.Op)
 	}
 	if !slices.Contains(ops, tensor.OpGELU) || !slices.Contains(ops, tensor.OpLayerNorm) {

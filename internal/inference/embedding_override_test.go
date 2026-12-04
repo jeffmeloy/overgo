@@ -260,8 +260,8 @@ func TestProjectedInputDeepstackAdmission(t *testing.T) {
 		DeepstackMapping: []int32{0, 1}},
 	}}}
 	runner = attachFixtureProgram(runner)
-	_, _, err := runner.ForwardCachedWithProjectedInputs(
-		t.Context(), nil, nil,
+	_, _, err := forwardProjected(
+		t, runner, nil,
 		ProjectedInputs{DeepstackEmbeddings: []reference.Value{{}}},
 	)
 	if err == nil || !strings.Contains(err.Error(), "token sequence is empty") {

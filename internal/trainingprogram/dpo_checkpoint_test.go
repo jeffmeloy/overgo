@@ -67,7 +67,7 @@ func TestDPOCheckpointAuthority(t *testing.T) {
 	authority := ResumeAuthority{Model: policy, Stream: checkpoint.Stream, OptimizerPlan: muonPlan.Identity()}
 	testcheck.NoError(t, ValidateResume(resumed, checkpoint, authority))
 	changedProgram := testcheck.Must(CompileTrainingProgram(ProgramSpec{
-		Objective: program.Objective(), Operators: program.Operators(), Parameters: program.Parameters(),
+		Objective: program.Objective(), Operators: program.operators, Parameters: program.Parameters(),
 		Optimizer: muonPlan, Preference: &PreferencePolicy{Reference: id(artifact.KindModel, "other-reference"), Scale: 0.1},
 	}))(t)
 	changed := runSpec

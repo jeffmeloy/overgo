@@ -68,7 +68,7 @@ func TestTheStoresMMLUProCasesKeepTheirIdentities(t *testing.T) {
 		assembled, _, err := assembleMMLUProSuite(share, shots)
 		testcheck.NoError(t, err)
 		compiled := testcheck.Must(CompileGroupedChoice(assembled.(GroupedChoiceSuite)))(t)
-		sharePlan = testcheck.Must(BindGroupedChoice(compiled, protocols[PromptingRawCompletion.Label()].authorities))(t).Identity()
+		sharePlan = testcheck.Must(BindMultipleChoice(compiled.Choice, protocols[PromptingRawCompletion.Label()].authorities))(t).Identity()
 	}
 	suites, _, err := DeriveStoreSuiteFamily(t.Context(), reader, protocols[PromptingRawCompletion.Label()].authorities, "mmlu-pro")
 	if err != nil || len(suites) != 1 || suites[0].Plan().Identity() != sharePlan || suites[0].Descriptor().Kind != GroupedChoiceKind {

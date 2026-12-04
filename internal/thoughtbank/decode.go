@@ -71,9 +71,6 @@ type FastWeightBankLMDecodeState struct {
 	hText  []float32 // [pos, d_model], appended one row per step
 }
 
-// Pos reports how many tokens have been decoded so far.
-func (s *FastWeightBankLMDecodeState) Pos() int { return s.pos }
-
 // FastWeightBankLMDecodeInit prefills the caches over promptIDs and returns the
 // state plus the LAST prompt position's logits.
 func FastWeightBankLMDecodeInit(w *FastWeightBankLMWeights, promptIDs []int32, initMem []float32, slots int) (*FastWeightBankLMDecodeState, []float32, error) {
@@ -119,15 +116,6 @@ func FastWeightBankLMDecodeStep(s *FastWeightBankLMDecodeState, next int32) ([]f
 		return nil, fmt.Errorf("decode: nil state")
 	}
 	return s.stepToken(next)
-}
-
-// MemBank replays the single post-hoc thought write over the hidden accumulated
-// so far, returning the bank the reference forward would carry out.
-func (s *FastWeightBankLMDecodeState) MemBank() ([]float32, int, error) {
-	if s.pos == 0 {
-		return s.bank, s.slots, nil
-	}
-	return writeThoughtSlot(s.hText, s.bank, s.pos, s.slots, s.w)
 }
 
 // stepToken runs the whole model for one token and returns its logits.

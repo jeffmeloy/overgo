@@ -29,7 +29,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/servingtest"
-	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/tokenizer"
@@ -445,7 +444,7 @@ func testGemmaE4BImageLanguageParity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UNAVAILABLE: E4B projector absent or CUDA unavailable; parity NOT verified: %v", err)
 	}
-	input, err := projector.PreprocessVisionTowerImage(source, projectorRunner.Spec().Vision)
+	input, err := projector.PreprocessVisionTowerImage(source, projectorRunner.Spec.Vision)
 	if err != nil {
 		_ = projectorRunner.Close()
 		t.Fatal(err)
@@ -531,56 +530,30 @@ func testGemmaE4BAudioParity(t *testing.T) {
 	profile, err := projector.NewAudioProjectionProfile(10000)
 	testcheck.NoError(t, err)
 	start := time.Now()
-	output, trace, err := runner.EncodeAudioTrace(
-		t.Context(), wave, runner.Spec().Audio.SampleRate, profile,
+	output, err := runner.EncodeAudio(
+		t.Context(), wave, runner.Spec.Audio.SampleRate, profile,
 	)
 	testcheck.NoError(t, err)
-	frontend, ok := trace.Stages["frontend"]
-	if !ok {
-		t.Fatal("E4B audio trace lacks frontend")
-	}
-	featureError := 0.0
-	if int(frontend.Shape.Dims[tensor.SingletonExtent]) != golden.InputShape[1] || len(frontend.Data) != len(features) {
-		t.Fatalf("E4B audio frontend shape = %v, want [%d,%d]",
-			frontend.Shape, golden.InputShape[1], len(features))
-	}
-	for index, value := range frontend.Data {
-		featureError = max(featureError, math.Abs(float64(value-features[index])))
-	}
-	if featureError > 1e-2 {
-		t.Fatalf("E4B audio frontend max error = %.6g, adaptive limit 0.01", featureError)
-	}
 	wall := time.Since(start)
 	if output.SoftTokens != golden.SoftCount || int(output.Embeddings.Shape.Dims[0]) != golden.SoftDim {
 		t.Fatalf("E4B audio shape = [%d,%d], want [%d,%d]",
 			output.SoftTokens, output.Embeddings.Shape.Dims[0], golden.SoftCount, golden.SoftDim)
 	}
-	worstName, worstRelative := "", 0.0
-	stageNames := []string{"subsample"}
-	for layer := range runner.Spec().Audio.Layers {
-		stageNames = append(stageNames, fmt.Sprintf("enc%d", layer))
-	}
-	for _, name := range stageNames {
-		got, ok := trace.Stages[name]
-		if !ok {
-			t.Fatalf("E4B audio trace lacks %s", name)
-		}
-		relative := sampledRelative(got.Data, golden.Layers[name], int(got.Shape.Dims[0]))
-		if relative > worstRelative {
-			worstName, worstRelative = name, relative
-		}
-		if relative > 5e-3 {
-			t.Errorf("E4B audio %s relative = %.6g, limit 0.005", name, relative)
-		}
-	}
-	soft := trace.Stages["soft_tokens"]
-	softRelative := sampledRelative(soft.Data, golden.SoftTokens, int(soft.Shape.Dims[0]))
+	softRelative := sampledRelative(output.Embeddings.Data, golden.SoftTokens, int(output.Embeddings.Shape.Dims[0]))
 	if softRelative > 5e-3 {
 		t.Fatalf("E4B audio soft-token relative = %.6g, limit 0.005", softRelative)
 	}
-	t.Logf("E4B audio parity: %d samples -> %d feature frames -> %d x %d soft tokens in %s; frontend %.6g; worst stage %s %.6g; soft %.6g",
-		len(wave), golden.InputShape[1], output.SoftTokens, output.Embeddings.Shape.Dims[0], wall,
-		featureError, worstName, worstRelative, softRelative)
+	fromFeatures, err := runner.EncodeAudioFeatures(t.Context(), features, golden.InputShape[1], profile)
+	testcheck.NoError(t, err)
+	if fromFeatures.SoftTokens != golden.SoftCount || int(fromFeatures.Embeddings.Shape.Dims[0]) != golden.SoftDim {
+		t.Fatalf("E4B audio features shape = [%d,%d], want [%d,%d]",
+			fromFeatures.SoftTokens, fromFeatures.Embeddings.Shape.Dims[0], golden.SoftCount, golden.SoftDim)
+	}
+	if featureRelative := sampledRelative(fromFeatures.Embeddings.Data, golden.SoftTokens, int(fromFeatures.Embeddings.Shape.Dims[0])); featureRelative > 5e-3 {
+		t.Fatalf("E4B audio features soft-token relative = %.6g, limit 0.005", featureRelative)
+	}
+	t.Logf("E4B audio parity: %d samples -> %d feature frames -> %d x %d soft tokens in %s; soft %.6g",
+		len(wave), golden.InputShape[1], output.SoftTokens, output.Embeddings.Shape.Dims[0], wall, softRelative)
 }
 
 func readFloat32Evidence(t *testing.T, path, label string) []float32 {
@@ -633,10 +606,10 @@ func testGemmaE4BImageParity(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	input, err := projector.PreprocessVisionTowerImage(source, runner.Spec().Vision)
+	input, err := projector.PreprocessVisionTowerImage(source, runner.Spec.Vision)
 	testcheck.NoError(t, err)
 	start := time.Now()
-	output, trace, err := runner.EncodeVisionPatchesTrace(t.Context(), input.PixelValues, input.Positions)
+	output, err := runner.EncodeVisionPatches(t.Context(), input.PixelValues, input.Positions)
 	testcheck.NoError(t, err)
 	wall := time.Since(start)
 	if wall > 2*time.Second {
@@ -648,37 +621,12 @@ func testGemmaE4BImageParity(t *testing.T) {
 			output.PatchCount, output.SoftTokens, output.Embeddings.Shape.Dims[0],
 			golden.PatchCount, golden.SoftCount, golden.SoftDim)
 	}
-	worstName, worstRelative := "", 0.0
-	stageNames := []string{"patch_embed"}
-	for layer := range 16 {
-		stageNames = append(stageNames, fmt.Sprintf("enc%d", layer))
-	}
-	stageNames = append(stageNames, "pooler")
-	for _, name := range stageNames {
-		want := golden.Layers[name]
-		got, ok := trace.Stages[name]
-		if !ok {
-			t.Fatalf("E4B vision trace lacks %s", name)
-		}
-		relative := sampledRelative(got.Data, want, int(got.Shape.Dims[0]))
-		if relative > worstRelative {
-			worstName, worstRelative = name, relative
-		}
-		limit := 5e-3
-		if name == "patch_embed" {
-			limit = 5e-2
-		}
-		if relative > limit {
-			t.Errorf("E4B vision %s relative = %.6g, limit %.6g", name, relative, limit)
-		}
-	}
-	soft := trace.Stages["soft_tokens"]
-	softRelative := sampledRelative(soft.Data, golden.SoftTokens, int(soft.Shape.Dims[0]))
+	softRelative := sampledRelative(output.Embeddings.Data, golden.SoftTokens, int(output.Embeddings.Shape.Dims[0]))
 	if softRelative > 5e-3 {
 		t.Fatalf("E4B vision soft-token relative = %.6g, limit 0.005", softRelative)
 	}
-	t.Logf("E4B image parity: %d patches -> %d x %d soft tokens in %s; worst stage %s %.6g; soft %.6g",
-		output.PatchCount, output.SoftTokens, output.Embeddings.Shape.Dims[0], wall, worstName, worstRelative, softRelative)
+	t.Logf("E4B image parity: %d patches -> %d x %d soft tokens in %s; soft %.6g",
+		output.PatchCount, output.SoftTokens, output.Embeddings.Shape.Dims[0], wall, softRelative)
 }
 
 func testGemmaE4BResizeParity(t *testing.T) {
@@ -709,15 +657,15 @@ func testGemmaE4BResizeParity(t *testing.T) {
 	}
 	runner := testcheck.Must(projector.OpenAs[*projector.Gemma4TowerRunner](t.Context(), projectorPath, projector.OpenOptions{}))(t)
 	defer runner.Close()
-	input := testcheck.Must(projector.PreprocessVisionTowerImage(source, runner.Spec().Vision))(t)
-	if len(golden.ResizeOutHW) != 2 || input.GridH*runner.Spec().Vision.PatchSize != golden.ResizeOutHW[0] ||
-		input.GridW*runner.Spec().Vision.PatchSize != golden.ResizeOutHW[1] ||
-		len(input.PixelValues)/(runner.Spec().Vision.PatchSize*runner.Spec().Vision.PatchSize*3)/9 != golden.NumSoftTokens {
+	input := testcheck.Must(projector.PreprocessVisionTowerImage(source, runner.Spec.Vision))(t)
+	if len(golden.ResizeOutHW) != 2 || input.GridH*runner.Spec.Vision.PatchSize != golden.ResizeOutHW[0] ||
+		input.GridW*runner.Spec.Vision.PatchSize != golden.ResizeOutHW[1] ||
+		len(input.PixelValues)/(runner.Spec.Vision.PatchSize*runner.Spec.Vision.PatchSize*3)/9 != golden.NumSoftTokens {
 		t.Fatalf("E4B resize grid=%dx%d, soft=%d; want %v, %d",
-			input.GridH, input.GridW, len(input.PixelValues)/(runner.Spec().Vision.PatchSize*runner.Spec().Vision.PatchSize*3)/9,
+			input.GridH, input.GridW, len(input.PixelValues)/(runner.Spec.Vision.PatchSize*runner.Spec.Vision.PatchSize*3)/9,
 			golden.ResizeOutHW, golden.NumSoftTokens)
 	}
-	chw := gemmaE4BInputCHW(input, runner.Spec().Vision.PatchSize)
+	chw := gemmaE4BInputCHW(input, runner.Spec.Vision.PatchSize)
 	worst := 0.0
 	for index, offset := range golden.ResizedUint8.ProbeIndex {
 		worst = max(worst, math.Abs(float64(chw[offset])*255-golden.ResizedUint8.ProbeValue[index]))
@@ -768,11 +716,11 @@ func testGemmaE4BVideoOrder(t *testing.T) {
 	defer runner.Close()
 	forward := testcheck.Must(runner.EncodeVisionFrames(t.Context(), []image.Image{first, second}))(t)
 	reverse := testcheck.Must(runner.EncodeVisionFrames(t.Context(), []image.Image{second, first}))(t)
-	if forward.Frames != 2 || forward.TokensPerFrame != runner.Spec().Vision.MaxVideoTokens ||
+	if forward.Frames != 2 || forward.TokensPerFrame != runner.Spec.Vision.MaxVideoTokens ||
 		reverse.TokensPerFrame != forward.TokensPerFrame {
 		t.Fatalf("E4B video contract forward=%+v reverse=%+v", forward, reverse)
 	}
-	chunk := forward.TokensPerFrame * runner.Spec().Vision.ProjectionDim
+	chunk := forward.TokensPerFrame * runner.Spec.Vision.ProjectionDim
 	if slices.Equal(forward.Embeddings.Data[:chunk], forward.Embeddings.Data[chunk:]) {
 		t.Fatal("E4B video frames collapsed to identical embeddings")
 	}

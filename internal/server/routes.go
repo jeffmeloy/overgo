@@ -89,7 +89,6 @@ var routeCatalog = []routeDescriptor{
 	{Path: "/recipes/active", Authentication: routeBearer, Methods: []string{http.MethodGet}, Handler: (*Handler).activeRecipe},
 	{Path: "/compositions", Authentication: routeBearer, Methods: []string{http.MethodGet}, Handler: (*Handler).compositionInventory},
 	{Path: "/compositions/activate", Authentication: routeBearer, Methods: []string{http.MethodPost}, Handler: (*Handler).activateComposition, Inventory: true},
-	{Path: "/compositions/generate", Authentication: routeBearer, Methods: []string{http.MethodPost}, Handler: (*Handler).compositeGeneration},
 	{Path: "/operations", Authentication: routeBearer, Methods: []string{http.MethodGet}, Handler: (*Handler).operationStatus},
 	{Path: "/operations/inbox", Authentication: routeBearer, Methods: []string{http.MethodGet}, Handler: (*Handler).operationInbox},
 	{Path: "/operations/decisions", Authentication: routeBearer, Methods: []string{http.MethodGet}, Handler: (*Handler).operatorDecisions},

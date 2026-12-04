@@ -15,6 +15,7 @@ import (
 	"overgo/internal/speechrecognition"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 	"overgo/internal/trainingdata"
 	"overgo/internal/trainingprogram"
 )
@@ -140,7 +141,11 @@ func TestASRFrozenAdapterAcceptance(t *testing.T) {
 	hidden, outputFrames, err := encoder.Encode(t.Context(), features, frames, &ew, nil)
 	testcheck.NoError(t, err)
 	base := testcheck.Must(encoder.Project(t.Context(), hidden, outputFrames, &ew))(t)
-	beforeHidden, beforeBase, beforeAdapter := slices.Clone(hidden), slices.Clone(base), adapter.WeightSnapshot()
+	binding := adaptertrain.InputProjectionBinding{
+		BaseRecipe:      testutil.ArtifactID(t, artifact.KindRecipe, "base"),
+		TargetTransform: testutil.ArtifactID(t, artifact.KindProfile, "transform"),
+	}
+	beforeHidden, beforeBase, beforeAdapter := slices.Clone(hidden), slices.Clone(base), adapterWeights(t, adapter, binding)
 	// The source's uppercase tokenization is a real impossible-alignment
 	// negative control. Do not silently zero its loss or modify decoder semantics.
 	ctcSize := testcheck.Must(trainingprogram.CTCLossWorkspaceSize(outputFrames, encoder.VocabularySize(), len(sourceTargets)))(t)
@@ -157,7 +162,7 @@ func TestASRFrozenAdapterAcceptance(t *testing.T) {
 	if err := execution.Run(&example); err != nil || example.Update.Step != 1 {
 		t.Fatalf("real CPU update failed: %v", err)
 	}
-	trained := adapter.WeightSnapshot()
+	trained := adapterWeights(t, adapter, binding)
 	if slices.Equal(beforeAdapter, trained) {
 		t.Fatal("real training did not modify adapter")
 	}

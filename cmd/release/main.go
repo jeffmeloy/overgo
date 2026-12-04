@@ -27,19 +27,13 @@ import (
 
 var releaseCommands = []string{
 	"benchmark",
-	"block-check",
 	"cuda-info",
 	"cuda-smoke",
 	"diffusion",
-	"embedding",
 	"generate",
 	"gguf",
-	"json-schema-grammar",
-	"model-info",
-	"perplexity",
 	"overgodb",
 	"server",
-	"tokenize",
 }
 
 // releaseDocuments go into a release beside its binaries; a directory goes as every file it holds. LICENSE and

@@ -45,8 +45,9 @@ func TestAlignVocabularyProjection(t *testing.T) {
 	output := testcheck.Must(program.Build(builder, input, Weights{
 		First: vocabularyHead, FirstBias: vocabularyBias, Embedding: targetEmbedding,
 	}))(t)
-	ops := make([]tensor.Op, 0, len(builder.Nodes()))
-	for _, node := range builder.Nodes() {
+	nodes := testcheck.Must(tensor.CompileProgram(output))(t).Order()
+	ops := make([]tensor.Op, 0, len(nodes))
+	for _, node := range nodes {
 		ops = append(ops, node.Op)
 	}
 	if !slices.Contains(ops, tensor.OpSoftmax) {

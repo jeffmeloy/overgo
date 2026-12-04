@@ -67,11 +67,6 @@ type compositionCacheAuthority struct {
 	Sessions          modelrecipe.ComponentSessionPlan `json:"sessions"`
 }
 
-type transformedRepresentationCacheAuthority struct {
-	Transformation       artifact.ID `json:"transformation"`
-	SourceRepresentation artifact.ID `json:"source_representation"`
-}
-
 var compositionExecutionPlanCodec = artifact.JSONDocumentCodec(
 	"composition execution plan", artifact.KindProfile,
 	CompositionExecutionPlanMediaType, CompositionExecutionPlanSchema,
@@ -153,30 +148,6 @@ func CompileCompositionExecutionPlan(
 // Content returns the exact compiled composition plan document.
 func (value CompositionExecutionPlan) Content() (artifact.Content, error) {
 	return compositionExecutionPlanCodec.Content(value)
-}
-
-// ValidateIdentity verifies the compiled plan envelope and content identity.
-func (value CompositionExecutionPlan) ValidateIdentity() error {
-	return compositionExecutionPlanCodec.ValidateIdentity(value)
-}
-
-// TransformedRepresentationCacheIdentity binds a captured representation to
-// the exact bridge program, device placement, residency, and component
-// lifetimes that transform it. Callers may use the result as an immutable
-// cache key without interpreting representation shape or distribution.
-func (value CompositionExecutionPlan) TransformedRepresentationCacheIdentity(
-	sourceRepresentation artifact.ID,
-) (artifact.ID, error) {
-	if err := compositionExecutionPlanCodec.ValidateIdentity(value); err != nil {
-		return artifact.ID{}, err
-	}
-	if !sourceRepresentation.Valid() {
-		return artifact.ID{}, errors.New("composition: source representation identity is invalid")
-	}
-	return artifact.JSONID(artifact.KindProfile, transformedRepresentationCacheAuthority{
-		Transformation:       value.CacheIdentity,
-		SourceRepresentation: sourceRepresentation,
-	})
 }
 
 // Lineage binds a compiled plan to every authority selected through its

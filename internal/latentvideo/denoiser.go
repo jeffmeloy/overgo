@@ -20,7 +20,6 @@ import (
 	"strings"
 
 	"overgo/internal/checked"
-	"overgo/internal/graphruntime"
 	"overgo/internal/hostmath"
 	"overgo/internal/media"
 	"overgo/internal/model"
@@ -288,14 +287,6 @@ func (w *DenoiserWeights) tensor(name string) []float32 {
 		return nil
 	}
 	return w.values[name]
-}
-
-// decoded is a tensor's F32 values: held, or decoded from an opened set's source.
-func (w *DenoiserWeights) decoded(name string) ([]float32, error) {
-	if values, held := w.values[name]; held || w.open == nil {
-		return values, nil
-	}
-	return w.open(name)
 }
 
 // each gives every tensor to take in turn, the held ones first, decoding each
@@ -778,24 +769,12 @@ func (p *DenoiserProgram) buildStepGraph(skipBlocks []int) (stepGraphSpec, error
 	return spec, nil
 }
 
-func (p *DenoiserProgram) weightFeeds(inputs tensor.WeightBindings, feeds map[*tensor.Tensor]reference.Value) error {
-	if p.weights == nil {
-		return fmt.Errorf("denoiser host weights released to resident session")
-	}
-	return graphruntime.AddHostWeights(feeds, inputs, p.weights.decoded)
-}
-
 func feedValue(node *tensor.Tensor, data []float32, what string) (reference.Value, error) {
 	elements, err := node.Shape.Elements()
 	if err != nil || uint64(len(data)) != elements {
 		return reference.Value{}, fmt.Errorf("denoiser feed %s: have %d elements, need %d", what, len(data), elements)
 	}
 	return reference.Value{Shape: node.Shape, Data: data}, nil
-}
-
-// contextProjection: one branch's per-block cross-attention K/V.
-type contextProjection struct {
-	Keys, Values [][]float32
 }
 
 func (p *DenoiserProgram) buildContextHostFeeds(textNode, imgNode *tensor.Tensor, branch []float32) (map[*tensor.Tensor]reference.Value, error) {
@@ -821,77 +800,6 @@ func (p *DenoiserProgram) buildContextHostFeeds(textNode, imgNode *tensor.Tensor
 		return nil, err
 	}
 	return map[*tensor.Tensor]reference.Value{textNode: txtVal, imgNode: imgVal}, nil
-}
-
-// ProjectContext: runs the context graph once for one text (or image+text) context.
-func (p *DenoiserProgram) ProjectContext(run graphruntime.Runner, context []float32) (contextProjection, error) {
-	feeds := make(map[*tensor.Tensor]reference.Value, len(p.contextWeightInputs)+2)
-	if err := p.weightFeeds(p.contextWeightInputs, feeds); err != nil {
-		return contextProjection{}, err
-	}
-	hostFeeds, err := p.buildContextHostFeeds(p.contextInput, p.imageContextInput, context)
-	if err != nil {
-		return contextProjection{}, err
-	}
-	maps.Copy(feeds, hostFeeds)
-	outputs := make([]*tensor.Tensor, 0, 2*len(p.contextKeys))
-	outputs = append(outputs, p.contextKeys...)
-	outputs = append(outputs, p.contextValues...)
-	results, err := run(outputs, feeds)
-	if err != nil {
-		return contextProjection{}, fmt.Errorf("denoiser context projection: %w", err)
-	}
-	projection := contextProjection{}
-	for layer := range p.contextKeys {
-		projection.Keys = append(projection.Keys, results[p.contextKeys[layer]].Data)
-		projection.Values = append(projection.Values, results[p.contextValues[layer]].Data)
-	}
-	return projection, nil
-}
-
-// Forward: one step-graph execution over embedded patch tokens; outputs
-// selects which graph tensors to materialize (Head plus any seams).
-func (p *DenoiserProgram) Forward(
-	run graphruntime.Runner,
-	patchTokens, blockE, headE []float32,
-	context contextProjection,
-	outputs []*tensor.Tensor,
-) (map[*tensor.Tensor]reference.Value, error) {
-	if len(context.Keys) != len(p.stepCrossKeys) || len(context.Values) != len(p.stepCrossValues) {
-		return nil, fmt.Errorf("denoiser forward: context projection has %d/%d layers, need %d", len(context.Keys), len(context.Values), len(p.stepCrossKeys))
-	}
-	feeds := make(map[*tensor.Tensor]reference.Value, len(p.stepWeightInputs)+3+2*len(p.stepCrossKeys))
-	if err := p.weightFeeds(p.stepWeightInputs, feeds); err != nil {
-		return nil, err
-	}
-	for _, feed := range []struct {
-		node *tensor.Tensor
-		data []float32
-		what string
-	}{
-		{p.stepPatch, patchTokens, "patch tokens"},
-		{p.stepBlockE, blockE, "block conditioning"},
-		{p.stepHeadE, headE, "head conditioning"},
-	} {
-		value, err := feedValue(feed.node, feed.data, feed.what)
-		if err != nil {
-			return nil, err
-		}
-		feeds[feed.node] = value
-	}
-	for layer := range p.stepCrossKeys {
-		key, err := feedValue(p.stepCrossKeys[layer], context.Keys[layer], "cross key")
-		if err != nil {
-			return nil, err
-		}
-		value, err := feedValue(p.stepCrossValues[layer], context.Values[layer], "cross value")
-		if err != nil {
-			return nil, err
-		}
-		feeds[p.stepCrossKeys[layer]] = key
-		feeds[p.stepCrossValues[layer]] = value
-	}
-	return run(outputs, feeds)
 }
 
 // PatchifyLatent: channel-major latent -> token-major patch columns, the
@@ -1019,40 +927,6 @@ type skipLayerDenoiseBackend interface {
 
 type cameraBiasDenoiseBackend interface {
 	SetCameraBias(bias []float32) error
-}
-
-// graphRunnerBackend: the host-feed adapter; reference.Execute or any
-// graphruntime.Runner satisfies the loop through it.
-type graphRunnerBackend struct {
-	program *DenoiserProgram
-	run     graphruntime.Runner
-}
-
-// ProjectBranchContexts projects the conditional then unconditional context.
-func (b graphRunnerBackend) ProjectBranchContexts(conditional, unconditional []float32) (any, any, error) {
-	cond, err := b.program.ProjectContext(b.run, conditional)
-	if err != nil {
-		return nil, nil, err
-	}
-	uncond, err := b.program.ProjectContext(b.run, unconditional)
-	return cond, uncond, err
-}
-
-func (b graphRunnerBackend) ForwardHead(patchTokens, blockE, headE []float32, branchContext any) ([]float32, error) {
-	projection, ok := branchContext.(contextProjection)
-	if !ok {
-		return nil, fmt.Errorf("denoise forward: branch context is %T, need ContextProjection", branchContext)
-	}
-	values, err := b.program.Forward(b.run, patchTokens, blockE, headE, projection, []*tensor.Tensor{b.program.Head})
-	if err != nil {
-		return nil, err
-	}
-	return values[b.program.Head].Data, nil
-}
-
-// Denoise: the full guided UniPC trajectory through the step graph.
-func (p *DenoiserProgram) Denoise(run graphruntime.Runner, request DenoiseRequest) (denoiseResult, error) {
-	return p.DenoiseWithBackend(graphRunnerBackend{program: p, run: run}, request)
 }
 
 // DenoiseWithBackend: the guided UniPC trajectory over one execution engine, walked by the flow sampler interface.

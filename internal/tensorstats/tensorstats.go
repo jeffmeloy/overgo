@@ -153,10 +153,6 @@ func (a *ValueAccumulator) Add(values []float64) {
 	}
 }
 
-// Total and Finite report the counts folded so far.
-func (a *ValueAccumulator) Total() uint64  { return a.total }
-func (a *ValueAccumulator) Finite() uint64 { return a.finite }
-
 // Stats returns the descriptors and reports whether any finite value was seen;
 // when false the returned ValueStats is the zero value.
 func (a *ValueAccumulator) Stats() (ValueStats, bool) {

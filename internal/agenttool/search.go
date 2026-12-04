@@ -5,8 +5,6 @@ import (
 	"errors"
 	"slices"
 	"sort"
-	"strings"
-	"unicode"
 
 	"overgo/internal/artifact"
 	"overgo/internal/textcheck"
@@ -18,13 +16,7 @@ const (
 	// CatalogSnapshotSchema identifies the exact stored tool-catalog snapshot schema.
 	CatalogSnapshotSchema = "overgo/agent-tool-catalog/v1"
 
-	catalogSearchMaxQueryBytes = 4096
-	catalogSearchMaxResults    = 256
-	catalogMaxEntries          = 4096
-	catalogExactNameWeight     = 64
-	catalogNameTermWeight      = 8
-	catalogFieldTermWeight     = 4
-	catalogDescriptionWeight   = 1
+	catalogMaxEntries = 4096
 )
 
 // CatalogEntry is the exact context needed to select a manual without loading
@@ -43,14 +35,6 @@ type CatalogSnapshot struct {
 	Version uint16         `json:"version"`
 	Entries []CatalogEntry `json:"entries"`
 	ID      artifact.ID    `json:"-"`
-}
-
-// CatalogSearchResult identifies one bounded deterministic match.
-type CatalogSearchResult struct {
-	Name   string      `json:"name"`
-	Manual artifact.ID `json:"manual"`
-	Effect Effect      `json:"effect"`
-	Score  int         `json:"score"`
 }
 
 var catalogSnapshotCodec = artifact.JSONDocumentCodec(
@@ -85,42 +69,6 @@ func RequireCatalogSnapshot(ctx context.Context, reader artifact.Reader, id arti
 // ArtifactContent returns the snapshot's canonical repository bytes.
 func (snapshot CatalogSnapshot) ArtifactContent() (artifact.Content, error) {
 	return catalogSnapshotCodec.Content(snapshot)
-}
-
-// Search returns at most limit matches. Ranking is a pure function of the
-// snapshot and query; ties resolve by manual name and content identity.
-func (snapshot CatalogSnapshot) Search(query string, limit int) ([]CatalogSearchResult, error) {
-	if err := catalogSnapshotCodec.ValidateIdentity(snapshot); err != nil {
-		return nil, err
-	}
-	if !textcheck.Bounded(query, catalogSearchMaxQueryBytes, "\x00\r\n") || limit <= 0 || limit > catalogSearchMaxResults {
-		return nil, errors.New("agent tool: catalog search request exceeds its bound")
-	}
-	query = strings.ToLower(strings.TrimSpace(query))
-	terms := catalogTerms(query)
-	if len(terms) == 0 {
-		return nil, errors.New("agent tool: catalog search query has no terms")
-	}
-	results := make([]CatalogSearchResult, 0, min(limit, len(snapshot.Entries)))
-	for _, entry := range snapshot.Entries {
-		score := catalogEntryScore(entry, query, terms)
-		if score == 0 {
-			continue
-		}
-		results = append(results, CatalogSearchResult{
-			Name: entry.Name, Manual: entry.Manual, Effect: entry.Effect, Score: score,
-		})
-	}
-	sort.Slice(results, func(left, right int) bool {
-		if results[left].Score != results[right].Score {
-			return results[left].Score > results[right].Score
-		}
-		if results[left].Name != results[right].Name {
-			return results[left].Name < results[right].Name
-		}
-		return artifact.CompareID(results[left].Manual, results[right].Manual) < 0
-	})
-	return slices.Clone(results[:min(limit, len(results))]), nil
 }
 
 func canonicalizeCatalogSnapshot(snapshot *CatalogSnapshot) error {
@@ -171,47 +119,4 @@ func duplicateCatalogFields(fields []Field) bool {
 		seen[field.Name] = true
 	}
 	return false
-}
-
-func catalogEntryScore(entry CatalogEntry, query string, terms []string) int {
-	name := strings.ToLower(entry.Name)
-	if name == query {
-		return catalogExactNameWeight
-	}
-	nameTerms := termSet(catalogTerms(name))
-	fieldTerms := map[string]bool{}
-	for _, field := range entry.Arguments {
-		for _, term := range catalogTerms(strings.ToLower(field.Name + " " + field.Description)) {
-			fieldTerms[term] = true
-		}
-	}
-	descriptionTerms := termSet(catalogTerms(strings.ToLower(entry.Description)))
-	score := 0
-	for _, term := range terms {
-		switch {
-		case nameTerms[term]:
-			score += catalogNameTermWeight
-		case fieldTerms[term]:
-			score += catalogFieldTermWeight
-		case descriptionTerms[term]:
-			score += catalogDescriptionWeight
-		}
-	}
-	return score
-}
-
-func catalogTerms(value string) []string {
-	terms := strings.FieldsFunc(value, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	})
-	slices.Sort(terms)
-	return slices.Compact(terms)
-}
-
-func termSet(terms []string) map[string]bool {
-	set := make(map[string]bool, len(terms))
-	for _, term := range terms {
-		set[term] = true
-	}
-	return set
 }

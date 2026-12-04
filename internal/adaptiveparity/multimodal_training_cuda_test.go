@@ -6,7 +6,10 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"image"
+	"image/color"
 	"math"
 	"os"
 	"path/filepath"
@@ -80,7 +83,7 @@ func TestMultimodalTrainingMatrix(t *testing.T) {
 	imageRecord := trainingdata.RawRecord{ID: "p2/934", Group: "p2/heldout", Data: readFile(t, imagePath)}
 	imageExample := processMediaTextPair(t, imageDataset, imageRecord,
 		trainingdata.ImageProcessor(trainingdata.RoleInput), recipecontract.ModalityImage, "The image class is 2.")
-	decodedImage, err := trainingdata.Image(imageExample.Values[0])
+	decodedImage, err := decodeNormalizedImage(imageExample.Values[0])
 	testcheck.NoError(t, err)
 	audioRecord := trainingdata.RawRecord{ID: "longspeech/000000", Group: "longspeech/train", Data: readFile(t, audioPath)}
 	audioExample := processMediaTextPair(t, audioDataset, audioRecord,
@@ -147,7 +150,7 @@ func TestMultimodalTrainingMatrix(t *testing.T) {
 		{name: "e4b-image-to-text", input: recipecontract.ModalityImage, dataset: imageDataset, corpusSHA: matrixImageSHA + "/class/2", projector: projectorPath, measurement: measurements[1]},
 		{name: "e4b-audio-to-text", input: recipecontract.ModalityAudio, dataset: audioDataset, corpusSHA: matrixAudioSHA + "/" + matrixAudioLabelSHA, projector: projectorPath, measurement: measurements[2]},
 	})
-	matrix, err := trainingprogram.CompileObjectiveMatrix(ctx, store, objectives)
+	matrix, err := compileObjectiveMatrix(ctx, store, objectives)
 	testcheck.NoError(t, err)
 	trainable, refused := 0, 0
 	wantTrainable := map[string]bool{"text->text": true, "image->text": true, "audio->text": true}
@@ -398,4 +401,70 @@ func fileSize(t *testing.T, path string) int64 {
 	t.Helper()
 	info := testcheck.Must(os.Stat(filepath.Clean(path)))(t)
 	return info.Size()
+}
+
+func decodeNormalizedImage(value trainingdata.Value) (image.Image, error) {
+	if value.Modality != recipecontract.ModalityImage || len(value.Shape) != 3 || value.Shape[0] != 3 {
+		return nil, errors.New("training data: invalid image value")
+	}
+	values, err := trainingdata.Float32(value)
+	if err != nil {
+		return nil, err
+	}
+	height, width := value.Shape[1], value.Shape[2]
+	if len(values) != 3*height*width {
+		return nil, errors.New("training data: image payload differs from shape")
+	}
+	result := image.NewNRGBA(image.Rect(0, 0, width, height))
+	plane := height * width
+	channel := func(input float32) uint8 {
+		return uint8(math.Round(float64(min(max(input, -1), 1)+1) * 127.5))
+	}
+	for y := range height {
+		for x := range width {
+			index := y*width + x
+			result.SetNRGBA(x, y, color.NRGBA{
+				R: channel(values[index]), G: channel(values[plane+index]),
+				B: channel(values[2*plane+index]), A: 255,
+			})
+		}
+	}
+	return result, nil
+}
+
+func compileObjectiveMatrix(ctx context.Context, reader artifact.Reader, objectives []artifact.ID) ([]trainingprogram.ObjectiveRow, error) {
+	approved := make(map[string]trainingprogram.ObjectiveDocument, len(objectives))
+	for _, id := range objectives {
+		document, err := trainingprogram.LoadObjective(ctx, reader, id)
+		if err != nil {
+			return nil, err
+		}
+		refs := append([]artifact.ID{document.Dataset, document.Split, document.Loss, document.Evaluation}, document.Processors...)
+		refs = append(refs, document.Projectors...)
+		refs = append(refs, document.Codecs...)
+		refs = append(refs, document.Evidence...)
+		for _, ref := range refs {
+			if _, ok, err := reader.Artifact(ctx, ref); err != nil || !ok {
+				return nil, fmt.Errorf("training objective %q: referenced artifact %s absent", document.Name, ref)
+			}
+		}
+		key := string(document.Signature.Inputs[0]) + "->" + string(document.Signature.Outputs[0])
+		approved[key] = document
+	}
+	modalities := []recipecontract.Modality{
+		recipecontract.ModalityText, recipecontract.ModalityImage, recipecontract.ModalityAudio,
+		recipecontract.ModalityVideo, recipecontract.ModalityTimeSeries, recipecontract.ModalityTable,
+	}
+	rows := make([]trainingprogram.ObjectiveRow, 0, len(modalities)*len(modalities))
+	for _, input := range modalities {
+		for _, output := range modalities {
+			signature := recipecontract.ModalitySignature{Inputs: []recipecontract.Modality{input}, Outputs: []recipecontract.Modality{output}}
+			row := trainingprogram.ObjectiveRow{Signature: signature, Disposition: trainingprogram.ObjectiveRefused, Reason: "no OvergoDB objective with corpus and evidence"}
+			if objective, ok := approved[string(input)+"->"+string(output)]; ok {
+				row.Objective, row.Disposition, row.Reason = objective.ID, trainingprogram.ObjectiveTrainable, ""
+			}
+			rows = append(rows, row)
+		}
+	}
+	return rows, nil
 }

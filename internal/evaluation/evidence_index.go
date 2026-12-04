@@ -209,7 +209,7 @@ func developedCases(ctx context.Context, reader artifact.Reader, source artifact
 		if edge.Relation != artifact.RelationDerivedFrom || edge.Child.Kind() != artifact.KindDatasetShard {
 			continue
 		}
-		if part, found, err := dataset.LoadMembership(ctx, reader, edge.Child); err == nil && found && part.Partition == PoolParts[poolDevelopment] {
+		if part, found, err := dataset.LoadMembership(ctx, reader, edge.Child); err == nil && found && part.Partition == developmentPartition {
 			for _, record := range part.Records {
 				developed[record.ID] = true
 			}

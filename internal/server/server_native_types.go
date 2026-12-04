@@ -438,12 +438,7 @@ func (h *Handler) nativeCompletions(response http.ResponseWriter, request *http.
 	if len(body.ResponseFields) > 0 {
 		projected := make([]map[string]any, 0, len(results))
 		for _, result := range results {
-			item, projectErr := projectNativeResponse(result, body.ResponseFields)
-			if projectErr != nil {
-				writeError(response, http.StatusInternalServerError, "server_error", projectErr.Error())
-				return
-			}
-			projected = append(projected, item)
+			projected = append(projected, projectNativeResponse(result, body.ResponseFields))
 		}
 		if len(projected) == 1 {
 			writeJSON(response, http.StatusOK, projected[0])

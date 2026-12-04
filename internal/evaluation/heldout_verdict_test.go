@@ -1,6 +1,7 @@
 package evaluation
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,6 +21,39 @@ import (
 	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
 )
+
+func sameObjectiveContract(left, right trainingprogram.ObjectiveDocument) bool {
+	right.Authority, right.Evidence = left.Authority, left.Evidence
+	rebuilt, err := trainingprogram.NewObjective(right.ObjectiveSpec)
+	return err == nil && rebuilt.ID == left.ID
+}
+
+func CommittedHeldoutVerdictPassed(
+	ctx context.Context,
+	reader artifact.Reader,
+	id artifact.ID,
+	current trainingprogram.ObjectiveDocument,
+) (bool, error) {
+	verdict, err := heldoutVerdictCodec.Require(ctx, reader, id)
+	if err != nil {
+		return false, err
+	}
+	objective, err := trainingprogram.LoadObjective(ctx, reader, verdict.Objective)
+	if err != nil {
+		return false, err
+	}
+	if !sameObjectiveContract(objective, current) {
+		return false, fmt.Errorf("evaluation: verdict %s judged a different objective contract", id)
+	}
+	reports, err := reconstructHeldoutVerdict(ctx, reader, verdict, objective)
+	if err != nil {
+		return false, err
+	}
+	if !slices.Contains(current.Evidence, verdict.Observation) {
+		return false, fmt.Errorf("evaluation: verdict %s training observation is not evidence of this objective", id)
+	}
+	return verdict.Passed && verdict.ReadGain(reports[0], reports[1]).Supported, nil
+}
 
 // heldoutFixture is a forecast or table objective bound to the training half
 // of a real group split, its held-out view, and the held-out plan its metric
@@ -80,7 +114,10 @@ func newHeldoutFixture(t *testing.T, metric trainingprogram.EvaluationMetric) he
 	for index := range 12 {
 		records = append(records, dataset.Record{ID: fmt.Sprintf("series/%02d", index), Group: fmt.Sprintf("series-%02d", index)})
 	}
-	split := testcheck.Must(dataset.BuildGroupSplit(source, records, 17, []dataset.SplitPartition{{Name: "heldout", Weight: 1}, {Name: "train", Weight: 1}}))(t)
+	split := testcheck.Must(dataset.SplitOf(source, 17, []dataset.PartitionRecords{
+		{Name: "heldout", Records: records[:6]},
+		{Name: "train", Records: records[6:]},
+	}))(t)
 	var training, heldout dataset.Membership
 	for _, membership := range split.Memberships {
 		switch membership.Partition {

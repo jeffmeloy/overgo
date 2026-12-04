@@ -109,7 +109,7 @@ func (dp *docParser) parseUntil(terms ...string) ([]stmt, string, error) {
 			}
 			out = append(out, s)
 		case cBlock:
-			if containsStr(terms, c.name) {
+			if slices.Contains(terms, c.name) {
 				return out, c.name, nil
 			}
 			dp.pos++
@@ -123,10 +123,6 @@ func (dp *docParser) parseUntil(terms ...string) ([]stmt, string, error) {
 		}
 	}
 	return out, "", nil
-}
-
-func containsStr(xs []string, v string) bool {
-	return slices.Contains(xs, v)
 }
 
 func parseOutputChunk(c chunk) (stmt, error) {

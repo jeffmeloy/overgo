@@ -111,7 +111,8 @@ func TestQualityReadsEachTasksHeldoutEvidence(t *testing.T) {
 	record := func(recipeID, set artifact.ID, metrics []runrecord.Metric) runrecord.Evaluation {
 		t.Helper()
 		evaluated := testcheck.Must(runrecord.NewEvaluation(recipeID, run(set), set, metrics))(t)
-		batch := testcheck.Must(evaluated.Batch("quality/" + set.String()))(t)
+		content := testcheck.Must(evaluated.Content())(t)
+		batch := testcheck.Must(artifact.NewDocumentBatch("quality/"+set.String(), []artifact.Content{content}, evaluated.Lineage(), nil))(t)
 		if _, err := store.Commit(ctx, batch); err != nil {
 			t.Fatal(err)
 		}
@@ -357,7 +358,10 @@ func testQualityReadsHeldoutVerdict(t *testing.T, complete, losing, missingCheck
 	for index := range 12 {
 		rows = append(rows, dataset.Record{ID: fmt.Sprintf("table/%02d", index), Group: fmt.Sprintf("table-%02d", index)})
 	}
-	split := testcheck.Must(dataset.BuildGroupSplit(source, rows, 17, []dataset.SplitPartition{{Name: "heldout", Weight: 1}, {Name: "train", Weight: 1}}))(t)
+	split := testcheck.Must(dataset.SplitOf(source, 17, []dataset.PartitionRecords{
+		{Name: "heldout", Records: rows[:6]},
+		{Name: "train", Records: rows[6:]},
+	}))(t)
 	memberships := map[string]dataset.Membership{}
 	for _, membership := range split.Memberships {
 		memberships[membership.Partition] = membership

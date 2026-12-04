@@ -557,76 +557,65 @@ func upgradeLegacyProfile(data []byte) ([]byte, error) {
 const renamedProfileExcludedExperts float64 = 128
 
 // upgradeRenamedProfile rewrites a v2 profile whose DenseStages still carries
-// PostRotaryRMSNon128. The policy is remapped as generic JSON because the
-// current ArchitectureProfile has no field of that name and strict decoding
-// would refuse the document before the rename could run.
-// catalogPolicyBase renders the registered profile for one architecture as
-// generic JSON, supplying defaults for policy fields that postdate a published
-// document. An architecture the catalog does not register cannot be upgraded:
-// there is no declared authority to complete it from.
-func catalogPolicyBase(architecture string) (map[string]any, error) {
-	registered, found := model.LookupArchitecture(architecture)
-	if !found {
-		return nil, fmt.Errorf("renamed model profile: architecture %q is not registered", architecture)
-	}
-	encoded, err := json.Marshal(registered)
-	if err != nil {
-		return nil, err
-	}
-	var base map[string]any
-	if err := json.Unmarshal(encoded, &base); err != nil {
-		return nil, err
-	}
-	return base, nil
-}
-
+// PostRotaryRMSNon128. The stored policy is decoded onto the architecture's
+// registered catalog profile after renaming that legacy key, because strict
+// decoding refuses PostRotaryRMSNon128 before the rename runs and older
+// published documents omit fields added to ArchitectureProfile since v2.
 func upgradeRenamedProfile(data []byte) ([]byte, error) {
-	var body map[string]any
+	var body struct {
+		Architecture string                     `json:"architecture"`
+		Policy       map[string]json.RawMessage `json:"policy"`
+	}
 	if err := json.Unmarshal(data, &body); err != nil {
 		return nil, err
 	}
-	stored, ok := body["policy"].(map[string]any)
-	if !ok {
+	if body.Policy == nil {
 		return nil, errors.New("renamed model profile: policy is absent")
 	}
-	architecture, _ := body["architecture"].(string)
 	// Documents published before v3 predate more than the rename: policy fields
 	// added to ArchitectureProfile since then are simply absent, and decoding
 	// them as zero values fails the current validator. The registered catalog is
-	// the declared authority for architecture facts, so it supplies whatever the
-	// document never recorded while every value it did record still wins. No
-	// model fact is named here; the architecture the document declares selects
-	// its own defaults.
-	policy, err := catalogPolicyBase(architecture)
-	if err != nil {
-		return nil, err
+	// the declared authority for architecture facts, so decoding stored fields
+	// onto it supplies whatever the document never recorded while every value it
+	// did record still wins. No model fact is named here; the architecture the
+	// document declares selects its own defaults.
+	profile, found := model.LookupArchitecture(body.Architecture)
+	if !found {
+		return nil, fmt.Errorf("renamed model profile: architecture %q is not registered", body.Architecture)
 	}
-	maps.Copy(policy, stored)
-	stages, ok := policy["DenseStages"].(map[string]any)
+	rawStages, ok := body.Policy["DenseStages"]
 	if !ok {
 		return nil, errors.New("renamed model profile: dense stages are absent")
 	}
+	var stages map[string]json.RawMessage
+	if err := json.Unmarshal(rawStages, &stages); err != nil || stages == nil {
+		return nil, errors.New("renamed model profile: dense stages are absent")
+	}
 	if legacy, present := stages["PostRotaryRMSNon128"]; present {
-		applied, ok := legacy.(bool)
-		if !ok {
+		var applied *bool
+		if err := json.Unmarshal(legacy, &applied); err != nil || applied == nil {
 			return nil, errors.New("renamed model profile: PostRotaryRMSNon128 is not boolean")
 		}
 		delete(stages, "PostRotaryRMSNon128")
-		excluded := float64(tensor.FirstOffset)
-		if applied {
-			excluded = renamedProfileExcludedExperts
+		excluded := uint32(tensor.FirstOffset)
+		if *applied {
+			excluded = uint32(renamedProfileExcludedExperts)
 		}
-		stages["PostRotaryRMSExcludedExperts"] = excluded
+		stages["PostRotaryRMSExcludedExperts"] = json.RawMessage(fmt.Appendf(nil, "%d", excluded))
+		remappedStages, err := json.Marshal(stages)
+		if err != nil {
+			return nil, err
+		}
+		body.Policy["DenseStages"] = remappedStages
 	}
-	remapped, err := json.Marshal(policy)
+	remapped, err := json.Marshal(body.Policy)
 	if err != nil {
 		return nil, err
 	}
-	var profile model.ArchitectureProfile
 	if err := strictjson.DecodeBytes(remapped, &profile); err != nil {
 		return nil, err
 	}
-	if architecture == "" || profile.Name != architecture {
+	if body.Architecture == "" || profile.Name != body.Architecture {
 		return nil, errors.New("invalid renamed model profile")
 	}
 	document, err := modelrecipe.NewProfileDocument(profile)

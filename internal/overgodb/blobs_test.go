@@ -11,6 +11,18 @@ import (
 	"overgo/internal/testcheck"
 )
 
+func (b blobStore) has(id artifact.ID) bool {
+	destination, err := b.path(id)
+	if err != nil {
+		return false
+	}
+	if _, statErr := os.Stat(destination); statErr == nil {
+		return true
+	}
+	_, _, found := b.packed(id)
+	return found
+}
+
 // TestBlobStorePublicationContract holds the blob owner to its
 // publication contract: identity-addressed placement, refusal of a
 // payload that does not hash to its claimed identity, idempotent

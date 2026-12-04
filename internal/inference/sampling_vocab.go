@@ -8,7 +8,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	"overgo/internal/cuda/executor"
 	"overgo/internal/modeldevice"
 	"overgo/internal/sampling"
 	"overgo/internal/tokenizer"
@@ -19,16 +18,6 @@ func (r *Runner) DeviceMemoryStats(ctx context.Context) (driver.MemoryStats, err
 		return driver.MemoryStats{}, errRunnerNil
 	}
 	return r.worker.MemoryStats(ctx)
-}
-
-// ExecutionMetrics reports the executor's device-memory attribution: arena,
-// cuBLAS and Q8 staging, and buffer-pool residency. Callers bound retained
-// device bytes against the model's loaded footprint plus these owners.
-func (r *Runner) ExecutionMetrics(ctx context.Context) (executor.ExecutionMetrics, error) {
-	if r == nil || r.cuda == nil {
-		return executor.ExecutionMetrics{}, errRunnerNil
-	}
-	return r.cuda.Metrics(ctx)
 }
 
 // DeviceMemory is the served device's memory: the driver's total and free
@@ -133,18 +122,6 @@ func (r *Runner) DeviceUUID(ctx context.Context) (string, error) {
 	return uuid, err
 }
 
-// ResetDeviceMemoryPeak starts an allocation high-water window at the current
-// live bytes. Callers must serialize the window with the measured execution.
-func (r *Runner) ResetDeviceMemoryPeak(ctx context.Context) error {
-	if r == nil || r.worker == nil {
-		return errRunnerNil
-	}
-	return r.worker.Do(ctx, func(state *device.State) error {
-		state.Driver.ResetPeakBytes()
-		return nil
-	})
-}
-
 func (r *Runner) DeviceExecutionStats(ctx context.Context) (driver.ExecutionStats, error) {
 	if r == nil || r.worker == nil {
 		return driver.ExecutionStats{}, errors.New("inference: CUDA worker is unavailable")
@@ -230,16 +207,7 @@ func (r *Runner) TokenizeTextRuns(
 	counts []int,
 	addSpecial bool,
 ) ([]tokenizer.TokenID, []int, error) {
-	if r == nil || r.vocab == nil {
-		return nil, nil, errRunnerNil
-	}
-	return tokenizer.EncodeRuns(
-		r.vocab.Encode,
-		text,
-		placeholder,
-		counts,
-		tokenizer.EncodeOptions{AddSpecial: addSpecial, ParseSpecial: true},
-	)
+	return r.tokenizePlaceholderRuns(text, placeholder, counts, addSpecial, true)
 }
 
 // TokenizeTextMarkers expands compact media-token run markers.
@@ -248,15 +216,20 @@ func (r *Runner) TokenizeTextMarkers(
 	counts []int,
 	addSpecial bool,
 ) ([]tokenizer.TokenID, []int, error) {
+	return r.tokenizePlaceholderRuns(text, placeholder, counts, addSpecial, false)
+}
+
+func (r *Runner) tokenizePlaceholderRuns(
+	text, placeholder string,
+	counts []int,
+	addSpecial, allowEmpty bool,
+) ([]tokenizer.TokenID, []int, error) {
 	if r == nil || r.vocab == nil {
 		return nil, nil, errRunnerNil
 	}
-	return tokenizer.EncodeMarkers(
-		r.vocab.Encode,
-		text,
-		placeholder,
-		counts,
-		tokenizer.EncodeOptions{AddSpecial: addSpecial, ParseSpecial: true},
+	return tokenizer.EncodePlaceholderRuns(
+		r.vocab.Encode, text, placeholder, counts,
+		tokenizer.EncodeOptions{AddSpecial: addSpecial, ParseSpecial: true}, allowEmpty,
 	)
 }
 

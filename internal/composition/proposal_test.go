@@ -57,7 +57,7 @@ func TestBridgeProposalBlocksWithoutVerifier(t *testing.T) {
 		t.Fatal("decode accepted an authorized state; the blocked state must be unrepresentable")
 	}
 
-	batch, err := proposal.Batch("bridge-proposal/" + proposal.ID.String())
+	batch, err := bridgeProposalCodec.Batch("bridge-proposal/"+proposal.ID.String(), proposal, proposal.Lineage(), nil)
 	if err != nil || len(batch.Contents) != 1 || len(batch.Lineage) != 3 {
 		t.Fatalf("batch = (%+v, %v), want content plus target and donor lineage", batch, err)
 	}

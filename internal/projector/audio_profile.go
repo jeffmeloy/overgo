@@ -69,10 +69,6 @@ func (p AudioProjectionProfile) ValidateIdentity() error {
 	return audioProjectionProfileCodec.ValidateIdentity(p)
 }
 
-func (p AudioProjectionProfile) Content() (artifact.Content, error) {
-	return audioProjectionProfileCodec.Content(p)
-}
-
 func (p AudioProjectionProfile) validate() error {
 	if p.Version != audioProjectionProfileVersion || !checked.PositiveFinite32(p.AttentionRopeFreqBase) {
 		return errors.New("projector: invalid audio projection profile")

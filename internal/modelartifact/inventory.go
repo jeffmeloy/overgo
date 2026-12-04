@@ -98,7 +98,7 @@ func FromGGUFContext(ctx context.Context, file *gguf.File, kind artifact.Kind) (
 	if err := ctx.Err(); err != nil {
 		return Inventory{}, err
 	}
-	inventory, _, err := fromGGUFClaimed(ctx, file, kind, nil)
+	inventory, _, err := FromGGUFClaimedContext(ctx, file, kind, nil)
 	return inventory, err
 }
 
@@ -143,15 +143,11 @@ func describeShard(ctx context.Context, path string, size uint64, claimer Claime
 // must prove them before the model serves, by VerifyClaims or by a pass that
 // hashes the bytes it uploads. The claims are nil when every shard was hashed.
 func FromGGUFClaimed(file *gguf.File, kind artifact.Kind, claimer Claimer) (Inventory, []artifact.ID, error) {
-	return fromGGUFClaimed(context.Background(), file, kind, claimer)
+	return FromGGUFClaimedContext(context.Background(), file, kind, claimer)
 }
 
 // FromGGUFClaimedContext is FromGGUFClaimed with cancellation between hash reads.
 func FromGGUFClaimedContext(ctx context.Context, file *gguf.File, kind artifact.Kind, claimer Claimer) (Inventory, []artifact.ID, error) {
-	return fromGGUFClaimed(ctx, file, kind, claimer)
-}
-
-func fromGGUFClaimed(ctx context.Context, file *gguf.File, kind artifact.Kind, claimer Claimer) (Inventory, []artifact.ID, error) {
 	if file == nil {
 		return Inventory{}, nil, errors.New("model artifact: nil GGUF")
 	}

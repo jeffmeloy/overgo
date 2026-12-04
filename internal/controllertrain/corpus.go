@@ -148,7 +148,6 @@ func Compile(spec Spec) (Corpus, error) {
 }
 
 func (c Corpus) Dataset() artifact.ID { return c.dataset }
-func (c Corpus) Split() artifact.ID   { return c.split }
 func (c Corpus) Actions() []Action    { return slices.Clone(c.actions) }
 func (c Corpus) Holdout() []Record    { return slices.Clone(c.holdout) }
 
@@ -165,13 +164,6 @@ func (c Corpus) CandidateDocument(prompt string, action Action) (string, error) 
 		return "", errors.New("controller training: action absent from corpus")
 	}
 	return c.document(prompt, action), nil
-}
-
-func (c Corpus) PublicationBatch(key string) (artifact.Batch, error) {
-	return artifact.NewDocumentBatch(key,
-		[]artifact.Content{c.content, c.splitContent},
-		[]artifact.Lineage{{Child: c.split, Parent: c.dataset, Relation: artifact.RelationDerivedFrom}}, nil,
-	)
 }
 
 func (c Corpus) document(prompt string, action Action) string {

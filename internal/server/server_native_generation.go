@@ -523,12 +523,7 @@ func (h *Handler) streamNativeCompletion(
 			result.Tokens = []tokenizer.TokenID{}
 			var final any = result
 			if len(plan.body.ResponseFields) > 0 {
-				projected, projectErr := projectNativeResponse(result, plan.body.ResponseFields)
-				if projectErr != nil {
-					_ = stream.write(errorEnvelope("server_error", projectErr.Error()))
-					return
-				}
-				final = projected
+				final = projectNativeResponse(result, plan.body.ResponseFields)
 			}
 			if err := stream.write(final); err != nil {
 				return

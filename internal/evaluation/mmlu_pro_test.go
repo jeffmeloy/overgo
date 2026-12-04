@@ -113,7 +113,7 @@ func TestMMLUProAsksAsLMEvalDoes(t *testing.T) {
 			suite.Cases[index].Demonstrations = demonstrations[:shots]
 		}
 		compiled := testcheck.Must(CompileGroupedChoice(suite))(t)
-		for index, scored := range compiled.choice.delimited().Cases {
+		for index, scored := range compiled.Choice.delimited().Cases {
 			if scored.Prompt != asked[index].Context || !slices.Equal(scored.Candidates, asked[index].Continuations) {
 				t.Errorf("with %d demonstrations, %s is asked as\n%q\nwith candidates %q, where lm-eval asks\n%q\nwith %q",
 					shots, scored.Name, scored.Prompt, scored.Candidates, asked[index].Context, asked[index].Continuations)
@@ -197,13 +197,13 @@ func mmluProIdentities(t *testing.T, cases []storeCase, authorities ExactAuthori
 	assembled, _, err := assembleMMLUProSuite(cases, nil)
 	testcheck.NoError(t, err)
 	compiled := testcheck.Must(CompileGroupedChoice(assembled.(GroupedChoiceSuite)))(t)
-	plan := testcheck.Must(BindGroupedChoice(compiled, authorities))(t)
+	plan := testcheck.Must(BindMultipleChoice(compiled.Choice, authorities))(t)
 	document := testcheck.Must(json.Marshal(assembled))(t)
 	if derived, err := CompileSuite(document, authorities); err != nil || derived.Plan().Identity() != plan.Identity() {
 		t.Fatalf("the suite compiled from its document binds another plan: %v", err)
 	}
 	comparison := testcheck.Must(plan.comparisonIdentity())(t)
-	scored := compiled.choice.delimited()
+	scored := compiled.Choice.delimited()
 	asked := make([]askedChoice, len(scored.Cases))
 	for index, testCase := range scored.Cases {
 		asked[index] = askedChoice{Name: testCase.Name, Prompt: testCase.Prompt, Candidates: testCase.Candidates}
@@ -245,7 +245,7 @@ func TestMMLUProIsAGroupedChoiceWithItsIdentitiesUnchanged(t *testing.T) {
 	testcheck.NoError(t, err)
 	suite := assembled.(GroupedChoiceSuite)
 	compiled := testcheck.Must(CompileGroupedChoice(suite))(t)
-	if got := compiled.choice.suite.Cases[1].Candidates; !slices.Equal(got, []string{"A", "B"}) {
+	if got := compiled.Choice.suite.Cases[1].Candidates; !slices.Equal(got, []string{"A", "B"}) {
 		t.Fatalf("the suite's own candidates are %q, want the bare letters", got)
 	}
 	glued := suite
@@ -254,8 +254,8 @@ func TestMMLUProIsAGroupedChoiceWithItsIdentitiesUnchanged(t *testing.T) {
 	for _, asked := range []prompting{PromptingRawCompletion, PromptingChatTemplate} {
 		authorities := raw
 		authorities.Execution.Prompting = asked
-		with, withErr := BindGroupedChoice(compiled, authorities)
-		without, withoutErr := BindGroupedChoice(gluedPlan, authorities)
+		with, withErr := BindMultipleChoice(compiled.Choice, authorities)
+		without, withoutErr := BindMultipleChoice(gluedPlan.Choice, authorities)
 		if withErr != nil || withoutErr != nil || (with.identity == without.identity) != (asked == PromptingChatTemplate) {
 			t.Errorf("under %s the plan with the delimiter and the plan without it are the same plan: %v (%v, %v)", asked.Label(), with.identity == without.identity, withErr, withoutErr)
 		}
@@ -265,7 +265,7 @@ func TestMMLUProIsAGroupedChoiceWithItsIdentitiesUnchanged(t *testing.T) {
 		t.Error("a suite scored after a tab was compiled, and its scorer's method names the target delimiter")
 	}
 
-	plan := testcheck.Must(BindGroupedChoice(compiled, raw))(t)
+	plan := testcheck.Must(BindMultipleChoice(compiled.Choice, raw))(t)
 	store := overgodbtest.Open(t, t.TempDir())
 	publishPlanFixtureAuthorities(t, store, plan)
 	var prompts []string

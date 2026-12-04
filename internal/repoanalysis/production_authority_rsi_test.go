@@ -25,9 +25,7 @@ type invocationBoundary struct {
 var capabilityInvocationBoundaries = []invocationBoundary{
 	{API: "Invoke", File: "cmd/agent-tool/main.go", Function: "run", Class: "agent-initiated"},
 	{API: "InvokeWithEffect", File: "internal/agentloop/coordinator.go", Function: "Coordinator.propose", Class: "agent-initiated"},
-	{API: "InvokeWithEffect", File: "internal/agenttool/proxy.go", Function: "RegisterCapabilityProxy", Class: "cross-boundary"},
 	{API: "InvokeWithEffect", File: "internal/agenttool/transport.go", Function: "Executor.Invoke", Class: "transport-owner"},
-	{API: "Invoke", File: "internal/workflowruntime/tool_workflow.go", Function: "toolWorkflowAdapter", Class: "agent-initiated"},
 }
 
 var directGoOrchestrationPackages = map[string]bool{

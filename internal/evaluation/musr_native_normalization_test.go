@@ -45,10 +45,10 @@ func TestMuSRNativeNormalization(t *testing.T) {
 			source := GroupedChoiceSuite{Kind: GroupedChoiceKind, Schema: "native-musr-normalization/v1", Source: "fixture", Normalization: sequencescore.NormalizationCharacters, TieBreak: TieBreakFirst, Cases: []DemonstratedChoice{{Name: fixture.Name, Group: "native", Prompt: "Question\nAnswer:", Candidates: candidates, CandidateCharacters: slices.Clone(fixture.CharacterCounts), Answer: fixture.Selected}}}
 			compiled := testcheck.Must(CompileGroupedChoice(source))(t)
 			source.Cases[0].CandidateCharacters[0]++
-			if !slices.Equal(compiled.choice.suite.Cases[0].CandidateCharacters, fixture.CharacterCounts) {
+			if !slices.Equal(compiled.Choice.suite.Cases[0].CandidateCharacters, fixture.CharacterCounts) {
 				t.Fatal("compiled character counts alias the caller")
 			}
-			plan := testcheck.Must(BindGroupedChoice(compiled, ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}))(t)
+			plan := testcheck.Must(BindMultipleChoice(compiled.Choice, ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}))(t)
 			store := overgodbtest.Open(t, t.TempDir())
 			publishPlanFixtureAuthorities(t, store, plan)
 			report := testcheck.Must(EvaluateGroupedChoice(t.Context(), store, fixedContinuationScorer{scores: scores}, compiled, plan))(t)
@@ -118,11 +118,11 @@ func TestMuSRNativeNormalization(t *testing.T) {
 		suite.Cases[0].CandidateCharacters = []uint64{1, 10}
 		native := testcheck.Must(CompileGroupedChoice(suite))(t)
 		authorities := ExactAuthorities{ModelDefinition: planID(t, artifact.KindModelDefinition, "model"), RuntimeRecipe: planID(t, artifact.KindRecipe, "recipe"), CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"), Execution: ExecutionPolicy{Lifecycle: LifecycleResident}}
-		oldPlan := testcheck.Must(BindGroupedChoice(legacy, authorities))(t)
-		newPlan := testcheck.Must(BindGroupedChoice(native, authorities))(t)
+		oldPlan := testcheck.Must(BindMultipleChoice(legacy.Choice, authorities))(t)
+		newPlan := testcheck.Must(BindMultipleChoice(native.Choice, authorities))(t)
 		suite.TieBreak = ""
 		noTie := testcheck.Must(CompileGroupedChoice(suite))(t)
-		noTiePlan := testcheck.Must(BindGroupedChoice(noTie, authorities))(t)
+		noTiePlan := testcheck.Must(BindMultipleChoice(noTie.Choice, authorities))(t)
 		if newPlan.body.Scorer == noTiePlan.body.Scorer || newPlan.identity == noTiePlan.identity {
 			t.Fatal("tie policy did not change scorer authority")
 		}
@@ -134,7 +134,7 @@ func TestMuSRNativeNormalization(t *testing.T) {
 		if _, err := CompileGroupedChoice(suite); err == nil {
 			t.Fatal("unknown tie policy accepted")
 		}
-		if legacy.choice.identity == native.choice.identity || oldPlan.identity == newPlan.identity {
+		if legacy.Choice.identity == native.Choice.identity || oldPlan.identity == newPlan.identity {
 			t.Fatal("changed scoring reused prior authority")
 		}
 		store := overgodbtest.Open(t, t.TempDir())

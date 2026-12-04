@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"overgo/internal/recipe"
@@ -49,6 +50,8 @@ func PersonRequest(entry recipe.ModuleID, directory, request string) (sized stri
 		return "", false, fmt.Errorf("media capability: the verified request: %w", err)
 	}
 	controls, _ := Controls(entry, directory)
+	liftedInts := map[string]int{}
+	deleted := map[string]bool{}
 	for _, name := range personFields {
 		if _, held := fields[name]; !held {
 			continue
@@ -56,10 +59,15 @@ func PersonRequest(entry recipe.ModuleID, directory, request string) (sized stri
 		lifted = true
 		delete(fields, name)
 		if at := slices.IndexFunc(controls, func(control Control) bool { return control.Name == name && control.Bounds != nil }); at >= 0 && controls[at].Bounds.Default > 0 {
-			fields[name] = json.RawMessage(strconv.Itoa(controls[at].Bounds.Default))
+			def := controls[at].Bounds.Default
+			fields[name] = json.RawMessage(strconv.Itoa(def))
+			liftedInts[name] = def
+		} else {
+			deleted[name] = true
 		}
 	}
 	// An edit's size is its source's: at a person's size it edits the clip of that size its entry declares.
+	var liftedSource string
 	if _, edits := fields["source_artifact"]; edits {
 		sources, err := personSources()
 		if err != nil {
@@ -67,20 +75,56 @@ func PersonRequest(entry recipe.ModuleID, directory, request string) (sized stri
 		}
 		if declared, held := sources[entry]; held {
 			fields["source_artifact"], lifted = json.RawMessage(strconv.Quote(declared.Source)), true
+			liftedSource = declared.Source
 		}
-	}
-	data, err := json.Marshal(fields)
-	if err != nil || !lifted {
-		return string(data), lifted, err
 	}
 	// A size left to a runtime that fills none is no request the model draws: it states no size of its own, and the
 	// verified request is a person's already (SimpleDiffusion's refused "positive steps, height, and width required" in
 	// the full measurement of 2026-11-24, user-size-inapplicable).
-	if drawn, validates := requestTypes[entry].(interface{ DrawsRequest() error }); validates {
-		decoded := reflect.New(reflect.TypeOf(drawn))
-		if json.Unmarshal(data, decoded.Interface()) != nil || decoded.Elem().Interface().(interface{ DrawsRequest() error }).DrawsRequest() != nil {
-			return request, false, nil
+	if lifted {
+		if drawn, validates := requestTypes[entry].(interface{ DrawsRequest() error }); validates {
+			decoded := reflect.New(reflect.TypeOf(drawn))
+			if json.Unmarshal([]byte(request), decoded.Interface()) != nil {
+				return request, false, nil
+			}
+			elem := decoded.Elem()
+			if elem.Kind() == reflect.Struct {
+				typ := elem.Type()
+				for i := range typ.NumField() {
+					field := typ.Field(i)
+					if !field.IsExported() {
+						continue
+					}
+					key, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+					if key == "-" {
+						continue
+					}
+					if key == "" {
+						key = strings.ToLower(field.Name)
+					}
+					fv := elem.Field(i)
+					switch {
+					case deleted[key]:
+						fv.SetZero()
+					case liftedSource != "" && key == "source_artifact" && fv.Kind() == reflect.String:
+						fv.SetString(liftedSource)
+					default:
+						if def, ok := liftedInts[key]; ok {
+							switch fv.Kind() {
+							case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+								fv.SetInt(int64(def))
+							case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+								fv.SetUint(uint64(def))
+							}
+						}
+					}
+				}
+			}
+			if elem.Interface().(interface{ DrawsRequest() error }).DrawsRequest() != nil {
+				return request, false, nil
+			}
 		}
 	}
-	return string(data), true, nil
+	data, err := json.Marshal(fields)
+	return string(data), lifted, err
 }

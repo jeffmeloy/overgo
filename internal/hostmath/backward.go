@@ -270,15 +270,6 @@ func CausalAttentionBackward(dq, dk, dv, q, k, v, dOut []float32, seq, heads, kv
 	}
 }
 
-// MaskedBidirectionalAttentionBackward is the VJP of full-span grouped-query attention.
-func MaskedBidirectionalAttentionBackward(
-	dq, dk, dv, q, k, v, dOut []float32,
-	querySeq, keySeq, heads, kvHeads, headDim int,
-	keyMask []bool,
-) {
-	ScaledMaskedBidirectionalAttentionBackward(dq, dk, dv, q, k, v, dOut, querySeq, keySeq, heads, kvHeads, headDim, 1, keyMask)
-}
-
 // ScaledMaskedBidirectionalAttentionBackward: the VJP of
 // ScaledMaskedBidirectionalAttention — recompute-based, with the score scale
 // applied to the recomputed logits and to the score gradient. Parallel over

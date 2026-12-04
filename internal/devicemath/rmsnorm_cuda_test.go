@@ -3,42 +3,36 @@
 package devicemath
 
 import (
+	"fmt"
 	"math"
 	"math/rand"
 	"testing"
 
 	"overgo/internal/cuda/device"
-	"overgo/internal/hostmath"
+	"overgo/internal/cuda/driver"
 	"overgo/internal/testcheck"
 )
 
-// TestRMSNormForwardMatchesHost checks device RMSNormForward against
-// hostmath.RMSNormInto (the forward the device layer forward must reproduce).
-func TestRMSNormForwardMatchesHost(t *testing.T) {
-	worker := testcheck.Must(device.New(0))(t)
-	defer worker.Close()
-
-	const rows, d = 24, 64
-	eps := 1e-6
-	rng := rand.New(rand.NewSource(31))
-	x := randSlice(rng, rows*d)
-	weight := randSlice(rng, d)
-
-	got := testcheck.Must(RMSNormForward(worker, x, weight, rows, d, eps))(t)
-	want := make([]float32, rows*d)
-	hostmath.RMSNormInto(want, x, weight, rows, d, eps)
-
-	var maxDiff float64
-	for i := range want {
-		if diff := math.Abs(float64(got[i]) - float64(want[i])); diff > maxDiff {
-			maxDiff = diff
+func rmsNormBackwardTest(worker *device.Worker, x, weight, dY []float32, rows, d int, eps float64) (dx, dscale []float32, err error) {
+	if rows <= 0 || d <= 0 || len(x) != rows*d || len(dY) != rows*d || len(weight) != d {
+		return nil, nil, fmt.Errorf("rmsNormBackwardTest: shape mismatch (rows=%d d=%d x=%d dY=%d w=%d)", rows, d, len(x), len(dY), len(weight))
+	}
+	dx = make([]float32, rows*d)
+	dscale = make([]float32, d)
+	err = withCUDA(worker, func(scope *cudaScope) error {
+		var dyPtr, xPtr, wPtr, dxPtr, dsPtr, inversePtr driver.DevicePtr
+		if err := scope.fill([]deviceSlot{{&dyPtr, dY, 0}, {&xPtr, x, 0}, {&wPtr, weight, 0}, {&dxPtr, nil, rows * d}, {&dsPtr, dscale, 0}, {&inversePtr, nil, rows}}); err != nil {
+			return err
 		}
+		if err := scope.rmsNormBackward(dyPtr, xPtr, wPtr, dxPtr, dsPtr, inversePtr, rows, d, eps); err != nil {
+			return err
+		}
+		return scope.finish(cudaDownload{dx, dxPtr}, cudaDownload{dscale, dsPtr})
+	})
+	if err != nil {
+		return nil, nil, err
 	}
-	t.Logf("rmsnorm forward: max |dev-host| %.3e", maxDiff)
-	const tolerance = 1e-5
-	if maxDiff > tolerance {
-		t.Fatalf("rmsnorm forward %.3e > %.1e", maxDiff, tolerance)
-	}
+	return dx, dscale, nil
 }
 
 // rmsNormLossF64 returns L = sum(dy ⊙ y) for affine RMSNorm in float64.
@@ -59,7 +53,7 @@ func rmsNormLossF64(x, weight, dy []float32, rows, d int, eps float64) float64 {
 	return loss
 }
 
-// TestRMSNormBackwardGradCheck verifies device RMSNormBackward (dx and the weight
+// TestRMSNormBackwardGradCheck verifies device rmsNormBackward (dx and the weight
 // gradient dscale) against float64 central finite differences of L = sum(dy ⊙ y).
 func TestRMSNormBackwardGradCheck(t *testing.T) {
 	worker := testcheck.Must(device.New(0))(t)
@@ -72,7 +66,7 @@ func TestRMSNormBackwardGradCheck(t *testing.T) {
 	weight := randSlice(rng, d)
 	dy := randSlice(rng, rows*d)
 
-	dx, dscale, err := RMSNormBackward(worker, x, weight, dy, rows, d, eps)
+	dx, dscale, err := rmsNormBackwardTest(worker, x, weight, dy, rows, d, eps)
 	testcheck.NoError(t, err)
 
 	const feps = 1e-3

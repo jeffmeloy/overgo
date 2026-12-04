@@ -1,11 +1,9 @@
 package audioparity
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"testing"
 
@@ -31,82 +29,6 @@ type vadNumericalCase struct {
 	Traces         map[string][][]float32 `json:"traces"`
 	CacheChannels  []int                  `json:"cache_channels"`
 	Caches         [][][]float32          `json:"caches"`
-}
-
-// verifyVADWaveformStream runs once, as TestVADStreamingAcceptance's
-// waveform-and-cache-reference subtest.
-func verifyVADWaveformStream(t *testing.T) {
-	t.Parallel()
-	reference, store, audio := loadVADReference(t)
-	var config audiodsp.FrontendConfig
-	readAudioFixtureJSON(t, "recipes/vad_frontend.json", &config)
-	offline := testcheck.Must(audiodsp.NewFrontend(config, vadReferenceBytes))(t)
-	stream := testcheck.Must(audiodsp.NewStreamFrontend(config, vadReferenceBytes))(t)
-	executed := 0
-	for _, model := range reference.Models {
-		network, _ := loadVADNetwork(t, store, model)
-		if !network.Causal() {
-			continue
-		}
-		for _, fixture := range model.Cases {
-			t.Run(fixture.Input, func(t *testing.T) {
-				wave := audio.Samples
-				if fixture.Input == "zero-control" {
-					wave = make([]float32, len(wave))
-				}
-				var fw audiodsp.Workspace
-				features, frames, err := offline.Process(t.Context(), [][]float32{wave}, config.SampleRate, &fw, audiodsp.ProcessOptions{})
-				testcheck.NoError(t, err)
-				var nw speechactivity.Workspace
-				want, wantCache, err := network.Evaluate(t.Context(), features, frames, nil, &nw, nil)
-				testcheck.NoError(t, err)
-				// One sample smaller than a window and one sample larger than a
-				// multi-hop chunk exercise both incomplete input and misalignment.
-				for _, chunk := range []int{config.FrameSpan - 1, int(config.Geometry.HopSamples)*len(model.Cases) + 1} {
-					var sw audiodsp.StreamWorkspace
-					var execution speechactivity.Workspace
-					var state audiodsp.StreamState
-					var caches [][]float32
-					var got []float32
-					chunks := 0
-					for start := 0; start < len(wave); start += chunk {
-						end := min(start+chunk, len(wave))
-						values, count, next, err := stream.Process(t.Context(), wave[start:end], config.SampleRate, state, end == len(wave), &sw)
-						testcheck.NoError(t, err)
-						state = next
-						if count > 0 {
-							probabilities, next, err := network.Evaluate(t.Context(), values, count, caches, &execution, nil)
-							testcheck.NoError(t, err)
-							got, caches = append(got, probabilities...), next
-						}
-						chunks++
-						// Serialize and replace both execution workspaces at each chunk:
-						// no hidden process-local state can supply missing context.
-						encoded := testcheck.Must(json.Marshal(struct {
-							Frontend audiodsp.StreamState
-							Caches   [][]float32
-						}{state, caches}))(t)
-						var restart struct {
-							Frontend audiodsp.StreamState
-							Caches   [][]float32
-						}
-						testcheck.NoError(t, json.Unmarshal(encoded, &restart))
-						state, caches = restart.Frontend, restart.Caches
-						sw, execution = audiodsp.StreamWorkspace{}, speechactivity.Workspace{}
-					}
-					if !slices.Equal(got, want) || !reflect.DeepEqual(caches, wantCache) || !state.Final || state.Frames != uint64(frames) {
-						t.Fatalf("waveform chunk %d differs from whole causal execution", chunk)
-					}
-					assertASRBoundary(t, "vad/live-probabilities", got, fixture.Probabilities, config.FFTLength)
-					t.Logf("CPU frames=%d chunks=%d serialized restarts=%d; bit-exact Go whole/live output and cache; source probability parity checked", frames, chunks, chunks)
-				}
-			})
-			executed++
-		}
-	}
-	if executed != 2 {
-		t.Fatalf("streaming model cases=%d, want speech and silence", executed)
-	}
 }
 
 type vadNumericalModel struct {

@@ -23,10 +23,12 @@ func (p *audioPublication) publishTranscriptionBase(t *testing.T, fixture ctcTra
 	batch, err := inventory.Batch("adapter/base")
 	p.commit(t, batch, err)
 	profile := testcheck.Must(speechrecognition.NewExecutionProfile(speechrecognition.ExecutionProfile{Frontend: fixture.frontend, Grouping: fixture.grouping, Encoder: fixture.declaration, BlankToken: fixture.blank, Language: "en"}))(t)
-	batch, err = profile.Batch("adapter/profile")
+	profileContent := testcheck.Must(profile.Content())(t)
+	batch, err = artifact.NewDocumentBatch("adapter/profile", []artifact.Content{profileContent}, nil, nil)
 	p.commit(t, batch, err)
 	contract := testcheck.Must(modelrecipe.NewAudioContract(recipecontract.AudioFormat{SampleRate: uint64(fixture.frontend.SampleRate), Channels: 1, Encoding: "pcm-f32le"}, fixture.frontend.Geometry, artifact.ID{}, artifact.ID{}))(t)
-	batch, err = contract.Batch("adapter/contract")
+	contractContent := testcheck.Must(contract.Content())(t)
+	batch, err = artifact.NewDocumentBatch("adapter/contract", []artifact.Content{contractContent}, contract.Lineage(), nil)
 	p.commit(t, batch, err)
 	var tokenizerID artifact.ID
 	for _, component := range inventory.Manifest.Components {

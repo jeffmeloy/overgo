@@ -784,10 +784,6 @@ func (p Plan) ValidateServing() error {
 	return nil
 }
 
-func Content(definition recipe.Definition) (artifact.Content, error) {
-	return definition.ArtifactContent()
-}
-
 func mustCatalog() *recipe.Catalog {
 	placements := []recipe.Placement{recipe.PlacementHost, recipe.PlacementDevice, recipe.PlacementHybrid}
 	modules := []recipe.Module{

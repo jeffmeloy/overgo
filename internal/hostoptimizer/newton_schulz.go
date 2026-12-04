@@ -42,16 +42,6 @@ func (s *newtonSchulzScratch) ensure(maxMatrix, maxSquare int) {
 	s.output = scratch.Resize(s.output, maxMatrix)
 }
 
-// NewtonSchulz orthogonalizes a rows by cols matrix in place with fresh
-// scratch, at stage1 first-stage iterations; the device steppers' parity checks
-// compare against it, at the schedule each runs.
-func NewtonSchulz(input []float64, rows, cols, stage1 int) {
-	var scratch newtonSchulzScratch
-	square := min(rows, cols)
-	scratch.ensure(rows*cols, square*square)
-	newtonSchulz(input, rows, cols, stage1, &scratch)
-}
-
 // Every output element sums its products in one fixed order on one worker,
 // so the fan-out and the contiguous read orders are bit-identical to the
 // serial loops. It reports false, input as it was, for a matrix whose norm is

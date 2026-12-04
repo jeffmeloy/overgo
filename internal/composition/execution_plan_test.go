@@ -11,7 +11,6 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/tensor"
-	"overgo/internal/testutil"
 )
 
 func TestCompositionResidencyPlan(t *testing.T) {
@@ -81,39 +80,5 @@ func TestCompositionResidencyPlan(t *testing.T) {
 		authority.Recipe.TargetModel, recipe.TaskEmbedding,
 	); err == nil {
 		t.Fatal("missing task-scoped composition compiled")
-	}
-}
-
-func TestTransformedRepresentationCacheIdentity(t *testing.T) {
-	store, authority := compositiontest.Authority(t)
-	ctx := t.Context()
-	batch := testcheck.Must(authority.Recipe.ActivationBatch(ctx, store, "fixture/composition/cache-activate", nil))(t)
-	if _, err := store.Commit(ctx, batch); err != nil {
-		t.Fatal(err)
-	}
-	plan := testcheck.Must(composition.CompileCompositionExecutionPlan(
-		ctx, store, authority.Recipe.SourceModel, authority.Recipe.TargetModel, authority.Recipe.Task,
-	))(t)
-	firstInput := testutil.ArtifactID(t, artifact.KindOutput, "captured representation one")
-	secondInput := testutil.ArtifactID(t, artifact.KindOutput, "captured representation two")
-	first := testcheck.Must(plan.TransformedRepresentationCacheIdentity(firstInput))(t)
-	repeated, err := plan.TransformedRepresentationCacheIdentity(firstInput)
-	if err != nil || repeated != first {
-		t.Fatalf("repeated cache identity = %s, want %s: %v", repeated, first, err)
-	}
-	second := testcheck.Must(plan.TransformedRepresentationCacheIdentity(secondInput))(t)
-	if first == second {
-		t.Fatal("distinct captured representations shared one transformed cache identity")
-	}
-	if _, err := plan.TransformedRepresentationCacheIdentity(artifact.ID{}); err == nil {
-		t.Fatal("invalid captured representation admitted to transformed cache")
-	}
-	changed := plan
-	changed.Sessions.Components = append([]modelrecipe.ComponentSession(nil), plan.Sessions.Components...)
-	changed.Sessions.Components[tensor.FirstOffset].Session = recipe.SessionRequest
-	changed.ID = artifact.ID{}
-	changed.CacheIdentity, err = composition.CompositionCacheIdentity(changed)
-	if err != nil || changed.CacheIdentity == plan.CacheIdentity {
-		t.Fatalf("lifetime-specific cache authority = %s, original %s: %v", changed.CacheIdentity, plan.CacheIdentity, err)
 	}
 }

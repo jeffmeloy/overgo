@@ -153,7 +153,7 @@ func TestMuSRNativeNormalizationAcceptance(t *testing.T) {
 	// The temporary report exercises production scoring; these authorities are test fixtures, not a new model run.
 	fixtureEnv := testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t)
 	authorities := evaluation.ExactAuthorities{ModelDefinition: testutil.ArtifactID(t, artifact.KindModelDefinition, "MuSR retained-score fixture"), RuntimeRecipe: testutil.ArtifactID(t, artifact.KindRecipe, "MuSR retained-score fixture"), Environment: fixtureEnv, CodeCommit: "0123456789abcdef0123456789abcdef01234567", Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident}}
-	plan := testcheck.Must(evaluation.BindGroupedChoice(compiled, authorities))(t)
+	plan := testcheck.Must(evaluation.BindMultipleChoice(compiled.Choice, authorities))(t)
 	store := overgodbtest.Open(t, t.TempDir())
 	if _, err = store.Commit(t.Context(), artifact.Batch{Key: "musr/fixture-authorities", Artifacts: []artifact.Descriptor{{ID: authorities.ModelDefinition}, {ID: authorities.RuntimeRecipe}}}); err != nil {
 		t.Fatal(err)

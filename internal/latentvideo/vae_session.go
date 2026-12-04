@@ -757,11 +757,6 @@ func (s *vaeDecoderCUDASession) MemoryStats() (driver.MemoryStats, error) {
 	return s.worker.MemoryStats(s.ctx)
 }
 
-// Profile: accumulated per-op synchronized wall (nil unless enabled).
-func (s *vaeDecoderCUDASession) Profile() map[string]time.Duration {
-	return s.profile
-}
-
 // releaseWorkspace frees the session's workspaces once its stage of a request
 // is done: they grow to the stage's need, the stage after it is another
 // session's, and the next request grows them again. A Wan clip's decode had

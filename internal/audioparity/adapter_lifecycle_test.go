@@ -21,12 +21,23 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
+	"overgo/internal/safetensors"
 	"overgo/internal/speechrecognition"
+	"overgo/internal/testcheck"
 	"overgo/internal/trainingdata"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 	"overgo/internal/workflowrecipe"
 )
+
+func adapterWeights(t *testing.T, adapter *adaptertrain.LinearCTC, binding adaptertrain.InputProjectionBinding) []float32 {
+	t.Helper()
+	dir := t.TempDir()
+	testcheck.NoError(t, adapter.SaveWeights(dir, binding))
+	source := testcheck.Must(safetensors.OpenSource(dir))(t)
+	defer source.Close()
+	return testcheck.Must(safetensors.ReadF32(source.Tensors["input-projection"]))(t)
+}
 
 // These integration budgets are test admission ceilings, not process-peak or
 // quality claims. The fixture is one independently pinned training row.
@@ -52,9 +63,7 @@ type adapterLifecycle struct {
 
 func (l *adapterLifecycle) content(t *testing.T, content artifact.Content, err error) artifact.ID {
 	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	l.commit(t, artifact.Batch{Key: content.Descriptor.ID.String(), Contents: []artifact.Content{content}}, nil)
 	return content.Descriptor.ID
 }
@@ -64,17 +73,11 @@ func newAdapterLifecycle(t *testing.T) *adapterLifecycle {
 	l := &adapterLifecycle{fixture: loadCTCTrainingFixture(t)}
 	var err error
 	l.storePath = filepath.Join(t.TempDir(), "store")
-	l.store, err = overgodb.Create(l.storePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	l.store = testcheck.Must(overgodb.Create(l.storePath))(t)
 	t.Cleanup(func() { l.store.Close() })
 	base, profile := l.publishTranscriptionBase(t, l.fixture)
 	l.base = base
-	l.transform, err = trainingdata.NewTextTransform(true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	l.transform = testcheck.Must(trainingdata.NewTextTransform(true))(t)
 	content, err := l.transform.Content()
 	l.content(t, content, err)
 	l.binding = adaptertrain.InputProjectionBinding{BaseRecipe: l.base.ID, TargetTransform: l.transform.ID}
@@ -82,54 +85,35 @@ func newAdapterLifecycle(t *testing.T) *adapterLifecycle {
 	// Content identities bind the selected source coordinates and unmodified
 	// transcript, not a fabricated dataset name or copied audio file.
 	shard, err := artifact.ParseID("file:sha256:" + l.fixture.record.ShardSHA256)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	row := l.fixture.record.Row
 	l.origin = dataset.AudioPayloadOrigin{Container: shard, Column: "audio.bytes", Row: &row}
 	audio, err := artifact.IdentifyBytes(artifact.KindFile, l.fixture.payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	pair := dataset.SpeechRecord{Audio: audio, Origin: l.origin, Target: l.fixture.record.Text}
 	encoded, err := json.Marshal(pair)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	content, err = artifact.JSONContent(artifact.JSONContract(artifact.KindDataset, "overgo/asr-selected-training-row/v1"), pair)
 	datasetID := l.content(t, content, err)
 	content, err = artifact.JSONContent(artifact.JSONContract(artifact.KindDatasetShard, "overgo/asr-selected-training-split/v1"), pair)
 	splitID := l.content(t, content, err)
 	path := librispeechPath(t, "clean", l.fixture.record.Split, l.fixture.record.Shard)
 	location, err := artifact.CanonicalLocalLocation(shard, artifact.LocationFile, path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	l.commit(t, artifact.Batch{Key: "adapter/source", Artifacts: []artifact.Descriptor{{ID: shard, Size: l.fixture.record.ShardBytes}}, Locations: []artifact.LocationEvent{{Location: location, Action: artifact.LocationAdd}}}, nil)
 	policyBytes, err := os.ReadFile("../dataset/testdata/audio_inspection_policy.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(policyBytes, &l.policy); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, json.Unmarshal(policyBytes, &l.policy))
 	l.policy.MaximumEncodedBytes = uint64(len(l.fixture.payload))
 	l.policy.MaximumSamples = l.fixture.record.Samples
 	source, err := dataset.NewAudioPayloadReader(adapterAcceptanceMemory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { source.Close() })
 	processor, err := trainingdata.AudioTextProcessor(l.store, source, l.policy)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	signature := recipecontract.ModalitySignature{Inputs: []recipecontract.Modality{recipecontract.ModalityAudio}, Outputs: []recipecontract.Modality{recipecontract.ModalityText}}
 	authority := trainingdata.Authority{Dataset: datasetID, Split: splitID, Processors: []artifact.ID{profile.ID}, Signature: signature}
-	l.data, err = trainingdata.MaterializeRecords(authority, profile.ID, []trainingdata.RawRecord{{ID: l.fixture.record.RowID, Group: l.fixture.record.Split, Data: encoded}}, trainingdata.ProcessorBinding{Artifact: profile.ID, Modalities: []recipecontract.Modality{recipecontract.ModalityAudio, recipecontract.ModalityText}, Process: processor})
-	if err != nil {
-		t.Fatal(err)
-	}
+	l.data = testcheck.Must(trainingdata.MaterializeRecords(authority, profile.ID, []trainingdata.RawRecord{{ID: l.fixture.record.RowID, Group: l.fixture.record.Split, Data: encoded}}, trainingdata.ProcessorBinding{Artifact: profile.ID, Modalities: []recipecontract.Modality{recipecontract.ModalityAudio, recipecontract.ModalityText}, Process: processor}))(t)
 	t.Cleanup(func() { l.data.Close() })
 	// No augmentation and no shuffle: the stream cursor is the only changing
 	// sampling state in this real single-record proof. Multi-record sampler
@@ -137,20 +121,12 @@ func newAdapterLifecycle(t *testing.T) *adapterLifecycle {
 	content, err = artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/asr-deterministic-stream/v1"), struct{ Shuffle, Augment bool }{})
 	l.rngProfile = l.content(t, content, err)
 	var workspace speechrecognition.Workspace
-	l.adapter, err = l.fixture.encoder.NewOutputAdapter(t.Context(), &workspace, l.fixture.frames, len(l.fixture.targets), l.fixture.blank, trainingprogram.BuiltinOptimizerPolicy())
-	if err != nil {
-		t.Fatal(err)
-	}
+	l.adapter = testcheck.Must(l.fixture.encoder.NewOutputAdapter(t.Context(), &workspace, l.fixture.frames, len(l.fixture.targets), l.fixture.blank, trainingprogram.BuiltinOptimizerPolicy()))(t)
 	l.hidden, l.frames, err = l.fixture.encoder.Encode(t.Context(), l.fixture.features, l.fixture.frames, &workspace, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	l.hidden = slices.Clone(l.hidden)
 	l.spec = l.trainingSpec(t, datasetID, splitID, []artifact.ID{profile.ID, l.transform.ID}, signature)
-	l.plan, err = trainingprogram.CompileTrainingRunPlanFromRepository(t.Context(), l.store, l.spec)
-	if err != nil {
-		t.Fatal(err)
-	}
+	l.plan = testcheck.Must(trainingprogram.CompileTrainingRunPlanFromRepository(t.Context(), l.store, l.spec))(t)
 	return l
 }
 
@@ -166,20 +142,14 @@ func (l *adapterLifecycle) trainingSpec(t *testing.T, datasetID, splitID artifac
 	content, err := trainingprogram.BuiltinOptimizerPolicy().Content()
 	l.content(t, content, err)
 	evidenceBytes, err := os.ReadFile("testdata/ctc_training_record.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	evidenceID, err := artifact.IdentifyBytes(artifact.KindEvidence, evidenceBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	l.content(t, artifact.Content{Descriptor: artifact.Descriptor{ID: evidenceID, Size: uint64(len(evidenceBytes)), MediaType: artifact.JSONMediaType}, Data: evidenceBytes}, nil)
 	objective, err := trainingprogram.NewObjective(trainingprogram.ObjectiveSpec{Name: "CTC adapter lifecycle acceptance", Kind: trainingprogram.ObjectiveCTC,
 		Signature: signature, Dataset: datasetID, Split: splitID, Processors: processors, Loss: profile("loss", "ctc-sum"), Evaluation: policies.Evaluation,
 		Metric: trainingprogram.MetricTokenAccuracy, Evidence: []artifact.ID{evidenceID}, Authority: trainingprogram.ObjectiveDeclared})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	content, err = objective.Content()
 	policies.Objective = l.content(t, content, err)
 	dependencies := []recipe.Dependency{{Role: recipe.DependencyModel, Artifact: l.base.Model}, {Role: recipe.DependencyObjective, Artifact: policies.Objective},
@@ -193,9 +163,7 @@ func (l *adapterLifecycle) trainingSpec(t *testing.T, datasetID, splitID artifac
 			{From: recipe.Endpoint{Node: "forward", Port: "loss"}, To: recipe.Endpoint{Node: "backward", Port: "loss"}},
 			{From: recipe.Endpoint{Node: "backward", Port: "gradients"}, To: recipe.Endpoint{Node: "optimize", Port: "gradients"}}}, nil,
 		[]recipe.Output{{Name: "checkpoint", Data: recipe.DataCheckpoint, Source: recipe.Endpoint{Node: "optimize", Port: "checkpoint"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	content, err = definition.ArtifactContent()
 	l.content(t, content, err)
 	return trainingprogram.RunSpec{Recipe: definition.ID, Initial: trainingprogram.InitialStateSpec{Model: l.base.Model}, Dataset: datasetID, Split: splitID,
@@ -208,14 +176,8 @@ func (l *adapterLifecycle) rng(position uint64) []trainingprogram.RNGState {
 
 func (l *adapterLifecycle) batcher(t *testing.T, state *trainingdata.StreamState) *trainingdata.Batcher {
 	t.Helper()
-	stream, err := trainingdata.NewStream(l.data, state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	batcher, err := trainingdata.NewBatcher(stream, trainingdata.BatchPolicy{Examples: 1, DecodeWorkers: 1, MaxBytes: adapterAcceptanceMemory})
-	if err != nil {
-		t.Fatal(err)
-	}
+	stream := testcheck.Must(trainingdata.NewStream(l.data, state))(t)
+	batcher := testcheck.Must(trainingdata.NewBatcher(stream, trainingdata.BatchPolicy{Examples: 1, DecodeWorkers: 1, MaxBytes: adapterAcceptanceMemory}))(t)
 	return batcher
 }
 
@@ -242,13 +204,9 @@ func (l *adapterLifecycle) update(t *testing.T, batcher *trainingdata.Batcher) a
 		t.Fatal("raw target was modified")
 	}
 	target, err := l.transform.Apply(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	tokenizer, err := hfbpe.Load(l.fixture.modelRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	tokens, err := tokenizer.Encode(target)
 	if err != nil || !slices.Equal(tokens, l.fixture.targets) {
 		t.Fatalf("target: %v", err)
@@ -257,12 +215,8 @@ func (l *adapterLifecycle) update(t *testing.T, batcher *trainingdata.Batcher) a
 	// the same pinned audio. No reference transcript enters inference.
 	training := adaptertrain.LinearCTCExample{Hidden: l.hidden, Frames: l.frames, Targets: tokens}
 	execution, err := l.adapter.Bind(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := execution.Run(&training); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, execution.Run(&training))
 	return adapterUpdateReceipt{ID: example.ID, RawTarget: raw, Loss: training.Loss, Update: training.Update, Stream: batch.State}
 }
 
@@ -271,10 +225,7 @@ func (l *adapterLifecycle) publish(t *testing.T, directory string, state trainin
 	spec := trainingprogram.CheckpointSpec{RunPlan: l.plan.ID(), Program: l.adapter.Program().ID(), Model: l.base.Model, Dataset: l.spec.Dataset, Split: l.spec.Split,
 		Stream: trainingprogram.DatasetState{Identity: state.Identity, Position: state.Position}, RNG: l.rng(state.Position), Processors: l.plan.Processors(),
 		Lineage: []trainingprogram.LineageParent{{Artifact: l.base.Model, Relation: artifact.RelationDependsOn}, {Artifact: l.spec.Dataset, Relation: artifact.RelationDependsOn}, {Artifact: l.spec.Split, Relation: artifact.RelationDependsOn}}}
-	checkpoint, err := trainingworkflow.PublishInputProjection(directory, l.adapter, l.binding, spec)
-	if err != nil {
-		t.Fatal(err)
-	}
+	checkpoint := testcheck.Must(trainingworkflow.PublishInputProjection(directory, l.adapter, l.binding, spec))(t)
 	return checkpoint
 }
 
@@ -298,70 +249,43 @@ func TestASRAdapterPublicationAcceptance(t *testing.T) {
 		t.Fatalf("adapter publication must contain only weights and checkpoint state: %v", err)
 	}
 	loaded, err := l.fixture.encoder.WithOutputProjection(t.Context(), directory, l.binding, checkpoint.Weights)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var workspace speechrecognition.Workspace
 	hidden, frames, err := loaded.Encode(t.Context(), l.fixture.features, l.fixture.frames, &workspace, nil)
 	if err != nil || !slices.Equal(hidden, l.hidden) || frames != l.frames {
 		t.Fatalf("frozen encoder changed: %v", err)
 	}
 	logits, err := loaded.Project(t.Context(), hidden, frames, &workspace)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	execution, err := l.adapter.Bind(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	forward, err := execution.Select(trainingprogram.PhaseForward)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	example := adaptertrain.LinearCTCExample{Hidden: l.hidden, Frames: l.frames, Targets: l.fixture.targets}
 	if err := forward.Run(&example); err != nil || !slices.Equal(example.Logits, logits) {
 		t.Fatalf("loaded adapter logits differ: %v", err)
 	}
 	tokens, err := speechrecognition.GreedyCTC(t.Context(), make([]int, frames), make([]int, frames), example.Logits, frames, l.fixture.encoder.VocabularySize(), l.fixture.blank)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	tokenizer, err := hfbpe.Load(l.fixture.modelRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	expectedText, err := tokenizer.DecodeStrict(tokens)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	definition, err := modelrecipe.AdaptedTranscriptionDefinition(l.base, checkpoint.ID())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, _, err := modelrecipe.PublishCandidate(t.Context(), l.store, "adapter/recipe", definition); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	l.store, err = overgodb.Open(l.storePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, l.store.Close())
+	l.store = testcheck.Must(overgodb.Open(l.storePath))(t)
 	session, err := speechrecognition.LoadSession(t.Context(), l.store, definition.ID, adapterAcceptanceMemory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer session.Close(context.WithoutCancel(t.Context()))
 	transcriber, err := session.Lease(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer transcriber.Release()
 	environment, err := runrecord.CurrentEnvironment("cpu", "go-host")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	content, err = environment.Content()
 	l.content(t, content, err)
 	commit := strings.TrimSpace(baselineCommand(t, l.fixture.root, "git", "rev-parse", "HEAD"))
@@ -379,30 +303,16 @@ func TestASRExactResumeAcceptance(t *testing.T) {
 	t.Parallel()
 	l := newAdapterLifecycle(t)
 	if directory := os.Getenv("OVERGO_ASR_RESUME_CHILD"); directory != "" {
-		checkpoint, err := trainingprogram.LoadCheckpoint(directory)
-		if err != nil {
-			t.Fatal(err)
-		}
+		checkpoint := testcheck.Must(trainingprogram.LoadCheckpoint(directory))(t)
 		l.spec.Initial = trainingprogram.InitialStateSpec{Checkpoint: checkpoint.ID()}
-		l.plan, err = trainingprogram.CompileTrainingRunPlanFromRepository(t.Context(), l.store, l.spec)
-		if err != nil {
-			t.Fatal(err)
-		}
+		l.plan = testcheck.Must(trainingprogram.CompileTrainingRunPlanFromRepository(t.Context(), l.store, l.spec))(t)
 		authority := trainingprogram.ResumeAuthority{Model: l.base.Model, Stream: trainingprogram.DatasetState{Identity: l.data.Identity(), Position: 1}, OptimizerPlan: l.adapter.Program().OptimizerIdentity()}
-		restored, err := trainingworkflow.RestoreInputProjection(directory, l.adapter, l.binding, l.plan, authority, l.rng(1))
-		if err != nil {
-			t.Fatal(err)
-		}
+		restored := testcheck.Must(trainingworkflow.RestoreInputProjection(directory, l.adapter, l.binding, l.plan, authority, l.rng(1)))(t)
 		batcher := l.batcher(t, &trainingdata.StreamState{Identity: restored.Stream.Identity, Position: restored.Stream.Position})
 		receipts := []adapterUpdateReceipt{l.update(t, batcher), l.update(t, batcher)}
 		l.publish(t, directory+"-resumed", receipts[len(receipts)-1].Stream)
-		encoded, err := json.Marshal(receipts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(directory+"-resumed", "receipts.json"), encoded, 0600); err != nil {
-			t.Fatal(err)
-		}
+		encoded := testcheck.Must(json.Marshal(receipts))(t)
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory+"-resumed", "receipts.json"), encoded, 0600))
 		return
 	}
 	verifyAdapterResume(t, l)
@@ -424,26 +334,20 @@ func verifyAdapterResume(t *testing.T, l *adapterLifecycle) (trainingprogram.Che
 		t.Fatalf("fresh process resume: %v\n%s", err, output)
 	}
 	encoded, err := os.ReadFile(filepath.Join(directory+"-resumed", "receipts.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var resumed []adapterUpdateReceipt
-	if err := json.Unmarshal(encoded, &resumed); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(encoded, &resumed))
 	if !reflect.DeepEqual(uninterrupted, resumed) {
 		t.Fatal("fresh-process next batches, raw targets, losses or updates differ")
 	}
 	final, err := trainingprogram.LoadCheckpoint(directory + "-resumed")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	state, err := l.adapter.OptimizerSnapshot()
 	if err != nil || !reflect.DeepEqual(state, final.Optimizer) || !reflect.DeepEqual(l.rng(3), final.RNG) {
 		t.Fatalf("optimizer/scheduler/RNG differs: %v", err)
 	}
 	weights, err := adaptertrain.LoadInputProjection(directory+"-resumed", l.binding, final.Weights, l.adapter.Program().Parameters()[0].Rows, l.adapter.StorageBytes())
-	if err != nil || !slices.Equal(weights, l.adapter.WeightSnapshot()) {
+	if err != nil || !slices.Equal(weights, adapterWeights(t, l.adapter, l.binding)) {
 		t.Fatalf("later parameters differ: %v", err)
 	}
 	t.Logf("fresh-process exact resume: checkpoint after update 1; updates 2 and 3 match next-batch identity, raw targets, losses, parameters, Muon momentum, constant scheduler, RNG and stream cursor; real train.100 rows=1; no shuffle, stochastic augmentation, quality or GPU claim")

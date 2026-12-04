@@ -77,7 +77,7 @@ func g3nModalitiesBackward(dInput, dRouter, dRouterNorm []float32, input referen
 	preTanh, _ := alternateLinear(*layer.AltUpRouter, scaled)
 	// tanh backward.
 	dPre := make([]float32, len(dOut.Data))
-	hostmath.TanhBackward(dPre, preTanh.Data, dOut.Data)
+	tanhBackward(dPre, preTanh.Data, dOut.Data)
 	dPreV := reference.Value{Shape: preTanh.Shape, Data: dPre}
 	// router matmul backward -> dScaled, dRouter.
 	dScaled := make([]float32, len(scaled.Data))
@@ -105,7 +105,7 @@ func g3nInitializeAltUpBackward(dInput, dProjection []float32, input, projection
 		// matchMagnitude(projected, input): arg input=projected, target=input.
 		dProjected := make([]float32, len(projected.Data))
 		dInputFromMatch := make([]float32, len(input.Data))
-		hostmath.MatchMagnitudeBackward(dProjected, dInputFromMatch, projected.Data, input.Data, dStates[index].Data, rows, width)
+		matchMagnitudeBackward(dProjected, dInputFromMatch, projected.Data, input.Data, dStates[index].Data, rows, width)
 		for i := range dInput {
 			dInput[i] += dInputFromMatch[i]
 		}
@@ -135,7 +135,7 @@ func g3nMergeAltUpBackward(dStates []reference.Value, dUnembedding []float32, st
 		// matchMagnitude(projected, states[active]).
 		dProjected := make([]float32, len(projected.Data))
 		dActiveFromMatch := make([]float32, len(states[active].Data))
-		hostmath.MatchMagnitudeBackward(dProjected, dActiveFromMatch, projected.Data, states[active].Data, gV.Data, rows, width)
+		matchMagnitudeBackward(dProjected, dActiveFromMatch, projected.Data, states[active].Data, gV.Data, rows, width)
 		for i := range dStates[active].Data {
 			dStates[active].Data[i] += dActiveFromMatch[i]
 		}
@@ -315,7 +315,7 @@ func g3nActivateFFNBackward(dGate, dUp []float32, gate, up reference.Value, dRes
 	// Recompute the (possibly sparse-gated) pre-activation v.
 	v := make([]float32, len(gate.Data))
 	if sparse {
-		hostmath.SparseGateInto(v, gate.Data, rows, width, float64(stdMult))
+		sparseGateInto(v, gate.Data, rows, width, float64(stdMult))
 	} else {
 		copy(v, gate.Data)
 	}
@@ -327,7 +327,7 @@ func g3nActivateFFNBackward(dGate, dUp []float32, gate, up reference.Value, dRes
 		dV[i] = float32(float64(dResult[i]) * float64(up.Data[i]) * gp)
 	}
 	if sparse {
-		hostmath.ActivationSparsityBackward(dGate, gate.Data, dV, rows, width, float64(stdMult))
+		activationSparsityBackward(dGate, gate.Data, dV, rows, width, float64(stdMult))
 	} else {
 		copy(dGate, dV)
 	}
@@ -516,7 +516,7 @@ func gemma3nActiveLayerTrace(w gemma3nLayerWeights, cfg gemma3nLayerConfig, inpu
 func g3nActivateFFNSmooth(gate, up []float32, rows, width int, sparse bool, stdMult float32) []float32 {
 	v := make([]float32, len(gate))
 	if sparse {
-		hostmath.SparseGateInto(v, gate, rows, width, float64(stdMult))
+		sparseGateInto(v, gate, rows, width, float64(stdMult))
 	} else {
 		copy(v, gate)
 	}
@@ -618,3 +618,115 @@ func gemma3nActiveLayerBackward(w gemma3nLayerWeights, cfg gemma3nLayerConfig, i
 }
 
 var _ = math.Sqrt2
+
+func sparseGateInto(dst, gate []float32, rows, width int, stdMult float64) {
+	for r := range rows {
+		base := r * width
+		row := gate[base : base+width]
+		var sum float64
+		for _, g := range row {
+			sum += float64(g)
+		}
+		mean := sum / float64(width)
+		var sq float64
+		for _, g := range row {
+			d := float64(g) - mean
+			sq += d * d
+		}
+		std := math.Sqrt(sq / float64(width-1))
+		cutoff := mean + stdMult*std
+		for i, g := range row {
+			d := float64(g) - cutoff
+			if d > 0 {
+				dst[base+i] = float32(d)
+			} else {
+				dst[base+i] = 0
+			}
+		}
+	}
+}
+
+func activationSparsityBackward(dGate, gate, dA []float32, rows, width int, stdMult float64) {
+	clear(dGate)
+	for r := range rows {
+		base := r * width
+		g := gate[base : base+width]
+		da := dA[base : base+width]
+		var sum float64
+		for _, gv := range g {
+			sum += float64(gv)
+		}
+		mean := sum / float64(width)
+		var sq float64
+		for _, gv := range g {
+			d := float64(gv) - mean
+			sq += d * d
+		}
+		std := math.Sqrt(sq / float64(width-1))
+		cutoff := mean + stdMult*std
+		var S float64
+		for i, gv := range g {
+			if float64(gv) > cutoff {
+				S += float64(da[i])
+			}
+		}
+		invW := 1.0 / float64(width)
+		for i, gv := range g {
+			var dcut float64
+			if std > 0 {
+				dcut = invW + stdMult*(float64(gv)-mean)/(float64(width-1)*std)
+			} else {
+				dcut = invW
+			}
+			var v float64
+			if float64(gv) > cutoff {
+				v = float64(da[i])
+			}
+			dGate[base+i] = float32(v - S*dcut)
+		}
+	}
+}
+
+func matchMagnitudeBackward(dInput, dTarget, input, target, dOut []float32, rows, width int) {
+	for r := range rows {
+		base := r * width
+		in := input[base : base+width]
+		tg := target[base : base+width]
+		dO := dOut[base : base+width]
+		di := dInput[base : base+width]
+		dt := dTarget[base : base+width]
+		var si, st, dot float64
+		for j := range width {
+			si += float64(in[j]) * float64(in[j])
+			st += float64(tg[j]) * float64(tg[j])
+			dot += float64(dO[j]) * float64(in[j])
+		}
+		if si == 0 {
+			for j := range width {
+				di[j] = dO[j]
+				dt[j] = 0
+			}
+			continue
+		}
+		scale := math.Sqrt(st / si)
+		for j := range width {
+			di[j] = float32(scale * (float64(dO[j]) - float64(in[j])*dot/si))
+		}
+		if st == 0 {
+			for j := range width {
+				dt[j] = 0
+			}
+			continue
+		}
+		for j := range width {
+			dt[j] = float32(scale * float64(tg[j]) * dot / st)
+		}
+	}
+}
+
+func tanhBackward(dst, x, dy []float32) {
+	for i := range x {
+		t := math.Tanh(float64(x[i]))
+		dst[i] = float32(float64(dy[i]) * (1 - t*t))
+	}
+}

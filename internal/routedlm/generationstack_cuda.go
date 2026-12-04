@@ -37,17 +37,16 @@ type generationStackBranch struct {
 
 // DeviceGenerationSession retains invariant generation state.
 type DeviceGenerationSession struct {
-	mu        sync.Mutex
-	worker    *device.Worker
-	cuda      *executor.Executor
-	cfg       Config
-	image     FlowImagePlan
-	weights   []branchDeviceWeights
-	branches  []generationStackBranch
-	resources device.AllocationSet
-	setupWall time.Duration
-	prefixB   uint64
-	closed    bool
+	mu         sync.Mutex
+	worker     *device.Worker
+	cuda       *executor.Executor
+	cfg        Config
+	image      FlowImagePlan
+	weights    []branchDeviceWeights
+	branches   []generationStackBranch
+	resources  device.AllocationSet
+	SetupStats DeviceGenerationSessionStats
+	closed     bool
 }
 
 // DeviceGenerationSessionStats reports retained setup cost.
@@ -156,7 +155,7 @@ func NewDeviceGenerationSession(
 			if err != nil {
 				return fail(err)
 			}
-			session.prefixB += uint64(len(kv.Key)+len(kv.Value)) * 4
+			session.SetupStats.PrefixBytes += uint64(len(kv.Key)+len(kv.Value)) * 4
 		}
 		session.branches[index] = branch
 	}
@@ -174,18 +173,9 @@ func NewDeviceGenerationSession(
 			return fail(fmt.Errorf("retain layer %d: %w", layer, err))
 		}
 	}
-	session.setupWall = time.Since(started)
+	session.SetupStats.Graphs = len(session.branches)
+	session.SetupStats.SetupWall = time.Since(started)
 	return session, nil
-}
-
-// Stats returns immutable setup evidence.
-func (s *DeviceGenerationSession) Stats() DeviceGenerationSessionStats {
-	if s == nil {
-		return DeviceGenerationSessionStats{}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return DeviceGenerationSessionStats{Graphs: len(s.branches), SetupWall: s.setupWall, PrefixBytes: s.prefixB}
 }
 
 // Run reuses retained layer weights and device-resident hidden state, running every branch.

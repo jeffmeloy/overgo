@@ -64,12 +64,13 @@ func TestDeviceMuonMatrixStepMatchesHost(t *testing.T) {
 			devM := make([]float32, n)
 			testcheck.NoError(t, deviceMuonMatrixStep(worker, ops, devW, devG, devM, tc.rows, tc.cols, mu, baseLR, false))
 
+			hostM := opt.Snapshot().Momentum
 			var maxW, maxM float64
 			for i := range n {
 				if d := math.Abs(float64(devW[i]) - float64(hostW[i])); d > maxW {
 					maxW = d
 				}
-				if d := math.Abs(float64(devM[i]) - opt.Momentum()[i]); d > maxM {
+				if d := math.Abs(float64(devM[i]) - hostM[i]); d > maxM {
 					maxM = d
 				}
 			}
@@ -202,12 +203,13 @@ func TestDeviceMuonStepPlanMatchesHost(t *testing.T) {
 	devM := make([]float32, n)
 	testcheck.NoError(t, DeviceMuonStepPlan(worker, devW, devG, devM, plan, 1, config))
 
+	hostM := opt.Snapshot().Momentum
 	var maxW, maxM float64
 	for i := range n {
 		if d := math.Abs(float64(devW[i]) - float64(hostW[i])); d > maxW {
 			maxW = d
 		}
-		if d := math.Abs(float64(devM[i]) - opt.Momentum()[i]); d > maxM {
+		if d := math.Abs(float64(devM[i]) - hostM[i]); d > maxM {
 			maxM = d
 		}
 	}

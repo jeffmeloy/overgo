@@ -95,9 +95,6 @@ func (t *JointTrainer) Snapshot() optimizer.State {
 // with.
 func (t *JointTrainer) SaveWeights(path string) error { return t.pack.Save(path) }
 
-// GradientL2 is the norm of the gradient the latest step applied.
-func (t *JointTrainer) GradientL2() float64 { return t.gradientL2 }
-
 func (t *JointTrainer) Step(example TrainingExample) (float64, error) {
 	if t == nil || t.pack == nil || !t.checkpointReady {
 		return 0, errors.New("speechsynth: joint trainer unavailable")

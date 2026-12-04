@@ -31,7 +31,7 @@ func TestGemmaTwelvesProjectorOpensFromItsPublishedDirectory(t *testing.T) {
 	published := testcheck.Must(os.ReadDir(directory))(t)
 	runner := testcheck.Must(projector.OpenAs[*projector.Gemma4Runner](t.Context(), directory, projector.OpenOptions{}))(t)
 	defer runner.Close()
-	spec := runner.Spec()
+	spec := runner.Spec
 	if spec.TeacherPatch != 16 || spec.PoolKernel != 3 || spec.Hidden != 3840 || spec.PositionCount != 1120 {
 		t.Fatalf("%s's projector has spec %+v, want a 16-pixel patch pooled by 3, 3840 wide, 1120 positions", publishedGemma, spec)
 	}

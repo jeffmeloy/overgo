@@ -12,6 +12,7 @@ import (
 	"overgo/internal/inference"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -130,7 +131,7 @@ func TestVerifyPublishesProtocolAcceptance(t *testing.T) {
 		t.Run("wrong="+wrong, func(t *testing.T) {
 			ctx := t.Context()
 			roots, store := overgodbtest.DataRoot(t)
-			if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, store); err != nil {
+			if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 				t.Fatal(err)
 			}
 			modelPath := filepath.Join(roots.Models, "hermetic.gguf")

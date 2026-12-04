@@ -23,7 +23,7 @@ type gemmaPromptSource struct {
 
 func gemma4PromptSource(r *Gemma4Runner) gemmaPromptSource {
 	return bindGemmaPromptAttention(gemmaPromptSource{
-		width: r.spec.Hidden, assistant: gemma4ClosedThought,
+		width: r.Spec.Hidden, assistant: gemma4ClosedThought,
 		image: r.EncodeImage, audio: r.EncodeAudio, video: r.EncodeVideoFrames,
 		sampleRate: func() (int, error) { spec, err := r.AudioSpec(); return spec.SampleRate, err },
 	}, r.preprocess)
@@ -31,7 +31,7 @@ func gemma4PromptSource(r *Gemma4Runner) gemmaPromptSource {
 
 func gemma4TowerPromptSource(r *Gemma4TowerRunner) gemmaPromptSource {
 	return bindGemmaPromptAttention(gemmaPromptSource{
-		width: r.spec.Vision.ProjectionDim,
+		width: r.Spec.Vision.ProjectionDim,
 		image: func(ctx context.Context, source image.Image) (gemma4Output, error) {
 			output, err := r.EncodeVisionImage(ctx, source)
 			return gemma4Output{Embeddings: output.Embeddings}, err
@@ -41,14 +41,14 @@ func gemma4TowerPromptSource(r *Gemma4TowerRunner) gemmaPromptSource {
 			if err != nil {
 				return gemma4AudioOutput{}, err
 			}
-			output, err := r.EncodeAudio(ctx, samples, r.spec.Audio.SampleRate, profile)
+			output, err := r.EncodeAudio(ctx, samples, r.Spec.Audio.SampleRate, profile)
 			return gemma4AudioOutput{Embeddings: output.Embeddings}, err
 		},
 		video: func(ctx context.Context, frames []image.Image) (gemma4VideoOutput, error) {
 			output, err := r.EncodeVisionFrames(ctx, frames)
 			return gemma4VideoOutput{Embeddings: output.Embeddings, Frames: output.Frames, TokensPerFrame: output.TokensPerFrame}, err
 		},
-		sampleRate: func() (int, error) { return r.spec.Audio.SampleRate, nil },
+		sampleRate: func() (int, error) { return r.Spec.Audio.SampleRate, nil },
 	}, r.preprocess)
 }
 

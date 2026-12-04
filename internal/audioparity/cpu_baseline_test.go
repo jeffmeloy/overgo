@@ -70,8 +70,10 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 		DeltaRadius: int(architecture.Preprocessor.DeltaWinLength-1) / 2, FinalFrameSamples: 1}
 	profile := testcheck.Must(speechrecognition.NewExecutionProfile(speechrecognition.ExecutionProfile{Frontend: frontend, Grouping: grouping, Encoder: encoder, BlankToken: int(architecture.Config.PadTokenID), Language: "en"}))(t)
 	contract := testcheck.Must(modelrecipe.NewAudioContract(recipecontract.AudioFormat{SampleRate: uint64(frontend.SampleRate), Channels: 1, Encoding: "pcm-f32le"}, frontend.Geometry, artifact.ID{}, artifact.ID{}))(t)
-	commitBatch(profile.Batch("baseline/profile/" + profile.ID.String()))
-	commitBatch(contract.Batch("baseline/contract/" + contract.ID.String()))
+	profileContent := testcheck.Must(profile.Content())(t)
+	commitBatch(artifact.NewDocumentBatch("baseline/profile/"+profile.ID.String(), []artifact.Content{profileContent}, nil, nil))
+	contractContent := testcheck.Must(contract.Content())(t)
+	commitBatch(artifact.NewDocumentBatch("baseline/contract/"+contract.ID.String(), []artifact.Content{contractContent}, contract.Lineage(), nil))
 	var registered []struct {
 		Model     artifact.ID `json:"model"`
 		Inventory artifact.ID `json:"tensor_inventory"`

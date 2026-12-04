@@ -49,18 +49,6 @@ func (c *Catalog) Module(id ModuleID) (Module, bool) {
 	return cloneModule(module), ok
 }
 
-func (c *Catalog) Modules() []Module {
-	if c == nil {
-		return nil
-	}
-	result := make([]Module, 0, len(c.modules))
-	for _, module := range c.modules {
-		result = append(result, cloneModule(module))
-	}
-	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
-	return result
-}
-
 func canonicalModule(module Module) (Module, error) {
 	if !validName(string(module.ID)) || len(module.Tasks) == 0 || len(module.Placements) == 0 {
 		return Module{}, errors.New("recipe: invalid module identity or policy")

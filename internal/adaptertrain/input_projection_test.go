@@ -45,7 +45,7 @@ func TestInputProjectionCheckpoint(t *testing.T) {
 		t.Fatalf("hash %v close %v", err, closeErr)
 	}
 	weights, err := LoadInputProjection(directory, binding, weightsID, tc.Width, m.StorageBytes())
-	if err != nil || !slices.Equal(weights, m.WeightSnapshot()) {
+	if err != nil || !slices.Equal(weights, m.weights) {
 		t.Fatalf("weights roundtrip: %v", err)
 	}
 	resumed := testcheck.Must(NewLinearCTC(spec))(t)
@@ -57,11 +57,11 @@ func TestInputProjectionCheckpoint(t *testing.T) {
 		testcheck.NoError(t, replay.Run(&replayed))
 		left := testcheck.Must(m.OptimizerSnapshot())(t)
 		right := testcheck.Must(resumed.OptimizerSnapshot())(t)
-		if example.Loss != replayed.Loss || example.Update != replayed.Update || !reflect.DeepEqual(left, right) || !slices.Equal(m.WeightSnapshot(), resumed.WeightSnapshot()) {
+		if example.Loss != replayed.Loss || example.Update != replayed.Update || !reflect.DeepEqual(left, right) || !slices.Equal(m.weights, resumed.weights) {
 			t.Fatal("resumed trajectory differs")
 		}
 	}
-	before := resumed.WeightSnapshot()
+	before := slices.Clone(resumed.weights)
 	beforeState := testcheck.Must(resumed.OptimizerSnapshot())(t)
 	for _, mode := range []string{"weights", "momentum", "configuration", "plan"} {
 		t.Run(mode, func(t *testing.T) {
@@ -82,7 +82,7 @@ func TestInputProjectionCheckpoint(t *testing.T) {
 				t.Fatal("invalid restore succeeded")
 			}
 			afterState, err := resumed.OptimizerSnapshot()
-			if err != nil || !reflect.DeepEqual(beforeState, afterState) || !slices.Equal(before, resumed.WeightSnapshot()) {
+			if err != nil || !reflect.DeepEqual(beforeState, afterState) || !slices.Equal(before, resumed.weights) {
 				t.Fatal("refused restore mutated state")
 			}
 		})

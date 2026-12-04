@@ -41,7 +41,8 @@ func TestEvaluationPromotesCapabilityRecipe(t *testing.T) {
 		definition.ID, verification.Run, datasetID,
 		[]runrecord.Metric{{Name: "quality", Value: 1, Direction: runrecord.DirectionMaximize}},
 	))(t)
-	batch := testcheck.Must(evaluation.Batch("fixture/workflow/evaluation"))(t)
+	evalContent := testcheck.Must(evaluation.Content())(t)
+	batch := testcheck.Must(artifact.NewDocumentBatch("fixture/workflow/evaluation", []artifact.Content{evalContent}, evaluation.Lineage(), []artifact.AliasBinding{{Name: runrecord.EvaluationRunAlias(evaluation.Run), Target: evaluation.ID}}))(t)
 	if _, err := store.Commit(ctx, batch); err != nil {
 		t.Fatal(err)
 	}

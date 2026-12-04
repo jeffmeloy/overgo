@@ -19,7 +19,8 @@ func TestRSICausalChainClosure(t *testing.T) {
 	id := func(kind artifact.Kind, label string) artifact.ID { return testutil.ArtifactID(t, kind, label) }
 	proposal := id(artifact.KindEvidence, "evaluation-proposal")
 	motivation := id(artifact.KindEvidence, "evaluation-motivation")
-	root := testcheck.Must(runrecord.NewCausalRoot(runrecord.TriggerControllerProposal, proposal, motivation))(t)
+	root := runrecord.CausalContext{Trigger: runrecord.TriggerControllerProposal, Root: proposal, Motivation: []artifact.ID{motivation}}
+	testcheck.NoError(t, root.Validate())
 	value := EvaluationEvidence{
 		Version: artifact.InitialDocumentVersion,
 		Plan:    id(artifact.KindProfile, "plan"), Acceptance: id(artifact.KindProfile, "acceptance"),

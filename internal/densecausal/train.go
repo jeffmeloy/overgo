@@ -42,12 +42,7 @@ type TrainOptions struct {
 	Checkpoint      func(done int, state TrainState, average *optimizer.Average) error
 }
 
-// Train executes ordered token batches with optional resume and observation.
-func (m *Model) Train(batches [][]int, baseLR, mu float64, resume *TrainState, observe TrainObserver) ([]float64, TrainState, error) {
-	return m.TrainWith(batches, baseLR, mu, resume, observe, TrainOptions{})
-}
-
-// TrainWith executes ordered token batches as Train does, under the options.
+// TrainWith executes ordered token batches with optional resume, observation, and options.
 func (m *Model) TrainWith(batches [][]int, baseLR, mu float64, resume *TrainState, observe TrainObserver, options TrainOptions) ([]float64, TrainState, error) {
 	if options.Trained != nil && len(options.Trained) != len(batches) {
 		return nil, TrainState{}, fmt.Errorf("densecausal: trained flags for %d batches, %d given", len(batches), len(options.Trained))

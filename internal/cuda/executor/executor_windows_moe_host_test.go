@@ -91,8 +91,8 @@ func TestPromptHostExpertsComputeOnTheCPU(t *testing.T) {
 				t.Fatalf("largest difference from the reference %g at %d (value %g), mean %g, largest value %g", difference, at, want[at], mean, scale)
 			}
 			placed := false
-			for offset := 0; offset+8 <= len(trace.Data()); offset += 4 {
-				placed = placed || binary.LittleEndian.Uint64(trace.Data()[offset:]) == uint64(kernelMoeHostSlotsF32)
+			for offset := 0; offset+8 <= len(trace.Data); offset += 4 {
+				placed = placed || binary.LittleEndian.Uint64(trace.Data[offset:]) == uint64(kernelMoeHostSlotsF32)
 			}
 			if !placed {
 				t.Fatal("no CPU outputs were placed in the slots")

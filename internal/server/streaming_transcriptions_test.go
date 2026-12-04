@@ -52,7 +52,7 @@ func TestStreamingTranscriptionAcceptance(t *testing.T) {
 		request.Header.Set("Content-Type", "application/x-ndjson")
 		response := testcheck.Must(server.Client().Do(request))(t)
 		defer response.Body.Close()
-		if response.StatusCode != http.StatusUnauthorized || workspace.sessions.Snapshot().Active != 0 {
+		if response.StatusCode != http.StatusUnauthorized {
 			t.Fatal("unauthenticated stream was admitted")
 		}
 	})

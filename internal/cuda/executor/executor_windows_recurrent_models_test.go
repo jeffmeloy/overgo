@@ -176,8 +176,13 @@ func TestExecutorFalconH1BlockMatchesReference(t *testing.T) {
 			},
 		},
 	}))(t)
+	outputs := []*tensor.Tensor{
+		result.Output, result.Key, result.Value,
+		result.States[model.CacheStateConvolution].Value,
+		result.States[model.CacheStateSSM].Value,
+	}
 	feeds := make(map[*tensor.Tensor]reference.Value)
-	for index, node := range builder.Nodes() {
+	for index, node := range testcheck.Must(tensor.CompileProgram(outputs...))(t).Order() {
 		if node.Op != tensor.OpInput {
 			continue
 		}
@@ -186,11 +191,6 @@ func TestExecutorFalconH1BlockMatchesReference(t *testing.T) {
 			offset = 0.9
 		}
 		feeds[node] = patternedValue(node.Shape, index+3, 0.025, offset)
-	}
-	outputs := []*tensor.Tensor{
-		result.Output, result.Key, result.Value,
-		result.States[model.CacheStateConvolution].Value,
-		result.States[model.CacheStateSSM].Value,
 	}
 	checkCUDAGraph(t, feeds, uniformGraphChecks(outputs, 1e-3)...)
 }
@@ -562,7 +562,7 @@ func TestExecutorQwen35MTPMatchesReference(t *testing.T) {
 	embeddingNorm := builder.Input("mtp_enorm", dtype.F32, tensor.MustShape(8))
 	hiddenNorm := builder.Input("mtp_hnorm", dtype.F32, tensor.MustShape(8))
 	projection := builder.Input("mtp_eh", dtype.F32, tensor.MustShape(16, 8))
-	weights, feeds := qwen35ExecutorWeights(builder, draft.Spec(), false, false)
+	weights, feeds := qwen35ExecutorWeights(builder, program.Spec(), false, false)
 	maps.Copy(feeds, map[*tensor.Tensor]reference.Value{
 		token:         patternedValue(token.Shape, 7, 0.03, -0.04),
 		hidden:        patternedValue(hidden.Shape, 11, 0.04, 0.02),

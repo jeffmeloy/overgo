@@ -449,13 +449,6 @@ func (s *referenceEditDenoiserCUDASession) MemoryStats() (driver.MemoryStats, er
 	return s.worker.MemoryStats(s.ctx)
 }
 
-func (s *referenceEditDenoiserCUDASession) ExecutionStats() (driver.ExecutionStats, error) {
-	if s == nil || s.worker == nil {
-		return driver.ExecutionStats{}, errors.New("reference edit denoiser: closed")
-	}
-	return s.worker.ExecutionStats(s.ctx)
-}
-
 // ResetHistory starts a new request while retaining weights and text K/V.
 func (s *referenceEditDenoiserCUDASession) ResetHistory() error {
 	if s == nil || s.cuda == nil {

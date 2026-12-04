@@ -1,6 +1,7 @@
 package trainingworkflow
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -41,7 +42,13 @@ func TestInputProjectionResumeRefusals(t *testing.T) {
 	runSpec.Initial = trainingprogram.InitialStateSpec{Checkpoint: checkpoint.ID()}
 	plan = testcheck.Must(trainingprogram.CompileTrainingRunPlan(runSpec))(t)
 	authority := trainingprogram.ResumeAuthority{Model: spec.Model, Stream: spec.Stream, OptimizerPlan: adapter.Program().OptimizerIdentity()}
-	beforeWeights := adapter.WeightSnapshot()
+	snapshotWeights := func(t *testing.T) []byte {
+		t.Helper()
+		dir := t.TempDir()
+		testcheck.NoError(t, adapter.SaveWeights(dir, binding))
+		return testcheck.Must(os.ReadFile(filepath.Join(dir, trainingprogram.CheckpointWeights)))(t)
+	}
+	beforeWeights := snapshotWeights(t)
 	beforeState := testcheck.Must(adapter.OptimizerSnapshot())(t)
 	for _, name := range []string{"base", "transform", "model", "stream-identity", "stream-position", "optimizer", "rng-missing", "rng-counter", "weights-only"} {
 		t.Run(name, func(t *testing.T) {
@@ -72,7 +79,7 @@ func TestInputProjectionResumeRefusals(t *testing.T) {
 				t.Fatal("invalid resume accepted")
 			}
 			afterState, err := adapter.OptimizerSnapshot()
-			if err != nil || !reflect.DeepEqual(beforeState, afterState) || !slices.Equal(beforeWeights, adapter.WeightSnapshot()) {
+			if err != nil || !reflect.DeepEqual(beforeState, afterState) || !bytes.Equal(beforeWeights, snapshotWeights(t)) {
 				t.Fatalf("refusal changed live state: %v", err)
 			}
 		})

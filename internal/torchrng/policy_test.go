@@ -70,6 +70,14 @@ func TestTorchRNGPolicyRejectsBadInputs(t *testing.T) {
 	}
 }
 
+// Offset returns the current Philox counter offset (advances after each fill).
+func (s *Stream) Offset() uint64 {
+	if s == nil {
+		return 0
+	}
+	return s.offset
+}
+
 // TestTorchRNGReserveAdvancesOffset checks that reserve returns the CURRENT
 // offset as the draw point and advances by the policy counter step -- the
 // mechanism that makes split fills continue one torch.randn sequence. Model-free.

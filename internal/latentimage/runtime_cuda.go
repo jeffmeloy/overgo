@@ -1,13 +1,11 @@
 package latentimage
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -771,30 +769,48 @@ func PresetSettings(directory string) (map[string]json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	fields := func(request Request) (map[string]json.RawMessage, error) {
-		var held map[string]json.RawMessage
-		written, err := json.Marshal(request)
-		if err == nil {
-			err = json.Unmarshal(written, &held)
-		}
-		return held, err
-	}
-	unset, err := fields(Request{})
-	if err != nil {
-		return nil, err
-	}
+	catalog := CatalogIn(directory)
 	settings := make(map[string]json.RawMessage, len(names))
 	for _, name := range names {
-		filled, err := Request{Preset: name}.withPreset(CatalogIn(directory))
+		filled, err := Request{Preset: name}.withPreset(catalog)
 		if err != nil {
 			return nil, err
 		}
-		set, err := fields(filled)
-		if err != nil {
-			return nil, err
+		fields := map[string]any{}
+		if filled.NegativePrompt != "" {
+			fields["negative_prompt"] = filled.NegativePrompt
 		}
-		maps.DeleteFunc(set, func(field string, value json.RawMessage) bool { return bytes.Equal(value, unset[field]) })
-		if settings[name], err = json.Marshal(set); err != nil {
+		if filled.GuidanceScale != nil {
+			fields["guidance_scale"] = filled.GuidanceScale
+		}
+		if filled.Width != 0 {
+			fields["width"] = filled.Width
+		}
+		if filled.Height != 0 {
+			fields["height"] = filled.Height
+		}
+		if filled.Steps != 0 {
+			fields["steps"] = filled.Steps
+		}
+		if filled.Guidance != (sampling.Guidance{}) {
+			fields["guidance"] = filled.Guidance
+		}
+		if filled.Schedule != nil {
+			fields["schedule"] = filled.Schedule
+		}
+		if filled.Sharpen != nil {
+			fields["sharpen"] = filled.Sharpen
+		}
+		if filled.Adapters != nil {
+			fields["adapters"] = filled.Adapters
+		}
+		if filled.Denoise != 0 {
+			fields["denoise"] = filled.Denoise
+		}
+		if filled.SkipBlocks != nil {
+			fields["skip_blocks"] = filled.SkipBlocks
+		}
+		if settings[name], err = json.Marshal(fields); err != nil {
 			return nil, err
 		}
 	}

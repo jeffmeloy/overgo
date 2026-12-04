@@ -106,10 +106,6 @@ func (d Definition) withoutSessions() (Definition, error) {
 	return NewDefinitionWithDependencies(d.Task, d.Dependencies, nodes, d.Edges, d.Inputs, d.Outputs)
 }
 
-func (d Definition) Content() ([]byte, error) {
-	return definitionCodec.ContentBytes(d)
-}
-
 func (d Definition) ArtifactContent() (artifact.Content, error) {
 	return definitionCodec.Content(d)
 }

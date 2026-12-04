@@ -24,6 +24,8 @@ type MTPSession struct {
 	deviceTrunk bool
 }
 
+const mtpLabel = "MTP"
+
 func (r *Runner) singleHeadMTP() (model.DraftPlan, model.DraftWeightCatalog, error) {
 	if r == nil {
 		return model.DraftPlan{}, model.DraftWeightCatalog{}, errors.New("inference: MTP runner is nil")
@@ -48,50 +50,6 @@ func (r *Runner) lookupSingleHeadMTP() (model.DraftPlan, model.DraftWeightCatalo
 		return model.DraftPlan{}, model.DraftWeightCatalog{}, false
 	}
 	return plan, catalog, true
-}
-
-// NewMTPSession compiles one bundled target-prefix draft session.
-func (r *Runner) NewMTPSession(ctx context.Context, tokenIDs []tokenizer.TokenID) (*MTPSession, error) {
-	if len(tokenIDs) == 0 {
-		return nil, errors.New("inference: MTP inputs are empty")
-	}
-	_, catalog, err := r.singleHeadMTP()
-	if err != nil {
-		return nil, err
-	}
-	if catalog.MTPOnly {
-		return nil, fmt.Errorf("inference: %s-only model requires a paired target session", mtpLabel)
-	}
-	return r.newSingleHeadMTPSession(ctx, tokenIDs)
-}
-
-// NewMTPPairedSession compiles one sidecar/target prefix session.
-func (r *Runner) NewMTPPairedSession(
-	ctx context.Context,
-	target *Runner,
-	tokenIDs []tokenizer.TokenID,
-) (*MTPSession, error) {
-	if r == nil || target == nil || r == target || r.path == target.path || len(tokenIDs) == 0 {
-		return nil, errors.New("inference: MTP sidecar and target inputs are invalid")
-	}
-	if err := r.validateMTPTarget(target); err != nil {
-		return nil, err
-	}
-	return target.newSingleHeadMTPSession(ctx, tokenIDs)
-}
-
-// AdvanceMTP executes one compiled single-head draft step.
-func (r *Runner) AdvanceMTP(
-	ctx context.Context,
-	tokenID tokenizer.TokenID,
-	session *MTPSession,
-) (reference.Value, *MTPSession, error) {
-	if r == nil || session == nil || session.TrunkCache == nil {
-		return reference.Value{}, nil, errors.New("inference: MTP session is invalid")
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.advanceMTPLocked(ctx, tokenID, session)
 }
 
 func (r *Runner) advanceMTPLocked(
@@ -132,18 +90,4 @@ func (r *Runner) validateMTPSession(session *MTPSession) error {
 		return err
 	}
 	return r.validateSingleHeadMTPSession(session, mtpLabel, true)
-}
-
-func (r *Runner) validateMTPTarget(target *Runner) error {
-	plan, catalog, err := r.singleHeadMTP()
-	if err != nil {
-		return err
-	}
-	targetMTPOnly := false
-	if target != nil {
-		if targetPlan, targetCatalog, ok := target.lookupSingleHeadMTP(); ok && targetPlan.Kind == plan.Kind {
-			targetMTPOnly = targetCatalog.MTPOnly
-		}
-	}
-	return r.validateSingleHeadMTPTarget(target, catalog.MTPOnly, targetMTPOnly, mtpLabel)
 }

@@ -16,7 +16,7 @@ func (r *Gemma4Runner) encodeCUDAWithTrace(
 	trace gemma4Trace,
 ) (gemma4Output, error) {
 	rows, err := validateGridStorage(input.GridH, input.GridW,
-		rowStorage{elements: len(input.PixelValues), width: r.spec.PatchWidth},
+		rowStorage{elements: len(input.PixelValues), width: r.Spec.PatchWidth},
 		rowStorage{elements: len(input.Positions), width: tensor.PairedExtent},
 	)
 	if err != nil {
@@ -29,12 +29,12 @@ func (r *Gemma4Runner) encodeCUDAWithTrace(
 
 	builder := tensor.NewBuilder()
 	pixelInput := builder.Input(
-		visionInputTensor, dtype.F32, tensor.MustShape(uint64(r.spec.PatchWidth), uint64(rows)),
+		visionInputTensor, dtype.F32, tensor.MustShape(uint64(r.Spec.PatchWidth), uint64(rows)),
 	)
 	graph := newProjectorGraphRuntime(ctx, r.file, r.cuda, builder)
 	weight := graph.weight
-	affineNorm := normalizationPlan{kind: normalizationAffineLayer, epsilon: r.spec.LayerNormEpsilon, bf16: true}
-	rmsNorm := normalizationPlan{kind: normalizationRMS, epsilon: r.spec.RMSNormEpsilon, bf16: true}
+	affineNorm := normalizationPlan{kind: normalizationAffineLayer, epsilon: r.Spec.LayerNormEpsilon, bf16: true}
+	rmsNorm := normalizationPlan{kind: normalizationRMS, epsilon: r.Spec.RMSNormEpsilon, bf16: true}
 	pixelsNode := builder.BF16Round(pixelInput)
 	ln1 := affineNorm.graph(builder, pixelsNode, weight("v.patch_norm.1.weight"), weight("v.patch_norm.1.bias"))
 	patchDense := builder.BF16Round(builder.Add(
@@ -42,18 +42,18 @@ func (r *Gemma4Runner) encodeCUDAWithTrace(
 	))
 	ln2 := affineNorm.graph(builder, patchDense, weight("v.patch_norm.2.weight"), weight("v.patch_norm.2.bias"))
 	position := builder.Reshape(
-		weight(visionPositionWeightTensor), uint64(r.spec.Hidden), uint64(r.spec.PositionCount*tensor.PairedExtent),
+		weight(visionPositionWeightTensor), uint64(r.Spec.Hidden), uint64(r.Spec.PositionCount*tensor.PairedExtent),
 	)
 	xRows := make([]uint32, rows)
 	yRows := make([]uint32, rows)
 	for row := range rows {
 		x := input.Positions[row*tensor.PairedExtent]
 		y := input.Positions[row*tensor.PairedExtent+tensor.SingletonExtent]
-		if x < tensor.FirstOffset || y < tensor.FirstOffset || x >= r.spec.PositionCount || y >= r.spec.PositionCount {
+		if x < tensor.FirstOffset || y < tensor.FirstOffset || x >= r.Spec.PositionCount || y >= r.Spec.PositionCount {
 			return gemma4Output{}, fmt.Errorf("projector: position %d,%d exceeds table", x, y)
 		}
 		xRows[row] = uint32(x)
-		yRows[row] = uint32(r.spec.PositionCount + y)
+		yRows[row] = uint32(r.Spec.PositionCount + y)
 	}
 	positionSum := builder.BF16Round(builder.Add(builder.GetRows(position, xRows), builder.GetRows(position, yRows)))
 	positioned := builder.BF16Round(builder.Add(ln2, positionSum))

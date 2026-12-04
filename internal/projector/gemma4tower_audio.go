@@ -16,46 +16,22 @@ type gemma4AudioTowerOutput struct {
 	SoftTokens int
 }
 
-type gemma4AudioTowerTrace struct {
-	Stages map[string]reference.Value
-}
-
 func (r *Gemma4TowerRunner) EncodeAudioFeatures(
 	ctx context.Context,
 	features []float32,
 	frames int,
 	profile AudioProjectionProfile,
 ) (gemma4AudioTowerOutput, error) {
-	output, _, err := r.encodeAudioFeatures(ctx, features, frames, profile, false)
-	return output, err
-}
-
-func (r *Gemma4TowerRunner) EncodeAudioFeaturesTrace(
-	ctx context.Context,
-	features []float32,
-	frames int,
-	profile AudioProjectionProfile,
-) (gemma4AudioTowerOutput, gemma4AudioTowerTrace, error) {
-	return r.encodeAudioFeatures(ctx, features, frames, profile, true)
-}
-
-func (r *Gemma4TowerRunner) encodeAudioFeatures(
-	ctx context.Context,
-	features []float32,
-	frames int,
-	profile AudioProjectionProfile,
-	trace bool,
-) (gemma4AudioTowerOutput, gemma4AudioTowerTrace, error) {
 	if r == nil || r.file == nil {
-		return gemma4AudioTowerOutput{}, gemma4AudioTowerTrace{}, errRunnerClosed
+		return gemma4AudioTowerOutput{}, errRunnerClosed
 	}
-	spec := r.spec.Audio
+	spec := r.Spec.Audio
 	if !checked.PositiveInts(frames) || len(features) != frames*spec.MelBins {
-		return gemma4AudioTowerOutput{}, gemma4AudioTowerTrace{}, fmt.Errorf(
+		return gemma4AudioTowerOutput{}, fmt.Errorf(
 			"projector: Gemma 4 audio features=%d, want %d x %d", len(features), frames, spec.MelBins)
 	}
 	if err := profile.ValidateIdentity(); err != nil {
-		return gemma4AudioTowerOutput{}, gemma4AudioTowerTrace{}, fmt.Errorf("projector: Gemma 4 audio profile: %w", err)
+		return gemma4AudioTowerOutput{}, fmt.Errorf("projector: Gemma 4 audio profile: %w", err)
 	}
 	builder := tensor.NewBuilder()
 	input := builder.Input("audio_features", dtype.F32, tensor.MustShape(tensor.SingletonExtent, uint64(spec.MelBins), uint64(frames)))
@@ -63,8 +39,6 @@ func (r *Gemma4TowerRunner) encodeAudioFeatures(
 	graph.hostFeeds[input] = reference.Value{Shape: input.Shape, Data: features}
 
 	hidden, sequence := r.audioSubsampleGraph(graph, input, frames)
-	stageNames := []string{"subsample"}
-	stages := []*tensor.Tensor{hidden}
 	position, positionLength := gemma4AudioRelativePositions(spec, profile.AttentionRopeFreqBase)
 	positionInput := builder.Input("audio_relative_positions", dtype.F32,
 		tensor.MustShape(uint64(spec.Hidden), uint64(positionLength)))
@@ -81,35 +55,16 @@ func (r *Gemma4TowerRunner) encodeAudioFeatures(
 		hidden = r.gemma4AudioLightConvGraph(graph, hidden, prefix, sequence, spec)
 		hidden = r.gemma4AudioFeedForwardGraph(graph, hidden, prefix+"ffn2_", spec)
 		hidden = builder.WeightedRMSNorm(hidden, graph.weight(prefix+"out_norm.weight"), spec.RMSNormEpsilon)
-		stageNames = append(stageNames, fmt.Sprintf("enc%d", layer))
-		stages = append(stages, hidden)
 	}
 
 	projected := builder.Add(builder.MulMat(graph.weight("a.output_proj.weight"), hidden), graph.weight("a.output_proj.bias"))
 	projected = builder.RMSNorm(projected, spec.RMSNormEpsilon)
 	embeddings := builder.MulMat(graph.weight("mm.a.input_projection.weight"), projected)
-	targets := []*tensor.Tensor{embeddings}
-	if trace {
-		for _, stage := range stages {
-			targets = append(targets, builder.FlatSlice(stage, tensor.FirstOffset,
-				stage.Shape.Dims[tensor.FirstOffset], uint64(min(4, int(stage.Shape.Dims[tensor.SingletonExtent])))))
-		}
-		targets = append(targets, builder.FlatSlice(embeddings, tensor.FirstOffset,
-			embeddings.Shape.Dims[tensor.FirstOffset], uint64(min(4, sequence))))
-	}
-	results, err := graph.execute(targets...)
+	results, err := graph.execute(embeddings)
 	if err != nil {
-		return gemma4AudioTowerOutput{}, gemma4AudioTowerTrace{}, fmt.Errorf("projector: execute Gemma 4 audio tower: %w", err)
+		return gemma4AudioTowerOutput{}, fmt.Errorf("projector: execute Gemma 4 audio tower: %w", err)
 	}
-	traced := gemma4AudioTowerTrace{}
-	if trace {
-		traced.Stages = make(map[string]reference.Value, len(stageNames)+tensor.SingletonExtent)
-		for index, name := range stageNames {
-			traced.Stages[name] = results[targets[index+tensor.SingletonExtent]]
-		}
-		traced.Stages["soft_tokens"] = results[targets[len(targets)-tensor.SingletonExtent]]
-	}
-	return gemma4AudioTowerOutput{Embeddings: results[embeddings], SoftTokens: sequence}, traced, nil
+	return gemma4AudioTowerOutput{Embeddings: results[embeddings], SoftTokens: sequence}, nil
 }
 
 func (r *Gemma4TowerRunner) audioSubsampleGraph(
@@ -117,7 +72,7 @@ func (r *Gemma4TowerRunner) audioSubsampleGraph(
 	input *tensor.Tensor,
 	frames int,
 ) (*tensor.Tensor, int) {
-	spec := r.spec.Audio
+	spec := r.Spec.Audio
 	hidden := input
 	width, height := spec.MelBins, frames
 	channels := spec.SubChannels[len(spec.SubChannels)-tensor.SingletonExtent]

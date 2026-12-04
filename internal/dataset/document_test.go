@@ -24,9 +24,9 @@ func TestDatasetDocumentsRoundTripAndPublish(t *testing.T) {
 	split := testcheck.Must(NewSplit(version.ID, []Partition{
 		{Name: "train", View: viewA.ID}, {Name: "test", View: viewB.ID},
 	}))(t)
-	mixture := testcheck.Must(NewMixture([]Member{
+	mixture := testcheck.Must(newDocument(Document{Version: artifact.InitialDocumentVersion, Type: TypeMixture, Members: []Member{
 		{Dataset: split.ID, Weight: 6}, {Dataset: version.ID, Weight: 2},
-	}))(t)
+	}}))(t)
 	weights := map[artifact.ID]uint64{}
 	for _, member := range mixture.Members {
 		weights[member.Dataset] = member.Weight
@@ -112,7 +112,7 @@ func TestDatasetDocumentsRejectInvalidAndNonCanonicalContent(t *testing.T) {
 	if _, err := NewView(source, nil, nil); err == nil {
 		t.Fatal("identity view accepted")
 	}
-	if _, err := NewMixture([]Member{{Dataset: source, Weight: 1}}); err == nil {
+	if _, err := newDocument(Document{Version: artifact.InitialDocumentVersion, Type: TypeMixture, Members: []Member{{Dataset: source, Weight: 1}}}); err == nil {
 		t.Fatal("singleton mixture accepted")
 	}
 	version := testcheck.Must(NewVersion([]Asset{{

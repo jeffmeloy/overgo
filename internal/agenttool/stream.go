@@ -24,8 +24,6 @@ const (
 	StreamTerminalMediaType = "application/vnd.overgo.agent-tool-stream-terminal+json"
 	// StreamTerminalSchema identifies the exact stored stream-terminal schema.
 	StreamTerminalSchema = "overgo/agent-tool-stream-terminal/v1"
-	// StreamEventSchema identifies one governed stream event envelope.
-	StreamEventSchema = "overgo.agent-tool-stream-event.v1"
 
 	streamMaxEvents       = 65536
 	streamMaxErrorBytes   = 4096
@@ -45,15 +43,6 @@ type StreamEvent struct {
 	Manual     artifact.ID     `json:"manual"`
 	Sequence   uint64          `json:"sequence"`
 	Value      json.RawMessage `json:"value"`
-}
-
-// ArtifactContent returns one durable partial-result boundary.
-func (event StreamEvent) ArtifactContent() (artifact.Content, error) {
-	if event.Invocation.Kind() != artifact.KindRun || event.Manual.Kind() != artifact.KindRecipe ||
-		event.Sequence == 0 || !json.Valid(event.Value) {
-		return artifact.Content{}, errors.New("agent tool: invalid stream event")
-	}
-	return artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, StreamEventSchema), event)
 }
 
 // StreamState is the exact terminal disposition of one admitted stream.
@@ -86,11 +75,6 @@ var streamTerminalCodec = artifact.JSONDocumentCodec(
 	func(value StreamTerminal) artifact.ID { return value.ID },
 	func(value *StreamTerminal, id artifact.ID) { value.ID = id },
 )
-
-// ArtifactContent returns the terminal's canonical evidence bytes.
-func (terminal StreamTerminal) ArtifactContent() (artifact.Content, error) {
-	return streamTerminalCodec.Content(terminal)
-}
 
 // InvocationStream receives a bounded sequence and owns its cancellation,
 // transport body, and terminal evidence lifecycle.

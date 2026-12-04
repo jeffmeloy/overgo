@@ -1093,8 +1093,8 @@ func decodeScalarInput[Input any](
 	if err != nil {
 		return input, content, err
 	}
-	if err := validateScalarProgram(modelID, program); err != nil {
-		return input, artifact.Content{}, err
+	if definition := program.Definition(); definition.Model != modelID || len(definition.Inputs) != 1 {
+		return input, artifact.Content{}, errors.New("capability runtime: scalar program identity differs")
 	}
 	return input, content, nil
 }
@@ -1119,14 +1119,6 @@ func executeScalar[Input, Model, Output any](
 		},
 		func(runtime *workflowruntime.Runtime) error { return bind(runtime, modelID, model) },
 	)
-}
-
-func validateScalarProgram(modelID artifact.ID, program recipe.Program) error {
-	definition := program.Definition()
-	if definition.Model != modelID || len(definition.Inputs) != 1 {
-		return errors.New("capability runtime: scalar program identity differs")
-	}
-	return nil
 }
 
 func closeModel[Model any](ctx context.Context, model Model) error {

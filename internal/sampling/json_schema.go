@@ -421,9 +421,9 @@ func (converter *schemaConverter) visit(schema orderedJSONObject, name string) (
 		case minimum != nil && maximum != nil:
 			rule, err = buildSchemaIntegerRange(*minimum, *maximum)
 		case minimum != nil:
-			rule, err = buildSchemaIntegerMinimum(*minimum)
+			rule, err = buildSchemaIntegerMinimumDepth(*minimum, 16, true)
 		default:
-			rule, err = buildSchemaIntegerMaximum(*maximum)
+			rule, err = buildSchemaIntegerMaximumDepth(*maximum, 16, true)
 		}
 		if err != nil {
 			return "", err

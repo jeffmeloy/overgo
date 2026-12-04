@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
+	"overgo/internal/densecausal"
 	"overgo/internal/testcheck"
 )
 
@@ -23,7 +24,7 @@ func TestTrainDeviceResidentMatchesHost(t *testing.T) {
 	const steps = 12
 
 	batches := slices.Repeat([][]int{tokens}, steps)
-	trajHost, _, err := mHost.Train(batches, derivedTestLearningRate(t, mHost), 0.9, nil, nil)
+	trajHost, _, err := mHost.TrainWith(batches, derivedTestLearningRate(t, mHost), 0.9, nil, nil, densecausal.TrainOptions{})
 	testcheck.NoError(t, err)
 	deviceResult := testcheck.Must(TrainDeviceResidentWeighted(mDev, worker, oneSequenceGroups(batches), derivedTestLearningRate(t, mDev), 0.9, Options{}))(t)
 	trajDev := deviceResult.Losses
@@ -55,7 +56,7 @@ func TestTrainDeviceResidentQwen2BiasMatchesHost(t *testing.T) {
 	host := modelFromGolden(t, golden)
 	resident := modelFromGolden(t, golden)
 	batches := slices.Repeat([][]int{golden.Tokens}, 2)
-	wantTrajectory, wantState, err := host.Train(batches, derivedTestLearningRate(t, host), 0.9, nil, nil)
+	wantTrajectory, wantState, err := host.TrainWith(batches, derivedTestLearningRate(t, host), 0.9, nil, nil, densecausal.TrainOptions{})
 	testcheck.NoError(t, err)
 	deviceResult := testcheck.Must(TrainDeviceResidentWeighted(resident, worker, oneSequenceGroups(batches), derivedTestLearningRate(t, resident), 0.9, Options{}))(t)
 	gotTrajectory, gotState := deviceResult.Losses, deviceResult.State
@@ -99,7 +100,7 @@ func TestTrainDeviceResidentUntiedHeadMatchesHost(t *testing.T) {
 		}
 		before := map[string][]float32{embeddingName: slices.Clone(resident.Weights[embeddingName]), headName: slices.Clone(resident.Weights[headName])}
 		batches := slices.Repeat([][]int{tokens}, steps)
-		wantTrajectory, wantState, err := host.Train(batches, derivedTestLearningRate(t, host), momentum, nil, nil)
+		wantTrajectory, wantState, err := host.TrainWith(batches, derivedTestLearningRate(t, host), momentum, nil, nil, densecausal.TrainOptions{})
 		testcheck.NoError(t, err)
 		deviceResult := testcheck.Must(TrainDeviceResidentWeighted(resident, worker, oneSequenceGroups(batches), derivedTestLearningRate(t, resident), momentum, Options{}))(t)
 		if delta := testcheck.MaxAbsDiff(wantTrajectory, deviceResult.Losses); delta > trajectoryLimit {

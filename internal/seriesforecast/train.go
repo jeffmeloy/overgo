@@ -130,8 +130,6 @@ func NewTrainer(model *Model, config optimizer.Config) (*Trainer, error) {
 	return trainer, nil
 }
 
-func (t *Trainer) ParameterCount() int { return t.pack.ParameterCount() }
-
 // TrainableParameterCount returns optimizer extent without allocation.
 func (m *Model) TrainableParameterCount() (count int) {
 	for _, name := range m.trainableNames() {
@@ -214,15 +212,6 @@ func (t *Trainer) loss(forecast, target []float32) (mse, quantile, total float64
 		return 0, 0, 0, nil, fmt.Errorf("seriesforecast: target covers %d of horizon %d", covered, m.Dims.Horizon)
 	}
 	return ForecastLoss(forecast[:covered*m.Dims.Quantiles], target, m.Levels, covered, m.Dims.Quantiles)
-}
-
-func (t *Trainer) Loss(input, target []float32) (float64, error) {
-	forward, err := t.forward(input)
-	if err != nil {
-		return 0, err
-	}
-	_, _, total, _, err := t.loss(forward.forecast, target)
-	return total, err
 }
 
 func (t *Trainer) Step(input, target []float32) (TrainStepResult, error) {

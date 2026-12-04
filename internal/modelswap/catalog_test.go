@@ -5,10 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/discovery"
@@ -77,57 +74,4 @@ func TestMatchServableRoutesRemoteLocations(t *testing.T) {
 	if _, found, err := matchServable(entries, false, "absent"); err != nil || found {
 		t.Fatal("an absent remote entry matched")
 	}
-}
-
-func TestCatalogProgressNamesStagesAndKeepsSlowest(t *testing.T) {
-	root := t.TempDir()
-	overgodbtest.Create(t, root)
-	reader := overgodbtest.OpenReadOnly(t, root)
-	resolver := CatalogResolver{Store: reader, Limit: 100}
-	if progress := resolver.Progress(); progress.Stage != "" || progress.Waiting != 0 || len(progress.Slowest) != 0 {
-		t.Fatalf("idle resolver reports %+v", progress)
-	}
-	if _, _, err := resolver.Catalog(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	progress := resolver.Progress()
-	if progress.Stage != "" || progress.Waiting != 0 {
-		t.Fatalf("resolver still inside a stage after the catalog: %+v", progress)
-	}
-	for _, stage := range []string{"refresh", "memo", "catalog"} {
-		if _, ran := progress.Slowest[stage]; !ran {
-			t.Fatalf("stage %s not timed: %+v", stage, progress)
-		}
-	}
-	// A caller inside a stage is reported with its wait, so a stalled
-	// picker names the stage it waits behind.
-	synctest.Test(t, func(t *testing.T) {
-		prior := resolver.Progress().Slowest["catalog"]
-		unlock := resolver.acquire()
-		end := resolver.begin("catalog")
-		// Advance an explicit virtual duration before starting the waiter.
-		// Merely observing Waiting == 1 does not imply the real clock ticked.
-		const heldFor = time.Second
-		time.Sleep(heldFor)
-		waiting := make(chan struct{})
-		go func() {
-			defer resolver.acquire()()
-			close(waiting)
-		}()
-		defer func() {
-			end()
-			unlock()
-			<-waiting
-			if progress := resolver.Progress(); progress.Stage != "" || progress.Waiting != 0 || progress.Slowest["catalog"] != max(prior, heldFor) {
-				t.Fatalf("released resolver reports %+v", progress)
-			}
-		}()
-		for resolver.Progress().Waiting == 0 {
-			// Let the caller reach the held mutex without advancing time.
-			runtime.Gosched()
-		}
-		if progress := resolver.Progress(); progress.Stage != "catalog" || progress.Waiting != 1 || progress.Elapsed != heldFor {
-			t.Fatalf("held resolver reports %+v", progress)
-		}
-	})
 }

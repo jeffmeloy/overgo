@@ -7,14 +7,12 @@ import (
 
 	"overgo/internal/gguf"
 	"overgo/internal/tensor"
+	"overgo/internal/testcheck"
 )
 
 func TestValidateModelPlanRejectsMutatedProgram(t *testing.T) {
 	spec := Spec{CommonSpec: CommonSpec{Architecture: "llama", BlockCount: 1}}
-	plan, err := compileFixtureModelPlan(spec, Weights{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	plan := testcheck.Must(compileFixtureModelPlan(spec, Weights{}))(t)
 	plan.layers[0].Program.Instructions[0].Operator = layerOperatorNone
 	if err := validateModelPlan(spec, Weights{}, plan); err == nil ||
 		!strings.Contains(err.Error(), "operator program is inconsistent") {
@@ -30,19 +28,13 @@ func TestLayerProgramRejectsEmptyRecipe(t *testing.T) {
 
 func TestCompileModelPlanOwnsTerminalPolicy(t *testing.T) {
 	spec := Spec{CommonSpec: CommonSpec{Architecture: "llama", BlockCount: 1}}
-	tied, err := compileFixtureModelPlan(spec, Weights{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	tied := testcheck.Must(compileFixtureModelPlan(spec, Weights{}))(t)
 	if tied.Terminal().Normalization != outputNormModel ||
 		tied.Terminal().OutputHead != outputHeadTokenEmbedding {
 		t.Fatalf("tied terminal = %+v", tied.Terminal())
 	}
 	output := gguf.TensorInfo{Name: "output.weight"}
-	dedicated, err := compileFixtureModelPlan(spec, Weights{Output: &output})
-	if err != nil {
-		t.Fatal(err)
-	}
+	dedicated := testcheck.Must(compileFixtureModelPlan(spec, Weights{Output: &output}))(t)
 	if dedicated.Terminal().OutputHead != OutputHeadDedicated {
 		t.Fatalf("dedicated terminal = %+v", dedicated.Terminal())
 	}
@@ -52,10 +44,7 @@ func TestCompileModelPlanOwnsDraftPolicy(t *testing.T) {
 	spec := Spec{CommonSpec: CommonSpec{
 		Architecture: "step35", BlockCount: 1, NextNPredictLayers: 2,
 	}}
-	plan, err := compileFixtureModelPlan(spec, Weights{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	plan := testcheck.Must(compileFixtureModelPlan(spec, Weights{}))(t)
 	if plan.Draft().Kind != draftAppendedMultiCarry || plan.Draft().Heads != spec.NextNPredictLayers ||
 		plan.Draft().Session != DraftSessionMulti {
 		t.Fatalf("draft plan = %+v", plan.Draft())
@@ -78,19 +67,13 @@ func TestDraftProgramPreservesBoundProfileIdentity(t *testing.T) {
 	spec.Architecture = architecture
 	spec.BlockCount = 1
 	spec.NextNPredictLayers = 1
-	plan, err := CompileModelPlanWithProfile(spec, Weights{}, profile)
-	if err != nil {
-		t.Fatal(err)
+	plan := testcheck.Must(CompileModelPlanWithProfile(spec, Weights{}, profile))(t)
+	draft := testcheck.Must(plan.DraftProgram(0))(t)
+	if draft.spec.Architecture != architecture || draft.spec.Profile().Name != architecture {
+		t.Fatalf("draft identity = %q/%q", draft.spec.Architecture, draft.spec.Profile().Name)
 	}
-	draft, err := plan.DraftProgram(0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if draft.Spec().Architecture != architecture || draft.Spec().Profile().Name != architecture {
-		t.Fatalf("draft identity = %q/%q", draft.Spec().Architecture, draft.Spec().Profile().Name)
-	}
-	if draft.Spec().Profile().Has(architectureMoE) || draft.Spec().Profile().Experts != (expertPolicy{}) {
-		t.Fatalf("draft layer retained routed policy: %+v", draft.Spec().Profile())
+	if draft.spec.Profile().Has(architectureMoE) || draft.spec.Profile().Experts != (expertPolicy{}) {
+		t.Fatalf("draft layer retained routed policy: %+v", draft.spec.Profile())
 	}
 }
 
@@ -109,10 +92,7 @@ func TestCompileModelPlanOwnsAlternatePredictionPolicy(t *testing.T) {
 			SparsityStdMultiplier: defaults.SparsityStdMultiplier,
 		},
 	}
-	plan, err := compileFixtureModelPlan(spec, Weights{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	plan := testcheck.Must(compileFixtureModelPlan(spec, Weights{}))(t)
 	program := plan.Forward()
 	if !program.AlternateStates() || program.Alternate.StateCount != spec.AltUpCount ||
 		program.Alternate.ActiveState != spec.AltUpActive || program.Alternate.EmbeddingLength != spec.EmbeddingLength ||
@@ -233,10 +213,7 @@ func TestCompileModelPlanPinsLayerPolicies(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			plan, err := compileFixtureModelPlan(test.spec, Weights{Layers: []LayerWeights{test.layer}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			plan := testcheck.Must(compileFixtureModelPlan(test.spec, Weights{Layers: []LayerWeights{test.layer}}))(t)
 			if plan.LayerCount() != 1 {
 				t.Fatalf("plan = %+v", plan)
 			}
@@ -255,12 +232,9 @@ func TestCompileModelPlanWithProfilePinsResolvedPolicy(t *testing.T) {
 		t.Fatal("llama profile is absent")
 	}
 	profile.Attention = attentionShortConvolution
-	plan, err := CompileModelPlanWithProfile(
+	plan := testcheck.Must(CompileModelPlanWithProfile(
 		Spec{CommonSpec: CommonSpec{Architecture: "llama", BlockCount: 1}}, Weights{}, profile,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	))(t)
 	if plan.Profile().Attention != attentionShortConvolution || plan.layers[0].Attention != attentionShortConvolution {
 		t.Fatalf("resolved profile was not pinned: %+v", plan)
 	}
@@ -352,10 +326,7 @@ func TestCompileModelPlanSelectsCachedGraphPolicy(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			plan, err := compileFixtureModelPlan(test.spec, test.weights)
-			if err != nil {
-				t.Fatal(err)
-			}
+			plan := testcheck.Must(compileFixtureModelPlan(test.spec, test.weights))(t)
 			if plan.CachedGraph() != test.want {
 				t.Fatalf("cached graph = %v, want %v; plan = %+v", plan.CachedGraph(), test.want, plan)
 			}
@@ -364,13 +335,10 @@ func TestCompileModelPlanSelectsCachedGraphPolicy(t *testing.T) {
 }
 
 func TestCompileModelPlanAppliesSpecForwardOverride(t *testing.T) {
-	plan, err := compileFixtureModelPlan(Spec{
+	plan := testcheck.Must(compileFixtureModelPlan(Spec{
 		CommonSpec:    CommonSpec{Architecture: "llama", BlockCount: 1},
 		AttentionSpec: AttentionSpec{NonCausalAttention: true},
-	}, Weights{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, Weights{}))(t)
 	if plan.Forward().Operation != ForwardOperationBidirectional {
 		t.Fatalf("forward program = %v", plan.Forward())
 	}
@@ -409,9 +377,7 @@ func TestCompileModelPlanBoundsAndArchitecture(t *testing.T) {
 		CommonSpec:  CommonSpec{Architecture: "t5", BlockCount: 3},
 		EncoderSpec: EncoderSpec{DecoderBlockCount: 2},
 	}, Weights{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if plan.LayerCount() != 3 || plan.CacheLayerCount() != 2 || !plan.HasCache(CacheCrossAttention) {
 		t.Fatalf("plan = %+v", plan)
 	}

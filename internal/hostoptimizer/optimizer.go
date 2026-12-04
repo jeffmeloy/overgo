@@ -109,10 +109,6 @@ func (o *Optimizer) StepGroups(include func(Group) bool) StepResult {
 	return StepResult{Step: o.step, LearningRate: rate, GradientL2: math.Sqrt(gradientSquared), UpdateL2: math.Sqrt(updateSquared), Nonfinite: nonfinite}
 }
 
-// Momentum exposes the live momentum buffer for parity checks against a
-// device stepper; callers must not retain or modify it.
-func (o *Optimizer) Momentum() []float64 { return o.momentum }
-
 func (o *Optimizer) stepMuon(group Group, rate float64) (gradientSquared, updateSquared float64, finite bool) {
 	length := group.End - group.Start
 	o.scratch.ensure(o.plan.maxMatrix, o.plan.maxSquare)

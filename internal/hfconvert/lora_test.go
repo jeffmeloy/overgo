@@ -154,7 +154,8 @@ func TestConvertLoRALoadsAndCarriesEveryUpdate(t *testing.T) {
 				len(upExtents) != 2 || upExtents[0] != uint64(factors.Rank) || upExtents[1] != uint64(factors.Out) {
 				t.Fatalf("%s: factor extents %v and %v, want GGUF's reversed in-by-rank and rank-by-out", module, downExtents, upExtents)
 			}
-			want := testcheck.Must(adapter.Delta(module))(t)
+			want := make([]float32, factors.Out*factors.In)
+			testcheck.NoError(t, adapter.AddDelta(want, module))
 			switch module {
 			case loRAQuery:
 				want = rotaryRows(want, factors.Out, factors.In, 2)

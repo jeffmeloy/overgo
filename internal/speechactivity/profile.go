@@ -9,7 +9,7 @@ import (
 )
 
 // Profile binds operation declarations to exact model, inventory and license
-// artifacts. Exactly one offline or streaming boundary policy is permitted.
+// artifacts.
 type Profile struct {
 	Version   uint16                  `json:"version"`
 	Model     artifact.ID             `json:"model"`
@@ -18,7 +18,6 @@ type Profile struct {
 	Frontend  audiodsp.FrontendConfig `json:"frontend"`
 	Network   Declaration             `json:"network"`
 	Offline   *OfflineConfig          `json:"offline,omitzero"`
-	Streaming *BoundaryConfig         `json:"streaming,omitzero"`
 	ID        artifact.ID             `json:"-"`
 }
 
@@ -26,7 +25,7 @@ var profileCodec = artifact.JSONDocumentCodec("speech activity profile", artifac
 	"application/vnd.overgo.speech-activity-profile+json", "overgo/speech-activity-profile/v1",
 	func(p *Profile) error {
 		if p.Version != artifact.InitialDocumentVersion || p.Model.Kind() != artifact.KindModel || p.Inventory.Kind() != artifact.KindTensorInventory || p.License.Valid() && p.License.Kind() != artifact.KindFile ||
-			(p.Offline == nil) == (p.Streaming == nil) || len(p.Network.Blocks) == 0 || len(p.Network.Dense) == 0 {
+			p.Offline == nil || len(p.Network.Blocks) == 0 || len(p.Network.Dense) == 0 {
 			return errors.New("speech activity: incomplete profile")
 		}
 		return nil

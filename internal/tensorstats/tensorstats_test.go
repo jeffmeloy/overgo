@@ -121,8 +121,8 @@ func TestNonFiniteExcludedAndCounted(t *testing.T) {
 	if !ok {
 		t.Fatal("expected finite stats")
 	}
-	if a.Total() != 7 || a.Finite() != 4 {
-		t.Fatalf("counts total=%d finite=%d, want 7/4", a.Total(), a.Finite())
+	if a.total != 7 || a.finite != 4 {
+		t.Fatalf("counts total=%d finite=%d, want 7/4", a.total, a.finite)
 	}
 	approx(t, "FiniteFraction", s.FiniteFraction, 4.0/7.0)
 	approx(t, "Mean over finite", s.Mean, 2.5)

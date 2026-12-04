@@ -328,10 +328,10 @@ func TestSpeechDocumentGraphRetired(t *testing.T) {
 	if module, found := catalog.Module("model.speech-assemble"); found {
 		t.Fatalf("the catalog still holds the stage that joins a document's spoken segments: %+v", module)
 	}
-	served := []recipe.ModuleID{ModuleSpeechTokenize, ModuleSpeechGenerate, ModuleSpeechDecode}
-	for _, module := range catalog.Modules() {
-		if slices.Contains(module.Tasks, recipe.TaskSpeech) && !slices.Contains(served, module.ID) {
-			t.Errorf("the catalog offers speech the stage %q, which no served request runs", module.ID)
+	for _, id := range []recipe.ModuleID{ModuleSpeechTokenize, ModuleSpeechGenerate, ModuleSpeechDecode} {
+		module, found := catalog.Module(id)
+		if !found || !slices.Contains(module.Tasks, recipe.TaskSpeech) {
+			t.Errorf("the catalog lacks served speech stage %q", id)
 		}
 	}
 }
@@ -347,7 +347,7 @@ func TestCompileCapabilityRejectsInferenceProgram(t *testing.T) {
 func TestRecipeContentPersistsWithoutStorageCoupling(t *testing.T) {
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "persisted-model")
 	definition := testcheck.Must(inferenceFixture(modelID, recipe.PlacementDevice, DecodeSessionRequest))(t)
-	content := testcheck.Must(Content(definition))(t)
+	content := testcheck.Must(definition.ArtifactContent())(t)
 	batch := testcheck.Must(artifact.NewDocumentBatch("fixture/recipe/publish", []artifact.Content{content}, nil, nil))(t)
 	store := overgodbtest.Open(t, t.TempDir())
 	if _, err := store.Commit(t.Context(), batch); err != nil {
@@ -357,8 +357,8 @@ func TestRecipeContentPersistsWithoutStorageCoupling(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("content = (%v, %v)", ok, err)
 	}
-	want := testcheck.Must(definition.Content())(t)
-	if string(content.Data) != string(want) {
+	want := testcheck.Must(definition.ArtifactContent())(t)
+	if string(content.Data) != string(want.Data) {
 		t.Fatal("persisted recipe content changed")
 	}
 }

@@ -166,3 +166,5 @@ func TestJointTrainerCheckpointRoundTripIsBitExact(t *testing.T) {
 	trained, _ := model.TrainedTensors(true)
 	checkpointtest.RequireRoundTrip(t, trainer.Program(), trainer, trained)
 }
+
+func (t *JointTrainer) GradientL2() float64 { return t.gradientL2 }

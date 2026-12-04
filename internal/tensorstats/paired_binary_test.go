@@ -93,62 +93,6 @@ func TestExactPairedBinaryVerdictAndBounds(t *testing.T) {
 		}
 	}
 
-	const miss, trials = 0.05, 16
-	side := big.NewRat(1, 40)
-	rational := func(value float64) *big.Rat { return new(big.Rat).SetFloat64(value) }
-	bounds := make([][2]float64, trials+1)
-	for successes := range int64(trials + 1) {
-		lower, upper := ExactShareBounds(uint64(successes), trials, miss)
-		bounds[successes] = [2]float64{lower, upper}
-		if lower < 0 || upper > 1 || lower > float64(successes)/trials || upper < float64(successes)/trials {
-			t.Fatalf("%d of %d is bounded by %v and %v, which do not hold the share seen", successes, trials, lower, upper)
-		}
-		if successes > 0 {
-			if exactUpperTail(trials, successes, rational(lower*(1-parts))).Cmp(side) > 0 || exactUpperTail(trials, successes, rational(lower*(1+parts))).Cmp(side) <= 0 {
-				t.Fatalf("the lower bound of %d of %d, %v, is not where so many or more come to have more than half the miss rate", successes, trials, lower)
-			}
-		} else if lower != 0 {
-			t.Fatalf("no successes in %d are bounded below by %v", trials, lower)
-		}
-		if successes < trials {
-			// So many or fewer is the whole less one more or more.
-			fewer := func(chance float64) *big.Rat {
-				return new(big.Rat).Sub(big.NewRat(1, 1), exactUpperTail(trials, successes+1, rational(chance)))
-			}
-			if fewer(upper*(1+parts)).Cmp(side) >= 0 || fewer(upper*(1-parts)).Cmp(side) < 0 {
-				t.Fatalf("the upper bound of %d of %d, %v, is not where so many or fewer come to have less than half the miss rate", successes, trials, upper)
-			}
-		} else if upper != 1 {
-			t.Fatalf("%d successes in %d are bounded above by %v", successes, trials, upper)
-		}
-	}
-	for percent := int64(1); percent < 100; percent++ {
-		chance := big.NewRat(percent, 100)
-		rate, _ := chance.Float64()
-		held := new(big.Rat)
-		for successes := range int64(trials + 1) {
-			if bounds[successes][0] <= rate && rate <= bounds[successes][1] {
-				exactly := new(big.Rat).Sub(exactUpperTail(trials, successes, chance), exactUpperTail(trials, successes+1, chance))
-				held.Add(held, exactly)
-			}
-		}
-		if held.Cmp(big.NewRat(95, 100)) < 0 {
-			t.Fatalf("at a chance of %s the bounds of %d trials hold it %s of the time, short of the %v they state", chance, trials, held.FloatString(6), 1-miss)
-		}
-	}
-	for _, count := range []uint64{trials, 1e9} {
-		edge := math.Pow(miss/2, 1/float64(count))
-		if lower, upper := ExactShareBounds(count, count, miss); upper != 1 || math.Abs(lower-edge) > parts {
-			t.Errorf("%d successes in %d are bounded by %v and %v, want %v and 1", count, count, lower, upper, edge)
-		}
-		if lower, upper := ExactShareBounds(0, count, miss); lower != 0 || math.Abs(upper-(1-edge)) > parts {
-			t.Errorf("no successes in %d are bounded by %v and %v, want 0 and %v", count, lower, upper, 1-edge)
-		}
-	}
-	if lower, upper := ExactShareBounds(0, 0, miss); lower != 0 || upper != 1 {
-		t.Errorf("no trials are bounded by %v and %v, want nothing bounded", lower, upper)
-	}
-
 	const pairs = 1_000_000
 	// The middle term of an even count, by Stirling's series to its second term.
 	middle := math.Sqrt(2/(math.Pi*pairs)) * (1 - 1.0/(4*pairs))
@@ -164,12 +108,4 @@ func TestExactPairedBinaryVerdictAndBounds(t *testing.T) {
 	if far := ExactPairedBinary(pairs, 0, 0).Tail; far != 0 {
 		t.Errorf("a million wins and no loss: a tail of %v, want one below the smallest float64 read as 0", far)
 	}
-	lower, upper := ExactShareBounds(pairs/2, pairs, miss)
-	spread := normalHalfWidth * math.Sqrt(0.25/pairs)
-	if math.Abs(lower-(0.5-spread)) > 1e-5 || math.Abs(upper-(0.5+spread)) > 1e-5 || lower >= 0.5 || upper <= 0.5 {
-		t.Errorf("half of %d is bounded by %v and %v, want about %v either side of it", pairs, lower, upper, spread)
-	}
 }
-
-// normalHalfWidth is the standard normal's two-sided quantile at a miss rate of one in twenty.
-const normalHalfWidth = 1.959963984540054

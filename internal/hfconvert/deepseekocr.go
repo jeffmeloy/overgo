@@ -15,13 +15,6 @@ import (
 	"overgo/internal/projector"
 )
 
-// deepSeekOCRTokenConfig is what the tokenizer metadata takes from the
-// decoder's configuration.
-type deepSeekOCRTokenConfig struct {
-	Vocabulary uint32          `json:"vocab_size"`
-	EOS        json.RawMessage `json:"eos_token_id"`
-}
-
 // convertDeepSeekOCR writes a DeepSeek-OCR family checkpoint: the decoder as
 // the model and the document encoder as the mmproj, each proved against its
 // reader by the adapter before it is written.
@@ -101,18 +94,16 @@ func writeDeepSeekOCRModel(directory string, repository *hfrepo.Repository, opti
 	if err != nil {
 		return Report{}, err
 	}
-	encoded, err := json.Marshal(language)
-	if err != nil {
-		return Report{}, err
+	var vocabulary uint32
+	if raw, ok := language["vocab_size"]; ok {
+		if err := json.Unmarshal(raw, &vocabulary); err != nil {
+			return Report{}, fmt.Errorf("HF converter: parse language config: %w", err)
+		}
 	}
-	var text deepSeekOCRTokenConfig
-	if err := json.Unmarshal(encoded, &text); err != nil {
-		return Report{}, fmt.Errorf("HF converter: parse language config: %w", err)
-	}
-	if text.Vocabulary == 0 {
+	if vocabulary == 0 {
 		return Report{}, errors.New("HF converter: DeepSeek-OCR vocabulary size is missing")
 	}
-	tokenizerItems, err := tokenizerMetadata(directory, text.Vocabulary, text.EOS)
+	tokenizerItems, err := tokenizerMetadata(directory, vocabulary, language["eos_token_id"])
 	if err != nil {
 		return Report{}, err
 	}
@@ -133,5 +124,5 @@ func writeDeepSeekOCRModel(directory string, repository *hfrepo.Repository, opti
 	if err != nil {
 		return Report{}, err
 	}
-	return Report{Tensors: len(tensors), VocabSize: int(text.Vocabulary), OutputBytes: written.Size()}, nil
+	return Report{Tensors: len(tensors), VocabSize: int(vocabulary), OutputBytes: written.Size()}, nil
 }

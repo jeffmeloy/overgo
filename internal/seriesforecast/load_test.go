@@ -28,3 +28,14 @@ func artifactDir(t *testing.T) string {
 	}
 	return dir
 }
+
+func (t *Trainer) ParameterCount() int { return t.pack.ParameterCount() }
+
+func (t *Trainer) Loss(input, target []float32) (float64, error) {
+	forward, err := t.forward(input)
+	if err != nil {
+		return 0, err
+	}
+	_, _, total, _, err := t.loss(forward.forecast, target)
+	return total, err
+}

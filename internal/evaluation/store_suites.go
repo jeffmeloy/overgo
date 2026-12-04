@@ -298,27 +298,6 @@ func storeFamilies(ctx context.Context, reader artifact.Reader, wanted string) (
 	return records, nil
 }
 
-// StoreInstructionPrompts is the whole instruction family of the store's
-// active benchmark catalog as prompts with their rules, none left out as a
-// measurement run leaves some, and the dataset their cases are records of. A
-// catalog whose instruction cases are of more than one dataset names no one
-// dataset to divide, and one with a case outside the rule vocabulary names
-// cases that cannot be scored: both are refused.
-func StoreInstructionPrompts(ctx context.Context, reader artifact.Reader) (InstructionPrompts, artifact.ID, error) {
-	const family = "ifeval"
-	records, err := storeFamilies(ctx, reader, family)
-	if err != nil {
-		return InstructionPrompts{}, artifact.ID{}, err
-	}
-	datasets := records.datasets
-	source, dropped, err := assembleIFEvalSuite(records.families[family])
-	if err != nil || dropped != 0 || len(datasets[family]) != 1 {
-		return InstructionPrompts{}, artifact.ID{}, errors.Join(fmt.Errorf("evaluation: the catalog's instruction cases are of %d datasets, with %d outside the rule vocabulary; the pilot divides the cases of one, all scored", len(datasets[family]), dropped), err)
-	}
-	plan, err := compileInstructionRules(source.(instructionRulesSuite))
-	return InstructionPrompts{plan: plan}, datasets[family][0], err
-}
-
 func caseString(fields map[string]json.RawMessage, name string) (string, error) {
 	var value string
 	if err := json.Unmarshal(fields[name], &value); err != nil {

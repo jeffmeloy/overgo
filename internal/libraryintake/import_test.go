@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
@@ -54,7 +55,7 @@ func TestComponentImportInspectionRoutes(t *testing.T) {
 func TestARegisteredDirectoryRunsUnderItsRegisteredIdentity(t *testing.T) {
 	t.Parallel()
 	roots, store := overgodbtest.DataRoot(t)
-	if _, err := modelrecipe.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
+	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
 		t.Fatal(err)
 	}
 	directory := filepath.Join(roots.Models, "qwen35")

@@ -56,14 +56,7 @@ type gemma4VideoOutput struct {
 type Gemma4Runner struct {
 	projectorResources
 	mediaPreprocessOwner
-	spec gemma4Spec
-}
-
-func (r *Gemma4Runner) Spec() gemma4Spec {
-	if r == nil {
-		return gemma4Spec{}
-	}
-	return r.spec
+	Spec gemma4Spec
 }
 
 func readGemma4Spec(file *gguf.File) (gemma4Spec, error) {
@@ -236,7 +229,7 @@ func (r *Gemma4Runner) EncodeImage(ctx context.Context, source image.Image) (gem
 	if r == nil || r.file == nil {
 		return gemma4Output{}, errRunnerClosed
 	}
-	input, err := preprocessGemma4Image(source, r.spec)
+	input, err := preprocessGemma4Image(source, r.Spec)
 	if err != nil {
 		return gemma4Output{}, err
 	}
@@ -251,8 +244,8 @@ func (r *Gemma4Runner) EncodeVideoFrames(ctx context.Context, frames []image.Ima
 	if len(frames) == 0 {
 		return gemma4VideoOutput{}, errors.New("projector: video has no frames")
 	}
-	videoSpec := r.spec
-	videoSpec.MaxImageTokens = r.spec.MaxVideoTokens
+	videoSpec := r.Spec
+	videoSpec.MaxImageTokens = r.Spec.MaxVideoTokens
 	var combined gemma4Image
 	var gridH, gridW int
 	for index, frame := range frames {
@@ -285,7 +278,7 @@ func (r *Gemma4Runner) encodeWithTrace(ctx context.Context, input gemma4Image, t
 		return r.encodeCUDAWithTrace(ctx, input, trace)
 	}
 	rows, err := validateGridStorage(input.GridH, input.GridW,
-		rowStorage{elements: len(input.PixelValues), width: r.spec.PatchWidth},
+		rowStorage{elements: len(input.PixelValues), width: r.Spec.PatchWidth},
 		rowStorage{elements: len(input.Positions), width: tensor.PairedExtent},
 	)
 	if err != nil {
@@ -301,14 +294,14 @@ func (r *Gemma4Runner) encodeWithTrace(ctx context.Context, input gemma4Image, t
 		return gemma4Output{}, err
 	}
 	ln1 := make([]float32, len(pixels))
-	hostmath.LayerNormF32AffineInto(ln1, pixels, ln1Weight.Data, ln1Bias.Data, rows, r.spec.PatchWidth, r.spec.LayerNormEpsilon)
+	hostmath.LayerNormF32AffineInto(ln1, pixels, ln1Weight.Data, ln1Bias.Data, rows, r.Spec.PatchWidth, r.Spec.LayerNormEpsilon)
 	dtype.RoundBF16Slice(ln1)
 	traceGemma4(trace, "patch_ln1", ln1)
 	patchWeight, patchBias, err := r.loadPair(ctx, visionPatchWeightTensor, visionPatchBiasTensor)
 	if err != nil {
 		return gemma4Output{}, err
 	}
-	hidden := hostmath.LinearF64BiasFirstNew(ln1, patchWeight.Data, patchBias.Data, rows, r.spec.PatchWidth, r.spec.Hidden)
+	hidden := hostmath.LinearF64BiasFirstNew(ln1, patchWeight.Data, patchBias.Data, rows, r.Spec.PatchWidth, r.Spec.Hidden)
 	dtype.RoundBF16Slice(hidden)
 	traceGemma4(trace, "patch_dense", hidden)
 	ln2Weight, ln2Bias, err := r.loadPair(ctx, "v.patch_norm.2.weight", "v.patch_norm.2.bias")
@@ -316,7 +309,7 @@ func (r *Gemma4Runner) encodeWithTrace(ctx context.Context, input gemma4Image, t
 		return gemma4Output{}, err
 	}
 	ln2 := make([]float32, len(hidden))
-	hostmath.LayerNormF32AffineInto(ln2, hidden, ln2Weight.Data, ln2Bias.Data, rows, r.spec.Hidden, r.spec.LayerNormEpsilon)
+	hostmath.LayerNormF32AffineInto(ln2, hidden, ln2Weight.Data, ln2Bias.Data, rows, r.Spec.Hidden, r.Spec.LayerNormEpsilon)
 	dtype.RoundBF16Slice(ln2)
 	traceGemma4(trace, "patch_ln2", ln2)
 	position, err := r.load(ctx, visionPositionWeightTensor)
@@ -326,14 +319,14 @@ func (r *Gemma4Runner) encodeWithTrace(ctx context.Context, input gemma4Image, t
 	for row := range rows {
 		x := input.Positions[row*tensor.PairedExtent]
 		y := input.Positions[row*tensor.PairedExtent+tensor.SingletonExtent]
-		if x < tensor.FirstOffset || y < tensor.FirstOffset || x >= r.spec.PositionCount || y >= r.spec.PositionCount {
+		if x < tensor.FirstOffset || y < tensor.FirstOffset || x >= r.Spec.PositionCount || y >= r.Spec.PositionCount {
 			return gemma4Output{}, fmt.Errorf("projector: position %d,%d exceeds table", x, y)
 		}
-		for channel := range r.spec.Hidden {
-			xValue := position.Data[x*r.spec.Hidden+channel]
-			yValue := position.Data[(r.spec.PositionCount+y)*r.spec.Hidden+channel]
+		for channel := range r.Spec.Hidden {
+			xValue := position.Data[x*r.Spec.Hidden+channel]
+			yValue := position.Data[(r.Spec.PositionCount+y)*r.Spec.Hidden+channel]
 			pos := dtype.RoundBF16(xValue + yValue)
-			ln2[row*r.spec.Hidden+channel] = dtype.RoundBF16(ln2[row*r.spec.Hidden+channel] + pos)
+			ln2[row*r.Spec.Hidden+channel] = dtype.RoundBF16(ln2[row*r.Spec.Hidden+channel] + pos)
 		}
 	}
 	ln3Weight, ln3Bias, err := r.loadPair(ctx, "v.patch_norm.3.weight", "v.patch_norm.3.bias")
@@ -341,21 +334,21 @@ func (r *Gemma4Runner) encodeWithTrace(ctx context.Context, input gemma4Image, t
 		return gemma4Output{}, err
 	}
 	posNorm := make([]float32, len(ln2))
-	hostmath.LayerNormF32AffineInto(posNorm, ln2, ln3Weight.Data, ln3Bias.Data, rows, r.spec.Hidden, r.spec.LayerNormEpsilon)
+	hostmath.LayerNormF32AffineInto(posNorm, ln2, ln3Weight.Data, ln3Bias.Data, rows, r.Spec.Hidden, r.Spec.LayerNormEpsilon)
 	dtype.RoundBF16Slice(posNorm)
 	traceGemma4(trace, "pos_norm", posNorm)
 	preProjection := make([]float32, len(posNorm))
-	hostmath.RMSNormInto(preProjection, posNorm, nil, rows, r.spec.Hidden, float64(r.spec.RMSNormEpsilon))
+	hostmath.RMSNormInto(preProjection, posNorm, nil, rows, r.Spec.Hidden, float64(r.Spec.RMSNormEpsilon))
 	dtype.RoundBF16Slice(preProjection)
 	traceGemma4(trace, "pre_projection_norm", preProjection)
 	projection, err := r.load(ctx, multimodalInputProjection)
 	if err != nil {
 		return gemma4Output{}, err
 	}
-	embeddings := hostmath.LinearF64BiasFirstNew(preProjection, projection.Data, nil, rows, r.spec.Hidden, r.spec.Hidden)
+	embeddings := hostmath.LinearF64BiasFirstNew(preProjection, projection.Data, nil, rows, r.Spec.Hidden, r.Spec.Hidden)
 	dtype.RoundBF16Slice(embeddings)
 	traceGemma4(trace, "embedding_projection", embeddings)
-	value, err := reference.NewValue(tensor.MustShape(uint64(r.spec.Hidden), uint64(rows)), embeddings)
+	value, err := reference.NewValue(tensor.MustShape(uint64(r.Spec.Hidden), uint64(rows)), embeddings)
 	if err != nil {
 		return gemma4Output{}, err
 	}

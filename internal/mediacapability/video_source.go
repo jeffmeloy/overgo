@@ -125,7 +125,11 @@ func OpenAutoencoder(path string) (Autoencoder, error) {
 	if _, held, err := rae.ResolveCollection(path); err != nil {
 		return nil, err
 	} else if !held && !bridged {
-		return openDeviceAutoencoder(path)
+		runtime, err := latentvideo.LoadAutoencoderRuntime(path)
+		if err != nil {
+			return nil, err
+		}
+		return runtime, nil
 	}
 	pair, err := loadHostPair(path)
 	if err != nil {

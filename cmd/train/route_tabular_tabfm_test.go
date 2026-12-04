@@ -21,7 +21,6 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/trainingprogram"
-	"overgo/internal/trainingworkflow"
 )
 
 const (
@@ -88,13 +87,6 @@ func TestTabFMObjectiveApprovesOnHeldOutRows(t *testing.T) {
 	if !result.Passed {
 		t.Fatalf("the trained TabFM head's held-out gain was not approved: gain %.4f over %d cases against the %.4f these cases can tell from noise (supported %t)",
 			result.Gain.Gain, result.Gain.Cases, result.Gain.Detectable, result.Gain.Supported)
-	}
-	if _, err := trainingworkflow.PromoteObjectiveAdaptive(ctx, store, tableObjectiveAlias, []artifact.ID{result.Observation}); err != nil {
-		t.Fatal(err)
-	}
-	approved, err := trainingworkflow.PromoteObjectiveApproved(ctx, store, tableObjectiveAlias, []artifact.ID{result.Verdict})
-	if err != nil || approved.Authority != trainingprogram.ObjectiveApproved {
-		t.Fatalf("approval = (%q, %v), want approved on the held-out verdict", approved.Authority, err)
 	}
 }
 

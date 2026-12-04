@@ -10,7 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/gguf"
-	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
 	"overgo/internal/peft"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -31,7 +31,7 @@ func TestQuantizedBaseAdapterRunMatchesTheDenseRun(t *testing.T) {
 	base := stageFile(t, testutil.QuantizedDenseGGUF(t, quantizedFixtureLayers), text.store.DataRoots().Models)
 	ctx := t.Context()
 	// A GGUF base registers against the store's architecture profiles.
-	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, text.store); err != nil {
+	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, text.store); err != nil {
 		t.Fatal(err)
 	}
 	var adapters [2]peft.Adapter
@@ -93,7 +93,7 @@ func TestQuantizedBaseOfALlamaPublishesTheBaseAsStored(t *testing.T) {
 	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	base := stageFile(t, testutil.QuantizedLlamaGGUF(t, 2), text.store.DataRoots().Models)
 	ctx := t.Context()
-	if _, err := modelrecipe.PublishArchitectureProfileCatalog(ctx, text.store); err != nil {
+	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, text.store); err != nil {
 		t.Fatal(err)
 	}
 	output := filepath.Join(text.root, "llama-quantized")

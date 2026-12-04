@@ -254,23 +254,6 @@ func (s *cudaScope) fill(slots []deviceSlot) error {
 	return nil
 }
 
-// deviceKernel is one kernel of the scope's module that functions loads and writes the handle of.
-type deviceKernel struct {
-	function *driver.Function
-	name     string
-}
-
-// functions loads each kernel in order and stops at the first failure.
-func (s *cudaScope) functions(kernels []deviceKernel) error {
-	for _, kernel := range kernels {
-		var err error
-		if *kernel.function, err = s.function(kernel.name); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (s *cudaScope) download(data []float32, pointer driver.DevicePtr) error {
 	return s.state.Driver.MemcpyDtoH(driver.Bytes(data), pointer)
 }

@@ -1,8 +1,6 @@
 package dataset
 
 import (
-	"crypto/sha256"
-	"encoding/binary"
 	"errors"
 	"slices"
 	"sort"
@@ -39,11 +37,6 @@ func RecordID(dataset artifact.ID, asset string, index uint64) string {
 	return dataset.String() + "/" + asset + "/" + strconv.FormatUint(index, 10)
 }
 
-type SplitPartition struct {
-	Name   string `json:"name"`
-	Weight uint64 `json:"weight"`
-}
-
 // Membership defines immutable group-safe partition assignment.
 type Membership struct {
 	Version   uint16      `json:"version"`
@@ -58,40 +51,6 @@ type SplitPlan struct {
 	Memberships []Membership
 	Views       []Document
 	Split       Document
-}
-
-func BuildGroupSplit(
-	source artifact.ID,
-	records []Record,
-	seed uint64,
-	partitions []SplitPartition,
-) (SplitPlan, error) {
-	if source.Kind() != artifact.KindDataset {
-		return SplitPlan{}, errors.New("dataset: split source is not a dataset")
-	}
-	canonicalRecords := slices.Clone(records)
-	if err := canonicalizeRecords(&canonicalRecords, false); err != nil {
-		return SplitPlan{}, err
-	}
-	canonicalPartitions := slices.Clone(partitions)
-	if err := canonicalizeSplitPartitions(&canonicalPartitions); err != nil {
-		return SplitPlan{}, err
-	}
-	assigned := make(map[string]int)
-	partitionRecords := make([][]Record, len(canonicalPartitions))
-	for _, record := range canonicalRecords {
-		index, ok := assigned[record.Group]
-		if !ok {
-			index = selectPartition(seed, record.Group, canonicalPartitions)
-			assigned[record.Group] = index
-		}
-		partitionRecords[index] = append(partitionRecords[index], record)
-	}
-	parts := make([]PartitionRecords, len(canonicalPartitions))
-	for index, partition := range canonicalPartitions {
-		parts[index] = PartitionRecords{Name: partition.Name, Records: partitionRecords[index]}
-	}
-	return SplitOf(source, seed, parts)
 }
 
 // PartitionRecords is the records one named partition of a split holds.
@@ -247,42 +206,4 @@ func canonicalizeRecords(records *[]Record, allowEmpty bool) error {
 		}
 	}
 	return nil
-}
-
-func canonicalizeSplitPartitions(partitions *[]SplitPartition) error {
-	if len(*partitions) < 2 {
-		return errors.New("dataset: invalid split partition count")
-	}
-	sort.Slice(*partitions, func(i, j int) bool { return (*partitions)[i].Name < (*partitions)[j].Name })
-	var total uint64
-	for index, partition := range *partitions {
-		if !validName(partition.Name) || partition.Weight == 0 ||
-			index > 0 && (*partitions)[index-1].Name == partition.Name || ^uint64(0)-total < partition.Weight {
-			return errors.New("dataset: invalid split partition")
-		}
-		total += partition.Weight
-	}
-	return nil
-}
-
-func selectPartition(seed uint64, group string, partitions []SplitPartition) int {
-	hasher := sha256.New()
-	var seedBytes [8]byte
-	binary.BigEndian.PutUint64(seedBytes[:], seed)
-	hasher.Write(seedBytes[:])
-	hasher.Write([]byte{0})
-	hasher.Write([]byte(group))
-	value := binary.BigEndian.Uint64(hasher.Sum(nil)[:8])
-	var total uint64
-	for _, partition := range partitions {
-		total += partition.Weight
-	}
-	target := value % total
-	for index, partition := range partitions {
-		if target < partition.Weight {
-			return index
-		}
-		target -= partition.Weight
-	}
-	return len(partitions) - 1
 }

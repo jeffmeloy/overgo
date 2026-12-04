@@ -1,7 +1,6 @@
 package recipe
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"sort"
@@ -59,19 +58,9 @@ func NewDelegatedAgentInvocation(v DelegatedAgentInvocation) (DelegatedAgentInvo
 	return delegatedAgentInvocationCodec.NewInitial(v)
 }
 
-// RequireDelegatedAgentInvocation loads one canonical delegated invocation.
-func RequireDelegatedAgentInvocation(ctx context.Context, reader artifact.Reader, id artifact.ID) (DelegatedAgentInvocation, error) {
-	return delegatedAgentInvocationCodec.Require(ctx, reader, id)
-}
-
 // Content returns the canonical committed bytes of the invocation.
 func (v DelegatedAgentInvocation) Content() (artifact.Content, error) {
 	return delegatedAgentInvocationCodec.Content(v)
-}
-
-// ValidateIdentity checks the invocation's canonical form and content-addressed identity.
-func (v DelegatedAgentInvocation) ValidateIdentity() error {
-	return delegatedAgentInvocationCodec.ValidateIdentity(v)
 }
 
 // Lineage links the invocation to its task, worker, catalog, model, granted

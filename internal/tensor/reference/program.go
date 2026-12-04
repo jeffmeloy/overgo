@@ -129,16 +129,6 @@ func (i *Inputs) Set(node *tensor.Tensor, value Value) error {
 	return nil
 }
 
-// Bind resolves ordered feeds into compiled slots.
-func (i *Inputs) Bind(bindings tensor.InputBindings[Value]) error {
-	for _, binding := range bindings {
-		if err := i.Set(binding.Node, binding.Value); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // NewWorkspace allocates reusable execution headers.
 func (p *Program) NewWorkspace() *Workspace {
 	if p == nil {

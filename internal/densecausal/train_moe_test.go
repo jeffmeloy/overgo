@@ -31,7 +31,7 @@ func TestMoETrainingPublishesRouterObservationsWithoutChangingNumerics(t *testin
 	baseline, observed := tinyMixtureModel(t), tinyMixtureModel(t)
 	batches := [][]int{{1, 5, 9, 3}, {7, 2, 11, 4}}
 	learningRate := derivedTestLearningRate(t, baseline)
-	wantLosses, wantState, err := baseline.Train(batches, learningRate, 0.9, nil, nil)
+	wantLosses, wantState, err := baseline.TrainWith(batches, learningRate, 0.9, nil, nil, TrainOptions{})
 	testcheck.NoError(t, err)
 	var routes []MoERouterObservation
 	gotLosses, gotState, err := observed.TrainWith(
@@ -72,7 +72,7 @@ func TestMixtureMuonTrainingDecreasesLossTiny(t *testing.T) {
 	expertBefore := append([]float32(nil), m.Weights["model.layers.1.mlp.experts.0.down_proj.weight"]...)
 	tokens := []int{1, 5, 9, 3, 7, 2, 11, 4}
 	const steps = 20
-	trajectory, _, err := m.Train(slices.Repeat([][]int{tokens}, steps), derivedTestLearningRate(t, m), 0.9, nil, nil)
+	trajectory, _, err := m.TrainWith(slices.Repeat([][]int{tokens}, steps), derivedTestLearningRate(t, m), 0.9, nil, nil, TrainOptions{})
 	testcheck.NoError(t, err)
 	for i, loss := range trajectory {
 		if math.IsNaN(loss) || math.IsInf(loss, 0) {

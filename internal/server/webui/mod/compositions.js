@@ -43,29 +43,16 @@
         } catch (err) { status.textContent = overgo.friendlyError(err); }
       }
 
-      async function generate(item, output) {
-        status.textContent = "resolving promoted generation " + fmt.shortID(item.recipe);
-        try {
-          const value = await overgo.api.post("/compositions/generate", {
-            source: item.source, target: item.target, task: item.task,
-          });
-          output.textContent = "recipe " + fmt.shortID(value.recipe) + " · plan " + fmt.shortID(value.plan) + " · output " + fmt.shortID(value.output);
-          status.textContent = "promoted generation resolved";
-        } catch (err) { status.textContent = overgo.friendlyError(err); }
-      }
-
       function render(item) {
         const card = el("section", { class: "composition-card" });
-        const generated = el("div", { class: "note" });
         card.append(
           el("div", { class: "row" },
             el("span", { class: "tag " + (item.compatible ? "ok" : "caution"), text: item.compatible ? "compatible" : "refused" }),
             item.active ? el("span", { class: "tag ok", text: "active" }) : null,
             id(overgo, item.recipe),
-            !item.active && item.compatible ? overgo.action("primary", { text: "Activate", onclick: () => activate(item.recipe) }) : null,
-            item.active && item.generation ? overgo.action("primary", { text: "Open promoted generation", onclick: () => generate(item, generated) }) : null),
+            !item.active && item.compatible ? overgo.action("primary", { text: "Activate", onclick: () => activate(item.recipe) }) : null),
           item.refusal ? overgo.refused(item.refusal) : null,
-          graph(overgo, item.graph), completion(overgo, item.completion || {}), generated);
+          graph(overgo, item.graph), completion(overgo, item.completion || {}));
         if (item.training) {
           card.append(overgo.heading("section", "Bridge training"),
             el("div", { class: "note", text: "policy " + fmt.shortID(item.training.policy) + " · bridge-only optimizer · checkpoint/resume · " + item.training.metric_names.join(", ") }));

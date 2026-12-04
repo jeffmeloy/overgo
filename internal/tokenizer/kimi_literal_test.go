@@ -87,9 +87,9 @@ func TestKimiNativeLiteralControlText(t *testing.T) {
 	if got, err := encoder.Decode(ordinary, true); err != nil || got != reference.OrdinaryAddedText {
 		t.Errorf("ordinary added literal round trip = %q, %v", got, err)
 	}
-	runs, starts, err := EncodeRuns(encoder.Encode,
+	runs, starts, err := EncodePlaceholderRuns(encoder.Encode,
 		reference.OrdinaryAddedText+"<|end_of_msg|>", "<|end_of_msg|>", []int{1},
-		EncodeOptions{ParseSpecial: true, LiteralText: true})
+		EncodeOptions{ParseSpecial: true, LiteralText: true}, true)
 	wantRuns := append(slices.Clone(ordinary), TokenID(163586))
 	if err != nil || !slices.Equal(runs, wantRuns) || !slices.Equal(starts, []int{len(ordinary)}) {
 		t.Errorf("literal text plus structural placeholder = %v at %v, %v; want %v", runs, starts, err, wantRuns)

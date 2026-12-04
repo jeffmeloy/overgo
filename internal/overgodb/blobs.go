@@ -244,17 +244,3 @@ func (b blobStore) remove(id artifact.ID) (bool, error) {
 	}
 	return true, nil
 }
-
-// has reports whether a published blob exists for id; staging files
-// are invisible, so an interrupted prepare can never look published.
-func (b blobStore) has(id artifact.ID) bool {
-	destination, err := b.path(id)
-	if err != nil {
-		return false
-	}
-	if _, statErr := os.Stat(destination); statErr == nil {
-		return true
-	}
-	_, _, found := b.packed(id)
-	return found
-}

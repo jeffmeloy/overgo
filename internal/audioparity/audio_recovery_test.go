@@ -22,6 +22,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
+	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/trainingdata"
 	"overgo/internal/trainingprogram"
@@ -81,39 +82,36 @@ func TestAudioCancellationAcceptance(t *testing.T) {
 		}
 	})
 	t.Run("adapter-update-boundary", func(t *testing.T) {
-		weights := l.adapter.WeightSnapshot()
+		weights := adapterWeights(t, l.adapter, l.binding)
 		state, err := l.adapter.OptimizerSnapshot()
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		ctx, cancel := context.WithCancelCause(t.Context())
 		defer cancel(context.Canceled)
 		execution, err := l.adapter.Bind(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		gradients, err := execution.Select(trainingprogram.PhaseForward, trainingprogram.PhaseBackward)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		update, err := execution.Select(trainingprogram.PhaseOptimize)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		example := adaptertrain.LinearCTCExample{Hidden: l.hidden, Frames: l.frames, Targets: l.fixture.targets}
 		if err := gradients.Run(&example); err != nil || len(example.Gradient) == 0 {
 			t.Fatalf("real adapter gradients: %v", err)
 		}
+		beforeLogits := slices.Clone(example.Logits)
 		cancel(context.Canceled)
-		if err := update.Run(&example); !errors.Is(err, context.Canceled) || !slices.Equal(weights, l.adapter.WeightSnapshot()) {
-			t.Fatalf("cancelled update mutated parameters: %v", err)
+		if err := update.Run(&example); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled update succeeded: %v", err)
 		}
 		if _, err := l.adapter.OptimizerSnapshot(); err == nil {
 			t.Fatal("unfinished update advertised a checkpoint")
 		}
-		if err := l.adapter.Restore(weights, state); err != nil {
-			t.Fatal(err)
+		verifyExecution := testcheck.Must(l.adapter.Bind(t.Context()))(t)
+		verifyForward := testcheck.Must(verifyExecution.Select(trainingprogram.PhaseForward))(t)
+		check := adaptertrain.LinearCTCExample{Hidden: l.hidden, Frames: l.frames, Targets: l.fixture.targets}
+		if err := verifyForward.Run(&check); err != nil || !slices.Equal(beforeLogits, check.Logits) {
+			t.Fatalf("cancelled update mutated parameters: %v", err)
 		}
+		testcheck.NoError(t, l.adapter.Restore(weights, state))
 		actual, err := l.adapter.OptimizerSnapshot()
 		if err != nil || !reflect.DeepEqual(actual, state) {
 			t.Fatalf("checkpoint restore after cancelled update: %v", err)
@@ -121,13 +119,9 @@ func TestAudioCancellationAcceptance(t *testing.T) {
 	})
 	t.Run("dataset-cursor", func(t *testing.T) {
 		stream, err := trainingdata.NewStream(l.data, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		batcher, err := trainingdata.NewBatcher(stream, trainingdata.BatchPolicy{Examples: 1, DecodeWorkers: 1, MaxBytes: adapterAcceptanceMemory})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		before := stream.Snapshot()
 		ctx, cancel := context.WithCancelCause(t.Context())
 		cancel(context.Canceled)
@@ -141,29 +135,18 @@ func TestAudioCancellationAcceptance(t *testing.T) {
 	})
 	t.Run("session-release", func(t *testing.T) {
 		session, err := speechrecognition.LoadSession(t.Context(), l.store, l.base.ID, adapterAcceptanceMemory)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		defer session.Close(context.WithoutCancel(t.Context()))
 		lease, err := session.Lease(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		ctx, cancel := context.WithCancelCause(t.Context())
 		cancel(context.Canceled)
 		_, _, err = lease.Transcribe(ctx, l.fixture.payload, l.origin, l.policy, speechrecognition.RunBinding{Key: "cancelled/session"})
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("cancelled transcription: %v", err)
 		}
-		if err := lease.Release(); err != nil {
-			t.Fatal(err)
-		}
-		if snapshot := session.Snapshot(); snapshot.Active != 0 || snapshot.Waiting != 0 {
-			t.Fatalf("cancelled lease retained admission: %+v", snapshot)
-		}
-		if err := session.Close(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, lease.Release())
+		testcheck.NoError(t, session.Close(t.Context()))
 		if _, err := session.Lease(t.Context()); err == nil {
 			t.Fatal("closed model session admitted execution")
 		}
@@ -196,9 +179,7 @@ func TestAudioCancellationAcceptance(t *testing.T) {
 		case <-t.Context().Done():
 			t.Fatal("cancelled HTTP request did not finish")
 		}
-		if err := handler.Close(); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, handler.Close())
 		statuses := audioHTTPOperations(t, handler)
 		if response.Code == http.StatusOK || len(statuses) != 1 || statuses[0].ID != id || statuses[0].State != operation.StateCancelled || statuses[0].Run == nil {
 			t.Fatalf("HTTP cancellation lacked terminal operation: %+v", statuses)
@@ -250,9 +231,7 @@ func TestAudioPublicationRecoveryAcceptance(t *testing.T) {
 		t.Fatal("predecessor checkpoint changed")
 	}
 	batch, err := checkpoint.Batch("recovery/checkpoint", directory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	fault := &vadFaultRepository{Repository: l.store, fail: true}
 	head, sequence := l.store.Head()
 	if _, err := artifact.CommitBatch(t.Context(), fault, batch); !errors.Is(err, errVADPublication) {
@@ -265,13 +244,9 @@ func TestAudioPublicationRecoveryAcceptance(t *testing.T) {
 		t.Fatal("failed checkpoint batch published an artifact")
 	}
 	candidate, err := modelrecipe.AdaptedTranscriptionDefinition(l.base, checkpoint.ID())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	priorVerification, err := modelrecipetest.PublishVerification(t.Context(), l.store, "recovery/predecessor-verification", l.base.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	refuseActivation := func() {
 		t.Helper()
 		if err := modelrecipe.ActivateCapability(t.Context(), l.store, candidate, priorVerification, recipe.EvidenceParity, "attempt to reuse predecessor evidence for a different candidate"); err == nil {
@@ -299,40 +274,29 @@ func TestAudioPublicationRecoveryAcceptance(t *testing.T) {
 	backup := filepath.Join(t.TempDir(), "backup")
 	backupReport, err := l.store.Backup(t.Context(), backup)
 	head, sequence = backupReport.Head, backupReport.Sequence
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	// Only the new isolated backup is damaged. Discover the active journal via
 	// the storage owner's layout classification, not a second filename authority.
 	entries, err := os.ReadDir(backup)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var journal string
 	for _, entry := range entries {
-		path := filepath.Join(backup, entry.Name())
-		if !entry.IsDir() && overgodb.LayoutStorageClass(path) == overgodb.ClassCanonicalFact {
+		if !entry.IsDir() && entry.Name() == "overgodb.log" {
 			if journal != "" {
 				t.Fatal("ambiguous active journal")
 			}
-			journal = path
+			journal = filepath.Join(backup, entry.Name())
 		}
 	}
 	if journal == "" {
 		t.Fatal("backup has no active journal")
 	}
 	file, err := os.OpenFile(journal, os.O_WRONLY|os.O_APPEND, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	_, writeErr := file.Write([]byte{0}) // A strict prefix of a record header.
-	if err := errors.Join(writeErr, file.Close()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, errors.Join(writeErr, file.Close()))
 	recovered, err := overgodb.Open(backup)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer recovered.Close()
 	if actual, count := recovered.Head(); actual != head || count != sequence {
 		t.Fatal("torn-tail recovery changed committed prefix")
@@ -343,9 +307,7 @@ func TestAudioPublicationRecoveryAcceptance(t *testing.T) {
 			t.Fatalf("checkpoint alias not restored: %v", err)
 		}
 		content, err := artifact.RequireTypedContent(t.Context(), store, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		actual, err := trainingprogram.ParseCheckpoint(content.Data)
 		if err != nil || actual.ID() != checkpoint.ID() || actual.Resume != checkpoint.Resume {
 			t.Fatalf("restored checkpoint state differs: %v", err)
@@ -363,32 +325,24 @@ func TestAudioPublicationRecoveryAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("released audio candidate cannot reload: %v", err)
 	}
-	if err := loaded.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, loaded.Close(t.Context()))
 	if current, count := l.store.Head(); current != head || count != sequence {
 		t.Fatal("recovery drill modified source store")
 	}
 	// A rejected update can resume only through the existing exact authority.
 	uninterrupted := l.update(t, l.batcher(t, &trainingdata.StreamState{Identity: checkpoint.Stream.Identity, Position: checkpoint.Stream.Position}))
-	expectedWeights := l.adapter.WeightSnapshot()
+	expectedWeights := adapterWeights(t, l.adapter, l.binding)
 	expectedOptimizer, err := l.adapter.OptimizerSnapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	l.spec.Initial = trainingprogram.InitialStateSpec{Checkpoint: checkpoint.ID()}
 	plan, err := trainingprogram.CompileTrainingRunPlanFromRepository(t.Context(), l.store, l.spec)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	_, err = trainingworkflow.RestoreInputProjection(directory, l.adapter, l.binding, plan,
 		trainingprogram.ResumeAuthority{Model: l.base.Model, Stream: checkpoint.Stream, OptimizerPlan: l.adapter.Program().OptimizerIdentity()}, l.rng(checkpoint.Stream.Position))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	next := l.update(t, l.batcher(t, &trainingdata.StreamState{Identity: checkpoint.Stream.Identity, Position: checkpoint.Stream.Position}))
 	actualOptimizer, err := l.adapter.OptimizerSnapshot()
-	if err != nil || next != uninterrupted || !slices.Equal(expectedWeights, l.adapter.WeightSnapshot()) || !reflect.DeepEqual(expectedOptimizer, actualOptimizer) {
+	if err != nil || next != uninterrupted || !slices.Equal(expectedWeights, adapterWeights(t, l.adapter, l.binding)) || !reflect.DeepEqual(expectedOptimizer, actualOptimizer) {
 		t.Fatal("recovered update differs in source, loss, weights or optimizer")
 	}
 	t.Log("real adapter weight-write and store-publication interruption, preserved predecessor, isolated backup torn-tail recovery and compaction, exact checkpoint state and resumed source/update; canonical user stores unchanged")

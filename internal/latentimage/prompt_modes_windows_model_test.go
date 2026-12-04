@@ -8,7 +8,7 @@ import (
 
 	// The converter opens a Hugging Face directory as the model it serves (gguf.RegisterDirectoryOpener).
 	_ "overgo/internal/hfconvert"
-	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 )
@@ -65,7 +65,7 @@ func TestPromptModesTwoAndThreeEqualTheRecordedStrings(t *testing.T) {
 
 	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	t.Cleanup(func() { testcheck.NoError(t, store.Close()) })
-	testcheck.Must(modelrecipe.PublishArchitectureProfileCatalog(ctx, store))(t)
+	testcheck.Must(modelrecipetest.PublishArchitectureProfileCatalog(ctx, store))(t)
 	root := ultraModelRoot(t)
 	ultraEnhancer(t, root)
 	enhanced := testcheck.Must(EnhanceRequest(ctx, enhancerOpener(store), root, Request{PromptMode: promptEnhanced, Prompt: source, NegativePrompt: exclusions, Width: 1024, Height: 576}))(t)

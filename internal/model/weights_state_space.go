@@ -38,8 +38,8 @@ func loadRecurrentMixerLayer(
 	} else if mixer == recurrentMixerNormalizedSelectiveScan {
 		layer.Recurrent = true
 		if itemErr := bindTensorProgram(catalog, prefix, []tensorBinding{
-			requiredRelationalTensorPointer(
-				"ssm_dt_norm.weight", &layer.SSMTimeStepNorm, tensor.SingletonExtent, true,
+			relationalTensorPointer(
+				"ssm_dt_norm.weight", &layer.SSMTimeStepNorm, tensor.SingletonExtent, true, false,
 			),
 		}); itemErr != nil {
 			return true, itemErr

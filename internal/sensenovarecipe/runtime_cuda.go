@@ -430,9 +430,6 @@ func (g *Generator) decode(ctx context.Context, features generationFeatures) (la
 	return image, err
 }
 
-// Stats returns the last completed or failed request's measured phases.
-func (g *Generator) Stats() GenerationStats { return g.stats }
-
 func (g *Generator) Close(ctx context.Context) error {
 	if g == nil {
 		return nil

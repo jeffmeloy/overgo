@@ -81,14 +81,6 @@ func NewStream(seed int64) *Stream {
 	return &Stream{seed: uint64(seed)}
 }
 
-// Offset returns the current Philox counter offset (advances after each fill).
-func (s *Stream) Offset() uint64 {
-	if s == nil {
-		return 0
-	}
-	return s.offset
-}
-
 // reserve computes the launch grid for elements at the CURRENT counter offset,
 // returns that draw offset, and advances the stream's offset by the policy's
 // counter step. Pure: no device work, so the counter arithmetic is testable

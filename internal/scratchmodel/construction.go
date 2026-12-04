@@ -222,7 +222,6 @@ func (c Construction) Seed() int64 { return c.seed }
 // profile vocabulary -- the interchangeability contract with inherited models.
 func (c Construction) Architecture() model.ArchitectureProfile        { return c.architecture }
 func (c Construction) Split() Split                                   { return cloneSplit(c.split) }
-func (c Construction) Parameters() []Parameter                        { return slices.Clone(c.parameters) }
 func (c Construction) Authority() trainingprogram.ScratchConstruction { return c.authority }
 func (c Construction) OptimizerPlan() optimizer.Plan                  { return c.optimizer }
 func (c Construction) Program() trainingprogram.TrainingProgram       { return c.program }
@@ -244,11 +243,6 @@ func (c Construction) IdentifyTrainedModel(weights []float32) (artifact.ID, erro
 	return artifact.NewID(artifact.KindModel, digest)
 }
 
-func (c Construction) Weights(name string) ([]float32, bool) {
-	values, ok := c.weightView(name)
-	return slices.Clone(values), ok
-}
-
 // Config is the corpus-derived model configuration.
 func (c Construction) Config() Config { return c.config }
 
@@ -256,14 +250,6 @@ func (c Construction) Config() Config { return c.config }
 func (c Construction) Offset(name string) (int, bool) {
 	binding, ok := c.bindings[name]
 	return binding.start, ok
-}
-
-func (c Construction) weightView(name string) ([]float32, bool) {
-	binding, ok := c.bindings[name]
-	if !ok || binding.start < 0 || binding.start > binding.end || binding.end > len(c.weights) {
-		return nil, false
-	}
-	return c.weights[binding.start:binding.end], true
 }
 
 func (c Construction) Tokens(document string) ([]int, error) {

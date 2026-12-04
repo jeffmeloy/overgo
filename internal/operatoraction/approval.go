@@ -57,11 +57,6 @@ func ParseApprovalRequest(content []byte) (ApprovalRequest, error) {
 	return approvalCodec.Parse(content)
 }
 
-// Binds reports exact action identity and arguments.
-func (request ApprovalRequest) Binds(action Action) bool {
-	return action.Validate() == nil && request.Tool == action.Code && slices.Equal(request.Arguments, action.Argv)
-}
-
 func canonicalizeApproval(value *ApprovalRequest) error {
 	if value == nil || value.Version != artifact.InitialDocumentVersion ||
 		value.Operation.Kind() != artifact.KindEvidence || value.Recipe.Kind() != artifact.KindRecipe ||

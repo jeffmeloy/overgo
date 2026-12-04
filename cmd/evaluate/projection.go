@@ -193,18 +193,6 @@ type projectionSession struct {
 	source io.Closer
 }
 
-// openProjectionSession opens the projector the request names and then the
-// model, whose expert cache takes the device memory the projector leaves, and
-// binds the campaign to the model's active projection recipe over its
-// definition.
-func openProjectionSession(ctx context.Context, store *overgodb.Store, value manifest, request modelRequest) (evaluationSession, error) {
-	session, err := openProjectionInto(ctx, store, store, value, request)
-	if err != nil {
-		return nil, err
-	}
-	return session, nil
-}
-
 // openProjectionInto opens the vision-language model at request.Path with the models and recipes store holds, its
 // answers kept and its runs published in answers. The evaluator keeps both in one store; a calibration of the judge
 // (TestTheJudgeScoresDegradedOutputsLower) keeps its answers apart, so its readings join no quality cell of the store.

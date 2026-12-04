@@ -143,11 +143,6 @@ func (RepresentationBridgePromoter) Evaluate(
 	return representationBridgePromotionCodec.New(value)
 }
 
-// Parse validates canonical serialized promotion evidence.
-func (RepresentationBridgePromoter) Parse(data []byte) (RepresentationBridgePromotion, error) {
-	return representationBridgePromotionCodec.Parse(data)
-}
-
 // LoadRepresentationBridgePromotion resolves exact immutable promotion
 // evidence and rejects descriptor, schema, or content-identity drift.
 func LoadRepresentationBridgePromotion(

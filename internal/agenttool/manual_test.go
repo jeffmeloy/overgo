@@ -24,7 +24,7 @@ func TestNewManualCanonicalizesAndIdentifies(t *testing.T) {
 	if !manual.ID.Valid() || manual.Version != ManualVersion {
 		t.Fatalf("manual = %+v, want identified version %d", manual, ManualVersion)
 	}
-	content := testcheck.Must(manual.Content())(t)
+	content := testcheck.Must(manualCodec.ContentBytes(manual))(t)
 	parsed := testcheck.Must(manualCodec.Parse(content))(t)
 	if parsed.ID != manual.ID || parsed.Name != manual.Name || parsed.Effect != EffectInspection {
 		t.Fatalf("parsed = %+v, want the round-tripped manual", parsed)

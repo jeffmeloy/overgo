@@ -166,9 +166,9 @@ func TestLinearCTCAdmissionAndPhases(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancelCause(t.Context())
 	bound := testcheck.Must(m.Bind(ctx))(t)
-	weights := m.WeightSnapshot()
+	weights := slices.Clone(m.weights)
 	cancel(nil)
-	if err := bound.Run(&example); !errors.Is(err, context.Canceled) || !slices.Equal(weights, m.WeightSnapshot()) {
+	if err := bound.Run(&example); !errors.Is(err, context.Canceled) || !slices.Equal(weights, m.weights) {
 		t.Fatalf("canceled execution changed weights: %v", err)
 	}
 }
@@ -211,7 +211,7 @@ func TestLinearCTCRefusals(t *testing.T) {
 		t.Fatal("nil component admitted")
 	}
 	execution := testcheck.Must(m.Bind(t.Context()))(t)
-	before := m.WeightSnapshot()
+	before := slices.Clone(m.weights)
 	for name, change := range map[string]func(*LinearCTCExample){
 		"empty-frames":    func(e *LinearCTCExample) { e.Frames = 0 },
 		"excess-frames":   func(e *LinearCTCExample) { e.Frames = spec.MaxFrames + 1 },
@@ -230,7 +230,7 @@ func TestLinearCTCRefusals(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := LinearCTCExample{Hidden: tc.Hidden, Targets: tc.Targets, Frames: tc.Frames}
 			change(&e)
-			if err := execution.Run(&e); err == nil || !slices.Equal(before, m.WeightSnapshot()) {
+			if err := execution.Run(&e); err == nil || !slices.Equal(before, m.weights) {
 				t.Fatalf("invalid example reached optimizer: %v", err)
 			}
 		})

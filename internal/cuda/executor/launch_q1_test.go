@@ -8,6 +8,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 // TestQ1MulMatLaunchesOneWarpPerOutputOverWholeBlocks probes the launch
@@ -33,13 +34,10 @@ func TestQ1MulMatLaunchesOneWarpPerOutputOverWholeBlocks(t *testing.T) {
 		frame := launchPointerFrame{values: []driver.DevicePtr{output, left, right}, slots: []int{0, 1, 2}}
 		trace := &device.LaunchTrace{Probe: true}
 		err := launchLinearLayout(&device.State{Trace: trace}, functions, nil, nil, node, node.Attrs, frame)
-		return trace.Data(), err
+		return trace.Data, err
 	}
 	const inner, rows, columns = 384, 13, 5
-	raw, err := probe(inner, rows, columns)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := testcheck.Must(probe(inner, rows, columns))(t)
 	// A record is four header words, then each argument: eight bytes a
 	// pointer, four a scalar.
 	const recordBytes = 4*8 + 3*8 + 3*4

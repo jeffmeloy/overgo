@@ -73,9 +73,6 @@ func TestLiveTranscriptionTakesAChunkARequest(t *testing.T) {
 		if response.Code != http.StatusOK || answer.Final != chunk.Final || !answer.Checkpoint.Valid() || answer.Source.Audio != chunks[0].Audio || !answer.Source.Profile.Valid() {
 			t.Fatalf("chunk %d: status=%d body=%s", index, response.Code, response.Body)
 		}
-		if active := workspace.sessions.Snapshot().Active; active != 0 {
-			t.Fatalf("chunk %d left %d leases held after its request ended", index, active)
-		}
 		if index == 0 {
 			first = answer
 		}
@@ -100,9 +97,6 @@ func TestLiveTranscriptionTakesAChunkARequest(t *testing.T) {
 		if response, _ := live(handler, refusal.request); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), refusal.says) {
 			t.Errorf("%s: status=%d body=%s, want %d saying %q", refusal.name, response.Code, response.Body, http.StatusBadRequest, refusal.says)
 		}
-	}
-	if active := workspace.sessions.Snapshot().Active; active != 0 {
-		t.Fatalf("the refusals left %d leases held", active)
 	}
 
 	// A recipe with no stream of its own: unsupported, so a page transcribes the whole recording instead.

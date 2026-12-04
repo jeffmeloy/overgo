@@ -9,28 +9,9 @@ import (
 // TextEncoder: vocabulary-compatible text encoder.
 type TextEncoder func(string, EncodeOptions) ([]TokenID, error)
 
-// EncodeRuns inserts verified single-token placeholder runs without encoding
-// their repeated source spelling.
-func EncodeRuns(
-	encode TextEncoder,
-	text, placeholder string,
-	counts []int,
-	options EncodeOptions,
-) ([]TokenID, []int, error) {
-	return encodePlaceholderRuns(encode, text, placeholder, counts, options, true)
-}
-
-// EncodeMarkers expands one placeholder marker per token run.
-func EncodeMarkers(
-	encode TextEncoder,
-	text, placeholder string,
-	counts []int,
-	options EncodeOptions,
-) ([]TokenID, []int, error) {
-	return encodePlaceholderRuns(encode, text, placeholder, counts, options, false)
-}
-
-func encodePlaceholderRuns(
+// EncodePlaceholderRuns inserts verified single-token placeholder runs
+// (expanded when expanded is true, or one marker per run when false).
+func EncodePlaceholderRuns(
 	encode TextEncoder,
 	text, placeholder string,
 	counts []int,

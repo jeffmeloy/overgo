@@ -103,7 +103,7 @@ func TestNewtonSchulzMatchesSerialForm(t *testing.T) {
 		}
 		reference := slices.Clone(input)
 		serialNewtonSchulz(reference, shape.rows, shape.cols)
-		NewtonSchulz(input, shape.rows, shape.cols, NewtonSchulzStage1Iterations)
+		runNewtonSchulz(input, shape.rows, shape.cols, NewtonSchulzStage1Iterations)
 		if !slices.Equal(input, reference) {
 			t.Fatalf("%dx%d: parallel orthogonalizer differs from the serial form", shape.rows, shape.cols)
 		}
@@ -132,8 +132,15 @@ func TestNewtonSchulzMatchesSerialForm(t *testing.T) {
 		}
 	}
 	zero := make([]float64, 6)
-	NewtonSchulz(zero, 2, 3, NewtonSchulzStage1Iterations)
+	runNewtonSchulz(zero, 2, 3, NewtonSchulzStage1Iterations)
 	if slices.ContainsFunc(zero, func(value float64) bool { return value != 0 }) {
 		t.Fatal("a matrix under the Frobenius guard changed")
 	}
+}
+
+func runNewtonSchulz(input []float64, rows, cols, stage1 int) {
+	var s newtonSchulzScratch
+	square := min(rows, cols)
+	s.ensure(rows*cols, square*square)
+	newtonSchulz(input, rows, cols, stage1, &s)
 }

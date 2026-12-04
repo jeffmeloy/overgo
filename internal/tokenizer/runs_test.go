@@ -29,12 +29,13 @@ func runFixtureEncoder(text string, options EncodeOptions) ([]TokenID, error) {
 
 func TestEncodeRunsAssemblesPlaceholderTokens(t *testing.T) {
 	text := "a" + strings.Repeat(runFixturePlaceholder, 2) + "bc" + runFixturePlaceholder + "d"
-	ids, starts, err := EncodeRuns(
+	ids, starts, err := EncodePlaceholderRuns(
 		runFixtureEncoder,
 		text,
 		runFixturePlaceholder,
 		[]int{2, 1},
 		EncodeOptions{AddSpecial: true, ParseSpecial: true},
+		true,
 	)
 	testcheck.NoError(t, err)
 	want := []TokenID{1, TokenID('a') + 16, 9, 9, TokenID('b') + 16, TokenID('c') + 16, 9, TokenID('d') + 16}
@@ -45,24 +46,26 @@ func TestEncodeRunsAssemblesPlaceholderTokens(t *testing.T) {
 
 func TestEncodeRunsRejectsUnexpectedPlaceholder(t *testing.T) {
 	text := strings.Repeat(runFixturePlaceholder, 2)
-	if _, _, err := EncodeRuns(
+	if _, _, err := EncodePlaceholderRuns(
 		runFixtureEncoder,
 		text,
 		runFixturePlaceholder,
 		[]int{1},
 		EncodeOptions{ParseSpecial: true},
+		true,
 	); err == nil {
 		t.Fatal("expected extra placeholder rejection")
 	}
 }
 
 func TestEncodeMarkersExpandsCompactRuns(t *testing.T) {
-	ids, starts, err := EncodeMarkers(
+	ids, starts, err := EncodePlaceholderRuns(
 		runFixtureEncoder,
 		"a"+runFixturePlaceholder+"bc"+runFixturePlaceholder+"d",
 		runFixturePlaceholder,
 		[]int{2, 1},
 		EncodeOptions{AddSpecial: true, ParseSpecial: true},
+		false,
 	)
 	testcheck.NoError(t, err)
 	want := []TokenID{1, TokenID('a') + 16, 9, 9, TokenID('b') + 16, TokenID('c') + 16, 9, TokenID('d') + 16}

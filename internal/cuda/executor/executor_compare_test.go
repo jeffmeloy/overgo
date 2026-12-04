@@ -17,6 +17,32 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// Execute evaluates outputs and returns host copies of those tensors.
+func (e *Executor) Execute(
+	ctx context.Context,
+	outputs []*tensor.Tensor,
+	feeds map[*tensor.Tensor]reference.Value,
+) (map[*tensor.Tensor]reference.Value, error) {
+	program, err := tensor.CompileProgram(outputs...)
+	if err != nil {
+		return nil, err
+	}
+	return e.ExecuteProgram(ctx, program, feeds)
+}
+
+// ExecuteProgram evaluates one validated neutral tensor program on CUDA.
+func (e *Executor) ExecuteProgram(
+	ctx context.Context,
+	program tensor.Program,
+	feeds map[*tensor.Tensor]reference.Value,
+) (map[*tensor.Tensor]reference.Value, error) {
+	compiled, err := CompileProgram(program)
+	if err != nil {
+		return nil, err
+	}
+	return e.ExecuteCompiled(ctx, compiled, feeds, nil)
+}
+
 type compiledLayerOptions struct {
 	Context model.CachedBlockContext
 	Spec    model.Spec
@@ -149,19 +175,6 @@ func (f *cudaReferenceFixture) modelPlan(spec model.Spec) model.ModelPlan {
 		f.t.Fatal(err)
 	}
 	return plan
-}
-
-func (f *cudaReferenceFixture) projection(
-	plan model.ModelPlan,
-	role model.ProjectionRole,
-	operands model.ProjectionOperands,
-) model.ProjectionResult {
-	f.t.Helper()
-	result, err := plan.Projection(role).Build(f.builder, operands)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	return result
 }
 
 func (f *cudaReferenceFixture) layer(

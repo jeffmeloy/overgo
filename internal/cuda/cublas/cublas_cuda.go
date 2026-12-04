@@ -58,10 +58,6 @@ type Binding struct {
 	Proc **dynlib.Proc
 }
 
-func cublasNames() ([]string, []string) {
-	return dynlib.CuBLASNames()
-}
-
 func Open() (*Library, error) {
 	lib := &Library{}
 	primaryBindings := []Binding{
@@ -73,7 +69,7 @@ func Open() (*Library, error) {
 		{"cublasSgemmStridedBatched", &lib.sgemmStridedBatch},
 		{"cublasGemmEx", &lib.gemmEx},
 	}
-	blasNames, ltNames := cublasNames()
+	blasNames, ltNames := dynlib.CuBLASNames()
 	dll, err := LoadAny(blasNames, primaryBindings)
 	if err != nil {
 		return nil, err

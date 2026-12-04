@@ -342,15 +342,15 @@ var projectorCatalog = []projectorDescriptor{
 		}, promptPrograms(compileQwen3VLImagePrompt, compileQwen3VLMediaPrompt), recipe.DataImage, recipe.DataVideo),
 	describeCatalogProjector(gemma4UVProjectorType, "Gemma 4", []string{"mm.a.input_projection.weight"}, readGemma4Spec, validateGemma4Catalog,
 		func(file *gguf.File, spec gemma4Spec, cuda *projectorCUDA) *Gemma4Runner {
-			return &Gemma4Runner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec}
+			return &Gemma4Runner{projectorResources: projectorResources{file: file, cuda: cuda}, Spec: spec}
 		}, promptPrograms(compileGemma4ImagePrompt, compileGemma4MediaPrompt), recipe.DataImage, recipe.DataAudio, recipe.DataVideo),
 	describeCatalogProjector(gemma4UAProjectorType, "Gemma 4", []string{"mm.a.input_projection.weight"}, readGemma4Spec, validateGemma4Catalog,
 		func(file *gguf.File, spec gemma4Spec, cuda *projectorCUDA) *Gemma4Runner {
-			return &Gemma4Runner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec}
+			return &Gemma4Runner{projectorResources: projectorResources{file: file, cuda: cuda}, Spec: spec}
 		}, promptPrograms(compileGemma4ImagePrompt, compileGemma4MediaPrompt), recipe.DataImage, recipe.DataAudio, recipe.DataVideo),
 	describeCatalogProjector(gemma4VisionTowerProjectorType, "Gemma 4 tower", nil, readGemma4TowerSpec, validateGemma4TowerCatalog,
 		func(file *gguf.File, spec gemma4TowerSpec, cuda *projectorCUDA) *Gemma4TowerRunner {
-			return &Gemma4TowerRunner{projectorResources: projectorResources{file: file, cuda: cuda}, spec: spec, audioPlan: newAudioFrontendPlan(spec.Audio)}
+			return &Gemma4TowerRunner{projectorResources: projectorResources{file: file, cuda: cuda}, Spec: spec, audioPlan: newAudioFrontendPlan(spec.Audio)}
 		}, promptPrograms(compileGemma4TowerImagePrompt, compileGemma4TowerMediaPrompt), recipe.DataImage, recipe.DataAudio, recipe.DataVideo),
 }
 

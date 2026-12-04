@@ -60,8 +60,8 @@ func TestComponentSessionPlanRepresentationBridge(t *testing.T) {
 	if !resources.RequestScoped() {
 		t.Fatal("target request lifetime was not preserved")
 	}
-	content := testcheck.Must(definition.Content())(t)
-	roundTrip := testcheck.Must(recipe.ParseDefinition(content))(t)
+	content := testcheck.Must(definition.ArtifactContent())(t)
+	roundTrip := testcheck.Must(recipe.ParseDefinition(content.Data))(t)
 	if roundTrip.ID != definition.ID {
 		t.Fatalf("recipe identity changed: got %s want %s", roundTrip.ID, definition.ID)
 	}

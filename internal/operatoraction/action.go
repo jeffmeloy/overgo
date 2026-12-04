@@ -13,7 +13,6 @@ import (
 
 const (
 	maxTextBytes = 4 << 10
-	maxActions   = 16
 	maxArguments = 64
 )
 
@@ -36,41 +35,6 @@ const (
 	AnswerGrant   Answer = "grant"
 	AnswerDecline Answer = "decline"
 )
-
-func (action Action) Validate() error {
-	if !bounded(action.Code) || strings.ContainsAny(action.Code, " \t") || !bounded(action.Summary) ||
-		len(action.Argv) == 0 || len(action.Argv) > maxArguments {
-		return errors.New("operator action: invalid action identity or command")
-	}
-	for _, argument := range action.Argv {
-		if argument == "" || len(argument) > maxTextBytes || strings.ContainsAny(argument, "\x00\r\n") {
-			return errors.New("operator action: invalid argv token")
-		}
-	}
-	return nil
-}
-
-func (block Block) Validate() error {
-	if !block.Subject.Valid() || !bounded(block.Reason) || block.Evidence == nil ||
-		len(block.Actions) == 0 || len(block.Actions) > maxActions {
-		return errors.New("operator action: incomplete block")
-	}
-	seenEvidence := map[artifact.ID]bool{}
-	for _, evidence := range block.Evidence {
-		if !evidence.Valid() || seenEvidence[evidence] {
-			return errors.New("operator action: invalid block evidence")
-		}
-		seenEvidence[evidence] = true
-	}
-	seenActions := map[string]bool{}
-	for _, action := range block.Actions {
-		if err := action.Validate(); err != nil || seenActions[action.Code] {
-			return errors.New("operator action: invalid or duplicate recovery action")
-		}
-		seenActions[action.Code] = true
-	}
-	return nil
-}
 
 func (block Block) Clone() Block {
 	block.Evidence = slices.Clone(block.Evidence)

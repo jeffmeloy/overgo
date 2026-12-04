@@ -124,15 +124,12 @@ func TestModelJourneyFirstRun(t *testing.T) {
         focused: document.hasFocus(), active: document.activeElement ? document.activeElement.outerHTML.slice(0, 160) : "",
         editor: !!document.querySelector("#history-rows form"), reload: [...document.querySelectorAll("button")].some((button) => button.textContent === "Reload history" && !button.hidden),
         predicate: (() => { try { return String(`+expression+`); } catch (failure) { return "throws: " + failure; } })()})`, &page)
-			// The resolver's stage timing shows a picker stalled behind the
-			// catalog, with the stage the request waits in.
 			var stacks bytes.Buffer
 			_ = pprof.Lookup("goroutine").WriteTo(&stacks, 1)
 			t.Logf("blocked request stacks:\n%s", stacks.String())
-			t.Fatalf("%s: %v; catalog resolver: %+v; page: %s", what, err, resolver.Progress(), page)
+			t.Fatalf("%s: %v; page: %s", what, err, page)
 		}
 	}
-	defer func() { t.Logf("catalog resolver stages, slowest: %v", resolver.Progress().Slowest) }()
 	// captureStates: the page as it stands at this leg, captured and audited
 	// at both viewports (written when the lane writes screens); the journey
 	// continues at the desktop size.

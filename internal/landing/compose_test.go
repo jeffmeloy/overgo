@@ -36,7 +36,6 @@ func TestTheLandingWritesItsOwnMessage(t *testing.T) {
 	editPlan(t, fixture, func(document *plan.Plan) {
 		document.Items = document.Items[:1]
 		document.Campaign = "the fixture's next campaign"
-		document.Items[0].Class = plan.ClassConsolidation
 		document.Retired = []plan.Retirement{{Row: "later/do", Reason: "the fixture needs it no more"}}
 	})
 

@@ -608,6 +608,12 @@
         "note": "Landed fix-lanes-card-rerun-stop/do (6a1de665a14b): reset HoldTestTurnEach taking/stopped per outer callback attempt, cleared failedFast on passing rerun, and deleted errStoppedOnFailure and its silent case in laneVerdict so lanes pass only when every due step runs and passes.",
         "plan_row": "fix-lanes-card-rerun-stop/do"
       },
+      "SQA-623": {
+        "action": "implemented",
+        "answered": "f26e8be4a2e2",
+        "note": "Deleted plan.ClassConsolidation, its Validate entry, cmd/plan -class consolidation help, and landing.consolidates(); undoable now derives undo-proof skips from git diff --numstat shrinking production Go (added \u003c deleted), so any production-growing change runs its undo proof.",
+        "plan_row": "derive-undo-proof-from-diff/do"
+      },
       "SQA-625": {
         "action": "implemented",
         "answered": "ee390eadfbd7",

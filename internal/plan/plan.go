@@ -62,8 +62,6 @@ type Step struct {
 
 // A row's class decides the rules it lands under; an undeclared row is a feature.
 const (
-	// ClassConsolidation marks behavior-preserving refactor rows (no undo run).
-	ClassConsolidation = "consolidation"
 	// ClassMerge rows land a merge: the one plan-only lane commit, not awaited by closeout.
 	ClassMerge = "merge"
 )
@@ -349,7 +347,7 @@ func validatePlanGraph(d Plan) error {
 			return fmt.Errorf("plan item id %q is invalid or duplicated", item.ID)
 		}
 		items[item.ID] = true
-		if !slices.Contains([]string{"", ClassConsolidation, ClassMerge}, item.Class) {
+		if !slices.Contains([]string{"", ClassMerge}, item.Class) {
 			return fmt.Errorf("plan item %s has invalid class %q", item.ID, item.Class)
 		}
 		steps := map[string]bool{}

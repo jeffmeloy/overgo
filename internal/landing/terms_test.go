@@ -116,8 +116,8 @@ func TestANewRowLandsWithItsWork(t *testing.T) {
 	fixture.commitPlan(rowPlan([2]string{"later", "true"}))
 	document := rowPlan([2]string{"later", "true"})
 	document.Items = append(document.Items, plan.Item{
-		ID: "new", Title: "new", Class: plan.ClassConsolidation,
-		Steps: []plan.Step{{ID: "do", Title: "new", Verify: "test -f internal/p/marker", Files: []string{"internal/p"}}},
+		ID: "new", Title: "new",
+		Steps: []plan.Step{{ID: "do", Title: "new", Verify: "grep -q 'func a()' internal/p/p.go", Files: []string{"internal/p"}}},
 	})
 	testcheck.NoError(t, plan.Save(fixture.planPath(), document))
 	fixture.write("internal/p/p.go", oneFunction)

@@ -12,11 +12,11 @@ import (
 	pathpkg "path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"overgo/internal/plan"
 	"overgo/internal/planverify"
 )
 
@@ -114,8 +114,8 @@ func (l *landing) production(ctx context.Context) (map[string]bool, error) {
 // on, and its tests and the stages' own rewrites kept, whatever each check runs (undo-every-check/every-kind). A check
 // that passes there proves nothing of the change and is refused; one that fails on a test's assertion caught it; any
 // check that fails before a test asserts anything, such as a package or browser discovery build failure, is no evidence
-// and is said so. A consolidation, which must pass before and after, and a change to no production Go take no undo run
-// (SQA-332). What it found goes into the message.
+// and is said so. A change that shrinks production Go or touches none takes no undo run (SQA-623). What it found goes
+// into the message.
 func (l *landing) undo(ctx context.Context) error {
 	restored, checks, none, err := l.undoable(ctx)
 	if err != nil {
@@ -195,11 +195,16 @@ func (l *landing) undoable(ctx context.Context) (restored, checks []string, none
 	}
 	restored = slices.DeleteFunc(slices.Clone(l.written), func(path string) bool { return !produced[path] })
 	checks = slices.DeleteFunc(slices.Clone(l.verifiers), func(check string) bool { return strings.TrimSpace(check) == "" })
-	switch {
-	case len(restored) == 0:
+	if len(restored) == 0 {
 		none = "none run: the change touches no production Go"
-	case l.consolidates():
-		none = "none run: a consolidation passes before and after"
+		return restored, checks, none, nil
+	}
+	shrinks, err := l.shrinksProductionGo(ctx, restored)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if shrinks {
+		none = "none run: the change shrinks production Go"
 	}
 	return restored, checks, none, nil
 }
@@ -278,13 +283,28 @@ func (l *landing) unevidencedNote() string {
 		" do not build with the change's production Go restored, so no assertion here is shown to catch its absence."
 }
 
-// consolidates says a landed step is a consolidation's, whose change must shrink production code and pass before and
-// after.
-func (l *landing) consolidates() bool {
-	named, _ := rows(l.Ref)
-	return slices.ContainsFunc(l.terms.Items, func(item plan.Item) bool {
-		return item.Class == plan.ClassConsolidation && slices.ContainsFunc(named, func(row ref) bool { return row.item == item.ID })
-	})
+// shrinksProductionGo reports whether the change deletes strictly more production Go lines across
+// restored than it adds: shrinking refactors and deletions skip the undo run, while any change that
+// adds at least as many production Go lines as it deletes runs its undo check (SQA-623).
+func (l *landing) shrinksProductionGo(ctx context.Context, restored []string) (bool, error) {
+	out, err := l.git(ctx, append([]string{"diff", "--numstat", l.head, l.candidate, "--"}, restored...)...)
+	if err != nil {
+		return false, err
+	}
+	var added, deleted int
+	for line := range strings.Lines(out) {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		a, errA := strconv.Atoi(fields[0])
+		d, errD := strconv.Atoi(fields[1])
+		if errA == nil && errD == nil {
+			added += a
+			deleted += d
+		}
+	}
+	return added < deleted, nil
 }
 
 // treeAt checks the commit the change builds on out in a worktree of its own, named name in the scratch, and returns

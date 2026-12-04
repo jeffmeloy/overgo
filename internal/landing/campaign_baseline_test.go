@@ -17,7 +17,6 @@ func TestCampaignBaselineReportedWithoutRefusal(t *testing.T) {
 	baseline := testcheck.Must(plan.MeasureCampaignSize(fixture.repo))(t)
 	editPlan(t, fixture, func(document *plan.Plan) {
 		document.Baseline = &baseline
-		document.Items[0].Class = plan.ClassConsolidation
 	})
 	fixture.git("add", "-A")
 	fixture.git("commit", "-q", "-m", "baseline")

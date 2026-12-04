@@ -108,9 +108,9 @@ func TestLandingCompletesSeveralSteps(t *testing.T) {
 	t.Parallel()
 	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n"})
 	document := plan.Plan{Campaign: "fixture", Items: []plan.Item{
-		{ID: "row", Title: "row", Class: plan.ClassConsolidation,
+		{ID: "row", Title: "row",
 			Steps: []plan.Step{{ID: "do", Title: "row", Verify: "true", Files: []string{"a.txt"}}, {ID: "later", Title: "later", Verify: "true", Files: []string{"a.txt"}}}},
-		{ID: "other", Title: "other", Class: plan.ClassConsolidation,
+		{ID: "other", Title: "other",
 			Steps: []plan.Step{{ID: "do", Title: "other", Verify: "true", Files: []string{"a.txt"}}}},
 		{ID: "failing", Title: "failing",
 			Steps: []plan.Step{{ID: "do", Title: "failing", Verify: "false", Files: []string{"a.txt"}}}},
@@ -160,7 +160,7 @@ func TestLandingCompletesSeveralSteps(t *testing.T) {
 func TestAChangedCheckOrCountIsWrittenInTheCommit(t *testing.T) {
 	t.Parallel()
 	row := func(id, verify string) plan.Item {
-		return plan.Item{ID: id, Title: id, Class: plan.ClassConsolidation,
+		return plan.Item{ID: id, Title: id,
 			Steps: []plan.Step{{ID: "do", Title: id, Verify: verify, Files: []string{"a.txt"}}}}
 	}
 	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n"})

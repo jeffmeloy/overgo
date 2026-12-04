@@ -78,15 +78,16 @@ func (o *overrunLog) String() string {
 func TestAnUndoRunThatOutlastsTwiceItsPassingWallIsSaid(t *testing.T) {
 	t.Parallel()
 	goOn := filepath.Join(t.TempDir(), "go-on")
-	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": "package p\n\nimport (\n\t\"errors\"\n\t\"os\"\n\t\"time\"\n)\n\n" +
+	before := "package p\n\nimport (\n\t\"errors\"\n\t\"os\"\n\t\"time\"\n)\n\n" +
 		"func wait() error {\n\tfor {\n\t\tif _, err := os.Stat(" + strconv.Quote(goOn) + "); err == nil {\n" +
-		"\t\t\treturn errors.New(\"waited for the file the test makes\")\n\t\t}\n\t\ttime.Sleep(time.Millisecond)\n\t}\n}\n"})
+		"\t\t\treturn errors.New(\"waited for the file the test makes\")\n\t\t}\n\t\ttime.Sleep(time.Millisecond)\n\t}\n}\n"
+	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": before})
 	editPlan(t, fixture, func(document *plan.Plan) {
 		document.Items[0].Steps[0].Verify = "go test ./internal/p -run '^TestA$' -count=1"
 	})
 	fixture.git("add", "-A")
 	fixture.git("commit", "-q", "-m", "the row's check")
-	fixture.write("internal/p/p.go", "package p\n\nfunc wait() error { return nil }\n")
+	fixture.write("internal/p/p.go", strings.Replace(before, "func wait() error {\n", "func wait() error {\n\tif true {\n\t\treturn nil\n\t}\n", 1))
 	fixture.write("internal/p/p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif err := wait(); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n")
 	log := newOverrunLog()
 	landed := make(chan error, 1)

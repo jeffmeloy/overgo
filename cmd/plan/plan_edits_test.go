@@ -179,7 +179,7 @@ func TestAddFilesEveryRowOfADocument(t *testing.T) {
 					{ID: "inventory", Title: "List", Verify: editCheck, Rationale: "Why the listing comes first."},
 					{ID: "cleanup", Title: "Clean", Verify: editCheck, DependsOn: []string{"filed-first/inventory"}},
 				}},
-			{ID: "filed-second", Title: "Second filed", Class: plan.ClassConsolidation, Steps: []plan.Step{openStep("do")}},
+			{ID: "filed-second", Title: "Second filed", Class: plan.ClassMerge, Steps: []plan.Step{openStep("do")}},
 		},
 		Decisions: []plan.Decision{{ID: "filed-question", Question: "Whether?", Options: []string{"yes", "no"}, Recommendation: "no", Blocks: []string{"filed-second"}, Asked: "2026-10-12"}},
 	}
@@ -382,7 +382,7 @@ func TestNoteAppendsToARationale(t *testing.T) {
 func TestShowPrintsARowWithItsRationale(t *testing.T) {
 	t.Parallel()
 	held := plan.Plan{Items: []plan.Item{
-		{ID: "shown", Title: "Shown row", Class: plan.ClassConsolidation, Steps: []plan.Step{
+		{ID: "shown", Title: "Shown row", Steps: []plan.Step{
 			{ID: "first", Title: "First step", Verify: "go test ./x", Rationale: "Why the first step.\n\nIts second paragraph."},
 			{ID: "second", Title: "Second step", Verify: "go test ./y", DependsOn: []string{"shown/first", "other/do"}, Rationale: "Why the second waits."},
 		}},

@@ -213,7 +213,6 @@ func TestPlanOnlyLandingNeedsNoPlaceholderStep(t *testing.T) {
 		document.Items = append(document.Items, plan.Item{
 			ID:    "filed-row",
 			Title: "Filed row",
-			Class: plan.ClassConsolidation,
 			Steps: []plan.Step{{ID: "do", Title: "Do filed work", Verify: "true", Files: []string{"cmd/x"}}},
 		})
 	})

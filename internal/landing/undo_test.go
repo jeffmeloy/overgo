@@ -71,10 +71,10 @@ func TestTheLandingUndoesItsChangeAndTheCheckFails(t *testing.T) {
 		"func TestValue(t *testing.T) {\n\tt.Parallel()\n\tif Value() != 1 {\n\t\tt.Fatal(Value())\n\t}\n}\n"); err == nil || !strings.Contains(err.Error(), "proves nothing") {
 		t.Errorf("a change whose test passes without it ended as %v, want it refused", err)
 	}
-	consolidated, err := undone(t, plan.ClassConsolidation, strings.Replace(undoneValue, "// Value is the fixture's value.\n", "// Value is the value.\n", 1),
+	shrinking, err := undone(t, "", strings.Replace(undoneValue, "// Value is the fixture's value.\n", "", 1),
 		"func TestValue(t *testing.T) {\n\tt.Parallel()\n\tif Value() != 1 {\n\t\tt.Fatal(Value())\n\t}\n}\n")
-	if err != nil || !strings.Contains(strings.Join(consolidated.undone, "\n"), "consolidation") {
-		t.Errorf("a consolidation ended as %v, %q; want no undo run", err, consolidated.undone)
+	if err != nil || !strings.Contains(strings.Join(shrinking.undone, "\n"), "shrinks production Go") {
+		t.Errorf("a shrinking production change ended as %v, %q; want no undo run", err, shrinking.undone)
 	}
 }
 

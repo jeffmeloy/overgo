@@ -44,9 +44,16 @@ func TestTrunkCheckoutFollowsWithItsOwnChangesKept(t *testing.T) {
 	// The repository's files are the bytes git holds, as this repository's are: a checkout rewrites none.
 	fixture.git("config", "core.autocrlf", "false")
 	row := func(id string, steps ...string) plan.Item {
-		item := plan.Item{ID: id, Title: id, Class: plan.ClassConsolidation}
+		item := plan.Item{ID: id, Title: id}
 		for _, step := range steps {
-			item.Steps = append(item.Steps, plan.Step{ID: step, Title: step, Verify: "true", Files: []string{"a.txt", "docs", "internal"}})
+			verify := "true"
+			switch id + "/" + step {
+			case "first/do":
+				verify = "test -f internal/p/a.go"
+			case "second/do":
+				verify = "grep -q 'worktree' internal/p/p.go"
+			}
+			item.Steps = append(item.Steps, plan.Step{ID: step, Title: step, Verify: verify, Files: []string{"a.txt", "docs", "internal"}})
 		}
 		return item
 	}

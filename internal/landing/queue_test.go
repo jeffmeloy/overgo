@@ -42,11 +42,11 @@ func TestTwoWorktreesLandThroughOneQueue(t *testing.T) {
 	fixture.git("branch", "-M", "trunk")
 	// The repository's files are the bytes git holds, as this repository's are: a checkout rewrites none.
 	fixture.git("config", "core.autocrlf", "false")
-	row := func(id string) plan.Item {
-		return plan.Item{ID: id, Title: id, Class: plan.ClassConsolidation,
-			Steps: []plan.Step{{ID: "do", Title: id, Verify: "true", Files: []string{"a.txt", "internal"}}}}
+	row := func(id, verify string) plan.Item {
+		return plan.Item{ID: id, Title: id,
+			Steps: []plan.Step{{ID: "do", Title: id, Verify: verify, Files: []string{"a.txt", "internal"}}}}
 	}
-	fixture.commitPlan(plan.Plan{Campaign: "fixture", Items: []plan.Item{row("first"), row("second"), row("third")}})
+	fixture.commitPlan(plan.Plan{Campaign: "fixture", Items: []plan.Item{row("first", "test -f internal/p/a.go"), row("second", "true"), row("third", "true")}})
 	base := fixture.git("rev-parse", "HEAD")
 	outside := t.TempDir()
 	one, two := &sliceFixture{t: t, repo: filepath.Join(outside, "one")}, &sliceFixture{t: t, repo: filepath.Join(outside, "two")}
@@ -92,7 +92,7 @@ func TestTwoWorktreesLandThroughOneQueue(t *testing.T) {
 	if trunk() != moved || two.git("rev-parse", "HEAD") != moved || holds(two, fileTwo) != sourceTwo {
 		t.Fatalf("after the refusal the trunk is at %s and the worktree on %s holding %q; want the trunk unmoved at %s, the worktree brought up to it, and its file as it was", trunk(), two.git("rev-parse", "HEAD"), holds(two, fileTwo), moved)
 	}
-	given := moveSecond("test -f " + fileOne)
+	given := moveSecond("test -f " + fileTwo)
 	second, said, err := land(ctx, two, "second/do", io.Discard)
 	if err != nil || trunk() != second || fixture.git("rev-parse", second+"^") != given || strings.Contains(said, "moved its terms") {
 		t.Fatalf("with its terms given back the second session's commit = %q on %s (%v), saying %q; want it landed on the lead's %s", second, fixture.git("rev-parse", second+"^"), err, said, given)

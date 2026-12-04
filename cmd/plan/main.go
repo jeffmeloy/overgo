@@ -83,7 +83,7 @@ func main() {
 	stopMode := flag.String("stop-mode", "", "stop scope: all (default), interactive or unattended; resume preserves the recorded scope")
 	executionMode := flag.String("mode", "", "execution mode: interactive or unattended; default inherited from the driver")
 	title := flag.String("title", "", "with -add or -addstep: the task title")
-	class := flag.String("class", "", "with -add: the row class (consolidation; empty is a feature)")
+	class := flag.String("class", "", "with -add: the row class (merge; empty is an ordinary row)")
 	before := flag.String("before", "", "with -add: insert before this item id (default: top of the plan); with -addstep: before this step id (default: last)")
 	verifyCmd := flag.String("vcmd", "", "with -add or -addstep: the step's verify command (a shell command that exits 0 iff accepted)")
 	runCmd := flag.String("run", "", "with -addstep: a run step's command, which the driver runs with no worker; -record names the file it writes, which -vcmd reads")

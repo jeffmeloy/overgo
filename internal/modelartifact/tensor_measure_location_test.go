@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/hfrepo"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -20,7 +21,7 @@ func TestMeasureAtLocationGGUF(t *testing.T) {
 	for i := range values {
 		values[i] = float32(i)
 	}
-	path := testutil.TempGGUF(t, "model.gguf", nil, []gguf.TensorData{
+	path := gguftest.TempGGUF(t, "model.gguf", nil, []gguf.TensorData{
 		{Name: "w", Shape: []uint64{512}, Type: gguf.DTypeF32, Data: bytes.NewReader(testutil.Float32LE(values))},
 	})
 	file := testcheck.Must(gguf.Open(path))(t)

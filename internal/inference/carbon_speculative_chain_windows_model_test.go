@@ -18,7 +18,6 @@ import (
 	"overgo/internal/sampling"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestCarbonSpeculativeChain pins the property speculative pairing rests on,
@@ -33,13 +32,13 @@ import (
 // so chain windows must stay k-aligned. Drafter wall is measured per token
 // to price the future pair.
 func TestCarbonSpeculativeChain(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Carbon-500M-f16-ropefix.gguf")
 	if _, err := os.Stat(modelPath); err != nil {
 		t.Skipf("UNAVAILABLE: converted Carbon artifact absent at %s", modelPath)
 	}
 	var golden evaluation.ExactSuite
-	testcheck.NoError(t, jsonfile.Decode(testutil.FixturePath(t, "fixtures/carbon_serving_golden.json"), &golden))
+	testcheck.NoError(t, jsonfile.Decode(testcheck.FixturePath(t, "fixtures/carbon_serving_golden.json"), &golden))
 	// The 96-base corpus prompt: sixteen full 6-mers, k-aligned by
 	// construction, so the text boundary crossing is exact.
 	prompt := ""

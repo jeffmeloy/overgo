@@ -94,7 +94,7 @@ type g3Golden struct {
 
 func fixturePath(t *testing.T, name string) string {
 	t.Helper()
-	return testutil.FixturePath(t, name)
+	return testcheck.FixturePath(t, name)
 }
 
 // loadFixture decodes a committed golden; absence skips LOUDLY.
@@ -123,7 +123,7 @@ func f32of(values []float64) []float32 {
 // fails past the gate.
 func requireWithin(t *testing.T, name string, got []float32, want []float64, tol float64) {
 	t.Helper()
-	testutil.RequireWithin(t, name, got, want, tol)
+	testcheck.RequireWithin(t, name, got, want, tol)
 }
 
 // Shared once-loaded artifact for the real-model gates.
@@ -138,8 +138,7 @@ func loadArtifactModel(t *testing.T) *Model {
 	if testing.Short() {
 		t.Skip(testskip.ShortIntegration)
 	}
-	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
-	testcheck.NoError(t, err)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	dir := roots.ResolveModelPath("pocket-tts")
 	if _, err := os.Stat(filepath.Join(dir, configFileName)); err != nil {
 		t.Skipf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)
@@ -162,7 +161,6 @@ func loadArtifactSynthesizer(t *testing.T) *Synthesizer {
 	if testing.Short() {
 		t.Skip(testskip.ShortIntegration)
 	}
-	synth, err := LoadSynthesizer(artifactDir(t))
-	testcheck.NoError(t, err)
+	synth := testcheck.Must(LoadSynthesizer(artifactDir(t)))(t)
 	return synth
 }

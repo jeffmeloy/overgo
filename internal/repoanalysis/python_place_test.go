@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 const (
@@ -62,7 +61,7 @@ func TestPythonLivesOnlyInItsIgnoredPlace(t *testing.T) {
 		}
 	}
 	write := func(name, content string) {
-		testutil.WriteTextFile(t, root, name, content, 0o600)
+		testcheck.WriteTextFile(t, root, name, content, 0o600)
 	}
 	git("init", "--quiet")
 	write(".gitignore", "/"+pythonPlace+"\n")

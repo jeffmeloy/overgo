@@ -25,7 +25,6 @@ import (
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -59,7 +58,7 @@ func TestUnlimitedOCRProductionParity(t *testing.T) {
 	if os.Getenv("OVERGO_CUDA_TEST") != "1" {
 		testskip.NotApplicable(t, "set OVERGO_CUDA_TEST=1 for real Unlimited OCR parity")
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	fixtureRoot := filepath.Join(roots.References(), "fixtures")
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Unlimited-OCR-bf16.gguf")

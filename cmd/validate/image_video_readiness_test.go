@@ -133,7 +133,7 @@ func TestImageVideoWorktreeReadiness(t *testing.T) {
 	if os.Getenv(worklease.AutomationRoleEnvironment) != imageVideoLane {
 		testskip.NotApplicable(t, "readiness applies to the image_video_gen campaign")
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	// The gate verifies an immutable candidate checkout while explicitly
 	// binding external data to the original worktree through OVERGO_DATA_ROOT.

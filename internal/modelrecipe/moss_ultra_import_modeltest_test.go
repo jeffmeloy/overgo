@@ -14,7 +14,6 @@ import (
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTheUltraRecipeListsItsSixFilesByHash holds the MOSS Ultra workflow's six files to their import
@@ -27,7 +26,7 @@ func TestTheUltraRecipeListsItsSixFilesByHash(t *testing.T) {
 	if len(declared.Files) != 6 {
 		t.Fatalf("the declaration names %d files; want the workflow's six", len(declared.Files))
 	}
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	store := overgodbtest.OpenReadOnly(t, roots.Store)
 	for _, file := range declared.Files {
 		kind := artifact.KindTensorSet

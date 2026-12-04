@@ -38,7 +38,7 @@ func TestAcceptedModalityCoverage(t *testing.T) {
 	// The report is rendered on demand, never committed: its projection is
 	// held to the declared protocols here, not to a stored copy.
 	output := acceptedProtocolCoverageProjection(t)
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var projection mediaProjection
 	testcheck.NoError(t, json.Unmarshal(output.JSON, &projection))
 	var generation imageVideoProtocol
@@ -109,7 +109,7 @@ func TestAcceptedModalityCoverage(t *testing.T) {
 func TestAcceptedTextVisionEvidence(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t)
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var coverage acceptedCoverage
 	requireAcceptedDocument(t, root, "docs/verification/text-vision-coverage.json", &coverage)
 	requireAcceptedCoverage(t, root, coverage, recipe.TaskInference, recipe.TaskProjection, recipe.TaskVQA, recipe.TaskEmbedding, recipe.TaskRerank)
@@ -118,7 +118,7 @@ func TestAcceptedTextVisionEvidence(t *testing.T) {
 func TestAcceptedSpecializedTaskEvidence(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t)
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var coverage acceptedCoverage
 	requireAcceptedDocument(t, root, "docs/verification/specialized-coverage.json", &coverage)
 	requireAcceptedCoverage(t, root, coverage, recipe.TaskForecast, recipe.TaskTabular, recipe.TaskSeq2Seq, recipe.TaskSpeech, recipe.TaskTranscription, recipe.TaskGeneration, recipe.TaskAlignment, recipe.TaskDiarization, recipe.TaskActivityDetection, recipe.TaskAudioConversion, recipe.TaskAudioGeneration)

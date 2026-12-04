@@ -18,7 +18,6 @@ import (
 	"overgo/internal/modelcli"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -124,7 +123,7 @@ type answerReference struct {
 // The models are those whose own weights are on this machine and small enough
 // for transformers to run on the host.
 func TestModelsAnswerAsTransformersDoes(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	fixtures, err := filepath.Glob(filepath.Join(root, "fixtures/answer_log_probabilities/*.json"))
 	if err != nil || len(fixtures) == 0 {

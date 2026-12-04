@@ -8,12 +8,11 @@ import (
 
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func readGrad(t *testing.T, name string, out any) {
 	t.Helper()
-	path := testutil.FixturePath(t, name)
+	path := testcheck.FixturePath(t, name)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Skipf("UNAVAILABLE: %s absent; backward parity NOT verified", name)
@@ -22,7 +21,7 @@ func readGrad(t *testing.T, name string, out any) {
 }
 
 func f32(v []float64) []float32 {
-	return testutil.Float32s(v)
+	return testcheck.Float32s(v)
 }
 
 // Wired-component tolerance: a few composed f64-host ops against the
@@ -31,7 +30,7 @@ const wiredTol = 1e-3
 
 func closeTo(t *testing.T, name string, got []float32, want []float64, tol float64) {
 	t.Helper()
-	testutil.RequireElementsWithin(t, name, got, want, tol)
+	testcheck.RequireElementsWithin(t, name, got, want, tol)
 }
 
 func TestResidualBlockBackwardMatchesGolden(t *testing.T) {

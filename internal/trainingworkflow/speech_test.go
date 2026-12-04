@@ -64,10 +64,8 @@ func speechDatasetFixture(t *testing.T) (*overgodb.Store, Request, string) {
 	source := testutil.ArtifactID(t, artifact.KindFile, "independent fixture latent producer")
 	var raw bytes.Buffer
 	for index, text := range []string{"a b", "b c", "c a"} {
-		if err := json.NewEncoder(&raw).Encode(trainingdata.SpeechLatentRecord{Profile: profileContent.Descriptor.ID, Source: source,
-			SourceRecord: fmt.Sprintf("source-%d", index), Text: text, Frames: 2, Seed: int64(index + 7), Latents: []float32{0.5 + float32(index)/8, -0.25, 0.75, 0.125}}); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, json.NewEncoder(&raw).Encode(trainingdata.SpeechLatentRecord{Profile: profileContent.Descriptor.ID, Source: source,
+			SourceRecord: fmt.Sprintf("source-%d", index), Text: text, Frames: 2, Seed: int64(index + 7), Latents: []float32{0.5 + float32(index)/8, -0.25, 0.75, 0.125}}))
 	}
 	path := filepath.Join(root, "targets.jsonl")
 	testcheck.NoError(t, os.WriteFile(path, raw.Bytes(), 0o600))
@@ -252,7 +250,7 @@ func TestSpeechDatasetCommand(t *testing.T) {
 	}
 	testcheck.NoError(t, store.Close())
 	command := exec.CommandContext(t.Context(), "go", "run", "./cmd/train", "-route", "speech", "-objective", alias, "-manifest", manifest, "-out", request.OutputDirectory, "-store", storePath, "-host", "-steps", "2")
-	command.Dir = testutil.RepoRoot(t)
+	command.Dir = testcheck.RepoRoot(t)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("speech command: %v\n%s", err, output)
 	}

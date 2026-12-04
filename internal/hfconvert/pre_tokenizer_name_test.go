@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -23,7 +22,7 @@ import (
 // splits the converter does not know is refused, not guessed at.
 func TestConverterNamesASplittingRuleByTheFileThatHoldsIt(t *testing.T) {
 	t.Parallel()
-	fixtures, err := filepath.Glob(filepath.Join(testutil.RepoRoot(t), "fixtures", "pre_tokenizer", "*.json"))
+	fixtures, err := filepath.Glob(filepath.Join(testcheck.RepoRoot(t), "fixtures", "pre_tokenizer", "*.json"))
 	if err != nil || len(fixtures) == 0 {
 		t.Fatalf("no rule's tokenizer is on file: %v", err)
 	}
@@ -88,7 +87,7 @@ func declaration(t *testing.T, steps ...map[string]any) json.RawMessage {
 // a declaration that is not a Sequence.
 func TestConverterRefusesADeclarationItsRuleDoesNotCut(t *testing.T) {
 	t.Parallel()
-	raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/pre_tokenizer/deepseek-v3.json")))(t)
+	raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/pre_tokenizer/deepseek-v3.json")))(t)
 	var reference struct {
 		PreTokenizer json.RawMessage `json:"pre_tokenizer"`
 	}

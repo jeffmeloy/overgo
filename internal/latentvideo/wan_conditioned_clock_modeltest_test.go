@@ -24,7 +24,6 @@ import (
 	"overgo/internal/sampling"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/torchrng"
 	"overgo/internal/vitencoder"
 	"overgo/internal/workflowclock"
@@ -78,7 +77,7 @@ func TestWanPassBudgetCoversOfficialConditionedVariants(t *testing.T) {
 // clip write beside ComfyUI's pass_budget.json via internal/workflowclock, and
 // appending to OVERGO_WORKFLOW_RECORD when set.
 func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
-	recordPath, repository := os.Getenv(workflowclock.RecordEnv), testutil.RepoRoot(t)
+	recordPath, repository := os.Getenv(workflowclock.RecordEnv), testcheck.RepoRoot(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(repository))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(repository, "internal", "modelrecipe", "wan_official_import.json")))(t)
@@ -93,7 +92,7 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 	clipvPath := filepath.Join(wanRoot, "clip_vision", "clip_vision_h.safetensors")
 
 	var recCtrl wanRecordingReceipt
-	rawRec := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/comfy/wan-official/recordings/pass-1/control-published.json")))(t)
+	rawRec := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/comfy/wan-official/recordings/pass-1/control-published.json")))(t)
 	testcheck.NoError(t, json.Unmarshal(rawRec, &recCtrl))
 	var cannyFrames []image.Image
 	for _, f := range recCtrl.Files {
@@ -127,7 +126,7 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 			mode:      WanConditioningInP,
 			ditPath:   filepath.Join(wanRoot, "diffusion_models", "wan2.1_fun_inp_1.3B_bf16.safetensors"),
 			posPrompt: "a coastal lighthouse transitioning slowly from golden sunrise to deep twilight sky, calm ocean waves",
-			negPrompt: readWanTemplateNegativePrompt(t, testutil.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_inp.json")),
+			negPrompt: readWanTemplateNegativePrompt(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_inp.json")),
 			startPNG:  testcheck.Must(os.ReadFile(filepath.Join(inputsDir, "overgo_wan_inp_start.png")))(t),
 			startImg:  loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_inp_start.png")),
 			endImg:    loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_inp_end.png")),
@@ -139,7 +138,7 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 			mode:          WanConditioningControl,
 			ditPath:       filepath.Join(wanRoot, "diffusion_models", "wan2.1_fun_control_1.3B_bf16.safetensors"),
 			posPrompt:     "a red and white sailboat gliding across bright blue water under drifting white clouds, clear daylight",
-			negPrompt:     readWanTemplateNegativePrompt(t, testutil.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_control.json")),
+			negPrompt:     readWanTemplateNegativePrompt(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_control.json")),
 			startPNG:      testcheck.Must(os.ReadFile(filepath.Join(inputsDir, "overgo_wan_control_start.png")))(t),
 			startImg:      loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_control_start.png")),
 			controlFrames: cannyFrames,
@@ -151,7 +150,7 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 			mode:        WanConditioningCamera,
 			ditPath:     filepath.Join(wanRoot, "diffusion_models", "wan2.1_fun_camera_v1.1_1.3B_bf16.safetensors"),
 			posPrompt:   "a peaceful alpine valley with a red wooden barn beside a winding river and pine trees under soft morning clouds",
-			negPrompt:   readWanTemplateNegativePrompt(t, testutil.FixturePath(t, "fixtures/comfy/wan-official/video_wan2.1_fun_camera_v1.1_1.3B.json")),
+			negPrompt:   readWanTemplateNegativePrompt(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/video_wan2.1_fun_camera_v1.1_1.3B.json")),
 			startPNG:    testcheck.Must(os.ReadFile(filepath.Join(inputsDir, "overgo_wan_camera_start.png")))(t),
 			startImg:    loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_camera_start.png")),
 			cameraMove:  "Zoom In",

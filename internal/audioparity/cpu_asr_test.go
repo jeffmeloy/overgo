@@ -25,7 +25,7 @@ import (
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechrecognitiontest"
 	"overgo/internal/strictjson"
-	"overgo/internal/testutil"
+	"overgo/internal/testcheck"
 )
 
 // TestCPUASRReference is the mandatory real-artifact acceptance door. Missing
@@ -39,22 +39,13 @@ func TestCPUASRReference(t *testing.T) {
 func testASRReference(t *testing.T, device bool) {
 	storeRoot := resolveReferenceRoots(t).store
 	store, err := overgodb.OpenReadOnly(storeRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	encoded, err := os.ReadFile("testdata/granite_speech_5_election.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	election, err := NormalizeElection(encoded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	encoded, err = os.ReadFile("testdata/encoder_capture.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	encoded = testcheck.Must(os.ReadFile("testdata/encoder_capture.json"))(t)
 	var capture encoderCapture
 	if err = strictjson.DecodeBytes(encoded, &capture); err != nil {
 		t.Fatal(err)
@@ -63,39 +54,26 @@ func testASRReference(t *testing.T, device bool) {
 		t.Fatal(err)
 	}
 	golden, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/audio-encoder-golden/v1"), capture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err = artifact.RequireTypedContent(t.Context(), store, golden.Descriptor.ID); err != nil {
 		t.Fatal(err)
 	}
 	modelRoot, weights := loadASRModel(t, store, election)
 	corpusPath, err := artifact.AvailablePath(t.Context(), store, election.Dataset.Artifact, artifact.LocationFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	verifyASRFile(t, corpusPath, election.Dataset.Artifact, election.Dataset.Bytes)
 	tensorID, err := artifact.ParseID("file:sha256:" + capture.TensorsSHA256)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	tensorPath := speechrecognitiontest.CaptureFile(t, store, tensorID)
 	oracle, err := safetensors.OpenSource(filepath.Dir(tensorPath))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer oracle.Close()
 	digests, err := oracle.ShardDigests()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if len(digests) != 1 || digests[0].Name != filepath.Base(tensorPath) || hex.EncodeToString(digests[0].Digest[:]) != capture.TensorsSHA256 || len(oracle.Tensors) != capture.TensorCount {
 		t.Fatal("oracle tensor identity differs")
 	}
-	encoded, err = os.ReadFile("recipes/granite5asr_execution.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	encoded = testcheck.Must(os.ReadFile("recipes/granite5asr_execution.json"))(t)
 	var declaration speechrecognition.Declaration
 	if err = strictjson.DecodeBytes(encoded, &declaration); err != nil {
 		t.Fatal(err)
@@ -103,35 +81,22 @@ func testASRReference(t *testing.T, device bool) {
 	// Explicit integration-test host ceiling, not a production default.
 	const referenceMemoryBytes = 4 << 30
 	encoder, err := speechrecognition.LoadEncoder(t.Context(), weights, declaration, referenceMemoryBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer encoder.Close(context.Background())
 	if device {
-		if err := encoder.BindDevice(t.Context(), 0); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, encoder.BindDevice(t.Context(), 0))
 	}
 	tokenizer, err := hfbpe.Load(modelRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	encoded, err = os.ReadFile("../audiodsp/testdata/power_logmel_frontend.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	encoded = testcheck.Must(os.ReadFile("../audiodsp/testdata/power_logmel_frontend.json"))(t)
 	var frontendConfig audiodsp.FrontendConfig
 	if err = json.Unmarshal(encoded, &frontendConfig); err != nil {
 		t.Fatal(err)
 	}
 	frontend, err := audiodsp.NewFrontend(frontendConfig, referenceMemoryBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	recipe, _, err := graniteRecipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if !recipe.Preprocessor.Deltas || recipe.Preprocessor.DeltaWinLength%2 != 1 {
 		t.Fatal("unsupported processor declaration")
 	}
@@ -150,9 +115,7 @@ func testASRReference(t *testing.T, device bool) {
 				t.Fatal("encoded audio identity differs")
 			}
 			audio, _, err := media.DecodeAudio(t.Context(), []byte(payload), tc.Samples)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if uint64(len(audio.Samples)) != tc.Samples || audio.Format.SampleRate != uint64(tc.SampleRate) || audio.Format.Channels != 1 {
 				t.Fatal("decoded audio geometry differs")
 			}
@@ -161,9 +124,7 @@ func testASRReference(t *testing.T, device bool) {
 				t.Fatal("Go decoded PCM differs from reference")
 			}
 			features, frames, width, err := frontend.ProcessGrouped(t.Context(), audio.Samples, int(tc.SampleRate), &fw, grouping)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if frames != tc.Frames[1] || width != tc.Frames[2] {
 				t.Fatal("processor shape differs")
 			}
@@ -188,13 +149,9 @@ func testASRReference(t *testing.T, device bool) {
 				seen++
 				return nil
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			logits, err := encoder.Project(t.Context(), hidden, outFrames, &ew)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if seen != len(declaration.Blocks)+1 || outFrames <= 0 || len(hidden) == 0 {
 				t.Fatal("incomplete encoder boundaries")
 			}
@@ -202,9 +159,7 @@ func testASRReference(t *testing.T, device bool) {
 			assertASRBoundary(t, "logits", logits, captureF32(t, oracle, tc.Fixture+"/logits", outFrames, vocab), len(hidden)/outFrames)
 			frameIDs := make([]int, outFrames)
 			ids, err := speechrecognition.GreedyCTC(t.Context(), frameIDs, make([]int, outFrames), logits, outFrames, vocab, int(recipe.Config.PadTokenID))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if len(ids) == 0 || !slices.Equal(frameIDs, captureIDs(t, oracle, tc.Fixture+"/tokens", outFrames)) {
 				t.Fatal("CTC frame IDs differ or transcript is empty")
 			}
@@ -214,9 +169,7 @@ func testASRReference(t *testing.T, device bool) {
 			}
 			retainedHidden, retainedLogits := slices.Clone(hidden), slices.Clone(logits)
 			againHidden, againFrames, err := encoder.Encode(t.Context(), features, frames, &ew, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			againLogits, err := encoder.Project(t.Context(), againHidden, againFrames, &ew)
 			if err != nil || againFrames != outFrames || !slices.Equal(retainedHidden, againHidden) || !slices.Equal(retainedLogits, againLogits) {
 				t.Fatalf("unobserved replay is not bit-identical: %v", err)
@@ -228,9 +181,7 @@ func testASRReference(t *testing.T, device bool) {
 		})
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if completed != len(capture.Cases) || totalFrames == 0 || totalTokens == 0 {
 		t.Fatal("incomplete real-artifact acceptance")
 	}
@@ -240,9 +191,7 @@ func testASRReference(t *testing.T, device bool) {
 func verifyASRFile(t *testing.T, path string, want artifact.ID, size uint64) {
 	t.Helper()
 	file, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer file.Close()
 	id, n, err := artifact.Identify(want.Kind(), file)
 	if err != nil || id != want || n != size {
@@ -261,10 +210,7 @@ func captureF32(t *testing.T, source *safetensors.Source, name string, shape ...
 			t.Fatalf("shape differs for %q", name)
 		}
 	}
-	values, err := safetensors.ReadF32(tensor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	values := testcheck.Must(safetensors.ReadF32(tensor))(t)
 	return values
 }
 
@@ -285,10 +231,7 @@ func captureIDs(t *testing.T, source *safetensors.Source, name string, shape ...
 	if !valid {
 		t.Fatal("captured ID extent overflows")
 	}
-	data, err := io.ReadAll(tensor.Reader())
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := testcheck.Must(io.ReadAll(tensor.Reader()))(t)
 	values := make([]int, count)
 	for i := range values {
 		value := binary.LittleEndian.Uint64(data[i*8:])
@@ -310,5 +253,5 @@ func assertASRBoundary(t *testing.T, name string, got, want []float32, reduction
 	// the boundary magnitude. This is a conservative comparison protocol,
 	// not a proof of accumulated nonlinear-network conditioning.
 	tolerance := float64(math.Nextafter32(1, 2)-1) * float64(reduction) * maximum
-	testutil.RequireWithin(t, name, got, want, tolerance)
+	testcheck.RequireWithin(t, name, got, want, tolerance)
 }

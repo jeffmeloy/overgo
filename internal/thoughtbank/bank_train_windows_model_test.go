@@ -19,7 +19,6 @@ import (
 	"overgo/internal/optimizer"
 	"overgo/internal/recipecontract"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/trainingdata"
 )
 
@@ -39,7 +38,7 @@ func (stepper hostBankStepper) Restore(state optimizer.State) error {
 func (hostBankStepper) Close() error { return nil }
 
 func TestFractaleRealTrainingParity(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	modelDirectory := modeltest.Directory(t, "Fractale-350M-base")
 	datasetPath := filepath.Join(roots.Datasets, "wikitext2_train.txt")
 	for _, path := range []string{filepath.Join(modelDirectory, "model.pt"), datasetPath} {

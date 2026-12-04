@@ -9,7 +9,6 @@ import (
 
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTheMatrixReadsEachClaimTestsLastPass holds a claim's standing to its test's last pass as the trunk's record keeps
@@ -37,7 +36,7 @@ func TestTheMatrixReadsEachClaimTestsLastPass(t *testing.T) {
 		!strings.Contains(got, "claim other: TestOther has no pass kept") {
 		t.Fatalf("the claims read before any source moved:\n%s", got)
 	}
-	testutil.WriteTextFile(t, root, "feature/feature.go", "package feature\n\nfunc Feature() int { return 1 }\n")
+	testcheck.WriteTextFile(t, root, "feature/feature.go", "package feature\n\nfunc Feature() int { return 1 }\n")
 	commitFixture(t, root, "move the source")
 	if got := standing(); !strings.Contains(got, "claim feature: TestFeature passed at "+passed[:12]+", and feature/feature.go moved since") {
 		t.Fatalf("the claims read after the source moved:\n%s", got)

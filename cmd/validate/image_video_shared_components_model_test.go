@@ -20,7 +20,6 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 const imageVideoSharedComponentsSHA256 = "dfbcd24816c86297a5cd2afb7a8a112e669b24365a176d2284c3d643a0b2472c"
@@ -47,7 +46,7 @@ func compareMediaLoaderObservations(consumer string, before, after []mediaLoader
 func TestImageVideoSharedComponentsAcceptance(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t, "shared decoder reads retained acquisitions")
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	t.Run("frozen-baseline", TestImageVideoOptimizationBaselineAcceptance)
 	var baseline mediaLoaderBaseline
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, "docs/image_video_baseline.json"), &baseline))

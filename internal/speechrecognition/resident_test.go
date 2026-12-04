@@ -12,7 +12,6 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestASRResidentCUDA(t *testing.T) {
@@ -46,12 +45,12 @@ func TestASRResidentCUDA(t *testing.T) {
 				if trace.Block < 0 {
 					name = "input_projection"
 				}
-				testutil.RequireWithin(t, name, trace.Values, tc.Traces[name].Values, tolerance)
+				testcheck.RequireWithin(t, name, trace.Values, tc.Traces[name].Values, tolerance)
 				return nil
 			})
 			testcheck.NoError(t, err)
 			logits := testcheck.Must(e.Project(t.Context(), hidden, frames, &w))(t)
-			testutil.RequireWithin(t, "logits", logits, tc.Logits, tolerance)
+			testcheck.RequireWithin(t, "logits", logits, tc.Logits, tolerance)
 			if e.resident.session.StaticBytes() != static {
 				t.Fatal("changing frame count duplicated resident weights")
 			}

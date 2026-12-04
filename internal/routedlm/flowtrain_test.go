@@ -8,7 +8,6 @@ import (
 
 	"overgo/internal/checkpointtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
 
 	"overgo/internal/tensor/dtype"
@@ -18,7 +17,7 @@ import (
 func tinyFlowHead(hidden, flowDim int) (FlowPlan, FlowMLPWeights) {
 	plan := FlowPlan{Hidden: hidden, FlowDim: flowDim, TEps: 1e-3}
 	seed := uint32(362436069)
-	next := testutil.XorShift(seed)
+	next := testcheck.XorShift(seed)
 	bf16 := func(n int) []uint16 {
 		values := make([]uint16, n)
 		for i := range values {

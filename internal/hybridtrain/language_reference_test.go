@@ -6,7 +6,7 @@ import (
 	"math/rand"
 
 	"overgo/internal/hostmath"
-	"overgo/internal/testutil"
+	"overgo/internal/testcheck"
 )
 
 // languageModel is a hybrid stack read as a language model, the host reference a device walk of its frozen backward is held to: the embedding rows its tokens take, its decoder layers,
@@ -111,7 +111,7 @@ func (m *languageModel) forward(tokens []int, positions []int, rows []float32) (
 func smallHybridModel(seed int64) (*languageModel, func(int) []float32) {
 	const hidden, inter, headDim, vocab = 8, 16, 4, 12
 	rng := rand.New(rand.NewSource(seed))
-	draw := func(count int) []float32 { return testutil.NormalVector(rng, count, 0.4) }
+	draw := func(count int) []float32 { return testcheck.NormalVector(rng, count, 0.4) }
 	mlp := func() hostmath.QwenMLPWeights {
 		return hostmath.QwenMLPWeights{Gate: draw(inter * hidden), Up: draw(inter * hidden), Down: draw(hidden * inter)}
 	}

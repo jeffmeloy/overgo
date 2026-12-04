@@ -19,7 +19,6 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/tensorstats"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 const (
@@ -56,7 +55,7 @@ const (
 // 12 pictures and 10 clips on 2026-11-09, over the larger set, with the judge opened once.
 func TestTwoJudgesAreRightAndRankTheCasesAlike(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	root := t.TempDir()
 	pictureSuite, clipSuite := calibrationSuites(roots)

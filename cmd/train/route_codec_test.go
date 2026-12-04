@@ -25,7 +25,6 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -35,7 +34,7 @@ import (
 // of the pair, FFmpeg and the clips this machine lacks.
 func installedBridgedPair(t *testing.T, work string, count int) (pair, manifest string) {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	pair = roots.ResolveModelPath("webssl-dino-to-rae-bridge")
 	if _, held, err := rae.ResolveBridgedPair(pair); err != nil || !held {
 		testskip.NotApplicable(t, "no bridged pair with its encoder and collection is at "+pair)
@@ -161,10 +160,8 @@ func TestCodecRouteJudgesATrainedBridgeOnHeldOutFrames(t *testing.T) {
 		Dataset:   source, Split: training, Metric: trainingprogram.MetricImagePSNRUnit,
 	})
 	testcheck.NoError(t, store.Close())
-	if err := runRoute(ctx, []string{"codec", "-pair", pair, "-objective", pictureObjectiveAlias, "-batch", "2", "-steps", "1",
-		"-cache", filepath.Join(work, "cache"), "-store", storePath, "-out", out}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runRoute(ctx, []string{"codec", "-pair", pair, "-objective", pictureObjectiveAlias, "-batch", "2", "-steps", "1",
+		"-cache", filepath.Join(work, "cache"), "-store", storePath, "-out", out}))
 	checkpoint := recordedBridgeCheckpoint(t, storePath, out)
 	if store, err = overgodb.Create(storePath); err != nil {
 		t.Fatal(err)
@@ -197,7 +194,7 @@ func TestCodecRouteJudgesATrainedBridgeOnHeldOutFrames(t *testing.T) {
 	kept := func() int {
 		var files int
 		cache := filepath.Join(work, "cache")
-		if err := filepath.WalkDir(cache, func(path string, entry fs.DirEntry, err error) error {
+		testcheck.NoError(t, filepath.WalkDir(cache, func(path string, entry fs.DirEntry, err error) error {
 			if path == cache && os.IsNotExist(err) {
 				return nil
 			}
@@ -205,16 +202,12 @@ func TestCodecRouteJudgesATrainedBridgeOnHeldOutFrames(t *testing.T) {
 				files++
 			}
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return files
 	}
 	before, proofOut := kept(), filepath.Join(work, "proof")
-	if err := runRoute(ctx, []string{"codec", "-pair", pair, "-objective", pictureObjectiveAlias, "-proof", "-recipe", recipeID.String(),
-		"-batch", "2", "-steps", "1", "-store", storePath, "-out", proofOut}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, runRoute(ctx, []string{"codec", "-pair", pair, "-objective", pictureObjectiveAlias, "-proof", "-recipe", recipeID.String(),
+		"-batch", "2", "-steps", "1", "-store", storePath, "-out", proofOut}))
 	if _, err := os.Stat(proofOut); !os.IsNotExist(err) {
 		t.Fatalf("the proof left its output at %s (%v), want no file of its checkpoint kept", proofOut, err)
 	}

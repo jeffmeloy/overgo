@@ -11,7 +11,6 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // mossDenoiserWallRecordPath holds where native MOSS's denoising wall goes, before and after the change it records.
@@ -50,7 +49,7 @@ func (r mossDenoiserReading) perStep(t *testing.T) float64 {
 // after the change holding its wall, so where the time beyond upstream's goes is read from the kernels named.
 func TestMOSSDenoiserWallIsAccountedFor(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var record struct {
 		BaseCommit string `json:"base_commit"`
 		Device     string `json:"device"`

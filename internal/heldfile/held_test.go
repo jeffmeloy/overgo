@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestHeldFileHashesOncePerSession holds Set.Own to hashing each owned file once per session without reopening it on
@@ -18,7 +17,7 @@ func TestHeldFileHashesOncePerSession(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	modelFile := filepath.Join(root, "model", "weights.safetensors")
-	testutil.WriteTextFile(t, root, "model/weights.safetensors", "first weights", 0o600)
+	testcheck.WriteTextFile(t, root, "model/weights.safetensors", "first weights", 0o600)
 	opens := 0
 	set := &Set{Open: func(path string) (*os.File, error) {
 		opens++
@@ -34,7 +33,7 @@ func TestHeldFileHashesOncePerSession(t *testing.T) {
 		t.Fatalf("second Identity while owned returned %v with %d opens; want %v with 1 open", second, opens, first)
 	}
 	testcheck.NoError(t, release())
-	testutil.WriteTextFile(t, root, "model/weights.safetensors", "updated weights", 0o600)
+	testcheck.WriteTextFile(t, root, "model/weights.safetensors", "updated weights", 0o600)
 	after := testcheck.Must(set.Identity(modelFile))(t)
 	if after == first || opens != 2 {
 		t.Fatalf("Identity after release returned %v with %d opens; want new digest with 2 opens", after, opens)
@@ -52,7 +51,7 @@ func TestHeldFileFollowsContentWhenWritersAreNotRefused(t *testing.T) {
 	}
 	root := t.TempDir()
 	modelFile := filepath.Join(root, "model", "adapter.safetensors")
-	testutil.WriteTextFile(t, root, "model/adapter.safetensors", "0123456789abcdef", 0o600)
+	testcheck.WriteTextFile(t, root, "model/adapter.safetensors", "0123456789abcdef", 0o600)
 	opens := 0
 	set := &Set{Open: func(path string) (*os.File, error) {
 		opens++

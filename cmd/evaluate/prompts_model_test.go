@@ -13,7 +13,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -74,7 +73,7 @@ type promptReference struct {
 // files give, and are named with what parts them; the test holds them to
 // differing still, so that the entry cannot outlive the fault.
 func TestPromptsReachEachModelAsItsOwnTokenizerGivesThem(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	fixtures, err := filepath.Glob(filepath.Join(root, "fixtures/prompt_ids/*.json"))
 	if err != nil || len(fixtures) == 0 {

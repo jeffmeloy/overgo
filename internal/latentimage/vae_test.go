@@ -14,7 +14,6 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // The decoder graph must DERIVE from the real Krea checkpoint: z16 -> RGB,
@@ -234,7 +233,7 @@ func (d *VAEDecoder) DecodeImage(z []float32, h, w int) (pixels []float32, outH,
 		return nil, 0, 0, err
 	}
 	x = volume.Storage
-	testutil.ClampNormalizedF32InPlace(x)
+	testcheck.ClampNormalizedF32InPlace(x)
 	return x, volume.Height, volume.Width, nil
 }
 

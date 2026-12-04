@@ -8,7 +8,6 @@ import (
 
 	"overgo/internal/checkpointtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
 
 	"overgo/internal/tensor/dtype"
@@ -16,7 +15,7 @@ import (
 
 func tinyBridge(hidden, latent int) LatentBridgeWeights {
 	seed := uint32(123456789)
-	next := testutil.XorShift(seed)
+	next := testcheck.XorShift(seed)
 	bf16 := func(n int) []uint16 {
 		values := make([]uint16, n)
 		for i := range values {

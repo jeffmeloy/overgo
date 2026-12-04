@@ -57,7 +57,7 @@ const stagePeaksProtocol = "One test process. Each family's requests are served 
 // about half an hour of the card, so it runs only as a probe.
 func TestMediaStagePeaksAreRecorded(t *testing.T) {
 	cudatest.RequireProbe(t)
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	commit := testcheck.Must(gitauthority.Query(t.Context(), root, "rev-parse", "HEAD"))(t)
 	library := testcheck.Must(driver.Open())(t)
 	defer library.Close()
@@ -167,7 +167,7 @@ func wanService(t *testing.T) *wanDirector {
 // roundTripFrame is the frame the reconstruction evaluation cuts from its first clip, as the PNG a request carries.
 func roundTripFrame(t *testing.T) []byte {
 	t.Helper()
-	fixtures := filepath.Join(testutil.RepoRoot(t), "fixtures", "wan")
+	fixtures := filepath.Join(testcheck.RepoRoot(t), "fixtures", "wan")
 	var reference videoAutoencoderReference
 	if err := jsonfile.DecodeStrict(filepath.Join(fixtures, "vae_round_trip.json"), &reference); err != nil {
 		t.Fatalf("the reference round trip is absent (%v); write it with %s", err, videoAutoencoderScript)

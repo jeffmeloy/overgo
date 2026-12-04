@@ -10,7 +10,6 @@ import (
 	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // laneReachFixture builds a self-contained synthetic module tree for cycle-lane
@@ -36,7 +35,7 @@ func laneReachFixture(t *testing.T) string {
 		"docs/plan.json":                          "{}\n",
 		"docs/sqa_findings.json":                  "{}\n",
 	} {
-		testutil.WriteTextFile(t, filepath.Join(root, filepath.Dir(name)), filepath.Base(name), content, 0o600)
+		testcheck.WriteTextFile(t, filepath.Join(root, filepath.Dir(name)), filepath.Base(name), content, 0o600)
 	}
 	return root
 }
@@ -127,7 +126,7 @@ func TestADeletedFixtureRunsItsReaderAgain(t *testing.T) {
 		"internal/seq2seq/needle_test.go": "package seq2seq\n\nimport \"testing\"\n\n" +
 			"func TestNeedle(t *testing.T) { t.Log(\"fixtures/needle_upstream_calls.json\") }\n",
 	} {
-		testutil.WriteTextFile(t, filepath.Join(root, filepath.Dir(name)), filepath.Base(name), content, 0o600)
+		testcheck.WriteTextFile(t, filepath.Join(root, filepath.Dir(name)), filepath.Base(name), content, 0o600)
 	}
 	key := testKey("", "needle-reference")
 	current := func(deleted string) bool {

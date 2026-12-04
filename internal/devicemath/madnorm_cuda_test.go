@@ -13,7 +13,6 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestMADNormDeviceMatchesHost(t *testing.T) {
@@ -66,7 +65,7 @@ func TestMADNormBackwardResidentMatchesShared(t *testing.T) {
 	testcheck.NoError(t, MADNormBackwardResident(worker, incomingPtr, inputPtr, outputPtr, gradientPtr, rows, width, epsilon))
 	got := make([]float32, len(want))
 	testcheck.NoError(t, ReadResident(worker, gradientPtr, ResidentSlice{Data: got}))
-	delta := testutil.MaxAbsDiff(got, want)
+	delta := testcheck.MaxAbsDiff(got, want)
 	t.Logf("resident/shared MADNorm VJP=%.3e", delta)
 	if delta != 0 {
 		t.Fatalf("resident MADNorm VJP differs: %.3e", delta)

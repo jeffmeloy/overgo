@@ -170,7 +170,7 @@ func TestRetiredFamiliesAreFamiliesTheCensusCounts(t *testing.T) {
 	}
 
 	// The table against the record it was read from.
-	raw := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "docs", "verification", "checkpoint-families.txt")))(t)
+	raw := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "docs", "verification", "checkpoint-families.txt")))(t)
 	// read are the families the record classes as unwritten and unread by
 	// its four readers that a reader outside them still reads.
 	read := map[string]string{

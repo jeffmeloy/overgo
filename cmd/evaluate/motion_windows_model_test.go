@@ -15,7 +15,6 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/vitencoder"
 )
 
@@ -29,7 +28,7 @@ import (
 // clean clip, its source the same clip, records its motion: no clip falls below its source.
 func TestAClipRecordsItsFrameToFrameSimilarity(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	sources := filepath.Join(roots.Datasets, "VidGen")
 	listed := testcheck.Must(os.ReadDir(filepath.Join(roots.Datasets, "VidGen_frames")))(t)

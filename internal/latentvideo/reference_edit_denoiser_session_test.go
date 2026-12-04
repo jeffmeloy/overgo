@@ -18,11 +18,10 @@ import (
 	"overgo/internal/pytorchzip"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestLiveEditRetainedDenoiser(t *testing.T) {
-	repo := testutil.RepoRoot(t)
+	repo := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(repo))(t)
 	wanDir := roots.ResolveModelPath("Wan2.1-T2V-1.3B")
 	if _, err := os.Stat(filepath.Join(wanDir, "config.json")); os.IsNotExist(err) {
@@ -46,7 +45,7 @@ func TestLiveEditRetainedDenoiser(t *testing.T) {
 		Channels: 2 * base.InDim, LatentFrames: 1, LatentHeight: 2, LatentWidth: 4,
 		Grid: [3]int{1, 1, 2}, Seq: 2,
 	}
-	context := readRetainedDenoiserF32(t, testutil.FixturePath(t, "fixtures/wan/raw/g1_cond_context.f32le"), base.TextLen*base.Dim)
+	context := readRetainedDenoiserF32(t, testcheck.FixturePath(t, "fixtures/wan/raw/g1_cond_context.f32le"), base.TextLen*base.Dim)
 	started := time.Now()
 	session, err := newReferenceEditDenoiserCUDASession(t.Context(), checkpoint, geometry, 2, 1, 1, 2, 0, sampling.NormalizedAttention{})
 	if err == nil {
@@ -88,7 +87,7 @@ func TestLiveEditRetainedDenoiser(t *testing.T) {
 			t.Fatal("retained denoiser output is empty")
 		}
 	}
-	if testutil.MaxAbsDiff(outputs[0], outputs[1]) == 0 {
+	if testcheck.MaxAbsDiff(outputs[0], outputs[1]) == 0 {
 		t.Fatal("history-conditioned second chunk reproduced the first chunk")
 	}
 	retainedWall := time.Since(started)
@@ -102,7 +101,7 @@ func TestLiveEditRetainedDenoiser(t *testing.T) {
 	defer fresh.Close()
 	second := testcheck.Must(fresh.cold.PatchifyLatent(retainedDenoiserChunk(current, source, 1)))(t)
 	coldSecond := testcheck.Must(fresh.RunChunk(t.Context(), second, blockE, headE, 0, true))(t)
-	historyEffect := testutil.MaxAbsDiff(outputs[1], coldSecond)
+	historyEffect := testcheck.MaxAbsDiff(outputs[1], coldSecond)
 	if historyEffect == 0 {
 		t.Fatal("retained self-attention history has no numerical effect")
 	}
@@ -113,7 +112,7 @@ func TestLiveEditRetainedDenoiser(t *testing.T) {
 }
 
 func TestLiveEditRetainedDenoiserReplaysExactly(t *testing.T) {
-	repo := testutil.RepoRoot(t)
+	repo := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(repo))(t)
 	wanDir := roots.ResolveModelPath("Wan2.1-T2V-1.3B")
 	if _, err := os.Stat(filepath.Join(wanDir, "config.json")); os.IsNotExist(err) {
@@ -132,7 +131,7 @@ func TestLiveEditRetainedDenoiserReplaysExactly(t *testing.T) {
 		Grid: [3]int{3, 16, 32}, Seq: 3 * 16 * 32,
 	}
 	layers := 2
-	context := readRetainedDenoiserF32(t, testutil.FixturePath(t, "fixtures/wan/raw/g1_cond_context.f32le"), base.TextLen*base.Dim)
+	context := readRetainedDenoiserF32(t, testcheck.FixturePath(t, "fixtures/wan/raw/g1_cond_context.f32le"), base.TextLen*base.Dim)
 	session, err := newReferenceEditDenoiserCUDASession(t.Context(), checkpoint, geometry, layers, 3, 21, 21, 0, sampling.NormalizedAttention{})
 	if err == nil {
 		err = session.projectContexts(context, nil)
@@ -177,7 +176,7 @@ func TestLiveEditRetainedDenoiserReplaysExactly(t *testing.T) {
 			}
 		}
 	}
-	if worst := testutil.MaxAbsDiff(first, second); worst != 0 {
+	if worst := testcheck.MaxAbsDiff(first, second); worst != 0 {
 		t.Fatalf("retained replay head max_abs=%.6g", worst)
 	}
 }
@@ -199,7 +198,7 @@ func encodeRetainedDenoiserSource(t testing.TB, models string) []float32 {
 
 func loadRetainedDenoiserCurrent(t testing.TB) []float32 {
 	t.Helper()
-	raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/wan/g4_denoise.json")))(t)
+	raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/wan/g4_denoise.json")))(t)
 	var manifest struct {
 		Final struct {
 			Values []float32 `json:"values"`

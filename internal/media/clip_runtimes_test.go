@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // standInFFmpeg is a program that lists, as ffmpeg -encoders does, the encoders the file beside it names.
@@ -43,8 +42,8 @@ func TestTheClipRuntimesAreFoundWithoutASessionSetting(t *testing.T) {
 	t.Setenv("OVERGO_FFMPEG", "")
 	t.Setenv("OVERGO_NVVFX", "")
 	source := filepath.Join(t.TempDir(), "ffmpeg")
-	testutil.WriteTextFile(t, source, "go.mod", "module standin\n\ngo 1.26\n")
-	testutil.WriteTextFile(t, source, "main.go", standInFFmpeg)
+	testcheck.WriteTextFile(t, source, "go.mod", "module standin\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, source, "main.go", standInFFmpeg)
 	built := filepath.Join(source, "ffmpeg.exe")
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", built, ".")
 	build.Dir = source
@@ -53,7 +52,7 @@ func TestTheClipRuntimesAreFoundWithoutASessionSetting(t *testing.T) {
 	}
 	standIn := func(name, encoders string) string {
 		directory := filepath.Join(root, name)
-		testutil.WriteTextFile(t, directory, "encoders", encoders)
+		testcheck.WriteTextFile(t, directory, "encoders", encoders)
 		path := filepath.Join(directory, "ffmpeg.exe")
 		testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(built))(t), fs.FileMode(0o755)))
 		return path
@@ -63,7 +62,7 @@ func TestTheClipRuntimesAreFoundWithoutASessionSetting(t *testing.T) {
 	files := []string{"NVVideoEffects.dll", "NVCVImage.dll"}
 	effects := filepath.Join(root, "effects")
 	for _, file := range files {
-		testutil.WriteTextFile(t, effects, file, "library")
+		testcheck.WriteTextFile(t, effects, file, "library")
 	}
 
 	record := testcheck.Must(RecordClipRuntimes(ClipRuntimes{FFmpeg: nvenc, Effects: effects}, files))(t)
@@ -87,7 +86,7 @@ func TestTheClipRuntimesAreFoundWithoutASessionSetting(t *testing.T) {
 		t.Errorf("with no record the effects runtime is %s; want %s, the directory its installer names", installed, effects)
 	}
 
-	repository := testutil.RepoRoot(t)
+	repository := testcheck.RepoRoot(t)
 	for _, tree := range []string{"internal", "cmd"} {
 		testcheck.NoError(t, filepath.WalkDir(filepath.Join(repository, tree), func(path string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

@@ -6,7 +6,6 @@ import (
 
 	"overgo/internal/landing"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestOneListAnswersWhetherEachWorktreeIsOnTheTrunk holds the leftovers listing to one git command for every
@@ -19,13 +18,13 @@ func TestOneListAnswersWhetherEachWorktreeIsOnTheTrunk(t *testing.T) {
 	repo := t.TempDir()
 	git := func(directory string, arguments ...string) string { return gitFixture(t, directory, arguments...) }
 	git(repo, "init", "-q", "-b", "master")
-	testutil.WriteTextFile(t, repo, "tracked.txt", "tracked\n")
+	testcheck.WriteTextFile(t, repo, "tracked.txt", "tracked\n")
 	git(repo, "add", "-A")
 	git(repo, "commit", "-q", "-m", "base")
 	behind, ahead := filepath.Join(t.TempDir(), "behind"), filepath.Join(t.TempDir(), "ahead")
 	git(repo, "worktree", "add", "-q", "--detach", behind, "master")
 	git(repo, "worktree", "add", "-q", "--detach", ahead, "master")
-	testutil.WriteTextFile(t, ahead, "own.txt", "its own\n")
+	testcheck.WriteTextFile(t, ahead, "own.txt", "its own\n")
 	git(ahead, "add", "-A")
 	git(ahead, "commit", "-q", "-m", "a commit of its own")
 	trees := testcheck.Must(landing.Worktrees(t.Context(), repo))(t)

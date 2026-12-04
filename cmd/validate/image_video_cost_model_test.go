@@ -28,7 +28,6 @@ import (
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 const imageVideoCostProfileSHA256 = "79c1f821828ca442e9eb028c8e1510385816026969bd7367b140ec4c9170bcac"
@@ -148,7 +147,7 @@ func deriveWanTransferAccounting(cost mediaCostProfile, profile latentvideo.Prof
 func TestImageVideoCostAttributionAcceptance(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t, "cost attribution reads the private snapshot and model metadata")
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var cost mediaCostProfile
 	data := testcheck.Must(os.ReadFile(filepath.Join(root, "docs/image_video_costs.json")))(t)
 	testcheck.NoError(t, checkMediaProtocolIdentity(data, imageVideoCostProfileSHA256))

@@ -9,7 +9,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestGatedMLPBackwardTResidentMatchesPerOp checks the resident SwiGLU MLP
@@ -32,7 +31,7 @@ func TestGatedMLPBackwardTResidentMatchesPerOp(t *testing.T) {
 	perOp := testcheck.Must(GatedMLPBackwardT(worker, x, wGate, wUp, wDown, g, a, u, h, dY, rows, d, inter))(t)
 	res := testcheck.Must(GatedMLPBackwardTResident(worker, x, wGate, wUp, wDown, g, a, u, h, dY, rows, d, inter))(t)
 
-	maxAbs := testutil.MaxAbsDiff[float32, float32]
+	maxAbs := testcheck.MaxAbsDiff[float32, float32]
 	const tolerance = 1e-4
 	for _, c := range []struct {
 		name string

@@ -13,7 +13,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestFailedCheckNeverSwaps holds the verdict to its rule: every check runs
@@ -168,7 +167,7 @@ func TestRebuiltStoreRefusesMissingAcceptedCensus(t *testing.T) {
 		t.Fatal(err)
 	}
 	testcheck.NoError(t, source.Close())
-	checkout := testutil.RepoRoot(t)
+	checkout := testcheck.RepoRoot(t)
 	bindings := map[string][]byte{}
 	for _, name := range []string{"accepted_census.json", "media_census.json"} {
 		path := filepath.Join(checkout, "cmd", "validate", "testdata", name)

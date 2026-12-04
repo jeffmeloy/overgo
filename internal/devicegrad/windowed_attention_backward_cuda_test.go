@@ -8,7 +8,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestWindowedCausalAttentionBackwardDeviceMatchesHost proves the device
@@ -23,20 +22,20 @@ func TestWindowedCausalAttentionBackwardDeviceMatchesHost(t *testing.T) {
 
 	const seq, nh, nkv, hd = 7, 4, 2, 8
 	rng := rand.New(rand.NewSource(1234))
-	randSlice := func(n int) []float32 { return testutil.NormalVector(rng, n, 1) }
+	randSlice := func(n int) []float32 { return testcheck.NormalVector(rng, n, 1) }
 	q := randSlice(seq * nh * hd)
 	k := randSlice(seq * nkv * hd)
 	v := randSlice(seq * nkv * hd)
 	dOut := randSlice(seq * nh * hd)
 
-	maxDiff := testutil.MaxAbsDiff[float32, float32]
+	maxDiff := testcheck.MaxAbsDiff[float32, float32]
 
 	const tolerance = 1e-4
 	for _, window := range []int{-1, 0, 1, 3, seq, seq + 5} {
 		hdq := make([]float32, seq*nh*hd)
 		hdk := make([]float32, seq*nkv*hd)
 		hdv := make([]float32, seq*nkv*hd)
-		testutil.WindowedCausalAttentionBackward(hdq, hdk, hdv, q, k, v, dOut, seq, nh, nkv, hd, window)
+		testcheck.WindowedCausalAttentionBackward(hdq, hdk, hdv, q, k, v, dOut, seq, nh, nkv, hd, window)
 
 		dQ, dK, dV, err := WindowedCausalAttentionBackwardDevice(worker, q, k, v, dOut, seq, nh, nkv, hd, window)
 		if err != nil {

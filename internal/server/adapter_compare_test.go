@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/inference"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
@@ -30,7 +31,7 @@ func adapterSessionRunner(t *testing.T) *inference.Runner {
 	moved := make([]float32, 8)
 	moved[7] = -100
 	path := filepath.Join(t.TempDir(), "move-d.gguf")
-	testutil.WriteGGUF(t, path, []gguf.Metadata{
+	gguftest.WriteGGUF(t, path, []gguf.Metadata{
 		testutil.GGUFScalar("general.type", gguf.ValueTypeString, "adapter"),
 		testutil.GGUFScalar("general.architecture", gguf.ValueTypeString, "llama"),
 		testutil.GGUFScalar("adapter.type", gguf.ValueTypeString, "lora"),

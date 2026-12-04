@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/evaluation"
-	"overgo/internal/testutil"
+	"overgo/internal/testcheck"
 )
 
 // TestAProtocolTheModelCannotServeMeasuresNothing holds a benchmark cell whose evaluator refuses its protocol to a cell
@@ -18,8 +18,8 @@ import (
 func TestAProtocolTheModelCannotServeMeasuresNothing(t *testing.T) {
 	t.Parallel()
 	standIn := t.TempDir()
-	testutil.WriteTextFile(t, standIn, "go.mod", "module standin\n\ngo 1.26\n", 0o600)
-	testutil.WriteTextFile(t, standIn, "main.go", "package main\n\nimport \"os\"\n\n"+
+	testcheck.WriteTextFile(t, standIn, "go.mod", "module standin\n\ngo 1.26\n", 0o600)
+	testcheck.WriteTextFile(t, standIn, "main.go", "package main\n\nimport \"os\"\n\n"+
 		"func main() {\n\tif path := os.Getenv(\""+evaluation.RefusalEnvironment+"\"); path != \"\" && len(os.Args) > 1 {\n"+
 		"\t\t_ = os.WriteFile(path, []byte(os.Args[1]), 0o600)\n\t}\n\tos.Exit(1)\n}\n", 0o600)
 	refusal := "evaluation: chat-template protocol refused: none of the first 8 generated answers named a candidate"

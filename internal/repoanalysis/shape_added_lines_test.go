@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestShapeChecksJudgeTheLinesAChangeAdds verifies that the eight repoanalysis
@@ -55,7 +54,7 @@ func TestShapeChecksJudgeTheLinesAChangeAdds(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	testutil.WriteTextFile(t, repo, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, repo, "go.mod", "module fixture\n\ngo 1.26\n")
 	baseTest := `package p
 
 import "testing"
@@ -73,7 +72,7 @@ func TestPreexisting(t *testing.T) {
 	defer store.Close()
 }
 `
-	testutil.WriteTextFile(t, repo, "internal/p/p_test.go", baseTest)
+	testcheck.WriteTextFile(t, repo, "internal/p/p_test.go", baseTest)
 	runGit("init", "-q")
 	runGit("add", "-A")
 	runGit("commit", "-q", "-m", "base with preexisting instances")
@@ -91,7 +90,7 @@ func TestPreexisting(t *testing.T) {
 	}
 
 	// Editing an unrelated line (such as a build tag on line 1) must not charge pre-existing code.
-	testutil.WriteTextFile(t, repo, "internal/p/p_test.go", "// unrelated comment\n"+baseTest)
+	testcheck.WriteTextFile(t, repo, "internal/p/p_test.go", "// unrelated comment\n"+baseTest)
 	added = readAddedLines(t, repo)
 	if _, hit := scanTestFiles(t, repo, added, valueThenCheckLines); len(hit) != 0 {
 		t.Fatalf("unrelated edit charged pre-existing value_then_check: %v", hit)
@@ -104,7 +103,7 @@ func TestPreexisting(t *testing.T) {
 	}
 
 	// Adding new instances in a diff IS caught.
-	testutil.WriteTextFile(t, repo, "internal/p/p_test.go", baseTest+`
+	testcheck.WriteTextFile(t, repo, "internal/p/p_test.go", baseTest+`
 func TestAdded(t *testing.T) {
 	t.Parallel()
 	x, err := load()

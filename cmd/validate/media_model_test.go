@@ -11,7 +11,6 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestMediaMeasurementRetainedProjection projects the frozen protocol's
@@ -23,7 +22,7 @@ import (
 func TestMediaMeasurementRetainedProjection(t *testing.T) {
 	t.Parallel()
 	scope := testcheck.Must(resolveMediaReportScope("image-video"))(t)
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	retained := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	var protocol imageVideoProtocol

@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 type wanPassBudget struct {
@@ -44,8 +43,8 @@ type wanBudgetPart struct {
 
 func TestTheWanPassBudgetAddsUpToItsRecording(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
-	raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/comfy/wan-official/pass_budget.json")))(t)
+	root := testcheck.RepoRoot(t)
+	raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/comfy/wan-official/pass_budget.json")))(t)
 	var budget wanPassBudget
 	testcheck.NoError(t, strictjson.Decode(bytes.NewReader(raw), &budget))
 	if budget.Measured == "" || len(budget.Workflows) == 0 {

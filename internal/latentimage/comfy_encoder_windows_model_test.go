@@ -17,7 +17,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/graphruntime"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // ComfyUI conditions with the Ultra encoder in float32 (sd1_clip asks the transformer for torch.float32): each ConvRot
@@ -41,7 +40,7 @@ const (
 // ComfyUI's states within the declared tolerance. The fixture names the file the import recipe pins.
 func TestTheUltraEncoderConditionsAsComfyUIDoes(t *testing.T) {
 	ctx := t.Context()
-	repo := testutil.RepoRoot(t)
+	repo := testcheck.RepoRoot(t)
 	var golden struct {
 		Encoder string `json:"encoder"`
 		SHA256  string `json:"encoder_sha256"`

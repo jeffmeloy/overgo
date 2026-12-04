@@ -70,7 +70,7 @@ type clipRoundTripTensor struct {
 // code makes of it, each held to the digest the reference recorded.
 func ownCodeClip(t *testing.T) (reference clipRoundTrip, clip SourceVideo, want []float32) {
 	t.Helper()
-	fixtures := filepath.Join(testutil.RepoRoot(t), "fixtures", "wan")
+	fixtures := filepath.Join(testcheck.RepoRoot(t), "fixtures", "wan")
 	if err := jsonfile.DecodeStrict(filepath.Join(fixtures, "vae_clip_round_trip.json"), &reference); err != nil {
 		t.Fatalf("the reference round trip is absent (%v); write it with %s", err, clipRoundTripScript)
 	}

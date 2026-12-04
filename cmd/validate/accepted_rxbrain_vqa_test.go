@@ -15,7 +15,6 @@ import (
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"overgo/internal/vqaserve"
 	"overgo/internal/workflowruntime"
 )
@@ -34,7 +33,7 @@ func TestAcceptedRxBrainVQA(t *testing.T) {
 		t.Fatal("canonical VQA publication is absent")
 	}
 	checkRetainedModelPublication(t, fixture)
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var spec verificationSpecification
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, "docs/verification", fixture.Specification), &spec))
 	if len(spec.Claims) != 1 || spec.Claims[0].Capability != "vqa-canonical-native-text" || spec.Claims[0].Tier != runrecord.TierExactGolden {

@@ -18,7 +18,6 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/vitencoder"
 )
 
@@ -33,7 +32,7 @@ const screenFixtureClips = 32
 // candidate that rounds differently, each channel one level off. Both are embedded with webssl-dino300m on the card.
 func TestTheScreenSetsACandidateThatLostItsPromptFarther(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	clips := filepath.Join(roots.Datasets, "VidGen")
 	listed := testcheck.Must(os.ReadDir(filepath.Join(roots.Datasets, "VidGen_frames")))(t)

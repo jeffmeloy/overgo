@@ -10,7 +10,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestEvidenceConditioningRecordIsOfItsJudgments reads the record of the
@@ -27,7 +26,7 @@ func TestEvidenceConditioningRecordIsOfItsJudgments(t *testing.T) {
 	t.Parallel()
 	read := func(name string) map[string]string {
 		t.Helper()
-		raw := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "docs", "verification", name)))(t)
+		raw := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "docs", "verification", name)))(t)
 		fields := map[string]string{}
 		for line := range strings.Lines(string(raw)) {
 			if key, value, found := strings.Cut(strings.TrimSpace(line), ": "); found && !strings.Contains(key, " ") {

@@ -9,7 +9,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestARehearsalCopyOfTheStoreEndsWithItsRow holds the listing's half of session-leftovers/rehearsal-copy: a rehearsal
@@ -23,7 +22,7 @@ func TestARehearsalCopyOfTheStoreEndsWithItsRow(t *testing.T) {
 	repo := madeFolder(t, at("repo"))
 	gitFixture(t, repo, "init", "-q", "-b", "master")
 	gitFixture(t, repo, "config", "core.autocrlf", "false")
-	testutil.WriteTextFile(t, root, "repo/.gitignore", "/tmp/\n")
+	testcheck.WriteTextFile(t, root, "repo/.gitignore", "/tmp/\n")
 	savePlan := func(rows ...string) {
 		t.Helper()
 		document := plan.Plan{Campaign: "hygiene", Lane: "master-lead"}

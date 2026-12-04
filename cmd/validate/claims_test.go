@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestGenerateValidatesEvidenceAndSortsOutput(t *testing.T) {
@@ -43,7 +42,7 @@ func TestGenerateRejectsStaleClaimEvidence(t *testing.T) {
 	root := t.TempDir()
 	source := writeEvidence(t, root, "feature.go", "package feature\nfunc Feature() {}\n", "func Feature(", roleSource)
 	proof := writeEvidence(t, root, "feature_test.go", "package feature\nfunc TestFeature() {}\n", "func TestFeature(", roleArtifact)
-	testutil.WriteTextFile(t, root, "feature.go", "package feature\nfunc Renamed() {}\n")
+	testcheck.WriteTextFile(t, root, "feature.go", "package feature\nfunc Renamed() {}\n")
 	writeTestManifest(t, root, []claim{{
 		ID: "stale", EvidenceTier: tierContract,
 		Summary:  "Stale claim.",
@@ -104,7 +103,7 @@ func TestValidateModelCoverageRejectsMissingAndExtra(t *testing.T) {
 
 func writeEvidence(t *testing.T, root, path, data, contains string, role evidenceRole) evidence {
 	t.Helper()
-	testutil.WriteTextFile(t, root, path, data)
+	testcheck.WriteTextFile(t, root, path, data)
 	return evidence{Path: path, Contains: contains, Role: role}
 }
 
@@ -119,7 +118,7 @@ func writeTestManifest(t *testing.T, root string, claims []claim, models map[str
 		Models:   models,
 	}
 	data := testcheck.Must(json.MarshalIndent(document, "", "  "))(t)
-	testutil.WriteTextFile(t, root, manifestPath, string(data))
+	testcheck.WriteTextFile(t, root, manifestPath, string(data))
 }
 
 func testModels() map[string]modelClaim {

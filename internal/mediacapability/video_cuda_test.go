@@ -28,7 +28,7 @@ import (
 )
 
 func TestVideoProductionActivation(t *testing.T) {
-	repo := testutil.RepoRoot(t)
+	repo := testcheck.RepoRoot(t)
 	wan := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 	edit := modeltest.Directory(t, "LiveEdit")
 	profile := testcheck.Must(latentvideo.ResolveProfile(wan))(t)
@@ -52,7 +52,7 @@ func TestVideoProductionActivation(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve(repo))(t)
 	request := latentvideo.ReferenceEditRequest{
 		Condition: latentvideo.ReferenceEditCondition{
-			TextContext:  readVideoF32(t, testutil.FixturePath(t, "fixtures/wan/raw/g1_cond_context.f32le"), base.TextLen*base.Dim),
+			TextContext:  readVideoF32(t, testcheck.FixturePath(t, "fixtures/wan/raw/g1_cond_context.f32le"), base.TextLen*base.Dim),
 			InitialNoise: readVideoInitialNoise(t), FramesPerChunk: 1, LocalAttention: 1,
 			Timesteps: []int64{900}, Sigmas: sigmas, ContextTimestep: 0,
 		},
@@ -102,7 +102,7 @@ func readVideoF32(t testing.TB, path string, elements int) []float32 {
 
 func readVideoInitialNoise(t testing.TB) []float32 {
 	t.Helper()
-	raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/wan/g4_denoise.json")))(t)
+	raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/wan/g4_denoise.json")))(t)
 	var fixture struct {
 		Final struct {
 			Values []float32 `json:"values"`

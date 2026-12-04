@@ -22,7 +22,6 @@ import (
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // The block's update of its stream, its output less its input, is held to ComfyUI's while the arithmetic around its
@@ -118,7 +117,7 @@ func comfyValues(t *testing.T, references string, captured comfyCaptured) []floa
 // noise), which each holds its kernel to as it lands.
 func TestAMOSSBlockIsHeldToComfyUIs(t *testing.T) {
 	ctx := t.Context()
-	repo := testutil.RepoRoot(t)
+	repo := testcheck.RepoRoot(t)
 	references := filepath.Join(testcheck.Must(dataroot.Resolve(repo))(t).References(), "comfy", "moss-ultra", "block")
 	root := ultraModelRoot(t)
 	spec := testcheck.Must(ReadRotaryTransformer(root))(t)

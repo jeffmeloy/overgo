@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/graphruntime"
 	"overgo/internal/media"
+	"overgo/internal/mediatest"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -80,7 +81,7 @@ func TestMOSSBoundedResidency(t *testing.T) {
 	// Verify native pixels against the frozen float authority rather than a single
 	// GPU/cuDNN PNG digest; decoding canonical pixels confirms the encoded PNG is
 	// well-formed, and the reuse cases below hold every later run to exact match.
-	_ = testutil.CanonicalPixels(t, native)
+	_ = mediatest.CanonicalPixels(t, native)
 	var contract struct {
 		Comparison struct {
 			Tolerances map[string]mossStageTolerance `json:"dtype_tolerances"`

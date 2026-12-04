@@ -260,7 +260,7 @@ func TestValidateRunEmpty(t *testing.T) {
 func TestValidateRunCycleLanes(t *testing.T) {
 	t.Parallel()
 	const fixtures = "./internal/testevidence/testdata/"
-	repo := testutil.RepoRoot(t)
+	repo := testcheck.RepoRoot(t)
 	var out bytes.Buffer
 	passingPlan := Plan{Suites: []SelectedSuite{
 		{Lane: "passes", Arguments: []string{"env", "GOFLAGS"}, Environment: []string{"GOFLAGS=-tags=lane-environment"}},

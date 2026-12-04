@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestMultiHeadAttentionBackwardResidentMatchesPerOp checks the resident GQA
@@ -34,7 +33,7 @@ func TestMultiHeadAttentionBackwardResidentMatchesPerOp(t *testing.T) {
 	dQr, dKr, dVr, err := MultiHeadAttentionBackwardResident(worker, q, k, v, dOut, seq, nh, nkv, hd, scale)
 	testcheck.NoError(t, err)
 
-	maxAbs := testutil.MaxAbsDiff[float32, float32]
+	maxAbs := testcheck.MaxAbsDiff[float32, float32]
 	const tolerance = 1e-4
 	t.Logf("dQ %.3e dK %.3e dV %.3e", maxAbs(dQp, dQr), maxAbs(dKp, dKr), maxAbs(dVp, dVr))
 	for _, c := range []struct {

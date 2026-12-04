@@ -8,24 +8,20 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
-	"overgo/internal/testutil"
+	"overgo/internal/testcheck"
 	"overgo/internal/textgeneration"
 )
 
 func TestRealTextGeneration(t *testing.T) {
-	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
+	testcheck.NoError(t, err)
 	generator, err := LoadGenerator(roots.ResolveModelPath("needle"))
 	if err != nil {
 		t.Fatalf("Needle artifact unavailable: %v", err)
 	}
 	prompt := `What's the weather in San Francisco? <tools> [{"name":"get_weather","parameters":{"location":"string"}}]`
 	output, err := generateThroughRecipe(t, generator, textgeneration.Request{Text: prompt, MaxTokens: 64})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	payload := strings.TrimSpace(strings.TrimPrefix(output, "<tool_call>"))
 	var calls []struct {
 		Name      string `json:"name"`

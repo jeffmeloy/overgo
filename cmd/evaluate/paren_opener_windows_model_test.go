@@ -13,7 +13,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // parenReadings are each model's chat-template MMLU-Pro readings of the store's 1209-case share, recorded on
@@ -41,7 +40,7 @@ var parenReadings = []struct{ model, earlier, paren string }{
 // lost, and could not see the answers it had right.
 func TestTheParenOpenerLosesMoreCasesThanItGains(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	store := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
 	t.Cleanup(func() { testcheck.NoError(t, store.Close()) })
 	right := func(record string) map[string]bool {

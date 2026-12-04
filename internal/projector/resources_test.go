@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func openImageProjectorAs[T Projector](path string, options OpenOptions) (T, error) {
@@ -21,7 +21,7 @@ func testSession(t *testing.T, source Projector) Session {
 }
 
 func TestOpenProjectorResourceClosesFileOnBuildFailure(t *testing.T) {
-	path := testutil.TempGGUF(t, "projector.gguf", nil, []gguf.TensorData{
+	path := gguftest.TempGGUF(t, "projector.gguf", nil, []gguf.TensorData{
 		f32Tensor("weight", []uint64{1}, []float32{1}),
 	})
 	want := errors.New("build failed")

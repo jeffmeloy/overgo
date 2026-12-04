@@ -19,7 +19,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/projector"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
 )
 
@@ -33,7 +32,7 @@ const (
 )
 
 func TestGemmaE4BRealTraining(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
 	testcheck.NoError(t, err)
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")

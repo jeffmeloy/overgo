@@ -48,7 +48,7 @@ func normalizeRecordedLatent(raw []float32, stats VAELatentStats, channels, plan
 // ComfyUI's recorded pass-1 conditioning tensors.
 func TestTheConditioningLatentAndMaskMatchComfyUIs(t *testing.T) {
 	ctx := t.Context()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
@@ -74,7 +74,7 @@ func TestTheConditioningLatentAndMaskMatchComfyUIs(t *testing.T) {
 	}
 
 	readCondFiles := func(section string) (rec wanRecordingReceipt, condSrc *safetensors.Source) {
-		raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings/pass-1", section+".json"))))(t)
+		raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings/pass-1", section+".json"))))(t)
 		testcheck.NoError(t, json.Unmarshal(raw, &rec))
 		for _, f := range rec.Files {
 			if f.Node == "overgo-save-cond-pos" {

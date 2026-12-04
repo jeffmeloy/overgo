@@ -7,7 +7,6 @@ import (
 
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTheCampaignLineIsSetByTheTool holds the plan's campaign line to the tool that sets it (campaign-line/set): -campaign
@@ -24,7 +23,7 @@ func TestTheCampaignLineIsSetByTheTool(t *testing.T) {
 	if _, err := setCampaign(held, " "); err == nil {
 		t.Fatal("an empty campaign line was set")
 	}
-	document := testcheck.Must(plan.Load(filepath.Join(testutil.RepoRoot(t), filepath.FromSlash(plan.Path))))(t)
+	document := testcheck.Must(plan.Load(filepath.Join(testcheck.RepoRoot(t), filepath.FromSlash(plan.Path))))(t)
 	if document.Campaign == "" || document.Campaign != strings.TrimSpace(document.Campaign) {
 		t.Fatalf("the plan's campaign line is %q; want a line as the tool leaves one, not empty and trimmed", document.Campaign)
 	}

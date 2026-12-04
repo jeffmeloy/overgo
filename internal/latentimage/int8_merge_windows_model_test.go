@@ -18,7 +18,6 @@ import (
 	"overgo/internal/cuda/executor"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // loraMergeCapture is what ComfyUI made of the MOSS Ultra workflow's int8 ConvRot projections with an adapter merged in
@@ -90,7 +89,7 @@ func holdMergedSections(t *testing.T, root string, cases []goldenCase) {
 func holdLoRAMerge(t *testing.T, root string) {
 	ctx := t.Context()
 	var capture loraMergeCapture
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/comfy/moss-ultra/lora_merge.json")))(t), &capture))
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/comfy/moss-ultra/lora_merge.json")))(t), &capture))
 	if len(capture.Weights) == 0 {
 		t.Fatal("the capture holds no merged weight")
 	}

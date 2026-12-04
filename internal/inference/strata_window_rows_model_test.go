@@ -12,7 +12,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -23,7 +22,7 @@ import (
 // bit for bit. Plain decoding twice gives the same rows. Each request reads its prompt afresh: a read that reuses an
 // earlier request's cache, or keeps its rows' streams for the drafter, sums otherwise (TestFlashNextDecodeRoundIsStratas).
 func TestFlashNextWindowRowsAreTheSingleTokenSteps(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	model, draft := roots.ResolveModelPath(strataRoundModel), roots.ResolveModelPath(strataDraftModel)
 	requireFlashNext(t, model, draft)
 	runner := testcheck.Must(openFixtureRunnerWithResidency(model, OpenOptions{HoldExperts: true, Draft: draft, StrataRound: true}, recipe.ResidencyHybridNative))(t)

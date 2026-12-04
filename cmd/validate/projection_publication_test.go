@@ -9,7 +9,6 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestRetainedProjectionPublications(t *testing.T) {
@@ -19,7 +18,7 @@ func TestRetainedProjectionPublications(t *testing.T) {
 		Evidence artifact.ID `json:"evidence"`
 		Suite    artifact.ID `json:"suite"`
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, "docs/verification/projection_publications.json"), &projections))
 	if len(projections) == 0 {
 		t.Fatal("projection publications are empty")

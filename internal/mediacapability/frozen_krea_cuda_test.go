@@ -31,7 +31,7 @@ func TestFrozenKreaGeneration(t *testing.T) {
 	if os.Getenv("OVERGO_KREA_BASELINE") != "1" {
 		t.Skip(testskip.Inapplicable + ": set OVERGO_KREA_BASELINE=1 for the frozen Krea image")
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
 	testcheck.NoError(t, err)
 	reference, err := overgodb.OpenReadOnly(cmp.Or(os.Getenv("OVERGO_SMOKE_REFERENCE_STORE"), roots.Store))

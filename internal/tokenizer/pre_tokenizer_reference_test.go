@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // preTokenizerPiecesScript writes the fixtures this test reads, from a
@@ -27,7 +26,7 @@ const preTokenizerPiecesScript = "scripts/python_golden_references/pre_tokenizer
 // is given: no score shows that as a fault.
 func TestPreTokenizerCutsAsTheModelsOwnTokenizerDoes(t *testing.T) {
 	t.Parallel()
-	fixtures, err := filepath.Glob(filepath.Join(testutil.RepoRoot(t), "fixtures", "pre_tokenizer", "*.json"))
+	fixtures, err := filepath.Glob(filepath.Join(testcheck.RepoRoot(t), "fixtures", "pre_tokenizer", "*.json"))
 	if err != nil || len(fixtures) == 0 {
 		t.Fatalf("no rule's pieces are on file (%v); write them with %s", err, preTokenizerPiecesScript)
 	}

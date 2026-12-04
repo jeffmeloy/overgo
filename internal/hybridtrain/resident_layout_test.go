@@ -9,7 +9,6 @@ import (
 	"overgo/internal/optimizer"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // smallHybrid covers both mix operators.
@@ -80,7 +79,7 @@ func TestHybridCompiledHostLifecycle(t *testing.T) {
 	trajectory := testcheck.Must(model.TrainHost(testSteps, optimizer.Config{
 		BaseLearningRate: testLearningRate, Momentum: testMomentum, Schedule: optimizer.ScheduleConstant,
 	}, TrainingOptions{Checkpoint: func(snapshot optimizer.State) error { state = snapshot; return nil }}))(t)
-	testutil.RequireFiniteDecrease(t, "hybrid host", trajectory, testSteps)
+	testcheck.RequireFiniteDecrease(t, "hybrid host", trajectory, testSteps)
 	directory := t.TempDir()
 	testcheck.NoError(t, model.SaveWeights(filepath.Join(directory, "model.safetensors")))
 	source := testcheck.Must(safetensors.OpenSource(directory))(t)

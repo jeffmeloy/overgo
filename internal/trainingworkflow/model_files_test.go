@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestACheckpointKeepsWhatServesItsModel: a trained directory serves as its base did, so it keeps the chat template and
@@ -16,7 +15,7 @@ func TestACheckpointKeepsWhatServesItsModel(t *testing.T) {
 	t.Parallel()
 	source, stage := t.TempDir(), t.TempDir()
 	for _, name := range []string{"config.json", "generation_config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"} {
-		testutil.WriteTextFile(t, source, name, name)
+		testcheck.WriteTextFile(t, source, name, name)
 	}
 	testcheck.NoError(t, CopyModelFiles(source, stage))
 	entries := testcheck.Must(os.ReadDir(stage))(t)
@@ -28,7 +27,7 @@ func TestACheckpointKeepsWhatServesItsModel(t *testing.T) {
 		t.Fatalf("the checkpoint keeps %v, want %v", kept, want)
 	}
 	bare := t.TempDir()
-	testutil.WriteTextFile(t, bare, "config.json", "{}")
+	testcheck.WriteTextFile(t, bare, "config.json", "{}")
 	if err := CopyModelFiles(bare, filepath.Join(stage, "another")); err == nil {
 		t.Fatal("a model with no tokenizer was copied")
 	}

@@ -37,7 +37,7 @@ import (
 // Inputs are frozen by image_video_protocol; accepted bundles correct GIF
 // cadence and LiveEdit's signed pixel range without changing model arithmetic.
 func TestFrozenLatentVideoGeneration(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	reference := testcheck.Must(overgodb.OpenReadOnly(cmp.Or(os.Getenv("OVERGO_SMOKE_REFERENCE_STORE"), roots.Store)))(t)
 	t.Cleanup(func() {

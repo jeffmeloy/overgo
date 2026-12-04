@@ -24,7 +24,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // TestPictureRoundTripsThroughTheRepresentationAutoencoder serves the RAE
@@ -35,7 +34,7 @@ import (
 // answers with the same picture.
 func TestPictureRoundTripsThroughTheRepresentationAutoencoder(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	directory := roots.ResolveModelPath("RAE-collections")
 	collection, held, err := rae.ResolveCollection(directory)
 	if err != nil || !held {

@@ -7,7 +7,6 @@ import (
 
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestEveryCommittedProjectionSuiteIsNamed holds ocr-projection: every native projection suite committed under
@@ -17,7 +16,7 @@ import (
 // cell (2026-11-23).
 func TestEveryCommittedProjectionSuiteIsNamed(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	paths := testcheck.Must(filepath.Glob(filepath.Join(root, "docs", "verification", "fixtures", "*", "suite.json")))(t)
 	committed := 0
 	for _, path := range paths {

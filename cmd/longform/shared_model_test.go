@@ -15,11 +15,10 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
-	"overgo/internal/testutil"
 )
 
 func TestSharedModelValidationAdmission(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	path := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen2.5-0.5B-f16.gguf")
 	runner := testcheck.Must(modelcli.OpenRunner(t.Context(), roots.Store, path, inference.OpenOptions{}))(t)

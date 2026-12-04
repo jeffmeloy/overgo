@@ -24,7 +24,6 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"overgo/internal/workflowruntime"
 )
 
@@ -58,7 +57,7 @@ type mediaCompositionBundle struct {
 func TestImageVideoCompositionAcceptance(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t, "retained composition evidence")
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var bundle mediaCompositionBundle
 	path := filepath.Join(root, "docs/image_video_composition.json")
 	testcheck.NoError(t, jsonfile.DecodeStrict(path, &bundle))

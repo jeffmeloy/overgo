@@ -1,7 +1,7 @@
 package modelartifact
 
 import (
-	"overgo/internal/testutil"
+	"overgo/internal/testcheck"
 	"testing"
 )
 
@@ -15,7 +15,7 @@ import (
 func TestARecordedConfigNamesItsWeights(t *testing.T) {
 	t.Parallel()
 	write := func(directory, name, content string) {
-		testutil.WriteTextFile(t, directory, name, content, 0o600)
+		testcheck.WriteTextFile(t, directory, name, content, 0o600)
 	}
 	base, copied, trained := t.TempDir(), t.TempDir(), t.TempDir()
 	for _, directory := range []string{base, copied, trained} {

@@ -24,7 +24,7 @@ import (
 // with no item, is refused.
 func TestObjectControlsAreTakenFieldByField(t *testing.T) {
 	t.Parallel()
-	root := testutil.ExtractTarGzip(t, testutil.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+	root := testutil.ExtractTarGzip(t, testcheck.FixturePath(t, "fixtures/moss/generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "adapters"), 0o755))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "adapters", "moss-control.safetensors"), nil, 0o600))
 	catalog := BindGenerationCatalog(map[recipe.Task]mediacapability.Capability{}, mediacapability.Controls, mediacapability.OutputContent)

@@ -20,7 +20,6 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -93,7 +92,7 @@ type mediaConditionedObservation struct {
 func TestImageVideoConditionedVideoAcceptance(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t, "retained source-conditioned video evidence")
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var bundle mediaConditionedBundle
 	path := filepath.Join(root, "docs/image_video_conditioned_videos.json")
 	testcheck.NoError(t, jsonfile.DecodeStrict(path, &bundle))

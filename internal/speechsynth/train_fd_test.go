@@ -15,7 +15,6 @@ import (
 	"overgo/internal/hostmath"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // gcStep / gradCheckTol: the reference finite-diff step and tolerance
@@ -29,7 +28,7 @@ func gradCheckTol(step float64, accumDepth int) float64 {
 }
 
 func normVec(rng *rand.Rand, n int, base, s float64) []float32 {
-	return testutil.NormalVectorAbout(rng, n, base, s)
+	return testcheck.NormalVectorAbout(rng, n, base, s)
 }
 
 func fixtureSpeechProgram() media.NormalizationProgram {

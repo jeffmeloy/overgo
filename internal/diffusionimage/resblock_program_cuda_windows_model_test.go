@@ -9,7 +9,6 @@ import (
 
 	"overgo/internal/cuda/executor"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestRealResBlockCUDAParity(t *testing.T) {
@@ -33,8 +32,8 @@ func TestRealResBlockCUDAParity(t *testing.T) {
 	device := testcheck.Must(executor.New(0))(t)
 	defer device.Close()
 	deviceOutput := testcheck.Must(program.execute(context.Background(), device, input))(t)
-	referenceDiff := testutil.MaxAbsDiff(referenceOutput, want)
-	deviceDiff := testutil.MaxAbsDiff(deviceOutput, want)
+	referenceDiff := testcheck.MaxAbsDiff(referenceOutput, want)
+	deviceDiff := testcheck.MaxAbsDiff(deviceOutput, want)
 	for index, value := range deviceOutput {
 		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
 			t.Fatalf("device output[%d] is non-finite", index)

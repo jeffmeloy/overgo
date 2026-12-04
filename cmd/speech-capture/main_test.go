@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestARemakeRequestNamesOneCaptureAndAFullCommit holds the command's flags to one remake: the CPU ASR reference with
@@ -37,7 +36,7 @@ func TestARemakeRequestNamesOneCaptureAndAFullCommit(t *testing.T) {
 			t.Errorf("a request with %s is admitted", name)
 		}
 	}
-	if err := speechCodeAt(t.Context(), testutil.RepoRoot(t), strings.Repeat("0", 40)); err == nil {
+	if err := speechCodeAt(t.Context(), testcheck.RepoRoot(t), strings.Repeat("0", 40)); err == nil {
 		t.Error("a commit the history does not hold is admitted as the speech path's maker")
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func initStageWallsRepo(t *testing.T) string {
@@ -21,7 +20,7 @@ func initStageWallsRepo(t *testing.T) string {
 		}
 	}
 	git("init", "-q")
-	testutil.WriteTextFile(t, root, "docs/plan.json", `{"campaign":"fixture","items":[{"id":"row","title":"row","steps":[{"id":"do","title":"do","verify":"true"}]}]}`+"\n")
+	testcheck.WriteTextFile(t, root, "docs/plan.json", `{"campaign":"fixture","items":[{"id":"row","title":"row","steps":[{"id":"do","title":"do","verify":"true"}]}]}`+"\n")
 	git("add", "-A")
 	git("commit", "-q", "-m", "base")
 	return root
@@ -96,7 +95,7 @@ func TestStatusPrintsEachStagesWall(t *testing.T) {
 		},
 	}
 	encoded := testcheck.Must(json.Marshal(runs))(t)
-	testutil.WriteTextFile(t, root, ".overgo-runtime/landing_waits.json", string(encoded))
+	testcheck.WriteTextFile(t, root, ".overgo-runtime/landing_waits.json", string(encoded))
 
 	delivery := testcheck.Must(DayDelivery(t.Context(), root, now, ""))(t)
 	raw := testcheck.Must(json.Marshal(delivery))(t)
@@ -187,7 +186,7 @@ func TestOverheadDurationCountsKernelLanesAsOverheadAndModelVerifyAsModelTime(t 
 			},
 		},
 	}
-	testutil.WriteTextFile(t, root, ".overgo-runtime/landing_waits.json", string(testcheck.Must(json.Marshal(runs))(t)))
+	testcheck.WriteTextFile(t, root, ".overgo-runtime/landing_waits.json", string(testcheck.Must(json.Marshal(runs))(t)))
 	delivery := testcheck.Must(DayDelivery(t.Context(), root, now, ""))(t)
 	// model-verify/do: 120s - 80s (model verify) - 15s (scorecard) = 25s overhead.
 	// plain-verify/do: 120s (no scorecard, verify is untagged, lanes are overhead) = 120s overhead.

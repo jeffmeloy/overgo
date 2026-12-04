@@ -8,7 +8,6 @@ import (
 
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // generateFromConditioning prompts already-projected voice conditioning rows, [voiceFrames][d] as the reference's
@@ -70,10 +69,10 @@ func TestGenerationGolden(t *testing.T) {
 			want[j] = fc.Noise.Values[j] + fc.Out.Values[j]
 		}
 		got := latents.Values[i*latents.Width : (i+1)*latents.Width]
-		if diff := testutil.MaxAbsDiff(got, want); diff > worstLatent {
+		if diff := testcheck.MaxAbsDiff(got, want); diff > worstLatent {
 			worstLatent = diff
 		}
-		if diff := testutil.MaxAbsDiff(got, want); diff > tolGenLatent {
+		if diff := testcheck.MaxAbsDiff(got, want); diff > tolGenLatent {
 			t.Fatalf("frame %d latent max abs diff %g > %g", i, diff, tolGenLatent)
 		}
 		if d := math.Abs(eos[i] - g7.EOSLogits[2+i]); d > worstEOS {

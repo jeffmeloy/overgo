@@ -32,7 +32,6 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -107,7 +106,7 @@ func TestMultimodalInputMatrix(t *testing.T) {
 }
 
 func testGemma4InputParity(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
 	testcheck.NoError(t, err)
 	fixtureRoot := filepath.Join(roots.References(), "fixtures")
@@ -260,7 +259,7 @@ func generatePromptFirstToken(t *testing.T, runner *inference.Runner, prompt pro
 }
 
 func testQwen35ImageVideoParity(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
 	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen3.5-4B-mmproj-bf16-facts-v2.gguf")
@@ -421,13 +420,13 @@ func qwen35GoldenFrames() []image.Image {
 }
 
 func testGemmaE4BImageLanguageParity(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
 	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")
-	imagePath := testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")
-	goldenPath := testutil.FixturePath(t, "fixtures/e4b_vision/image_language.json")
+	imagePath := testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")
+	goldenPath := testcheck.FixturePath(t, "fixtures/e4b_vision/image_language.json")
 	assertSHA256(t, projectorPath, "185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e")
 	assertSHA256(t, modelPath, "cd4ada4703c2b76a84a10da94f09b9199b6d4dad7e3dcabbe79d8cee745f4501")
 	assertSHA256(t, imagePath, "996fea5cea787f3abb6d1377fc88642ade6bdb8dc9a7b9e6ad909e58687b776e")
@@ -506,13 +505,13 @@ func testGemmaE4BImageLanguageParity(t *testing.T) {
 }
 
 func testGemmaE4BAudioParity(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
 	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
-	featurePath := testutil.FixturePath(t, "fixtures/e4b_audio/input_features.f32")
-	goldenPath := testutil.FixturePath(t, "fixtures/e4b_audio/g_audio_f32.json")
-	wavePath := testutil.FixturePath(t, "fixtures/e4b_audio/wave.f32")
+	featurePath := testcheck.FixturePath(t, "fixtures/e4b_audio/input_features.f32")
+	goldenPath := testcheck.FixturePath(t, "fixtures/e4b_audio/g_audio_f32.json")
+	wavePath := testcheck.FixturePath(t, "fixtures/e4b_audio/wave.f32")
 	assertSHA256(t, projectorPath, "185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e")
 	assertSHA256(t, featurePath, "6faf97d1bf73ab3631f38332bf0539d43ebd0eddaf76865728288032dc939fca")
 	assertSHA256(t, goldenPath, "9de625447fbc7ab1f12d2de6c73700aa2daa9e476f3e4790e6632a4623371bbb")
@@ -605,12 +604,12 @@ func readFloat32Evidence(t *testing.T, path, label string) []float32 {
 }
 
 func testGemmaE4BImageParity(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
 	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
-	imagePath := testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")
-	goldenPath := testutil.FixturePath(t, "fixtures/e4b_vision/g_vision_f32.json")
+	imagePath := testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")
+	goldenPath := testcheck.FixturePath(t, "fixtures/e4b_vision/g_vision_f32.json")
 	assertSHA256(t, projectorPath, "185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e")
 	assertSHA256(t, imagePath, "996fea5cea787f3abb6d1377fc88642ade6bdb8dc9a7b9e6ad909e58687b776e")
 	assertSHA256(t, goldenPath, "f0b1c6f15a5432f5d4e3fcfd6c95c9292c58b0e29a3e8c4b63ff2a9f9ea3c35b")
@@ -688,11 +687,11 @@ func testGemmaE4BImageParity(t *testing.T) {
 }
 
 func testGemmaE4BResizeParity(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
-	imagePath := testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_resize_image.png")
-	goldenPath := testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_resize_golden.json")
+	imagePath := testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_resize_image.png")
+	goldenPath := testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_resize_golden.json")
 	assertSHA256(t, imagePath, "f7ee41858ae2238bbd2cb41220852c9316c08d4f8b7d027c7da4e0308f3d5274")
 	assertSHA256(t, goldenPath, "265db1d122923064cb36484bd73285a231277a7d7a8985c442c4a87957fa9335")
 	var golden struct {
@@ -758,10 +757,10 @@ func gemmaE4BInputCHW(input projector.Gemma4VisionTowerInput, patchSize int) []f
 }
 
 func testGemmaE4BVideoOrder(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
-	imagePath := testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")
+	imagePath := testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")
 	file := testcheck.Must(os.Open(imagePath))(t)
 	first, decodeErr := png.Decode(file)
 	closeErr := file.Close()

@@ -15,7 +15,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // storedProjectionPair finds a model whose store activation binds a
@@ -23,7 +22,7 @@ import (
 // store is the authority for which pair that is; no name is typed here.
 func storedProjectionPair(t *testing.T) (modelPath, projectorPath string, projection recipe.Definition) {
 	t.Helper()
-	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
+	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
 	if err != nil {
 		t.Fatalf("projection pair unavailable: %v", err)
 	}
@@ -62,7 +61,7 @@ func storedProjectionPair(t *testing.T) (modelPath, projectorPath string, projec
 func TestPrepareProjectionCandidateReproducesStoredBinding(t *testing.T) {
 	testskip.Short(t, "reading model files is integration")
 	modelPath, projectorPath, stored := storedProjectionPair(t)
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	store := overgodbtest.OpenReadOnly(t, roots.Store)
 	candidate := testcheck.Must(PrepareProjectionCandidate(t.Context(), store, modelPath, projectorPath))(t)
 	if candidate.Definition.ID != stored.ID {

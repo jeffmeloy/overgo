@@ -3,17 +3,12 @@ package testutil
 import (
 	"context"
 	"encoding/binary"
-	"io/fs"
 	"math/rand"
-	"os"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/binaryschema"
-	"overgo/internal/gguf"
 	"overgo/internal/testcheck"
 )
 
@@ -51,45 +46,6 @@ func PublishArtifact(t testing.TB, repository artifact.Repository, id artifact.I
 	}); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// RepoRoot: nearest parent containing go.mod.
-func RepoRoot(t testing.TB) string {
-	t.Helper()
-	directory, err := os.Getwd()
-	testcheck.NoError(t, err)
-	for {
-		if _, err := os.Stat(filepath.Join(directory, "go.mod")); err == nil {
-			return directory
-		}
-		parent := filepath.Dir(directory)
-		if parent == directory {
-			t.Fatal("testutil: repository root not found")
-		}
-		directory = parent
-	}
-}
-
-// FixturePath resolves one repository fixture named by its whole path under
-// fixtures/ (for example "fixtures/rae/decoder.json").
-func FixturePath(t testing.TB, fixture string) string {
-	t.Helper()
-	if !strings.HasPrefix(fixture, "fixtures/") {
-		t.Fatalf("testutil.FixturePath: fixture %q must start with \"fixtures/\"", fixture)
-	}
-	return filepath.Join(RepoRoot(t), filepath.FromSlash(fixture))
-}
-
-// WriteTextFile writes a repository-relative text fixture, creating parents.
-func WriteTextFile(t testing.TB, root, name, content string, permissions ...fs.FileMode) {
-	t.Helper()
-	path := filepath.Join(root, filepath.FromSlash(name))
-	testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-	mode := fs.FileMode(0o644)
-	if len(permissions) > 0 {
-		mode = permissions[0]
-	}
-	testcheck.NoError(t, os.WriteFile(path, []byte(content), mode))
 }
 
 type DenseCausalSpec struct {
@@ -180,34 +136,6 @@ func applyDenseCausalMixture(t testing.TB, spec DenseCausalSpec, weights map[str
 		add(prefix+"shared_experts.up_proj.weight", spec.MoEShared, spec.Hidden)
 		add(prefix+"shared_experts.down_proj.weight", spec.Hidden, spec.MoEShared)
 	}
-}
-
-func WriteGGUF(
-	t testing.TB,
-	path string,
-	metadata []gguf.Metadata,
-	tensors []gguf.TensorData,
-) {
-	t.Helper()
-	file, err := os.Create(path)
-	testcheck.NoError(t, err)
-	if err := gguf.Write(file, metadata, tensors, gguf.WriteOptions{}); err != nil {
-		_ = file.Close()
-		t.Fatal(err)
-	}
-	testcheck.NoError(t, file.Close())
-}
-
-func TempGGUF(
-	t testing.TB,
-	name string,
-	metadata []gguf.Metadata,
-	tensors []gguf.TensorData,
-) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), name)
-	WriteGGUF(t, path, metadata, tensors)
-	return path
 }
 
 func MonoPCM16WAV(sampleRate uint32, samples []int16) []byte {

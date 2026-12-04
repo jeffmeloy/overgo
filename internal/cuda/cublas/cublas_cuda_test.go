@@ -12,7 +12,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 const (
@@ -100,7 +99,7 @@ func TestCUBLASIsAskedForRepeatableResults(t *testing.T) {
 	if os.Getenv("CUBLAS_WORKSPACE_CONFIG") == "" {
 		t.Fatal("the workspace is not set when the package has started")
 	}
-	record := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "docs", "verification", "repeatable-steps.txt")))(t)
+	record := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "docs", "verification", "repeatable-steps.txt")))(t)
 	if !strings.Contains(string(record), "CUBLAS_WORKSPACE_CONFIG="+workspaceConfig) {
 		t.Fatalf("the record measured no workspace of %s", workspaceConfig)
 	}

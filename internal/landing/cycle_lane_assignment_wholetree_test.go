@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestRealTreeCycleLaneAssignmentAndPerPackageModels holds the live repository's
@@ -16,7 +15,7 @@ import (
 // on unrelated edits.
 func TestRealTreeCycleLaneAssignmentAndPerPackageModels(t *testing.T) {
 	t.Parallel()
-	repo := testutil.RepoRoot(t)
+	repo := testcheck.RepoRoot(t)
 	pkgs := testcheck.Must(modelsLanePackages(repo))(t)
 	if len(pkgs) == 0 {
 		t.Fatal("modelsLanePackages discovered no packages in the live repository")

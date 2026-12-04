@@ -7,13 +7,14 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
 func openGGUF(t *testing.T, tensors []gguf.TensorData) *gguf.File {
 	t.Helper()
-	file := testcheck.Must(gguf.Open(testutil.TempGGUF(t, "fixture.gguf", nil, tensors)))(t)
+	file := testcheck.Must(gguf.Open(gguftest.TempGGUF(t, "fixture.gguf", nil, tensors)))(t)
 	t.Cleanup(func() { file.Close() })
 	return file
 }

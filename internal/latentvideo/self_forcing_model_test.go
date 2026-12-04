@@ -11,7 +11,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // The student against its own code, from the first measured run of 2026-11-08 less a margin. Given its own code's
@@ -36,7 +35,7 @@ const (
 // trained at.
 func TestSelfForcingMatchesItsUpstreamGolden(t *testing.T) {
 	t.Parallel()
-	golden := filepath.Join(testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t).References(), "self-forcing-golden")
+	golden := filepath.Join(testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t).References(), "self-forcing-golden")
 	var record struct {
 		Prompt       string `json:"prompt"`
 		Seed         int64  `json:"seed"`

@@ -29,6 +29,7 @@ import (
 	"overgo/internal/server"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechrecognitiontest"
+	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 	"overgo/internal/workflowruntime"
@@ -44,33 +45,23 @@ import (
 // The fixture commit changes no campaign refs and no campaign worktree bytes.
 func snapshotAudioSource(t *testing.T) (string, string) {
 	t.Helper()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	directory := filepath.Join(t.TempDir(), "source")
 	baselineCommand(t, root, "git", "clone", "--quiet", "--shared", "--no-checkout", root, directory)
 	for _, name := range audioSourceClosure(t, root) {
 		if !filepath.IsLocal(name) {
 			t.Fatalf("nonlocal source path %q", name)
 		}
-		data, err := os.ReadFile(filepath.Join(root, name))
-		if err != nil {
-			t.Fatal(err)
-		}
+		data := testcheck.Must(os.ReadFile(filepath.Join(root, name)))(t)
 		path := filepath.Join(directory, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, data, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		testcheck.NoError(t, os.WriteFile(path, data, 0o600))
 	}
 	// This independent test repository has no production commit admission hook.
 	baselineCommand(t, directory, "git", "config", "core.hooksPath", t.TempDir())
 	baselineCommand(t, directory, "git", "add", "--force", "--all")
 	baselineCommand(t, directory, "git", "-c", "user.name=Audio source fixture", "-c", "user.email=audio-fixture@invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "-m", "Exact audio service candidate fixture")
-	commit, err := runrecord.VerifyingCommit(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	commit := testcheck.Must(runrecord.VerifyingCommit(directory))(t)
 	return directory, commit
 }
 
@@ -93,16 +84,11 @@ func audioSourceClosure(t *testing.T, root string) []string {
 			Module                                                           *struct{ Main bool }
 			GoFiles, CgoFiles, CFiles, HFiles, SFiles, EmbedFiles, SysoFiles []string
 		}
-		if err := decoder.Decode(&listing); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, decoder.Decode(&listing))
 		if listing.Module == nil || !listing.Module.Main {
 			continue
 		}
-		directory, err := filepath.Rel(root, listing.Dir)
-		if err != nil {
-			t.Fatal(err)
-		}
+		directory := testcheck.Must(filepath.Rel(root, listing.Dir))(t)
 		for _, files := range [][]string{listing.GoFiles, listing.CgoFiles, listing.CFiles, listing.HFiles, listing.SFiles, listing.EmbedFiles, listing.SysoFiles} {
 			for _, file := range files {
 				names = append(names, filepath.ToSlash(filepath.Join(directory, file)))
@@ -117,7 +103,7 @@ func audioSourceClosure(t *testing.T, root string) []string {
 // are in it, while the plan, documents and test files are not.
 func TestAudioSourceSnapshotCopiesOnlyTheBuildClosure(t *testing.T) {
 	t.Parallel()
-	closure := audioSourceClosure(t, testutil.RepoRoot(t))
+	closure := audioSourceClosure(t, testcheck.RepoRoot(t))
 	for _, want := range []string{"go.mod", "go.sum", "cmd/server/main.go", "cmd/evaluate/main.go"} {
 		if !slices.Contains(closure, want) {
 			t.Errorf("snapshot lacks %s", want)
@@ -159,9 +145,7 @@ func newLiveASRFixture(t *testing.T) *liveASRFixture {
 	f := &liveASRFixture{path: filepath.Join(t.TempDir(), "store"), sourceCommit: commit, seenRuns: make(map[artifact.ID]bool)}
 	var err error
 	f.store, err = overgodb.Create(f.path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { f.store.Close() })
 	ctc := loadCTCTrainingFixture(t)
 	publication := audioPublication{store: f.store}
@@ -170,46 +154,27 @@ func newLiveASRFixture(t *testing.T) *liveASRFixture {
 	f.definitions = []recipe.Definition{base, f.native.Definition}
 	f.inputs = [][]byte{ctc.payload, speechrecognitiontest.NativeWave(t, f.native.Clips[0].PCM, f.native.Profile.Frontend.SampleRate)}
 	for _, definition := range f.definitions {
-		verification, err := modelrecipetest.PublishVerification(t.Context(), f.store, "live-service/fixture/"+definition.ID.String(), definition.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := modelrecipe.ActivateCapability(t.Context(), f.store, definition, verification, recipe.EvidenceParity, "isolated real-model serving acceptance, not production promotion"); err != nil {
-			t.Fatal(err)
-		}
+		verification := testcheck.Must(modelrecipetest.PublishVerification(t.Context(), f.store, "live-service/fixture/"+definition.ID.String(), definition.ID))(t)
+		testcheck.NoError(t, modelrecipe.ActivateCapability(t.Context(), f.store, definition, verification, recipe.EvidenceParity, "isolated real-model serving acceptance, not production promotion"))
 	}
 	policyBytes, err := os.ReadFile("../dataset/testdata/audio_inspection_policy.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var inspection dataset.AudioInspectionPolicy
-	if err := json.Unmarshal(policyBytes, &inspection); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(policyBytes, &inspection))
 	inspection.MaximumSamples = max(ctc.record.Samples, uint64(len(f.native.Clips[0].PCM)))
 	inspection.MaximumEncodedBytes = uint64(max(len(f.inputs[0]), len(f.inputs[1])))
 	policyBytes, err = json.Marshal(server.TranscriptionPolicy{MemoryBytes: adapterAcceptanceMemory, Inspection: inspection})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(filepath.Dir(f.path), "transcription_policy.json"), policyBytes, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(f.path), "transcription_policy.json"), policyBytes, 0o600))
 	f.launcher = modelswap.ServerLauncher{Binary: binary, Store: f.path, Dir: directory}
 	return f
 }
 
 func (f *liveASRFixture) proxy(t *testing.T) (*modelswap.Supervisor, *httptest.Server) {
 	t.Helper()
-	reader, err := overgodb.OpenReadOnly(f.path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reader := testcheck.Must(overgodb.OpenReadOnly(f.path))(t)
 	t.Cleanup(func() { reader.Close() })
-	supervisor, err := modelswap.New(f.launcher, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	supervisor := testcheck.Must(modelswap.New(f.launcher, 0))(t)
 	t.Cleanup(func() { supervisor.Close() })
 	front := httptest.NewServer(&modelswap.Proxy{Supervisor: supervisor, Resolver: &modelswap.CatalogResolver{Store: reader, Limit: len(f.definitions)}})
 	t.Cleanup(front.Close)
@@ -228,9 +193,7 @@ func (f *liveASRFixture) transcribe(t *testing.T, front *httptest.Server, index 
 	request.URL.RawQuery = query.Encode()
 	ctx := t.Context()
 	response, err := front.Client().Do(request.WithContext(ctx))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer response.Body.Close()
 	raw, err := io.ReadAll(response.Body)
 	var output struct {
@@ -260,9 +223,7 @@ func TestASRModelSwitchAcceptance(t *testing.T) {
 	if baseline[1] != f.native.Clips[0].Offline {
 		t.Fatalf("native transcript=%q want=%q", baseline[1], f.native.Clips[0].Offline)
 	}
-	if err := supervisor.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, supervisor.Close())
 	if _, running := supervisor.Status(); running {
 		t.Fatal("closed supervisor retained a child")
 	}
@@ -274,10 +235,7 @@ func TestASRModelSwitchAcceptance(t *testing.T) {
 func (f *liveASRFixture) refusedStartup(t *testing.T) {
 	t.Helper()
 	path := filepath.Join(filepath.Dir(f.path), "transcription_policy.json")
-	policy, err := server.LoadTranscriptionPolicy(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	policy := testcheck.Must(server.LoadTranscriptionPolicy(path))(t)
 	for _, test := range []struct {
 		name   string
 		mutate func(*server.TranscriptionPolicy)
@@ -288,84 +246,52 @@ func (f *liveASRFixture) refusedStartup(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			candidate := policy
 			test.mutate(&candidate)
-			data, err := json.Marshal(candidate)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, data, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			data := testcheck.Must(json.Marshal(candidate))(t)
+			testcheck.NoError(t, os.WriteFile(path, data, 0o600))
 			supervisor, front := f.proxy(t)
 			ctx := t.Context()
-			request, err := http.NewRequestWithContext(ctx, http.MethodGet, front.URL+"/health?swap="+f.native.Definition.Model.String(), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			response, err := front.Client().Do(request)
-			if err != nil {
-				t.Fatal(err)
-			}
+			request := testcheck.Must(http.NewRequestWithContext(ctx, http.MethodGet, front.URL+"/health?swap="+f.native.Definition.Model.String(), nil))(t)
+			response := testcheck.Must(front.Client().Do(request))(t)
 			response.Body.Close()
 			if _, running := supervisor.Status(); response.StatusCode != http.StatusServiceUnavailable || running {
 				t.Fatalf("invalid startup policy admitted: HTTP=%d running=%t", response.StatusCode, running)
 			}
 		})
 	}
-	data, err := json.Marshal(policy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	data := testcheck.Must(json.Marshal(policy))(t)
+	testcheck.NoError(t, os.WriteFile(path, data, 0o600))
 	supervisor, recovered := f.proxy(t)
 	if text := f.transcribe(t, recovered, 1); text != f.native.Clips[0].Offline {
 		t.Fatal("startup refusal leaked resources or changed recovered output")
 	}
 	f.assertRuns(t, recovered, f.native.Definition)
-	if err := supervisor.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, supervisor.Close())
 }
 
 func (f *liveASRFixture) rollback(t *testing.T) {
 	t.Helper()
-	if err := f.store.Refresh(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, f.store.Refresh(t.Context()))
 	// The native capture requires masking the incomplete final hop. Publish a
 	// valid but behaviorally incorrect successor to exercise retirement on an
 	// actual preprocessing mismatch, not a fabricated model-load failure.
 	broken := f.native.Profile
 	broken.Frontend.MaskIncompleteHop = false
 	broken, err := speechrecognition.NewExecutionProfile(broken)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	location, err := artifact.AvailablePath(t.Context(), f.store, f.native.Definition.Model, artifact.LocationDirectory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	successor := speechrecognitiontest.PublishModel(t, f.store, location, broken)
 	verification, err := modelrecipetest.PublishVerification(t.Context(), f.store, "live/rollback/successor", successor.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := modelrecipe.ActivateCapability(t.Context(), f.store, successor, verification, recipe.EvidenceParity, "isolated successor for failed-boundary rollback; not production promotion"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, modelrecipe.ActivateCapability(t.Context(), f.store, successor, verification, recipe.EvidenceParity, "isolated successor for failed-boundary rollback; not production promotion"))
 	started := time.Now()
 	clip := f.native.Clips[0]
 	for _, profile := range []speechrecognition.ExecutionProfile{f.native.Profile, broken} {
 		frontend, err := audiodsp.NewFrontend(profile.Frontend, adapterAcceptanceMemory)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		var workspace audiodsp.Workspace
 		values, _, err := frontend.Process(t.Context(), [][]float32{clip.PCM}, profile.Frontend.SampleRate, &workspace, audiodsp.ProcessOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		begin := uint64(len(clip.PCM)) / profile.Frontend.Geometry.HopSamples * uint64(profile.Frontend.Geometry.FeatureBins)
 		if begin >= uint64(len(values)) {
 			t.Fatal("rollback fixture has no incomplete hop")
@@ -380,29 +306,19 @@ func (f *liveASRFixture) rollback(t *testing.T) {
 	}
 	duration := uint64(time.Since(started).Nanoseconds())
 	environment, err := runrecord.CurrentEnvironment("cpu", "go")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	publication := audioPublication{store: f.store}
 	batch, err := environment.Batch("live/rollback/environment")
 	publication.commit(t, batch, err)
 	failed, err := runrecord.NewGateRecord(successor.ID, environment.ID, f.sourceCommit, runrecord.OutcomeFailed, "native-incomplete-hop-mismatch", duration,
 		[]runrecord.GateStep{{Name: "native-incomplete-hop", Phase: runrecord.PhaseValidate, Outcome: runrecord.StepFailed, DurationNS: duration}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	batch, err = failed.Batch("live/rollback/failed-boundary")
 	publication.commit(t, batch, err)
-	if err := modelrecipe.RetireActiveCapability(t.Context(), f.store, successor, modelrecipe.Verification{Gate: failed.Result.ID, Run: failed.Run.ID}, "native capture's incomplete-hop mask differs"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, modelrecipe.RetireActiveCapability(t.Context(), f.store, successor, modelrecipe.Verification{Gate: failed.Result.ID, Run: failed.Run.ID}, "native capture's incomplete-hop mask differs"))
 	fresh, err := modelrecipetest.PublishVerification(t.Context(), f.store, "live/rollback/predecessor-reverified", f.native.Definition.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := modelrecipe.RollbackActivation(t.Context(), f.store, successor.Model, recipe.TaskTranscription, fresh, recipe.EvidenceParity, "restore native-capture-bound predecessor"); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, modelrecipe.RollbackActivation(t.Context(), f.store, successor.Model, recipe.TaskTranscription, fresh, recipe.EvidenceParity, "restore native-capture-bound predecessor"))
 	active, _, err := modelrecipe.ResolveActiveCapability(t.Context(), f.store, successor.Model, recipe.TaskTranscription)
 	if err != nil || active.Definition.ID != f.native.Definition.ID {
 		t.Fatalf("rollback active recipe=%s error=%v", active.Definition.ID, err)
@@ -415,46 +331,30 @@ func (f *liveASRFixture) rollback(t *testing.T) {
 		t.Fatal("rolled-back child did not restore native output")
 	}
 	f.assertRuns(t, front, f.native.Definition)
-	if err := supervisor.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, supervisor.Close())
 }
 
 func (f *liveASRFixture) assertRuns(t *testing.T, front *httptest.Server, definition recipe.Definition) {
 	t.Helper()
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, front.URL+"/operations", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	request := testcheck.Must(http.NewRequestWithContext(t.Context(), http.MethodGet, front.URL+"/operations", nil))(t)
 	request.Header.Set("Authorization", "Bearer "+audioHTTPFixtureKey)
-	response, err := front.Client().Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	response := testcheck.Must(front.Client().Do(request))(t)
 	defer response.Body.Close()
 	var statuses []operation.Status
 	if err := json.NewDecoder(response.Body).Decode(&statuses); err != nil || response.StatusCode != http.StatusOK {
 		t.Fatalf("operations HTTP=%d: %v", response.StatusCode, err)
 	}
-	if err := f.store.Refresh(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, f.store.Refresh(t.Context()))
 	found := false
 	for _, status := range statuses {
 		if status.Run == nil || status.State != operation.StateCompleted || f.seenRuns[*status.Run] {
 			continue
 		}
-		run, err := runrecord.RequireExactRun(t.Context(), f.store, *status.Run)
-		if err != nil {
-			t.Fatal(err)
-		}
+		run := testcheck.Must(runrecord.RequireExactRun(t.Context(), f.store, *status.Run))(t)
 		if run.Recipe != definition.ID || status.Recipe != definition.ID || run.CodeCommit != f.sourceCommit || !run.Environment.Valid() || len(run.Outputs) == 0 {
 			t.Fatalf("unbound served run: %+v", run)
 		}
-		transcript, err := speechrecognition.RequireTranscription(t.Context(), f.store, run.Outputs[0])
-		if err != nil {
-			t.Fatal(err)
-		}
+		transcript := testcheck.Must(speechrecognition.RequireTranscription(t.Context(), f.store, run.Outputs[0]))(t)
 		for index, candidate := range f.definitions {
 			if candidate.ID != definition.ID {
 				continue
@@ -490,10 +390,7 @@ func TestASRLiveOperationsAcceptance(t *testing.T) {
 		t.Fatal("live envelope started the wrong model")
 	}
 	other := f.definitions[0]
-	location, err := artifact.AvailablePath(t.Context(), f.store, other.Model, artifact.LocationDirectory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	location := testcheck.Must(artifact.AvailablePath(t.Context(), f.store, other.Model, artifact.LocationDirectory))(t)
 	ctx, cancel := context.WithCancelCause(t.Context())
 	swapped := make(chan error, 1)
 	go func() {
@@ -513,9 +410,7 @@ func TestASRLiveOperationsAcceptance(t *testing.T) {
 		t.Fatal("canceled swap replaced the streaming child")
 	}
 	client.close()
-	if err := supervisor.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, supervisor.Close())
 	// A fresh supervisor and actual child restore the durable cursor. No old
 	// Go object, predictor workspace or in-memory proxy state is reused.
 	_, resumed := f.proxy(t)
@@ -569,18 +464,12 @@ func openLiveASRStream(t *testing.T, front *httptest.Server, initial any) *liveA
 	reader, writer := io.Pipe()
 	client := &liveASRStream{writer: writer, cancel: cancel}
 	t.Cleanup(client.close)
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, front.URL+"/v1/audio/transcriptions", reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	request := testcheck.Must(http.NewRequestWithContext(ctx, http.MethodPost, front.URL+"/v1/audio/transcriptions", reader))(t)
 	request.Header.Set("Content-Type", "application/x-ndjson")
 	request.Header.Set("Authorization", "Bearer "+audioHTTPFixtureKey)
 	sent := make(chan error, 1)
 	go func() { sent <- json.NewEncoder(writer).Encode(initial) }()
-	response, err := front.Client().Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	response := testcheck.Must(front.Client().Do(request))(t)
 	client.body = response.Body
 	if response.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(response.Body)
@@ -614,9 +503,7 @@ func (client *liveASRStream) event(t *testing.T) (string, []byte) {
 
 func (client *liveASRStream) send(t *testing.T, chunk workflowruntime.AudioStreamChunk) liveASREvent {
 	t.Helper()
-	if err := json.NewEncoder(client.writer).Encode(chunk); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.NewEncoder(client.writer).Encode(chunk))
 	name, data := client.event(t)
 	var event liveASREvent
 	if json.Unmarshal(data, &event) != nil || !event.Output.Valid() || !event.Checkpoint.Valid() || event.Transcript.Sequence != chunk.Sequence || event.Transcript.Final != chunk.Final ||

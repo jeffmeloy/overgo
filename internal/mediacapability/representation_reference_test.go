@@ -16,7 +16,6 @@ import (
 	"overgo/internal/rae"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // roundTripScript writes the fixture this test reads, from the autoencoder's
@@ -85,7 +84,7 @@ type roundTripReference struct {
 // the evaluation scores.
 func TestRepresentationRoundTripMatchesReference(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	fixtures := filepath.Join(root, "fixtures", "rae")
 	var reference roundTripReference
 	if err := jsonfile.DecodeStrict(filepath.Join("..", "..", filepath.FromSlash("fixtures/rae/round_trip.json")), &reference); err != nil {

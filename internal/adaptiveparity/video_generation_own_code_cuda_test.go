@@ -84,7 +84,7 @@ const ownGenerationFloor = 38
 func TestServedGenerationMatchesTheModelsOwnClip(t *testing.T) {
 	wan := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 	var own ownGeneration
-	if err := jsonfile.DecodeStrict(filepath.Join(testutil.RepoRoot(t), "fixtures", "wan", "own_generation.json"), &own); err != nil {
+	if err := jsonfile.DecodeStrict(filepath.Join(testcheck.RepoRoot(t), "fixtures", "wan", "own_generation.json"), &own); err != nil {
 		t.Fatalf("the model's own clip is absent (%v); write it with %s", err, ownGenerationScript)
 	}
 	if cudatest.MeasurementProcess(t, 0) {

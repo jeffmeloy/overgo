@@ -6,7 +6,6 @@ import (
 
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/torchrng"
 )
 
@@ -31,7 +30,7 @@ type generationReference struct {
 // the reference sampled from.
 func TestSeededNoiseMatchesReference(t *testing.T) {
 	t.Parallel()
-	fixtures := filepath.Join(testutil.RepoRoot(t), "fixtures", "rae")
+	fixtures := filepath.Join(testcheck.RepoRoot(t), "fixtures", "rae")
 	var reference generationReference
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join("..", "..", filepath.FromSlash("fixtures/rae/generation.json")), &reference))
 	want := loadReference(t, fixtures, reference.Noise)

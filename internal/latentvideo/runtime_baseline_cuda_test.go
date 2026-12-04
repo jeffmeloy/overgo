@@ -13,7 +13,6 @@ import (
 	"overgo/internal/sampling"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 const (
@@ -45,7 +44,7 @@ func BenchmarkWanRealArtifactLeadership(b *testing.B) {
 	program := testcheck.Must(compileDenoiserProgram(config, weights, geometry, DenoiserPrecision{
 		MatmulWeights: dtype.BF16, RoundAttentionStorage: true,
 	}, denoiserHistory{}, sampling.NormalizedAttention{}))(b)
-	fixtureDir := testutil.FixturePath(b, "fixtures/wan")
+	fixtureDir := testcheck.FixturePath(b, "fixtures/wan")
 	contextElements := config.TextLen * config.Dim
 	cond := loadRawContext(b, fixtureDir, "raw/g1_cond_context.f32le", contextElements)
 	uncond := loadRawContext(b, fixtureDir, "raw/g1_uncond_context.f32le", contextElements)
@@ -78,7 +77,7 @@ func BenchmarkWanRealArtifactLeadership(b *testing.B) {
 		testcheck.NoError(b, denoiser.Close())
 
 		referencePath := filepath.Join(
-			testutil.RepoRoot(b), "build", "latentvideo", "_r12_prod50", "final_latent.f32le",
+			testcheck.RepoRoot(b), "build", "latentvideo", "_r12_prod50", "final_latent.f32le",
 		)
 		if _, err := os.Stat(referencePath); err != nil {
 			b.Fatalf("retained production latent unavailable: %v", err)

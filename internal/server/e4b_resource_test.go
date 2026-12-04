@@ -30,7 +30,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestE4BMediaResourceRecovery exercises real request preparation, projection,
@@ -47,12 +46,12 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 	publish := os.Getenv("OVERGO_E4B_PUBLISH_RESOURCES") == "1"
 	var revision string
 	if publish {
-		revision = testcheck.Must(runrecord.VerifyingCommit(testutil.RepoRoot(t)))(t)
+		revision = testcheck.Must(runrecord.VerifyingCommit(testcheck.RepoRoot(t)))(t)
 	}
 	environment := testcheck.Must(runrecord.CurrentEnvironment("cuda:0", "cuda"))(t)
 	var observations []runrecord.ServingObservation
 	var steps []runrecord.GateStep
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	ctx := t.Context()
 	store := overgodbtest.OpenReadOnly(t, roots.Store)
 	var paths []string
@@ -274,7 +273,7 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 		}
 	}
 	if publish && !t.Failed() {
-		current, err := runrecord.VerifyingCommit(testutil.RepoRoot(t))
+		current, err := runrecord.VerifyingCommit(testcheck.RepoRoot(t))
 		if err != nil || current != revision {
 			t.Fatalf("resource producer source changed: %v", err)
 		}

@@ -20,12 +20,11 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 func TestMediaEvidenceBinding(t *testing.T) {
 	testskip.Short(t)
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	raw := testcheck.Must(os.ReadFile(filepath.Join(root, "docs/image_video_capacity.json")))(t)

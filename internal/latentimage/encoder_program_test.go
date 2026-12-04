@@ -9,7 +9,7 @@ import (
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
-	"overgo/internal/testutil"
+	"overgo/internal/testcheck"
 )
 
 // syntheticEncoderEmbed builds deterministic per-token embedding rows.
@@ -24,7 +24,7 @@ func syntheticEncoderEmbed(seq, hidden int) []float64 {
 }
 
 func f32slice(v []float64) []float32 {
-	return testutil.Float32s(v)
+	return testcheck.Float32s(v)
 }
 
 // The device encoder graph, run on the reference backend, must reproduce the host

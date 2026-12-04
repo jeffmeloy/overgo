@@ -42,7 +42,7 @@ type imageVideoResourceProtocol struct {
 func TestImageVideoResourceProtocolAcceptance(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t, "media resource protocol discovers current hardware")
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	if os.Getenv(worklease.AutomationRoleEnvironment) != imageVideoLane || os.Getenv(dataroot.Env) == "" {
 		testskip.NotApplicable(t, "image_video_gen resources require their explicit data root")
 	}

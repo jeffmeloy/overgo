@@ -32,7 +32,7 @@ import (
 // become canonical model verification or isolated performance evidence.
 func TestE4BProjectedTranscription(t *testing.T) {
 	ctx := t.Context()
-	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
+	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
 	testcheck.NoError(t, err)
 	canonical := overgodbtest.OpenReadOnly(t, roots.Store)
 	store := overgodbtest.Open(t, t.TempDir())
@@ -70,7 +70,7 @@ func TestE4BProjectedTranscription(t *testing.T) {
 			Outputs   []string `json:"accepted_outputs"`
 		} `json:"cases"`
 	}
-	data := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/e4b_audio_validation_golden.json")))(t)
+	data := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/e4b_audio_validation_golden.json")))(t)
 	if err = json.Unmarshal(data, &oracle); err != nil {
 		t.Fatal(err)
 	}

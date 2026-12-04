@@ -10,7 +10,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // oracleFile mirrors fixtures/needle_forward_oracle.json: a JAX 0.11.0
@@ -43,7 +42,7 @@ const (
 
 func readOracle(t *testing.T) *oracleFile {
 	t.Helper()
-	path := testutil.FixturePath(t, "fixtures/needle_forward_oracle.json")
+	path := testcheck.FixturePath(t, "fixtures/needle_forward_oracle.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Skipf("UNAVAILABLE: forward oracle absent at %s; parity NOT verified", path)
@@ -63,14 +62,12 @@ func loadArtifactModel(t *testing.T) *Model {
 	if testing.Short() {
 		t.Skip(testskip.ShortIntegration + ": loads the full artifact")
 	}
-	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
-	testcheck.NoError(t, err)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	dir := roots.ResolveModelPath("needle")
 	if _, err := os.Stat(filepath.Join(dir, "model.safetensors")); err != nil {
 		t.Skipf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)
 	}
-	model, err := Load(dir)
-	testcheck.NoError(t, err)
+	model := testcheck.Must(Load(dir))(t)
 	return model
 }
 
@@ -139,14 +136,13 @@ func TestDerivedDimsMatchArtifact(t *testing.T) {
 func TestEncoderMatchesOracle(t *testing.T) {
 	oracle := readOracle(t)
 	model := loadArtifactModel(t)
-	encoded, err := model.Encode(oracle.Src)
-	testcheck.NoError(t, err)
+	encoded := testcheck.Must(model.Encode(oracle.Src))(t)
 	if len(encoded) != len(oracle.EncoderOutF32) {
 		t.Fatalf("encoder output %d values, oracle %d", len(encoded), len(oracle.EncoderOutF32))
 	}
 	rms := relRMS(encoded, oracle.EncoderOutF32)
 	t.Logf("encoder vs f32 oracle: max abs diff %g relRMS %g; vs bf16 oracle: max abs diff %g relRMS %g (jax %s)",
-		testutil.MaxAbsDiff(encoded, oracle.EncoderOutF32), rms, testutil.MaxAbsDiff(encoded, oracle.EncoderOut), relRMS(encoded, oracle.EncoderOut), oracle.JaxVersion)
+		testcheck.MaxAbsDiff(encoded, oracle.EncoderOutF32), rms, testcheck.MaxAbsDiff(encoded, oracle.EncoderOut), relRMS(encoded, oracle.EncoderOut), oracle.JaxVersion)
 	if rms > encoderRelRMSTolerance {
 		t.Fatalf("encoder relRMS %g exceeds %g", rms, encoderRelRMSTolerance)
 	}
@@ -158,10 +154,8 @@ func TestEncoderMatchesOracle(t *testing.T) {
 func TestIncrementalDecodeMatchesOracle(t *testing.T) {
 	oracle := readOracle(t)
 	model := loadArtifactModel(t)
-	memory, err := model.Encode(oracle.Src)
-	testcheck.NoError(t, err)
-	session, err := model.NewDecoder(memory, len(oracle.Src), len(oracle.Tgt))
-	testcheck.NoError(t, err)
+	memory := testcheck.Must(model.Encode(oracle.Src))(t)
+	session := testcheck.Must(model.NewDecoder(memory, len(oracle.Src), len(oracle.Tgt)))(t)
 	vocab := model.Dims.Vocab
 	logits := make([]float32, len(oracle.Tgt)*vocab)
 	for pos, token := range oracle.Tgt {
@@ -172,7 +166,7 @@ func TestIncrementalDecodeMatchesOracle(t *testing.T) {
 	}
 	rms := relRMS(logits, oracle.LogitsF32)
 	t.Logf("logits vs f32 oracle: max abs diff %g relRMS %g; vs bf16 oracle: max abs diff %g relRMS %g",
-		testutil.MaxAbsDiff(logits, oracle.LogitsF32), rms, testutil.MaxAbsDiff(logits, oracle.Logits), relRMS(logits, oracle.Logits))
+		testcheck.MaxAbsDiff(logits, oracle.LogitsF32), rms, testcheck.MaxAbsDiff(logits, oracle.Logits), relRMS(logits, oracle.Logits))
 	if rms > logitsRelRMSTolerance {
 		t.Fatalf("logits relRMS %g exceeds %g", rms, logitsRelRMSTolerance)
 	}
@@ -191,12 +185,9 @@ func TestIncrementalDecodeMatchesOracle(t *testing.T) {
 func TestIncrementalMatchesFullDecode(t *testing.T) {
 	oracle := readOracle(t)
 	model := loadArtifactModel(t)
-	memory, err := model.Encode(oracle.Src)
-	testcheck.NoError(t, err)
-	full, err := model.DecodeFull(memory, len(oracle.Src), oracle.Tgt)
-	testcheck.NoError(t, err)
-	session, err := model.NewDecoder(memory, len(oracle.Src), len(oracle.Tgt))
-	testcheck.NoError(t, err)
+	memory := testcheck.Must(model.Encode(oracle.Src))(t)
+	full := testcheck.Must(model.DecodeFull(memory, len(oracle.Src), oracle.Tgt))(t)
+	session := testcheck.Must(model.NewDecoder(memory, len(oracle.Src), len(oracle.Tgt)))(t)
 	vocab := model.Dims.Vocab
 	incremental := make([]float32, len(oracle.Tgt)*vocab)
 	for pos, token := range oracle.Tgt {
@@ -205,7 +196,7 @@ func TestIncrementalMatchesFullDecode(t *testing.T) {
 	for i := range incremental {
 		if incremental[i] != full[i] {
 			t.Fatalf("incremental[%d] = %g, full recompute %g (max abs diff %g)",
-				i, incremental[i], full[i], testutil.MaxAbsDiff(incremental, full))
+				i, incremental[i], full[i], testcheck.MaxAbsDiff(incremental, full))
 		}
 	}
 	t.Logf("incremental vs full recompute: bit-identical over %d logits", len(incremental))
@@ -228,8 +219,7 @@ func executeGenerationStages(model *Model, source []int, limit int) ([]int, erro
 func TestGreedyGenerationStable(t *testing.T) {
 	oracle := readOracle(t)
 	model := loadArtifactModel(t)
-	first, err := executeGenerationStages(model, oracle.Src, 8)
-	testcheck.NoError(t, err)
+	first := testcheck.Must(executeGenerationStages(model, oracle.Src, 8))(t)
 	if len(first) > 8 {
 		t.Fatalf("generation produced %d tokens beyond the limit", len(first))
 	}
@@ -238,8 +228,7 @@ func TestGreedyGenerationStable(t *testing.T) {
 			t.Fatalf("generated token %d at %d outside vocab %d", token, i, model.Dims.Vocab)
 		}
 	}
-	second, err := executeGenerationStages(model, oracle.Src, 8)
-	testcheck.NoError(t, err)
+	second := testcheck.Must(executeGenerationStages(model, oracle.Src, 8))(t)
 	if len(second) != len(first) {
 		t.Fatalf("greedy generation nondeterministic: %v vs %v", first, second)
 	}

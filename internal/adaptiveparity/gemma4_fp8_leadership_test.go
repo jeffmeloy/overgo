@@ -22,7 +22,6 @@ import (
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -59,7 +58,7 @@ type gemma4FP8PerformanceEvidence struct {
 
 func TestGemma4FP8Leadership(t *testing.T) {
 	testskip.Short(t)
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var evidence gemma4FP8PerformanceEvidence
 	evidencePath := filepath.Join(root, filepath.FromSlash("fixtures/adaptive_gemma4_fp8_performance.json"))
 	evidenceBytes := testcheck.Must(os.ReadFile(evidencePath))(t)

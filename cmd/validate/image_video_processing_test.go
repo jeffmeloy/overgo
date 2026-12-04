@@ -12,7 +12,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // checkMediaMemoOptimisation holds one report owner to the optimisation the
@@ -74,7 +73,7 @@ const mediaCatalogMemoArgument = 3
 // landing runs it; the acquisition itself is the cycle's.
 func TestMediaReportOwnersKeepTheMemo(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	for _, owner := range []string{"cmd/validate/media.go", "cmd/validate/samples.go"} {
 		current := testcheck.Must(os.ReadFile(filepath.Join(root, owner)))(t)
 		testcheck.NoError(t, checkMediaMemoOptimisation(owner, current))

@@ -27,7 +27,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // The long-context acceptance's shape: the characters of articles the first request reads, the fewest prompt tokens
@@ -61,7 +60,7 @@ var longContextCodes = []struct {
 // the model lane.
 func TestFlashNextLongContextAcceptance(t *testing.T) {
 	// Serial: serves 48 GiB Flash-Next long context alone on the card.
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	ctx := t.Context()
 	name, location := flashNextServable(t, ctx, roots.Store)
 	articles := filepath.Join(roots.Datasets, "wikitext2_train_articles")
@@ -80,7 +79,7 @@ func TestFlashNextLongContextAcceptance(t *testing.T) {
 	if err != nil || receipt.ExitCode != 0 {
 		t.Fatalf("the server binary did not build: %v (exit %d)", err, receipt.ExitCode)
 	}
-	supervisor := testcheck.Must(modelswap.New(modelswap.ServerLauncher{Binary: binary, Store: roots.Store, Dir: testutil.RepoRoot(t)}, 0))(t)
+	supervisor := testcheck.Must(modelswap.New(modelswap.ServerLauncher{Binary: binary, Store: roots.Store, Dir: testcheck.RepoRoot(t)}, 0))(t)
 	defer supervisor.Close()
 	lease := testcheck.Must(supervisor.Acquire(ctx, modelswap.Servable{Name: name, Location: location}))(t)
 	defer lease.Release()

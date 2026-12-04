@@ -18,7 +18,6 @@ import (
 	"overgo/internal/gguf"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // ggufExtension names a registered location a GGUF header can be read from.
@@ -30,7 +29,7 @@ const ggufExtension = ".gguf"
 // none cannot apply the test and says so.
 func GGUF(t testing.TB, architecture string) string {
 	t.Helper()
-	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
+	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
 	testcheck.NoError(t, err)
 	if _, err := os.Stat(roots.Store); errors.Is(err, fs.ErrNotExist) {
 		testskip.NotApplicable(t, "no store holds model registrations here")

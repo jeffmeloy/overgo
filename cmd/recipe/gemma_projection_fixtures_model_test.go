@@ -19,7 +19,6 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // The cases gemma-4-12B-it's projection suite is drawn from (docs/verification/fixtures/gemma-4-12b).
@@ -60,7 +59,7 @@ type gemmaCase struct {
 // a picture and a sound together. The sounds are kept as 16 kHz mono 16-bit WAV, LibriSpeech's own depth. With
 // OVERGO_WRITE_GEMMA_FIXTURES=1 it writes them; otherwise the committed fixtures must be what it draws.
 func TestGemmaProjectionFixturesAreDrawnFromLibriSpeech(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	parquet := filepath.Join(roots.Datasets, "librispeech_asr-clean-xet", "clean", "test", "0000.parquet")
 	if _, err := os.Stat(parquet); err != nil {

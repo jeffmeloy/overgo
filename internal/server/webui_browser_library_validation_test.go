@@ -21,7 +21,6 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
 )
 
@@ -69,7 +68,7 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
 	if os.Getenv(webuilane.ModelJourneyEnvironment) != "1" {
 		testskip.NotApplicable(t, "library validation runs through cmd/webui-lane -journeys")
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	small := roots.ResolveModelPath("overgo-hfconvert/Qwen2.5-0.5B-f16.gguf")
 	if _, err := os.Stat(small); err != nil {

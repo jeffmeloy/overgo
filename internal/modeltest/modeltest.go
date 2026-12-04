@@ -20,7 +20,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // registeredBound bounds the registered model listing far above the number of
@@ -34,7 +33,7 @@ const registeredBound = 4096
 // says so.
 func Directory(t testing.TB, name string) string {
 	t.Helper()
-	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
+	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
 	testcheck.NoError(t, err)
 	if _, err := os.Stat(roots.Store); errors.Is(err, fs.ErrNotExist) {
 		testskip.NotApplicable(t, "no store holds model registrations here")

@@ -20,7 +20,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
-	"overgo/internal/testutil"
 )
 
 const imageVideoCapacitySHA256 = "517a6f7db31f78634eae6a71ca61ff00daa48f1c62b1cac285cc47509b42f27f"
@@ -132,7 +131,7 @@ func mediaCapacityMeasurements(t testing.TB, raw []byte) []json.RawMessage {
 
 func TestImageVideoCapacityEvidenceRejectsAlteration(t *testing.T) {
 	t.Parallel()
-	raw := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "docs/image_video_capacity.json")))(t)
+	raw := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "docs/image_video_capacity.json")))(t)
 	for _, field := range []string{"native_observations", "checks", "prior_bundles", "failed_attempts"} {
 		var changed map[string]any
 		testcheck.NoError(t, json.Unmarshal(raw, &changed))
@@ -159,7 +158,7 @@ func TestImageVideoCapacityMeasurementsReassembleOutput(t *testing.T) {
 
 func TestImageVideoCapacityAcceptance(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	raw := testcheck.Must(os.ReadFile(filepath.Join(root, "docs/image_video_capacity.json")))(t)
 	testcheck.NoError(t, checkMediaProtocolIdentity(raw, imageVideoCapacitySHA256))
 	var bundle mediaCapacityBundle

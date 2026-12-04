@@ -51,10 +51,10 @@ const profileWeightScale = 0.25
 func profileDirectory(t *testing.T, modelType string) string {
 	t.Helper()
 	directory := t.TempDir()
-	testutil.WriteTextFile(t, directory, "config.json", `{"model_type":"`+modelType+`","hidden_size":4,"num_hidden_layers":1,`+
+	testcheck.WriteTextFile(t, directory, "config.json", `{"model_type":"`+modelType+`","hidden_size":4,"num_hidden_layers":1,`+
 		`"intermediate_size":8,"num_attention_heads":2,"num_key_value_heads":1,"vocab_size":4,"max_position_embeddings":16,`+
 		`"rms_norm_eps":1e-6,"rope_theta":10000,"tie_word_embeddings":false}`)
-	testutil.WriteTextFile(t, directory, "tokenizer.json", `{"model":{"vocab":{"a":0,"b":1,"c":2,"d":3},"merges":[]}}`)
+	testcheck.WriteTextFile(t, directory, "tokenizer.json", `{"model":{"vocab":{"a":0,"b":1,"c":2,"d":3},"merges":[]}}`)
 	shapes := map[string][]int{
 		"model.embed_tokens.weight": {4, 4}, "model.norm.weight": {4}, "lm_head.weight": {4, 4},
 		"model.layers.0.self_attn.q_proj.weight": {4, 4}, "model.layers.0.self_attn.k_proj.weight": {2, 4},

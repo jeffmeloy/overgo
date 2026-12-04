@@ -16,7 +16,6 @@ import (
 	"overgo/internal/binaryschema"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 type frontendTensor struct {
@@ -95,7 +94,7 @@ func TestFrontendIntermediateParity(t *testing.T) {
 	var config audiodsp.FrontendConfig
 	testcheck.NoError(t, json.Unmarshal(encoded, &config))
 	t.Run("resample", func(t *testing.T) {
-		encoded := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/pockettts/g9_resample.json")))(t)
+		encoded := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/pockettts/g9_resample.json")))(t)
 		digest := sha256.Sum256(bytes.ReplaceAll(encoded, []byte("\r\n"), []byte("\n")))
 		if hex.EncodeToString(digest[:]) != fixture.ResampleFixtureSHA256 {
 			t.Fatal("resampling oracle fixture changed")
@@ -124,7 +123,7 @@ func TestFrontendIntermediateParity(t *testing.T) {
 		// float32 rounding; no distributional accumulation assumption.
 		tolerance := float64(math.Nextafter32(1, 2)-1) * (maximum*tapSum + outputMaximum)
 		resampled := testcheck.Must(media.ResamplePoly(t.Context(), nil, input, golden.Up, golden.Down, golden.Taps))(t)
-		testutil.RequireWithin(t, "resampled-waveform", resampled, golden.Y, tolerance)
+		testcheck.RequireWithin(t, "resampled-waveform", resampled, golden.Y, tolerance)
 		declaration := config
 		declaration.SampleRate *= golden.Up
 		declaration.ResampleTaps = golden.Taps
@@ -132,7 +131,7 @@ func TestFrontendIntermediateParity(t *testing.T) {
 		var workspace audiodsp.Workspace
 		for _, chunks := range [][][]float32{{input}, {input[:1], nil, input[1:]}} {
 			reconstructed := testcheck.Must(plan.Reconstruct(t.Context(), chunks, config.SampleRate*golden.Down, &workspace))(t)
-			testutil.RequireWithin(t, "resampled-STFT-roundtrip", reconstructed, golden.Y, tolerance)
+			testcheck.RequireWithin(t, "resampled-STFT-roundtrip", reconstructed, golden.Y, tolerance)
 		}
 	})
 	plan := testcheck.Must(audiodsp.NewFrontend(config, uint64(math.MaxInt)))(t)
@@ -140,7 +139,7 @@ func TestFrontendIntermediateParity(t *testing.T) {
 		t.Run(probe.Name, func(t *testing.T) {
 			input := probe.Tensors["input"].values(t, probe.Tensors["input"].Shape[0])
 			waveform := append(slices.Clone(input), make([]float32, probe.PaddingSamples)...)
-			testutil.RequireWithin(t, "waveform", waveform, probe.Tensors["waveform"].values(t, len(waveform)), 0)
+			testcheck.RequireWithin(t, "waveform", waveform, probe.Tensors["waveform"].values(t, len(waveform)), 0)
 			frames, bands, bins := probe.FrameLimit, int(config.Geometry.FeatureBins), config.FFTLength/2+1
 			for _, chunkSize := range []int{len(waveform), int(config.Geometry.HopSamples), 1} {
 				var chunks [][]float32
@@ -179,11 +178,11 @@ func TestFrontendIntermediateParity(t *testing.T) {
 				}
 				for name, width := range map[string]int{"window": int(config.Geometry.WindowSamples), "real": bins, "imaginary": bins, "energy": bins, "mel": bands} {
 					want := probe.Tensors[name].values(t, frames, width)
-					testutil.RequireWithin(t, name, observed[name], want, tolerance(want))
+					testcheck.RequireWithin(t, name, observed[name], want, tolerance(want))
 				}
 				for name, got := range map[string][]float32{"log_mel": logs, "normalized": normalized} {
 					want := probe.Tensors[name].values(t, frames, bands)
-					testutil.RequireWithin(t, name, got, want, tolerance(want))
+					testcheck.RequireWithin(t, name, got, want, tolerance(want))
 				}
 			}
 		})

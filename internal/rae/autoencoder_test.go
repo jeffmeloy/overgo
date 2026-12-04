@@ -15,7 +15,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // roundTripMarginDB is how far the pair's round trip of the test picture must
@@ -33,7 +32,7 @@ const roundTripMarginDB = 4
 // another size is scaled and cropped to the size the pair works at.
 func TestRepresentationAutoencoderRoundTripsAPicture(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	collection := roots.ResolveModelPath("RAE-collections")
 	resolved, held, err := ResolveCollection(collection)
 	if err != nil || !held {

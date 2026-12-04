@@ -43,10 +43,10 @@ func TestACellTheRunDidNotChooseOwesNoReading(t *testing.T) {
 	measure := func(context.Context, io.Writer, func() error) (landing.Reading, error) { return landing.Reading{}, nil }
 	var out bytes.Buffer
 	chosen := Plan{Run: []Selected{qwen}, NotChosen: []Selected{moss}}
-	testcheck.NoError(t, executeMeasured(t.Context(), &out, testutil.RepoRoot(t), "C:/stores/selected", nil, chosen, scopeCells, measure))
+	testcheck.NoError(t, executeMeasured(t.Context(), &out, testcheck.RepoRoot(t), "C:/stores/selected", nil, chosen, scopeCells, measure))
 
 	root := t.TempDir()
-	testutil.WriteTextFile(t, root, "docs/verification/measured_models.json", `{"models": [{"name": "MOSS"}, {"name": "Qwen3.5-4B"}]}`, 0o600)
+	testcheck.WriteTextFile(t, root, "docs/verification/measured_models.json", `{"models": [{"name": "MOSS"}, {"name": "Qwen3.5-4B"}]}`, 0o600)
 	rows := []scorecard.Row{{Model: moss.Model, Name: "MOSS", Task: recipe.TaskImageGen}, {Model: qwen.Model, Name: "Qwen3.5-4B", Task: recipe.TaskInference}}
 	marked := testcheck.Must(markUnchosen(t.Context(), overgodbtest.Create(t, t.TempDir()), root, rows))(t)
 	for _, row := range marked {

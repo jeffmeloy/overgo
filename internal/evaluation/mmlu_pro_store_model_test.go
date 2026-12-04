@@ -13,7 +13,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTheStoresMMLUProCasesKeepTheirIdentities holds the store's MMLU-Pro cases to the identities the MMLU-Pro kind
@@ -25,7 +24,7 @@ import (
 func TestTheStoresMMLUProCasesKeepTheirIdentities(t *testing.T) {
 	t.Parallel()
 	protocols := mmluProProtocols()
-	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
+	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
 	if err != nil {
 		t.Skipf("no store to read MMLU-Pro cases from: %v", err)
 	}

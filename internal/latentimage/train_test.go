@@ -8,13 +8,12 @@ import (
 
 	"overgo/internal/checkpointtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
 )
 
 func tinyFinalLayer(hidden, out int) FinalLayerWeights {
 	seed := uint32(2463534242)
-	next := testutil.XorShift(seed)
+	next := testcheck.XorShift(seed)
 	fill := func(n int) []float32 {
 		values := make([]float32, n)
 		for i := range values {

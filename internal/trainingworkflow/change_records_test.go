@@ -10,7 +10,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // What the three records of the change proposer's experiment carry, under
@@ -153,7 +152,7 @@ func canonicalizeChangeJudgment(value *changeJudgment) error {
 // reading, and every run improved on it.
 func TestChangeCorpusRecordListsEachRunOnce(t *testing.T) {
 	t.Parallel()
-	record, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "docs", "verification", "change-corpus-qwen25-05b.txt"))
+	record, err := os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "docs", "verification", "change-corpus-qwen25-05b.txt"))
 	testcheck.NoError(t, err)
 	var named artifact.ID
 	var changes []weightChange

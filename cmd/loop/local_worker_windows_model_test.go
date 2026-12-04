@@ -17,7 +17,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // localWorkerModel is the model the local worker is first held to: the judge's weights, served for text.
@@ -119,7 +118,7 @@ func TestALocalModelWorksAFixtureStep(t *testing.T) {
 func servedWorkerModel(t *testing.T) (target, name string) {
 	t.Helper()
 	ctx := t.Context()
-	repository := testutil.RepoRoot(t)
+	repository := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(repository))(t)
 	db := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
 	entries, _, err := discovery.CapabilityCatalog(ctx, db, discovery.CatalogBound, discovery.LoadMemo(ctx, db))

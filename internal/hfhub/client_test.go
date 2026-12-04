@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // hubFixture serves a minimal hub: one model with an LFS weights file and a
@@ -116,16 +115,14 @@ func TestDownloadPublishesOnlyRepositoryFiles(t *testing.T) {
 			t.Errorf("%s has no bookkeeping lock: %v", file.Path, err)
 		}
 	}
-	if err := filepath.WalkDir(request.Destination, func(path string, entry os.DirEntry, err error) error {
+	testcheck.NoError(t, filepath.WalkDir(request.Destination, func(path string, entry os.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
 		relative, err := filepath.Rel(request.Destination, path)
 		published = append(published, filepath.ToSlash(relative))
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	slices.Sort(want)
 	if !slices.Equal(published, want) {
 		t.Fatalf("destination lists %v, the repository %v", published, want)
@@ -137,7 +134,7 @@ func TestHubDownloadRefusesTamperedBytes(t *testing.T) {
 	destination := t.TempDir()
 	// A lying hub declares the digest of one content and serves another.
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/models/acme/tiny", testutil.HubModelInfo("model.safetensors", weights))
+	mux.HandleFunc("GET /api/models/acme/tiny", testcheck.HubModelInfo("model.safetensors", weights))
 	mux.HandleFunc("GET /acme/tiny/resolve/rev0/model.safetensors", func(response http.ResponseWriter, _ *http.Request) {
 		_, _ = response.Write([]byte("differently sized"))
 	})

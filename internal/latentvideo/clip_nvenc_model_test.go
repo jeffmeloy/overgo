@@ -15,7 +15,6 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // The Wan student clip a finish is measured on: one the Self-Forcing student drew for the VidGen suite, 81 frames at
@@ -36,7 +35,7 @@ func studentClipFeed(tb testing.TB) func(VideoFrameSink) error {
 	if _, err := nvvfx.Found(); err != nil {
 		testskip.NotApplicable(tb, err.Error())
 	}
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(tb)))(tb)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(tb)))(tb)
 	path := filepath.Join(roots.Datasets, "VidGen", "self-forcing-generated", studentClip)
 	if _, err := os.Stat(path); err != nil {
 		testskip.NotApplicable(tb, "the Wan student's VidGen clips are not on this machine: "+err.Error())

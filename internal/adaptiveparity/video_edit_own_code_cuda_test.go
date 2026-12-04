@@ -79,7 +79,7 @@ const ownEditFloor = 34
 func TestServedEditMatchesTheModelsOwnEdit(t *testing.T) {
 	edit := modeltest.Directory(t, "LiveEdit")
 	wan, checkpoint := latentvideo.LiveEditArtifacts(edit)
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var own ownEdit
 	if err := jsonfile.DecodeStrict(filepath.Join(root, filepath.FromSlash("fixtures/liveedit/own_edit.json")), &own); err != nil {
 		t.Fatalf("the model's own edit is absent (%v); write it with %s", err, ownEditScript)

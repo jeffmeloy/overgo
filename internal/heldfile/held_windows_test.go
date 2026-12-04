@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestAFileIsHeldWhileAnOwnerHoldsItsDirectory holds the set to its owners (held-release): a file named with no owner is
@@ -21,10 +20,10 @@ func TestAFileIsHeldWhileAnOwnerHoldsItsDirectory(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	adapter, outside := filepath.Join(root, "model", "adapters", "a.safetensors"), filepath.Join(root, "other", "b.safetensors")
-	testutil.WriteTextFile(t, root, "model/adapters/a.safetensors", "the adapter's weights", 0o600)
-	testutil.WriteTextFile(t, root, "other/b.safetensors", "another model's weights", 0o600)
+	testcheck.WriteTextFile(t, root, "model/adapters/a.safetensors", "the adapter's weights", 0o600)
+	testcheck.WriteTextFile(t, root, "other/b.safetensors", "another model's weights", 0o600)
 	replace := func(file, bytes string) error {
-		testutil.WriteTextFile(t, filepath.Dir(file), "written", bytes, 0o600)
+		testcheck.WriteTextFile(t, filepath.Dir(file), "written", bytes, 0o600)
 		return os.Rename(filepath.Join(filepath.Dir(file), "written"), file)
 	}
 	opens := 0

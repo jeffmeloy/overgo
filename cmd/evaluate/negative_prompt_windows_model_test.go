@@ -19,7 +19,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/tensorstats"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // namedAway are scenes that each tend to hold one thing, and that thing, which a negative prompt names.
@@ -47,7 +46,7 @@ var namedAway = []struct{ prompt, thing string }{
 // answered a typed negative prompt, both pictures of a pair were one picture and every pair tied.
 func TestATypedNegativePromptRemovesWhatItNames(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	krea := modeltest.Directory(t, "Krea-2-Turbo")
 	store := testcheck.Must(overgodb.OpenContext(ctx, roots.Store))(t)
 	defer func() { testcheck.NoError(t, store.Close()) }()

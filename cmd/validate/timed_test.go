@@ -106,7 +106,7 @@ func TestAContendedCellIsMeasuredOnceMoreAfterTheOthers(t *testing.T) {
 		return landing.Reading{Competing: answer.competing}, answer.err
 	}
 	var out bytes.Buffer
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	err := executeMeasured(t.Context(), &out, root, "C:/stores/selected", nil, plan, scopeCells, measure)
 	if err == nil || !strings.Contains(err.Error(), "re-acquired 2 cell(s); 1 failed") || !strings.Contains(err.Error(), "busy-and-failed") || !strings.Contains(err.Error(), failure.Error()) ||
 		!strings.Contains(err.Error(), "1 measured beside other work both times") || !strings.Contains(err.Error(), ":\n  busy-twice") {

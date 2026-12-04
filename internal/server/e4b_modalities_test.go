@@ -35,7 +35,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -106,9 +105,9 @@ func TestE4BHTTPModalities(t *testing.T) {
 	publish := os.Getenv("OVERGO_E4B_PUBLISH_PROTOCOL") == "1"
 	var revision string
 	if publish {
-		revision = testcheck.Must(runrecord.VerifyingCommit(testutil.RepoRoot(t)))(t)
+		revision = testcheck.Must(runrecord.VerifyingCommit(testcheck.RepoRoot(t)))(t)
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	storeRoot := cmp.Or(os.Getenv("OVERGO_E4B_PUBLISH_STORE"), roots.Store)
 	ctx := t.Context()
@@ -242,7 +241,7 @@ type e4bServingCase struct {
 
 func prepareE4BServingCases(t *testing.T, ctx context.Context, corpusDirectory string) ([]e4bServingCase, []byte) {
 	t.Helper()
-	oracleBytes := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/e4b_multimodal_golden.json")))(t)
+	oracleBytes := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/e4b_multimodal_golden.json")))(t)
 	var oracle struct {
 		Cases []struct {
 			Name      string
@@ -251,7 +250,7 @@ func prepareE4BServingCases(t *testing.T, ctx context.Context, corpusDirectory s
 		}
 	}
 	testcheck.NoError(t, json.Unmarshal(oracleBytes, &oracle))
-	imageBytes := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")))(t)
+	imageBytes := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")))(t)
 	if got := fmt.Sprintf("%x", sha256.Sum256(imageBytes)); got != "996fea5cea787f3abb6d1377fc88642ade6bdb8dc9a7b9e6ad909e58687b776e" {
 		t.Fatal("image differs from native oracle")
 	}

@@ -16,7 +16,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 type nativeProjectionResult struct {
@@ -28,7 +27,7 @@ type nativeProjectionResult struct {
 // Reconstruct acceptance from the original authorities without opening a model.
 func TestRetainedProjectionResults(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var fixtures []struct {
 		Name     string      `json:"name"`
 		Evidence artifact.ID `json:"evidence"`

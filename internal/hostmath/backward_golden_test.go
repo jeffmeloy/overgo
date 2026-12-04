@@ -7,13 +7,12 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // readFixture loads a torch-produced grad golden; absent skips loudly.
 func readFixture(t *testing.T, name string, out any) {
 	t.Helper()
-	path := testutil.FixturePath(t, name)
+	path := testcheck.FixturePath(t, name)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Skipf("UNAVAILABLE: %s absent; backward parity NOT verified", name)
@@ -27,11 +26,11 @@ const componentTol = 1e-4
 
 func checkClose(t *testing.T, name string, got []float32, want []float64) {
 	t.Helper()
-	testutil.RequireElementsWithin(t, name, got, want, componentTol)
+	testcheck.RequireElementsWithin(t, name, got, want, componentTol)
 }
 
 func f64To32(v []float64) []float32 {
-	return testutil.Float32s(v)
+	return testcheck.Float32s(v)
 }
 
 func TestRMSNormBackwardMatchesGolden(t *testing.T) {

@@ -17,7 +17,6 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestCloseoutRefusesFinishedLeftovers builds, under a temporary directory, a repository with a
@@ -43,7 +42,7 @@ func TestCloseoutRefusesFinishedLeftovers(t *testing.T) {
 	root := testcheck.Must(filepath.EvalSymlinks(t.TempDir()))(t)
 	at := func(slash string) string { return filepath.Join(root, filepath.FromSlash(slash)) }
 	folder := func(slash string) string { return madeFolder(t, at(slash)) }
-	write := func(slash, content string) { testutil.WriteTextFile(t, root, slash, content) }
+	write := func(slash, content string) { testcheck.WriteTextFile(t, root, slash, content) }
 
 	// The trunk's checkout: a record that names one experiment, and a plan of one open row. The two
 	// scratch folders below are named for rows no plan holds, which is all their line asks: no
@@ -103,7 +102,7 @@ func TestCloseoutRefusesFinishedLeftovers(t *testing.T) {
 	snapshot := func() map[string]int64 {
 		t.Helper()
 		seen := map[string]int64{}
-		if err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		testcheck.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
@@ -116,9 +115,7 @@ func TestCloseoutRefusesFinishedLeftovers(t *testing.T) {
 				seen[path] = info.Size()
 			}
 			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		for _, arguments := range [][]string{{"worktree", "list", "--porcelain"}, {"branch", "--list"}, {"stash", "list"}} {
 			seen["git "+strings.Join(arguments, " ")+"\n"+gitFixture(t, repo, arguments...)] = 0
 		}

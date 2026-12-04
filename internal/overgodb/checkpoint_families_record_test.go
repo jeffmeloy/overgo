@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestCheckpointFamiliesRecordIsWhole reads the record of the installed
@@ -38,7 +37,7 @@ import (
 // restore would shorten, since an open restores them at once.
 func TestCheckpointFamiliesRecordIsWhole(t *testing.T) {
 	t.Parallel()
-	raw := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "docs", "verification", "checkpoint-families.txt")))(t)
+	raw := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "docs", "verification", "checkpoint-families.txt")))(t)
 	number := func(what, text string) int64 {
 		t.Helper()
 		value, err := strconv.ParseInt(text, 10, 64)

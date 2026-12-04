@@ -13,7 +13,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -64,7 +63,7 @@ type chatModeReference struct {
 // from its vocabulary, with none of its weights, and both the text and the
 // tokens are held to what the model's own template and tokenizer give.
 func TestChatModesReachAModelAsItsOwnTemplateGivesThem(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	fixtures, err := filepath.Glob(filepath.Join(root, "fixtures/chat_modes/*.json"))
 	if err != nil || len(fixtures) == 0 {

@@ -12,11 +12,10 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func randSlice(rng *rand.Rand, n int) []float32 {
-	return testutil.NormalVector(rng, n, 1)
+	return testcheck.NormalVector(rng, n, 1)
 }
 
 func TestLinearBackwardTResidentMatchesShared(t *testing.T) {
@@ -43,7 +42,7 @@ func TestLinearBackwardTResidentMatchesShared(t *testing.T) {
 	gotX, gotWeight := make([]float32, len(wantX)), make([]float32, len(wantWeight))
 	testcheck.NoError(t, ReadResident(worker, dXPtr, ResidentSlice{Data: gotX}))
 	testcheck.NoError(t, ReadResident(worker, dWeightPtr, ResidentSlice{Data: gotWeight}))
-	xDelta, weightDelta := testutil.MaxAbsDiff(gotX, wantX), testutil.MaxAbsDiff(gotWeight, wantWeight)
+	xDelta, weightDelta := testcheck.MaxAbsDiff(gotX, wantX), testcheck.MaxAbsDiff(gotWeight, wantWeight)
 	t.Logf("resident/shared linear VJP dX=%.3e dW=%.3e", xDelta, weightDelta)
 	if xDelta != 0 || weightDelta != 0 {
 		t.Fatalf("resident linear VJP differs: dX=%.3e dW=%.3e", xDelta, weightDelta)

@@ -9,7 +9,6 @@ import (
 
 	"overgo/internal/model"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestAModelHoldsNoFeatureList holds the compatibility manifest's models to what the architecture registry does not
@@ -25,7 +24,7 @@ func TestAModelHoldsNoFeatureList(t *testing.T) {
 	var document struct {
 		Models map[string]map[string]json.RawMessage `json:"models"`
 	}
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), manifestPath)))(t), &document))
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), manifestPath)))(t), &document))
 	for _, name := range model.SupportedArchitectures() {
 		entry, found := document.Models[name]
 		if !found {

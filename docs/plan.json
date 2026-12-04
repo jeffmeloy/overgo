@@ -9,24 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "split-testutil-kernel-helpers",
-      "title": "Split numeric and repo-root helpers out of internal/testutil so kernel tests drop store/artifact deps (SQA-628)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Move numeric and checkout-root helpers out of internal/testutil to eliminate unnecessary device lane runs",
-          "verify": "go test -count=1 ./internal/landing -run '^TestCUDAHelperDoesNotImportRunRecordClosure$'",
-          "files": [
-            "cmd",
-            "internal",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-628: stops location/fixture edits from reaching internal/cuda/cublas and internal/devicemath through internal/testutil, removing 8-17 min unnecessary device lane runs and host test-cache misses."
-        }
-      ]
-    },
-    {
       "id": "lane-holder-parts-to-child",
       "title": "Let lane test processes use the share holder's 2 card parts so Flash-Next never fails on an idle card (SQA-626)",
       "steps": [

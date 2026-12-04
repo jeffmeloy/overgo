@@ -16,7 +16,6 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/vitencoder"
 )
 
@@ -313,7 +312,7 @@ func makeOfficialWanStubDir(t *testing.T) string {
 // SaveAnimatedWEBP).
 func TestEveryWanWorkflowNodeHasACounterpart(t *testing.T) {
 	t.Parallel()
-	repository := testutil.RepoRoot(t)
+	repository := testcheck.RepoRoot(t)
 	wanDir := makeOfficialWanStubDir(t)
 
 	rawControls, refusal := mediacapability.Controls(modelrecipe.ModuleLatentVideoPrepare, wanDir)

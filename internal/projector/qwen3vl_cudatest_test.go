@@ -8,16 +8,16 @@ import (
 	"image"
 	"math"
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/jsonfile"
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"slices"
 	"testing"
 )
 
 func TestQwen3VLDeepstackCUDAMatchesCPU(t *testing.T) {
-	path := testutil.TempGGUF(t, "mmproj.gguf", tinyQwen3VLDeepstackMetadata(), tinyQwen3VLDeepstackTensors())
+	path := gguftest.TempGGUF(t, "mmproj.gguf", tinyQwen3VLDeepstackMetadata(), tinyQwen3VLDeepstackTensors())
 	cpu, cuda := parityRunners[*Qwen3VLRunner](t, path, fixtureMediaPreprocessOptions(t, OpenOptions{}))
 	input := image.NewRGBA(image.Rect(0, 0, 4, 4))
 	options := qwen3VLPreprocessOptions{MinPixels: fixtureSmallPixelBudget, MaxPixels: fixtureSmallPixelBudget}
@@ -60,7 +60,7 @@ func TestQwen3VLHalfMatricesEncodeAsF32(t *testing.T) {
 			_ = binary.Write(&data, binary.LittleEndian, bits)
 			tensors = append(tensors, gguf.TensorData{Name: source.Name, Shape: source.Shape, Type: gguf.DTypeBF16, Data: bytes.NewReader(data.Bytes())})
 		}
-		return testutil.TempGGUF(t, "mmproj.gguf", tinyQwen3VLDeepstackMetadata(), tensors)
+		return gguftest.TempGGUF(t, "mmproj.gguf", tinyQwen3VLDeepstackMetadata(), tensors)
 	}
 	// An image of 36 patches, 9 merged: every product has more than the four rows the executor's half-precision
 	// kernel reads in place, summing in another order; more take the upconverted weight's SGEMM, the F32 one's.
@@ -141,7 +141,7 @@ func TestQwen3VLOriginalFixture(t *testing.T) {
 	for name, value := range fixture.Weights {
 		tensors = append(tensors, f32Tensor(name, value.Shape, value.Data))
 	}
-	path := testutil.TempGGUF(t, "mmproj.gguf", metadata, tensors)
+	path := gguftest.TempGGUF(t, "mmproj.gguf", metadata, tensors)
 	for _, backend := range []struct {
 		name string
 		cuda bool

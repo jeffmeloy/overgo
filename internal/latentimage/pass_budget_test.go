@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // passBudget is ComfyUI's MOSS pass split into overgo's parts, each part's bar beside it, and the workflow's terms the
@@ -44,7 +43,7 @@ type passBudget struct {
 func TestThePassBudgetReachesComfyUI(t *testing.T) {
 	t.Parallel()
 	var budget passBudget
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "fixtures", "comfy", "moss-ultra", "pass_budget.json")))(t), &budget))
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "fixtures", "comfy", "moss-ultra", "pass_budget.json")))(t), &budget))
 	workflow := budget.Workflow
 	if budget.Passes <= 0 || workflow.Passes <= 0 || len(budget.Parts) == 0 {
 		t.Fatalf("the budget %+v names no passes or parts", budget)

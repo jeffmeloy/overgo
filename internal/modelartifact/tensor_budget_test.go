@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -27,7 +28,7 @@ func TestMeasurementChargesReadBudget(t *testing.T) {
 	}
 	// One fixture serves every measurement through a counted parse of its bytes; the inventory, which names the
 	// file's physical paths, comes from the file opened where it lies.
-	path := testutil.TempGGUF(t, "counted.gguf", nil, []gguf.TensorData{
+	path := gguftest.TempGGUF(t, "counted.gguf", nil, []gguf.TensorData{
 		{Name: "matrix", Shape: []uint64{4, 4}, Type: gguf.DTypeF32, Data: bytes.NewReader(testutil.Float32LE(values))},
 	})
 	opened := testcheck.Must(gguf.Open(path))(t)

@@ -32,12 +32,12 @@ func TestOneModelsCellsAreMeasuredAlone(t *testing.T) {
 	}})
 	fixtureRoot, _ := fixtureRepository(t)
 	for _, rel := range []string{ditGrounding, hybridGrounding, denseGrounding, motGrounding, protocolOracle} {
-		testutil.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(rel)), filepath.Base(rel), "fixture\n", 0o600)
+		testcheck.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(rel)), filepath.Base(rel), "fixture\n", 0o600)
 	}
-	testutil.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(mossGrounding)), filepath.Base(mossGrounding), "a.png\tcaption\n", 0o600)
-	testutil.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(mossGrounding)), "a.png", "png", 0o600)
+	testcheck.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(mossGrounding)), filepath.Base(mossGrounding), "a.png\tcaption\n", 0o600)
+	testcheck.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(mossGrounding)), "a.png", "png", 0o600)
 	for _, rel := range projectionSuites {
-		testutil.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(rel)), filepath.Base(rel), "{}\n", 0o600)
+		testcheck.WriteTextFile(t, filepath.Join(fixtureRoot, filepath.Dir(rel)), filepath.Base(rel), "{}\n", 0o600)
 	}
 	plan.Suites = cycleSuites(fixtureRoot)
 	declined := testutil.ArtifactID(t, artifact.KindModel, "Qwen3.5-9B")

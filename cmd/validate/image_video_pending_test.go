@@ -15,7 +15,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // mediaPending lists the media capabilities and inactive media recipes put
@@ -114,7 +113,7 @@ func (p mediaPending) catalogEntries(entries []discovery.CatalogEntry) []discove
 func TestMediaPendingAdditions(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t, "pending media additions are checked against the private store")
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	pending := testcheck.Must(loadMediaPending(root))(t)
 	inventory := testcheck.Must(loadFrozenMediaInventory(root))(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)

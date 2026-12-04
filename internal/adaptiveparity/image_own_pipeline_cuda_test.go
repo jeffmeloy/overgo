@@ -21,7 +21,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // ownPictureScript runs the image model's own pipeline and writes the fixture.
@@ -145,7 +144,7 @@ func meansAgreement(t *testing.T, picture image.Image, width, height, side int, 
 func TestServedPictureMatchesTheModelsOwnPipeline(t *testing.T) {
 	directory := modeltest.Directory(t, "Krea-2-Turbo")
 	var own ownPictures
-	if err := jsonfile.DecodeStrict(testutil.FixturePath(t, "fixtures/krea/own_picture.json"), &own); err != nil {
+	if err := jsonfile.DecodeStrict(testcheck.FixturePath(t, "fixtures/krea/own_picture.json"), &own); err != nil {
 		t.Fatalf("the model's own picture is absent (%v); write it with %s", err, ownPictureScript)
 	}
 	if cudatest.MeasurementProcess(t, 0) {

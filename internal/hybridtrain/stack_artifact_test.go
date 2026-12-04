@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/hostmath"
 	"overgo/internal/model"
 	"overgo/internal/tensor/dtype"
@@ -37,7 +38,7 @@ func TestLoadStackFeedForward(t *testing.T) {
 				tensors = append(tensors, gguf.TensorData{Name: name, Shape: []uint64{2, 2}, Type: storageType, Data: bytes.NewReader(raw)})
 				expected = append(expected, values)
 			}
-			file := testcheck.Must(gguf.Open(testutil.TempGGUF(t, "layer.gguf", nil, tensors)))(t)
+			file := testcheck.Must(gguf.Open(gguftest.TempGGUF(t, "layer.gguf", nil, tensors)))(t)
 			defer file.Close()
 			info := model.LayerWeights{FeedForwardGate: &file.Tensors[0], FeedForwardUp: &file.Tensors[1], FeedForwardDown: &file.Tensors[2], AttentionNorm: &file.Tensors[3]}
 			m := &Model{matW: make([]float32, 2, 14)}
@@ -122,7 +123,7 @@ func TestAGatedArtifactTrainsItsGateRows(t *testing.T) {
 	} {
 		tensors = append(tensors, testutil.GGUFTensorF32(tensor.name, tensor.shape, index+1))
 	}
-	gated := testutil.TempGGUF(t, "gated.gguf", metadata, tensors)
+	gated := gguftest.TempGGUF(t, "gated.gguf", metadata, tensors)
 	tokens := []uint32{1, 2, 3}
 	trainable := testcheck.Must(LoadStackArtifact(t.Context(), gated, tokens))(t)
 	frozen := testcheck.Must(LoadFrozenLanguageModel(t.Context(), gated, len(tokens)-1))(t)

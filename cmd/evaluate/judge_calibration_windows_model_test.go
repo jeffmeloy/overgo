@@ -28,7 +28,6 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/tensorstats"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 const (
@@ -97,7 +96,7 @@ func calibrationSuites(roots dataroot.Roots) (pictures, clips [3]string) {
 // suites joins the store's quality cells.
 func TestTheJudgeScoresDegradedOutputsLower(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	root := t.TempDir()
 	pictureSuite, clipSuite := calibrationSuites(roots)
@@ -142,7 +141,7 @@ const motionQuestion = "Does the scene move over the course of the video, rather
 // exact paired test at calibrationLevel, declared before the run.
 func TestTheJudgeSeesFidelityWhenAsked(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	root := t.TempDir()
 	pictureSuite, clipSuite := calibrationSuites(roots)

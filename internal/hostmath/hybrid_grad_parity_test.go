@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // hybridGolden mirrors fixtures/qwen35_hybrid_grad_golden.json
@@ -41,14 +40,14 @@ type hybridGolden struct {
 }
 
 func f32(v []float64) []float32 {
-	return testutil.Float32s(v)
+	return testcheck.Float32s(v)
 }
 
 // TestHybridDecoderLayerGradParity checks host forward output and the host VJP
 // against the torch autograd golden, for both mix variants. This is the
 // cross-implementation parity backing the FD self-check.
 func TestHybridDecoderLayerGradParity(t *testing.T) {
-	path := testutil.FixturePath(t, "fixtures/qwen35_hybrid_grad_golden.json")
+	path := testcheck.FixturePath(t, "fixtures/qwen35_hybrid_grad_golden.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Skipf("UNAVAILABLE: %s absent; grad parity NOT verified (the committed torch-oracle capture is the fixture authority)", path)

@@ -14,7 +14,6 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 var wanBlockCaptureFiles = []string{
@@ -26,14 +25,14 @@ var wanBlockCaptureFiles = []string{
 
 func TestTheWanBlockCapturesParseStrictly(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	refRoot := filepath.Join(roots.References(), "comfy", "wan-official")
 
 	requiredTensors := []string{"block_input", "block_output", "context", "modulation", "rope"}
 
 	for _, rel := range wanBlockCaptureFiles {
-		raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, rel)))(t)
+		raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, rel)))(t)
 		var capture wanBlockCapture
 		if err := strictjson.Decode(bytes.NewReader(raw), &capture); err != nil {
 			t.Fatalf("%s did not parse strictly: %v", rel, err)

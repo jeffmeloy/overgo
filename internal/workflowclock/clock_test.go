@@ -14,7 +14,6 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTheWorkflowClockTimesAnyWorkflowsSections verifies that internal/workflowclock times a stand-in two-section
@@ -24,7 +23,7 @@ func TestTheWorkflowClockTimesAnyWorkflowsSections(t *testing.T) {
 	t.Setenv(quietmachine.HeldEnvironment, "1")
 	root := t.TempDir()
 	const record = "docs/verification/standin-workflow-time.jsonl"
-	testutil.WriteTextFile(t, root, "sample.bin", strings.Repeat("x", 1<<18), 0o600)
+	testcheck.WriteTextFile(t, root, "sample.bin", strings.Repeat("x", 1<<18), 0o600)
 	git := func(args ...string) string {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", root, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.hooksPath="}, args...)...)

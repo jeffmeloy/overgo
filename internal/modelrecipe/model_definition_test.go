@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/model"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodbtest"
@@ -173,12 +174,12 @@ func definitionMetadata() []gguf.Metadata {
 }
 
 func definitionMetadataValue(key string, valueType gguf.ValueType, data any) gguf.Metadata {
-	return testutil.Metadata(key, valueType, data)
+	return gguftest.Metadata(key, valueType, data)
 }
 
 func writeDefinitionGGUF(t *testing.T, path string) {
 	t.Helper()
-	testutil.WriteGGUF(t, path, definitionMetadata(), []gguf.TensorData{{
+	gguftest.WriteGGUF(t, path, definitionMetadata(), []gguf.TensorData{{
 		Name: "token_embd.weight", Shape: []uint64{definitionTensorWidth, definitionTensorWidth}, Type: gguf.DTypeF32,
 		Data: bytes.NewReader(make([]byte, int(definitionTensorBytes))),
 	}})

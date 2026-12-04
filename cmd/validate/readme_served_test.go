@@ -27,7 +27,7 @@ import (
 // took, and each held-out verdict against its base.
 func TestTheReadmesServedModelsAreTheScorecards(t *testing.T) {
 	t.Parallel()
-	published := string(testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), readmeFile)))(t))
+	published := string(testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), readmeFile)))(t))
 	for _, part := range readmeParts {
 		if strings.Count(published, part.begin) != 1 || strings.Count(published, part.end) != 1 {
 			t.Errorf("README.md holds the lines %q and %q other than once each", part.begin, part.end)

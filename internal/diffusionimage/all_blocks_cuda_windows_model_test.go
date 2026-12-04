@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/cuda/executor"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestAllRealBlocksCUDAParity(t *testing.T) {
@@ -76,7 +75,7 @@ func checkRealBlockCUDA(
 		t.Fatalf("%s has unsupported block type %T", name, block)
 	}
 	testcheck.NoError(t, err)
-	difference := testutil.MaxAbsDiff(got, want)
+	difference := testcheck.MaxAbsDiff(got, want)
 	for index, value := range got {
 		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
 			t.Fatalf("%s output[%d] is non-finite", name, index)

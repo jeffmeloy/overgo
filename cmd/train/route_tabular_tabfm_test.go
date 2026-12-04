@@ -20,7 +20,6 @@ import (
 	"overgo/internal/tabularicl"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -55,7 +54,7 @@ const (
 func TestTabFMObjectiveApprovesOnHeldOutRows(t *testing.T) {
 	testskip.Short(t, "trains the real TabFM classification head")
 	model := modeltest.Directory(t, "tabfm-1.0.0-pytorch")
-	table := filepath.Join(testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t).Datasets, tabfmRows)
+	table := filepath.Join(testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t).Datasets, tabfmRows)
 	if _, err := os.Stat(table); err != nil {
 		testskip.NotApplicable(t, "the datasets root here holds no credit-g requests")
 	}

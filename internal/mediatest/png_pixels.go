@@ -1,4 +1,6 @@
-package testutil
+// Package mediatest holds image pixel test helpers kept out of internal/testutil so
+// editing them rebuilds only image test packages (SQA-628).
+package mediatest
 
 import (
 	"bytes"

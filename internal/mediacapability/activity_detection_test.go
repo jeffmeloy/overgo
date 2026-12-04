@@ -32,7 +32,7 @@ import (
 // refused rather than ignored; and weights no reviewed declaration answers
 // for are refused before any tensor is bound.
 func TestActivityDetectionHonoursRequestOverrides(t *testing.T) {
-	repository := testutil.RepoRoot(t)
+	repository := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(repository))(t)
 	// The registration records where the reviewed weights live; the test
 	// asks the store for them by the digest the reviewed policy names.

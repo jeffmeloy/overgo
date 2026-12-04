@@ -16,13 +16,12 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 func TestAcceptedImageVideoEvidence(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t)
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var coverage imageVideoCoverage
 	requireAcceptedDocument(t, root, "docs/verification/image-video-coverage.json", &coverage)
 	var protocol imageVideoProtocol

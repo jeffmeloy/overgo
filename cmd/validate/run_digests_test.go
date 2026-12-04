@@ -32,17 +32,15 @@ func TestARunHashesEachModelFileOnce(t *testing.T) {
 			Model: model, ModelName: "hashed", Kind: recipe.TaskInference, Validation: guardValidation,
 			Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "hashed"), Location: weights,
 		}}
-		testcheck.NoError(t, bindCells(t.Context(), testutil.RepoRoot(t), store, cells, "fixture-execution"))
+		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells, "fixture-execution"))
 		return cells[0].Consumed
 	}
 	record := filepath.Join(t.TempDir(), "measurement_run.json")
 	begin := func() {
 		t.Helper()
 		started := time.Now()
-		if err := jsonfile.Write(record, plan.MeasurementRun{Commit: "measured", Process: os.Getpid(), Started: started,
-			Phases: []plan.MeasurementPhase{{Name: "preflight", Started: started}}}, clioptions.PrivateFileMode); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, jsonfile.Write(record, plan.MeasurementRun{Commit: "measured", Process: os.Getpid(), Started: started,
+			Phases: []plan.MeasurementPhase{{Name: "preflight", Started: started}}}, clioptions.PrivateFileMode))
 	}
 	t.Setenv(clioptions.MeasurementRunEnvironment, record)
 

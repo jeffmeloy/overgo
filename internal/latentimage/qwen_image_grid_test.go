@@ -33,7 +33,7 @@ func TestKreasDecoderGridIsFinishedAway(t *testing.T) {
 	if !krea.QwenImageGrid || moss.QwenImageGrid {
 		t.Fatalf("Krea's catalog entry declares the grid %v and MOSS's %v; want Krea's alone", krea.QwenImageGrid, moss.QwenImageGrid)
 	}
-	encoded := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), filepath.FromSlash(readmeFox))))(t)
+	encoded := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), filepath.FromSlash(readmeFox))))(t)
 	fox := testcheck.Must(png.Decode(bytes.NewReader(encoded)))(t)
 	height, width := fox.Bounds().Dy(), fox.Bounds().Dx()
 	// The decoder's output form: normalized HWC RGB in [-1, 1].

@@ -16,7 +16,6 @@ import (
 	"overgo/internal/hybridtrain"
 	"overgo/internal/optimizer"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
 )
 
@@ -36,7 +35,7 @@ type qwen35TrainingFixture struct {
 }
 
 func TestQwen35RealTraining(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
 	testcheck.NoError(t, err)
 	checkpoint := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen3.5-4B-f16.gguf")
@@ -97,7 +96,7 @@ func TestQwen35RealTraining(t *testing.T) {
 	if uploads > 466830336 || downloads > 459797584 || synchronizations > 88 {
 		t.Fatalf("training cache transfer budget exceeded: upload=%d download=%d sync=%d", uploads, downloads, synchronizations)
 	}
-	testutil.RequireFiniteDecrease(t, "Qwen3.5 real-layer trajectory", trajectory, qwen35TrainingSteps)
+	testcheck.RequireFiniteDecrease(t, "Qwen3.5 real-layer trajectory", trajectory, qwen35TrainingSteps)
 	// The trajectory at the built-in policy's rate for a model that already
 	// learned (parameters^-0.6 since 0585169f5; 11.506 at the earlier -0.5).
 	baseline := []float64{13.185788754552203, 12.912128945310851}

@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"overgo/internal/hfbpe"
+	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 func TestFractalePrefillLeadership(t *testing.T) {
@@ -23,17 +23,11 @@ func TestFractalePrefillLeadership(t *testing.T) {
 		t.Skipf("Fractale checkpoint unavailable: %v", err)
 	}
 	weights, config, err := LoadCheckpoint(checkpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	tokenizer, err := hfbpe.Load(modelDirectory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	encoded, err := tokenizer.Encode("def fibonacci(n):")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ids := make([]int32, len(encoded))
 	for index, token := range encoded {
 		ids[index] = int32(token)
@@ -56,42 +50,29 @@ func TestFractalePrefillLeadership(t *testing.T) {
 	start := time.Now()
 	state, logits, err := FastWeightBankLMDecodeInit(weights, ids, memory, config.MemSeedSlots)
 	prefillWall := time.Since(start)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	start = time.Now()
 	legacyState, legacyLogits, err := tokenPrefillReference(weights, ids, memory, config.MemSeedSlots)
 	legacyWall := time.Since(start)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	start = time.Now()
 	full, err := FastWeightBankLMForward(ids, memory, config.MemSeedSlots, weights)
 	fullWall := time.Since(start)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	fullLogits := full.Logits[(len(ids)-1)*weights.VocabSize:]
-	if delta := max(testutil.MaxAbsDiff(logits, legacyLogits), testutil.MaxAbsDiff(logits, fullLogits)); delta != 0 {
+	if delta := max(testcheck.MaxAbsDiff(logits, legacyLogits), testcheck.MaxAbsDiff(logits, fullLogits)); delta != 0 {
 		t.Fatalf("prefill max logit delta %.3e", delta)
 	}
 
 	next := int32(argmaxLogit(logits))
 	cachedNext, err := FastWeightBankLMDecodeStep(state, next)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	legacyNext, err := FastWeightBankLMDecodeStep(legacyState, next)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	continued := append(append([]int32(nil), ids...), next)
-	full, err = FastWeightBankLMForward(continued, memory, config.MemSeedSlots, weights)
-	if err != nil {
-		t.Fatal(err)
-	}
+	full = testcheck.Must(FastWeightBankLMForward(continued, memory, config.MemSeedSlots, weights))(t)
 	fullNext := full.Logits[(len(continued)-1)*weights.VocabSize:]
-	continuationDelta := max(testutil.MaxAbsDiff(cachedNext, legacyNext), testutil.MaxAbsDiff(cachedNext, fullNext))
+	continuationDelta := max(testcheck.MaxAbsDiff(cachedNext, legacyNext), testcheck.MaxAbsDiff(cachedNext, fullNext))
 	speedup := float64(legacyWall) / float64(prefillWall)
 	t.Logf("Fractale matched prefill: prompt=%d full-cache=%s token-cache=%s full-only=%s cache-speedup=%.2fx continuation_delta=%.3e",
 		len(ids), prefillWall, legacyWall, fullWall, speedup, continuationDelta)
@@ -135,17 +116,11 @@ func TestFractaleIncrementalLeadership(t *testing.T) {
 		t.Skipf("Fractale checkpoint unavailable: %v", err)
 	}
 	weights, config, err := LoadCheckpoint(checkpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	tokenizer, err := hfbpe.Load(modelDirectory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	encoded, err := tokenizer.Encode("def fibonacci(n):")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ids := make([]int32, len(encoded))
 	for index, token := range encoded {
 		ids[index] = int32(token)
@@ -154,18 +129,14 @@ func TestFractaleIncrementalLeadership(t *testing.T) {
 
 	candidatePrefillStart := time.Now()
 	state, candidateLogits, err := FastWeightBankLMDecodeInit(weights, ids, memory, config.MemSeedSlots)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	candidatePrefill := time.Since(candidatePrefillStart)
 	baselinePrefillStart := time.Now()
 	baseline, err := FastWeightBankLMForward(ids, memory, config.MemSeedSlots, weights)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	baselinePrefill := time.Since(baselinePrefillStart)
 	baselineLogits := baseline.Logits[(len(ids)-1)*weights.VocabSize:]
-	if delta := testutil.MaxAbsDiff(candidateLogits, baselineLogits); delta > 2e-5 {
+	if delta := testcheck.MaxAbsDiff(candidateLogits, baselineLogits); delta > 2e-5 {
 		t.Fatalf("prefill max logit delta %.3e", delta)
 	}
 
@@ -184,17 +155,13 @@ func TestFractaleIncrementalLeadership(t *testing.T) {
 		candidateStart := time.Now()
 		candidateLogits, err = FastWeightBankLMDecodeStep(state, int32(next))
 		candidateWall += time.Since(candidateStart)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		baselineStart := time.Now()
 		baseline, err = FastWeightBankLMForward(ids, memory, config.MemSeedSlots, weights)
 		baselineWall += time.Since(baselineStart)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		baselineLogits = baseline.Logits[(len(ids)-1)*weights.VocabSize:]
-		worst = max(worst, testutil.MaxAbsDiff(candidateLogits, baselineLogits))
+		worst = max(worst, testcheck.MaxAbsDiff(candidateLogits, baselineLogits))
 	}
 	completion := tokenizer.Decode(generated)
 	speedup := float64(baselineWall) / float64(candidateWall)

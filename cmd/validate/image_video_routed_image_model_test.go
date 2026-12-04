@@ -18,7 +18,6 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -57,7 +56,7 @@ func checkMediaCPUImage(row mediaLatentObservation, run runrecord.Run, source st
 func TestImageVideoRoutedImageAcceptance(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t, "retained routed image bundle")
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	path := filepath.Join(root, "docs/image_video_routed_images.json")
 	var bundle mediaRoutedBundle
 	testcheck.NoError(t, jsonfile.DecodeStrict(path, &bundle))

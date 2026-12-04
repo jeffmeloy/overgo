@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 )
 
 // The miniature Gemma 4 E4B the shared-KV tests decode: every dimension is
@@ -149,7 +150,7 @@ func HermeticGemma4CellsGGUF(t testing.TB, context uint32) string {
 		GGUFScalar("tokenizer.ggml.bos_token_id", gguf.ValueTypeUint32, uint32(1)),
 		GGUFScalar("tokenizer.ggml.eos_token_id", gguf.ValueTypeUint32, uint32(g4EndOfSequenceToken)),
 	}
-	return TempGGUF(t, "hermetic-gemma4-cells.gguf", metadata, tensors)
+	return gguftest.TempGGUF(t, "hermetic-gemma4-cells.gguf", metadata, tensors)
 }
 
 // HermeticGemma4SharedKVGGUF writes the Gemma 4 E4B layer kinds in F32
@@ -249,5 +250,5 @@ func HermeticGemma4SharedKVGGUF(t testing.TB, context uint32) string {
 		GGUFScalar("tokenizer.ggml.bos_token_id", gguf.ValueTypeUint32, uint32(1)),
 		GGUFScalar("tokenizer.ggml.eos_token_id", gguf.ValueTypeUint32, uint32(g4EndOfSequenceToken)),
 	}
-	return TempGGUF(t, "hermetic-gemma4-shared-kv.gguf", metadata, tensors)
+	return gguftest.TempGGUF(t, "hermetic-gemma4-shared-kv.gguf", metadata, tensors)
 }

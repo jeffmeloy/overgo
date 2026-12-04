@@ -12,7 +12,6 @@ import (
 	"overgo/internal/pytorchzip"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // VAE decode parity vs the committed CUDA-captured goldens. Tolerance
@@ -41,7 +40,7 @@ func wanVAECheckpointPath(t testing.TB) string {
 // g0 capture (the checkpoint carries no config; g0 is the committed source).
 func vaeG0LatentStats(t testing.TB) VAELatentStats {
 	t.Helper()
-	raw, err := os.ReadFile(testutil.FixturePath(t, "fixtures/wan/g0_config.json"))
+	raw, err := os.ReadFile(testcheck.FixturePath(t, "fixtures/wan/g0_config.json"))
 	if err != nil {
 		t.Fatalf("missing required g0 config: %v", err)
 	}
@@ -100,7 +99,7 @@ type vaeGoldenFrames struct {
 
 func loadVAEGoldenFrames(t *testing.T, manifestName string) vaeGoldenFrames {
 	t.Helper()
-	dir := testutil.FixturePath(t, "fixtures/wan")
+	dir := testcheck.FixturePath(t, "fixtures/wan")
 	raw, err := os.ReadFile(filepath.Join(dir, manifestName))
 	if err != nil {
 		t.Fatalf("missing required golden manifest: %v", err)

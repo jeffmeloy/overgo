@@ -11,7 +11,6 @@ import (
 	"overgo/internal/strictjson"
 	"overgo/internal/tensorstats"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestInstructionPilotRecordIsTheAcceptanceItNames reads the record of the
@@ -32,7 +31,7 @@ import (
 // that acceptance and says the reward arm was not adopted.
 func TestInstructionPilotRecordIsTheAcceptanceItNames(t *testing.T) {
 	t.Parallel()
-	raw := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "docs", "verification", "instruction-pilot-qwen25-05b.txt")))(t)
+	raw := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "docs", "verification", "instruction-pilot-qwen25-05b.txt")))(t)
 	record := map[string]string{}
 	for line := range strings.Lines(string(raw)) {
 		if key, value, found := strings.Cut(strings.TrimSpace(line), ": "); found && !strings.Contains(key, " ") {
@@ -63,7 +62,7 @@ func TestInstructionPilotRecordIsTheAcceptanceItNames(t *testing.T) {
 	if uint64(len(acceptance.Basis)) != groups || acceptance.Discordance != repeated+acceptance.Gain || acceptance.Power != power || power < 1-missedGain {
 		t.Fatalf("the acceptance has a basis of %d draws, arms differing on %v and power %v; the record's %d development groups, %d of them differing, give %v and %v", len(acceptance.Basis), acceptance.Discordance, acceptance.Power, groups, differing, repeated+acceptance.Gain, power)
 	}
-	ran := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "docs", "verification", "instruction-pilot-run-qwen25-05b.txt")))(t)
+	ran := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "docs", "verification", "instruction-pilot-run-qwen25-05b.txt")))(t)
 	run := map[string]string{}
 	for line := range strings.Lines(string(ran)) {
 		if key, value, found := strings.Cut(strings.TrimSpace(line), ": "); found && !strings.Contains(key, " ") {

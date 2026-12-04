@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestCausalConv3DMatchesWanTorchFixture: values from the reference repo's
@@ -25,7 +24,7 @@ func TestCausalConv3DMatchesWanTorchFixture(t *testing.T) {
 	got := make([]float32, 8)
 	testcheck.NoError(t, CausalConv3DInto(got, x, nil, w, []float32{0.25}, 0, shape))
 	want := []float32{25.950000762939453, 24.950000762939453, 22.950000762939453, 21.950000762939453, 82.6500015258789, 79.05000305175781, 71.8499984741211, 68.25}
-	testutil.RequireSliceClose(t, "causal conv", got, want, 1e-5)
+	testcheck.RequireSliceClose(t, "causal conv", got, want, 1e-5)
 }
 
 // TestCausalConv3DWithCacheUsesPriorFrames: a 2-frame cache fills the whole
@@ -112,7 +111,7 @@ func TestResizeConv2DMatchesWanTorchFixture(t *testing.T) {
 		28.513334274291992, 29.033334732055664, 29.2933349609375, 19.793331146240234,
 		20.35333251953125, 29.03333282470703, 29.2933349609375, 29.813335418701172,
 	}
-	testutil.RequireSliceClose(t, "resize conv", got[:len(want)], want, 9e-6)
+	testcheck.RequireSliceClose(t, "resize conv", got[:len(want)], want, 9e-6)
 	var sum float64
 	for _, v := range got {
 		sum += float64(v)

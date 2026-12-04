@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
-	"overgo/internal/testutil"
+	"overgo/internal/gguftest"
 	"overgo/internal/tokenizer"
 )
 
@@ -47,7 +47,7 @@ func (gemma4PromptTokenizer) TokenizeText(text string, _, _ bool) ([]tokenizer.T
 }
 
 func TestGemma4RunnerTinyFixture(t *testing.T) {
-	path := testutil.TempGGUF(t, "mmproj.gguf", tinyGemma4Metadata(), tinyGemma4Tensors())
+	path := gguftest.TempGGUF(t, "mmproj.gguf", tinyGemma4Metadata(), tinyGemma4Tensors())
 	runner := testcheck.Must(openImageProjectorAs[*Gemma4Runner](path, OpenOptions{}))(t)
 	defer runner.Close()
 	input := image.NewRGBA(image.Rect(0, 0, 3, 3))
@@ -69,13 +69,13 @@ func TestGemma4RunnerTinyFixture(t *testing.T) {
 }
 
 func TestGemma4ArtifactAdmitsAudioContract(t *testing.T) {
-	path := testutil.TempGGUF(t, "mmproj.gguf", tinyGemma4Metadata(), tinyGemma4Tensors())
+	path := gguftest.TempGGUF(t, "mmproj.gguf", tinyGemma4Metadata(), tinyGemma4Tensors())
 	runner := testcheck.Must(OpenAs[Projector](t.Context(), path, OpenOptions{}))(t)
 	runner.Close()
 }
 
 func TestGemma4MultipleImagePrompt(t *testing.T) {
-	path := testutil.TempGGUF(t, "mmproj.gguf", tinyGemma4Metadata(), tinyGemma4Tensors())
+	path := gguftest.TempGGUF(t, "mmproj.gguf", tinyGemma4Metadata(), tinyGemma4Tensors())
 	profile := fixtureMediaAttention(t, "vision").preprocess
 	runner := testcheck.Must(openImageProjectorAs[*Gemma4Runner](path, OpenOptions{MediaPreprocess: &profile}))(t)
 	defer runner.Close()
@@ -109,7 +109,7 @@ func compareExactFloat32(t *testing.T, name string, got, want []float32) {
 }
 
 func TestGemma4VideoPromptBuildsFrameBlocks(t *testing.T) {
-	path := testutil.TempGGUF(t, "mmproj.gguf", tinyGemma4Metadata(), tinyGemma4Tensors())
+	path := gguftest.TempGGUF(t, "mmproj.gguf", tinyGemma4Metadata(), tinyGemma4Tensors())
 	profile := fixtureMediaAttention(t, "vision").preprocess
 	runner := testcheck.Must(openImageProjectorAs[*Gemma4Runner](path, OpenOptions{MediaPreprocess: &profile}))(t)
 	defer runner.Close()
@@ -136,7 +136,7 @@ func TestGemma4VideoPromptBuildsFrameBlocks(t *testing.T) {
 }
 
 func TestGemma4AudioTinyFixture(t *testing.T) {
-	path := testutil.TempGGUF(t, "mmproj.gguf", tinyGemma4Metadata(), tinyGemma4Tensors())
+	path := gguftest.TempGGUF(t, "mmproj.gguf", tinyGemma4Metadata(), tinyGemma4Tensors())
 	runner := testcheck.Must(openImageProjectorAs[*Gemma4Runner](path, OpenOptions{}))(t)
 	defer runner.Close()
 	spec := testcheck.Must(runner.AudioSpec())(t)

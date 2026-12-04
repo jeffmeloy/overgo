@@ -1,10 +1,10 @@
-package testutil
+package testcheck
 
 import "math"
 
 // ClampNormalizedF32InPlace bounds every sample to the signed unit interval [-1, 1] in place.
 //   - interval = media.SignedUnitBounds32
-//   - the bounds are written out because tests of media and of its dependencies import testutil, so testutil importing media is a cycle.
+//   - the bounds are written out because tests of media and of its dependencies import testcheck, so testcheck importing media is a cycle.
 func ClampNormalizedF32InPlace(values []float32) {
 	for index, value := range values {
 		values[index] = max(-1, min(value, 1))

@@ -26,7 +26,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 const (
@@ -99,7 +98,7 @@ type mossTrainingReading struct {
 // TestMOSSRetainedEvidence holds each MOSS capability claim to what was measured.
 func TestMOSSRetainedEvidence(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	t.Run("complete", func(t *testing.T) {

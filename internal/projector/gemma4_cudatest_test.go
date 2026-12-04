@@ -5,13 +5,13 @@ package projector
 import (
 	"image"
 	"image/color"
+	"overgo/internal/gguftest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"testing"
 )
 
 func TestGemma4RunnerTinyFixtureCUDAMatchesCPU(t *testing.T) {
-	path := testutil.TempGGUF(t, "mmproj.gguf", tinyGemma4Metadata(), tinyGemma4Tensors())
+	path := gguftest.TempGGUF(t, "mmproj.gguf", tinyGemma4Metadata(), tinyGemma4Tensors())
 	cpu, cuda := parityRunners[*Gemma4Runner](t, path, OpenOptions{})
 	input := image.NewRGBA(image.Rect(0, 0, 3, 3))
 	for y := range 3 {

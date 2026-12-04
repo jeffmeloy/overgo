@@ -25,7 +25,6 @@ import (
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 type transducerDeclaration struct {
@@ -48,35 +47,18 @@ type transducerFixture struct {
 func loadTransducerFixture(t *testing.T) *transducerFixture {
 	t.Helper()
 	f := &transducerFixture{}
-	data, err := os.ReadFile("recipes/transducer_execution.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := strictjson.DecodeBytes(data, &f.declaration); err != nil {
-		t.Fatal(err)
-	}
-	data, err = os.ReadFile("testdata/transducer_captures.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := testcheck.Must(os.ReadFile("recipes/transducer_execution.json"))(t)
+	testcheck.NoError(t, strictjson.DecodeBytes(data, &f.declaration))
+	data = testcheck.Must(os.ReadFile("testdata/transducer_captures.json"))(t)
 	if err := strictjson.DecodeBytes(data, &f.captures); err != nil || len(f.captures) != 2 {
 		t.Fatalf("capture denominator: %v", err)
 	}
-	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.store, err = overgodb.OpenReadOnly(roots.Store)
-	if err != nil {
-		t.Fatal(err)
-	}
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
+	f.store = testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
 	t.Cleanup(func() { f.store.Close() })
 	first := f.capture(t, f.captures[0])
 	f.modelID = first.Model
-	registration, err := os.ReadFile("testdata/registered_models.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	registration := testcheck.Must(os.ReadFile("testdata/registered_models.json"))(t)
 	var entries []struct {
 		Model    artifact.ID `json:"model"`
 		Revision string      `json:"source_commit"`
@@ -84,9 +66,7 @@ func loadTransducerFixture(t *testing.T) *transducerFixture {
 			SPDX string `json:"spdx"`
 		} `json:"license"`
 	}
-	if err := json.Unmarshal(registration, &entries); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(registration, &entries))
 	bound := false
 	for _, entry := range entries {
 		bound = bound || entry.Model == first.Model && entry.Revision == first.Revision && entry.License.SPDX == first.License
@@ -94,39 +74,22 @@ func loadTransducerFixture(t *testing.T) *transducerFixture {
 	if !bound {
 		t.Fatal("capture model/source/license differs from registered declaration")
 	}
-	directory, err := artifact.AvailablePath(t.Context(), f.store, first.Model, artifact.LocationDirectory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	directory := testcheck.Must(artifact.AvailablePath(t.Context(), f.store, first.Model, artifact.LocationDirectory))(t)
 	for name, digest := range first.Files {
 		file, err := os.Open(filepath.Join(directory, name))
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		id, _, err := artifact.Identify(artifact.KindFile, file)
 		file.Close()
 		if err != nil || id.DigestHex() != digest {
 			t.Fatalf("model member %s changed: %v", name, err)
 		}
 	}
-	weights, err := safetensors.OpenSource(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	weights := testcheck.Must(safetensors.OpenSource(directory))(t)
 	defer weights.Close()
 	// Test allocation ceiling only; neither model peak RSS nor a performance target.
-	f.model, err = speechrecognition.LoadTransducer(t.Context(), weights, f.declaration.Encoder, f.declaration.Transducer, 4<<30)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.frontend, err = audiodsp.NewFrontend(f.declaration.Frontend, 4<<30)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.tokenizer, err = hfbpe.Load(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	f.model = testcheck.Must(speechrecognition.LoadTransducer(t.Context(), weights, f.declaration.Encoder, f.declaration.Transducer, 4<<30))(t)
+	f.frontend = testcheck.Must(audiodsp.NewFrontend(f.declaration.Frontend, 4<<30))(t)
+	f.tokenizer = testcheck.Must(hfbpe.Load(directory))(t)
 	return f
 }
 
@@ -143,20 +106,13 @@ func (f *transducerFixture) declareAnyRemade(t *testing.T) {
 
 func (f *transducerFixture) capture(t *testing.T, id artifact.ID) transducerCapture {
 	t.Helper()
-	content, err := artifact.RequireTypedContent(t.Context(), f.store, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	content := testcheck.Must(artifact.RequireTypedContent(t.Context(), f.store, id))(t)
 	if content.Descriptor.Schema != transducerCaptureContract.Schema {
 		t.Fatal("wrong capture schema")
 	}
 	var capture transducerCapture
-	if err := strictjson.DecodeBytes(content.Data, &capture); err != nil {
-		t.Fatal(err)
-	}
-	if err := capture.validate(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, strictjson.DecodeBytes(content.Data, &capture))
+	testcheck.NoError(t, capture.validate())
 	if f.modelID.Valid() && capture.Model != f.modelID {
 		t.Fatal("capture changed model within the fixture group")
 	}
@@ -166,27 +122,19 @@ func (f *transducerFixture) capture(t *testing.T, id artifact.ID) transducerCapt
 func (f *transducerFixture) inputs(t *testing.T, capture transducerCapture) ([]float32, int, *safetensors.Source) {
 	t.Helper()
 	tensorID, err := artifact.ParseID("file:sha256:" + capture.TensorsSHA256)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	oracle, err := safetensors.OpenSource(filepath.Dir(speechrecognitiontest.CaptureFile(t, f.store, tensorID)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { oracle.Close() })
 	digests, err := oracle.ShardDigests()
 	if err != nil || len(digests) != 1 || hex.EncodeToString(digests[0].Digest[:]) != capture.TensorsSHA256 || len(oracle.Tensors) != capture.TensorCount {
 		t.Fatalf("oracle bytes or tensor count differ: %v", err)
 	}
 	shardID, err := artifact.ParseID("file:sha256:" + capture.Dataset.SHA256)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	shard := librispeechPath(t, filepath.FromSlash(capture.Dataset.Path))
 	file, err := os.Open(shard)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	actual, _, err := artifact.Identify(artifact.KindFile, file)
 	file.Close()
 	if err != nil || actual != shardID {
@@ -211,17 +159,13 @@ func (f *transducerFixture) inputs(t *testing.T, capture transducerCapture) ([]f
 		pcm = audio.Samples
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if !slices.Equal(pcm, captureF32(t, oracle, "waveform", capture.Samples)) {
 		t.Fatal("native decoded PCM differs")
 	}
 	var workspace audiodsp.Workspace
 	features, frames, err := f.frontend.Process(t.Context(), [][]float32{pcm}, capture.SampleRate, &workspace, audiodsp.ProcessOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	// The pinned processor zeros the centered STFT's final invalid frame.
 	valid := len(pcm) / int(f.declaration.Frontend.Geometry.HopSamples)
 	mask, ok := oracle.Tensors["mask"]
@@ -229,9 +173,7 @@ func (f *transducerFixture) inputs(t *testing.T, capture transducerCapture) ([]f
 		t.Fatal("invalid frontend mask trace")
 	}
 	maskBytes, err := io.ReadAll(mask.Reader())
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	for i, b := range maskBytes {
 		if (b != 0) != (i < valid) {
 			t.Fatal("frontend valid-frame policy differs")
@@ -239,9 +181,7 @@ func (f *transducerFixture) inputs(t *testing.T, capture transducerCapture) ([]f
 	}
 	assertASRBoundary(t, "transducer frontend", features, captureF32(t, oracle, "features", frames, f.declaration.Transducer.Bands), f.declaration.Frontend.FFTLength)
 	stream, err := audiodsp.NewStreamFrontend(f.declaration.Frontend, 4<<30)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var state audiodsp.StreamState
 	var streamed []float32
 	// Non-hop-aligned chunks exercise waveform continuity independently of the
@@ -251,9 +191,7 @@ func (f *transducerFixture) inputs(t *testing.T, capture transducerCapture) ([]f
 		end := min(start+chunkSamples, len(pcm))
 		var live audiodsp.StreamWorkspace
 		chunk, _, next, err := stream.Process(t.Context(), pcm[start:end], capture.SampleRate, state, end == len(pcm), &live)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, err)
 		streamed, state = append(streamed, chunk...), next
 	}
 	if !slices.Equal(streamed, features) || state.Frames != uint64(frames) {
@@ -308,9 +246,7 @@ func testSecondASROffline(t *testing.T, device bool) {
 	f := loadTransducerFixture(t)
 	defer f.model.Close(context.Background())
 	if device {
-		if err := f.model.BindDevice(t.Context(), 0); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, f.model.BindDevice(t.Context(), 0))
 	}
 	for _, id := range f.captures {
 		capture := f.capture(t, id)
@@ -319,9 +255,7 @@ func testSecondASROffline(t *testing.T, device bool) {
 			var w speechrecognition.TransducerWorkspace
 			seen := 0
 			result, err := f.model.Recognize(t.Context(), x, frames, &w, transducerObserver(t, f, oracle, "offline", 0, &seen))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if seen != len(f.declaration.Encoder.Blocks)+1 {
 				t.Fatal("encoder boundary count differs")
 			}
@@ -374,10 +308,7 @@ func TestSecondASRStreamingAcceptance(t *testing.T) {
 			for offset, size := 0, capture.FirstChunkFrames; offset < frames; offset, size = offset+size, capture.FollowingChunkFrames {
 				chunk := make([]float32, size*f.declaration.Transducer.Bands)
 				copy(chunk, x[offset*f.declaration.Transducer.Bands:min(frames, offset+size)*f.declaration.Transducer.Bands])
-				result, err := f.model.RecognizeChunk(t.Context(), chunk, size, offset+size >= frames, &w, transducerObserver(t, f, oracle, "streaming", chunks, &seen))
-				if err != nil {
-					t.Fatal(err)
-				}
+				result := testcheck.Must(f.model.RecognizeChunk(t.Context(), chunk, size, offset+size >= frames, &w, transducerObserver(t, f, oracle, "streaming", chunks, &seen)))(t)
 				tokens = append(tokens, result.Tokens...)
 				durations = append(durations, result.Durations...)
 				chunks++

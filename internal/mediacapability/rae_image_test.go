@@ -22,7 +22,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // raeGeneration is what a served RAE generation is held to in
@@ -49,7 +48,7 @@ type raeGeneration struct {
 // DiT does not know is refused.
 func TestRAEImageCapabilityGenerates(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	fixtures := filepath.Join(root, "fixtures", "rae")
 	var reference raeGeneration
 	testcheck.NoError(t, jsonfile.Decode(filepath.Join("..", "..", filepath.FromSlash("fixtures/rae/generation.json")), &reference))

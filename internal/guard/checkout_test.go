@@ -9,7 +9,7 @@ import (
 
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
-	"overgo/internal/testutil"
+	"overgo/internal/testcheck"
 )
 
 // TestTheGuardKeepsOtherSessionsOutOfTheLeadsCheckout holds the guard to the checkout's holder: on 2026-11-08 another
@@ -30,14 +30,14 @@ func TestTheGuardKeepsOtherSessionsOutOfTheLeadsCheckout(t *testing.T) {
 		}
 	}
 	git("init", "-q")
-	testutil.WriteTextFile(t, root, ".gitignore", "tmp/\n"+processlock.StateDirectory+"/\n", 0o600)
-	testutil.WriteTextFile(t, root, "internal/p/p.go", "package p\n", 0o600)
+	testcheck.WriteTextFile(t, root, ".gitignore", "tmp/\n"+processlock.StateDirectory+"/\n", 0o600)
+	testcheck.WriteTextFile(t, root, "internal/p/p.go", "package p\n", 0o600)
 	git("add", "-A")
 	git("commit", "-q", "-m", "fixture")
 	beside := filepath.Join(t.TempDir(), "beside")
 	git("worktree", "add", "-q", "--detach", beside)
 	hold := func(process int) {
-		testutil.WriteTextFile(t, root, processlock.StateDirectory+"/"+WorktreeHolder, HoldText("lead", process), 0o600)
+		testcheck.WriteTextFile(t, root, processlock.StateDirectory+"/"+WorktreeHolder, HoldText("lead", process), 0o600)
 	}
 	hold(os.Getpid())
 	call := func(session, directory, tool, command, path string) string {
@@ -84,7 +84,7 @@ func TestTheGuardKeepsOtherSessionsOutOfTheLeadsCheckout(t *testing.T) {
 	ended := os.Getpid()
 	start, _ := processcontrol.ProcessStart(ended)
 	start++
-	testutil.WriteTextFile(t, root, processlock.StateDirectory+"/"+WorktreeHolder, "lead\n"+strconv.Itoa(ended)+"\n"+strconv.FormatInt(start, 10), 0o600)
+	testcheck.WriteTextFile(t, root, processlock.StateDirectory+"/"+WorktreeHolder, "lead\n"+strconv.Itoa(ended)+"\n"+strconv.FormatInt(start, 10), 0o600)
 	if message := call("other", root, "Write", "", plan); message != "" {
 		t.Errorf("a hold whose session has ended kept another session out: %s", message)
 	}

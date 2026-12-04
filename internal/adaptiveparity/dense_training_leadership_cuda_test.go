@@ -21,7 +21,6 @@ import (
 	"overgo/internal/densecausaltrain"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 const (
@@ -97,9 +96,9 @@ func TestDenseTrainingLeadership(t *testing.T) {
 	wall := time.Since(started)
 	testcheck.NoError(t, err)
 	trajectory, measurement := result.Losses, result.Measurement
-	testutil.RequireFiniteDecrease(t, "Qwen trajectory", trajectory, qwenTrainingSteps)
-	testutil.RequireClose(t, "Qwen initial loss", trajectory[qwenInitialStep], qwenInitialLoss, qwenInitialLossLimit)
-	testutil.RequireRange(t, "Qwen updated loss", trajectory[qwenUpdatedStep], qwenUpdatedLossMinimum, qwenUpdatedLossMaximum)
+	testcheck.RequireFiniteDecrease(t, "Qwen trajectory", trajectory, qwenTrainingSteps)
+	testcheck.RequireClose(t, "Qwen initial loss", trajectory[qwenInitialStep], qwenInitialLoss, qwenInitialLossLimit)
+	testcheck.RequireRange(t, "Qwen updated loss", trajectory[qwenUpdatedStep], qwenUpdatedLossMinimum, qwenUpdatedLossMaximum)
 	if len(measurement.ForwardBackwardSteps) != qwenTrainingSteps || len(measurement.DeviceUpdateSteps) != qwenTrainingSteps {
 		t.Fatalf("Qwen phase evidence incomplete: forward=%v update=%v", measurement.ForwardBackwardSteps, measurement.DeviceUpdateSteps)
 	}

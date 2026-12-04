@@ -106,7 +106,7 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	bound := func(cell ModelValidation) ModelValidation {
 		t.Helper()
 		cells := []ModelValidation{cell}
-		testcheck.NoError(t, bindCells(t.Context(), testutil.RepoRoot(t), store, cells, execution))
+		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells, execution))
 		return cells[0]
 	}
 	serving := func() ModelValidation {
@@ -234,7 +234,7 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	together := func() []ModelValidation {
 		t.Helper()
 		cells := []ModelValidation{{Model: apartModel, Recipe: recipeID, Kind: recipe.TaskImageGen, Validation: "image-proof", Location: apart, Directory: filepath.Dir(apart)}, {Model: model, Recipe: recipeID, Kind: recipe.TaskInference, Validation: servingValidation, Location: weights}}
-		testcheck.NoError(t, bindCells(t.Context(), testutil.RepoRoot(t), store, cells, execution))
+		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells, execution))
 		return cells
 	}
 	acquire(together()...)
@@ -266,7 +266,7 @@ func TestResumedRunStartsAgainACellWhoseWeightsChanged(t *testing.T) {
 			Model: model, ModelName: "kept", Kind: recipe.TaskInference, Validation: guardValidation,
 			Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "kept"), Location: weights,
 		}}
-		testcheck.NoError(t, bindCells(t.Context(), testutil.RepoRoot(t), store, cells, "fixture-execution"))
+		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells, "fixture-execution"))
 		return Plan{Run: []Selected{{ModelValidation: cells[0]}}}
 	}
 	testcheck.NoError(t, openCellCredit(kept, head, storeRoot).add(bound().Run[0].ModelValidation))
@@ -310,7 +310,7 @@ func TestCellCreditCoversADirectoryView(t *testing.T) {
 	directory := t.TempDir()
 	weights, config := filepath.Join(directory, "model.safetensors"), filepath.Join(directory, "config.json")
 	write := func(path, text string) {
-		testutil.WriteTextFile(t, filepath.Dir(path), filepath.Base(path), text, 0o600)
+		testcheck.WriteTextFile(t, filepath.Dir(path), filepath.Base(path), text, 0o600)
 	}
 	write(weights, "weights")
 	write(config, "{}")
@@ -352,7 +352,7 @@ func TestAModelViewNamesNoGitAdministration(t *testing.T) {
 	directory := t.TempDir()
 	weights, log := filepath.Join(directory, "model.safetensors"), filepath.Join(directory, ".git", "logs", "HEAD")
 	write := func(path, text string) {
-		testutil.WriteTextFile(t, filepath.Dir(path), filepath.Base(path), text, 0o600)
+		testcheck.WriteTextFile(t, filepath.Dir(path), filepath.Base(path), text, 0o600)
 	}
 	write(weights, "weights")
 	write(log, "checkout")

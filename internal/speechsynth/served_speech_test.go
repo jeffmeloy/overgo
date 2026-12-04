@@ -17,7 +17,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // servedSpeechScript writes the fixture this test reads, from the model's own
@@ -68,7 +67,7 @@ func TestServedSpeechMatchesUpstream(t *testing.T) {
 
 func testServedSpeech(t *testing.T, fixtureName, directory string, prepareVoice bool) {
 	t.Helper()
-	raw, err := os.ReadFile(testutil.FixturePath(t, fixtureName))
+	raw, err := os.ReadFile(testcheck.FixturePath(t, fixtureName))
 	if err != nil {
 		t.Fatalf("the upstream recordings are absent (%v); write them with %s", err, servedSpeechScript)
 	}

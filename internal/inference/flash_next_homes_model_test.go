@@ -9,7 +9,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestFlashNextHomesEveryExpert opens Flash-Next's round and finds every expert on the card with its copy in host
@@ -17,7 +16,7 @@ import (
 // which Windows grows its page file for at once, where the driver's own requests fail at the commit limit and leave
 // the card's experts without copies that no promotion or adaptive swap may then displace (flash-next-load).
 func TestFlashNextHomesEveryExpert(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	model, draft := roots.ResolveModelPath(strataRoundModel), roots.ResolveModelPath(strataDraftModel)
 	requireFlashNext(t, model, draft)
 	runner := testcheck.Must(openFixtureRunnerWithResidency(model, OpenOptions{Draft: draft, StrataRound: true}, recipe.ResidencyHybridNative))(t)

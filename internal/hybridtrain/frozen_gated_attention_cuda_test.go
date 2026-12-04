@@ -11,7 +11,6 @@ import (
 	"overgo/internal/devicemath"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTheFrozenGatedAttentionLayerIsTheHostLayer holds the card's frozen gated full-attention decoder layer to
@@ -44,9 +43,9 @@ func TestTheFrozenGatedAttentionLayerIsTheHostLayer(t *testing.T) {
 			rng := rand.New(rand.NewSource(int64(tokens)))
 			// A projection's values scale with the root of its inputs, so every activation and gate logit stays near one.
 			project := func(rows, columns int) []float32 {
-				return testutil.NormalVector(rng, rows*columns, 1/math.Sqrt(float64(columns)))
+				return testcheck.NormalVector(rng, rows*columns, 1/math.Sqrt(float64(columns)))
 			}
-			scales := func(count int) []float32 { return testutil.NormalVectorAbout(rng, count, 1, 0.1) }
+			scales := func(count int) []float32 { return testcheck.NormalVectorAbout(rng, count, 1, 0.1) }
 			w := hostmath.HybridLayerWeights{
 				InputNorm: scales(hidden), PostNorm: scales(hidden),
 				Attn: hostmath.AttentionMixWeights{
@@ -62,8 +61,8 @@ func TestTheFrozenGatedAttentionLayerIsTheHostLayer(t *testing.T) {
 					RopeDim: geometry.rotaryValues, RopeTheta: theta, Eps: eps,
 				},
 			}
-			x := testutil.NormalVector(rng, tokens*hidden, 1)
-			dOut := testutil.NormalVector(rng, tokens*hidden, 1)
+			x := testcheck.NormalVector(rng, tokens*hidden, 1)
+			dOut := testcheck.NormalVector(rng, tokens*hidden, 1)
 			want, cache := hostmath.HybridDecoderLayerForward(x, w, d, nil)
 			wantDX := hostmath.HybridDecoderLayerBackward(x, w, d, nil, dOut, cache).DX
 

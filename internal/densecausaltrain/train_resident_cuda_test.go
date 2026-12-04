@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTrainDeviceResidentMatchesHost checks resident loss parity.
@@ -63,15 +62,15 @@ func TestTrainDeviceResidentQwen2BiasMatchesHost(t *testing.T) {
 	if !strings.Contains(gotState.Schedule, "4+2") {
 		t.Fatalf("the resident state records schedule %q, want the 4+2 it stepped by", gotState.Schedule)
 	}
-	if delta := testutil.MaxAbsDiff(wantTrajectory, gotTrajectory); delta > 1e-3 {
+	if delta := testcheck.MaxAbsDiff(wantTrajectory, gotTrajectory); delta > 1e-3 {
 		t.Fatalf("Qwen2 trajectory delta %.3e", delta)
 	}
 	for name, want := range host.Weights {
-		if delta := testutil.MaxAbsDiff(want, resident.Weights[name]); delta > 6e-3 {
+		if delta := testcheck.MaxAbsDiff(want, resident.Weights[name]); delta > 6e-3 {
 			t.Fatalf("Qwen2 updated weight %q delta %.3e", name, delta)
 		}
 	}
-	if delta := testutil.MaxAbsDiff(wantState.Momentum, gotState.Momentum); delta > 6e-3 {
+	if delta := testcheck.MaxAbsDiff(wantState.Momentum, gotState.Momentum); delta > 6e-3 {
 		t.Fatalf("Qwen2 momentum delta %.3e", delta)
 	}
 }
@@ -103,10 +102,10 @@ func TestTrainDeviceResidentUntiedHeadMatchesHost(t *testing.T) {
 		wantTrajectory, wantState, err := host.Train(batches, derivedTestLearningRate(t, host), momentum, nil, nil)
 		testcheck.NoError(t, err)
 		deviceResult := testcheck.Must(TrainDeviceResidentWeighted(resident, worker, oneSequenceGroups(batches), derivedTestLearningRate(t, resident), momentum, Options{}))(t)
-		if delta := testutil.MaxAbsDiff(wantTrajectory, deviceResult.Losses); delta > trajectoryLimit {
+		if delta := testcheck.MaxAbsDiff(wantTrajectory, deviceResult.Losses); delta > trajectoryLimit {
 			t.Fatalf("%d step(s): untied trajectory delta %.3e", steps, delta)
 		}
-		if delta := testutil.MaxAbsDiff(wantState.Momentum, deviceResult.State.Momentum); delta > stepLimit {
+		if delta := testcheck.MaxAbsDiff(wantState.Momentum, deviceResult.State.Momentum); delta > stepLimit {
 			t.Fatalf("%d step(s): untied momentum delta %.3e", steps, delta)
 		}
 		held := []string{embeddingName, normName, headName}
@@ -117,7 +116,7 @@ func TestTrainDeviceResidentUntiedHeadMatchesHost(t *testing.T) {
 			}
 		}
 		for _, name := range held {
-			if delta := testutil.MaxAbsDiff(host.Weights[name], resident.Weights[name]); delta > stepLimit {
+			if delta := testcheck.MaxAbsDiff(host.Weights[name], resident.Weights[name]); delta > stepLimit {
 				t.Fatalf("%d step(s): untied updated weight %q delta %.3e", steps, name, delta)
 			}
 		}

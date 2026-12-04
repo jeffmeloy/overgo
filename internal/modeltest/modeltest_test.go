@@ -10,7 +10,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // TestRegisteredModelResolvesThroughTheStore holds a model's directory to
@@ -19,7 +18,7 @@ import (
 // this checkout's models root names another home, and a name joined to that
 // root found nothing. A name nothing registers resolves to nothing.
 func TestRegisteredModelResolvesThroughTheStore(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	if _, err := os.Stat(roots.Store); errors.Is(err, fs.ErrNotExist) {
 		testskip.NotApplicable(t, "no store holds model registrations here")
 	}

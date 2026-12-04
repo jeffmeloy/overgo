@@ -11,7 +11,6 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestAnEndedSessionsScratchIsFinished holds the session line to the tmp line's rule with one more keeper, the running
@@ -23,7 +22,7 @@ func TestAnEndedSessionsScratchIsFinished(t *testing.T) {
 	t.Parallel()
 	root := testcheck.Must(filepath.EvalSymlinks(t.TempDir()))(t)
 	at := func(slash string) string { return filepath.Join(root, filepath.FromSlash(slash)) }
-	write := func(slash, content string) { testutil.WriteTextFile(t, root, slash, content) }
+	write := func(slash, content string) { testcheck.WriteTextFile(t, root, slash, content) }
 
 	repo := madeFolder(t, at("repo"))
 	gitFixture(t, repo, "init", "-q", "-b", "master")

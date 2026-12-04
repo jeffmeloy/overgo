@@ -15,7 +15,6 @@ import (
 	"overgo/internal/modelartifact"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // wanRecordingFiles names every tracked Wan 2.1 ComfyUI recording receipt in
@@ -60,7 +59,7 @@ var wanRecordingFiles = []string{
 // precision declaration, disk blob SHA-256 integrity, pass-1/pass-2 agreement
 // on one seed, and distinct latents/outputs across two seeds.
 func TestTheWanRecordingsAgreeAndParseStrictly(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	references := filepath.Join(roots.References(), "comfy", "wan-official")
 	recipe := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)

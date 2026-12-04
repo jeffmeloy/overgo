@@ -19,7 +19,6 @@ import (
 	"overgo/internal/modelcli"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -33,7 +32,7 @@ func TestE4BResourceRecovery(t *testing.T) {
 	if cudatest.MeasurementProcess(t, 0) {
 		return
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	ctx := t.Context()
 	observer := testcheck.Must(device.New(0))(t)

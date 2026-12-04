@@ -10,7 +10,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // goldenFile mirrors fixtures/tabfm_predict_golden.json (schema
@@ -44,7 +43,7 @@ const predictTolerance = 1e-3
 
 func readGolden(t *testing.T) *goldenFile {
 	t.Helper()
-	path := testutil.FixturePath(t, "fixtures/tabfm_predict_golden.json")
+	path := testcheck.FixturePath(t, "fixtures/tabfm_predict_golden.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Skipf("UNAVAILABLE: predict golden absent at %s; parity NOT verified", path)
@@ -61,8 +60,7 @@ func readGolden(t *testing.T) *goldenFile {
 // contract; absent artifact skips LOUDLY (UNAVAILABLE is never green).
 func headDir(t *testing.T, task string) string {
 	t.Helper()
-	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
-	testcheck.NoError(t, err)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	dir := roots.ResolveModelPath(filepath.Join("tabfm-1.0.0-pytorch", task))
 	if _, err := os.Stat(filepath.Join(dir, "model.safetensors")); err != nil {
 		t.Skipf("UNAVAILABLE: tabfm %s head absent at %s; parity NOT verified", task, dir)
@@ -91,8 +89,7 @@ func TestPredictParity(t *testing.T) {
 		},
 	}
 	for _, task := range Tasks() {
-		head, err := LoadHead(headDir(t, task))
-		testcheck.NoError(t, err)
+		head := testcheck.Must(LoadHead(headDir(t, task)))(t)
 		if head.Dims != wantDims[task] {
 			t.Fatalf("%s derived dims = %+v, want %+v", task, head.Dims, wantDims[task])
 		}
@@ -108,7 +105,7 @@ func TestPredictParity(t *testing.T) {
 				t.Fatalf("%s: outputs len %d out_dim %d, want len %d out_dim %d",
 					c.Name, len(got), head.Dims.OutDim, len(c.Outputs), c.OutDim)
 			}
-			diff := testutil.MaxAbsDiff(got, c.Outputs)
+			diff := testcheck.MaxAbsDiff(got, c.Outputs)
 			t.Logf("%s: max abs diff %.3g over %d outputs", c.Name, diff, len(got))
 			if diff > predictTolerance {
 				t.Fatalf("%s: max abs diff %g exceeds %g", c.Name, diff, predictTolerance)

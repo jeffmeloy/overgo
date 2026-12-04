@@ -620,6 +620,12 @@
         "note": "Replaced orderKeptSuites with generic orderKept and added orderStepsOldestPackageFirst in cmd/validate/lane_reach.go, wired into cmd/validate/run.go so due packages inside a cycle lane run failed-first (oldest failure first) then never-run and oldest-passed first, eliminating tail-package starvation across yields and fail-fast stops.",
         "plan_row": "order-lane-packages-oldest-first/do"
       },
+      "SQA-628": {
+        "action": "implemented",
+        "answered": "a90a172ff139",
+        "note": "Moved zero-overgo-dependency numeric, path, oracle, and HTTP test helpers from internal/testutil into internal/testcheck, image pixel helpers (CanonicalPixels/PixelDigest) into internal/mediatest, and GGUF writers (Metadata/WriteGGUF/TempGGUF) into internal/gguftest, updating all callers and guarding kernel/pure closures against internal/artifact, internal/dataroot, and internal/testutil in internal/landing/cuda_helper_deps_test.go.",
+        "plan_row": "split-testutil-kernel-helpers/do"
+      },
       "SQA-630": {
         "action": "implemented",
         "answered": "a88e50119182",

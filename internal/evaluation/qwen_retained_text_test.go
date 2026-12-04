@@ -51,7 +51,7 @@ func checkRetainedNativeSequence(native retainedNativeSequence, actual inference
 // Accept only the pinned native contracts; no quality or throughput floor.
 func TestQwenSmallRetainedTextAcceptance(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
 	testcheck.NoError(t, err)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))

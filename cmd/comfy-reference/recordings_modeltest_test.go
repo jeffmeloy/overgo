@@ -16,7 +16,6 @@ import (
 	"overgo/internal/modelartifact"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTheUltraRecordingsAgreeAndParseStrictly holds MOSS Ultra's ComfyUI recordings to what they claim
@@ -29,7 +28,7 @@ import (
 // gave, the pictures, the sharpened pictures, the depth maps and the final latents alike, and the same sigmas. ComfyUI
 // numbers what it saves, so a node's files are matched by node and kind.
 func TestTheUltraRecordingsAgreeAndParseStrictly(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	ultra := testcheck.Must(readFixture(filepath.Join(root, ultraFixture)))(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	references := filepath.Join(roots.References(), "comfy", "moss-ultra")

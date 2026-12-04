@@ -28,10 +28,10 @@ func TestConvertedEOGTokenList(t *testing.T) {
 		} {
 			t.Run(declaration.name, func(t *testing.T) {
 				directory := t.TempDir()
-				testutil.WriteTextFile(t, directory, "tokenizer.json", `{"model":{"vocab":{"a":0,"stop-a":1,"stop-b":2,"stop-c":3},"merges":[]}}`)
-				testutil.WriteTextFile(t, directory, "special_tokens_map.json", `{"eos_token":{"content":"stop-b"}}`)
+				testcheck.WriteTextFile(t, directory, "tokenizer.json", `{"model":{"vocab":{"a":0,"stop-a":1,"stop-b":2,"stop-c":3},"merges":[]}}`)
+				testcheck.WriteTextFile(t, directory, "special_tokens_map.json", `{"eos_token":{"content":"stop-b"}}`)
 				if declaration.generation != "" {
-					testutil.WriteTextFile(t, directory, "generation_config.json", `{"eos_token_id":`+declaration.generation+`}`)
+					testcheck.WriteTextFile(t, directory, "generation_config.json", `{"eos_token_id":`+declaration.generation+`}`)
 				}
 				metadata := testcheck.Must(tokenizerMetadata(directory, 4, json.RawMessage(declaration.model)))(t)
 				vocab := testcheck.Must(tokenizer.Load(&gguf.File{Metadata: metadata}))(t)
@@ -52,9 +52,9 @@ func TestConvertedEOGTokenList(t *testing.T) {
 		} {
 			t.Run(declaration.name, func(t *testing.T) {
 				directory := t.TempDir()
-				testutil.WriteTextFile(t, directory, "tokenizer.json", `{"model":{"vocab":{"a":0,"stop-a":1,"stop-b":2,"stop-c":3},"merges":[]}}`)
+				testcheck.WriteTextFile(t, directory, "tokenizer.json", `{"model":{"vocab":{"a":0,"stop-a":1,"stop-b":2,"stop-c":3},"merges":[]}}`)
 				if declaration.generation != "" {
-					testutil.WriteTextFile(t, directory, "generation_config.json", declaration.generation)
+					testcheck.WriteTextFile(t, directory, "generation_config.json", declaration.generation)
 				}
 				var root map[string]json.RawMessage
 				testcheck.NoError(t, json.Unmarshal([]byte(declaration.source), &root))

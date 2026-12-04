@@ -60,7 +60,7 @@ func relativeUpdateL2(input, got, want []float32) float64 {
 // ComfyUI's recorded capture.
 func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
 	ctx := t.Context()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
@@ -126,7 +126,7 @@ func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
 			}
 
 			var receipt wanBlockCaptureReceipt
-			testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testutil.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/blocks", tc.workflow+".json"))))(t), &receipt))
+			testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/blocks", tc.workflow+".json"))))(t), &receipt))
 			grid := geom.Grid
 			if len(receipt.GridSizes) == 3 {
 				grid = [3]int{receipt.GridSizes[0], receipt.GridSizes[1], receipt.GridSizes[2]}

@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // The g1 text-conditioning golden and the gates an engine is held to against it, which the host's golden test and the
@@ -48,7 +47,7 @@ type g1Golden struct {
 
 func loadG1(t *testing.T) (g1Golden, string) {
 	t.Helper()
-	dir := testutil.FixturePath(t, "fixtures/wan")
+	dir := testcheck.FixturePath(t, "fixtures/wan")
 	raw, err := os.ReadFile(filepath.Join(dir, "g1_text_conditioning.json"))
 	if err != nil {
 		t.Fatalf("missing required golden manifest: %v", err)

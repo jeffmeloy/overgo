@@ -3,7 +3,7 @@ package hostmath
 import (
 	"math"
 	"math/rand"
-	"overgo/internal/testutil"
+	"overgo/internal/testcheck"
 	"testing"
 )
 
@@ -17,7 +17,7 @@ func TestHybridDecoderLayerBackwardFD(t *testing.T) {
 		hd, eps          = 4, 1e-6
 	)
 	rng := rand.New(rand.NewSource(20260812))
-	rs := func(n int) []float32 { return testutil.NormalVector(rng, n, 0.4) }
+	rs := func(n int) []float32 { return testcheck.NormalVector(rng, n, 0.4) }
 	mlp := QwenMLPWeights{Gate: rs(inter * hidden), Up: rs(inter * hidden), Down: rs(hidden * inter)}
 
 	run := func(t *testing.T, w HybridLayerWeights, d HybridLayerDims, state []float32, pairs func(g HybridDecoderLayerGrads) []fdParam) {

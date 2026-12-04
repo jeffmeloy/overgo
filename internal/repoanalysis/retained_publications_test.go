@@ -7,7 +7,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 type retainedPublicationEntry struct {
@@ -23,7 +22,7 @@ type retainedPublicationEntry struct {
 // cmd/validate does not glob docs/verification and replays from Go's test cache).
 func TestRetainedModelPublications(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var fixtures []retainedPublicationEntry
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, "docs/verification/retained_publications.json"), &fixtures))
 	if len(fixtures) == 0 {

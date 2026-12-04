@@ -15,7 +15,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTheWanImportNamesItsFiles holds the four official Wan 2.1 1.3B ComfyUI workflow templates and their seven model
@@ -38,7 +37,7 @@ func TestTheWanImportNamesItsFiles(t *testing.T) {
 		"fixtures/comfy/wan-official/video_wan2.1_fun_camera_v1.1_1.3B.json",
 	}
 	for _, name := range workflows {
-		raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, name)))(t)
+		raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, name)))(t)
 		var doc struct {
 			Nodes []struct {
 				Type          string `json:"type"`
@@ -62,7 +61,7 @@ func TestTheWanImportNamesItsFiles(t *testing.T) {
 		}
 	}
 
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	for _, file := range declared.Files {
 		fullPath := filepath.Join(roots.StoreModels, declared.Name, filepath.FromSlash(file.Path))
 		info := testcheck.Must(os.Stat(fullPath))(t)

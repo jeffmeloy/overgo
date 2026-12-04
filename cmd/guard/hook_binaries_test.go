@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTheHooksFindOrBuildTheirBinariesOnEverySystem verifies that scripts/guard.sh
@@ -22,7 +21,7 @@ func TestTheHooksFindOrBuildTheirBinariesOnEverySystem(t *testing.T) {
 	if err != nil {
 		t.Skipf("UNAVAILABLE: bash not on PATH: %v", err)
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	sandbox := t.TempDir()
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(sandbox, "scripts"), 0o755))
 	for _, rel := range []string{"scripts/hook_binary.sh", "scripts/guard.sh"} {
@@ -72,7 +71,7 @@ func TestAHookWithoutItsBinarySaysSo(t *testing.T) {
 	if err != nil {
 		t.Skipf("UNAVAILABLE: bash not on PATH: %v", err)
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	sandbox := t.TempDir()
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(sandbox, "scripts"), 0o755))
 	for _, rel := range []string{"scripts/hook_binary.sh", "scripts/guard.sh"} {

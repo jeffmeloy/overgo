@@ -12,17 +12,17 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/mediatest"
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
-	"overgo/internal/testutil"
 )
 
 func TestArtifactThreadCountAndShapeResources(t *testing.T) {
 	if testing.Short() {
 		t.Skip(testevidence.ShortIntegrationSkip + ": resource transitions use the real Un-0 artifact")
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	wantImage := testcheck.Must(os.ReadFile(filepath.Join(root, "assets/a8bc7f12cb9a537b40bf150493a002251bbbc59620a69944e19778dd463da6f3.png")))(t)
 	wantClip := testcheck.Must(os.ReadFile(filepath.Join(root, "assets/bbae395b6153b0f2581e72ba32f9c4b77c120ec04d47c8a127efb78fa8ed7448.gif")))(t)
 	previousThreads := runtime.GOMAXPROCS(0)
@@ -42,7 +42,7 @@ func TestArtifactThreadCountAndShapeResources(t *testing.T) {
 		testcheck.NoError(t, err)
 		image, err := model.decode(t.Context(), features)
 		// The picture is held by its decoded RGBA pixels, independent of PNG deflate version or level.
-		if err != nil || !bytes.Equal(testutil.CanonicalPixels(t, image.Data), testutil.CanonicalPixels(t, wantImage)) {
+		if err != nil || !bytes.Equal(mediatest.CanonicalPixels(t, image.Data), mediatest.CanonicalPixels(t, wantImage)) {
 			t.Fatalf("thread count %d changed the frozen image: %v", threads, err)
 		}
 		for index, request := range requests {

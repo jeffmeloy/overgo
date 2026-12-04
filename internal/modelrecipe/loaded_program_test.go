@@ -7,12 +7,12 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/model"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // assertRunsBroken holds a load whose recipe cannot bind to running from its own file, its state saying why.
@@ -247,7 +247,7 @@ func writeServingDefinitionGGUF(t *testing.T, path string, distinct bool) {
 		}
 		return gguf.TensorData{Name: name, Shape: shape, Type: gguf.DTypeF32, Data: bytes.NewReader(data)}
 	}
-	testutil.WriteGGUF(t, path, metadata, []gguf.TensorData{
+	gguftest.WriteGGUF(t, path, metadata, []gguf.TensorData{
 		tensor("token_embd.weight", definitionTensorWidth, vocabulary),
 		tensor("output_norm.weight", definitionTensorWidth),
 		tensor("output.weight", definitionTensorWidth, vocabulary),

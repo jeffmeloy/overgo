@@ -19,7 +19,7 @@ func TestTrainingVerificationSpecs(t *testing.T) {
 	if _, _, err := loadTrainingVerifications(root); err != nil {
 		t.Fatal(err)
 	}
-	testutil.WriteTextFile(t, root, "docs/verification/base-training-run.txt", "changed evidence\n")
+	testcheck.WriteTextFile(t, root, "docs/verification/base-training-run.txt", "changed evidence\n")
 	if _, _, err := loadTrainingVerifications(root); err == nil || !strings.Contains(err.Error(), "unclaimed") {
 		t.Fatalf("changed evidence error = %v", err)
 	}
@@ -58,7 +58,7 @@ func trainingFixture(t *testing.T) string {
 	git("init")
 	git("config", "user.name", "Overgo Test")
 	git("config", "user.email", "overgo@example.invalid")
-	testutil.WriteTextFile(t, root, "marker", "fixture\n")
+	testcheck.WriteTextFile(t, root, "marker", "fixture\n")
 	git("add", "marker")
 	git("commit", "-m", "fixture")
 	commit := git("rev-parse", "HEAD")
@@ -66,13 +66,13 @@ func trainingFixture(t *testing.T) string {
 	model := testutil.ArtifactID(t, artifact.KindModel, "model")
 	datasetData := []byte("dataset\n")
 	dataset := testutil.ArtifactID(t, artifact.KindDatasetShard, string(datasetData))
-	testutil.WriteTextFile(t, root, "docs/verification/dataset.txt", string(datasetData))
+	testcheck.WriteTextFile(t, root, "docs/verification/dataset.txt", string(datasetData))
 	baseEvidenceData := []byte("base training evidence\n")
 	fullEvidenceData := []byte("full training evidence\n")
 	baseEvidence := testutil.ArtifactID(t, artifact.KindEvidence, string(baseEvidenceData))
 	fullEvidence := testutil.ArtifactID(t, artifact.KindEvidence, string(fullEvidenceData))
-	testutil.WriteTextFile(t, root, "docs/verification/base-training-run.txt", string(baseEvidenceData))
-	testutil.WriteTextFile(t, root, "docs/verification/full-training-run.txt", string(fullEvidenceData))
+	testcheck.WriteTextFile(t, root, "docs/verification/base-training-run.txt", string(baseEvidenceData))
+	testcheck.WriteTextFile(t, root, "docs/verification/full-training-run.txt", string(fullEvidenceData))
 	specification := verificationSpecification{
 		Model: model, Name: "fixture-model", Scope: "rank two at a small size",
 		EvidenceFiles: []string{
@@ -94,6 +94,6 @@ func trainingFixture(t *testing.T) string {
 		},
 	}
 	data := testcheck.Must(json.MarshalIndent(specification, "", " "))(t)
-	testutil.WriteTextFile(t, root, filepath.FromSlash("docs/verification/fixture-training.json"), string(data)+"\n")
+	testcheck.WriteTextFile(t, root, filepath.FromSlash("docs/verification/fixture-training.json"), string(data)+"\n")
 	return root
 }

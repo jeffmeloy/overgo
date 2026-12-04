@@ -16,7 +16,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // TestGenerationWorkspaceServesStoreMedia lists the lane store's media
@@ -28,7 +27,7 @@ import (
 func TestGenerationWorkspaceServesStoreMedia(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t, "generating from store models is integration")
-	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
+	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
 	if err != nil {
 		t.Fatalf("store media unavailable: %v", err)
 	}

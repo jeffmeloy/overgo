@@ -6,12 +6,12 @@ package hostmath
 import (
 	"math"
 	"math/rand"
-	"overgo/internal/testutil"
+	"overgo/internal/testcheck"
 	"testing"
 )
 
 func e4bRandVec(rng *rand.Rand, n int, base, s float64) []float32 {
-	return testutil.NormalVectorAbout(rng, n, base, s)
+	return testcheck.NormalVectorAbout(rng, n, base, s)
 }
 
 func TestGELUTanhBackwardFiniteDifference(t *testing.T) {

@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -41,7 +41,7 @@ func (t *qwen2VLPromptTokenizer) TokenizeText(text string, _, _ bool) ([]tokeniz
 }
 
 func TestQwen2VLRunnerTinyFixture(t *testing.T) {
-	path := testutil.TempGGUF(t, "mmproj.gguf", tinyQwen2VLMetadata(), tinyQwen2VLTensors())
+	path := gguftest.TempGGUF(t, "mmproj.gguf", tinyQwen2VLMetadata(), tinyQwen2VLTensors())
 	runner := testcheck.Must(openImageProjectorAs[*qwen2VLRunner](path, fixtureMediaPreprocessOptions(t, OpenOptions{})))(t)
 	defer runner.Close()
 	input := image.NewRGBA(image.Rect(0, 0, 4, 4))
@@ -69,7 +69,7 @@ func TestQwen2VLRunnerTinyFixture(t *testing.T) {
 func TestQwen2VLSpecOptionalNormPairs(t *testing.T) {
 	tensors := tinyQwen2VLTensors()
 	tensors = append(tensors, f32Tensor("v.pre_ln.weight", []uint64{4}, []float32{1, 1, 1, 1}))
-	path := testutil.TempGGUF(t, "mmproj.gguf", tinyQwen2VLMetadata(), tensors)
+	path := gguftest.TempGGUF(t, "mmproj.gguf", tinyQwen2VLMetadata(), tensors)
 	opened := testcheck.Must(gguf.Open(path))(t)
 	defer opened.Close()
 	if _, err := readQwen2VLSpec(opened); err == nil {
@@ -85,7 +85,7 @@ func TestQwen2VLMissingMergeMetadata(t *testing.T) {
 			break
 		}
 	}
-	path := testutil.TempGGUF(t, "mmproj.gguf", metadata, tinyQwen2VLTensors())
+	path := gguftest.TempGGUF(t, "mmproj.gguf", metadata, tinyQwen2VLTensors())
 	if _, err := openImageProjectorAs[*qwen2VLRunner](path, fixtureMediaPreprocessOptions(t, OpenOptions{})); err == nil {
 		t.Fatal("expected missing merge metadata rejection")
 	}
@@ -104,7 +104,7 @@ func TestQwen2VLImageAndVideoPrompts(t *testing.T) {
 	tensors := tinyQwen2VLTensors()
 	tensors[0] = f32Tensor("v.patch_embd.weight", []uint64{128, 128, 3, 4}, nil)
 	tensors[1] = f32Tensor("v.patch_embd.weight.1", []uint64{128, 128, 3, 4}, nil)
-	path := testutil.TempGGUF(t, "mmproj.gguf", metadata, tensors)
+	path := gguftest.TempGGUF(t, "mmproj.gguf", metadata, tensors)
 	opened := testcheck.Must(OpenAs[Projector](t.Context(), path, fixtureMediaPreprocessOptions(t, OpenOptions{})))(t)
 	runner, ok := opened.(*qwen2VLRunner)
 	if !ok {

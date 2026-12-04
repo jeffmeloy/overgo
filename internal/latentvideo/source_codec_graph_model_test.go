@@ -9,11 +9,10 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestLiveEditSourceCodecGraph(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	checkpoint := filepath.Join(roots.ResolveModelPath("Wan2.1-T2V-1.3B"), "Wan2.1_VAE.pth")
 	catalog, err := pytorchzip.ReadCatalog(checkpoint)
 	if err != nil {

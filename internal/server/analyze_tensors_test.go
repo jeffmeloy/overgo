@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/inference"
 	"overgo/internal/testutil"
 )
@@ -31,7 +32,7 @@ func writeTensorFixture(t *testing.T) string {
 	for i := range values {
 		values[i] = float32(i - 256)
 	}
-	return testutil.TempGGUF(t, "model.gguf", nil, []gguf.TensorData{
+	return gguftest.TempGGUF(t, "model.gguf", nil, []gguf.TensorData{
 		{Name: "blk.0.weight", Shape: []uint64{512}, Type: gguf.DTypeF32, Data: bytes.NewReader(testutil.Float32LE(values))},
 	})
 }
@@ -92,7 +93,7 @@ func writeMultiTensorFixture(t *testing.T) string {
 	toData := func(name string, v []float32) gguf.TensorData {
 		return gguf.TensorData{Name: name, Shape: []uint64{n}, Type: gguf.DTypeF32, Data: bytes.NewReader(testutil.Float32LE(v))}
 	}
-	return testutil.TempGGUF(t, "multi.gguf", nil, []gguf.TensorData{
+	return gguftest.TempGGUF(t, "multi.gguf", nil, []gguf.TensorData{
 		toData("sym", sym), toData("sym_scaled", scaled),
 		toData("sparse", sparse), toData("skewed", skewed),
 	})
@@ -154,7 +155,7 @@ func TestAnalyzeTensorsSurfacesEffectiveRank(t *testing.T) {
 	for i := range ones {
 		ones[i] = 1
 	}
-	path := testutil.TempGGUF(t, "matrix.gguf", nil, []gguf.TensorData{
+	path := gguftest.TempGGUF(t, "matrix.gguf", nil, []gguf.TensorData{
 		{Name: "attn.weight", Shape: []uint64{4, 4}, Type: gguf.DTypeF32, Data: bytes.NewReader(testutil.Float32LE(ones))},
 	})
 

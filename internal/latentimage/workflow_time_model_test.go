@@ -14,7 +14,6 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/workflowclock"
 )
 
@@ -77,7 +76,7 @@ func workflowSections(t *testing.T) []workflowSection {
 // TestTheUltraWorkflowIsTimedInItsOrder reads the MOSS Ultra workflow's whole time on overgo against ComfyUI's
 // through internal/workflowclock (moss-workflow-time, moss-workflow-clock, media-common/clock).
 func TestTheUltraWorkflowIsTimedInItsOrder(t *testing.T) {
-	path, repository := os.Getenv(workflowclock.RecordEnv), testutil.RepoRoot(t)
+	path, repository := os.Getenv(workflowclock.RecordEnv), testcheck.RepoRoot(t)
 	ctx := t.Context()
 	root := ultraModelRoot(t)
 	ultraDepth(t, root)

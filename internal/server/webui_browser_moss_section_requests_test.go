@@ -14,7 +14,6 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
 )
 
@@ -77,7 +76,7 @@ func TestWebUIBrowserMOSSSectionRequests(t *testing.T) {
 		Picture  string                     `json:"picture"`
 		Sections map[string]json.RawMessage `json:"sections"`
 	}
-	statedFile := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "fixtures", "comfy", "moss-ultra", "section_requests.json")))(t)
+	statedFile := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "fixtures", "comfy", "moss-ultra", "section_requests.json")))(t)
 	testcheck.NoError(t, strictjson.DecodeBytes(statedFile, &stated))
 	// The stated picture, the recorder's, is the page's stored picture here.
 	named := testcheck.Must(json.Marshal(stated.Picture))(t)

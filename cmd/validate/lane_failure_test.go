@@ -14,7 +14,6 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestALaneStopsAtItsFirstFailingTest verifies SQA-618: a lane records earlier
@@ -23,7 +22,7 @@ import (
 // and inherits no measurement-run variable inside the lane's own tests.
 func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 	root, head := fixtureRepository(t)
-	write := func(name, content string) { testutil.WriteTextFile(t, root, name, content, 0o600) }
+	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content, 0o600) }
 	write("go.mod", "module lanefixture\n\ngo 1.26\n")
 	write("alpha/alpha_test.go", "package alpha\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n"+
 		"func TestPasses(t *testing.T) {\n\tif os.Getenv(\""+clioptions.MeasurementRunEnvironment+"\") != \"\" {\n\t\tt.Fatal(\"the lane's test was given the run record\")\n\t}\n}\n"+
@@ -93,7 +92,7 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 // package that ends is reported with its largest process's memory.
 func TestAnEndedTestIsLoggedAsItEnds(t *testing.T) {
 	root := t.TempDir()
-	write := func(name, content string) { testutil.WriteTextFile(t, root, name, content, 0o600) }
+	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content, 0o600) }
 	write("go.mod", "module lanefixture\n\ngo 1.26\n")
 	write("ran/ran_test.go", "package ran\n\nimport \"testing\"\n\nfunc TestRuns(t *testing.T) {}\n")
 	// The test waits for go test to have said it runs, then ends go test, its parent, and with it the run.

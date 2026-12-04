@@ -30,7 +30,7 @@ func TestConvertLoRAWritesTheGGUFAdapter(t *testing.T) {
 		"num_key_value_heads": spec.KVHeads, "head_dim": spec.HeadDim, "num_hidden_layers": spec.Layers, "vocab_size": spec.Vocab,
 		"max_position_embeddings": 16, "rms_norm_eps": 1e-5, "rope_theta": 10000,
 	}))(t)
-	testutil.WriteTextFile(t, base, "config.json", string(config))
+	testcheck.WriteTextFile(t, base, "config.json", string(config))
 	adapterDirectory := filepath.Join(root, "adapter")
 	adapter := peft.Adapter{
 		Config:  peft.Config{Rank: 2, Alpha: 4},

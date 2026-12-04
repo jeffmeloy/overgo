@@ -32,7 +32,7 @@ import (
 // produces a distinct trajectory.
 func TestThePictureToVideoLatentMeetsItsFloors(t *testing.T) {
 	ctx := t.Context()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
@@ -50,7 +50,7 @@ func TestThePictureToVideoLatentMeetsItsFloors(t *testing.T) {
 
 	// 1. Encode official InP positive and negative prompts through UMT5 FP8.
 	posPrompt := "a coastal lighthouse transitioning slowly from golden sunrise to deep twilight sky, calm ocean waves"
-	negPrompt := readWanTemplateNegativePrompt(t, testutil.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_inp.json"))
+	negPrompt := readWanTemplateNegativePrompt(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_inp.json"))
 	textSpec := TextConditioningSpec{
 		EncoderCheckpoint:   umt5Path,
 		SequenceLength:      ditCfg.TextLen,
@@ -128,7 +128,7 @@ func TestThePictureToVideoLatentMeetsItsFloors(t *testing.T) {
 	}
 	readRec := func(run, section string) wanRecordingReceipt {
 		var rec wanRecordingReceipt
-		raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
+		raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
 		testcheck.NoError(t, json.Unmarshal(raw, &rec))
 		return rec
 	}

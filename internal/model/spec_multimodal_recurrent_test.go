@@ -5,12 +5,12 @@ import (
 
 	"overgo/internal/gguf"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 
 	"math"
 
 	"strings"
 
+	"overgo/internal/gguftest"
 	"testing"
 )
 
@@ -579,7 +579,7 @@ func TestReadNormalRoPELongRoPESpecs(t *testing.T) {
 }
 
 func metadata(key string, valueType gguf.ValueType, data any) gguf.Metadata {
-	return testutil.Metadata(key, valueType, data)
+	return gguftest.Metadata(key, valueType, data)
 }
 
 func graniteMetadata() []gguf.Metadata {

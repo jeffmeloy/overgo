@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestInstalledStoreRecordIsWhole reads the record of the rebuilt store put
@@ -29,7 +28,7 @@ import (
 // the record gives, and the store's open is the part that shortened.
 func TestInstalledStoreRecordIsWhole(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	read := func(name string) (lines map[string][]string, fields map[string]map[string]string) {
 		t.Helper()
 		raw := testcheck.Must(os.ReadFile(filepath.Join(root, "docs", "verification", name)))(t)

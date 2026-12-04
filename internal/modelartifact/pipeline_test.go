@@ -8,7 +8,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func pipelineFixture(t *testing.T) string {
@@ -35,7 +34,7 @@ func pipelineFixture(t *testing.T) string {
 
 func pipelineWrite(t *testing.T, root, name, body string) {
 	t.Helper()
-	testutil.WriteTextFile(t, root, name, body, 0o600)
+	testcheck.WriteTextFile(t, root, name, body, 0o600)
 }
 
 func TestPipelineInventoryDeterministic(t *testing.T) {

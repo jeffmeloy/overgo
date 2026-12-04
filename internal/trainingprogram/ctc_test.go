@@ -13,7 +13,6 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 type ctcOracleCase struct {
@@ -91,7 +90,7 @@ func TestCTCObjectiveAcceptance(t *testing.T) {
 				// Float64 accumulation allowance scales with the DP geometry and
 				// loss magnitude; gradient comparison below allows one float32 ULP at 1.
 				tolerance := 32 * (math.Nextafter(1, 2) - 1) * float64(len(workspace)) * max(1, math.Abs(*test.Loss))
-				testutil.RequireWithin(t, "CTC loss", []float64{loss}, []float64{*test.Loss}, tolerance)
+				testcheck.RequireWithin(t, "CTC loss", []float64{loss}, []float64{*test.Loss}, tolerance)
 				withoutGradient, err := CTCLossF32(t.Context(), nil, test.Logits, test.Targets, test.Frames, test.Vocabulary, test.Blank, workspace)
 				if err != nil || withoutGradient != loss || !slices.Equal(test.Logits, original) {
 					t.Fatalf("loss-only/input preservation = %g, %v", withoutGradient, err)
@@ -123,7 +122,7 @@ func TestCTCObjectiveAcceptance(t *testing.T) {
 				gradient := make([]float32, len(test.Logits))
 				loss := testcheck.Must(CTCLossF32(t.Context(), gradient, test.Logits, test.Targets, test.Frames, test.Vocabulary, test.Blank, workspace))(t)
 				epsilon := float64(math.Nextafter32(1, 2) - 1)
-				testutil.RequireElementsWithin(t, "CTC logits gradient", gradient, test.Gradient, epsilon)
+				testcheck.RequireElementsWithin(t, "CTC logits gradient", gradient, test.Gradient, epsilon)
 				probe := slices.Clone(test.Logits)
 				for index, value := range probe {
 					// An exact binary perturbation, enlarged only when float32
@@ -143,7 +142,7 @@ func TestCTCObjectiveAcceptance(t *testing.T) {
 					// third cumulants (absolute bound < 1). Add float64 cancellation
 					// and the final float32 rounding allowance.
 					tolerance := span*span/24 + 64*(math.Nextafter(1, 2)-1)*float64(len(workspace))*max(1, math.Abs(loss))/span + epsilon
-					testutil.RequireWithin(t, "finite difference", []float32{gradient[index]}, []float64{(plus - minus) / span}, tolerance)
+					testcheck.RequireWithin(t, "finite difference", []float32{gradient[index]}, []float64{(plus - minus) / span}, tolerance)
 				}
 				for frame := range test.Frames {
 					var sum float64

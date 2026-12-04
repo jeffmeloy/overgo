@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func generatePlanar(t testing.TB, model *Model, request Request) ([]float32, error) {
@@ -62,7 +61,7 @@ func TestArtifactPublishesReferenceGIF(t *testing.T) {
 	if len(decoded.Image) != encoded.Frames || decoded.Image[0].Bounds().Dx() != encoded.Width || decoded.Image[0].Bounds().Dy() != encoded.Height {
 		t.Fatalf("decoded GIF frames=%d bounds=%v", len(decoded.Image), decoded.Image[0].Bounds())
 	}
-	referencePath := testutil.FixturePath(t, "fixtures/un0/un0_video_direct_seed202_frames6.gif")
+	referencePath := testcheck.FixturePath(t, "fixtures/un0/un0_video_direct_seed202_frames6.gif")
 	reference, err := os.ReadFile(referencePath)
 	if err != nil {
 		t.Fatalf("UNAVAILABLE: reference video %s: %v", referencePath, err)
@@ -93,8 +92,7 @@ func TestArtifactPublishesReferenceGIF(t *testing.T) {
 func TestArtifactGenerateDeterministicAndClassSensitive(t *testing.T) {
 	m := loadArtifactModel(t)
 	cfg := m.Cfg
-	img, err := generatePlanar(t, m, Request{Class: 1, Seed: 42})
-	testcheck.NoError(t, err)
+	img := testcheck.Must(generatePlanar(t, m, Request{Class: 1, Seed: 42}))(t)
 	if len(img) != cfg.OutChannels*cfg.OutH()*cfg.OutW() {
 		t.Fatalf("image len %d != %d*%d*%d", len(img), cfg.OutChannels, cfg.OutH(), cfg.OutW())
 	}
@@ -105,10 +103,8 @@ func TestArtifactGenerateDeterministicAndClassSensitive(t *testing.T) {
 			}
 		}
 	}
-	again, err := generatePlanar(t, m, Request{Class: 1, Seed: 42})
-	testcheck.NoError(t, err)
-	other, err := generatePlanar(t, m, Request{Class: 2, Seed: 42})
-	testcheck.NoError(t, err)
+	again := testcheck.Must(generatePlanar(t, m, Request{Class: 1, Seed: 42}))(t)
+	other := testcheck.Must(generatePlanar(t, m, Request{Class: 2, Seed: 42}))(t)
 	diff := false
 	for i := range img {
 		if img[i] != again[i] {
@@ -137,7 +133,7 @@ func TestArtifactPublishesReferencePNG(t *testing.T) {
 	}
 	got, err := png.Decode(bytes.NewReader(encoded.Data))
 	testcheck.NoError(t, err)
-	referencePath := testutil.FixturePath(t, "fixtures/un0/un0_direct_seed42.png")
+	referencePath := testcheck.FixturePath(t, "fixtures/un0/un0_direct_seed42.png")
 	referenceFile, err := os.Open(referencePath)
 	if err != nil {
 		t.Fatalf("UNAVAILABLE: reference image %s: %v", referencePath, err)

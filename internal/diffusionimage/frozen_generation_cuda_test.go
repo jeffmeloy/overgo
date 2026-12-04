@@ -16,13 +16,13 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/latentimage"
+	"overgo/internal/mediatest"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/workflowruntime"
 )
 
@@ -90,7 +90,7 @@ func TestFrozenDiffusionGeneration(t *testing.T) {
 			if input.Descriptor.ID.String() != "file:sha256:"+tc.input {
 				t.Fatal("frozen request changed")
 			}
-			want, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "assets", tc.output+".png"))
+			want, err := os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "assets", tc.output+".png"))
 			testcheck.NoError(t, err)
 			if testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, want))(t).DigestHex() != tc.output {
 				t.Fatal("frozen asset file changed")
@@ -119,7 +119,7 @@ func TestFrozenDiffusionGeneration(t *testing.T) {
 			// The picture is held by its decoded RGBA pixels and dimensions through testutil.CanonicalPixels
 			// so PNG deflate bitstream changes across Go toolchains or compression levels never reject bit-identical pixels.
 			if !ok || image.Width != tc.request.Width || image.Height != tc.request.Height ||
-				!bytes.Equal(testutil.CanonicalPixels(t, image.Data), testutil.CanonicalPixels(t, want)) {
+				!bytes.Equal(mediatest.CanonicalPixels(t, image.Data), mediatest.CanonicalPixels(t, want)) {
 				t.Fatal("frozen image pixels or geometry changed")
 			}
 			// EncodePlanarPNG rejects every non-finite float before quantization.

@@ -23,7 +23,6 @@ import (
 	"overgo/internal/servingtest"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 type servingGoldenCase struct {
@@ -49,7 +48,7 @@ func TestServingGoldenEvidenceCatalog(t *testing.T) {
 }
 
 func TestServingGoldenEvidence(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	for _, test := range servingGoldenCases {
 		t.Run(test.Name, func(t *testing.T) {
 			modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", test.Model)
@@ -68,7 +67,7 @@ func TestServingGoldenEvidence(t *testing.T) {
 
 func readServingGolden(t testing.TB, test servingGoldenCase) (evaluation.ExactSuite, []byte) {
 	t.Helper()
-	path := testutil.FixturePath(t, test.Fixture)
+	path := testcheck.FixturePath(t, test.Fixture)
 	requireServingFileIdentity(t, path, artifact.KindEvidence, test.Evidence)
 	suite := testcheck.Must(os.ReadFile(path))(t)
 	var golden evaluation.ExactSuite

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -83,7 +84,7 @@ func writeBF16CacheFixture(t *testing.T) string {
 			tensor(name("ffn_down.weight"), bf16CacheFFN, bf16CacheEmbedding),
 		)
 	}
-	return testutil.TempGGUF(t, "bf16-cache.gguf", metadata, tensors)
+	return gguftest.TempGGUF(t, "bf16-cache.gguf", metadata, tensors)
 }
 
 // TestTheKeyValueCacheIsStoredInBF16 holds a dense runner whose attention the tensor-core prompt kernel takes to a BF16

@@ -12,7 +12,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestEveryReadGeneratorHasAnActiveRecipe holds the generators whose guidance presets are read (guidance-ops) to a
@@ -23,7 +22,7 @@ import (
 func TestEveryReadGeneratorHasAnActiveRecipe(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	for name, task := range map[string]recipe.Task{
 		"Krea-2-Turbo":                       recipe.TaskImageGen,

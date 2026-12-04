@@ -26,14 +26,13 @@ import (
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/tensorstats"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // studentRows reads the store's scorecard rows of the Self-Forcing student and its 50-step base, Wan2.1-T2V-1.3B.
 func studentRows(t *testing.T) (ctx context.Context, store *overgodb.Store, student, base scorecard.Row) {
 	t.Helper()
 	ctx = t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	store = overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	capability := mediacapability.Catalog[recipe.TaskVideoGen]
 	rows := testcheck.Must(scorecard.BuildOver(ctx, store, discovery.LoadMemo(ctx, store)))(t)

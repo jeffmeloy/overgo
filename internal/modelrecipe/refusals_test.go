@@ -8,9 +8,9 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/modelartifact"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestOnlyMissingPartsRefuseARun: a load is refused only for what it cannot run without, each refusal naming what is
@@ -28,7 +28,7 @@ func TestOnlyMissingPartsRefuseARun(t *testing.T) {
 	t.Run("an architecture with no prototype", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "model.gguf")
-		testutil.WriteGGUF(t, path, []gguf.Metadata{definitionMetadataValue("general.architecture", gguf.ValueTypeString, "nonesuch")}, []gguf.TensorData{
+		gguftest.WriteGGUF(t, path, []gguf.Metadata{definitionMetadataValue("general.architecture", gguf.ValueTypeString, "nonesuch")}, []gguf.TensorData{
 			{Name: "weight", Shape: []uint64{1}, Type: gguf.DTypeF32, Data: bytes.NewReader(make([]byte, definitionF32Bytes))},
 		})
 		if _, err := ResolveActiveGGUF(t.Context(), open(t), path); err == nil || !strings.Contains(err.Error(), "nonesuch") {

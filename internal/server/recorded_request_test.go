@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestThePageReadsTheExplicitRunRequest verifies SQA-572: the generation page
@@ -16,7 +15,7 @@ import (
 // run.inputs or duplicating promptEnhancementSchema in JavaScript.
 func TestThePageReadsTheExplicitRunRequest(t *testing.T) {
 	t.Parallel()
-	script := string(testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "internal", "server", "webui", "mod", "generation.js")))(t))
+	script := string(testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "internal", "server", "webui", "mod", "generation.js")))(t))
 	if !strings.Contains(script, "run.request") {
 		t.Error("generation.js does not read run.request from /runs?id=...")
 	}

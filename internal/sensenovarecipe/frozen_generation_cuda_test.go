@@ -20,6 +20,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/latentimage"
 	"overgo/internal/media"
+	"overgo/internal/mediatest"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -39,7 +40,7 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 	if os.Getenv("OVERGO_SENSENOVA_FULL") != "1" {
 		t.Skip(testskip.Inapplicable + ": set OVERGO_SENSENOVA_FULL=1 for the frozen fifty-step case")
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	referenceStore := testcheck.Must(overgodb.OpenReadOnly(cmp.Or(os.Getenv("OVERGO_SMOKE_REFERENCE_STORE"), roots.Store)))(t)
 	t.Cleanup(func() {
@@ -121,7 +122,7 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 			// so PNG deflate bitstream changes across Go toolchains or compression levels never reject bit-identical pixels.
 			image, ok := value.Value.(latentimage.EncodedImage)
 			if !ok || image.Width != request.Width || image.Height != request.Height ||
-				!bytes.Equal(testutil.CanonicalPixels(t, image.Data), testutil.CanonicalPixels(t, want)) {
+				!bytes.Equal(mediatest.CanonicalPixels(t, image.Data), mediatest.CanonicalPixels(t, want)) {
 				t.Fatal("frozen pixels or dimensions changed")
 			}
 			// The served picture records the preset it ran, which the scorecard reads its time with (image-presets).

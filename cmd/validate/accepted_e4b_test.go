@@ -17,7 +17,6 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // TestAcceptedE4BModalitiesNameTheServedDefinition reads the frozen evidence selection only. It never launches
@@ -31,7 +30,7 @@ func TestAcceptedE4BModalitiesNameTheServedDefinition(t *testing.T) {
 	if os.Getenv(dataroot.Env) == "" {
 		testskip.NotApplicable(t, "integration: set OVERGO_DATA_ROOT for canonical E4B evidence acceptance")
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var spec modelValidationSpecification
 	testcheck.NoError(t, jsonfile.Decode(filepath.Join(root, "docs", "verification", "e4b-validation.json"), &spec))
 	if spec.Model.String() != "model:sha256:fb09299dd00edd7ffdcf8cb48e475d2a9c9e30a22c51f79f6d4d793e983c557b" ||
@@ -70,13 +69,13 @@ func TestAcceptedE4BModalitiesNameTheServedDefinition(t *testing.T) {
 		}
 	}
 	mask := testcheck.Must(runrecord.VerifyGateRun(t.Context(), store, projection.Definition.ID, spec.MaskGate, spec.MaskRun))(t)
-	nativeHidden := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/e4b_vision/hidden_mask_golden.json")))(t)
+	nativeHidden := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/e4b_vision/hidden_mask_golden.json")))(t)
 	wantMask := fmt.Sprintf("native_hidden_sha256=%x;policies=2;interventions=2;layers=2", sha256.Sum256(nativeHidden))
 	if mask.Gate.CodeCommit != spec.CodeCommit || len(mask.Gate.Steps) != 1 || mask.Gate.Steps[0].Name != "image-mask-causality" ||
 		mask.Gate.Steps[0].Outcome != runrecord.StepSucceeded || mask.Gate.Steps[0].Evidence != wantMask {
 		t.Fatal("E4B mask evidence differs from clean source and native capture")
 	}
-	oracle := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/e4b_multimodal_golden.json")))(t)
+	oracle := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/e4b_multimodal_golden.json")))(t)
 	for _, cell := range spec.Cells {
 		if (strings.HasPrefix(cell.Name, "protocol/") || strings.HasPrefix(cell.Name, "resources/")) && cell.OracleSHA256 != fmt.Sprintf("%x", sha256.Sum256(oracle)) {
 			t.Fatal("protocol proof differs from the pinned native oracle")

@@ -31,7 +31,7 @@ import (
 // inject oracle transcripts.
 func TestASRCPUBaselineAcceptance(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	referenceRoot := resolveReferenceRoots(t).store
 	dataRoot := filepath.Dir(referenceRoot)
 	storeRoot, fixtureRoot := t.TempDir(), t.TempDir()

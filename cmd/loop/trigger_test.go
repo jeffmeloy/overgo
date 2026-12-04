@@ -13,7 +13,6 @@ import (
 	"overgo/internal/processlock"
 	"overgo/internal/scorecard"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestLoopStartsACycleWhenTheMeasuredSurfaceMoved holds the trigger to what moves a cycle's
@@ -114,7 +113,7 @@ func TestAHandStartedRunWaitsForTheTrigger(t *testing.T) {
 	git := func(arguments ...string) string { return gitFixture(t, repository, arguments...) }
 	land := func(file, message string) {
 		t.Helper()
-		testutil.WriteTextFile(t, repository, file, message+"\n")
+		testcheck.WriteTextFile(t, repository, file, message+"\n")
 		git("add", "-A")
 		git("commit", "-q", "-m", message)
 	}
@@ -157,7 +156,7 @@ func TestAHandStartedRunWaitsForTheTrigger(t *testing.T) {
 	testcheck.NoError(t, plan.RecordTestResults(repository, plan.TestResult{Commit: head, Failed: false, Ended: time.Now()}, plan.LaneTest("models")))
 	check("a measurement row once lanes are green again", closing, true)
 
-	testutil.WriteTextFile(t, repository, filepath.Join(processlock.StateDirectory, cycleCreditFile), `{"Commit":"`+head+`"}`)
+	testcheck.WriteTextFile(t, repository, filepath.Join(processlock.StateDirectory, cycleCreditFile), `{"Commit":"`+head+`"}`)
 	check("a cycle a run left unfinished", fix, true)
 }
 

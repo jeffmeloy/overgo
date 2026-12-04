@@ -37,7 +37,7 @@ func TestModelJourneyServedProjector(t *testing.T) {
 	if os.Getenv(webuilane.ModelJourneyEnvironment) != "1" {
 		testskip.NotApplicable(t, "a served model runs through cmd/webui-lane -journeys")
 	}
-	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
+	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
 	if err != nil {
 		t.Fatalf("served projector unavailable: %v", err)
 	}

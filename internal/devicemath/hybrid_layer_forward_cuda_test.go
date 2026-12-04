@@ -10,7 +10,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestHybridDecoderLayerForwardDeviceMatchesHost proves the device forward
@@ -63,7 +62,7 @@ func TestHybridDecoderLayerForwardDeviceMatchesHost(t *testing.T) {
 		if cache.IsLinear {
 			t.Fatal("device cache flagged IsLinear for the attention mix")
 		}
-		diff := testutil.MaxAbsDiff(got, want)
+		diff := testcheck.MaxAbsDiff(got, want)
 		if diff > tol {
 			t.Errorf("out          max|device-host| %.3e > %.1e", diff, tol)
 		} else {
@@ -85,7 +84,7 @@ func TestHybridDecoderLayerForwardDeviceMatchesHost(t *testing.T) {
 		keyDim, valDim := hk*hd, hv*hd
 		rng := rand.New(rand.NewSource(31))
 		// small scale keeps the GDN recurrence well-conditioned for parity.
-		sc := func(n int) []float32 { return testutil.NormalVector(rng, n, 0.4) }
+		sc := func(n int) []float32 { return testcheck.NormalVector(rng, n, 0.4) }
 
 		gdn := hostmath.GatedDeltaMixWeights{
 			Wq: sc(keyDim * H), Wk: sc(keyDim * H), Wv: sc(valDim * H),
@@ -110,7 +109,7 @@ func TestHybridDecoderLayerForwardDeviceMatchesHost(t *testing.T) {
 		if !cache.IsLinear {
 			t.Fatal("device cache not flagged IsLinear for the GDN mix")
 		}
-		diff := testutil.MaxAbsDiff(got, want)
+		diff := testcheck.MaxAbsDiff(got, want)
 		if diff > tol {
 			t.Errorf("out          max|device-host| %.3e > %.1e", diff, tol)
 		} else {

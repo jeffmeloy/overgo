@@ -11,7 +11,6 @@ import (
 
 	"overgo/internal/latentimage"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // workflowCounterpart is what overgo holds for what a MOSS Ultra workflow node does: the page's elements, as its
@@ -95,7 +94,7 @@ func mossOutputNode(node workflowNode, nodes map[string]workflowNode) string {
 // without a counterpart and no check said so; a new output node, or a counterpart taken away, is refused here.
 func TestEveryMOSSWorkflowOutputHasACounterpart(t *testing.T) {
 	t.Parallel()
-	repository := testutil.RepoRoot(t)
+	repository := testcheck.RepoRoot(t)
 	fixture := filepath.Join(repository, "fixtures", "comfy", "moss-ultra")
 	var definitions map[string]struct {
 		Output bool `json:"output_node"`

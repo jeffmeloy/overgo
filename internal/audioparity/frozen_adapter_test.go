@@ -15,7 +15,6 @@ import (
 	"overgo/internal/speechrecognition"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/trainingdata"
 	"overgo/internal/trainingprogram"
 )
@@ -57,7 +56,7 @@ type ctcTrainingFixture struct {
 
 func loadCTCTrainingFixture(t *testing.T) ctcTrainingFixture {
 	t.Helper()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	storeRoot := resolveReferenceRoots(t).store
 	store := testcheck.Must(overgodb.OpenReadOnly(storeRoot))(t)
 	defer store.Close()

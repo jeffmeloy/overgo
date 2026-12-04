@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestRebuiltStoreRecordIsWhole reads the record of the installed store
@@ -39,7 +38,7 @@ import (
 // estimate as the record of the census closes with it.
 func TestRebuiltStoreRecordIsWhole(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	raw := testcheck.Must(os.ReadFile(filepath.Join(root, "docs", "verification", "rebuilt-store.txt")))(t)
 	number := func(what, text string) int64 {
 		t.Helper()

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
@@ -25,7 +26,7 @@ const (
 // fixtures/simplediffusion/. Absence is a defect, not an environment gap.
 func loadGolden[T any](t *testing.T, fixture string) T {
 	t.Helper()
-	path := testutil.FixturePath(t, fixture)
+	path := testcheck.FixturePath(t, fixture)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("missing required golden %s: %v", path, err)
@@ -40,7 +41,7 @@ func loadGolden[T any](t *testing.T, fixture string) T {
 // requireWithin logs the measured diff verbatim and fails past the gate.
 func requireWithin(t *testing.T, name string, got, want []float32, tol float64) {
 	t.Helper()
-	testutil.RequireWithin(t, name, got, want, tol)
+	testcheck.RequireWithin(t, name, got, want, tol)
 }
 
 // uditTinyFixture: the tiny full-model golden. Threshold fields are the

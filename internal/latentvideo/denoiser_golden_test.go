@@ -19,7 +19,6 @@ import (
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // referenceDenoiserPolicy: published diffusion-pipeline facts the checkpoint
@@ -94,7 +93,7 @@ type goldenDenoiseManifest struct {
 
 func loadDenoiseManifest(t *testing.T, name string) (goldenDenoiseManifest, string) {
 	t.Helper()
-	dir := testutil.FixturePath(t, "fixtures/wan")
+	dir := testcheck.FixturePath(t, "fixtures/wan")
 	raw, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
 		t.Fatalf("missing required golden manifest: %v", err)
@@ -250,7 +249,7 @@ func TestNormalNoiseGoldenG3(t *testing.T) {
 // the real weights vs the g2 host capture (same engine class; tolerance 0).
 func TestTimestepConditioningGoldenG2(t *testing.T) {
 	testskip.Short(t, "loads the 5.7GB denoiser weight set")
-	dir := testutil.FixturePath(t, "fixtures/wan")
+	dir := testcheck.FixturePath(t, "fixtures/wan")
 	raw, err := os.ReadFile(filepath.Join(dir, "g2_timestep_conditioning.json"))
 	if err != nil {
 		t.Fatalf("missing required golden manifest: %v", err)

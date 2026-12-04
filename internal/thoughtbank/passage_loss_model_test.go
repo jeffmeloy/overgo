@@ -15,7 +15,6 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // passageLossScript writes the fixture this test reads, from the model's own
@@ -66,13 +65,13 @@ type passageLoss struct {
 // randomly seeded banks beside the loss from zeros, and the test says how far
 // apart they are: what the difference in seeding is worth to the reading.
 func TestPassageLossMatchesUpstream(t *testing.T) {
-	raw, err := os.ReadFile(testutil.FixturePath(t, "fixtures/fractale_passage_loss.json"))
+	raw, err := os.ReadFile(testcheck.FixturePath(t, "fixtures/fractale_passage_loss.json"))
 	if err != nil {
 		t.Fatalf("the upstream losses are absent (%v); write them with %s", err, passageLossScript)
 	}
 	var fixture passageLoss
 	testcheck.NoError(t, json.Unmarshal(raw, &fixture))
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	suitePath := filepath.Join(roots.Datasets, filepath.FromSlash(passageSuite))
 	data, err := os.ReadFile(suitePath)
 	if err != nil {

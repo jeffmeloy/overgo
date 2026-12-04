@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestXATGLUGateMatchesTorch(t *testing.T) {
@@ -238,7 +237,7 @@ func TestTinyModelForwardMatchesTorch(t *testing.T) {
 	// Trace twin must match the serving forward exactly.
 	traced, _, err := m.forward(fx.X, fx.B, fx.H, fx.W, true)
 	testcheck.NoError(t, err)
-	if d := testutil.MaxAbsDiff(got, traced); d != 0 {
+	if d := testcheck.MaxAbsDiff(got, traced); d != 0 {
 		t.Fatalf("trace twin diverges from serving forward: max abs %g", d)
 	}
 }
@@ -250,7 +249,7 @@ func TestTokenReshapeRoundTrip(t *testing.T) {
 		x[i] = float32(i)
 	}
 	back := tokensToImageNCHW(imageNCHWToTokens(x, b, c, h, w), b, c, h, w)
-	if d := testutil.MaxAbsDiff(back, x); d != 0 {
+	if d := testcheck.MaxAbsDiff(back, x); d != 0 {
 		t.Fatalf("token reshape round trip diverges: %g", d)
 	}
 	if math.IsNaN(float64(back[0])) {

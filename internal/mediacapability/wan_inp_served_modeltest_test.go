@@ -60,7 +60,7 @@ func readWanTemplateNeg(t *testing.T, path string) string {
 func readWanRecordedPNGs(t *testing.T, refRoot, run, section string) [][]byte {
 	t.Helper()
 	var rec wanServedRecording
-	raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
+	raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
 	testcheck.NoError(t, json.Unmarshal(raw, &rec))
 	var frames [][]byte
 	for _, f := range rec.Files {
@@ -82,7 +82,7 @@ func readWanRecordedPNGs(t *testing.T, refRoot, run, section string) [][]byte {
 // frame floors, and the second request re-reads no model file.
 func TestAServedRequestMakesAClipFromAPicture(t *testing.T) {
 	ctx := t.Context()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
@@ -140,7 +140,7 @@ func TestAServedRequestMakesAClipFromAPicture(t *testing.T) {
 	cap := videoCapability()
 	execution := modelrecipetest.CandidateExecution(t, store, program)
 	posPrompt := "a coastal lighthouse transitioning slowly from golden sunrise to deep twilight sky, calm ocean waves"
-	negPrompt := readWanTemplateNeg(t, testutil.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_inp.json"))
+	negPrompt := readWanTemplateNeg(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_inp.json"))
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	profile := testcheck.Must(latentvideo.ResolveProfile(wanRoot))(t)
 

@@ -13,7 +13,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 func TestAcceptedProtocolCoverageProjection(t *testing.T) {
@@ -28,7 +27,7 @@ func acceptedProtocolCoverageProjection(t *testing.T) mediaReportOutput {
 	t.Run("text-vision", TestAcceptedTextVisionEvidence)
 	t.Run("image-video", TestAcceptedImageVideoEvidence)
 	t.Run("specialized", TestAcceptedSpecializedTaskEvidence)
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	store := testcheck.Must(overgodb.OpenReadOnly(retainedReferenceStore(roots.Store)))(t)
 	defer store.Close()

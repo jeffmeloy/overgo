@@ -30,7 +30,7 @@ import (
 // activation change in the store never refuses a landing.
 func TestStructuredMediaReportProjection(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	storePath := retainedReferenceStore(roots.Store)
 	store := overgodbtest.OpenReadOnly(t, storePath)

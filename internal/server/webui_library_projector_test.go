@@ -15,14 +15,13 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // storedProjectorPair finds, from the store alone, a model whose active
 // projection recipe binds a projector with bytes on disk.
 func storedProjectorPair(t *testing.T) (modelPath, projectorPath string) {
 	t.Helper()
-	roots, err := dataroot.Resolve(testutil.RepoRoot(t))
+	roots, err := dataroot.Resolve(testcheck.RepoRoot(t))
 	if err != nil {
 		t.Fatalf("projector pair unavailable: %v", err)
 	}

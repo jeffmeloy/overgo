@@ -12,7 +12,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // Parity gates: the reference port's committed tolerances (adaptive
@@ -29,7 +28,7 @@ const (
 // references beside the store, not inside the artifact directory.
 func referenceFixturePath(t *testing.T, name string) string {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	return filepath.Join(roots.References(), "fixtures", name)
 }
 
@@ -49,13 +48,13 @@ func loadReferenceGolden(t *testing.T, name string, out any) {
 }
 
 func f32of(values []float64) []float32 {
-	return testutil.Float32s(values)
+	return testcheck.Float32s(values)
 }
 
 // requireWithin logs the measured diff verbatim and fails past the gate.
 func requireWithin(t *testing.T, name string, got []float32, want []float64, tol float64) {
 	t.Helper()
-	testutil.RequireWithin(t, name, got, want, tol)
+	testcheck.RequireWithin(t, name, got, want, tol)
 }
 
 func randF32(elements int, seed int64) []float32 {
@@ -96,7 +95,7 @@ func artifactDir(t *testing.T) string {
 	if testing.Short() {
 		t.Skip(testskip.ShortIntegration + ": requires the Un-0 model artifact")
 	}
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	return roots.ResolveModelPath("Un-0")
 }
 

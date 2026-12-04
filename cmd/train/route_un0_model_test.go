@@ -8,7 +8,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 	"path/filepath"
@@ -20,7 +19,7 @@ import (
 // checkpoint that trained from the bootstrap, not from Un-0's weights.
 func TestUn0RoutePublishesCheckpoint(t *testing.T) {
 	testskip.Short(t, "trains the real Un-0 checkpoint")
-	repository := testutil.RepoRoot(t)
+	repository := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(repository))(t)
 	model := roots.ResolveModelPath("Un-0")
 	if _, err := os.Stat(filepath.Join(model, "config.json")); err != nil {

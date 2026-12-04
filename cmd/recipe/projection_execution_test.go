@@ -17,7 +17,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestProjectionExecutionE4B exercises the exact verifier's real generator.
@@ -28,7 +27,7 @@ import (
 // float32 and bfloat16; capture source SHA256
 // 44a5922da8725064fe6028c157d53c003b1fbc2147f88b29d0762c5b0dcc556c.
 func TestProjectionExecutionE4B(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	store := overgodbtest.OpenReadOnly(t, roots.Store)
 	var paths []string
 	for _, reference := range []string{
@@ -58,7 +57,7 @@ func TestProjectionExecutionE4B(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	file := projectionFile{Kind: "image", Path: testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")}
+	file := projectionFile{Kind: "image", Path: testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")}
 	file.Artifact = testcheck.Must(artifact.ParseID("file:sha256:996fea5cea787f3abb6d1377fc88642ade6bdb8dc9a7b9e6ad909e58687b776e"))(t)
 	input := projectionInput{Kind: "image", Files: []projectionFile{file}, Text: []string{"", "What is in this image? One word."}}
 	raw := testcheck.Must(json.Marshal(input))(t)

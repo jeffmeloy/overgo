@@ -7,7 +7,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor/dtype"
-	"overgo/internal/testutil"
+	"overgo/internal/testcheck"
 	"testing"
 )
 
@@ -60,7 +60,7 @@ func TestSGEMMIntegration(t *testing.T) {
 		return state.Driver.MemcpyDtoH(driver.Bytes(output), outputPtr)
 	})
 	want := []float32{1, 4, 2, 5}
-	testutil.RequireSliceClose(t, "output", output, want, 1e-6)
+	testcheck.RequireSliceClose(t, "output", output, want, 1e-6)
 }
 
 // TestRowMajorGEMMF32Integration: non-square row-major convention.
@@ -101,7 +101,7 @@ func TestRowMajorGEMMF32Integration(t *testing.T) {
 		}
 		return state.Driver.MemcpyDtoH(driver.Bytes(out), cPtr)
 	})
-	testutil.RequireSliceClose(t, "out", out, want, 1e-4)
+	testcheck.RequireSliceClose(t, "out", out, want, 1e-4)
 }
 
 // TestRowMajorGEMMExF32TransposeIntegration: non-square Gram products.
@@ -163,8 +163,8 @@ func TestRowMajorGEMMExF32TransposeIntegration(t *testing.T) {
 		}
 		return state.Driver.MemcpyDtoH(driver.Bytes(gotXXt), xxtPtr)
 	})
-	testutil.RequireSliceClose(t, "XtX", gotXtX, wantXtX, 1e-4)
-	testutil.RequireSliceClose(t, "XXt", gotXXt, wantXXt, 1e-4)
+	testcheck.RequireSliceClose(t, "XtX", gotXtX, wantXtX, 1e-4)
+	testcheck.RequireSliceClose(t, "XXt", gotXXt, wantXXt, 1e-4)
 }
 
 func TestGEMMExBF16Integration(t *testing.T) {
@@ -205,7 +205,7 @@ func TestGEMMExBF16Integration(t *testing.T) {
 		return state.Driver.MemcpyDtoH(driver.Bytes(output), outputPtr)
 	})
 	want := []float32{1, 4, 2, 5}
-	testutil.RequireSliceClose(t, "output", output, want, 1e-6)
+	testcheck.RequireSliceClose(t, "output", output, want, 1e-6)
 }
 
 // TestMatmulIntegration: the cuBLASLt FP8 product of e4m3 weight
@@ -268,7 +268,7 @@ func TestMatmulIntegration(t *testing.T) {
 		}
 		return state.Driver.MemcpyDtoH(driver.Bytes(got), output)
 	})
-	testutil.RequireSliceClose(t, "output", got, want, 0)
+	testcheck.RequireSliceClose(t, "output", got, want, 0)
 }
 
 func TestCuBLASLtGetVersion(t *testing.T) {

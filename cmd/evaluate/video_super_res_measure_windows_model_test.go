@@ -23,7 +23,6 @@ import (
 	"overgo/internal/tensorstats"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // The source clips RTX Video Super Resolution is read on, and how: VidGen clips the harder video suite describes (the
@@ -61,7 +60,7 @@ func TestVideoSuperResBeatsBicubicOnSourceClips(t *testing.T) {
 		testskip.NotApplicable(t, "OVERGO_NVVFX names no NVIDIA Video Effects runtime here")
 	}
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	clips, names := superResSources(t, roots, ffmpeg)
 	scratch := t.TempDir()

@@ -18,7 +18,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 const krea2048AdaptivePNG = "b25fa024af3b623ee443c74207b6a6ee32abeb6d0a5df7ba61cc6147c8522a5c"
@@ -28,7 +27,7 @@ const krea2048AdaptivePNG = "b25fa024af3b623ee443c74207b6a6ee32abeb6d0a5df7ba61c
 // too large for git.
 func krea2048AdaptivePNGPath(b *testing.B) string {
 	b.Helper()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(b)))(b)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(b)))(b)
 	return filepath.Join(roots.References(), "krea", "krea2_native_go_fox_seed42.png")
 }
 

@@ -64,7 +64,7 @@ func TestModelInventory(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	write := func(name, content string) { testutil.WriteTextFile(t, root, name, content) }
+	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content) }
 	write("Model/config.json", `{"model_type": "llama"}`)
 	write("Model/shards/part-1.safetensors", "weights")
 	write("notes/README.md", "no weights here")

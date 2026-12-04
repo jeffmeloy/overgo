@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestWanVariantRequestsMatchOfficialTemplates verifies that all 12 official
@@ -15,7 +14,7 @@ import (
 // non-intrusive block capture attachment.
 func TestWanVariantRequestsMatchOfficialTemplates(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	fixtureDir := filepath.Join(root, wanOfficialFixture)
 
 	variants := wanVariants()

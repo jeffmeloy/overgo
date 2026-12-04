@@ -1,4 +1,5 @@
-package testutil
+// Package testcheck_test verifies testcheck's pure numeric and attention helpers.
+package testcheck_test
 
 import (
 	"math"
@@ -6,10 +7,11 @@ import (
 	"testing"
 
 	"overgo/internal/hostmath"
+	"overgo/internal/testcheck"
 )
 
 func randomVector(rng *rand.Rand, n int, base, s float64) []float32 {
-	return NormalVectorAbout(rng, n, base, s)
+	return testcheck.NormalVectorAbout(rng, n, base, s)
 }
 
 // fdTol bounds a central difference by fp32 roundoff plus truncation at an accumulation depth.
@@ -62,7 +64,7 @@ func TestWindowedCausalAttentionBackwardFiniteDifference(t *testing.T) {
 	dq := make([]float32, len(q))
 	dk := make([]float32, len(k))
 	dv := make([]float32, len(v))
-	WindowedCausalAttentionBackward(dq, dk, dv, q, k, v, dOut, seq, heads, kvHeads, headDim, window)
+	testcheck.WindowedCausalAttentionBackward(dq, dk, dv, q, k, v, dOut, seq, heads, kvHeads, headDim, window)
 
 	tol := fdTol(fdStep, seq*headDim)
 
@@ -84,7 +86,7 @@ func TestWindowedCausalAttentionBackwardReducesToFullCausal(t *testing.T) {
 	dqW := make([]float32, len(q))
 	dkW := make([]float32, len(k))
 	dvW := make([]float32, len(v))
-	WindowedCausalAttentionBackward(dqW, dkW, dvW, q, k, v, dOut, seq, heads, kvHeads, headDim, 0)
+	testcheck.WindowedCausalAttentionBackward(dqW, dkW, dvW, q, k, v, dOut, seq, heads, kvHeads, headDim, 0)
 
 	dqF := make([]float32, len(q))
 	dkF := make([]float32, len(k))

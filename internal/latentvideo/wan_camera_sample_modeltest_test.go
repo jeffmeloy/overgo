@@ -27,7 +27,7 @@ import (
 func readRecordedCameraTensor(t *testing.T, refRoot, run, section string) []float32 {
 	t.Helper()
 	var rec wanRecordingReceipt
-	raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
+	raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
 	testcheck.NoError(t, json.Unmarshal(raw, &rec))
 	for _, f := range rec.Files {
 		if f.Node == "overgo-save-camera" {
@@ -48,7 +48,7 @@ func readRecordedCameraTensor(t *testing.T, refRoot, run, section string) []floa
 // ComfyUI's recorded overgo-save-camera tensors for both recorded camera moves
 // ("Zoom In" and "Pan Right" at 832x480, 81 frames, speed 1.0).
 func TestTheCameraEmbeddingMatchesComfyUIs(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	refRoot := filepath.Join(roots.References(), "comfy", "wan-official")
 
@@ -89,7 +89,7 @@ func TestTheCameraEmbeddingMatchesComfyUIs(t *testing.T) {
 // "Pan Right" (camera-pan-right) latents to ComfyUI's recorded pass-1/seed-2 floors.
 func TestTheCameraLatentMeetsItsFloor(t *testing.T) {
 	ctx := t.Context()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
@@ -110,14 +110,14 @@ func TestTheCameraLatentMeetsItsFloor(t *testing.T) {
 
 	readRec := func(run, section string) wanRecordingReceipt {
 		var rec wanRecordingReceipt
-		raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
+		raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
 		testcheck.NoError(t, json.Unmarshal(raw, &rec))
 		return rec
 	}
 
 	// 1. Encode official Camera positive and negative prompts through UMT5 FP8.
 	posPrompt := "a peaceful alpine valley with a red wooden barn beside a winding river and pine trees under soft morning clouds"
-	negPrompt := readWanTemplateNegativePrompt(t, testutil.FixturePath(t, "fixtures/comfy/wan-official/video_wan2.1_fun_camera_v1.1_1.3B.json"))
+	negPrompt := readWanTemplateNegativePrompt(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/video_wan2.1_fun_camera_v1.1_1.3B.json"))
 	textSpec := TextConditioningSpec{
 		EncoderCheckpoint:   umt5Path,
 		SequenceLength:      ditCfg.TextLen,

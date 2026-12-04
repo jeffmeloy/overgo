@@ -9,7 +9,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestShortConvBackwardDeviceMatchesHost pins ShortConvBackwardDevice against the
@@ -52,8 +51,8 @@ func TestShortConvBackwardDeviceMatchesHost(t *testing.T) {
 			gotDX, gotDW, gotDBias, err := ShortConvBackwardDevice(worker, x, dY, tc.channels, tc.tokens, w, bias, tc.k)
 			testcheck.NoError(t, err)
 			const tol = 1e-5
-			dxDiff := testutil.MaxAbsDiff(gotDX, wantDX)
-			dwDiff := testutil.MaxAbsDiff(gotDW, wantDW)
+			dxDiff := testcheck.MaxAbsDiff(gotDX, wantDX)
+			dwDiff := testcheck.MaxAbsDiff(gotDW, wantDW)
 			t.Logf("ShortConvBackward %-10s dX %.3e dW %.3e", tc.name, dxDiff, dwDiff)
 			if dxDiff > tol {
 				t.Errorf("ShortConvBackward %s: dX %.3e > %.1e", tc.name, dxDiff, tol)
@@ -65,7 +64,7 @@ func TestShortConvBackwardDeviceMatchesHost(t *testing.T) {
 				if gotDBias == nil {
 					t.Fatalf("ShortConvBackward %s: expected non-nil dBias", tc.name)
 				}
-				dbDiff := testutil.MaxAbsDiff(gotDBias, wantDBias)
+				dbDiff := testcheck.MaxAbsDiff(gotDBias, wantDBias)
 				t.Logf("ShortConvBackward %-10s dBias %.3e", tc.name, dbDiff)
 				if dbDiff > tol {
 					t.Errorf("ShortConvBackward %s: dBias %.3e > %.1e", tc.name, dbDiff, tol)

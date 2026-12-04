@@ -20,7 +20,6 @@ import (
 	"overgo/internal/modelcli"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // mmluProReferenceRel is the recorded lm-eval 0.4.9.1 float32 reference of Qwen2.5-0.5B
@@ -45,7 +44,7 @@ const (
 // which its argmax broke to the first (the row's note).
 func TestMMLUProReadsAsLmEvalReadsIt(t *testing.T) {
 	// Serial: the model is loaded alone on the card.
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	var reference lmEvalReference
 	data := testcheck.Must(os.ReadFile(filepath.Join(roots.References(), filepath.FromSlash(mmluProReferenceRel))))(t)
 	testcheck.NoError(t, json.Unmarshal(data, &reference))

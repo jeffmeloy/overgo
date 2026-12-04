@@ -29,7 +29,7 @@ type retainedPublicationFixture struct {
 func retainedPublicationFixtures(t *testing.T) []retainedPublicationFixture {
 	t.Helper()
 	var fixtures []retainedPublicationFixture
-	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(testutil.RepoRoot(t), "docs/verification/retained_publications.json"), &fixtures))
+	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(testcheck.RepoRoot(t), "docs/verification/retained_publications.json"), &fixtures))
 	if len(fixtures) == 0 {
 		t.Fatal("retained publication denominator is empty")
 	}
@@ -72,7 +72,7 @@ func TestQwenFourVerificationPublication(t *testing.T) {
 func checkRetainedModelPublication(t *testing.T, fixture retainedPublicationFixture) {
 	t.Helper()
 	testskip.Short(t)
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	path := filepath.Join(root, "docs/verification", fixture.Specification)
 	var spec verificationSpecification
 	testcheck.NoError(t, jsonfile.DecodeStrict(path, &spec))

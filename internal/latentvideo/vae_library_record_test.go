@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestCodecPathRecordStatesTheRuleTheCodeApplies holds the record of the
@@ -22,7 +21,7 @@ import (
 // takes, and are not read back here.
 func TestCodecPathRecordStatesTheRuleTheCodeApplies(t *testing.T) {
 	t.Parallel()
-	raw := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "docs", "verification", "video-codec-convolution-paths.txt")))(t)
+	raw := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "docs", "verification", "video-codec-convolution-paths.txt")))(t)
 	fields := map[string]string{}
 	for line := range strings.Lines(string(raw)) {
 		if key, value, found := strings.Cut(strings.TrimSpace(line), ": "); found && !strings.Contains(key, " ") {

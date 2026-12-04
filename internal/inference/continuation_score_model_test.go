@@ -16,7 +16,6 @@ import (
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // parityModel is the GGUF the parity tests score: the store's smallest local
@@ -24,7 +23,7 @@ import (
 // these tests with no variable of their own.
 func parityModel(t *testing.T) string {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	store, err := overgodb.OpenReadOnly(roots.Store)
 	if err != nil {
 		testskip.NotApplicable(t, "no store to find a local model in: "+err.Error())

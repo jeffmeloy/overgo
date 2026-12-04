@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestComfyUIExtraModelPathsMapsOvergoModels verifies ComfyUI install path resolution (flag, OVERGO_COMFYUI_DIR, and
@@ -28,14 +27,14 @@ func TestComfyUIExtraModelPathsMapsOvergoModels(t *testing.T) {
 	}
 
 	// Config without overgo's models root is refused.
-	testutil.WriteTextFile(t, installDir, "extra_model_paths.yaml", "other:\n    base_path: /elsewhere\n    vae: vae/\n", 0o600)
+	testcheck.WriteTextFile(t, installDir, "extra_model_paths.yaml", "other:\n    base_path: /elsewhere\n    vae: vae/\n", 0o600)
 	if err := validateExtraModelPaths(installDir, modelsRoot); err == nil || !strings.Contains(err.Error(), "maps no section") {
 		t.Fatalf("validateExtraModelPaths without overgo section = %v; want refusal", err)
 	}
 
 	// Config mapping modelsRoot but omitting clip_vision is refused naming the missing category.
 	incomplete := "overgo:\n    base_path: " + modelsRoot + "\n    diffusion_models: diffusion_models/\n    text_encoders: text_encoders/\n    vae: vae/\n"
-	testutil.WriteTextFile(t, installDir, "extra_model_paths.yaml", incomplete, 0o600)
+	testcheck.WriteTextFile(t, installDir, "extra_model_paths.yaml", incomplete, 0o600)
 	if err := validateExtraModelPaths(installDir, modelsRoot); err == nil || !strings.Contains(err.Error(), "clip_vision") {
 		t.Fatalf("validateExtraModelPaths missing clip_vision = %v; want refusal naming clip_vision", err)
 	}
@@ -54,7 +53,7 @@ func TestComfyUIExtraModelPathsMapsOvergoModels(t *testing.T) {
 		"    clip_vision: clip_vision/",
 		"",
 	}, "\n")
-	testutil.WriteTextFile(t, installDir, "extra_model_paths.yaml", complete, 0o600)
+	testcheck.WriteTextFile(t, installDir, "extra_model_paths.yaml", complete, 0o600)
 	testcheck.NoError(t, validateExtraModelPaths(installDir, modelsRoot))
 }
 
@@ -74,7 +73,7 @@ func TestTheComfyUIInstallIsFoundByItsEntryScript(t *testing.T) {
 		t.Fatalf("resolveInstallDir admitted ~/ComfyUI without main.py as %q", got)
 	}
 
-	testutil.WriteTextFile(t, candidate, "main.py", "# ComfyUI entry\n", 0o600)
+	testcheck.WriteTextFile(t, candidate, "main.py", "# ComfyUI entry\n", 0o600)
 	if got := testcheck.Must(resolveInstallDir(""))(t); got != candidate {
 		t.Fatalf("resolveInstallDir with main.py = %q, want %q", got, candidate)
 	}

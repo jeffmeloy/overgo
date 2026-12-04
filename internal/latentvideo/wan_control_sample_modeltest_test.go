@@ -32,7 +32,7 @@ import (
 // latents to ComfyUI's recorded pass-1/seed-2 floors.
 func TestTheControlLatentMeetsItsFloor(t *testing.T) {
 	ctx := t.Context()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
@@ -50,7 +50,7 @@ func TestTheControlLatentMeetsItsFloor(t *testing.T) {
 
 	readRec := func(run, section string) wanRecordingReceipt {
 		var rec wanRecordingReceipt
-		raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
+		raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
 		testcheck.NoError(t, json.Unmarshal(raw, &rec))
 		return rec
 	}
@@ -58,7 +58,7 @@ func TestTheControlLatentMeetsItsFloor(t *testing.T) {
 
 	// 1. Encode official Control positive and negative prompts through UMT5 FP8.
 	posPrompt := "a red and white sailboat gliding across bright blue water under drifting white clouds, clear daylight"
-	negPrompt := readWanTemplateNegativePrompt(t, testutil.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_control.json"))
+	negPrompt := readWanTemplateNegativePrompt(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_control.json"))
 	textSpec := TextConditioningSpec{
 		EncoderCheckpoint:   umt5Path,
 		SequenceLength:      ditCfg.TextLen,

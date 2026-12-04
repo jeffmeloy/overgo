@@ -12,7 +12,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/scorecard"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTheSmallestModelsImprovementRecordIsComplete reads the record of the run that took a training gap from the scorecard
@@ -23,7 +22,7 @@ import (
 // loss would be as complete: the test holds the record to the rule, not to a good result.
 func TestTheSmallestModelsImprovementRecordIsComplete(t *testing.T) {
 	t.Parallel()
-	raw := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "docs", "verification", "improvement-run-qwen25-05b.txt")))(t)
+	raw := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "docs", "verification", "improvement-run-qwen25-05b.txt")))(t)
 	fields := map[string]string{}
 	for line := range strings.Lines(string(raw)) {
 		if key, value, found := strings.Cut(strings.TrimSpace(line), ": "); found && !strings.Contains(key, " ") {

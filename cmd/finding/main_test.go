@@ -13,7 +13,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestRecordFindingRequiresVerifierAndUsesTypedStore(t *testing.T) {
@@ -67,7 +66,7 @@ func TestLeftOutCleanCheckFailsWhenDirtyAndPassesWhenClean(t *testing.T) {
 		}
 	}
 	runGit("init", "-q")
-	testutil.WriteTextFile(t, repo, "tracked.go", "package p\n")
+	testcheck.WriteTextFile(t, repo, "tracked.go", "package p\n")
 	runGit("add", "tracked.go")
 	runGit("commit", "-q", "-m", "init")
 	t.Chdir(repo)
@@ -75,11 +74,11 @@ func TestLeftOutCleanCheckFailsWhenDirtyAndPassesWhenClean(t *testing.T) {
 	if err := runArgs([]string{"-clean", "tracked.go"}, &bytes.Buffer{}); err != nil {
 		t.Fatalf("clean tracked file failed -clean: %v", err)
 	}
-	testutil.WriteTextFile(t, repo, "tracked.go", "package p\n// dirty\n")
+	testcheck.WriteTextFile(t, repo, "tracked.go", "package p\n// dirty\n")
 	if err := runArgs([]string{"-clean", "tracked.go"}, &bytes.Buffer{}); err == nil {
 		t.Fatal("dirty tracked file passed -clean; want failure while dirty")
 	}
-	testutil.WriteTextFile(t, repo, "untracked.go", "package p\n")
+	testcheck.WriteTextFile(t, repo, "untracked.go", "package p\n")
 	if err := runArgs([]string{"-clean", "untracked.go"}, &bytes.Buffer{}); err == nil {
 		t.Fatal("untracked file passed -clean; want failure while dirty")
 	}

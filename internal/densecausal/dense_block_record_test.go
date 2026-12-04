@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestDenseBlockRecordIsWhole reads the record of the dense block program,
@@ -33,7 +32,7 @@ import (
 // out is the tree's: neither the rules' package nor the block adapter is in
 // it.
 func TestDenseBlockRecordIsWhole(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	raw := testcheck.Must(os.ReadFile(filepath.Join(root, "docs", "verification", "dense-block-program.txt")))(t)
 	fields := map[string]string{}
 	for line := range strings.Lines(string(raw)) {

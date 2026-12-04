@@ -11,7 +11,6 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // ditReference is fixtures/rae/dit.json: a seeded latent, a time and a class,
@@ -34,7 +33,7 @@ type ditReference struct {
 // reference predicted for the same inputs.
 func TestRAEDiTVelocityMatchesReference(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	fixtures := filepath.Join(root, "fixtures", "rae")
 	var reference ditReference
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join("..", "..", filepath.FromSlash("fixtures/rae/dit.json")), &reference))

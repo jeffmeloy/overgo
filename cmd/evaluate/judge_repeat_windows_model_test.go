@@ -20,7 +20,6 @@ import (
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // The judge's repeat, declared on 2026-11-08 before the judge was asked twice. A paired comparison reads a case's win
@@ -42,7 +41,7 @@ const (
 // each right letter and the set's soft share move by no more than judgeRepeatTolerance.
 func TestTheJudgeAnswersTheSameTwice(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	judgeDirectory := roots.ResolveModelPath("Qwen3.8-27B-UD-Q6_K")
 	judgePath, projectorPath := filepath.Join(judgeDirectory, "Qwen3.8-27B-UD-Q6_K.gguf"), filepath.Join(judgeDirectory, "mmproj-BF16.gguf")
 	frozen := []struct{ suite, media string }{

@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestNoModelBytesAreNamedByTheirSizeAndTime holds that discovery exposes no
@@ -19,7 +18,7 @@ import (
 // memo to name model or tokenizer bytes.
 func TestNoModelBytesAreNamedByTheirSizeAndTime(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	fset := token.NewFileSet()
 
 	readProductionFiles := func(relDir string) []*ast.File {

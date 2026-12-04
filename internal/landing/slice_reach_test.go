@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestATestOnlyChangeRunsNoScorecardSlice holds the scorecard slice to what its benchmark's binary builds from, so a
@@ -14,7 +13,7 @@ import (
 // tests.
 func TestATestOnlyChangeRunsNoScorecardSlice(t *testing.T) {
 	t.Parallel()
-	reaches := testcheck.Must(discover(testutil.RepoRoot(t), slice))(t)
+	reaches := testcheck.Must(discover(testcheck.RepoRoot(t), slice))(t)
 	for _, change := range []struct {
 		path    string
 		reached bool

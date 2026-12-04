@@ -12,7 +12,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/worklease"
 )
 
@@ -26,7 +25,7 @@ import (
 func TestScratchModuleWorkflow(t *testing.T) {
 	t.Parallel()
 	parent := t.TempDir()
-	write := func(name, content string) { testutil.WriteTextFile(t, parent, name, content) }
+	write := func(name, content string) { testcheck.WriteTextFile(t, parent, name, content) }
 	const marker = "scratch-linked-internal"
 	write("go.mod", "module fixtureparent\n\ngo 1.26\n")
 	write("internal/probe/probe.go", "package probe\n\n// Marker proves the scratch file linked the parent's internal package.\nconst Marker = \""+marker+"\"\n")

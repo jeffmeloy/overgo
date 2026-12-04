@@ -10,11 +10,10 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/evaluation"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestDerivedQualityRunsWithoutPerformanceQualification(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	t.Chdir(root)
 	repository, declaration := declareHostedFixture(t, "OVERGO_QUALITY_ADMISSION_TEST_KEY", []string{"A"})
 	session := testcheck.Must(openEvaluationSession(t.Context(), manifest{Repository: repository, CodeCommit: hostedTestCommit}, modelRequest{Path: declaration.Location, Suites: []string{"derived"}}))(t)

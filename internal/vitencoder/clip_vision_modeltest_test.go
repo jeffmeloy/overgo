@@ -29,7 +29,7 @@ type wanClipRecording struct {
 // tensors.
 func TestTheClipVisionReadingMatchesComfyUIs(t *testing.T) {
 	ctx := t.Context()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	clipPath := filepath.Join(roots.StoreModels, declared.Name, "clip_vision", "clip_vision_h.safetensors")
@@ -62,7 +62,7 @@ func TestTheClipVisionReadingMatchesComfyUIs(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.section, func(t *testing.T) {
 			var rec wanClipRecording
-			testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testutil.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings/pass-1", tc.section+".json"))))(t), &rec))
+			testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings/pass-1", tc.section+".json"))))(t), &rec))
 			var clipFile string
 			for _, f := range rec.Files {
 				if f.Node == "overgo-save-clipv" {

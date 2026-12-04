@@ -15,7 +15,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // comfySection is a recorded run of a MOSS Ultra section in ComfyUI (comfy-recorder): the inputs set over its request,
@@ -63,7 +62,7 @@ func readComfySectionFile(t *testing.T, recording string) comfySection {
 // readComfySection reads the recording of section (its slug) from run, and its section's request.
 func readComfySection(t *testing.T, run, slug string) comfySection {
 	t.Helper()
-	repo := testutil.RepoRoot(t)
+	repo := testcheck.RepoRoot(t)
 	var section comfySection
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(repo, "fixtures", "comfy", "moss-ultra", "recordings", run, slug+".json")))(t), &section))
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(repo, "fixtures", "comfy", "moss-ultra", "requests", slug+".json")))(t), &section.request))
@@ -116,7 +115,7 @@ func (s comfySection) latent(t *testing.T, node string) []float32 {
 // ultraPictureBytes is the picture the recorder gave the image sections, by its SHA-256.
 func ultraPictureBytes(t *testing.T) []byte {
 	t.Helper()
-	path := filepath.Join(testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t).References(), "comfy", "moss-ultra", "overgo-recorder-input.png")
+	path := filepath.Join(testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t).References(), "comfy", "moss-ultra", "overgo-recorder-input.png")
 	picture := testcheck.Must(os.ReadFile(path))(t)
 	if sum := sha256.Sum256(picture); hex.EncodeToString(sum[:]) != ultraPicture {
 		t.Fatalf("the recorder's picture hashes %x; want %s", sum, ultraPicture)

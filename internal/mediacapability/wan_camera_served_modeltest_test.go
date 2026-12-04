@@ -39,7 +39,7 @@ import (
 //     frame floors (pass-1 vs seed-2).
 func TestAServedRequestMovesTheCamera(t *testing.T) {
 	ctx := t.Context()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
@@ -96,7 +96,7 @@ func TestAServedRequestMovesTheCamera(t *testing.T) {
 	cap := videoCapability()
 	execution := modelrecipetest.CandidateExecution(t, store, program)
 	posPrompt := "a peaceful alpine valley with a red wooden barn beside a winding river and pine trees under soft morning clouds"
-	negPrompt := readWanTemplateNeg(t, testutil.FixturePath(t, "fixtures/comfy/wan-official/video_wan2.1_fun_camera_v1.1_1.3B.json"))
+	negPrompt := readWanTemplateNeg(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/video_wan2.1_fun_camera_v1.1_1.3B.json"))
 
 	// 3. Unlisted camera move is refused before opening or loading any model file.
 	badRaw := testcheck.Must(json.Marshal(latentvideo.WanRequest{

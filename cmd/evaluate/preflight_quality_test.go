@@ -25,7 +25,7 @@ import (
 // the verifying commit. The campaign is the session's own and loads no weights:
 // a case put to it is refused.
 func TestAQualityCellsPreflightReachesItsSetup(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	repository := t.TempDir()
 	store := testcheck.Must(overgodb.Create(repository))(t)
 	model := testutil.HermeticLlamaGGUF(t, 64)

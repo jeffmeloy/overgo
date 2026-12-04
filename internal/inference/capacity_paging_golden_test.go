@@ -13,7 +13,6 @@ import (
 	"overgo/internal/sampling"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -33,7 +32,7 @@ type servingGolden struct {
 // still match its READ-ONLY golden exactly.
 func TestServingGoldenRegression(t *testing.T) {
 	requireIntegration(t)
-	fixturePath := testutil.FixturePath(t, "fixtures/qwen35_4b_serving_golden.json")
+	fixturePath := testcheck.FixturePath(t, "fixtures/qwen35_4b_serving_golden.json")
 	var golden servingGolden
 	testcheck.NoError(t, jsonfile.Decode(fixturePath, &golden))
 	if len(golden.Cases) == 0 {

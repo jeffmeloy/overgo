@@ -26,7 +26,7 @@ import (
 // guidance-off baseline against ComfyUI's recorded pass-1 ablations and seed-2
 // floors.
 func TestTheOfficialWanGuidanceMeetsItsFloors(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
@@ -39,7 +39,7 @@ func TestTheOfficialWanGuidanceMeetsItsFloors(t *testing.T) {
 
 	readRec := func(run, section string) wanRecordingReceipt {
 		var rec wanRecordingReceipt
-		raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
+		raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
 		testcheck.NoError(t, json.Unmarshal(raw, &rec))
 		return rec
 	}

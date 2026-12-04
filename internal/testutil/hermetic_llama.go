@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"testing"
 )
 
@@ -57,5 +58,5 @@ func HermeticLlamaGGUFWith(t testing.TB, context uint32, extra ...gguf.Metadata)
 		GGUFTensorF32("blk.0.ffn_up.weight", []uint64{hermeticEmbedding, hermeticFFN}, 11),
 		GGUFTensorF32("blk.0.ffn_down.weight", []uint64{hermeticFFN, hermeticEmbedding}, 12),
 	}
-	return TempGGUF(t, "hermetic.gguf", append(metadata, extra...), tensors)
+	return gguftest.TempGGUF(t, "hermetic.gguf", append(metadata, extra...), tensors)
 }

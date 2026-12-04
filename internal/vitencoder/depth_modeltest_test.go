@@ -65,7 +65,7 @@ func TestTheCardsDepthMapIsWithinOneLevelOfTheRecordedOne(t *testing.T) {
 // holds the map, scaled to the canvas as ComfyUI's ImageScale scales it, within one 8-bit level of ComfyUI's preview.
 func holdDepthMapToTheRecording(t *testing.T, depthMap func(unit []float32, height, width, resolution int) ([]uint8, int, int, error)) {
 	t.Helper()
-	repo := testutil.RepoRoot(t)
+	repo := testcheck.RepoRoot(t)
 	references := filepath.Join(testcheck.Must(dataroot.Resolve(repo))(t).References(), "comfy", "moss-ultra")
 	var recording struct {
 		Set   map[string]any `json:"set"`

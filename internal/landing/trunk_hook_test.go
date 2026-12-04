@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // hookedRepository is a repository on master with the trunk's hook on, a commit behind its tip for reset and revert, and a
@@ -33,7 +32,7 @@ func hookedRepository(t *testing.T) (run func(environment []string, arguments ..
 	setup("init", "-q", "-b", "master")
 	setup("config", "user.name", "fixture")
 	setup("config", "user.email", "fixture@example.invalid")
-	write := func(name, content string) { testutil.WriteTextFile(t, repo, name, content) }
+	write := func(name, content string) { testcheck.WriteTextFile(t, repo, name, content) }
 	write("code.go", "first\n")
 	setup("add", "-A")
 	setup("commit", "-q", "-m", "first")
@@ -45,7 +44,7 @@ func hookedRepository(t *testing.T) (run func(environment []string, arguments ..
 	setup("add", "-A")
 	setup("commit", "-q", "-m", "side")
 	setup("checkout", "-q", "master")
-	hook := testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), filepath.FromSlash(trunkHookDirectory), trunkHook)))(t)
+	hook := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), filepath.FromSlash(trunkHookDirectory), trunkHook)))(t)
 	write(filepath.Join(trunkHookDirectory, trunkHook), string(hook))
 	testcheck.NoError(t, os.Chmod(filepath.Join(repo, filepath.FromSlash(trunkHookDirectory), trunkHook), 0o755))
 	setup("update-index", "--refresh")
@@ -195,7 +194,7 @@ func TestAResetThatMovesNothingPasses(t *testing.T) {
 // branch deletion there while still allowing commits on unrelated branches.
 func TestTheHookGuardsTheConfiguredTrunkBranch(t *testing.T) {
 	t.Parallel()
-	hookText := string(testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), filepath.FromSlash(trunkHookDirectory), trunkHook)))(t))
+	hookText := string(testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), filepath.FromSlash(trunkHookDirectory), trunkHook)))(t))
 	for _, hardcoded := range []string{"refs/heads/master", "refs/heads/main"} {
 		if strings.Contains(hookText, hardcoded) {
 			t.Fatalf("scripts/githooks/reference-transaction hardcodes %q; read the configured trunk branch instead", hardcoded)
@@ -218,8 +217,8 @@ func TestTheHookGuardsTheConfiguredTrunkBranch(t *testing.T) {
 	setup("init", "-q", "-b", "linux-colab")
 	setup("config", "user.name", "fixture")
 	setup("config", "user.email", "fixture@example.invalid")
-	testutil.WriteTextFile(t, repo, "code.go", "first\n")
-	testutil.WriteTextFile(t, repo, filepath.Join(trunkHookDirectory, trunkHook), hookText)
+	testcheck.WriteTextFile(t, repo, "code.go", "first\n")
+	testcheck.WriteTextFile(t, repo, filepath.Join(trunkHookDirectory, trunkHook), hookText)
 	testcheck.NoError(t, os.Chmod(filepath.Join(repo, filepath.FromSlash(trunkHookDirectory), trunkHook), 0o755))
 	setup("add", "-A")
 	setup("commit", "-q", "-m", "initial")

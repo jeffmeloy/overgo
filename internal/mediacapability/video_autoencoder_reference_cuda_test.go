@@ -22,7 +22,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // videoAutoencoderScript runs the video autoencoder's own code and writes the fixture.
@@ -88,7 +87,7 @@ func servedReconstruction(t *testing.T, directory string) servedPictures {
 // that loses detail; here the error an evaluation scores is the model's own.
 func TestVideoAutoencoderRoundTripMatchesItsOwnCode(t *testing.T) {
 	directory := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
-	fixtures := filepath.Join(testutil.RepoRoot(t), "fixtures", "wan")
+	fixtures := filepath.Join(testcheck.RepoRoot(t), "fixtures", "wan")
 	var reference videoAutoencoderReference
 	if err := jsonfile.DecodeStrict(filepath.Join(fixtures, "vae_round_trip.json"), &reference); err != nil {
 		t.Fatalf("the reference round trip is absent (%v); write it with %s", err, videoAutoencoderScript)

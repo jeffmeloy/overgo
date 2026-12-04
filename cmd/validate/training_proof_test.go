@@ -59,7 +59,7 @@ const fixtureCommit = "0123456789abcdef0123456789abcdef01234567"
 // and an exact verification of another suite grounds nothing.
 func TestEveryScorecardCellHasABoundCommandOrIsRetired(t *testing.T) {
 	t.Parallel()
-	ctx, root, models := t.Context(), testutil.RepoRoot(t), t.TempDir()
+	ctx, root, models := t.Context(), testcheck.RepoRoot(t), t.TempDir()
 	const selected = "C:/stores/selected"
 	store := overgodbtest.Open(t, t.TempDir())
 	var err error

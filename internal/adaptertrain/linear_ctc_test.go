@@ -11,7 +11,6 @@ import (
 	"overgo/internal/optimizer"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
 )
 
@@ -86,10 +85,10 @@ func TestLinearCTCReference(t *testing.T) {
 			// CPU oracle retains float64 intermediates after float32 input quantization.
 			epsilon := float64(math.Nextafter32(1, 2) - 1)
 			tolerance := epsilon * float64(tc.Frames+tc.Width+tc.Vocabulary) * max(1, math.Abs(tc.Loss))
-			testutil.RequireWithin(t, "projection logits", example.Logits, tc.Logits, tolerance)
-			testutil.RequireWithin(t, "projection loss", []float64{example.Loss}, []float64{tc.Loss}, tolerance)
-			testutil.RequireElementsWithin(t, "projection gradients", example.Gradient, tc.ProjectionGradient, tolerance)
-			testutil.RequireElementsWithin(t, "logits gradients", m.dLogits, tc.LogitsGradient, tolerance)
+			testcheck.RequireWithin(t, "projection logits", example.Logits, tc.Logits, tolerance)
+			testcheck.RequireWithin(t, "projection loss", []float64{example.Loss}, []float64{tc.Loss}, tolerance)
+			testcheck.RequireElementsWithin(t, "projection gradients", example.Gradient, tc.ProjectionGradient, tolerance)
+			testcheck.RequireElementsWithin(t, "logits gradients", m.dLogits, tc.LogitsGradient, tolerance)
 			gradient := slices.Clone(example.Gradient)
 			for index, value := range m.weights {
 				const perturbation = float32(1.0 / 256)
@@ -104,7 +103,7 @@ func TestLinearCTCReference(t *testing.T) {
 				// Forward float32 rounding is amplified by differencing. The
 				// tighter independent autograd comparison above remains mandatory.
 				allowance := 2*tolerance/span + span*span
-				testutil.RequireWithin(t, "projection finite difference", []float32{gradient[index]}, []float64{(plus - minus) / span}, allowance)
+				testcheck.RequireWithin(t, "projection finite difference", []float32{gradient[index]}, []float64{(plus - minus) / span}, allowance)
 			}
 			testcheck.NoError(t, forward.Run(&example))
 			before := example.Loss

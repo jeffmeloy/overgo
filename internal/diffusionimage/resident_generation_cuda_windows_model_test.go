@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestRealResidentGenerationLeadership(t *testing.T) {
@@ -41,9 +40,9 @@ func TestRealResidentGenerationLeadership(t *testing.T) {
 	slices.Sort(hostDurations)
 	slices.Sort(warmDurations)
 	hostMedian, warmMedian := hostDurations[1], warmDurations[1]
-	pixelDiff := testutil.MaxAbsDiff(devicePixels, hostPixels)
+	pixelDiff := testcheck.MaxAbsDiff(devicePixels, hostPixels)
 	encoded := testcheck.Must(model.decode(t.Context(), sampleFeatures{pixels: devicePixels, height: size, width: size}))(t)
-	referencePath := testutil.FixturePath(t, "fixtures/simplediffusion/uvit_direct_seed7_steps2_64.png")
+	referencePath := testcheck.FixturePath(t, "fixtures/simplediffusion/uvit_direct_seed7_steps2_64.png")
 	reference, err := os.ReadFile(referencePath)
 	if err != nil {
 		t.Fatalf("UNAVAILABLE: reference image %s: %v", referencePath, err)

@@ -38,7 +38,7 @@ const (
 
 func TestMultimodalTrainingMatrix(t *testing.T) {
 	ctx := t.Context()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
 	testcheck.NoError(t, err)
 	textPath := filepath.Join(roots.Datasets, "wikitext2_train.txt")

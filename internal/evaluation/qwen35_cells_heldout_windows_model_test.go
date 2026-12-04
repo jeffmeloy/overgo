@@ -15,7 +15,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/tensorstats"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // qwen35CellsModels are the qwen35 family's served models whose attention layers keep their K/V as int8 cells
@@ -43,7 +42,7 @@ func qwen35CellsModels(roots dataroot.Roots) []struct {
 // chance (cellsChance, the sign test gemma-4-12B's cells were held to). Each path answers into a store of its own.
 func TestQwen35CellsHoldHeldOut(t *testing.T) {
 	// Serial: both paths share the one card and each model is loaded alone.
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	store := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
 	type family struct {
 		name   string

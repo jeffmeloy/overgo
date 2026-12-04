@@ -268,9 +268,9 @@ func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
 	git("init", "-q", "-b", "master")
 	git("config", "user.name", "Overgo Test")
 	git("config", "user.email", "overgo@example.invalid")
-	testutil.WriteTextFile(t, repo, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, repo, "go.mod", "module overgo\n\ngo 1.26\n")
 	for _, command := range []string{"cmd/evaluate", "cmd/train", "cmd/longform", "cmd/recipe", "cmd/server", "cmd/validate"} {
-		testutil.WriteTextFile(t, repo, command+"/main.go", "package main\n\nfunc main() {}\n")
+		testcheck.WriteTextFile(t, repo, command+"/main.go", "package main\n\nfunc main() {}\n")
 	}
 	git("add", "-A")
 	git("commit", "-q", "-m", "initial surface")
@@ -290,14 +290,14 @@ func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
 	testcheck.NoError(t, runArgs(ctx, []string{"-scorecard", "-root", repo, "-repo", directory}, &out))
 
 	// A commit outside the measured surface keeps the published scorecard current.
-	testutil.WriteTextFile(t, repo, "docs/plan.json", "{}\n")
+	testcheck.WriteTextFile(t, repo, "docs/plan.json", "{}\n")
 	git("add", "-A")
 	git("commit", "-q", "-m", "plan update")
 	out.Reset()
 	testcheck.NoError(t, runArgs(ctx, []string{"-scorecard", "-root", repo, "-repo", directory}, &out))
 
 	// A commit touching a command the cycle measures fails -scorecard until republished.
-	testutil.WriteTextFile(t, repo, "cmd/validate/main.go", "package main\n\n// moved\nfunc main() {}\n")
+	testcheck.WriteTextFile(t, repo, "cmd/validate/main.go", "package main\n\n// moved\nfunc main() {}\n")
 	git("add", "-A")
 	git("commit", "-q", "-m", "move validate surface")
 	out.Reset()

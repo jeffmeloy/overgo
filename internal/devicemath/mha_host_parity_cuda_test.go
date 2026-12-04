@@ -10,7 +10,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // hostCausalSoftmaxGQA computes the per-head causal softmax p[nh*seq*seq] the
@@ -70,7 +69,7 @@ func TestMultiHeadAttentionBackwardMatchesHostCausal(t *testing.T) {
 	hdv := make([]float32, seq*nkv*hd)
 	hostmath.CausalAttentionBackward(hdq, hdk, hdv, q, k, v, dOut, seq, nh, nkv, hd)
 
-	maxDiff := testutil.MaxAbsDiff[float32, float32]
+	maxDiff := testcheck.MaxAbsDiff[float32, float32]
 	dqD, dkD, dvD := maxDiff(dQ, hdq), maxDiff(dK, hdk), maxDiff(dV, hdv)
 	t.Logf("device vs host CausalAttentionBackward: dQ %.3e dK %.3e dV %.3e", dqD, dkD, dvD)
 	const tolerance = 1e-4

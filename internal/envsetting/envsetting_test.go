@@ -8,7 +8,6 @@ import (
 
 	"overgo/internal/inferencesurface"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestASettingReadThroughItsFunctionIsDeclared counts a tree whose capabilities read their settings through
@@ -19,7 +18,7 @@ import (
 // package that makes it uncounted. It reads the counts from the linker flag a build is given.
 func TestASettingReadThroughItsFunctionIsDeclared(t *testing.T) {
 	root := t.TempDir()
-	write := func(name, content string) { testutil.WriteTextFile(t, root, name, content) }
+	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content) }
 	write("go.mod", "module fixture\n\ngo 1.26\n")
 	write("internal/mediacapability/catalog.go", "package mediacapability\n\nimport (\n\t_ \"fixture/internal/capabilityruntime\"\n\t_ \"fixture/internal/picture\"\n\t_ \"fixture/internal/speech\"\n)\n")
 	write("internal/capabilityruntime/runtime.go", "package capabilityruntime\n")

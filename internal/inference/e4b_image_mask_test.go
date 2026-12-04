@@ -24,7 +24,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -36,7 +35,7 @@ func TestE4BImageMaskCausality(t *testing.T) {
 	publish := os.Getenv("OVERGO_E4B_PUBLISH_MASK") == "1"
 	var revision string
 	if publish {
-		revision = testcheck.Must(runrecord.VerifyingCommit(testutil.RepoRoot(t)))(t)
+		revision = testcheck.Must(runrecord.VerifyingCommit(testcheck.RepoRoot(t)))(t)
 	}
 	var golden struct {
 		ConfigSHA string              `json:"config_sha256"`
@@ -51,13 +50,13 @@ func TestE4BImageMaskCausality(t *testing.T) {
 			Perturbed   map[string][]float64 `json:"perturbed"`
 		} `json:"results"`
 	}
-	data := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/e4b_vision/hidden_mask_golden.json")))(t)
+	data := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/e4b_vision/hidden_mask_golden.json")))(t)
 	testcheck.NoError(t, json.Unmarshal(data, &golden))
 	if len(golden.Results) != 2 || len(golden.Results[0].Deltas) != 2 || len(golden.Results[1].Deltas) != 2 || golden.Results[0].Declaration != nil || golden.Results[1].Declaration == nil || *golden.Results[1].Declaration != "vision" ||
 		golden.Results[0].Deltas["0"] != 0 || golden.Results[0].Deltas["5"] != 0 || golden.Results[1].Deltas["0"] <= 0 {
 		t.Fatal("native capture does not distinguish causal and wrong vision masks")
 	}
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	store := overgodbtest.OpenReadOnly(t, roots.Store)
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
@@ -86,7 +85,7 @@ func TestE4BImageMaskCausality(t *testing.T) {
 	}
 	projection := testcheck.Must(projector.OpenSession(t.Context(), projectorPath, projector.OpenOptions{CUDA: true, MediaPreprocess: &bound}))(t)
 	defer projection.Close()
-	imageBytes := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")))(t)
+	imageBytes := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/e4b_vision/gemma4_mm_image.png")))(t)
 	if fmt.Sprintf("%x", sha256.Sum256(imageBytes)) != golden.ImageSHA {
 		t.Fatal("image differs from native capture")
 	}
@@ -172,7 +171,7 @@ func TestE4BImageMaskCausality(t *testing.T) {
 	}
 	t.Log("native influence parity: 2 policies x 2 interventions x 2 captured layers; no complete hidden-value parity or model-quality claim")
 	if publish {
-		current, err := runrecord.VerifyingCommit(testutil.RepoRoot(t))
+		current, err := runrecord.VerifyingCommit(testcheck.RepoRoot(t))
 		if err != nil || current != revision {
 			t.Fatalf("mask producer source changed: %v", err)
 		}

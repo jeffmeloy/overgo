@@ -33,13 +33,13 @@ func TestConvertedChatTemplateRendering(t *testing.T) {
 			testcheck.NoError(t, safetensors.Save(filepath.Join(directory, "model.safetensors"), weights, shapes, nil))
 			config := map[string]any{"model_type": "llama", "hidden_size": spec.Hidden, "intermediate_size": spec.Intermediate, "num_attention_heads": spec.Heads, "num_key_value_heads": spec.KVHeads, "head_dim": spec.HeadDim, "num_hidden_layers": spec.Layers, "vocab_size": spec.Vocab, "max_position_embeddings": 16, "rms_norm_eps": 1e-5, "rope_theta": 10000, "tie_word_embeddings": true}
 			encoded := testcheck.Must(json.Marshal(config))(t)
-			testutil.WriteTextFile(t, directory, "config.json", string(encoded))
-			testutil.WriteTextFile(t, directory, "tokenizer.json", `{"model":{"vocab":{"a":0,"<s>":1,"</s>":2},"merges":[]},"added_tokens":[{"id":1,"content":"<s>","special":true},{"id":2,"content":"</s>","special":true}]}`)
-			testutil.WriteTextFile(t, directory, "generation_config.json", `{"bos_token_id":1,"eos_token_id":2}`)
+			testcheck.WriteTextFile(t, directory, "config.json", string(encoded))
+			testcheck.WriteTextFile(t, directory, "tokenizer.json", `{"model":{"vocab":{"a":0,"<s>":1,"</s>":2},"merges":[]},"added_tokens":[{"id":1,"content":"<s>","special":true},{"id":2,"content":"</s>","special":true}]}`)
+			testcheck.WriteTextFile(t, directory, "generation_config.json", `{"bos_token_id":1,"eos_token_id":2}`)
 			encoded = testcheck.Must(json.Marshal(map[string]any{"chat_template": test.declaration}))(t)
-			testutil.WriteTextFile(t, directory, "tokenizer_config.json", string(encoded))
+			testcheck.WriteTextFile(t, directory, "tokenizer_config.json", string(encoded))
 			if test.standalone != "" {
-				testutil.WriteTextFile(t, directory, "chat_template.jinja", test.standalone)
+				testcheck.WriteTextFile(t, directory, "chat_template.jinja", test.standalone)
 			}
 			path := filepath.Join(directory, "model.gguf")
 			if _, err := hfconvert.Convert(hfconvert.Options{Directory: directory, OutputPath: path}); err != nil {

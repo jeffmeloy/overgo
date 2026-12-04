@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestAClaimHoldsNoStatusOrVerify holds the compatibility manifest's claims to neither a status nor a verify
@@ -17,7 +16,7 @@ import (
 // command, a device claim's with the switch that enables the device.
 func TestAClaimHoldsNoStatusOrVerify(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var document struct {
 		Claims []map[string]json.RawMessage `json:"claims"`
 	}

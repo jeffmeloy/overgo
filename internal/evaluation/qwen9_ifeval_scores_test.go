@@ -31,7 +31,7 @@ func TestGemmaNativeIFEvalAcceptance(t *testing.T) {
 		Native  artifact.ID `json:"native"`
 		Prefix  string      `json:"prefix"`
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, "docs/verification/gemma12-ifeval-acceptance.json"), &fixtures))
 	// These are the two registered execution artifacts in this model bundle.
 	models := map[string]string{
@@ -56,7 +56,7 @@ func TestGemmaNativeIFEvalAcceptance(t *testing.T) {
 
 func checkFullNativeIFEvalScores(t *testing.T, requestText, prefix, nativeText, expectedModel string) {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	store := testcheck.Must(overgodb.OpenReadOnly(retainedReferenceStore(roots.Store)))(t)
 	defer store.Close()
 	parse := func(value string) artifact.ID { return testutil.ParseID(t, value) }

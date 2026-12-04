@@ -18,7 +18,6 @@ import (
 	"overgo/internal/speechrecognitiontest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
 )
 
@@ -41,13 +40,13 @@ func TestModelJourneyThePageWithRealModels(t *testing.T) {
 	journey := testcheck.Must(prepareBrowserJourney(t))(t)
 	// The data root declares its transcription policy beside its store, where a server the proxy launches finds it;
 	// the private store is given the same declaration, the recipe it names being among the activations copied.
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	policy := testcheck.Must(os.ReadFile(filepath.Join(filepath.Dir(roots.Store), "transcription_policy.json")))(t)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(journey.store), "transcription_policy.json"), policy, 0o644))
 	// A recording of speech, the native recognizer's own captured clip, is what the microphone hears.
 	clip := speechrecognitiontest.PublishNative(t, overgodbtest.Open(t, t.TempDir()))
 	spoken := base64.StdEncoding.EncodeToString(speechrecognitiontest.NativeWave(t, clip.Clips[0].PCM, clip.Profile.Frontend.SampleRate))
-	supervisor := testcheck.Must(modelswap.New(modelswap.ServerLauncher{Binary: journey.binary, Store: journey.store, Dir: testutil.RepoRoot(t)}, 0))(t)
+	supervisor := testcheck.Must(modelswap.New(modelswap.ServerLauncher{Binary: journey.binary, Store: journey.store, Dir: testcheck.RepoRoot(t)}, 0))(t)
 	defer supervisor.Close()
 	resolver := &modelswap.CatalogResolver{Store: overgodbtest.OpenReadOnly(t, journey.store), Limit: laneCatalogLimit}
 	proxy := &modelswap.Proxy{Supervisor: supervisor, Resolver: resolver, Keys: resolver, Default: modelswap.Servable{Name: journey.model, Location: journey.location}}
@@ -303,7 +302,7 @@ func TestModelJourneyThePageWithRealModels(t *testing.T) {
 	// that holds a change, a commit's own candidate among them, the journey says the leg did not run and holds the
 	// other nine.
 	want := 10
-	if _, changed := runrecord.VerifyingCommit(testutil.RepoRoot(t)); changed != nil {
+	if _, changed := runrecord.VerifyingCommit(testcheck.RepoRoot(t)); changed != nil {
 		want = 9
 		say("the dictation leg did not run: %v, and a server built from such a tree offers no transcription", changed)
 	} else {

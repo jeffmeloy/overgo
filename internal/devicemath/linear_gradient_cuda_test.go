@@ -10,7 +10,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestLinearBackwardResidentGradient(t *testing.T) {
@@ -56,7 +55,7 @@ func TestLinearBackwardResidentGradient(t *testing.T) {
 			gotWeight = make([]float32, len(weight))
 			testcheck.NoError(t, ReadResident(worker, dGradient, ResidentSlice{Data: gotWeight}))
 			for _, values := range [][2][]float32{{gotX, wantX}, {gotWeight, wantWeight}} {
-				if difference := testutil.MaxAbsDiff(values[0], values[1]); difference > 1e-4 {
+				if difference := testcheck.MaxAbsDiff(values[0], values[1]); difference > 1e-4 {
 					t.Fatalf("shape=%v gradient error=%g", shape, difference)
 				}
 			}

@@ -8,7 +8,6 @@ import (
 	"overgo/internal/gosource"
 	"overgo/internal/gosyntax"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestDocumentDeclarationsResolvePackageConstantsAndContexts(t *testing.T) {
@@ -119,5 +118,5 @@ var codec = artifact.JSONDocumentCodec[struct{}]("result", artifact.KindOutput, 
 
 func writeGeneratorFixture(t *testing.T, root, name, content string) {
 	t.Helper()
-	testutil.WriteTextFile(t, root, name, content, 0o600)
+	testcheck.WriteTextFile(t, root, name, content, 0o600)
 }

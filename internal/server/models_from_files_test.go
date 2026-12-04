@@ -34,14 +34,14 @@ func TestModelsRunFromTheirOwnFiles(t *testing.T) {
 		directoryTokens = 32
 	)
 	directory := testutil.Qwen35Directory(t)
-	testutil.WriteTextFile(t, directory, "chat_template.jinja", template)
+	testcheck.WriteTextFile(t, directory, "chat_template.jinja", template)
 	// The fixture's tokens spell nothing; these are as many, each one letter, so it can read a prompt.
 	vocabulary := map[string]int{}
 	for token := range directoryTokens {
 		vocabulary[string(rune('['+token))] = token
 	}
 	tokenizer := testcheck.Must(json.Marshal(map[string]any{"model": map[string]any{"merges": []string{}, "vocab": vocabulary}}))(t)
-	testutil.WriteTextFile(t, directory, "tokenizer.json", string(tokenizer))
+	testcheck.WriteTextFile(t, directory, "tokenizer.json", string(tokenizer))
 	for name, path := range map[string]string{
 		"a GGUF":                  testutil.HermeticLlamaGGUFWith(t, 64, testutil.GGUFScalar("tokenizer.chat_template", gguf.ValueTypeString, template)),
 		"a safetensors directory": directory,

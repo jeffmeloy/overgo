@@ -15,7 +15,6 @@ import (
 	"overgo/internal/modelcli"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTheHybridReferenceIsTheServedNineB holds the host reference, loaded from Qwen3.5-9B's file with every attention
@@ -28,7 +27,7 @@ func TestTheHybridReferenceIsTheServedNineB(t *testing.T) {
 	// Serial: holds the 9B on the card and its F32 layers on the host.
 	const placeholder, probes, distance, alignment, moved = "<|image_pad|>", 512, 5e-2, 0.998, 0.1
 	path := modeltest.Directory(t, "Qwen3.5-9B-Q8_0.gguf")
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	ctx := t.Context()
 	runner := testcheck.Must(modelcli.OpenRunner(ctx, roots.Store, path, inference.OpenOptions{}))(t)
 	defer runner.Close()

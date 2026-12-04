@@ -21,7 +21,6 @@ import (
 	"overgo/internal/sampling"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/torchrng"
 	"overgo/internal/workflowclock"
 )
@@ -39,7 +38,7 @@ type wanWorkflowBudget struct {
 
 func readWanPassBudget(t *testing.T) map[string]wanWorkflowBudget {
 	t.Helper()
-	raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/comfy/wan-official/pass_budget.json")))(t)
+	raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/comfy/wan-official/pass_budget.json")))(t)
 	var budget wanPassBudget
 	testcheck.NoError(t, json.Unmarshal(raw, &budget))
 	byVariant := make(map[string]wanWorkflowBudget, len(budget.Workflows))
@@ -92,7 +91,7 @@ func TestWanPassBudgetCoversOfficialT2VVariants(t *testing.T) {
 // pass_budget.json via internal/workflowclock, appending to
 // OVERGO_WORKFLOW_RECORD when set.
 func TestTheOfficialWanT2VWorkflowIsTimedInItsOrder(t *testing.T) {
-	recordPath, repository := os.Getenv(workflowclock.RecordEnv), testutil.RepoRoot(t)
+	recordPath, repository := os.Getenv(workflowclock.RecordEnv), testcheck.RepoRoot(t)
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve(repository))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(repository, "internal", "modelrecipe", "wan_official_import.json")))(t)
@@ -106,7 +105,7 @@ func TestTheOfficialWanT2VWorkflowIsTimedInItsOrder(t *testing.T) {
 
 	ditCfg := testcheck.Must(LoadDenoiserConfig(ditPath, profile.Policy))(t)
 	posPrompt := "a small wooden sailboat drifting across a quiet mountain lake at sunrise, gentle ripples on the water"
-	negPrompt := readWanTemplateNegativePrompt(t, testutil.FixturePath(t, "fixtures/comfy/wan-official/text_to_video_wan.json"))
+	negPrompt := readWanTemplateNegativePrompt(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/text_to_video_wan.json"))
 	textSpec := TextConditioningSpec{
 		EncoderCheckpoint:   umt5Path,
 		ProjectionDir:       ditPath,

@@ -14,7 +14,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
 )
 
@@ -23,7 +22,7 @@ import (
 // uninterrupted run's does, byte for byte, and its optimizer state and stream. A checkpoint that took every update
 // asked for is refused.
 func TestRouteAdapterResumesItsCheckpoint(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	model := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")
 	if _, err := os.Stat(model); err != nil {
 		testskip.NotApplicable(t, "Gemma E4B's converted GGUF is absent: "+model)

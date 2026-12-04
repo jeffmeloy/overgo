@@ -14,7 +14,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -40,7 +39,7 @@ import (
 // trainer the stand-in.
 func TestProposalRetirementPreservesTrainingAndEvidence(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	// command runs the training command over the arguments and returns the
 	// status it ended with and what it wrote to standard error. A flag the
 	// command does not define is refused by the flag parser, which writes there

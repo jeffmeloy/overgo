@@ -13,7 +13,6 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/gitauthority"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // replayFixtureSteps are landed steps the replay is held to: a landing that added only its test, whose check passes at
@@ -31,7 +30,7 @@ var replayFixtureSteps = []string{"fault-finding/agent-lifecycles", "landing-dro
 // replies and 677.7 s on recipe-repairs/declared-penalty, 39 of them file reads, and its check still failed.)
 func TestLandedStepsReplayForAWorker(t *testing.T) {
 	ctx := t.Context()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	landed := testcheck.Must(landedSteps(ctx, root, "2026-11-01"))(t)
 	hold := testcheck.Must(holdReplayCheckout(root))(t)
 	t.Cleanup(func() { testcheck.NoError(t, hold.lock.Close()) })

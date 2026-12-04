@@ -17,7 +17,6 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 const gatePreflightHolderHelperEnv = "OVERGO_GATE_PREFLIGHT_HOLDER_HELPER"
@@ -68,9 +67,9 @@ func startGatePreflightHolderHelper(t *testing.T, purpose string) {
 func TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine(t *testing.T) {
 	// Serial: t.Chdir and os.Stderr capture are process-wide.
 	repo := t.TempDir()
-	testutil.WriteTextFile(t, repo, "go.mod", "module fixture\n\ngo 1.26\n")
-	testutil.WriteTextFile(t, repo, "a.txt", "base\n")
-	testutil.WriteTextFile(t, repo, "p/p.go", "// Package p is a fixture.\npackage p\n")
+	testcheck.WriteTextFile(t, repo, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, repo, "a.txt", "base\n")
+	testcheck.WriteTextFile(t, repo, "p/p.go", "// Package p is a fixture.\npackage p\n")
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(repo, "docs"), 0o755))
 	testcheck.NoError(t, plan.Save(filepath.Join(repo, filepath.FromSlash(plan.Path)), plan.Plan{
 		Campaign: "fixture",
@@ -93,7 +92,7 @@ func TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine(t *testing.T) {
 	git("add", "-A")
 	git("commit", "-q", "-m", "base")
 
-	testutil.WriteTextFile(t, repo, "a.txt", "changed\n")
+	testcheck.WriteTextFile(t, repo, "a.txt", "changed\n")
 	runPath := plan.MeasurementRunPath(repo)
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(runPath), 0o755))
 	testcheck.NoError(t, jsonfile.Write(runPath, plan.MeasurementRun{

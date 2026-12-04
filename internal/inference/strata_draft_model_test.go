@@ -14,7 +14,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // strataDraftModel is Flash-Next's MTP file under a model root, the file Strata's tools/mtp_rt.py reads.
@@ -24,7 +23,7 @@ var strataDraftModel = filepath.Join("Qwen3.8-Flash-Next", "unsloth-UD-IQ4_XS", 
 // tensors (dense.txt's names, kinds, shapes and offsets, and dense.bin's bytes) and its experts' blobs (experts.bin's
 // bytes, the first, a middle and the last chunk of experts) are the rt pack's that mtp_rt.py wrote from the same file.
 func TestStrataDraftPackIsStratas(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	rt := filepath.Join(roots.References(), "strata", "mtp", "rt")
 	path := roots.ResolveModelPath(strataDraftModel)
 	requireFlashNext(t, path, filepath.Join(rt, "dense.txt"))

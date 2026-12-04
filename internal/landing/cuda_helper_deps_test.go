@@ -40,4 +40,29 @@ func TestCUDAHelperDoesNotImportRunRecordClosure(t *testing.T) {
 	if slices.Contains(strings.Fields(string(execOut)), "overgo/internal/sampling") {
 		t.Error("internal/model or internal/cuda/executor test closure transitively imports overgo/internal/sampling")
 	}
+	// SQA-628: kernel and pure host packages must not link internal/artifact,
+	// internal/dataroot, or internal/testutil through test helpers, and
+	// internal/testcheck must import no overgo packages.
+	checkOut, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "../testcheck").CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list -deps ../testcheck: %v\n%s", err, checkOut)
+	}
+	for dep := range strings.FieldsSeq(string(checkOut)) {
+		if strings.HasPrefix(dep, "overgo/") && dep != "overgo/internal/testcheck" {
+			t.Errorf("internal/testcheck imports overgo package %s", dep)
+		}
+	}
+	pureOut, err := exec.CommandContext(t.Context(), "go", "list", "-test", "-tags", "cudatest,modeltest,integration", "-deps",
+		"../cuda/cublas", "../devicemath", "../devicegrad", "../englishnorm", "../hfhub", "../hfrepo",
+		"../hostmath", "../hostoptimizer", "../peft", "../protection", "../torchrng", "../workflowclock",
+	).CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list pure/kernel test closures: %v\n%s", err, pureOut)
+	}
+	pureDeps := strings.Fields(string(pureOut))
+	for _, forbidden := range []string{"overgo/internal/artifact", "overgo/internal/dataroot", "overgo/internal/testutil"} {
+		if slices.Contains(pureDeps, forbidden) {
+			t.Errorf("pure/kernel test closure transitively imports %s", forbidden)
+		}
+	}
 }

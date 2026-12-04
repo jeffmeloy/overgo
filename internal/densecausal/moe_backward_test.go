@@ -6,13 +6,12 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // tinyMixture builds a deterministic small mixture exercising every gradient
 // family: router, routed experts, shared expert.
 func tinyMixture(seed uint32, hidden, inter, experts int, shared bool) moeWeights {
-	next := testutil.XorShift(seed)
+	next := testcheck.XorShift(seed)
 	fill := func(n int) []float32 {
 		values := make([]float32, n)
 		for i := range values {

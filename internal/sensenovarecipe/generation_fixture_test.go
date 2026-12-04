@@ -7,6 +7,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/mediatest"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
@@ -24,7 +25,7 @@ const senseNovaProductionPNG = "e475637b03fabdac25dad12254b80ed266ce007e2c4b5939
 // (testutil.PixelDigest), independent of PNG deflate bitstream or Go version.
 func senseNovaPicture(t testing.TB, encoded []byte) string {
 	t.Helper()
-	return testutil.PixelDigest(t, encoded)
+	return mediatest.PixelDigest(t, encoded)
 }
 
 func newProductionGenerationFixture(t testing.TB) (*overgodb.Store, recipe.Program, *Generator) {

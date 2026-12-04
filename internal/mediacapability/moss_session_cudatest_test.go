@@ -10,6 +10,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/latentimage"
+	"overgo/internal/mediatest"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -95,7 +96,7 @@ func TestMOSSResidentSession(t *testing.T) {
 		t.Fatal("direct workflow image missing")
 	}
 	directImage, ok := directOut.Value.(latentimage.EncodedImage)
-	if !ok || !bytes.Equal(testutil.CanonicalPixels(t, pixels.Data), testutil.CanonicalPixels(t, directImage.Data)) {
+	if !ok || !bytes.Equal(mediatest.CanonicalPixels(t, pixels.Data), mediatest.CanonicalPixels(t, directImage.Data)) {
 		t.Fatal("serving changed verified composition")
 	}
 	for _, change := range []func(*latentimage.Request){

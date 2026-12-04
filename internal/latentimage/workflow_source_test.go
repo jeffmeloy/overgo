@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/workflowclock"
 )
 
@@ -30,7 +29,7 @@ func scratchRepository(t *testing.T, files map[string]string) (string, func(argu
 	}
 	git("init", "-q")
 	for path, content := range files {
-		testutil.WriteTextFile(t, root, path, content, 0o600)
+		testcheck.WriteTextFile(t, root, path, content, 0o600)
 	}
 	git("add", "-A")
 	git("commit", "-q", "-m", "first")
@@ -55,9 +54,9 @@ func TestAWorkflowTimingRefusesASourceThatMovedWhileItRan(t *testing.T) {
 	const record = "docs/record.jsonl"
 	root, git := scratchRepository(t, map[string]string{"code.go": "package code\n", "notes.md": "notes\n", record: ""})
 	first := git("rev-parse", "HEAD")
-	testutil.WriteTextFile(t, root, "code.go", "package code // as the binary was built\n", 0o600)
+	testcheck.WriteTextFile(t, root, "code.go", "package code // as the binary was built\n", 0o600)
 	source := testcheck.Must(workflowclock.ReadSource(t.Context(), root, record))(t)
-	testutil.WriteTextFile(t, root, "notes.md", "notes changed while the workflow ran\n", 0o600)
+	testcheck.WriteTextFile(t, root, "notes.md", "notes changed while the workflow ran\n", 0o600)
 	testcheck.NoError(t, workflowclock.Append(t.Context(), root, record, source, workflowclock.Timing{At: "first"}))
 	if appended := lastWorkflowTiming(t, root, record); appended.Commit != first || !slices.Equal(appended.Changed, []string{"code.go"}) {
 		t.Errorf("a timing appended commit %s with %v changed; want %s with code.go, as it started", appended.Commit, appended.Changed, first)
@@ -101,7 +100,7 @@ func TestAWorkflowTimingSaysWhetherItRanItsCommitsCode(t *testing.T) {
 		path               string
 		committed, tracked bool
 	}{{"docs/register.json", true, true}, {"code.go", false, true}, {"local_perf.go", false, false}} {
-		testutil.WriteTextFile(t, root, beside.path, "package code // changed beside the run\n", 0o600)
+		testcheck.WriteTextFile(t, root, beside.path, "package code // changed beside the run\n", 0o600)
 		source := testcheck.Must(workflowclock.ReadSource(t.Context(), root, record))(t)
 		testcheck.NoError(t, workflowclock.Append(t.Context(), root, record, source, workflowclock.Timing{At: beside.path}))
 		if timing := lastWorkflowTiming(t, root, record); timing.Committed != beside.committed || !slices.Contains(timing.Changed, beside.path) {

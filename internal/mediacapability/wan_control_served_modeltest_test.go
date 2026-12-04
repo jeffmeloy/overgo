@@ -34,7 +34,7 @@ import (
 func readWanRecordedNodePNGs(t *testing.T, refRoot, run, section, node string) [][]byte {
 	t.Helper()
 	var rec wanServedRecording
-	raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
+	raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
 	testcheck.NoError(t, json.Unmarshal(raw, &rec))
 	var frames [][]byte
 	for _, f := range rec.Files {
@@ -83,7 +83,7 @@ func encodeLosslessRGBMP4(t *testing.T, ffmpeg string, fps int, pngFrames [][]by
 //     matching wan-control-run/sample.
 func TestAServedRequestRedrawsAClipByItsDepth(t *testing.T) {
 	ctx := t.Context()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
@@ -150,7 +150,7 @@ func TestAServedRequestRedrawsAClipByItsDepth(t *testing.T) {
 	cap := videoCapability()
 	execution := modelrecipetest.CandidateExecution(t, store, program)
 	posPrompt := "a red and white sailboat gliding across bright blue water under drifting white clouds, clear daylight"
-	negPrompt := readWanTemplateNeg(t, testutil.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_control.json"))
+	negPrompt := readWanTemplateNeg(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_control.json"))
 
 	decodePNGFrames := func(mp4 []byte) [][]byte {
 		t.Helper()

@@ -12,7 +12,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestIFEvalTokenizerAcceptance(t *testing.T) {
@@ -23,7 +22,7 @@ func TestIFEvalTokenizerAcceptance(t *testing.T) {
 		id := testcheck.Must(artifact.ParseID(text))(t)
 		return id
 	}
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	var selection struct {
 		Oracle   artifact.ID

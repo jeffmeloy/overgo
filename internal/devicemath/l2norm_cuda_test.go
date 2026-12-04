@@ -9,7 +9,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestL2NormBackwardDeviceMatchesHost pins L2NormBackwardDevice against the
@@ -45,7 +44,7 @@ func TestL2NormBackwardDeviceMatchesHost(t *testing.T) {
 
 			want := hostmath.L2NormBackward(x, dY, tc.rows, tc.width, tc.eps)
 			got := testcheck.Must(L2NormBackwardDevice(worker, x, dY, tc.rows, tc.width, tc.eps))(t)
-			diff := testutil.MaxAbsDiff(got, want)
+			diff := testcheck.MaxAbsDiff(got, want)
 			t.Logf("L2NormBackward %-9s max|device-host| %.3e", tc.name, diff)
 			const tol = 1e-5
 			if diff > tol {

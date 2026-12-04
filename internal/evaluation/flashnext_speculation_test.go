@@ -15,7 +15,6 @@ import (
 	"overgo/internal/modelcli"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -75,7 +74,7 @@ func (r *speculationRuntime) ShapeChatPrompt(prompt string) (string, error) {
 // when it decodes a token a step; each arm answers into a store of its own, so neither reads the other's answers.
 func TestFlashNextSpeculationHoldsIFEval(t *testing.T) {
 	// Serial: both arms share the one card and the resident model.
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	model, draft := roots.ResolveModelPath(flashNextModel), filepath.Join(roots.References(), flashNextDraft)
 	for _, path := range []string{model, draft} {
 		if _, err := os.Stat(path); err != nil {

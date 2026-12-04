@@ -14,7 +14,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/tensorstats"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // promptTensorCoreModels are a dense model of each architecture the profiles admit to the tensor-core prompt attention
@@ -37,7 +36,7 @@ var promptTensorCoreModels = []struct {
 // over these models' BBH, IFEval and MMLU-Pro, where one rounding of each lost MiniCPM5's IFEval 4 prompts to 1.
 func TestPromptTensorCoresHoldHeldOut(t *testing.T) {
 	// Serial: both paths share the one card and each model is loaded alone.
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	// derive compiles the family's suite under the protocol asked, once for each model's parts.
 	derive := func(t *testing.T, family string, asked prompting) CompiledSuite {
 		t.Helper()

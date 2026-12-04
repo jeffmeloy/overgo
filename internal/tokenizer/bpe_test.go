@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestByteCodecRoundTrip(t *testing.T) {
@@ -287,7 +287,7 @@ func TestLoadDeclaredFIMMetadata(t *testing.T) {
 }
 
 func scalar(key string, kind gguf.ValueType, data any) gguf.Metadata {
-	return testutil.Metadata(key, kind, data)
+	return gguftest.Metadata(key, kind, data)
 }
 
 func array(key string, kind gguf.ValueType, data any) gguf.Metadata {

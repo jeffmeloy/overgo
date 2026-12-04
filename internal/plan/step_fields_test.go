@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // stepFields are what a step of the live plan holds beside its id: its title, its check (verify), the files it may
@@ -22,7 +21,7 @@ var stepFields = []string{"id", "title", "verify", "files", "depends_on", "ratio
 // dispatch read them on every call.
 func TestAStepHoldsItsSixFields(t *testing.T) {
 	t.Parallel()
-	document := testcheck.Must(Load(filepath.Join(testutil.RepoRoot(t), filepath.FromSlash(Path))))(t)
+	document := testcheck.Must(Load(filepath.Join(testcheck.RepoRoot(t), filepath.FromSlash(Path))))(t)
 	for _, item := range document.Items {
 		var held map[string]json.RawMessage
 		testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(item))(t), &held))

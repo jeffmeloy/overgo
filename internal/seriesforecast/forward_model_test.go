@@ -4,8 +4,8 @@ package seriesforecast
 
 import (
 	"overgo/internal/hostmath"
+	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"testing"
 )
 
@@ -14,16 +14,12 @@ import (
 func embedCase(t *testing.T, m *Model, context []float32) (padded, masks, hidden []float32, mu, sigma []float64) {
 	t.Helper()
 	padded, masks, err := padToPatches(context, make([]float32, len(context)), m.Dims.PatchLen)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	tokens := len(padded) / m.Dims.PatchLen
 	mu, sigma = make([]float64, tokens), make([]float64, tokens)
 	patchStats(padded, masks, m.Dims.PatchLen, mu, sigma)
 	hidden = make([]float32, tokens*m.Dims.Hidden)
-	if err := m.patchEmbed(hidden, padded, masks, mu, sigma); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, m.patchEmbed(hidden, padded, masks, mu, sigma))
 	return padded, masks, hidden, mu, sigma
 }
 
@@ -34,22 +30,19 @@ func TestTokenizerMatchesGolden(t *testing.T) {
 		t.Skip(testskip.ShortIntegration + ": loads ~930MB weights")
 	}
 	g := readGolden(t)
-	model, err := Load(artifactDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := testcheck.Must(Load(artifactDir(t)))(t)
 	padded, masks, hidden, _, _ := embedCase(t, model, g.Cases[g.IntermediateTokenizer.Case].Context)
-	if d := testutil.MaxAbsDiff(padded, g.IntermediateTokenizer.PaddedSeries); d != 0 {
+	if d := testcheck.MaxAbsDiff(padded, g.IntermediateTokenizer.PaddedSeries); d != 0 {
 		t.Fatalf("padded series diff %g", d)
 	}
-	if d := testutil.MaxAbsDiff(masks, g.IntermediateTokenizer.Masks); d != 0 {
+	if d := testcheck.MaxAbsDiff(masks, g.IntermediateTokenizer.Masks); d != 0 {
 		t.Fatalf("masks diff %g", d)
 	}
 	// Tolerance rationale (mirrors the reference test): this host runs f64
 	// accumulation against the reference's f32 path through one residual
 	// block over a 64-wide input.
 	const tol = 2e-3
-	if d := testutil.MaxAbsDiff(hidden, flatten(g.IntermediateTokenizer.TokenizerOut)); d > tol {
+	if d := testcheck.MaxAbsDiff(hidden, flatten(g.IntermediateTokenizer.TokenizerOut)); d > tol {
 		t.Fatalf("tokenizer out max abs diff %g > %g", d, tol)
 	}
 }
@@ -61,20 +54,14 @@ func TestDecoderLayer0MatchesGolden(t *testing.T) {
 		t.Skip(testskip.ShortIntegration + ": loads ~930MB weights")
 	}
 	g := readGolden(t)
-	model, err := Load(artifactDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := testcheck.Must(Load(artifactDir(t)))(t)
 	_, _, hidden, _, _ := embedCase(t, model, g.Cases[g.IntermediateTokenizer.Case].Context)
-	l, err := model.layerWeights(0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	l := testcheck.Must(model.layerWeights(0))(t)
 	tokens := len(hidden) / model.Dims.Hidden
 	model.layerForward(hidden, l, hostmath.RopeInvFreq(model.Dims.RopeTheta, model.Dims.HeadDim), tokens)
 	// Accumulated f64-vs-f32 divergence over attention + feed-forward.
 	const tol = 5e-3
-	if d := testutil.MaxAbsDiff(hidden, flatten(g.IntermediateTokenizer.Layer0Out)); d > tol {
+	if d := testcheck.MaxAbsDiff(hidden, flatten(g.IntermediateTokenizer.Layer0Out)); d > tol {
 		t.Fatalf("layer 0 max abs diff %g > %g", d, tol)
 	}
 }
@@ -86,25 +73,19 @@ func TestForecastMatchesGolden(t *testing.T) {
 		t.Skip(testskip.ShortIntegration + ": loads ~930MB weights")
 	}
 	g := readGolden(t)
-	model, err := Load(artifactDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := testcheck.Must(Load(artifactDir(t)))(t)
 	if model.Dims.Horizon != g.Horizon || model.Dims.Quantiles != 1+len(g.Quantiles) {
 		t.Fatalf("dims horizon=%d quantiles=%d vs golden %d/%d", model.Dims.Horizon, model.Dims.Quantiles, g.Horizon, 1+len(g.Quantiles))
 	}
 	for ci, c := range g.Cases {
-		got, err := model.Forecast(c.Context)
-		if err != nil {
-			t.Fatal(err)
-		}
+		got := testcheck.Must(model.Forecast(c.Context))(t)
 		want := flatten(c.Forecast)
 		if len(got) != len(want) {
 			t.Fatalf("case %d: forecast len %d, want %d", ci, len(got), len(want))
 		}
 		// Accumulated f64-vs-f32 divergence over 20 layers and the head.
 		const tol = 1e-2
-		if d := testutil.MaxAbsDiff(got, want); d > tol {
+		if d := testcheck.MaxAbsDiff(got, want); d > tol {
 			t.Fatalf("case %d: forecast max abs diff %g > %g", ci, d, tol)
 		}
 	}
@@ -116,10 +97,7 @@ func TestForecastMatchesGolden(t *testing.T) {
 // artifact (the port's first parity point).
 func TestDimsDeriveFromRealArtifact(t *testing.T) {
 	testskip.Short(t, "loads ~930MB weights")
-	model, err := Load(artifactDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := testcheck.Must(Load(artifactDir(t)))(t)
 	want := Dims{
 		PatchLen: 32, Hidden: 1280, Layers: 20, Heads: 16, HeadDim: 80,
 		Horizon: 128, Quantiles: 10, RopeTheta: 10000, RMSEps: 1e-06,

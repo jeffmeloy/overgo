@@ -57,7 +57,7 @@ func TestModelJourneyFirstRun(t *testing.T) {
 	}
 	journey := testcheck.Must(prepareBrowserJourney(t))(t)
 	binary, store := journey.binary, journey.store
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	sourceInfo, sourceErr := os.Stat(roots.Store)
 	storeInfo, storeErr := os.Stat(store)
 	if sourceErr == nil && storeErr == nil && os.SameFile(sourceInfo, storeInfo) {
@@ -79,7 +79,7 @@ func TestModelJourneyFirstRun(t *testing.T) {
 	t.Setenv("OVERGO_WEBUI_LANE_PAGE_KEY", "lane-key")
 	nameLaneVariable(t, store, "OVERGO_WEBUI_LANE_PAGE_KEY")
 	entryName := declareLaneRemote(t, store, "webui-lane-entry", "OVERGO_WEBUI_LANE_ENTRY_KEY", "", []string{"Hello", " after the key"})
-	serverDir := testutil.RepoRoot(t)
+	serverDir := testcheck.RepoRoot(t)
 	supervisor := testcheck.Must(modelswap.New(modelswap.ServerLauncher{Binary: binary, Store: store, Dir: serverDir}, 0))(t)
 	defer supervisor.Close()
 	repository := testcheck.Must(overgodb.OpenContext(t.Context(), store))(t)
@@ -361,14 +361,12 @@ func TestModelJourneyFirstRun(t *testing.T) {
     })()`)
 	settle("picker lists the servable models", `document.querySelectorAll(".topbar .card .row .mono").length > 0`)
 	var switchName string
-	if err := browser.Evaluate(ctx, `(() => {
+	testcheck.NoError(t, browser.Evaluate(ctx, `(() => {
       const current = document.querySelector("#model-pill").textContent;
       const rows = [...document.querySelectorAll(".topbar .card .row")].filter((node) => node.querySelector(".mono") && node.querySelector(".mono").textContent !== current && [...node.querySelectorAll("button")].some((button) => button.textContent === "Serve"));
       const preferred = rows.find((node) => node.querySelector(".mono").textContent === `+strconv.Quote(modelName)+`) || rows[0];
       return preferred ? preferred.querySelector(".mono").textContent : "";
-    })()`, &switchName); err != nil {
-		t.Fatal(err)
-	}
+    })()`, &switchName))
 	if switchName != "" {
 		switchTo(switchName)
 		t.Logf("switched to %s", switchName)
@@ -408,14 +406,12 @@ func TestModelJourneyFirstRun(t *testing.T) {
 	generationMode := func(mode, entryModule string) bool {
 		t.Helper()
 		var recipeID string
-		if err := browser.Evaluate(ctx, `(async () => {
+		testcheck.NoError(t, browser.Evaluate(ctx, `(async () => {
       const capabilities = await window.overgo.api.get("/generation/capabilities");
       const declared = capabilities.find((capability) => capability.task === `+strconv.Quote(mode)+` && !capability.refusal &&
         (`+strconv.Quote(entryModule)+` === "" || (capability.stages[0] && capability.stages[0].module.id === `+strconv.Quote(entryModule)+`)));
       return declared ? declared.recipe : "";
-    })()`, &recipeID); err != nil {
-			t.Fatal(err)
-		}
+    })()`, &recipeID))
 		if recipeID == "" {
 			return false
 		}
@@ -793,7 +789,7 @@ func laneIdleIntake() LibraryIntake {
 // a location with no declaration is nothing to retire.
 func retireLaneRemote(t *testing.T, storePath, location string) {
 	t.Helper()
-	commit, err := runrecord.HeadCommit(testutil.RepoRoot(t))
+	commit, err := runrecord.HeadCommit(testcheck.RepoRoot(t))
 	if err != nil {
 		t.Error(err)
 		return
@@ -848,7 +844,7 @@ func declareLaneRemote(t *testing.T, storePath, name, variable, value string, pi
 	// A killed prior journey cannot run cleanup. Its dead endpoint must not
 	// compete with this fixture under the same picker name.
 	retireLaneRemote(t, storePath, remoteprovider.Location(provider))
-	commit := testcheck.Must(runrecord.HeadCommit(testutil.RepoRoot(t)))(t)
+	commit := testcheck.Must(runrecord.HeadCommit(testcheck.RepoRoot(t)))(t)
 	laneStore := testcheck.Must(overgodb.OpenContext(t.Context(), storePath))(t)
 	declaration, err := remoteprovider.Declare(t.Context(), laneStore, provider, commit)
 	if closeErr := laneStore.Close(); closeErr != nil {

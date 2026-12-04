@@ -15,7 +15,6 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 const (
@@ -55,10 +54,10 @@ func TestDeltaIsTheScaledProduct(t *testing.T) {
 	adapter := testAdapter()
 	module := adapter.Modules[queryModule]
 	delta := testcheck.Must(adapter.Delta(queryModule))(t)
-	testutil.RequireElementsWithin(t, "delta", delta, product(module, 4.0/2), 1e-6)
+	testcheck.RequireElementsWithin(t, "delta", delta, product(module, 4.0/2), 1e-6)
 	adapter.Config.RSLoRA = true
 	delta = testcheck.Must(adapter.Delta(queryModule))(t)
-	testutil.RequireElementsWithin(t, "rank-stabilized delta", delta, product(module, 4/math.Sqrt(2)), 1e-6)
+	testcheck.RequireElementsWithin(t, "rank-stabilized delta", delta, product(module, 4/math.Sqrt(2)), 1e-6)
 	if _, err := adapter.Delta("model.layers.9.self_attn.q_proj"); err == nil {
 		t.Fatal("a module the adapter lacks gave an update")
 	}
@@ -361,7 +360,7 @@ func TestMergeAddsTheUpdateAndKeepsTheCheckpoint(t *testing.T) {
 				}
 			}
 			got := testcheck.Must(safetensors.ReadF32(source.Tensors[module+".weight"]))(t)
-			testutil.RequireElementsWithin(t, storage+" merged "+module, got, want, 1e-5)
+			testcheck.RequireElementsWithin(t, storage+" merged "+module, got, want, 1e-5)
 		}
 		for _, name := range []string{"model.layers.0.input_layernorm.weight", "model.layers.0.self_attn.k_proj.weight"} {
 			before, after := make([]byte, original.Tensors[name].Size()), make([]byte, source.Tensors[name].Size())

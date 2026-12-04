@@ -16,14 +16,13 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // Same f64 host versus fp32 device accumulation envelope as decoder captures.
 const sourceCodecTolerance = 1e-5
 
 func TestLiveEditSourceCodec(t *testing.T) {
-	repo := testutil.RepoRoot(t)
+	repo := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(repo))(t)
 	checkpoint := filepath.Join(roots.ResolveModelPath("Wan2.1-T2V-1.3B"), "Wan2.1_VAE.pth")
 	if _, err := os.Stat(checkpoint); os.IsNotExist(err) {
@@ -63,7 +62,7 @@ func TestLiveEditSourceCodec(t *testing.T) {
 
 func loadSourceCodecStats(t testing.TB) VAELatentStats {
 	t.Helper()
-	raw := testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/wan/g0_config.json")))(t)
+	raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/wan/g0_config.json")))(t)
 	var fixture struct {
 		Stats struct {
 			Mean []float32 `json:"mean"`
@@ -78,7 +77,7 @@ func loadRealSourceCrops(t testing.TB, shape SourceVideoShape) []float32 {
 	t.Helper()
 	// The gate binds the original data root while source runs in a candidate.
 	// This retained capture is data, not an output to regenerate in that tree.
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	base := filepath.Dir(roots.Store)
 	path := filepath.Join(base, "build", "latentvideo", "current_prod50", "frame_00.f32le")
 	raw, err := os.ReadFile(path)

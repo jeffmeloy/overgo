@@ -16,6 +16,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
@@ -31,7 +32,7 @@ type browserJourneyConfig struct {
 // from the environment.
 func prepareBrowserJourney(t *testing.T) (browserJourneyConfig, error) {
 	t.Helper()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots, err := dataroot.Resolve(root)
 	if err != nil {
 		return browserJourneyConfig{}, err

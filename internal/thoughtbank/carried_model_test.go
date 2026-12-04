@@ -15,7 +15,6 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // carriedGainScript writes the fixture this test reads, from the model's own
@@ -69,13 +68,13 @@ type carriedGain struct {
 // first documents, the two losses it reads from four seedings, and the test
 // says what the mean gain is each way.
 func TestCarriedNotesGainOnTheNextChunk(t *testing.T) {
-	raw, err := os.ReadFile(testutil.FixturePath(t, "fixtures/fractale_carried_gain.json"))
+	raw, err := os.ReadFile(testcheck.FixturePath(t, "fixtures/fractale_carried_gain.json"))
 	if err != nil {
 		t.Fatalf("the upstream deferred turns are absent (%v); write them with %s", err, carriedGainScript)
 	}
 	var fixture carriedGain
 	testcheck.NoError(t, json.Unmarshal(raw, &fixture))
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	suitePath := filepath.Join(roots.Datasets, filepath.FromSlash(carriedSuite))
 	data, err := os.ReadFile(suitePath)
 	if err != nil {

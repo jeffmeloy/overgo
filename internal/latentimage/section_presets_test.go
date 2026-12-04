@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTheUltraSectionPresetsHoldTheRecordedSettings holds MOSS's six section presets (moss-ultra-compare/section-presets)
@@ -35,7 +34,7 @@ func TestTheUltraSectionPresetsHoldTheRecordedSettings(t *testing.T) {
 			Class  string         `json:"class_type"`
 			Inputs map[string]any `json:"inputs"`
 		}
-		path := filepath.Join(testutil.RepoRoot(t), "fixtures", "comfy", "moss-ultra", "requests", section.slug+".json")
+		path := filepath.Join(testcheck.RepoRoot(t), "fixtures", "comfy", "moss-ultra", "requests", section.slug+".json")
 		testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(path))(t), &nodes))
 		sampler := nodes[section.sampler].Inputs
 		if nodes[section.sampler].Class != "KSampler" {

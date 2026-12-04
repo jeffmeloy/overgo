@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestMOSSRouteRefusesAHeldOutCopyOfATrainedPicture: a held-out picture whose model input is a trained one's is refused,
@@ -70,7 +69,7 @@ func TestAMOSSRunIsRefusedBeforeItsFirstPicture(t *testing.T) {
 	root, manifest := mossRouteFixture(t)
 	directory := filepath.Dir(manifest)
 	write := func(path, content string) {
-		testutil.WriteTextFile(t, filepath.Dir(path), filepath.Base(path), content, 0o600)
+		testcheck.WriteTextFile(t, filepath.Dir(path), filepath.Base(path), content, 0o600)
 	}
 	trained := testcheck.Must(os.ReadFile(filepath.Join(directory, "picture-0.png")))(t)
 	write(filepath.Join(directory, "held-0.png"), string(append(trained, 0)))

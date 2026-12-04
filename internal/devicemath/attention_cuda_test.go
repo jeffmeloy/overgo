@@ -12,7 +12,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // hostAttention computes single-head causal attention in float64, returning the
@@ -81,8 +80,8 @@ func TestAttentionCoreBackwardResidentMatchesShared(t *testing.T) {
 	}{{dQPtr, gotQ}, {dKPtr, gotK}, {dVPtr, gotV}, {dScoresPtr, gotScores}} {
 		testcheck.NoError(t, ReadResident(worker, read.pointer, ResidentSlice{Data: read.data}))
 	}
-	qDelta, kDelta := testutil.MaxAbsDiff(gotQ, want.DQ), testutil.MaxAbsDiff(gotK, want.DK)
-	vDelta, scoreDelta := testutil.MaxAbsDiff(gotV, want.DV), testutil.MaxAbsDiff(gotScores, want.DScores)
+	qDelta, kDelta := testcheck.MaxAbsDiff(gotQ, want.DQ), testcheck.MaxAbsDiff(gotK, want.DK)
+	vDelta, scoreDelta := testcheck.MaxAbsDiff(gotV, want.DV), testcheck.MaxAbsDiff(gotScores, want.DScores)
 	t.Logf("resident/shared attention VJP dQ=%.3e dK=%.3e dV=%.3e dS=%.3e", qDelta, kDelta, vDelta, scoreDelta)
 	if max(qDelta, kDelta, vDelta, scoreDelta) > 2e-7 {
 		t.Fatalf("resident attention VJP differs")

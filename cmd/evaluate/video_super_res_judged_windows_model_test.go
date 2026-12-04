@@ -30,7 +30,6 @@ import (
 	"overgo/internal/tensorstats"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // The student clips the judge compares, and how they are drawn: VidGen captions picked by seed, drawn by the Wan
@@ -91,7 +90,7 @@ func TestJudgedClipsAreDrawn(t *testing.T) {
 		testskip.NotApplicable(t, "the clips are drawn in the process TestTheJudgeDoesNotPreferLanczosOverTheDefaultLevel starts")
 	}
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	started := time.Now()
 	items := testcheck.Must(evaluation.PickVideoCaptions(filepath.Join(roots.Datasets, "VidGen", "VidGen_1M_video_caption.json"), judgedClips, judgedSeed))(t)
@@ -187,7 +186,7 @@ func TestTheJudgeDoesNotPreferLanczosOverTheDefaultLevel(t *testing.T) {
 		testskip.NotApplicable(t, "OVERGO_NVVFX names no NVIDIA Video Effects runtime here")
 	}
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	root := t.TempDir()
 	// What is judged is drawn in a process of its own, which gives the card back when it exits: the student's sessions
 	// stay resident for the life of a process, and beside them the judge answered a picture in about 20 s, where alone

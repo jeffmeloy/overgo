@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // hubTestServer serves one model repository with a digest-declared file, the
@@ -22,7 +21,7 @@ func hubTestServer(t *testing.T, weights []byte) *httptest.Server {
 	mux.HandleFunc("GET /api/models", func(response http.ResponseWriter, request *http.Request) {
 		_ = json.NewEncoder(response).Encode([]map[string]any{{"id": "acme/tiny", "downloads": 3}})
 	})
-	mux.HandleFunc("GET /api/models/acme/tiny", testutil.HubModelInfo("weights.bin", weights))
+	mux.HandleFunc("GET /api/models/acme/tiny", testcheck.HubModelInfo("weights.bin", weights))
 	mux.HandleFunc("GET /acme/tiny/resolve/rev0/weights.bin", func(response http.ResponseWriter, _ *http.Request) {
 		_, _ = response.Write(weights)
 	})

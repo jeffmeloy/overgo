@@ -12,7 +12,6 @@ import (
 
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // mossPipelineClass is the pipeline class MOSS's catalog entry is kept under (profiles.json).
@@ -31,7 +30,7 @@ type statedSections struct {
 func statedRequest(t *testing.T, slug string) Request {
 	t.Helper()
 	var stated statedSections
-	testcheck.NoError(t, strictjson.DecodeBytes(testcheck.Must(os.ReadFile(filepath.Join(testutil.RepoRoot(t), "fixtures", "comfy", "moss-ultra", "section_requests.json")))(t), &stated))
+	testcheck.NoError(t, strictjson.DecodeBytes(testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "fixtures", "comfy", "moss-ultra", "section_requests.json")))(t), &stated))
 	raw, held := stated.Sections[slug]
 	if !held {
 		t.Fatalf("section_requests.json states no request for %s", slug)

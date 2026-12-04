@@ -25,7 +25,6 @@ import (
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // Preserve the historical declaration without activating retired task kinds.
@@ -257,7 +256,7 @@ func mediaScopeModels(models []censusModel, tasks []recipe.Task) []censusModel {
 func TestImageVideoInventoryAcceptance(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t, "exact media inventory acceptance checks the private snapshot")
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	value, err := loadFrozenMediaInventory(root)
 	testcheck.NoError(t, err)
 	pending, err := loadMediaPending(root)

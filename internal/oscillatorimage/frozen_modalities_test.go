@@ -13,13 +13,13 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/latentimage"
+	"overgo/internal/mediatest"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/workflowruntime"
 )
 
@@ -84,7 +84,7 @@ func TestFrozenUn0Modalities(t *testing.T) {
 				if input.Descriptor.ID.String() != "file:sha256:"+tc.input {
 					t.Fatal("frozen input changed")
 				}
-				want, err := os.ReadFile(filepath.Join(testutil.RepoRoot(t), "assets", tc.sample))
+				want, err := os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "assets", tc.sample))
 				testcheck.NoError(t, err)
 				operation, err := workflowruntime.ExecutionID(definition.ID, t.Name())
 				testcheck.NoError(t, err)
@@ -108,7 +108,7 @@ func TestFrozenUn0Modalities(t *testing.T) {
 				// version or level; a clip by its bytes and its run's output identity.
 				switch output := value.Value.(type) {
 				case latentimage.EncodedImage:
-					if !bytes.Equal(testutil.CanonicalPixels(t, output.Data), testutil.CanonicalPixels(t, want)) {
+					if !bytes.Equal(mediatest.CanonicalPixels(t, output.Data), mediatest.CanonicalPixels(t, want)) {
 						t.Fatal("encoded pixels changed")
 					}
 				case EncodedVideo:

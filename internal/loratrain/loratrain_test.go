@@ -453,5 +453,5 @@ func TestAveragedTrainingResumesFromACheckpoint(t *testing.T) {
 }
 
 func widen(values []float32) []float64 {
-	return testutil.Map(values, func(value float32) float64 { return float64(value) })
+	return testcheck.Map(values, func(value float32) float64 { return float64(value) })
 }

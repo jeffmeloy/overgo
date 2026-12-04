@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/textgeneration"
 )
 
@@ -51,7 +50,7 @@ type upstreamCalls struct {
 // code's constrained decoding, which a served request here does not do; the
 // test says how many answers that changes too.
 func TestNeedleCallsMatchUpstreamOnEvaluationCases(t *testing.T) {
-	raw, err := os.ReadFile(testutil.FixturePath(t, "fixtures/needle_upstream_calls.json"))
+	raw, err := os.ReadFile(testcheck.FixturePath(t, "fixtures/needle_upstream_calls.json"))
 	if err != nil {
 		t.Fatalf("the upstream calls are absent (%v); write them with %s", err, upstreamCallsScript)
 	}
@@ -60,7 +59,7 @@ func TestNeedleCallsMatchUpstreamOnEvaluationCases(t *testing.T) {
 	if len(fixture.Cases) == 0 || fixture.GeneratedTokens <= 0 {
 		t.Fatalf("the fixture holds %d cases of %d tokens", len(fixture.Cases), fixture.GeneratedTokens)
 	}
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	generator, err := LoadGenerator(roots.ResolveModelPath("needle"))
 	if err != nil {
 		t.Fatalf("Needle artifact unavailable: %v", err)

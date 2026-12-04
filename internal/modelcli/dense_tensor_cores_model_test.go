@@ -12,7 +12,6 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestDenseModelsServePromptTensorCores holds the models whose long-prompt rows the tensor-core prompt attention
@@ -23,7 +22,7 @@ import (
 // their requests once each is activated over a profile derived with it.
 func TestDenseModelsServePromptTensorCores(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	store := overgodbtest.OpenReadOnly(t, roots.Store)
 	claim := discovery.LoadMemo(t.Context(), store).Claim
 	for _, served := range []struct {

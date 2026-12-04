@@ -15,7 +15,6 @@ import (
 	"overgo/internal/inference"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -25,7 +24,7 @@ import (
 // SenseNova drawn-text picture's reading carries the reader's model, recipe and projection.
 func TestUnlimitedOCRReadsAPictureForTheSuite(t *testing.T) {
 	ctx := t.Context()
-	repository := testutil.RepoRoot(t)
+	repository := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(repository))(t)
 	fixtures := filepath.Join(roots.References(), "fixtures")
 	// The reference decode's tokens, rendered as the reader renders its own, without the detection markers its stored

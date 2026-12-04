@@ -1,7 +1,7 @@
 package inferencesurface
 
 import (
-	"overgo/internal/testutil"
+	"overgo/internal/testcheck"
 	"slices"
 	"testing"
 )
@@ -15,7 +15,7 @@ import (
 func TestMovesSeesDeletedSurfaceInput(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	write := func(name, content string) { testutil.WriteTextFile(t, root, name, content) }
+	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content) }
 	write("go.mod", "module fixture\n\ngo 1.26\n")
 	write("internal/inference/inference.go", "package inference\n\nimport \"embed\"\n\n//go:embed catalog rules/*.json\nvar inputs embed.FS\n")
 	write("internal/inference/catalog/kept.json", "{}")

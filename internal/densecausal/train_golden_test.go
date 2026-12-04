@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // tinyGolden mirrors fixtures/{llama,qwen2}_train_golden.json
@@ -40,7 +39,7 @@ type tinyGolden struct {
 
 func readGolden(t *testing.T, file, schema string) *tinyGolden {
 	t.Helper()
-	path := testutil.FixturePath(t, file)
+	path := testcheck.FixturePath(t, file)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Skipf("UNAVAILABLE: %s absent; training parity NOT verified", path)

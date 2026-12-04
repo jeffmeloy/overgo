@@ -15,7 +15,6 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestThePairwiseJudgeSeesAPictureOfAnotherPrompt shows the pairwise reading to be an instrument before any preset is
@@ -29,7 +28,7 @@ import (
 // kept in a store of the test's own.
 func TestThePairwiseJudgeSeesAPictureOfAnotherPrompt(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	referenceDirectory := filepath.Join(roots.Datasets, "tifa_v1.0", "moss-image-sft-person")
 	reference := testcheck.Must(readRender(referenceDirectory))(t)
 	keys := slices.Sorted(maps.Keys(reference.Draws))

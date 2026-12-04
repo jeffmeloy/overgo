@@ -21,7 +21,6 @@ import (
 	"overgo/internal/strictjson"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 type wanOfficialInventory struct {
@@ -156,7 +155,7 @@ func roundFloat32ToF16Bits(v float32) uint16 {
 // (wan-files/inventory): T2V exact match against authors' rounded to F16, each conditioned network's input width,
 // CLIP vision image branch, and camera adapter tensors, VAE exact BF16 match, and UMT5 FP8/tokenizer parity.
 func TestTheWanFilesAreReadAsPublished(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	recipeDir := filepath.Join(root, "internal", "modelrecipe")
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(recipeDir, "wan_official_import.json")))(t)
 	var record wanOfficialInventory

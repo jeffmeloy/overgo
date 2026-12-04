@@ -26,7 +26,6 @@ import (
 	"overgo/internal/quietmachine"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // fakeComfyUI answers as ComfyUI's HTTP API and websocket do for one prompt: its stats with the card's free memory
@@ -256,7 +255,7 @@ func commitIn(t *testing.T, folder string) string {
 // recipePath is the import recipe that pins the MOSS Ultra model files.
 func recipePath(t *testing.T) string {
 	t.Helper()
-	return filepath.Join(testutil.RepoRoot(t), "internal", "modelrecipe", "moss_ultra_import.json")
+	return filepath.Join(testcheck.RepoRoot(t), "internal", "modelrecipe", "moss_ultra_import.json")
 }
 
 // recordWith runs the command as it records the text to image section against comfy, over install into out, with its
@@ -270,7 +269,7 @@ func recordWith(t *testing.T, comfy *fakeComfyUI, install, out string) error {
 	saved, arguments := flag.CommandLine, os.Args
 	t.Cleanup(func() { flag.CommandLine, os.Args = saved, arguments })
 	flag.CommandLine = flag.NewFlagSet("comfy-reference", flag.ContinueOnError)
-	os.Args = []string{"comfy-reference", "-fixture", filepath.Join(testutil.RepoRoot(t), ultraFixture), "-record", "TEXT TO IMAGE", "-server", server.URL,
+	os.Args = []string{"comfy-reference", "-fixture", filepath.Join(testcheck.RepoRoot(t), ultraFixture), "-record", "TEXT TO IMAGE", "-server", server.URL,
 		"-install", install, "-out", out, "-recipe", recipePath(t), "-set", "598.seed=7", "-save-latent", "598"}
 	return run()
 }
@@ -293,7 +292,7 @@ func distinctRuns(first, second recorded) error {
 }
 
 func TestARecordingIsTakenFromComfyUIsAnswers(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	install := t.TempDir()
 	want := map[string]string{".": commitIn(t, install), "custom_nodes/pack": commitIn(t, filepath.Join(install, "custom_nodes", "pack"))}
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(install, "custom_nodes", "loose"), 0o755))
@@ -488,7 +487,7 @@ func TestARecordingBindsEachOutputToWhatMadeIt(t *testing.T) {
 // pins and the folder its source path names; an adapter switched off is not; and a file ComfyUI does not list in that
 // folder is refused.
 func TestTheModelsARequestLoadsAreNamedByTheirPins(t *testing.T) {
-	recipe := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(testutil.RepoRoot(t), "internal", "modelrecipe", "moss_ultra_import.json")))(t)
+	recipe := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(testcheck.RepoRoot(t), "internal", "modelrecipe", "moss_ultra_import.json")))(t)
 	server := httptest.NewServer(newFake(900))
 	t.Cleanup(server.Close)
 	r := recorder{server: server.URL}

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/hostmath"
-	"overgo/internal/testutil"
+	"overgo/internal/testcheck"
 )
 
 func newFastWeightBankFixture(rng *rand.Rand, swiGLU bool) (*FastWeightBankWeights, []float32, []float32, int, int) {
@@ -260,7 +260,7 @@ func TestFastWeightSlotsComposeInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("forward: %v", err)
 	}
-	if testutil.MaxAbsDiff(fwd, back) < 1e-6 {
+	if testcheck.MaxAbsDiff(fwd, back) < 1e-6 {
 		t.Fatal("reversing the bank left the read unchanged; slots are summing, not composing")
 	}
 }

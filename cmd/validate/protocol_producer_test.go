@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTheE4BProducerRunsUnderItsTestsTags holds image-presets: the E4B projection cell's producer runs its test under
@@ -17,7 +16,7 @@ import (
 // no test ran, and the cell was refused, "overgo/internal/server is absent: no test the run selected passed there".
 func TestTheE4BProducerRunsUnderItsTestsTags(t *testing.T) {
 	t.Parallel()
-	file := testcheck.Must(os.Open(filepath.Join(testutil.RepoRoot(t), "internal", "server", "e4b_modalities_test.go")))(t)
+	file := testcheck.Must(os.Open(filepath.Join(testcheck.RepoRoot(t), "internal", "server", "e4b_modalities_test.go")))(t)
 	defer file.Close()
 	line := bufio.NewScanner(file)
 	if !line.Scan() {

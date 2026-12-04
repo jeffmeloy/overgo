@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // goldenFile mirrors fixtures/timesfm_golden.json (schema timesfm_golden/v1),
@@ -30,7 +29,7 @@ type goldenFile struct {
 
 func readGolden(t *testing.T) *goldenFile {
 	t.Helper()
-	path := testutil.FixturePath(t, "fixtures/timesfm_golden.json")
+	path := testcheck.FixturePath(t, "fixtures/timesfm_golden.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Skipf("UNAVAILABLE: forward golden absent at %s; parity NOT verified", path)

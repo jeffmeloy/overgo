@@ -31,7 +31,7 @@ var ultraAdapters = []string{"adapters/8-steps-dmd2-lora.safetensors", "adapters
 // configs and tokenizer, which the Ultra files share: what overgo reads as the workflow's MOSS.
 func ultraModelRoot(t *testing.T) string {
 	t.Helper()
-	repo := testutil.RepoRoot(t)
+	repo := testcheck.RepoRoot(t)
 	var recipe struct {
 		Files []struct {
 			Path string `json:"path"`
@@ -85,7 +85,7 @@ func ultraEnhancer(t *testing.T, root string) string {
 	t.Helper()
 	directory := filepath.Join(root, enhancerDirectory)
 	testcheck.NoError(t, os.Mkdir(directory, 0o700))
-	config := filepath.Join(testutil.RepoRoot(t), "fixtures", "comfy", "moss-ultra", "enhancer", "config.json")
+	config := filepath.Join(testcheck.RepoRoot(t), "fixtures", "comfy", "moss-ultra", "enhancer", "config.json")
 	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "config.json"), testcheck.Must(os.ReadFile(config))(t), 0o600))
 	for _, name := range []string{"tokenizer.json", "tokenizer_config.json", "chat_template.jinja"} {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), testcheck.Must(os.ReadFile(filepath.Join(root, "tokenizer", name)))(t), 0o600))

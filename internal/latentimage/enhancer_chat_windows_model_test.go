@@ -17,7 +17,6 @@ import (
 	"overgo/internal/sampling"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	tokens "overgo/internal/tokenizer"
 )
 
@@ -43,7 +42,7 @@ const enhancerHeld = 12
 // two part, which is a step where either side's two highest logits lie within enhancerNearTie; the parting is reported.
 func TestTheEnhancersGreedyTextHoldsComfyUIs(t *testing.T) {
 	ctx := t.Context()
-	repo := testutil.RepoRoot(t)
+	repo := testcheck.RepoRoot(t)
 	var golden struct {
 		Encoder string `json:"encoder"`
 		Type    string `json:"clip_type"`

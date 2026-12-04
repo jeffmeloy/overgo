@@ -2,14 +2,10 @@ package testutil
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"net/http"
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/gguf"
 	"overgo/internal/testcheck"
 )
 
@@ -19,20 +15,6 @@ func ParseID(t testing.TB, value string) artifact.ID {
 	id, err := artifact.ParseID(value)
 	testcheck.NoError(t, err)
 	return id
-}
-
-// HubModelInfo serves the hub's information for model acme/tiny at revision rev0: one file named filename whose large
-// file holds weights.
-func HubModelInfo(filename string, weights []byte) http.HandlerFunc {
-	digest := sha256.Sum256(weights)
-	return func(response http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(response).Encode(map[string]any{
-			"id": "acme/tiny", "sha": "rev0",
-			"siblings": []map[string]any{{"rfilename": filename, "lfs": map[string]any{
-				"sha256": hex.EncodeToString(digest[:]), "size": len(weights),
-			}}},
-		})
-	}
 }
 
 // JSON is value encoded as JSON.
@@ -58,9 +40,4 @@ func Closer(t testing.TB, ctx context.Context, opened interface{ Close(context.C
 			t.Error(err)
 		}
 	}
-}
-
-// Metadata is GGUF metadata of valueType holding data.
-func Metadata(key string, valueType gguf.ValueType, data any) gguf.Metadata {
-	return gguf.Metadata{Key: key, Value: gguf.Value{Type: valueType, Data: data}}
 }

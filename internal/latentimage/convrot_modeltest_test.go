@@ -18,7 +18,6 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // convRotNoiseShare bounds how far, beyond one bfloat16 step, comfy_kitchen's decode of an element may lie from the
@@ -43,7 +42,7 @@ func TestConvRotDecodesAsComfyKitchenDoes(t *testing.T) {
 			Differ       [][2]int64 `json:"differ"`
 		} `json:"readings"`
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(root, "fixtures", "comfy", "moss-ultra", "convrot_decode.json")))(t), &golden))
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	ultra := filepath.Join(roots.StoreModels, "moss-ultra")

@@ -9,7 +9,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestChangeProposalRecordIsTheJudgmentItNames reads the record of the
@@ -21,7 +20,7 @@ import (
 // below the best control and its bounds not above zero.
 func TestChangeProposalRecordIsTheJudgmentItNames(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	read := func(name string) map[string]string {
 		raw := testcheck.Must(os.ReadFile(filepath.Join(root, "docs", "verification", name)))(t)
 		fields := map[string]string{}

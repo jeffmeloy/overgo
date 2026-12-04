@@ -8,9 +8,9 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -29,7 +29,7 @@ const (
 // projector under the checkpoints' overgo-hfconvert, else a fixture under references/fixtures.
 func realProjectorFile(t *testing.T, name string) string {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	path := filepath.Join(roots.References(), "fixtures", name)
 	if strings.HasSuffix(name, ".gguf") {
 		path = filepath.Join(roots.Checkpoints, "overgo-hfconvert", name)
@@ -47,7 +47,7 @@ func writeProjectorFixture(
 	tensors []gguf.TensorData,
 ) string {
 	t.Helper()
-	return testutil.TempGGUF(t, name, metadata, tensors)
+	return gguftest.TempGGUF(t, name, metadata, tensors)
 }
 
 func rewriteProjectorFixture(
@@ -57,7 +57,7 @@ func rewriteProjectorFixture(
 	tensors []gguf.TensorData,
 ) {
 	t.Helper()
-	testutil.WriteGGUF(t, path, metadata, tensors)
+	gguftest.WriteGGUF(t, path, metadata, tensors)
 }
 
 // recordingPromptTokenizer records each text it tokenizes and gives token 8 for each image pad in it and 1 for each

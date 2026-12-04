@@ -44,7 +44,7 @@ type NativeFixture struct {
 // The numerical boundary acceptance remains owned by internal/audioparity.
 func PublishNative(t *testing.T, destination artifact.Repository) NativeFixture {
 	t.Helper()
-	repo := testutil.RepoRoot(t)
+	repo := testcheck.RepoRoot(t)
 	read := func(name string, target any) {
 		t.Helper()
 		data, err := os.ReadFile(filepath.Join(repo, "internal", "audioparity", filepath.FromSlash(name)))

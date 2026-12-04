@@ -48,7 +48,7 @@ func readRecordedWanLatent(t *testing.T, refRoot, run, section string, rec wanRe
 // ComfyUI's recorded pass-1/t2v-33f latent floor against seed-2, and verifies
 // that oversized geometries exceeding live free VRAM are refused at session open.
 func TestTheOfficialWanLatentMeetsItsFloor(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.StoreModels, declared.Name)
@@ -56,8 +56,8 @@ func TestTheOfficialWanLatentMeetsItsFloor(t *testing.T) {
 	profile := testcheck.Must(declaredProfile())(t)
 
 	var recP1, recS2 wanRecordingReceipt
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/comfy/wan-official/recordings/pass-1/t2v-33f.json")))(t), &recP1))
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testutil.FixturePath(t, "fixtures/comfy/wan-official/recordings/seed-2/t2v-33f.json")))(t), &recS2))
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/comfy/wan-official/recordings/pass-1/t2v-33f.json")))(t), &recP1))
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/comfy/wan-official/recordings/seed-2/t2v-33f.json")))(t), &recS2))
 
 	ditPath := filepath.Join(wanRoot, "diffusion_models", "wan2.1_t2v_1.3B_fp16.safetensors")
 	umt5Path := filepath.Join(wanRoot, "text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors")
@@ -84,7 +84,7 @@ func TestTheOfficialWanLatentMeetsItsFloor(t *testing.T) {
 	// 2. Encode the official T2V positive and negative prompts through UMT5 FP8
 	// and project through Wan's text_embedding into [512, 1536] contexts.
 	posPrompt := "a small wooden sailboat drifting across a quiet mountain lake at sunrise, gentle ripples on the water"
-	negPrompt := readWanTemplateNegativePrompt(t, testutil.FixturePath(t, "fixtures/comfy/wan-official/text_to_video_wan.json"))
+	negPrompt := readWanTemplateNegativePrompt(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/text_to_video_wan.json"))
 	spec := TextConditioningSpec{
 		EncoderCheckpoint:   umt5Path,
 		SequenceLength:      ditCfg.TextLen,

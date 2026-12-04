@@ -12,7 +12,6 @@ import (
 
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestStatusPrintsEachStagesWall verifies that `cmd/loop -status` prints each
@@ -74,7 +73,7 @@ func TestStatusPrintsEachStagesWall(t *testing.T) {
 		},
 	}
 	encoded := testcheck.Must(json.Marshal(runs))(t)
-	testutil.WriteTextFile(t, root, ".overgo-runtime/landing_waits.json", string(encoded))
+	testcheck.WriteTextFile(t, root, ".overgo-runtime/landing_waits.json", string(encoded))
 
 	t.Chdir(root)
 	var out bytes.Buffer

@@ -14,7 +14,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestResidentTrainingGlueMatchesHost(t *testing.T) {
@@ -51,17 +50,17 @@ func TestResidentTrainingGlueMatchesHost(t *testing.T) {
 	testcheck.NoError(t, ScaleByResidentScalar(worker, addPtr, scalarPtr, addPtr, len(left)))
 	incomingPtr := allocate(len(incoming), incoming)
 	testcheck.NoError(t, ReLUBackwardResident(worker, incomingPtr, leftPtr, reluPtr, len(left)))
-	if delta := testutil.MaxAbsDiff(read(addPtr, len(left)), []float32{1, 1, 1, 1, 1, 1}); delta != 0 {
+	if delta := testcheck.MaxAbsDiff(read(addPtr, len(left)), []float32{1, 1, 1, 1, 1, 1}); delta != 0 {
 		t.Fatalf("resident add delta %.3e", delta)
 	}
-	if delta := testutil.MaxAbsDiff(read(reluPtr, len(left)), []float32{0, 0, 0, 4, 5, 6}); delta != 0 {
+	if delta := testcheck.MaxAbsDiff(read(reluPtr, len(left)), []float32{0, 0, 0, 4, 5, 6}); delta != 0 {
 		t.Fatalf("resident ReLU VJP delta %.3e", delta)
 	}
 
 	stridedSource := []float32{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}
 	stridedPtr, copiedPtr := allocate(len(stridedSource), stridedSource), allocate(12, nil)
 	testcheck.NoError(t, StridedRowCopyResident(worker, stridedPtr, copiedPtr, 3, 2, 5, 1, 4, 1))
-	if delta := testutil.MaxAbsDiff(read(copiedPtr, 12), []float32{0, 1, 2, 0, 0, 6, 7, 0, 0, 11, 12, 0}); delta != 0 {
+	if delta := testcheck.MaxAbsDiff(read(copiedPtr, 12), []float32{0, 1, 2, 0, 0, 6, 7, 0, 0, 11, 12, 0}); delta != 0 {
 		t.Fatalf("resident strided copy delta %.3e", delta)
 	}
 
@@ -69,7 +68,7 @@ func TestResidentTrainingGlueMatchesHost(t *testing.T) {
 	rowIDs := []uint32{2, 1, 2, 0}
 	scatterSourcePtr, rowIDsPtr, tablePtr := allocate(len(scatterSource), scatterSource), allocateRows(rowIDs), allocate(9, nil)
 	testcheck.NoError(t, IndexedRowScatterAddResident(worker, scatterSourcePtr, rowIDsPtr, tablePtr, len(rowIDs), 3))
-	if delta := testutil.MaxAbsDiff(read(tablePtr, 9), []float32{10, 11, 12, 4, 5, 6, 8, 10, 12}); delta != 0 {
+	if delta := testcheck.MaxAbsDiff(read(tablePtr, 9), []float32{10, 11, 12, 4, 5, 6, 8, 10, 12}); delta != 0 {
 		t.Fatalf("resident indexed scatter delta %.3e", delta)
 	}
 
@@ -97,7 +96,7 @@ func TestResidentTrainingGlueMatchesHost(t *testing.T) {
 	dScoresPtr, queryPtr, keyPtr := allocate(len(dScores), dScores), allocate(len(query), query), allocate(len(key), key)
 	biasPtr, scalePtr := allocate(lagCount, nil), allocate(1, nil)
 	testcheck.NoError(t, AttentionScoreAffineBackwardResident(worker, dScoresPtr, queryPtr, keyPtr, biasPtr, scalePtr, sequence, headDim, lagCount))
-	biasDelta, scaleDelta := testutil.MaxAbsDiff(read(biasPtr, lagCount), wantBias), testutil.MaxAbsDiff(read(scalePtr, 1), []float32{wantScale})
+	biasDelta, scaleDelta := testcheck.MaxAbsDiff(read(biasPtr, lagCount), wantBias), testcheck.MaxAbsDiff(read(scalePtr, 1), []float32{wantScale})
 	t.Logf("resident glue bias=%.3e scale=%.3e", biasDelta, scaleDelta)
 	if biasDelta > 5e-7 || scaleDelta > 5e-7 {
 		t.Fatalf("resident attention reduction differs: bias=%.3e scale=%.3e", biasDelta, scaleDelta)
@@ -135,7 +134,7 @@ func TestResidentOpsSessionMatchesWrappers(t *testing.T) {
 	wrapper, session := make([]float32, len(left)), make([]float32, len(left))
 	testcheck.NoError(t, ReadResident(worker, wrapperPtr, ResidentSlice{Data: wrapper}))
 	testcheck.NoError(t, ReadResident(worker, sessionPtr, ResidentSlice{Data: session}))
-	delta := testutil.MaxAbsDiff(wrapper, session)
+	delta := testcheck.MaxAbsDiff(wrapper, session)
 	t.Logf("resident session/wrappers delta=%.3e", delta)
 	if delta != 0 {
 		t.Fatalf("resident session differs: %.3e", delta)

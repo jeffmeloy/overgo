@@ -10,11 +10,10 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestCompositeGenerationParity(t *testing.T) {
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	// Promotion trials are fixtures; keep their publications out of live authority.
 	directory := t.TempDir()

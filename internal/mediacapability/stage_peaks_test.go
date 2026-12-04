@@ -10,7 +10,7 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/processmeasure"
-	"overgo/internal/testutil"
+	"overgo/internal/testcheck"
 )
 
 // stagePeaksRecordPath is the retained record of the device memory each media family's requests held, by stage, and
@@ -53,7 +53,7 @@ var stagePeakRequests = []struct{ family, label string }{
 // these readings.
 func TestStagePeaksCoverEveryMediaFamily(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var record stagePeaksRecord
 	if err := jsonfile.DecodeStrict(filepath.Join(root, stagePeaksRecordPath), &record); err != nil {
 		t.Fatalf("the record of stage peaks is unreadable (%v); write it with %s", err, stagePeaksWriter)

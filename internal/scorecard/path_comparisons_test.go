@@ -29,7 +29,7 @@ func TestScorecardReadingStatesItsStanding(t *testing.T) {
 	if err != nil || len(comparisons) == 0 {
 		t.Fatalf("the embedded path comparisons read %d entries: %v", len(comparisons), err)
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	for _, entry := range comparisons {
 		if entry.Test == "" {
 			continue

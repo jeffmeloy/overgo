@@ -8,19 +8,19 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 func TestLoadLoRAValidatesProjectionAndEmbeddingPairs(t *testing.T) {
 	directory := t.TempDir()
 	basePath := filepath.Join(directory, "base.gguf")
-	testutil.WriteGGUF(t, basePath, nil, []gguf.TensorData{
+	gguftest.WriteGGUF(t, basePath, nil, []gguf.TensorData{
 		loRATensor("blk.0.attn_q.weight", []uint64{2, 3}, []float32{1, 2, 3, 4, 5, 6}),
 		loRATensor("token_embd.weight", []uint64{2, 4}, []float32{1, 2, 3, 4, 5, 6, 7, 8}),
 	})
 	adapterPath := filepath.Join(directory, "adapter.gguf")
-	testutil.WriteGGUF(t, adapterPath, loRAMetadata("llama"), []gguf.TensorData{
+	gguftest.WriteGGUF(t, adapterPath, loRAMetadata("llama"), []gguf.TensorData{
 		loRATensor("blk.0.attn_q.weight.lora_a", []uint64{2, 1}, []float32{2, 3}),
 		loRATensor("blk.0.attn_q.weight.lora_b", []uint64{1, 3}, []float32{4, 5, 6}),
 		loRATensor("token_embd.weight.lora_a", []uint64{1, 4}, []float32{7, 8, 9, 10}),
@@ -40,11 +40,11 @@ func TestLoadLoRAValidatesProjectionAndEmbeddingPairs(t *testing.T) {
 func TestLoadLoRARejectsIncompletePair(t *testing.T) {
 	directory := t.TempDir()
 	basePath := filepath.Join(directory, "base.gguf")
-	testutil.WriteGGUF(t, basePath, nil, []gguf.TensorData{
+	gguftest.WriteGGUF(t, basePath, nil, []gguf.TensorData{
 		loRATensor("output.weight", []uint64{2, 3}, make([]float32, 6)),
 	})
 	adapterPath := filepath.Join(directory, "adapter.gguf")
-	testutil.WriteGGUF(t, adapterPath, loRAMetadata("llama"), []gguf.TensorData{
+	gguftest.WriteGGUF(t, adapterPath, loRAMetadata("llama"), []gguf.TensorData{
 		loRATensor("output.weight.lora_a", []uint64{2, 1}, []float32{1, 2}),
 	})
 	base, err := gguf.Open(basePath)

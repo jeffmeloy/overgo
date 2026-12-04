@@ -16,7 +16,6 @@ import (
 
 	"overgo/internal/hfhub"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestDownloadShutdownOwnership pins the one download shutdown owner:
@@ -30,7 +29,7 @@ func TestDownloadShutdownOwnership(t *testing.T) {
 	weights := []byte("weights")
 	var requests atomic.Int64
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/models/acme/tiny", testutil.HubModelInfo("weights.bin", weights))
+	mux.HandleFunc("GET /api/models/acme/tiny", testcheck.HubModelInfo("weights.bin", weights))
 	mux.HandleFunc("GET /acme/tiny/resolve/rev0/weights.bin", func(response http.ResponseWriter, request *http.Request) {
 		response.Header().Set("ETag", `"weights-v1"`)
 		if requests.Add(1) == 1 {
@@ -75,14 +74,12 @@ func TestDownloadShutdownOwnership(t *testing.T) {
 		t.Fatalf("shutdown job record = %+v", jobs)
 	}
 	var partials []string
-	if err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+	testcheck.NoError(t, filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 		if err == nil && !entry.IsDir() && strings.Contains(entry.Name(), ".partial-") && !strings.HasSuffix(entry.Name(), ".etag") {
 			partials = append(partials, path)
 		}
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if len(partials) != 1 {
 		t.Fatalf("shutdown did not retain one partial: %v", partials)
 	}

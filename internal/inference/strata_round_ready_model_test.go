@@ -8,14 +8,13 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestFlashNextRoundIsReadyAtOpen holds a round runner's open to what Strata's start-up makes, so a first request
 // after load does not: the round's stores with its converted weights and CPU pool, and the tier, its route counts and
 // its PCIe share from the link's probe. The drafter is the first drafting request's (readyStrataRound).
 func TestFlashNextRoundIsReadyAtOpen(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	model, draft := roots.ResolveModelPath(strataRoundModel), roots.ResolveModelPath(strataDraftModel)
 	requireFlashNext(t, model, draft)
 	runner := testcheck.Must(openFixtureRunnerWithResidency(model, OpenOptions{Draft: draft, StrataRound: true}, recipe.ResidencyHybridNative))(t)

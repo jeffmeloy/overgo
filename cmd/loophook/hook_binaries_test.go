@@ -11,7 +11,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 var hookScripts = []string{
@@ -30,7 +29,7 @@ var hookScripts = []string{
 // (or bin/loophook.exe on Windows) when absent.
 func TestTheHooksFindOrBuildTheirBinariesOnEverySystem(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 
 	for _, rel := range hookScripts {
 		body := string(testcheck.Must(os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))))(t))
@@ -86,7 +85,7 @@ func TestAHookWithoutItsBinarySaysSo(t *testing.T) {
 	if err != nil {
 		t.Skipf("UNAVAILABLE: bash not on PATH: %v", err)
 	}
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	sandbox := t.TempDir()
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(sandbox, "scripts"), 0o755))
 	for _, rel := range hookScripts {

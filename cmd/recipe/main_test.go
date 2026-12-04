@@ -17,6 +17,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/jsonfile"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelartifact"
@@ -85,7 +86,7 @@ func TestExactVerificationCandidateBinding(t *testing.T) {
 }
 
 func TestPrepareCapabilityReusesPublishedFacts(t *testing.T) {
-	path := testutil.TempGGUF(t, "facts.gguf", nil, []gguf.TensorData{{
+	path := gguftest.TempGGUF(t, "facts.gguf", nil, []gguf.TensorData{{
 		Name: "weight", Shape: []uint64{1}, Type: gguf.DTypeF32,
 		Data: bytes.NewReader(make([]byte, binary.Size(float32(0)))),
 	}})
@@ -227,11 +228,9 @@ func TestCapabilityVerificationActivatesCandidate(t *testing.T) {
 	if verified.Gate.Recipe != definition.ID || verified.Run.Recipe != definition.ID {
 		t.Fatalf("verification subject = %s/%s, want %s", verified.Gate.Recipe, verified.Run.Recipe, definition.ID)
 	}
-	if err := modelrecipe.ActivateCapability(
+	testcheck.NoError(t, modelrecipe.ActivateCapability(
 		ctx, store, definition, verification, recipe.EvidenceVerified, "fixture candidate execution",
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	activation, active, err := modelrecipe.ActiveRecord(ctx, store, modelID, recipe.TaskSeq2Seq)
 	testcheck.NoError(t, err)
 	if !active || activation.Definition.ID != definition.ID {
@@ -581,7 +580,7 @@ func measuredContent(t *testing.T, schema, body string) artifact.Content {
 // measuredModel inventories a model of one tensor.
 func measuredModel(t *testing.T) modelartifact.Inventory {
 	t.Helper()
-	path := testutil.TempGGUF(t, "measured.gguf", nil, []gguf.TensorData{{
+	path := gguftest.TempGGUF(t, "measured.gguf", nil, []gguf.TensorData{{
 		Name: "weight", Shape: []uint64{1}, Type: gguf.DTypeF32,
 		Data: bytes.NewReader(make([]byte, binary.Size(float32(0)))),
 	}})

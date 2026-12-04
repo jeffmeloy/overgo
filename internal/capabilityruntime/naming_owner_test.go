@@ -11,7 +11,6 @@ import (
 	"overgo/internal/heldfile"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestANamingThatCannotListItsFilesOwnsNothing holds a request's naming (Contents) to owning nothing of the set it names
@@ -22,7 +21,7 @@ import (
 func TestANamingThatCannotListItsFilesOwnsNothing(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	testutil.WriteTextFile(t, root, "adapters/a.safetensors", "the adapter's weights", 0o600)
+	testcheck.WriteTextFile(t, root, "adapters/a.safetensors", "the adapter's weights", 0o600)
 	adapter := filepath.Join(root, "adapters", "a.safetensors")
 	set := &heldfile.Set{}
 	unlisted := Contents(set, func(context.Context, artifact.Repository, string, modelrecipe.CapabilityEvidenceSelection, string) ([]string, error) {
@@ -33,7 +32,7 @@ func TestANamingThatCannotListItsFilesOwnsNothing(t *testing.T) {
 	}
 	testcheck.Must(Reading(fresh, unlisted)(t.Context(), nil, root, modelrecipe.CapabilityEvidenceSelection{}, `{"preset":"unknown"}`))(t)
 	testcheck.Must(set.Identity(adapter))(t)
-	testutil.WriteTextFile(t, root, "adapters/written", "weights written after the request", 0o600)
+	testcheck.WriteTextFile(t, root, "adapters/written", "weights written after the request", 0o600)
 	if err := os.Rename(filepath.Join(root, "adapters", "written"), adapter); err != nil {
 		t.Errorf("a file named after a request whose files could not be listed is held: %v; want it the writer's, no owner left behind", err)
 	}

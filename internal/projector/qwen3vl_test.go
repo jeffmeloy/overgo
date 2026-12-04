@@ -15,9 +15,9 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/jsonfile"
 	"overgo/internal/tensor"
-	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -123,7 +123,7 @@ func compareProbes(t *testing.T, name string, values []float32, record struct {
 func TestQwen3VLRunnerTinyFixture(t *testing.T) {
 	metadata := tinyQwen3VLMetadata()
 	tensors := tinyQwen3VLTensors()
-	path := testutil.TempGGUF(t, "mmproj.gguf", metadata, tensors)
+	path := gguftest.TempGGUF(t, "mmproj.gguf", metadata, tensors)
 	runner := testcheck.Must(openImageProjectorAs[*Qwen3VLRunner](path, fixtureMediaPreprocessOptions(t, OpenOptions{})))(t)
 	defer runner.Close()
 	input := image.NewRGBA(image.Rect(0, 0, 4, 4))
@@ -153,7 +153,7 @@ func TestQwen3VLDeepstackTinyFixture(t *testing.T) {
 	metadata := slices.DeleteFunc(tinyQwen3VLDeepstackMetadata(), func(item gguf.Metadata) bool {
 		return item.Key == "clip.vision.is_deepstack_layers"
 	})
-	path := testutil.TempGGUF(t, "mmproj.gguf", metadata, tinyQwen3VLDeepstackTensors())
+	path := gguftest.TempGGUF(t, "mmproj.gguf", metadata, tinyQwen3VLDeepstackTensors())
 	runner := testcheck.Must(openImageProjectorAs[*Qwen3VLRunner](path, fixtureMediaPreprocessOptions(t, OpenOptions{})))(t)
 	defer runner.Close()
 	if len(runner.Spec().DeepstackLayers) != 1 || !runner.Spec().DeepstackLayers[0] {
@@ -183,7 +183,7 @@ func (c *capturingQwen3VLTokenizer) TokenizeText(text string, addSpecial, specia
 }
 
 func TestQwen3VLSessionRendersImagePrompt(t *testing.T) {
-	path := testutil.TempGGUF(t, "mmproj.gguf", tinyQwen3VLDeepstackMetadata(), tinyQwen3VLDeepstackTensors())
+	path := gguftest.TempGGUF(t, "mmproj.gguf", tinyQwen3VLDeepstackMetadata(), tinyQwen3VLDeepstackTensors())
 	runner := testcheck.Must(openImageProjectorAs[*Qwen3VLRunner](path, fixtureMediaPreprocessOptions(t, OpenOptions{})))(t)
 	defer runner.Close()
 	session := testSession(t, runner)
@@ -219,7 +219,7 @@ func TestQwen3VLMultipleImagePrompt(t *testing.T) {
 	tensors := tinyQwen3VLDeepstackTensors()
 	tensors[0] = f32Tensor("v.patch_embd.weight", []uint64{128, 128, 3, 4}, nil)
 	tensors[1] = f32Tensor("v.patch_embd.weight.1", []uint64{128, 128, 3, 4}, nil)
-	path := testutil.TempGGUF(t, "mmproj.gguf", metadata, tensors)
+	path := gguftest.TempGGUF(t, "mmproj.gguf", metadata, tensors)
 	runner := testcheck.Must(openImageProjectorAs[*Qwen3VLRunner](path, fixtureMediaPreprocessOptions(t, OpenOptions{})))(t)
 	defer runner.Close()
 	input := image.NewRGBA(image.Rect(0, 0, 4, 4))

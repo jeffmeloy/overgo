@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // The digests of the frozen request's latent and decoded frames. Moved on
@@ -46,7 +45,7 @@ func newLiveEditRuntimeFixture(t *testing.T) (*referenceEditRuntime, []float32, 
 		InferenceSteps: 2, TrainTimesteps: policy.NumTrainTimesteps, Shift: 5,
 		SigmaMin: 0, SigmaMax: 1, ExtraStep: true,
 	}, []int64{900}))(t)
-	context := readRetainedDenoiserF32(t, testutil.FixturePath(t, "fixtures/wan/raw/g1_cond_context.f32le"), base.TextLen*base.Dim)
+	context := readRetainedDenoiserF32(t, testcheck.FixturePath(t, "fixtures/wan/raw/g1_cond_context.f32le"), base.TextLen*base.Dim)
 	runtime := testcheck.Must(NewReferenceEditRuntime(ReferenceEditRuntimeConfig{
 		WanDirectory: wanDir, EditCheckpoint: filepath.Join(filepath.Dir(wanDir), "LiveEdit", "ar-forcing_002000.pt"),
 		Policy: policy, LatentStats: loadSourceCodecStats(t),

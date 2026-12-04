@@ -14,7 +14,6 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // judgeSpeedQuestions is how many of the calibration pictures' questions the two judges are timed on.
@@ -49,7 +48,7 @@ const gemmaProbabilityTolerance = 0.02
 // prompts read on the card, gemma judges a question no slower than Qwen, and every probability is the host's.
 func TestGemmaTwelveJudgesNoSlowerThanTheLargerJudge(t *testing.T) {
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	root := t.TempDir()
 	pictures, _ := calibrationSuites(roots)

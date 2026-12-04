@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestVerifyRunsANamedStepsCheck verifies that `plan -verify <item>/<step>`
@@ -20,9 +19,9 @@ import (
 func TestVerifyRunsANamedStepsCheck(t *testing.T) {
 	// Serial: t.Chdir sets the process working directory.
 	repo := t.TempDir()
-	testutil.WriteTextFile(t, repo, "go.mod", "module fixture\n\ngo 1.26\n")
-	testutil.WriteTextFile(t, repo, "p/p.go", "// Package p is a fixture.\npackage p\n\n// Value returns one.\nfunc Value() int { return 1 }\n")
-	testutil.WriteTextFile(t, repo, "p/p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestLater(t *testing.T) {\n\tif Value() != 1 {\n\t\tt.Fatal(Value())\n\t}\n}\n")
+	testcheck.WriteTextFile(t, repo, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, repo, "p/p.go", "// Package p is a fixture.\npackage p\n\n// Value returns one.\nfunc Value() int { return 1 }\n")
+	testcheck.WriteTextFile(t, repo, "p/p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestLater(t *testing.T) {\n\tif Value() != 1 {\n\t\tt.Fatal(Value())\n\t}\n}\n")
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(repo, "docs"), 0o755))
 	testcheck.NoError(t, plan.Save(filepath.Join(repo, filepath.FromSlash(plan.Path)), plan.Plan{
 		Campaign: "fixture",

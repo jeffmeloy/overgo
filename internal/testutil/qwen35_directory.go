@@ -32,8 +32,8 @@ func Qwen35Directory(t testing.TB) string {
 	}
 	testcheck.NoError(t, json.Unmarshal(qwen35DirectoryJSON, &document))
 	directory := t.TempDir()
-	WriteTextFile(t, directory, "config.json", string(document.Config))
-	WriteTextFile(t, directory, "tokenizer.json", string(document.Tokenizer))
+	testcheck.WriteTextFile(t, directory, "config.json", string(document.Config))
+	testcheck.WriteTextFile(t, directory, "tokenizer.json", string(document.Tokenizer))
 	weights := map[string][]float32{}
 	seed := 0
 	for name, shape := range document.Shapes {

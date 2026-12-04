@@ -15,7 +15,6 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 const imageVideoLifecycleSHA256 = "3c61e885b7c979140ffdcb8956e26836d9223cfd4dc3779ef8d137cc1e718159"
@@ -66,7 +65,7 @@ func readMediaLifecycleBundle(root string) (mediaLifecycleBundle, error) {
 func TestImageVideoLifecycleAcceptance(t *testing.T) {
 	t.Parallel()
 	testskip.Short(t, "retained media lifecycle evidence")
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	bundle := testcheck.Must(readMediaLifecycleBundle(root))(t)
 	if bundle.Version != artifact.InitialDocumentVersion || bundle.Scope == "" || len(bundle.Checks) == 0 || len(bundle.Failed) == 0 {
 		t.Fatal("incomplete lifecycle evidence")
@@ -143,7 +142,7 @@ func TestImageVideoLifecycleAcceptance(t *testing.T) {
 
 func TestImageVideoLifecycleRejectsChangedEvidence(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	raw := testcheck.Must(os.ReadFile(filepath.Join(root, "docs/image_video_lifecycle.json")))(t)
 	for _, field := range []string{"source_base", "source_changes", "source_patch", "protocol", "checks", "failed_attempts", "test_sources", "source_size_review"} {
 		t.Run(field, func(t *testing.T) {

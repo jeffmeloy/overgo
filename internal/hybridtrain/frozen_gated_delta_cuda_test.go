@@ -11,7 +11,6 @@ import (
 	"overgo/internal/devicemath"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestTheFrozenGatedDeltaLayerIsTheHostLayer holds the card's frozen gated-delta decoder layer to hostmath's: on random
@@ -41,12 +40,12 @@ func TestTheFrozenGatedDeltaLayerIsTheHostLayer(t *testing.T) {
 			rng := rand.New(rand.NewSource(int64(geometry.tokens)))
 			// A projection's values scale with the root of its inputs, so every activation stays near one.
 			project := func(rows, columns int) []float32 {
-				return testutil.NormalVector(rng, rows*columns, 1/math.Sqrt(float64(columns)))
+				return testcheck.NormalVector(rng, rows*columns, 1/math.Sqrt(float64(columns)))
 			}
-			scales := func(count int) []float32 { return testutil.NormalVectorAbout(rng, count, 1, 0.1) }
-			conv := func(channels int) []float32 { return testutil.NormalVector(rng, channels*geometry.convK, 0.5) }
+			scales := func(count int) []float32 { return testcheck.NormalVectorAbout(rng, count, 1, 0.1) }
+			conv := func(channels int) []float32 { return testcheck.NormalVector(rng, channels*geometry.convK, 0.5) }
 			// A is negative, as Qwen3.5's -exp(A_log) is, so each token's gate decays the state.
-			decay := testutil.NormalVector(rng, heads, 1)
+			decay := testcheck.NormalVector(rng, heads, 1)
 			for index, value := range decay {
 				decay[index] = -float32(math.Abs(float64(value)))
 			}
@@ -55,7 +54,7 @@ func TestTheFrozenGatedDeltaLayerIsTheHostLayer(t *testing.T) {
 				GDN: hostmath.GatedDeltaMixWeights{
 					Wq: project(keyDim, hidden), Wk: project(keyDim, hidden), Wv: project(valDim, hidden),
 					ConvQ: conv(keyDim), ConvK: conv(keyDim), ConvV: conv(valDim),
-					Wbeta: project(heads, hidden), Walpha: project(heads, hidden), TimeStep: testutil.NormalVector(rng, heads, 0.5), A: decay,
+					Wbeta: project(heads, hidden), Walpha: project(heads, hidden), TimeStep: testcheck.NormalVector(rng, heads, 0.5), A: decay,
 					Wz: project(valDim, hidden), Norm: scales(width), Wout: project(hidden, valDim),
 				},
 				MLP: hostmath.QwenMLPWeights{Gate: project(inter, hidden), Up: project(inter, hidden), Down: project(hidden, inter)},
@@ -67,8 +66,8 @@ func TestTheFrozenGatedDeltaLayerIsTheHostLayer(t *testing.T) {
 					HeadDim: width, ConvK: geometry.convK, OutDim: hidden, Eps: eps,
 				},
 			}
-			x := testutil.NormalVector(rng, geometry.tokens*hidden, 1)
-			dOut := testutil.NormalVector(rng, geometry.tokens*hidden, 1)
+			x := testcheck.NormalVector(rng, geometry.tokens*hidden, 1)
+			dOut := testcheck.NormalVector(rng, geometry.tokens*hidden, 1)
 			zero := make([]float32, heads*width*width)
 			want, cache := hostmath.HybridDecoderLayerForward(x, w, d, zero)
 			wantDX := hostmath.HybridDecoderLayerBackward(x, w, d, zero, dOut, cache).DX

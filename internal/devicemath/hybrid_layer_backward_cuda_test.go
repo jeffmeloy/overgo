@@ -9,7 +9,6 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestHybridDecoderLayerBackwardDeviceMatchesHost proves the device VJP
@@ -59,7 +58,7 @@ func TestHybridDecoderLayerBackwardDeviceMatchesHost(t *testing.T) {
 		verifyHybridCachedBackward(t, worker, x, w, d, nil, dOut, got)
 
 		check := func(name string, a, b []float32) {
-			diff := testutil.MaxAbsDiff(a, b)
+			diff := testcheck.MaxAbsDiff(a, b)
 			if diff > tol {
 				t.Errorf("%-12s max|device-host| %.3e > %.1e", name, diff, tol)
 			} else {
@@ -94,7 +93,7 @@ func TestHybridDecoderLayerBackwardDeviceMatchesHost(t *testing.T) {
 		keyDim, valDim := hk*hd, hv*hd
 		rng := rand.New(rand.NewSource(31))
 		// small scale keeps the GDN recurrence well-conditioned for FD-class parity.
-		sc := func(n int) []float32 { return testutil.NormalVector(rng, n, 0.4) }
+		sc := func(n int) []float32 { return testcheck.NormalVector(rng, n, 0.4) }
 
 		gdn := hostmath.GatedDeltaMixWeights{
 			Wq: sc(keyDim * H), Wk: sc(keyDim * H), Wv: sc(valDim * H),
@@ -123,7 +122,7 @@ func TestHybridDecoderLayerBackwardDeviceMatchesHost(t *testing.T) {
 		}
 
 		check := func(name string, a, b []float32) {
-			diff := testutil.MaxAbsDiff(a, b)
+			diff := testcheck.MaxAbsDiff(a, b)
 			if diff > tol {
 				t.Errorf("%-12s max|device-host| %.3e > %.1e", name, diff, tol)
 			} else {

@@ -12,7 +12,6 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -20,7 +19,7 @@ import (
 
 func TestImageVideoWanGIFRejectsAlteredSequence(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	var bundle mediaWanBundle
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, "docs/image_video_wan.json"), &bundle))
 	if len(bundle.Cases) == 0 {

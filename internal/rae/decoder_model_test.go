@@ -8,7 +8,6 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 	"path/filepath"
 	"testing"
 )
@@ -19,7 +18,7 @@ import (
 // of the same latent.
 func TestRAEDecoderMatchesReference(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	fixtures := filepath.Join(root, "fixtures", "rae")
 	var reference decoderReference
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, filepath.FromSlash("fixtures/rae/decoder.json")), &reference))
@@ -48,7 +47,7 @@ func TestRAEDecoderMatchesReference(t *testing.T) {
 // reference sampled and decoded from the same noise.
 func TestRepresentationAutoencoderGeneration(t *testing.T) {
 	t.Parallel()
-	root := testutil.RepoRoot(t)
+	root := testcheck.RepoRoot(t)
 	fixtures := filepath.Join(root, "fixtures", "rae")
 	var reference generationReference
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join("..", "..", filepath.FromSlash("fixtures/rae/generation.json")), &reference))

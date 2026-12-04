@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -31,7 +32,7 @@ func TestSizesAreTheBytesWritten(t *testing.T) {
 	ctx := t.Context()
 	root := t.TempDir()
 	hermetic := testutil.HermeticLlamaGGUF(t, 64)
-	blocks := testutil.TempGGUF(t, "blocks.gguf", nil, []gguf.TensorData{testutil.GGUFTensorF32("matrix.weight", []uint64{32, 2}, 1)})
+	blocks := gguftest.TempGGUF(t, "blocks.gguf", nil, []gguf.TensorData{testutil.GGUFTensorF32("matrix.weight", []uint64{32, 2}, 1)})
 	for _, leg := range []struct{ source, typeName string }{{hermetic, "f16"}, {blocks, "q4_0"}} {
 		size, err := GGUFSize(leg.source, leg.typeName)
 		if err != nil {
@@ -79,11 +80,9 @@ func TestSizingReadsNoTensor(t *testing.T) {
 	const copied, elementBytes = uint64(1 << 30), 4
 	matrix, vector := []uint64{32, 2}, []uint64{3}
 	var written bytes.Buffer
-	if err := gguf.Write(&written, nil, []gguf.TensorData{
+	testcheck.NoError(t, gguf.Write(&written, nil, []gguf.TensorData{
 		testutil.GGUFTensorF32("matrix.weight", matrix, 1), testutil.GGUFTensorF32("vector.weight", vector, 2),
-	}, gguf.WriteOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	}, gguf.WriteOptions{}))
 	sized := func(vector []uint64) uint64 {
 		t.Helper()
 		var size sizer

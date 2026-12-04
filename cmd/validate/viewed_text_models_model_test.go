@@ -13,7 +13,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testutil"
 )
 
 // TestEveryViewedTextModelServesFromItsDirectory holds the live store to serving every text model a view serves from
@@ -22,7 +21,7 @@ import (
 // recipe reads it. Qwen3.5-4B moved on 2026-10-30; Qwen2.5-0.5B, Carbon-500M and MiniCPM5-1B on 2026-10-31.
 func TestEveryViewedTextModelServesFromItsDirectory(t *testing.T) {
 	t.Parallel()
-	roots := testcheck.Must(dataroot.Resolve(testutil.RepoRoot(t)))(t)
+	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	store := overgodbtest.OpenReadOnly(t, roots.Store)
 	registered := testcheck.Must(registeredCells(t.Context(), store))(t)
 	converted := testcheck.Must(convertedSources(t.Context(), store))(t)

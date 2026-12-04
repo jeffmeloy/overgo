@@ -602,6 +602,12 @@
         "note": "Updated cmd/loop/improve.go to return immediately when preflight fails, updated cmd/validate/run.go and test_steps.go to stop lanes at the first failing test (with -failfast and ErrNoMoreSteps while preserving earlier passes), added TestResult.Yielded to distinguish yielded from failed lanes in cmd/loop/status.go and cmd/validate, and added plan.FailedLaneTests + Dispatch.FailedTests so cmd/plan -next names every active failed lane test.",
         "plan_row": "cycle-fail-fast-and-dispatch-reds/do"
       },
+      "SQA-620": {
+        "action": "implemented",
+        "answered": "807ce67320bc",
+        "note": "Unified card-verify detection on cycle build tags (runrecord.VerifyCommand.BuildsCycleTags / plan.OnTheCard), injected OVERGO_CUDA_TEST=1 automatically in planverify.ExecuteShowing on cycle-tag checks, deleted plan.Step.NeedsCard, cmd/plan -needs-card, landing.verifierBuildsCycleTags, cmd/loop/mutants.go onCard, and needs_card from docs/plan.json.",
+        "plan_row": "derive-card-verify-from-tags/do"
+      },
       "SQA-621": {
         "action": "implemented",
         "answered": "9b572947781a",

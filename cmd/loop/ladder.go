@@ -37,7 +37,7 @@ func (w *execWorld) StartLevel(step loop.Step) int {
 	}
 	document, err := plan.Load("")
 	held, found := plan.ExactStep(document, step.Item, step.ID)
-	if err == nil && found && slices.Contains(w.config.FirstFor, stepKind(held.Files, held.NeedsCard)) {
+	if err == nil && found && slices.Contains(w.config.FirstFor, stepKind(held.Files, held.NeedsTheCard())) {
 		return 0
 	}
 	return 1

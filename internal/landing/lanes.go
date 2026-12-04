@@ -30,6 +30,7 @@ import (
 	"overgo/internal/gosyntax"
 	"overgo/internal/processcontrol"
 	"overgo/internal/repoanalysis"
+	"overgo/internal/runrecord"
 	"overgo/internal/testskip"
 )
 
@@ -134,10 +135,9 @@ var lanes = []lane{
 const cudaTag = "cudatest"
 
 // CycleTags are the build tags of the tests only the improvement cycle runs,
-// those that open real models or read the live store. No gate lane builds
-// with them, so a landing never compiles those tests; vet and fix read with
-// them (checkedTags), so every tagged file is still checked.
-const CycleTags = "modeltest,integration"
+// aliased from runrecord.CycleTags so card-verify detection and cycle lanes
+// share one constant (SQA-620).
+const CycleTags = runrecord.CycleTags
 
 // pairTag is the build tag of the paired held-out comparisons, each a fast path's answers against its reference's over
 // the held-out parts a measurement run asks. No lane builds with it: a comparison is the check of a change to the path

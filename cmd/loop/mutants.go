@@ -18,6 +18,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
+	"overgo/internal/plan"
 	"overgo/internal/planverify"
 	"overgo/internal/processlock"
 )
@@ -133,16 +134,11 @@ func mutantsOf(ctx context.Context, root string, step replayed) ([]mutant, error
 	return mutants, nil
 }
 
-// onCard says a check needs the graphics card, which a mutation run on the host does not take.
-func onCard(verify string) bool {
-	return strings.Contains(verify, "OVERGO_CUDA_TEST=1") || strings.Contains(verify, "-tags modeltest")
-}
-
 // mutate puts each bad alternative of step to its own check in checkout, at the commit that landed it: the check is to
 // pass there as it stands, and to fail with each mutant in place.
 func mutate(ctx context.Context, root, checkout string, step replayed) (mutantRecord, error) {
 	record := mutantRecord{Step: step.reference, Landed: step.landed}
-	if onCard(step.step.Verify) {
+	if plan.OnTheCard(step.step.Verify) {
 		record.Skipped = "its check needs the card"
 		return record, nil
 	}

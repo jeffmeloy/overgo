@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/envsetting"
-	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
@@ -103,7 +102,7 @@ func TestALandingHoldsTheCardForItsCardStagesAlone(t *testing.T) {
 		t.Errorf("the landing waited for the card's turn before its host stages passed, or ran its lane without it:\n%s", before)
 	}
 	var order []string
-	for _, stage := range (&landing{verifiers: []string{plan.CardCheckSetting + " go test ./internal/p -run '^TestP$'"}}).checks() {
+	for _, stage := range (&landing{verifiers: []string{"go test -tags modeltest ./internal/p -run '^TestP$'"}}).checks() {
 		order = append(order, stage.name)
 	}
 	if slices.Index(order, "verify") < slices.Index(order, "test") || slices.Index(order, "verify") > slices.Index(order, "lanes") {

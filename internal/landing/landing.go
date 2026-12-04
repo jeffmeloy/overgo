@@ -53,7 +53,6 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/quietmachine"
 	"overgo/internal/repoanalysis"
-	"overgo/internal/runrecord"
 	"overgo/internal/testevidence"
 )
 
@@ -753,38 +752,10 @@ func (l *landing) row(ctx context.Context) error {
 		}
 	}
 	// The message says the retirements, so the plan the commit publishes holds them no more.
-	l.spent.ModelVerify = slices.ContainsFunc(l.verifiers, verifierBuildsCycleTags)
+	l.spent.ModelVerify = slices.ContainsFunc(l.verifiers, plan.OnTheCard)
 	l.advanced.Retired, l.advanced.Answered, l.planned = nil, nil, data
 	l.composed, err = l.compose(ctx, before, document, named)
 	return err
-}
-
-// verifierBuildsCycleTags reports whether verify runs a go test segment with
-// any build tag from CycleTags (a real-model check rather than synthetic gate
-// overhead, SQA-587).
-func verifierBuildsCycleTags(verify string) bool {
-	parsed, err := runrecord.ParseVerify(verify)
-	if err != nil {
-		return false
-	}
-	cycle := strings.Split(CycleTags, ",")
-	for _, segment := range parsed.Segments {
-		for _, flag := range segment.Flags {
-			raw, ok := strings.CutPrefix(flag, "-tags=")
-			if !ok {
-				raw, ok = strings.CutPrefix(flag, "--tags=")
-			}
-			if !ok {
-				continue
-			}
-			for _, tag := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
-				if slices.Contains(cycle, tag) {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 // landedAgain refuses a change whose plan holds a step the trunk's plan does not, which a landing on the trunk

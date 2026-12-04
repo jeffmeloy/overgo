@@ -33,7 +33,7 @@ func TestPreflightRunsTheCheapStagesOnly(t *testing.T) {
 	}
 	// A card-bound verify is excluded from preflight and ordered after invariants and test (SQA-601).
 	var cardCheap, cardLong []string
-	for _, check := range (&landing{verifiers: []string{plan.CardCheckSetting + " go test -tags modeltest ./internal/latentvideo -run '^TestX$'"}}).checks() {
+	for _, check := range (&landing{verifiers: []string{"go test -tags modeltest ./internal/latentvideo -run '^TestX$'"}}).checks() {
 		if check.cheap {
 			cardCheap = append(cardCheap, check.name)
 		} else {

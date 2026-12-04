@@ -18,9 +18,15 @@ import (
 // run ends the marked step is dispatched again.
 func TestWhileTheCardIsHeldDispatchGivesAStepThatNeedsNone(t *testing.T) {
 	t.Parallel()
-	marked := Item{ID: "bridge", Title: "bridge", Steps: []Step{{ID: "capture", Title: "capture", Verify: "true", NeedsCard: true}}}
-	checked := Item{ID: "render", Title: "render", Steps: []Step{{ID: "do", Title: "do", Verify: CardCheckSetting + " go test ./internal/p -run '^TestA$'"}}}
+	marked := Item{ID: "bridge", Title: "bridge", Steps: []Step{{ID: "capture", Title: "capture", Verify: "go test -tags integration ./internal/p -run '^TestCap$'"}}}
+	checked := Item{ID: "render", Title: "render", Steps: []Step{{ID: "do", Title: "do", Verify: "go test -tags modeltest ./internal/p -run '^TestA$'"}}}
 	host := Item{ID: "host", Title: "host", Steps: []Step{{ID: "do", Title: "do", Verify: "go test ./internal/p -run '^TestB$'"}}}
+	if OnTheCard(CardCheckSetting + " go test ./internal/p -run '^TestB$'") {
+		t.Fatal("OnTheCard returned true for hand-typed OVERGO_CUDA_TEST=1 without a cycle build tag")
+	}
+	if !OnTheCard("go test -tags modeltest ./internal/p -run '^TestA$'") || !OnTheCard("go test -tags=integration ./internal/p -run '^TestCap$'") {
+		t.Fatal("OnTheCard returned false for a cycle-tag check")
+	}
 	dispatched := func(run MeasurementRun, recorded bool, items ...Item) Dispatch {
 		t.Helper()
 		document := Plan{Campaign: "fixture", Items: items, cardHolder: cardHolder(run, recorded)}

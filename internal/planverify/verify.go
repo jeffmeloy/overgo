@@ -64,6 +64,9 @@ func ExecuteShowing(ctx context.Context, directory, command string, overrides []
 	if err != nil {
 		return "", err
 	}
+	if parsed.BuildsCycleTags() && !slices.ContainsFunc(overrides, func(entry string) bool { return strings.HasPrefix(entry, "OVERGO_CUDA_TEST=") }) {
+		environment = append(environment, "OVERGO_CUDA_TEST=1")
+	}
 	if slices.ContainsFunc(parsed.Segments, handsAShellAString) {
 		return "", fmt.Errorf("%w: the check hands a shell a command string, which hides what it runs from the parse and its evidence from the check; run each command as its own", ErrFailed)
 	}

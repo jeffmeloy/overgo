@@ -94,7 +94,7 @@ func TestTheGateRefusesBadAlternatives(t *testing.T) {
 	if weak := at("fixture/weak"); weak.Mutants != 1 || weak.Refused != 0 || len(weak.Survived) != 1 || !strings.Contains(weak.Survived[0], "p/within.go:4 != to ==") {
 		t.Errorf("the weak step's check met %+v, want its one alternative passed and named", weak)
 	}
-	if !onCard("OVERGO_CUDA_TEST=1 go test -tags modeltest ./cmd/evaluate -count=1 -run '^TestA$'") || onCard("go test ./p -count=1 -run '^TestAbove$'") {
+	if !plan.OnTheCard("go test -tags modeltest ./cmd/evaluate -count=1 -run '^TestA$'") || plan.OnTheCard("go test ./p -count=1 -run '^TestAbove$'") {
 		t.Error("a check that needs the card is not told from one that does not")
 	}
 }

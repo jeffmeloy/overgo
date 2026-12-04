@@ -9,25 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "derive-card-verify-from-tags",
-      "title": "Derive card verify from cycle build tags and delete hand-typed OVERGO_CUDA_TEST parsing (SQA-620)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Use cycle build-tag detection as the single source for card verify and set OVERGO_CUDA_TEST in the gate",
-          "verify": "go test -count=1 ./internal/plan ./internal/landing ./cmd/loop",
-          "files": [
-            "internal/plan/card.go",
-            "internal/landing/landing.go",
-            "cmd/loop/mutants.go",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-620: eliminates hand-typed OVERGO_CUDA_TEST=1 prefixes in plan verify commands, unifying card-check detection on cycle build tags."
-        }
-      ]
-    },
-    {
       "id": "drop-brittle-path-and-package-citations",
       "title": "Delete hand-kept package/symbol path citations in digest_graph_test and surface_move_record_test",
       "steps": [
@@ -127,7 +108,6 @@
             "docs/plan.json",
             "docs/sqa_findings.json"
           ],
-          "needs_card": true,
           "rationale": "Closes SQA-614 per owner directive after SQA-616: wire ComfyUI warm time and peak card bytes as scorecard references and close the Wan transformer, FP8 UMT5, conditioning, decode, and encoder-reload gaps using shared executor/runtime components and recipes."
         }
       ]

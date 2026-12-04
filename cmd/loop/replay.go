@@ -233,7 +233,7 @@ func holdReplayCheckout(root string) (replayHold, error) {
 func replay(ctx context.Context, root, checkout string, step replayed, worker replayWorker, attempts int) (replayRecord, error) {
 	records, err := step.measurement(ctx, root)
 	if err != nil || len(records) != 0 {
-		return replayRecord{Worker: worker.name, Kind: stepKind(step.step.Files, step.step.NeedsCard), Step: step.reference, Landed: step.landed,
+		return replayRecord{Worker: worker.name, Kind: stepKind(step.step.Files, step.step.NeedsTheCard()), Step: step.reference, Landed: step.landed,
 			Skipped: "a measurement: its landing wrote " + strings.Join(records, ", ") + ", which a model run makes and no worker's tools can"}, err
 	}
 	_, bound, err := dataroot.ResolveEnvironment(root)
@@ -248,7 +248,7 @@ func replay(ctx context.Context, root, checkout string, step replayed, worker re
 		return replayRecord{}, err
 	}
 	if failure, err := (replayTask{Verify: step.step.Verify, Roots: bound}).check(ctx, checkout); err != nil {
-		return replayRecord{Worker: worker.name, Kind: stepKind(step.step.Files, step.step.NeedsCard), Step: step.reference, Landed: step.landed,
+		return replayRecord{Worker: worker.name, Kind: stepKind(step.step.Files, step.step.NeedsTheCard()), Step: step.reference, Landed: step.landed,
 			Skipped: fmt.Sprintf("the check fails at the landed commit %.12s, so no run of it bounds its run at the parent: %s", step.landed, clioptions.Tail(failure, replayFailure))}, nil
 	}
 	if err := moveTree(root, checkout, step.parent); err != nil {
@@ -271,7 +271,7 @@ func replay(ctx context.Context, root, checkout string, step replayed, worker re
 		}
 	}
 	task := replayTask{Prompt: step.prompt(), Verify: step.step.Verify, Files: step.step.Files, Tests: tests, Roots: bound}
-	record := replayRecord{Worker: worker.name, Kind: stepKind(step.step.Files, step.step.NeedsCard), Step: step.reference, Landed: step.landed}
+	record := replayRecord{Worker: worker.name, Kind: stepKind(step.step.Files, step.step.NeedsTheCard()), Step: step.reference, Landed: step.landed}
 	if _, err := task.check(ctx, checkout); err == nil {
 		record.Skipped = fmt.Sprintf("the check passes at the parent %.12s with the landing's tests in place: the step is no task there", step.parent)
 		return record, nil

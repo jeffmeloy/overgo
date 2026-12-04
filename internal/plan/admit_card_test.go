@@ -17,7 +17,7 @@ import (
 // measurement run, never flipping on background card-turn holders (SQA-584).
 func TestALandingFollowsMeasurementRunCardHold(t *testing.T) {
 	t.Parallel()
-	marked := Item{ID: "bridge", Title: "bridge", Steps: []Step{{ID: "capture", Title: "capture", Verify: "true", NeedsCard: true}}}
+	marked := Item{ID: "bridge", Title: "bridge", Steps: []Step{{ID: "capture", Title: "capture", Verify: "go test -tags modeltest ./internal/p -run '^TestA$'"}}}
 	host := Item{ID: "host", Title: "host", Steps: []Step{{ID: "do", Title: "do", Verify: "true"}}}
 	later := Item{ID: "later", Title: "later", Steps: []Step{{ID: "do", Title: "do", Verify: "true"}}}
 	document := Plan{Campaign: "fixture", Items: []Item{marked, host, later}}

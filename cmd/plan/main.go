@@ -89,12 +89,11 @@ func main() {
 	runCmd := flag.String("run", "", "with -addstep: a run step's command, which the driver runs with no worker; -record names the file it writes, which -vcmd reads")
 	record := flag.String("record", "", "with -addstep -run: the file the run step's command writes")
 	files := flag.String("files", "", "with -add, -addstep or -setfiles: the files and directories, comma-separated, a code step's change may write; its landing commits only them and names a changed path it left out")
-	needsCard := flag.Bool("needs-card", false, "with -addstep: the step's work needs the graphics card though its check does not set OVERGO_CUDA_TEST=1, so dispatch passes over it while another holds the card")
 	role := flag.String("role", "", "lane role for dispatch (default OVERGO_AUTOMATION_ROLE, then unassigned)")
 	worker := flag.String("worker", "", "stable session identity a stop is scoped by (default OVERGO_AUTOMATION_WORKER)")
 	handled, err := commanddoc.Plan.Command.ParseCommandLine(flag.CommandLine, os.Stdout)
 	if err == nil && !handled {
-		err = run(cli{needsCard: *needsCard, runCmd: *runCmd, record: *record, files: *files, clearsWhen: *clearsWhen, resumeStop: *resumeStop, maintenanceStop: *maintenanceStop, stopMode: *stopMode, mode: *executionMode, json: *jsonFlag, move: *move, retitle: *retitle, campaign: *campaign, next: *next, prompt: *prompt, verify: *verify, status: *status, decisions: *decisions, answer: *answer, doctrine: *doctrine, reserved: *reserved, add: *add, setverify: *setverify, stop: *stop, title: *title, class: *class, before: *before, verifyCmd: *verifyCmd, role: *role, worker: *worker,
+		err = run(cli{runCmd: *runCmd, record: *record, files: *files, clearsWhen: *clearsWhen, resumeStop: *resumeStop, maintenanceStop: *maintenanceStop, stopMode: *stopMode, mode: *executionMode, json: *jsonFlag, move: *move, retitle: *retitle, campaign: *campaign, next: *next, prompt: *prompt, verify: *verify, status: *status, decisions: *decisions, answer: *answer, doctrine: *doctrine, reserved: *reserved, add: *add, setverify: *setverify, stop: *stop, title: *title, class: *class, before: *before, verifyCmd: *verifyCmd, role: *role, worker: *worker,
 			from: *from, setfiles: *setfiles, reason: *reason, addstep: *addstep, note: *note, rationaleFile: *rationaleFile, show: *show, retire: *retire}, flag.Args())
 	}
 	clioptions.MainNamed("plan", func() error { return err })
@@ -110,7 +109,6 @@ type cli struct {
 	title, class, before, verifyCmd, role        string
 	addstep, note, show, retire                  bool
 	setfiles                                     bool
-	needsCard                                    bool
 	from, reason, rationaleFile, clearsWhen      string
 	runCmd, record, files                        string
 }
@@ -556,7 +554,7 @@ func editPlan(role string, c cli, args []string, did string) error {
 		switch {
 		case c.addstep:
 			row.Steps = slices.Insert(row.Steps, step, plan.Step{ID: stepID, Title: c.title, Verify: c.verifyCmd, Run: c.runCmd, Record: c.record,
-				Files: files, NeedsCard: c.needsCard, Rationale: words})
+				Files: files, Rationale: words})
 		case c.note:
 			addNote(&row.Steps[step].Rationale, words)
 		case c.retire && named && len(row.Steps) > 1:

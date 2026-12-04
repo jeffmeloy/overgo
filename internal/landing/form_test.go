@@ -31,9 +31,9 @@ func TestAChecksFormIsReadBeforeItRuns(t *testing.T) {
 			t.Errorf("a landing of %q orders its stages %v; want a cheap form stage before the tests and the lanes", verify, names)
 		}
 		run := stage(order, "verify")
-		if verify == card {
+		if verify == card || verify == models {
 			if run < stage(order, "test") || run > stage(order, "lanes") {
-				t.Errorf("a landing of %q orders its stages %v; want card verify after test and before lanes", verify, names)
+				t.Errorf("a landing of %q orders its stages %v; want cycle-tag verify after test and before lanes", verify, names)
 			}
 		} else if run < 0 || run > stage(order, "test") || run > stage(order, "lanes") {
 			t.Errorf("a landing of %q orders its stages %v; want host verify before test and lanes", verify, names)

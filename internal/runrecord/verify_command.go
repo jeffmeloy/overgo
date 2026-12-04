@@ -137,6 +137,37 @@ func (c VerifyCommand) Targets() []*GoTestTarget {
 	return targets
 }
 
+// CycleTags are the build tags of tests that run real models or external-store
+// integrations (modeltest, integration): the single source of truth for card-
+// bound verify checks and cycle lanes (SQA-620).
+const CycleTags = "modeltest,integration"
+
+// BuildsCycleTags reports whether any go test segment in c passes a build tag
+// from CycleTags (SQA-620).
+func (c VerifyCommand) BuildsCycleTags() bool {
+	cycle := strings.Split(CycleTags, ",")
+	for _, segment := range c.Segments {
+		if segment.Kind != SegmentGoTest {
+			continue
+		}
+		for _, flag := range segment.Flags {
+			raw, ok := strings.CutPrefix(flag, "-tags=")
+			if !ok {
+				raw, ok = strings.CutPrefix(flag, "--tags=")
+			}
+			if !ok {
+				continue
+			}
+			for _, tag := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
+				if slices.Contains(cycle, tag) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // Short reports whether any go test invocation runs in short mode.
 func (c VerifyCommand) Short() bool {
 	return slices.ContainsFunc(c.Segments, func(segment VerifySegment) bool { return segment.Short })

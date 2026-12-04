@@ -9,15 +9,69 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "single-root-private-test-stores",
+      "title": "Make un-rooted private test stores unrepresentable via overgodbtest and fix remaining modeltest fixtures",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Enforce single-root layout in overgodbtest, add shared same-volume live-artifact staging, and fix TestRxBrainProductionParity plus remaining modeltest temp stores",
+          "verify": "go test -count=1 ./internal/overgodbtest ./internal/audioparity ./cmd/validate",
+          "files": [
+            "internal/overgodbtest",
+            "internal/audioparity",
+            "cmd",
+            "internal",
+            "docs/plan.json"
+          ],
+          "rationale": "Owner design principle from TestRxBrainProductionParity and audio-lane failures: make bare un-rooted temp stores unrepresentable in overgodbtest, share one same-volume staging helper for live read-only models/datasets, and convert remaining modeltest fixtures so models lane passes."
+        }
+      ]
+    },
+    {
+      "id": "roots-injected-cli-tests",
+      "title": "Pass dataroot.Roots into in-process CLI entrypoints so ParallelSuites tests never mutate OVERGO_DATA_ROOT",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Inject dataroot.Roots into cmd/validate and parallel CLI entrypoints so in-process tests stay parallel without t.Setenv",
+          "verify": "go test -count=1 ./cmd/validate ./internal/testutil",
+          "files": [
+            "cmd/validate",
+            "docs/plan.json"
+          ],
+          "rationale": "Owner design principle from TestScorecardReadingStatesItsStanding t.Parallel()+t.Setenv panic: pass dataroot.Roots explicitly to in-process CLI test seams (main supplies dataroot.Resolve) so tests stay parallel without touching process-global OVERGO_DATA_ROOT."
+        }
+      ]
+    },
+    {
+      "id": "bounded-webuilane-operations",
+      "title": "Bind browser operations in internal/webuilane with per-step deadlines and stderr diagnostics on timeout",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Add bounded per-operation deadlines and browser stderr/CDP diagnostics to internal/webuilane primitives",
+          "verify": "go test -count=1 ./internal/webuilane ./cmd/webui-lane",
+          "files": [
+            "internal/webuilane",
+            "cmd/webui-lane",
+            "internal/server",
+            "docs/plan.json"
+          ],
+          "rationale": "Owner design principle from the 43-minute webui lane stall: give internal/webuilane browser operations bounded deadlines and browser stderr/CDP diagnostics on cancellation by construction so no Chromium MediaRecorder or CDP call can hang indefinitely."
+        }
+      ]
+    },
+    {
       "id": "wan-comfyui-speed-memory-parity",
       "title": "Match ComfyUI wall time and peak VRAM on all four Wan 2.1 1.3B workflows via shared components (SQA-614)",
       "steps": [
         {
           "id": "do",
           "title": "Wire ComfyUI references into Wan scorecard rows and eliminate the 1.5-1.9x time and 1.4-2.1x VRAM gap",
-          "verify": "go test -count=1 ./cmd/comfy-reference ./internal/scorecard ./internal/latentvideo",
+          "verify": "go test -count=1 ./cmd/comfy-reference ./internal/scorecard ./internal/latentvideo ./internal/model",
           "files": [
             "internal/latentvideo",
+            "internal/model",
             "internal/cuda",
             "internal/scorecard",
             "cmd/validate",

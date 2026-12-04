@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -169,5 +170,27 @@ func TestDatasetCatalogPublishRecordsLateArrivals(t *testing.T) {
 	third := testcheck.Must(PublishLegacyCatalog(ctx, store, legacyRoot, contentRoot))(t)
 	if third.Changed {
 		t.Fatalf("converged catalog changed again: %+v", third)
+	}
+}
+
+// TestInspectCatalogResolvesManagedDatasetLocations verifies SQA-622: datasets
+// recorded under managed:datasets/... resolve at the store read boundary so
+// InspectCatalog reports Available=true with the local filesystem path.
+func TestInspectCatalogResolvesManagedDatasetLocations(t *testing.T) {
+	dataRoot := t.TempDir()
+	corpus := filepath.Join(dataRoot, "datasets", "fixture.txt")
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(corpus), 0o755))
+	testcheck.NoError(t, os.WriteFile(corpus, []byte("x"), 0o600))
+	t.Setenv(dataroot.Env, dataRoot)
+
+	ctx := t.Context()
+	store := overgodbtest.Open(t, t.TempDir())
+	compiled := testCompiledCatalog(t, corpus)
+	compiled.Locations[0].Value = "managed:datasets/fixture.txt"
+	testcheck.Must(PublishCatalog(ctx, store, compiled))(t)
+
+	coverage := testcheck.Must(InspectCatalog(ctx, store))(t)
+	if len(coverage.Entries) != 1 || !coverage.Entries[0].Available || coverage.Entries[0].Location != corpus {
+		t.Fatalf("InspectCatalog(managed:datasets/fixture.txt) = %+v, want Available=true Location=%q", coverage.Entries, corpus)
 	}
 }

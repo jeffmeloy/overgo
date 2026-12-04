@@ -76,7 +76,7 @@ func TestManifestAndLocationReplay(t *testing.T) {
 	if err != nil || len(parents) != 1 || parents[0].Parent != component.ID {
 		t.Fatalf("manifest parents = (%+v, %v)", parents, err)
 	}
-	locations, err := store.Locations(t.Context(), component.ID)
+	locations, err := store.RawLocations(t.Context(), component.ID)
 	if err != nil || len(locations) != 1 || locations[0].Value != fixtureManifestLocation {
 		t.Fatalf("locations = (%+v, %v)", locations, err)
 	}

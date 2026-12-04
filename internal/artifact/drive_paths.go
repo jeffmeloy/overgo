@@ -461,3 +461,112 @@ func ResolveRecordedLocation(roots dataroot.Roots, raw string) (string, error) {
 	}
 	return "", fmt.Errorf("artifact: location %s not found under bound data roots (%s)", raw, strings.Join(candidates, ", "))
 }
+
+// ResolveLocations resolves managed and legacy recorded file/directory
+// locations through the current process's bound dataroot.Roots so store
+// readers receive local filesystem paths at the read boundary (SQA-622).
+func ResolveLocations(recorded []Location) []Location {
+	if len(recorded) == 0 {
+		return nil
+	}
+	needsResolve := false
+	for _, loc := range recorded {
+		if loc.Kind != LocationFile && loc.Kind != LocationDirectory {
+			continue
+		}
+		if _, managed := ParseManagedLocation(loc.Value); managed || IsWindowsDrivePath(loc.Value) {
+			needsResolve = true
+			break
+		}
+	}
+	if !needsResolve {
+		return slices.Clone(recorded)
+	}
+	roots, err := dataroot.ResolveCurrent()
+	if err != nil {
+		return slices.Clone(recorded)
+	}
+	return ResolveLocationsFor(roots, recorded)
+}
+
+// ResolveLocationsFor resolves managed and legacy file/directory locations
+// through roots. When an artifact records both a role root (e.g. managed:models)
+// and a nested path under the same role (e.g. managed:models/LiveEdit), the
+// root hosting the live nested path is preferred so parent/child containment
+// holds across split roots.
+func ResolveLocationsFor(roots dataroot.Roots, recorded []Location) []Location {
+	if len(recorded) == 0 {
+		return nil
+	}
+	preferredRoot := map[dataroot.Role]string{}
+	for _, loc := range recorded {
+		if loc.Kind != LocationFile && loc.Kind != LocationDirectory {
+			continue
+		}
+		managed, ok := managedForRead(loc.Value)
+		if !ok || managed.Relative == "" {
+			continue
+		}
+		if _, set := preferredRoot[managed.Role]; set {
+			continue
+		}
+		for _, root := range roots.RoleRoots(managed.Role) {
+			if _, statErr := os.Stat(joinManagedPath(root, managed.Relative)); statErr == nil {
+				preferredRoot[managed.Role] = root
+				break
+			}
+		}
+	}
+	resolved := make([]Location, len(recorded))
+	for i, loc := range recorded {
+		resolved[i] = loc
+		if loc.Kind != LocationFile && loc.Kind != LocationDirectory {
+			continue
+		}
+		managed, ok := managedForRead(loc.Value)
+		if !ok {
+			continue
+		}
+		if runtime.GOOS == "windows" && IsWindowsDrivePath(loc.Value) {
+			if _, statErr := os.Stat(loc.Value); statErr == nil {
+				continue
+			}
+		}
+		candidates := managed.Candidates(roots)
+		if pref := preferredRoot[managed.Role]; pref != "" {
+			preferred := joinManagedPath(pref, managed.Relative)
+			candidates = append([]string{preferred}, slices.DeleteFunc(slices.Clone(candidates), func(c string) bool {
+				return c == preferred
+			})...)
+		}
+		if len(candidates) == 0 {
+			continue
+		}
+		chosen := candidates[0]
+		for _, candidate := range candidates {
+			if _, statErr := os.Stat(candidate); statErr == nil {
+				chosen = candidate
+				break
+			}
+		}
+		resolved[i].Value = chosen
+	}
+	return resolved
+}
+
+func managedForRead(raw string) (ManagedLocation, bool) {
+	if managed, ok := ParseManagedLocation(raw); ok {
+		return managed, true
+	}
+	if IsWindowsDrivePath(raw) {
+		return legacyManagedLocation(raw)
+	}
+	return ManagedLocation{}, false
+}
+
+func joinManagedPath(root, relative string) string {
+	if relative == "" {
+		return root
+	}
+	return filepath.Join(root, filepath.FromSlash(relative))
+}

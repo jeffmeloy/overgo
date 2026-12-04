@@ -711,15 +711,8 @@ func localLocation(locations []artifact.Location, kind artifact.LocationKind) st
 		return ""
 	}
 	for _, raw := range paths {
-		for _, candidate := range artifact.LocalLocationCandidates(raw) {
-			if _, err := os.Stat(candidate); err == nil {
-				return candidate
-			}
-		}
-	}
-	for _, raw := range paths {
-		if candidates := artifact.LocalLocationCandidates(raw); len(candidates) > 0 {
-			return candidates[0]
+		if _, err := os.Stat(raw); err == nil {
+			return raw
 		}
 	}
 	return paths[0]

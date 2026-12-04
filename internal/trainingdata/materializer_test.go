@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
@@ -207,21 +206,5 @@ func sha256Sum(data []byte) [sha256.Size]byte { return sha256.Sum256(data) }
 func textSignature() recipecontract.ModalitySignature {
 	return recipecontract.ModalitySignature{
 		Inputs: []recipecontract.Modality{recipecontract.ModalityText}, Outputs: []recipecontract.Modality{recipecontract.ModalityText},
-	}
-}
-
-// TestLocalLocationResolvesManagedPath ensures recorded managed: dataset
-// locations resolve to the bound data root rather than being opened literally.
-func TestLocalLocationResolvesManagedPath(t *testing.T) {
-	// Serial: uses t.Setenv for OVERGO_DATA_ROOT.
-	dataRoot := t.TempDir()
-	corpus := filepath.Join(dataRoot, "datasets", "sample_corpus")
-	testcheck.NoError(t, os.MkdirAll(corpus, 0o700))
-	t.Setenv(dataroot.Env, dataRoot)
-	got := localLocation([]artifact.Location{
-		{Kind: artifact.LocationDirectory, Value: "managed:datasets/sample_corpus"},
-	}, artifact.LocationDirectory)
-	if got != corpus {
-		t.Fatalf("localLocation(managed:datasets/sample_corpus) = %q, want %q", got, corpus)
 	}
 }

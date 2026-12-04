@@ -133,11 +133,6 @@ func mapWindowsMemoPath(recorded string, entry memoEntry, roots []string) string
 		}
 		return info.Size() == entry.size && info.ModTime().Equal(entry.modified)
 	}
-	for _, candidate := range artifact.LocalLocationCandidates(recorded) {
-		if candidate != recorded && matches(candidate) {
-			return candidate
-		}
-	}
 	normalized := artifact.NormalizeSlashes(recorded)
 	parts := strings.Split(filepath.ToSlash(filepath.Clean(normalized)), "/")
 	for first := range parts {

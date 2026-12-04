@@ -97,11 +97,8 @@ func registeredLocations(ctx context.Context, storePath string) ([]string, error
 			return nil, err
 		}
 		for _, location := range recorded {
-			for _, candidate := range artifact.LocalLocationCandidates(location.Value) {
-				if _, statErr := os.Stat(candidate); statErr == nil {
-					locations = append(locations, candidate)
-					break
-				}
+			if _, statErr := os.Stat(location.Value); statErr == nil {
+				locations = append(locations, location.Value)
 			}
 		}
 	}

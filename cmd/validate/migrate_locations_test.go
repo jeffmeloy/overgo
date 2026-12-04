@@ -101,11 +101,11 @@ func TestMigrateLocationsPaginatesAndVerifiesDirectoryViews(t *testing.T) {
 
 	reopened := testcheck.Must(overgodb.OpenReadOnly(storeRoot))(t)
 	defer reopened.Close()
-	viewLocs := testcheck.Must(reopened.Locations(ctx, idView))(t)
+	viewLocs := testcheck.Must(reopened.RawLocations(ctx, idView))(t)
 	if len(viewLocs) != 1 || viewLocs[0].Kind != artifact.LocationDirectory || viewLocs[0].Value != "managed:models/gemma-4-12B-it-fp8" {
 		t.Fatalf("migrated directory view locations = %+v, want single managed:models/gemma-4-12B-it-fp8 directory", viewLocs)
 	}
-	amiLocs := testcheck.Must(reopened.Locations(ctx, idAMI))(t)
+	amiLocs := testcheck.Must(reopened.RawLocations(ctx, idAMI))(t)
 	if len(amiLocs) != 1 || amiLocs[0].Value != "managed:datasets/ami" {
 		t.Fatalf("migrated ami locations = %+v, want single managed:datasets/ami", amiLocs)
 	}

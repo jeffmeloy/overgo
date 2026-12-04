@@ -949,8 +949,20 @@ func (s *Store) Children(ctx context.Context, id artifact.ID) ([]artifact.Lineag
 	return s.lineageFor(ctx, id, false)
 }
 
-// Locations returns the committed on-disk locations recorded for id.
+// Locations returns the committed on-disk locations recorded for id, resolving
+// managed and legacy recorded locations through the bound data roots so callers
+// always receive local filesystem paths (SQA-622).
 func (s *Store) Locations(ctx context.Context, id artifact.ID) ([]artifact.Location, error) {
+	recorded, err := s.RawLocations(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return artifact.ResolveLocations(recorded), nil
+}
+
+// RawLocations returns the raw committed location entries recorded for id
+// without resolving managed spellings, for store-migration inspection.
+func (s *Store) RawLocations(ctx context.Context, id artifact.ID) ([]artifact.Location, error) {
 	if err := contextError(ctx); err != nil {
 		return nil, err
 	}

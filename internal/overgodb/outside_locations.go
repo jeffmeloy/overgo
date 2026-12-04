@@ -45,7 +45,7 @@ func (s *Store) OutsideLocations(ctx context.Context, roots []string) ([]Outside
 	var listed []OutsideArtifact
 	for id, locations := range s.state.locations.byArtifact {
 		entry, outside, kept := OutsideArtifact{Artifact: id}, false, s.state.contents.has(id)
-		for _, location := range locations {
+		for _, location := range artifact.ResolveLocations(locations) {
 			if location.Kind != artifact.LocationFile && location.Kind != artifact.LocationDirectory {
 				continue
 			}

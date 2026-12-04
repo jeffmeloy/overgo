@@ -151,8 +151,7 @@ func matchesSelectedInput(ctx context.Context, store artifact.Reader, manifest a
 				continue
 			}
 			for _, path := range selected {
-				if strings.EqualFold(filepath.ToSlash(filepath.Clean(location.Value)), filepath.ToSlash(filepath.Clean(path))) ||
-					artifact.SameRecordedLocation(location.Value, path) {
+				if strings.EqualFold(filepath.ToSlash(filepath.Clean(location.Value)), filepath.ToSlash(filepath.Clean(path))) {
 					return true, nil
 				}
 			}
@@ -201,11 +200,9 @@ func presence(
 		// is served from its own files, and a conversion whose image its directory's view is (Carbon-500M's, to the
 		// byte) is the same model, its file a duplicate.
 		for _, location := range locations {
-			if location.Kind == artifact.LocationDirectory {
-				if resolved := heldPath(location.Value, descriptor, identities, memo); resolved != "" {
-					found = resolved
-					break
-				}
+			if location.Kind == artifact.LocationDirectory && holds(location.Value, descriptor, identities, memo) {
+				found = location.Value
+				break
 			}
 		}
 		// Prefer a component file located inside this manifest's own registered
@@ -216,8 +213,8 @@ func presence(
 					continue
 				}
 				componentRecorded = cmp.Or(componentRecorded, location.Value)
-				if resolved := heldPath(location.Value, descriptor, identities, memo); resolved != "" {
-					found = resolved
+				if holds(location.Value, descriptor, identities, memo) {
+					found = location.Value
 					break
 				}
 			}
@@ -235,8 +232,8 @@ func presence(
 				continue
 			}
 			componentRecorded = cmp.Or(componentRecorded, location.Value)
-			if resolved := heldPath(location.Value, descriptor, identities, memo); resolved != "" {
-				found = resolved
+			if holds(location.Value, descriptor, identities, memo) {
+				found = location.Value
 				break
 			}
 		}
@@ -276,26 +273,11 @@ func holds(path string, descriptor artifact.Descriptor, identities map[string]fi
 	return identity.present && identity.id == descriptor.ID && identity.size == descriptor.Size
 }
 
-func heldPath(recorded string, descriptor artifact.Descriptor, identities map[string]fileIdentity, memo *Memo) string {
-	for _, candidate := range artifact.LocalLocationCandidates(recorded) {
-		if holds(candidate, descriptor, identities, memo) {
-			return candidate
-		}
-	}
-	return ""
-}
-
 func withinDirectories(path string, dirs []string) bool {
-	pathCandidates := append([]string{path}, artifact.LocalLocationCandidates(path)...)
+	cleanP := filepath.Clean(path)
 	for _, dir := range dirs {
-		dirCandidates := append([]string{dir}, artifact.LocalLocationCandidates(dir)...)
-		for _, p := range pathCandidates {
-			cleanP := filepath.Clean(p)
-			for _, d := range dirCandidates {
-				if rel, err := filepath.Rel(filepath.Clean(d), cleanP); err == nil && filepath.IsLocal(rel) {
-					return true
-				}
-			}
+		if rel, err := filepath.Rel(filepath.Clean(dir), cleanP); err == nil && filepath.IsLocal(rel) {
+			return true
 		}
 	}
 	return false
@@ -307,11 +289,6 @@ func withinDirectories(path string, dirs []string) bool {
 func moved(recorded string, descriptor artifact.Descriptor, identities map[string]fileIdentity, memo *Memo) string {
 	if _, err := os.Stat(recorded); err == nil {
 		return ""
-	}
-	for _, candidate := range artifact.LocalLocationCandidates(recorded) {
-		if candidate != recorded && holds(candidate, descriptor, identities, memo) {
-			return candidate
-		}
 	}
 	roots, err := dataroot.ResolveCurrent()
 	if err != nil {
@@ -342,17 +319,7 @@ func moved(recorded string, descriptor artifact.Descriptor, identities map[strin
 // is not hashed again. A path that does not name present bytes returns
 // an error.
 func WeightsIdentity(path string, memo *Memo) (artifact.ID, error) {
-	candidates := artifact.LocalLocationCandidates(path)
-	if len(candidates) == 0 {
-		candidates = []string{path}
-	}
-	var identity fileIdentity
-	for _, candidate := range candidates {
-		if found := identifyLocation(candidate, artifact.KindTensorSet, map[string]fileIdentity{}, memo); found.present {
-			identity = found
-			break
-		}
-	}
+	identity := identifyLocation(path, artifact.KindTensorSet, map[string]fileIdentity{}, memo)
 	if !identity.present {
 		return artifact.ID{}, fmt.Errorf("discovery: %s does not name present weights", path)
 	}

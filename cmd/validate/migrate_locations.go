@@ -93,7 +93,7 @@ func migrateLocations(
 	allLocations := make([][]artifact.Location, len(descriptors))
 	digestsAtPath := map[string]map[string]bool{}
 	for i, descriptor := range descriptors {
-		locations, err := store.Locations(ctx, descriptor.ID)
+		locations, err := store.RawLocations(ctx, descriptor.ID)
 		if err != nil {
 			return err
 		}

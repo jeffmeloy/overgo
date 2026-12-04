@@ -583,9 +583,10 @@
         "plan_row": "fix-lanes-card-rerun-stop/do"
       },
       "SQA-622": {
-        "action": "deferred",
-        "answered": "45994e81d79d",
-        "note": "Deferred until the post-Wan measurement cycle publishes cleanly so internal/artifact edits do not re-trigger the full models lane before post-Wan measurement; will be filed and executed after SQA-616 and SQA-614."
+        "action": "implemented",
+        "answered": "b40019d20da7",
+        "note": "Added artifact.ResolveLocations/ResolveLocationsFor and applied it once at the store read boundary in overgodb.Store.Locations (and OutsideLocations), keeping Store.RawLocations for migrate_locations. Deleted all 11 reader-side LocalLocationCandidates calls, managedContains, heldPath, SameRecordedLocation fallback in servable.go, and obsolete TestLocalLocationResolvesManagedPath; verified TestTheUltraRecipeListsItsSixFilesByHash, TestTheWanImportNamesItsFiles, InspectCatalog, recordsPath, and dead.",
+        "plan_row": "resolve-managed-locations-at-read/do"
       },
       "SQA-623": {
         "action": "deferred",

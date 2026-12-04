@@ -69,14 +69,14 @@ func TestARunEndsWaitingNeverCompleteWhileWorkIsHeldOrFindingsAwaitFiling(t *tes
 	}{
 		"top of a round":    {&waitingDispatchWorld{}, 0},
 		"a worker's exit":   {&claimedAfterWorkerWorld{}, 1},
-		"after a cycle ran": {&claimedAfterCycleWorld{improvingWorld: improvingWorld{published: &scorecard.Record{Commit: "b"}}}, 0},
+		"after a cycle ran": {&claimedAfterCycleWorld{improvingWorld: improvingWorld{fakeWorld: fakeWorld{steps: []Step{{Item: "measure", ID: "run", Measure: true}}}, published: &scorecard.Record{Commit: "b"}}}, 0},
 	} {
 		outcome, err := Run(held.world, Config{MaxAttemptsPerStep: 1, MaxInvocations: 2})
 		if err != nil || outcome.Reason != ReasonWorkWaiting || len(outcome.Parked) != 0 || held.world.calls() != held.workers {
 			t.Errorf("%s: a run finding its work held ended %+v (%v) after %d worker run(s), want waiting after %d", name, outcome, err, held.world.calls(), held.workers)
 		}
 	}
-	waiting := []string{"SQA-271 (P2): Keep scheduled work under the existing supervisor's authority and budgets"}
+	waiting := []string{"SQA-271: Keep scheduled work under the existing supervisor's authority and budgets"}
 	findings := &findingsWorld{claimedAfterCycleWorld: claimedAfterCycleWorld{improvingWorld: improvingWorld{published: &scorecard.Record{Commit: "b"}}}, waiting: waiting}
 	outcome, err := Run(findings, Config{MaxAttemptsPerStep: 1, MaxInvocations: 2})
 	if err != nil || outcome.Reason != reasonFindingsWaiting || !slices.Equal(outcome.Findings, waiting) || findings.measured || findings.call != 0 {

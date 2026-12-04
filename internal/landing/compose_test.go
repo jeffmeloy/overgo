@@ -11,8 +11,8 @@ import (
 
 // composeRegister is a findings register holding a finding that cites the change's file and one that cites another.
 const composeRegister = `{"findings": [
- {"id": "SQA-1", "severity": "P2", "actual": "a finding on p", "files": ["p/p.go"]},
- {"id": "SQA-2", "severity": "P2", "actual": "a finding elsewhere", "files": ["q/q.go"]}]}
+ {"id": "SQA-1", "actual": "a finding on p", "files": ["p/p.go"]},
+ {"id": "SQA-2", "actual": "a finding elsewhere", "files": ["q/q.go"]}]}
 `
 
 // TestTheLandingWritesItsOwnMessage lands a change with no message: from Oct 31 to Nov 7, 168 of 263 refused commit
@@ -53,7 +53,7 @@ func TestTheLandingWritesItsOwnMessage(t *testing.T) {
 	body := fixture.git("log", "-1", "--format=%B")
 	for _, want := range []string{"row/do: the fixture's step\n", causeSection + "\n- A fixture needs a landing.", "p/p.go", "tests added: TestNew",
 		"later/do retired: the fixture needs it no more",
-		"the campaign is now: the fixture's next campaign", "SQA-1 (P2): a finding on p; cites p/p.go", predictedSection + "\n- failure-rate."} {
+		"the campaign is now: the fixture's next campaign", "SQA-1: a finding on p; cites p/p.go", predictedSection + "\n- failure-rate."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the landing's own message lacks %q:\n%s", want, body)
 		}

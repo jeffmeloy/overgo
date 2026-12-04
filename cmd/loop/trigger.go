@@ -86,13 +86,14 @@ func unmovedSince(last string) string {
 }
 
 // HandStartDue says whether a cycle started by hand (-improve) is due, by the trigger's terms with the dispatched step
-// beside them: a cycle a run left unfinished continues at its own commit, and otherwise one is due only when no cycle
-// has completed, or what a cycle measures moved since the last that did and the plan is empty or its dispatched step
-// is judged by the whole scorecard (judgedByEveryModel). While any other step is dispatched none is: a fix is judged by
-// its own check, and a decline by its own model's cells, never by a cycle of every model started for it (owner,
-// 2026-10-31: stop retesting the whole scorecard without finishing). The second run of 2026-10-31 was started by hand
-// after a fix to three records whose checks had passed on the card, and spent 9 hours 5 minutes.
+// beside them: failed lane tests on record block any start; otherwise a cycle a run left unfinished continues at its
+// own commit, and a new cycle is due only when no cycle has completed, or what a cycle measures moved since the last
+// that did and the dispatched step is a measurement row judged by the whole scorecard (judgedByEveryModel). An empty
+// plan starts no measurement of its own, and any other dispatched step is judged by its own check or model's cells.
 func (w *improvement) HandStartDue(dispatch plan.Dispatch) (bool, string, error) {
+	if failed := plan.FailedLaneTests(w.root); len(failed) != 0 {
+		return false, "failed lane tests remain on record: " + strings.Join(failed, ", "), nil
+	}
 	if begun := w.unfinished(); begun != "" {
 		return true, "the cycle a run began at " + begun[:min(len(begun), commitAbbreviation)] + " continues", nil
 	}
@@ -105,10 +106,10 @@ func (w *improvement) HandStartDue(dispatch plan.Dispatch) (bool, string, error)
 		return true, "no cycle has completed, so there is no run to compare with", nil
 	case moved == 0:
 		return false, unmovedSince(last), nil
-	case dispatch.Complete:
-		return true, "the plan is empty and what a cycle measures moved", nil
 	case judgedByEveryModel(dispatch.Verify):
 		return true, "the plan holds " + dispatch.Item + "/" + dispatch.Step + ", whose check reads the scorecard of every model, and what a cycle measures moved", nil
+	case dispatch.Complete:
+		return false, "the plan holds no measurement row: file a measurement row at the priority you want it", nil
 	}
 	return false, "the plan holds " + dispatch.Item + "/" + dispatch.Step + ", judged by its own check or its own model's cells, not by a run of every model", nil
 }

@@ -395,7 +395,18 @@ func (w *planWorld) Current() (loop.Step, bool, error) {
 		return loop.Step{}, false, err
 	}
 	item, step, open := plan.Current(document)
-	return loop.Step{Item: item.ID, ID: step.ID}, open, nil
+	return loop.Step{Item: item.ID, ID: step.ID, Measure: judgedByEveryModel(step.Verify)}, open, nil
+}
+
+func (w *planWorld) Land(step loop.Step) (string, error) {
+	document, err := plan.Load(w.plan)
+	if err == nil {
+		document, err = plan.Advance(document, step.Item, step.ID)
+	}
+	if err == nil {
+		err = plan.Save(w.plan, document)
+	}
+	return "", err
 }
 
 func (w *planWorld) Prompt(step loop.Step) (string, error) { return "TASK " + step.Key(), nil }
@@ -466,13 +477,28 @@ func TestADeclineBecomesTheRowTheLoopWorks(t *testing.T) {
 		fills++
 		return errors.New("a background suite failed")
 	}
-	world := &planWorld{improvement: improvement{root: repository, plan: emptyPlan(t), records: records, measure: func(string, func() error) error { return publish() }, fill: fill}}
+	measurePlan := func(rows ...string) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "plan.json")
+		items := make([]plan.Item, len(rows))
+		for i, id := range rows {
+			items[i] = plan.Item{ID: id, Title: "Measure", Steps: []plan.Step{{ID: "run", Title: "Measure", Verify: "go run ./cmd/validate -scorecard"}}}
+		}
+		testcheck.NoError(t, plan.Save(path, plan.Plan{Campaign: "fixture", Items: items}))
+		return path
+	}
+	world := &planWorld{improvement: improvement{root: repository, plan: measurePlan("measure-1"), records: records, measure: func(string, func() error) error { return publish() }, fill: fill}}
 	outcome, err := loop.Run(world, loop.Config{MaxAttemptsPerStep: 1, MaxInvocations: 2})
-	if err != nil || outcome.Reason != loop.ReasonPlanComplete || len(world.parked) != 0 || fills != len(scripted)-1 {
+	if err != nil || outcome.Reason != loop.ReasonPlanComplete || len(world.parked) != 0 || fills != 1 {
 		t.Fatalf("outcome=%+v err=%v parked=%v fills=%d", outcome, err, world.parked, fills)
 	}
 	if len(world.worked) != 1 || !strings.Contains(world.worked[0], "-gap scorecard-regressed-") || !strings.HasSuffix(world.worked[0], " -target 0.5") {
 		t.Fatalf("the worker ran %q; want once, on the decline, to be restored to 0.5", world.worked)
+	}
+	world.plan = measurePlan("measure-2")
+	outcome, err = loop.Run(world, loop.Config{MaxAttemptsPerStep: 1, MaxInvocations: 2})
+	if err != nil || outcome.Reason != loop.ReasonPlanComplete || len(world.parked) != 0 || fills != len(scripted)-1 {
+		t.Fatalf("second measurement: outcome=%+v err=%v parked=%v fills=%d", outcome, err, world.parked, fills)
 	}
 	if refs := git(remote, "for-each-ref"); refs != "" {
 		t.Fatalf("the remote holds %q; a cycle never pushes", refs)
@@ -529,7 +555,10 @@ func TestPublishedCycleCutShortIsStillWorthFinishing(t *testing.T) {
 	var ran []string
 	var failure error
 	publishes := true
-	world := &planWorld{improvement: improvement{watch: true, root: repository, plan: emptyPlan(t), records: records,
+	measurePath := filepath.Join(t.TempDir(), "plan.json")
+	testcheck.NoError(t, plan.Save(measurePath, plan.Plan{Campaign: "fixture", Items: []plan.Item{{ID: "measure-cut-short", Title: "Measure",
+		Steps: []plan.Step{{ID: "run", Title: "Measure", Verify: "go run ./cmd/validate -scorecard"}}}}}))
+	world := &planWorld{improvement: improvement{watch: true, root: repository, plan: measurePath, records: records,
 		surface: func(context.Context, string) (map[string]bool, error) { return map[string]bool{}, nil },
 		fill: func(string) error {
 			ran = append(ran, "fill")

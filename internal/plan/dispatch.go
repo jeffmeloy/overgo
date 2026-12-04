@@ -28,8 +28,7 @@ type Dispatch struct {
 	Waiting   string      `json:"waiting,omitzero"`
 	// Decided names each unanswered decision the row goes on under, at its recommended option (byRecommendation).
 	Decided []string `json:"decided,omitempty"`
-	// Findings, of an empty plan, are the open P1 and P2 findings no row names, to be filed as rows before the
-	// measurement run (FindingsToFile).
+	// Findings are the open findings in register order that no row names and no answer covers (FindingsToFile).
 	Findings []string `json:"findings,omitempty"`
 	// FailedTests names every recorded lane test whose latest result failed and
 	// is not named by an open row (FailedLaneTests, SQA-618).
@@ -99,13 +98,13 @@ func dispatchLine(dispatch Dispatch) string {
 		if len(dispatch.Findings) != 0 {
 			parts = append(parts, "file as rows the open findings no row names: "+strings.Join(dispatch.Findings, "; "))
 		}
-		return "plan complete: every item is done; before the measurement run, " + strings.Join(parts, "; and ")
+		return "plan complete: every item is done; " + strings.Join(parts, "; and ")
 	case dispatch.Complete:
 		return "plan complete: every item is done"
 	case dispatch.Step == ".":
 		return fmt.Sprintf("%s: %s -- open the rung (define its steps)", dispatch.Item, dispatch.ItemTitle) + decidedNote(dispatch)
 	default:
-		return firstP1(dispatch) + fmt.Sprintf("%s / %s: %s -- %s", dispatch.Item, dispatch.Step, dispatch.ItemTitle, dispatch.StepTitle) +
+		return fmt.Sprintf("%s / %s: %s -- %s", dispatch.Item, dispatch.Step, dispatch.ItemTitle, dispatch.StepTitle) +
 			decidedNote(dispatch) + failedTestsNote(dispatch) + findingsNote(dispatch)
 	}
 }
@@ -117,22 +116,11 @@ func failedTestsNote(dispatch Dispatch) string {
 	return " (failed lane tests: " + strings.Join(dispatch.FailedTests, ", ") + ")"
 }
 
-// firstP1 puts an unanswered P1 finding no row names ahead of the step, until a row names it or the triage answers it.
-func firstP1(dispatch Dispatch) string {
-	for _, finding := range dispatch.Findings {
-		if strings.Contains(finding, " (P1): ") {
-			return "first file as a row the P1 finding no row names, " + finding + "; then "
-		}
-	}
-	return ""
-}
-
-// findingsNote names by id the open findings no row names, which a step is dispatched beside, each with the text an
-// answer names it by.
+// findingsNote names by id the open findings no row names, in register order, beside the dispatched step.
 func findingsNote(dispatch Dispatch) string {
 	ids := make([]string, 0, len(dispatch.Findings))
 	for _, finding := range dispatch.Findings {
-		id, _, _ := strings.Cut(finding, " (")
+		id, _, _ := strings.Cut(finding, ": ")
 		ids = append(ids, id)
 	}
 	if len(ids) == 0 {
@@ -195,9 +183,8 @@ func ResolveDispatch(ctx context.Context, root string, request DispatchRequest) 
 	if err != nil {
 		return Dispatch{}, err
 	}
-	// Every dispatch reads the register's open P1 and P2 findings no row names: an empty plan falls through to them
-	// before the measurement run, and a step is dispatched with them, an unanswered P1 ahead of it. Read only for an
-	// empty plan, none was dispatched from 11 November, while the plan held rows (owner, 2026-11-13).
+	// Every dispatch reads the register's open findings no row names, in register order, so the lead files or answers
+	// them in docs/plan.json without any label overriding plan order (SQA-630).
 	if register, readErr := os.ReadFile(filepath.Join(repository, filepath.FromSlash(FindingsRegister))); readErr == nil {
 		if dispatch.Findings, err = FindingsToFile(document, register); err != nil {
 			return Dispatch{}, err

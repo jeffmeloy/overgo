@@ -157,10 +157,10 @@ func TestCycleSurfaceNamesTheFilesItsCommandsEmbed(t *testing.T) {
 }
 
 // TestAHandStartedRunWaitsForTheTrigger holds -improve, started by hand, to the trigger's terms with the dispatched step
-// beside them: a cycle is due when none has completed, never while nothing it measures moved, and once something moved
-// only when the plan is empty or its step is a closing measurement the whole scorecard judges; no other dispatched step
-// starts one, a fix its own check judges nor a decline its own model's cells judge, and a cycle a run left unfinished
-// continues whatever the plan holds.
+// beside them (SQA-630): failed lane tests on record block any cycle; otherwise a cycle is due when none has completed,
+// never while nothing it measures moved, and once something moved only when the dispatched step is a measurement row
+// the whole scorecard judges (not an empty plan, a fix, or a single-model gap); and a cycle a run left unfinished
+// continues once lanes are green.
 func TestAHandStartedRunWaitsForTheTrigger(t *testing.T) {
 	t.Parallel()
 	repository, records := t.TempDir(), filepath.Join(t.TempDir(), "scorecards")
@@ -199,8 +199,17 @@ func TestAHandStartedRunWaitsForTheTrigger(t *testing.T) {
 	check("a fix its own check judges", fix, false)
 	check("a decline its own model's cells judge", gap, false)
 	check("a closing measurement the whole scorecard judges", closing, true)
-	check("an empty plan", plan.Dispatch{Complete: true}, true)
+	check("an empty plan without a measurement row", plan.Dispatch{Complete: true}, false)
 
-	testutil.WriteTextFile(t, repository, filepath.Join(processlock.StateDirectory, cycleCreditFile), `{"Commit":"`+git("rev-parse", "HEAD")+`"}`)
+	head := git("rev-parse", "HEAD")
+	testcheck.NoError(t, plan.RecordTestResults(repository, plan.TestResult{Commit: head, Failed: true, Ended: time.Now()}, plan.LaneTest("models")))
+	check("a measurement row with failed lane tests on record", closing, false)
+	if worth, _, err := world.CycleWorthRunning(); err != nil || worth {
+		t.Fatalf("CycleWorthRunning with failed lane tests = %t (%v), want false", worth, err)
+	}
+	testcheck.NoError(t, plan.RecordTestResults(repository, plan.TestResult{Commit: head, Failed: false, Ended: time.Now()}, plan.LaneTest("models")))
+	check("a measurement row once lanes are green again", closing, true)
+
+	testutil.WriteTextFile(t, repository, filepath.Join(processlock.StateDirectory, cycleCreditFile), `{"Commit":"`+head+`"}`)
 	check("a cycle a run left unfinished", fix, true)
 }

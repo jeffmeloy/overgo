@@ -21,12 +21,14 @@ import (
 )
 
 // Step identifies one dispatched unit of plan work. Run, of a run step, is the command that does its work and Record
-// the file it writes, which a CommandWorld runs and lands with no worker.
+// the file it writes, which a CommandWorld runs and lands with no worker. Measure marks a measurement row whose check
+// reads the full scorecard, which an ImprovementWorld runs in its plan position with no worker.
 type Step struct {
-	Item   string
-	ID     string
-	Run    string
-	Record string
+	Item    string
+	ID      string
+	Run     string
+	Record  string
+	Measure bool
 }
 
 // LadderWorld is the optional world extension whose workers stand in a list, cheapest first: overgo is to run on a much
@@ -195,7 +197,7 @@ func Run(world World, config Config) (Outcome, error) {
 			return outcome, fmt.Errorf("loop: read plan: %w", err)
 		}
 		if !open {
-			// An empty plan with findings to file waits for them, named, before any measurement (SQA-271).
+			// An empty plan with open findings to file waits for them, named (SQA-271).
 			if findings, files := world.(FindingsWorld); files {
 				waiting, err := findings.FindingsToFile()
 				if err != nil || len(waiting) != 0 {
@@ -203,21 +205,27 @@ func Run(world World, config Config) (Outcome, error) {
 					return outcome, err
 				}
 			}
-			added, err := improve(world)
-			if err != nil {
-				outcome.Reason = ReasonPlanComplete
+			outcome.Reason = ReasonPlanComplete
+			return outcome, nil
+		}
+		if improver, measures := world.(ImprovementWorld); measures && step.Measure {
+			if trigger, triggers := world.(CycleTrigger); triggers {
+				worth, _, err := trigger.CycleWorthRunning()
+				if err != nil {
+					return outcome, err
+				}
+				if !worth {
+					outcome.Reason = ReasonWorkWaiting
+					return outcome, nil
+				}
+			}
+			if _, err := Improve(improver); err != nil {
 				return outcome, err
 			}
-			// A cycle files its rows when its scorecard is published, before its lanes
-			// run, so rows may be in the plan that this last proposal found already held,
-			// and another worker may hold them by now, which the round's top says.
-			_, filed, readErr := world.Current()
-			if errors.Is(readErr, ErrWorkWaiting) {
-				continue
-			}
-			if added == 0 && (readErr != nil || !filed) {
-				outcome.Reason = ReasonPlanComplete
-				return outcome, readErr
+			if lander, lands := world.(LandingWorld); lands {
+				if tail, landErr := lander.Land(step); landErr != nil {
+					return outcome, fmt.Errorf("loop: land %s: %w: %s", step.Key(), landErr, truncate(tail, feedbackFailure))
+				}
 			}
 			continue
 		}
@@ -330,24 +338,6 @@ func Run(world World, config Config) (Outcome, error) {
 	}
 }
 
-// improve runs one improvement cycle when the plan empties. A world that
-// does not measure adds nothing.
-func improve(world World) (int, error) {
-	improver, measures := world.(ImprovementWorld)
-	if !measures {
-		return 0, nil
-	}
-	// A plan that empties with nothing moved since the last cycle that completed has no
-	// measurement to take: the cycle is the hours of cells the last one already ran.
-	if trigger, triggers := world.(CycleTrigger); triggers {
-		worth, _, err := trigger.CycleWorthRunning()
-		if err != nil || !worth {
-			return 0, err
-		}
-	}
-	return Improve(improver)
-}
-
 // Improve runs one improvement cycle: it measures the scorecard, proposes
 // the gaps as rows (each cell judged against what its earlier readings
 // held, so a decline is a row and an Unknown is only reported), then fills
@@ -359,7 +349,7 @@ func improve(world World) (int, error) {
 // discard the cells that finished: the record is published and compared, and
 // the failure is returned beside it for the repair work it asks. Completeness
 // and acceptance are separate: nothing here accepts a commit. The driver runs
-// it when the plan empties, and cmd/loop -improve on demand.
+// it for a dispatched measurement row, and cmd/loop -improve runs it on demand.
 func Improve(improver ImprovementWorld) (int, error) {
 	published, reference, err := improver.Measure()
 	if published == nil {

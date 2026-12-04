@@ -177,9 +177,9 @@ func TestAFilingBesideTheFindingsRegisterIsAFiling(t *testing.T) {
 func TestLandingStampsFindingAnswerDigestsAutomatically(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	baseRegister := `{"findings": [{"id": "SQA-9", "severity": "P2", "actual": "stale digest"}]}` + "\n"
+	baseRegister := `{"findings": [{"id": "SQA-9", "actual": "stale digest"}]}` + "\n"
 	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": emptyPackage, findingsRegister: baseRegister})
-	fixture.write(findingsRegister, `{"findings": [{"id": "SQA-9", "severity": "P2", "actual": "stale digest"}], "master_lead_triage": {"findings": {"SQA-9": {"action": "implemented"}}}}`+"\n")
+	fixture.write(findingsRegister, `{"findings": [{"id": "SQA-9", "actual": "stale digest"}], "master_lead_triage": {"findings": {"SQA-9": {"action": "implemented"}}}}`+"\n")
 
 	if _, err := fixture.candidate().commit(ctx); err != nil {
 		t.Fatal(err)

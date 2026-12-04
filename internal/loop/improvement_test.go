@@ -33,6 +33,9 @@ func (w *improvingWorld) Fill(commit string) {
 }
 
 func (w *improvingWorld) Measure() (*scorecard.Record, *scorecard.Record, error) {
+	if w.published != nil && len(w.steps) > 0 && w.steps[0].Measure {
+		w.steps = w.steps[1:]
+	}
 	return w.published, w.reference, w.measureErr
 }
 
@@ -43,7 +46,7 @@ func (w *improvingWorld) Propose(_ scorecard.Record, gaps []scorecard.Gap) (int,
 }
 
 // triggeredWorld is an improving world whose trigger answers from a script: worth says whether
-// the cycle an empty plan would start has anything to measure.
+// a dispatched measurement row's cycle is ready to run.
 type triggeredWorld struct {
 	improvingWorld
 	worth bool
@@ -51,30 +54,58 @@ type triggeredWorld struct {
 
 func (w *triggeredWorld) CycleWorthRunning() (bool, string, error) { return w.worth, "scripted", nil }
 
-// TestDriverStartsACycleOnlyWhenThePlanEmpties holds the driver to dispatching the plan's step
-// before any cycle, and to starting a cycle only once the plan is empty and the cycle is worth
-// running; a stopped loop runs neither.
-func TestDriverStartsACycleOnlyWhenThePlanEmpties(t *testing.T) {
+// TestDriverRunsMeasurementAsAnOrdinaryRow verifies SQA-630: a measurement row runs in its plan position with no worker
+// invocation even while later rows sit behind it, an empty plan starts no measurement, a blocked trigger stops before
+// measuring, and a stopped loop runs neither.
+func TestDriverRunsMeasurementAsAnOrdinaryRow(t *testing.T) {
 	t.Parallel()
-	advance := func(w *fakeWorld, _ Step, _ string) string { w.steps = nil; return "" }
+	advance := func(w *fakeWorld, _ Step, _ string) string { w.steps = w.steps[1:]; return "" }
 	published := &scorecard.Record{Commit: "b"}
+	measureRow := Step{Item: "measure", ID: "run", Measure: true}
 	for name, test := range map[string]struct {
+		steps                  []Step
 		worth, paused          bool
 		wantFills, wantWorkers int
+		wantReason             string
 	}{
-		"an empty plan with nothing moved": {wantFills: 0, wantWorkers: 1},
-		"an empty plan that is worth it":   {worth: true, wantFills: 1, wantWorkers: 1},
-		"the loop is stopped":              {worth: true, paused: true, wantFills: 0, wantWorkers: 0},
+		"row before, measurement row, row after": {
+			steps:       []Step{{Item: "first", ID: "do"}, measureRow, {Item: "after", ID: "do"}},
+			worth:       true,
+			wantFills:   1,
+			wantWorkers: 2,
+			wantReason:  ReasonPlanComplete,
+		},
+		"empty plan starts no measurement": {
+			worth:      true,
+			wantReason: ReasonPlanComplete,
+		},
+		"measurement row blocked by trigger": {
+			steps:       []Step{{Item: "first", ID: "do"}, measureRow},
+			worth:       false,
+			wantWorkers: 1,
+			wantReason:  ReasonWorkWaiting,
+		},
+		"the loop is stopped": {
+			steps:      []Step{measureRow},
+			worth:      true,
+			paused:     true,
+			wantReason: ReasonPaused,
+		},
 	} {
+		behaviors := make([]func(*fakeWorld, Step, string) string, len(test.steps))
+		for i := range behaviors {
+			behaviors[i] = advance
+		}
 		world := &triggeredWorld{
-			improvingWorld: improvingWorld{fakeWorld: fakeWorld{steps: []Step{{Item: "row", ID: "do"}}, behavior: []func(*fakeWorld, Step, string) string{advance}, paused: test.paused}, published: published},
+			improvingWorld: improvingWorld{fakeWorld: fakeWorld{steps: test.steps, behavior: behaviors, paused: test.paused}, published: published},
 			worth:          test.worth,
 		}
-		if _, err := Run(world, Config{MaxAttemptsPerStep: 1, MaxInvocations: 3}); err != nil {
+		outcome, err := Run(world, Config{MaxAttemptsPerStep: 1, MaxInvocations: 4})
+		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if len(world.filled) != test.wantFills || world.call != test.wantWorkers {
-			t.Errorf("%s: %d cycles ran and %d workers, want %d and %d", name, len(world.filled), world.call, test.wantFills, test.wantWorkers)
+		if len(world.filled) != test.wantFills || world.call != test.wantWorkers || outcome.Reason != test.wantReason {
+			t.Errorf("%s: %d cycles, %d workers, reason=%q; want %d, %d, %q", name, len(world.filled), world.call, outcome.Reason, test.wantFills, test.wantWorkers, test.wantReason)
 		}
 	}
 }
@@ -136,9 +167,12 @@ func TestCycleFilesDeclinesAndAcceptsNothing(t *testing.T) {
 		{name: "failed validation, the finished cells compared", reference: record("a", accuracy(0.5, "mmlu"), 40, 0), published: record("b", accuracy(0.4, "mmlu"), 40, 0),
 			measureErr: errors.New("validate -run: cycle lane models: overgo/internal/x: TestY skipped without declaring itself inapplicable"), declined: true},
 	} {
-		world := &improvingWorld{published: scenario.published, reference: scenario.reference, measureErr: scenario.measureErr}
+		world := &improvingWorld{
+			fakeWorld: fakeWorld{steps: []Step{{Item: "measure", ID: "run", Measure: true}}},
+			published: scenario.published, reference: scenario.reference, measureErr: scenario.measureErr,
+		}
 		outcome, err := Run(world, Config{MaxAttemptsPerStep: 1, MaxInvocations: 1})
-		if (err != nil) != (scenario.measureErr != nil) || outcome.Reason != ReasonPlanComplete {
+		if (err != nil) != (scenario.measureErr != nil) || (err == nil && outcome.Reason != ReasonPlanComplete) {
 			t.Fatalf("%s: outcome=%+v err=%v", scenario.name, outcome, err)
 		}
 		if filled := []string{"b after proposals 1"}; !slices.Equal(world.filled, filled) {
@@ -151,7 +185,10 @@ func TestCycleFilesDeclinesAndAcceptsNothing(t *testing.T) {
 			t.Fatalf("%s: proposed %+v; want a decline %t, a measurement to take %t and no unknown", scenario.name, world.proposed, scenario.declined, scenario.unmeasured)
 		}
 	}
-	world := &improvingWorld{measureErr: errors.New("validate -scorecard -publish failed")}
+	world := &improvingWorld{
+		fakeWorld:  fakeWorld{steps: []Step{{Item: "measure", ID: "run", Measure: true}}},
+		measureErr: errors.New("validate -scorecard -publish failed"),
+	}
 	if outcome, err := Run(world, Config{MaxAttemptsPerStep: 1, MaxInvocations: 1}); err == nil || world.proposed != nil || world.filled != nil {
 		t.Fatalf("a run that published no scorecard: outcome=%+v err=%v proposed=%v filled=%v", outcome, err, world.proposed, world.filled)
 	}
@@ -174,14 +211,17 @@ func (w *filingWorld) Measure() (*scorecard.Record, *scorecard.Record, error) {
 }
 
 // TestRowsFiledBeforeTheLanesKeepTheLoopGoing holds the loop to the plan and not to the count of rows
-// a cycle's last proposal added: rows filed while the scorecard was measured make the plan open
-// again though that proposal added none, so the worker runs, and a cycle that files nothing ends the loop.
+// a cycle's last proposal added: rows filed while the scorecard was measured remain open after the
+// measurement row finishes, so the worker runs them before the loop ends.
 func TestRowsFiledBeforeTheLanesKeepTheLoopGoing(t *testing.T) {
 	t.Parallel()
 	advance := func(w *fakeWorld, _ Step, _ string) string { w.steps = nil; return "" }
-	world := &filingWorld{improvingWorld: improvingWorld{fakeWorld: fakeWorld{behavior: []func(*fakeWorld, Step, string) string{advance}}, published: &scorecard.Record{Commit: "b"}}}
+	world := &filingWorld{improvingWorld: improvingWorld{
+		fakeWorld: fakeWorld{steps: []Step{{Item: "measure", ID: "run", Measure: true}}, behavior: []func(*fakeWorld, Step, string) string{advance}},
+		published: &scorecard.Record{Commit: "b"},
+	}}
 	outcome, err := Run(world, Config{MaxAttemptsPerStep: 1, MaxInvocations: 3})
-	if err != nil || outcome.Reason != ReasonPlanComplete || world.call != 1 || world.measured != 2 {
-		t.Fatalf("outcome=%+v err=%v: %d worker run(s) and %d cycle(s), want the filed row worked once, then a cycle that filed nothing", outcome, err, world.call, world.measured)
+	if err != nil || outcome.Reason != ReasonPlanComplete || world.call != 1 || world.measured != 1 {
+		t.Fatalf("outcome=%+v err=%v: %d worker run(s) and %d cycle(s), want the measurement row once and the filed row worked once", outcome, err, world.call, world.measured)
 	}
 }

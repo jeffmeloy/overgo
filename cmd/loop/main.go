@@ -125,7 +125,7 @@ func run(args []string) error {
 	preflightReference := flags.String("preflight", "", "run the cheap checks of a commit of <item>/<step>[,<item>/<step>...] as -land would begin, the checker built from the trunk's commit and run in the commit's environment, and commit nothing")
 	landReference := flags.String("land", "", "land one row through the small gate over the dirty tree and confirm the landing from git: -land <item>/<step>; the landing writes the commit message")
 	landMessage := flags.String("message-file", "", "with -land: optional words of the lead the landing's message opens with, from a file; - reads them from standard input")
-	improveOnce := flags.Bool("improve", false, "run one improvement cycle now if one is due (HandStartDue says why when none is), as an emptied plan does: measure the scorecard, judge each cell against what its earlier readings held, and file the declines and the other gaps as rows")
+	improveOnce := flags.Bool("improve", false, "run one improvement cycle now if one is due (HandStartDue says why when none is), for a dispatched measurement row once lanes are green: measure the scorecard, judge each cell against what its earlier readings held, and file the declines and the other gaps as rows")
 	statusView := flags.Bool("status", false, "read the state of the work in this checkout, the dispatched step, the last commit, the decisions waiting for an answer and the week's pace, keep it in the process state as status.json and print it; runs nothing")
 	sessionPrompt := flags.Bool("session-prompt", false, "print the instructions a session the Claude app's scheduled task starts follows, with the environment its commands run in from loop.json; runs nothing")
 	localServer := flags.String("local-worker", "", "work the prompt on standard input as a worker of overgo's own: send it and the nine tools to the chat route of the overgo server at this address, run each tool call the model -local-model names makes, and end when it answers with no call")
@@ -431,7 +431,7 @@ func (w *execWorld) Current() (loop.Step, bool, error) {
 		return loop.Step{}, false, fmt.Errorf("%w: %s", loop.ErrWorkWaiting, dispatch.Waiting)
 	}
 	step, err := dispatchedStep(dispatch)
-	return loop.Step{Item: dispatch.Item, ID: dispatch.Step, Run: step.Run, Record: step.Record}, err == nil, err
+	return loop.Step{Item: dispatch.Item, ID: dispatch.Step, Run: step.Run, Record: step.Record, Measure: judgedByEveryModel(dispatch.Verify)}, err == nil, err
 }
 
 // dispatchedStep is the dispatched step as the plan holds it, its command, record and files among it, which the

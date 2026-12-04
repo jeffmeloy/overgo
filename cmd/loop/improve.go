@@ -196,9 +196,13 @@ func (w *improvement) movedSince() (last string, moved int, err error) {
 // (loop.FindingsWorld).
 func (w *improvement) FindingsToFile() ([]string, error) { return findingsWaiting(w.root, w.plan) }
 
-// CycleWorthRunning says whether a cycle an empty plan would start has anything to do: it has when no cycle
-// has completed, something it measures moved since the last that did, or the last to publish was cut short.
+// CycleWorthRunning says whether a dispatched measurement row's cycle is ready to run: lanes must have no failed tests
+// on record, and either no cycle has completed, something it measures moved since the last that did, or the last to
+// publish was cut short.
 func (w *improvement) CycleWorthRunning() (bool, string, error) {
+	if failed := plan.FailedLaneTests(w.root); len(failed) != 0 {
+		return false, "failed lane tests remain on record: " + strings.Join(failed, ", "), nil
+	}
 	if !w.watch {
 		return true, "the cycle is not gated on what moved", nil
 	}

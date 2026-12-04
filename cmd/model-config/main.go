@@ -30,20 +30,18 @@ func main() {
 
 func run(args []string) error {
 	flags := flag.NewFlagSet("model-config", flag.ContinueOnError)
-	repository := flags.String("repo", "", "OvergoDB root; empty resolves via the data-root contract (OVERGO_DATA_ROOT, local-models.json, or ./overgodb-store)")
 	source := flags.String("source", "", "checkpoint or declaration directory (generation_config.json, config.json, dna_config.json, model_card_sampling.json)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 1 || strings.TrimSpace(*source) == "" {
-		return errors.New("usage: model-config -source <directory> [-repo <store>] <model.gguf>")
+		return errors.New("usage: model-config -source <directory> <model.gguf>")
 	}
-	resolved, err := dataroot.StoreRoot(*repository)
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
-	*repository = resolved
-	store, err := overgodb.Open(*repository)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

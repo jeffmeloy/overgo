@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
@@ -19,6 +20,9 @@ import (
 // reached by name through cmd/train. An unknown name is refused with the
 // routes listed.
 func TestTrainRoutesFoldedProbes(t *testing.T) {
+	dataBase := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(dataroot.ForBase(dataBase).Store, 0o700))
+	t.Setenv(dataroot.Env, dataBase)
 	for name := range trainRoutes {
 		t.Run(name, func(t *testing.T) {
 			former := name + "-train-probe"

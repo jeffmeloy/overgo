@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/checked"
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/modelcli"
 	"overgo/internal/modelrecipe"
@@ -18,13 +19,12 @@ import (
 )
 
 type cliConfig struct {
-	model      string
-	repository string
-	prompt     string
-	device     int
-	lora       []string
-	visual     bool
-	diffusion  inference.DiffusionOptions
+	model     string
+	prompt    string
+	device    int
+	lora      []string
+	visual    bool
+	diffusion inference.DiffusionOptions
 }
 
 func main() {
@@ -36,8 +36,12 @@ func run(arguments []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
 	runner, err := modelcli.OpenRunner(
-		context.Background(), config.repository, config.model,
+		context.Background(), roots.Store, roots.ResolveModelPath(config.model),
 		modelcli.BuildOpenOptions(config.device, config.lora, 1),
 	)
 	if err != nil {
@@ -127,7 +131,7 @@ func parseCLI(arguments []string) (cliConfig, error) {
 		schedule = inference.DiffusionBlock
 	}
 	return cliConfig{
-		model: positionals[0], repository: *modelFlags.Repository,
+		model:  positionals[0],
 		prompt: positionals[1], device: *modelFlags.DeviceOrdinal,
 		lora: modelFlags.LoRAPaths(), visual: *visual,
 		diffusion: inference.DiffusionOptions{

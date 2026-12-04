@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
@@ -25,15 +27,17 @@ func TestAudioTrainingContract(t *testing.T) {
 		{name: "dense input conflict", manifest: `{}`, arguments: []string{"-dataset", "unused"}, refusal: "dense-only inputs refuse"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			manifest := filepath.Join(root, "audio.json")
+			roots, store := overgodbtest.DataRoot(t)
+			testcheck.NoError(t, store.Close())
+			t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+			manifest := filepath.Join(roots.Datasets, "audio.json")
 			testcheck.NoError(t, os.WriteFile(manifest, []byte(tc.manifest), 0600))
 			previousArgs, previousFlags := os.Args, flag.CommandLine
 			t.Cleanup(func() { os.Args, flag.CommandLine = previousArgs, previousFlags })
 			flag.CommandLine = flag.NewFlagSet("train", flag.ContinueOnError)
 			flag.CommandLine.SetOutput(io.Discard)
-			output := filepath.Join(root, "checkpoint")
-			os.Args = append([]string{"train", "-store", t.TempDir(), "-recipe", id.String(), "-audio-manifest", manifest, "-out", output}, tc.arguments...)
+			output := filepath.Join(roots.Checkpoints, "checkpoint")
+			os.Args = append([]string{"train", "-recipe", id.String(), "-audio-manifest", manifest, "-out", output}, tc.arguments...)
 			if err := run(); err == nil || !strings.Contains(err.Error(), tc.refusal) {
 				t.Fatalf("refusal=%v; want %q", err, tc.refusal)
 			}

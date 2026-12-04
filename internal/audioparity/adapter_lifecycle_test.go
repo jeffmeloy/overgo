@@ -13,6 +13,7 @@ import (
 
 	"overgo/internal/adaptertrain"
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/hfbpe"
 	"overgo/internal/modelrecipe"
@@ -46,6 +47,7 @@ const adapterAcceptanceMemory = 4 << 30
 type adapterLifecycle struct {
 	audioPublication
 	fixture    ctcTrainingFixture
+	roots      dataroot.Roots
 	storePath  string
 	base       recipe.Definition
 	binding    adaptertrain.InputProjectionBinding
@@ -70,9 +72,9 @@ func (l *adapterLifecycle) content(t *testing.T, content artifact.Content, err e
 
 func newAdapterLifecycle(t *testing.T) *adapterLifecycle {
 	t.Helper()
-	l := &adapterLifecycle{fixture: loadCTCTrainingFixture(t)}
+	l := &adapterLifecycle{fixture: loadCTCTrainingFixture(t), roots: newPrivateDataRoot(t)}
 	var err error
-	l.storePath = filepath.Join(t.TempDir(), "store")
+	l.storePath = l.roots.Store
 	l.store = testcheck.Must(overgodb.Create(l.storePath))(t)
 	t.Cleanup(func() { l.store.Close() })
 	base, profile := l.publishTranscriptionBase(t, l.fixture)
@@ -97,7 +99,8 @@ func newAdapterLifecycle(t *testing.T) *adapterLifecycle {
 	datasetID := l.content(t, content, err)
 	content, err = artifact.JSONContent(artifact.JSONContract(artifact.KindDatasetShard, "overgo/asr-selected-training-split/v1"), pair)
 	splitID := l.content(t, content, err)
-	path := librispeechPath(t, "clean", l.fixture.record.Split, l.fixture.record.Shard)
+	livePath := librispeechPath(t, "clean", l.fixture.record.Split, l.fixture.record.Shard)
+	path := stageFileInRoot(t, filepath.Join(l.roots.Datasets, "librispeech_asr-clean-xet", "clean", l.fixture.record.Split, l.fixture.record.Shard), livePath)
 	location, err := artifact.CanonicalLocalLocation(shard, artifact.LocationFile, path)
 	testcheck.NoError(t, err)
 	l.commit(t, artifact.Batch{Key: "adapter/source", Artifacts: []artifact.Descriptor{{ID: shard, Size: l.fixture.record.ShardBytes}}, Locations: []artifact.LocationEvent{{Location: location, Action: artifact.LocationAdd}}}, nil)
@@ -233,7 +236,7 @@ func TestASRAdapterPublicationAcceptance(t *testing.T) {
 	t.Parallel()
 	l := newAdapterLifecycle(t)
 	step := l.update(t, l.batcher(t, nil))
-	directory := filepath.Join(t.TempDir(), "checkpoint")
+	directory := filepath.Join(l.roots.Checkpoints, "checkpoint")
 	checkpoint := l.publish(t, directory, step.Stream)
 	content, err := checkpoint.Content()
 	if err != nil || content.Descriptor.ID != checkpoint.ID() {
@@ -324,7 +327,7 @@ func verifyAdapterResume(t *testing.T, l *adapterLifecycle) (trainingprogram.Che
 	t.Helper()
 	batcher := l.batcher(t, nil)
 	first := l.update(t, batcher)
-	directory := filepath.Join(t.TempDir(), "checkpoint")
+	directory := filepath.Join(l.roots.Checkpoints, "resume-checkpoint")
 	l.publish(t, directory, first.Stream)
 	uninterrupted := []adapterUpdateReceipt{l.update(t, batcher), l.update(t, batcher)}
 	command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestASRExactResumeAcceptance$", "-test.count=1", "-test.v")

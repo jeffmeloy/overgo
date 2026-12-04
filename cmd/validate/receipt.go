@@ -21,19 +21,23 @@ const receiptKeyPrefix = "test-lane/receipt/"
 
 // runReceipt is validate -receipt: it publishes a test receipt, the raw go
 // test -json stream of the go test arguments args, kept as evidence in the
-// store repository names. A reviewed reconciliation of an output-neutral
+// store OVERGO_DATA_ROOT names. A reviewed reconciliation of an output-neutral
 // source change binds such a receipt and names the tests it must show
 // passing, so the receipt keeps the bytes, not a digest of them.
-func runReceipt(ctx context.Context, output io.Writer, repository string, args []string) error {
+func runReceipt(ctx context.Context, output io.Writer, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: validate -receipt [-repo STORE] [--] [go test flags] PACKAGE...")
+		return errors.New("usage: validate -receipt [--] [go test flags] PACKAGE...")
+	}
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
 	}
 	var stream bytes.Buffer
 	run, err := processcontrol.Run(ctx, processcontrol.Command{Path: "go", Args: receiptArgs(args), Stdout: &stream, Stderr: output})
 	if err != nil || run.ExitCode != 0 {
 		return fmt.Errorf("validate -receipt: go test failed (exit=%d): %v", run.ExitCode, err)
 	}
-	id, err := publishReceipt(ctx, repository, stream.Bytes())
+	id, err := publishReceipt(ctx, roots.Store, stream.Bytes())
 	if err != nil {
 		return fmt.Errorf("validate -receipt: %w", err)
 	}
@@ -51,7 +55,7 @@ func receiptArgs(operator []string) []string {
 // publishReceipt keeps a complete go test -json stream as evidence and returns
 // its identity. An incomplete stream -- a failure, a package that never
 // finished -- is refused before anything is written: a receipt proves a pass.
-func publishReceipt(ctx context.Context, repository string, stream []byte) (artifact.ID, error) {
+func publishReceipt(ctx context.Context, storeRoot string, stream []byte) (artifact.ID, error) {
 	report, err := testevidence.GoTestJSONReport(string(stream))
 	if err != nil {
 		return artifact.ID{}, err
@@ -66,11 +70,7 @@ func publishReceipt(ctx context.Context, repository string, stream []byte) (arti
 	if err != nil {
 		return artifact.ID{}, err
 	}
-	root, err := dataroot.StoreRoot(repository)
-	if err != nil {
-		return artifact.ID{}, err
-	}
-	store, err := overgodb.Open(root)
+	store, err := overgodb.Open(storeRoot)
 	if err != nil {
 		return artifact.ID{}, err
 	}

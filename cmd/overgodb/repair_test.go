@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 )
@@ -24,7 +25,6 @@ import (
 // frame whose length exceeds the reader's limit are refused in both modes, and
 // the journal is left byte for byte as it was, with nothing renamed beside it.
 func TestRepairRefusesACorruptJournal(t *testing.T) {
-	t.Parallel()
 	// The journal layout: a store header, then frames of a header that ends
 	// in the payload size, the payload and a Castagnoli checksum of both.
 	const (
@@ -33,7 +33,9 @@ func TestRepairRefusesACorruptJournal(t *testing.T) {
 		frameIdentity   = 48
 		framePayloadLen = 80
 	)
-	root := filepath.Join(t.TempDir(), "store")
+	dataRoot := t.TempDir()
+	root := dataroot.ForBase(dataRoot).Store
+	t.Setenv(dataroot.Env, dataRoot)
 	store := testcheck.Must(overgodb.Create(root))(t)
 	for _, text := range []string{"first commit", "second commit"} {
 		if _, err := store.Commit(t.Context(), artifact.Batch{Key: "repair/" + text, Contents: []artifact.Content{textContent(t, text)}}); err != nil {
@@ -54,7 +56,7 @@ func TestRepairRefusesACorruptJournal(t *testing.T) {
 		}
 	}
 	repair := func(apply bool) error {
-		arguments := []string{"repair", "-repo", root}
+		arguments := []string{"repair"}
 		if apply {
 			arguments = append(arguments, "-apply")
 		}

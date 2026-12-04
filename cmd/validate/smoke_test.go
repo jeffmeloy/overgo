@@ -23,16 +23,16 @@ func TestLaneOutcomeContract(t *testing.T) {
 	}
 }
 
-// TestRepoSelectsTheStore holds -repo to the store the lane reads: the
-// data root holds no store, so reaching the empty catalog proves the lane
-// opened the one -repo named rather than resolving a default.
-func TestRepoSelectsTheStore(t *testing.T) {
+// TestDataRootSelectsTheStore holds OVERGO_DATA_ROOT to the store the lane
+// reads: a data root without a store is refused, the retired -repo flag is
+// refused, and a data root holding a store reaches its catalog.
+func TestDataRootSelectsTheStore(t *testing.T) {
 	t.Setenv(dataroot.Env, t.TempDir())
-	selected := filepath.Join(t.TempDir(), "selected-store")
-	store := testcheck.Must(overgodb.Create(selected))(t)
-	testcheck.NoError(t, store.Close())
-	if err := runArgs(t.Context(), []string{"-smoke", "-repo", selected}, io.Discard); err == nil || !strings.Contains(err.Error(), "outcome=empty") {
-		t.Fatalf("smoke over the -repo store = %v", err)
+	if err := runArgs(t.Context(), []string{"-smoke"}, io.Discard); err == nil || !strings.Contains(err.Error(), dataroot.Env) {
+		t.Fatalf("smoke over empty data root = %v, want %s error", err, dataroot.Env)
+	}
+	if err := runArgs(t.Context(), []string{"-smoke", "-repo", t.TempDir()}, io.Discard); err == nil {
+		t.Fatal("retired -repo flag was accepted")
 	}
 }
 

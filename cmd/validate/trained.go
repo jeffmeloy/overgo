@@ -30,7 +30,7 @@ func admitTrained(ctx context.Context, output io.Writer, root, repository string
 	if err != nil {
 		return err
 	}
-	steps, err := newOnboarding(root, repository, output)
+	steps, err := newOnboarding(root, output)
 	if err != nil {
 		return err
 	}

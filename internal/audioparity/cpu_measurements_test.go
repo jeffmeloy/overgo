@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/evaluation"
 	"overgo/internal/overgodb"
@@ -33,8 +34,8 @@ type audioMeasurementFixture struct {
 
 func newAudioMeasurementFixture(t *testing.T) *audioMeasurementFixture {
 	t.Helper()
-	l := &adapterLifecycle{fixture: loadCTCTrainingFixture(t)}
-	l.storePath = filepath.Join(t.TempDir(), "store")
+	l := &adapterLifecycle{fixture: loadCTCTrainingFixture(t), roots: newPrivateDataRoot(t)}
+	l.storePath = l.roots.Store
 	var err error
 	l.store = testcheck.Must(overgodb.Create(l.storePath))(t)
 	t.Cleanup(func() { l.store.Close() })
@@ -51,6 +52,8 @@ func newAudioMeasurementFixture(t *testing.T) *audioMeasurementFixture {
 	// Silence has known geometry. Corrupt bytes have no decoded duration or
 	// transcript denominator; preserve their admission receipt separately.
 	silence := testutil.MonoPCM16WAV(uint32(l.fixture.frontend.SampleRate), make([]int16, l.fixture.frontend.Geometry.WindowSamples))
+	controlsDir := filepath.Join(l.roots.Datasets, "controls")
+	testcheck.NoError(t, os.MkdirAll(controlsDir, 0o700))
 	for _, control := range []struct {
 		name string
 		data []byte
@@ -58,7 +61,7 @@ func newAudioMeasurementFixture(t *testing.T) *audioMeasurementFixture {
 		{"silence", silence}, {"corrupt", []byte("fLaC")},
 	} {
 		id := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, control.data))(t)
-		path := filepath.Join(f.directory, control.name)
+		path := filepath.Join(controlsDir, control.name)
 		testcheck.NoError(t, os.WriteFile(path, control.data, 0600))
 		location := testcheck.Must(artifact.CanonicalLocalLocation(id, artifact.LocationFile, path))(t)
 		l.commit(t, artifact.Batch{Key: "audio-measurement/control/" + id.String(), Artifacts: []artifact.Descriptor{{ID: id, Size: uint64(len(control.data))}}, Locations: []artifact.LocationEvent{{Location: location, Action: artifact.LocationAdd}}}, nil)
@@ -102,8 +105,9 @@ type audioMeasuredProcess struct {
 func (f *audioMeasurementFixture) measure(t *testing.T) audioMeasuredProcess {
 	t.Helper()
 	testcheck.NoError(t, f.l.store.Close())
-	command := exec.CommandContext(t.Context(), f.executable, "-repo", f.l.storePath, "-transcription-resource-manifest", f.manifest)
+	command := exec.CommandContext(t.Context(), f.executable, "-transcription-resource-manifest", f.manifest)
 	command.Dir = f.l.fixture.root
+	command.Env = dataroot.EnvWith(os.Environ(), filepath.Dir(f.l.storePath))
 	measured, err := testprocess.Measure(command)
 	if err != nil {
 		t.Fatalf("measured evaluator: %v\n%s", err, measured.Output)

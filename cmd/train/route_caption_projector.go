@@ -80,12 +80,12 @@ func trainCaptionProjector(ctx context.Context, flags *flag.FlagSet, args []stri
 	held := flags.Int("held", 0, "source videos, the first in the capture's seeded order, whose samples no step trains on and whose loss scores the run before and after in place of its first batch")
 	seed := flags.Uint64("seed", 0, "the seed that orders the samples the run trains on, for an independent run of the same bridge; 0 keeps the capture's order")
 	host := flags.Bool("host", false, "run the frozen text model on the host instead of the card")
-	storePath := flags.String("store", "", "OvergoDB for the session observation, recipe authority and checkpoint record; empty resolves through the data root")
 	out := flags.String("out", "", "directory the trained bridge's checkpoint publishes to")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if err := dataroot.ResolveStore(storePath); err != nil {
+	roots, err := dataroot.Resolve()
+	if err != nil {
 		return err
 	}
 	name := flags.Name()
@@ -112,7 +112,7 @@ func trainCaptionProjector(ctx context.Context, flags *flag.FlagSet, args []stri
 			return err
 		}
 	}
-	store, err := overgodb.Open(*storePath)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@ package audioparity
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/evaluation"
 	"overgo/internal/overgodb"
@@ -27,8 +29,9 @@ func verifySpeakerCommand(t *testing.T, directory, commit, storePath string, def
 			cases = []map[string]any{{"audio": inputs[0]["audio"], "reference": testutil.ArtifactID(t, artifact.KindOutput, "absent-speaker-reference"), "span": inputs[0]["span"]}, inputs[1]}
 		}
 		writeAudioMeasurementJSON(t, path, map[string]any{"recipe": definition, "profile": profile, "memory_bytes": adapterAcceptanceMemory, "inspection": policy, "inputs": cases})
-		command := exec.CommandContext(t.Context(), "go", "run", "./cmd/evaluate", "-diarization-manifest", path, "-repo", storePath)
+		command := exec.CommandContext(t.Context(), "go", "run", "./cmd/evaluate", "-diarization-manifest", path)
 		command.Dir = directory
+		command.Env = dataroot.EnvWith(os.Environ(), filepath.Dir(storePath))
 		output, err := command.CombinedOutput()
 		if (err != nil) != partial {
 			t.Fatalf("native command partial=%v: %v\n%s", partial, err, output)

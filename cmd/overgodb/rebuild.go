@@ -31,18 +31,19 @@ import (
 // only once every consumer check passed, and by renaming the whole store, so
 // the superseded store stays beside it and a failed rename restores it.
 func rebuild(flags *flag.FlagSet, args []string) error {
-	repository := flags.String("repo", "", "OvergoDB store directory; empty resolves through the data root")
-	destination := flags.String("destination", "", "fresh directory for the rebuilt store (default: <repo>.candidate)")
+	destination := flags.String("destination", "", "fresh directory for the rebuilt store (default: <store>.candidate)")
 	withoutRetired := flags.Bool("without-retired", false, "leave out the records of the retired families, which nothing writes and nothing reads, keeping the ones a kept record names")
 	checkout := flags.String("checkout", ".", "with -swap: checkout whose committed documents the rebuilt store must satisfy")
 	swap := flags.Bool("swap", false, "put the rebuilt store into service once every consumer check passed, keeping the superseded store beside it")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if err := dataroot.ResolveStore(repository); err != nil {
+	roots, err := dataroot.Resolve()
+	if err != nil {
 		return err
 	}
-	*destination = cmp.Or(*destination, filepath.Clean(*repository)+".candidate")
+	repository := roots.Store
+	*destination = cmp.Or(*destination, filepath.Clean(repository)+".candidate")
 	if _, err := os.Lstat(*destination); err == nil {
 		return fmt.Errorf("overgodb rebuild:%s already exists; use a fresh destination", *destination)
 	}
@@ -56,7 +57,7 @@ func rebuild(flags *flag.FlagSet, args []string) error {
 		defer authority.Close()
 	}
 	ctx := context.Background()
-	source, err := overgodb.OpenReadOnly(*repository)
+	source, err := overgodb.OpenReadOnly(repository)
 	if err != nil {
 		return err
 	}
@@ -79,7 +80,7 @@ func rebuild(flags *flag.FlagSet, args []string) error {
 	err = proveRebuilt(ctx, &result, *checkout)
 	if err == nil {
 		err = conclude(&result, true, func() (string, error) {
-			return overgodb.ReplaceStore(ctx, *repository, *destination, result.HeadBefore)
+			return overgodb.ReplaceStore(ctx, repository, *destination, result.HeadBefore)
 		})
 	}
 	return errors.Join(err, json.NewEncoder(os.Stdout).Encode(result))

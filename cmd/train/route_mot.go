@@ -85,14 +85,14 @@ func trainMot(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 	bindingName := flags.String("binding", "", "branch binding name")
 	steps := clioptions.IntOverride(flags, "steps", "required observed training steps")
 	maxWall := clioptions.DurationOverride(flags, "max-wall", "optional projected-wall bound")
-	storePath := flags.String("store", "", "OvergoDB for the session observation, recipe authority and checkpoint record; empty resolves through the data root")
 	stimulus := flags.String("stimulus", "docs/verification/rxbrain-mot-training-stimulus.txt", "committed stimulus declaration grounding the recipe dataset")
 	out := flags.String("out", "", "directory the trained vision fork's checkpoint publishes to")
 	proof := proofFlag(flags)
 	if err := parseProving(flags, args, proof); err != nil {
 		return err
 	}
-	if err := dataroot.ResolveStore(storePath); err != nil {
+	roots, err := dataroot.Resolve()
+	if err != nil {
 		return err
 	}
 	if *modelDir == "" || *fixturesDir == "" || *bindingName == "" || *out == "" || *steps <= 0 {
@@ -103,7 +103,7 @@ func trainMot(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 	if err != nil {
 		return err
 	}
-	store, err := overgodb.Open(*storePath)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

@@ -23,20 +23,21 @@ import (
 )
 
 // runSmoke is validate -smoke: it checks the declared behavior of every
-// active inference model, or of the one model names, in the store repository
-// names, and records each run there unless diagnostic. A budget the user
-// set bounds discovery and execution together; none bounds nothing.
-func runSmoke(ctx context.Context, output io.Writer, repository string, budget time.Duration, model string, diagnostic bool) error {
+// active inference model, or of the one model names, in the store
+// OVERGO_DATA_ROOT names, and records each run there unless diagnostic. A
+// budget the user set bounds discovery and execution together; none bounds nothing.
+func runSmoke(ctx context.Context, output io.Writer, budget time.Duration, model string, diagnostic bool) error {
 	if model != "" {
 		id, err := artifact.ParseID(model)
 		if err != nil || id.Kind() != artifact.KindModel {
 			return errors.New("smoke: -model requires an exact model identity")
 		}
 	}
-	storeRoot, err := dataroot.StoreRoot(repository)
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
+	storeRoot := roots.Store
 	ctx, cancel := clioptions.Limited(ctx, budget, errors.New("smoke: execution budget exhausted"))
 	defer cancel()
 	reader, err := overgodb.OpenReadOnly(storeRoot)

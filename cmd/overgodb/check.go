@@ -23,24 +23,22 @@ type brokenChain struct {
 // published document becomes unreadable, and this is the missing half. Every
 // broken chain is refused.
 func checkStore(flags *flag.FlagSet, args []string) error {
-	repository := flags.String("repo", "", "OvergoDB store directory; empty resolves via the data-root contract (OVERGO_DATA_ROOT, local-models.json, or ./overgodb-store)")
 	blobs := flags.Bool("blobs", false, "also hold every live blob, loose or packed, to its identity")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	// A plan-row verify runs in the gate's candidate worktree, which holds no
-	// store; the data-root contract names the canonical one.
-	resolved, err := dataroot.StoreRoot(*repository)
+	// store; OVERGO_DATA_ROOT names the canonical one.
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
-	*repository = resolved
-	failures, checked, err := activeChainFailures(*repository)
+	failures, checked, err := activeChainFailures(roots.Store)
 	if err != nil {
 		return err
 	}
 	if *blobs {
-		verified, err := verifyBlobs(*repository)
+		verified, err := verifyBlobs(roots.Store)
 		if err != nil {
 			return err
 		}

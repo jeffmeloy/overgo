@@ -9,24 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "store-owned-data-roots",
-      "title": "Derive all role folders from the opened store's DataRoots and delete -repo / HubDownloadRoot / CWD fallback (SQA-622)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Delete -repo flags, StoreRoot/ResolveStore, HubDownloadRoot, and ResolveModelPath CWD fallback, and make private test stores own their role folders",
-          "verify": "go test -count=1 ./internal/dataroot ./internal/overgodb ./internal/server ./internal/audioparity",
-          "files": [
-            "cmd",
-            "internal",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-622 follow-up: every command and writer takes its role folders from the store's DataRoots (another store is another OVERGO_DATA_ROOT), deleting -repo, HubDownloadRoot, CWD fallback, and local-models.json help text so model-journey and audio lanes pass."
-        }
-      ]
-    },
-    {
       "id": "wan-comfyui-speed-memory-parity",
       "title": "Match ComfyUI wall time and peak VRAM on all four Wan 2.1 1.3B workflows via shared components (SQA-614)",
       "steps": [

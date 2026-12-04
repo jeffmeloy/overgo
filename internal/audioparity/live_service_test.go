@@ -142,7 +142,8 @@ func newLiveASRFixture(t *testing.T) *liveASRFixture {
 	t.Cleanup(func() { log.SetOutput(previousLog) })
 	binary, directory, commit := buildLiveASRServer(t)
 	t.Setenv("OVERGO_API_KEY", audioHTTPFixtureKey)
-	f := &liveASRFixture{path: filepath.Join(t.TempDir(), "store"), sourceCommit: commit, seenRuns: make(map[artifact.ID]bool)}
+	roots := newPrivateDataRoot(t)
+	f := &liveASRFixture{path: roots.Store, sourceCommit: commit, seenRuns: make(map[artifact.ID]bool)}
 	var err error
 	f.store, err = overgodb.Create(f.path)
 	testcheck.NoError(t, err)

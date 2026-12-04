@@ -26,7 +26,6 @@ func run() error { return runArgs(os.Args[1:], os.Stdout) }
 
 func runArgs(args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("finding", flag.ContinueOnError)
-	repository := flags.String("repo", "", "OvergoDB store; empty resolves via the data-root contract")
 	title := flags.String("title", "", "concise observation")
 	severity := flags.String("severity", "", "low, medium, or high")
 	closure := flags.String("closure", "", "bounded implementation path")
@@ -53,7 +52,7 @@ func runArgs(args []string, output io.Writer) error {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("usage: finding -title <text> -severity <low|medium|high> -owner <surface> -evidence <observation> -closure <path> -check <failable-check> [-repo <path>] | finding -close <finding-id> -resolution <text> [-status closed|refuted|deferred] [-repo <path>] | finding -clean <path>")
+		return errors.New("usage: finding -title <text> -severity <low|medium|high> -owner <surface> -evidence <observation> -closure <path> -check <failable-check> | finding -close <finding-id> -resolution <text> [-status closed|refuted|deferred] | finding -clean <path>")
 	}
 	if target := strings.TrimSpace(*cleanPath); target != "" {
 		dir, err := os.Getwd()
@@ -69,11 +68,11 @@ func runArgs(args []string, output io.Writer) error {
 		}
 		return nil
 	}
-	root, err := dataroot.StoreRoot(*repository)
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
-	store, err := overgodb.Open(root)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

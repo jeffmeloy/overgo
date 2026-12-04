@@ -76,11 +76,11 @@ func measureInferenceSlice(ctx context.Context, options options, document sliceD
 	if err := validPrompts(document.Prompts); err != nil {
 		return failedSlice(metric.Record{}, err)
 	}
-	model, repository, err := smallestModel(ctx, options.Repository)
+	model, err := smallestModel(ctx)
 	if err != nil {
 		return failedSlice(metric.Record{}, err)
 	}
-	options.Model, options.Repository = model, repository
+	options.Model = model
 	options.Runs, options.Warmup = document.Runs, document.Warmup
 	var chosen metric.Record
 	var announced error

@@ -180,9 +180,12 @@ func readFile(ctx context.Context, reader pictureReader, path, name string) (tex
 // withReader opens the reader at modelPath and projectorPath over the store at repository on the card of device, runs
 // use with it and closes it.
 func withReader(ctx context.Context, repository, modelPath, projectorPath string, device int, use func(*textReader) error) error {
-	repository, err := dataroot.StoreRoot(repository)
-	if err != nil {
-		return err
+	if strings.TrimSpace(repository) == "" {
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		repository = roots.Store
 	}
 	store, err := overgodb.OpenReadOnly(repository)
 	if err != nil {

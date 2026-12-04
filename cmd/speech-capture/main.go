@@ -33,13 +33,13 @@ func main() { clioptions.MainWithArguments("speech-capture", run) }
 
 // remakeRequest is one remake as the flags name it.
 type remakeRequest struct {
-	store, dataRoot, commit string
-	asr, election           string
-	transducer, capture     string
+	dataRoot, commit    string
+	asr, election       string
+	transducer, capture string
 }
 
 // usage is the command's one line of use.
-const usage = "usage: speech-capture -commit <full commit> [-repo <store>] [-data-root <directory>] " +
+const usage = "usage: speech-capture -commit <full commit> [-data-root <directory>] " +
 	"(-asr <encoder capture record> -election <election record> | -transducer <transducer capture list> -capture <capture id>)"
 
 func run(args []string, output io.Writer) error {
@@ -63,11 +63,7 @@ func run(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	storeRoot := request.store
-	if storeRoot == "" {
-		storeRoot = roots.Store
-	}
-	store, err := overgodb.Open(storeRoot)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}
@@ -85,7 +81,6 @@ func run(args []string, output io.Writer) error {
 func parse(args []string) (remakeRequest, error) {
 	flags := flag.NewFlagSet("speech-capture", flag.ContinueOnError)
 	var request remakeRequest
-	flags.StringVar(&request.store, "repo", "", "OvergoDB store the capture's inputs are recorded in and the remade capture is published to; empty resolves via the data-root contract")
 	flags.StringVar(&request.dataRoot, "data-root", "", "data root whose datasets the corpus is read from and beside whose store the tensors are written, under references/speech-captures; empty resolves the current directory's")
 	flags.StringVar(&request.commit, "commit", "", "full commit whose speech path makes the capture, one at which the speech acceptances passed against the capture remade")
 	flags.StringVar(&request.asr, "asr", "", "the CPU ASR reference capture record to remake and rewrite (internal/audioparity/testdata/encoder_capture.json)")

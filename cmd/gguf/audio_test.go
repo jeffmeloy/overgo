@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
@@ -35,6 +36,7 @@ func TestAudioDecodeCommand(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			roots, store := overgodbtest.DataRoot(t)
 			testcheck.NoError(t, store.Close())
+			t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 			root := roots.Datasets
 			input := filepath.Join(root, "input.wav")
 			encoded := testutil.MonoPCM16WAV(16000, test.samples)
@@ -45,7 +47,7 @@ func TestAudioDecodeCommand(t *testing.T) {
 			testcheck.NoError(t, err)
 			policyPath := filepath.Join(root, "policy.json")
 			testcheck.NoError(t, os.WriteFile(policyPath, data, 0o600))
-			args := []string{"-repo", roots.Store, "-input", input, "-policy", policyPath}
+			args := []string{"-input", input, "-policy", policyPath}
 			var output bytes.Buffer
 			err = runAudio(t, args, &output)
 			if (err == nil) != test.accepted {
@@ -72,7 +74,11 @@ func TestAudioDecodeCommand(t *testing.T) {
 }
 
 func TestAudioDecodeCommandRequiresExplicitPolicy(t *testing.T) {
-	for _, args := range [][]string{nil, {"-repo", "store"}, {"-repo", "store", "-input", "file", "-policy", "policy", "-column", "bytes"}} {
+	for _, args := range [][]string{
+		nil,
+		{"-repo", "store"},
+		{"-input", "file", "-policy", "policy", "-column", "bytes"},
+	} {
 		if err := runAudio(t, args, &bytes.Buffer{}); err == nil {
 			t.Fatalf("accepted flags %v", args)
 		}

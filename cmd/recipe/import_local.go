@@ -19,14 +19,13 @@ import (
 // byte is copied, and a file whose bytes changed is refused before anything is published.
 func importLocal(args []string) error {
 	flags := flag.NewFlagSet("recipe import-local", flag.ContinueOnError)
-	repository := flags.String("repo", "", "OvergoDB store; empty resolves via the data-root contract")
 	declaration := flags.String("declaration", "", "the local import's declaration (internal/modelrecipe/moss_ultra_import.json)")
 	from := flags.String("from", "", "the install whose files the declaration's sources name")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 || *declaration == "" || *from == "" {
-		return errors.New("usage: recipe import-local -declaration JSON -from INSTALL [-repo STORE]")
+		return errors.New("usage: recipe import-local -declaration JSON -from INSTALL")
 	}
 	declared, err := modelartifact.ReadLocalImport(*declaration)
 	if err != nil {
@@ -37,9 +36,6 @@ func importLocal(args []string) error {
 		return err
 	}
 	store := roots.Store
-	if *repository != "" {
-		store = *repository
-	}
 	ctx := context.Background()
 	// The models folder beside the store is where a model of the store is found first; on a data root whose models are
 	// kept there already, StoreModels is empty and the folder is Models (moss-ultra-import/refusal-fixture).

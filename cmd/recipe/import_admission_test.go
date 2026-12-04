@@ -24,7 +24,7 @@ import (
 func TestALocalImportRefusesItsDeclarationBeforeHashing(t *testing.T) {
 	roots, created := overgodbtest.DataRoot(t)
 	testcheck.NoError(t, created.Close())
-	data, repository := filepath.Dir(roots.Store), roots.Store
+	data := filepath.Dir(roots.Store)
 	t.Setenv(dataroot.Env, data)
 	header := `{"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}`
 	content := append(binary.LittleEndian.AppendUint64(nil, uint64(len(header))), append([]byte(header), 0, 0, 0, 0)...)
@@ -40,27 +40,30 @@ func TestALocalImportRefusesItsDeclarationBeforeHashing(t *testing.T) {
 		}}})
 		return path
 	}
-	unlinked := func(name string) {
+	unlinked := func(root, name string) {
 		t.Helper()
-		if _, err := os.Stat(filepath.Join(data, "models", name, "transformer", "weights.safetensors")); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(root, "models", name, "transformer", "weights.safetensors")); !os.IsNotExist(err) {
 			t.Errorf("the refused import %s left its file linked (%v)", name, err)
 		}
 	}
-	err := importLocal([]string{"-repo", repository, "-declaration", declare("malformed", "not-a-digest", int64(len(content))), "-from", t.TempDir()})
+	err := importLocal([]string{"-declaration", declare("malformed", "not-a-digest", int64(len(content))), "-from", t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), `declares "not-a-digest"`) {
 		t.Errorf("a malformed digest, from an install holding nothing, gave %v; want it refused by its declaration", err)
 	}
-	unlinked("malformed")
-	err = importLocal([]string{"-repo", repository, "-declaration", declare("larger", hex.EncodeToString(sum[:]), int64(len(content))+1), "-from", install})
+	unlinked(data, "malformed")
+	err = importLocal([]string{"-declaration", declare("larger", hex.EncodeToString(sum[:]), int64(len(content))+1), "-from", install})
 	if err == nil || !strings.Contains(err.Error(), "bytes in the install, not the declared") {
 		t.Errorf("a declared size the file does not have gave %v; want it refused by the file's size", err)
 	}
-	unlinked("larger")
-	unopenable := filepath.Join(t.TempDir(), "a file, not a store")
-	testcheck.NoError(t, os.WriteFile(unopenable, content, 0o600))
-	err = importLocal([]string{"-repo", unopenable, "-declaration", declare("storeless", hex.EncodeToString(sum[:]), int64(len(content))), "-from", install})
+	unlinked(data, "larger")
+	unopenableRoot := t.TempDir()
+	unopenableStore := dataroot.ForBase(unopenableRoot).Store
+	testcheck.NoError(t, os.MkdirAll(unopenableStore, 0o700))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(unopenableStore, "overgodb.log"), content, 0o600))
+	t.Setenv(dataroot.Env, unopenableRoot)
+	err = importLocal([]string{"-declaration", declare("storeless", hex.EncodeToString(sum[:]), int64(len(content))), "-from", install})
 	if err == nil {
 		t.Error("an import into a store that cannot be opened was taken")
 	}
-	unlinked("storeless")
+	unlinked(unopenableRoot, "storeless")
 }

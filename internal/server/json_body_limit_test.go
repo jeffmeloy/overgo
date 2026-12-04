@@ -53,7 +53,7 @@ func TestEveryJSONRouteRefusesABodyPastItsLimit(t *testing.T) {
 
 	repository := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	t.Cleanup(func() { testcheck.NoError(t, repository.Close()) })
-	handler := newTestHandlerForRepository(t, repository, &fakeGenerator{}, func(config *Config) { config.HubDownloadRoot = t.TempDir() })
+	handler := newTestHandlerForRepository(t, repository, &fakeGenerator{})
 	defer handler.Close()
 	past := `{"x":"` + strings.Repeat("a", maxRequestBytes) + `"}`
 	for _, path := range []string{"/compositions/activate", "/hub/downloads"} {

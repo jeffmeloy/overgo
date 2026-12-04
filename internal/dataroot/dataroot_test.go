@@ -58,14 +58,16 @@ func TestEnvUnsetOrMissingStoreFailsLoudly(t *testing.T) {
 	}
 }
 
-func TestResolveModelPathPrefersExistingThenRoots(t *testing.T) {
-	t.Parallel()
+func TestResolveModelPathIgnoresWorkingDirectory(t *testing.T) {
 	work := t.TempDir()
 	roots := ForBase(work)
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(roots.Models, "qwen"), 0o755))
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(roots.Checkpoints, "tuned"), 0o755))
+	cwd := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(cwd, "qwen"), 0o755))
+	t.Chdir(cwd)
 	if got := roots.ResolveModelPath("qwen"); got != filepath.Join(roots.Models, "qwen") {
-		t.Fatalf("bare name should resolve under models root: %q", got)
+		t.Fatalf("bare name should resolve under models root rather than CWD: %q", got)
 	}
 	if got := roots.ResolveModelPath("tuned"); got != filepath.Join(roots.Checkpoints, "tuned") {
 		t.Fatalf("checkpoint name should resolve under checkpoints root: %q", got)
@@ -76,7 +78,7 @@ func TestResolveModelPathPrefersExistingThenRoots(t *testing.T) {
 	existing := filepath.Join(work, "here.gguf")
 	testcheck.NoError(t, os.WriteFile(existing, []byte("x"), 0o644))
 	if got := roots.ResolveModelPath(existing); got != existing {
-		t.Fatalf("existing path must win unchanged: %q", got)
+		t.Fatalf("absolute path must win unchanged: %q", got)
 	}
 }
 

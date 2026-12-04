@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
@@ -70,7 +71,8 @@ func TestProofCommitsUnderThisCommandsCapability(t *testing.T) {
 // live store, and one over an occupied superseded path never starts.
 func TestFailedReplacementKeepsTheLivePath(t *testing.T) {
 	base := t.TempDir()
-	live, candidate := filepath.Join(base, "store"), filepath.Join(base, "store.candidate")
+	live, candidate := dataroot.ForBase(base).Store, filepath.Join(base, "overgodb-store.candidate")
+	t.Setenv(dataroot.Env, base)
 	contents := []artifact.Content{
 		textContent(t, "held inline in the journal"),
 		textContent(t, strings.Repeat("held in a blob ", 1<<10)),
@@ -100,7 +102,7 @@ func TestFailedReplacementKeepsTheLivePath(t *testing.T) {
 		}
 	}
 	// A checkout that holds no overgodb command fails the published-chains check.
-	rebuildArgs := []string{"rebuild", "-repo", live, "-destination", candidate, "-checkout", t.TempDir(), "-swap"}
+	rebuildArgs := []string{"rebuild", "-destination", candidate, "-checkout", t.TempDir(), "-swap"}
 	if err := runSubcommand(rebuildArgs); err == nil || !strings.Contains(err.Error(), "nothing was swapped") {
 		t.Fatalf("a refused rebuild = %v, want nothing swapped", err)
 	}
@@ -134,7 +136,7 @@ func TestFailedReplacementKeepsTheLivePath(t *testing.T) {
 	}
 	serves(live, original)
 	superseded, err := overgodb.ReplaceStore(t.Context(), live, candidate, original.String())
-	if err != nil || filepath.Base(superseded) != "store.superseded-"+original.String()[:12] {
+	if err != nil || filepath.Base(superseded) != "overgodb-store.superseded-"+original.String()[:12] {
 		t.Fatalf("swap = (%q, %v)", superseded, err)
 	}
 	serves(live, head)

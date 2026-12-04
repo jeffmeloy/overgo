@@ -54,7 +54,7 @@ type serveOptions struct {
 	address, apiKey, modelID                                      string
 	maxTokens, maxConcurrent, storedResponses, responseStoreBytes int
 	requestTimeout                                                time.Duration
-	repository, hubRoot, webuiDir                                 string
+	repository, webuiDir                                          string
 }
 
 // providerIntake: the hosted-provider intake the library routes call, shared with the swap proxy's idle shell.
@@ -93,7 +93,7 @@ func serveRemote(ctx context.Context, remote *remoteServing, options serveOption
 		APIKey: options.apiKey, RequestTimeout: options.requestTimeout,
 		MaxStoredResponses: options.storedResponses, ResponseStoreBytes: options.responseStoreBytes,
 		OvergoDBPath: options.repository, Repository: workspaceStore, Environment: environment,
-		HubToken: os.Getenv("OVERGO_HF_TOKEN"), HubDownloadRoot: options.hubRoot, WebUIDir: options.webuiDir, Workflows: generation,
+		HubToken: os.Getenv("OVERGO_HF_TOKEN"), WebUIDir: options.webuiDir, Workflows: generation,
 		LibraryIntake: serverLibraryIntake(),
 		ProviderKeys:  providerIntake.Keys,
 	}, generator)

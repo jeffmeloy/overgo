@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/processcontrol"
 	"overgo/internal/trainingprogram"
@@ -44,7 +45,8 @@ func handRewardSteps(steps []trainingprogram.GRPOObservation) error {
 // does not outlive the caller's process. It trains on the device and holds
 // the trainer alone, so the device memory its session records is the run's
 // and not the caller's. store must name the store the request's Repository
-// and Observations are: the command opens it by path. A request the command's
+// and Observations are (the overgodb-store under a data root): the command
+// resolves it through OVERGO_DATA_ROOT. A request the command's
 // flags cannot carry is refused before anything starts. Of the result only
 // Checkpoint is set, and GRPO when the request observes no steps itself;
 // either way the steps arrive when the run has ended, not as it takes them.
@@ -67,7 +69,7 @@ func ExecuteInCommand(ctx context.Context, command, store string, request Reques
 	// trained and recorded stands whatever becomes of two scratch files.
 	defer os.RemoveAll(scratch)
 	steps, refusal := filepath.Join(scratch, "steps.json"), filepath.Join(scratch, "error.txt")
-	arguments := []string{"-store", store, "-recipe", request.Recipe.String(), "-dataset", request.DatasetPath, "-out", request.OutputDirectory, "-steps", strconv.Itoa(request.Steps)}
+	arguments := []string{"-recipe", request.Recipe.String(), "-dataset", request.DatasetPath, "-out", request.OutputDirectory, "-steps", strconv.Itoa(request.Steps)}
 	if request.ModelDirectory != "" {
 		arguments = append(arguments, "-model", request.ModelDirectory)
 	}
@@ -83,7 +85,7 @@ func ExecuteInCommand(ctx context.Context, command, store string, request Reques
 	}
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path: command, Args: arguments, Stdout: output, Stderr: output,
-		Env: append(os.Environ(), rewardStepsEnvironment+"="+steps, clioptions.ErrorFileEnvironment+"="+refusal),
+		Env: append(dataroot.EnvWith(os.Environ(), filepath.Dir(store)), rewardStepsEnvironment+"="+steps, clioptions.ErrorFileEnvironment+"="+refusal),
 	})
 	// The run's error before its status: it carries the context's, so a
 	// cancelled run is recorded as cancelled, where its status would say only

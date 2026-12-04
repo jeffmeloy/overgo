@@ -6,12 +6,14 @@ import (
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/testcheck"
 )
 
 func TestRecipeSpecPipelineRegistration(t *testing.T) {
 	root, _ := registrationFixture(t)
+	t.Setenv(dataroot.Env, filepath.Dir(root))
 	directory := filepath.Join(root, "fixture")
 	component := filepath.Join(directory, "transformer")
 	testcheck.NoError(t, os.MkdirAll(component, 0o700))
@@ -38,7 +40,7 @@ func TestRecipeSpecPipelineRegistration(t *testing.T) {
 	if len(got) != 1 || got[0].Model != want.Manifest.ID || got[0].TensorInventory != want.TensorInventory.ID {
 		t.Fatalf("declaration does not bind pipeline: %+v", got)
 	}
-	if err := registerModels([]string{"-repo", filepath.Join(filepath.Dir(root), "overgodb-store"), "-root", root, "-spec", output}); err != nil {
+	if err := registerModels([]string{"-root", root, "-spec", output}); err != nil {
 		t.Fatalf("register refused assembled pipeline: %v", err)
 	}
 }

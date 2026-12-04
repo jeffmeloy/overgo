@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/trainingprogram"
@@ -27,15 +28,16 @@ func TestRouteAdapterResumesItsCheckpoint(t *testing.T) {
 	if _, err := os.Stat(model); err != nil {
 		testskip.NotApplicable(t, "Gemma E4B's converted GGUF is absent: "+model)
 	}
-	scratch := t.TempDir()
-	dataset := filepath.Join(scratch, "text.txt")
+	testRoots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	t.Setenv(dataroot.Env, filepath.Dir(testRoots.Store))
+	dataset := filepath.Join(testRoots.Datasets, "text.txt")
 	testcheck.NoError(t, os.WriteFile(dataset, []byte("The adapter learns one sentence, and then it learns it again."), 0o600))
-	store := t.TempDir()
 	train := func(out string, steps int, more ...string) error {
 		return runRoute(t.Context(), append([]string{"adapter", "-model", model, "-dataset", dataset, "-layer", "0",
-			"-steps", strconv.Itoa(steps), "-store", store, "-out", out}, more...))
+			"-steps", strconv.Itoa(steps), "-out", out}, more...))
 	}
-	whole, part, resumed := filepath.Join(scratch, "whole"), filepath.Join(scratch, "part"), filepath.Join(scratch, "resumed")
+	whole, part, resumed := filepath.Join(testRoots.Checkpoints, "whole"), filepath.Join(testRoots.Checkpoints, "part"), filepath.Join(testRoots.Checkpoints, "resumed")
 	for _, run := range []struct {
 		out   string
 		steps int
@@ -53,7 +55,7 @@ func TestRouteAdapterResumesItsCheckpoint(t *testing.T) {
 	if !reflect.DeepEqual(wholeCheckpoint.Optimizer, resumedCheckpoint.Optimizer) || wholeCheckpoint.Stream != resumedCheckpoint.Stream {
 		t.Fatal("the resumed run's optimizer state or stream differs from the uninterrupted run's")
 	}
-	if err := train(filepath.Join(scratch, "again"), 2, "-resume", whole); err == nil || !strings.Contains(err.Error(), "took 2 updates") {
+	if err := train(filepath.Join(testRoots.Checkpoints, "again"), 2, "-resume", whole); err == nil || !strings.Contains(err.Error(), "took 2 updates") {
 		t.Fatalf("resuming a checkpoint that took every update asked for = %v, want a refusal", err)
 	}
 }

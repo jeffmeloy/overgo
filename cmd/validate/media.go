@@ -279,9 +279,9 @@ func writeMediaSurface(output *bytes.Buffer) {
 	output.WriteString("Every media capability is exercised through the same task-generic recipe lifecycle; requests are typed JSON on standard input and outputs are typed store artifacts.\n\n")
 	output.WriteString("| Operation | Command |\n| --- | --- |\n")
 	for _, row := range [][2]string{
-		{"Verify (candidate execution + gate/run evidence)", "`go run ./cmd/recipe verify -task <task> -repo <overgodb> -input - <model-path> < request.json`"},
-		{"Activate (bind verified evidence to the active alias)", "`go run ./cmd/recipe activate -task <task> -repo <overgodb> -gate <id> -run-id <id> -reason <why> <model-path>`"},
-		{"Run (serve through the active recipe)", "`go run ./cmd/recipe run -task <task> -repo <overgodb> -input - <model-path> < request.json`"},
+		{"Verify (candidate execution + gate/run evidence)", "`go run ./cmd/recipe verify -task <task> -input - <model-path> < request.json`"},
+		{"Activate (bind verified evidence to the active alias)", "`go run ./cmd/recipe activate -task <task> -gate <id> -run-id <id> -reason <why> <model-path>`"},
+		{"Run (serve through the active recipe)", "`go run ./cmd/recipe run -task <task> -input - <model-path> < request.json`"},
 		{"Report (this document)", "`go run ./cmd/validate -media markdown`"},
 		{"Sample export (recorded generation outputs)", "`go run ./cmd/validate -export-samples`"},
 	} {

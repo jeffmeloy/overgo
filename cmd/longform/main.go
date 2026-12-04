@@ -82,7 +82,6 @@ func main() {
 func parseOptions(args []string) (options, error) {
 	flags := flag.NewFlagSet("longform", flag.ContinueOnError)
 	var result options
-	flags.StringVar(&result.Repository, "repo", "", "OvergoDB root; empty resolves through OVERGO_DATA_ROOT, local-models.json, or the repository root default")
 	flags.StringVar(&result.Root, "root", ".", "repository root: the verifying commit, the inference surface, and the corpus are read from it, so a profiler that changes the working directory still runs the tool")
 	flags.IntVar(&result.Device, "device", 0, "CUDA device ordinal")
 	flags.BoolVar(&result.Publish, "publish", false, "commit each result as long-form evidence with a verification claim (requires a clean worktree)")
@@ -102,17 +101,13 @@ func parseOptions(args []string) (options, error) {
 		return options{}, errors.New("longform: -guard requires a fixed -corpus")
 	}
 	if len(result.Models) == 0 {
-		return options{}, errors.New("usage: longform [-repo <store>] [-device N] [-publish] <model.gguf>...")
+		return options{}, errors.New("usage: longform [-device N] [-publish] <model.gguf>...")
 	}
-	if result.Repository == "" {
-		roots, err := dataroot.Resolve()
-		if err != nil {
-			return options{}, err
-		}
-		result.Repository = roots.Store
-	} else if strings.TrimSpace(result.Repository) == "" {
-		return options{}, errors.New("longform: -repo cannot be whitespace")
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return options{}, err
 	}
+	result.Repository = roots.Store
 	return result, nil
 }
 

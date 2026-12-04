@@ -29,14 +29,13 @@ const rehearsalStore = "store"
 // plan holds, so a copy is never finished as soon as it is made.
 func rehearse(flags *flag.FlagSet, args []string, output io.Writer) error {
 	flags.SetOutput(io.Discard)
-	repository := flags.String("repo", "", "OvergoDB root to copy; empty resolves via the data-root contract")
 	row := flags.String("row", "", "the plan row the rehearsal is for; the copy is made in its scratch folder, tmp/<row>/store")
 	checkout := flags.String("checkout", ".", "the checkout whose plan holds the row and whose tmp folder holds the copy")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 || *row == "" || filepath.Base(*row) != *row {
-		return fmt.Errorf("usage: %s -row <plan row> [-repo <path>] [-checkout <path>]", flags.Name())
+		return fmt.Errorf("usage: %s -row <plan row> [-checkout <path>]", flags.Name())
 	}
 	working, err := plan.Load(filepath.Join(*checkout, filepath.FromSlash(plan.Path)))
 	if err != nil {
@@ -45,10 +44,11 @@ func rehearse(flags *flag.FlagSet, args []string, output io.Writer) error {
 	if !slices.ContainsFunc(working.Items, func(item plan.Item) bool { return strings.EqualFold(item.ID, *row) }) {
 		return errors.New("overgodb rehearse: the working plan holds no row " + *row + ", so the copy would be finished as soon as it was made")
 	}
-	root, err := dataroot.StoreRoot(*repository)
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
+	root := roots.Store
 	destination := filepath.Join(*checkout, "tmp", *row, rehearsalStore)
 	if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
 		return err

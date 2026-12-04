@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -18,14 +20,14 @@ import (
 // journal has not reached is refused with nothing printed. The read moves no
 // journal head.
 func TestPastHeldoutVerdictsQuery(t *testing.T) {
-	root := t.TempDir()
-	store := overgodbtest.Create(t, root)
+	roots, store := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	testutil.PublishArtifact(t, store, testutil.ArtifactID(t, artifact.KindEvidence, "an earlier record"))
 	_, earlier := store.Head()
 	testutil.PublishArtifact(t, store, testutil.ArtifactID(t, artifact.KindEvidence, "a later record"))
 	head, sequence := store.Head()
 	for _, through := range []uint64{0, earlier, sequence} {
-		arguments := []string{"-repo", root, "-verdicts"}
+		arguments := []string{"-verdicts"}
 		want := sequence
 		if through != 0 {
 			arguments, want = append(arguments, "-to-sequence", fmt.Sprint(through)), through
@@ -37,7 +39,7 @@ func TestPastHeldoutVerdictsQuery(t *testing.T) {
 		}
 	}
 	var output bytes.Buffer
-	if err := runQuery([]string{"-repo", root, "-verdicts", "-to-sequence", fmt.Sprint(sequence + 1)}, &output); err == nil || output.Len() != 0 {
+	if err := runQuery([]string{"-verdicts", "-to-sequence", fmt.Sprint(sequence + 1)}, &output); err == nil || output.Len() != 0 {
 		t.Fatalf("a sequence the journal has not reached printed %q (%v)", output.String(), err)
 	}
 	if current, currentSequence := store.Head(); current != head || currentSequence != sequence {

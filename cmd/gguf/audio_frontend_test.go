@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/audiodsp"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
@@ -19,6 +20,7 @@ import (
 func TestAudioFrontendCommandPublishesBoundaryInvariantEvidence(t *testing.T) {
 	roots, store := overgodbtest.DataRoot(t)
 	testcheck.NoError(t, store.Close())
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	root := roots.Datasets
 	samples := []int16{1000, -2000, 3000, -4000, 5000, -6000, 7000, -8000}
 	input := filepath.Join(root, "input.wav")
@@ -31,9 +33,8 @@ func TestAudioFrontendCommandPublishesBoundaryInvariantEvidence(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(paths[i], data, 0o600))
 	}
 	var first frontendObservation
-	repository := roots.Store
 	for chunk := 1; chunk <= len(samples); chunk++ {
-		args := []string{"-repo", repository, "-input", input, "-policy", paths[0], "-frontend", paths[1], "-frontend-memory", "1048576", "-chunk-samples", strconv.Itoa(chunk), "-reconstruct", "-trace-frames", "2", "-frame-limit", "4"}
+		args := []string{"-input", input, "-policy", paths[0], "-frontend", paths[1], "-frontend-memory", "1048576", "-chunk-samples", strconv.Itoa(chunk), "-reconstruct", "-trace-frames", "2", "-frame-limit", "4"}
 		var output bytes.Buffer
 		if err := runAudio(t, args, &output); err != nil {
 			t.Fatalf("chunk %d: %v", chunk, err)

@@ -11,12 +11,14 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/gguf"
 	"overgo/internal/jsonfile"
 	"overgo/internal/model"
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/rae"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -89,8 +91,10 @@ func TestTheCaptionProjectorTrainsThroughTheNineB(t *testing.T) {
 		}
 	}
 
-	store, from, out := filepath.Join(work, "store"), filepath.Join(work, "from.safetensors"), filepath.Join(work, "out")
-	testcheck.NoError(t, testcheck.Must(overgodb.Create(store))(t).Close())
+	roots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	store, from, out := roots.Store, filepath.Join(roots.Checkpoints, "from.safetensors"), filepath.Join(roots.Checkpoints, "out")
 	capturePath := filepath.Join(work, "capture.samples.json")
 	testcheck.NoError(t, jsonfile.Write(capturePath, capture, 0o600))
 	start := rae.EncoderBridge{Weight: make([]float32, width*encoderWidth), Bias: make([]float32, width)}
@@ -100,7 +104,7 @@ func TestTheCaptionProjectorTrainsThroughTheNineB(t *testing.T) {
 	testcheck.NoError(t, rae.SaveBridgeWeights(from, start))
 	// Every step trains on both samples, the batch the run's loss is read on before and after.
 	testcheck.NoError(t, runRoute(t.Context(), []string{"caption-projector", "-capture", capturePath, "-placeholder", placeholder,
-		"-from", from, "-out", out, "-steps", strconv.Itoa(steps), "-batch", strconv.Itoa(len(captions)), "-store", store}))
+		"-from", from, "-out", out, "-steps", strconv.Itoa(steps), "-batch", strconv.Itoa(len(captions))}))
 	checkpoint := testcheck.Must(trainingprogram.LoadCheckpoint(out))(t)
 	opened := testcheck.Must(overgodb.Open(store))(t)
 	_, recorded, err := opened.Artifact(t.Context(), checkpoint.ID())

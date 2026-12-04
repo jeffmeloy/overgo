@@ -46,7 +46,6 @@ func audioCommand(flags *flag.FlagSet, args []string) error {
 // JSON lines and summary to output.
 func inspectAudio(ctx context.Context, flags *flag.FlagSet, args []string, output io.Writer) error {
 	flags.SetOutput(io.Discard)
-	repo := flags.String("repo", "", "OvergoDB root; empty resolves through the data root")
 	input := flags.String("input", "", "read-only WAV, FLAC, or Parquet file")
 	inputArtifact := flags.String("input-artifact", "", "registered file artifact, instead of -input")
 	policyPath := flags.String("policy", "", "explicit AudioInspectionPolicy JSON")
@@ -62,12 +61,9 @@ func inspectAudio(ctx context.Context, flags *flag.FlagSet, args []string, outpu
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if err := dataroot.ResolveStore(repo); err != nil {
-		return err
-	}
 	if flags.NArg() != 0 || (*input == "") == (*inputArtifact == "") || *policyPath == "" ||
 		(*column == "" && *limit != 0) || (*column != "" && *limit <= 0) {
-		return fmt.Errorf("usage: %s [-repo <store>] (-input <file> | -input-artifact <id>) -policy <json> [-column <leaf> -limit <values>] [-expect <json>]", flags.Name())
+		return fmt.Errorf("usage: %s (-input <file> | -input-artifact <id>) -policy <json> [-column <leaf> -limit <values>] [-expect <json>]", flags.Name())
 	}
 	var frontend *audiodsp.Frontend
 	var frontendID artifact.ID
@@ -132,7 +128,11 @@ func inspectAudio(ctx context.Context, flags *flag.FlagSet, args []string, outpu
 			return errors.New("gguf audio: expectation count differs from requested inputs")
 		}
 	}
-	store, err := overgodb.Open(*repo)
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

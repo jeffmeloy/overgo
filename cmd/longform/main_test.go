@@ -73,11 +73,11 @@ func TestLongformRepositoryResolution(t *testing.T) {
 	if _, err := parse(); err == nil {
 		t.Fatal("invalid canonical data root accepted")
 	}
-	if explicit, err := parse("-repo", root); err != nil || explicit.Repository != root {
-		t.Fatalf("explicit repository lost authority: %+v, %v", explicit, err)
+	if _, err := parse("-repo", root); err == nil {
+		t.Fatal("retired -repo flag accepted")
 	}
 	t.Setenv(dataroot.Env, "")
 	if _, err := parse("-root", root); err == nil {
-		t.Fatal("unset OVERGO_DATA_ROOT accepted without explicit -repo")
+		t.Fatal("unset OVERGO_DATA_ROOT accepted")
 	}
 }

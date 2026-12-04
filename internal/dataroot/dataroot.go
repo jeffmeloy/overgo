@@ -110,28 +110,18 @@ func ResolveEnvironment() (Roots, []string, error) {
 	return roots, []string{Env + "=" + filepath.Dir(roots.Store)}, nil
 }
 
-// StoreRoot resolves the OvergoDB store root from a -repo flag value: a
-// non-empty flag is the authoritative override, while an empty flag resolves
-// OVERGO_DATA_ROOT/overgodb-store.
-func StoreRoot(flag string) (string, error) {
-	if root := strings.TrimSpace(flag); root != "" {
-		return root, nil
+// EnvWith returns a copy of env with OVERGO_DATA_ROOT set to base, replacing
+// any existing OVERGO_DATA_ROOT entry.
+func EnvWith(env []string, base string) []string {
+	prefix := Env + "="
+	out := make([]string, 0, len(env)+1)
+	for _, entry := range env {
+		if strings.HasPrefix(entry, prefix) {
+			continue
+		}
+		out = append(out, entry)
 	}
-	roots, err := Resolve()
-	if err != nil {
-		return "", err
-	}
-	return roots.Store, nil
-}
-
-// ResolveStore replaces a parsed store flag's value with the resolved store root.
-func ResolveStore(flag *string) error {
-	root, err := StoreRoot(*flag)
-	if err != nil {
-		return err
-	}
-	*flag = root
-	return nil
+	return append(out, prefix+base)
 }
 
 // RoleRoot returns the single local directory bound to role, or empty when
@@ -177,18 +167,12 @@ func (r Roots) Scratch() string {
 	return filepath.Join(filepath.Dir(r.Store), "scratch")
 }
 
-// ResolveModelPath maps a model reference to a filesystem path: an existing
-// path or absolute path wins unchanged; otherwise a bare reference resolves
-// under Models then Checkpoints.
+// ResolveModelPath maps a model reference to a filesystem path: an absolute
+// path wins unchanged; otherwise a relative reference resolves under Models
+// then Checkpoints without consulting the working directory.
 func (r Roots) ResolveModelPath(reference string) string {
 	reference = strings.TrimSpace(reference)
-	if reference == "" {
-		return reference
-	}
-	if _, err := os.Stat(reference); err == nil {
-		return reference
-	}
-	if filepath.IsAbs(reference) {
+	if reference == "" || filepath.IsAbs(reference) {
 		return reference
 	}
 	for _, root := range []string{r.Models, r.Checkpoints} {

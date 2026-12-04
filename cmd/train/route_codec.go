@@ -95,7 +95,6 @@ func trainCodec(ctx context.Context, flags *flag.FlagSet, args []string) (err er
 	steps := clioptions.IntOverride(flags, "steps", "required observed Muon steps")
 	maxWall := clioptions.DurationOverride(flags, "max-wall", "optional projected-wall bound")
 	cache := flags.String("cache", "", "directory that keeps each picture's tokens between runs")
-	storePath := flags.String("store", "", "OvergoDB for the session observation, recipe authority, checkpoint record and verdict; empty resolves through the data root")
 	out := flags.String("out", "", "directory the trained bridge's checkpoint publishes to")
 	pairOut := flags.String("pair-out", "", "optional directory, beside the encoder and the collection, to write the trained bridge to as a pair of its own")
 	recipeText := flags.String("recipe", "", "with -objective, the training recipe artifact ID to train under; omitted trains under the objective's own")
@@ -103,7 +102,8 @@ func trainCodec(ctx context.Context, flags *flag.FlagSet, args []string) (err er
 	if err := parseProving(flags, args, proof); err != nil {
 		return err
 	}
-	if err := dataroot.ResolveStore(storePath); err != nil {
+	roots, err := dataroot.Resolve()
+	if err != nil {
 		return err
 	}
 	name := flags.Name()
@@ -135,7 +135,7 @@ func trainCodec(ctx context.Context, flags *flag.FlagSet, args []string) (err er
 			return fmt.Errorf("training recipe: %w", err)
 		}
 	}
-	store, err := overgodb.Open(*storePath)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

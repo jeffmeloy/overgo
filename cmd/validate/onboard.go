@@ -54,15 +54,16 @@ type onboarding struct {
 // newOnboarding binds the steps to the data roots, the repository root and
 // the output the steps print to, with the store resolved once and absolute
 // for every step.
-func newOnboarding(root, repository string, output io.Writer) (onboarding, error) {
+func newOnboarding(root string, output io.Writer) (onboarding, error) {
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return onboarding{}, err
 	}
-	store, err := filepath.Abs(cmp.Or(strings.TrimSpace(repository), roots.Store))
+	store, err := filepath.Abs(roots.Store)
 	if err != nil {
 		return onboarding{}, err
 	}
+	dataRoot := filepath.Dir(store)
 	return onboarding{
 		store: store, checkpoints: roots.Checkpoints,
 		registered: func(ctx context.Context, directory string) (tied []InventoryModel, err error) {
@@ -86,7 +87,7 @@ func newOnboarding(root, repository string, output io.Writer) (onboarding, error
 			return buildInventory([]modelDirectory{read}, cells, converted, store)[0].Models, nil
 		},
 		run: func(ctx context.Context, name string, args []string) error {
-			return runCell(ctx, output, root, name, args)
+			return runCell(ctx, output, root, name, args, dataroot.Env+"="+dataRoot)
 		},
 		validate: func(ctx context.Context, model, projector string) (completion operation.Completion, err error) {
 			repository, err := overgodb.Create(store)
@@ -181,7 +182,7 @@ func (steps onboarding) onboard(ctx context.Context, output io.Writer, directory
 // benchmark publishes the short-prompt reading the long-form guard bounds a model's rates by, which no other step writes.
 func (steps onboarding) benchmark(ctx context.Context, output io.Writer, model string) error {
 	fmt.Fprintf(output, "onboard: short-prompt benchmark of %s\n", model)
-	if err := steps.run(ctx, "go", []string{"run", "./cmd/benchmark", "-publish", "-repo", steps.store, model, shortBenchmarkPrompt}); err != nil {
+	if err := steps.run(ctx, "go", []string{"run", "./cmd/benchmark", "-publish", model, shortBenchmarkPrompt}); err != nil {
 		return fmt.Errorf("onboard: benchmark %s: %w", model, err)
 	}
 	return nil
@@ -264,7 +265,7 @@ func (steps onboarding) admit(ctx context.Context, output io.Writer, directory s
 	// location, which it knows once the directory has registered.
 	if native {
 		fmt.Fprintf(output, "onboard: %s is served from its own files; record its declarations under the model it serves\n", directory)
-		if err := steps.run(ctx, "go", []string{"run", "./cmd/model-config", "-source", directory, "-repo", steps.store, directory}); err != nil {
+		if err := steps.run(ctx, "go", []string{"run", "./cmd/model-config", "-source", directory, directory}); err != nil {
 			return "", fmt.Errorf("onboard: record %s: %w", directory, err)
 		}
 	}

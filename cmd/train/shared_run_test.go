@@ -13,6 +13,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/hostoptimizer"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/optimizer"
@@ -33,6 +34,9 @@ import (
 // guards and writes a checkpoint that loads with its weights and is
 // recorded in the store.
 func TestEveryTrainRoutePublishesACheckpoint(t *testing.T) {
+	dataBase := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(dataroot.ForBase(dataBase).Store, 0o700))
+	t.Setenv(dataroot.Env, dataBase)
 	for name := range trainRoutes {
 		t.Run(name, func(t *testing.T) {
 			if err := runRoute(t.Context(), []string{name, "-out", t.TempDir()}); err == nil || strings.Contains(err.Error(), "not defined") {
@@ -149,6 +153,9 @@ func TestProofWritesOnlyWhatItsClaimReads(t *testing.T) {
 		}
 	})
 	t.Run("every route the measurement run proves takes -proof", func(t *testing.T) {
+		dataBase := t.TempDir()
+		testcheck.NoError(t, os.MkdirAll(dataroot.ForBase(dataBase).Store, 0o700))
+		t.Setenv(dataroot.Env, dataBase)
 		// cmd/validate names these routes in its training proofs; hybrid-stack
 		// is registered where the build carries its device worker.
 		for _, name := range []string{"codec", "dit", "hybrid-stack", "mot", "tabular"} {
@@ -164,7 +171,7 @@ func TestProofWritesOnlyWhatItsClaimReads(t *testing.T) {
 		ctx := t.Context()
 		roots, store := overgodbtest.DataRoot(t)
 		root := roots.Checkpoints
-		base, dataset, storePath := writeServingFixture(t, roots.Models), filepath.Join(roots.Datasets, "dataset.txt"), roots.Store
+		base, dataset := writeServingFixture(t, roots.Models), filepath.Join(roots.Datasets, "dataset.txt")
 		testcheck.NoError(t, os.WriteFile(dataset, bytes.Repeat([]byte("a b c d "), 64), 0o600))
 		if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
 			t.Fatal(err)
@@ -180,7 +187,7 @@ func TestProofWritesOnlyWhatItsClaimReads(t *testing.T) {
 			var printed bytes.Buffer
 			written := filepath.Join(t.TempDir(), "error.txt")
 			receipt := testcheck.Must(processcontrol.Run(ctx, processcontrol.Command{
-				Path: os.Args[0], Args: arguments, Stdout: &printed, Env: append(os.Environ(), clioptions.ErrorFileEnvironment+"="+written),
+				Path: os.Args[0], Args: arguments, Stdout: &printed, Env: append(dataroot.EnvWith(os.Environ(), filepath.Dir(roots.Store)), clioptions.ErrorFileEnvironment+"="+written),
 			}))(t)
 			// A command that ended well wrote no error.
 			refusal, _ := os.ReadFile(written)
@@ -192,7 +199,7 @@ func TestProofWritesOnlyWhatItsClaimReads(t *testing.T) {
 		// handle of its own.
 		command := func(out string, arguments ...string) string {
 			t.Helper()
-			printed, status, refusal := started(append([]string{"-store", storePath, "-model", base, "-host", "-out", out}, arguments...)...)
+			printed, status, refusal := started(append([]string{"-model", base, "-host", "-out", out}, arguments...)...)
 			if status != 0 {
 				t.Fatalf("the training command given %v ended with status %d: %s", arguments, status, refusal)
 			}
@@ -230,7 +237,7 @@ func TestProofWritesOnlyWhatItsClaimReads(t *testing.T) {
 		// that was not refused would open the fixture's, not one of its own
 		// beside this package.
 		for _, other := range []string{"-preview-dataset", "-bootstrap-recipe", "-audio-manifest"} {
-			if _, status, refusal := started("-store", storePath, "-proof", other, "named"); status != 1 || !strings.Contains(refusal, "-proof re-verifies") {
+			if _, status, refusal := started("-proof", other, "named"); status != 1 || !strings.Contains(refusal, "-proof re-verifies") {
 				t.Errorf("the training command given -proof with %s ended with status %d and %q, want the two refused together", other, status, refusal)
 			}
 		}

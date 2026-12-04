@@ -87,7 +87,6 @@ func run() error {
 	budget := flag.Duration("budget", 0, "a limit you set on one -all pass, shared as equal slices across the models still to run (a model cut at its slice is recorded budget-exceeded), or on one speech or transcription evaluation; none by default")
 	importCache := flag.String("import-hf-cache", "", "scan a HuggingFace dataset cache root, import every recognized benchmark, and publish the active catalog")
 	listSuites := flag.Bool("list-derived-suites", false, "compile the store's benchmark catalog into suites and list their descriptors")
-	repository := flag.String("repo", "", "OvergoDB root for -import-hf-cache, -list-derived-suites, and -all; empty resolves through the data root")
 	allModels := flag.Bool("all", false, "evaluate every servable local model against the store's derived suites")
 	protocol := flag.String("protocol", evaluation.PromptingRawCompletion.Label(), "how each model is asked: raw-completion scores the plain prompt's options by likelihood and stays the recorded anchor; chat-template asks a multiple-choice question through the model's declared chat template for its letter at once; exploratory-reasoning asks it there with thinking on and a long sampled answer, and publishes every question it asks as development evidence")
 	device := flag.Int("device", 0, "CUDA device ordinal for -all, -screen and -frame-similarity")
@@ -157,9 +156,11 @@ func run() error {
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
 	readingsPath := flag.String("readings", "", "run the preset-readings campaign this file declares (guidance-ops/preset-readings): each model's reference and each preset drawn at a person's size, judged once, and each preset read against the reference, every step a process of this build; its records, verdicts and logs go to the campaign's out directory, from which a run again resumes")
 	flag.Parse()
-	if err := dataroot.ResolveStore(repository); err != nil {
+	roots, err := dataroot.Resolve()
+	if err != nil {
 		return err
 	}
+	repository := roots.Store
 	arm := renderArm{preset: strings.TrimSpace(*renderPreset), negative: strings.TrimSpace(*renderNegative)}
 	asked, err := evaluation.PromptingNamed(*protocol)
 	if err != nil {
@@ -168,7 +169,7 @@ func run() error {
 	analysisPath := cmp.Or(strings.TrimSpace(*alignmentManifest), strings.TrimSpace(*diarizationManifest))
 	if path := analysisPath; path != "" {
 		if flag.NArg() != 0 || *worker || *allModels || *manifestPath != "" || *transcriptionManifest != "" || *transcriptionResourceManifest != "" || *cpuProfile != "" || *importCache != "" || *listSuites || *importDNA != "" || *declareDomains != "" || *declareReferences != "" {
-			return errors.New("usage: evaluate -alignment-manifest or -diarization-manifest <manifest.json> [-repo <store>] [-budget <duration>]")
+			return errors.New("usage: evaluate -alignment-manifest or -diarization-manifest <manifest.json> [-budget <duration>]")
 		}
 		if *alignmentManifest != "" && *diarizationManifest != "" {
 			return errors.New("evaluate: select one speech analysis manifest")
@@ -176,9 +177,9 @@ func run() error {
 		ctx, cancel := clioptions.Limited(context.Background(), *budget, errors.New("speech analysis evaluation budget exhausted"))
 		defer cancel()
 		if *diarizationManifest != "" {
-			return evaluateDiarizationManifest(ctx, *repository, path)
+			return evaluateDiarizationManifest(ctx, repository, path)
 		}
-		return evaluateAlignmentManifest(ctx, *repository, path)
+		return evaluateAlignmentManifest(ctx, repository, path)
 	}
 	if strings.TrimSpace(*transcriptionManifest) != "" && strings.TrimSpace(*transcriptionResourceManifest) != "" {
 		return errors.New("evaluate: select one transcription manifest")
@@ -199,9 +200,9 @@ func run() error {
 	}
 	if path := strings.TrimSpace(*transcriptionManifest); path != "" {
 		if flag.NArg() != 0 || *worker || strings.TrimSpace(*manifestPath) != "" || *allModels {
-			return errors.New("usage: evaluate -transcription-manifest <manifest.json> [-repo <store>]")
+			return errors.New("usage: evaluate -transcription-manifest <manifest.json>")
 		}
-		return evaluateTranscriptionManifest(context.Background(), *repository, path)
+		return evaluateTranscriptionManifest(context.Background(), repository, path)
 	}
 	if cases := strings.TrimSpace(*promptCases); cases != "" {
 		if flag.NArg() != 0 || *worker || *allModels || strings.TrimSpace(*modelPath) == "" || asked == evaluation.PromptingReasoning {
@@ -211,11 +212,11 @@ func run() error {
 	}
 	if path := strings.TrimSpace(*transcriptionResourceManifest); path != "" {
 		if flag.NArg() != 0 || *worker || strings.TrimSpace(*manifestPath) != "" || *allModels {
-			return errors.New("usage: evaluate -transcription-resource-manifest <manifest.json> [-repo <store>]")
+			return errors.New("usage: evaluate -transcription-resource-manifest <manifest.json>")
 		}
 		ctx, cancel := clioptions.Limited(context.Background(), *budget, errors.New("transcription evaluation budget exhausted"))
 		defer cancel()
-		return evaluateTranscriptionResourceManifest(ctx, *repository, path)
+		return evaluateTranscriptionResourceManifest(ctx, repository, path)
 	}
 	if candidate := strings.TrimSpace(*screenCandidate); candidate != "" {
 		reference, reseeded, encoder := strings.TrimSpace(*screenReference), strings.TrimSpace(*screenReseeded), strings.TrimSpace(*screenEncoder)
@@ -234,16 +235,16 @@ func run() error {
 	if pictures := strings.TrimSpace(*readText); pictures != "" {
 		model, projectorPath := strings.TrimSpace(*readerModel), strings.TrimSpace(*readerProjector)
 		if flag.NArg() != 0 || model == "" || projectorPath == "" {
-			return errors.New("usage: evaluate -read-text <picture directory> -reader <OCR model file> -reader-projector <projector file> [-repo <store>] [-device N]")
+			return errors.New("usage: evaluate -read-text <picture directory> -reader <OCR model file> -reader-projector <projector file> [-device N]")
 		}
-		return writeReadings(context.Background(), *repository, pictures, model, projectorPath, *device)
+		return writeReadings(context.Background(), repository, pictures, model, projectorPath, *device)
 	}
 	if suite := strings.TrimSpace(*readSuitePath); suite != "" {
 		model, projectorPath, pictures, out := strings.TrimSpace(*readerModel), strings.TrimSpace(*readerProjector), strings.TrimSpace(*motionMedia), strings.TrimSpace(*suiteOut)
 		if flag.NArg() != 0 || model == "" || projectorPath == "" || pictures == "" || out == "" {
-			return errors.New("usage: evaluate -read-suite <suite.json> -media <picture directory> -reader <OCR model file> -reader-projector <projector file> -suite-out <suite.json> [-repo <store>] [-device N]")
+			return errors.New("usage: evaluate -read-suite <suite.json> -media <picture directory> -reader <OCR model file> -reader-projector <projector file> -suite-out <suite.json> [-device N]")
 		}
-		return writeSuiteReadings(context.Background(), *repository, suite, pictures, model, projectorPath, *device, out)
+		return writeSuiteReadings(context.Background(), repository, suite, pictures, model, projectorPath, *device, out)
 	}
 	if clips := strings.TrimSpace(*sceneClips); clips != "" {
 		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" || strings.TrimSpace(*mediaOut) == "" {
@@ -259,9 +260,9 @@ func run() error {
 	}
 	if clips := strings.TrimSpace(*editClips); clips != "" {
 		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" || strings.TrimSpace(*mediaOut) == "" || strings.TrimSpace(*speechJudge) == "" || strings.TrimSpace(*modelPath) == "" {
-			return errors.New("usage: evaluate -render-edits <clip directory> -model-path <editor directory> -judge <vision-language model> -media-out <directory> -suite-out <suite.json> [-one-thing] [-captions <file>] [-repo <store>] [-cases N] [-seed N]")
+			return errors.New("usage: evaluate -render-edits <clip directory> -model-path <editor directory> -judge <vision-language model> -media-out <directory> -suite-out <suite.json> [-one-thing] [-captions <file>] [-cases N] [-seed N]")
 		}
-		if err := writeVideoEdits(context.Background(), clips, strings.TrimSpace(*captionSource), strings.TrimSpace(*modelPath), *repository, strings.TrimSpace(*speechJudge), strings.TrimSpace(*mediaOut), strings.TrimSpace(*suiteOut), *editOneThing, *captionCases, *captionSeed); err != nil || strings.TrimSpace(*screenEncoder) == "" {
+		if err := writeVideoEdits(context.Background(), clips, strings.TrimSpace(*captionSource), strings.TrimSpace(*modelPath), repository, strings.TrimSpace(*speechJudge), strings.TrimSpace(*mediaOut), strings.TrimSpace(*suiteOut), *editOneThing, *captionCases, *captionSeed); err != nil || strings.TrimSpace(*screenEncoder) == "" {
 			return err
 		}
 		// An edited clip moves as the clip it edits does, read from the directory it was cut from.
@@ -283,44 +284,44 @@ func run() error {
 	}
 	if *admitPreset != "" {
 		if strings.TrimSpace(*referenceRender) == "" || strings.TrimSpace(*presetEvaluation) == "" || strings.TrimSpace(*referenceEvaluation) == "" || strings.TrimSpace(*modelPath) == "" {
-			return errors.New("usage: evaluate -admit-preset <preset render directory> -reference-render <directory> -preset-evaluation <record> -reference-evaluation <record> -model-path <generator directory> [-repo <store>]")
+			return errors.New("usage: evaluate -admit-preset <preset render directory> -reference-render <directory> -preset-evaluation <record> -reference-evaluation <record> -model-path <generator directory>")
 		}
-		return admitPresetReading(context.Background(), *repository, strings.TrimSpace(*modelPath), strings.TrimSpace(*referenceRender), strings.TrimSpace(*admitPreset),
+		return admitPresetReading(context.Background(), repository, strings.TrimSpace(*modelPath), strings.TrimSpace(*referenceRender), strings.TrimSpace(*admitPreset),
 			strings.TrimSpace(*referenceEvaluation), strings.TrimSpace(*presetEvaluation), os.Stdout)
 	}
 	if record := strings.TrimSpace(*readingRoom); record != "" {
-		return printReadingRoom(context.Background(), *repository, record, os.Stdout)
+		return printReadingRoom(context.Background(), repository, record, os.Stdout)
 	}
 	if preset := strings.TrimSpace(*pairwisePreset); preset != "" {
 		if record := strings.TrimSpace(*pairwiseEvaluation); record != "" {
-			return readPairwiseVerdict(context.Background(), *repository, preset, record, os.Stdout)
+			return readPairwiseVerdict(context.Background(), repository, preset, record, os.Stdout)
 		}
 		if strings.TrimSpace(*referenceRender) == "" || strings.TrimSpace(*mediaOut) == "" || strings.TrimSpace(*suiteOut) == "" {
-			return errors.New("usage: evaluate -pairwise-preset <preset render directory> -reference-render <directory> -media-out <directory> -suite-out <suite.json>, or -pairwise-preset <directory> -pairwise-evaluation <record> [-repo <store>]")
+			return errors.New("usage: evaluate -pairwise-preset <preset render directory> -reference-render <directory> -media-out <directory> -suite-out <suite.json>, or -pairwise-preset <directory> -pairwise-evaluation <record>")
 		}
 		return writePairwise(strings.TrimSpace(*referenceRender), preset, strings.TrimSpace(*mediaOut), strings.TrimSpace(*suiteOut))
 	}
 	if *drawnText {
 		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" || strings.TrimSpace(*mediaOut) == "" || strings.TrimSpace(*speechJudge) == "" || strings.TrimSpace(*modelPath) == "" ||
 			strings.TrimSpace(*tifaQuestions) != "" || strings.TrimSpace(*vidgenCaptions) != "" {
-			return errors.New("usage: evaluate -render-drawn-text -model-path <generator directory> -judge <vision-language model> -media-out <directory> -suite-out <suite.json> [-repo <store>] [-render-set name=number,...] [-cases N] [-seed N]")
+			return errors.New("usage: evaluate -render-drawn-text -model-path <generator directory> -judge <vision-language model> -media-out <directory> -suite-out <suite.json> [-render-set name=number,...] [-cases N] [-seed N]")
 		}
-		if err := writeDrawnText(context.Background(), strings.TrimSpace(*modelPath), *repository, strings.TrimSpace(*speechJudge), strings.TrimSpace(*mediaOut), strings.TrimSpace(*suiteOut), strings.TrimSpace(*renderSet), arm, *captionCases, *captionSeed); err != nil ||
+		if err := writeDrawnText(context.Background(), strings.TrimSpace(*modelPath), repository, strings.TrimSpace(*speechJudge), strings.TrimSpace(*mediaOut), strings.TrimSpace(*suiteOut), strings.TrimSpace(*renderSet), arm, *captionCases, *captionSeed); err != nil ||
 			strings.TrimSpace(*readerModel) == "" {
 			return err
 		}
-		return writeSuiteReadings(context.Background(), *repository, strings.TrimSpace(*suiteOut), strings.TrimSpace(*mediaOut), strings.TrimSpace(*readerModel), strings.TrimSpace(*readerProjector), *device, strings.TrimSpace(*suiteOut))
+		return writeSuiteReadings(context.Background(), repository, strings.TrimSpace(*suiteOut), strings.TrimSpace(*mediaOut), strings.TrimSpace(*readerModel), strings.TrimSpace(*readerProjector), *device, strings.TrimSpace(*suiteOut))
 	}
 	if source := cmp.Or(strings.TrimSpace(*tifaQuestions), strings.TrimSpace(*vidgenCaptions)); source != "" {
 		if flag.NArg() != 0 || strings.TrimSpace(*suiteOut) == "" || strings.TrimSpace(*mediaOut) == "" || strings.TrimSpace(*speechJudge) == "" || strings.TrimSpace(*modelPath) == "" ||
 			strings.TrimSpace(*tifaQuestions) != "" && strings.TrimSpace(*vidgenCaptions) != "" {
-			return errors.New("usage: evaluate -render-tifa <tifa_v1.0_question_answers.json> | -render-vidgen <VidGen_1M_video_caption.json> -model-path <generator directory> -judge <vision-language model> -media-out <directory> -suite-out <suite.json> [-repo <store>] [-render-set name=number,...] [-cases N] [-seed N]")
+			return errors.New("usage: evaluate -render-tifa <tifa_v1.0_question_answers.json> | -render-vidgen <VidGen_1M_video_caption.json> -model-path <generator directory> -judge <vision-language model> -media-out <directory> -suite-out <suite.json> [-render-set name=number,...] [-cases N] [-seed N]")
 		}
 		draw := writeTIFAImages
 		if strings.TrimSpace(*vidgenCaptions) != "" {
 			draw = writeVidGenClips
 		}
-		if err := draw(context.Background(), source, strings.TrimSpace(*modelPath), *repository, strings.TrimSpace(*speechJudge), strings.TrimSpace(*mediaOut), strings.TrimSpace(*suiteOut), strings.TrimSpace(*renderSet), arm, *captionCases, *captionSeed); err != nil ||
+		if err := draw(context.Background(), source, strings.TrimSpace(*modelPath), repository, strings.TrimSpace(*speechJudge), strings.TrimSpace(*mediaOut), strings.TrimSpace(*suiteOut), strings.TrimSpace(*renderSet), arm, *captionCases, *captionSeed); err != nil ||
 			strings.TrimSpace(*vidgenCaptions) == "" || strings.TrimSpace(*screenEncoder) == "" {
 			return err
 		}
@@ -385,9 +386,9 @@ func run() error {
 	}
 	if root := strings.TrimSpace(*importDNA); root != "" {
 		if flag.NArg() != 0 {
-			return errors.New("usage: evaluate -import-dna-corpus <root> [-dna-limit N] [-repo <store>]")
+			return errors.New("usage: evaluate -import-dna-corpus <root> [-dna-limit N]")
 		}
-		store, err := overgodb.Open(*repository)
+		store, err := overgodb.Open(repository)
 		if err != nil {
 			return err
 		}
@@ -401,31 +402,31 @@ func run() error {
 	}
 	if spec := strings.TrimSpace(*declareReferences); spec != "" {
 		if flag.NArg() != 0 {
-			return errors.New("usage: evaluate -declare-references <spec.json> [-repo <store>]")
+			return errors.New("usage: evaluate -declare-references <spec.json>")
 		}
-		return declareReferenceScores(context.Background(), *repository, spec, *catalogLimit)
+		return declareReferenceScores(context.Background(), repository, spec, *catalogLimit)
 	}
 	if csv := strings.TrimSpace(*declareDomains); csv != "" {
 		if flag.NArg() != 1 {
-			return errors.New("usage: evaluate -declare-domain <domains-csv> [-repo <store>] <model-path>")
+			return errors.New("usage: evaluate -declare-domain <domains-csv> <model-path>")
 		}
 		modelPath, _ := checked.First(flag.Args())
-		return declareEvalDomain(context.Background(), *repository, modelPath, csv, *catalogLimit)
+		return declareEvalDomain(context.Background(), repository, modelPath, csv, *catalogLimit)
 	}
 	if *allModels {
 		if strings.TrimSpace(*manifestPath) != "" {
-			return errors.New("usage: evaluate -all [-repo <store>] [-device N] [-family name]")
+			return errors.New("usage: evaluate -all [-device N] [-family name]")
 		}
 		if *worker {
-			return runAllWorker(context.Background(), *repository, *device, *family, *modelPath, *protocol, *budget)
+			return runAllWorker(context.Background(), repository, *device, *family, *modelPath, *protocol, *budget)
 		}
-		return runAllParent(context.Background(), *repository, *device, *family, *catalogLimit, *protocol, *budget)
+		return runAllParent(context.Background(), repository, *device, *family, *catalogLimit, *protocol, *budget)
 	}
 	if *listSuites {
 		if flag.NArg() != 0 || *worker || strings.TrimSpace(*manifestPath) != "" {
-			return errors.New("usage: evaluate -list-derived-suites [-repo <store>]")
+			return errors.New("usage: evaluate -list-derived-suites")
 		}
-		store, err := overgodb.OpenReadOnly(*repository)
+		store, err := overgodb.OpenReadOnly(repository)
 		if err != nil {
 			return err
 		}
@@ -447,9 +448,9 @@ func run() error {
 	}
 	if cache := strings.TrimSpace(*importCache); cache != "" {
 		if flag.NArg() != 0 || *worker || strings.TrimSpace(*manifestPath) != "" {
-			return errors.New("usage: evaluate -import-hf-cache <root> [-repo <store>]")
+			return errors.New("usage: evaluate -import-hf-cache <root>")
 		}
-		store, err := overgodb.Open(*repository)
+		store, err := overgodb.Open(repository)
 		if err != nil {
 			return err
 		}

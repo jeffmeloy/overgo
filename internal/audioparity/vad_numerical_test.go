@@ -103,6 +103,11 @@ func loadVADNetwork(t *testing.T, store *overgodb.Store, model vadNumericalModel
 
 func loadVADArtifacts(t *testing.T, store *overgodb.Store, model vadNumericalModel) (modelartifact.Inventory, artifact.Content, string, speechactivity.Declaration) {
 	t.Helper()
+	return loadVADArtifactsFor(t, store, nil, model)
+}
+
+func loadVADArtifactsFor(t *testing.T, store, target *overgodb.Store, model vadNumericalModel) (modelartifact.Inventory, artifact.Content, string, speechactivity.Declaration) {
+	t.Helper()
 	var registrations []struct {
 		Model      artifact.ID              `json:"model"`
 		Tensors    artifact.ID              `json:"tensor_inventory"`
@@ -124,6 +129,12 @@ func loadVADArtifacts(t *testing.T, store *overgodb.Store, model vadNumericalMod
 				t.Fatalf("VAD license absent: %v", err)
 			}
 			verifyASRFile(t, filepath.Join(root, registration.License.Path), registration.License.Artifact, license.Descriptor.Size)
+			if target != nil {
+				targetRoots := target.DataRoots()
+				if _, underErr := artifact.CanonicalManagedLocation(targetRoots, registration.Model, artifact.LocationDirectory, root); underErr != nil {
+					root = stageDirInRoot(t, filepath.Join(targetRoots.Models, filepath.Base(root)), root)
+				}
+			}
 			components := slices.Clone(registration.Components)
 			for i := range components {
 				components[i].Path = filepath.Join(root, components[i].Path)

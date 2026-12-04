@@ -111,7 +111,6 @@ func main() {
 func run(args []string) error {
 	flags := flag.NewFlagSet("loop", flag.ContinueOnError)
 	configPath := flags.String("config", "", "machine-local loop configuration (default .overgo-runtime/loop.json)")
-	repoPath := flags.String("repo", "", "OvergoDB root for the evidence doors; empty resolves the store through the data-root contract")
 	resourceLanesSpec := flags.String("compare-resource-fitness", "", "replay one resource no-regression proof from this lanes spec")
 	resourceRunsSpec := flags.String("compare-resource-runs", "", "judge a baseline and a candidate run's committed resource observations through the resource no-regression owner from this spec ({name, baseline_run, repeat_runs, candidate_run, required_metrics}; repeat_runs are identical-protocol repeats of the baseline that set the measured noise envelope)")
 	moeCoverageSpec := flags.String("moe-coverage", "", "run one indexed MoE router observation read from this spec")
@@ -185,7 +184,7 @@ func run(args []string) error {
 		return nil
 	}
 	if *leftovers || *closeout {
-		return leftoversFor(*repoPath, *deletePlace, *withdrawRun, *confirmToken, *closeout, os.Stdout)
+		return leftoversFor(*deletePlace, *withdrawRun, *confirmToken, *closeout, os.Stdout)
 	}
 	if *initialize {
 		if *configPath == "" {
@@ -193,12 +192,11 @@ func run(args []string) error {
 		}
 		return writeDefaultConfig(*configPath, os.Stdout)
 	}
-	resolved, err := dataroot.StoreRoot(*repoPath)
-	if err != nil {
-		return err
-	}
-	*repoPath = resolved
 	if *lanesDueRun {
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
 		return runLanesDue(loopWorktree, os.Stdout, func(checkout string) error {
 			// The run yields between packages to a newer commit due (lanes-first/yield).
 			due, err := filepath.Abs(filepath.Join(loopWorktree, processlock.StateDirectory, lanesDueFile))
@@ -208,45 +206,53 @@ func run(args []string) error {
 			// The run is work no one waits on: it and each process it starts take no new turn while a commit attempt
 			// exists (turn-priority).
 			return runLimited(context.Background(), loopWorktree, "lanes-due", "lane", "lanes", limits.Lane, func(ctx context.Context) error {
-				return validateTo(ctx, os.Stdout, checkout, *repoPath, []string{plan.LanesDueEnvironment + "=" + due,
+				return validateTo(ctx, os.Stdout, checkout, roots.Store, []string{plan.LanesDueEnvironment + "=" + due,
 					processcontrol.BackgroundEnvironment + "=" + processcontrol.AttemptTurnPrefix}, "-run", "-lanes", "-reached")
 			})
 		}, func() error { return startLanesRunnerWithLimit(limits.Lane) })
 	}
-	switch {
-	case *pushCommit != "":
+	if *pushCommit != "" {
 		commit, err := pushNamed(loopWorktree, *pushCommit, pushRemote, *confirmPush, os.Getenv(plan.AutomationWorkerEnvironment) != "")
 		if err == nil {
 			fmt.Printf("loop: %s/main holds %s\n", pushRemote, commit)
 		}
 		return err
-	case *improveOnce:
+	}
+	if *improveOnce {
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
 		// A cycle started by hand is due by the trigger's terms, never for a fix its own check judges (HandStartDue),
 		// and lands the dispatched measurement row once the cycle publishes (SQA-632).
-		world := improvementFor(*repoPath, limits.Phase)
+		world := improvementFor(roots.Store, limits.Phase)
 		return runImproveOnce(&world, dispatched, func(reference string) error {
 			return landCommand(reference, "", strings.NewReader(""), os.Stdout)
 		}, os.Stdout)
-	case *resumeMediaExperimentSpec != "":
-		return resumeMediaExperiment(*repoPath, *resumeMediaExperimentSpec, os.Stdout)
-	case *resourceLanesSpec != "":
-		return compareResourceLanes(*repoPath, *resourceLanesSpec, os.Stdout)
-	case *resourceRunsSpec != "":
-		return compareResourceRuns(*repoPath, *resourceRunsSpec, os.Stdout)
-	case *moeCoverageSpec != "":
-		return queryMoECoverage(*repoPath, *moeCoverageSpec, os.Stdout)
-	case *publishTaskSpec != "":
-		return publishTaskContract(*repoPath, *publishTaskSpec, os.Stdout)
-	case *publishDelegationSpec != "":
-		return publishDelegation(*repoPath, *publishDelegationSpec, os.Stdout)
-	case *automationTransitionSpecPath != "":
-		return publishAutomationTransition(*repoPath, *automationTransitionSpecPath, os.Stdout)
-	case *trajectoryPlanSpecPath != "":
-		return bindTrajectoryPlan(*repoPath, *trajectoryPlanSpecPath, os.Stdout)
-	case *efficiencyTraceSpecPath != "":
-		return publishEfficiencyTrace(*repoPath, *efficiencyTraceSpecPath, os.Stdout)
-	case *directionSpecPath != "":
-		return publishDirection(*repoPath, *directionSpecPath, os.Stdout)
+	}
+	for _, door := range []struct {
+		spec string
+		run  func(string, string, io.Writer) error
+	}{
+		{*resumeMediaExperimentSpec, resumeMediaExperiment},
+		{*resourceLanesSpec, compareResourceLanes},
+		{*resourceRunsSpec, compareResourceRuns},
+		{*moeCoverageSpec, queryMoECoverage},
+		{*publishTaskSpec, publishTaskContract},
+		{*publishDelegationSpec, publishDelegation},
+		{*automationTransitionSpecPath, publishAutomationTransition},
+		{*trajectoryPlanSpecPath, bindTrajectoryPlan},
+		{*efficiencyTraceSpecPath, publishEfficiencyTrace},
+		{*directionSpecPath, publishDirection},
+	} {
+		if door.spec == "" {
+			continue
+		}
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		return door.run(roots.Store, door.spec, os.Stdout)
 	}
 	if *configPath == "" {
 		// A state directory that cannot be made leaves no path; loading fails below.
@@ -369,7 +375,11 @@ func run(args []string) error {
 		}
 	}()
 	// An empty plan runs the full scorecard and turns the gaps into the next rows.
-	world := &execWorld{config: loaded, promptPrefix: string(prompt), campaign: campaign, limits: limits, improvement: improvementFor(*repoPath, limits.Phase)}
+	var storeRoot string
+	if roots, err := dataroot.Resolve(); err == nil {
+		storeRoot = roots.Store
+	}
+	world := &execWorld{config: loaded, promptPrefix: string(prompt), campaign: campaign, limits: limits, improvement: improvementFor(storeRoot, limits.Phase)}
 	outcome, err := loop.Run(world, loaded.Config)
 	fmt.Printf("loop: %s after %d worker invocation(s); parked=%v; findings to file=%v; audit: the gate remains the sole commit path, workers cannot advance an unverified step\n",
 		outcome.Reason, outcome.Invocations, outcome.Parked, outcome.Findings)

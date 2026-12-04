@@ -59,10 +59,9 @@ func TestTabFMObjectiveApprovesOnHeldOutRows(t *testing.T) {
 	}
 	tables, groups := tabfmRequests(t, table)
 	ctx := t.Context()
-	root := t.TempDir()
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
-	registerTableSplit(t, ctx, store, root, tables, groups, trainingprogram.MetricTableAccuracy)
-	result := testcheck.Must(trainTableObjective(ctx, store, tableObjectiveAlias, model, filepath.Join(root, "trained"), tabfmSteps, artifact.ID{}, false))(t)
+	roots, store := overgodbtest.DataRoot(t)
+	registerTableSplit(t, ctx, store, roots.Models, tables, groups, trainingprogram.MetricTableAccuracy)
+	result := testcheck.Must(trainTableObjective(ctx, store, tableObjectiveAlias, model, filepath.Join(roots.Checkpoints, "trained"), tabfmSteps, artifact.ID{}, false))(t)
 	// The session records how long the head, the requests and the trainer took to load.
 	session, err := runrecord.RequireServingObservation(ctx, store, result.Observation)
 	if err != nil || !slices.ContainsFunc(session.Phases, func(phase runrecord.PhaseMetric) bool {

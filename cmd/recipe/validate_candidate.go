@@ -21,28 +21,23 @@ import (
 // runnable or exact refusals — as durable evidence citing the candidate.
 func validateCandidate(arguments []string) error {
 	flags := flag.NewFlagSet("recipe validate-candidate", flag.ContinueOnError)
-	repoFlag := flags.String("repo", "", "OvergoDB store; empty resolves via the data-root contract")
 	recipeFlag := flags.String("recipe", "", "committed candidate recipe artifact ID")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
 	if strings.TrimSpace(*recipeFlag) == "" || flags.NArg() != 0 {
-		return errors.New("usage: recipe validate-candidate -recipe <id> [-repo <store>]")
+		return errors.New("usage: recipe validate-candidate -recipe <id>")
 	}
 	candidateID, err := artifact.ParseID(*recipeFlag)
 	if err != nil {
 		return err
 	}
-	repository := strings.TrimSpace(*repoFlag)
-	if repository == "" {
-		roots, err := dataroot.Resolve()
-		if err != nil {
-			return err
-		}
-		repository = roots.Store
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
 	}
 	ctx := context.Background()
-	store, err := overgodb.Open(repository)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

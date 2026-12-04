@@ -204,13 +204,13 @@ func TestAudioPublicationRecoveryAcceptance(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("predecessor HTTP inference: %d", response.Code)
 	}
-	directory := filepath.Join(t.TempDir(), "complete")
+	directory := filepath.Join(l.roots.Checkpoints, "complete")
 	checkpoint := l.publish(t, directory, step.Stream)
 	// The standard publisher owns staging and rename. Interrupt after the real
 	// weight write but before checkpoint publication, then prove no partial target.
 	spec := trainingprogram.CheckpointSpec{RunPlan: checkpoint.RunPlan, Program: checkpoint.Program, Model: checkpoint.Model, Dataset: checkpoint.Dataset, Split: checkpoint.Split,
 		Stream: checkpoint.Stream, Optimizer: checkpoint.Optimizer, ParameterCount: checkpoint.ParameterCount, RNG: checkpoint.RNG, Processors: checkpoint.Processors, Lineage: checkpoint.Lineage}
-	partial := filepath.Join(t.TempDir(), "interrupted")
+	partial := filepath.Join(l.roots.Checkpoints, "interrupted")
 	interrupted := errors.New("injected publication-boundary interruption")
 	_, err := trainingprogram.PublishCheckpoint(partial, spec, func(stage string) error {
 		if err := l.adapter.SaveWeights(stage, l.binding); err != nil {
@@ -271,7 +271,11 @@ func TestAudioPublicationRecoveryAcceptance(t *testing.T) {
 	refuseActivation()
 	alias := artifact.AliasBinding{Name: "test/audio-recovery/checkpoint", Target: checkpoint.ID()}
 	l.commit(t, artifact.Batch{Key: alias.Name, Aliases: []artifact.AliasBinding{alias}}, nil)
-	backup := filepath.Join(t.TempDir(), "backup")
+	backupRoots := newPrivateDataRoot(t)
+	stageDirInRoot(t, backupRoots.Models, l.roots.Models)
+	stageDirInRoot(t, backupRoots.Checkpoints, l.roots.Checkpoints)
+	stageDirInRoot(t, backupRoots.Datasets, l.roots.Datasets)
+	backup := backupRoots.Store
 	backupReport, err := l.store.Backup(t.Context(), backup)
 	head, sequence = backupReport.Head, backupReport.Sequence
 	testcheck.NoError(t, err)

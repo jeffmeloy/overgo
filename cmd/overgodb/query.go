@@ -13,6 +13,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/commanddoc"
 	"overgo/internal/composition"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
@@ -27,7 +28,6 @@ import (
 // query is overgodb query: it reads the catalog, giving filtered artifact
 // listings, lineage traversals and the derived operational ledgers.
 func query(flags *flag.FlagSet, args []string, output io.Writer) error {
-	repository := flags.String("repo", "", "OvergoDB root")
 	kindText := flags.String("kind", "", "artifact kind")
 	idText := flags.String("id", "", "artifact ID")
 	alias := flags.String("alias", "", "exact alias")
@@ -63,75 +63,79 @@ func query(flags *flag.FlagSet, args []string, output io.Writer) error {
 		return err
 	}
 	var emptyResultBound int
-	if flags.NArg() != emptyResultBound || strings.TrimSpace(*repository) == "" || *limit <= emptyResultBound {
-		return fmt.Errorf("usage: %s -repo <path> [filters]", flags.Name())
+	if flags.NArg() != emptyResultBound || *limit <= emptyResultBound {
+		return fmt.Errorf("usage: %s [filters]", flags.Name())
 	}
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	repository := roots.Store
 	if *outside {
-		return writeOutside(output, *repository)
+		return writeOutside(output, repository)
 	}
 	if *servable {
-		return writeServable(output, *repository, *limit)
+		return writeServable(output, repository, *limit)
 	}
 	if *generations {
-		return writeGenerations(output, *repository, *limit)
+		return writeGenerations(output, repository, *limit)
 	}
 	if *refusals {
-		return writeRefusals(output, *repository, *limit)
+		return writeRefusals(output, repository, *limit)
 	}
 	if *findings {
-		return writeFindings(output, *repository)
+		return writeFindings(output, repository)
 	}
 	if *census {
-		return writeCensus(output, *repository, *limit)
+		return writeCensus(output, repository, *limit)
 	}
 	if *budgets {
-		return writeBudgets(output, *repository, *limit)
+		return writeBudgets(output, repository, *limit)
 	}
 	if *experiments {
-		return writeExperiments(output, *repository, *limit)
+		return writeExperiments(output, repository, *limit)
 	}
 	if *components {
-		return writeComponents(output, *repository, *limit)
+		return writeComponents(output, repository, *limit)
 	}
 	if *proposals {
-		return writeProposals(output, *repository, *limit)
+		return writeProposals(output, repository, *limit)
 	}
 	if *admissions {
-		return writeAdmissions(output, *repository, *limit)
+		return writeAdmissions(output, repository, *limit)
 	}
 	if *composed {
-		return writeComposed(output, *repository, *limit)
+		return writeComposed(output, repository, *limit)
 	}
 	if *retrieve != "" {
-		return writeRetrieve(output, *repository, *retrieve, *limit)
+		return writeRetrieve(output, repository, *retrieve, *limit)
 	}
 	if *gapTargets {
-		return writeGapTargets(output, *repository, *limit)
+		return writeGapTargets(output, repository, *limit)
 	}
 	if *verifications {
-		return writeVerifications(output, *repository, *limit)
+		return writeVerifications(output, repository, *limit)
 	}
 	if *configs {
-		return writeConfigs(output, *repository, *limit)
+		return writeConfigs(output, repository, *limit)
 	}
 	if *profiles {
-		return writeProfiles(output, *repository, *jsonOutput)
+		return writeProfiles(output, repository, *jsonOutput)
 	}
 	if *datasets {
-		return writeDatasets(output, *repository, *jsonOutput)
+		return writeDatasets(output, repository, *jsonOutput)
 	}
 	if *contentDump {
-		return writeContent(output, *repository, *idText)
+		return writeContent(output, repository, *idText)
 	}
 	if *verdicts {
-		return writeVerdicts(output, *repository, *to, *maxBytes)
+		return writeVerdicts(output, repository, *to, *maxBytes)
 	}
 	query := overgodb.Query{
 		Alias: *alias, MaxDepth: uint32(*maxDepth), MaxResults: *limit,
 		FromSequence: *from, ToSequence: *to,
 		Projection: overgodb.ProjectCatalog,
 	}
-	var err error
 	if *kindText != "" {
 		query.Kind, err = artifact.ParseKind(*kindText)
 		if err != nil {
@@ -155,7 +159,7 @@ func query(flags *flag.FlagSet, args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	store, err := overgodb.OpenReadOnly(*repository)
+	store, err := overgodb.OpenReadOnly(repository)
 	if err != nil {
 		return err
 	}

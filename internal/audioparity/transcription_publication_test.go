@@ -1,6 +1,7 @@
 package audioparity
 
 import (
+	"path/filepath"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -16,7 +17,14 @@ import (
 // segmented recognition and serving fixtures, without running a training step.
 func (p *audioPublication) publishTranscriptionBase(t *testing.T, fixture ctcTrainingFixture) (recipe.Definition, speechrecognition.ExecutionProfile) {
 	t.Helper()
-	inventory, err := modelartifact.FromHFPath(fixture.modelRoot)
+	modelRoot := fixture.modelRoot
+	if p.store != nil {
+		roots := p.store.DataRoots()
+		if _, err := artifact.CanonicalManagedLocation(roots, fixture.election.Model.ID, artifact.LocationDirectory, modelRoot); err != nil {
+			modelRoot = stageDirInRoot(t, filepath.Join(roots.Models, filepath.Base(modelRoot)), modelRoot)
+		}
+	}
+	inventory, err := modelartifact.FromHFPath(modelRoot)
 	if err != nil || inventory.Manifest.ID != fixture.election.Model.ID {
 		t.Fatalf("base inventory: %v", err)
 	}

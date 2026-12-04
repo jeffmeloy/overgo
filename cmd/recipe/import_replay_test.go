@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelintake"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
@@ -19,8 +20,10 @@ func TestFrozenComponentImportRegistration(t *testing.T) {
 	frozen := filepath.Join(t.TempDir(), "inspection.json")
 	testcheck.NoError(t, inspectModel([]string{"-output", frozen, path}))
 	expected := testcheck.Must(modelintake.InspectImport(t.Context(), path, ""))(t)
-	repository := filepath.Join(filepath.Dir(root), "overgodb-store")
-	args := []string{"-repo", repository, "-inspection", frozen, path}
+	dataRoot := filepath.Dir(root)
+	repository := filepath.Join(dataRoot, "overgodb-store")
+	t.Setenv(dataroot.Env, dataRoot)
+	args := []string{"-inspection", frozen, path}
 	testcheck.NoError(t, registerModels(args))
 	readHead := func() artifact.CommitID {
 		t.Helper()
@@ -50,13 +53,16 @@ func TestFrozenComponentImportRegistration(t *testing.T) {
 		t.Fatal("rejected import changed database")
 	}
 	for _, invalid := range [][]string{
-		{"-repo", repository, "-inspection", frozen},
-		{"-inspection", frozen, path},
-		{"-repo", repository, "-inspection", frozen, "-spec", frozen, path},
-		{"-repo", repository, "-inspection", frozen, "-root", root, path},
+		{"-inspection", frozen},
+		{"-inspection", frozen, "-spec", frozen, path},
+		{"-inspection", frozen, "-root", root, path},
 	} {
 		if err := registerModels(invalid); err == nil {
 			t.Fatalf("ambiguous or incomplete registration accepted: %v", invalid)
 		}
+	}
+	t.Setenv(dataroot.Env, "")
+	if err := registerModels([]string{"-inspection", frozen, path}); err == nil {
+		t.Fatal("registration without OVERGO_DATA_ROOT accepted")
 	}
 }

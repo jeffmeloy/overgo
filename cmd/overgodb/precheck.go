@@ -44,29 +44,30 @@ type receipt struct {
 //   - a passing candidate carries its proof and failed checks leave no proof.
 //   - replacement retains the superseded store and refuses a changed live head.
 func precheckStore(flags *flag.FlagSet, args []string) error {
-	repository := flags.String("repo", "", "OvergoDB store in service; empty resolves through the data root")
 	backup := flags.String("backup", "", "published backup whose seal names the store's current head (default: this command seals one under -backups)")
 	backups := flags.String("backups", "", "directory this command seals its own backup under (default: overgo-backups beside the checkout)")
 	checkout := flags.String("checkout", ".", "checkout whose plan, committed documents and commit messages the candidate must satisfy")
-	candidate := flags.String("candidate", "", "fresh candidate store directory (default: <repo>.candidate)")
+	candidate := flags.String("candidate", "", "fresh candidate store directory (default: <store>.candidate)")
 	swap := flags.Bool("swap", false, "rename the candidate into service when every check passed, keeping the superseded store beside it")
 	leftovers := flags.Bool("leftovers", false, "list the superseded stores and sealed backups earlier operations left and which the newest of each are; removes nothing")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if err := dataroot.ResolveStore(repository); err != nil {
+	if flags.NArg() != 0 {
+		return fmt.Errorf("usage: %s [-backup <published-backup> | -backups <dir>] [-checkout <dir>] [-candidate <dir>] [-swap] | -leftovers", flags.Name())
+	}
+	roots, err := dataroot.Resolve()
+	if err != nil {
 		return err
 	}
-	if flags.NArg() != 0 {
-		return fmt.Errorf("usage: %s [-backup <published-backup> | -backups <dir>] [-repo <store>] [-checkout <dir>] [-candidate <dir>] [-swap] | -leftovers", flags.Name())
-	}
+	repository := roots.Store
 	absolute, err := filepath.Abs(*checkout)
 	if err != nil {
 		return err
 	}
 	*backups = cmp.Or(*backups, filepath.Join(filepath.Dir(absolute), "overgo-backups"))
 	if *leftovers {
-		found, err := listLeftovers(*repository, *backups)
+		found, err := listLeftovers(repository, *backups)
 		if err != nil {
 			return err
 		}
@@ -80,19 +81,19 @@ func precheckStore(flags *flag.FlagSet, args []string) error {
 	}
 	defer authority.Close()
 	if strings.TrimSpace(*backup) == "" {
-		if *backup, err = sealBackup(context.Background(), *repository, *backups); err != nil {
+		if *backup, err = sealBackup(context.Background(), repository, *backups); err != nil {
 			return err
 		}
 	}
-	*candidate = cmp.Or(*candidate, filepath.Clean(*repository)+".candidate")
+	*candidate = cmp.Or(*candidate, filepath.Clean(repository)+".candidate")
 	// The receipt prints whatever happened: a precheck that could not run,
 	// a refused verdict and a swap each leave their record.
-	result, err := precheck(context.Background(), *repository, *backup, *checkout, *candidate)
+	result, err := precheck(context.Background(), repository, *backup, *checkout, *candidate)
 	if err != nil {
 		return errors.Join(err, json.NewEncoder(os.Stdout).Encode(result))
 	}
 	err = conclude(&result, *swap, func() (string, error) {
-		return overgodb.ReplaceStore(context.Background(), *repository, *candidate, result.HeadBefore)
+		return overgodb.ReplaceStore(context.Background(), repository, *candidate, result.HeadBefore)
 	})
 	return errors.Join(err, json.NewEncoder(os.Stdout).Encode(result))
 }
@@ -229,10 +230,34 @@ func checkStoreCommand(ctx context.Context, checkout, candidate string, args ...
 	if err != nil {
 		return err
 	}
+	dataRoot := filepath.Dir(absolute)
+	if filepath.Base(absolute) != string(dataroot.RoleStore) {
+		staging, err := os.MkdirTemp(dataRoot, "overgodb-check-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(staging)
+		stagedStore := filepath.Join(staging, string(dataroot.RoleStore))
+		if err := os.Symlink(absolute, stagedStore); err != nil {
+			if _, cloneErr := overgodb.CloneStore(absolute, stagedStore); cloneErr != nil {
+				return fmt.Errorf("stage candidate store: symlink: %v; clone: %w", err, cloneErr)
+			}
+		}
+		for _, role := range dataroot.ManagedRoles() {
+			if role == dataroot.RoleStore {
+				continue
+			}
+			target := filepath.Join(dataRoot, string(role))
+			if info, err := os.Stat(target); err == nil && info.IsDir() {
+				_ = os.Symlink(target, filepath.Join(staging, string(role)))
+			}
+		}
+		dataRoot = staging
+	}
 	var output bytes.Buffer
 	outcome, err := processcontrol.Run(ctx, processcontrol.Command{
-		Path: "go", Args: append(append([]string{"run"}, args...), "-repo", absolute), Dir: checkout,
-		Env: os.Environ(), Stdout: &output, Stderr: &output,
+		Path: "go", Args: append([]string{"run"}, args...), Dir: checkout,
+		Env: dataroot.EnvWith(os.Environ(), dataRoot), Stdout: &output, Stderr: &output,
 	})
 	if err == nil && outcome.ExitCode != 0 {
 		err = fmt.Errorf("store consumer %s: %s", args[0], strings.TrimSpace(output.String()))

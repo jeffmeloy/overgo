@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -1694,9 +1693,9 @@ func withdrawRegistrations(h hygiene, directory, token string, output io.Writer)
 // realMachine reads, for the repository the current directory is a worktree
 // of, the real machine a listing, a removal and a commit's clearing act on.
 // The checkout is the trunk's, which git lists first, so a listing, a removal
-// and their receipts are the same from any worktree; the store is the one
-// named, or the one the data-root contract gives that checkout.
-func realMachine(store string) (h hygiene, err error) {
+// and their receipts are the same from any worktree; the store comes from
+// OVERGO_DATA_ROOT.
+func realMachine() (h hygiene, err error) {
 	trees, err := landing.Worktrees(context.Background(), loopWorktree)
 	running, absErr := filepath.Abs(loopWorktree)
 	if err = errors.Join(err, absErr); err != nil {
@@ -1712,7 +1711,7 @@ func realMachine(store string) (h hygiene, err error) {
 	if err != nil {
 		return h, err
 	}
-	if roots.Store, err = filepath.Abs(cmp.Or(strings.TrimSpace(store), roots.Store)); err != nil {
+	if roots.Store, err = filepath.Abs(roots.Store); err != nil {
 		return h, err
 	}
 	if h.executable, err = os.Executable(); err != nil {
@@ -1726,7 +1725,7 @@ func realMachine(store string) (h hygiene, err error) {
 	h.sessions = filepath.Join(os.TempDir(), "claude", sessionFolderName.Replace(h.checkout))
 	h.kept = []string{roots.Store, roots.Models, roots.Models, roots.Datasets, roots.Checkpoints, roots.Store, roots.References(), roots.Libraries(), scorecard.Directory(roots.Store)}
 	h.stores = func() ([]leftover, error) {
-		printed, err := readTool(loopEnvironment(), "go", "-C", h.checkout, "run", "./cmd/overgodb", "precheck", "-leftovers", "-repo", roots.Store, "-checkout", h.checkout)
+		printed, err := readTool(dataroot.EnvWith(loopEnvironment(), h.data), "go", "-C", h.checkout, "run", "./cmd/overgodb", "precheck", "-leftovers", "-checkout", h.checkout)
 		if err != nil {
 			return nil, err
 		}
@@ -1748,8 +1747,8 @@ func realMachine(store string) (h hygiene, err error) {
 // run's directory, withdraws its checkpoints' locations as
 // withdrawRegistrations does. With closeout, and neither named, it is the
 // campaign's close-out check.
-func leftoversFor(store, deleting, withdrawing, token string, closeout bool, output io.Writer) error {
-	h, err := realMachine(store)
+func leftoversFor(deleting, withdrawing, token string, closeout bool, output io.Writer) error {
+	h, err := realMachine()
 	switch {
 	case err != nil:
 		return err

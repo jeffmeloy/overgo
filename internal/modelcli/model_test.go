@@ -2,6 +2,8 @@ package modelcli
 
 import (
 	"flag"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"overgo/internal/dataroot"
@@ -22,7 +24,8 @@ func TestModelFlagsOpenOptions(t *testing.T) {
 }
 
 func TestModelFlagsRepositoryAndAdapters(t *testing.T) {
-	t.Setenv(dataroot.Env, t.TempDir())
+	base := t.TempDir()
+	t.Setenv(dataroot.Env, base)
 	flags := flag.NewFlagSet("test", flag.ContinueOnError)
 	modelFlags := AddModelFlags(flags, "adapter")
 	// Preserve the reviewed CLI default: CUDA ordinals start at zero.
@@ -30,11 +33,13 @@ func TestModelFlagsRepositoryAndAdapters(t *testing.T) {
 		t.Fatalf("default device ordinal = %d, want 0", *modelFlags.DeviceOrdinal)
 	}
 	if _, err := modelFlags.RepositoryPath(); err == nil {
-		t.Fatal("missing default repository accepted")
+		t.Fatal("missing store under OVERGO_DATA_ROOT accepted")
 	}
-	testcheck.NoError(t, flags.Parse([]string{"-repo", "chosen-store", "-lora", "adapter.gguf"}))
-	if repository, err := modelFlags.RepositoryPath(); err != nil || repository != "chosen-store" {
-		t.Fatalf("explicit repository = %q, %v", repository, err)
+	storeDir := filepath.Join(base, "overgodb-store")
+	testcheck.NoError(t, os.MkdirAll(storeDir, 0o700))
+	testcheck.NoError(t, flags.Parse([]string{"-lora", "adapter.gguf"}))
+	if repository, err := modelFlags.RepositoryPath(); err != nil || repository != storeDir {
+		t.Fatalf("resolved repository = %q, %v; want %q", repository, err, storeDir)
 	}
 	paths := modelFlags.LoRAPaths()
 	paths[0] = "changed.gguf"

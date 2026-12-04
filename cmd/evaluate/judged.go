@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/mediacapability"
@@ -175,7 +177,9 @@ func judgeState(repository string) func(context.Context, string) (modelrecipe.Mo
 func reverifyJudge(repository string) func(context.Context, string) error {
 	return func(ctx context.Context, path string) error {
 		receipt, err := processcontrol.Run(ctx, processcontrol.Command{
-			Path: "go", Args: []string{"run", "./cmd/recipe", "verify", "-task", string(recipe.TaskInference), "-recorded", "-repo", repository, path},
+			Path:   "go",
+			Args:   []string{"run", "./cmd/recipe", "verify", "-task", string(recipe.TaskInference), "-recorded", path},
+			Env:    dataroot.EnvWith(os.Environ(), filepath.Dir(repository)),
 			Stdout: os.Stderr, Stderr: os.Stderr,
 		})
 		if err == nil && receipt.ExitCode != 0 {

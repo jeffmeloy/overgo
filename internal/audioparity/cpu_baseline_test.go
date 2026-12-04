@@ -18,6 +18,7 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/evaluation"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
@@ -34,11 +35,28 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 	root := testcheck.RepoRoot(t)
 	referenceRoot := resolveReferenceRoots(t).store
 	dataRoot := filepath.Dir(referenceRoot)
-	storeRoot, fixtureRoot := t.TempDir(), t.TempDir()
+	privateRoots := newPrivateDataRoot(t)
+	privateBase := filepath.Dir(privateRoots.Store)
+	storeRoot, fixtureRoot := privateRoots.Store, t.TempDir()
+	initStore := testcheck.Must(overgodb.Create(storeRoot))(t)
+	testcheck.NoError(t, initStore.Close())
 	declarationPath := filepath.Join(root, "internal", "audioparity", "testdata", "registered_models.json")
-	baselineCommand(t, root, "go", "run", "./cmd/recipe", "register", "-repo", storeRoot,
-		"-root", filepath.Join(dataRoot, "models"), "-spec", declarationPath)
-	store := overgodbtest.Create(t, storeRoot)
+	declarationBytes := testcheck.Must(os.ReadFile(declarationPath))(t)
+	var declaredDirs []struct {
+		Directory string `json:"directory"`
+	}
+	testcheck.NoError(t, json.Unmarshal(declarationBytes, &declaredDirs))
+	stagedDirs := map[string]bool{}
+	for _, entry := range declaredDirs {
+		if stagedDirs[entry.Directory] {
+			continue
+		}
+		stagedDirs[entry.Directory] = true
+		stageDirInRoot(t, filepath.Join(privateRoots.Models, entry.Directory), filepath.Join(dataRoot, "models", entry.Directory))
+	}
+	commandInDataRoot(t, root, privateBase, "go", "run", "./cmd/recipe", "register",
+		"-root", privateRoots.Models, "-spec", declarationPath)
+	store := overgodbtest.Open(t, storeRoot)
 	commitBatch := func(batch artifact.Batch, err error) {
 		t.Helper()
 		testcheck.NoError(t, err)
@@ -46,8 +64,7 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	declarationBytes := testcheck.Must(os.ReadFile(declarationPath))(t)
-	testcheck.NoError(t, verifyRegisteredAudioModels(t.Context(), store, dataRoot, declarationBytes))
+	testcheck.NoError(t, verifyRegisteredAudioModels(t.Context(), store, privateBase, declarationBytes))
 	electionBytes := testcheck.Must(os.ReadFile("testdata/granite_speech_5_election.json"))(t)
 	election, err := NormalizeElection(electionBytes)
 	if err != nil || len(election.Observations) == 0 {
@@ -98,8 +115,10 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 	if _, _, err := modelrecipe.PublishCandidate(t.Context(), store, "baseline/recipe/"+definition.ID.String(), definition); err != nil {
 		t.Fatal(err)
 	}
-	corpusPath := filepath.Join(dataRoot, "datasets", "librispeech_asr-clean-xet", filepath.FromSlash(election.Dataset.Path))
-	registration, err := dataset.RegisterDirectoryDataset(t.Context(), store, "librispeech-clean-validation", filepath.Dir(corpusPath))
+	liveCorpusPath := filepath.Join(dataRoot, "datasets", "librispeech_asr-clean-xet", filepath.FromSlash(election.Dataset.Path))
+	stagedCorpusDir := stageDirInRoot(t, filepath.Join(privateRoots.Datasets, "librispeech_asr-clean-xet", filepath.Dir(filepath.FromSlash(election.Dataset.Path))), filepath.Dir(liveCorpusPath))
+	corpusPath := filepath.Join(stagedCorpusDir, filepath.Base(liveCorpusPath))
+	registration, err := dataset.RegisterDirectoryDataset(t.Context(), store, "librispeech-clean-validation", stagedCorpusDir)
 	if err != nil || registration.Dataset.String() != "dataset:sha256:39b4aa4872600afff4be0633dc066adfe5ae36ac17ade4a6ac4a16e26852b2e3" {
 		t.Fatalf("validation inventory differs: %v", err)
 	}
@@ -134,6 +153,8 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 		encoded := testcheck.Must(source.Read(t.Context(), dataset.AudioPayloadReference{Path: corpusPath, Audio: observation.Audio, Origin: origin}, policy.MaximumEncodedBytes))(t)
 		add(observation.Fixture, "librispeech-validation", corpusPath, observation.Expected, origin, encoded, observation.Samples, uint64(observation.SampleRate), false)
 	}
+	controlsDir := filepath.Join(privateRoots.Datasets, "controls")
+	testcheck.NoError(t, os.MkdirAll(controlsDir, 0o700))
 	for _, name := range []string{"silence", "clipped", "wrong-rate"} {
 		samples := make([]int16, frontend.Geometry.WindowSamples)
 		rate := uint64(frontend.SampleRate)
@@ -157,7 +178,7 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 		}
 		encoded := testutil.MonoPCM16WAV(uint32(rate), samples)
 		id := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, encoded))(t)
-		path := filepath.Join(fixtureRoot, name+".wav")
+		path := filepath.Join(controlsDir, name+".wav")
 		testcheck.NoError(t, os.WriteFile(path, encoded, 0600))
 		location := testcheck.Must(artifact.CanonicalLocalLocation(id, artifact.LocationFile, path))(t)
 		commitBatch(artifact.Batch{Key: "baseline/control/" + id.String(), Artifacts: []artifact.Descriptor{{ID: id, Size: uint64(len(encoded))}},
@@ -182,7 +203,7 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(path, encoded, 0600))
 	}
 	testcheck.NoError(t, store.Close())
-	output := baselineCommand(t, root, "go", "run", "./cmd/evaluate", "-repo", storeRoot, "-transcription-resource-manifest", manifestPath)
+	output := commandInDataRoot(t, root, privateBase, "go", "run", "./cmd/evaluate", "-transcription-resource-manifest", manifestPath)
 	var reportID artifact.ID
 	for field := range strings.FieldsSeq(output) {
 		id, err := artifact.ParseID(field)

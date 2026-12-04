@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/densecausal"
 	"overgo/internal/evaluation"
 	"overgo/internal/hfbpe"
@@ -118,10 +119,11 @@ func TestEncoderBridgeTrainsACaptionProjector(t *testing.T) {
 		}
 	}
 
+	t.Setenv(dataroot.Env, roots.base)
 	store, from := roots.store, filepath.Join(roots.checkpoints, "from.safetensors")
 	run := func(out string, more ...string) []string {
 		return append([]string{"caption-projector", "-capture", capturePath, "-placeholder", placeholder, "-from", from, "-out", out,
-			"-steps", strconv.Itoa(steps), "-batch", "2", "-store", store}, more...)
+			"-steps", strconv.Itoa(steps), "-batch", "2"}, more...)
 	}
 	if err := runRoute(t.Context(), slices.DeleteFunc(run(filepath.Join(roots.checkpoints, "refused")), func(argument string) bool { return argument == "-from" || argument == from })); err == nil || !strings.Contains(err.Error(), "from") {
 		t.Fatalf("a run naming no bridge to train from was not refused for it: %v", err)

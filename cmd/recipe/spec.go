@@ -65,6 +65,6 @@ func assembleSpecification(args []string) error {
 	if err := clioptions.WriteOutputFile(*output, append(data, '\n')); err != nil {
 		return err
 	}
-	fmt.Printf("declared=%d specification=%s; register with: go run ./cmd/recipe register -repo STORE -root %s -spec %s\n", len(declarations), *output, *root, *output)
+	fmt.Printf("declared=%d specification=%s; register with: go run ./cmd/recipe register -root %s -spec %s\n", len(declarations), *output, *root, *output)
 	return nil
 }

@@ -40,7 +40,7 @@ func prepareBrowserJourney(t *testing.T) (browserJourneyConfig, error) {
 	if _, err := os.Stat(roots.Store); err != nil {
 		return browserJourneyConfig{}, err
 	}
-	privateStore := filepath.Join(t.TempDir(), "store")
+	privateStore := dataroot.ForBase(t.TempDir()).Store
 	if err := prepareBrowserJourneyStore(t.Context(), roots.Store, privateStore); err != nil {
 		return browserJourneyConfig{}, err
 	}

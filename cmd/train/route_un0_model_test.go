@@ -6,6 +6,7 @@ import (
 	"os"
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/trainingprogram"
@@ -25,10 +26,13 @@ func TestUn0RoutePublishesCheckpoint(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(model, "config.json")); err != nil {
 		testskip.NotApplicable(t, "the Un-0 checkpoint is absent at "+model)
 	}
-	out := filepath.Join(t.TempDir(), "checkpoint")
+	testRoots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	t.Setenv(dataroot.Env, filepath.Dir(testRoots.Store))
+	out := filepath.Join(testRoots.Checkpoints, "checkpoint")
 	if err := runRoute(t.Context(), []string{"oscillatorimage", "-model", model, "-steps", "2",
 		"-stimulus", filepath.Join(repository, "docs", "verification", "un0-training-dataset.txt"),
-		"-store", t.TempDir(), "-out", out}); err != nil {
+		"-out", out}); err != nil {
 		t.Fatalf("oscillatorimage route on Un-0: %v", err)
 	}
 	checkpoint, err := trainingprogram.LoadCheckpoint(out)

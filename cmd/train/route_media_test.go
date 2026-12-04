@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
 	"overgo/internal/safetensors"
@@ -75,8 +76,9 @@ func requireRoutePublishes(t *testing.T, route string, args ...string) (training
 // requireRoutePublishesIn trains route inside roots and verifies the published checkpoint.
 func requireRoutePublishesIn(t *testing.T, roots routeDataRoot, route string, args ...string) (trainingprogram.Checkpoint, string) {
 	t.Helper()
+	t.Setenv(dataroot.Env, roots.base)
 	storePath, out := roots.store, filepath.Join(roots.checkpoints, "checkpoint")
-	args = append([]string{route, "-steps", fmt.Sprint(routeTestSteps), "-store", storePath, "-out", out}, args...)
+	args = append([]string{route, "-steps", fmt.Sprint(routeTestSteps), "-out", out}, args...)
 	if err := runRoute(t.Context(), args); err != nil {
 		t.Fatalf("%s route: %v", route, err)
 	}

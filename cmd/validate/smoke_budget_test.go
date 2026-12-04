@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -20,14 +21,13 @@ import (
 // passes none, must. It had refused there for want of a positive -budget, so every smoke over a store that serves a
 // model failed before it checked anything; this one fails later, at the oracle declarations the fixture leaves out.
 func TestASmokeWithNoBudgetRunsPastDiscovery(t *testing.T) {
-	t.Parallel()
 	roots, store := overgodbtest.DataRoot(t)
-	repository := roots.Store
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	model := filepath.Join(roots.Models, "hermetic.gguf")
 	testcheck.NoError(t, os.WriteFile(model, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, 64)))(t), 0o600))
 	testcheck.NoError(t, servingtest.PublishActiveGGUFWithPolicy(t.Context(), store, model, recipe.PlacementHost, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference))
 	testcheck.NoError(t, store.Close())
-	err := runArgs(t.Context(), []string{"-smoke", "-repo", repository}, io.Discard)
+	err := runArgs(t.Context(), []string{"-smoke"}, io.Discard)
 	if err == nil || strings.Contains(err.Error(), "-budget") || strings.Contains(err.Error(), "outcome=empty") {
 		t.Fatalf("a smoke given no -budget over a store that serves a model ended %v, want it past discovery", err)
 	}

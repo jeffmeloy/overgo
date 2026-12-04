@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
@@ -20,7 +21,7 @@ import (
 // store fact under the model's identity instead of terminal output
 // that scrolls away. The claim carries the clean verifying commit; a
 // dirty worktree refuses, the same discipline every claim path holds.
-func publishBenchmarkEvidence(ctx context.Context, options options, result benchmarkResult) error {
+func publishBenchmarkEvidence(ctx context.Context, result benchmarkResult) error {
 	commit, err := runrecord.VerifyingCommit(".")
 	if err != nil {
 		return err
@@ -37,7 +38,11 @@ func publishBenchmarkEvidence(ctx context.Context, options options, result bench
 	if err != nil {
 		return err
 	}
-	store, err := overgodb.Open(options.Repository)
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

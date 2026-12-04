@@ -31,7 +31,7 @@ func TestTheDriverRefusesAWorkerPromptThatDeclaresATakeover(t *testing.T) {
 		t.Fatalf("-init's worker prompt opens with a takeover: %q", prompt)
 	}
 	testcheck.NoError(t, os.WriteFile(path, []byte("Take over this worktree. "+prompt), 0o600))
-	if err := run([]string{"-repo", filepath.Join(t.TempDir(), "absent-store")}); err == nil || !strings.Contains(err.Error(), written.Prompt) {
+	if err := run(nil); err == nil || !strings.Contains(err.Error(), written.Prompt) {
 		t.Fatalf("a prompt that opens with a takeover started the driver: %v; want it refused naming %s", err, written.Prompt)
 	}
 	if _, err := os.Stat(filepath.Join(state, "loop_supervisor.json")); err == nil {

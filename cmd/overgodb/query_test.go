@@ -19,11 +19,13 @@ import (
 )
 
 func TestProfileCatalogQueryReportsExactCoverage(t *testing.T) {
-	repository := t.TempDir()
+	dataRoot := t.TempDir()
+	repository := dataroot.ForBase(dataRoot).Store
+	t.Setenv(dataroot.Env, dataRoot)
 	store := testcheck.Must(overgodb.Create(repository))(t)
 	testcheck.NoError(t, store.Close())
 	var emptyOutput bytes.Buffer
-	testcheck.NoError(t, runQuery([]string{"-repo", repository, "-profiles", "-json"}, &emptyOutput))
+	testcheck.NoError(t, runQuery([]string{"-profiles", "-json"}, &emptyOutput))
 	var empty modelrecipe.ProfileCatalogCoverage
 	testcheck.NoError(t, json.Unmarshal(emptyOutput.Bytes(), &empty))
 	if empty.Complete || empty.Published != 0 || empty.Registered != len(model.SupportedArchitectures()) {
@@ -35,7 +37,7 @@ func TestProfileCatalogQueryReportsExactCoverage(t *testing.T) {
 	}
 	testcheck.NoError(t, store.Close())
 	var output bytes.Buffer
-	testcheck.NoError(t, runQuery([]string{"-repo", repository, "-profiles", "-json"}, &output))
+	testcheck.NoError(t, runQuery([]string{"-profiles", "-json"}, &output))
 	var coverage modelrecipe.ProfileCatalogCoverage
 	testcheck.NoError(t, json.Unmarshal(output.Bytes(), &coverage))
 	if !coverage.Complete || coverage.Registered != len(model.SupportedArchitectures()) ||
@@ -45,7 +47,9 @@ func TestProfileCatalogQueryReportsExactCoverage(t *testing.T) {
 }
 
 func TestDatasetCatalogQueryReportsExactCoverage(t *testing.T) {
-	roots := dataroot.ForBase(t.TempDir())
+	dataRoot := t.TempDir()
+	roots := dataroot.ForBase(dataRoot)
+	t.Setenv(dataroot.Env, dataRoot)
 	corpus := filepath.Join(roots.Datasets, "fixture")
 	testcheck.NoError(t, os.MkdirAll(corpus, 0o700))
 	root, path := roots.Store, filepath.Join(corpus, "fixture.txt")
@@ -56,7 +60,7 @@ func TestDatasetCatalogQueryReportsExactCoverage(t *testing.T) {
 	}
 	testcheck.NoError(t, store.Close())
 	var output bytes.Buffer
-	testcheck.NoError(t, runQuery([]string{"-repo", root, "-datasets", "-json"}, &output))
+	testcheck.NoError(t, runQuery([]string{"-datasets", "-json"}, &output))
 	var coverage dataset.CatalogCoverage
 	testcheck.NoError(t, json.Unmarshal(output.Bytes(), &coverage))
 	if !coverage.Complete || coverage.Published != coverage.Registered || coverage.Available != coverage.Registered {
@@ -65,7 +69,9 @@ func TestDatasetCatalogQueryReportsExactCoverage(t *testing.T) {
 }
 
 func TestRunQueriesSeededStore(t *testing.T) {
-	root := t.TempDir()
+	dataRoot := t.TempDir()
+	root := dataroot.ForBase(dataRoot).Store
+	t.Setenv(dataroot.Env, dataRoot)
 	store := testcheck.Must(overgodb.Create(root))(t)
 	id, _ := artifact.IdentifyBytes(artifact.KindDataset, []byte("dataset"))
 	if _, err := store.Commit(t.Context(), artifact.Batch{
@@ -77,12 +83,12 @@ func TestRunQueriesSeededStore(t *testing.T) {
 	}
 	testcheck.NoError(t, store.Close())
 	var text bytes.Buffer
-	testcheck.NoError(t, runQuery([]string{"-repo", root, "-kind", "dataset"}, &text))
+	testcheck.NoError(t, runQuery([]string{"-kind", "dataset"}, &text))
 	if !strings.Contains(text.String(), id.String()) || !strings.Contains(text.String(), "dataset/current") {
 		t.Fatalf("text output = %q", text.String())
 	}
 	var encoded bytes.Buffer
-	testcheck.NoError(t, runQuery([]string{"-repo", root, "-alias", "dataset/current", "-json"}, &encoded))
+	testcheck.NoError(t, runQuery([]string{"-alias", "dataset/current", "-json"}, &encoded))
 	var result overgodb.QueryResult
 	testcheck.NoError(t, json.Unmarshal(encoded.Bytes(), &result))
 	if len(result.Artifacts) != 1 || result.Artifacts[0].ID != id {
@@ -91,10 +97,11 @@ func TestRunQueriesSeededStore(t *testing.T) {
 }
 
 func TestRunRejectsUnboundedAndInvalidFilters(t *testing.T) {
+	t.Setenv(dataroot.Env, "")
 	if err := runQuery(nil, &bytes.Buffer{}); err == nil {
-		t.Fatal("missing repository accepted")
+		t.Fatal("missing OVERGO_DATA_ROOT accepted")
 	}
-	if err := runQuery([]string{"-repo", "x", "-limit", "0"}, &bytes.Buffer{}); err == nil {
+	if err := runQuery([]string{"-limit", "0"}, &bytes.Buffer{}); err == nil {
 		t.Fatal("zero result bound accepted")
 	}
 	if _, err := parseFollow("sideways"); err == nil {

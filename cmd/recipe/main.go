@@ -73,7 +73,6 @@ func run() error {
 		return replayRouting(arguments)
 	}
 	flags := flag.NewFlagSet("recipe "+verb, flag.ContinueOnError)
-	repoFlag := flags.String("repo", "", "OvergoDB store; empty resolves via the data-root contract")
 	reason := flags.String("reason", "", "activation reason recorded in the decision event (activate), or why a recipe's runtime policy moves (policy)")
 	gate := flags.String("gate", "", "successful verifier gate artifact ID (activate)")
 	runID := flags.String("run-id", "", "bound verifier run artifact ID (activate)")
@@ -119,10 +118,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	repository := strings.TrimSpace(*repoFlag)
-	if repository == "" {
-		repository = roots.Store
-	}
+	repository := roots.Store
 	path := roots.ResolveModelPath(flags.Arg(0))
 	selectedTask := recipe.Task(*task)
 	capability, capabilityKnown := mediacapability.Catalog[selectedTask]
@@ -810,7 +806,6 @@ func status(repository, path string, task recipe.Task) error {
 // declaration. It never derives recipes, selects runtimes or changes activation.
 func registerModels(args []string) error {
 	flags := flag.NewFlagSet("recipe register", flag.ContinueOnError)
-	repository := flags.String("repo", "", "OvergoDB store")
 	root := flags.String("root", "", "root containing the declared model directories")
 	declaration := flags.String("spec", "", "JSON array of exact model, tensor, source and license identities")
 	inspection := flags.String("inspection", "", "saved inspection JSON to replay against one model directory or GGUF")
@@ -818,20 +813,28 @@ func registerModels(args []string) error {
 		return err
 	}
 	if *inspection != "" {
-		if flags.NArg() != 1 || *repository == "" || *root != "" || *declaration != "" {
-			return errors.New("usage: recipe register -repo STORE -inspection JSON MODEL_DIRECTORY_OR_GGUF")
+		if flags.NArg() != 1 || *root != "" || *declaration != "" {
+			return errors.New("usage: recipe register -inspection JSON MODEL_DIRECTORY_OR_GGUF")
 		}
-		return registerInspection(context.Background(), *repository, flags.Arg(0), *inspection)
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		return registerInspection(context.Background(), roots.Store, flags.Arg(0), *inspection)
 	}
-	if flags.NArg() != 0 || *repository == "" || *root == "" || *declaration == "" {
-		return errors.New("usage: recipe register -repo STORE -root MODELS -spec JSON")
+	if flags.NArg() != 0 || *root == "" || *declaration == "" {
+		return errors.New("usage: recipe register -root MODELS -spec JSON")
+	}
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
 	}
 	ctx := context.Background()
 	batch, err := modelartifact.PrepareRegistration(ctx, *root, *declaration)
 	if err != nil {
 		return err
 	}
-	store, err := overgodb.Open(*repository)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

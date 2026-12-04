@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/hfrepo"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
@@ -28,21 +29,25 @@ import (
 func TestReacquireCommand(t *testing.T) {
 	t.Parallel()
 	guard := ModelValidation{Kind: recipe.TaskInference, Validation: "guard", Location: "C:/models/qwen.gguf"}
-	name, args, err := reacquireCommand(guard, "C:/stores/selected")
+	selected := filepath.Join("C:/stores/selected", "overgodb-store")
+	name, args, env, err := cellCommand(guard, selected)
 	if err != nil || name != "go" {
 		t.Fatalf("guard command = (%q, %v)", name, err)
 	}
 	if !slices.Contains(args, "-guard") || !slices.Contains(args, "-publish") || args[len(args)-1] != "C:/models/qwen.gguf" {
 		t.Fatalf("guard args = %v", args)
 	}
-	if at := slices.Index(args, "-repo"); at < 0 || args[at+1] != "C:/stores/selected" {
-		t.Fatalf("guard args = %v, want -repo C:/stores/selected", args)
+	if slices.Contains(args, "-repo") {
+		t.Fatalf("guard args = %v, must not pass retired -repo flag", args)
+	}
+	if wantEnv := dataroot.Env + "=" + filepath.Dir(selected); !slices.Contains(env, wantEnv) {
+		t.Fatalf("guard env = %v, want %s", env, wantEnv)
 	}
 
-	if _, _, err := reacquireCommand(ModelValidation{Kind: recipe.TaskInference, Validation: "guard"}, "C:/stores/selected"); err == nil {
+	if _, _, err := reacquireCommand(ModelValidation{Kind: recipe.TaskInference, Validation: "guard"}, selected); err == nil {
 		t.Fatal("guard without a location bound a command")
 	}
-	if _, _, err := reacquireCommand(ModelValidation{Kind: recipe.TaskImageGen, Validation: "image-proof"}, "C:/stores/selected"); err == nil {
+	if _, _, err := reacquireCommand(ModelValidation{Kind: recipe.TaskImageGen, Validation: "image-proof"}, selected); err == nil {
 		t.Fatal("an image proof without a registered directory bound a command")
 	}
 }
@@ -52,7 +57,7 @@ func TestReacquireCommand(t *testing.T) {
 // into the selected store, never the text guard and never no command at all.
 func TestDNAGuardBindsTheSmokeLane(t *testing.T) {
 	t.Parallel()
-	const store = "C:/stores/selected"
+	store := filepath.Join("C:/stores/selected", "overgodb-store")
 	carbon := testutil.ArtifactID(t, artifact.KindModel, "carbon")
 	cell := ModelValidation{
 		Model: carbon, ModelName: "Carbon", Location: "C:/models/carbon.gguf",
@@ -63,10 +68,10 @@ func TestDNAGuardBindsTheSmokeLane(t *testing.T) {
 	if len(plan.Run) != 1 || plan.Run[0].Model != carbon {
 		t.Fatalf("a DNA guard did not run every cycle: run=%+v", plan.Run)
 	}
-	name, args, err := reacquireCommand(plan.Run[0].ModelValidation, store)
-	want := []string{"run", "./cmd/validate", "-smoke", "-model", carbon.String(), "-repo", store}
-	if err != nil || name != "go" || !slices.Equal(args, want) {
-		t.Fatalf("a DNA cell bound (%q, %v, %v), want go %v", name, args, err, want)
+	name, args, env, err := cellCommand(plan.Run[0].ModelValidation, store)
+	want := []string{"run", "./cmd/validate", "-smoke", "-model", carbon.String()}
+	if err != nil || name != "go" || !slices.Equal(args, want) || !slices.Contains(env, dataroot.Env+"="+filepath.Dir(store)) {
+		t.Fatalf("a DNA cell bound (%q, %v, %v, %v), want go %v with %s", name, args, env, err, want, dataroot.Env)
 	}
 }
 
@@ -205,7 +210,7 @@ func TestRunBindsMediaMeasurement(t *testing.T) {
 			t.Fatalf("the catalog locates %s at %q, not by one of its weights files (%v)", want.model, cell.Location, err)
 		}
 		name, args, err := reacquireCommand(cell, selected)
-		prefix := []string{"run", "./cmd/recipe", "measure", "-repo", selected, "-task", string(want.task)}
+		prefix := []string{"run", "./cmd/recipe", "measure", "-task", string(want.task)}
 		if err != nil || name != "go" || len(args) != len(prefix)+1 || !slices.Equal(args[:len(prefix)], prefix) {
 			t.Fatalf("%s %s bound (%q, %v, %v), want go %v <model>", want.task, want.validation, name, args, err, prefix)
 		}
@@ -227,7 +232,7 @@ func TestRunBindsMediaMeasurement(t *testing.T) {
 
 	serving := ModelValidation{Kind: recipe.TaskInference, Validation: servingValidation, Location: "C:/models/qwen.gguf"}
 	name, args, err := reacquireCommand(serving, selected)
-	if want := []string{"run", "./cmd/recipe", "measure", "-repo", selected, "-task", string(recipe.TaskInference), serving.Location}; err != nil || name != "go" || !slices.Equal(args, want) {
+	if want := []string{"run", "./cmd/recipe", "measure", "-task", string(recipe.TaskInference), serving.Location}; err != nil || name != "go" || !slices.Equal(args, want) {
 		t.Fatalf("serving measurement bound (%q, %v, %v), want go %v", name, args, err, want)
 	}
 }

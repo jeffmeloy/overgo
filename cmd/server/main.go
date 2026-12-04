@@ -227,10 +227,6 @@ func run() error {
 		clioptions.ApplyDefault(explicit, "max-concurrent", maxConcurrent, serving.MaxConcurrent)
 		clioptions.ApplyDefault(explicit, "response-store-entries", responseStoreEntries, serving.StoredResponses)
 		clioptions.ApplyDefault(explicit, "response-store-bytes", responseStoreBytes, serving.ResponseStoreBytes)
-		hubRoot := ""
-		if roots, rootsErr := dataroot.Resolve(); rootsErr == nil {
-			hubRoot = roots.Models
-		}
 		// What serves holds its own stores; the start's read-only one closes before it does.
 		if err := store.Close(); err != nil {
 			return err
@@ -239,7 +235,7 @@ func run() error {
 			address: *address, apiKey: apiKey, modelID: *modelID,
 			maxTokens: *maxTokens, maxConcurrent: *maxConcurrent,
 			storedResponses: *responseStoreEntries, responseStoreBytes: *responseStoreBytes,
-			requestTimeout: *requestTimeout, repository: repositoryPath, hubRoot: hubRoot, webuiDir: *webuiDir,
+			requestTimeout: *requestTimeout, repository: repositoryPath, webuiDir: *webuiDir,
 		})
 	}
 	native, err := resolveTranscriptionServing(shutdownContext, store, modelReference)
@@ -326,12 +322,9 @@ func run() error {
 	clioptions.ApplyDefault(explicit, "video-max-frames", videoMaxFrames, serving.Video.MaxFrames)
 	// Browse roots remain optional unless training is enabled.
 	roots, rootsErr := dataroot.Resolve()
-	repoPath, hubRoot := strings.TrimSpace(*modelFlags.Repository), ""
-	if rootsErr == nil {
-		hubRoot = roots.Models
-		if repoPath == "" {
-			repoPath = roots.Store
-		}
+	repoPath := repositoryPath
+	if rootsErr == nil && repoPath == "" {
+		repoPath = roots.Store
 	}
 	var workspaceStore *overgodb.Store
 	if repoPath != "" {
@@ -517,7 +510,6 @@ func run() error {
 		OvergoDBPath:       repoPath,
 		Repository:         workspaceStore,
 		HubToken:           os.Getenv("OVERGO_HF_TOKEN"),
-		HubDownloadRoot:    hubRoot,
 		WebUIDir:           *webuiDir,
 		Evaluation:         evaluationWorkspace,
 		Workflows:          workflows,

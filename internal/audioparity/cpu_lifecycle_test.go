@@ -51,8 +51,9 @@ func lifecycleHeldout(t *testing.T, l *adapterLifecycle, selectionPath string) l
 	if shard == l.origin.Container || shard == l.fixture.election.Dataset.Artifact {
 		t.Fatal("held-out source overlaps training or oracle selection")
 	}
-	path := librispeechPath(t, filepath.FromSlash(selection.Path))
-	verifyASRFile(t, path, shard, selection.Bytes)
+	livePath := librispeechPath(t, filepath.FromSlash(selection.Path))
+	verifyASRFile(t, livePath, shard, selection.Bytes)
+	path := stageFileInRoot(t, filepath.Join(l.roots.Datasets, "librispeech_asr-clean-xet", filepath.FromSlash(selection.Path)), livePath)
 	location, err := artifact.CanonicalLocalLocation(shard, artifact.LocationFile, path)
 	testcheck.NoError(t, err)
 	l.commit(t, artifact.Batch{Key: "lifecycle/heldout-source", Artifacts: []artifact.Descriptor{{ID: shard, Size: selection.Bytes}}, Locations: []artifact.LocationEvent{{Location: location, Action: artifact.LocationAdd}}}, nil)

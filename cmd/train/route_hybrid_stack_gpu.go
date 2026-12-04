@@ -105,14 +105,14 @@ func trainHybridStack(ctx context.Context, flags *flag.FlagSet, args []string) (
 	maxWall := clioptions.DurationOverride(flags, "max-wall", "optional projected-wall bound")
 	inspect := flags.Bool("inspect", false, "print the artifact census and exit without training")
 	out := flags.String("out", "", "directory the trained stack's checkpoint publishes to")
-	storePath := flags.String("store", "", "OvergoDB for the session observation, recipe authority and checkpoint record; empty resolves through the data root")
 	lane := flags.String("lane", "full-slab", "training lane: full-slab (masters+gradients+momentum all full host slabs) or layer-streamed (bounded host triplication: gradients never exceed one layer)")
 	roundTrip := flags.Bool("serving-roundtrip", false, "after training, requantize layer 0's mlp gate masters to their declared serving dtype and re-evaluate the objective through the round trip")
 	proof := proofFlag(flags)
 	if err := parseProving(flags, args, proof); err != nil {
 		return err
 	}
-	if err := dataroot.ResolveStore(storePath); err != nil {
+	roots, err := dataroot.Resolve()
+	if err != nil {
 		return err
 	}
 	if *lane != "full-slab" && *lane != "layer-streamed" {
@@ -128,7 +128,7 @@ func trainHybridStack(ctx context.Context, flags *flag.FlagSet, args []string) (
 		return fmt.Errorf("-steps must be at least %d to observe a loss decrease", tensor.PairedExtent)
 	}
 
-	store, err := overgodb.Open(*storePath)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

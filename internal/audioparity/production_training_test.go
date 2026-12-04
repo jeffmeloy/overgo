@@ -88,12 +88,12 @@ func TestASRProductionTrainingAcceptance(t *testing.T) {
 	testcheck.NoError(t, l.store.Close())
 	run := func(name, steps, resume string) (trainingprogram.Checkpoint, string, string) {
 		t.Helper()
-		directory := filepath.Join(t.TempDir(), name)
-		arguments := []string{"-store", l.storePath, "-recipe", definition.ID.String(), "-audio-manifest", manifest, "-out", directory, "-steps", steps}
+		directory := filepath.Join(l.roots.Checkpoints, name)
+		arguments := []string{"-recipe", definition.ID.String(), "-audio-manifest", manifest, "-out", directory, "-steps", steps}
 		if resume != "" {
 			arguments = append(arguments, "-resume", resume)
 		}
-		output := baselineCommand(t, l.fixture.root, binary, arguments...)
+		output := commandInDataRoot(t, l.fixture.root, filepath.Dir(l.storePath), binary, arguments...)
 		if !strings.Contains(output, "backend=host-reference objective=ctc") || !strings.Contains(output, "source="+sourceID) ||
 			!strings.Contains(output, fmt.Sprintf("raw_text_sha256=%x", sha256.Sum256([]byte(l.fixture.record.Text)))) {
 			t.Fatalf("command did not execute the real source: %s", output)
@@ -151,7 +151,7 @@ func TestASRProductionTrainingAcceptance(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
-	cancelOutput := filepath.Join(t.TempDir(), "cancelled")
+	cancelOutput := filepath.Join(l.roots.Checkpoints, "cancelled")
 	interrupted, err := trainingworkflow.Execute(cancelled, trainingworkflow.Request{Repository: l.store, Observations: l.store, Recipe: definition.ID,
 		Audio: &request, OutputDirectory: cancelOutput, Steps: 2, Progress: cancelAudioUpdate{cancel: cancel}})
 	if !errors.Is(err, context.Canceled) || len(interrupted.Losses) != 1 || interrupted.StreamPosition != 1 || interrupted.Candidate.Valid() || interrupted.Checkpoint.ID().Valid() {

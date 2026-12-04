@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
 	"overgo/internal/inference"
 	"overgo/internal/modelcli"
@@ -16,6 +17,7 @@ import (
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/servingtest"
@@ -48,17 +50,16 @@ func TestE4BRoutePublishesAServableModel(t *testing.T) {
 	// about 72 GB of host memory to itself.
 	base := modeltest.Directory(t, "gemma-4-E4B-it-bf16.gguf")
 	ctx := t.Context()
-	root := t.TempDir()
-	dataset := filepath.Join(root, "dataset.txt")
+	roots, store := overgodbtest.DataRoot(t)
+	dataset := filepath.Join(roots.Datasets, "dataset.txt")
 	testcheck.NoError(t, os.WriteFile(dataset, []byte(e4bTrainingText), 0o600))
-	storePath, out := filepath.Join(root, "store"), filepath.Join(root, "trained")
-	store, err := overgodb.Create(storePath)
-	testcheck.NoError(t, err)
-	_, err = modelrecipetest.PublishArchitectureProfileCatalog(ctx, store)
+	storePath, out := roots.Store, filepath.Join(roots.Checkpoints, "trained")
+	_, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store)
 	if closeErr := store.Close(); err != nil || closeErr != nil {
 		t.Fatal(err, closeErr)
 	}
-	testcheck.NoError(t, runRoute(ctx, []string{"e4b", "-model", base, "-dataset", dataset, "-steps", "1", "-seq", "64", "-store", storePath, "-out", out}))
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	testcheck.NoError(t, runRoute(ctx, []string{"e4b", "-model", base, "-dataset", dataset, "-steps", "1", "-seq", "64", "-out", out}))
 	// The trainer's masters and momentum are garbage once the route
 	// returns; hand them back before the checkpoint and the server load.
 	debug.FreeOSMemory()

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
@@ -30,7 +32,7 @@ func hubTestServer(t *testing.T, weights []byte) *httptest.Server {
 	return server
 }
 
-func hubTestHandler(t *testing.T, endpoint, downloadRoot string) *Handler {
+func hubTestHandler(t *testing.T, endpoint string, store *overgodb.Store) *Handler {
 	t.Helper()
 	handler := testcheck.Must(New(Config{
 		ModelID:            testModelID,
@@ -38,8 +40,8 @@ func hubTestHandler(t *testing.T, endpoint, downloadRoot string) *Handler {
 		DefaultTemperature: testNeutralTemperature,
 		DefaultTopP:        testFullTopP,
 		Analysis:           testAnalysisPolicy,
+		Repository:         store,
 		HubEndpoint:        endpoint,
-		HubDownloadRoot:    downloadRoot,
 	}, &fakeGenerator{}))(t)
 	return handler
 }
@@ -49,7 +51,8 @@ func hubTestHandler(t *testing.T, endpoint, downloadRoot string) *Handler {
 func TestWorkbenchAPIHubSearch(t *testing.T) {
 	t.Parallel()
 	hub := hubTestServer(t, []byte("weights"))
-	handler := hubTestHandler(t, hub.URL, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
+	handler := hubTestHandler(t, hub.URL, store)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/hub/search?q=tiny", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "acme/tiny") {
@@ -68,8 +71,8 @@ func TestWorkbenchAPIDownloadJob(t *testing.T) {
 	t.Parallel()
 	weights := []byte("downloadable weight bytes")
 	hub := hubTestServer(t, weights)
-	root := t.TempDir()
-	handler := hubTestHandler(t, hub.URL, root)
+	roots, store := overgodbtest.DataRoot(t)
+	handler := hubTestHandler(t, hub.URL, store)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/hub/downloads",
 		strings.NewReader(`{"kind":"models","repository":"acme/tiny","revision":"","directory":""}`)))
@@ -99,25 +102,26 @@ func TestWorkbenchAPIDownloadJob(t *testing.T) {
 		// The job finishes once its goroutine has run; the scheduler paces the look.
 		runtime.Gosched()
 	}
-	stored, err := os.ReadFile(filepath.Join(root, "tiny", "weights.bin"))
+	stored, err := os.ReadFile(filepath.Join(roots.Models, "tiny", "weights.bin"))
 	if err != nil || string(stored) != string(weights) {
 		t.Fatalf("stored=%q err=%v", stored, err)
 	}
 }
 
 // TestWorkbenchAPIDownloadRefusals pins the refusal surface: no configured
-// root, and a directory trying to escape it.
+// store, and a directory trying to escape the store's role root.
 func TestWorkbenchAPIDownloadRefusals(t *testing.T) {
 	t.Parallel()
 	hub := hubTestServer(t, []byte("w"))
-	handler := hubTestHandler(t, hub.URL, "")
+	handler := hubTestHandler(t, hub.URL, nil)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/hub/downloads",
 		strings.NewReader(`{"kind":"models","repository":"acme/tiny","revision":"","directory":""}`)))
 	if recorder.Code != http.StatusServiceUnavailable {
-		t.Fatalf("no-root status=%d", recorder.Code)
+		t.Fatalf("no-store status=%d", recorder.Code)
 	}
-	handler = hubTestHandler(t, hub.URL, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
+	handler = hubTestHandler(t, hub.URL, store)
 	recorder = httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/hub/downloads",
 		strings.NewReader(`{"kind":"models","repository":"acme/tiny","revision":"","directory":"../escape"}`)))
@@ -130,7 +134,7 @@ func TestWorkbenchAPIDownloadRefusals(t *testing.T) {
 // typed unavailability rather than an empty catalog.
 func TestWorkbenchAPICatalogWithoutStore(t *testing.T) {
 	t.Parallel()
-	handler := hubTestHandler(t, "", t.TempDir())
+	handler := hubTestHandler(t, "", nil)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/catalog/models", nil))
 	if recorder.Code != http.StatusServiceUnavailable {

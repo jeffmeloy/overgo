@@ -26,7 +26,7 @@ func TestARefusedSecondDriverLeavesTheRunningRecordUntouched(t *testing.T) {
 	testcheck.NoError(t, keepRunning(loopWorktree, "row/do", time.Now()))
 	record := filepath.Join(processlock.StateDirectory, runningRecordFile)
 	kept := testcheck.Must(os.ReadFile(record))(t)
-	if err := run([]string{"-repo", filepath.Join(t.TempDir(), "absent-store")}); err == nil {
+	if err := run(nil); err == nil {
 		t.Fatal("a second driver started beside a running one")
 	}
 	if now, err := os.ReadFile(record); err != nil || string(now) != string(kept) {

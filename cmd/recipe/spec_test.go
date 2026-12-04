@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/testcheck"
 )
@@ -48,7 +49,8 @@ func TestRecipeSpecAssemblesARegistration(t *testing.T) {
 		got[0].License != want.License || got[0].Directory != want.Directory {
 		t.Fatalf("assembled %+v\nwant %+v", got, want)
 	}
-	if err := registerModels([]string{"-repo", filepath.Join(filepath.Dir(root), "overgodb-store"), "-root", root, "-spec", output}); err != nil {
+	t.Setenv(dataroot.Env, filepath.Dir(root))
+	if err := registerModels([]string{"-root", root, "-spec", output}); err != nil {
 		t.Fatalf("register refused what spec wrote: %v", err)
 	}
 
@@ -81,8 +83,8 @@ func TestRecipeSpecAssemblesARegistration(t *testing.T) {
 // a model whose card declared no licence identifier until one was supplied. A model whose card declares none
 // assembles with no licence recorded and registers, and its record names none.
 func TestAModelWithoutALicenceIsServed(t *testing.T) {
-	t.Parallel()
 	root, want := registrationFixture(t)
+	t.Setenv(dataroot.Env, filepath.Dir(root))
 	output := filepath.Join(t.TempDir(), "registration.json")
 	testcheck.NoError(t, assembleSpecification([]string{"-root", root, "-output", output, "fixture"}))
 	var got []modelRegistration
@@ -90,5 +92,5 @@ func TestAModelWithoutALicenceIsServed(t *testing.T) {
 	if len(got) != 1 || got[0].Model != want.Model || got[0].License.Path != "" || got[0].License.SPDX != "" || got[0].License.Artifact.Valid() {
 		t.Fatalf("a model with no licence assembled as %+v, want its identities and no licence", got)
 	}
-	testcheck.NoError(t, registerModels([]string{"-repo", filepath.Join(filepath.Dir(root), "overgodb-store"), "-root", root, "-spec", output}))
+	testcheck.NoError(t, registerModels([]string{"-root", root, "-spec", output}))
 }

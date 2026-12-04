@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/processcontrol"
 	"overgo/internal/strictjson"
@@ -54,8 +55,8 @@ type readingsModel struct {
 // readingsRender is the render flag that draws a task's suite from its source.
 var readingsRender = map[string]string{"image-gen": "-render-tifa", "video-gen": "-render-vidgen"}
 
-// readingsRunner runs this build of evaluate with args, its output to stdout and stderr.
-type readingsRunner func(ctx context.Context, args []string, stdout, stderr io.Writer) error
+// readingsRunner runs this build of evaluate with args and environment, its output to stdout and stderr.
+type readingsRunner func(ctx context.Context, args, env []string, stdout, stderr io.Writer) error
 
 // readingArm is one drawn and judged suite of a campaign: a model's reference (no preset), one of its presets, or a
 // preset's pairwise reading, which composes the reference's and the preset's renders it pairs where the others draw.
@@ -261,7 +262,7 @@ func recordedWalls(fields []string) time.Duration {
 // can show no gain and the model is not read pairwise, the campaign draws none of them (reading-power/do, SQA-405).
 func (r *readings) room(ctx context.Context, reference readingArm) (evaluation.ReadingRoom, error) {
 	var said bytes.Buffer
-	if err := r.logged(ctx, reference.name, "room", []string{"-reading-room", reference.record, "-repo", r.campaign.Repository}, &said); err != nil {
+	if err := r.logged(ctx, reference.name, "room", []string{"-reading-room", reference.record}, &said); err != nil {
 		return evaluation.ReadingRoom{}, r.failed(reference.name, err)
 	}
 	var room evaluation.ReadingRoom
@@ -304,7 +305,7 @@ func (r *readings) logged(ctx context.Context, name, step string, args []string,
 	if into != nil {
 		stdout = io.MultiWriter(handle, into)
 	}
-	err = r.run(ctx, args, stdout, handle)
+	err = r.run(ctx, args, dataroot.EnvWith(os.Environ(), filepath.Dir(r.campaign.Repository)), stdout, handle)
 	if err = errors.Join(err, handle.Close()); err != nil {
 		return fmt.Errorf("%s failed (%w); see %s", step, err, path)
 	}
@@ -319,7 +320,7 @@ func (r *readings) draw(ctx context.Context, arm readingArm) error {
 	}
 	r.say("%s: drawing into %s", arm.name, arm.media)
 	args := []string{readingsRender[arm.model.Task], arm.model.Source, "-model-path", arm.model.Path, "-cases", strconv.Itoa(arm.model.Cases),
-		"-judge", r.campaign.Judge, "-suite-out", arm.suite(), "-media-out", arm.media, "-repo", r.campaign.Repository}
+		"-judge", r.campaign.Judge, "-suite-out", arm.suite(), "-media-out", arm.media}
 	switch negative := arm.model.Negative[arm.preset]; {
 	case arm.pairs != nil:
 		args = []string{"-pairwise-preset", arm.pairs[1], "-reference-render", arm.pairs[0], "-suite-out", arm.suite(), "-media-out", arm.media}
@@ -395,8 +396,7 @@ func (r *readings) admit(ctx context.Context, reference, arm readingArm) error {
 	}
 	var said bytes.Buffer
 	if err := r.logged(ctx, arm.name, "admit", []string{"-admit-preset", arm.media, "-reference-render", reference.media,
-		"-preset-evaluation", arm.record, "-reference-evaluation", reference.record, "-model-path", arm.model.Path,
-		"-repo", r.campaign.Repository}, &said); err != nil {
+		"-preset-evaluation", arm.record, "-reference-evaluation", reference.record, "-model-path", arm.model.Path}, &said); err != nil {
 		return r.failed(arm.name, err)
 	}
 	return r.verdict(arm.name, said.Bytes())
@@ -413,7 +413,7 @@ func (r *readings) pairwise(ctx context.Context, reference, arm readingArm) erro
 		return nil
 	}
 	var said bytes.Buffer
-	if err := r.logged(ctx, paired.name, "admit", []string{"-pairwise-preset", arm.media, "-pairwise-evaluation", paired.record, "-repo", r.campaign.Repository}, &said); err != nil {
+	if err := r.logged(ctx, paired.name, "admit", []string{"-pairwise-preset", arm.media, "-pairwise-evaluation", paired.record}, &said); err != nil {
 		return r.failed(paired.name, err)
 	}
 	return r.verdict(paired.name, said.Bytes())
@@ -434,8 +434,8 @@ func (r *readings) verdict(name string, said []byte) error {
 
 // processReadings runs executable, this build of evaluate, as a supervised process of its own for each step.
 func processReadings(executable string) readingsRunner {
-	return func(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-		receipt, err := processcontrol.Run(ctx, processcontrol.Command{Path: executable, Args: args, Stdout: stdout, Stderr: stderr})
+	return func(ctx context.Context, args, env []string, stdout, stderr io.Writer) error {
+		receipt, err := processcontrol.Run(ctx, processcontrol.Command{Path: executable, Args: args, Env: env, Stdout: stdout, Stderr: stderr})
 		if err != nil {
 			return err
 		}

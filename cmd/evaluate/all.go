@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
@@ -118,7 +119,7 @@ func runAllParent(ctx context.Context, repository string, device int, family str
 		// and hashed every servable file once, and a worker that listed
 		// again would hash the whole catalog before loading one model.
 		arguments := []string{
-			"-all", "-worker", "-repo", repository,
+			"-all", "-worker",
 			"-device", strconv.Itoa(device), "-model-path", model, "-protocol", protocol,
 		}
 		if family != "" {
@@ -129,7 +130,8 @@ func runAllParent(ctx context.Context, repository string, device int, family str
 		// exposed, where a per-model floor cannot preempt a model already inside its suite set.
 		workerCtx, cancel := clioptions.Limited(ctx, slice, errEvaluationSliceElapsed)
 		receipt, runErr := processcontrol.Run(workerCtx, processcontrol.Command{
-			Path: executable, Args: arguments, Stdout: os.Stdout, Stderr: os.Stderr,
+			Path: executable, Args: arguments, Env: dataroot.EnvWith(os.Environ(), filepath.Dir(repository)),
+			Stdout: os.Stdout, Stderr: os.Stderr,
 		})
 		cancel()
 		switch {

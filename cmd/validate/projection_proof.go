@@ -175,7 +175,7 @@ func projectionRun(cell ModelValidation, store string) (args, environment []stri
 		return nil, nil, errors.New("an exact projection suite runs on the model's weights and the projector bytes its active recipe binds")
 	}
 	return []string{
-		"run", "./cmd/recipe", "verify", "-repo", store, "-task", string(recipe.TaskProjection),
+		"run", "./cmd/recipe", "verify", "-task", string(recipe.TaskProjection),
 		"-projector", cell.Projector, "-input-file", cell.Grounding, "-reverify", cell.Location,
 	}, nil, nil
 }

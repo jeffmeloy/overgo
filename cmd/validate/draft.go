@@ -13,12 +13,12 @@ import (
 
 // validateDraft validates the draft layer beside a model the library has activated and reports whether the model now
 // speculates through it.
-func validateDraft(ctx context.Context, output io.Writer, repository, modelPath string) (err error) {
-	storeRoot, err := dataroot.StoreRoot(repository)
+func validateDraft(ctx context.Context, output io.Writer, modelPath string) (err error) {
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
-	store, err := overgodb.Open(storeRoot)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

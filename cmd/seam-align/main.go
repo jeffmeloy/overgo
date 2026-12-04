@@ -30,7 +30,6 @@ func run() error {
 	activations := flags.String("activations", "", "paired seam activations JSON path ({source, target})")
 	audit := flags.String("audit", "", "recorded measurements JSON path ({residuals, parities})")
 	enumerate := flags.String("enumerate", "", "target component name: enumerate ranked donor seam candidates from the committed catalog")
-	repoFlag := flags.String("repo", "", "OvergoDB store for -enumerate, -realize, -drive and -publish; empty resolves through the data root")
 	measured := flags.String("measurements", "", "donor seam measurements JSON path for -enumerate ({measurements})")
 	limit := flags.Int("limit", 16, "shortlist size for -enumerate")
 	realize := flags.String("realize", "", "realization specification JSON path: align-init, train donors-frozen over recorded activations, assemble")
@@ -40,11 +39,8 @@ func run() error {
 	capture := flags.String("capture", "", "capture specification JSON path: the training side of a caption-matching suite's split, the image encoder and the text model, written as a capture -rank reads")
 	fit := flags.String("fit-bridge", "", "cheap baseline specification JSON path ({capture, source, held, output}): write a capture's closed-form seam adapter, fitted over the samples a run trains on, as a bridge")
 	rank := flags.String("rank", "", "captured seam representations, a safetensors file of target [N,t], groups [N] and source/<name> [N,w] each: rank each source by its held-out residual against the target, beside its pairing with another group's target")
-	publish := flags.String("publish", "", "judged composite specification JSON path ({encoder, text_model, adapter, encoder_tokens, held_out_split, regression_set, evaluator, training_policy, policy, trials}): publish the image composite to -repo as an inactive candidate and print its composition recipe")
+	publish := flags.String("publish", "", "judged composite specification JSON path ({encoder, text_model, adapter, encoder_tokens, held_out_split, regression_set, evaluator, training_policy, policy, trials}): publish the image composite to the store as an inactive candidate and print its composition recipe")
 	if err := flags.Parse(os.Args[1:]); err != nil {
-		return err
-	}
-	if err := dataroot.ResolveStore(repoFlag); err != nil {
 		return err
 	}
 	if strings.TrimSpace(*capture) != "" {
@@ -57,14 +53,22 @@ func run() error {
 		return fitBridge(*fit)
 	}
 	if strings.TrimSpace(*publish) != "" {
-		authority, err := publishComposite(*repoFlag, *publish)
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		authority, err := publishComposite(roots.Store, *publish)
 		if err == nil {
 			fmt.Println(authority.Recipe.ID)
 		}
 		return err
 	}
 	if strings.TrimSpace(*drive) != "" {
-		return driveImprovementLoop(*repoFlag, *drive)
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		return driveImprovementLoop(roots.Store, *drive)
 	}
 	if strings.TrimSpace(*selectFlag) != "" {
 		return selectComposites(*selectFlag)
@@ -73,14 +77,22 @@ func run() error {
 		return emitPromotion(*emit)
 	}
 	if strings.TrimSpace(*realize) != "" {
-		return realizeCandidate(*repoFlag, *realize)
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		return realizeCandidate(roots.Store, *realize)
 	}
 	if strings.TrimSpace(*enumerate) != "" {
-		return enumerateCandidates(*repoFlag, *enumerate, *measured, *limit)
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		return enumerateCandidates(roots.Store, *enumerate, *measured, *limit)
 	}
 	hasActivations, hasAudit := strings.TrimSpace(*activations) != "", strings.TrimSpace(*audit) != ""
 	if hasActivations == hasAudit || flags.NArg() != 0 {
-		return errors.New("usage: seam-align -activations <pairs.json> | -audit <measurements.json> | -rank <capture.safetensors> | -enumerate <component> -repo <store> -measurements <m.json>")
+		return errors.New("usage: seam-align -activations <pairs.json> | -audit <measurements.json> | -rank <capture.safetensors> | -enumerate <component> -measurements <m.json>")
 	}
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetEscapeHTML(false)
@@ -182,7 +194,7 @@ type driveTargetSpecification struct {
 // attempt history, and every attempt publishes to the store.
 func driveImprovementLoop(repository, runPath string) error {
 	if strings.TrimSpace(repository) == "" {
-		return errors.New("seam-align -drive requires -repo")
+		return errors.New("seam-align -drive requires a store")
 	}
 	var specification struct {
 		History []bool                     `json:"history"`
@@ -356,7 +368,7 @@ func emitPromotion(emissionPath string) error {
 // composite record commits with its checkpoint evidence.
 func realizeCandidate(repository, specificationPath string) error {
 	if strings.TrimSpace(repository) == "" {
-		return errors.New("seam-align -realize requires -repo")
+		return errors.New("seam-align -realize requires a store")
 	}
 	var specification struct {
 		Candidate composition.CompositionCandidate `json:"candidate"`
@@ -393,7 +405,7 @@ func realizeCandidate(repository, specificationPath string) error {
 // predicted fitness, reporting unmeasured shortlist entries by name.
 func enumerateCandidates(repository, targetName, measurementsPath string, limit int) error {
 	if strings.TrimSpace(repository) == "" || strings.TrimSpace(measurementsPath) == "" {
-		return errors.New("seam-align -enumerate requires -repo and -measurements")
+		return errors.New("seam-align -enumerate requires a store and -measurements")
 	}
 	var measured struct {
 		Measurements []composition.DonorSeamMeasurement `json:"measurements"`

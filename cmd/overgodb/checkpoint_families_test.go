@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 )
@@ -23,9 +24,10 @@ import (
 // the store's files are afterwards what they were. A store with no
 // checkpoint is refused.
 func TestCheckpointFamiliesPrintsTheCensusAndWritesNothing(t *testing.T) {
-	t.Parallel()
 	ctx := t.Context()
-	root := filepath.Join(t.TempDir(), "store")
+	dataRoot := t.TempDir()
+	root := dataroot.ForBase(dataRoot).Store
+	t.Setenv(dataroot.Env, dataRoot)
 	commit := func(key, body string, snapshot bool) {
 		t.Helper()
 		store := testcheck.Must(overgodb.Create(root))(t)
@@ -46,21 +48,19 @@ func TestCheckpointFamiliesPrintsTheCensusAndWritesNothing(t *testing.T) {
 		var output bytes.Buffer
 		flags := flag.NewFlagSet("overgodb checkpoint-families", flag.ContinueOnError)
 		flags.SetOutput(io.Discard)
-		err := checkpointFamilies(flags, []string{"-repo", root, "-repeats", "1"}, &output)
+		err := checkpointFamilies(flags, []string{"-repeats", "1"}, &output)
 		return output.String(), err
 	}
 	// files is every file under the store with its size and modification time.
 	files := func() string {
 		t.Helper()
 		var listing strings.Builder
-		if err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		testcheck.NoError(t, filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 			if err == nil && !info.IsDir() {
 				fmt.Fprintf(&listing, "%s %d %s\n", path, info.Size(), info.ModTime())
 			}
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return listing.String()
 	}
 
@@ -76,7 +76,7 @@ func TestCheckpointFamiliesPrintsTheCensusAndWritesNothing(t *testing.T) {
 		t.Fatalf("the census changed the store's files:\n%s\nwere\n%s", after, before)
 	}
 	for _, want := range []string{
-		"overgodb checkpoint-families -repo " + root + " -repeats 1 -floor 0\nstore sequence 3 head ",
+		"overgodb checkpoint-families -repeats 1 -floor 0\nstore sequence 3 head ",
 		"\ngeneration 00000000000000000002 sequence 2 bytes ",
 		"\nset load-microseconds ",
 		"\nprojection artifacts bytes ",

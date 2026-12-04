@@ -32,8 +32,8 @@ func TestParitySubcommandsReplaceTheirCommands(t *testing.T) {
 			}
 			var usage bytes.Buffer
 			if err := runArgs(t.Context(), []string{"-parity", name, "-h"}, &usage); !errors.Is(err, flag.ErrHelp) ||
-				!strings.Contains(usage.String(), "validate -parity "+name) || !strings.Contains(usage.String(), "-repo") && !strings.Contains(usage.String(), "-model") {
-				t.Errorf("validate -parity %s -h = %v with usage %q, want its own flags", name, err, usage.String())
+				!strings.Contains(usage.String(), "validate -parity "+name) || !strings.Contains(usage.String(), "-model") || strings.Contains(usage.String(), "-repo") {
+				t.Errorf("validate -parity %s -h = %v with usage %q, want its own flags without -repo", name, err, usage.String())
 			}
 		})
 	}

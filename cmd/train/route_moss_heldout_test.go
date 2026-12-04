@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
@@ -66,9 +67,9 @@ func TestMOSSRouteRefusesAHeldOutCopyOfATrainedPicture(t *testing.T) {
 // device: a held-out picture that is a trained one with a byte appended, one of another size than the run's (SQA-514),
 // and a training grid shifted from the model's.
 func TestAMOSSRunIsRefusedBeforeItsFirstPicture(t *testing.T) {
-	t.Parallel()
 	roots, created := overgodbtest.DataRoot(t)
 	testcheck.NoError(t, created.Close())
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	srcRoot, manifest := mossRouteFixture(t)
 	root := filepath.Join(roots.Models, "moss")
 	testcheck.NoError(t, os.Rename(srcRoot, root))
@@ -87,7 +88,7 @@ func TestAMOSSRunIsRefusedBeforeItsFirstPicture(t *testing.T) {
 		scratch := testcheck.Must(os.MkdirTemp(roots.Checkpoints, "run-"))(t)
 		return runRoute(t.Context(), append([]string{
 			"moss", "-model", root, "-pictures", manifest, "-size", "32", "-rank", "2", "-alpha", "2", "-steps", "1",
-			"-store", roots.Store, "-out", filepath.Join(scratch, "checkpoint"),
+			"-out", filepath.Join(scratch, "checkpoint"),
 		}, extra...))
 	}
 	report := filepath.Join(t.TempDir(), "heldout.json")

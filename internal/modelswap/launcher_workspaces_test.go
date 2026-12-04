@@ -36,7 +36,7 @@ func TestLauncherForwardsWorkspaceEnablement(t *testing.T) {
 			}
 			recorded := testcheck.Must(os.ReadFile(record))(t)
 			arguments := strings.Split(strings.TrimSpace(string(recorded)), "\n")
-			for _, serving := range []string{"-listen", "-repo", "-model-id"} {
+			for _, serving := range []string{"-listen", "-model-id"} {
 				if !slices.Contains(arguments, serving) {
 					t.Fatalf("child lost serving argument %s: %q", serving, arguments)
 				}

@@ -21,7 +21,6 @@ import (
 // threshold, and the recorded decision prints with its committed identity.
 func selectServing(arguments []string) error {
 	flags := flag.NewFlagSet("recipe select", flag.ContinueOnError)
-	repoFlag := flags.String("repo", "", "OvergoDB store; empty resolves via the data-root contract")
 	taskFlag := flags.String("task", string(recipe.TaskInference), "recipe task the selection serves")
 	metricFlag := flags.String("metric", "", "published evaluation metric the selection is judged on")
 	baselineFlag := flags.String("baseline", "", "baseline evaluation evidence artifact ID; its measured value is the threshold")
@@ -32,7 +31,7 @@ func selectServing(arguments []string) error {
 	if strings.TrimSpace(*metricFlag) == "" || strings.TrimSpace(*baselineFlag) == "" ||
 		strings.TrimSpace(*candidatesFlag) == "" || flags.NArg() != 0 {
 		return errors.New(
-			"usage: recipe select -metric <name> -baseline <evidence-id> -candidates <evidence-id,...> [-task <task>] [-repo <store>]",
+			"usage: recipe select -metric <name> -baseline <evidence-id> -candidates <evidence-id,...> [-task <task>]",
 		)
 	}
 	baseline, err := artifact.ParseID(*baselineFlag)
@@ -47,16 +46,12 @@ func selectServing(arguments []string) error {
 		}
 		candidates = append(candidates, id)
 	}
-	repository := strings.TrimSpace(*repoFlag)
-	if repository == "" {
-		roots, err := dataroot.Resolve()
-		if err != nil {
-			return err
-		}
-		repository = roots.Store
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
 	}
 	ctx := context.Background()
-	store, err := overgodb.Open(repository)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

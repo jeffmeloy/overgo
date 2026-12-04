@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/hfrepo"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
@@ -52,7 +53,8 @@ func TestRecipeSpecSourceReceipt(t *testing.T) {
 		t.Fatalf("source-backed declaration differs: %+v", got)
 	}
 	storePath := roots.Store
-	register := []string{"-repo", storePath, "-root", root, "-spec", output}
+	t.Setenv(dataroot.Env, filepath.Dir(storePath))
+	register := []string{"-root", root, "-spec", output}
 	testcheck.NoError(t, registerModels(register))
 	head := func() artifact.CommitID {
 		t.Helper()

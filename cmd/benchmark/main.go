@@ -18,6 +18,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/inference"
 	"overgo/internal/model"
@@ -48,7 +49,6 @@ const (
 
 type options struct {
 	Model          string
-	Repository     string
 	Prompt         string
 	PromptSuite    string
 	CompareFactor  string
@@ -184,14 +184,13 @@ func parseOptions(args []string) (options, error) {
 	flags.BoolVar(&result.DeviceTopK, "device-top-k", false, "transfer bounded top-K candidates")
 	flags.BoolVar(&result.CachePrompt, "cache-prompt", false, "reuse retained prompt state between runs")
 	flags.IntVar(&result.BatchSequences, "batch-sequences", 0, "continuous-batch sequence count; zero uses Generate")
-	flags.BoolVar(&result.Publish, "publish", false, "commit the result as benchmark evidence with a verification claim (requires -repo and a clean worktree)")
+	flags.BoolVar(&result.Publish, "publish", false, "commit the result as benchmark evidence with a verification claim (requires OVERGO_DATA_ROOT and a clean worktree)")
 	flags.StringVar(&result.CPUProfile, "cpuprofile", "", "write a Go CPU profile of the whole run to this file (host-side time between kernels)")
 	flags.BoolVar(&result.Slice, "slice", false, "measure each scorecard slice document on its task's smallest local model: a record line naming what it selected, then one with its outcome")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
 	}
 	result.Device = *modelFlags.DeviceOrdinal
-	result.Repository = *modelFlags.Repository
 	result.LoRA = modelFlags.LoRAPaths()
 	if result.Slice {
 		// A document states its own runs and warmup; a slice is printed,
@@ -244,9 +243,6 @@ func parseOptions(args []string) (options, error) {
 			result.CompareFactor == "speculative" && result.Speculative {
 			return options{}, errors.New("benchmark: paired comparison requires one disabled lossless factor, single-sequence greedy mode, and no direct publication")
 		}
-	}
-	if result.Publish && result.Repository == "" {
-		return options{}, errors.New("benchmark: -publish requires -repo so the evidence has a store to land in")
 	}
 	if _, err := benchmarkSampler(result); err != nil {
 		return options{}, fmt.Errorf("benchmark sampling: %w", err)
@@ -302,7 +298,7 @@ func run(args []string) error {
 	if !options.Publish {
 		return nil
 	}
-	return publishBenchmarkEvidence(context.Background(), options, result)
+	return publishBenchmarkEvidence(context.Background(), result)
 }
 
 // measureArms loads the model, measures the baseline arm and, when a
@@ -327,9 +323,13 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 	var before runtime.MemStats
 	runtime.ReadMemStats(&before)
 	loadStarted := processmeasure.NewStopwatch()
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return benchmarkResult{}, nil, nil, err
+	}
 	openOptions := modelcli.BuildOpenOptions(options.Device, options.LoRA, 1)
 	runner, err := modelcli.OpenRunner(
-		context.Background(), options.Repository, options.Model, openOptions,
+		context.Background(), roots.Store, roots.ResolveModelPath(options.Model), openOptions,
 	)
 	if err != nil {
 		return benchmarkResult{}, nil, nil, err
@@ -608,26 +608,26 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 // smallestModel resolves the store and its smallest local GGUF with an
 // active inference recipe: the cheapest model that still runs the real
 // inference path.
-func smallestModel(ctx context.Context, repository string) (string, string, error) {
-	repository, err := (&modelcli.ModelFlags{Repository: &repository}).RepositoryPath()
+func smallestModel(ctx context.Context) (string, error) {
+	roots, err := dataroot.Resolve()
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
-	store, err := overgodb.OpenReadOnly(repository)
+	store, err := overgodb.OpenReadOnly(roots.Store)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	defer store.Close()
 	entries, err := discovery.LocalServable(ctx, store)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	for _, entry := range entries {
 		if strings.EqualFold(filepath.Ext(entry.Location), ".gguf") {
-			return entry.Location, repository, nil
+			return entry.Location, nil
 		}
 	}
-	return "", "", errors.New("benchmark: the store serves no local GGUF model")
+	return "", errors.New("benchmark: the store serves no local GGUF model")
 }
 
 func subtractExecutionStats(after, before driver.ExecutionStats) driver.ExecutionStats {

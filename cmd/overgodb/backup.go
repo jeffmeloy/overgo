@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"strings"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 )
 
@@ -20,15 +21,18 @@ import (
 // single-disk loss.
 func backup(flags *flag.FlagSet, args []string, output io.Writer) error {
 	flags.SetOutput(io.Discard)
-	repository := flags.String("repo", "", "OvergoDB root to back up")
 	destination := flags.String("dest", "", "destination directory (must not exist)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 || strings.TrimSpace(*repository) == "" || strings.TrimSpace(*destination) == "" {
-		return fmt.Errorf("usage: %s -repo <path> -dest <path>", flags.Name())
+	if flags.NArg() != 0 || strings.TrimSpace(*destination) == "" {
+		return fmt.Errorf("usage: %s -dest <path>", flags.Name())
 	}
-	store, err := overgodb.OpenReadOnly(*repository)
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	store, err := overgodb.OpenReadOnly(roots.Store)
 	if err != nil {
 		return err
 	}

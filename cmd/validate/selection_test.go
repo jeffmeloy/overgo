@@ -295,7 +295,7 @@ func TestEveryComparedContractHasACell(t *testing.T) {
 		}
 		name, args, err := reacquireCommand(sel.ModelValidation, store)
 		want := []string{
-			"run", "./cmd/evaluate", "-all", "-worker", "-repo", store, "-model-path", sel.Location,
+			"run", "./cmd/evaluate", "-all", "-worker", "-model-path", sel.Location,
 			"-family", sel.Validation,
 		}
 		if contract.Protocol == chat {

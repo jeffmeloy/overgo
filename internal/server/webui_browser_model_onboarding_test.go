@@ -50,11 +50,9 @@ func TestWebUIBrowserModelOnboarding(t *testing.T) {
 			}, nil
 		},
 	}
-	downloads := filepath.Join(t.TempDir(), "downloads")
-	testcheck.NoError(t, os.MkdirAll(downloads, 0o755))
 	handler := testcheck.Must(New(Config{
 		RuntimePolicy: testRuntimePolicy(), Repository: store, LibraryIntake: intake,
-		HubEndpoint: hub.URL, HubDownloadRoot: downloads,
+		HubEndpoint: hub.URL,
 	}, GenerationRefused{Reason: idleRefusal}))(t)
 	defer handler.Close()
 	server := httptest.NewServer(handler)

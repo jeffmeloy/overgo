@@ -37,7 +37,6 @@ func main() {
 
 func run() (err error) {
 	listen := flag.String("listen", "127.0.0.1:8080", "proxy listen address")
-	store := flag.String("repo", "", "OvergoDB root the children serve over; empty resolves through the data root")
 	binary := flag.String("server", artifact.ExecutableName("bin/overgo-server"), "built overgo server binary the supervisor launches")
 	idle := flag.Duration("idle", 0, "stop an unreferenced child after this idle time; 0 keeps it resident")
 	catalogLimit := flag.Int("catalog-limit", 256, "servable catalog listing bound")
@@ -46,22 +45,24 @@ func run() (err error) {
 	modelBuilder := flag.Bool("model-builder", false, "enable the corpus-derived model builder workspace in every served child")
 	maxTokens := flag.Int("max-tokens", 0, "the most tokens every served child accepts for one reply; 0 keeps the recipe policy's (a model let think needs more)")
 	flag.Parse()
-	if err := dataroot.ResolveStore(store); err != nil {
+	roots, err := dataroot.Resolve()
+	if err != nil {
 		return err
 	}
+	store := roots.Store
 	// The proxy forwards requests to its children without authenticating
 	// them itself, so it must never listen beyond this host.
 	if err := clioptions.RequireLoopbackWithoutCredential(*listen, ""); err != nil {
 		return err
 	}
-	repository, err := overgodb.Create(*store)
+	repository, err := overgodb.Create(store)
 	if err != nil {
 		return err
 	}
 	defer repository.Close()
 	resolver := &modelswap.CatalogResolver{Store: repository, Limit: *catalogLimit}
 	// The server is a person's, and nothing times it: its children share the card where the machine marks it shared.
-	launcher := modelswap.ServerLauncher{Binary: *binary, Store: *store, Workspaces: modelswap.Workspaces{Training: *training, ModelBuilder: *modelBuilder}, MaxTokens: *maxTokens, Shared: true}
+	launcher := modelswap.ServerLauncher{Binary: *binary, Store: store, Workspaces: modelswap.Workspaces{Training: *training, ModelBuilder: *modelBuilder}, MaxTokens: *maxTokens, Shared: true}
 	supervisor, err := modelswap.New(launcher, *idle)
 	if err != nil {
 		return err
@@ -99,7 +100,7 @@ func run() (err error) {
 		}
 	}
 	server := &http.Server{Addr: *listen, Handler: proxy, ReadHeaderTimeout: 30 * time.Second}
-	fmt.Printf("swap proxy on http://%s over %s\n", *listen, *store)
+	fmt.Printf("swap proxy on http://%s over %s\n", *listen, store)
 	return server.ListenAndServe()
 }
 
@@ -116,14 +117,10 @@ func idleWorkbench(repository *overgodb.Store, intake server.LibraryIntake, cata
 	if err != nil || !found {
 		return nil, fmt.Errorf("swap: inference runtime policy: %w", cmp.Or(err, errors.New("absent from the catalog")))
 	}
-	hubRoot := ""
-	if roots, err := dataroot.Resolve(); err == nil {
-		hubRoot = roots.Models
-	}
 	// Media recipes execute through the existing store workspace without loading a chat model.
 	generation := server.NewStoreGenerationWorkspace(repository, server.BindGenerationCatalog(mediacapability.Catalog, mediacapability.Controls, mediacapability.OutputContent), catalogLimit)
 	return server.New(server.Config{
 		RuntimePolicy: policy, Repository: repository, LibraryIntake: intake, Workflows: generation,
-		HubToken: os.Getenv("OVERGO_HF_TOKEN"), HubDownloadRoot: hubRoot,
+		HubToken: os.Getenv("OVERGO_HF_TOKEN"),
 	}, server.GenerationRefused{Reason: "Choose a chat model to send a conversation."})
 }

@@ -325,11 +325,10 @@ type Config struct {
 	OvergoDBPath string
 	Repository   *overgodb.Store
 	// HubEndpoint and HubToken configure Hugging Face intake; an empty
-	// endpoint means the public hub. HubDownloadRoot is the only directory
-	// download jobs may write under; empty disables downloads.
-	HubEndpoint     string
-	HubToken        string
-	HubDownloadRoot string
+	// endpoint means the public hub. Downloads write into Repository's
+	// managed role folders (models or datasets).
+	HubEndpoint string
+	HubToken    string
 	// WebUIDir serves the workbench client from this directory instead of the
 	// embedded copy, with caching disabled; development only, empty in production.
 	WebUIDir    string

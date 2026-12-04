@@ -37,19 +37,17 @@ const metricFormat = "%.4g"
 
 func run(args []string) error {
 	flags := flag.NewFlagSet("benchmark-report", flag.ContinueOnError)
-	repository := flags.String("repo", "", "OvergoDB root; empty resolves via the data-root contract (OVERGO_DATA_ROOT, local-models.json, or ./overgodb-store)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("usage: benchmark-report [-repo <store>]")
+		return errors.New("usage: benchmark-report")
 	}
-	resolved, err := dataroot.StoreRoot(*repository)
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
-	*repository = resolved
-	data, err := generate(context.Background(), *repository)
+	data, err := generate(context.Background(), roots.Store)
 	if err != nil {
 		return err
 	}

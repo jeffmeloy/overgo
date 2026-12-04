@@ -41,10 +41,9 @@ func TestWebUIBrowserDatasetLibrary(t *testing.T) {
 	})
 	hub := httptest.NewServer(mux)
 	defer hub.Close()
-	roots, store := overgodbtest.DataRoot(t)
-	root := roots.Datasets
+	_, store := overgodbtest.DataRoot(t)
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{}), func(config *Config) {
-		config.HubEndpoint, config.HubDownloadRoot = hub.URL, root
+		config.HubEndpoint = hub.URL
 	})
 	// A download another client started: its row offers the lifecycle, unchained.
 	if started := serveTestRequest(handler, http.MethodPost, "/hub/downloads",

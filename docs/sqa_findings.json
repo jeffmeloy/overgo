@@ -573,9 +573,9 @@
       },
       "SQA-622": {
         "action": "implemented",
-        "answered": "7e5e2882a3e8",
-        "note": "Enforced single OVERGO_DATA_ROOT with fixed role folders (models, checkpoints, datasets, references, experiments, overgodb-store, scratch), deleted local-models.json/dual roots/CWD fallback, LocalLocationCandidates, SameRecordedLocation, LegacyPathMapping, ResolveLocationsFor dedup, migrate-locations, and cmd/validate/training.go allowExternal. overgodb.Store resolves managed locations once against its own DataRoots() and refuses non-managed writes; artifact.CommitBatch encodes in-root paths to managed:\u003crole\u003e/\u003crelative\u003e and refuses external paths. Moved sameVolumeTempDir under roots.Scratch() and cleared scratch on executeMeasured start. Updated docs/verification/*.json dataset_files to managed:datasets/... Consolidated Windows/Linux data (copied all 38 missing adaptive_new/docs/repodb/content datasets + cais___mmlu, migrated all remaining recorded locations with 0 broken managed entries, merged models_base and checkpoints_base preserving unreferenced models_base extras at /home/ai/Projects/overgo_data/unreferenced_from_models_base/, and synced overgodb-store and all role folders to Windows with overgodb check broken=0 on both hosts).",
-        "plan_row": "single-overgo-data-root/do"
+        "answered": "899007647fab",
+        "note": "Completed SQA-622 follow-up (store-owned-data-roots/do) on top of 842aa5bf0: deleted all -repo and -store CLI flags across cmd/ and internal/modelcli (guarded by TestEveryStoreFlagResolvesThroughTheDataRoot), deleted dataroot.StoreRoot/ResolveStore and ResolveModelPath's working-directory check, added dataroot.EnvWith so every child process selects another store exclusively through OVERGO_DATA_ROOT, deleted Config.HubDownloadRoot so hub downloads always derive from repository.DataRoots(), removed remaining local-models.json help text (and commanddoc -repo text), and updated private test stores in internal/server, internal/audioparity, internal/trainingworkflow, and cmd/ to own their own single-root role folders.",
+        "plan_row": "store-owned-data-roots/do"
       },
       "SQA-623": {
         "action": "implemented",

@@ -25,14 +25,15 @@ type vadLifecycle struct {
 
 func newVADLifecycle(t *testing.T, reference *overgodb.Store, model vadNumericalModel) *vadLifecycle {
 	t.Helper()
-	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
+	roots := newPrivateDataRoot(t)
+	store := testcheck.Must(overgodb.Create(roots.Store))(t)
 	t.Cleanup(func() { _ = store.Close() })
 	return publishVADLifecycle(t, reference, model, store)
 }
 
 func publishVADLifecycle(t *testing.T, reference *overgodb.Store, model vadNumericalModel, store *overgodb.Store) *vadLifecycle {
 	t.Helper()
-	inventory, license, _, declaration := loadVADArtifacts(t, reference, model)
+	inventory, license, _, declaration := loadVADArtifactsFor(t, reference, store, model)
 	l := &vadLifecycle{audioPublication: audioPublication{store: store}}
 	batch, err := inventory.Batch("vad/model")
 	l.commit(t, batch, err)

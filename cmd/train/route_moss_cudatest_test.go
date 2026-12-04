@@ -11,6 +11,7 @@ import (
 	"image/color"
 	"image/png"
 	"os"
+	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/overgodb"
@@ -36,7 +37,8 @@ func TestMOSSRoute(t *testing.T) {
 	}
 	store, out, adapterOut, served := filepath.Join(dataBase, "overgodb-store"), filepath.Join(checkpoints, "checkpoint"), filepath.Join(checkpoints, "adapter"), filepath.Join(models, "served")
 	testcheck.NoError(t, testcheck.Must(overgodb.Create(store))(t).Close())
-	arguments := []string{"moss", "-model", root, "-pictures", manifest, "-size", fmt.Sprint(mossRouteSize), "-rank", "2", "-alpha", "2", "-steps", "6", "-store", store, "-out", out, "-adapter", adapterOut, "-served", served}
+	t.Setenv(dataroot.Env, dataBase)
+	arguments := []string{"moss", "-model", root, "-pictures", manifest, "-size", fmt.Sprint(mossRouteSize), "-rank", "2", "-alpha", "2", "-steps", "6", "-out", out, "-adapter", adapterOut, "-served", served}
 	heldout, report := filepath.Join(filepath.Dir(manifest), "heldout.tsv"), filepath.Join(checkpoints, "heldout.json")
 	testcheck.NoError(t, os.WriteFile(heldout, []byte("held-0.png\ta red square\n"), 0o600))
 	// The held-out picture is another red square, its gradient running the other way, which no trained picture is: a
@@ -102,7 +104,7 @@ func TestMOSSRoute(t *testing.T) {
 		cancel()
 		out := filepath.Join(checkpoints, "cancelled")
 		cancelled := append([]string{}, arguments[:len(arguments)-10]...)
-		cancelled = append(cancelled, "-store", store, "-out", out)
+		cancelled = append(cancelled, "-out", out)
 		if err := runRoute(ctx, cancelled); !errors.Is(err, context.Canceled) {
 			t.Fatal("cancellation lost", err)
 		}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/finding"
 	"overgo/internal/jsonfile"
@@ -30,10 +31,10 @@ import (
 // computed, and writes a binding the check the acceptance tests use passes
 // on. That check refuses a binding whose parts do not belong together.
 func TestCensusAcceptanceIsOneCommand(t *testing.T) {
-	t.Parallel()
 	ctx := t.Context()
 	roots, store := overgodbtest.DataRoot(t)
 	storePath := roots.Store
+	t.Setenv(dataroot.Env, filepath.Dir(storePath))
 	commit := strings.Repeat("b", 40)
 	registerCensusModel(t, store, "frozen", true, true)
 	base := testcheck.Must(buildCapabilityCensus(ctx, store, commit, catalogLimit, discovery.NewMemo()))(t)
@@ -169,7 +170,7 @@ func TestCensusAcceptanceIsOneCommand(t *testing.T) {
 	// from any checkout: it publishes nothing, so it needs no clean code.
 	before := read()
 	var printed bytes.Buffer
-	if err := runArgs(ctx, []string{"-accept-census", path, "-repo", storePath}, &printed); err != nil || !strings.Contains(printed.String(), "+ "+addedID.String()) {
+	if err := runArgs(ctx, []string{"-accept-census", path}, &printed); err != nil || !strings.Contains(printed.String(), "+ "+addedID.String()) {
 		t.Fatalf("validate -accept-census with no -reason did not print the added identity: %v\n%s", err, printed.String())
 	}
 	if after := read(); after != before {

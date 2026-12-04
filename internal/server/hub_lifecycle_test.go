@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
@@ -41,7 +42,8 @@ func TestWorkbenchAPIDownloadAdmissionAndCancellation(t *testing.T) {
 	hub := httptest.NewServer(mux)
 	defer hub.Close()
 	defer close(release)
-	handler := hubTestHandler(t, hub.URL, t.TempDir())
+	_, store := overgodbtest.DataRoot(t)
+	handler := hubTestHandler(t, hub.URL, store)
 	start := func(directory string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/hub/downloads",

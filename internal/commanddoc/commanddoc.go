@@ -40,7 +40,7 @@ var OvergodbQuery = Descriptor{
 		Purpose:  "read the catalog: filtered artifact listings, lineage traversals, and the derived operational ledgers",
 		Audience: "an operator or agent inspecting committed OvergoDB state without mutating it",
 		Constraints: []string{
-			"-repo names the store (or empty for the data-root contract) and -limit is a positive result bound",
+			"OVERGO_DATA_ROOT selects the store and -limit is a positive result bound",
 			"-content prints the raw committed bytes of the artifact named by -id",
 			"help opens no store and reads nothing",
 		},

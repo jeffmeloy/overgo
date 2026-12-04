@@ -19,7 +19,6 @@ import (
 // through the supplied fresh gate/run verification bound to its identity.
 func rollbackActivation(arguments []string) error {
 	flags := flag.NewFlagSet("recipe rollback", flag.ContinueOnError)
-	repoFlag := flags.String("repo", "", "OvergoDB store; empty resolves via the data-root contract")
 	modelFlag := flags.String("model", "", "model artifact ID whose task activation rolls back")
 	taskFlag := flags.String("task", string(recipe.TaskInference), "recipe task")
 	gateFlag := flags.String("gate", "", "successful verifier gate artifact ID for the predecessor")
@@ -30,7 +29,7 @@ func rollbackActivation(arguments []string) error {
 	}
 	if strings.TrimSpace(*modelFlag) == "" || strings.TrimSpace(*reason) == "" || flags.NArg() != 0 {
 		return errors.New(
-			"usage: recipe rollback -model <id> -gate <id> -run-id <id> -reason <text> [-task <task>] [-repo <store>]",
+			"usage: recipe rollback -model <id> -gate <id> -run-id <id> -reason <text> [-task <task>]",
 		)
 	}
 	modelID, err := artifact.ParseID(*modelFlag)
@@ -41,16 +40,12 @@ func rollbackActivation(arguments []string) error {
 	if err != nil {
 		return err
 	}
-	repository := strings.TrimSpace(*repoFlag)
-	if repository == "" {
-		roots, err := dataroot.Resolve()
-		if err != nil {
-			return err
-		}
-		repository = roots.Store
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
 	}
 	ctx := context.Background()
-	store, err := overgodb.Open(repository)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelrecipe"
@@ -61,7 +62,7 @@ func TestEveryScorecardCellHasABoundCommandOrIsRetired(t *testing.T) {
 	t.Parallel()
 	roots, store := overgodbtest.DataRoot(t)
 	ctx, root, models := t.Context(), testcheck.RepoRoot(t), roots.Models
-	const selected = "C:/stores/selected"
+	selected := filepath.Join("C:/stores/selected", "overgodb-store")
 	var err error
 	publish := func(content artifact.Content, err error) artifact.ID {
 		t.Helper()
@@ -244,16 +245,15 @@ func TestEveryScorecardCellHasABoundCommandOrIsRetired(t *testing.T) {
 	}
 	refusing := 0
 	commands, environments := map[string][]string{}, map[string][]string{}
+	wantEnv := dataroot.Env + "=" + filepath.Dir(selected)
 	for _, sel := range plan.Run {
-		if sel.Validation == projectionProof {
-			_, environments[sel.ModelName], _ = projectionRun(sel.ModelValidation, selected)
-		}
-		name, args, err := reacquireCommand(sel.ModelValidation, selected)
+		name, args, env, err := cellCommand(sel.ModelValidation, selected)
+		environments[sel.ModelName] = env
 		if sel.ModelName == protocol.ModelName {
 			if err != nil || name != "go" || !slices.Equal(args, protocolProducer) ||
-				!slices.Contains(environments[sel.ModelName], protocolStore+selected) || !slices.Contains(environments[sel.ModelName], protocolPublish) ||
-				!slices.Contains(environments[sel.ModelName], protocolDevice) {
-				t.Fatalf("%s %s bound (%q, %v, %v) under %v, want the serving producer publishing into the selected store", sel.ModelName, sel.Validation, name, args, err, environments[sel.ModelName])
+				!slices.Contains(env, protocolStore+selected) || !slices.Contains(env, protocolPublish) ||
+				!slices.Contains(env, protocolDevice) || !slices.Contains(env, wantEnv) {
+				t.Fatalf("%s %s bound (%q, %v, %v) under %v, want the serving producer publishing into the selected store", sel.ModelName, sel.Validation, name, args, err, env)
 			}
 			continue
 		}
@@ -264,8 +264,8 @@ func TestEveryScorecardCellHasABoundCommandOrIsRetired(t *testing.T) {
 			refusing++
 			continue
 		}
-		if err != nil || name != "go" || !slices.Contains(args, selected) {
-			t.Errorf("%s %s bound (%q, %v, %v), want a command into the selected store", sel.ModelName, sel.Validation, name, args, err)
+		if err != nil || name != "go" || !slices.Contains(env, wantEnv) || slices.Contains(args, "-repo") || slices.Contains(args, "-store") {
+			t.Errorf("%s %s bound (%q, %v, %v, %v), want a command into the selected store via %s without -repo/-store", sel.ModelName, sel.Validation, name, args, env, err, dataroot.Env)
 			continue
 		}
 		commands[sel.ModelName] = args

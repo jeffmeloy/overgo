@@ -34,7 +34,6 @@ type manualFile struct {
 func run(args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("agent-tool", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	repository := flags.String("repo", "", "OvergoDB root")
 	manualsPath := flags.String("manuals", "", "JSON manual declarations ({manuals:[...]})")
 	openAPIPath := flags.String("openapi", "", "compile one bounded OpenAPI JSON document into inactive candidate manuals")
 	baseURL := flags.String("base-url", "", "exact endpoint base used with -openapi")
@@ -51,7 +50,7 @@ func run(args []string, output io.Writer) error {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("usage: agent-tool [-repo <path>] -manuals <file> [-inspect] | -resolve <name>")
+		return errors.New("usage: agent-tool -manuals <file> [-inspect] | -resolve <name>")
 	}
 	if path := strings.TrimSpace(*openAPIPath); path != "" {
 		file, err := os.Open(path)
@@ -64,11 +63,11 @@ func run(args []string, output io.Writer) error {
 			return err
 		}
 		if *stage {
-			root, err := dataroot.StoreRoot(*repository)
+			roots, err := dataroot.Resolve()
 			if err != nil {
 				return err
 			}
-			store, err := overgodb.Open(root)
+			store, err := overgodb.Open(roots.Store)
 			if err != nil {
 				return err
 			}
@@ -88,10 +87,11 @@ func run(args []string, output io.Writer) error {
 	if *stage {
 		return errors.New("agent-tool: -stage requires -openapi")
 	}
-	root, err := dataroot.StoreRoot(*repository)
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
+	root := roots.Store
 	if text := strings.TrimSpace(*verifyCandidate); text != "" {
 		candidateID, err := artifact.ParseID(text)
 		if err != nil {

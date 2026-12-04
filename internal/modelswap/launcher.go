@@ -9,10 +9,12 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/processcontrol"
 )
 
@@ -95,7 +97,7 @@ func (l ServerLauncher) launch(ctx context.Context, servable Servable) (*serverP
 	address := "127.0.0.1:" + strconv.Itoa(port)
 	// The child self-reports the servable's name so the GUI's model pill
 	// (and the proxy's self-identity short-circuit) track the swap.
-	arguments := append([]string{"-listen", address, "-repo", l.Store, "-model-id", servable.Name}, l.Workspaces.arguments()...)
+	arguments := append([]string{"-listen", address, "-model-id", servable.Name}, l.Workspaces.arguments()...)
 	if l.MaxTokens > 0 {
 		arguments = append(arguments, "-max-tokens", strconv.Itoa(l.MaxTokens))
 	}
@@ -104,15 +106,17 @@ func (l ServerLauncher) launch(ctx context.Context, servable Servable) (*serverP
 	// before serving says why in the swap error, not only on the console.
 	output := clioptions.NewTailWriter(childOutputTailBytes)
 	announced := processcontrol.WatchLine(io.MultiWriter(os.Stderr, output), processcontrol.ListeningAnnouncement+address)
+	env := dataroot.EnvWith(os.Environ(), filepath.Dir(l.Store))
+	if l.Shared {
+		env = append(env, processcontrol.ShareSetting())
+	}
 	command := processcontrol.Command{
 		Path:   l.Binary,
 		Args:   append(arguments, servable.Location),
 		Dir:    l.Dir,
+		Env:    env,
 		Stdout: announced,
 		Stderr: announced,
-	}
-	if l.Shared {
-		command.Env = append(os.Environ(), processcontrol.ShareSetting())
 	}
 	supervised, err := processcontrol.Start(ctx, command)
 	if err != nil {

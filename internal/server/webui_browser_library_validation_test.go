@@ -87,22 +87,34 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
 		t.Fatalf("library validation unavailable: the server binary did not build: %v (exit %d)", err, receipt.ExitCode)
 	}
 	hub := hubFixtureServer(t, small)
-	// The private store starts as the data root's copy: the registered
-	// architecture profiles the Library registers against live there, and
-	// nothing the journey writes reaches the data root.
-	storeDir := filepath.Join(t.TempDir(), "store")
-	testcheck.NoError(t, prepareBrowserJourneyStore(ctx, roots.Store, storeDir))
-	store := overgodbtest.Create(t, storeDir)
+	// The private store owns its own single-root layout: the registered
+	// architecture profiles copy into its overgodb-store, downloads write into
+	// its models folder, and the projector fixture links inside its models
+	// folder so nothing the journey writes reaches the live data root.
+	privateRoots := dataroot.ForBase(t.TempDir())
+	for _, dir := range []string{privateRoots.Models, privateRoots.Checkpoints, privateRoots.Datasets, privateRoots.References()} {
+		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
+	}
+	linkIntoPrivate := func(src string) string {
+		dst := filepath.Join(privateRoots.Models, filepath.Base(src))
+		testcheck.NoError(t, os.Symlink(src, dst))
+		return dst
+	}
+	projectedLocation = linkIntoPrivate(projectedLocation)
+	if projectorPath != "" {
+		projectorPath = linkIntoPrivate(projectorPath)
+	}
+	testcheck.NoError(t, prepareBrowserJourneyStore(ctx, roots.Store, privateRoots.Store))
+	store := overgodbtest.Create(t, privateRoots.Store)
 	intake := LibraryIntake{ModelFiles: libraryintake.ModelFiles, Register: libraryintake.Register, Validate: libraryintake.Validate}
 	workbench := testcheck.Must(New(Config{
 		RuntimePolicy: testRuntimePolicy(), Repository: store, LibraryIntake: intake,
-		HubEndpoint: hub.URL, HubDownloadRoot: filepath.Join(t.TempDir(), "downloads"),
+		HubEndpoint: hub.URL,
 	}, GenerationRefused{Reason: idleRefusal}))(t)
 	defer workbench.Close()
-	testcheck.NoError(t, os.MkdirAll(workbench.config.HubDownloadRoot, 0o755))
-	supervisor := testcheck.Must(modelswap.New(modelswap.ServerLauncher{Binary: binary, Store: storeDir, Dir: root}, 0))(t)
+	supervisor := testcheck.Must(modelswap.New(modelswap.ServerLauncher{Binary: binary, Store: privateRoots.Store, Dir: root}, 0))(t)
 	defer supervisor.Close()
-	catalog := overgodbtest.OpenReadOnly(t, storeDir)
+	catalog := overgodbtest.OpenReadOnly(t, privateRoots.Store)
 	resolver := &modelswap.CatalogResolver{Store: catalog, Limit: 256}
 	proxy := &modelswap.Proxy{
 		Supervisor: supervisor, Resolver: resolver, Keys: resolver,

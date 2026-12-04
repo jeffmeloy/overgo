@@ -21,16 +21,16 @@ const censusRepeats = 5
 // opens the store to read it, prints the command and the store's sequence
 // ahead of the census, and writes nothing to the store.
 func checkpointFamilies(flags *flag.FlagSet, args []string, output io.Writer) error {
-	repository := flags.String("repo", "", "OvergoDB store directory; empty resolves via the data-root contract (OVERGO_DATA_ROOT, local-models.json, or ./overgodb-store)")
 	repeats := flags.Int("repeats", censusRepeats, "times each decode is timed; the middle reading is printed beside the least and the most")
 	floor := flags.Float64("floor", 0, "percent of the checkpoint's bytes; a projection's families that each hold less are counted together in one line")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	root, err := dataroot.StoreRoot(*repository)
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
+	root := roots.Store
 	store, err := overgodb.OpenReadOnly(root)
 	if err != nil {
 		return err
@@ -39,6 +39,6 @@ func checkpointFamilies(flags *flag.FlagSet, args []string, output io.Writer) er
 	if err := store.Close(); err != nil {
 		return err
 	}
-	fmt.Fprintf(output, "%s -repo %s -repeats %d -floor %v\nstore sequence %d head %s\n", flags.Name(), root, *repeats, *floor, sequence, head)
+	fmt.Fprintf(output, "%s -repeats %d -floor %v\nstore sequence %d head %s\n", flags.Name(), *repeats, *floor, sequence, head)
 	return overgodb.WriteCheckpointCensus(output, root, *repeats, *floor)
 }

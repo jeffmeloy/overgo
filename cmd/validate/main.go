@@ -61,7 +61,6 @@ func run() error {
 func runArgs(ctx context.Context, args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("validate", flag.ContinueOnError)
 	root := flags.String("root", ".", "repository root: the grounding files are read from it, and the commands run in it")
-	repository := flags.String("repo", "", "OvergoDB store; empty resolves through the data-root contract")
 	trained := flags.Bool("trained", false, "take every trained model not yet measured to its one measurement: admit it, run its cells and record that they finished; train runs this when a training ends")
 	execute := flags.Bool("run", false, "execute the selected validations the scorecard waits on and the cycle lanes (default: dry run prints the plan only)")
 	background := flags.Bool("background", false, "with -run: execute the background validations instead, the suites the scorecard does not compare, which the scorecard never waits on")
@@ -143,13 +142,13 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 	case *lanesPassed != "":
 		return answerLanesPassedAt(ctx, output, *root, *lanesPassed)
 	case *receipt:
-		return runReceipt(ctx, output, *repository, flags.Args())
+		return runReceipt(ctx, output, flags.Args())
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("validate: unexpected arguments %v", flags.Args())
 	}
 	if *smoke {
-		return runSmoke(ctx, output, *repository, *budget, *smokeModel, *diagnostic)
+		return runSmoke(ctx, output, *budget, *smokeModel, *diagnostic)
 	}
 	if *budget != 0 || *diagnostic {
 		return errors.New("-budget and -diagnostic go with -smoke")
@@ -158,30 +157,31 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 		return errors.New("-validation goes with -model")
 	}
 	if *onboardPath != "" {
-		steps, err := newOnboarding(*root, *repository, output)
+		steps, err := newOnboarding(*root, output)
 		if err != nil {
 			return err
 		}
 		return steps.onboard(ctx, output, *onboardPath)
 	}
 	if *draftOf != "" {
-		return validateDraft(ctx, output, *repository, *draftOf)
+		return validateDraft(ctx, output, *draftOf)
 	}
 	if *readme || *readmeCheck {
 		if !*readme {
 			return errors.New("-check goes with -readme")
 		}
-		storeRoot, err := dataroot.StoreRoot(*repository)
+		roots, err := dataroot.Resolve()
 		if err != nil {
 			return err
 		}
-		return writeReadme(*root, scorecard.Directory(storeRoot), *readmeCheck, output)
+		return writeReadme(*root, scorecard.Directory(roots.Store), *readmeCheck, output)
 	}
 	if *scorecardView {
-		storeRoot, err := dataroot.StoreRoot(*repository)
+		roots, err := dataroot.Resolve()
 		if err != nil {
 			return err
 		}
+		storeRoot := roots.Store
 		store, err := overgodb.OpenReadOnly(storeRoot)
 		if err != nil {
 			return err
@@ -210,10 +210,11 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 		return errors.New("-media renders markdown or json, and -media-scope narrows -export-samples alone; the media report always renders every media task")
 	}
 	if *models || *media != "" || *exportSamples || *publishCensus || *checkCensus != "" || len(censusBindings) != 0 || *acceptPath != "" || *recordVerification != "" {
-		storeRoot, err := dataroot.StoreRoot(*repository)
+		roots, err := dataroot.Resolve()
 		if err != nil {
 			return err
 		}
+		storeRoot := roots.Store
 		switch {
 		case len(censusBindings) != 0:
 			store, err := overgodb.OpenReadOnly(storeRoot)
@@ -276,11 +277,12 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 
 	// One store, resolved once and absolute: the store this command reads is
 	// the one every producer it launches at the repository root writes.
-	storeRoot, err := dataroot.StoreRoot(*repository)
+	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
 	}
-	if storeRoot, err = filepath.Abs(storeRoot); err != nil {
+	storeRoot, err := filepath.Abs(roots.Store)
+	if err != nil {
 		return err
 	}
 	// Before the store opens for the run, which reads what it holds at that moment: a model admitted here is one of its cells.

@@ -14,17 +14,16 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// storeFlagNames are the flags that name an OvergoDB store.
+// storeFlagNames are the retired flags that once named an OvergoDB store apart
+// from OVERGO_DATA_ROOT.
 var storeFlagNames = []string{"repo", "store"}
 
-// storeFlagFindings names, for the command tree under root, each store flag with
-// a default of its own and each package that defines a store flag and never
-// resolves one. A relative default reads a store only from the directory that
-// holds one, and a writable open of it creates an empty store anywhere else.
+// storeFlagFindings reports any production file under root that declares a
+// -repo or -store CLI flag: every command resolves its store and role folders
+// together from OVERGO_DATA_ROOT (SQA-622).
 func storeFlagFindings(t *testing.T, root string) []string {
 	t.Helper()
 	var findings []string
-	defined, resolved := map[string]bool{}, map[string]bool{}
 	files := token.NewFileSet()
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
@@ -34,7 +33,6 @@ func storeFlagFindings(t *testing.T, root string) []string {
 		if err != nil {
 			return err
 		}
-		directory := filepath.Dir(path)
 		ast.Inspect(syntax, func(node ast.Node) bool {
 			call, ok := node.(*ast.CallExpr)
 			if !ok {
@@ -44,10 +42,6 @@ func storeFlagFindings(t *testing.T, root string) []string {
 			if !ok {
 				return true
 			}
-			if owner, ok := selector.X.(*ast.Ident); ok && owner.Name == "dataroot" {
-				resolved[directory] = true
-			}
-			// String takes name, default; StringVar takes the variable first.
 			nameAt := -1
 			switch selector.Sel.Name {
 			case "String":
@@ -66,28 +60,26 @@ func storeFlagFindings(t *testing.T, root string) []string {
 			if err != nil || !slices.Contains(storeFlagNames, text) {
 				return true
 			}
-			defined[directory] = true
-			if fallback, ok := call.Args[nameAt+1].(*ast.BasicLit); !ok || fallback.Value != `""` {
-				findings = append(findings, filepath.ToSlash(path)+": -"+text+" has a default of its own")
-			}
+			findings = append(findings, filepath.ToSlash(path)+": declares -"+text+" flag; resolve the store through OVERGO_DATA_ROOT instead")
 			return true
 		})
 		return nil
 	})
 	testcheck.NoError(t, err)
-	for directory := range defined {
-		if !resolved[directory] {
-			findings = append(findings, filepath.ToSlash(directory)+" defines a store flag and never asks the data root")
-		}
-	}
 	return findings
 }
 
-// TestEveryStoreFlagResolvesThroughTheDataRoot holds every command's store flag
-// to an empty default that the data root resolves.
+// TestEveryStoreFlagResolvesThroughTheDataRoot holds the tree to SQA-622: no
+// command or modelcli package declares a -repo or -store flag apart from
+// OVERGO_DATA_ROOT.
 func TestEveryStoreFlagResolvesThroughTheDataRoot(t *testing.T) {
 	t.Parallel()
-	for _, finding := range storeFlagFindings(t, filepath.Join("..", "..", "cmd")) {
-		t.Error(finding)
+	for _, root := range []string{
+		filepath.Join("..", "..", "cmd"),
+		filepath.Join("..", "..", "internal", "modelcli"),
+	} {
+		for _, finding := range storeFlagFindings(t, root) {
+			t.Error(finding)
+		}
 	}
 }

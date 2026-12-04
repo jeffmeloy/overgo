@@ -42,8 +42,7 @@ func TestTheDriversDefaultWorkerIsTheLocalWorker(t *testing.T) {
 		t.Fatalf("the worker's prompt = %q; want it to name skill.md and never stopping to ask", prompt)
 	}
 	testcheck.NoError(t, os.WriteFile(filepath.Join(state, pauseMarker), nil, 0o600))
-	absent := filepath.Join(t.TempDir(), "absent-store")
-	testcheck.NoError(t, run([]string{"-repo", absent}))
+	testcheck.NoError(t, run(nil))
 	if locator := string(testcheck.Must(os.ReadFile(filepath.Join(state, "loop_supervisor.json")))(t)); !strings.Contains(locator, `"`+defaultWorkerName+`"`) {
 		t.Fatalf("the campaign records %s, want the lane's worker name", locator)
 	}
@@ -62,7 +61,7 @@ func TestTheDriversDefaultWorkerIsTheLocalWorker(t *testing.T) {
 		"a strategy":     `{"worker": ["worker"], "name": "fixture-worker", "prompt": "loop_prompt.md", "strategy_id": "profile:sha256:00", "max_attempts_per_step": 1, "max_invocations": 1}`,
 	} {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(state, "loop.json"), []byte(malformed), 0o600))
-		if err := run([]string{"-repo", absent}); err == nil {
+		if err := run(nil); err == nil {
 			t.Errorf("a config with %s started a run", name)
 		}
 	}

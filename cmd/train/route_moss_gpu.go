@@ -178,7 +178,6 @@ func trainMOSS(ctx context.Context, flags *flag.FlagSet, args []string) (err err
 	batch := flags.Int("batch", 1, "examples each step accumulates")
 	steps := clioptions.IntOverride(flags, "steps", "required observed Muon steps")
 	maxWall := clioptions.DurationOverride(flags, "max-wall", "optional projected-wall bound")
-	storePath := flags.String("store", "", "OvergoDB for the session observation, recipe authority and checkpoint record; empty resolves through the data root")
 	out := flags.String("out", "", "directory the adapter's checkpoint publishes to")
 	adapterOut := flags.String("adapter", "", "optional directory the PEFT adapter is written to")
 	served := flags.String("served", "", "optional model directory the merged transformer publishes to, beside the base's other components")
@@ -188,7 +187,8 @@ func trainMOSS(ctx context.Context, flags *flag.FlagSet, args []string) (err err
 	if err := parseProving(flags, args, proof); err != nil {
 		return err
 	}
-	if err := dataroot.ResolveStore(storePath); err != nil {
+	roots, err := dataroot.Resolve()
+	if err != nil {
 		return err
 	}
 	name := flags.Name()
@@ -202,10 +202,6 @@ func trainMOSS(ctx context.Context, flags *flag.FlagSet, args []string) (err err
 	if err != nil {
 		return err
 	}
-	roots, err := dataroot.Resolve()
-	if err != nil {
-		return err
-	}
 	directory := roots.ResolveModelPath(*model)
 	if *served != "" {
 		if err := mosstrain.CheckServedTarget(directory, *served); err != nil {
@@ -216,7 +212,7 @@ func trainMOSS(ctx context.Context, flags *flag.FlagSet, args []string) (err err
 	if err != nil {
 		return err
 	}
-	store, err := overgodb.Open(*storePath)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

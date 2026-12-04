@@ -20,6 +20,7 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/rae"
 	"overgo/internal/recipecontract"
 	"overgo/internal/safetensors"
@@ -97,27 +98,31 @@ func recordedBridgeCheckpoint(t *testing.T, storePath, out string) trainingprogr
 // records. The Wan autoencoder's decoder has none, and is refused by the name
 // of its first operation.
 func TestCodecRouteTrainsADecoderOrNamesTheMissingOperator(t *testing.T) {
-	work := t.TempDir()
-	required := []string{"codec", "-frames", filepath.Join(work, "frames.txt"), "-batch", "2", "-steps", "1",
-		"-cache", filepath.Join(work, "cache"), "-store", filepath.Join(work, "store"), "-out", filepath.Join(work, "out")}
 	t.Run("the Wan autoencoder is refused by its first operation", func(t *testing.T) {
 		wan := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 		operations, err := latentvideo.AutoencoderDecoderOperations(wan)
 		if err != nil || len(operations) == 0 {
 			t.Fatalf("the Wan autoencoder's decoder names %d operations: %v", len(operations), err)
 		}
-		err = runRoute(t.Context(), append(required, "-pair", wan))
+		roots, created := overgodbtest.DataRoot(t)
+		testcheck.NoError(t, created.Close())
+		t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+		err = runRoute(t.Context(), []string{"codec", "-frames", filepath.Join(roots.Datasets, "frames.txt"), "-batch", "2", "-steps", "1",
+			"-cache", filepath.Join(roots.Checkpoints, "cache"), "-out", filepath.Join(roots.Checkpoints, "out"), "-pair", wan})
 		if err == nil || !strings.Contains(err.Error(), "first operation, "+operations[0]+",") || !strings.Contains(err.Error(), "backward pass") {
 			t.Fatalf("the Wan autoencoder was not refused by its first operation, %s: %v", operations[0], err)
 		}
 		t.Log(err)
 	})
 	t.Run("the bridge of the representation autoencoder takes a step", func(t *testing.T) {
-		pair, _ := installedBridgedPair(t, work, 2)
-		// The route records its step in a store it is given, which opening alone no longer starts (c4af5a1b6).
-		testcheck.NoError(t, testcheck.Must(overgodb.Create(filepath.Join(work, "store")))(t).Close())
-		testcheck.NoError(t, runRoute(t.Context(), append(required, "-pair", pair)))
-		if checkpoint := recordedBridgeCheckpoint(t, filepath.Join(work, "store"), filepath.Join(work, "out")); checkpoint.Optimizer.Step != 1 {
+		roots, created := overgodbtest.DataRoot(t)
+		testcheck.NoError(t, created.Close())
+		pair, manifest := installedBridgedPair(t, roots.Datasets, 2)
+		t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+		out := filepath.Join(roots.Checkpoints, "out")
+		testcheck.NoError(t, runRoute(t.Context(), []string{"codec", "-frames", manifest, "-batch", "2", "-steps", "1",
+			"-cache", filepath.Join(roots.Checkpoints, "cache"), "-out", out, "-pair", pair}))
+		if checkpoint := recordedBridgeCheckpoint(t, roots.Store, out); checkpoint.Optimizer.Step != 1 {
 			t.Fatalf("the checkpoint is at step %d, want the one step taken", checkpoint.Optimizer.Step)
 		}
 	})
@@ -134,11 +139,12 @@ func TestCodecRouteTrainsADecoderOrNamesTheMissingOperator(t *testing.T) {
 // no cache: it keeps no file of its checkpoint and no token, and adds no
 // verdict.
 func TestCodecRouteJudgesATrainedBridgeOnHeldOutFrames(t *testing.T) {
-	work := t.TempDir()
+	roots, store := overgodbtest.DataRoot(t)
 	const frames = 6
-	pair, manifest := installedBridgedPair(t, work, frames)
+	pair, manifest := installedBridgedPair(t, roots.Datasets, frames)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	ctx := t.Context()
-	pictures := filepath.Join(work, "pictures")
+	pictures := filepath.Join(roots.Datasets, "pictures")
 	testcheck.NoError(t, runRoute(ctx, []string{"codec", "-pair", pair, "-frames", manifest, "-cut", pictures}))
 	cut, err := filepath.Glob(filepath.Join(pictures, "*"+codecPictureExtension))
 	if err != nil || len(cut) != frames {
@@ -151,22 +157,19 @@ func TestCodecRouteJudgesATrainedBridgeOnHeldOutFrames(t *testing.T) {
 			t.Fatalf("%s is %d by %d (%v), want a square picture", name, shape.Width, shape.Height, err)
 		}
 	}
-	storePath, out := filepath.Join(work, "store"), filepath.Join(work, "out")
-	store := testcheck.Must(overgodb.Create(storePath))(t)
+	storePath, out := roots.Store, filepath.Join(roots.Checkpoints, "out")
+	cache := filepath.Join(roots.Checkpoints, "cache")
 	source, training := registerSplit(t, ctx, store, "frames", pictures, frames, nil)
-	registerObjective(t, ctx, store, work, pictureObjectiveAlias, trainingprogram.ObjectiveSpec{
+	registerObjective(t, ctx, store, roots.Models, pictureObjectiveAlias, trainingprogram.ObjectiveSpec{
 		Name: "frames", Kind: trainingprogram.ObjectiveImageLatent,
 		Signature: recipecontract.ModalitySignature{Inputs: []recipecontract.Modality{recipecontract.ModalityImage}, Outputs: []recipecontract.Modality{recipecontract.ModalityImage}},
 		Dataset:   source, Split: training, Metric: trainingprogram.MetricImagePSNRUnit,
 	})
 	testcheck.NoError(t, store.Close())
 	testcheck.NoError(t, runRoute(ctx, []string{"codec", "-pair", pair, "-objective", pictureObjectiveAlias, "-batch", "2", "-steps", "1",
-		"-cache", filepath.Join(work, "cache"), "-store", storePath, "-out", out}))
+		"-cache", cache, "-out", out}))
 	checkpoint := recordedBridgeCheckpoint(t, storePath, out)
-	if store, err = overgodb.Create(storePath); err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store = overgodbtest.Open(t, storePath)
 	verdicts := 0
 	metric := string(trainingprogram.MetricImagePSNRUnit)
 	err = evaluation.VisitHeldoutVerdicts(ctx, store, func(_ artifact.ID, base, trained evaluation.EvalSummary) error {
@@ -193,7 +196,6 @@ func TestCodecRouteJudgesATrainedBridgeOnHeldOutFrames(t *testing.T) {
 	recipeID := testcheck.Must(trainingworkflow.BootstrapObjectiveRecipe(ctx, store, resolved.Bridge, pictureObjectiveAlias))(t)
 	kept := func() int {
 		var files int
-		cache := filepath.Join(work, "cache")
 		testcheck.NoError(t, filepath.WalkDir(cache, func(path string, entry fs.DirEntry, err error) error {
 			if path == cache && os.IsNotExist(err) {
 				return nil
@@ -205,9 +207,9 @@ func TestCodecRouteJudgesATrainedBridgeOnHeldOutFrames(t *testing.T) {
 		}))
 		return files
 	}
-	before, proofOut := kept(), filepath.Join(work, "proof")
+	before, proofOut := kept(), filepath.Join(roots.Checkpoints, "proof")
 	testcheck.NoError(t, runRoute(ctx, []string{"codec", "-pair", pair, "-objective", pictureObjectiveAlias, "-proof", "-recipe", recipeID.String(),
-		"-batch", "2", "-steps", "1", "-store", storePath, "-out", proofOut}))
+		"-batch", "2", "-steps", "1", "-out", proofOut}))
 	if _, err := os.Stat(proofOut); !os.IsNotExist(err) {
 		t.Fatalf("the proof left its output at %s (%v), want no file of its checkpoint kept", proofOut, err)
 	}

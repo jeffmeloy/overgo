@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/densecausal"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
@@ -440,14 +441,14 @@ func TestTrainingCommandRefusesRewardTrainingHeldToTheHost(t *testing.T) {
 		t.Helper()
 		written := filepath.Join(t.TempDir(), "error.txt")
 		receipt := testcheck.Must(processcontrol.Run(ctx, processcontrol.Command{
-			Path: os.Args[0], Args: arguments, Env: append(os.Environ(), clioptions.ErrorFileEnvironment+"="+written),
+			Path: os.Args[0], Args: arguments, Env: append(dataroot.EnvWith(os.Environ(), filepath.Dir(fixture.storePath)), clioptions.ErrorFileEnvironment+"="+written),
 		}))(t)
 		// A command that ended well wrote no error.
 		refusal, _ := os.ReadFile(written)
 		return receipt.ExitCode, string(refusal)
 	}
 	held := fixture.request("held")
-	if status, refusal := refused("-store", fixture.storePath, "-recipe", held.Recipe.String(), "-model", held.ModelDirectory, "-dataset", held.DatasetPath,
+	if status, refusal := refused("-recipe", held.Recipe.String(), "-model", held.ModelDirectory, "-dataset", held.DatasetPath,
 		"-out", held.OutputDirectory, "-steps", "1", "-host"); status != 1 || !strings.Contains(refusal, "weighted step") || !strings.Contains(refusal, "held to the host") {
 		t.Fatalf("a reward run with -host ended with status %d and %q; want it refused, since a reward session trains through the weighted step and the host has no reward trainer", status, refusal)
 	}

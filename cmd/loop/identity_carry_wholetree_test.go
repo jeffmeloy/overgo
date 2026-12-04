@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
 )
 
@@ -33,11 +34,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/modelrecipe"
@@ -129,9 +130,12 @@ func measure(repository string) error {
 }
 
 func main() {
-	repository := flag.String("repo", "", "the store the stand-in evaluates over")
-	flag.Parse()
-	if err := measure(*repository); err != nil {
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := measure(roots.Store); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -161,7 +165,9 @@ var carryTree = []string{"go.mod", "go.sum", "internal", "kernels", "cmd/evaluat
 // runner's.
 func TestMeasurementRunsNoCaseAgainAfterAnUnrelatedCommit(t *testing.T) {
 	root := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
-	checkout, store := filepath.Join(t.TempDir(), "checkout"), filepath.Join(t.TempDir(), "store")
+	checkout, dataRoot := filepath.Join(t.TempDir(), "checkout"), t.TempDir()
+	store := dataroot.ForBase(dataRoot).Store
+	t.Setenv(dataroot.Env, dataRoot)
 	git := func(arguments ...string) string { return gitFixture(t, checkout, arguments...) }
 	write := func(name string, content []byte) {
 		t.Helper()

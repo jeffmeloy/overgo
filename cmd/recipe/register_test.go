@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
@@ -36,11 +37,13 @@ type modelRegistration struct {
 func TestModelRegistrationIsAtomicIdempotentAndInactive(t *testing.T) {
 	root, specification := registrationFixture(t)
 	declaration := filepath.Join(t.TempDir(), "registration.json")
-	repository := filepath.Join(filepath.Dir(root), "overgodb-store")
+	dataRoot := filepath.Dir(root)
+	repository := filepath.Join(dataRoot, "overgodb-store")
+	t.Setenv(dataroot.Env, dataRoot)
 	write := func(values []modelRegistration) {
 		testutil.WriteJSON(t, declaration, values)
 	}
-	args := []string{"-repo", repository, "-root", root, "-spec", declaration}
+	args := []string{"-root", root, "-spec", declaration}
 	write([]modelRegistration{specification})
 	testcheck.NoError(t, registerModels(args))
 	inspect := func() artifact.CommitID {

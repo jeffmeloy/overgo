@@ -78,11 +78,17 @@ func testCallsCard(source []byte) bool {
 
 // dataRootReaders are, for each test file of directory built under cudaTag
 // (//go:build cudatest) or reading OVERGO_CUDA_TEST directly, its declarations
-// that reach the data root: one that calls what the data root's packages declare (dataroot, modeltest) or the model
-// directory testutil finds there, or names a declaration of the package's tests that does, followed to a fixpoint. A
-// method is known by its name alone, so a call of one that reads reads. Production code is not followed: a command or
-// a store finds its default under the data root, and a test that gives it a path of its own reads none
-// (TestTrainRoutesReachTheMediaTrainers trains a tiny model it writes into a store of its own).
+// that reach the live data root: one that calls modeltest, dataroot's readers
+// (Resolve, ResolveEnvironment, OpenBase), or the model directory testutil
+// finds there, or names a declaration of the package's tests that does,
+// followed to a fixpoint. Pure synthetic-root constructors (dataroot.ForBase,
+// dataroot.Env, dataroot.EnvWith) build a temporary root of the test's own and
+// do not read the live data root. A method is known by its name alone, so a
+// call of one that reads reads. Production code is not followed: a command or a
+// store finds its default under the data root, and a test that binds
+// OVERGO_DATA_ROOT to a temporary root of its own reads none
+// (TestTrainRoutesReachTheMediaTrainers trains a tiny model it writes into a
+// store of its own).
 func dataRootReaders(t *testing.T, directory string) map[string][]string {
 	t.Helper()
 	type declaration struct {
@@ -137,8 +143,10 @@ func dataRootReaders(t *testing.T, directory string) map[string][]string {
 			case *ast.SelectorExpr:
 				if owner, ok := node.X.(*ast.Ident); ok {
 					switch candidate.imports[owner.Name] {
-					case "overgo/internal/dataroot", "overgo/internal/modeltest":
+					case "overgo/internal/modeltest":
 						found = true
+					case "overgo/internal/dataroot":
+						found = found || node.Sel.Name == "Resolve" || node.Sel.Name == "ResolveEnvironment" || node.Sel.Name == "OpenBase"
 					case "overgo/internal/testutil":
 						found = found || node.Sel.Name == "ModelArtifactDir"
 					}

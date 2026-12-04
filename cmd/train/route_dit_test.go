@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
@@ -23,7 +24,6 @@ import (
 // not the token recipe, and a run whose context has ended stops with its
 // cancellation and publishes nothing.
 func TestDiTRouteRecordsItsProgram(t *testing.T) {
-	t.Parallel()
 	writeStandIn := func(t *testing.T, modelsDir, datasetsDir string) (stack, weights, fixtures, stimulus string) {
 		t.Helper()
 		stack = filepath.Join(modelsDir, "stack")
@@ -44,10 +44,11 @@ func TestDiTRouteRecordsItsProgram(t *testing.T) {
 		t.Helper()
 		roots, created := overgodbtest.DataRoot(t)
 		testcheck.NoError(t, created.Close())
+		t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 		stack, _, fixtures, stimulus := writeStandIn(t, roots.Models, roots.Datasets)
 		store, out = roots.Store, filepath.Join(roots.Checkpoints, "checkpoint")
 		return store, out, runRoute(ctx, []string{"dit", "-model-dir", stack, "-fixtures", fixtures, "-stimulus", stimulus,
-			"-schedule-index", "0", "-steps", "1", "-store", store, "-out", out})
+			"-schedule-index", "0", "-steps", "1", "-out", out})
 	}
 	t.Run("flow matching, text to video", func(t *testing.T) {
 		roots, identities := overgodbtest.DataRoot(t)

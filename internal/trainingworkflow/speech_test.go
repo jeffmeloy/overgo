@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -249,8 +250,9 @@ func TestSpeechDatasetCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	testcheck.NoError(t, store.Close())
-	command := exec.CommandContext(t.Context(), "go", "run", "./cmd/train", "-route", "speech", "-objective", alias, "-manifest", manifest, "-out", request.OutputDirectory, "-store", storePath, "-host", "-steps", "2")
+	command := exec.CommandContext(t.Context(), "go", "run", "./cmd/train", "-route", "speech", "-objective", alias, "-manifest", manifest, "-out", request.OutputDirectory, "-host", "-steps", "2")
 	command.Dir = testcheck.RepoRoot(t)
+	command.Env = dataroot.EnvWith(os.Environ(), filepath.Dir(storePath))
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("speech command: %v\n%s", err, output)
 	}

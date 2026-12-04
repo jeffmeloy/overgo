@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"overgo/internal/hfhub"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
@@ -47,8 +48,9 @@ func TestDownloadShutdownOwnership(t *testing.T) {
 	})
 	hub := httptest.NewServer(mux)
 	defer hub.Close()
-	root := t.TempDir()
-	handler := hubTestHandler(t, hub.URL, root)
+	roots, store := overgodbtest.DataRoot(t)
+	root := roots.Models
+	handler := hubTestHandler(t, hub.URL, store)
 	started := httptest.NewRecorder()
 	handler.ServeHTTP(started, httptest.NewRequest(http.MethodPost, "/hub/downloads",
 		strings.NewReader(`{"kind":"models","repository":"acme/tiny","revision":"","directory":"tiny"}`)))
@@ -119,8 +121,9 @@ func TestDownloadJobCallerBudget(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer hub.Close()
-	root := t.TempDir()
-	handler := hubTestHandler(t, hub.URL, root)
+	roots, store := overgodbtest.DataRoot(t)
+	root := roots.Models
+	handler := hubTestHandler(t, hub.URL, store)
 	t.Cleanup(func() { _ = handler.Close() })
 	for _, timeout := range []string{"invalid", "-1s"} {
 		refused := httptest.NewRecorder()

@@ -66,7 +66,6 @@ func vqaParity(flags *flag.FlagSet, args []string) error {
 	deviceFullMode := flags.Bool("device-full", false, "run the CUDA device full pipeline (merger->prefill->decode) + measurement")
 	recipeServeMode := flags.Bool("recipe-serve", false, "serve the canonical case THROUGH the activated VQA recipe (gate on active recipe, real processor, decode-until-EOS)")
 	recipeVerifyMode := flags.Bool("recipe-verify-activate", false, "verify the canonical real-device VQA case, activate its recipe, then replay through the active recipe")
-	repoFlag := flags.String("repo", "", "OvergoDB store for recipe modes; empty resolves via the data-root contract")
 	imageFlag := flags.String("image", "", "serve image path; the model's bridgev2 demo case when empty")
 	questionFlag := flags.String("question", "What objects are on the stovetop, and where is the green toy?", "serve question")
 	if err := flags.Parse(args); err != nil {
@@ -82,8 +81,8 @@ func vqaParity(flags *flag.FlagSet, args []string) error {
 		label    string
 		run      func() error
 	}{
-		{*recipeVerifyMode, "RECIPE verify", func() error { return verifyActivateVQA(l, *repoFlag, *imageFlag, *questionFlag) }},
-		{*recipeServeMode, "RECIPE serve", func() error { return runRecipeServe(l, *repoFlag, *imageFlag, *questionFlag) }},
+		{*recipeVerifyMode, "RECIPE verify", func() error { return verifyActivateVQA(l, roots.Store, *imageFlag, *questionFlag) }},
+		{*recipeServeMode, "RECIPE serve", func() error { return runRecipeServe(l, roots.Store, *imageFlag, *questionFlag) }},
 		{*deviceFullMode, "DEVICE FULL", func() error { return runDeviceFull(l) }},
 		{*devicePrefillMode, "DEVICE PREFILL", func() error { return runDevicePrefill(l) }},
 		{*deviceMergerMode, "DEVICE MERGER", func() error { return runDeviceMerger(l) }},

@@ -49,17 +49,17 @@ func trainAdapter(ctx context.Context, flags *flag.FlagSet, args []string) (err 
 	steps := clioptions.IntOverride(flags, "steps", "required update steps")
 	out := flags.String("out", "", "directory the trained adapter's checkpoint publishes to")
 	resume := flags.String("resume", "", "checkpoint this route published, whose weights and optimizer state the run continues to -steps updates")
-	storePath := flags.String("store", "", "OvergoDB for the session observation, recipe authority and checkpoint record; empty resolves through the data root")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if err := dataroot.ResolveStore(storePath); err != nil {
+	roots, err := dataroot.Resolve()
+	if err != nil {
 		return err
 	}
 	if *modelPath == "" || *datasetPath == "" || *out == "" || *steps <= 0 || uint64(*layer) > uint64(^uint32(0)) {
 		return fmt.Errorf("%s: model, dataset, out, valid layer, and positive steps required", flags.Name())
 	}
-	store, err := overgodb.Open(*storePath)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

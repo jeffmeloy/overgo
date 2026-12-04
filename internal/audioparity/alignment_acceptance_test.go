@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/evaluation"
 	"overgo/internal/modelrecipe"
@@ -18,6 +19,7 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
+	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 	"overgo/internal/trainingdata"
 )
@@ -28,67 +30,48 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 	fixture := loadCTCTrainingFixture(t)
 	source := loadAlignmentFixture(t, fixture.storeRoot)
 	sourceDirectory, commit := snapshotAudioSource(t)
-	storePath := filepath.Join(t.TempDir(), "store")
+	roots := newPrivateDataRoot(t)
+	storePath := roots.Store
 	store, err := overgodb.Create(storePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	publication := audioPublication{store: store}
 	base, _ := publication.publishTranscriptionBase(t, fixture)
 	profile, err := speechrecognition.NewAlignmentProfile(speechrecognition.AlignmentProfile{
 		FrameMapping: "pooled-hop-cells", WordMapping: "whitespace-token-spans", BlankBoundary: "excluded", Confidence: "geometric-mean-target-probability"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	batch, err := profile.Batch("alignment/profile")
 	publication.commit(t, batch, err)
 	definition, err := modelrecipe.AlignmentDefinition(base, profile.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, _, err := modelrecipe.PublishCandidate(t.Context(), store, "alignment/recipe", definition); err != nil {
 		t.Fatal(err)
 	}
 	transform, err := trainingdata.NewTextTransform(true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	content, err := transform.Content()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	shard, annotations := alignmentFileID(t, source.ShardSHA256), alignmentFileID(t, source.AnnotationSHA256)
 	publication.commit(t, artifact.Batch{Key: "alignment/sources", Contents: []artifact.Content{content}, Artifacts: []artifact.Descriptor{
 		{ID: shard, Size: source.ShardBytes}, {ID: annotations, Size: source.AnnotationBytes},
 	}}, nil)
 	environment, err := runrecord.CurrentEnvironment("cpu", "go-host")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	batch, err = environment.Batch("alignment/environment")
 	publication.commit(t, batch, err)
 	policyData, err := os.ReadFile("../dataset/testdata/audio_inspection_policy.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var policy dataset.AudioInspectionPolicy
-	if err := json.Unmarshal(policyData, &policy); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(policyData, &policy))
 	for _, test := range source.Cases {
 		policy.MaximumSamples = max(policy.MaximumSamples, test.Samples)
 		policy.MaximumEncodedBytes = max(policy.MaximumEncodedBytes, test.EncodedBytes)
 	}
 	rows, err := dataset.OpenParquetRows(t.Context(), source.path, []string{"audio.bytes", "audio_id", "text"}, adapterAcceptanceMemory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer rows.Close()
 	session, err := speechrecognition.LoadSession(t.Context(), store, definition.ID, adapterAcceptanceMemory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer session.Close(t.Context())
 	completed, words, boundaries := 0, 0, 0
 	var commandInputs []map[string]any
@@ -110,27 +93,19 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 				t.Fatalf("source signal admission: %+v %v", inspection.Decision, err)
 			}
 			target, err := transform.Apply(test.Text)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			transcript := recipecontract.Transcription{Source: inspection.Signal.Source, Text: target, Language: "en"}
 			condition, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, speechrecognition.TranscriptionSchema), transcript)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			publication.commit(t, artifact.Batch{Key: "alignment/condition/" + test.ID, Contents: []artifact.Content{condition},
 				Lineage: artifact.DependencyLineage(condition.Descriptor.ID, annotations, shard, inspection.Signal.Source.Audio, inspection.Signal.Source.Profile, transform.ID)}, nil)
 			request := speechrecognition.AlignmentRequest{Transcription: condition.Descriptor.ID, Span: recipecontract.SampleSpan{End: test.Samples}}
 			lease, err := session.Lease(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			defer lease.Release()
 			binding := speechrecognition.RunBinding{Key: "alignment/run/" + test.ID, CodeCommit: commit, Environment: environment.ID}
 			predicted, run, err := lease.Align(t.Context(), payload, origin, policy, request, binding)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if run.Recipe != definition.ID || run.CodeCommit != commit || run.Environment != environment.ID || run.Outcome != runrecord.OutcomeSucceeded || len(run.Outputs) != 1 {
 				t.Fatalf("run binding differs: %+v", run)
 			}
@@ -141,16 +116,12 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 			reference := recipecontract.TimestampedAlignment{Source: transcript.Source, Transcription: condition.Descriptor.ID,
 				Items: source.referenceWords(t, test, inspection.Signal.Format.SampleRate, transform)}
 			score, err := evaluation.ScoreAlignment(reference, predicted)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if score.Words == 0 || score.Boundaries != 2*score.Words {
 				t.Fatal("incomplete scoring denominator")
 			}
 			referenceContent, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/audio-alignment/v1"), reference)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			publication.commit(t, artifact.Batch{Key: "alignment/reference/" + test.ID, Contents: []artifact.Content{referenceContent}, Lineage: artifact.DependencyLineage(referenceContent.Descriptor.ID, condition.Descriptor.ID, annotations, shard)}, nil)
 			commandInputs = append(commandInputs, map[string]any{
 				"audio":   dataset.AudioPayloadReference{Path: source.path, Audio: id, Origin: origin},
@@ -181,21 +152,13 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 	if completed != len(source.Cases) || words == 0 || boundaries != words*2 {
 		t.Fatalf("alignment coverage: %d/%d clips, %d words %d boundaries", completed, len(source.Cases), words, boundaries)
 	}
-	if err := session.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, session.Close(t.Context()))
+	testcheck.NoError(t, store.Close())
 	manifest, err := json.Marshal(map[string]any{"base_recipe": base.ID, "profile": profile, "memory_bytes": adapterAcceptanceMemory, "inspection": policy, "inputs": commandInputs})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	manifestPath := filepath.Join(t.TempDir(), "alignment.json")
-	if err := os.WriteFile(manifestPath, manifest, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	output := baselineCommand(t, sourceDirectory, "go", "run", "./cmd/evaluate", "-alignment-manifest", manifestPath, "-repo", storePath)
+	testcheck.NoError(t, os.WriteFile(manifestPath, manifest, 0o600))
+	output := commandInDataRoot(t, sourceDirectory, filepath.Dir(storePath), "go", "run", "./cmd/evaluate", "-alignment-manifest", manifestPath)
 	lines := strings.Split(strings.TrimSpace(output), "\n")
 	var receipt struct {
 		Report         artifact.ID `json:"report"`
@@ -205,9 +168,7 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 		t.Fatalf("native alignment command: %s: %v", output, err)
 	}
 	reader, err := overgodb.OpenReadOnly(storePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer reader.Close()
 	report, present, err := artifact.ReadContent(t.Context(), reader, receipt.Report)
 	if err != nil || !present {
@@ -231,23 +192,17 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 		}
 	}
 	t.Logf("native evaluate command: %d/%d inputs rescored from fresh inference, exact library scores; report=%s", receipt.Inputs-receipt.Failed, receipt.Inputs, receipt.Report)
-	if err := reader.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, reader.Close())
 	// One invalid interval alongside one valid input must retain both attempts
 	// and exit nonzero, without treating the surviving score as a complete pass.
 	badRequest := commandInputs[0]["request"].(speechrecognition.AlignmentRequest)
 	badRequest.Span.End++
 	commandInputs[0]["request"] = badRequest
-	manifest, err = json.Marshal(map[string]any{"base_recipe": base.ID, "profile": profile, "memory_bytes": adapterAcceptanceMemory, "inspection": policy, "inputs": commandInputs[:2]})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(manifestPath, manifest, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	command := exec.CommandContext(t.Context(), "go", "run", "./cmd/evaluate", "-alignment-manifest", manifestPath, "-repo", storePath)
+	manifest = testcheck.Must(json.Marshal(map[string]any{"base_recipe": base.ID, "profile": profile, "memory_bytes": adapterAcceptanceMemory, "inspection": policy, "inputs": commandInputs[:2]}))(t)
+	testcheck.NoError(t, os.WriteFile(manifestPath, manifest, 0o600))
+	command := exec.CommandContext(t.Context(), "go", "run", "./cmd/evaluate", "-alignment-manifest", manifestPath)
 	command.Dir = sourceDirectory
+	command.Env = dataroot.EnvWith(os.Environ(), filepath.Dir(storePath))
 	refused, err := command.CombinedOutput()
 	if err == nil {
 		t.Fatal("partial alignment command reported success")
@@ -265,10 +220,7 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 	if !found {
 		t.Fatalf("partial command lost report: %s", refused)
 	}
-	reader, err = overgodb.OpenReadOnly(storePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reader = testcheck.Must(overgodb.OpenReadOnly(storePath))(t)
 	defer reader.Close()
 	report, present, err = artifact.ReadContent(t.Context(), reader, receipt.Report)
 	if err != nil || !present {

@@ -203,7 +203,6 @@ func trainDiT(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 	scheduleIndex := clioptions.IntOverride(flags, "schedule-index", "required committed schedule index")
 	steps := clioptions.IntOverride(flags, "steps", "required observed training steps")
 	maxWall := clioptions.DurationOverride(flags, "max-wall", "optional projected-wall bound")
-	storePath := flags.String("store", "", "OvergoDB for the session observation, recipe authority and checkpoint record; empty resolves through the data root")
 	stimulus := flags.String("stimulus", "docs/verification/wan-dit-training-stimulus.txt", "committed stimulus declaration grounding the recipe dataset")
 	objectiveAlias := flags.String("objective-alias", "", "registered flow-matching objective alias to train under, publishing no checkpoint; empty bootstraps flow matching from text to video over -stimulus")
 	out := flags.String("out", "", "directory the trained DiT's checkpoint publishes to; required unless -objective-alias")
@@ -214,7 +213,8 @@ func trainDiT(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 	if err := parseProving(flags, args, proof); err != nil {
 		return err
 	}
-	if err := dataroot.ResolveStore(storePath); err != nil {
+	roots, err := dataroot.Resolve()
+	if err != nil {
 		return err
 	}
 	overrides := clioptions.ExplicitOverrides(flags)
@@ -238,7 +238,7 @@ func trainDiT(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 	clioptions.ApplyDefault(overrides, "width", width, fixture.Request.Width)
 	clioptions.ApplyDefault(overrides, "height", height, fixture.Request.Height)
 
-	store, err := overgodb.Open(*storePath)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

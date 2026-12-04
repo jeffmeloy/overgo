@@ -258,7 +258,7 @@ func (w *execRowWorld) Landed(reference string) (string, error) {
 // Cleared clears, on the real machine, the places a commit clears of what
 // nothing holds (clearFinished). A machine that cannot be read clears nothing.
 func (w *execRowWorld) Cleared(reference string) string {
-	machine, err := realMachine("")
+	machine, err := realMachine()
 	if err != nil {
 		return "nothing was cleared: " + err.Error()
 	}

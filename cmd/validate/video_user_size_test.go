@@ -29,7 +29,7 @@ func TestVideoCellsTimeAUserSizeRequest(t *testing.T) {
 	}
 	name, args, err := reacquireCommand(cell, "C:/stores/selected")
 	testcheck.NoError(t, err)
-	want := []string{"run", "./cmd/recipe", "measure", "-repo", "C:/stores/selected", "-task", "video-gen", "-user-size", "C:/models/wan"}
+	want := []string{"run", "./cmd/recipe", "measure", "-task", "video-gen", "-user-size", "C:/models/wan"}
 	if name != "go" || !slices.Equal(args, want) {
 		t.Fatalf("the command = %s %v, want go %v", name, args, want)
 	}

@@ -725,14 +725,17 @@ func failedLanesRefusal(root string) error {
 }
 
 // validateTo runs cmd/validate with arguments from checkout into store under ctx, with environment added and the
-// command's output sent to output. The checkout holds none of the main checkout's ignored files, so the data roots the
-// main checkout resolves are bound for it explicitly.
+// command's output sent to output. The checkout holds none of the main checkout's ignored files, so the data root
+// holding store is bound for it explicitly via OVERGO_DATA_ROOT.
 func validateTo(ctx context.Context, output io.Writer, checkout, store string, environment []string, arguments ...string) error {
-	store, err := filepath.Abs(store)
-	if err != nil {
-		return err
+	if strings.TrimSpace(store) == "" {
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		store = roots.Store
 	}
-	_, bound, err := dataroot.ResolveEnvironment()
+	store, err := filepath.Abs(store)
 	if err != nil {
 		return err
 	}
@@ -746,7 +749,8 @@ func validateTo(ctx context.Context, output io.Writer, checkout, store string, e
 		return err
 	}
 	command := append([]string{"go", "-C", checkout, "run", "-ldflags=" + identities, "./cmd/validate"}, arguments...)
-	return runToolEnvContext(ctx, slices.Concat(loopEnvironment(), bound, environment), nil, output, os.Stderr, append(command, "-repo", store)...)
+	env := dataroot.EnvWith(loopEnvironment(), filepath.Dir(store))
+	return runToolEnvContext(ctx, slices.Concat(env, environment), nil, output, os.Stderr, command...)
 }
 
 // findingsWaiting are the findings an empty plan at root falls through to before the measurement run

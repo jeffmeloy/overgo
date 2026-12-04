@@ -61,7 +61,7 @@ func TestAnImportOfChangedBytesIsRefused(t *testing.T) {
 	}
 
 	kept := install(pinned)
-	testcheck.NoError(t, importLocal([]string{"-repo", repository, "-declaration", declare("fixture"), "-from", kept}))
+	testcheck.NoError(t, importLocal([]string{"-declaration", declare("fixture"), "-from", kept}))
 	for source, path := range map[string]string{"weights.safetensors": "transformer", "adapter.safetensors": "adapters"} {
 		linked, err := os.Stat(filepath.Join(data, "models", "fixture", path, source))
 		original := testcheck.Must(os.Stat(filepath.Join(kept, source)))(t)
@@ -72,7 +72,7 @@ func TestAnImportOfChangedBytesIsRefused(t *testing.T) {
 	published := head()
 
 	changed := install(map[string][]byte{"weights.safetensors": weights, "adapter.safetensors": []byte("other bytes!!")})
-	err := importLocal([]string{"-repo", repository, "-declaration", declare("changed"), "-from", changed})
+	err := importLocal([]string{"-declaration", declare("changed"), "-from", changed})
 	if err == nil || !strings.Contains(err.Error(), "not the declared") {
 		t.Fatalf("an import whose adapter holds other bytes than declared gave %v; want it refused naming the file", err)
 	}

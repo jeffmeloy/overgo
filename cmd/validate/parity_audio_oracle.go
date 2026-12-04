@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/audioparity"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
 )
@@ -19,7 +20,6 @@ import (
 // publishes one immutable external audio-oracle election, or with
 // -transducer-capture the native transducer traces of a registered model.
 func audioOracleParity(flags *flag.FlagSet, args []string) error {
-	repository := flags.String("repo", "", "OvergoDB root")
 	recordPath := flags.String("election", "", "canonical election JSON")
 	modelRoot := flags.String("model-root", "", "local model Git worktree")
 	datasetRoot := flags.String("dataset-root", "", "local dataset Git worktree")
@@ -31,10 +31,14 @@ func audioOracleParity(flags *flag.FlagSet, args []string) error {
 		return err
 	}
 	if *transducer {
-		if flags.NArg() != 0 || *repository == "" || *capturePath == "" || *captureSource == "" || *captureTensors == "" || *recordPath != "" || *modelRoot != "" || *datasetRoot != "" {
-			return errors.New("validate -parity audio-oracle: transducer capture requires only repo, capture, capture-source and capture-tensors")
+		if flags.NArg() != 0 || *capturePath == "" || *captureSource == "" || *captureTensors == "" || *recordPath != "" || *modelRoot != "" || *datasetRoot != "" {
+			return errors.New("validate -parity audio-oracle: transducer capture requires only capture, capture-source and capture-tensors")
 		}
-		store, err := overgodb.Open(*repository)
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		store, err := overgodb.Open(roots.Store)
 		if err != nil {
 			return err
 		}
@@ -46,11 +50,15 @@ func audioOracleParity(flags *flag.FlagSet, args []string) error {
 		fmt.Printf("transducer capture=%s; source/model/tensor identities verified; Go parity, quality evaluation, training and GPU execution did not run\n", id)
 		return nil
 	}
-	if flags.NArg() != 0 || *repository == "" || *recordPath == "" || *modelRoot == "" || *datasetRoot == "" {
-		return fmt.Errorf("usage: %s -repo <store> -election <json> -model-root <directory> -dataset-root <directory>", flags.Name())
+	if flags.NArg() != 0 || *recordPath == "" || *modelRoot == "" || *datasetRoot == "" {
+		return fmt.Errorf("usage: %s -election <json> -model-root <directory> -dataset-root <directory>", flags.Name())
 	}
 	if (*capturePath == "") != (*captureSource == "") || (*capturePath == "") != (*captureTensors == "") {
 		return errors.New("validate -parity audio-oracle: capture requires report, source and tensor paths together")
+	}
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
 	}
 	encoded, err := os.ReadFile(*recordPath)
 	if err != nil {
@@ -78,7 +86,7 @@ func audioOracleParity(flags *flag.FlagSet, args []string) error {
 	if !qualification.Loadable {
 		return fmt.Errorf("validate -parity audio-oracle: artifact is not loadable: %s", strings.Join(qualification.Refusals, "; "))
 	}
-	store, err := overgodb.Open(*repository)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

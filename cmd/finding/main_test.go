@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/finding"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
@@ -16,9 +17,11 @@ import (
 )
 
 func TestRecordFindingRequiresVerifierAndUsesTypedStore(t *testing.T) {
-	repository := t.TempDir()
+	roots := dataroot.ForBase(t.TempDir())
+	testcheck.NoError(t, os.MkdirAll(roots.Store, 0o755))
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	base := []string{
-		"-repo", repository, "-title", "stale ranking document", "-severity", "high",
+		"-title", "stale ranking document", "-severity", "high",
 		"-owner", "docs/report.md", "-evidence", "report ranks a completed gate defect",
 		"-closure", "bind the report to generated evidence",
 	}
@@ -30,7 +33,7 @@ func TestRecordFindingRequiresVerifierAndUsesTypedStore(t *testing.T) {
 	if !strings.Contains(output.String(), "FINDING parked: evidence:sha256:") {
 		t.Fatalf("output = %q", output.String())
 	}
-	store := overgodbtest.Create(t, repository)
+	store := overgodbtest.Create(t, roots.Store)
 	result := testcheck.Must(store.Query(t.Context(), overgodb.Query{
 		Kind: artifact.KindEvidence, MaxResults: 100, Projection: overgodb.ProjectArtifacts,
 	}))(t)

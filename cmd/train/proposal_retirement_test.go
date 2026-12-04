@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
@@ -44,11 +45,15 @@ func TestProposalRetirementPreservesTrainingAndEvidence(t *testing.T) {
 	// status it ended with and what it wrote to standard error. A flag the
 	// command does not define is refused by the flag parser, which writes there
 	// and never reaches the command's error file.
-	command := func(t *testing.T, arguments ...string) (int, string) {
+	command := func(t *testing.T, dataBase string, arguments ...string) (int, string) {
 		t.Helper()
 		var said bytes.Buffer
+		env := append(os.Environ(), commandChildEnvironment+"="+childStandIn)
+		if dataBase != "" {
+			env = dataroot.EnvWith(env, dataBase)
+		}
 		receipt := testcheck.Must(processcontrol.Run(t.Context(), processcontrol.Command{
-			Path: os.Args[0], Args: arguments, Stderr: &said, Env: append(os.Environ(), commandChildEnvironment+"="+childStandIn),
+			Path: os.Args[0], Args: arguments, Stderr: &said, Env: env,
 		}))(t)
 		return receipt.ExitCode, said.String()
 	}
@@ -67,13 +72,15 @@ func TestProposalRetirementPreservesTrainingAndEvidence(t *testing.T) {
 
 	t.Run("the command has no proposal, evidence or corpus flag", func(t *testing.T) {
 		t.Parallel()
-		// The store is named so that a command that took the flag would open
-		// one under the test's directory, not one beside this package.
-		status, said := command(t, "-store", filepath.Join(t.TempDir(), "store"), "-propose", "named")
+		// The data root is named so that a command that took the flag would open
+		// a store under the test's directory, not one beside this package.
+		roots, store := overgodbtest.DataRoot(t)
+		testcheck.NoError(t, store.Close())
+		status, said := command(t, filepath.Dir(roots.Store), "-propose", "named")
 		if status != 2 || !strings.Contains(said, "flag provided but not defined: -propose") {
 			t.Errorf("the training command given -propose ended with status %d and said %q, want it refused as a flag the command does not define", status, said)
 		}
-		status, usage := command(t, "-h")
+		status, usage := command(t, "", "-h")
 		if status != 0 {
 			t.Fatalf("the training command given -h ended with status %d and said %q, want its usage", status, usage)
 		}
@@ -102,7 +109,7 @@ func TestProposalRetirementPreservesTrainingAndEvidence(t *testing.T) {
 	t.Run("a run trains and a second run resumes its checkpoint", func(t *testing.T) {
 		t.Parallel()
 		roots, store := overgodbtest.DataRoot(t)
-		base, dataset, storePath := writeServingFixture(t, roots.Models), filepath.Join(roots.Datasets, "dataset.txt"), roots.Store
+		base, dataset := writeServingFixture(t, roots.Models), filepath.Join(roots.Datasets, "dataset.txt")
 		testcheck.NoError(t, os.WriteFile(dataset, bytes.Repeat([]byte("a b c d "), 64), 0o600))
 		if _, err := modelrecipetest.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
 			t.Fatal(err)
@@ -111,7 +118,7 @@ func TestProposalRetirementPreservesTrainingAndEvidence(t *testing.T) {
 		// The command writes through a handle of its own.
 		testcheck.NoError(t, store.Close())
 		first, resumed := filepath.Join(roots.Checkpoints, "first"), filepath.Join(roots.Checkpoints, "resumed")
-		shared := []string{"-store", storePath, "-recipe", recipeID.String(), "-dataset", dataset, "-steps", "1", "-seq", "16", "-host"}
+		shared := []string{"-recipe", recipeID.String(), "-dataset", dataset, "-steps", "1", "-seq", "16", "-host"}
 		for _, run := range []struct {
 			what      string
 			arguments []string
@@ -121,7 +128,7 @@ func TestProposalRetirementPreservesTrainingAndEvidence(t *testing.T) {
 			{"a run from the base model", []string{"-model", base, "-out", first}, first, 1},
 			{"a run resumed from that run's checkpoint", []string{"-resume", first, "-out", resumed}, resumed, 2},
 		} {
-			if status, said := command(t, append(slices.Clone(shared), run.arguments...)...); status != 0 {
+			if status, said := command(t, filepath.Dir(roots.Store), append(slices.Clone(shared), run.arguments...)...); status != 0 {
 				t.Fatalf("%s ended with status %d and said %q, want it to train", run.what, status, said)
 			}
 			checkpoint, err := trainingprogram.LoadCheckpoint(run.out)

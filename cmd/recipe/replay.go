@@ -20,14 +20,13 @@ import (
 // identity — the admission evidence a routing-policy rollout must cite.
 func replayRouting(arguments []string) error {
 	flags := flag.NewFlagSet("recipe replay", flag.ContinueOnError)
-	repoFlag := flags.String("repo", "", "OvergoDB store; empty resolves via the data-root contract")
 	policyFlag := flags.String("policy", "", "registered candidate derivation to measure")
 	decisionsFlag := flags.String("decisions", "", "comma-separated recorded routing decision artifact IDs")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
 	if strings.TrimSpace(*policyFlag) == "" || strings.TrimSpace(*decisionsFlag) == "" || flags.NArg() != 0 {
-		return errors.New("usage: recipe replay -policy <derivation> -decisions <decision-id,...> [-repo <store>]")
+		return errors.New("usage: recipe replay -policy <derivation> -decisions <decision-id,...>")
 	}
 	var decisions []artifact.ID
 	for text := range strings.SplitSeq(*decisionsFlag, ",") {
@@ -37,16 +36,12 @@ func replayRouting(arguments []string) error {
 		}
 		decisions = append(decisions, id)
 	}
-	repository := strings.TrimSpace(*repoFlag)
-	if repository == "" {
-		roots, err := dataroot.Resolve()
-		if err != nil {
-			return err
-		}
-		repository = roots.Store
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
 	}
 	ctx := context.Background()
-	store, err := overgodb.Open(repository)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

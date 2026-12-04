@@ -35,7 +35,6 @@ func main() {
 func run(args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("remote-provider", flag.ContinueOnError)
 	flags.SetOutput(output)
-	repository := flags.String("repo", "", "OvergoDB store; empty resolves via the data-root contract")
 	declare := flags.String("declare", "", "strict JSON declaration: name, endpoint, key_environment, models, context_length")
 	retire := flags.String("retire", "", "remote location (remote://<provider>/<model>) whose activation retires")
 	reason := flags.String("reason", "", "with -retire: why the model leaves the catalog (the endpoint gone, the key withdrawn)")
@@ -45,7 +44,7 @@ func run(args []string, output io.Writer) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	store, err := openStore(*repository)
+	store, err := openStore()
 	if err != nil {
 		return err
 	}
@@ -82,7 +81,7 @@ func run(args []string, output io.Writer) error {
 		return nil
 	}
 	if !*list {
-		return fmt.Errorf("remote-provider: usage: remote-provider [-repo <store>] -declare <file> | -retire <location> -reason <text> | -list")
+		return fmt.Errorf("remote-provider: usage: remote-provider -declare <file> | -retire <location> -reason <text> | -list")
 	}
 	declared, err := remoteprovider.List(ctx, store, *limit)
 	if err != nil {
@@ -101,13 +100,10 @@ func servability(provider remoteprovider.Provider) string {
 	return "servable"
 }
 
-func openStore(repository string) (*overgodb.Store, error) {
-	if repository == "" {
-		roots, err := dataroot.Resolve()
-		if err != nil {
-			return nil, err
-		}
-		repository = roots.Store
+func openStore() (*overgodb.Store, error) {
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return nil, err
 	}
-	return overgodb.Open(repository)
+	return overgodb.Open(roots.Store)
 }

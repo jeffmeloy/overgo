@@ -7,6 +7,7 @@ import (
 	"io"
 	"path/filepath"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/objectstore"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbimport"
@@ -16,20 +17,23 @@ import (
 // into the catalog through streaming object storage.
 func importStream(flags *flag.FlagSet, args []string, input io.Reader, output io.Writer) error {
 	flags.SetOutput(io.Discard)
-	repositoryPath := flags.String("repo", "", "OvergoDB root")
 	artifactRoot := flags.String("root", "", "root for relative artifact paths")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 || *repositoryPath == "" || *artifactRoot == "" {
-		return fmt.Errorf("usage: %s -repo <path> -root <path> < export.jsonl", flags.Name())
+	if flags.NArg() != 0 || *artifactRoot == "" {
+		return fmt.Errorf("usage: %s -root <path> < export.jsonl", flags.Name())
 	}
-	store, err := overgodb.Create(*repositoryPath)
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	store, err := overgodb.Create(roots.Store)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
-	objects, err := objectstore.New(filepath.Join(*repositoryPath, objectstore.Directory), store)
+	objects, err := objectstore.New(filepath.Join(roots.Store, objectstore.Directory), store)
 	if err != nil {
 		return err
 	}

@@ -24,10 +24,13 @@ func TestQueryHelpContract(t *testing.T) {
 			t.Fatalf("%s exited non-zero: %v", arg, err)
 		}
 		text := out.String()
-		for _, want := range []string{"overgodb query:", "-repo", "-id", "-content", "-limit", "-alias", "-verdicts", "-max-bytes"} {
+		for _, want := range []string{"overgodb query:", "-id", "-content", "-limit", "-alias", "-verdicts", "-max-bytes"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("%s help missing %q in:\n%s", arg, want, text)
 			}
+		}
+		if strings.Contains(text, "\n  -repo") {
+			t.Fatalf("%s help unexpectedly lists retired -repo flag:\n%s", arg, text)
 		}
 	}
 	var out bytes.Buffer

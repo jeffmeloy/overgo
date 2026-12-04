@@ -41,7 +41,7 @@ func readingsRecord(t *testing.T, suite string) string {
 	return testcheck.Must(artifact.JSONID(artifact.KindEvaluation, suite))(t).String()
 }
 
-func (f *readingsFake) run(_ context.Context, args []string, stdout, stderr io.Writer) error {
+func (f *readingsFake) run(_ context.Context, args, _ []string, stdout, stderr io.Writer) error {
 	named := map[string]string{}
 	for index := 0; index+1 < len(args); index += 2 {
 		named[args[index]] = args[index+1]

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
@@ -51,7 +52,8 @@ func measureTrained(store string, output, errors io.Writer) {
 	}
 	receipt, err := processcontrol.Run(context.Background(), processcontrol.Command{
 		Path:   "go",
-		Args:   []string{"run", "./cmd/validate", "-trained", "-repo", store},
+		Args:   []string{"run", "./cmd/validate", "-trained"},
+		Env:    dataroot.EnvWith(os.Environ(), filepath.Dir(store)),
 		Stdout: output,
 		Stderr: errors,
 	})
@@ -84,7 +86,6 @@ func run() error {
 	host := flag.Bool("host", false, "force host execution")
 	freezeLexical := flag.Bool("freeze-lexical", false, "freeze tied embedding/head; requires CUDA resident training")
 	maxWall := clioptions.DurationOverride(flag.CommandLine, "max-wall", "optional projected-wall bound")
-	storePath := flag.String("store", "", "OvergoDB containing the active training recipe and policies; empty resolves through the data root")
 	recipeID := flag.String("recipe", "", "active training recipe artifact ID")
 	bootstrapRecipe := flag.String("bootstrap-recipe", "", "publish a token-training recipe for the model weights file at this path as a candidate, then exit; the first run under it that succeeds verifies and activates it")
 	previewDataset := flag.String("preview-dataset", "", "validate one speech training example from a source/split/policy JSON manifest without loading a model or updating parameters")
@@ -106,12 +107,6 @@ func run() error {
 	orderSeed := flag.Uint64("order-seed", 0, "with -objective: read the training records in the order this seed draws rather than in membership order, so a run of fewer updates than the text holds windows trains on other text for each seed")
 	measure := flag.Bool("measure", true, "measure the trained model once when training ends (validate -trained); false leaves that to the next run of validate")
 	flag.Parse()
-	if err := dataroot.ResolveStore(storePath); err != nil {
-		return err
-	}
-	if *measure && *output != "" && !*proof {
-		measuredStore = *storePath
-	}
 	// A proof is a training run under -objective or the dense workflow's
 	// -recipe; each of these does something else, or trains an audio adapter,
 	// whose run takes no proof.
@@ -122,6 +117,13 @@ func run() error {
 	}
 	if err := provable(*proof); err != nil {
 		return err
+	}
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	if *measure && *output != "" && !*proof {
+		measuredStore = roots.Store
 	}
 	lora := loraRequest(loraFlags{Rank: *loraRank, Alpha: *loraAlpha, Targets: *loraTargets, Seed: *loraSeed, From: *loraFrom, RSLoRA: *loraRSLoRA, Plus: *loraPlus, Quantized: *loraQuantized})
 	if lora == nil && (*loraAlpha != 0 || *loraTargets != "" || *loraSeed != 0 || *loraRSLoRA || *loraPlus != 0 || *loraQuantized) {
@@ -141,7 +143,7 @@ func run() error {
 	}
 	// A command a server starts opens the store the server writes to, so it
 	// waits its turn for the writer lock where a plain open would fail at once.
-	store, err := overgodb.OpenContext(ctx, *storePath)
+	store, err := overgodb.OpenContext(ctx, roots.Store)
 	if err != nil {
 		return err
 	}

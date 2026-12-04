@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/pytorchzip"
@@ -158,11 +159,11 @@ func TestCodecAdaptationPublishesItsHeldOutVerdict(t *testing.T) {
 // refused without one. A proof of a manifest's frames, which no recipe is
 // selected for, and a recipe that is no identity are refused by name.
 func TestCodecProofTakesARecipeAndNoTokenCache(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	pair := writeBridgedPair(t, filepath.Join(root, "models"))
-	store := t.TempDir()
-	cache, recipeID := filepath.Join(root, "cache"), testutil.ArtifactID(t, artifact.KindRecipe, "a picture objective's recipe").String()
+	roots, store := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, store.Close())
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	pair := writeBridgedPair(t, roots.Models)
+	cache, recipeID := filepath.Join(roots.Checkpoints, "cache"), testutil.ArtifactID(t, artifact.KindRecipe, "a picture objective's recipe").String()
 	for _, run := range []struct {
 		name, want string
 		args       []string
@@ -170,11 +171,11 @@ func TestCodecProofTakesARecipeAndNoTokenCache(t *testing.T) {
 		{"a proof under a recipe, without a cache", "is absent", []string{"-objective", pictureObjectiveAlias, "-proof", "-recipe", recipeID}},
 		{"a proof given a cache", "a cache", []string{"-objective", pictureObjectiveAlias, "-proof", "-cache", cache}},
 		{"a full run without a cache", "a cache", []string{"-objective", pictureObjectiveAlias}},
-		{"a proof of a manifest's frames", "go with objective", []string{"-frames", filepath.Join(root, "frames.txt"), "-proof", "-cache", cache}},
+		{"a proof of a manifest's frames", "go with objective", []string{"-frames", filepath.Join(roots.Datasets, "frames.txt"), "-proof", "-cache", cache}},
 		{"a recipe that is no identity", "training recipe", []string{"-objective", pictureObjectiveAlias, "-proof", "-recipe", "no identity"}},
 	} {
 		err := runRoute(t.Context(), append([]string{"codec", "-pair", filepath.Dir(pair.Bridge), "-batch", "2", "-steps", "1",
-			"-store", store, "-out", filepath.Join(root, "out")}, run.args...))
+			"-out", filepath.Join(roots.Checkpoints, "out")}, run.args...))
 		if err == nil || !strings.Contains(err.Error(), run.want) {
 			t.Errorf("%s = %v, want a refusal that says %q", run.name, err, run.want)
 		}

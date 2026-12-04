@@ -15,6 +15,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/gitauthority"
 	"overgo/internal/inferencesurface"
@@ -73,12 +74,12 @@ func reacquireCommand(cell ModelValidation, store string) (string, []string, err
 	case "guard":
 		switch {
 		case dnaGuard(cell):
-			return "go", smokeCommand(cell.Model, store), nil
+			return "go", smokeCommand(cell.Model), nil
 		case cell.Location == "":
 			return "", nil, errors.New("guard re-acquisition needs a served model location")
 		}
 		return "go", []string{
-			"run", "./cmd/longform", "-guard", "-publish", "-repo", store,
+			"run", "./cmd/longform", "-guard", "-publish",
 			"-corpus", guardCorpus, cell.Location,
 		}, nil
 	case "image-proof", "video-proof", "speech-proof", "vqa-proof", "specialized-proof", servingValidation:
@@ -95,13 +96,13 @@ func reacquireCommand(cell ModelValidation, store string) (string, []string, err
 		if path == "" {
 			return "", nil, errors.New("a capability measurement needs the model's registered directory, or a served model's weights file")
 		}
-		return "go", []string{"run", "./cmd/recipe", "measure", "-repo", store, "-task", string(cell.Kind), path}, nil
+		return "go", []string{"run", "./cmd/recipe", "measure", "-task", string(cell.Kind), path}, nil
 	case videoUserSize, imageUserSize:
 		// A person's request, beside the small one its proof times, on the directory that proof reads.
 		if cell.Directory == "" {
 			return "", nil, errors.New("a capability measurement needs the model's registered directory")
 		}
-		return "go", []string{"run", "./cmd/recipe", "measure", "-repo", store, "-task", string(cell.Kind), "-user-size", cell.Directory}, nil
+		return "go", []string{"run", "./cmd/recipe", "measure", "-task", string(cell.Kind), "-user-size", cell.Directory}, nil
 	}
 	if !benchmark(cell) {
 		return "", nil, fmt.Errorf("no re-acquisition command bound for %s/%s", cell.Kind, cell.Validation)
@@ -112,7 +113,7 @@ func reacquireCommand(cell ModelValidation, store string) (string, []string, err
 	// A benchmark is one evaluate worker over the model and the family's
 	// suite, under the protocol of the record it replaces.
 	args := []string{
-		"run", "./cmd/evaluate", "-all", "-worker", "-repo", store, "-model-path", cell.Location,
+		"run", "./cmd/evaluate", "-all", "-worker", "-model-path", cell.Location,
 		"-family", cell.Validation,
 	}
 	if cell.Protocol == evaluation.PromptingChatTemplate.Label() {
@@ -531,13 +532,17 @@ func cellCommand(cell ModelValidation, store string) (name string, args, environ
 	switch cell.Validation {
 	case trainingProof:
 		args, err = trainingRun(cell, store)
-		return "go", args, nil, err
+		name = "go"
 	case projectionProof:
 		args, environment, err = projectionRun(cell, store)
-		return "go", args, environment, err
+		name = "go"
+	default:
+		name, args, err = reacquireCommand(cell, store)
 	}
-	name, args, err = reacquireCommand(cell, store)
-	return name, args, nil, err
+	if err == nil && store != "" {
+		environment = append(slices.Clone(environment), dataroot.Env+"="+filepath.Dir(store))
+	}
+	return name, args, environment, err
 }
 
 // cellRunner runs one command as runCell does.
@@ -727,7 +732,7 @@ func acquire(ctx context.Context, output io.Writer, root, name string, args []st
 		testArgs = slices.Insert(testArgs, 2, "-failfast")
 	}
 	report, err := testevidence.RunGoTestCommand(ctx, processcontrol.Command{
-		Path: name, Args: testArgs, Dir: root, Env: append(inherited, environment...),
+		Path: name, Args: testArgs, Dir: root, Env: mergeEnvironment(inherited, environment),
 	}, testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Progress: func(done testevidence.PackageProgress) {
 		fmt.Fprintf(output, "%s\t%s\t%s\tpeak %.1f GiB\n", done.Action, done.Package, done.Elapsed, float64(done.PeakBytes)/(1<<30))
 		watch.ran(done)
@@ -823,6 +828,20 @@ func linkedRun(name string, args []string, linked string) []string {
 	return slices.Insert(slices.Clone(args), 1, "-ldflags="+linked)
 }
 
+// mergeEnvironment merges extra into base, replacing OVERGO_DATA_ROOT cleanly
+// through dataroot.EnvWith when extra binds it.
+func mergeEnvironment(base, extra []string) []string {
+	env := slices.Clone(base)
+	for _, entry := range extra {
+		if dataRoot, ok := strings.CutPrefix(entry, dataroot.Env+"="); ok {
+			env = dataroot.EnvWith(env, dataRoot)
+			continue
+		}
+		env = append(env, entry)
+	}
+	return env
+}
+
 // runCell executes one re-acquisition command at the repository root through the
 // process owner, with environment added to this process's; the invoked
 // producer guards its own device admission.
@@ -830,7 +849,7 @@ func runCell(ctx context.Context, output io.Writer, root, name string, args []st
 	args = linkedRun(name, args, inferencesurface.Linked())
 	var stderr bytes.Buffer
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
-		Path: name, Args: args, Dir: root, Env: append(os.Environ(), environment...), Stdout: output, Stderr: io.MultiWriter(output, &stderr),
+		Path: name, Args: args, Dir: root, Env: mergeEnvironment(os.Environ(), environment), Stdout: output, Stderr: io.MultiWriter(output, &stderr),
 	})
 	if err != nil {
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))

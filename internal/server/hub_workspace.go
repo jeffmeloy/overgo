@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -502,9 +503,8 @@ func (h *Handler) startHubDownload(response http.ResponseWriter, request *http.R
 		writeError(response, http.StatusServiceUnavailable, "hub_unavailable", err.Error())
 		return
 	}
-	root := strings.TrimSpace(h.config.HubDownloadRoot)
-	if root == "" {
-		writeError(response, http.StatusServiceUnavailable, "hub_unavailable", "no hub download root is configured")
+	if h.repository == nil {
+		writeError(response, http.StatusServiceUnavailable, "hub_unavailable", "no store is configured for hub downloads")
 		return
 	}
 	var body downloadRequestBody
@@ -521,8 +521,19 @@ func (h *Handler) startHubDownload(response http.ResponseWriter, request *http.R
 		}
 	}
 	kind := hfhub.KindModel
+	roots := h.repository.DataRoots()
+	root := roots.Models
 	if body.Kind == string(hfhub.KindDataset) {
 		kind = hfhub.KindDataset
+		root = roots.Datasets
+	}
+	if root == "" {
+		writeError(response, http.StatusServiceUnavailable, "hub_unavailable", "store data root is unavailable")
+		return
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		writeError(response, http.StatusInternalServerError, "hub_unavailable", err.Error())
+		return
 	}
 	directory := strings.TrimSpace(body.Directory)
 	if directory == "" {

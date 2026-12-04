@@ -32,25 +32,21 @@ func trainThoughtBank(ctx context.Context, flags *flag.FlagSet, args []string) (
 	rows := clioptions.IntOverride(flags, "rows", "required token rows the bank reads")
 	steps := clioptions.IntOverride(flags, "steps", "required observed Muon steps")
 	maxWall := clioptions.DurationOverride(flags, "max-wall", "optional projected-wall bound")
-	storePath := flags.String("store", "", "OvergoDB for the session observation, recipe authority and checkpoint record; empty resolves through the data root")
 	out := flags.String("out", "", "directory the trained bank's checkpoint publishes to")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if err := dataroot.ResolveStore(storePath); err != nil {
+	roots, err := dataroot.Resolve()
+	if err != nil {
 		return err
 	}
 	name := flags.Name()
 	if *model == "" || *datasetPath == "" || *out == "" || *steps <= 0 || *rows <= 0 || *layer < 0 {
 		return fmt.Errorf("%s: model, dataset, out, positive steps and rows, and a nonnegative layer required", name)
 	}
-	roots, err := dataroot.Resolve()
-	if err != nil {
-		return err
-	}
 	directory := roots.ResolveModelPath(*model)
 	checkpointPath := filepath.Join(directory, thoughtbankCheckpoint)
-	store, err := overgodb.Open(*storePath)
+	store, err := overgodb.Open(roots.Store)
 	if err != nil {
 		return err
 	}

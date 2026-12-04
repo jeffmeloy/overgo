@@ -16,10 +16,10 @@ import (
 // dnaModality is the declared evaluation domain of a DNA model.
 const dnaModality = "dna"
 
-// smokeCommand re-acquires a DNA model's smoke run into the store validate
-// selected and read, so the lane never resolves a default store of its own.
-func smokeCommand(model artifact.ID, store string) []string {
-	return []string{"run", "./cmd/validate", "-smoke", "-model", model.String(), "-repo", store}
+// smokeCommand re-acquires a DNA model's smoke run into the store selected by
+// OVERGO_DATA_ROOT.
+func smokeCommand(model artifact.ID) []string {
+	return []string{"run", "./cmd/validate", "-smoke", "-model", model.String()}
 }
 
 // dnaGuard reports a DNA model's inference cell, whose evidence is its smoke

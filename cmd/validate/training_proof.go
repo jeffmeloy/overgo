@@ -259,6 +259,6 @@ func trainingRun(cell ModelValidation, store string) (args []string, err error) 
 	args = append([]string{"run", "./cmd/train"}, route.arguments...)
 	// The preview names a caller-chosen output; acquisition replaces it with
 	// its own private directory before starting the producer.
-	args = append(append(args, "-store", store, "-out", "checkpoint"), inputs...)
+	args = append(append(args, "-out", "checkpoint"), inputs...)
 	return args, nil
 }

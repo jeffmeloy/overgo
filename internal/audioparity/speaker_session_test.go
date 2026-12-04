@@ -18,6 +18,7 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
+	"overgo/internal/testcheck"
 )
 
 func verifySpeakerModel(t *testing.T, modelRoot string) {
@@ -37,33 +38,27 @@ func verifySpeakerModel(t *testing.T, modelRoot string) {
 
 func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 	root := filepath.Dir(corpus.path)
-	modelRoot := filepath.Join(root, "model")
-	verifySpeakerModel(t, modelRoot)
+	liveModelRoot := filepath.Join(root, "model")
+	verifySpeakerModel(t, liveModelRoot)
 	sourceDirectory, commit := snapshotAudioSource(t)
-	storePath := filepath.Join(t.TempDir(), "store")
+	roots := newPrivateDataRoot(t)
+	storePath := roots.Store
 	store, err := overgodb.Create(storePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	publication := audioPublication{store: store}
+	modelRoot := stageDirInRoot(t, filepath.Join(roots.Models, "speaker"), liveModelRoot)
 	inventory, err := modelartifact.FromFiles(modelRoot, []modelartifact.FileSpec{
 		{Path: filepath.Join(modelRoot, "model.safetensors"), Name: "weights", Role: artifact.ComponentWeights},
 		{Path: filepath.Join(modelRoot, "config.json"), Name: "config.json", Role: artifact.ComponentConfig},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	batch, err := inventory.Batch("speaker/model")
 	publication.commit(t, batch, err)
 	licenseData, err := os.ReadFile(filepath.Join(modelRoot, "README.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	licenseID, err := artifact.IdentifyBytes(artifact.KindFile, licenseData)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	publication.commit(t, artifact.Batch{Key: "speaker/license", Contents: []artifact.Content{{Descriptor: artifact.Descriptor{ID: licenseID, Size: uint64(len(licenseData)), MediaType: "text/markdown"}, Data: licenseData}}}, nil)
 	var declaration struct {
 		Encoder  speechrecognition.Declaration
@@ -73,29 +68,20 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 	profile := speechrecognition.SpeakerProfile{Model: inventory.Manifest.ID, Inventory: inventory.TensorInventory.ID, License: licenseID, MaximumOffset: 1e-3, Encoder: declaration.Encoder, Activity: declaration.Activity,
 		Boundary: speechrecognition.SpeakerBoundary{Threshold: .5, FrameSamples: 1280, TickSamples: 160, FinalBoundary: "last-tick-clipped-to-source"}}
 	readAudioFixtureJSON(t, "testdata/speaker_frontend.json", &profile.Frontend)
-	profile, err = speechrecognition.NewSpeakerProfile(profile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	profile = testcheck.Must(speechrecognition.NewSpeakerProfile(profile))(t)
 	batch, err = profile.Batch("speaker/profile")
 	publication.commit(t, batch, err)
 	definition, err := modelrecipe.DiarizationDefinition(profile.Model, profile.ID, profile.Inventory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, _, err := modelrecipe.PublishCandidate(t.Context(), store, "speaker/recipe", definition); err != nil {
 		t.Fatal(err)
 	}
 	environment, err := runrecord.CurrentEnvironment("cpu", "go-host")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	batch, err = environment.Batch("speaker/environment")
 	publication.commit(t, batch, err)
 	session, err := speechrecognition.LoadSession(t.Context(), store, definition.ID, adapterAcceptanceMemory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer session.Close(t.Context())
 	corpus, annotations := verifySpeakerCorpus(t, corpus, &publication)
 	var oracle []struct {
@@ -116,9 +102,7 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 		name := filepath.Base(clip.File)
 		t.Run(name, func(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join(root, name))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			id, err := artifact.IdentifyBytes(artifact.KindFile, data)
 			if err != nil || id.DigestHex() != clip.SHA256 {
 				t.Fatal("audio differs")
@@ -127,16 +111,12 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 			policy.MaximumEncodedBytes = uint64(len(data))
 			policy.MaximumSamples = clip.End - clip.Start
 			lease, err := session.Lease(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			predicted, run, err := lease.Diarize(t.Context(), data, dataset.AudioPayloadOrigin{Container: id}, policy, speechrecognition.RunBinding{Key: "speaker/run/" + name, CodeCommit: commit, Environment: environment.ID})
 			if releaseErr := lease.Release(); releaseErr != nil {
 				t.Fatal(releaseErr)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if run.Recipe != definition.ID || run.CodeCommit != commit || run.Environment != environment.ID || run.Outcome != runrecord.OutcomeSucceeded || len(run.Outputs) != 1 {
 				t.Fatalf("run binding: %+v", run)
 			}
@@ -152,13 +132,9 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 				reference.Turns = append(reference.Turns, recipecontract.SpeechTurn{Speaker: s.Speaker, Span: recipecontract.SampleSpan{Start: s.Start, End: s.End}})
 			}
 			score, err := evaluation.ScoreSpeechTurns(t.Context(), reference, predicted, recipecontract.SampleSpan{End: clip.End - clip.Start}, adapterAcceptanceMemory)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			referenceContent, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/speech-turns/v1"), reference)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			archiveID := alignmentFileID(t, "b56e5babb2496b8795deeeda7e71178d7fbc9963f94276cf2a3f4b56ebbc9f9d")
 			publication.commit(t, artifact.Batch{Key: "speaker/reference/" + name, Contents: []artifact.Content{referenceContent}, Lineage: artifact.DependencyLineage(referenceContent.Descriptor.ID, archiveID, reference.Source.Audio, reference.Source.Profile)}, nil)
 			items := speakerConditioningWords(t, annotations, clip)
@@ -167,23 +143,15 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 				texts[i] = item.Text
 			}
 			transcriptContent, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, speechrecognition.TranscriptionSchema), recipecontract.Transcription{Source: predicted.Source, Text: strings.Join(texts, " "), Language: "en"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			alignment := recipecontract.TimestampedAlignment{Source: predicted.Source, Transcription: transcriptContent.Descriptor.ID, Items: items}
-			if err := alignment.Validate(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, alignment.Validate())
 			alignmentContent, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/audio-alignment/v1"), alignment)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			lineage := append(artifact.DependencyLineage(transcriptContent.Descriptor.ID, archiveID, predicted.Source.Audio, predicted.Source.Profile), artifact.DependencyLineage(alignmentContent.Descriptor.ID, transcriptContent.Descriptor.ID, archiveID)...)
 			publication.commit(t, artifact.Batch{Key: "speaker/annotation-conditioned-words/" + name, Contents: []artifact.Content{transcriptContent, alignmentContent}, Lineage: lineage}, nil)
 			words, err := speechrecognition.AttributeWords(t.Context(), alignment, predicted, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			for i, word := range words {
 				if word.Word != items[i] {
 					t.Fatal("composition altered aligned word")
@@ -193,9 +161,7 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 			expectedScores = append(expectedScores, score)
 			expectedWords = append(expectedWords, words)
 			encoded, err := json.Marshal(score)
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			t.Log(string(encoded))
 			completed++
 		})
@@ -204,12 +170,8 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 		t.Fatal("incomplete selected cases")
 	}
 	verifySpeakerSessionControls(t, root, session, &publication, policy, commit, environment.ID)
-	if err := session.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, session.Close(t.Context()))
+	testcheck.NoError(t, store.Close())
 	verifySpeakerCommand(t, sourceDirectory, commit, storePath, definition.ID, profile, policy, commandInputs, expectedScores, expectedWords)
 	fmt.Printf("HONESTY speaker stored CPU sessions=%d/%d; fresh native command parity; annotation-conditioned word preservation; AMI training overlap; no held-out generalization or GPU credit\n", completed, corpus.Selected)
 }

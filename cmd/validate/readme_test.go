@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/recipe"
 	"overgo/internal/scorecard"
@@ -22,12 +23,14 @@ import (
 // between the two marker lines and leaves the rest of the README as it was, after which -check passes; a figure typed
 // into the written table fails -check again; a README without the markers is refused, and -check alone is refused.
 func TestTheReadmeTableIsWrittenFromTheScorecard(t *testing.T) {
-	t.Parallel()
-	root, store := t.TempDir(), filepath.Join(t.TempDir(), "overgodb-store")
+	root, dataRoot := t.TempDir(), t.TempDir()
+	store := dataroot.ForBase(dataRoot).Store
+	testcheck.NoError(t, os.MkdirAll(store, 0o700))
+	t.Setenv(dataroot.Env, dataRoot)
 	records := scorecard.Directory(store)
 	readme := filepath.Join(root, readmeFile)
 	run := func(args ...string) error {
-		return runArgs(t.Context(), append([]string{"-root", root, "-repo", store}, args...), io.Discard)
+		return runArgs(t.Context(), append([]string{"-root", root}, args...), io.Discard)
 	}
 	opening, closing := "# overgo\n\n### Speed\n\n", "\nStrata reads the same prompts.\n"
 	testcheck.NoError(t, os.WriteFile(readme, []byte(opening+readmeSpeedBegin+"\n| hand | 67 tok/s |\n"+readmeSpeedEnd+closing), readmeMode))
@@ -70,8 +73,10 @@ func TestTheReadmeTableIsWrittenFromTheScorecard(t *testing.T) {
 // writes, after the speed table, each image or video row's time with the preset its attempts ran, so no hand types a
 // size or a step count beside a time.
 func TestAMediaCellRecordsThePresetItRan(t *testing.T) {
-	t.Parallel()
-	root, store := t.TempDir(), filepath.Join(t.TempDir(), "overgodb-store")
+	root, dataRoot := t.TempDir(), t.TempDir()
+	store := dataroot.ForBase(dataRoot).Store
+	testcheck.NoError(t, os.MkdirAll(store, 0o700))
+	t.Setenv(dataroot.Env, dataRoot)
 	readme := filepath.Join(root, readmeFile)
 	testcheck.NoError(t, os.WriteFile(readme, []byte(readmeSpeedBegin+"\n"+readmeSpeedEnd+"\n"), readmeMode))
 	row := scorecard.Row{Name: "Wan", Task: recipe.TaskVideoGen, Cells: map[metric.Name]scorecard.Cell{}}
@@ -81,7 +86,7 @@ func TestAMediaCellRecordsThePresetItRan(t *testing.T) {
 	row.Cells[metric.FirstOutput] = scorecard.Cell{Value: 13_000, Unit: "ms", Source: testutil.ArtifactID(t, artifact.KindEvidence, "clip attempt"),
 		Preset: media.Preset{Width: 32, Height: 16, Frames: 21, Steps: 2, Guidance: 5, Sampler: "flow UniPC", Shift: 5}}
 	testcheck.Must(scorecard.Publish(scorecard.Directory(store), time.Date(2026, time.November, 8, 12, 0, 0, 0, time.UTC), scorecard.Record{Rows: []scorecard.Row{row}}))(t)
-	testcheck.NoError(t, runArgs(t.Context(), []string{"-root", root, "-repo", store, "-readme"}, io.Discard))
+	testcheck.NoError(t, runArgs(t.Context(), []string{"-root", root, "-readme"}, io.Discard))
 	want := "| Wan | — | 13.0 s (32 x 16, 21 frames, 2 steps, flow UniPC, guidance 5, shift 5) | — |\n" + readmeSpeedEnd
 	if written := string(testcheck.Must(os.ReadFile(readme))(t)); !strings.Contains(written, want) {
 		t.Fatalf("the README after -readme =\n%s\nwant the clip's time with its preset:\n%s", written, want)

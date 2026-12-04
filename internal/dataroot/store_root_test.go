@@ -1,33 +1,26 @@
 package dataroot
 
 import (
-	"path/filepath"
+	"slices"
 	"testing"
-
-	"overgo/internal/testcheck"
 )
 
-// TestStoreRoot proves the shared resolver: a non-empty -repo flag overrides
-// the contract verbatim (trimmed), and an empty flag resolves
-// OVERGO_DATA_ROOT/overgodb-store.
-func TestStoreRoot(t *testing.T) {
-	t.Run("flag overrides the contract", func(t *testing.T) {
-		root := testcheck.Must(StoreRoot("  C:/somewhere/overgodb-store  "))(t)
-		if root != "C:/somewhere/overgodb-store" {
-			t.Fatalf("flag not honored verbatim after trim: %q", root)
-		}
-	})
+// TestEnvWith proves EnvWith appends OVERGO_DATA_ROOT when absent and replaces
+// any existing OVERGO_DATA_ROOT entry without mutating the caller's slice.
+func TestEnvWith(t *testing.T) {
+	original := []string{"PATH=/usr/bin", "HOME=/home/test"}
+	withRoot := EnvWith(original, "/data/overgo")
+	if len(original) != 2 {
+		t.Fatalf("caller slice mutated: %v", original)
+	}
+	want := []string{"PATH=/usr/bin", "HOME=/home/test", Env + "=/data/overgo"}
+	if !slices.Equal(withRoot, want) {
+		t.Fatalf("EnvWith = %v, want %v", withRoot, want)
+	}
 
-	t.Run("empty flag resolves OVERGO_DATA_ROOT store", func(t *testing.T) {
-		dir := makeDataRoot(t)
-		t.Setenv(Env, dir)
-		root := testcheck.Must(StoreRoot(""))(t)
-		roots := testcheck.Must(Resolve())(t)
-		if root != roots.Store {
-			t.Fatalf("resolved %q differs from roots.Store %q", root, roots.Store)
-		}
-		if root != filepath.Join(dir, "overgodb-store") {
-			t.Fatalf("store %q is not under %s", root, Env)
-		}
-	})
+	replaced := EnvWith([]string{"A=1", Env + "=/old", "B=2", Env + "=/older"}, "/new")
+	wantReplaced := []string{"A=1", "B=2", Env + "=/new"}
+	if !slices.Equal(replaced, wantReplaced) {
+		t.Fatalf("EnvWith replace = %v, want %v", replaced, wantReplaced)
+	}
 }

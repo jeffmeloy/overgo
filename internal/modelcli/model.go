@@ -27,7 +27,6 @@ import (
 // ModelFlags holds common model-loading flags.
 type ModelFlags struct {
 	DeviceOrdinal *int
-	Repository    *string
 	loraPaths     stringList
 }
 
@@ -51,7 +50,6 @@ func (values *stringList) Set(value string) error {
 func AddModelFlags(flags *flag.FlagSet, loraHelp string) *ModelFlags {
 	result := &ModelFlags{}
 	result.DeviceOrdinal = flags.Int("device", 0, "CUDA device ordinal")
-	result.Repository = flags.String("repo", "", "OvergoDB containing the active model recipe; empty resolves via the data-root contract (OVERGO_DATA_ROOT, local-models.json, or ./overgodb-store)")
 	flags.Var(&result.loraPaths, "lora", loraHelp)
 	return result
 }
@@ -64,27 +62,23 @@ func (flags *ModelFlags) OpenRunner(
 	return flags.OpenRunnerWithOptions(ctx, path, flags.OpenOptions(tensor.UnitScale))
 }
 
-// OpenRunnerWithOptions resolves the repository and model from flags.
+// OpenRunnerWithOptions resolves the repository and model through OVERGO_DATA_ROOT.
 func (flags *ModelFlags) OpenRunnerWithOptions(
 	ctx context.Context,
 	path string,
 	options inference.OpenOptions,
 ) (*inference.Runner, error) {
-	if flags == nil || flags.Repository == nil {
+	if flags == nil {
 		return nil, errors.New("model recipe repository is required")
 	}
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return nil, err
 	}
-	repository, err := flags.repositoryPath(roots)
-	if err != nil {
-		return nil, err
-	}
-	return OpenRunner(ctx, repository, roots.ResolveModelPath(path), options)
+	return OpenRunner(ctx, roots.Store, roots.ResolveModelPath(path), options)
 }
 
-// OpenRunnerFromStore is OpenRunnerWithOptions over a store its caller opened read-only from the flags' repository, so
+// OpenRunnerFromStore is OpenRunnerWithOptions over a store its caller opened read-only from OVERGO_DATA_ROOT, so
 // a start that resolved other things from the store opens it once. It closes the store once the recipe is resolved,
 // before the weights load, as an open of its own does.
 func (flags *ModelFlags) OpenRunnerFromStore(
@@ -93,35 +87,27 @@ func (flags *ModelFlags) OpenRunnerFromStore(
 	path string,
 	options inference.OpenOptions,
 ) (*inference.Runner, error) {
-	roots, err := dataroot.Resolve()
-	if err == nil && (flags == nil || flags.Repository == nil) {
-		err = errors.New("model recipe repository is required")
+	if flags == nil {
+		return nil, errors.Join(errors.New("model recipe repository is required"), store.Close())
 	}
-	var repository string
-	if err == nil {
-		repository, err = flags.repositoryPath(roots)
+	roots := store.DataRoots()
+	if roots.Store == "" {
+		var err error
+		if roots, err = dataroot.Resolve(); err != nil {
+			return nil, errors.Join(err, store.Close())
+		}
 	}
-	if err != nil {
-		return nil, errors.Join(err, store.Close())
-	}
-	return open(ctx, repository, store, roots.ResolveModelPath(path), options, false)
+	return open(ctx, roots.Store, store, roots.ResolveModelPath(path), options, false)
 }
 
-// RepositoryPath returns the exact store selected by model-loading flags.
+// RepositoryPath returns the store resolved through OVERGO_DATA_ROOT.
 func (flags *ModelFlags) RepositoryPath() (string, error) {
-	if flags == nil || flags.Repository == nil {
+	if flags == nil {
 		return "", errors.New("model recipe repository is required")
 	}
-	return dataroot.StoreRoot(*flags.Repository)
-}
-
-func (flags *ModelFlags) repositoryPath(roots dataroot.Roots) (string, error) {
-	repository := strings.TrimSpace(*flags.Repository)
-	if repository != "" {
-		return repository, nil
-	}
-	if _, err := os.Stat(roots.Store); err != nil {
-		return "", fmt.Errorf("model recipe repository is required: no -repo flag and no store at %s (%s)", roots.Store, dataroot.Env)
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return "", err
 	}
 	return roots.Store, nil
 }

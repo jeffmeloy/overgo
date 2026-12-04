@@ -48,9 +48,6 @@ type Refusal struct {
 	// RunStarted identifies the gate run (spent.Started) that produced this refusal
 	// so loop and kill-sweeps never append a duplicate row for the same run.
 	RunStarted time.Time `json:"run_started,omitzero"`
-	// ModelCaused marks whether a model result (scorecard or GPU model/device
-	// lane) caused this refusal rather than process/rule/environment overhead (SQA-581).
-	ModelCaused bool `json:"model_caused,omitzero"`
 }
 
 // causeBytes bounds a refusal's cause in the record, which keeps every refusal: its first line says why.
@@ -107,8 +104,6 @@ func Classify(reference, refusal string) Refusal {
 		}
 	}
 	classified.By = madeBy(refusal)
-	classified.ModelCaused = classified.External == "" &&
-		(classified.Class == "scorecard" || (classified.Class == "lanes" && !strings.Contains(stage, "lane webui:")))
 	return classified
 }
 

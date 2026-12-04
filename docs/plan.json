@@ -9,24 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "drop-refusal-model-caused",
-      "title": "Delete unused refusal model_caused heuristic (SQA-635)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove ModelCaused from landing.Refusal, Classify, and worklist_test",
-          "verify": "go test -count=1 ./internal/landing -run '^TestWorklist|^TestClassify|^TestRecovery'",
-          "files": [
-            "internal/landing/refusal.go",
-            "internal/landing/worklist_test.go",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-635: nothing in production reads Refusal.ModelCaused and its stage-name guess contradicts cmd/loop -status overhead accounting; delete the field, its Classify clause, and its test assertion."
-        }
-      ]
-    },
-    {
       "id": "store-owned-data-roots",
       "title": "Derive all role folders from the opened store's DataRoots and delete -repo / HubDownloadRoot / CWD fallback (SQA-622)",
       "steps": [

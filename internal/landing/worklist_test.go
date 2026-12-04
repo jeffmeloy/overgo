@@ -1,7 +1,6 @@
 package landing
 
 import (
-	"encoding/json"
 	"slices"
 	"testing"
 
@@ -31,25 +30,5 @@ func TestRefusalsAreListedByTheRuleThatRefusedThem(t *testing.T) {
 	want := [][3]any{{"style", 2, 1}, {"overgo/internal/p: TestPHolds", 1, 0}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("the worklist is %v, want %v", got, want)
-	}
-	modelCaused := func(refusal string) bool {
-		raw := testcheck.Must(json.Marshal(Classify("row/do", refusal)))(t)
-		var decoded struct {
-			ModelCaused bool `json:"model_caused"`
-		}
-		testcheck.NoError(t, json.Unmarshal(raw, &decoded))
-		return decoded.ModelCaused
-	}
-	if !modelCaused("gate: land: scorecard: Carbon-500M regressed") {
-		t.Error("scorecard refusal was not marked model_caused")
-	}
-	if !modelCaused("gate: land: lanes: lane device: TestCUDA failed") {
-		t.Error("device lane refusal was not marked model_caused")
-	}
-	if modelCaused("gate: land: lanes: lane webui: TestWebUIBrowserLayout failed") {
-		t.Error("webui lane refusal was marked model_caused")
-	}
-	if modelCaused("gate: land: rules: new Go style findings: internal/p/p.go:1: missing doc comment") {
-		t.Error("rules refusal was marked model_caused")
 	}
 }

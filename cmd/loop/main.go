@@ -215,22 +215,12 @@ func run(args []string) error {
 		}
 		return err
 	case *improveOnce:
-		// A cycle started by hand is due by the trigger's terms, never for a fix its own check judges (HandStartDue).
+		// A cycle started by hand is due by the trigger's terms, never for a fix its own check judges (HandStartDue),
+		// and lands the dispatched measurement row once the cycle publishes (SQA-632).
 		world := improvementFor(*repoPath, limits.Phase)
-		dispatch, err := dispatched()
-		if err != nil {
-			return err
-		}
-		due, reason, err := world.HandStartDue(dispatch)
-		if err != nil {
-			return err
-		}
-		if !due {
-			return fmt.Errorf("loop: no measurement run is due: %s", reason)
-		}
-		added, err := loop.Improve(world)
-		fmt.Printf("loop: improvement cycle proposed=%d row(s)\n", added)
-		return err
+		return runImproveOnce(&world, dispatched, func(reference string) error {
+			return landCommand(reference, "", strings.NewReader(""), os.Stdout)
+		}, os.Stdout)
 	case *resumeMediaExperimentSpec != "":
 		return resumeMediaExperiment(*repoPath, *resumeMediaExperimentSpec, os.Stdout)
 	case *resourceLanesSpec != "":

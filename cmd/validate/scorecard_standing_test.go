@@ -45,7 +45,7 @@ func TestScorecardReadingStatesItsStanding(t *testing.T) {
 		t.Fatalf("the standing reads:\n%s\nwant %q under the compared readings, the unchecked model under the readings no comparison is named for, and the trained model under neither", text, compared)
 	}
 	var output bytes.Buffer
-	testcheck.NoError(t, runArgs(t.Context(), []string{"-scorecard", "-repo", scorecardFixture(t)}, &output))
+	testcheck.NoError(t, runArgs(t.Context(), []string{"-scorecard", "-publish", "-repo", scorecardFixture(t)}, &output))
 	if strings.Contains(output.String(), "served path") {
 		t.Fatalf("a scorecard with no held-out reading speaks of served paths:\n%s", output.String())
 	}

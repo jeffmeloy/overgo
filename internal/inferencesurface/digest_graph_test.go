@@ -17,7 +17,7 @@ import (
 // and execution identities, the cycle's trigger and the lanes' reach.
 var graphReaders = map[string]string{
 	"internal/inferencesurface": "ListGraph",
-	"cmd/loop":                  "ListGraph",
+	"internal/scorecard":        "ListGraph",
 	"internal/landing":          "HostBuildClosure",
 }
 

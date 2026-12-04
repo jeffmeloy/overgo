@@ -56,19 +56,19 @@ const (
 // row whose model the measured models list leaves out marked so (markUnchosen),
 // and a held-out quality whose evaluation the measurement run publishing it says
 // failed as the gap it is.
-func writeScorecard(ctx context.Context, store *overgodb.Store, root, records string, output io.Writer) error {
+func writeScorecard(ctx context.Context, store *overgodb.Store, root, records string, publish bool, output io.Writer) error {
 	rows, err := scorecard.Build(ctx, store)
 	if err != nil {
 		return err
 	}
 	var previous []scorecard.Record
-	if records != "" {
+	if publish && records != "" {
 		if previous, err = scorecard.Records(records); err != nil {
 			return err
 		}
 	}
 	if len(previous) != 0 {
-		if since, published := previous[len(previous)-1].Published(); published {
+		if since, ok := previous[len(previous)-1].Published(); ok {
 			rows = scorecard.Record{Rows: rows}.Carry(since).Rows
 		}
 	}
@@ -78,8 +78,11 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, records st
 	if rows, err = withoutFailedEvaluations(rows); err != nil {
 		return err
 	}
-	if err := printScorecard(ctx, rows, root, output); err != nil || records == "" {
+	if err := printScorecard(ctx, rows, root, output); err != nil {
 		return err
+	}
+	if !publish {
+		return scorecard.CheckPublishedCoversSurface(ctx, root, records)
 	}
 	commit, err := revParse(ctx, root, "HEAD")
 	if err != nil {

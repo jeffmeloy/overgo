@@ -72,7 +72,7 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 	inventory := flags.String("inventory", "", "comma-separated model roots: report each directory beneath them as activated, registered, unregistered or not a model, with the commands that would advance it; loads no model")
 	onboardPath := flags.String("onboard", "", "a model directory or GGUF: convert a Hugging Face directory, register, record and replay an exact suite, activate, and run the long-form guard, in one command")
 	draftOf := flags.String("draft", "", "a model GGUF the library has activated: register the draft layer GGUF beside it, replay the library's validation prompts speculatively through it, and activate it when the trunk keeps its share of the drafts; records nothing of the model's own")
-	scorecardView := flags.Bool("scorecard", false, "print the user scorecard: for every activated model and task, time to first output, throughput, held-out quality, failures, load time, peak device memory and setup steps, each read from the store or listed as a gap with its reason, and the share of served models supported by declaration alone; runs nothing")
+	scorecardView := flags.Bool("scorecard", false, "print the user scorecard: for every activated model and task, time to first output, throughput, held-out quality, failures, load time, peak device memory and setup steps, each read from the store or listed as a gap with its reason, and the share of served models supported by declaration alone; without -publish, -gap or -declare, fails while no published scorecard covers what a cycle measures at -root")
 	readme := flags.Bool("readme", false, "write the README's written parts, each between its two marker lines: the served-model table and the speed table from the newest scorecard record beside the store, and the training line from the training specifications and that record; reads them alone and runs nothing")
 	readmeCheck := flags.Bool("check", false, "with -readme: write nothing, and fail when any written part of the README is not what the record and the specifications give")
 	publish := flags.Bool("publish", false, "with -scorecard: write it as the newest record in the scorecards directory beside the store and list what moved since the previous record")
@@ -202,10 +202,7 @@ func runArgs(ctx context.Context, args []string, output io.Writer) error {
 		if *declare != "" {
 			return declareTrade(ctx, store, *root, *declare, *bought, output)
 		}
-		if !*publish {
-			records = ""
-		}
-		return writeScorecard(ctx, store, *root, records, output)
+		return writeScorecard(ctx, store, *root, records, *publish, output)
 	}
 	if *claims {
 		if err := publishedClaims(output, *root, *writeMatrices); err != nil || *writeMatrices {

@@ -181,7 +181,7 @@ func (r *runRecorder) choose(chosen []string) {
 // moved what a cycle measures.
 func (w *improvement) movedSince() (last string, moved int, err error) {
 	ctx := context.Background()
-	read := surfaceClosure
+	read := scorecard.SurfaceClosure
 	if w.surface != nil {
 		read = w.surface
 	}
@@ -189,7 +189,7 @@ func (w *improvement) movedSince() (last string, moved int, err error) {
 	if err != nil {
 		return "", 0, err
 	}
-	return landingsThatMovedTheSurface(ctx, w.root, w.records, closure)
+	return scorecard.LandingsThatMovedTheSurface(ctx, w.root, w.records, closure)
 }
 
 // FindingsToFile are the open findings no row names, which an empty plan files as rows before the measurement run

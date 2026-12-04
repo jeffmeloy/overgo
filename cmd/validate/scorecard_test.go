@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"maps"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,7 +32,9 @@ func TestScorecardRowsEveryServableModel(t *testing.T) {
 	ctx := t.Context()
 	directory := scorecardFixture(t)
 	var output bytes.Buffer
-	testcheck.NoError(t, runArgs(ctx, []string{"-scorecard", "-repo", directory}, &output))
+	if err := runArgs(ctx, []string{"-scorecard", "-repo", directory}, &output); err == nil || !strings.Contains(err.Error(), "no published scorecard") {
+		t.Fatalf("scorecard without a published record = %v, want failure naming no published scorecard", err)
+	}
 	text := output.String()
 	rows := map[string][]string{}
 	for line := range strings.Lines(text) {
@@ -244,4 +247,69 @@ func TestTheGapVerifierRefusesWhatNoCellCarries(t *testing.T) {
 			t.Errorf("%s: err = %v, want it to say %q", name, err, test.want)
 		}
 	}
+}
+
+// TestScorecardFailsWhileMeasuredSurfaceMoved holds validate -scorecard to prove publication
+// for what a cycle measures at -root: it fails while no scorecard is published or after a
+// commit touches the measured surface, passes after -scorecard -publish and across commits
+// outside the surface, and prints the scorecard table in every case (SQA-632).
+func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		command := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		output, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, output)
+		}
+	}
+	git("init", "-q", "-b", "master")
+	git("config", "user.name", "Overgo Test")
+	git("config", "user.email", "overgo@example.invalid")
+	testutil.WriteTextFile(t, repo, "go.mod", "module overgo\n\ngo 1.26\n")
+	for _, command := range []string{"cmd/evaluate", "cmd/train", "cmd/longform", "cmd/recipe", "cmd/server", "cmd/validate"} {
+		testutil.WriteTextFile(t, repo, command+"/main.go", "package main\n\nfunc main() {}\n")
+	}
+	git("add", "-A")
+	git("commit", "-q", "-m", "initial surface")
+
+	directory := scorecardFixture(t)
+	var out bytes.Buffer
+	if err := runArgs(ctx, []string{"-scorecard", "-root", repo, "-repo", directory}, &out); err == nil || !strings.Contains(err.Error(), "no published scorecard") {
+		t.Fatalf("unpublished scorecard = %v, want no published scorecard error", err)
+	}
+	if !strings.Contains(out.String(), "| Model |") {
+		t.Fatalf("unpublished scorecard did not print table:\n%s", out.String())
+	}
+
+	out.Reset()
+	testcheck.NoError(t, runArgs(ctx, []string{"-scorecard", "-publish", "-root", repo, "-repo", directory}, &out))
+	out.Reset()
+	testcheck.NoError(t, runArgs(ctx, []string{"-scorecard", "-root", repo, "-repo", directory}, &out))
+
+	// A commit outside the measured surface keeps the published scorecard current.
+	testutil.WriteTextFile(t, repo, "docs/plan.json", "{}\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "plan update")
+	out.Reset()
+	testcheck.NoError(t, runArgs(ctx, []string{"-scorecard", "-root", repo, "-repo", directory}, &out))
+
+	// A commit touching a command the cycle measures fails -scorecard until republished.
+	testutil.WriteTextFile(t, repo, "cmd/validate/main.go", "package main\n\n// moved\nfunc main() {}\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "move validate surface")
+	out.Reset()
+	if err := runArgs(ctx, []string{"-scorecard", "-root", repo, "-repo", directory}, &out); err == nil || !strings.Contains(err.Error(), "what a cycle measures moved in 1 commit") {
+		t.Fatalf("stale scorecard after surface move = %v, want moved-surface error", err)
+	}
+	if !strings.Contains(out.String(), "| Model |") {
+		t.Fatalf("stale scorecard did not print table:\n%s", out.String())
+	}
+
+	out.Reset()
+	testcheck.NoError(t, runArgs(ctx, []string{"-scorecard", "-publish", "-root", repo, "-repo", directory}, &out))
+	out.Reset()
+	testcheck.NoError(t, runArgs(ctx, []string{"-scorecard", "-root", repo, "-repo", directory}, &out))
 }

@@ -9,6 +9,60 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "prune-dead-turn-files",
+      "title": "Prune dead Linux turn records on scan and stop per-run turn filename growth (SQA-636)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove dead turn records and markers during scan and reuse stable turn names",
+          "verify": "go test -count=1 ./internal/processcontrol ./internal/landing",
+          "files": [
+            "internal/processcontrol",
+            "internal/landing/landing.go",
+            "docs/plan.json",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Closes SQA-636: removes dead process turn records and member markers during heldTurnRecords/turnMembers scans, drops per-PID test card names so reruns reuse files, removes attempt turn lock on release, and clears dead leftovers in /tmp/overgo-processcontrol."
+        }
+      ]
+    },
+    {
+      "id": "drop-refusal-model-caused",
+      "title": "Delete unused refusal model_caused heuristic (SQA-635)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove ModelCaused from landing.Refusal, Classify, and worklist_test",
+          "verify": "go test -count=1 ./internal/landing -run '^TestWorklist|^TestClassify|^TestRecovery'",
+          "files": [
+            "internal/landing/refusal.go",
+            "internal/landing/worklist_test.go",
+            "docs/plan.json",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Closes SQA-635: nothing in production reads Refusal.ModelCaused and its stage-name guess contradicts cmd/loop -status overhead accounting; delete the field, its Classify clause, and its test assertion."
+        }
+      ]
+    },
+    {
+      "id": "store-owned-data-roots",
+      "title": "Derive all role folders from the opened store's DataRoots and delete -repo / HubDownloadRoot / CWD fallback (SQA-622)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Delete -repo flags, StoreRoot/ResolveStore, HubDownloadRoot, and ResolveModelPath CWD fallback, and make private test stores own their role folders",
+          "verify": "go test -count=1 ./internal/dataroot ./internal/overgodb ./internal/server ./internal/audioparity",
+          "files": [
+            "cmd",
+            "internal",
+            "docs/plan.json",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Closes SQA-622 follow-up: every command and writer takes its role folders from the store's DataRoots (another store is another OVERGO_DATA_ROOT), deleting -repo, HubDownloadRoot, CWD fallback, and local-models.json help text so model-journey and audio lanes pass."
+        }
+      ]
+    },
+    {
       "id": "wan-comfyui-speed-memory-parity",
       "title": "Match ComfyUI wall time and peak VRAM on all four Wan 2.1 1.3B workflows via shared components (SQA-614)",
       "steps": [

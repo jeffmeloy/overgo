@@ -53,7 +53,7 @@ func TestServingGoldenEvidence(t *testing.T) {
 		t.Run(test.Name, func(t *testing.T) {
 			modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", test.Model)
 			if _, err := os.Stat(modelPath); err != nil {
-				t.Skipf("UNAVAILABLE: converted artifact absent at %s", modelPath)
+				t.Fatalf("UNAVAILABLE: converted artifact absent at %s", modelPath)
 			}
 			requireServingFileIdentity(t, modelPath, artifact.KindModel, test.ModelIdentity)
 			golden, suite := readServingGolden(t, test)

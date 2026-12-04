@@ -15,7 +15,7 @@ import (
 func TestExternalProcessLifecycle(t *testing.T) {
 	ffmpeg, err := ResolveFFmpeg("")
 	if err != nil {
-		t.Skipf("UNAVAILABLE: %v", err)
+		t.Fatalf("UNAVAILABLE: %v", err)
 	}
 	clip := filepath.Join(t.TempDir(), "lifecycle.mp4")
 	receipt, err := processcontrol.Run(t.Context(), processcontrol.Command{

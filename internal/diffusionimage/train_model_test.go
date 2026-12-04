@@ -27,7 +27,7 @@ func TestRealCheckpointTrainingSmoke(t *testing.T) {
 	dir := artifactDir(t)
 	m, err := Load(dir)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: artifact absent at %s: %v", dir, err)
+		t.Fatalf("UNAVAILABLE: artifact absent at %s: %v", dir, err)
 	}
 	golden := loadGolden[struct {
 		B, H, W int
@@ -67,7 +67,7 @@ func TestRealCheckpointMuonPlanCompiles(t *testing.T) {
 	dir := artifactDir(t)
 	m, err := Load(dir)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: artifact absent at %s: %v", dir, err)
+		t.Fatalf("UNAVAILABLE: artifact absent at %s: %v", dir, err)
 	}
 	trainer := testcheck.Must(NewTrainer(m, optimizer.Config{BaseLearningRate: 1e-4, Momentum: 0.95, Schedule: optimizer.ScheduleConstant}))(t)
 	defer func() {

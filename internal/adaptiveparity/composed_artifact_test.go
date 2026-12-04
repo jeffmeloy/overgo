@@ -27,7 +27,7 @@ func TestComposedArtifactExecutesAndResolvesLineage(t *testing.T) {
 	drafterDir := modeltest.Directory(t, "MiniCPM5-1B")
 	for _, directory := range []string{scorerDir, drafterDir} {
 		if _, err := os.Stat(directory); err != nil {
-			t.Skipf("UNAVAILABLE: %s absent; composed artifact NOT verified", directory)
+			t.Fatalf("UNAVAILABLE: %s absent; composed artifact NOT verified", directory)
 		}
 	}
 	store := overgodbtest.Open(t, t.TempDir())

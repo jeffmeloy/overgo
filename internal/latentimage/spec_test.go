@@ -22,7 +22,7 @@ func kreaDirOrSkip(t *testing.T) string {
 	t.Helper()
 	directory := kreaModelDir(t)
 	if _, err := os.Stat(filepath.Join(directory, "model_index.json")); err != nil {
-		t.Skipf("UNAVAILABLE: Krea-2-Turbo not present: %v", err)
+		t.Fatalf("UNAVAILABLE: Krea-2-Turbo not present: %v", err)
 	}
 	return directory
 }

@@ -46,7 +46,7 @@ func TestSenseNovaPromptIDsMatchUpstream(t *testing.T) {
 	}
 	tokenizer, err := hfbpe.LoadSplit(testutil.ModelArtifactDir(t, "SenseNova-U1-8B-MoT-Infographic-V3"))
 	if err != nil {
-		t.Skipf("UNAVAILABLE: SenseNova tokenizer unavailable: %v; parity NOT verified", err)
+		t.Fatalf("UNAVAILABLE: SenseNova tokenizer unavailable: %v; parity NOT verified", err)
 	}
 	template := SenseNovaPromptTemplate()
 	rendered := func(prompt string, role PromptRole) []int {

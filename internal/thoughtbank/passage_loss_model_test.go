@@ -75,7 +75,7 @@ func TestPassageLossMatchesUpstream(t *testing.T) {
 	suitePath := filepath.Join(roots.Datasets, filepath.FromSlash(passageSuite))
 	data, err := os.ReadFile(suitePath)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: held-out passages absent at %s; parity NOT verified", suitePath)
+		t.Fatalf("UNAVAILABLE: held-out passages absent at %s; parity NOT verified", suitePath)
 	}
 	var suite struct {
 		Cases []struct {
@@ -90,7 +90,7 @@ func TestPassageLossMatchesUpstream(t *testing.T) {
 	}
 	generator, err := LoadGenerator(fractaleDirectory(t))
 	if err != nil {
-		t.Skipf("UNAVAILABLE: Fractale artifact unavailable: %v; parity NOT verified", err)
+		t.Fatalf("UNAVAILABLE: Fractale artifact unavailable: %v; parity NOT verified", err)
 	}
 	if len(fixture.Cases) == 0 || fixture.WindowTokens != scoringWindowTokens || fixture.SeedSlots != generator.config.MemSeedSlots {
 		t.Fatalf("the fixture holds %d passages read in windows of %d tokens from %d slots, and the served path reads windows of %d from %d",

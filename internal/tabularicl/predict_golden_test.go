@@ -46,7 +46,7 @@ func readGolden(t *testing.T) *goldenFile {
 	path := testcheck.FixturePath(t, "fixtures/tabfm_predict_golden.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: predict golden absent at %s; parity NOT verified", path)
+		t.Fatalf("UNAVAILABLE: predict golden absent at %s; parity NOT verified", path)
 	}
 	var g goldenFile
 	testcheck.NoError(t, json.Unmarshal(raw, &g))
@@ -63,7 +63,7 @@ func headDir(t *testing.T, task string) string {
 	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	dir := roots.ResolveModelPath(filepath.Join("tabfm-1.0.0-pytorch", task))
 	if _, err := os.Stat(filepath.Join(dir, "model.safetensors")); err != nil {
-		t.Skipf("UNAVAILABLE: tabfm %s head absent at %s; parity NOT verified", task, dir)
+		t.Fatalf("UNAVAILABLE: tabfm %s head absent at %s; parity NOT verified", task, dir)
 	}
 	return dir
 }

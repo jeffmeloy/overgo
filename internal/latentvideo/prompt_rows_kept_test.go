@@ -31,7 +31,7 @@ func TestCommonPromptRowsAreKeptForTheNextProcess(t *testing.T) {
 	testskip.Short(t, "streams the 11.4GB encoder checkpoint four times")
 	spec := WanTextConditioningSpec(wanModelDir(t), 512)
 	if _, err := os.Stat(spec.EncoderCheckpoint); err != nil {
-		t.Skipf("UNAVAILABLE: encoder checkpoint absent: %v", err)
+		t.Fatalf("UNAVAILABLE: encoder checkpoint absent: %v", err)
 	}
 	store := overgodbtest.Open(t, t.TempDir())
 	ctx := t.Context()

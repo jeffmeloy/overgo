@@ -29,7 +29,7 @@ func TestVQAActivation(t *testing.T) {
 	model := modeltest.Directory(t, "Hy-Embodied-RxBrain-1.0")
 	image, err := os.ReadFile(filepath.Join(model, "Hy-Embodied-RxBrain-1.0", "demo_cases", "bridgev2_move_toy", "input", "obs_1.jpg"))
 	if err != nil {
-		t.Skipf("UNAVAILABLE: RxBrain demo image: %v", err)
+		t.Fatalf("UNAVAILABLE: RxBrain demo image: %v", err)
 	}
 	capability := vqaCapability()
 	source := testcheck.Must(capability.Resolve(t.Context(), model))(t)

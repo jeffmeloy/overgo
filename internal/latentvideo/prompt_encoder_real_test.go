@@ -21,7 +21,7 @@ func TestPromptAlreadyEncodedIsNotEncodedAgain(t *testing.T) {
 	testskip.Short(t, "streams the 11.4GB encoder checkpoint five times")
 	spec := WanTextConditioningSpec(wanModelDir(t), 512)
 	if _, err := os.Stat(spec.EncoderCheckpoint); err != nil {
-		t.Skipf("UNAVAILABLE: encoder checkpoint absent: %v", err)
+		t.Fatalf("UNAVAILABLE: encoder checkpoint absent: %v", err)
 	}
 	weights, sourceBytes, err := loadProjectionWeights(spec.ProjectionDir)
 	testcheck.NoError(t, err)

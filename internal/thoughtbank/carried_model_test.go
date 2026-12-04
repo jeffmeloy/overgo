@@ -78,7 +78,7 @@ func TestCarriedNotesGainOnTheNextChunk(t *testing.T) {
 	suitePath := filepath.Join(roots.Datasets, filepath.FromSlash(carriedSuite))
 	data, err := os.ReadFile(suitePath)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: held-out documents absent at %s; parity NOT verified", suitePath)
+		t.Fatalf("UNAVAILABLE: held-out documents absent at %s; parity NOT verified", suitePath)
 	}
 	var suite struct {
 		Chunks  int `json:"chunks"`
@@ -95,7 +95,7 @@ func TestCarriedNotesGainOnTheNextChunk(t *testing.T) {
 	}
 	generator, err := LoadGenerator(fractaleDirectory(t))
 	if err != nil {
-		t.Skipf("UNAVAILABLE: Fractale artifact unavailable: %v; parity NOT verified", err)
+		t.Fatalf("UNAVAILABLE: Fractale artifact unavailable: %v; parity NOT verified", err)
 	}
 	if len(fixture.Cases) == 0 || fixture.WindowTokens != scoringWindowTokens || fixture.SeedSlots != generator.config.MemSeedSlots ||
 		fixture.Chunks != suite.Chunks || fixture.Opening != suite.Opening {

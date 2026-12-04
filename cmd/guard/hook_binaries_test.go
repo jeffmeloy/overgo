@@ -19,7 +19,7 @@ func TestTheHooksFindOrBuildTheirBinariesOnEverySystem(t *testing.T) {
 	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
-		t.Skipf("UNAVAILABLE: bash not on PATH: %v", err)
+		t.Fatalf("UNAVAILABLE: bash not on PATH: %v", err)
 	}
 	root := testcheck.RepoRoot(t)
 	sandbox := t.TempDir()
@@ -69,7 +69,7 @@ func TestAHookWithoutItsBinarySaysSo(t *testing.T) {
 	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
-		t.Skipf("UNAVAILABLE: bash not on PATH: %v", err)
+		t.Fatalf("UNAVAILABLE: bash not on PATH: %v", err)
 	}
 	root := testcheck.RepoRoot(t)
 	sandbox := t.TempDir()

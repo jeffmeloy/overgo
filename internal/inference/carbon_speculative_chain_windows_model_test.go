@@ -35,7 +35,7 @@ func TestCarbonSpeculativeChain(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Carbon-500M-f16-ropefix.gguf")
 	if _, err := os.Stat(modelPath); err != nil {
-		t.Skipf("UNAVAILABLE: converted Carbon artifact absent at %s", modelPath)
+		t.Fatalf("UNAVAILABLE: converted Carbon artifact absent at %s", modelPath)
 	}
 	var golden evaluation.ExactSuite
 	testcheck.NoError(t, jsonfile.Decode(testcheck.FixturePath(t, "fixtures/carbon_serving_golden.json"), &golden))

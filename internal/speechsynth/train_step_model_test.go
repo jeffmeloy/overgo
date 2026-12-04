@@ -26,7 +26,7 @@ func testRealArtifactJointMuonTraining(t *testing.T, host bool) {
 	testskip.Short(t)
 	dir := artifactDir(t)
 	if _, err := os.Stat(filepath.Join(dir, configFileName)); err != nil {
-		t.Skipf("UNAVAILABLE: artifact absent at %s; real training step NOT verified", dir)
+		t.Fatalf("UNAVAILABLE: artifact absent at %s; real training step NOT verified", dir)
 	}
 	m := testcheck.Must(Load(dir))(t)
 	tokenizer := testcheck.Must(LoadTokenizer(filepath.Join(dir, "tokenizer.model")))(t)

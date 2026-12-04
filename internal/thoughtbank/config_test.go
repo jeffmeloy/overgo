@@ -43,7 +43,7 @@ func cfgInt(t *testing.T, cfg map[string]any, key string) int {
 func TestConfigParseMatchesShippedCheckpoint(t *testing.T) {
 	path := filepath.Join(fractaleDirectory(t), "model.pt")
 	if _, err := os.Stat(path); err != nil {
-		t.Skipf("checkpoint unavailable at %s: %v", path, err)
+		t.Fatalf("checkpoint unavailable at %s: %v", path, err)
 	}
 
 	catalog, err := pytorchzip.ReadCatalog(path)

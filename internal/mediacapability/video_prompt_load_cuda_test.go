@@ -35,7 +35,7 @@ func TestVideoPromptIsEncodedWhileItsModelLoads(t *testing.T) {
 	wan := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 	profile := testcheck.Must(latentvideo.ResolveProfile(wan))(t)
 	if _, err := os.Stat(latentvideo.WanTextConditioningSpec(wan, 1).EncoderCheckpoint); err != nil {
-		t.Skipf("UNAVAILABLE: encoder checkpoint absent: %v", err)
+		t.Fatalf("UNAVAILABLE: encoder checkpoint absent: %v", err)
 	}
 	profileContent := testcheck.Must(profile.Content())(t)
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "wan-prompt-beside-load")

@@ -38,7 +38,7 @@ func TestListCaptionedClips(t *testing.T) {
 func TestDecodeClipSource(t *testing.T) {
 	ffmpeg, err := media.ResolveFFmpeg("")
 	if err != nil {
-		t.Skip("FFmpeg is unavailable on this host")
+		t.Fatal("FFmpeg is unavailable on this host")
 	}
 	ctx := t.Context()
 	const frames, height, width = 5, 32, 48

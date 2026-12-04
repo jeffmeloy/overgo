@@ -150,7 +150,7 @@ func loadArtifactModel(t *testing.T) *Model {
 	requireLongTest(t)
 	dir := artifactDir(t)
 	if _, err := os.Stat(filepath.Join(dir, "config.json")); err != nil {
-		t.Skipf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)
+		t.Fatalf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)
 	}
 	modelOnce.Do(func() { modelInst, modelErr = Load(dir) })
 	if modelErr != nil {

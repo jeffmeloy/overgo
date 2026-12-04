@@ -89,7 +89,7 @@ func TestPromptsReachEachModelAsItsOwnTokenizerGivesThem(t *testing.T) {
 		t.Run(strings.TrimSuffix(filepath.Base(fixture), filepath.Ext(fixture)), func(t *testing.T) {
 			model := roots.ResolveModelPath(reference.File)
 			if _, err := os.Stat(model); err != nil {
-				t.Skipf("UNAVAILABLE: %s scored file %s cannot be read: %v", reference.Model, reference.File, err)
+				t.Fatalf("UNAVAILABLE: %s scored file %s cannot be read: %v", reference.Model, reference.File, err)
 			}
 			// The cases as their suite holds them: a question with its candidates,
 			// or the bare sequence of a sequence-scoring suite.

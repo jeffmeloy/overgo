@@ -50,7 +50,7 @@ func TestHybridDecoderLayerGradParity(t *testing.T) {
 	path := testcheck.FixturePath(t, "fixtures/qwen35_hybrid_grad_golden.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: %s absent; grad parity NOT verified (the committed torch-oracle capture is the fixture authority)", path)
+		t.Fatalf("UNAVAILABLE: %s absent; grad parity NOT verified (the committed torch-oracle capture is the fixture authority)", path)
 	}
 	var g hybridGolden
 	testcheck.NoError(t, json.Unmarshal(raw, &g))

@@ -78,7 +78,7 @@ func TestChatModesReachAModelAsItsOwnTemplateGivesThem(t *testing.T) {
 		t.Run(reference.Model, func(t *testing.T) {
 			model := roots.ResolveModelPath(reference.File)
 			if _, err := os.Stat(model); err != nil {
-				t.Skipf("UNAVAILABLE: the scored file %s cannot be read: %v", reference.File, err)
+				t.Fatalf("UNAVAILABLE: the scored file %s cannot be read: %v", reference.File, err)
 			}
 			reader := testcheck.Must(inference.OpenPromptReader(model))(t)
 			t.Cleanup(func() { _ = reader.Close() })

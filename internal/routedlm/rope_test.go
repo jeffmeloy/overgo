@@ -22,7 +22,7 @@ func senseNovaDir(t testing.TB) string {
 // SenseNova artifact (READ-ONLY).
 func TestCompileRopePlanSenseNovaRealArtifact(t *testing.T) {
 	if _, err := os.Stat(senseNovaDir(t)); err != nil {
-		t.Skipf("UNAVAILABLE: artifact absent at %s: %v", senseNovaDir(t), err)
+		t.Fatalf("UNAVAILABLE: artifact absent at %s: %v", senseNovaDir(t), err)
 	}
 	binding := SenseNovaBinding()
 	cfg := testcheck.Must(LoadConfig(senseNovaDir(t), binding))(t)

@@ -42,7 +42,7 @@ func readGolden(t *testing.T, file, schema string) *tinyGolden {
 	path := testcheck.FixturePath(t, file)
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: %s absent; training parity NOT verified", path)
+		t.Fatalf("UNAVAILABLE: %s absent; training parity NOT verified", path)
 	}
 	var g tinyGolden
 	testcheck.NoError(t, json.Unmarshal(raw, &g))

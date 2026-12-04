@@ -45,7 +45,7 @@ func readOracle(t *testing.T) *oracleFile {
 	path := testcheck.FixturePath(t, "fixtures/needle_forward_oracle.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: forward oracle absent at %s; parity NOT verified", path)
+		t.Fatalf("UNAVAILABLE: forward oracle absent at %s; parity NOT verified", path)
 	}
 	var oracle oracleFile
 	testcheck.NoError(t, json.Unmarshal(raw, &oracle))
@@ -65,7 +65,7 @@ func loadArtifactModel(t *testing.T) *Model {
 	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	dir := roots.ResolveModelPath("needle")
 	if _, err := os.Stat(filepath.Join(dir, "model.safetensors")); err != nil {
-		t.Skipf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)
+		t.Fatalf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)
 	}
 	model := testcheck.Must(Load(dir))(t)
 	return model

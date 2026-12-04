@@ -16,7 +16,7 @@ func TestRealArtifactBootstrapTraining(t *testing.T) {
 	testskip.Short(t)
 	real, err := Load(artifactDir(t))
 	if err != nil {
-		t.Skipf("UNAVAILABLE: Un-0 artifact absent: %v", err)
+		t.Fatalf("UNAVAILABLE: Un-0 artifact absent: %v", err)
 	}
 	realTrainer := testcheck.Must(NewTrainer(real, testTrainingConfig(), 202))(t)
 	defer realTrainer.Close()

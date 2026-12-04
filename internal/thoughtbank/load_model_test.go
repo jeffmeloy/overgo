@@ -8,26 +8,21 @@ import (
 	"testing"
 
 	"overgo/internal/hfbpe"
+	"overgo/internal/testcheck"
 )
 
 func TestRealCheckpointCodeCompletion(t *testing.T) {
 	modelDir := fractaleDirectory(t)
 	checkpoint := filepath.Join(modelDir, "model.pt")
 	if _, err := os.Stat(checkpoint); err != nil {
-		t.Skipf("Fractale checkpoint unavailable: %v", err)
+		t.Fatalf("Fractale checkpoint unavailable: %v", err)
 	}
 	weights, config, err := LoadCheckpoint(checkpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	tokenizer, err := hfbpe.Load(modelDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	encoded, err := tokenizer.Encode("def fibonacci(n):")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	ids := make([]int32, len(encoded))
 	for index, id := range encoded {
 		ids[index] = int32(id)
@@ -36,17 +31,12 @@ func TestRealCheckpointCodeCompletion(t *testing.T) {
 	state, logits, err := FastWeightBankLMDecodeInit(
 		weights, ids, make([]float32, seedSlots*config.MemDim), seedSlots,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	generated := make([]int, 0, 8)
 	for range 8 {
 		token := argmax(logits)
 		generated = append(generated, token)
-		logits, err = FastWeightBankLMDecodeStep(state, int32(token))
-		if err != nil {
-			t.Fatal(err)
-		}
+		logits = testcheck.Must(FastWeightBankLMDecodeStep(state, int32(token)))(t)
 	}
 	completion := tokenizer.Decode(generated)
 	const reference = "\n    \"\"\"\n    Returns the number of iterations"

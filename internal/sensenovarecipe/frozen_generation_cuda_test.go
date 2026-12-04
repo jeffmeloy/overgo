@@ -29,7 +29,6 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 	"overgo/internal/workflowruntime"
 )
@@ -37,9 +36,6 @@ import (
 // Denominator and immutable artifacts: docs/image_video_protocol.json.
 // Exact output equality retains the original reviews, including smoke defects.
 func TestFrozenSenseNovaGeneration(t *testing.T) {
-	if os.Getenv("OVERGO_SENSENOVA_FULL") != "1" {
-		t.Skip(testskip.Inapplicable + ": set OVERGO_SENSENOVA_FULL=1 for the frozen fifty-step case")
-	}
 	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve(root))(t)
 	referenceStore := testcheck.Must(overgodb.OpenReadOnly(cmp.Or(os.Getenv("OVERGO_SMOKE_REFERENCE_STORE"), roots.Store)))(t)

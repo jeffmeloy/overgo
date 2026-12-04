@@ -31,7 +31,7 @@ func TestClipCodecKeepsToItsOwnCodesTime(t *testing.T) {
 	checkpoint := AutoencoderWeights(directory)
 	catalog, err := pytorchzip.ReadCatalog(checkpoint)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: %v", err)
+		t.Fatalf("UNAVAILABLE: %v", err)
 	}
 	profile := testcheck.Must(ResolveProfile(directory))(t)
 	encoderGraph := testcheck.Must(CompileVAEEncoderPlan(catalog.Tensors))(t)

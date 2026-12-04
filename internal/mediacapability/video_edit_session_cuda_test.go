@@ -56,7 +56,7 @@ func serveEdits(t *testing.T, name string, source latentvideo.SourceVideo) serve
 	wan, checkpoint := latentvideo.LiveEditArtifacts(edit)
 	for _, required := range []string{checkpoint, latentvideo.WanTextConditioningSpec(wan, 1).EncoderCheckpoint} {
 		if _, err := os.Stat(required); err != nil {
-			t.Skipf("UNAVAILABLE: %v", err)
+			t.Fatalf("UNAVAILABLE: %v", err)
 		}
 	}
 	profile := testcheck.Must(latentvideo.ResolveProfile(wan))(t)

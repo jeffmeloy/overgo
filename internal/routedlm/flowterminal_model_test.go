@@ -15,7 +15,7 @@ import (
 // Real-checkpoint shapes: every derived dim comes from config + tensors.
 func TestSenseNovaFlowTerminalRealArtifact(t *testing.T) {
 	if _, err := os.Stat(senseNovaDir(t)); err != nil {
-		t.Skipf("UNAVAILABLE: artifact absent at %s: %v", senseNovaDir(t), err)
+		t.Fatalf("UNAVAILABLE: artifact absent at %s: %v", senseNovaDir(t), err)
 	}
 	binding := SenseNovaBinding()
 	cfg := testcheck.Must(LoadConfig(senseNovaDir(t), binding))(t)

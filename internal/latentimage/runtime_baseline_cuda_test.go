@@ -1,3 +1,5 @@
+//go:build modeltest
+
 package latentimage
 
 import (
@@ -6,14 +8,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"image/png"
-	"os"
 	"testing"
 	"time"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestImagePublicationStreamsEncodedArtifact streams Krea's picture for one request through publication and holds its
@@ -28,9 +28,6 @@ import (
 // is no measurement; the scorecard's timed cells measure Krea's first output.
 func TestImagePublicationStreamsEncodedArtifact(t *testing.T) {
 	requireLongTest(t)
-	if os.Getenv("OVERGO_KREA_BASELINE") != "1" {
-		testskip.NotApplicable(t, "set OVERGO_KREA_BASELINE=1 to measure the real Krea pipeline")
-	}
 	request := Request{
 		Prompt: "a red fox licking a vanilla ice cream cone in snow",
 		Width:  256, Height: 256, Steps: 8, Seed: 42, DynamicShiftMu: 1.15,
@@ -83,9 +80,6 @@ func TestImagePublicationStreamsEncodedArtifact(t *testing.T) {
 
 func TestImageSessionCacheReusesResidentRuntime(t *testing.T) {
 	requireLongTest(t)
-	if os.Getenv("OVERGO_KREA_BASELINE") != "1" {
-		testskip.NotApplicable(t, "set OVERGO_KREA_BASELINE=1 to measure Krea residency")
-	}
 	request := Request{
 		Prompt: "a red fox licking a vanilla ice cream cone in snow",
 		Width:  256, Height: 256, Steps: 8, Seed: 42, DynamicShiftMu: 1.15,

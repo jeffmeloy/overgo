@@ -42,7 +42,7 @@ func TestBridgeSynthesisProducesEvidenceOrRefusal(t *testing.T) {
 	donorDir := modeltest.Directory(t, "Carbon-500M")
 	for _, directory := range []string{targetDir, donorDir} {
 		if _, err := os.Stat(directory); err != nil {
-			t.Skipf("UNAVAILABLE: %s absent; bridge synthesis NOT verified", directory)
+			t.Fatalf("UNAVAILABLE: %s absent; bridge synthesis NOT verified", directory)
 		}
 	}
 	tokens := qwenAdaptiveProfileTokens

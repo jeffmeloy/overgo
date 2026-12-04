@@ -9,29 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "drop-full-switches-and-silent-skips",
-      "title": "Delete the four OVERGO_*_FULL/BASELINE switches and silent testskip passes (SQA-631 part 1)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove OVERGO_WAN_FULL, OVERGO_SENSENOVA_FULL, OVERGO_KREA_BASELINE, OVERGO_FRACTALE_BASELINE and silent skips",
-          "verify": "go test -count=1 ./internal/landing ./internal/testskip",
-          "files": [
-            "internal/landing/lanes.go",
-            "internal/testskip",
-            "internal/latentvideo/frozen_generation_cuda_test.go",
-            "internal/sensenovarecipe/frozen_generation_cuda_test.go",
-            "internal/latentimage/runtime_baseline_cuda_test.go",
-            "internal/mediacapability/frozen_krea_cuda_test.go",
-            "internal/thoughtbank/incremental_leadership_model_test.go",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Cheap half of SQA-631 pulled ahead of SQA-622/SQA-616: removes the four per-model FULL/BASELINE switches so tests check the same thing whoever runs them, and replaces silent testskip passes with hard failures."
-        }
-      ]
-    },
-    {
       "id": "single-overgo-data-root",
       "title": "Use one configurable OVERGO_DATA_ROOT, store-relative resolution, and complete data consolidation (SQA-622)",
       "steps": [

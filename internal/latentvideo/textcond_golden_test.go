@@ -29,7 +29,7 @@ func TestTextConditioningGoldenParity(t *testing.T) {
 		NormEps:             referenceEncoderPolicy.NormEps,
 	}
 	if _, err := os.Stat(spec.EncoderCheckpoint); err != nil {
-		t.Skipf("UNAVAILABLE: encoder checkpoint absent: %v", err)
+		t.Fatalf("UNAVAILABLE: encoder checkpoint absent: %v", err)
 	}
 	weights, sourceBytes, err := loadProjectionWeights(spec.ProjectionDir)
 	testcheck.NoError(t, err)

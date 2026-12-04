@@ -14,7 +14,7 @@ import (
 func TestExternalProcessLifecycle(t *testing.T) {
 	ffmpeg, err := media.ResolveFFmpeg("")
 	if err != nil {
-		t.Skipf("UNAVAILABLE: %v", err)
+		t.Fatalf("UNAVAILABLE: %v", err)
 	}
 	const height, width = 16, 16
 	encoder := testcheck.Must(NewMP4Encoder(t.Context(), ffmpeg, 4, SignedUnitPixels))(t)

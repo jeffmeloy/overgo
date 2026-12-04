@@ -15,7 +15,7 @@ func readGrad(t *testing.T, name string, out any) {
 	path := testcheck.FixturePath(t, name)
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: %s absent; backward parity NOT verified", name)
+		t.Fatalf("UNAVAILABLE: %s absent; backward parity NOT verified", name)
 	}
 	testcheck.NoError(t, json.Unmarshal(raw, out))
 }

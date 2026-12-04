@@ -156,7 +156,7 @@ func TestModelsAnswerAsTransformersDoes(t *testing.T) {
 			}
 			model := roots.ResolveModelPath(reference.File)
 			if _, err := os.Stat(model); err != nil {
-				t.Skipf("UNAVAILABLE: the scored file %s cannot be read: %v", reference.File, err)
+				t.Fatalf("UNAVAILABLE: the scored file %s cannot be read: %v", reference.File, err)
 			}
 			runner := testcheck.Must(modelcli.OpenRunner(t.Context(), roots.Store, model, inference.OpenOptions{}))(t)
 			t.Cleanup(func() { _ = runner.Close() })

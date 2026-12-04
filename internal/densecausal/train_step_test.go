@@ -18,7 +18,7 @@ func artifactDir(t *testing.T, name string) string {
 	// Single-file or sharded-index checkpoints both qualify (OpenSource contract).
 	if _, err := os.Stat(filepath.Join(dir, "model.safetensors")); err != nil {
 		if _, err := os.Stat(filepath.Join(dir, "model.safetensors.index.json")); err != nil {
-			t.Skipf("UNAVAILABLE: %s artifact absent at %s; real-artifact training step NOT verified", name, dir)
+			t.Fatalf("UNAVAILABLE: %s artifact absent at %s; real-artifact training step NOT verified", name, dir)
 		}
 	}
 	return dir

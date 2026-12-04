@@ -31,7 +31,7 @@ func wanVAECheckpointPath(t testing.TB) string {
 	t.Helper()
 	path := filepath.Join(wanModelDir(t), "Wan2.1_VAE.pth")
 	if _, err := os.Stat(path); err != nil {
-		t.Skipf("UNAVAILABLE: VAE checkpoint absent: %v", err)
+		t.Fatalf("UNAVAILABLE: VAE checkpoint absent: %v", err)
 	}
 	return path
 }

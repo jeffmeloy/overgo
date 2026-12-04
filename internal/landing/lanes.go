@@ -193,9 +193,7 @@ var cycleLanes = []lane{
 		command: func(string) []string {
 			return []string{"test", "-count=1", "-p=1", "-timeout=0"}
 		},
-		// The frozen Krea and SenseNova generations, Krea's runtime baselines and the Fractale leaderships run here,
-		// behind the variables their records name, where they had run nowhere (opt-in-tests/run-or-remove).
-		environment: []string{cudaTestEnvironment, "OVERGO_WAN_FULL=1", "OVERGO_KREA_BASELINE=1", "OVERGO_SENSENOVA_FULL=1", "OVERGO_FRACTALE_BASELINE=1"},
+		environment: []string{cudaTestEnvironment},
 	},
 	{
 		name: "needle-reference", packages: []string{"./internal/seq2seq"}, tags: CycleTags,

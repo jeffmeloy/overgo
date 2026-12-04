@@ -26,7 +26,7 @@ func TestLiveEditSourceCodec(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve(repo))(t)
 	checkpoint := filepath.Join(roots.ResolveModelPath("Wan2.1-T2V-1.3B"), "Wan2.1_VAE.pth")
 	if _, err := os.Stat(checkpoint); os.IsNotExist(err) {
-		t.Skipf("UNAVAILABLE: Wan source codec: %v", err)
+		t.Fatalf("UNAVAILABLE: Wan source codec: %v", err)
 	}
 	catalog, err := pytorchzip.ReadCatalog(checkpoint)
 	if err != nil {

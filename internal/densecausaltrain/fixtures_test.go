@@ -75,7 +75,7 @@ func readQwen2Golden(t *testing.T) *qwen2Golden {
 	path := testcheck.FixturePath(t, "fixtures/qwen2_train_golden.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: %s absent; training parity NOT verified", path)
+		t.Fatalf("UNAVAILABLE: %s absent; training parity NOT verified", path)
 	}
 	var g qwen2Golden
 	testcheck.NoError(t, json.Unmarshal(raw, &g))
@@ -111,7 +111,7 @@ func artifactDir(t *testing.T, name string) string {
 	dir := testutil.ModelArtifactDir(t, name)
 	if _, err := os.Stat(filepath.Join(dir, "model.safetensors")); err != nil {
 		if _, err := os.Stat(filepath.Join(dir, "model.safetensors.index.json")); err != nil {
-			t.Skipf("UNAVAILABLE: %s artifact absent at %s; real-artifact training NOT verified", name, dir)
+			t.Fatalf("UNAVAILABLE: %s artifact absent at %s; real-artifact training NOT verified", name, dir)
 		}
 	}
 	return dir

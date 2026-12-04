@@ -137,7 +137,7 @@ func servedClips(t *testing.T) servedPictures {
 	t.Helper()
 	wan := modeltest.Directory(t, "Wan2.1-T2V-1.3B")
 	if _, err := os.Stat(latentvideo.WanTextConditioningSpec(wan, 1).EncoderCheckpoint); err != nil {
-		t.Skipf("UNAVAILABLE: encoder checkpoint absent: %v", err)
+		t.Fatalf("UNAVAILABLE: encoder checkpoint absent: %v", err)
 	}
 	profile := testcheck.Must(latentvideo.ResolveProfile(wan))(t)
 	profileContent := testcheck.Must(profile.Content())(t)

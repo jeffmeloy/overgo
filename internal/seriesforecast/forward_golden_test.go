@@ -32,7 +32,7 @@ func readGolden(t *testing.T) *goldenFile {
 	path := testcheck.FixturePath(t, "fixtures/timesfm_golden.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: forward golden absent at %s; parity NOT verified", path)
+		t.Fatalf("UNAVAILABLE: forward golden absent at %s; parity NOT verified", path)
 	}
 	var g goldenFile
 	testcheck.NoError(t, json.Unmarshal(raw, &g))

@@ -55,7 +55,7 @@ func TestRealCheckpointVendorParity(t *testing.T) {
 	}](t, "fixtures/simplediffusion/real_forward.json")
 	m, err := Load(artifactDir(t))
 	if err != nil {
-		t.Skipf("UNAVAILABLE: artifact absent at %s: %v", artifactDir(t), err)
+		t.Fatalf("UNAVAILABLE: artifact absent at %s: %v", artifactDir(t), err)
 	}
 	got := testcheck.Must(m.Forward(g.X, g.B, g.H, g.W))(t)
 	requireWithin(t, "real forward", got, g.Out, tolReal)

@@ -18,7 +18,7 @@ import (
 func TestServedEditStageTimes(t *testing.T) {
 	width, height, err := latentvideo.EditSourceSize(modeltest.Directory(t, "LiveEdit"))
 	if err != nil {
-		t.Skipf("UNAVAILABLE: %v", err)
+		t.Fatalf("UNAVAILABLE: %v", err)
 	}
 	const frames = 21
 	edits := serveEdits(t, "liveedit-stage-times", stripedClip(frames, height, width))

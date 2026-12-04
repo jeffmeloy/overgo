@@ -48,7 +48,7 @@ func TestTheHooksFindOrBuildTheirBinariesOnEverySystem(t *testing.T) {
 
 	bash, err := exec.LookPath("bash")
 	if err != nil {
-		t.Skipf("UNAVAILABLE: bash not on PATH: %v", err)
+		t.Fatalf("UNAVAILABLE: bash not on PATH: %v", err)
 	}
 	// Run scripts/overgo_session_end.sh in a temporary checkout linked to this
 	// module so it builds bin/loophook (or .exe) on demand and runs it.
@@ -83,7 +83,7 @@ func TestAHookWithoutItsBinarySaysSo(t *testing.T) {
 	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
-		t.Skipf("UNAVAILABLE: bash not on PATH: %v", err)
+		t.Fatalf("UNAVAILABLE: bash not on PATH: %v", err)
 	}
 	root := testcheck.RepoRoot(t)
 	sandbox := t.TempDir()

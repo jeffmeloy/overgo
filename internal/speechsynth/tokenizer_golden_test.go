@@ -89,7 +89,7 @@ func TestTokenizerModelFileMatchesFixture(t *testing.T) {
 	testskip.Short(t)
 	path := filepath.Join(artifactDir(t), "tokenizer.model")
 	if _, err := os.Stat(path); err != nil {
-		t.Skipf("UNAVAILABLE: tokenizer.model absent at %s; parity NOT verified", path)
+		t.Fatalf("UNAVAILABLE: tokenizer.model absent at %s; parity NOT verified", path)
 	}
 	pieces, unkID, err := tokenizer.ReadSentencePieceModel(path)
 	testcheck.NoError(t, err)

@@ -14,7 +14,7 @@ func TestGenerateWall(t *testing.T) {
 	loadStart := time.Now()
 	m, err := Load(dir)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: artifact absent at %s: %v", dir, err)
+		t.Fatalf("UNAVAILABLE: artifact absent at %s: %v", dir, err)
 	}
 	loadWall := time.Since(loadStart)
 

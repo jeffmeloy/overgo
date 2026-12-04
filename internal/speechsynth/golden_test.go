@@ -102,7 +102,7 @@ func loadFixture[T any](t *testing.T, name string) *T {
 	t.Helper()
 	raw, err := os.ReadFile(fixturePath(t, name))
 	if err != nil {
-		t.Skipf("UNAVAILABLE: golden %s absent; parity NOT verified", name)
+		t.Fatalf("UNAVAILABLE: golden %s absent; parity NOT verified", name)
 	}
 	out := new(T)
 	if err := json.Unmarshal(raw, out); err != nil {
@@ -141,7 +141,7 @@ func loadArtifactModel(t *testing.T) *Model {
 	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	dir := roots.ResolveModelPath("pocket-tts")
 	if _, err := os.Stat(filepath.Join(dir, configFileName)); err != nil {
-		t.Skipf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)
+		t.Fatalf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)
 	}
 	modelOnce.Do(func() { modelInst, modelErr = Load(dir) })
 	if modelErr != nil {

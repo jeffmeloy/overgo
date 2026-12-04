@@ -66,11 +66,11 @@ func TestRequestLogitsMatchUpstream(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve(testcheck.RepoRoot(t)))(t)
 	directory := filepath.Join(roots.Datasets, requestDirectory)
 	if _, err := os.Stat(directory); err != nil {
-		t.Skipf("UNAVAILABLE: held-out requests absent at %s; parity NOT verified", directory)
+		t.Fatalf("UNAVAILABLE: held-out requests absent at %s; parity NOT verified", directory)
 	}
 	model, err := LoadTask(testutil.ModelArtifactDir(t, "tabfm-1.0.0-pytorch"), TaskClassification)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: table model unavailable: %v; parity NOT verified", err)
+		t.Fatalf("UNAVAILABLE: table model unavailable: %v; parity NOT verified", err)
 	}
 	if len(fixture.Cases) == 0 {
 		t.Fatal("the fixture holds no request")

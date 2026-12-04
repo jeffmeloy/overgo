@@ -39,7 +39,7 @@ func TestDenseModelsServePromptTensorCores(t *testing.T) {
 		t.Run(filepath.Base(served.path), func(t *testing.T) {
 			if _, err := os.Stat(served.path); err != nil {
 				if served.optional {
-					t.Skipf("UNAVAILABLE: %s cannot be read: %v", served.path, err)
+					t.Fatalf("UNAVAILABLE: %s cannot be read: %v", served.path, err)
 				}
 				t.Fatalf("%s cannot be read: %v", served.path, err)
 			}

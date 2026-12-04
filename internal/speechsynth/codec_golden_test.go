@@ -84,16 +84,14 @@ func TestMimiDecodeStagesGolden(t *testing.T) {
 	requireWithin(t, "decoder transformer", up, decStage.In.Values, tolCodecTr)
 
 	// Stage 3: SEANet conv stack -> PCM, from the golden stage input.
-	pcm, err := newCodecState(c).seanet(t.Context(), f32of(decStage.In.Values), upT)
-	testcheck.NoError(t, err)
+	pcm := testcheck.Must(newCodecState(c).seanet(t.Context(), f32of(decStage.In.Values), upT))(t)
 	if len(pcm) != decStage.Out.Shape[2] {
 		t.Fatalf("pcm length %d want %d", len(pcm), decStage.Out.Shape[2])
 	}
 	requireWithin(t, "seanet decode", pcm, decStage.Out.Values, tolSeanetPCM)
 
 	// End-to-end: latent -> pcm, gated on the pcm head slice + rms.
-	full, err := newCodecState(c).decode(t.Context(), latent, T)
-	testcheck.NoError(t, err)
+	full := testcheck.Must(newCodecState(c).decode(t.Context(), latent, T))(t)
 	if len(full) != g.PCM.Numel {
 		t.Fatalf("e2e length %d want %d", len(full), g.PCM.Numel)
 	}
@@ -169,7 +167,7 @@ func TestSpeakE2EProducesReferenceAudio(t *testing.T) {
 	// Committed reference WAV: adaptive's generated audio, PCM16-quantized.
 	raw, err := os.ReadFile(fixturePath(t, "fixtures/pockettts/_go_generated.wav"))
 	if err != nil {
-		t.Skipf("UNAVAILABLE: reference wav absent; e2e audio parity NOT verified: %v", err)
+		t.Fatalf("UNAVAILABLE: reference wav absent; e2e audio parity NOT verified: %v", err)
 	}
 	refAudio, _, err := media.DecodeAudio(t.Context(), raw, uint64(len(raw)))
 	testcheck.NoError(t, err)
@@ -227,8 +225,7 @@ func TestResamplePolyMatchesSciPy(t *testing.T) {
 		X    []float64 `json:"x"`
 		Y    []float64 `json:"y"`
 	}](t, "fixtures/pockettts/g9_resample.json")
-	got, err := media.ResamplePoly(t.Context(), nil, f32of(g.X), g.Up, g.Down, g.Taps)
-	testcheck.NoError(t, err)
+	got := testcheck.Must(media.ResamplePoly(t.Context(), nil, f32of(g.X), g.Up, g.Down, g.Taps))(t)
 	const ulp32 = 1.0 / (1 << 23)
 	tol := 4 * ulp32 * math.Sqrt(float64(len(g.Taps)))
 	requireWithin(t, "resample_poly", got, g.Y, tol)

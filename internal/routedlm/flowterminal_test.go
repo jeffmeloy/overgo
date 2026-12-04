@@ -264,7 +264,7 @@ func TestRopePatch2DSmallCase(t *testing.T) {
 func TestSenseNovaFlowScheduleMatchesGenerationOracle(t *testing.T) {
 	raw, err := os.ReadFile(testcheck.FixturePath(t, "fixtures/sensenova/generation_oracle_256.json"))
 	if err != nil {
-		t.Skipf("UNAVAILABLE: fixture absent: %v", err)
+		t.Fatalf("UNAVAILABLE: fixture absent: %v", err)
 	}
 	var oracle struct {
 		Request struct {

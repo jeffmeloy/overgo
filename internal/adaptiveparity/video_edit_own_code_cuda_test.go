@@ -91,7 +91,7 @@ func TestServedEditMatchesTheModelsOwnEdit(t *testing.T) {
 	}
 	for _, path := range required {
 		if _, err := os.Stat(path); err != nil {
-			t.Skipf("UNAVAILABLE: %v", err)
+			t.Fatalf("UNAVAILABLE: %v", err)
 		}
 	}
 	ffmpeg, err := media.ResolveFFmpeg(os.Getenv("OVERGO_FFMPEG"))

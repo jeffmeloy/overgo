@@ -41,7 +41,7 @@ func TestLevelsOfTheModelsOnDisk(t *testing.T) {
 			t.Parallel()
 			directory := modeltest.Directory(t, name)
 			if _, err := os.Stat(filepath.Join(directory, "config.json")); err != nil {
-				t.Skipf("UNAVAILABLE: %s has no settings at %s; its levels are NOT read", name, directory)
+				t.Fatalf("UNAVAILABLE: %s has no settings at %s; its levels are NOT read", name, directory)
 			}
 			levels, err := Levels(directory)
 			if err != nil || len(levels) == 0 {

@@ -69,7 +69,7 @@ func TestSpokenTextMatchesUpstream(t *testing.T) {
 	t.Run("tokenizer", func(t *testing.T) {
 		tokenizer, err := LoadTokenizer(filepath.Join(artifactDir(t), "tokenizer.model"))
 		if err != nil {
-			t.Skipf("UNAVAILABLE: pocket-tts tokenizer unavailable: %v; parity NOT verified", err)
+			t.Fatalf("UNAVAILABLE: pocket-tts tokenizer unavailable: %v; parity NOT verified", err)
 		}
 		for _, reference := range fixture.Cases {
 			ids := testcheck.Must(tokenizer.Encode(reference.Spoken))(t)

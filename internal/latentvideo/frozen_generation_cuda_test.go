@@ -29,7 +29,6 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 	"overgo/internal/workflowruntime"
 )
@@ -83,9 +82,6 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 			})
 			for index, tc := range cases {
 				t.Run(fmt.Sprintf("case-%d", index+1), func(t *testing.T) {
-					if !edit && index == 2 && os.Getenv("OVERGO_WAN_FULL") != "1" {
-						testskip.NotApplicable(t, "set OVERGO_WAN_FULL=1 for the complete frozen 81-frame clip")
-					}
 					inputs := make([]artifact.Content, len(tc.inputs))
 					for index, hash := range tc.inputs {
 						id, err := artifact.ParseID("file:sha256:" + hash)

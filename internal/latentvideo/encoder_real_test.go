@@ -37,7 +37,7 @@ func TestEncodeTokensStreamedMatchesReferenceHost(t *testing.T) {
 	checkpoint := filepath.Join(modelDir, "models_t5_umt5-xxl-enc-bf16.pth")
 	catalog, err := pytorchzip.ReadCatalog(checkpoint)
 	if err != nil {
-		t.Skipf("UNAVAILABLE: encoder checkpoint unreadable: %v", err)
+		t.Fatalf("UNAVAILABLE: encoder checkpoint unreadable: %v", err)
 	}
 	metas := catalog.Tensors
 	plan := testcheck.Must(CompileEncoderPlan(metas, referenceEncoderPolicy))(t)

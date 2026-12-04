@@ -25,7 +25,7 @@ func TestLiveEditRetainedDenoiser(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve(repo))(t)
 	wanDir := roots.ResolveModelPath("Wan2.1-T2V-1.3B")
 	if _, err := os.Stat(filepath.Join(wanDir, "config.json")); os.IsNotExist(err) {
-		t.Skipf("UNAVAILABLE: Wan denoiser config: %v", err)
+		t.Fatalf("UNAVAILABLE: Wan denoiser config: %v", err)
 	}
 	policy := DenoiserPolicy{
 		NumTrainTimesteps: 1000, SinusoidalPeriod: 10000, RotaryFrequencyBase: 10000,
@@ -116,7 +116,7 @@ func TestLiveEditRetainedDenoiserReplaysExactly(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve(repo))(t)
 	wanDir := roots.ResolveModelPath("Wan2.1-T2V-1.3B")
 	if _, err := os.Stat(filepath.Join(wanDir, "config.json")); os.IsNotExist(err) {
-		t.Skipf("UNAVAILABLE: Wan denoiser config: %v", err)
+		t.Fatalf("UNAVAILABLE: Wan denoiser config: %v", err)
 	}
 	policy := DenoiserPolicy{
 		NumTrainTimesteps: 1000, SinusoidalPeriod: 10000, RotaryFrequencyBase: 10000,

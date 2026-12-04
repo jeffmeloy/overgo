@@ -16,7 +16,7 @@ import (
 func TestACoveringCutKeepsAFramesProportions(t *testing.T) {
 	ffmpeg, err := ResolveFFmpeg("")
 	if err != nil {
-		t.Skipf("UNAVAILABLE: %v", err)
+		t.Fatalf("UNAVAILABLE: %v", err)
 	}
 	// 160 by 40: the left 40 columns red, the rest blue.
 	clip := filepath.Join(t.TempDir(), "wide.mp4")

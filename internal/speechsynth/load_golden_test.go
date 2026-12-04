@@ -91,7 +91,7 @@ func TestLoadArtifactPresenceContract(t *testing.T) {
 	testskip.Short(t)
 	dir := artifactDir(t)
 	if _, err := os.Stat(dir); err != nil {
-		t.Skipf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)
+		t.Fatalf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)
 	}
 	for _, name := range []string{configFileName, "tokenizer.model"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {

@@ -24,7 +24,7 @@ func artifactDir(t *testing.T) string {
 	t.Helper()
 	dir := modeltest.Directory(t, "timesfm-2.5-200m-transformers")
 	if _, err := os.Stat(filepath.Join(dir, "model.safetensors")); err != nil {
-		t.Skipf("UNAVAILABLE: timesfm artifact absent at %s; dims-vs-artifact NOT verified", dir)
+		t.Fatalf("UNAVAILABLE: timesfm artifact absent at %s; dims-vs-artifact NOT verified", dir)
 	}
 	return dir
 }

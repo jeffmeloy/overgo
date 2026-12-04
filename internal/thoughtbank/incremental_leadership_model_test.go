@@ -10,17 +10,13 @@ import (
 
 	"overgo/internal/hfbpe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 func TestFractalePrefillLeadership(t *testing.T) {
-	if os.Getenv("OVERGO_FRACTALE_BASELINE") != "1" {
-		t.Skip(testskip.Inapplicable + ": set OVERGO_FRACTALE_BASELINE=1 for matched Fractale leadership")
-	}
 	modelDirectory := fractaleDirectory(t)
 	checkpoint := filepath.Join(modelDirectory, "model.pt")
 	if _, err := os.Stat(checkpoint); err != nil {
-		t.Skipf("Fractale checkpoint unavailable: %v", err)
+		t.Fatalf("Fractale checkpoint unavailable: %v", err)
 	}
 	weights, config, err := LoadCheckpoint(checkpoint)
 	testcheck.NoError(t, err)
@@ -107,13 +103,10 @@ func tokenPrefillReference(weights *FastWeightBankLMWeights, ids []int32, memory
 }
 
 func TestFractaleIncrementalLeadership(t *testing.T) {
-	if os.Getenv("OVERGO_FRACTALE_BASELINE") != "1" {
-		t.Skip(testskip.Inapplicable + ": set OVERGO_FRACTALE_BASELINE=1 for matched Fractale leadership")
-	}
 	modelDirectory := fractaleDirectory(t)
 	checkpoint := filepath.Join(modelDirectory, "model.pt")
 	if _, err := os.Stat(checkpoint); err != nil {
-		t.Skipf("Fractale checkpoint unavailable: %v", err)
+		t.Fatalf("Fractale checkpoint unavailable: %v", err)
 	}
 	weights, config, err := LoadCheckpoint(checkpoint)
 	testcheck.NoError(t, err)

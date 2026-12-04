@@ -36,7 +36,7 @@ func TestVideoPromptActivation(t *testing.T) {
 	profile := testcheck.Must(latentvideo.ResolveProfile(wan))(t)
 	spec := latentvideo.WanTextConditioningSpec(wan, 1)
 	if _, err := os.Stat(spec.EncoderCheckpoint); err != nil {
-		t.Skipf("UNAVAILABLE: encoder checkpoint absent: %v", err)
+		t.Fatalf("UNAVAILABLE: encoder checkpoint absent: %v", err)
 	}
 	profileContent := testcheck.Must(profile.Content())(t)
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "wan-prompt-activation")

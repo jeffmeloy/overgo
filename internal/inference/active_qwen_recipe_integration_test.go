@@ -3,9 +3,11 @@
 package inference
 
 import (
+	"path/filepath"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
 	"overgo/internal/modelartifact"
@@ -19,8 +21,9 @@ import (
 
 func TestActiveRecipeQwen35Open(t *testing.T) {
 	requireIntegration(t)
-	path := modeltest.GGUF(t, "qwen35")
-	store := overgodbtest.Open(t, t.TempDir())
+	liveRoots := testcheck.Must(dataroot.Resolve())(t)
+	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
+	path := overgodbtest.StageModel(t, roots, modeltest.GGUF(t, "qwen35"))
 	definition := publishActiveGGUFRecipe(t, store, path)
 	loaded := testcheck.Must(modelrecipe.ResolveActiveGGUF(t.Context(), store, path))(t)
 	runner, err := OpenWithProgram(t.Context(), &loaded, OpenOptions{})

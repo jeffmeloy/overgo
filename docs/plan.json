@@ -9,25 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "single-root-private-test-stores",
-      "title": "Make un-rooted private test stores unrepresentable via overgodbtest and fix remaining modeltest fixtures",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Enforce single-root layout in overgodbtest, add shared same-volume live-artifact staging, and fix TestRxBrainProductionParity plus remaining modeltest temp stores",
-          "verify": "go test -count=1 ./internal/overgodbtest ./internal/audioparity ./cmd/validate",
-          "files": [
-            "internal/overgodbtest",
-            "internal/audioparity",
-            "cmd",
-            "internal",
-            "docs/plan.json"
-          ],
-          "rationale": "Owner design principle from TestRxBrainProductionParity and audio-lane failures: make bare un-rooted temp stores unrepresentable in overgodbtest, share one same-volume staging helper for live read-only models/datasets, and convert remaining modeltest fixtures so models lane passes."
-        }
-      ]
-    },
-    {
       "id": "roots-injected-cli-tests",
       "title": "Pass dataroot.Roots into in-process CLI entrypoints so ParallelSuites tests never mutate OVERGO_DATA_ROOT",
       "steps": [

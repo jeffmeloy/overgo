@@ -2,8 +2,6 @@ package audioparity
 
 import (
 	"cmp"
-	"io"
-	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -15,7 +13,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/gosource"
 	"overgo/internal/overgodb"
-	"overgo/internal/pathidentity"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 )
@@ -80,75 +78,22 @@ func retainedAudioFile(t *testing.T, digest string, size uint64) string {
 }
 
 // newPrivateDataRoot creates an isolated single-root layout under the live
-// data root's scratch directory so same-volume hard links stage read-only
-// reference artifacts inside the private store's data root without copying.
+// data root's scratch directory via overgodbtest.ScratchDataRootDir.
 func newPrivateDataRoot(t *testing.T) dataroot.Roots {
 	t.Helper()
-	scratch := filepath.Join(filepath.Dir(resolveReferenceRoots(t).store), "scratch")
-	testcheck.NoError(t, os.MkdirAll(scratch, 0o755))
-	base := testcheck.Must(os.MkdirTemp(scratch, "audioparity-*"))(t)
-	t.Cleanup(func() {
-		_ = os.RemoveAll(base)
-		_ = os.Remove(scratch)
-	})
-	roots := dataroot.ForBase(base)
-	for _, dir := range []string{roots.Models, roots.Checkpoints, roots.Datasets, roots.References()} {
-		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
-	}
-	return roots
+	return overgodbtest.ScratchDataRootDir(t, filepath.Dir(resolveReferenceRoots(t).store))
 }
 
-// stageFileInRoot places src at dst inside a private data root using a hard
-// link when on the same volume, falling back to a file copy across volumes.
+// stageFileInRoot places src at dst inside a private data root via overgodbtest.StageFile.
 func stageFileInRoot(t *testing.T, dst, src string) string {
 	t.Helper()
-	realSrc := testcheck.Must(pathidentity.Canonical(src))(t)
-	srcInfo := testcheck.Must(os.Stat(realSrc))(t)
-	testcheck.NoError(t, os.MkdirAll(filepath.Dir(dst), 0o700))
-	if existing, err := os.Stat(dst); err == nil {
-		if os.SameFile(srcInfo, existing) {
-			return dst
-		}
-		testcheck.NoError(t, os.Remove(dst))
-	}
-	if err := os.Link(realSrc, dst); err == nil {
-		return dst
-	}
-	in := testcheck.Must(os.Open(realSrc))(t)
-	defer in.Close()
-	out := testcheck.Must(os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, srcInfo.Mode().Perm()))(t)
-	_, copyErr := io.Copy(out, in)
-	closeErr := out.Close()
-	testcheck.NoError(t, copyErr)
-	testcheck.NoError(t, closeErr)
-	return dst
+	return overgodbtest.StageFile(t, dst, src)
 }
 
-// stageDirInRoot mirrors srcDir's directory tree at dstDir inside a private
-// data root, hard-linking files so canonical paths stay under dstDir.
+// stageDirInRoot mirrors srcDir at dstDir inside a private data root via overgodbtest.StageDir.
 func stageDirInRoot(t *testing.T, dstDir, srcDir string) string {
 	t.Helper()
-	realSrc := testcheck.Must(pathidentity.Canonical(srcDir))(t)
-	testcheck.NoError(t, os.MkdirAll(dstDir, 0o700))
-	testcheck.NoError(t, filepath.WalkDir(realSrc, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		rel, err := filepath.Rel(realSrc, path)
-		if err != nil {
-			return err
-		}
-		if rel == "." {
-			return nil
-		}
-		target := filepath.Join(dstDir, rel)
-		if entry.IsDir() {
-			return os.MkdirAll(target, 0o700)
-		}
-		stageFileInRoot(t, target, path)
-		return nil
-	}))
-	return dstDir
+	return overgodbtest.StageDir(t, dstDir, srcDir)
 }
 
 // commandInDataRoot runs name with OVERGO_DATA_ROOT bound to dataRootBase.

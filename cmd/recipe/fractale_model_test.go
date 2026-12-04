@@ -4,10 +4,12 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/dataroot"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
@@ -19,9 +21,10 @@ import (
 )
 
 func TestFractaleRecipeActivation(t *testing.T) {
-	modelPath := modeltest.Directory(t, "Fractale-350M-base")
+	liveRoots := testcheck.Must(dataroot.Resolve())(t)
+	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
+	modelPath := overgodbtest.StageModel(t, roots, modeltest.Directory(t, "Fractale-350M-base"))
 	ctx := context.Background()
-	store := overgodbtest.Open(t, t.TempDir())
 	capability := mediacapability.Catalog[recipe.TaskGeneration]
 	modelID, definition, err := mediacapability.Prepare(ctx, store, modelPath, recipe.TaskGeneration, capability)
 	testcheck.NoError(t, err)
@@ -46,11 +49,9 @@ func TestFractaleRecipeActivation(t *testing.T) {
 		ctx, store, definition, "0123456789abcdef0123456789abcdef01234567", time.Millisecond,
 		"host", "go", "real Fractale generation matched adaptive_new reference",
 	))(t)
-	if err := modelrecipe.ActivateCapability(
+	testcheck.NoError(t, modelrecipe.ActivateCapability(
 		ctx, store, definition, verification, recipe.EvidenceParity, "real checkpoint completion matched",
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	activation, activeProgram, err := modelrecipe.ResolveActiveCapability(ctx, store, modelID, recipe.TaskGeneration)
 	testcheck.NoError(t, err)
 	if activation.Definition.ID != definition.ID || activeProgram.Definition().ID != definition.ID {

@@ -110,15 +110,8 @@ func TestMediaStagePeaksAreRecorded(t *testing.T) {
 	closed(pictures)
 
 	liveRoots := testcheck.Must(dataroot.Resolve())(t)
-	scratch := liveRoots.Scratch()
-	testcheck.NoError(t, os.MkdirAll(scratch, 0o755))
-	mossBase := testcheck.Must(os.MkdirTemp(scratch, "moss-stage-peaks-*"))(t)
-	t.Cleanup(func() { _ = os.RemoveAll(mossBase) })
-	mossRoots := dataroot.ForBase(mossBase)
-	for _, dir := range []string{mossRoots.Models, mossRoots.Checkpoints, mossRoots.Datasets, mossRoots.References()} {
-		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
-	}
-	moss, pictures := catalogPicturesIn(t, overgodbtest.Create(t, mossRoots.Store), mossRoots.Models, modeltest.Directory(t, "MOSS-Image-SFT-797fa8e678b4f")), pictureService(t)
+	mossRoots, mossStore := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
+	moss, pictures := catalogPicturesIn(t, mossStore, mossRoots.Models, modeltest.Directory(t, "MOSS-Image-SFT-797fa8e678b4f")), pictureService(t)
 	for _, size := range []int{stagePeaksSquare, stagePeaksLargest} {
 		read("moss", strconv.Itoa(size), latentimage.Request{Prompt: stagePeaksPrompt, Width: size, Height: size, Seed: 1}, moss, pictures.Executor())
 	}

@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
@@ -29,7 +31,9 @@ import (
 // store's registrations, and skips under -short.
 func TestSenseNovaImageGenActiveOnCheckpoint(t *testing.T) {
 	testskip.Short(t)
-	modelDir := modeltest.Directory(t, "SenseNova-U1-8B-MoT-Infographic-V3")
+	liveRoots := testcheck.Must(dataroot.Resolve())(t)
+	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
+	modelDir := overgodbtest.StageModel(t, roots, modeltest.Directory(t, "SenseNova-U1-8B-MoT-Infographic-V3"))
 	ctx := t.Context()
 
 	facts, err := Derive(modelDir)
@@ -47,14 +51,13 @@ func TestSenseNovaImageGenActiveOnCheckpoint(t *testing.T) {
 		t.Fatalf("inventory manifest kind = %q", modelID.Kind())
 	}
 
-	store := overgodbtest.Open(t, t.TempDir())
 	flowProfile := testcheck.Must(routedlm.InspectFlowProfile(modelDir))(t)
 	flowContent := testcheck.Must(flowProfile.Content())(t)
 
 	definition := testcheck.Must(modelrecipe.GenerationDefinition(modelrecipe.ModuleRoutedImagePrepare, modelID, flowProfile.ID))(t)
 	batch := testcheck.Must(inventory.Batch("fixture/sensenova/checkpoint/facts"))(t)
 	batch.Contents = append(batch.Contents, flowContent)
-	if _, err := store.Commit(ctx, batch); err != nil {
+	if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := modelrecipe.PublishCandidate(

@@ -35,15 +35,15 @@ func TestE4BProjectedTranscription(t *testing.T) {
 	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
 	canonical := overgodbtest.OpenReadOnly(t, roots.Store)
-	store := overgodbtest.Open(t, t.TempDir())
+	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
 	parse := func(value string) artifact.ID { return testutil.ParseID(t, value) }
 	location := func(value string, kind artifact.LocationKind) string {
 		t.Helper()
 		path := testcheck.Must(artifact.AvailablePath(ctx, canonical, parse(value), kind))(t)
 		return path
 	}
-	modelPath := location("tensor-set:sha256:cd4ada4703c2b76a84a10da94f09b9199b6d4dad7e3dcabbe79d8cee745f4501", artifact.LocationFile)
-	projectorPath := location("tensor-set:sha256:185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e", artifact.LocationFile)
+	modelPath := overgodbtest.StageModel(t, privateRoots, location("tensor-set:sha256:cd4ada4703c2b76a84a10da94f09b9199b6d4dad7e3dcabbe79d8cee745f4501", artifact.LocationFile))
+	projectorPath := overgodbtest.StageModel(t, privateRoots, location("tensor-set:sha256:185786ec6d77c31f87e6ebdcf8a0d095dbb7175999122229f8e82dcdad25004e", artifact.LocationFile))
 	datasetID := parse("dataset:sha256:39b4aa4872600afff4be0633dc066adfe5ae36ac17ade4a6ac4a16e26852b2e3")
 	corpus := filepath.Join(location(datasetID.String(), artifact.LocationDirectory), "0000.parquet")
 	candidate := testcheck.Must(modelintake.PrepareInferenceCandidate(ctx, canonical, modelPath, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)

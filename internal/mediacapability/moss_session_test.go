@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -119,28 +117,7 @@ func catalogPictures(t *testing.T, root string) servedPictures {
 
 func catalogPicturesIn(t *testing.T, store *overgodb.Store, modelsDir, root string) servedPictures {
 	t.Helper()
-	staged := filepath.Join(modelsDir, filepath.Base(root))
-	testcheck.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		dst := filepath.Join(staged, rel)
-		if entry.IsDir() {
-			return os.MkdirAll(dst, 0o700)
-		}
-		if err := os.Link(path, dst); err == nil {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(dst, data, 0o600)
-	}))
+	staged := overgodbtest.StageDir(t, filepath.Join(modelsDir, filepath.Base(root)), root)
 	source := testcheck.Must(Catalog[recipe.TaskImageGen].Resolve(t.Context(), staged))(t)
 	definition, facts, err := source.Define(source.Inventory.Manifest.ID)
 	testcheck.NoError(t, err)

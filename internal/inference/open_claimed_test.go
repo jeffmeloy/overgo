@@ -65,16 +65,16 @@ func residentDigests(t *testing.T, loaded modelrecipe.LoadedProgram) map[string]
 // with a byte changed after its claim is refused.
 func TestOpenWithProgramClaimedLoadMatchesTheVerifiedLoad(t *testing.T) {
 	requireIntegration(t)
-	// The smallest registered Qwen2 GGUF, copied first so the original is never written.
+	// The smallest registered Qwen2 GGUF, copied first into the private root's models dir so the original is never written.
 	original := modeltest.GGUF(t, "qwen2")
-	path := filepath.Join(t.TempDir(), "model.gguf")
+	roots, store := overgodbtest.DataRoot(t)
+	path := filepath.Join(roots.Models, "model.gguf")
 	source, err := os.Open(original)
 	testcheck.NoError(t, err)
 	copied := testcheck.Must(os.Create(path))(t)
 	_, copyErr := io.Copy(copied, source)
 	testcheck.NoError(t, errors.Join(copyErr, source.Close(), copied.Close()))
 
-	store := overgodbtest.Open(t, t.TempDir())
 	err = servingtest.PublishActiveGGUFWithPolicy(
 		t.Context(), store, path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHybridNative,
 	)

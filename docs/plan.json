@@ -15,12 +15,10 @@
         {
           "id": "do",
           "title": "Move numeric and checkout-root helpers out of internal/testutil to eliminate unnecessary device lane runs",
-          "verify": "go test -count=1 ./internal/testutil ./internal/landing -run '^TestReachInvariants$'",
+          "verify": "go test -count=1 ./internal/landing -run '^TestCUDAHelperDoesNotImportRunRecordClosure$'",
           "files": [
-            "internal/testutil",
-            "internal/testcheck",
-            "internal/cuda/cublas",
-            "internal/devicemath",
+            "cmd",
+            "internal",
             "docs/plan.json",
             "docs/sqa_findings.json"
           ],

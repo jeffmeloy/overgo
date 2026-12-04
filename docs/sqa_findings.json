@@ -607,6 +607,12 @@
         "answered": "8e83d81e9726",
         "note": "Moved the recorded lane-red refusal into Measure (after holdingTheLanes acquires the lanes lock, before HoldLaneTurn and before measureScorecard's preflight) via failedLanesRefusal, and deleted the pre-wait FailedLaneTests check in HandStartDue.",
         "plan_row": "check-lane-reds-after-wait/do"
+      },
+      "SQA-634": {
+        "action": "implemented",
+        "answered": "4e1546dd45b3",
+        "note": "Updated skill.md:49 so the doctrine matches internal/landing/undo.go: the undo proof runs whenever a change adds at least as many production Go lines as it deletes, and lands with Undo-Evidence: none when no production Go is written, production Go shrinks, or the check does not build without the change.",
+        "plan_row": "sync-skill-undo-proof-rule/do"
       }
     }
   },

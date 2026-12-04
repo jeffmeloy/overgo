@@ -9,23 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "sync-skill-undo-proof-rule",
-      "title": "Align skill.md:49 with undo.go undo-proof skip cases (SQA-634)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "State all three undo-proof skip cases in skill.md:49",
-          "verify": "go test -count=1 ./internal/landing -run '^TestTheLandingUndoesItsChangeAndTheCheckFails$'",
-          "files": [
-            "skill.md",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-634: skill.md:49 names only one undo-proof skip case (check does not build without the change) while internal/landing/undo.go also skips when no production Go is written or production Go shrinks (added \u003c deleted). Edit line 49 so doctrine matches code."
-        }
-      ]
-    },
-    {
       "id": "delete-unused-code-and-commands",
       "title": "Delete unused commands, dead/test-only production code, JSON round-trips, and forwarding hops (SQA-616)",
       "steps": [

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"overgo/internal/testcheck"
 )
@@ -25,7 +24,7 @@ func TestWatchTurnWaitersNotifiesHolder(t *testing.T) {
 		return
 	}
 	t.Setenv(TurnEnvironment, "")
-	turnName := fmt.Sprintf("overgo-test-waiter-watch-%d-%d", os.Getpid(), time.Now().UnixNano())
+	const turnName = "overgo-test-waiter-watch"
 	release := testcheck.Must(TakeTurn(turnName, "holder", io.Discard))(t)
 	defer func() { _ = release() }()
 

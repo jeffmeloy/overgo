@@ -9,24 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "prune-dead-turn-files",
-      "title": "Prune dead Linux turn records on scan and stop per-run turn filename growth (SQA-636)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove dead turn records and markers during scan and reuse stable turn names",
-          "verify": "go test -count=1 ./internal/processcontrol ./internal/landing",
-          "files": [
-            "internal/processcontrol",
-            "internal/landing/landing.go",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-636: removes dead process turn records and member markers during heldTurnRecords/turnMembers scans, drops per-PID test card names so reruns reuse files, removes attempt turn lock on release, and clears dead leftovers in /tmp/overgo-processcontrol."
-        }
-      ]
-    },
-    {
       "id": "drop-refusal-model-caused",
       "title": "Delete unused refusal model_caused heuristic (SQA-635)",
       "steps": [

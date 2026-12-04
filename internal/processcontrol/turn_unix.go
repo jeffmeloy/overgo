@@ -65,9 +65,59 @@ func heldTurnRecords(prefix string) ([]turnRecord, error) {
 		}
 		if isUnixTurnLive(record.Name, record.Process) {
 			held = append(held, record)
+		} else if record.Process == 0 || !ProcessAlive(int(record.Process)) {
+			pruneDeadUnixTurnRecord(record.Name, path)
 		}
 	}
 	return held, nil
+}
+
+// pruneDeadUnixTurnRecord removes a dead holder's turn record when no live process holds its turn lock.
+// For one-shot per-PID attempt turns (AttemptTurnPrefix), it also removes the lock files once unused.
+func pruneDeadUnixTurnRecord(name, recordPath string) {
+	lockPath, err := unixLockPath(name, unixTurnLockSuffix)
+	if err != nil {
+		return
+	}
+	f, err := os.OpenFile(lockPath, os.O_RDWR, 0)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			_ = os.Remove(recordPath)
+			cleanupEndedTurn(name)
+		}
+		return
+	}
+	locked := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil
+	if locked {
+		_ = os.Remove(recordPath)
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	}
+	_ = f.Close()
+	if locked {
+		cleanupEndedTurn(name)
+	}
+}
+
+// cleanupEndedTurn removes the lock files of a one-shot per-PID attempt turn once no process holds them.
+func cleanupEndedTurn(name string) {
+	if !strings.HasPrefix(name, AttemptTurnPrefix) {
+		return
+	}
+	for _, suffix := range []string{unixTurnLockSuffix, ".tx.lock"} {
+		path, err := unixLockPath(name, suffix)
+		if err != nil {
+			continue
+		}
+		f, err := os.OpenFile(path, os.O_RDWR, 0)
+		if err != nil {
+			continue
+		}
+		if flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+			_ = os.Remove(path)
+			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		}
+		_ = f.Close()
+	}
 }
 
 func isUnixTurnLive(name string, pid uint32) bool {
@@ -243,7 +293,7 @@ func turnMembers(name, token string, includeSelf bool) ([]uint32, error) {
 			members = append(members, pid)
 			continue
 		}
-		f, openErr := openFlockFile(path)
+		f, openErr := os.OpenFile(path, os.O_RDWR, 0)
 		if openErr != nil {
 			continue
 		}
@@ -259,6 +309,8 @@ func turnMembers(name, token string, includeSelf bool) ([]uint32, error) {
 		if ProcessAlive(int(pid)) {
 			seen[pid] = true
 			members = append(members, pid)
+		} else {
+			_ = os.Remove(path)
 		}
 	}
 	return members, nil

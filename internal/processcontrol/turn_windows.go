@@ -185,3 +185,5 @@ func turnUsers(name string) ([]uint32, error) {
 	}
 	return users, nil
 }
+
+func cleanupEndedTurn(string) {}

@@ -3,11 +3,14 @@
 package processcontrol
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/testcheck"
 )
@@ -16,10 +19,11 @@ import (
 // live in one fixed machine-wide directory rather than os.TempDir(), so processes launched with distinct
 // TMPDIR values meet the same locks and holders.
 func TestUnixLocksMeetAcrossDifferentTMPDIR(t *testing.T) {
-	pid := os.Getpid()
-	resourceName := fmt.Sprintf("overgo-test-tmpdir-res-%d", pid)
-	turnName := fmt.Sprintf("overgo-test-tmpdir-turn-%d", pid)
-	cardName := fmt.Sprintf("%stest-tmpdir-card-%d", CardTurnPrefix, pid)
+	const (
+		resourceName = "overgo-test-tmpdir-res"
+		turnName     = "overgo-test-tmpdir-turn"
+		cardName     = CardTurnPrefix + "test-tmpdir-card"
+	)
 
 	dirA := t.TempDir()
 	dirB := t.TempDir()
@@ -56,5 +60,53 @@ func TestUnixLocksMeetAcrossDifferentTMPDIR(t *testing.T) {
 	cardHolder, cardHeld, err := turnHolder(cardName)
 	if err != nil || !cardHeld || !strings.Contains(cardHolder.Purpose, "card-holder-in-tmpdir-a") {
 		t.Fatalf("turnHolder(%s) under second TMPDIR returned (%+v, held=%t, err=%v); want card-holder-in-tmpdir-a", cardName, cardHolder, cardHeld, err)
+	}
+}
+
+// TestHeldTurnRecordsPrunesDeadTurnRecords holds SQA-636: scanning turns or members prunes records and member files
+// belonging to dead processes, and releasing a per-PID attempt turn leaves none of its files behind.
+func TestHeldTurnRecordsPrunesDeadTurnRecords(t *testing.T) {
+	const deadPID uint32 = 1 << 30
+	name := AttemptTurnPrefix + "dead-prune-test"
+	recordPath := testcheck.Must(unixLockPath(name, unixTurnRecordSuffix))(t)
+	lockPath := testcheck.Must(unixLockPath(name, unixTurnLockSuffix))(t)
+	txPath := testcheck.Must(unixLockPath(name, ".tx.lock"))(t)
+	dir := testcheck.Must(unixResourceDir())(t)
+	memberPath := filepath.Join(dir, fmt.Sprintf("%s%s%d.1", unixResourceHash(name), unixHolderToken, deadPID))
+
+	payload := testcheck.Must(json.Marshal(turnRecord{Name: name, Process: deadPID, Purpose: "dead test", Since: time.Now()}))(t)
+	testcheck.NoError(t, os.WriteFile(recordPath, payload, 0o600))
+	testcheck.NoError(t, os.WriteFile(lockPath, nil, 0o600))
+	testcheck.NoError(t, os.WriteFile(txPath, nil, 0o600))
+	testcheck.NoError(t, os.WriteFile(memberPath, nil, 0o600))
+
+	held := testcheck.Must(heldTurnRecords(AttemptTurnPrefix))(t)
+	for _, record := range held {
+		if record.Name == name {
+			t.Fatalf("dead turn %q was returned as live", name)
+		}
+	}
+	for _, path := range []string{recordPath, lockPath, txPath} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("dead turn file %s survived heldTurnRecords scan: err=%v", path, err)
+		}
+	}
+
+	members := testcheck.Must(turnMembers(name, unixHolderToken, true))(t)
+	if len(members) != 0 {
+		t.Fatalf("dead member was returned as live: %v", members)
+	}
+	if _, err := os.Stat(memberPath); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dead member file %s survived turnMembers scan: err=%v", memberPath, err)
+	}
+
+	liveAttempt := AttemptTurnPrefix + "live-cleanup-test"
+	release := testcheck.Must(TakeTurn(liveAttempt, "live cleanup test", nil))(t)
+	testcheck.NoError(t, release())
+	for _, suffix := range []string{unixTurnRecordSuffix, unixTurnLockSuffix, ".tx.lock"} {
+		path := testcheck.Must(unixLockPath(liveAttempt, suffix))(t)
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("ended attempt turn file %s survived release: err=%v", path, err)
+		}
 	}
 }

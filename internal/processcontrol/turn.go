@@ -360,7 +360,11 @@ func takePlace(name, purpose string, output io.Writer) (give func() error, count
 		record.Done, record.Total, record.Reached = done, total, time.Now()
 		return rewrite(record)
 	}
-	return func() error { return errors.Join(setHeldTurn(name, false), unrecord(), leave()) }, count, nil
+	return func() error {
+		releaseErr := errors.Join(setHeldTurn(name, false), unrecord(), leave())
+		cleanupEndedTurn(name)
+		return releaseErr
+	}, count, nil
 }
 
 // holderSaid is how a waiter names the turn's holder: its process, what it holds the turn for and since when, and how

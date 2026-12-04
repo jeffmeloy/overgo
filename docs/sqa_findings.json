@@ -636,6 +636,12 @@
         "answered": "4e1546dd45b3",
         "note": "Updated skill.md:49 so the doctrine matches internal/landing/undo.go: the undo proof runs whenever a change adds at least as many production Go lines as it deletes, and lands with Undo-Evidence: none when no production Go is written, production Go shrinks, or the check does not build without the change.",
         "plan_row": "sync-skill-undo-proof-rule/do"
+      },
+      "SQA-636": {
+        "action": "implemented",
+        "answered": "97d2c54a9e7d",
+        "note": "Pruned dead turn records (and dead AttemptTurnPrefix lock files) during heldTurnRecords scans, opened turnMembers files without O_CREATE and pruned dead member files, cleaned up AttemptTurnPrefix lock files on release (cleanupEndedTurn), removed per-PID/timestamp suffixes from processcontrol test turn/card names so reruns reuse files, and purged the 148,000+ dead leftover files in /tmp/overgo-processcontrol.",
+        "plan_row": "prune-dead-turn-files/do"
       }
     }
   },

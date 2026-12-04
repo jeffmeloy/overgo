@@ -138,11 +138,11 @@ setup steps, is `go run ./cmd/validate -scorecard`; beyond these models, 138
 architecture profiles are registered (`go run ./cmd/validate -models -repo <store>`).
 
 <!-- served-model table: go run ./cmd/validate -readme writes it from the newest scorecard record -->
-Read from the record `scorecard-20261203T003955Z`.
+Read from the record `scorecard-20261204T142017Z`.
 
 | Model | Modality | Input → output | Held-out quality | Peak device memory |
 | --- | --- | --- | --- | --- |
-| Qwen3.8 Flash-Next (80B MoE, UD-IQ4_XS) | text, vision-language | text → text; image → text | MMLU-Pro 0.686 ±0.013 on 1,209 cases; image questions 0.469 ±0.062 on 64 cases | 46.4 GiB |
+| Qwen3.8 Flash-Next (80B MoE, UD-IQ4_XS) | text, vision-language | text → text; image → text | MMLU-Pro 0.682 ±0.013 on 1,209 cases; image questions 0.469 ±0.062 on 64 cases | 46.6 GiB |
 | Qwen3.8-27B (Q6_K) | text, vision-language, video-language | text → text; image or video → text | MMLU-Pro 0.629 ±0.014 on 1,209 cases; image questions 0.484 ±0.031 on 256 cases | 25.4 GiB |
 | Qwen3.5-9B (Q8_0) | text | text → text | BBH 0.624 ±0.02 on 577 cases | 11.6 GiB |
 | Qwen3.5-4B | text | text → text | MMLU-Pro 0.501 ±0.014 on 1,209 cases | 10.3 GiB |
@@ -169,7 +169,7 @@ Read from the record `scorecard-20261203T003955Z`.
 | Wan2.1-Fun-1.3B-Control | video generation | video + text → video (depth-guided redraw) | no held-out measure applies | 32.0 GiB |
 | Wan2.1-Fun-1.3B-Camera | video generation | image + camera move + text → video | no held-out measure applies | 23.5 GiB |
 | Self-Forcing (Wan2.1-T2V 1.3B, distilled) | text-to-video | text → video | questions about the caption 0.814 ±0.025 on 237 cases | 29.1 GiB |
-| LiveEdit | video editing | video + instruction → video | questions about the edit 0.844 ±0.045 on 64 cases | 29.7 GiB |
+| LiveEdit | video editing | video + instruction → video | questions about the edit 0.844 ±0.045 on 64 cases | 24.0 GiB |
 | Wan2.1 VAE | video autoencoder | video frame → frame (reconstruction) | PSNR (dB, 480 × 832) 41.4 on 128 cases | 2.8 GiB |
 | ViTXL_n08 | image autoencoder | image → image (reconstruction) | PSNR (dB, 256 × 256) 20.5 on 128 cases | host |
 | webssl-dino300m-full2b-224 | image embedding | image → embedding | scene retrieval 0.458 ±0.023 on 483 cases | host |
@@ -196,35 +196,35 @@ tokens over decode time on a request again on the loaded model.
 <!-- speed table: go run ./cmd/validate -readme writes it from the newest scorecard record -->
 | Model | pp, about 4,096 tokens | pp, about 16,384 tokens | tg |
 | --- | --- | --- | --- |
-| Bonsai-27B-Q1_0 | 1,954 tok/s, 4,096 tokens in 2.10 s | 1,597 tok/s, 16,384 tokens in 10.26 s | 58 tok/s |
-| Carbon-500M | 57,868 tok/s, 4,096 tokens in 0.07 s | — | 506 tok/s |
-| MiniCPM5-1B | 40,282 tok/s, 4,097 tokens in 0.10 s | 18,485 tok/s, 16,385 tokens in 0.89 s | 355 tok/s |
-| Qwen2.5-0.5B | 62,589 tok/s, 4,096 tokens in 0.07 s | 36,533 tok/s, 16,384 tokens in 0.45 s | 534 tok/s |
-| Qwen3.5-4B | 10,472 tok/s, 4,096 tokens in 0.39 s | 6,093 tok/s, 16,384 tokens in 2.69 s | 99 tok/s |
+| Bonsai-27B-Q1_0 | 1,987 tok/s, 4,096 tokens in 2.06 s | 1,615 tok/s, 16,384 tokens in 10.15 s | 58 tok/s |
+| Carbon-500M | 61,384 tok/s, 4,096 tokens in 0.07 s | — | 519 tok/s |
+| MiniCPM5-1B | 40,085 tok/s, 4,097 tokens in 0.10 s | 18,817 tok/s, 16,385 tokens in 0.87 s | 360 tok/s |
+| Qwen2.5-0.5B | 67,655 tok/s, 4,096 tokens in 0.06 s | 36,869 tok/s, 16,384 tokens in 0.44 s | 544 tok/s |
+| Qwen3.5-4B | 10,470 tok/s, 4,096 tokens in 0.39 s | 6,183 tok/s, 16,384 tokens in 2.65 s | 100 tok/s |
 | Qwen3.5-9B | 5,854 tok/s, 4,096 tokens in 0.70 s | 4,310 tok/s, 16,384 tokens in 3.80 s | 98 tok/s |
-| Qwen3.8 Flash Next | 2,952 tok/s, 4,096 tokens in 1.39 s | 3,493 tok/s, 16,384 tokens in 4.69 s | 170 tok/s |
-| Qwen3.8-27B | 1,940 tok/s, 4,096 tokens in 2.11 s | 1,578 tok/s, 16,384 tokens in 10.38 s | 50 tok/s |
-| Unlimited-OCR-bf16 | 23,231 tok/s, 4,096 tokens in 0.18 s | 18,757 tok/s, 16,385 tokens in 0.87 s | 460 tok/s |
+| Qwen3.8 Flash Next | 2,799 tok/s, 4,096 tokens in 1.46 s | 3,431 tok/s, 16,384 tokens in 4.78 s | 165 tok/s |
+| Qwen3.8-27B | 1,962 tok/s, 4,096 tokens in 2.09 s | 1,591 tok/s, 16,384 tokens in 10.30 s | 51 tok/s |
+| Unlimited-OCR-bf16 | 24,453 tok/s, 4,096 tokens in 0.17 s | 20,505 tok/s, 16,385 tokens in 0.80 s | 474 tok/s |
 | gemma-4-12B-it | 3,110 tok/s, 4,097 tokens in 1.32 s | 2,780 tok/s, 16,385 tokens in 5.89 s | 36 tok/s |
-| gemma-4-12B-it-fp8 | 3,638 tok/s, 4,097 tokens in 1.13 s | 3,181 tok/s, 16,385 tokens in 5.15 s | 49 tok/s |
-| gemma-4-E4B-it | 9,040 tok/s, 4,097 tokens in 0.45 s | 7,496 tok/s, 16,385 tokens in 2.19 s | 68 tok/s |
+| gemma-4-12B-it-fp8 | 3,813 tok/s, 4,097 tokens in 1.07 s | 3,230 tok/s, 16,385 tokens in 5.07 s | 49 tok/s |
+| gemma-4-E4B-it | 9,876 tok/s, 4,097 tokens in 0.41 s | 7,900 tok/s, 16,385 tokens in 2.07 s | 69 tok/s |
 | qwen25-05b-judged-proof | 36,198 tok/s, 4,096 tokens in 0.11 s | 25,247 tok/s, 16,384 tokens in 0.65 s | 326 tok/s |
 | qwen25-05b-order-25 | 36,308 tok/s, 4,096 tokens in 0.11 s | 25,258 tok/s, 16,384 tokens in 0.65 s | 331 tok/s |
 
 | Model | time at the size a person asks for | time of the scorecard's timing request | where its newest attempt at a person's size went |
 | --- | --- | --- | --- |
-| Krea-2-Turbo | 62.1 s (2048 x 2048, 8 steps, flow Euler, shift 3.158) | 13.9 s (512 x 512, 4 steps, flow Euler, shift 3.158) | 62.1 s: picture prompt encoded 11.2 s, picture denoised 47.7 s |
-| LiveEdit | 18.7 s (832 x 480, 33 frames, 4 steps, chunk-causal flow) | 46.3 s (832 x 480, 81 frames, 4 steps, chunk-causal flow) | 18.7 s: text encoder run 4.9 s, model session leased 2.5 s, source clip encoded 2.7 s, denoising pass 3.5 s, clip decoded 3.5 s |
-| MOSS-Image-SFT-797fa8e678b4f | 58.0 s (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | 58.8 s (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | 57.8 s: picture prompt encoded 5.6 s, picture denoised 50.7 s |
+| Krea-2-Turbo | 56.9 s (2048 x 2048, 8 steps, flow Euler, shift 3.158) | 8.3 s (512 x 512, 4 steps, flow Euler, shift 3.158) | 56.9 s: picture prompt encoded 6.2 s, picture denoised 48.1 s |
+| LiveEdit | 20.4 s (832 x 480, 33 frames, 4 steps, chunk-causal flow) | 18.6 s (832 x 480, 21 frames, 4 steps, chunk-causal flow) | 20.4 s: files beside the model named 4.3 s, text encoder run 3.8 s, model session leased 1.8 s, source clip encoded 2.3 s, denoising pass 3.5 s, clip decoded 3.1 s |
+| MOSS-Image-SFT-797fa8e678b4f | 57.9 s (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | 57.9 s (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | 57.9 s: picture prompt encoded 6.1 s, picture denoised 50.8 s |
 | Self-Forcing | 30.1 s (832 x 480, 81 frames, 4 steps, chunk-causal flow, guidance 1, shift 5) | 30.0 s (832 x 480, 81 frames, 4 steps, chunk-causal flow, guidance 1, shift 5) | 30.1 s: model session leased 3.6 s, text encoder run 5.1 s, denoising pass 11.3 s, clip decoded 8.0 s |
-| SenseNova-U1-8B-MoT-Infographic-V3 | 129.2 s (2048 x 2048, 50 steps, flow Euler, guidance 4.5, shift 3) | 13.1 s (512 x 512, 4 steps, flow Euler, guidance 4.5, shift 3) | 129.2 s: model session leased 10.6 s, model.routed-image-integrate 117.4 s |
-| SimpleDiffusion-TensorProductAttentionRope | — | 0.8 s (256 x 256, 8 steps, Euler) | — |
-| Un-0 | — | 0.0 s (8 x 8, 4 steps, Kuramoto Euler) | — |
-| Un-0 | 0.0 s (16 x 16, 8 frames, 4 steps, Kuramoto Euler) | 0.0 s (16 x 16, 12 frames, 4 steps, Kuramoto Euler) | 0.0 s: stored answer sought 0.0 s, model.oscillator-video-decode 0.0 s, (no part names) 0.0 s |
-| Wan2.1-Fun-1.3B-Camera | 165.8 s (832 x 480, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 8) | 169.0 s (832 x 480, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 8) | 165.8 s: clip denoised 136.3 s |
-| Wan2.1-Fun-1.3B-Control | 318.9 s (960 x 544, 77 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 194.7 s (480 x 768, 77 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 318.9 s: clip denoised 265.6 s, model.latent-video-integrate 17.9 s |
-| Wan2.1-Fun-1.3B-InP | 200.6 s (480 x 768, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 201.3 s (480 x 768, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 200.6 s: clip denoised 162.7 s, model.latent-video-integrate 11.5 s |
-| Wan2.1-T2V-1.3B | 336.3 s (832 x 480, 81 frames, 50 steps, flow UniPC, guidance 6, shift 5) | 6.4 s (32 x 16, 21 frames, 2 steps, flow UniPC, guidance 6, shift 5) | 333.5 s: clip denoised 318.7 s |
+| SenseNova-U1-8B-MoT-Infographic-V3 | 121.0 s (2048 x 2048, 50 steps, flow Euler, guidance 4.5, shift 3) | 7.2 s (512 x 512, 4 steps, flow Euler, guidance 4.5, shift 3) | 121.0 s: model.routed-image-integrate 114.2 s |
+| SimpleDiffusion-TensorProductAttentionRope | — | 0.7 s (256 x 256, 8 steps, Euler) | — |
+| Un-0 | — | 0.1 s (8 x 8, 4 steps, Kuramoto Euler) | — |
+| Un-0 | 0.1 s (16 x 16, 8 frames, 4 steps, Kuramoto Euler) | 0.1 s (16 x 16, 12 frames, 4 steps, Kuramoto Euler) | 0.1 s: model.oscillator-video-decode 0.0 s, (no part names) 0.1 s |
+| Wan2.1-Fun-1.3B-Camera | 164.9 s (832 x 480, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 8) | 18.1 s (64 x 64, 5 frames, 2 steps, uni_pc / simple, guidance 6, shift 8) | 164.1 s: clip denoised 136.7 s |
+| Wan2.1-Fun-1.3B-Control | 317.9 s (960 x 544, 77 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 17.4 s (64 x 64, 5 frames, 2 steps, uni_pc / simple, guidance 6, shift 5) | 316.9 s: clip denoised 265.9 s, model.latent-video-integrate 17.9 s |
+| Wan2.1-Fun-1.3B-InP | 200.1 s (480 x 768, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 17.5 s (64 x 64, 5 frames, 2 steps, uni_pc / simple, guidance 6, shift 5) | 199.7 s: clip denoised 163.3 s, model.latent-video-integrate 11.5 s |
+| Wan2.1-T2V-1.3B | 337.7 s (832 x 480, 81 frames, 50 steps, flow UniPC, guidance 6, shift 5) | 11.1 s (32 x 16, 21 frames, 2 steps, flow UniPC, guidance 6, shift 5) | 337.7 s: clip denoised 320.0 s |
 <!-- end of the speed table -->
 
 Strata, on the same PC and model, processes Flash-Next's 4,096-token prompt at

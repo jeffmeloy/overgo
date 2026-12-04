@@ -9,86 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "post-wan-measurement",
-      "title": "Run post-Wan full measurement cycle once lanes are green for the Linux baseline",
-      "steps": [
-        {
-          "id": "run",
-          "title": "Execute cmd/loop -improve on green lanes and publish the Linux baseline post-Wan scorecard",
-          "verify": "go run ./cmd/validate -scorecard",
-          "files": [
-            "docs/plan.json"
-          ],
-          "needs_card": true,
-          "rationale": "Ordinary measurement row placed ahead of SQA-622, SQA-616, and SQA-614 to establish a full Linux baseline scorecard (replacing the Windows-measured 217/233 cells) once every cycle lane is green."
-        }
-      ]
-    },
-    {
-      "id": "single-overgo-data-root",
-      "title": "Use one configurable OVERGO_DATA_ROOT, store-relative resolution, and complete data consolidation (SQA-622)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Enforce single OVERGO_DATA_ROOT, store-relative location resolution, no absolute writes, scratch temp dirs, and Windows/Linux data consolidation",
-          "verify": "go test -count=1 ./internal/dataroot ./internal/artifact ./internal/overgodb ./cmd/validate",
-          "files": [
-            "internal/dataroot",
-            "internal/artifact",
-            "internal/overgodb",
-            "cmd/validate",
-            "cmd/loop",
-            "internal/latentimage",
-            "internal/server",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-622 per owner direction (2026-12-03): single OVERGO_DATA_ROOT with fixed role folders, no local-models.json/dual roots/CWD fallback, store resolves locations relative to its own folder and refuses absolute writes, tests use overgo_data/scratch, and one-time Windows/Linux consolidation after reflink backup."
-        }
-      ]
-    },
-    {
-      "id": "delete-unused-code-and-commands",
-      "title": "Delete unused commands, dead/test-only production code, JSON round-trips, and forwarding hops (SQA-616)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove the 22 unused commands, 6 dead functions, 123 test-only production functions, 5 JSON round-trips, and 46 forwarding hops",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
-          "files": [
-            "cmd",
-            "internal",
-            "docs/api_manifest.json",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-616 per owner directive immediately after post-Wan measurement: delete all 22 unused commands, dead functions, test-only production paths until unreached_declarations.txt is empty, the 5 same-bytes JSON round-trips, and 46 single-caller forwarding hops."
-        }
-      ]
-    },
-    {
-      "id": "wan-comfyui-speed-memory-parity",
-      "title": "Match ComfyUI wall time and peak VRAM on all four Wan 2.1 1.3B workflows via shared components (SQA-614)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Wire ComfyUI references into Wan scorecard rows and eliminate the 1.5-1.9x time and 1.4-2.1x VRAM gap",
-          "verify": "go test -count=1 ./cmd/comfy-reference ./internal/scorecard ./internal/latentvideo",
-          "files": [
-            "internal/latentvideo",
-            "internal/cuda",
-            "internal/scorecard",
-            "cmd/validate",
-            "cmd/comfy-reference",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "needs_card": true,
-          "rationale": "Closes SQA-614 per owner directive after SQA-616: wire ComfyUI warm time and peak card bytes as scorecard references and close the Wan transformer, FP8 UMT5, conditioning, decode, and encoder-reload gaps using shared executor/runtime components and recipes."
-        }
-      ]
-    },
-    {
       "id": "split-testutil-kernel-helpers",
       "title": "Split numeric and repo-root helpers out of internal/testutil so kernel tests drop store/artifact deps (SQA-628)",
       "steps": [
@@ -148,28 +68,6 @@
       ]
     },
     {
-      "id": "unbind-gate-data-roots",
-      "title": "Unbind data roots in gate test stage and tag CPU real-model and live-store tests with modeltest (SQA-619)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Unbind data roots in gate tests, tag real-model/live-store CPU tests modeltest, and delete dataRootReaders walker",
-          "verify": "go test -count=1 ./internal/landing -run '^TestTheGateRunsNoRealModelTest$'",
-          "files": [
-            "internal/landing",
-            "internal/capabilityruntime/native_asr_session_test.go",
-            "cmd/validate/image_video_inventory_test.go",
-            "cmd/validate/image_video_pending_test.go",
-            "internal/projector/fixture_test.go",
-            "internal/tabularicl/predict_golden_test.go",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-619: keeps CPU real-model and live-store tests out of commit-check gate runs (saving 40-110s per landing), decouples gate results from live store edits, and deletes the AST dataRootReaders walker."
-        }
-      ]
-    },
-    {
       "id": "derive-undo-proof-from-diff",
       "title": "Derive undo-proof eligibility from production Go diff and delete plan.ClassConsolidation (SQA-623)",
       "steps": [
@@ -185,25 +83,6 @@
             "docs/sqa_findings.json"
           ],
           "rationale": "Closes SQA-623: removes hand-typed ClassConsolidation so any production-growing change runs its undo proof instead of skipping it."
-        }
-      ]
-    },
-    {
-      "id": "derive-card-verify-from-tags",
-      "title": "Derive card verify from cycle build tags and delete hand-typed OVERGO_CUDA_TEST parsing (SQA-620)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Use cycle build-tag detection as the single source for card verify and set OVERGO_CUDA_TEST in the gate",
-          "verify": "go test -count=1 ./internal/plan ./internal/landing ./cmd/loop",
-          "files": [
-            "internal/plan/card.go",
-            "internal/landing/landing.go",
-            "cmd/loop/mutants.go",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-620: eliminates hand-typed OVERGO_CUDA_TEST=1 prefixes in plan verify commands, unifying card-check detection on cycle build tags."
         }
       ]
     },
@@ -227,15 +106,50 @@
       ]
     },
     {
-      "id": "reach-driven-test-checks",
-      "title": "Eliminate hand-typed test skip switches and lane lists in favor of reach-driven checks (SQA-631)",
+      "id": "derive-card-verify-from-tags",
+      "title": "Derive card verify from cycle build tags and delete hand-typed OVERGO_CUDA_TEST parsing (SQA-620)",
       "steps": [
         {
           "id": "do",
-          "title": "Remove silent skip calls, per-model env switches, and hand-kept lane lists so reached tests run cleanly",
+          "title": "Use cycle build-tag detection as the single source for card verify and set OVERGO_CUDA_TEST in the gate",
+          "verify": "go test -count=1 ./internal/plan ./internal/landing ./cmd/loop",
+          "files": [
+            "internal/plan/card.go",
+            "internal/landing/landing.go",
+            "cmd/loop/mutants.go",
+            "docs/plan.json",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Closes SQA-620: eliminates hand-typed OVERGO_CUDA_TEST=1 prefixes in plan verify commands, unifying card-check detection on cycle build tags."
+        }
+      ]
+    },
+    {
+      "id": "drop-brittle-path-and-package-citations",
+      "title": "Delete hand-kept package/symbol path citations in digest_graph_test and surface_move_record_test",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Replace hardcoded graphReaders package map and live-tree pinning of historical surface-moves.txt citations",
+          "verify": "go test -count=1 ./internal/inferencesurface -run '^(TestEveryCodeIdentityReadsOneDigestGraph|TestSurfaceMoveRecordDefinesClaimDependencies)$'",
+          "files": [
+            "internal/inferencesurface/digest_graph_test.go",
+            "internal/inferencesurface/surface_move_record_test.go",
+            "docs/plan.json"
+          ],
+          "rationale": "Prevents pure code moves and SQA-616 deletions from tripping stale hand-kept path lists: keeps the real -deps single-home invariant without a hardcoded package map and decouples historical surface-moves.txt citations from live paths."
+        }
+      ]
+    },
+    {
+      "id": "drop-full-switches-and-silent-skips",
+      "title": "Delete the four OVERGO_*_FULL/BASELINE switches and silent testskip passes (SQA-631 part 1)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove OVERGO_WAN_FULL, OVERGO_SENSENOVA_FULL, OVERGO_KREA_BASELINE, OVERGO_FRACTALE_BASELINE and silent skips",
           "verify": "go test -count=1 ./internal/landing ./internal/testskip",
           "files": [
-            "internal/landing/landing.go",
             "internal/landing/lanes.go",
             "internal/testskip",
             "internal/latentvideo/frozen_generation_cuda_test.go",
@@ -246,7 +160,129 @@
             "docs/plan.json",
             "docs/sqa_findings.json"
           ],
-          "rationale": "Closes SQA-631 after SQA-628/SQA-626/SQA-620 clean up reach and card sharing: removes silent testskip passes, per-model OVERGO_*_FULL switches, and hand-kept lane lists so reached tests fail hard instead of skipping."
+          "rationale": "Cheap half of SQA-631 pulled ahead of SQA-622/SQA-616: removes the four per-model FULL/BASELINE switches so tests check the same thing whoever runs them, and replaces silent testskip passes with hard failures."
+        }
+      ]
+    },
+    {
+      "id": "single-overgo-data-root",
+      "title": "Use one configurable OVERGO_DATA_ROOT, store-relative resolution, and complete data consolidation (SQA-622)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Enforce single OVERGO_DATA_ROOT, store-relative location resolution, no absolute writes, scratch temp dirs, and Windows/Linux data consolidation",
+          "verify": "go test -count=1 ./internal/dataroot ./internal/artifact ./internal/overgodb ./cmd/validate",
+          "files": [
+            "internal/dataroot",
+            "internal/artifact",
+            "internal/overgodb",
+            "cmd/validate",
+            "cmd/loop",
+            "internal/latentimage",
+            "internal/server",
+            "docs/verification/needle-training.json",
+            "docs/plan.json",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Closes SQA-622 per owner direction: single OVERGO_DATA_ROOT with fixed role folders, no local-models.json/dual roots/CWD fallback, store-relative resolution refusing absolute writes, scratch temp dirs, full Windows/Linux consolidation including adaptive_new/docs/repodb/content, needle-training.json managed path, and deleting allowExternal in cmd/validate/training.go."
+        }
+      ]
+    },
+    {
+      "id": "delete-unused-code-and-commands",
+      "title": "Delete unused commands, dead/test-only production code, JSON round-trips, and forwarding hops (SQA-616)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove the 22 unused commands, 6 dead functions, 123 test-only production functions, 5 JSON round-trips, and 46 forwarding hops",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessDeclarationIsReachedByACommand$'",
+          "files": [
+            "cmd",
+            "internal",
+            "docs/api_manifest.json",
+            "docs/plan.json",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Closes SQA-616 per owner directive immediately after post-Wan measurement: delete all 22 unused commands, dead functions, test-only production paths until unreached_declarations.txt is empty, the 5 same-bytes JSON round-trips, and 46 single-caller forwarding hops."
+        }
+      ]
+    },
+    {
+      "id": "wan-comfyui-speed-memory-parity",
+      "title": "Match ComfyUI wall time and peak VRAM on all four Wan 2.1 1.3B workflows via shared components (SQA-614)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Wire ComfyUI references into Wan scorecard rows and eliminate the 1.5-1.9x time and 1.4-2.1x VRAM gap",
+          "verify": "go test -count=1 ./cmd/comfy-reference ./internal/scorecard ./internal/latentvideo",
+          "files": [
+            "internal/latentvideo",
+            "internal/cuda",
+            "internal/scorecard",
+            "cmd/validate",
+            "cmd/comfy-reference",
+            "docs/plan.json",
+            "docs/sqa_findings.json"
+          ],
+          "needs_card": true,
+          "rationale": "Closes SQA-614 per owner directive after SQA-616: wire ComfyUI warm time and peak card bytes as scorecard references and close the Wan transformer, FP8 UMT5, conditioning, decode, and encoder-reload gaps using shared executor/runtime components and recipes."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-failing-training",
+      "title": "Fix the training attempts that failed",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Fix the training attempts that failed",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-failing-training",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- LiveEdit failure-rate: 1 failed and 0 cancelled of the newest 9 attempts\nScorecard scorecard-20261204T142017Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "reach-driven-test-checks",
+      "title": "Replace tag filters, hand-kept lane lists, and pairtest with reach- and data-identity-driven landing checks (SQA-631 part 2)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove silent skip calls, per-model env switches, and hand-kept lane lists so reached tests run cleanly",
+          "verify": "go test -count=1 ./internal/landing ./internal/testskip",
+          "files": [
+            "internal/landing/landing.go",
+            "internal/landing/lanes.go",
+            "internal/evaluation/flashnext_speculation_test.go",
+            "skill.md",
+            "docs/plan.json",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Closes the selection overhaul of SQA-631 after SQA-616 and SQA-614: runs reached model/integration tests in landings on reach + data identity, deletes hand-kept lane package/prefix lists, and retires pairtest."
+        }
+      ]
+    },
+    {
+      "id": "unbind-gate-data-roots",
+      "title": "Decouple CPU real-model and live-store gate tests from live store state and delete dataRootReaders walker (SQA-619)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Bind CPU real-model/live-store gate tests to recorded data identities rather than live store state and delete dataRootReaders",
+          "verify": "go test -count=1 ./internal/landing -run '^TestTheGateRunsNoRealModelTest$'",
+          "files": [
+            "internal/landing",
+            "internal/capabilityruntime/native_asr_session_test.go",
+            "cmd/validate/image_video_inventory_test.go",
+            "cmd/validate/image_video_pending_test.go",
+            "internal/projector/fixture_test.go",
+            "internal/tabularicl/predict_golden_test.go",
+            "docs/plan.json",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Closes SQA-619 aligned with SQA-631: keeps CPU real-model/live-store tests in reach-driven checks instead of tagging them modeltest, decouples verdicts from live store writes, and deletes dataRootReaders and testskip.Short guards."
         }
       ]
     },
@@ -271,6 +307,66 @@
             "docs/sqa_findings.json"
           ],
           "rationale": "Closes SQA-629: nothing reads per-package PeakBytes and Linux always reports 0.0 GiB; deletes the unmeasured peak plumbing and dead conditional test assertion."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-unmeasured-image-gen-20261204t142017z",
+      "title": "Measure image-gen's unmeasured cells",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Measure image-gen's unmeasured cells",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unmeasured-image-gen",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Krea-2-Turbo first-output: its measured attempt recorded no preset, the size and steps it ran, so it is measured again\n- Krea-2-Turbo load-time: not measured since the previous scorecard: its newest reading is of 2026-10-31\n- Krea-2-Turbo peak-device-memory: not measured since the previous scorecard: its newest reading is of 2026-10-31\nScorecard scorecard-20261204T142017Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-unmeasured-inference-20261204t142017z",
+      "title": "Measure inference's unmeasured cells",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Measure inference's unmeasured cells",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unmeasured-inference",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- gemma-4-12B-it held-out-quality: no held-out evaluation of this recipe\nScorecard scorecard-20261204T142017Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-unmeasured-training-20261204t142017z",
+      "title": "Measure training's unmeasured cells",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Measure training's unmeasured cells",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unmeasured-training",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- LiveEdit load-time: not measured since the previous scorecard: its newest reading is of 2026-11-28\n- LiveEdit peak-device-memory: not measured since the previous scorecard: its newest reading is of 2026-11-28\n- MOSS-Image-SFT-797fa8e678b4f load-time: no benchmark load time and no recorded load phase\n- segment-1 failure-rate: no completed serving attempts recorded\n- segment-...\nScorecard scorecard-20261204T142017Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-unscored-video-gen-20261204t142017z",
+      "title": "Define the held-out evaluation that measures video-gen quality",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Define the held-out evaluation that measures video-gen quality",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-video-gen",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Wan2.1-Fun-1.3B-Camera held-out-quality: no held-out evaluation for video-gen yet; proposed: held-out VidGen-1M captions (on disk), each clip matched to its caption by a local vision-language model\n- Wan2.1-Fun-1.3B-Control held-out-quality: no held-out evaluation for video-gen yet; proposed: held-out VidGen-1M captions (on disk), each clip matched to its caption by a local...\nScorecard scorecard-20261204T142017Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
         }
       ]
     }

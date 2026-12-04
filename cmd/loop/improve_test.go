@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -651,5 +652,22 @@ func TestProposeGapRowsFitRationaleCap(t *testing.T) {
 	rationale := loaded.Items[0].Steps[0].Rationale
 	if len(rationale) > plan.MaxStepRationaleBytes || !strings.Contains(rationale, "scorecard-abc123.json") {
 		t.Fatalf("proposed rationale length = %d (limit %d): %q", len(rationale), plan.MaxStepRationaleBytes, rationale)
+	}
+}
+
+// TestMeasureStopsBeforePreflightWhenLanesFailed holds SQA-633: once a measurement run acquires
+// the lanes lock, it stops before running preflight if recorded lane reds remain in stateRoot.
+func TestMeasureStopsBeforePreflightWhenLanesFailed(t *testing.T) {
+	t.Parallel()
+	stateRoot := t.TempDir()
+	checkout := t.TempDir()
+	testcheck.NoError(t, plan.RecordTestResults(stateRoot, plan.TestResult{Commit: "deadbeef", Failed: true, Ended: time.Now()}, "overgo/internal/seq2seq TestNeedleRealGSM8KTrainingPair"))
+	called := 0
+	err := measureScorecard(checkout, filepath.Join(t.TempDir(), "store"), nil, nil, stateRoot, 0, func(_ context.Context, _ io.Writer, _, _ string, _ []string, _ ...string) error {
+		called++
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "failed lane tests remain on record") || called != 0 {
+		t.Fatalf("measureScorecard with recorded lane red = (%v, called=%d), want failed-lane-tests error and called=0", err, called)
 	}
 }

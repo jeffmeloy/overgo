@@ -233,6 +233,9 @@ func improvementFor(store string, phaseLimit time.Duration) improvement {
 		// The measurement holds the lanes as a close's runner does, outside the card's turn (holdingTheLanes).
 		measure: func(checkout string, published func() error) error {
 			return holdingTheLanes(loopWorktree, os.Stdout, func() error {
+				if err := failedLanesRefusal(loopWorktree); err != nil {
+					return err
+				}
 				return landing.HoldLaneTurn(measurementPhases, func() error {
 					return measureScorecard(checkout, store, published, run, loopWorktree, phaseLimit, validateTo)
 				})
@@ -595,6 +598,9 @@ func obligationsDigest(plan []byte) (string, error) {
 type validateStart func(ctx context.Context, output io.Writer, checkout, store string, environment []string, arguments ...string) error
 
 func measureScorecard(checkout, store string, published func() error, run *runRecorder, root string, phaseLimit time.Duration, start validateStart) error {
+	if err := failedLanesRefusal(root); err != nil {
+		return err
+	}
 	head, err := gitauthority.Query(context.Background(), checkout, "rev-parse", "HEAD")
 	if err != nil {
 		return err
@@ -707,6 +713,15 @@ func measurePhasesLimited(statePath, key string, report io.Writer, published fun
 		}
 	}
 	return errors.Join(failed...)
+}
+
+// failedLanesRefusal stops a measurement run before taking the card turn or running preflight when recorded lane
+// failures remain in root's test_passes.json after waiting on the lanes lock (SQA-633).
+func failedLanesRefusal(root string) error {
+	if failed := plan.FailedLaneTests(root); len(failed) != 0 {
+		return fmt.Errorf("loop: failed lane tests remain on record: %s", strings.Join(failed, ", "))
+	}
+	return nil
 }
 
 // validateTo runs cmd/validate with arguments from checkout into store under ctx, with environment added and the

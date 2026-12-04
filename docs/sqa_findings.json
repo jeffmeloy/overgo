@@ -643,6 +643,12 @@
         "answered": "2150786d73e3",
         "note": "Moved cycle surface closure and LandingsThatMovedTheSurface into internal/scorecard/surface.go, added CheckPublishedCoversSurface so cmd/validate -scorecard prints the table and exits non-zero until a published scorecard covers what a cycle measures at HEAD, and updated cmd/loop -improve (runImproveOnce) to land the dispatched measurement row automatically once published.",
         "plan_row": "scorecard-check-proves-publication/do"
+      },
+      "SQA-633": {
+        "action": "implemented",
+        "answered": "8e83d81e9726",
+        "note": "Moved the recorded lane-red refusal into Measure (after holdingTheLanes acquires the lanes lock, before HoldLaneTurn and before measureScorecard's preflight) via failedLanesRefusal, and deleted the pre-wait FailedLaneTests check in HandStartDue.",
+        "plan_row": "check-lane-reds-after-wait/do"
       }
     }
   },

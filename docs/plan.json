@@ -9,26 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "check-lane-reds-after-wait",
-      "title": "Re-check recorded lane reds in Measure after waiting on the lanes lock before preflight (SQA-633)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Read plan.FailedLaneTests inside Measure after acquiring the lanes lock and drop the pre-wait check in HandStartDue",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestMeasureStopsBeforePreflightWhenLanesFailed$'",
-          "files": [
-            "cmd/loop/trigger.go",
-            "cmd/loop/improve.go",
-            "cmd/loop/trigger_test.go",
-            "cmd/loop/improve_test.go",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-633: stops a measurement run that waited behind a failing lanes run from spending 8m on preflight before failing its lanes phase on the already-recorded red."
-        }
-      ]
-    },
-    {
       "id": "derive-undo-proof-from-diff",
       "title": "Derive undo-proof eligibility from production Go diff and delete plan.ClassConsolidation (SQA-623)",
       "steps": [

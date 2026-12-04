@@ -149,7 +149,6 @@ func TestAHandStartedRunWaitsForTheTrigger(t *testing.T) {
 
 	head := git("rev-parse", "HEAD")
 	testcheck.NoError(t, plan.RecordTestResults(repository, plan.TestResult{Commit: head, Failed: true, Ended: time.Now()}, plan.LaneTest("models")))
-	check("a measurement row with failed lane tests on record", closing, false)
 	if worth, _, err := world.CycleWorthRunning(); err != nil || worth {
 		t.Fatalf("CycleWorthRunning with failed lane tests = %t (%v), want false", worth, err)
 	}

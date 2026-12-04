@@ -257,7 +257,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		return false
 	}
-	suites = orderKeptSuites(suites, plan.LanesKept)
+	suites = orderKept(suites, plan.LanesKept, orderSuitesOldestFinished)
 	keep, err := resultKeeper(ctx, output, root, plan.LanesKept, len(suites) > 0)
 	if err != nil {
 		return err
@@ -290,7 +290,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		var left map[int]int
 		if len(suite.Each) > 0 {
 			listedSteps, listedLeft, inventory := testSteps(ctx, root, suite.Each, suite.Environment, suite.Excluded, suite.Current)
-			steps, left = listedSteps, listedLeft
+			steps, left = orderKept(listedSteps, plan.LanesKept, orderStepsOldestPackageFirst), listedLeft
 			recordInventory(suite.Lane, inventory)
 			total := 0
 			for _, count := range left {

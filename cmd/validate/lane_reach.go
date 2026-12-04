@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/landing"
@@ -57,13 +58,13 @@ func testKey(pkg, test string) string {
 	return plan.PassedTest(modulePrefix+strings.TrimPrefix(pkg, "./"), test)
 }
 
-// orderKeptSuites orders suites oldest-finished-first using the test results
-// kept at kept, returning suites unchanged when kept is empty.
-func orderKeptSuites(suites []SelectedSuite, kept string) []SelectedSuite {
-	if kept == "" || len(suites) <= 1 {
-		return suites
+// orderKept orders items using the test results kept at kept, returning items
+// unchanged when kept is empty or there is at most one item.
+func orderKept[T any](items []T, kept string, order func([]T, map[string]plan.TestResult) []T) []T {
+	if kept == "" || len(items) <= 1 {
+		return items
 	}
-	return orderSuitesOldestFinished(suites, plan.ReadTestResults(kept))
+	return order(items, plan.ReadTestResults(kept))
 }
 
 // orderSuitesOldestFinished orders cycle suites by each lane's last finished
@@ -75,6 +76,65 @@ func orderSuitesOldestFinished(suites []SelectedSuite, results map[string]plan.T
 	slices.SortStableFunc(ordered, func(a, b SelectedSuite) int {
 		return results[plan.LaneTest(a.Lane)].Ended.Compare(results[plan.LaneTest(b.Lane)].Ended)
 	})
+	return ordered
+}
+
+// compareStepPriority puts failed records first (oldest failure first) and
+// remaining records oldest-ended first (never-run zero times first).
+func compareStepPriority(aFailed bool, aEnded time.Time, bFailed bool, bEnded time.Time) int {
+	if aFailed != bFailed {
+		if aFailed {
+			return -1
+		}
+		return 1
+	}
+	return aEnded.Compare(bEnded)
+}
+
+// orderStepsOldestPackageFirst orders a lane's due package steps so failed
+// packages run first (oldest failure first) and remaining packages run
+// oldest-recorded first (never-run packages first, preserving declaration order
+// on ties), using results from test_passes.json (SQA-627).
+func orderStepsOldestPackageFirst(steps []laneStep, results map[string]plan.TestResult) []laneStep {
+	type pkgGroup struct {
+		pkg    int
+		steps  []laneStep
+		failed bool
+		oldest time.Time
+	}
+	stepResult := func(step laneStep) plan.TestResult {
+		if step.test == "" || len(step.arguments) == 0 {
+			return plan.TestResult{}
+		}
+		return results[testKey(step.arguments[len(step.arguments)-1], step.test)]
+	}
+	var groups []pkgGroup
+	indexByPkg := map[int]int{}
+	for _, step := range steps {
+		idx, ok := indexByPkg[step.pkg]
+		if !ok {
+			idx = len(groups)
+			indexByPkg[step.pkg] = idx
+			groups = append(groups, pkgGroup{pkg: step.pkg})
+		}
+		groups[idx].steps = append(groups[idx].steps, step)
+	}
+	for i := range groups {
+		slices.SortStableFunc(groups[i].steps, func(a, b laneStep) int {
+			ra, rb := stepResult(a), stepResult(b)
+			return compareStepPriority(ra.Failed, ra.Ended, rb.Failed, rb.Ended)
+		})
+		head := stepResult(groups[i].steps[0])
+		groups[i].failed = head.Failed
+		groups[i].oldest = head.Ended
+	}
+	slices.SortStableFunc(groups, func(a, b pkgGroup) int {
+		return compareStepPriority(a.failed, a.oldest, b.failed, b.oldest)
+	})
+	ordered := make([]laneStep, 0, len(steps))
+	for _, group := range groups {
+		ordered = append(ordered, group.steps...)
+	}
 	return ordered
 }
 

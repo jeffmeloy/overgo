@@ -121,3 +121,75 @@ func ranLanes(output string) []string {
 	}
 	return lanes
 }
+
+// TestCycleLanePackagesRunFailedAndOldestFirst verifies SQA-627: inside a
+// multi-package lane, packages with failed tests run first (oldest failure
+// first), followed by never-run and oldest-passed packages, so yields and
+// failures never send the next run back to recently passed head packages.
+func TestCycleLanePackagesRunFailedAndOldestFirst(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module overgo\n\ngo 1.26\n"), 0o644))
+	for _, pkg := range []string{"alpha", "beta", "gamma", "delta"} {
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, pkg), 0o755))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, pkg, pkg+"_test.go"), []byte("package "+pkg+"\n\nimport \"testing\"\n\nfunc TestRuns(t *testing.T) {}\n"), 0o644))
+	}
+	kept := t.TempDir()
+	now := time.Now()
+	testcheck.NoError(t, plan.RecordTestResults(kept, plan.TestResult{Commit: "old", Ended: now.Add(-10 * time.Minute)}, testKey("./alpha", "TestRuns")))
+	testcheck.NoError(t, plan.RecordTestResults(kept, plan.TestResult{Commit: "old", Ended: now.Add(-2 * time.Hour)}, testKey("./beta", "TestRuns")))
+	testcheck.NoError(t, plan.RecordTestResults(kept, plan.TestResult{Commit: "old", Ended: now.Add(-time.Minute), Failed: true}, testKey("./delta", "TestRuns")))
+
+	suite := SelectedSuite{
+		Lane:      "models",
+		Arguments: []string{"test", "-count=1", "./alpha", "./beta", "./gamma", "./delta"},
+		Each: [][]string{
+			{"test", "-count=1", "./alpha"},
+			{"test", "-count=1", "./beta"},
+			{"test", "-count=1", "./gamma"},
+			{"test", "-count=1", "./delta"},
+		},
+	}
+
+	// Run 1: yield after the first package; delta (failed) must run first.
+	asked := 0
+	var out1 bytes.Buffer
+	err := executeRun(t.Context(), &out1, root, "C:/stores/selected", nil, Plan{
+		Suites:    []SelectedSuite{suite},
+		LanesKept: kept,
+		Yields: func() (string, bool) {
+			asked++
+			return "newer", asked > 1
+		},
+	}, scopeLanes)
+	if !errors.Is(err, processcontrol.ErrIncompleteRun) {
+		t.Fatalf("run 1 returned %v; want ErrIncompleteRun\n%s", err, out1.String())
+	}
+	if ran := ranPackages(out1.String()); !slices.Equal(ran, []string{"delta"}) {
+		t.Fatalf("run 1 ran packages %v; want [delta] (failed first)\n%s", ran, out1.String())
+	}
+
+	// Run 2: delta now passed most recently, so order must be gamma (never run), beta (2h ago), alpha (10m ago), delta (just now).
+	var out2 bytes.Buffer
+	testcheck.NoError(t, executeRun(t.Context(), &out2, root, "C:/stores/selected", nil, Plan{
+		Suites:    []SelectedSuite{suite},
+		LanesKept: kept,
+	}, scopeLanes))
+	if ran := ranPackages(out2.String()); !slices.Equal(ran, []string{"gamma", "beta", "alpha", "delta"}) {
+		t.Fatalf("run 2 ran packages %v; want [gamma beta alpha delta]\n%s", ran, out2.String())
+	}
+}
+
+func ranPackages(output string) []string {
+	var pkgs []string
+	for line := range strings.Lines(output) {
+		fields := strings.Fields(line)
+		if len(fields) >= 3 && fields[0] == "run" {
+			pkg := strings.TrimPrefix(fields[1], "overgo/")
+			if len(pkgs) == 0 || pkgs[len(pkgs)-1] != pkg {
+				pkgs = append(pkgs, pkg)
+			}
+		}
+	}
+	return pkgs
+}

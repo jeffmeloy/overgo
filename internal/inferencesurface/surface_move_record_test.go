@@ -392,9 +392,9 @@ func TestSurfaceMoveRecordDefinesClaimDependencies(t *testing.T) {
 		t.Fatal("the record holds no check of the probe against the code")
 	}
 
-	// The definitions: each claim kind names its dependencies, and each dependency its places in the tree.
+	// The definitions: each claim kind names its dependencies, and each dependency cites well-formed historical places;
+	// live tree paths are free to move or delete without rewriting the historical revision record.
 	place := regexp.MustCompile(`^([A-Za-z0-9_./-]+\.go):[0-9]+#([A-Za-z_][A-Za-z0-9_]*\.)?([A-Za-z_][A-Za-z0-9_]*)$`)
-	sources := map[string]string{}
 	named := map[string]bool{}
 	for _, kind := range []string{"answer", "score", "timing", "activation"} {
 		tokens := strings.Fields(fields["depends-"+kind])
@@ -421,21 +421,8 @@ func TestSurfaceMoveRecordDefinesClaimDependencies(t *testing.T) {
 			t.Fatalf("the record's %s is %q, want a statement, a bar and places in the tree", key, value)
 		}
 		for cited := range strings.FieldsSeq(places) {
-			match := place.FindStringSubmatch(cited)
-			if match == nil {
+			if !place.MatchString(cited) {
 				t.Fatalf("the record's %s cites %q, want file.go:line#Name", key, cited)
-			}
-			source, read := sources[match[1]]
-			if !read {
-				data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(match[1])))
-				if err != nil {
-					t.Fatalf("the record's %s cites %s, which the tree does not hold: %v", key, match[1], err)
-				}
-				source = string(data)
-				sources[match[1]] = source
-			}
-			if !regexp.MustCompile(`\b` + regexp.QuoteMeta(match[3]) + `\b`).MatchString(source) {
-				t.Fatalf("the record's %s cites %s in %s, which does not hold that name", key, match[3], match[1])
 			}
 		}
 	}

@@ -9,23 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "drop-brittle-path-and-package-citations",
-      "title": "Delete hand-kept package/symbol path citations in digest_graph_test and surface_move_record_test",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Replace hardcoded graphReaders package map and live-tree pinning of historical surface-moves.txt citations",
-          "verify": "go test -count=1 ./internal/inferencesurface -run '^(TestEveryCodeIdentityReadsOneDigestGraph|TestSurfaceMoveRecordDefinesClaimDependencies)$'",
-          "files": [
-            "internal/inferencesurface/digest_graph_test.go",
-            "internal/inferencesurface/surface_move_record_test.go",
-            "docs/plan.json"
-          ],
-          "rationale": "Prevents pure code moves and SQA-616 deletions from tripping stale hand-kept path lists: keeps the real -deps single-home invariant without a hardcoded package map and decouples historical surface-moves.txt citations from live paths."
-        }
-      ]
-    },
-    {
       "id": "drop-full-switches-and-silent-skips",
       "title": "Delete the four OVERGO_*_FULL/BASELINE switches and silent testskip passes (SQA-631 part 1)",
       "steps": [

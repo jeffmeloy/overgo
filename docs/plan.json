@@ -9,6 +9,57 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "close-sqa622-launchers-and-cuda-stores",
+      "title": "Remove retired -repo/local-models.json from launchers and docs and migrate remaining cudatest bare stores (SQA-622)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Drop -repo/local-models.json outside Go and stage the five remaining cudatest private stores",
+          "verify": "go test -count=1 ./internal/overgodb ./internal/overgodbtest ./internal/repoanalysis -run '^(TestAStoreRefusesAbsoluteLocationsOnWrite|TestScratchDataRoot|TestEveryStoreFlagResolvesThroughTheDataRoot)$'",
+          "files": [
+            "overgo_gui.bat",
+            "overgo_gui.sh",
+            "colab/bootstrap.sh",
+            "README.md",
+            "docs/OVERGODB_IMPORT.md",
+            "internal/adaptiveparity/image_own_pipeline_cuda_test.go",
+            "internal/mediacapability/frozen_krea_cuda_test.go",
+            "internal/diffusionimage/frozen_generation_cuda_test.go",
+            "internal/latentvideo/frozen_generation_cuda_test.go",
+            "internal/sensenovarecipe/frozen_generation_cuda_test.go",
+            "docs/plan.json",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Closes SQA-622 and the models-lane red on TestServedInfographicMatchesTheModelsOwnCode: deletes retired -repo/OVERGO_REPO/local-models.json from launchers, Colab bootstrap, and docs, and moves the five remaining bare-store cudatest inventory tests onto overgodbtest.ScratchDataRoot + StageModel + artifact.CommitBatch."
+        }
+      ]
+    },
+    {
+      "id": "fixed-turn-names-and-cleanup",
+      "title": "Use fixed test card/turn names across packages and remove dead holder/part/lock files on release (SQA-636)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Remove per-PID test card/turn names and prune dead holder and lock files in processcontrol",
+          "verify": "go test -count=1 ./internal/processcontrol ./internal/landing ./cmd/gate ./cmd/plan ./cmd/validate ./cmd/comfy-reference",
+          "files": [
+            "internal/processcontrol/turn_unix.go",
+            "internal/processcontrol/card_unix.go",
+            "internal/landing/lanes_share_test.go",
+            "internal/landing/preflight_holders_test.go",
+            "cmd/validate/lane_yield_waiter_test.go",
+            "cmd/plan/next_says_it_test.go",
+            "cmd/gate/preflight_holders_test.go",
+            "cmd/comfy-reference/clips_test.go",
+            "internal/landing/landing.go",
+            "docs/plan.json",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Closes SQA-636: replaces per-PID/timestamp card and turn names in tests with fixed names so reruns reuse files, cleans up holder/refused/part/lock files when releases end or dead holders are pruned, and bounds /tmp/overgo-processcontrol scans to live turns."
+        }
+      ]
+    },
+    {
       "id": "scorecard-failing-training",
       "title": "Fix the training attempts that failed",
       "steps": [

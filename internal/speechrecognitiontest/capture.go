@@ -2,74 +2,24 @@ package speechrecognitiontest
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
-// remadeCaptures are the speech captures whose bytes are gone, by their files' ids, and the row that remakes them into
-// the data root, which declares the tests that read them while it works (speech-hold). It held the CPU ASR reference's
-// tensors and the transducer's two, recorded only in a removed checkout's untracked tmp, until speech-captures remade
-// them from overgo's own speech path at 4586266fe (cmd/speech-capture), where the eleven tests had passed against them.
-var remadeCaptures = map[string]string{}
-
-// capturePath is where the capture file source records as id lies, or, where none of its recorded locations exists
-// and remade names it, the row remaking it. A capture with no location left that remade does not name, and a source
-// that cannot say where a capture lies, are errors.
-func capturePath(ctx context.Context, source artifact.Reader, id artifact.ID, remade map[string]string) (path, row string, err error) {
+// capturePath returns where the capture file source records as id lies,
+// failing when no recorded location exists or source cannot be read.
+func capturePath(ctx context.Context, source artifact.Reader, id artifact.ID) (string, error) {
 	if _, err := source.Locations(ctx, id); err != nil {
-		return "", "", err
+		return "", err
 	}
-	path, err = artifact.AvailablePath(ctx, source, id, artifact.LocationFile)
-	if row, declared := remade[id.String()]; err != nil && declared {
-		return "", row, nil
-	}
-	return path, "", err
+	return artifact.AvailablePath(ctx, source, id, artifact.LocationFile)
 }
 
-// captureRemade is the row remaking a capture file source records as one of ids, where it is a capture remade names
-// with no recorded location left (capturePath); none where every capture is in place or there are none. A capture no
-// row names whose bytes are gone is an error.
-func captureRemade(ctx context.Context, source artifact.Reader, ids []artifact.ID, remade map[string]string) (string, error) {
-	found := ""
-	for _, id := range ids {
-		_, row, err := capturePath(ctx, source, id, remade)
-		if err != nil {
-			return "", err
-		}
-		if row != "" {
-			found = row
-		}
-	}
-	return found, nil
-}
-
-// DeclareAnyRemade declares a test while its data is remade (testskip.Remade), after its cases ran, where any capture
-// file it reads, source records as ids, is gone while a row remakes it (remadeCaptures): its cases with their captures
-// ran and a failure among them still fails it, but it is credited nothing, so a claim on all its recordings is not
-// credited by some (speech-claim, SQA-450).
-func DeclareAnyRemade(t testing.TB, source artifact.Reader, ids []artifact.ID) {
-	t.Helper()
-	row, err := captureRemade(t.Context(), source, ids, remadeCaptures)
-	testcheck.NoError(t, err)
-	if row != "" {
-		testskip.Remade(t, row, "a capture it reads has no bytes left, so its cases with theirs ran and it is credited nothing")
-	}
-}
-
-// CaptureFile is where the speech capture file source records as id lies. A capture whose bytes are gone while a row
-// remakes them (remadeCaptures) declares the test while its data is remade (testskip.Remade), naming the row, so
-// commits are not held on speech meanwhile (speech-hold) and the lanes read it as declared (speech-journey); any other
-// capture with no location left fails the test.
+// CaptureFile returns where the speech capture file source records as id lies,
+// failing the test when its bytes are missing or the source cannot be read.
 func CaptureFile(t testing.TB, source artifact.Reader, id artifact.ID) string {
 	t.Helper()
-	path, row, err := capturePath(t.Context(), source, id, remadeCaptures)
-	if row != "" {
-		testskip.Remade(t, row, fmt.Sprintf("the capture %s has no bytes left", id))
-	}
-	testcheck.NoError(t, err)
-	return path
+	return testcheck.Must(capturePath(t.Context(), source, id))(t)
 }

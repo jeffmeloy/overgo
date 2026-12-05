@@ -16,7 +16,6 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/speechrecognitiontest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/workflowruntime"
 )
 
@@ -31,7 +30,6 @@ import (
 // captured waveform.
 func TestLiveTranscriptionTakesAChunkARequest(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "the live route runs the registered native streaming model on its captured waveform")
 	store := newNativeTranscriptionStore(t)
 	native := speechrecognitiontest.PublishNative(t, store)
 	verification := testcheck.Must(modelrecipetest.PublishVerification(t.Context(), store, "live/fixture", native.Definition.ID))(t)

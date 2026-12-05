@@ -14,7 +14,6 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/vqaserve"
 	"overgo/internal/workflowruntime"
 )
@@ -22,7 +21,6 @@ import (
 // Retained acceptance only: no model load, current-HEAD requirement or promotion.
 func TestAcceptedRxBrainVQA(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t)
 	var fixture retainedPublicationFixture
 	for _, candidate := range retainedPublicationFixtures(t) {
 		if candidate.Name == "rxbrain-vqa" {

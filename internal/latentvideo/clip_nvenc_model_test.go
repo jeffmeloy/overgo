@@ -38,7 +38,7 @@ func studentClipFeed(tb testing.TB) func(VideoFrameSink) error {
 	roots := testcheck.Must(dataroot.Resolve())(tb)
 	path := filepath.Join(roots.Datasets, "VidGen", "self-forcing-generated", studentClip)
 	if _, err := os.Stat(path); err != nil {
-		testskip.NotApplicable(tb, "the Wan student's VidGen clips are not on this machine: "+err.Error())
+		tb.Fatal("the Wan student's VidGen clips are not on this machine: " + err.Error())
 	}
 	ffmpeg := testcheck.Must(media.FFmpeg())(tb)
 	pictures := testcheck.Must(media.DecodeVideoFile(tb.Context(), path, ffmpeg, studentClipFPS, studentClipFrames))(tb)

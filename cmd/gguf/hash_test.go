@@ -56,7 +56,6 @@ func TestExecuteHashesAndChecksManifest(t *testing.T) {
 }
 
 func TestExecuteMatchesPinnedLlamaCPPGGUFHash(t *testing.T) {
-	testskip.Short(t, "requires pinned llama-gguf-hash")
 	oracle := os.Getenv("OVERGO_GGUF_HASH_ORACLE")
 	if oracle == "" {
 		testskip.NotApplicable(t, "set OVERGO_GGUF_HASH_ORACLE to pinned llama-gguf-hash")

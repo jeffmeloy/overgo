@@ -10,7 +10,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // ditReference is fixtures/rae/dit.json: a seeded latent, a time and a class,
@@ -40,7 +39,7 @@ func TestRAEDiTVelocityMatchesReference(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	checkpoint := filepath.Join(roots.ResolveModelPath("RAE-collections"), filepath.FromSlash(reference.Checkpoint))
 	if _, err := os.Stat(checkpoint); err != nil {
-		testskip.NotApplicable(t, "the RAE DiT checkpoint is absent: "+checkpoint)
+		t.Fatal("the RAE DiT checkpoint is absent: " + checkpoint)
 	}
 	model := testcheck.Must(loadDiT(checkpoint))(t)
 	got := testcheck.Must(model.velocity(loadReference(t, fixtures, reference.Latent), reference.Time, reference.Label))(t)

@@ -10,7 +10,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestCommonPromptRowsAreKeptForTheNextProcess holds the keeping of a common
@@ -28,7 +27,6 @@ import (
 // own name and encodes the common prompt again. And a build that counted no
 // identity writes nothing to the store, whatever prompt it is told is common.
 func TestCommonPromptRowsAreKeptForTheNextProcess(t *testing.T) {
-	testskip.Short(t, "streams the 11.4GB encoder checkpoint four times")
 	spec := WanTextConditioningSpec(wanModelDir(t), 512)
 	if _, err := os.Stat(spec.EncoderCheckpoint); err != nil {
 		t.Fatalf("UNAVAILABLE: encoder checkpoint absent: %v", err)

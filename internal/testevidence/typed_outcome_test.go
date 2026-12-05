@@ -21,7 +21,10 @@ const typedOutcomeChild = "OVERGO_TEST_TYPED_OUTCOME_CHILD"
 // receipt -- is read by its message, and a skip citing neither stays unowned.
 func TestOutcomesClassifyFromTypedEvents(t *testing.T) {
 	if os.Getenv(typedOutcomeChild) != "" {
-		t.Run("Short", func(t *testing.T) { testskip.Short(t, testskip.Inapplicable+" is quoted, not recorded") })
+		t.Run("Short", func(t *testing.T) {
+			t.Attr(testskip.Key, testskip.KindShort)
+			t.Skip(testskip.ShortIntegration + ": " + testskip.Inapplicable + " is quoted, not recorded")
+		})
 		t.Run("Inapplicable", func(t *testing.T) { testskip.NotApplicable(t, "another lane") })
 		t.Run("Frozen", func(t *testing.T) { t.Skip(testskip.Inapplicable + ": a frozen harness") })
 		t.Run("Unowned", func(t *testing.T) { t.Skip("fixture missing") })

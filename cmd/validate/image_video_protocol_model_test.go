@@ -19,7 +19,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 func checkImageVideoObservation(value imageVideoObservation, content artifact.Content) error {
@@ -64,7 +63,6 @@ func checkImageVideoObservation(value imageVideoObservation, content artifact.Co
 
 func TestImageVideoProtocolAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "media protocol reads retained private-store outputs")
 	root := testcheck.RepoRoot(t)
 	path := filepath.Join(root, "docs/image_video_protocol.json")
 	data := testcheck.Must(os.ReadFile(path))(t)

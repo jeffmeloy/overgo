@@ -65,6 +65,5 @@ func runRealArtifactStep(t *testing.T, name string) {
 }
 
 func TestRealArtifactTrainingStepDecreasesLoss(t *testing.T) {
-	requireLongTest(t)
 	runRealArtifactStep(t, "Carbon-500M")
 }

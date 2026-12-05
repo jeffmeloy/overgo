@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // streamChild makes this test binary the command landing.run starts: it
@@ -283,17 +282,13 @@ func TestLanesMeasurementLine(t *testing.T) {
 	}
 }
 
-// TestAudioLaneOptsIntoTheStoreAcceptance holds the audio acceptances to a
-// runner: go test skips them without the store-acceptance opt-in, so the
-// cycle lane that reaches internal/audioparity must set it.
+// TestAudioLaneOptsIntoTheStoreAcceptance holds the audio cycle lane to building
+// and freshly running the resident device reference on the card.
 func TestAudioLaneOptsIntoTheStoreAcceptance(t *testing.T) {
 	t.Parallel()
 	index := slices.IndexFunc(cycleLanes, func(candidate lane) bool { return slices.Contains(candidate.packages, "./internal/audioparity") })
 	if index < 0 {
 		t.Fatal("no cycle lane reaches internal/audioparity; its acceptances would run nowhere")
-	}
-	if !slices.Contains(cycleLanes[index].environment, testskip.StoreAcceptanceEnv+"=1") {
-		t.Fatalf("lane %s runs internal/audioparity without %s=1; its acceptances would skip", cycleLanes[index].name, testskip.StoreAcceptanceEnv)
 	}
 	if !slices.Contains(cycleLanes[index].environment, cudaTestEnvironment) || cycleLanes[index].tags != CycleTags || !slices.Contains(cycleLanes[index].command(""), "-count=1") {
 		t.Fatal("audio cycle must build and freshly execute the resident device reference")

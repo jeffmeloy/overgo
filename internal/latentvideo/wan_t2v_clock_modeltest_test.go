@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
-	"overgo/internal/landing"
 	"overgo/internal/media"
 	"overgo/internal/modelartifact"
 	"overgo/internal/processmeasure"
@@ -148,7 +148,7 @@ func TestTheOfficialWanT2VWorkflowIsTimedInItsOrder(t *testing.T) {
 
 	const purpose = "the Wan T2V workflow's timing (wan-t2v-clock)"
 	turns := func(work func() error) error {
-		return landing.HoldTestTurnEach(purpose, func(inner func() error) error { return landing.HoldLaneTurn(purpose, inner) }, []func() error{work})
+		return cudatest.HoldCardAndTestTurn(purpose, work)
 	}
 
 	timing, waited, err := workflowclock.MeasureAndAppend(ctx, repository, recordPath, quietmachine.Name, os.Stderr, turns, []string{"pass-1", "pass-2"}, func(recorded string) ([]workflowclock.SectionSpec, error) {

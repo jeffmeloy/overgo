@@ -23,7 +23,6 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/trainingdata"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
@@ -48,7 +47,6 @@ func (ctx *cancelDecodeContext) Err() error {
 
 func TestAudioCancellationAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "real audio cancellation runs as its exact mandatory batch acceptance")
 	l := newAdapterLifecycle(t)
 	t.Run("decode", func(t *testing.T) {
 		ctx, cancel := context.WithCancelCause(t.Context())
@@ -194,7 +192,6 @@ func TestAudioCancellationAcceptance(t *testing.T) {
 
 func TestAudioPublicationRecoveryAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "real audio publication recovery runs as its exact mandatory batch acceptance")
 	l := newAdapterLifecycle(t)
 	step := l.update(t, l.batcher(t, nil))
 	commit := strings.TrimSpace(baselineCommand(t, l.fixture.root, "git", "rev-parse", "HEAD"))

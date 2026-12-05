@@ -15,7 +15,6 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/rae"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // roundTripScript writes the fixture this test reads, from the autoencoder's
@@ -94,12 +93,11 @@ func TestRepresentationRoundTripMatchesReference(t *testing.T) {
 	directory := roots.ResolveModelPath("RAE-collections")
 	collection, held, err := rae.ResolveCollection(directory)
 	if err != nil || !held {
-		testskip.NotApplicable(t, "no RAE collection with its encoder is at "+directory)
+		t.Fatal("no RAE collection with its encoder is at " + directory)
 	}
 	if _, err := os.Stat(filepath.Join(collection.EncoderDirectory(), "model.safetensors")); err != nil {
-		testskip.NotApplicable(t, "the collection's encoder weights are absent: "+collection.EncoderDirectory())
+		t.Fatal("the collection's encoder weights are absent: " + collection.EncoderDirectory())
 	}
-	testskip.Short(t, "loads the collection's 1.7 GB decoder")
 	cut := reference.Cut
 	elements := media.RGBChannels * cut.Frames * cut.Height * cut.Width
 	picture := testcheck.Must(fixtureasset.LoadF32(fixtures, reference.Picture.File, reference.Picture.SHA256, elements))(t)

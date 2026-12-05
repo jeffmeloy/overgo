@@ -13,7 +13,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 const (
@@ -110,9 +109,8 @@ func readMiniNativeCaptures(t testing.TB) {
 
 func TestAcceptedMiniCPMNativeReference(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t)
 	if os.Getenv(dataroot.Env) == "" {
-		testskip.NotApplicable(t, "integration: set OVERGO_DATA_ROOT for retained MiniCPM native evidence")
+		t.Fatal("integration: set OVERGO_DATA_ROOT for retained MiniCPM native evidence")
 	}
 	readMiniNativeCaptures(t)
 	t.Log("four host-greedy and four device-greedy cases match pinned native CPU: exact 48 input and 82 output tokens per path; source, loaded model/recipe and conversion bound; model executions=0")

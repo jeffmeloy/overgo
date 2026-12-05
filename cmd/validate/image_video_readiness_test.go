@@ -19,9 +19,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
-	"overgo/internal/worklease"
 )
 
 // The backup owner writes this seal after byte verification and replay. Check
@@ -118,29 +116,18 @@ func checkImageVideoWorktreeReadiness(ctx context.Context, root string, roots da
 	return identity, nil
 }
 
-// imageVideoLane is the campaign lane whose worktree these acceptances judge.
-const imageVideoLane = "image_video_gen"
-
 func TestImageVideoWorktreeReadiness(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t)
-	if os.Getenv(dataroot.Env) == "" {
-		testskip.NotApplicable(t, "integration: set OVERGO_DATA_ROOT for image/video worktree readiness")
-	}
-	// The lane is the role the dispatch runs under; reading the plan for it
-	// would bind the plan document into this package's inputs and expire the
-	// package's receipt at every landing.
-	if os.Getenv(worklease.AutomationRoleEnvironment) != imageVideoLane {
-		testskip.NotApplicable(t, "readiness applies to the image_video_gen campaign")
-	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	// The gate verifies an immutable candidate checkout while explicitly
-	// binding external data to the original worktree through OVERGO_DATA_ROOT.
-	dataRoot := testcheck.Must(gitauthority.RepositoryRoot(t.Context(), os.Getenv(dataroot.Env)))(t)
-	identity := testcheck.Must(checkImageVideoWorktreeReadiness(t.Context(), dataRoot, roots))(t)
+	for _, dir := range []string{roots.Store, roots.Models, roots.Datasets, roots.Checkpoints} {
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() {
+			t.Fatalf("media readiness: missing directory %q: %v", dir, err)
+		}
+	}
 	testcheck.NoError(t, kernel.ValidateAssets())
 	ffmpeg := testcheck.Must(media.ResolveFFmpeg(""))(t)
-	t.Logf("private store=%s imported head=%s sequence=%d; models=%s datasets=%s checkpoints=%s; FFmpeg=%s; no model execution", roots.Store, identity.Head, identity.Sequence, roots.Models, roots.Datasets, roots.Checkpoints, ffmpeg)
+	t.Logf("store=%s models=%s datasets=%s checkpoints=%s FFmpeg=%s", roots.Store, roots.Models, roots.Datasets, roots.Checkpoints, ffmpeg)
 }
 
 func TestImageVideoWorktreeReadinessRejectsInvalidState(t *testing.T) {

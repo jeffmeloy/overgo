@@ -26,7 +26,6 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // The long-context acceptance's shape: the characters of articles the first request reads, the fewest prompt tokens
@@ -65,12 +64,12 @@ func TestFlashNextLongContextAcceptance(t *testing.T) {
 	name, location := flashNextServable(t, ctx, roots.Store)
 	articles := filepath.Join(roots.Datasets, "wikitext2_train_articles")
 	if _, err := os.Stat(articles); err != nil {
-		testskip.NotApplicable(t, "no article directory at "+articles)
+		t.Fatal("no article directory at " + articles)
 	}
 	frozen := filepath.Join(roots.References(), "strata", "baseline-20261016", "representative.json")
 	image, imageTokens, err := frozenCase(frozen, longContextImageCase)
 	if err != nil {
-		testskip.NotApplicable(t, err.Error())
+		t.Fatal(err.Error())
 	}
 	binary := filepath.Join(t.TempDir(), artifact.ExecutableName("overgo-server"))
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
@@ -132,7 +131,7 @@ func TestFlashNextLongContextAcceptance(t *testing.T) {
 func flashNextServable(t *testing.T, ctx context.Context, store string) (name, location string) {
 	t.Helper()
 	if _, err := os.Stat(store); err != nil {
-		testskip.NotApplicable(t, "no store at "+store)
+		t.Fatal("no store at " + store)
 	}
 	db := testcheck.Must(overgodb.OpenReadOnly(store))(t)
 	defer db.Close()
@@ -147,7 +146,7 @@ func flashNextServable(t *testing.T, ctx context.Context, store string) (name, l
 			return filepath.Base(entry.Location), entry.Location
 		}
 	}
-	testskip.NotApplicable(t, "no servable "+longContextModel+" model is registered here")
+	t.Fatal("no servable " + longContextModel + " model is registered here")
 	return "", ""
 }
 

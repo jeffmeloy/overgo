@@ -22,7 +22,7 @@ import (
 // opt-in.
 func TestALandingTakesItsEnvironmentFromTheConfiguration(t *testing.T) {
 	const child = "OVERGO_LANDING_ENVIRONMENT_CHILD"
-	shown := []string{"OVERGO_AUTOMATION_ROLE", "OVERGO_DATA_ROOT", "OVERGO_CUDA_TEST", "OVERGO_STORE_ACCEPTANCE"}
+	shown := []string{"OVERGO_AUTOMATION_ROLE", "OVERGO_DATA_ROOT", "OVERGO_CUDA_TEST"}
 	if os.Getenv(child) != "" {
 		for _, name := range shown {
 			fmt.Printf("%s=%s\n", name, os.Getenv(name))
@@ -41,7 +41,6 @@ func TestALandingTakesItsEnvironmentFromTheConfiguration(t *testing.T) {
 	t.Setenv("OVERGO_AUTOMATION_ROLE", "")
 	t.Setenv("OVERGO_DATA_ROOT", "")
 	t.Setenv("OVERGO_CUDA_TEST", "1")
-	t.Setenv("OVERGO_STORE_ACCEPTANCE", "1")
 	var printed bytes.Buffer
 	testcheck.Must((&execRowWorld{}).tool(&printed, io.Discard, os.Args[0], "-test.run=^TestALandingTakesItsEnvironmentFromTheConfiguration$"))(t)
 	got := map[string]string{}
@@ -50,7 +49,7 @@ func TestALandingTakesItsEnvironmentFromTheConfiguration(t *testing.T) {
 			got[name] = value
 		}
 	}
-	want := map[string]string{"OVERGO_AUTOMATION_ROLE": "master-lead", "OVERGO_DATA_ROOT": data, "OVERGO_CUDA_TEST": "", "OVERGO_STORE_ACCEPTANCE": ""}
+	want := map[string]string{"OVERGO_AUTOMATION_ROLE": "master-lead", "OVERGO_DATA_ROOT": data, "OVERGO_CUDA_TEST": ""}
 	for _, name := range shown {
 		if got[name] != want[name] {
 			t.Errorf("a landing's tool ran with %s=%q; want %q", name, got[name], want[name])

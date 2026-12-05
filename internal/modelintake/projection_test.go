@@ -14,7 +14,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // storedProjectionPair finds a model whose store activation binds a
@@ -59,7 +58,6 @@ func storedProjectionPair(t *testing.T) (modelPath, projectorPath string, projec
 // store activated for that pair: the same model, the same projector
 // artifact, the same media.
 func TestPrepareProjectionCandidateReproducesStoredBinding(t *testing.T) {
-	testskip.Short(t, "reading model files is integration")
 	modelPath, projectorPath, stored := storedProjectionPair(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, roots.Store)

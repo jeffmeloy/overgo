@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/trainingprogram"
 )
 
@@ -21,7 +20,6 @@ import (
 // with the committed g1 projected context: block-0 intra-block seams, every
 // block output, and the unpatchified branch output, on both branches.
 func TestDiTTrainerGoldenParityG3(t *testing.T) {
-	testskip.Short(t, "loads the full 5.7GB trainable tensor set")
 	manifest, dir := loadDenoiseManifest(t, "g3_denoise.json")
 	modelDir := wanModelDir(t)
 	config := testcheck.Must(LoadDenoiserConfig(modelDir, referenceDenoiserPolicy))(t)

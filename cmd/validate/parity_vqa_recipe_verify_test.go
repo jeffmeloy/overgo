@@ -12,7 +12,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/parity"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 func TestRxBrainProductionParity(t *testing.T) {
@@ -21,7 +20,6 @@ func TestRxBrainProductionParity(t *testing.T) {
 	resolveCommit := vqaCodeCommit
 	t.Cleanup(func() { vqaCodeCommit = resolveCommit })
 	vqaCodeCommit = func(string) (string, error) { return strings.Repeat("ef", 20), nil }
-	testskip.Short(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	privateRoots, privateStore := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
 	testcheck.NoError(t, privateStore.Close())

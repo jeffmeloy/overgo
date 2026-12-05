@@ -18,7 +18,6 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // The cases gemma-4-12B-it's projection suite is drawn from (docs/verification/fixtures/gemma-4-12b).
@@ -63,7 +62,7 @@ func TestGemmaProjectionFixturesAreDrawnFromLibriSpeech(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	parquet := filepath.Join(roots.Datasets, "librispeech_asr-clean-xet", "clean", "test", "0000.parquet")
 	if _, err := os.Stat(parquet); err != nil {
-		testskip.NotApplicable(t, "LibriSpeech test-clean is not on this machine: "+err.Error())
+		t.Fatal("LibriSpeech test-clean is not on this machine: " + err.Error())
 	}
 	files := map[string][]byte{}
 	var cases []gemmaCase

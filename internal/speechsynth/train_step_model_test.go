@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/optimizer"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 func TestRealArtifactJointMuonTraining(t *testing.T) {
@@ -23,7 +22,6 @@ func TestRealArtifactCPUJointMuonTraining(t *testing.T) {
 
 func testRealArtifactJointMuonTraining(t *testing.T, host bool) {
 	t.Helper()
-	testskip.Short(t)
 	dir := artifactDir(t)
 	if _, err := os.Stat(filepath.Join(dir, configFileName)); err != nil {
 		t.Fatalf("UNAVAILABLE: artifact absent at %s; real training step NOT verified", dir)

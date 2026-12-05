@@ -9,13 +9,11 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestTextConditioningGoldenParity: full pipeline vs the committed g1 cond
 // and uncond contexts (fox prompt / negative prompt).
 func TestTextConditioningGoldenParity(t *testing.T) {
-	testskip.Short(t, "streams the 11.4GB encoder checkpoint twice")
 	g, fixtureDir := loadG1(t)
 	modelDir := wanModelDir(t)
 	spec := TextConditioningSpec{

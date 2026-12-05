@@ -23,7 +23,6 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
-	"overgo/internal/testskip"
 )
 
 // Landing a row is a fixed sequence around the one thing a worker authors:
@@ -378,10 +377,9 @@ func recordLoopRefusal(root, reference, detail string, dryRun bool, beforeCount 
 }
 
 // withheldFromLandings are the settings a landing's tools never inherit from the session that starts them: each lane
-// opts into the card (OVERGO_CUDA_TEST) and the live store (testskip.StoreAcceptanceEnv) itself, and a CUDA test's
-// measured child (cudatest) is marked by its parent alone, so a session that holds one of them would run every test of
-// the gate under it.
-var withheldFromLandings = []string{"OVERGO_CUDA_TEST", testskip.StoreAcceptanceEnv, "OVERGO_CUDA_MEASUREMENT_TEST"}
+// opts into the card (OVERGO_CUDA_TEST) itself, and a CUDA test's measured child (cudatest) is marked by its parent
+// alone, so a session that holds one of them would run every test of the gate under it.
+var withheldFromLandings = []string{"OVERGO_CUDA_TEST", "OVERGO_CUDA_MEASUREMENT_TEST"}
 
 // cardDeferred says the checkout puts the card off: the setting stands in the session's environment or in the loop's
 // configuration (landing.DeferCardEnvironment), where a landing's tools read it too (landingEnvironment).

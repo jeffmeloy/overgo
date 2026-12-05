@@ -21,7 +21,6 @@ import (
 	"overgo/internal/rae"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // raeGeneration is what a served RAE generation is held to in
@@ -56,12 +55,11 @@ func TestRAEImageCapabilityGenerates(t *testing.T) {
 	directory := roots.ResolveModelPath("RAE-collections")
 	collection, held, err := rae.ResolveCollection(directory)
 	if err != nil || !held {
-		testskip.NotApplicable(t, fmt.Sprintf("no RAE collection with its encoder is at %s: %v", directory, err))
+		t.Fatal(fmt.Sprintf("no RAE collection with its encoder is at %s: %v", directory, err))
 	}
 	if want := filepath.Join(filepath.Clean(directory), filepath.FromSlash(reference.Checkpoint)); collection.Checkpoint != want {
 		t.Fatalf("the served DiT %s is not the one the generation golden sampled with, %s", collection.Checkpoint, want)
 	}
-	testskip.Short(t, "samples with the collection's DiT and decodes with its 1.7 GB decoder")
 	store := overgodbtest.Open(t, t.TempDir())
 	capability := Catalog[recipe.TaskImageGen]
 	source := testcheck.Must(capability.Resolve(t.Context(), directory))(t)

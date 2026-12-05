@@ -12,7 +12,6 @@ import (
 	"overgo/internal/longform"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestAcceptedBaselineEvidence audits immutable historical guard records but
@@ -20,9 +19,8 @@ import (
 // and E4B results remain diagnostic evidence; a current baseline must be
 // reacquired on the same observed weight path as its comparison.
 func TestAcceptedBaselineEvidence(t *testing.T) {
-	testskip.Short(t)
 	if os.Getenv(dataroot.Env) == "" {
-		testskip.NotApplicable(t, "integration: set OVERGO_DATA_ROOT to audit the exact stored guard records; no measurement runs")
+		t.Fatal("integration: set OVERGO_DATA_ROOT to audit the exact stored guard records; no measurement runs")
 	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, roots.Store)

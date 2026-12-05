@@ -5,7 +5,6 @@ package testskip
 
 import (
 	"errors"
-	"os"
 	"strings"
 	"testing"
 )
@@ -22,8 +21,6 @@ const (
 	// a declared exclusion earning no credit, which a lane that refuses skips
 	// reads as declared.
 	KindRemade = "remade"
-	// StoreAcceptanceEnv opts into the producer-store census and guard checks.
-	StoreAcceptanceEnv = "OVERGO_STORE_ACCEPTANCE"
 )
 
 // Stored receipts and harness files frozen by an acquisition record cite the
@@ -39,37 +36,11 @@ const (
 	DataRemade = "integration data being remade"
 )
 
-// Short skips an integration test under -short; the guard is the call's own,
-// so no environment gate can cite it.
-func Short(t testing.TB, detail ...string) {
-	if testing.Short() {
-		t.Helper()
-		t.Attr(Key, KindShort)
-		t.Skip(strings.Join(append([]string{ShortIntegration}, detail...), ": "))
-	}
-}
-
 // NotApplicable skips an integration test that cannot apply where it runs.
 func NotApplicable(t testing.TB, reason string) {
 	t.Helper()
 	t.Attr(Key, KindInapplicable)
 	t.Skip(Inapplicable + ": " + reason)
-}
-
-// StoreAcceptance holds the producer-store checks until the run opts in.
-func StoreAcceptance(t testing.TB) {
-	if os.Getenv(StoreAcceptanceEnv) == "" {
-		t.Helper()
-		NotApplicable(t, "store-lineage acceptance runs when "+StoreAcceptanceEnv+" is set")
-	}
-}
-
-// Remade skips a test whose data is gone while row re-creates it, naming the
-// row: a declared exclusion of its own kind (KindRemade).
-func Remade(t testing.TB, row, reason string) {
-	t.Helper()
-	t.Attr(Key, KindRemade)
-	t.Skip(DataRemade + " by " + row + ": " + reason)
 }
 
 // VerifyOutput rejects successful shell verification whose output shows a

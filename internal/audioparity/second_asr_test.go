@@ -93,17 +93,6 @@ func loadTransducerFixture(t *testing.T) *transducerFixture {
 	return f
 }
 
-// declareAnyRemade declares the acceptance, after its cases ran, where any capture's tensors are gone while a row
-// remakes them (speechrecognitiontest.DeclareAnyRemade), so it is credited only where every recording was checked.
-func (f *transducerFixture) declareAnyRemade(t *testing.T) {
-	t.Helper()
-	ids := make([]artifact.ID, 0, len(f.captures))
-	for _, id := range f.captures {
-		ids = append(ids, testcheck.Must(artifact.ParseID("file:sha256:"+f.capture(t, id).TensorsSHA256))(t))
-	}
-	speechrecognitiontest.DeclareAnyRemade(t, f.store, ids)
-}
-
 func (f *transducerFixture) capture(t *testing.T, id artifact.ID) transducerCapture {
 	t.Helper()
 	content := testcheck.Must(artifact.RequireTypedContent(t.Context(), f.store, id))(t)
@@ -265,7 +254,6 @@ func testSecondASROffline(t *testing.T) {
 			t.Logf("%d source samples; %d encoder boundaries; %d exact emissions and frame advances; all recurrent states and joint logits compared", capture.Samples, seen, len(tokens))
 		})
 	}
-	f.declareAnyRemade(t)
 }
 
 func requireTransducerResult(t *testing.T, f *transducerFixture, oracle *safetensors.Source, capture transducerCapture, mode string, tokens, durations []int) {
@@ -329,5 +317,4 @@ func TestSecondASRStreamingAcceptance(t *testing.T) {
 			t.Logf("%d source samples; %d chunks; %d encoder boundaries; %d exact emissions/advances; cache rollover, finalization and cancellation checked", capture.Samples, chunks, seen, len(tokens))
 		})
 	}
-	f.declareAnyRemade(t)
 }

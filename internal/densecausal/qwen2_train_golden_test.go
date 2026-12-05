@@ -62,6 +62,5 @@ func TestQwen2PartialBiasTripleRejected(t *testing.T) {
 }
 
 func TestRealQwen2ArtifactTrainingStepDecreasesLoss(t *testing.T) {
-	requireLongTest(t)
 	runRealArtifactStep(t, "Qwen2.5-0.5B")
 }

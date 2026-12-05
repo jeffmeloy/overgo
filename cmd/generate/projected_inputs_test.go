@@ -3,14 +3,12 @@ package main
 import (
 	"os"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"path/filepath"
 	"testing"
 )
 
 func requireIntegration(t *testing.T) {
 	t.Helper()
-	testskip.Short(t)
 }
 
 func TestReadProjectedInputs(t *testing.T) {

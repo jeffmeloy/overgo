@@ -11,7 +11,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // registersGolden is what the reference produced for the synthetic picture
@@ -52,7 +51,7 @@ func TestDinov2WithRegistersMatchesReference(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	directory := roots.ResolveModelPath("dinov2-with-registers-base")
 	if _, err := os.Stat(filepath.Join(directory, "model.safetensors")); err != nil {
-		testskip.NotApplicable(t, "the with-registers encoder is absent: "+directory)
+		t.Fatal("the with-registers encoder is absent: " + directory)
 	}
 	encoder := testcheck.Must(Load(directory))(t)
 	input, grid, hidden := encoder.Shape()

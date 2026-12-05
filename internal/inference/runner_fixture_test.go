@@ -11,7 +11,6 @@ import (
 	"overgo/internal/servingtest"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/tokenizer"
 )
 
@@ -45,7 +44,6 @@ func (r *Runner) ForwardCached(
 
 func requireIntegration(t *testing.T) {
 	t.Helper()
-	testskip.Short(t)
 }
 
 // The GGUFs the pinned oracles were recorded on: the validated fixture
@@ -54,12 +52,8 @@ func requireIntegration(t *testing.T) {
 // through the store's registrations; a structural test takes the smallest
 // GGUF of its architecture instead.
 const (
-	qwen3Fixture    = "Qwen3-4B-UD-Q8_K_XL.gguf"
-	qwen3Q6KFixture = "Qwen3-4B-UD-Q6_K_XL.gguf"
-	qwen35Fixture   = "Qwen3.5-9B-Q8_0.gguf"
-	bonsaiFixture   = "Bonsai-27B-Q1_0.gguf"
-	gemma3Fixture   = "gemma-3-12b-it-IQ4_XS.gguf"
-	umt5Fixture     = "umt5-xxl-encoder-Q5_K_S.gguf"
+	qwen35Fixture = "Qwen3.5-9B-Q8_0.gguf"
+	bonsaiFixture = "Bonsai-27B-Q1_0.gguf"
 )
 
 func TestBindResidency(t *testing.T) {

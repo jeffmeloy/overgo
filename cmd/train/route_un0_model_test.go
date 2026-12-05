@@ -8,7 +8,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 	"path/filepath"
@@ -19,12 +18,11 @@ import (
 // oscillatorimage route and holds it to descending and publishing a
 // checkpoint that trained from the bootstrap, not from Un-0's weights.
 func TestUn0RoutePublishesCheckpoint(t *testing.T) {
-	testskip.Short(t, "trains the real Un-0 checkpoint")
 	repository := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	model := roots.ResolveModelPath("Un-0")
 	if _, err := os.Stat(filepath.Join(model, "config.json")); err != nil {
-		testskip.NotApplicable(t, "the Un-0 checkpoint is absent at "+model)
+		t.Fatal("the Un-0 checkpoint is absent at " + model)
 	}
 	testRoots, created := overgodbtest.DataRoot(t)
 	testcheck.NoError(t, created.Close())

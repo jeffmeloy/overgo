@@ -19,7 +19,6 @@ import (
 	"overgo/internal/projector"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // The judge's repeat, declared on 2026-11-08 before the judge was asked twice. A paired comparison reads a case's win
@@ -50,7 +49,7 @@ func TestTheJudgeAnswersTheSameTwice(t *testing.T) {
 	}
 	for _, path := range []string{judgePath, projectorPath, frozen[0].suite, frozen[1].suite} {
 		if _, err := os.Stat(path); err != nil {
-			testskip.NotApplicable(t, "the judge or a frozen suite is not on this machine: "+path)
+			t.Fatal("the judge or a frozen suite is not on this machine: " + path)
 		}
 	}
 	store := testcheck.Must(overgodb.OpenContext(ctx, roots.Store))(t)

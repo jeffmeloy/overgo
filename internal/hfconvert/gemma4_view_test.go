@@ -12,7 +12,6 @@ import (
 	"overgo/internal/gguf"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // gemma4Sample is how many bytes of each end of a tensor are compared: its layout and its first and last rows, without
@@ -35,7 +34,7 @@ var gemma4Stored = map[string]string{
 func TestAGemma4DirectoryIsTheBytesItsConversionWrites(t *testing.T) {
 	t.Parallel()
 	if os.Getenv(dataroot.Env) == "" {
-		testskip.NotApplicable(t, "integration: set OVERGO_DATA_ROOT for the Gemma 4 directory")
+		t.Fatal("integration: set OVERGO_DATA_ROOT for the Gemma 4 directory")
 	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	directory := roots.ResolveModelPath("gemma-4-12B-it")

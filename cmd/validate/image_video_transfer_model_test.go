@@ -19,7 +19,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
-	"overgo/internal/testskip"
 )
 
 // Filled from the retained comparison only after all declared acquisitions.
@@ -143,7 +142,6 @@ func compareMediaTransfers(before, after mediaTransferRecord, steps, stepBytes u
 
 func TestImageVideoTransferOptimizationAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "transfer comparison reads retained acquisitions")
 	root := testcheck.RepoRoot(t)
 	path := filepath.Join(root, "docs/image_video_transfers.json")
 	raw := testcheck.Must(os.ReadFile(path))(t)

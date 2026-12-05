@@ -4,7 +4,6 @@ package tabularicl
 
 import (
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"slices"
 	"testing"
 	"time"
@@ -19,7 +18,6 @@ import (
 const predictWallRuns = 5
 
 func TestPredictWall(t *testing.T) {
-	testskip.Short(t, "loads ~6.5GB weights per head")
 	golden := readGolden(t)
 	for _, task := range Tasks() {
 		loadStart := time.Now()

@@ -18,7 +18,6 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
-	"overgo/internal/testskip"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -123,7 +122,6 @@ func checkMediaLatentCoverage(cases []mediaLatentBundleCase, expected []string) 
 
 func TestImageVideoLatentImageAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "retained image case bundle")
 	root := testcheck.RepoRoot(t)
 	var bundle mediaLatentImageBundle
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, "docs/image_video_latent_images.json"), &bundle))

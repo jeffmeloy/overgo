@@ -13,7 +13,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/rae"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/vitencoder"
 )
 
@@ -56,12 +55,11 @@ func TestEncoderBridgeIsJudgedByHeldOutReconstruction(t *testing.T) {
 	collection := roots.ResolveModelPath("RAE-collections")
 	resolved, held, err := rae.ResolveCollection(collection)
 	if err != nil || !held {
-		testskip.NotApplicable(t, "the RAE collection or its encoder is absent: "+collection)
+		t.Fatal("the RAE collection or its encoder is absent: " + collection)
 	}
 	if _, err := os.Stat(filepath.Join(resolved.EncoderDirectory(), "model.safetensors")); err != nil {
-		testskip.NotApplicable(t, "the collection's encoder weights are absent: "+resolved.EncoderDirectory())
+		t.Fatal("the collection's encoder weights are absent: " + resolved.EncoderDirectory())
 	}
-	testskip.Short(t, "loads the collection's 1.7 GB decoder")
 	pair := testcheck.Must(rae.LoadAutoencoder(collection))(t)
 	source := testcheck.Must(vitencoder.Load(resolved.EncoderDirectory()))(t)
 	// Eight pictures of 256 tokens to fit a map 769 wide, and one other to judge on.

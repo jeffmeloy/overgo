@@ -29,7 +29,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 )
 
@@ -96,7 +95,7 @@ func TestServedEditMatchesTheModelsOwnEdit(t *testing.T) {
 	}
 	ffmpeg, err := media.ResolveFFmpeg(os.Getenv("OVERGO_FFMPEG"))
 	if err != nil {
-		testskip.NotApplicable(t, "no FFmpeg to cut the clip with")
+		t.Fatal("no FFmpeg to cut the clip with")
 	}
 	if cudatest.MeasurementProcess(t, 0) {
 		return

@@ -11,7 +11,6 @@ import (
 
 	"overgo/internal/pytorchzip"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // VAE decode parity vs the committed CUDA-captured goldens. Tolerance
@@ -129,7 +128,6 @@ func loadVAEGoldenFrames(t *testing.T, manifestName string) vaeGoldenFrames {
 }
 
 func runVAEDecodeGolden(t *testing.T, manifestName string) {
-	testskip.Short(t, "loads the 293MB VAE decoder weight set")
 	golden := loadVAEGoldenFrames(t, manifestName)
 	plan, checkpoint := compileRealVAEDecoderPlan(t)
 	if golden.shape.Channels != plan.ZDim {

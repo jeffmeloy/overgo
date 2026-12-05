@@ -16,7 +16,6 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
-	"overgo/internal/testskip"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -79,7 +78,6 @@ func checkMediaWanGIF(current, historical []byte, observation imageVideoObservat
 
 func TestImageVideoWanAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "retained Wan evidence")
 	root := testcheck.RepoRoot(t)
 	var bundle mediaWanBundle
 	path := filepath.Join(root, "docs/image_video_wan.json")

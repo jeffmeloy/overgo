@@ -17,7 +17,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // ggufExtension names a registered location a GGUF header can be read from.
@@ -25,21 +24,18 @@ const ggufExtension = ".gguf"
 
 // GGUF returns the smallest registered GGUF file whose header declares the
 // architecture: a test names the architecture it exercises, and the store's
-// registrations say where such a model is. A checkout whose store registers
-// none cannot apply the test and says so.
+// registrations say where such a model is. A missing architecture fails the
+// test rather than silently skipping.
 func GGUF(t testing.TB, architecture string) string {
 	t.Helper()
 	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
-	if _, err := os.Stat(roots.Store); errors.Is(err, fs.ErrNotExist) {
-		testskip.NotApplicable(t, "no store holds model registrations here")
-	}
 	locations, err := registeredLocations(context.Background(), roots.Store)
 	testcheck.NoError(t, err)
 	smallest, err := smallestGGUF(locations, architecture)
 	testcheck.NoError(t, err)
 	if smallest == "" {
-		testskip.NotApplicable(t, "no GGUF registered here declares the architecture "+architecture)
+		t.Fatalf("no GGUF registered here declares the architecture %s", architecture)
 	}
 	return smallest
 }

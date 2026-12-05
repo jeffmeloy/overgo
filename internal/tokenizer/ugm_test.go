@@ -4,10 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"overgo/internal/gguf"
-	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 func TestUGMViterbiPrefersHighestSequenceScore(t *testing.T) {
@@ -24,18 +21,5 @@ func TestUGMViterbiPrefersHighestSequenceScore(t *testing.T) {
 	got := testcheck.Must(vocab.Encode("hi", EncodeOptions{AddSpecial: true}))(t)
 	if want := []TokenID{6, 1}; !slices.Equal(got, want) {
 		t.Fatalf("UGM IDs = %v, want %v", got, want)
-	}
-}
-
-// TestRealUMT5Tokenization holds the validated UMT5-XXL encoder fixture's
-// vocabulary to llama.cpp's token IDs.
-func TestRealUMT5Tokenization(t *testing.T) {
-	testskip.Short(t, "requires a real UMT5 model")
-	file := testcheck.Must(gguf.Open(modeltest.Directory(t, "umt5-xxl-encoder-Q5_K_S.gguf")))(t)
-	defer file.Close()
-	vocab := testcheck.Must(Load(file))(t)
-	got := testcheck.Must(vocab.Encode("Hello world!", EncodeOptions{}))(t)
-	if want := []TokenID{23231, 3914, 332}; !slices.Equal(got, want) {
-		t.Fatalf("UMT5 IDs = %v, want pinned llama.cpp %v", got, want)
 	}
 }

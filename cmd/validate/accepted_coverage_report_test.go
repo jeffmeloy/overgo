@@ -12,7 +12,6 @@ import (
 	"overgo/internal/discovery"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 func TestAcceptedProtocolCoverageProjection(t *testing.T) {
@@ -22,7 +21,6 @@ func TestAcceptedProtocolCoverageProjection(t *testing.T) {
 
 func acceptedProtocolCoverageProjection(t *testing.T) mediaReportOutput {
 	t.Helper()
-	testskip.Short(t)
 	// Frozen independent assignments and native-output checks remain lower bounds.
 	t.Run("text-vision", TestAcceptedTextVisionEvidence)
 	t.Run("image-video", TestAcceptedImageVideoEvidence)

@@ -3,10 +3,12 @@ package testutil
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"regexp"
 	"testing"
 
+	"overgo/internal/cuda/driver"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testskip"
 )
@@ -51,11 +53,9 @@ func MeasurementProcess(t *testing.T, _ int) bool {
 	return false
 }
 
-// requireEnvironment gates a test lane on one opt-in environment
-// variable; both gates share the short-mode skip and the hint shape.
+// requireEnvironment gates a test lane on one opt-in environment variable.
 func requireEnvironment(t testing.TB, variable, lane string) {
 	t.Helper()
-	testskip.Short(t)
 	if os.Getenv(variable) == "" {
 		// Inapplicable wherever the variable is unset, so a complete run
 		// classifies the skip and the package still earns its receipt.
@@ -69,4 +69,23 @@ func requireEnvironment(t testing.TB, variable, lane string) {
 func RequireProbe(t testing.TB) {
 	t.Helper()
 	requireEnvironment(t, probeEnvironmentVariable, "long experiment probes")
+}
+
+// HoldCardAndTestTurn runs work while holding the device's whole-card turn and
+// the host's test turn, keeping model-timing tests decoupled from internal/landing.
+func HoldCardAndTestTurn(purpose string, work func() error) error {
+	cardName, err := driver.CardTurnOf(0)
+	if err != nil {
+		return err
+	}
+	releaseCard, err := processcontrol.TakeCard(cardName, 0, purpose, os.Stderr)
+	if err != nil {
+		return err
+	}
+	const testTurnName = "overgo-test-turn"
+	releaseTest, err := processcontrol.TakeTurn(testTurnName, purpose, os.Stderr)
+	if err != nil {
+		return errors.Join(err, releaseCard())
+	}
+	return errors.Join(work(), processcontrol.YieldTurn(testTurnName, releaseTest), releaseCard())
 }

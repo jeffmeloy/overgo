@@ -19,7 +19,6 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // The reference case of the edit model: the clip its own repository tests
@@ -77,7 +76,7 @@ func TestServedEditMatchesTheReferenceEdit(t *testing.T) {
 	}
 	ffmpeg, err := media.ResolveFFmpeg(os.Getenv("OVERGO_FFMPEG"))
 	if err != nil {
-		testskip.NotApplicable(t, "no FFmpeg to read the reference clip with")
+		t.Fatal("no FFmpeg to read the reference clip with")
 	}
 	// The whole reference clip keeps most of the device resident, so the edit
 	// runs in a process of its own and leaves the device as it found it.

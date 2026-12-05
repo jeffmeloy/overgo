@@ -147,7 +147,6 @@ func artifactDir(t *testing.T) string {
 
 func loadArtifactModel(t *testing.T) *Model {
 	t.Helper()
-	requireLongTest(t)
 	dir := artifactDir(t)
 	if _, err := os.Stat(filepath.Join(dir, "config.json")); err != nil {
 		t.Fatalf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)

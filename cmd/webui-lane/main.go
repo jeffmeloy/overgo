@@ -20,7 +20,6 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/runrecord"
 	"overgo/internal/testevidence"
-	"overgo/internal/testskip"
 	"overgo/internal/webuilane"
 )
 
@@ -68,9 +67,7 @@ func run() error {
 		if *run == "^"+webuilane.BrowserTestPrefix {
 			*run = "^" + webuilane.ModelJourneyPrefix
 		}
-		// A journey runs the recorded models and stores it names, so it
-		// opts into the store acceptances its fixtures are held behind.
-		extra = append(extra, webuilane.ModelJourneyEnvironment+"=1", testskip.StoreAcceptanceEnv+"=1")
+		extra = append(extra, webuilane.ModelJourneyEnvironment+"=1")
 	}
 	if *wait > 0 {
 		extra = append(extra, webuilane.WaitBudgetEnvironment+"="+wait.String())

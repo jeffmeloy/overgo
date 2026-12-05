@@ -11,7 +11,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestAClipIsSavedAsMP4ByDefault holds a clip asked for in no format to an MP4. The format a page offers declares MP4
@@ -36,7 +35,7 @@ func TestAClipIsSavedAsMP4ByDefault(t *testing.T) {
 
 	ffmpeg, err := media.FFmpeg()
 	if err != nil {
-		testskip.NotApplicable(t, "no FFmpeg to write an MP4 with: "+err.Error())
+		t.Fatal("no FFmpeg to write an MP4 with: " + err.Error())
 	}
 	const frames, height, width, fps = 9, 96, 128, 16
 	clip := movingClip(frames, height, width)

@@ -21,7 +21,6 @@ import (
 // blocks each with num_res_blocks+1 resnets, three upsamplers, and every
 // decoder-side tensor consumed.
 func TestVAEDecoderDerivesFromRealCheckpoint(t *testing.T) {
-	requireLongTest(t)
 	dir := kreaDirOrSkip(t)
 	d, err := loadVAEDecoder(dir, kreaProfileOrSkip(t).Classes.VAE)
 	if err != nil {

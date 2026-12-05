@@ -16,7 +16,6 @@ import (
 // TestUpstreamTokenizerCorpus compares against checked-in llama.cpp
 // tokenizer oracle when OVERGO_LLAMA_CPP points at source checkout
 func TestUpstreamTokenizerCorpus(t *testing.T) {
-	testskip.Short(t, "requires pinned llama.cpp tokenizer corpus")
 	source := os.Getenv("OVERGO_LLAMA_CPP")
 	if source == "" {
 		testskip.NotApplicable(t, "OVERGO_LLAMA_CPP is not set")

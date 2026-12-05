@@ -15,7 +15,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 )
 
@@ -71,7 +70,6 @@ func TestQwenFourVerificationPublication(t *testing.T) {
 
 func checkRetainedModelPublication(t *testing.T, fixture retainedPublicationFixture) {
 	t.Helper()
-	testskip.Short(t)
 	root := testcheck.RepoRoot(t)
 	path := filepath.Join(root, "docs/verification", fixture.Specification)
 	var spec verificationSpecification

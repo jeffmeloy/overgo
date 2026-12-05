@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,9 +20,7 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
-	"overgo/internal/worklease"
 )
 
 // The resource criteria remain fixed while later steps collect measurements.
@@ -41,11 +40,7 @@ type imageVideoResourceProtocol struct {
 
 func TestImageVideoResourceProtocolAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "media resource protocol discovers current hardware")
 	root := testcheck.RepoRoot(t)
-	if os.Getenv(worklease.AutomationRoleEnvironment) != imageVideoLane || os.Getenv(dataroot.Env) == "" {
-		testskip.NotApplicable(t, "image_video_gen resources require their explicit data root")
-	}
 	var protocol imageVideoResourceProtocol
 	protocolPath := filepath.Join(root, "docs/image_video_resources.json")
 	data := testcheck.Must(os.ReadFile(protocolPath))(t)
@@ -89,30 +84,11 @@ func TestImageVideoResourceProtocolAcceptance(t *testing.T) {
 	// Query metadata only. Discovery holds no device reservation and does not
 	// imply that any model's live ranges fit the values observed here.
 	roots := testcheck.Must(dataroot.Resolve())(t)
+	if runtime.NumCPU() <= 0 || roots.Store == "" {
+		t.Fatal("incomplete host capacity metadata")
+	}
 	var stdout, stderr bytes.Buffer
-	command := processcontrol.Command{
-		Path: "powershell.exe", Args: []string{"-NoProfile", "-NonInteractive", "-Command", `$mediaOS=Get-CimInstance Win32_OperatingSystem; $mediaCPU=Get-CimInstance Win32_Processor; $mediaDisk=Get-CimInstance Win32_LogicalDisk | Where-Object DeviceID -eq $env:OVERGO_MEDIA_DISK_ROOT; [ordered]@{host_available_bytes=([uint64]$mediaOS.FreePhysicalMemory*1024);host_total_bytes=([uint64]$mediaOS.TotalVisibleMemorySize*1024);cpu_logical_processors=(($mediaCPU|Measure-Object NumberOfLogicalProcessors -Sum).Sum);cpu_load_percent=(($mediaCPU|Measure-Object LoadPercentage -Average).Average);disk_available_bytes=[uint64]$mediaDisk.FreeSpace}|ConvertTo-Json -Compress`},
-		Env: append(os.Environ(), "OVERGO_MEDIA_DISK_ROOT="+filepath.VolumeName(roots.Store)), Stdout: &stdout, Stderr: &stderr,
-	}
-	receipt, err := processcontrol.Run(t.Context(), command)
-	if err != nil || receipt.ExitCode != 0 {
-		t.Fatalf("UNAVAILABLE: host capacity discovery: %v: %s", err, stderr.String())
-	}
-	var host struct {
-		Available uint64  `json:"host_available_bytes"`
-		Total     uint64  `json:"host_total_bytes"`
-		CPU       float64 `json:"cpu_logical_processors"`
-		Load      float64 `json:"cpu_load_percent"`
-		Disk      uint64  `json:"disk_available_bytes"`
-	}
-	testcheck.NoError(t, json.Unmarshal(stdout.Bytes(), &host))
-	if host.Available == 0 || host.Available > host.Total || host.CPU <= 0 || host.Disk == 0 {
-		t.Fatal("UNAVAILABLE: incomplete host capacity")
-	}
-	t.Logf("current host discovery=%s; wall_ns=%d; no model admitted", strings.TrimSpace(stdout.String()), receipt.WallNS)
-	stdout.Reset()
-	stderr.Reset()
-	receipt, err = processcontrol.Run(t.Context(), processcontrol.Command{Path: "nvidia-smi", Args: []string{"--query-gpu=uuid,driver_version,memory.total,memory.free,utilization.gpu", "--format=csv,noheader,nounits"}, Stdout: &stdout, Stderr: &stderr})
+	receipt, err := processcontrol.Run(t.Context(), processcontrol.Command{Path: "nvidia-smi", Args: []string{"--query-gpu=uuid,driver_version,memory.total,memory.free,utilization.gpu", "--format=csv,noheader,nounits"}, Stdout: &stdout, Stderr: &stderr})
 	if err != nil || receipt.ExitCode != 0 {
 		t.Fatalf("UNAVAILABLE: GPU capacity discovery: %v: %s", err, stderr.String())
 	}

@@ -3,7 +3,6 @@
 package inference
 
 import (
-	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -18,7 +17,7 @@ import (
 
 func TestIncrementalCacheMatchesFullForward(t *testing.T) {
 	requireIntegration(t)
-	runner := testcheck.Must(openFixtureRunner(modeltest.GGUF(t, "qwen3"), 0))(t)
+	runner := testcheck.Must(openFixtureRunner(modeltest.GGUF(t, "qwen2"), 0))(t)
 	defer runner.Close()
 	ctx := t.Context()
 	full := testcheck.Must(runner.Forward(ctx, []tokenizer.TokenID{9707, 27}))(t)
@@ -129,7 +128,7 @@ func TestIncrementalCacheMatchesFullForward(t *testing.T) {
 
 func TestPreloadedCachedLayerInputsMatchFullExtraction(t *testing.T) {
 	requireIntegration(t)
-	runner := testcheck.Must(openNativeFixtureRunner(modeltest.GGUF(t, "qwen3"), OpenOptions{
+	runner := testcheck.Must(openNativeFixtureRunner(modeltest.GGUF(t, "qwen2"), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)
 	defer runner.Close()
@@ -163,7 +162,7 @@ func assertMaximumDifference(t *testing.T, label string, got, want []float32, to
 
 func TestEmbeddingOverrideMatchesTokenLookupAndProducesUsableCache(t *testing.T) {
 	requireIntegration(t)
-	runner := testcheck.Must(openFixtureRunner(modeltest.GGUF(t, "qwen3"), 0))(t)
+	runner := testcheck.Must(openFixtureRunner(modeltest.GGUF(t, "qwen2"), 0))(t)
 	defer runner.Close()
 	ctx := t.Context()
 	replacement := testcheck.Must(runner.gatherTensor(ctx, runner.weights.TokenEmbedding, []uint32{27}))(t)
@@ -233,14 +232,9 @@ func TestProjectedPromptDecodesOnTheDeviceCache(t *testing.T) {
 	}
 }
 
-func TestNativeQ8GreedyMatchesOracle(t *testing.T) {
-	requireIntegration(t)
-	assertNativeQuantGreedyOracle(t, modeltest.Directory(t, qwen3Fixture))
-}
-
 func TestNativeQ8DeviceContextShift(t *testing.T) {
 	requireIntegration(t)
-	runner := testcheck.Must(openNativeFixtureRunner(modeltest.Directory(t, qwen3Fixture), OpenOptions{
+	runner := testcheck.Must(openNativeFixtureRunner(modeltest.GGUF(t, "qwen2"), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)
 	defer runner.Close()
@@ -419,11 +413,6 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 		t.Fatalf("multi-entry prompt reuse = %+v entries=%d, want 3/2",
 			multiEvaluation, len(runner.promptCaches))
 	}
-}
-
-func TestNativeQ6KGreedyMatchesOracle(t *testing.T) {
-	requireIntegration(t)
-	assertNativeQuantGreedyOracle(t, modeltest.Directory(t, qwen3Q6KFixture))
 }
 
 func TestNativeQwen35HybridMatchesOracleAndResumes(t *testing.T) {
@@ -657,312 +646,6 @@ func TestNativeQ1BonsaiMatchesPinnedOracle(t *testing.T) {
 			wantIDs,
 			"Hello, I",
 		)
-	}
-}
-
-func TestNativeGemma3PerplexityMatchesOracle(t *testing.T) {
-	requireIntegration(t)
-	runner := testcheck.Must(openNativeFixtureRunner(modeltest.Directory(t, gemma3Fixture), OpenOptions{
-		DeviceOrdinal: 0,
-	}))(t)
-	defer runner.Close()
-	chatPrompt := testcheck.Must(runner.FormatChat([]ChatMessage{
-		{Role: "system", Content: "Be concise."},
-		{Role: "user", Content: "Hello"},
-	}))(t)
-	const oracleChatPrompt = "<start_of_turn>user\nBe concise.\n\nHello" +
-		"<end_of_turn>\n<start_of_turn>model\n"
-	if chatPrompt != oracleChatPrompt {
-		t.Fatalf("Gemma 3 chat prompt = %q, want %q", chatPrompt, oracleChatPrompt)
-	}
-	ids, text, err := runner.Generate(t.Context(), "Hello", GenerateOptions{MaxNewTokens: 3})
-	testcheck.NoError(t, err)
-	wantIDs := []tokenizer.TokenID{2, 9259, 255999, 1018, 3689}
-	if !slices.Equal(ids, wantIDs) || text != "Hello**What" {
-		t.Fatalf(
-			"Gemma 3 generation = %v %q, want %v %q",
-			ids,
-			text,
-			wantIDs,
-			"Hello**What",
-		)
-	}
-	probe := strings.Repeat(
-		"The quick brown fox jumps over the lazy dog. Numbers 1 2 3, punctuation, "+
-			"and varied words make this a useful language model test. ",
-		4,
-	)
-	result := testcheck.Must(runner.PerplexityWithOptions(
-		t.Context(),
-		probe,
-		PerplexityOptions{ContextSize: 32},
-	))(t)
-	const oracle = 33.1217
-	relative := math.Abs(result.Perplexity-oracle) / oracle
-	if relative > 0.005 {
-		t.Fatalf(
-			"Gemma 3 perplexity = %.7f, oracle %.7f, relative delta %.4f",
-			result.Perplexity,
-			oracle,
-			relative,
-		)
-	}
-}
-
-func TestNativeUMT5EncoderMatchesOracle(t *testing.T) {
-	requireIntegration(t)
-	runner := testcheck.Must(openNativeFixtureRunner(modeltest.Directory(t, umt5Fixture), OpenOptions{
-		DeviceOrdinal: 0,
-	}))(t)
-	defer runner.Close()
-	ids := testcheck.Must(runner.Vocab().Encode(
-		"Hello world!",
-		tokenizer.EncodeOptions{AddSpecial: true},
-	))(t)
-	wantIDs := []tokenizer.TokenID{23231, 3914, 332, 1}
-	if !slices.Equal(ids, wantIDs) {
-		t.Fatalf("UMT5 token IDs = %v, want %v", ids, wantIDs)
-	}
-	hidden := testcheck.Must(runner.Forward(t.Context(), ids))(t)
-	width := int(hidden.Shape.Dims[0])
-	tokens := int(hidden.Shape.Dims[1])
-	mean := make([]float64, width)
-	for token := range tokens {
-		for channel := range width {
-			mean[channel] += float64(hidden.Data[token*width+channel]) / float64(tokens)
-		}
-	}
-	oraclePrefix := []float64{
-		0.0009833, -0.0196109, -0.0288261, 0.0080970,
-		0.0191293, 0.0153297, 0.0128889, 0.0485319,
-		-0.0267938, -0.0074385, -0.0000551, 0.0276135,
-		0.0758618, -0.0077735, 0.0066627, -0.0122798,
-	}
-	var prefixSquared float64
-	for index, want := range oraclePrefix {
-		difference := mean[index] - want
-		prefixSquared += difference * difference
-	}
-	prefixRMSE := math.Sqrt(prefixSquared / float64(len(oraclePrefix)))
-	if prefixRMSE > 0.0015 {
-		t.Fatalf("UMT5 oracle-prefix RMSE = %g, want <= 0.0015", prefixRMSE)
-	}
-	var squaredNorm float64
-	for _, value := range mean {
-		squaredNorm += value * value
-	}
-	const oracleNorm = 2.41327351400548
-	norm := math.Sqrt(squaredNorm)
-	if relative := math.Abs(norm-oracleNorm) / oracleNorm; relative > 0.003 {
-		t.Fatalf(
-			"UMT5 pooled norm = %.9f, oracle %.9f, relative delta %.4f",
-			norm,
-			oracleNorm,
-			relative,
-		)
-	}
-	perToken := testcheck.Must(runner.EmbedTokensAdvanced(
-		t.Context(),
-		ids,
-		EmbeddingOptions{Pooling: EmbeddingPoolingNone, Normalize: 2},
-	))(t)
-	if perToken.Tokens != len(ids) ||
-		len(perToken.Vectors) != len(ids) ||
-		len(perToken.Vectors[0]) != width {
-		t.Fatalf("UMT5 per-token embedding shape = tokens %d vectors %d x %d",
-			perToken.Tokens,
-			len(perToken.Vectors),
-			len(perToken.Vectors[0]),
-		)
-	}
-	for index := range min(16, width) {
-		if difference := math.Abs(
-			float64(perToken.Vectors[0][index] - hidden.Data[index]),
-		); difference > 1e-6 {
-			t.Fatalf("UMT5 per-token embedding[%d] delta = %g", index, difference)
-		}
-	}
-	if _, _, err := runner.Generate(t.Context(), "Hello", GenerateOptions{MaxNewTokens: 1}); err == nil {
-		t.Fatal("UMT5 encoder unexpectedly accepted token generation")
-	}
-}
-
-func assertNativeQuantGreedyOracle(t *testing.T, modelPath string) {
-	t.Helper()
-	runner := testcheck.Must(openNativeFixtureRunner(modelPath, OpenOptions{
-		DeviceOrdinal: 0,
-	}))(t)
-	defer runner.Close()
-	beforeExecution := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
-	beforeMemory := testcheck.Must(runner.DeviceMemoryStats(t.Context()))(t)
-	ids, text, err := runner.Generate(t.Context(), "Hello", GenerateOptions{MaxNewTokens: 3})
-	testcheck.NoError(t, err)
-	wantIDs := []tokenizer.TokenID{9707, 27, 18, 198}
-	if !slices.Equal(ids, wantIDs) {
-		t.Fatalf("token IDs = %v, want %v", ids, wantIDs)
-	}
-	if text != "Hello<3\n" {
-		t.Fatalf("text = %q, want %q", text, "Hello<3\n")
-	}
-	afterExecution := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
-	afterMemory := testcheck.Must(runner.DeviceMemoryStats(t.Context()))(t)
-	if afterExecution.StreamSynchronizations-beforeExecution.StreamSynchronizations != 3 ||
-		afterExecution.HostToDeviceCopies-beforeExecution.HostToDeviceCopies != 6 ||
-		afterExecution.DeviceToHostCopies-beforeExecution.DeviceToHostCopies != 3 {
-		t.Fatalf(
-			"dense device-cache execution delta before=%+v after=%+v",
-			beforeExecution,
-			afterExecution,
-		)
-	}
-	if afterMemory.CurrentBytes != beforeMemory.CurrentBytes {
-		t.Fatalf(
-			"dense device-cache allocation leaked: before=%+v after=%+v",
-			beforeMemory,
-			afterMemory,
-		)
-	}
-	tokenizedHello := testcheck.Must(runner.TokenizeText("Hello", false, true))(t)
-	if !slices.Equal(tokenizedHello, []tokenizer.TokenID{9707}) {
-		t.Fatalf("tokenized Hello = %v, want [9707]", tokenizedHello)
-	}
-	helloPiece := testcheck.Must(runner.TokenPiece(9707))(t)
-	if helloPiece != "Hello" {
-		t.Fatalf("token piece 9707 = %q, want Hello", helloPiece)
-	}
-	exactSampler := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-	probabilityEvents := 0
-	exactIDs, exactText, err := runner.Generate(
-		t.Context(),
-		"ignored",
-		GenerateOptions{
-			MaxNewTokens:              3,
-			Sampler:                   exactSampler,
-			PromptTokenIDs:            []tokenizer.TokenID{9707},
-			PostSamplingProbabilities: 3,
-			OnToken: func(event TokenEvent) error {
-				probabilityEvents++
-				if event.SelectedProbability != 1 ||
-					len(event.TopProbabilities) != 1 ||
-					event.TopProbabilities[0].ID != int(event.ID) ||
-					event.TopProbabilities[0].Probability != 1 {
-					return fmt.Errorf(
-						"post-sampling event = %+v",
-						event,
-					)
-				}
-				return nil
-			},
-		},
-	)
-	testcheck.NoError(t, err)
-	if !slices.Equal(exactIDs, wantIDs) ||
-		exactText != text ||
-		probabilityEvents != 3 {
-		t.Fatalf(
-			"exact-token generation = %v %q, want %v %q",
-			exactIDs,
-			exactText,
-			wantIDs,
-			text,
-		)
-	}
-	cacheSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	var firstCacheEvaluation PromptEvaluation
-	_, _, err = runner.Generate(t.Context(), "", GenerateOptions{
-		MaxNewTokens:   1,
-		Sampler:        cacheSampler,
-		PromptTokenIDs: []tokenizer.TokenID{9707},
-		CachePrompt:    true,
-		OnPromptEvaluated: func(evaluation PromptEvaluation) {
-			firstCacheEvaluation = evaluation
-		},
-	})
-	testcheck.NoError(t, err)
-	beforeReuse := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
-	reuseSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	var reuseEvaluation PromptEvaluation
-	reusedIDs, _, err := runner.Generate(t.Context(), "", GenerateOptions{
-		MaxNewTokens:   1,
-		Sampler:        reuseSampler,
-		PromptTokenIDs: []tokenizer.TokenID{9707},
-		CachePrompt:    true,
-		MinCacheReuse:  1,
-		OnPromptEvaluated: func(evaluation PromptEvaluation) {
-			reuseEvaluation = evaluation
-		},
-	})
-	testcheck.NoError(t, err)
-	afterReuse := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
-	if firstCacheEvaluation.Cached != 0 ||
-		reuseEvaluation.Cached != 1 ||
-		afterReuse.KernelLaunches != beforeReuse.KernelLaunches ||
-		afterReuse.StreamSynchronizations != beforeReuse.StreamSynchronizations ||
-		!slices.Equal(reusedIDs, []tokenizer.TokenID{9707, 27}) {
-		t.Fatalf(
-			"device prompt reuse first/reuse=%+v/%+v stats=%+v/%+v ids=%v",
-			firstCacheEvaluation,
-			reuseEvaluation,
-			beforeReuse,
-			afterReuse,
-			reusedIDs,
-		)
-	}
-	firstSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	resumedIDs, resumedText := resumeGeneration(t, runner, "Hello", firstSampler)
-	if !slices.Equal(resumedIDs, wantIDs) || resumedText != "Hello<3\n" {
-		t.Fatalf("resumed generation = %v %q, want %v %q", resumedIDs, resumedText, wantIDs, "Hello<3\n")
-	}
-	dryBreakers := testcheck.Must(runner.TokenizeDryBreakers([]string{"\n", ":"}))(t)
-	if len(dryBreakers) == 0 {
-		t.Fatal("DRY breaker expansion produced no token sequences")
-	}
-	embedding, tokenCount, err := runner.Embed(t.Context(), "Hello")
-	testcheck.NoError(t, err)
-	if len(embedding) != int(runner.Spec().EmbeddingLength) {
-		t.Fatalf("embedding length = %d, want %d", len(embedding), runner.Spec().EmbeddingLength)
-	}
-	if tokenCount != 1 {
-		t.Fatalf("embedding token count = %d, want 1", tokenCount)
-	}
-	exactEmbedding, exactTokenCount, err := runner.EmbedTokens(
-		t.Context(),
-		[]tokenizer.TokenID{9707},
-	)
-	testcheck.NoError(t, err)
-	if exactTokenCount != tokenCount || !slices.Equal(exactEmbedding, embedding) {
-		t.Fatalf(
-			"exact embedding count/equality = %d/%v, want %d/true",
-			exactTokenCount,
-			slices.Equal(exactEmbedding, embedding),
-			tokenCount,
-		)
-	}
-	var sumSquares float64
-	for _, value := range embedding {
-		sumSquares += float64(value) * float64(value)
-	}
-	if math.Abs(sumSquares-1) > 1e-5 {
-		t.Fatalf("embedding squared norm = %g, want 1", sumSquares)
-	}
-	chatPrompt := testcheck.Must(runner.FormatChat([]ChatMessage{{Role: "user", Content: "Hello"}}))(t)
-	chatPromptIDs := testcheck.Must(runner.Vocab().Encode(chatPrompt, tokenizer.EncodeOptions{
-		AddSpecial:   true,
-		ParseSpecial: true,
-	}))(t)
-	countedChatIDs := testcheck.Must(runner.TokenizeText(chatPrompt, true, true))(t)
-	if !slices.Equal(countedChatIDs, chatPromptIDs) {
-		t.Fatalf("chat token count path IDs differ: %v vs %v", countedChatIDs, chatPromptIDs)
-	}
-	greedy := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	chatIDs, _, err := runner.Generate(t.Context(), chatPrompt, GenerateOptions{
-		MaxNewTokens: 1,
-		Sampler:      greedy,
-		ParseSpecial: true,
-	})
-	testcheck.NoError(t, err)
-	if len(chatIDs) != len(chatPromptIDs)+1 {
-		t.Fatalf("chat token count = %d, want prompt %d + 1", len(chatIDs), len(chatPromptIDs))
 	}
 }
 

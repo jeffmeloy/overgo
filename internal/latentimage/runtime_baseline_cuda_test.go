@@ -1,4 +1,4 @@
-//go:build modeltest
+//go:build cudatest
 
 package latentimage
 
@@ -27,7 +27,6 @@ import (
 // cache held the text encoder or not, against the earlier implementation's 25.4 s, and a timing taken beside other work
 // is no measurement; the scorecard's timed cells measure Krea's first output.
 func TestImagePublicationStreamsEncodedArtifact(t *testing.T) {
-	requireLongTest(t)
 	request := Request{
 		Prompt: "a red fox licking a vanilla ice cream cone in snow",
 		Width:  256, Height: 256, Steps: 8, Seed: 42, DynamicShiftMu: 1.15,
@@ -79,7 +78,6 @@ func TestImagePublicationStreamsEncodedArtifact(t *testing.T) {
 }
 
 func TestImageSessionCacheReusesResidentRuntime(t *testing.T) {
-	requireLongTest(t)
 	request := Request{
 		Prompt: "a red fox licking a vanilla ice cream cone in snow",
 		Width:  256, Height: 256, Steps: 8, Seed: 42, DynamicShiftMu: 1.15,

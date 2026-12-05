@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
+	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
-	"overgo/internal/landing"
 	"overgo/internal/media"
 	"overgo/internal/modelartifact"
 	"overgo/internal/processmeasure"
@@ -182,7 +182,7 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 
 	const purpose = "the three Wan conditioned workflows' timing (wan-workflow-clock)"
 	turns := func(work func() error) error {
-		return landing.HoldTestTurnEach(purpose, func(inner func() error) error { return landing.HoldLaneTurn(purpose, inner) }, []func() error{work})
+		return cudatest.HoldCardAndTestTurn(purpose, work)
 	}
 
 	work := func() error {

@@ -23,7 +23,6 @@ import (
 	"overgo/internal/rae"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestPictureRoundTripsThroughTheRepresentationAutoencoder serves the RAE
@@ -38,12 +37,11 @@ func TestPictureRoundTripsThroughTheRepresentationAutoencoder(t *testing.T) {
 	directory := roots.ResolveModelPath("RAE-collections")
 	collection, held, err := rae.ResolveCollection(directory)
 	if err != nil || !held {
-		testskip.NotApplicable(t, fmt.Sprintf("no RAE collection with its encoder is at %s: %v", directory, err))
+		t.Fatal(fmt.Sprintf("no RAE collection with its encoder is at %s: %v", directory, err))
 	}
 	if _, err := os.Stat(filepath.Join(collection.EncoderDirectory(), "model.safetensors")); err != nil {
-		testskip.NotApplicable(t, "the collection's encoder weights are absent: "+collection.EncoderDirectory())
+		t.Fatal("the collection's encoder weights are absent: " + collection.EncoderDirectory())
 	}
-	testskip.Short(t, "loads the collection's 1.7 GB decoder")
 	capability := Catalog[recipe.TaskReconstruction]
 	source := testcheck.Must(capability.Resolve(t.Context(), directory))(t)
 	if files := len(source.Inventory.Manifest.Components); files != 5 || source.Define == nil {

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestPromptAlreadyEncodedIsNotEncodedAgain holds the encoder's keeping of a
@@ -18,7 +17,6 @@ import (
 // kept already; and a prompt encoded beside another has the rows it has
 // encoded alone, bit for bit.
 func TestPromptAlreadyEncodedIsNotEncodedAgain(t *testing.T) {
-	testskip.Short(t, "streams the 11.4GB encoder checkpoint five times")
 	spec := WanTextConditioningSpec(wanModelDir(t), 512)
 	if _, err := os.Stat(spec.EncoderCheckpoint); err != nil {
 		t.Fatalf("UNAVAILABLE: encoder checkpoint absent: %v", err)

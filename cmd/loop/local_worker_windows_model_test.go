@@ -16,7 +16,6 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // localWorkerModel is the model the local worker is first held to: the judge's weights, served for text.
@@ -132,7 +131,7 @@ func servedWorkerModel(t *testing.T) (target, name string) {
 		}
 	}
 	if location == "" {
-		testskip.NotApplicable(t, "no servable "+localWorkerModel+" with current evidence is registered here")
+		t.Fatal("no servable " + localWorkerModel + " with current evidence is registered here")
 	}
 	binary := filepath.Join(t.TempDir(), "overgo-server.exe")
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{Path: "go", Args: []string{"build", "-o", binary, "overgo/cmd/server"}, Dir: repository, Stdout: os.Stderr, Stderr: os.Stderr})

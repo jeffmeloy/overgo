@@ -16,12 +16,11 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/safetensors"
 	"overgo/internal/speechrecognition"
-	"overgo/internal/testskip"
+	"overgo/internal/testcheck"
 )
 
 func TestSpeakerDiarizationAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "pinned real speaker model, independent traces and continuous annotated speech")
 	corpus := loadSpeakerCorpus(t)
 	root := filepath.Dir(corpus.path)
 	t.Run("numerical", func(t *testing.T) { verifySpeakerNumerical(t, root) })
@@ -48,9 +47,7 @@ func verifySpeakerNumerical(t *testing.T, root string) {
 		t.Fatal("reference authority or predeclared tolerance differs")
 	}
 	driver, err := os.ReadFile("testdata/speaker_reference_capture.cpp")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	id, err := artifact.IdentifyBytes(artifact.KindFile, driver)
 	if err != nil || id.DigestHex() != reference.CaptureDriverSHA256 {
 		t.Fatal("reference driver identity differs")
@@ -69,10 +66,7 @@ func verifySpeakerNumerical(t *testing.T, root string) {
 		}
 		physical := filepath.Join(root, filepath.FromSlash(path))
 		verifyASRFile(t, physical, alignmentFileID(t, file.SHA256), file.Bytes)
-		data, err := os.ReadFile(physical)
-		if err != nil {
-			t.Fatal(err)
-		}
+		data := testcheck.Must(os.ReadFile(physical))(t)
 		out := make([]float32, len(data)/4)
 		for i := range out {
 			out[i] = math.Float32frombits(binary.LittleEndian.Uint32(data[4*i:]))
@@ -85,9 +79,7 @@ func verifySpeakerNumerical(t *testing.T, root string) {
 	modelRoot := filepath.Join(root, "model")
 	verifySpeakerModel(t, modelRoot)
 	weights, err := safetensors.OpenSource(modelRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer weights.Close()
 	var declaration struct {
 		Encoder  speechrecognition.Declaration
@@ -95,18 +87,14 @@ func verifySpeakerNumerical(t *testing.T, root string) {
 	}
 	readAudioFixtureJSON(t, "testdata/speaker_activity_declaration.json", &declaration)
 	model, err := speechrecognition.LoadSpeakerActivity(t.Context(), weights, declaration.Encoder, declaration.Activity, adapterAcceptanceMemory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if _, err := speechrecognition.LoadSpeakerActivity(t.Context(), weights, declaration.Encoder, declaration.Activity, 1); err == nil {
 		t.Fatal("weight budget refusal missing")
 	}
 	var config audiodsp.FrontendConfig
 	readAudioFixtureJSON(t, "testdata/speaker_frontend.json", &config)
 	frontend, err := audiodsp.NewFrontend(config, adapterAcceptanceMemory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	var workspace speechrecognition.ActivityWorkspace
 	var frontendWorkspace audiodsp.Workspace
 	var lastFeatures []float32
@@ -115,9 +103,7 @@ func verifySpeakerNumerical(t *testing.T, root string) {
 	for _, name := range []string{"0", "20", "40", "partial"} {
 		t.Run(name, func(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join(root, "clip-"+name+".wav"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			if name == "partial" {
 				id, err := artifact.IdentifyBytes(artifact.KindFile, data)
 				if err != nil || id.DigestHex() != "ff407d029c95a37cd986d6f496c4780c58efa8afe4760ab84150942c25eba8ce" {
@@ -125,18 +111,14 @@ func verifySpeakerNumerical(t *testing.T, root string) {
 				}
 			}
 			audio, _, err := media.DecodeAudio(t.Context(), data, uint64(len(data)))
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			peak := slices.Max(audio.Samples)
 			gain := float32(1) / (peak + float32(1e-3))
 			for i := range audio.Samples {
 				audio.Samples[i] *= gain
 			}
 			features, frames, err := frontend.Process(t.Context(), [][]float32{audio.Samples}, config.SampleRate, &frontendWorkspace, audiodsp.ProcessOptions{FrameLimit: len(audio.Samples) / int(config.Geometry.HopSamples)})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			var maximum float64
 			values := 0
 			compare := func(path string, got []float32) {
@@ -186,9 +168,7 @@ func verifySpeakerNumerical(t *testing.T, root string) {
 				traces++
 				return nil
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, err)
 			compare(prefix+"probabilities.f32", probabilities)
 			if traces != len(declaration.Encoder.Blocks)+len(declaration.Activity.Blocks)+1 || rows != (frames+7)/8 {
 				t.Fatal("trace or frame denominator differs")

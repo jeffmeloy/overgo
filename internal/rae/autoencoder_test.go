@@ -14,7 +14,6 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // roundTripMarginDB is how far the pair's round trip of the test picture must
@@ -36,12 +35,11 @@ func TestRepresentationAutoencoderRoundTripsAPicture(t *testing.T) {
 	collection := roots.ResolveModelPath("RAE-collections")
 	resolved, held, err := ResolveCollection(collection)
 	if err != nil || !held {
-		testskip.NotApplicable(t, "the RAE collection or its encoder is absent: "+collection)
+		t.Fatal("the RAE collection or its encoder is absent: " + collection)
 	}
 	if _, err := os.Stat(filepath.Join(resolved.EncoderDirectory(), "model.safetensors")); err != nil {
-		testskip.NotApplicable(t, "the collection's encoder weights are absent: "+resolved.EncoderDirectory())
+		t.Fatal("the collection's encoder weights are absent: " + resolved.EncoderDirectory())
 	}
-	testskip.Short(t, "loads the 1.7 GB ViT-XL decoder")
 	pair := testcheck.Must(LoadAutoencoder(collection))(t)
 	side := pair.Side()
 	if channels, grid := pair.Latent(); side != 256 || channels != 768 || grid != 16 {

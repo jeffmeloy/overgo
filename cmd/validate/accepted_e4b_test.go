@@ -16,7 +16,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestAcceptedE4BModalitiesNameTheServedDefinition reads the frozen evidence selection only. It never launches
@@ -26,9 +25,8 @@ import (
 // F32 paths by TestPromptTensorCoresHoldHeldOut.
 func TestAcceptedE4BModalitiesNameTheServedDefinition(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t)
 	if os.Getenv(dataroot.Env) == "" {
-		testskip.NotApplicable(t, "integration: set OVERGO_DATA_ROOT for canonical E4B evidence acceptance")
+		t.Fatal("integration: set OVERGO_DATA_ROOT for canonical E4B evidence acceptance")
 	}
 	root := testcheck.RepoRoot(t)
 	var spec modelValidationSpecification

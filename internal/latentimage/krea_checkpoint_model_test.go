@@ -16,7 +16,6 @@ import (
 // clamped to [-1,1], spatially 8x, and deterministic across runs. (Bit-exact
 // g3 parity is NOT asserted here -- see TestVAEExactFinalLatentIsHookGap.)
 func TestVAEDecodeSyntheticImage(t *testing.T) {
-	requireLongTest(t)
 	dir := kreaDirOrSkip(t)
 	d, err := loadVAEDecoder(dir, kreaProfileOrSkip(t).Classes.VAE)
 	if err != nil {
@@ -72,7 +71,6 @@ func TestVAEDecodeSyntheticImage(t *testing.T) {
 // conditioning tensor whose geometry matches the DiT text-stream input. Asserts
 // shapes + finiteness (NOT bit-exact; exact parity needs the adaptive dump hook).
 func TestEncoderRealCheckpointTelemetry(t *testing.T) {
-	requireLongTest(t)
 	dir := kreaDirOrSkip(t)
 	spec, err := Derive(dir)
 	if err != nil {

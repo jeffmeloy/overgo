@@ -8,7 +8,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/runrecord"
-	"overgo/internal/testskip"
 )
 
 func (f *audioMeasurementFixture) compareRepeats(t *testing.T, baseline audioMeasuredProcess) {
@@ -75,7 +74,6 @@ func TestAudioResourceFitnessAcceptance(t *testing.T) {
 		runAudioProfile(t, path)
 		return
 	}
-	testskip.Short(t, "exact CPU fitness acceptance executes held-out, profile and repeated processes")
 	f := newAudioMeasurementFixture(t)
 	baseline := f.measure(t)
 	f.profile(t, baseline)

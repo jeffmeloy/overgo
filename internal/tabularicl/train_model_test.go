@@ -10,12 +10,10 @@ import (
 
 	"overgo/internal/optimizer"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/trainingprogram"
 )
 
 func TestDecoderTrainerRealArtifacts(t *testing.T) {
-	testskip.Short(t, "loads both TabFM heads")
 	golden := readGolden(t)
 	for _, task := range Tasks() {
 		t.Run(task, func(t *testing.T) {

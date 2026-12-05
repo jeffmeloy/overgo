@@ -30,7 +30,6 @@ import (
 	"overgo/internal/sampling"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/tokenizer"
 )
 
@@ -91,9 +90,8 @@ type qwen35VideoGolden struct {
 }
 
 func TestMultimodalInputMatrix(t *testing.T) {
-	testskip.Short(t)
 	if os.Getenv("OVERGO_CUDA_TEST") != "1" {
-		testskip.NotApplicable(t, "set OVERGO_CUDA_TEST=1 for real multimodal parity")
+		t.Fatal("set OVERGO_CUDA_TEST=1 for real multimodal parity")
 	}
 	t.Run("qwen35-image-video-language", testQwen35ImageVideoParity)
 	t.Run("gemma4-12b-image-audio-video", testGemma4InputParity)

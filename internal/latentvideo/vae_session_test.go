@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // CUDA-vs-host decode tolerance derivation: the host decode is the in-repo
@@ -41,7 +40,6 @@ func decodeVAEFrames(t *testing.T, decode func(sink VideoFrameSink) (VAEDecodeSt
 }
 
 func runVAEDecodeCUDAAgainstHost(t *testing.T, manifestName string) {
-	testskip.Short(t, "loads the 293MB VAE decoder weight set")
 	golden := loadVAEGoldenFrames(t, manifestName)
 	plan, checkpoint := compileRealVAEDecoderPlan(t)
 	stats := vaeG0LatentStats(t)
@@ -100,7 +98,6 @@ func loadF32LE(t testing.TB, path string, elements int) []float32 {
 // cross-check), else a seeded latent of the production shape (wall/memory
 // only); the log states which. Gated like every real-model CUDA test.
 func TestVAEDecodeCUDAProduction(t *testing.T) {
-	testskip.Short(t, "production-scale decode")
 	plan, checkpoint := compileRealVAEDecoderPlan(t)
 	stats := vaeG0LatentStats(t)
 	const latentFrames, latentH, latentW = 21, 60, 104

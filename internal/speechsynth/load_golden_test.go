@@ -7,7 +7,6 @@ import (
 
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestLoadDerivesDimsAndMatchesManifest gates the loader (ladder g0): the
@@ -88,7 +87,6 @@ func TestLoadRefusesContradictoryConfig(t *testing.T) {
 // TestLoadArtifactPresenceContract: the model dir keeps its expected
 // artifact files (config beside weights beside tokenizer).
 func TestLoadArtifactPresenceContract(t *testing.T) {
-	testskip.Short(t)
 	dir := artifactDir(t)
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("UNAVAILABLE: artifact absent at %s; parity NOT verified", dir)

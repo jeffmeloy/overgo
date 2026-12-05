@@ -11,14 +11,12 @@ import (
 	"overgo/internal/sampling"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // runSessionGoldenDenoise: the full guided trajectory on the CUDA session vs
 // one captured manifest, plus retained-graph replay evidence.
 func runSessionGoldenDenoise(t *testing.T, name string) {
 	t.Helper()
-	testskip.Short(t, "runs the full 30-block denoiser on CUDA")
 	manifest, dir := loadDenoiseManifest(t, name)
 	program := newGoldenDenoiserProgram(t, manifest)
 	session := testcheck.Must(NewDenoiserCUDASession(program, 0))(t)
@@ -89,7 +87,6 @@ func TestDenoiserCUDASessionGoldenG3(t *testing.T) {
 // tolerances element-wise; the storage-rounding evidence is the final-latent
 // agreement (cosine/normalized RMS) logged verbatim and gated loosely.
 func TestDenoiserCUDASessionBF16G3(t *testing.T) {
-	testskip.Short(t, "runs the full 30-block denoiser on CUDA")
 	manifest, dir := loadDenoiseManifest(t, "g3_denoise.json")
 	config, weights := denoiserFixture(t)
 	geometry := testcheck.Must(config.CompileLatentGeometry(manifest.Request.Frames, manifest.Request.Width, manifest.Request.Height))(t)

@@ -23,7 +23,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
-	"overgo/internal/testskip"
 )
 
 const imageVideoProcessingSHA256 = "d0bd66db0cf42b56093f12d55c2423bcdf57bfb0c5e84025d623a5a927a52b02"
@@ -101,7 +100,6 @@ func mediaProcessingRecordedRows(raw []byte) ([]mediaProcessingObservation, erro
 
 func TestImageVideoProcessingOptimizationAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "retained media processing comparison")
 	root := testcheck.RepoRoot(t)
 	path := filepath.Join(root, "docs/image_video_processing.json")
 	raw := testcheck.Must(os.ReadFile(path))(t)

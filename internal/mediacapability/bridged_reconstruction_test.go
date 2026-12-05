@@ -20,7 +20,6 @@ import (
 	"overgo/internal/rae"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestPictureRoundTripsThroughABridgedPair serves the installed bridged pair
@@ -34,9 +33,8 @@ func TestPictureRoundTripsThroughABridgedPair(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	directory := roots.ResolveModelPath("webssl-dino-to-rae-bridge")
 	if _, held, err := rae.ResolveBridgedPair(directory); err != nil || !held {
-		testskip.NotApplicable(t, "no bridged pair with its encoder and collection is at "+directory)
+		t.Fatal("no bridged pair with its encoder and collection is at " + directory)
 	}
-	testskip.Short(t, "loads the bridged encoder and the collection's 1.7 GB decoder")
 	capability := Catalog[recipe.TaskReconstruction]
 	source := testcheck.Must(capability.Resolve(t.Context(), directory))(t)
 	if files := len(source.Inventory.Manifest.Components); files != 7 || source.Define == nil {

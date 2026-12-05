@@ -21,14 +21,12 @@ import (
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechrecognitiontest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 	"overgo/internal/workflowruntime"
 )
 
 func TestStreamingTranscriptionAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "authenticated native streaming requires registered waveform and model captures")
 	store := newNativeTranscriptionStore(t)
 	native := speechrecognitiontest.PublishNative(t, store)
 	verification := testcheck.Must(modelrecipetest.PublishVerification(t.Context(), store, "streaming/fixture", native.Definition.ID))(t)

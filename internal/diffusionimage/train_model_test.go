@@ -18,7 +18,6 @@ import (
 // on the reference's deterministic OT path (fixedFlowPath), every step is
 // observed, and descent is the same pair's loss falling across the steps.
 func TestRealCheckpointTrainingSmoke(t *testing.T) {
-	requireLongTest(t)
 	const (
 		steps    = 3
 		lr       = 1e-4
@@ -63,7 +62,6 @@ func TestRealCheckpointTrainingSmoke(t *testing.T) {
 
 // TestRealCheckpointMuonPlanCompiles: every real tensor has Muon geometry.
 func TestRealCheckpointMuonPlanCompiles(t *testing.T) {
-	requireLongTest(t)
 	dir := artifactDir(t)
 	m, err := Load(dir)
 	if err != nil {

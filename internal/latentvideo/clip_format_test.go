@@ -15,7 +15,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 	"overgo/internal/workflowruntime"
 )
@@ -138,7 +137,7 @@ func TestMP4ClipContent(t *testing.T) {
 
 	ffmpeg, err := media.FFmpeg()
 	if err != nil {
-		testskip.NotApplicable(t, "no FFmpeg to write an MP4 with: "+err.Error())
+		t.Fatal("no FFmpeg to write an MP4 with: " + err.Error())
 	}
 	const frames, height, width, fps = 9, 96, 128, 16
 	clip := movingClip(frames, height, width)

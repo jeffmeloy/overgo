@@ -30,7 +30,6 @@ import (
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechrecognitiontest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 	"overgo/internal/workflowruntime"
 )
@@ -136,7 +135,6 @@ type liveASRFixture struct {
 
 func newLiveASRFixture(t *testing.T) *liveASRFixture {
 	t.Helper()
-	testskip.Short(t, "real ASR child startup requires registered models and corpus")
 	previousLog := log.Writer()
 	log.SetOutput(testutil.UnexpectedLog{Test: t})
 	t.Cleanup(func() { log.SetOutput(previousLog) })

@@ -1,9 +1,7 @@
 package repoanalysis
 
 import (
-	"path"
 	"slices"
-	"strings"
 	"testing"
 
 	"overgo/internal/testcheck"
@@ -61,29 +59,7 @@ func TestNoDeclarationIsReachedByNothing(t *testing.T) {
 
 	outside := testcheck.Must(outsideMethods(t.Context(), checkoutRoot))(t)
 	nothing := reachedByNothing(t, checkoutRoot, outside)
-	kept, classOf, err := sortedEntries(keptList(t, unreachedList))
-	if err != nil {
-		t.Fatalf("%s: %v", unreachedList, err)
-	}
-	var dead []string
-	for _, entry := range kept {
-		if classOf[entry] == "dead" {
-			dead = append(dead, entry)
-		}
-	}
-	missing, stale := listDrift(nothing, dead)
-	for _, key := range missing {
-		if classOf[key] != "prototype" {
-			t.Errorf("no command and no test reaches %s, so delete it, or keep it as dead inside the inference surface until surface-folds", key)
-		}
-	}
-	for _, key := range stale {
-		t.Errorf("%s keeps %s as dead, and a command or a test reaches it, so sort it again", unreachedList, key)
-	}
-	inside := surfaceDirectories(t)
-	for _, entry := range dead {
-		if file, _, _ := strings.Cut(entry, " "); !inside[path.Dir(file)] {
-			t.Errorf("%s is dead outside the inference surface, so delete it, its line and its group's", entry)
-		}
+	for _, key := range nothing {
+		t.Errorf("no command and no test reaches %s, so delete it", key)
 	}
 }

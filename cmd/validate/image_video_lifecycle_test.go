@@ -14,7 +14,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
-	"overgo/internal/testskip"
 )
 
 const imageVideoLifecycleSHA256 = "3c61e885b7c979140ffdcb8956e26836d9223cfd4dc3779ef8d137cc1e718159"
@@ -64,7 +63,6 @@ func readMediaLifecycleBundle(root string) (mediaLifecycleBundle, error) {
 
 func TestImageVideoLifecycleAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "retained media lifecycle evidence")
 	root := testcheck.RepoRoot(t)
 	bundle := testcheck.Must(readMediaLifecycleBundle(root))(t)
 	if bundle.Version != artifact.InitialDocumentVersion || bundle.Scope == "" || len(bundle.Checks) == 0 || len(bundle.Failed) == 0 {

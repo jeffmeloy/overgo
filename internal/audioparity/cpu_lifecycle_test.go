@@ -21,7 +21,6 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 type lifecycleCorpus struct {
@@ -133,7 +132,6 @@ func (corpus lifecycleCorpus) evaluate(t *testing.T, l *adapterLifecycle, defini
 
 func TestASRCPUClosedLoop(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "full CPU lifecycle runs as its exact mandatory plan acceptance")
 	l := newAdapterLifecycle(t)
 	reference, referenceStore, _ := loadVADReference(t)
 	vad := publishVADLifecycle(t, referenceStore, reference.Models[0], l.store)

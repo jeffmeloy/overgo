@@ -3,7 +3,6 @@ package speechsynth
 import (
 	"os"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/tokenizer"
 	"path/filepath"
 	"strconv"
@@ -86,7 +85,6 @@ func TestTokenizerGoldenCases(t *testing.T) {
 // artifact's tokenizer.model must reproduce the pinned piece table (text,
 // score, unk id) and the g1 encoding.
 func TestTokenizerModelFileMatchesFixture(t *testing.T) {
-	testskip.Short(t)
 	path := filepath.Join(artifactDir(t), "tokenizer.model")
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("UNAVAILABLE: tokenizer.model absent at %s; parity NOT verified", path)

@@ -21,7 +21,6 @@ import (
 	"overgo/internal/routedlm"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestSenseNovaImageGenActiveOnCheckpoint runs the full path on the REAL
@@ -30,7 +29,6 @@ import (
 // prove the model bytes are present. It resolves the checkpoint through the
 // store's registrations, and skips under -short.
 func TestSenseNovaImageGenActiveOnCheckpoint(t *testing.T) {
-	testskip.Short(t)
 	liveRoots := testcheck.Must(dataroot.Resolve())(t)
 	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
 	modelDir := overgodbtest.StageModel(t, roots, modeltest.Directory(t, "SenseNova-U1-8B-MoT-Infographic-V3"))

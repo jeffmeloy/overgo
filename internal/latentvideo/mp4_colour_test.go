@@ -11,7 +11,6 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestAnMP4IsConvertedAndTaggedAsBT709 holds every MP4 overgo writes to the colours drawn (clip-encode/colour-709):
@@ -23,7 +22,7 @@ func TestAnMP4IsConvertedAndTaggedAsBT709(t *testing.T) {
 	t.Parallel()
 	ffmpeg, err := media.FFmpeg()
 	if err != nil {
-		testskip.NotApplicable(t, "no FFmpeg to write an MP4 with: "+err.Error())
+		t.Fatal("no FFmpeg to write an MP4 with: " + err.Error())
 	}
 	const side, frames, fps, tolerance = 64, 2, 8, 3
 	quadrants := [4][3]float32{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0}}

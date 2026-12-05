@@ -13,17 +13,6 @@
       "title": "Replace tag filters, hand-kept lane lists, and pairtest with reach- and data-identity-driven landing checks (SQA-631 part 2)",
       "steps": [
         {
-          "id": "fail-not-skip",
-          "title": "Delete no_silent_skips_test.go, retire StoreAcceptance/Remade/Short skips, fail on missing data, and drop modeltest tag on runtime_baseline_cuda_test.go",
-          "verify": "go test -count=1 ./internal/testskip ./internal/modeltest ./internal/speechrecognitiontest ./internal/repoanalysis",
-          "files": [
-            "internal",
-            "cmd",
-            "docs/plan.json"
-          ],
-          "rationale": "First half of SQA-631 part 2: removes silent skip helpers (Short, StoreAcceptance, Remade) and missing-data NotApplicable skips, deletes no_silent_skips_test.go and empty unreached_declarations.txt, drops the modeltest tag from runtime_baseline_cuda_test.go, and decouples clock tests from internal/landing."
-        },
-        {
           "id": "do",
           "title": "Replace hand-kept lane lists with reach- and data-identity-driven landing checks and close SQA-631",
           "verify": "go test -count=1 ./internal/landing ./internal/plan ./internal/dataroot ./cmd/validate -run 'Lane|Current|DataDigest|Cycle|Reach'",

@@ -25,14 +25,12 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
 
 func TestASRProductionTrainingAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "production CPU training runs as its exact mandatory acceptance")
 	l := newAdapterLifecycle(t)
 	reference := l.update(t, l.batcher(t, nil))
 	referenceWeights := adapterWeights(t, l.adapter, l.binding)

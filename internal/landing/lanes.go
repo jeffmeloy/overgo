@@ -31,7 +31,6 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/repoanalysis"
 	"overgo/internal/runrecord"
-	"overgo/internal/testskip"
 )
 
 // lane is one check that drives real hardware or a browser. It runs when the
@@ -175,7 +174,7 @@ var cycleLanes = []lane{
 		// tests wait their card turns behind a render, and go test's default ten minutes ended the lane in the middle of
 		// TestASRResidentReference on 2026-11-14 (no-clocks).
 		command:     func(string) []string { return []string{"test", "-count=1", "-timeout=0", "./internal/audioparity"} },
-		environment: []string{testskip.StoreAcceptanceEnv + "=1", cudaTestEnvironment},
+		environment: []string{cudaTestEnvironment},
 	},
 	{
 		// The real-model suites: every package with a CycleTags-only test file

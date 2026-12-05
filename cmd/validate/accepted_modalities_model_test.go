@@ -23,15 +23,13 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 )
 
 func TestAcceptedModalityCoverage(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t)
 	if os.Getenv(dataroot.Env) == "" {
-		testskip.NotApplicable(t, "integration: set OVERGO_DATA_ROOT for retained modality coverage")
+		t.Fatal("integration: set OVERGO_DATA_ROOT for retained modality coverage")
 	}
 	t.Run("case-denominators", TestProtocolCaseProjection)
 	t.Run("resource-denominators", TestResourceCaseProjection)
@@ -108,7 +106,6 @@ func TestAcceptedModalityCoverage(t *testing.T) {
 
 func TestAcceptedTextVisionEvidence(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t)
 	root := testcheck.RepoRoot(t)
 	var coverage acceptedCoverage
 	requireAcceptedDocument(t, root, "docs/verification/text-vision-coverage.json", &coverage)
@@ -117,7 +114,6 @@ func TestAcceptedTextVisionEvidence(t *testing.T) {
 
 func TestAcceptedSpecializedTaskEvidence(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t)
 	root := testcheck.RepoRoot(t)
 	var coverage acceptedCoverage
 	requireAcceptedDocument(t, root, "docs/verification/specialized-coverage.json", &coverage)

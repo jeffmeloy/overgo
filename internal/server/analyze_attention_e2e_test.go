@@ -16,7 +16,6 @@ import (
 	"overgo/internal/server"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestAnalyzeAttentionEndToEnd exercises the whole /analyze/attention path
@@ -27,7 +26,6 @@ import (
 // GGUF. Only -short excludes this device integration check.
 func TestAnalyzeAttentionEndToEnd(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t)
 	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(
 		modeltest.GGUF(t, "qwen2"), recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative,
 	))(t)

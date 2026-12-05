@@ -21,7 +21,6 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
-	"overgo/internal/testskip"
 )
 
 // The completed acquisition is frozen before the decoder migration.
@@ -79,7 +78,6 @@ func checkMediaLoaderBaseline(b mediaLoaderBaseline, inventory imageVideoInvento
 
 func TestImageVideoOptimizationBaselineAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "loader baseline reads retained acquisitions")
 	root := testcheck.RepoRoot(t)
 	path := filepath.Join(root, "docs/image_video_baseline.json")
 	data := testcheck.Must(os.ReadFile(path))(t)

@@ -14,7 +14,6 @@ import (
 	"overgo/internal/libraryintake"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // storedProjectorPair finds, from the store alone, a model whose active
@@ -54,7 +53,6 @@ func storedProjectorPair(t *testing.T) (modelPath, projectorPath string) {
 // validate.
 func TestFrontPageLibraryProjector(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "reading model files is integration")
 	modelPath, projectorPath := storedProjectorPair(t)
 	model, projector, err := libraryintake.ModelFiles(modelPath, projectorPath)
 	if err != nil || model != modelPath || projector != projectorPath {

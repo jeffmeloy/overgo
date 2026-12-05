@@ -19,7 +19,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
-	"overgo/internal/testskip"
 )
 
 const imageVideoMemorySHA256 = "5c62c46d0f730731a5f1bf199491da557fe3b5295891188a429381fb060006f6"
@@ -132,7 +131,6 @@ func compareMediaMemory(before, after mediaTransferRecord) (bool, error) {
 
 func TestImageVideoMemoryOptimizationAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "memory comparison reads retained acquisitions")
 	root := testcheck.RepoRoot(t)
 	path := filepath.Join(root, "docs/image_video_memory.json")
 	raw := testcheck.Must(os.ReadFile(path))(t)

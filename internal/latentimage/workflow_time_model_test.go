@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"overgo/internal/landing"
+	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
@@ -90,7 +90,7 @@ func TestTheUltraWorkflowIsTimedInItsOrder(t *testing.T) {
 	}()
 	const purpose = "the workflow's timing (moss-workflow-clock)"
 	turns := func(work func() error) error {
-		return landing.HoldTestTurnEach(purpose, func(inner func() error) error { return landing.HoldLaneTurn(purpose, inner) }, []func() error{work})
+		return cudatest.HoldCardAndTestTurn(purpose, work)
 	}
 	timing, waited, err := workflowclock.MeasureAndAppend(ctx, repository, path, quietmachine.Name, os.Stderr, turns, []string{"pass-1", "pass-2"}, func(recorded string) ([]workflowclock.SectionSpec, error) {
 		specs := make([]workflowclock.SectionSpec, 0, len(sections))

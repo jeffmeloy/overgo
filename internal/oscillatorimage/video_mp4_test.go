@@ -5,7 +5,6 @@ import (
 
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestTheOscillatorWritesTheMP4ItIsAskedFor holds the oscillator's video to the format its request names: a request
@@ -20,7 +19,7 @@ func TestTheOscillatorWritesTheMP4ItIsAskedFor(t *testing.T) {
 	}
 	m := loadArtifactModel(t)
 	if _, err := media.FFmpeg(); err != nil {
-		testskip.NotApplicable(t, "no FFmpeg to write an MP4 with: "+err.Error())
+		t.Fatal("no FFmpeg to write an MP4 with: " + err.Error())
 	}
 	plan := testcheck.Must(m.prepareVideo(t.Context(), VideoRequest{Class: 1, Seed: 202, Frames: frames, Scale: scale, Format: "mp4"}))(t)
 	features := testcheck.Must(m.integrateVideo(t.Context(), plan))(t)

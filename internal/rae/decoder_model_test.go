@@ -7,7 +7,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"path/filepath"
 	"testing"
 )
@@ -27,10 +26,9 @@ func TestRAEDecoderMatchesReference(t *testing.T) {
 	encoder := roots.ResolveModelPath("dinov2-with-registers-base")
 	for _, required := range []string{filepath.Join(collection, filepath.FromSlash(reference.Decoder)), filepath.Join(encoder, "preprocessor_config.json")} {
 		if _, err := os.Stat(required); err != nil {
-			testskip.NotApplicable(t, "the RAE collection or its encoder is absent: "+required)
+			t.Fatal("the RAE collection or its encoder is absent: " + required)
 		}
 	}
-	testskip.Short(t, "loads the 1.7 GB ViT-XL decoder")
 	decoder := testcheck.Must(loadDecoder(filepath.Join(collection, filepath.FromSlash(reference.Decoder)),
 		filepath.Join(collection, filepath.FromSlash(reference.Statistics)), encoder))(t)
 	got := testcheck.Must(decoder.decode(loadReference(t, fixtures, reference.Latent)))(t)
@@ -58,10 +56,9 @@ func TestRepresentationAutoencoderGeneration(t *testing.T) {
 	decoderPath := filepath.Join(collection, filepath.FromSlash(reference.Decoder))
 	for _, required := range []string{checkpoint, decoderPath, filepath.Join(encoder, "preprocessor_config.json")} {
 		if _, err := os.Stat(required); err != nil {
-			testskip.NotApplicable(t, "the RAE collection or its encoder is absent: "+required)
+			t.Fatal("the RAE collection or its encoder is absent: " + required)
 		}
 	}
-	testskip.Short(t, "loads the 1.7 GB ViT-XL decoder")
 	model := testcheck.Must(loadDiT(checkpoint))(t)
 	decoder := testcheck.Must(loadDecoder(decoderPath, filepath.Join(collection, filepath.FromSlash(reference.Statistics)), encoder))(t)
 	latent := testcheck.Must(model.sample(t.Context(), loadReference(t, fixtures, reference.Noise), reference.Label, reference.Steps, 1))(t)

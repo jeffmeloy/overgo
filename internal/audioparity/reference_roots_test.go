@@ -15,7 +15,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // referenceRoots resolves the acceptances' reference locations from
@@ -46,13 +45,10 @@ func audioSources(t *testing.T, root string) gosource.Snapshot {
 	return source
 }
 
-// The acceptances judge the recorded models, corpus and reference store, not
-// a change: go test skips them unless the store acceptance is opted into,
-// and the improvement cycle's audio lane opts in when a change reaches this
-// package.
+// resolveReferenceRoots resolves the reference store, datasets, and models
+// under OVERGO_DATA_ROOT, failing fast if OVERGO_DATA_ROOT is unset.
 func resolveReferenceRoots(t *testing.T) referenceRoots {
 	t.Helper()
-	testskip.StoreAcceptance(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := cmp.Or(os.Getenv("OVERGO_AUDIO_REFERENCE_STORE"), roots.Store)
 	return referenceRoots{store: store, datasets: roots.Datasets, models: filepath.Join(filepath.Dir(store), "models")}
@@ -67,7 +63,6 @@ func librispeechPath(t *testing.T, elements ...string) string {
 // retainedAudioFile resolves retained content independently of the checkout and verifies its identity.
 func retainedAudioFile(t *testing.T, digest string, size uint64) string {
 	t.Helper()
-	testskip.StoreAcceptance(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
 	defer store.Close()

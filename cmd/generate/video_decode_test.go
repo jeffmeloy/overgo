@@ -7,7 +7,6 @@ import (
 
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 func TestDecodeVideoFileFFmpeg(t *testing.T) {
@@ -15,7 +14,7 @@ func TestDecodeVideoFileFFmpeg(t *testing.T) {
 	// The FFmpeg a served clip is written and read with (media.FFmpeg), where this machine has one.
 	ffmpeg, err := media.FFmpeg()
 	if err != nil {
-		testskip.NotApplicable(t, err.Error())
+		t.Fatal(err.Error())
 	}
 	path := filepath.Join(t.TempDir(), "input.mkv")
 	command := exec.Command(

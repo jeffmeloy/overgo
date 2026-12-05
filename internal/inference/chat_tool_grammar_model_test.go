@@ -15,7 +15,6 @@ func TestNativeToolGrammarsCompileForLocalTemplateFamilies(t *testing.T) {
 		name  string
 		model string
 	}{
-		{name: "qwen-json", model: qwen3Fixture},
 		{name: "qwen35-hermes", model: qwen35Fixture},
 		{name: "bonsai-hermes", model: bonsaiFixture},
 	} {

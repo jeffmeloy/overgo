@@ -7,7 +7,6 @@ import (
 	"overgo/internal/model"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // realCatalog reads a registered GGUF's spec and weight catalog the way
@@ -24,7 +23,6 @@ func realCatalog(t *testing.T, path string) (model.Spec, model.Weights) {
 // TestReadRealQwen35Catalog holds the validated Qwen3.5 fixture's 32-block
 // hybrid catalog: recurrent blocks with a full-attention block every fourth.
 func TestReadRealQwen35Catalog(t *testing.T) {
-	testskip.Short(t)
 	spec, weights := realCatalog(t, modeltest.Directory(t, "Qwen3.5-9B-Q8_0.gguf"))
 	if spec.Architecture != "qwen35" || len(weights.Layers) != 32 ||
 		!weights.Layers[0].Recurrent || weights.Layers[3].Recurrent {

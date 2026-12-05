@@ -14,7 +14,6 @@ import (
 )
 
 func TestWriterAcceptedByPinnedLlamaCPPGGUFHash(t *testing.T) {
-	testskip.Short(t, "requires pinned llama-gguf-hash")
 	oracle := os.Getenv("OVERGO_GGUF_HASH_ORACLE")
 	if oracle == "" {
 		testskip.NotApplicable(t, "set OVERGO_GGUF_HASH_ORACLE to pinned llama-gguf-hash")
@@ -69,14 +68,13 @@ func TestWriterAcceptedByPinnedLlamaCPPGGUFHash(t *testing.T) {
 }
 
 func TestQuantizerOutputAcceptedByPinnedLlamaCPPGGUFHash(t *testing.T) {
-	testskip.Short(t, "requires pinned llama-gguf-hash")
 	oracle := os.Getenv("OVERGO_GGUF_HASH_ORACLE")
 	if oracle == "" {
 		testskip.NotApplicable(t, "set OVERGO_GGUF_HASH_ORACLE to pinned llama-gguf-hash")
 	}
 	values := quantizeFixtureValues(64)
 	var sourceData bytes.Buffer
-	if err := Write(
+	testcheck.NoError(t, Write(
 		&sourceData,
 		nil,
 		[]TensorData{{
@@ -86,9 +84,7 @@ func TestQuantizerOutputAcceptedByPinnedLlamaCPPGGUFHash(t *testing.T) {
 			Data:  bytes.NewReader(float32Bytes(values)),
 		}},
 		WriteOptions{},
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	source := testcheck.Must(Parse(
 		bytes.NewReader(sourceData.Bytes()),
 		uint64(sourceData.Len()),
@@ -116,7 +112,6 @@ func TestQuantizerOutputAcceptedByPinnedLlamaCPPGGUFHash(t *testing.T) {
 }
 
 func TestSplitWriterAcceptedByPinnedLlamaCPPMerge(t *testing.T) {
-	testskip.Short(t, "requires pinned llama-gguf-split")
 	oracle := os.Getenv("OVERGO_GGUF_SPLIT_ORACLE")
 	if oracle == "" {
 		testskip.NotApplicable(t, "set OVERGO_GGUF_SPLIT_ORACLE to pinned llama-gguf-split")

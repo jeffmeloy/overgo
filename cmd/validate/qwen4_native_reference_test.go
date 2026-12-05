@@ -13,15 +13,13 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 )
 
 func TestQwenFourNativeReferenceAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t)
 	if os.Getenv(dataroot.Env) == "" {
-		testskip.NotApplicable(t, "integration: set OVERGO_DATA_ROOT for retained Qwen4 native evidence")
+		t.Fatal("integration: set OVERGO_DATA_ROOT for retained Qwen4 native evidence")
 	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, roots.Store)

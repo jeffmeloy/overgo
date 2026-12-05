@@ -20,7 +20,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 )
 
@@ -147,7 +146,6 @@ func assertStructuredMediaProtocol(t *testing.T, root string, reader artifact.Re
 // receipt checker itself at the landing.
 func TestMediaReceiptRetainedContracts(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t)
 	root := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))

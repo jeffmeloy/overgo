@@ -14,7 +14,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/trainingprogram"
 )
 
@@ -26,7 +25,7 @@ func TestRouteAdapterResumesItsCheckpoint(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	model := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")
 	if _, err := os.Stat(model); err != nil {
-		testskip.NotApplicable(t, "Gemma E4B's converted GGUF is absent: "+model)
+		t.Fatal("Gemma E4B's converted GGUF is absent: " + model)
 	}
 	testRoots, created := overgodbtest.DataRoot(t)
 	testcheck.NoError(t, created.Close())

@@ -676,9 +676,6 @@ func recordGroups(t *testing.T) []sortGroup {
 	return groups
 }
 
-// unreachedList is the file that keeps the census of declarations no command reaches.
-const unreachedList = "unreached_declarations.txt"
-
 // TestEveryProcessDeclarationIsReachedByACommand holds every production function and method outside test support to a command that reaches it.
 //   - the checkout's unreached declarations = the entries of unreachedList, both ways
 //   - an unreached declaration the list lacks is refused, because the list only shrinks
@@ -771,46 +768,16 @@ func TestEveryProcessDeclarationIsReachedByACommand(t *testing.T) {
 	if universe == 0 || len(outside) == 0 {
 		t.Fatalf("the walk read %d declarations and %d interface methods outside the module, want some of each", universe, len(outside))
 	}
-	kept, classOf, err := sortedEntries(keptList(t, unreachedList))
-	if err != nil {
-		t.Fatalf("%s: %v", unreachedList, err)
-	}
 	var keys []string
-	lines, sizes := 0, map[string]int{}
+	lines := 0
 	for _, declaration := range found {
 		keys, lines = append(keys, declaration.key), lines+declaration.lines
-		sizes[declaration.key] += declaration.lines
 	}
-	missing, stale := listDrift(slices.Compact(keys), kept)
-	inside := surfaceDirectories(t)
 	groups := recordGroups(t)
-	held, differs := heldEntries(groups, func(group sortGroup) []string { return group.members }, kept, classOf)
-	for _, class := range sortClasses {
-		var within, beyond struct{ declarations, lines int }
-		for _, entry := range kept {
-			if classOf[entry] != class {
-				continue
-			}
-			file, _, _ := strings.Cut(entry, " ")
-			side := &beyond
-			if inside[path.Dir(file)] {
-				side = &within
-			}
-			side.declarations++
-			side.lines += sizes[entry]
-		}
-		t.Logf("class=%s inside=%d of %d lines outside=%d of %d lines", class, within.declarations, within.lines, beyond.declarations, beyond.lines)
-	}
 	t.Logf("%sunreached_declarations=%d", testevidence.ShapeCountPrefix, len(found))
 	t.Logf("declarations=%d unreached=%d lines=%d groups=%d", universe, len(found), lines, len(groups))
-	for _, key := range missing {
-		t.Errorf("no command reaches %s, so wire it to a command, move it beside its tests or delete it, because %s only shrinks", key, unreachedList)
-	}
-	for _, key := range stale {
-		t.Errorf("%s lists %s, which a command reaches or the tree no longer declares, so delete its line and take it out of its group in %s", unreachedList, key, sortRecord)
-	}
-	for _, differ := range append(differs, groupFigures(groups, held, sizes, func(directory string) bool { return inside[directory] })...) {
-		t.Errorf("%s: %s", sortRecord, differ)
+	for _, key := range slices.Compact(keys) {
+		t.Errorf("no command reaches %s, so wire it to a command, move it beside its tests or delete it", key)
 	}
 	t.Run("record schema writers", func(t *testing.T) {
 		found, named, records, err := unwrittenRecordSchemas(snapshot, outside)

@@ -96,7 +96,6 @@ func TestForecastMatchesGolden(t *testing.T) {
 // the expectations mirror the adaptive_new reference test for the same
 // artifact (the port's first parity point).
 func TestDimsDeriveFromRealArtifact(t *testing.T) {
-	testskip.Short(t, "loads ~930MB weights")
 	model := testcheck.Must(Load(artifactDir(t)))(t)
 	want := Dims{
 		PatchLen: 32, Hidden: 1280, Layers: 20, Heads: 16, HeadDim: 80,

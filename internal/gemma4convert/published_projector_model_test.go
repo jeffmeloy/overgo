@@ -11,7 +11,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/projector"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // publishedGemma is the checkpoint the second judge's vision is read from, as its publisher released it.
@@ -26,7 +25,7 @@ func TestGemmaTwelvesProjectorOpensFromItsPublishedDirectory(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	directory := roots.ResolveModelPath(publishedGemma)
 	if _, err := os.Stat(filepath.Join(directory, "model.safetensors")); err != nil {
-		testskip.NotApplicable(t, publishedGemma+" is not on this machine: "+err.Error())
+		t.Fatal(publishedGemma + " is not on this machine: " + err.Error())
 	}
 	published := testcheck.Must(os.ReadDir(directory))(t)
 	runner := testcheck.Must(projector.OpenAs[*projector.Gemma4Runner](t.Context(), directory, projector.OpenOptions{}))(t)

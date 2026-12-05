@@ -57,7 +57,6 @@ type gemma4FP8PerformanceEvidence struct {
 }
 
 func TestGemma4FP8Leadership(t *testing.T) {
-	testskip.Short(t)
 	root := testcheck.RepoRoot(t)
 	var evidence gemma4FP8PerformanceEvidence
 	evidencePath := filepath.Join(root, filepath.FromSlash("fixtures/adaptive_gemma4_fp8_performance.json"))

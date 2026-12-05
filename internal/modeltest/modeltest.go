@@ -9,7 +9,6 @@ package modeltest
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -19,7 +18,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // registeredBound bounds the registered model listing far above the number of
@@ -28,20 +26,16 @@ const registeredBound = 4096
 
 // Directory returns the location named name that holds or is a registered
 // model's recorded files: a model's directory, or a GGUF file by its own
-// name, since a directory such as a models root holds many models. A test
-// whose model this checkout's store has not registered cannot apply here and
-// says so.
+// name, since a directory such as a models root holds many models. A missing
+// model fails the test rather than silently skipping.
 func Directory(t testing.TB, name string) string {
 	t.Helper()
 	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
-	if _, err := os.Stat(roots.Store); errors.Is(err, fs.ErrNotExist) {
-		testskip.NotApplicable(t, "no store holds model registrations here")
-	}
 	directory, err := registeredDirectory(context.Background(), roots.Store, name)
 	testcheck.NoError(t, err)
 	if directory == "" {
-		testskip.NotApplicable(t, "no model registered here is or sits in a location named "+name)
+		t.Fatalf("no model registered here is or sits in a location named %s", name)
 	}
 	return directory
 }

@@ -40,7 +40,6 @@ func kreaProfileOrSkip(t *testing.T) Profile {
 // against the real tensor shapes (safetensors headers only, no payload, no
 // forward), and the cross-checks agree. Fails on any single disagreement.
 func TestVerifyCheckpoint(t *testing.T) {
-	requireLongTest(t)
 	dir := kreaDirOrSkip(t)
 	spec, err := Derive(dir)
 	if err != nil {

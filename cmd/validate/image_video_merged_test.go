@@ -14,7 +14,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
-	"overgo/internal/testskip"
 )
 
 const imageVideoMergedSHA256 = "f6073ad6651b6c1cb705cf249ac9b0b69e8e8f110a60fd1922ba27eab85cb373"
@@ -33,7 +32,6 @@ type mediaMergedEvidence struct {
 
 func TestImageVideoMergedCapabilitiesAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "merged media evidence requires the private store")
 	root := testcheck.RepoRoot(t)
 	path := filepath.Join(root, "docs/image_video_merged.json")
 	raw := testcheck.Must(os.ReadFile(path))(t)

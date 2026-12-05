@@ -19,7 +19,6 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/tabularicl"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/trainingprogram"
 )
 
@@ -51,11 +50,10 @@ const (
 // the objective to approved. Its one run is the row's acceptance and the
 // model's training evidence.
 func TestTabFMObjectiveApprovesOnHeldOutRows(t *testing.T) {
-	testskip.Short(t, "trains the real TabFM classification head")
 	model := modeltest.Directory(t, "tabfm-1.0.0-pytorch")
 	table := filepath.Join(testcheck.Must(dataroot.Resolve())(t).Datasets, tabfmRows)
 	if _, err := os.Stat(table); err != nil {
-		testskip.NotApplicable(t, "the datasets root here holds no credit-g requests")
+		t.Fatal("the datasets root here holds no credit-g requests")
 	}
 	tables, groups := tabfmRequests(t, table)
 	ctx := t.Context()

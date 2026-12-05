@@ -8,12 +8,10 @@ import (
 	"time"
 
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestRealArtifactBootstrapTraining verifies objective band and scratch descent.
 func TestRealArtifactBootstrapTraining(t *testing.T) {
-	testskip.Short(t)
 	real, err := Load(artifactDir(t))
 	if err != nil {
 		t.Fatalf("UNAVAILABLE: Un-0 artifact absent: %v", err)

@@ -24,7 +24,6 @@ import (
 	"overgo/internal/sampling"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/tokenizer"
 )
 
@@ -54,9 +53,8 @@ func TestUnlimitedOCRLayoutMetrics(t *testing.T) {
 }
 
 func TestUnlimitedOCRProductionParity(t *testing.T) {
-	testskip.Short(t)
 	if os.Getenv("OVERGO_CUDA_TEST") != "1" {
-		testskip.NotApplicable(t, "set OVERGO_CUDA_TEST=1 for real Unlimited OCR parity")
+		t.Fatal("set OVERGO_CUDA_TEST=1 for real Unlimited OCR parity")
 	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	fixtureRoot := filepath.Join(roots.References(), "fixtures")

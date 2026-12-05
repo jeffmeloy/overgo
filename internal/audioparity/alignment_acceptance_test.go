@@ -20,13 +20,11 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/trainingdata"
 )
 
 func TestSpeechAlignmentAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "real CTC alignment and independent corpus annotations run as exact acceptance")
 	fixture := loadCTCTrainingFixture(t)
 	source := loadAlignmentFixture(t, fixture.storeRoot)
 	sourceDirectory, commit := snapshotAudioSource(t)

@@ -20,7 +20,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 )
 
@@ -38,7 +37,7 @@ func TestActivityDetectionHonoursRequestOverrides(t *testing.T) {
 	// asks the store for them by the digest the reviewed policy names.
 	reference := cmp.Or(os.Getenv("OVERGO_AUDIO_REFERENCE_STORE"), roots.Store)
 	if _, err := os.Stat(reference); errors.Is(err, fs.ErrNotExist) {
-		testskip.NotApplicable(t, "no audio reference store holds the activity model's registration here")
+		t.Fatal("no audio reference store holds the activity model's registration here")
 	}
 	registrations := overgodbtest.OpenReadOnly(t, reference)
 	var policy struct {

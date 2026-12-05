@@ -8,12 +8,10 @@ import (
 	"overgo/internal/gguf"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 func requireIntegration(t *testing.T) {
 	t.Helper()
-	testskip.Short(t)
 }
 
 // hostTensorFixture writes a one-tensor GGUF file, four F32 values named

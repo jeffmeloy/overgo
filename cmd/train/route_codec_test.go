@@ -25,7 +25,6 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -38,16 +37,15 @@ func installedBridgedPair(t *testing.T, work string, count int) (pair, manifest 
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	pair = roots.ResolveModelPath("webssl-dino-to-rae-bridge")
 	if _, held, err := rae.ResolveBridgedPair(pair); err != nil || !held {
-		testskip.NotApplicable(t, "no bridged pair with its encoder and collection is at "+pair)
+		t.Fatal("no bridged pair with its encoder and collection is at " + pair)
 	}
 	if _, err := media.ResolveFFmpeg(""); err != nil {
-		testskip.NotApplicable(t, "no FFmpeg to cut training frames with")
+		t.Fatal("no FFmpeg to cut training frames with")
 	}
 	clips, err := filepath.Glob(filepath.Join(roots.Datasets, "VidGen", "*.mp4"))
 	if err != nil || len(clips) < count {
-		testskip.NotApplicable(t, "no clips to train on under "+filepath.Join(roots.Datasets, "VidGen"))
+		t.Fatal("no clips to train on under " + filepath.Join(roots.Datasets, "VidGen"))
 	}
-	testskip.Short(t, "loads the bridged encoder and the collection's 1.7 GB decoder and trains a step")
 	var names strings.Builder
 	for index := range count {
 		name := fmt.Sprintf("clip-%02d.mp4", index)

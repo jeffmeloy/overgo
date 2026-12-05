@@ -1,15 +1,12 @@
 package modeltest
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestRegisteredModelResolvesThroughTheStore holds a model's directory to
@@ -19,12 +16,9 @@ import (
 // root found nothing. A name nothing registers resolves to nothing.
 func TestRegisteredModelResolvesThroughTheStore(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	if _, err := os.Stat(roots.Store); errors.Is(err, fs.ErrNotExist) {
-		testskip.NotApplicable(t, "no store holds model registrations here")
-	}
 	directory := testcheck.Must(registeredDirectory(t.Context(), roots.Store, "FireRedVAD"))(t)
 	if directory == "" {
-		testskip.NotApplicable(t, "FireRedVAD is not registered in this store")
+		t.Fatal("FireRedVAD is not registered in this store")
 	}
 	if filepath.Dir(filepath.Join(roots.Models, "FireRedVAD")) == filepath.Dir(directory) {
 		t.Logf("the models root holds FireRedVAD too; the registration still decided it")

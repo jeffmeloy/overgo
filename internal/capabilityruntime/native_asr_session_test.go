@@ -19,7 +19,6 @@ import (
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechrecognitiontest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/workflowruntime"
 )
 
@@ -34,7 +33,6 @@ func TestNativeASRSessionAcceptance(t *testing.T) {
 		verifyNativeRestartChild(t, request)
 		return
 	}
-	testskip.Short(t, "native recurrent sessions require registered model and corpus captures")
 	liveRoots := testcheck.Must(dataroot.Resolve())(t)
 	scratch := liveRoots.Scratch()
 	testcheck.NoError(t, os.MkdirAll(scratch, 0o755))

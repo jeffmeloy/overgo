@@ -237,7 +237,6 @@ func TestOrderedVariableTokenRunsPreserveMediaKinds(t *testing.T) {
 }
 
 func TestGemma4RealFixture(t *testing.T) {
-	classifyProjectorIntegration(t)
 	projectorPath, imagePath := realProjectorFile(t, gemma4Projector), realProjectorFile(t, "gemma4_mm_image.png")
 	goldenPath := realProjectorFile(t, "gemma4_mm_golden.json")
 	type probeRecord struct {
@@ -354,7 +353,6 @@ func gemma4InterleavePatchRows(values []float32, width int) []float32 {
 }
 
 func TestGemma4RealAudioFixture(t *testing.T) {
-	classifyProjectorIntegration(t)
 	projectorPath, wavePath := realProjectorFile(t, gemma4Projector), realProjectorFile(t, "gemma4_audio_wave.f32")
 	goldenPath := realProjectorFile(t, "gemma4_audio_golden.json")
 	type probeRecord struct {
@@ -404,7 +402,6 @@ func TestGemma4RealAudioFixture(t *testing.T) {
 }
 
 func TestGemma4RealResizeFixture(t *testing.T) {
-	classifyProjectorIntegration(t)
 	projectorPath, imagePath := realProjectorFile(t, gemma4Projector), realProjectorFile(t, "gemma4_mm_resize_image.png")
 	goldenPath := realProjectorFile(t, "gemma4_mm_resize_golden.json")
 	type probeRecord struct {

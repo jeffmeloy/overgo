@@ -52,7 +52,6 @@ func (qwen3VLPromptTokenizer) TokenizeText(text string, _, _ bool) ([]tokenizer.
 }
 
 func TestQwen3VLRealFixture(t *testing.T) {
-	classifyProjectorIntegration(t)
 	projectorPath, imagePath := realProjectorFile(t, qwen35Projector), realProjectorFile(t, "qwen35_mm_image.png")
 	goldenPath := realProjectorFile(t, "qwen35_mm_golden.json")
 	type probeRecord struct {
@@ -308,7 +307,6 @@ func TestPreprocessQwen3VLFramesTemporalOrder(t *testing.T) {
 }
 
 func TestQwen3VLRealVideoFixture(t *testing.T) {
-	classifyProjectorIntegration(t)
 	projectorPath, goldenPath := realProjectorFile(t, qwen35Projector), realProjectorFile(t, "qwen35_video_golden.json")
 	type probeRecord struct {
 		Shape      []int     `json:"shape"`

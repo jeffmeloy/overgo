@@ -17,7 +17,6 @@ import (
 // forward ms, and peak device MiB. Gated on the card's lane and on this machine holding the real projector and image
 // (realProjectorFile).
 func TestGemma4RealDeviceHostParity(t *testing.T) {
-	classifyProjectorIntegration(t)
 	projectorPath, imagePath := realProjectorFile(t, gemma4Projector), realProjectorFile(t, "gemma4_mm_image.png")
 	handle := testcheck.Must(os.Open(imagePath))(t)
 	input, err := png.Decode(handle)

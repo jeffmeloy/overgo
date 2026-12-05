@@ -539,6 +539,12 @@
         "note": "Updated cmd/loop/improve.go to return immediately when preflight fails, updated cmd/validate/run.go and test_steps.go to stop lanes at the first failing test (with -failfast and ErrNoMoreSteps while preserving earlier passes), added TestResult.Yielded to distinguish yielded from failed lanes in cmd/loop/status.go and cmd/validate, and added plan.FailedLaneTests + Dispatch.FailedTests so cmd/plan -next names every active failed lane test.",
         "plan_row": "cycle-fail-fast-and-dispatch-reds/do"
       },
+      "SQA-619": {
+        "action": "implemented",
+        "answered": "c70a9d86d00f",
+        "note": "Decoupled TestImageVideoInventoryAcceptance and TestMediaPendingAdditions in cmd/validate from mutable live-store RegisteredCatalog and recipe-status scans so verdicts depend solely on recorded immutable artifact/census identities; kept CPU real-model tests in reach-driven checks without modeltest tagging; deleted dataRootReaders AST walker from internal/landing/cuda_synthetic_wholetree_test.go; removed testskip.Short guards and silent missing-fixture skip across native_asr_session_test.go, internal/projector, predict_golden_test.go, image_video_inventory_test.go, and image_video_pending_test.go.",
+        "plan_row": "unbind-gate-data-roots/do"
+      },
       "SQA-620": {
         "action": "implemented",
         "answered": "807ce67320bc",

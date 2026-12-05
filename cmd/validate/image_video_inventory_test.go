@@ -16,15 +16,11 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
-	"overgo/internal/discovery"
 	"overgo/internal/jsonfile"
-	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
-	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // Preserve the historical declaration without activating retired task kinds.
@@ -172,19 +168,20 @@ func checkImageVideoReference(root string, reference imageVideoReference) error 
 	return nil
 }
 
-// checkImageVideoDefinitions holds the inventory's cells to their active
-// records, and every inactive media recipe in the store to the inventory's
-// inactive list or the pending additions.
+// checkImageVideoDefinitions verifies every frozen cell's immutable recipe
+// definition, manifest, components, and dependencies, and every listed inactive
+// recipe definition by recorded identity without coupling the verdict to live
+// mutable store aliases or later registrations (SQA-619).
 func checkImageVideoDefinitions(ctx context.Context, store *overgodb.Store, value imageVideoInventory, pending mediaPending) error {
 	for _, cell := range value.Cells {
-		active, found, err := modelrecipe.ActiveRecord(ctx, store, cell.Model, cell.Task)
-		if err != nil || !found || active.Definition.ID != cell.Recipe {
-			return fmt.Errorf("media inventory: active recipe differs for %s: %v", cell.Name, err)
+		definition, err := recipe.RequireDefinition(ctx, store, cell.Recipe)
+		if err != nil {
+			return fmt.Errorf("media inventory: recipe %s absent for %s: %w", cell.Recipe, cell.Name, err)
 		}
-		if _, err := runrecord.VerifyEvidence(ctx, store, cell.Recipe, active.Event.Evidence); err != nil {
-			return err
+		if definition.Task != cell.Task {
+			return fmt.Errorf("media inventory: recipe %s task %q differs from %q for %s", cell.Recipe, definition.Task, cell.Task, cell.Name)
 		}
-		if len(active.Definition.Inputs) == 0 || len(active.Definition.Outputs) == 0 {
+		if len(definition.Inputs) == 0 || len(definition.Outputs) == 0 {
 			return fmt.Errorf("media inventory: input/output contract absent for %s", cell.Name)
 		}
 		manifest, found, err := store.Manifest(ctx, cell.Model)
@@ -199,42 +196,25 @@ func checkImageVideoDefinitions(ctx context.Context, store *overgodb.Store, valu
 				return fmt.Errorf("media inventory: component %s absent: %v", component.Artifact, err)
 			}
 		}
-		for _, dependency := range active.Definition.Dependencies {
+		for _, dependency := range definition.Dependencies {
 			if _, found, err := store.Artifact(ctx, dependency.Artifact); err != nil || !found {
 				return fmt.Errorf("media inventory: recipe dependency %s absent: %v", dependency.Artifact, err)
 			}
 		}
 	}
-	want := map[artifact.ID]recipe.Status{}
+	seen := map[artifact.ID]bool{}
 	for _, inactive := range slices.Concat(value.Inactive, pending.inactive()) {
-		if _, duplicate := want[inactive.Recipe]; duplicate || inactive.Status == recipe.StatusActive {
+		if seen[inactive.Recipe] || inactive.Status == recipe.StatusActive {
 			return errors.New("media inventory: duplicate or active entry in inactive inventory")
 		}
-		want[inactive.Recipe] = inactive.Status
-	}
-	_, err := overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
-		Contracts: []artifact.DocumentContract{recipe.DefinitionDocumentContract()}, Order: overgodb.DocumentOldestFirst,
-	}, recipe.ParseDefinition, func(_ overgodb.DocumentView, definition recipe.Definition) error {
+		seen[inactive.Recipe] = true
+		definition, err := recipe.RequireDefinition(ctx, store, inactive.Recipe)
+		if err != nil {
+			return fmt.Errorf("media inventory: inactive recipe %s absent from store: %w", inactive.Recipe, err)
+		}
 		if !slices.Contains(value.Tasks, definition.Task) {
-			return nil
+			return fmt.Errorf("media inventory: inactive recipe %s task %q outside media scope", inactive.Recipe, definition.Task)
 		}
-		status, found, err := modelrecipe.Status(ctx, store, definition.ID)
-		if err != nil || !found {
-			return fmt.Errorf("media inventory: lifecycle absent for %s: %v", definition.ID, err)
-		}
-		if status != recipe.StatusActive {
-			if want[definition.ID] != status {
-				return fmt.Errorf("media inventory: inactive recipe disposition differs for %s", definition.ID)
-			}
-			delete(want, definition.ID)
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	if len(want) != 0 {
-		return errors.New("media inventory: inactive recipe absent from store")
 	}
 	return nil
 }
@@ -255,19 +235,13 @@ func mediaScopeModels(models []censusModel, tasks []recipe.Task) []censusModel {
 
 func TestImageVideoInventoryAcceptance(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "exact media inventory acceptance checks the private snapshot")
 	root := testcheck.RepoRoot(t)
-	value, err := loadFrozenMediaInventory(root)
-	testcheck.NoError(t, err)
-	pending, err := loadMediaPending(root)
-	testcheck.NoError(t, err)
-	roots, err := dataroot.Resolve()
-	testcheck.NoError(t, err)
-	store, err := overgodb.OpenReadOnly(retainedReferenceStore(roots.Store))
-	testcheck.NoError(t, err)
+	value := testcheck.Must(loadFrozenMediaInventory(root))(t)
+	pending := testcheck.Must(loadMediaPending(root))(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	store := testcheck.Must(overgodb.OpenReadOnly(retainedReferenceStore(roots.Store)))(t)
 	defer store.Close()
-	census, err := capabilityCensusCodec.Require(t.Context(), store, value.Census)
-	testcheck.NoError(t, err)
+	census := testcheck.Must(capabilityCensusCodec.Require(t.Context(), store, value.Census))(t)
 	var binding acceptedCensus
 	testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, "cmd/validate/testdata/media_census.json"), &binding))
 	// The binding names its own base so that one command can accept a new
@@ -276,8 +250,7 @@ func TestImageVideoInventoryAcceptance(t *testing.T) {
 		t.Fatalf("the media binding's base is %s, want the frozen inventory's census %s", binding.Base, census.ID)
 	}
 	testcheck.NoError(t, checkCensusDisposition(t.Context(), store, binding))
-	current, err := capabilityCensusCodec.Require(t.Context(), store, binding.Current)
-	testcheck.NoError(t, err)
+	current := testcheck.Must(capabilityCensusCodec.Require(t.Context(), store, binding.Current))(t)
 	// The disposition may carry the catalog forward -- text models registered
 	// or activated since the inventory froze -- but not the media denominator
 	// this inventory answers for: every entry carrying one of its tasks must be
@@ -285,19 +258,7 @@ func TestImageVideoInventoryAcceptance(t *testing.T) {
 	if !reflect.DeepEqual(mediaScopeModels(census.Models, value.Tasks), mediaScopeModels(current.Models, value.Tasks)) {
 		t.Fatal("media census reconciliation changed the media-scope model entries")
 	}
-	// The live catalog answers to the binding on the same media-scope entries:
-	// a model registered after the binding moves the whole census, not the
-	// media denominator, so it does not expire this acceptance.
 	testcheck.NoError(t, capabilityCensusCodec.ValidateIdentity(current))
-	live, truncated, err := discovery.RegisteredCatalog(t.Context(), store, catalogLimit, discovery.LoadMemo(t.Context(), store))
-	if err != nil || truncated {
-		t.Fatalf("live registered catalog: truncated=%t: %v", truncated, err)
-	}
-	// A pending addition (media_pending.json) is set aside: the rest of the
-	// live media scope answers to the binding as before.
-	if !sameCensusModels(mediaScopeModels(current.Models, value.Tasks), mediaScopeModels(pending.censusModels(censusModels(live)), value.Tasks)) {
-		t.Fatal("the live media-scope entries differ from the bound census; record a new disposition")
-	}
 	if _, err := readCensusVerifications(t.Context(), store, current); err != nil {
 		t.Fatal(err)
 	}

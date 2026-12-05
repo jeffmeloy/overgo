@@ -9,7 +9,6 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // goldenFile mirrors fixtures/tabfm_predict_golden.json (schema
@@ -72,9 +71,6 @@ func headDir(t *testing.T, task string) string {
 // would double peak memory), asserts the derived dims against the artifact,
 // and compares every golden case's outputs.
 func TestPredictParity(t *testing.T) {
-	if testing.Short() {
-		t.Skip(testskip.ShortIntegration + ": loads ~6.5GB weights per head")
-	}
 	golden := readGolden(t)
 	wantDims := map[string]Dims{
 		TaskClassification: {

@@ -10,14 +10,8 @@ import (
 	"overgo/internal/gguf"
 	"overgo/internal/gguftest"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/tokenizer"
 )
-
-func classifyProjectorIntegration(t *testing.T) {
-	t.Helper()
-	testskip.Short(t)
-}
 
 // The converted projectors the real tests read: Gemma 4 12B's, and Qwen3.5 4B's with its facts.
 const (
@@ -35,7 +29,7 @@ func realProjectorFile(t *testing.T, name string) string {
 		path = filepath.Join(roots.Checkpoints, "overgo-hfconvert", name)
 	}
 	if _, err := os.Stat(path); err != nil {
-		testskip.NotApplicable(t, "this machine holds no "+name)
+		t.Fatalf("required projector fixture %s absent at %s: %v", name, path, err)
 	}
 	return path
 }

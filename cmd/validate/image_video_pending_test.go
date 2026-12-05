@@ -10,11 +10,9 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/jsonfile"
-	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // mediaPending lists the media capabilities and inactive media recipes put
@@ -78,18 +76,6 @@ func (p mediaPending) pends(model artifact.ID, task recipe.Task, definition arti
 	return slices.Contains(p.cells(), mediaPendingCell{Model: model, Task: task, Recipe: definition})
 }
 
-// censusModels removes the pending capabilities from census entries.
-func (p mediaPending) censusModels(models []censusModel) []censusModel {
-	result := make([]censusModel, 0, len(models))
-	for _, model := range models {
-		model.Capabilities = slices.DeleteFunc(slices.Clone(model.Capabilities), func(capability censusCapability) bool {
-			return p.pends(model.Model, capability.Task, capability.Recipe)
-		})
-		result = append(result, model)
-	}
-	return result
-}
-
 // catalogEntries removes the pending capabilities from catalog entries and
 // drops an entry left with none.
 func (p mediaPending) catalogEntries(entries []discovery.CatalogEntry) []discovery.CatalogEntry {
@@ -105,23 +91,16 @@ func (p mediaPending) catalogEntries(entries []discovery.CatalogEntry) []discove
 	return result
 }
 
-// TestMediaPendingAdditions holds each pending addition to what the store
-// holds and the inventory does not: a cell the live catalog still serves as
-// listed and no frozen cell names, an inactive recipe in the listed state
-// that the frozen inventory does not list. An addition its owner has frozen,
-// or the store has moved, is refused, so the list ends with the gap.
+// TestMediaPendingAdditions validates every pending addition by its recorded
+// immutable identities against the frozen inventory and committed recipe/model
+// artifacts without scanning the live mutable catalog (SQA-619).
 func TestMediaPendingAdditions(t *testing.T) {
 	t.Parallel()
-	testskip.Short(t, "pending media additions are checked against the private store")
 	root := testcheck.RepoRoot(t)
 	pending := testcheck.Must(loadMediaPending(root))(t)
 	inventory := testcheck.Must(loadFrozenMediaInventory(root))(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
-	live, truncated, err := discovery.RegisteredCatalog(t.Context(), store, catalogLimit, discovery.LoadMemo(t.Context(), store))
-	if err != nil || truncated {
-		t.Fatalf("live registered catalog: truncated=%t: %v", truncated, err)
-	}
 	for _, cell := range pending.cells() {
 		if !slices.Contains(inventory.Tasks, cell.Task) {
 			t.Errorf("pending %s/%s is not a media task", cell.Model, cell.Task)
@@ -131,21 +110,32 @@ func TestMediaPendingAdditions(t *testing.T) {
 		}) {
 			t.Errorf("pending %s/%s is frozen now; remove it from media_pending.json", cell.Model, cell.Task)
 		}
-		if !slices.ContainsFunc(live, func(entry discovery.CatalogEntry) bool {
-			return entry.Model == cell.Model && slices.ContainsFunc(entry.Capabilities, func(capability discovery.Capability) bool {
-				return capability.Task == cell.Task && capability.Recipe == cell.Recipe
-			})
-		}) {
-			t.Errorf("pending %s/%s is no longer served as listed; remove or correct it", cell.Model, cell.Task)
+		if _, found, err := store.Artifact(t.Context(), cell.Model); err != nil || !found {
+			t.Errorf("pending model %s absent from store: found=%t err=%v", cell.Model, found, err)
+		}
+		definition, err := recipe.RequireDefinition(t.Context(), store, cell.Recipe)
+		if err != nil {
+			t.Errorf("pending recipe %s absent from store: %v", cell.Recipe, err)
+			continue
+		}
+		if definition.Task != cell.Task {
+			t.Errorf("pending recipe %s task %q differs from listed %q", cell.Recipe, definition.Task, cell.Task)
 		}
 	}
 	for _, inactive := range pending.inactive() {
 		if slices.ContainsFunc(inventory.Inactive, func(frozen imageVideoInactive) bool { return frozen.Recipe == inactive.Recipe }) {
 			t.Errorf("pending inactive %s is frozen now; remove it from media_pending.json", inactive.Recipe)
 		}
-		status, found, err := modelrecipe.Status(t.Context(), store, inactive.Recipe)
-		if err != nil || !found || status != inactive.Status || status == recipe.StatusActive {
-			t.Errorf("pending inactive %s: status %q found=%t, listed %q: %v", inactive.Recipe, status, found, inactive.Status, err)
+		if inactive.Status == recipe.StatusActive {
+			t.Errorf("pending inactive %s lists active status", inactive.Recipe)
+		}
+		definition, err := recipe.RequireDefinition(t.Context(), store, inactive.Recipe)
+		if err != nil {
+			t.Errorf("pending inactive recipe %s absent from store: %v", inactive.Recipe, err)
+			continue
+		}
+		if !slices.Contains(inventory.Tasks, definition.Task) {
+			t.Errorf("pending inactive recipe %s task %q is not a media task", inactive.Recipe, definition.Task)
 		}
 	}
 }

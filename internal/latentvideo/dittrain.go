@@ -147,7 +147,11 @@ func NewDiTTrainer(cfg DenoiserConfig, textDim int, geometry LatentGeometry, ten
 	if err != nil {
 		return nil, fmt.Errorf("dit train: geometry: %w", err)
 	}
-	if !checked.Equal(geometry.Channels, cfg.InDim) {
+	inputChannels := geometry.InputChannels
+	if inputChannels <= 0 {
+		inputChannels = geometry.Channels
+	}
+	if !checked.Equal(inputChannels, cfg.InDim) || !checked.Equal(geometry.Channels, cfg.OutDim) {
 		return nil, fmt.Errorf("dit train: geometry %+v incompatible with config", geometry)
 	}
 	if !checked.Equal(geometry.Grid, grid) {
@@ -722,8 +726,8 @@ type ditForward struct {
 
 func (t *ditTrainer) patchify(latent []float32) ([]float32, error) {
 	g, c := t.geometry, t.cfg
-	if len(latent) != g.Elements() {
-		return nil, fmt.Errorf("dit train: latent has %d elements, need %d", len(latent), g.Elements())
+	if len(latent) != g.InputElements() {
+		return nil, fmt.Errorf("dit train: latent has %d elements, need %d", len(latent), g.InputElements())
 	}
 	out := make([]float32, g.Seq*c.patchIn())
 	hostmath.PatchifyChannelMajor(out, latent, c.InDim, g.LatentFrames, g.LatentHeight, g.LatentWidth,

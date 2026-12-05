@@ -31,7 +31,8 @@ func ditTestConfig() (DenoiserConfig, LatentGeometry, int) {
 		},
 	}
 	geometry := LatentGeometry{
-		Channels: cfg.InDim, LatentFrames: 2, LatentHeight: 2, LatentWidth: 4,
+		Channels: cfg.OutDim, InputChannels: cfg.InDim,
+		LatentFrames: 2, LatentHeight: 2, LatentWidth: 4,
 		Grid: [3]int{2, 1, 2}, Seq: 4,
 	}
 	return cfg, geometry, 6
@@ -39,6 +40,9 @@ func ditTestConfig() (DenoiserConfig, LatentGeometry, int) {
 
 func TestIndexedMediaProgramBindings(t *testing.T) {
 	config, geometry, _ := ditTestConfig()
+	if compiled := testcheck.Must(config.CompileLatentGeometry(5, 32, 16))(t); compiled != geometry {
+		t.Fatalf("ditTestConfig geometry %+v differs from CompileLatentGeometry %+v", geometry, compiled)
+	}
 	program := testcheck.Must(CompileDenoiserProgram(config, &DenoiserWeights{}, geometry))(t)
 	for _, bindings := range []tensor.WeightBindings{program.contextWeightInputs, program.stepWeightInputs} {
 		first := bindings[0]
@@ -72,7 +76,7 @@ func ditTestTrainer(t *testing.T) (*ditTrainer, DiTTrainBatch) {
 	if len(tensors) != 0 {
 		t.Fatalf("trainer left %d tensors unconsumed", len(tensors))
 	}
-	latent := make([]float32, geometry.Elements())
+	latent := make([]float32, geometry.InputElements())
 	for i := range latent {
 		latent[i] = float32(rng.NormFloat64()) * 0.5
 	}

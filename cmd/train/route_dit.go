@@ -390,14 +390,19 @@ func trainDiT(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 		}); err != nil {
 			return latentvideo.DiTTrainBatch{}, err
 		}
-		mixed := make([]float32, geometry.Elements())
+		mixed := make([]float32, geometry.InputElements())
 		target := make([]float32, noiseElements)
 		for i := range x0 {
 			mixed[i] = float32((1-mix)*float64(x0[i]) + mix*float64(noise[i]))
 			target[i] = noise[i] - x0[i]
 		}
 		if source != nil {
+			if wantSource := len(mixed) - noiseElements; len(source) != wantSource {
+				return latentvideo.DiTTrainBatch{}, fmt.Errorf("train -route dit:source latent has %d elements, need %d", len(source), wantSource)
+			}
 			copy(mixed[noiseElements:], source)
+		} else if len(mixed) != noiseElements {
+			return latentvideo.DiTTrainBatch{}, fmt.Errorf("train -route dit:input needs %d elements (%d extra conditioning channels) without source latent", len(mixed), len(mixed)-noiseElements)
 		}
 		fmt.Printf("flow matching: timestep=%d sigma=%.8f (shift-5 schedule index %d)\n", step, mix, index)
 		return latentvideo.DiTTrainBatch{

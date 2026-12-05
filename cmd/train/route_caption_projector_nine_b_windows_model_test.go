@@ -95,7 +95,7 @@ func TestTheCaptionProjectorTrainsThroughTheNineB(t *testing.T) {
 	testcheck.NoError(t, created.Close())
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	store, from, out := roots.Store, filepath.Join(roots.Checkpoints, "from.safetensors"), filepath.Join(roots.Checkpoints, "out")
-	capturePath := filepath.Join(work, "capture.samples.json")
+	capturePath := filepath.Join(roots.Datasets, "capture.samples.json")
 	testcheck.NoError(t, jsonfile.Write(capturePath, capture, 0o600))
 	start := rae.EncoderBridge{Weight: make([]float32, width*encoderWidth), Bias: make([]float32, width)}
 	for at := range start.Weight {

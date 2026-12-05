@@ -48,9 +48,11 @@ const (
 func TestE4BRoutePublishesAServableModel(t *testing.T) {
 	// Serial: trains and serves the real E4B, which takes the device and
 	// about 72 GB of host memory to itself.
+	liveRoots := testcheck.Must(dataroot.Resolve())(t)
 	base := modeltest.Directory(t, "gemma-4-E4B-it-bf16.gguf")
 	ctx := t.Context()
-	roots, store := overgodbtest.DataRoot(t)
+	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
+	base = overgodbtest.StageModel(t, roots, base)
 	dataset := filepath.Join(roots.Datasets, "dataset.txt")
 	testcheck.NoError(t, os.WriteFile(dataset, []byte(e4bTrainingText), 0o600))
 	storePath, out := roots.Store, filepath.Join(roots.Checkpoints, "trained")

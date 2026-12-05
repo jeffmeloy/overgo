@@ -24,8 +24,9 @@ func TestUn0RoutePublishesCheckpoint(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(model, "config.json")); err != nil {
 		t.Fatal("the Un-0 checkpoint is absent at " + model)
 	}
-	testRoots, created := overgodbtest.DataRoot(t)
+	testRoots, created := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
 	testcheck.NoError(t, created.Close())
+	model = overgodbtest.StageModel(t, testRoots, model)
 	t.Setenv(dataroot.Env, filepath.Dir(testRoots.Store))
 	out := filepath.Join(testRoots.Checkpoints, "checkpoint")
 	if err := runRoute(t.Context(), []string{"oscillatorimage", "-model", model, "-steps", "2",

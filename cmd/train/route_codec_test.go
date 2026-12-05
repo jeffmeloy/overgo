@@ -32,20 +32,27 @@ import (
 // installedBridgedPair is the installed bridged pair's directory and count
 // clips copied beside a manifest that names them, or a skip that says which
 // of the pair, FFmpeg and the clips this machine lacks.
-func installedBridgedPair(t *testing.T, work string, count int) (pair, manifest string) {
+func installedBridgedPair(t *testing.T, liveRoots, testRoots dataroot.Roots, count int) (pair, manifest string) {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	pair = roots.ResolveModelPath("webssl-dino-to-rae-bridge")
-	if _, held, err := rae.ResolveBridgedPair(pair); err != nil || !held {
-		t.Fatal("no bridged pair with its encoder and collection is at " + pair)
+	livePair := liveRoots.ResolveModelPath("webssl-dino-to-rae-bridge")
+	resolved, held, err := rae.ResolveBridgedPair(livePair)
+	if err != nil || !held {
+		t.Fatal("no bridged pair with its encoder and collection is at " + livePair)
 	}
 	if _, err := media.ResolveFFmpeg(""); err != nil {
 		t.Fatal("no FFmpeg to cut training frames with")
 	}
-	clips, err := filepath.Glob(filepath.Join(roots.Datasets, "VidGen", "*.mp4"))
+	clips, err := filepath.Glob(filepath.Join(liveRoots.Datasets, "VidGen", "*.mp4"))
 	if err != nil || len(clips) < count {
-		t.Fatal("no clips to train on under " + filepath.Join(roots.Datasets, "VidGen"))
+		t.Fatal("no clips to train on under " + filepath.Join(liveRoots.Datasets, "VidGen"))
 	}
+	pair = overgodbtest.StageModel(t, testRoots, livePair)
+	overgodbtest.StageModel(t, testRoots, resolved.SourceEncoder)
+	overgodbtest.StageModel(t, testRoots, resolved.CollectionDirectory)
+	for _, procFile := range rae.ProcessorFiles(resolved.CollectionDirectory) {
+		overgodbtest.StageModel(t, testRoots, filepath.Dir(procFile))
+	}
+	work := testRoots.Datasets
 	var names strings.Builder
 	for index := range count {
 		name := fmt.Sprintf("clip-%02d.mp4", index)
@@ -113,9 +120,10 @@ func TestCodecRouteTrainsADecoderOrNamesTheMissingOperator(t *testing.T) {
 		t.Log(err)
 	})
 	t.Run("the bridge of the representation autoencoder takes a step", func(t *testing.T) {
-		roots, created := overgodbtest.DataRoot(t)
+		liveRoots := testcheck.Must(dataroot.Resolve())(t)
+		roots, created := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
 		testcheck.NoError(t, created.Close())
-		pair, manifest := installedBridgedPair(t, roots.Datasets, 2)
+		pair, manifest := installedBridgedPair(t, liveRoots, roots, 2)
 		t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 		out := filepath.Join(roots.Checkpoints, "out")
 		testcheck.NoError(t, runRoute(t.Context(), []string{"codec", "-frames", manifest, "-batch", "2", "-steps", "1",
@@ -137,9 +145,10 @@ func TestCodecRouteTrainsADecoderOrNamesTheMissingOperator(t *testing.T) {
 // no cache: it keeps no file of its checkpoint and no token, and adds no
 // verdict.
 func TestCodecRouteJudgesATrainedBridgeOnHeldOutFrames(t *testing.T) {
-	roots, store := overgodbtest.DataRoot(t)
+	liveRoots := testcheck.Must(dataroot.Resolve())(t)
+	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
 	const frames = 6
-	pair, manifest := installedBridgedPair(t, roots.Datasets, frames)
+	pair, manifest := installedBridgedPair(t, liveRoots, roots, frames)
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	ctx := t.Context()
 	pictures := filepath.Join(roots.Datasets, "pictures")

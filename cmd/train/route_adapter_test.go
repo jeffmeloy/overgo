@@ -27,8 +27,9 @@ func TestRouteAdapterResumesItsCheckpoint(t *testing.T) {
 	if _, err := os.Stat(model); err != nil {
 		t.Fatal("Gemma E4B's converted GGUF is absent: " + model)
 	}
-	testRoots, created := overgodbtest.DataRoot(t)
+	testRoots, created := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
 	testcheck.NoError(t, created.Close())
+	model = overgodbtest.StageModel(t, testRoots, model)
 	t.Setenv(dataroot.Env, filepath.Dir(testRoots.Store))
 	dataset := filepath.Join(testRoots.Datasets, "text.txt")
 	testcheck.NoError(t, os.WriteFile(dataset, []byte("The adapter learns one sentence, and then it learns it again."), 0o600))

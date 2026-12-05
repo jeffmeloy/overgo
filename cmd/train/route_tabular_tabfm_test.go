@@ -50,14 +50,16 @@ const (
 // the objective to approved. Its one run is the row's acceptance and the
 // model's training evidence.
 func TestTabFMObjectiveApprovesOnHeldOutRows(t *testing.T) {
+	liveRoots := testcheck.Must(dataroot.Resolve())(t)
 	model := modeltest.Directory(t, "tabfm-1.0.0-pytorch")
-	table := filepath.Join(testcheck.Must(dataroot.Resolve())(t).Datasets, tabfmRows)
+	table := filepath.Join(liveRoots.Datasets, tabfmRows)
 	if _, err := os.Stat(table); err != nil {
 		t.Fatal("the datasets root here holds no credit-g requests")
 	}
 	tables, groups := tabfmRequests(t, table)
 	ctx := t.Context()
-	roots, store := overgodbtest.DataRoot(t)
+	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
+	model = overgodbtest.StageModel(t, roots, model)
 	registerTableSplit(t, ctx, store, roots.Models, tables, groups, trainingprogram.MetricTableAccuracy)
 	result := testcheck.Must(trainTableObjective(ctx, store, tableObjectiveAlias, model, filepath.Join(roots.Checkpoints, "trained"), tabfmSteps, artifact.ID{}, false))(t)
 	// The session records how long the head, the requests and the trainer took to load.

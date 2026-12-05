@@ -369,7 +369,10 @@ func buildConditionedDiffusionBlock(
 	}
 	attention := builder.AttentionWithOptions(
 		roundStorage(attentionQuery), roundStorage(attentionKey),
-		roundStorage(attentionValue), tensor.AttentionOptions{Scale: attentionScale, Causal: false, EightBit: options.EightBitAttention})
+		roundStorage(attentionValue), tensor.AttentionOptions{
+			Scale: attentionScale, Causal: false, EightBit: options.EightBitAttention,
+			ScoresInRegisters: options.RoundAttentionStorage && !options.EightBitAttention,
+		})
 
 	result.SelfAttention = builder.Reshape(attention, dim, tokens)
 	result.SelfProjected = buildBiasedProjection(builder, weights.SelfAttention.Output, weights.SelfAttention.OutputBias, result.SelfAttention)
@@ -386,10 +389,16 @@ func buildConditionedDiffusionBlock(
 		buildBiasedProjection(builder, weights.CrossAttention.Query, weights.CrossAttention.QueryBias, crossIn),
 		weights.CrossAttention.QueryNorm, options.Epsilon,
 	)
-	crossHeads := roundStorage(builder.Reshape(crossQuery, headWidth, heads, tokens))
+	crossHeads := builder.Reshape(crossQuery, headWidth, heads, tokens)
 	attend := func(key, value *tensor.Tensor, eightBit bool) *tensor.Tensor {
-		return builder.Reshape(builder.AttentionWithOptions(crossHeads, roundStorage(key), roundStorage(value),
-			tensor.AttentionOptions{Scale: attentionScale, Causal: false, EightBit: eightBit}), dim, tokens)
+		// Round per attention call so each BF16Round has one consumer and hits
+		// the fused register-score BF16 attention kernel even when extraKey
+		// adds a secondary CLIP-vision cross-attention branch.
+		return builder.Reshape(builder.AttentionWithOptions(roundStorage(crossHeads), roundStorage(key), roundStorage(value),
+			tensor.AttentionOptions{
+				Scale: attentionScale, Causal: false, EightBit: eightBit,
+				ScoresInRegisters: options.RoundAttentionStorage && !eightBit,
+			}), dim, tokens)
 	}
 	result.CrossAttention = attend(crossKey, crossValue, options.EightBitAttention)
 	if negativeKey != nil {

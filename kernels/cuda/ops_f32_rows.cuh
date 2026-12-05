@@ -420,6 +420,60 @@ extern "C" __global__ void rope_normal_f32(
         : x0 * sine + x1 * cosine;
 }
 
+// rope_3axis_f32 rotates three contiguous adjacent-pair channel partitions
+// (c0, c1, c2) across one head in a single pass, eliminating the per-axis
+// group_slice and concat materializations of buildAxisPartitionedRoPE.
+extern "C" __global__ void rope_3axis_f32(
+        const float * input,
+        const unsigned int * pos0,
+        const unsigned int * pos1,
+        const unsigned int * pos2,
+        float * output,
+        unsigned int c0,
+        unsigned int c1,
+        unsigned int c2,
+        unsigned int heads,
+        unsigned int tokens,
+        float frequency_base,
+        unsigned int pair_count) {
+    const unsigned int pair_index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (pair_index >= pair_count) {
+        return;
+    }
+    const unsigned int half_width = (c0 + c1 + c2) >> 1;
+    const unsigned int row = pair_index / half_width;
+    const unsigned int pair = pair_index - row * half_width;
+    const unsigned int token = (row / heads) % tokens;
+    const unsigned int p0 = c0 >> 1;
+    const unsigned int p01 = (c0 + c1) >> 1;
+    unsigned int axis_pos;
+    unsigned int local_pair;
+    unsigned int axis_dim;
+    if (pair < p0) {
+        axis_pos = pos0[token];
+        local_pair = pair;
+        axis_dim = c0;
+    } else if (pair < p01) {
+        axis_pos = pos1[token];
+        local_pair = pair - p0;
+        axis_dim = c1;
+    } else {
+        axis_pos = pos2[token];
+        local_pair = pair - p01;
+        axis_dim = c2;
+    }
+    const float theta = (float) axis_pos *
+        powf(frequency_base, -2.0f * (float) local_pair / (float) axis_dim);
+    float sine;
+    float cosine;
+    sincosf(theta, &sine, &cosine);
+    const size_t offset = (size_t) pair_index * 2u;
+    const float x0 = input[offset];
+    const float x1 = input[offset + 1u];
+    output[offset] = x0 * cosine - x1 * sine;
+    output[offset + 1u] = x0 * sine + x1 * cosine;
+}
+
 // rope_normal rotated DIRECTLY into its cache-append slot: the standalone
 // append copy launch does not exist. Offset is device-resident (token units of
 // inner elements), keeping decode launches byte-identical across steps.

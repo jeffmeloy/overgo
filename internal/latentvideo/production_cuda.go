@@ -40,13 +40,13 @@ type WanRuntime struct {
 	text         TextConditioningSpec
 	occupancy    editNoiseStream
 	memo         wanConditioning
+	visualMemo   wanVisualMemo
 	vaeEncoder   *vaeEncoderCUDASession
 	clipCard     *vitencoder.Card
 	imgProj      *WanImageProjector
 	camAdapter   *WanCamAdapter
 	depthSession *graphruntime.ResidentSession
 	depthCard    *vitencoder.DepthCard
-	pass         *promptPass
 	held         func() error
 	runs         int
 }
@@ -96,80 +96,77 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 	if err != nil {
 		return nil, err
 	}
-	var pass *promptPass
+	// Encode the first request's prompts on the card and release UMT5 before
+	// loading the denoiser so cold-start peak VRAM never stacks UMT5 alongside
+	// the denoiser and VAE sessions; prompt rows stay cached in host memory.
 	if request.PromptForm() {
-		pass = beginPromptPass(ctx, func(ctx context.Context) error {
-			_, _, _, err := encodePrompts(ctx, text, request.Prompt, request.NegativePrompt)
-			return err
-		})
+		_, _, _, err := encodePrompts(ctx, text, request.Prompt, request.NegativePrompt)
+		_, releaseErr := ReleaseCardEncoders(context.WithoutCancel(ctx))
+		if err := errors.Join(err, releaseErr); err != nil {
+			return nil, errors.Join(err, release())
+		}
 	}
-	runtime, err := loadedBeside(ctx, pass, func() (*WanRuntime, error) {
-		ordinal := device.DefaultOrdinal()
-		generator, err := NewGenerator(GeneratorConfig{
-			ModelDirectory: artifacts.denoiserPath, VAEPath: artifacts.vaePath,
-			Policy: profile.Policy, LatentStats: profile.LatentStats,
-			Frames: request.Frames, Width: request.Width, Height: request.Height,
-			Precision: DenoiserPrecision{
-				MatmulWeights: storage, RoundAttentionStorage: profile.Precision.RoundAttentionStorage,
-				EightBitAttention: request.EightBitAttention,
-			}, DeviceOrdinal: ordinal, CodecLibrary: true,
-		})
-		if err != nil {
-			return nil, err
-		}
-		occupancy, err := newEditNoiseStream(0, ordinal)
-		if err != nil {
-			return nil, errors.Join(err, generator.Close())
-		}
-		rt := &WanRuntime{
-			generator: generator, profile: profile, store: store, modelRoot: path, artifacts: artifacts,
-			text: text, occupancy: occupancy, pass: pass,
-		}
-		if projWeights, projBytes, projErr := loadProjectionWeights(artifacts.denoiserPath); projErr == nil {
-			rt.memo.proj = &projWeights
-			rt.memo.projBytes = projBytes
-		}
-		if artifacts.mode != "" {
-			metas, err := readWanCatalog(artifacts.vaePath)
-			if err != nil {
-				return nil, errors.Join(err, rt.Close(ctx))
-			}
-			encPlan, err := CompileVAEEncoderPlan(metas)
-			if err != nil {
-				return nil, errors.Join(err, rt.Close(ctx))
-			}
-			rt.vaeEncoder, err = newVAEEncoderCUDASession(artifacts.vaePath, encPlan, ordinal)
-			if err != nil {
-				return nil, errors.Join(err, rt.Close(ctx))
-			}
-			if config.HasImageBranch && artifacts.clipVisionPath != "" {
-				clipEnc, err := vitencoder.LoadCLIPVision(artifacts.clipVisionPath)
-				if err != nil {
-					return nil, errors.Join(err, rt.Close(ctx))
-				}
-				rt.clipCard, err = clipEnc.OpenCard(ctx, ordinal)
-				if err != nil {
-					return nil, errors.Join(err, rt.Close(ctx))
-				}
-				rt.imgProj, err = LoadWanImageProjector(artifacts.denoiserPath)
-				if err != nil {
-					return nil, errors.Join(err, rt.Close(ctx))
-				}
-			}
-			if artifacts.mode == WanConditioningCamera && config.HasCameraAdapter {
-				rt.camAdapter, err = LoadWanCamAdapter(artifacts.denoiserPath)
-				if err != nil {
-					return nil, errors.Join(err, rt.Close(ctx))
-				}
-			}
-		}
-		rt.held = release
-		return rt, nil
+	ordinal := device.DefaultOrdinal()
+	generator, err := NewGenerator(GeneratorConfig{
+		ModelDirectory: artifacts.denoiserPath, VAEPath: artifacts.vaePath,
+		Policy: profile.Policy, LatentStats: profile.LatentStats,
+		Frames: request.Frames, Width: request.Width, Height: request.Height,
+		Precision: DenoiserPrecision{
+			MatmulWeights: storage, RoundAttentionStorage: profile.Precision.RoundAttentionStorage,
+			EightBitAttention: request.EightBitAttention,
+		}, DeviceOrdinal: ordinal, CodecLibrary: true,
 	})
 	if err != nil {
 		return nil, errors.Join(err, release())
 	}
-	return runtime, nil
+	occupancy, err := newEditNoiseStream(0, ordinal)
+	if err != nil {
+		return nil, errors.Join(err, generator.Close(), release())
+	}
+	rt := &WanRuntime{
+		generator: generator, profile: profile, store: store, modelRoot: path, artifacts: artifacts,
+		text: text, occupancy: occupancy, held: release,
+	}
+	if projWeights, projBytes, projErr := loadProjectionWeights(artifacts.denoiserPath); projErr == nil {
+		rt.memo.proj = &projWeights
+		rt.memo.projBytes = projBytes
+	}
+	if artifacts.mode != "" {
+		metas, err := readWanCatalog(artifacts.vaePath)
+		if err != nil {
+			return nil, errors.Join(err, rt.Close(ctx))
+		}
+		encPlan, err := CompileVAEEncoderPlan(metas)
+		if err != nil {
+			return nil, errors.Join(err, rt.Close(ctx))
+		}
+		rt.vaeEncoder, err = newVAEEncoderCUDASession(artifacts.vaePath, encPlan, ordinal)
+		if err != nil {
+			return nil, errors.Join(err, rt.Close(ctx))
+		}
+		rt.vaeEncoder.codec.adoptLibrary(libraryClipValues)
+		if config.HasImageBranch && artifacts.clipVisionPath != "" {
+			clipEnc, err := vitencoder.LoadCLIPVision(artifacts.clipVisionPath)
+			if err != nil {
+				return nil, errors.Join(err, rt.Close(ctx))
+			}
+			rt.clipCard, err = clipEnc.OpenCard(ctx, ordinal)
+			if err != nil {
+				return nil, errors.Join(err, rt.Close(ctx))
+			}
+			rt.imgProj, err = LoadWanImageProjector(artifacts.denoiserPath)
+			if err != nil {
+				return nil, errors.Join(err, rt.Close(ctx))
+			}
+		}
+		if artifacts.mode == WanConditioningCamera && config.HasCameraAdapter {
+			rt.camAdapter, err = LoadWanCamAdapter(artifacts.denoiserPath)
+			if err != nil {
+				return nil, errors.Join(err, rt.Close(ctx))
+			}
+		}
+	}
+	return rt, nil
 }
 
 func readStoredBytes(ctx context.Context, store artifact.Reader, id artifact.ID, label string) ([]byte, error) {
@@ -253,6 +250,9 @@ func (r *WanRuntime) estimateClipDepth(ctx context.Context, frames []image.Image
 		copy(gray.Pix, depth)
 		out[i] = gray
 	}
+	if err := r.depthSession.ReleaseStageMemory(ctx); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -271,12 +271,10 @@ func (r *WanRuntime) resolve(ctx context.Context, request WanRequest) (WanReques
 	if !request.PromptForm() {
 		return request, validateWanRequest(request)
 	}
-	pass := r.pass
-	r.pass = nil
-	if err := pass.taken(ctx); err != nil {
+	if request.CondContext, request.UncondContext, err = r.memo.contexts(ctx, r.text, request); err != nil {
 		return WanRequest{}, err
 	}
-	if request.CondContext, request.UncondContext, err = r.memo.contexts(ctx, r.text, request); err != nil {
+	if _, err := ReleaseCardEncoders(ctx); err != nil {
 		return WanRequest{}, err
 	}
 	samplingCfg, err := resolveWanSampling(request.Sampler, request.Schedule)
@@ -449,26 +447,7 @@ func (r *WanRuntime) Generate(ctx context.Context, request WanRequest) (EncodedV
 func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFrameSink) error {
 	var conditioningLatent, cameraBias []float32
 	if request.Conditioning != nil {
-		encSession := r.vaeEncoder
-		if encSession == nil {
-			metas, err := readWanCatalog(r.artifacts.vaePath)
-			if err != nil {
-				return err
-			}
-			encPlan, err := CompileVAEEncoderPlan(metas)
-			if err != nil {
-				return err
-			}
-			encSession, err = newVAEEncoderCUDASession(r.artifacts.vaePath, encPlan, device.DefaultOrdinal())
-			if err != nil {
-				return err
-			}
-			r.vaeEncoder = encSession
-		}
-		cond, err := BuildWanConditioning(ctx, func(c context.Context, plan sourceCodecPlan, source []float32) ([]float32, error) {
-			lat, _, encErr := encSession.Encode(c, plan, source)
-			return lat, encErr
-		}, WanConditioningRequest{
+		condReq := WanConditioningRequest{
 			Mode: request.Conditioning.Mode,
 			Profile: SourceCodecProfile{
 				InputChannels:  media.RGBChannels,
@@ -482,6 +461,38 @@ func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFra
 			StartImages:   request.Conditioning.StartImages,
 			EndImages:     request.Conditioning.EndImages,
 			ControlFrames: request.Conditioning.ControlFrames,
+		}
+		cond, err := r.visualMemo.conditioning(condReq, func() (WanConditioning, error) {
+			encSession := r.vaeEncoder
+			if encSession == nil {
+				metas, err := readWanCatalog(r.artifacts.vaePath)
+				if err != nil {
+					return WanConditioning{}, err
+				}
+				encPlan, err := CompileVAEEncoderPlan(metas)
+				if err != nil {
+					return WanConditioning{}, err
+				}
+				encSession, err = newVAEEncoderCUDASession(r.artifacts.vaePath, encPlan, device.DefaultOrdinal())
+				if err != nil {
+					return WanConditioning{}, err
+				}
+				encSession.codec.adoptLibrary(libraryClipValues)
+				r.vaeEncoder = encSession
+			}
+			built, err := BuildWanConditioning(ctx, func(c context.Context, plan sourceCodecPlan, source []float32) ([]float32, error) {
+				lat, _, encErr := encSession.Encode(c, plan, source)
+				return lat, encErr
+			}, condReq)
+			if err != nil {
+				return WanConditioning{}, err
+			}
+			// Release transient VAE encoder activation/cuDNN workspaces before
+			// denoising allocates its own workspace; encoder weights stay resident.
+			if err := encSession.codec.releaseWorkspace(ctx); err != nil {
+				return WanConditioning{}, err
+			}
+			return built, nil
 		})
 		if err != nil {
 			return err
@@ -490,28 +501,31 @@ func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFra
 		if r.generator.denoiser.Program.Config.HasImageBranch {
 			var imgTokens []float32
 			if request.Conditioning.CLIPVisionPath != "" && len(request.Conditioning.StartImagePNG) > 0 {
-				if r.clipCard == nil {
-					clipEnc, err := vitencoder.LoadCLIPVision(request.Conditioning.CLIPVisionPath)
-					if err != nil {
-						return err
+				var err error
+				imgTokens, err = r.visualMemo.clipTokens(request.Conditioning.CLIPVisionPath, r.artifacts.denoiserPath, request.Conditioning.StartImagePNG, func() ([]float32, error) {
+					if r.clipCard == nil {
+						clipEnc, err := vitencoder.LoadCLIPVision(request.Conditioning.CLIPVisionPath)
+						if err != nil {
+							return nil, err
+						}
+						r.clipCard, err = clipEnc.OpenCard(ctx, device.DefaultOrdinal())
+						if err != nil {
+							return nil, err
+						}
 					}
-					r.clipCard, err = clipEnc.OpenCard(ctx, device.DefaultOrdinal())
-					if err != nil {
-						return err
+					if r.imgProj == nil {
+						var err error
+						r.imgProj, err = LoadWanImageProjector(r.artifacts.denoiserPath)
+						if err != nil {
+							return nil, err
+						}
 					}
-				}
-				if r.imgProj == nil {
-					var err error
-					r.imgProj, err = LoadWanImageProjector(r.artifacts.denoiserPath)
+					penultimate, err := r.clipCard.PenultimateTokens(ctx, request.Conditioning.StartImagePNG)
 					if err != nil {
-						return err
+						return nil, err
 					}
-				}
-				penultimate, err := r.clipCard.PenultimateTokens(ctx, request.Conditioning.StartImagePNG)
-				if err != nil {
-					return err
-				}
-				imgTokens, err = r.imgProj.Project(penultimate)
+					return r.imgProj.Project(penultimate)
+				})
 				if err != nil {
 					return err
 				}
@@ -523,22 +537,25 @@ func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFra
 			request.UncondContext = slices.Concat(imgTokens, request.UncondContext)
 		}
 		if r.generator.denoiser.Program.Config.HasCameraAdapter && request.Conditioning.CameraMove != "" {
-			if r.camAdapter == nil {
-				var err error
-				r.camAdapter, err = LoadWanCamAdapter(r.artifacts.denoiserPath)
-				if err != nil {
-					return err
-				}
-			}
 			speed := request.Conditioning.CameraSpeed
 			if speed == 0 {
 				speed = 1.0
 			}
-			camEmb, err := WanCameraEmbedding(request.Conditioning.CameraMove, request.Width, request.Height, request.Frames, speed)
-			if err != nil {
-				return err
-			}
-			cameraBias, err = r.camAdapter.Project(ctx, camEmb, r.generator.Geometry().LatentFrames, request.Height, request.Width)
+			var err error
+			cameraBias, err = r.visualMemo.cameraBias(r.artifacts.denoiserPath, request.Conditioning.CameraMove, speed, request.Width, request.Height, request.Frames, func() ([]float32, error) {
+				if r.camAdapter == nil {
+					var err error
+					r.camAdapter, err = LoadWanCamAdapter(r.artifacts.denoiserPath)
+					if err != nil {
+						return nil, err
+					}
+				}
+				camEmb, err := WanCameraEmbedding(request.Conditioning.CameraMove, request.Width, request.Height, request.Frames, speed)
+				if err != nil {
+					return nil, err
+				}
+				return r.camAdapter.Project(ctx, camEmb, r.generator.Geometry().LatentFrames, request.Height, request.Width)
+			})
 			if err != nil {
 				return err
 			}
@@ -571,7 +588,6 @@ func (r *WanRuntime) Close(ctx context.Context) error {
 	if r == nil {
 		return nil
 	}
-	r.pass.end()
 	var errs []error
 	if r.camAdapter != nil {
 		errs = append(errs, r.camAdapter.Close(ctx))

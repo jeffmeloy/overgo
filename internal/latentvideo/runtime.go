@@ -225,9 +225,9 @@ func (g *Generator) ForwardHead(patchTokens, blockE, headE []float32, branch any
 	return g.denoiser.ForwardHead(patchTokens, blockE, headE, branch)
 }
 
-// ForwardHeadSkip delegates skip-layer guidance passes into the retained denoiser session.
-func (g *Generator) ForwardHeadSkip(patchTokens, blockE, headE []float32, branch any, skipBlocks []int) ([]float32, error) {
-	return g.denoiser.ForwardHeadSkip(patchTokens, blockE, headE, branch, skipBlocks)
+// ForwardHeadWithSkip delegates paired conditional and skip-layer passes into the retained denoiser session.
+func (g *Generator) ForwardHeadWithSkip(patchTokens, blockE, headE []float32, branch any, skipBlocks []int) ([]float32, []float32, error) {
+	return g.denoiser.ForwardHeadWithSkip(patchTokens, blockE, headE, branch, skipBlocks)
 }
 
 // SetCameraBias delegates camera-adapter patch bias upload into the retained denoiser session.

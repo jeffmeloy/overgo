@@ -96,6 +96,9 @@ func TestTheOfficialWanT2VWorkflowIsTimedInItsOrder(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(repository, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.Models, declared.Name)
+	releaseHeld, err := ownModelDirectories(nil, wanRoot)
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { testcheck.NoError(t, releaseHeld()) })
 	profile := testcheck.Must(declaredProfile())(t)
 	budgets := readWanPassBudget(t)
 
@@ -178,6 +181,18 @@ func TestTheOfficialWanT2VWorkflowIsTimedInItsOrder(t *testing.T) {
 					if err != nil {
 						return workflowclock.SectionResult{}, err
 					}
+					promptStage := processmeasure.Stage(staged, "prompt")
+					cond, uncond, err := conditioning.contexts(staged, textSpec, req)
+					if err != nil {
+						promptStage()
+						return workflowclock.SectionResult{}, err
+					}
+					if _, err := ReleaseCardEncoders(staged); err != nil {
+						promptStage()
+						return workflowclock.SectionResult{}, err
+					}
+					promptStage()
+
 					loadStage := processmeasure.Stage(staged, "load")
 					session := sessions[tc.variant]
 					if session == nil {
@@ -229,18 +244,6 @@ func TestTheOfficialWanT2VWorkflowIsTimedInItsOrder(t *testing.T) {
 					}
 					loadStage()
 
-					promptStage := processmeasure.Stage(staged, "prompt")
-					cond, uncond, err := conditioning.contexts(staged, textSpec, req)
-					if err != nil {
-						promptStage()
-						return workflowclock.SectionResult{}, err
-					}
-					if _, err := ReleaseCardEncoders(staged); err != nil {
-						promptStage()
-						return workflowclock.SectionResult{}, err
-					}
-					promptStage()
-
 					initNoise, err := torchrng.CPUNormal(tc.seed, geom.Elements())
 					if err != nil {
 						return workflowclock.SectionResult{}, err
@@ -271,6 +274,9 @@ func TestTheOfficialWanT2VWorkflowIsTimedInItsOrder(t *testing.T) {
 					if err != nil {
 						return workflowclock.SectionResult{}, err
 					}
+					if err := session.cuda.ReleaseStageMemory(staged); err != nil {
+						return workflowclock.SectionResult{}, err
+					}
 					afterStats, err := session.ExecutionStats()
 					if err != nil {
 						return workflowclock.SectionResult{}, err
@@ -288,6 +294,9 @@ func TestTheOfficialWanT2VWorkflowIsTimedInItsOrder(t *testing.T) {
 					})
 					decodeAndClip()
 					if err != nil {
+						return workflowclock.SectionResult{}, err
+					}
+					if err := vaeSession.releaseWorkspace(staged); err != nil {
 						return workflowclock.SectionResult{}, err
 					}
 					if len(video.Data) == 0 || !media.OpensAsMP4(video.Data) {

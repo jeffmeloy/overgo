@@ -82,6 +82,8 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(repository, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.Models, declared.Name)
+	releaseHeld := testcheck.Must(ownModelDirectories(nil, wanRoot))(t)
+	t.Cleanup(func() { testcheck.NoError(t, releaseHeld()) })
 	refRoot := filepath.Join(roots.References(), "comfy", "wan-official")
 	inputsDir := filepath.Join(refRoot, "inputs")
 	profile := testcheck.Must(declaredProfile())(t)
@@ -213,6 +215,7 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 
 			var (
 				textMemo   wanConditioning
+				visualMemo wanVisualMemo
 				session    *DenoiserCUDASession
 				vaeDecoder *vaeDecoderCUDASession
 				vaeEncoder *vaeEncoderCUDASession
@@ -261,6 +264,18 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 							if err != nil {
 								return workflowclock.SectionResult{}, err
 							}
+							promptStage := processmeasure.Stage(staged, "prompt")
+							condText, uncondText, err := textMemo.contexts(staged, textSpec, req)
+							if err != nil {
+								promptStage()
+								return workflowclock.SectionResult{}, err
+							}
+							if _, err := ReleaseCardEncoders(staged); err != nil {
+								promptStage()
+								return workflowclock.SectionResult{}, err
+							}
+							promptStage()
+
 							loadStage := processmeasure.Stage(staged, "load")
 							if session == nil {
 								weights, err := openDenoiserWeights(tc.ditPath, ditCfg)
@@ -321,6 +336,7 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 										loadStage()
 										return workflowclock.SectionResult{}, err
 									}
+									vaeEncoder.codec.adoptLibrary(libraryClipValues)
 								}
 							}
 							if clipCard == nil {
@@ -351,25 +367,14 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 							}
 							loadStage()
 
-							promptStage := processmeasure.Stage(staged, "prompt")
-							condText, uncondText, err := textMemo.contexts(staged, textSpec, req)
-							if err != nil {
-								promptStage()
-								return workflowclock.SectionResult{}, err
-							}
-							if _, err := ReleaseCardEncoders(staged); err != nil {
-								promptStage()
-								return workflowclock.SectionResult{}, err
-							}
-							promptStage()
-
 							clipStage := processmeasure.Stage(staged, "clip vision")
-							penultimate, err := clipCard.PenultimateTokens(staged, tc.startPNG)
-							if err != nil {
-								clipStage()
-								return workflowclock.SectionResult{}, err
-							}
-							imgTokens, err := imgProj.Project(penultimate)
+							imgTokens, err := visualMemo.clipTokens(clipvPath, tc.ditPath, tc.startPNG, func() ([]float32, error) {
+								penultimate, err := clipCard.PenultimateTokens(staged, tc.startPNG)
+								if err != nil {
+									return nil, err
+								}
+								return imgProj.Project(penultimate)
+							})
 							clipStage()
 							if err != nil {
 								return workflowclock.SectionResult{}, err
@@ -390,22 +395,32 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 							if tc.endImg != nil {
 								condReq.EndImages = []image.Image{tc.endImg}
 							}
-							condBuilt, err := BuildWanConditioning(staged, func(c context.Context, plan sourceCodecPlan, source []float32) ([]float32, error) {
-								lat, _, encErr := vaeEncoder.Encode(c, plan, source)
-								return lat, encErr
-							}, condReq)
+							condBuilt, err := visualMemo.conditioning(condReq, func() (WanConditioning, error) {
+								built, err := BuildWanConditioning(staged, func(c context.Context, plan sourceCodecPlan, source []float32) ([]float32, error) {
+									lat, _, encErr := vaeEncoder.Encode(c, plan, source)
+									return lat, encErr
+								}, condReq)
+								if err != nil {
+									return WanConditioning{}, err
+								}
+								if err := vaeEncoder.codec.releaseWorkspace(staged); err != nil {
+									return WanConditioning{}, err
+								}
+								return built, nil
+							})
 							if err != nil {
 								condStage()
 								return workflowclock.SectionResult{}, err
 							}
 							var cameraBias []float32
 							if tc.mode == WanConditioningCamera {
-								camEmb, err := WanCameraEmbedding(tc.cameraMove, req.Width, req.Height, req.Frames, tc.cameraSpeed)
-								if err != nil {
-									condStage()
-									return workflowclock.SectionResult{}, err
-								}
-								cameraBias, err = camAdapter.Project(staged, camEmb, geom.LatentFrames, req.Height, req.Width)
+								cameraBias, err = visualMemo.cameraBias(tc.ditPath, tc.cameraMove, tc.cameraSpeed, req.Width, req.Height, req.Frames, func() ([]float32, error) {
+									camEmb, err := WanCameraEmbedding(tc.cameraMove, req.Width, req.Height, req.Frames, tc.cameraSpeed)
+									if err != nil {
+										return nil, err
+									}
+									return camAdapter.Project(staged, camEmb, geom.LatentFrames, req.Height, req.Width)
+								})
 								if err != nil {
 									condStage()
 									return workflowclock.SectionResult{}, err
@@ -445,6 +460,9 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 							if err != nil {
 								return workflowclock.SectionResult{}, err
 							}
+							if err := session.cuda.ReleaseStageMemory(staged); err != nil {
+								return workflowclock.SectionResult{}, err
+							}
 							afterStats, err := session.ExecutionStats()
 							if err != nil {
 								return workflowclock.SectionResult{}, err
@@ -462,6 +480,9 @@ func TestTheOfficialWanConditionedWorkflowsAreTimedInOneSitting(t *testing.T) {
 							})
 							decodeAndClip()
 							if err != nil {
+								return workflowclock.SectionResult{}, err
+							}
+							if err := vaeDecoder.releaseWorkspace(staged); err != nil {
 								return workflowclock.SectionResult{}, err
 							}
 							if len(video.Data) == 0 || !media.OpensAsMP4(video.Data) {

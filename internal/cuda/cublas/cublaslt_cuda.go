@@ -24,10 +24,11 @@ const (
 	ltHeuristicTailBytes = 32
 	// statusNotSupported: CUBLAS_STATUS_NOT_SUPPORTED.
 	statusNotSupported = int32(15)
-	// CUDA 12.9 cublasLt.h defines bias epilogues and pointer attributes.
-	ltDescEpilogue    = uintptr(7)
-	ltDescBiasPointer = uintptr(8)
-	ltEpilogueBias    = int32(4)
+	// CUDA 12.9 cublasLt.h defines bias and GELU-bias epilogues and pointer attributes.
+	ltDescEpilogue     = uintptr(7)
+	ltDescBiasPointer  = uintptr(8)
+	ltEpilogueBias     = int32(4)
+	ltEpilogueGeluBias = int32(36)
 	// ltBF16Alignment admits operands aligned to one 16-byte vector.
 	ltBF16Alignment = uint32(16)
 	// CUDA 12.9 cublasLt.h assigns these A/B/C/D alignment preference attributes.
@@ -108,15 +109,20 @@ func (l *Library) DestroyLt(handle LtHandle) error {
 // created until the product is built: an error return overwrites the
 // result, never plan, so a failed construction destroys each one.
 func (l *Library) PlanFP8(handle LtHandle, m, n, k, workspaceLimit uint64) (built *MatmulPlan, err error) {
-	return l.planMatmul(handle, m, n, k, workspaceLimit, dataF8E4M3, DataF32, false)
+	return l.planMatmul(handle, m, n, k, workspaceLimit, dataF8E4M3, DataF32, 0)
 }
 
 // PlanBF16Bias selects a BF16 product with native bias and BF16 output rounding.
 func (l *Library) PlanBF16Bias(handle LtHandle, m, n, k, workspaceLimit uint64) (*MatmulPlan, error) {
-	return l.planMatmul(handle, m, n, k, workspaceLimit, DataBF16, DataBF16, true)
+	return l.planMatmul(handle, m, n, k, workspaceLimit, DataBF16, DataBF16, ltEpilogueBias)
 }
 
-func (l *Library) planMatmul(handle LtHandle, m, n, k, workspaceLimit uint64, inputType, outputType DataType, bias bool) (built *MatmulPlan, err error) {
+// PlanBF16GeluBias selects a BF16 product with fused bias and tanh-GELU epilogue writing BF16.
+func (l *Library) PlanBF16GeluBias(handle LtHandle, m, n, k, workspaceLimit uint64) (*MatmulPlan, error) {
+	return l.planMatmul(handle, m, n, k, workspaceLimit, DataBF16, DataBF16, ltEpilogueGeluBias)
+}
+
+func (l *Library) planMatmul(handle LtHandle, m, n, k, workspaceLimit uint64, inputType, outputType DataType, epilogue int32) (built *MatmulPlan, err error) {
 	plan := &MatmulPlan{}
 	defer func() {
 		if err != nil {
@@ -170,8 +176,8 @@ func (l *Library) planMatmul(handle LtHandle, m, n, k, workspaceLimit uint64, in
 	if err := setAttribute(l.lt.preferenceSetAttribute, "cublasLtMatmulPreferenceSetAttribute", preference, ltPreferenceMaxWorkspace, workspaceLimit); err != nil {
 		return nil, err
 	}
-	if bias {
-		if err := setAttribute(l.lt.descSetAttribute, "cublasLtMatmulDescSetAttribute", plan.desc, ltDescEpilogue, ltEpilogueBias); err != nil {
+	if epilogue != 0 {
+		if err := setAttribute(l.lt.descSetAttribute, "cublasLtMatmulDescSetAttribute", plan.desc, ltDescEpilogue, epilogue); err != nil {
 			return nil, err
 		}
 		for _, attribute := range ltOperandAlignments {

@@ -61,10 +61,14 @@ type skipCountingBackend struct {
 	lastSkip   []int
 }
 
-func (b *skipCountingBackend) ForwardHeadSkip(patchTokens, blockE, headE []float32, branchContext any, skipBlocks []int) ([]float32, error) {
+func (b *skipCountingBackend) ForwardHeadWithSkip(patchTokens, blockE, headE []float32, branchContext any, skipBlocks []int) ([]float32, []float32, error) {
 	b.skipPasses++
 	b.lastSkip = append([]int(nil), skipBlocks...)
-	return b.ForwardHead(patchTokens, blockE, headE, branchContext)
+	full, err := b.ForwardHead(patchTokens, blockE, headE, branchContext)
+	if err != nil {
+		return nil, nil, err
+	}
+	return full, append([]float32(nil), full...), nil
 }
 
 func TestWanDenoiserRunsOfficialGuidanceForms(t *testing.T) {

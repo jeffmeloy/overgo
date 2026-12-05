@@ -13,6 +13,7 @@ type weightedRMSFusion struct {
 	weight        *tensor.Tensor
 	addLeft       *tensor.Tensor
 	addRight      *tensor.Tensor
+	bias          *tensor.Tensor
 	// weightRows are the rows of weight: input row r takes weight row r mod weightRows.
 	weightRows uint64
 }
@@ -57,6 +58,35 @@ type layerNormModulateFusion struct {
 	scaleVector   *tensor.Tensor
 	shiftVector   *tensor.Tensor
 	adaptive      bool
+	// emitBF16 writes BF16 directly into tensor-core staging when every
+	// consumer is a BF16 tensor-core MulMat with no intervening staging write.
+	emitBF16 bool
+}
+
+// axisRoPEFusion collapses three contiguous per-axis normal RoPE partitions
+// (GroupSlice -> Reshape -> RoPENormal -> Concat -> Concat) into one pass.
+type axisRoPEFusion struct {
+	channels         [3]uint32
+	frequencyBase    float32
+	attributeIndexes [3]int
+	hasNorm          bool
+	hasBias          bool
+	normEpsilon      float32
+}
+
+// gatedBiasAddFusion collapses residual + (projection + bias) * gate into one
+// pass; either bias or gate may be nil.
+type gatedBiasAddFusion struct {
+	hasBias bool
+	hasGate bool
+}
+
+// bf16GeluLinearFusion folds a BF16 tensor-core MulMat, rank-1 bias, and
+// tanh-GELU into one cuBLASLt GELU+bias product writing BF16 directly into
+// tensor-core staging for the immediately following BF16 tensor-core MulMat.
+type bf16GeluLinearFusion struct {
+	projection *tensor.Tensor
+	bias       *tensor.Tensor
 }
 
 // streamSumFusion: a token's streams, consecutive slices of width values of
@@ -120,13 +150,16 @@ type bf16AppendFusion struct {
 // the online softmax exact F32; probabilities round to BF16 for the value
 // product (declared kernel semantics, measured by the differential fixture).
 type bf16AttentionFusion struct {
-	query, key, value, keyBias *tensor.Tensor
-	native                     bool
+	query, key, value, keyBias, valueBias, addInput *tensor.Tensor
+	stagedTarget                                    *tensor.Tensor
+	scale                                           float32
+	native                                          bool
 	// registers takes the kernel that keeps the scores in registers (tensor.AttentionAttributes.ScoresInRegisters).
 	registers bool
 	// int8 takes comfy_kitchen's int8 attention (tensor.AttentionAttributes.Int8), reading the pre-round heads, which its
 	// kernels round to BF16 as they read them.
-	int8 bool
+	int8     bool
+	emitBF16 bool
 }
 
 type rewriteContext struct {
@@ -168,7 +201,10 @@ var graphRewriteCatalog = [...]graphRewrite{
 	{name: "q8-pair", apply: applyQ8PairRewrite},
 	{name: "q8-gated-add", apply: applyQ8GatedAddRewrite},
 	{name: "gelu-tanh", apply: applyGELUTanhRewrite},
+	{name: "bf16-gelu-linear", apply: applyBF16GeluLinearRewrite},
 	{name: "layer-norm-modulate", apply: applyLayerNormModulateRewrite},
+	{name: "axis-rope", apply: applyAxisRoPERewrite},
+	{name: "gated-bias-add", apply: applyGatedBiasAddRewrite},
 	{name: "q8-emission", apply: applyQ8EmissionRewrite},
 	{name: "q8-argmax", apply: applyQ8ArgmaxRewrite},
 	{name: "bf16-gate", apply: applyBF16GateRewrite},
@@ -176,6 +212,7 @@ var graphRewriteCatalog = [...]graphRewrite{
 	{name: "rope-append", apply: applyRopeAppendRewrite},
 	{name: "bf16-append", apply: applyBF16AppendRewrite},
 	{name: "bf16-attention", apply: applyBF16AttentionRewrite},
+	{name: "bf16-stage-emit", apply: applyBF16StageEmitRewrite},
 	{name: "bf16-argmax", apply: applyBF16ArgmaxRewrite},
 	{name: "moss-situ", apply: applyMOSSSituRewrite},
 	{name: "moss-rotary", apply: applyMOSSRotaryRewrite},
@@ -284,18 +321,25 @@ func applyWeightedRMSRewrite(context *rewriteContext) {
 			compiled.skipped = make(map[*tensor.Tensor]struct{})
 		}
 		fusion := weightedRMSFusion{normalization: normalization, weight: weight, weightRows: weightRows}
-		// The fused add kernel reads both operands at full row extent; a
-		// broadcast add (e.g. a rank-1 bias) must stay unfused.
-		if source := normalization.Inputs[0]; weightRows == 1 && source.Op == tensor.OpAdd && context.uses[source] == 1 &&
-			source.Inputs[0].Shape.Equal(source.Shape) && source.Inputs[1].Shape.Equal(source.Shape) {
-			if _, retained := context.outputSet[source]; !retained {
-				fusion.addLeft, fusion.addRight = source.Inputs[0], source.Inputs[1]
-				compiled.skipped[source] = struct{}{}
-			}
-		}
 		operands := []*tensor.Tensor{fusion.normalization.Inputs[0], fusion.weight}
-		if fusion.addLeft != nil {
-			operands = append(operands, fusion.addLeft, fusion.addRight)
+		if source := normalization.Inputs[0]; weightRows == 1 && source.Op == tensor.OpAdd && context.uses[source] == 1 {
+			if _, retained := context.outputSet[source]; !retained {
+				if source.Inputs[0].Shape.Equal(source.Shape) && source.Inputs[1].Shape.Equal(source.Shape) {
+					fusion.addLeft, fusion.addRight = source.Inputs[0], source.Inputs[1]
+					operands = append(operands, fusion.addLeft, fusion.addRight)
+					compiled.skipped[source] = struct{}{}
+				} else {
+					in, bias := source.Inputs[0], source.Inputs[1]
+					if !in.Shape.Equal(source.Shape) {
+						in, bias = bias, in
+					}
+					if in.Shape.Equal(source.Shape) && modulationVectorFor(source, bias) {
+						fusion.bias = bias
+						operands = []*tensor.Tensor{in, fusion.weight, bias}
+						compiled.skipped[source] = struct{}{}
+					}
+				}
+			}
 		}
 		compiled.setFusion(node, &compiledFusion{kind: compiledFusionWeightedRMS, operands: operands, weightedRMS: fusion})
 		compiled.skipped[normalization] = struct{}{}
@@ -321,7 +365,7 @@ func applyActivatedGateRewrite(context *rewriteContext) {
 		if _, retained := context.outputSet[activation]; retained {
 			continue
 		}
-		if prior := compiled.fusions[up]; prior != nil && prior.kind == compiledFusionWeightedRMS && prior.weightedRMS.weightRows == 1 && context.uses[up] == 1 {
+		if prior := compiled.fusions[up]; prior != nil && prior.kind == compiledFusionWeightedRMS && prior.weightedRMS.weightRows == 1 && prior.weightedRMS.bias == nil && context.uses[up] == 1 {
 			if _, retained := context.outputSet[up]; !retained {
 				weighted := prior.weightedRMS
 				operands := []*tensor.Tensor{weighted.normalization.Inputs[0], activation.Inputs[0], weighted.weight}
@@ -858,6 +902,9 @@ func applyQ8EmissionRewrite(context *rewriteContext) {
 		) || producer.Shape.Dims[0]%q8InputTraits.BlockSize != 0 {
 			continue
 		}
+		if f := compiled.fusions[producer]; f != nil && f.kind == compiledFusionWeightedRMS && f.weightedRMS.bias != nil {
+			continue
+		}
 		if compiled.q8Emit == nil {
 			compiled.q8Emit = make(map[*tensor.Tensor]struct{})
 		}
@@ -1121,22 +1168,499 @@ func applyBF16AttentionRewrite(context *rewriteContext) {
 		}
 		fusion := bf16AttentionFusion{
 			query: query.Inputs[0], key: key.Inputs[0], value: value.Inputs[0],
-			native: native, registers: attributes.ScoresInRegisters, int8: attributes.Int8,
+			scale: attributes.Scale, native: native, registers: attributes.ScoresInRegisters, int8: attributes.Int8,
 		}
 		if attributes.HasKeyBias {
-			fusion = bf16AttentionFusion{
-				query: query.Inputs[0], key: key.Inputs[0], value: value.Inputs[0], keyBias: node.Inputs[3],
-				native: native, registers: attributes.ScoresInRegisters, int8: attributes.Int8,
+			fusion.keyBias = node.Inputs[3]
+		}
+		// Fold a single-consumer Reshape(Add(src, bias)) on the value branch
+		// directly into the BF16 value pack, eliminating the standalone bias add.
+		if !fusion.int8 {
+			if raw := fusion.value; raw.Op == tensor.OpReshape && context.fusableIntermediate(raw, 1) {
+				if add := raw.Inputs[0]; add.Op == tensor.OpAdd && len(add.Inputs) == 2 && context.fusableIntermediate(add, 1) &&
+					compiled.fusions[add] == nil {
+					src, bias := add.Inputs[0], add.Inputs[1]
+					if !src.Shape.Equal(add.Shape) {
+						src, bias = bias, src
+					}
+					if src.Shape.Equal(add.Shape) && modulationVectorFor(add, bias) &&
+						raw.Shape.Rank >= 2 && raw.Shape.Dims[0]*raw.Shape.Dims[1] == bias.Shape.Dims[0] {
+						fusion.value = src
+						fusion.valueBias = bias
+						compiled.skipped[raw] = struct{}{}
+						compiled.skipped[add] = struct{}{}
+					}
+				}
 			}
 		}
 		operands := []*tensor.Tensor{fusion.query, fusion.key, fusion.value}
 		if fusion.keyBias != nil {
 			operands = append(operands, fusion.keyBias)
 		}
+		if fusion.valueBias != nil {
+			operands = append(operands, fusion.valueBias)
+		}
 		compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16Attention, operands: operands, bf16Attention: fusion})
 		compiled.skipped[query] = struct{}{}
 		compiled.skipped[key] = struct{}{}
 		compiled.skipped[value] = struct{}{}
+	}
+	// Fold Add(other, Reshape(attn)) into attention_flash_bf16_f32's add_in
+	// epilogue so dual cross-attention branches (e.g. text + CLIP vision)
+	// accumulate directly without an extra full-tensor Add pass.
+	for _, node := range context.order {
+		if node.Op != tensor.OpAdd || len(node.Inputs) != 2 || compiled.fusions[node] != nil {
+			continue
+		}
+		if _, skipped := compiled.skipped[node]; skipped {
+			continue
+		}
+		for _, order := range [2][2]int{{0, 1}, {1, 0}} {
+			other, branch := node.Inputs[order[0]], node.Inputs[order[1]]
+			if !other.Shape.Equal(node.Shape) || !branch.Shape.Equal(node.Shape) {
+				continue
+			}
+			attn := branch
+			if branch.Op == tensor.OpReshape && context.fusableIntermediate(branch, 1) {
+				attn = branch.Inputs[0]
+			}
+			desc := compiled.fusions[attn]
+			if desc == nil || desc.kind != compiledFusionBF16Attention || !context.fusableIntermediate(attn, 1) {
+				continue
+			}
+			f := desc.bf16Attention
+			if !f.registers || f.native || f.int8 || f.addInput != nil || f.query.Shape.Dims[0] != uint64(attentionBF16Width) {
+				continue
+			}
+			if other == f.query || other == f.key || other == f.value || other == attn || other == branch {
+				continue
+			}
+			f.addInput = other
+			operands := append(append([]*tensor.Tensor(nil), desc.operands...), other)
+			compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16Attention, operands: operands, bf16Attention: f})
+			delete(compiled.fusions, attn)
+			compiled.skipped[attn] = struct{}{}
+			if branch != attn {
+				compiled.skipped[branch] = struct{}{}
+			}
+			break
+		}
+	}
+}
+
+// applyBF16GeluLinearRewrite folds a BF16 tensor-core MulMat, rank-1 bias, and
+// tanh-GELU into one cuBLASLt GELU+bias product writing BF16 directly into
+// tensor-core staging for the immediately following BF16 tensor-core MulMat.
+func applyBF16GeluLinearRewrite(context *rewriteContext) {
+	compiled := context.compiled
+	for _, node := range context.order {
+		descriptor := compiled.fusions[node]
+		if descriptor == nil || descriptor.kind != compiledFusionGELUTanh {
+			continue
+		}
+		gelu := descriptor.geluTanh
+		if gelu.bias == nil || gelu.input == nil {
+			continue
+		}
+		mulMat := gelu.input
+		if mulMat.Op != tensor.OpMulMat || !tensorCoreMulMat(mulMat) ||
+			mulMat.Inputs[0].Type != dtype.BF16 || mulMat.Inputs[1].Type != dtype.F32 ||
+			!context.fusableIntermediate(mulMat, 1) {
+			continue
+		}
+		inner, rows, tokens := mulMat.Inputs[0].Shape.Dims[0], mulMat.Inputs[0].Shape.Dims[1], mulMat.Inputs[1].Shape.Dims[1]
+		if inner%8 != 0 || rows%8 != 0 || tokens <= 1 || nativeDecodeSpanFits(bf16ScalarBytes, uint32(tokens)) {
+			continue
+		}
+		// Match cuBLASLt's standard tanh-GELU constants (half=0.5, cubic=0.044715, inner=sqrt(2/pi)).
+		if math.Abs(float64(gelu.halfScale)-0.5) > 1e-6 ||
+			math.Abs(float64(gelu.cubicCoefficient)-0.044715) > 1e-6 ||
+			math.Abs(float64(gelu.innerScale)-math.Sqrt(2/math.Pi)) > 1e-5 {
+			continue
+		}
+		if !context.fusableIntermediate(node, 1) {
+			continue
+		}
+		consumer := context.consumers[node][0]
+		if consumer.Op != tensor.OpMulMat || consumer.Inputs[1] != node ||
+			!tensorCoreMulMat(consumer) || consumer.Inputs[0].Type != dtype.BF16 ||
+			consumer.Inputs[1].Shape.Dims[1] <= 1 || nativeDecodeSpanFits(bf16ScalarBytes, uint32(consumer.Inputs[1].Shape.Dims[1])) {
+			continue
+		}
+		if mulMat.Shape.Dims[0]%8 != 0 || mulMat.Inputs[1].Shape.Dims[0]%8 != 0 {
+			continue
+		}
+		if !context.noStagingBetween(node, consumer, node) {
+			continue
+		}
+		compiled.setFusion(node, &compiledFusion{
+			kind:           compiledFusionBF16GeluLinear,
+			operands:       []*tensor.Tensor{mulMat.Inputs[0], mulMat.Inputs[1], gelu.bias},
+			bf16GeluLinear: bf16GeluLinearFusion{projection: mulMat, bias: gelu.bias},
+		})
+		if compiled.skipped == nil {
+			compiled.skipped = make(map[*tensor.Tensor]struct{})
+		}
+		compiled.skipped[mulMat] = struct{}{}
+		if compiled.stagedOnly == nil {
+			compiled.stagedOnly = make(map[*tensor.Tensor]struct{})
+		}
+		compiled.stagedOnly[node] = struct{}{}
+	}
+}
+
+// applyAxisRoPERewrite collapses three contiguous normal-RoPE axis partitions
+// (GroupSlice -> Reshape -> RoPENormal -> Concat -> Concat) into rope_3axis_f32.
+func applyAxisRoPERewrite(context *rewriteContext) {
+	compiled := context.compiled
+	for _, node := range context.order {
+		if node.Op != tensor.OpConcat || len(node.Inputs) != 2 || compiled.fusions[node] != nil {
+			continue
+		}
+		if _, skipped := compiled.skipped[node]; skipped {
+			continue
+		}
+		outerAttrs, ok := node.Attrs.(tensor.ConcatAttributes)
+		if !ok || outerAttrs.Axis != 0 || node.Shape.Rank != 3 {
+			continue
+		}
+		join01, rot2 := node.Inputs[0], node.Inputs[1]
+		if join01.Op != tensor.OpConcat || len(join01.Inputs) != 2 || !context.fusableIntermediate(join01, 1) {
+			continue
+		}
+		innerAttrs, ok := join01.Attrs.(tensor.ConcatAttributes)
+		if !ok || innerAttrs.Axis != 0 {
+			continue
+		}
+		ropes := [3]*tensor.Tensor{join01.Inputs[0], join01.Inputs[1], rot2}
+		var (
+			source     *tensor.Tensor
+			channels   [3]uint32
+			attrIdx    [3]int
+			base       float32
+			parts      []*tensor.Tensor
+			offsetWant uint64
+			matched    = true
+		)
+		parts = append(parts, join01)
+		for axis, rope := range ropes {
+			if rope.Op != tensor.OpRoPENormal || len(rope.Inputs) != 1 || !context.fusableIntermediate(rope, 1) {
+				matched = false
+				break
+			}
+			attrs, ok := rope.Attrs.(tensor.RoPEAttributes)
+			if !ok || attrs.NativeBF16 || attrs.FrequencyScale != 1 || attrs.ExtFactor != 0 || attrs.AttentionFactor != 0 && attrs.AttentionFactor != 1 {
+				matched = false
+				break
+			}
+			span := rope.Shape.Dims[0]
+			if span == 0 || span%2 != 0 || uint64(attrs.RotaryDimensions) != span {
+				matched = false
+				break
+			}
+			if axis == 0 {
+				base = attrs.FrequencyBase
+			} else if attrs.FrequencyBase != base {
+				matched = false
+				break
+			}
+			reshaped := rope.Inputs[0]
+			if reshaped.Op != tensor.OpReshape || len(reshaped.Inputs) != 1 || !context.fusableIntermediate(reshaped, 1) {
+				matched = false
+				break
+			}
+			sliced := reshaped.Inputs[0]
+			if sliced.Op != tensor.OpGroupSlice || len(sliced.Inputs) != 1 || !context.fusableIntermediate(sliced, 1) {
+				matched = false
+				break
+			}
+			sliceAttrs, ok := sliced.Attrs.(tensor.GroupSliceAttributes)
+			if !ok || sliceAttrs.Offset != offsetWant || sliceAttrs.Width != span || sliceAttrs.Groups != 1 || sliceAttrs.Stride != span {
+				matched = false
+				break
+			}
+			if axis == 0 {
+				source = sliced.Inputs[0]
+				if !source.Shape.Equal(node.Shape) {
+					matched = false
+					break
+				}
+			} else if sliced.Inputs[0] != source {
+				matched = false
+				break
+			}
+			channels[axis] = uint32(span)
+			attrIdx[axis] = compiled.orderIndexes[rope]
+			offsetWant += span
+			parts = append(parts, rope, reshaped, sliced)
+		}
+		if !matched || offsetWant != node.Shape.Dims[0] {
+			continue
+		}
+		fusion := axisRoPEFusion{
+			channels:         channels,
+			frequencyBase:    base,
+			attributeIndexes: attrIdx,
+		}
+		operands := []*tensor.Tensor{source}
+		// Fold a preceding Reshape(WeightedRMSNorm[+Bias](x, w)) directly into
+		// the 3-axis RoPE pass when the source reshape serves only these 3 slices.
+		if source.Op == tensor.OpReshape && len(source.Inputs) == 1 && context.fusableIntermediate(source, 3) &&
+			node.Shape.Dims[0] <= 256 && node.Shape.Dims[0]%2 == 0 {
+			normNode := source.Inputs[0]
+			if desc := compiled.fusions[normNode]; desc != nil && desc.kind == compiledFusionWeightedRMS &&
+				context.fusableIntermediate(normNode, 1) && normNode.Shape.Rank == 2 &&
+				normNode.Shape.Dims[0] == node.Shape.Dims[0]*node.Shape.Dims[1] &&
+				normNode.Shape.Dims[1] == node.Shape.Dims[2] {
+				rms := desc.weightedRMS
+				if rms.addLeft == nil && rms.addRight == nil && rms.weightRows == 1 && rms.weight != nil && len(desc.operands) >= 2 {
+					if rmsAttrs, ok := rms.normalization.Attrs.(tensor.RMSNormAttributes); ok {
+						fusion.hasNorm = true
+						fusion.hasBias = rms.bias != nil
+						fusion.normEpsilon = rmsAttrs.Epsilon
+						operands = []*tensor.Tensor{desc.operands[0], rms.weight}
+						if rms.bias != nil {
+							operands = append(operands, rms.bias)
+						}
+						delete(compiled.fusions, normNode)
+						parts = append(parts, normNode, source)
+					}
+				}
+			}
+		}
+		compiled.setFusion(node, &compiledFusion{
+			kind:     compiledFusionAxisRoPE,
+			operands: operands,
+			axisRoPE: fusion,
+		})
+		skip(compiled, parts)
+	}
+}
+
+// applyGatedBiasAddRewrite folds residual + (projection + bias) * gate (with
+// optional bias and/or optional gate) into one gated_bias_add_f32 kernel pass.
+func applyGatedBiasAddRewrite(context *rewriteContext) {
+	compiled := context.compiled
+	for _, node := range context.order {
+		if node.Op != tensor.OpAdd || len(node.Inputs) != 2 || compiled.fusions[node] != nil || node.Shape.Rank < 2 {
+			continue
+		}
+		if _, skipped := compiled.skipped[node]; skipped {
+			continue
+		}
+		// Keep rounded BF16 chains for applyGatedAddRewrite / applyRoundedElementwiseRewrite.
+		roundedConsumer := false
+		for _, c := range context.consumers[node] {
+			if c.Op == tensor.OpBF16Round {
+				roundedConsumer = true
+				break
+			}
+		}
+		if roundedConsumer {
+			continue
+		}
+		matched := false
+		for _, order := range [2][2]int{{0, 1}, {1, 0}} {
+			residual, branch := node.Inputs[order[0]], node.Inputs[order[1]]
+			if !residual.Shape.Equal(node.Shape) || !branch.Shape.Equal(node.Shape) {
+				continue
+			}
+			// Pattern 1: Add(residual, Multiply(Add(proj, bias), gate)) or Add(residual, Multiply(proj, gate))
+			if branch.Op == tensor.OpMultiply && len(branch.Inputs) == 2 && context.fusableIntermediate(branch, 1) && compiled.fusions[branch] == nil {
+				update, gate := branch.Inputs[0], branch.Inputs[1]
+				if !update.Shape.Equal(node.Shape) {
+					update, gate = gate, update
+				}
+				if update.Shape.Equal(node.Shape) && modulationVectorFor(node, gate) {
+					var proj, bias *tensor.Tensor
+					parts := []*tensor.Tensor{branch}
+					if update.Op == tensor.OpAdd && len(update.Inputs) == 2 && context.fusableIntermediate(update, 1) && compiled.fusions[update] == nil {
+						p, b := update.Inputs[0], update.Inputs[1]
+						if !p.Shape.Equal(node.Shape) {
+							p, b = b, p
+						}
+						if p.Shape.Equal(node.Shape) && modulationVectorFor(node, b) {
+							proj, bias = p, b
+							parts = append(parts, update)
+						}
+					}
+					if proj == nil {
+						proj = update
+					}
+					operands := []*tensor.Tensor{residual, proj}
+					if bias != nil {
+						operands = append(operands, bias)
+					}
+					operands = append(operands, gate)
+					compiled.setFusion(node, &compiledFusion{
+						kind:         compiledFusionGatedBiasAdd,
+						operands:     operands,
+						gatedBiasAdd: gatedBiasAddFusion{hasBias: bias != nil, hasGate: true},
+					})
+					skip(compiled, parts)
+					matched = true
+					break
+				}
+			}
+			// Pattern 2: Add(residual, Add(proj, bias))
+			if branch.Op == tensor.OpAdd && len(branch.Inputs) == 2 && context.fusableIntermediate(branch, 1) && compiled.fusions[branch] == nil {
+				proj, bias := branch.Inputs[0], branch.Inputs[1]
+				if !proj.Shape.Equal(node.Shape) {
+					proj, bias = bias, proj
+				}
+				if proj.Shape.Equal(node.Shape) && modulationVectorFor(node, bias) {
+					compiled.setFusion(node, &compiledFusion{
+						kind:         compiledFusionGatedBiasAdd,
+						operands:     []*tensor.Tensor{residual, proj, bias},
+						gatedBiasAdd: gatedBiasAddFusion{hasBias: true, hasGate: false},
+					})
+					skip(compiled, []*tensor.Tensor{branch})
+					matched = true
+					break
+				}
+			}
+		}
+		_ = matched
+	}
+}
+
+// noStagingBetween reports whether no unskipped node strictly between producer
+// and lastConsumer in compiled order overwrites blas.staging.
+func (context *rewriteContext) noStagingBetween(producer, lastConsumer, consumerInput *tensor.Tensor) bool {
+	compiled := context.compiled
+	start := compiled.orderIndexes[producer]
+	end := compiled.orderIndexes[lastConsumer]
+	if end <= start {
+		return false
+	}
+	for idx := start + 1; idx < end; idx++ {
+		mid := context.order[idx]
+		if mid.Op == tensor.OpInput {
+			continue
+		}
+		if _, skipped := compiled.skipped[mid]; skipped {
+			continue
+		}
+		if f := compiled.fusions[mid]; f != nil {
+			switch f.kind {
+			case compiledFusionBF16Linear, compiledFusionBF16GeluLinear:
+				return false
+			case compiledFusionLayerNormModulate:
+				if f.layerNorm.emitBF16 {
+					return false
+				}
+			case compiledFusionBF16Attention:
+				if f.bf16Attention.emitBF16 {
+					return false
+				}
+			}
+		}
+		if mid.Op == tensor.OpMulMat && mid.Inputs[1] != consumerInput {
+			return false
+		}
+		if mid.Op == tensor.OpGatedDeltaNet || mid.Op == tensor.OpConv2D {
+			return false
+		}
+	}
+	return true
+}
+
+// applyBF16StageEmitRewrite redirects LayerNormModulate and flash BF16
+// attention directly into BF16 tensor-core staging when every consumer is a
+// BF16 tensor-core MulMat (or BF16GeluLinear) with no intervening staging
+// overwrite, removing both the F32 arena buffer and every consumer's f32_to_bf16
+// pack.
+func applyBF16StageEmitRewrite(context *rewriteContext) {
+	compiled := context.compiled
+	for _, node := range context.order {
+		descriptor := compiled.fusions[node]
+		if descriptor == nil {
+			continue
+		}
+		if _, retained := context.outputSet[node]; retained {
+			continue
+		}
+		var targetNode *tensor.Tensor
+		switch descriptor.kind {
+		case compiledFusionLayerNormModulate:
+			if node.Shape.Rank != 2 {
+				continue
+			}
+			targetNode = node
+		case compiledFusionBF16Attention:
+			f := descriptor.bf16Attention
+			if !f.registers || f.native || f.int8 || f.query.Shape.Dims[0] != uint64(attentionBF16Width) {
+				continue
+			}
+			if node.Shape.Rank == 2 {
+				targetNode = node
+			} else if len(context.consumers[node]) == 1 {
+				if reshape := context.consumers[node][0]; reshape.Op == tensor.OpReshape && reshape.Shape.Rank == 2 &&
+					context.fusableIntermediate(reshape, 1) {
+					targetNode = reshape
+				}
+			}
+		default:
+			continue
+		}
+		if targetNode == nil {
+			continue
+		}
+		consumers := context.consumers[targetNode]
+		if len(consumers) == 0 {
+			continue
+		}
+		var lastConsumer *tensor.Tensor
+		lastIndex := -1
+		eligible := true
+		for _, c := range consumers {
+			// A skipped MulMat may have been absorbed into BF16GeluLinear.
+			target := c
+			if _, skipped := compiled.skipped[c]; skipped {
+				if len(context.consumers[c]) != 1 {
+					eligible = false
+					break
+				}
+				found := false
+				for parent, f := range compiled.fusions {
+					if f.kind == compiledFusionBF16GeluLinear && f.bf16GeluLinear.projection == c {
+						target = parent
+						found = true
+						break
+					}
+				}
+				if !found {
+					eligible = false
+					break
+				}
+			} else if c.Op != tensor.OpMulMat || c.Inputs[1] != targetNode ||
+				!tensorCoreMulMat(c) || c.Inputs[0].Type != dtype.BF16 ||
+				c.Inputs[1].Shape.Dims[1] <= 1 || nativeDecodeSpanFits(bf16ScalarBytes, uint32(c.Inputs[1].Shape.Dims[1])) {
+				eligible = false
+				break
+			}
+			if idx := compiled.orderIndexes[target]; idx > lastIndex {
+				lastIndex = idx
+				lastConsumer = target
+			}
+		}
+		if !eligible || lastConsumer == nil || !context.noStagingBetween(node, lastConsumer, targetNode) {
+			continue
+		}
+		if compiled.stagedOnly == nil {
+			compiled.stagedOnly = make(map[*tensor.Tensor]struct{})
+		}
+		switch descriptor.kind {
+		case compiledFusionLayerNormModulate:
+			descriptor.layerNorm.emitBF16 = true
+		case compiledFusionBF16Attention:
+			descriptor.bf16Attention.emitBF16 = true
+			descriptor.bf16Attention.stagedTarget = targetNode
+		}
+		compiled.stagedOnly[node] = struct{}{}
+		if targetNode != node {
+			compiled.stagedOnly[targetNode] = struct{}{}
+		}
 	}
 }
 

@@ -54,15 +54,24 @@ type crossInputSlots struct {
 	value executor.InputSlot
 }
 
-// sessionSkipGraph caches one compiled skip-layer step graph sharing the
-// session's uploaded weights, headBuffer, and branch K/V projections.
+// sessionSkipGraph caches one compiled skip-layer plan sharing the session's
+// uploaded weights, headBuffer, and branch K/V projections. When the first
+// skipped block is past layer 0, fullCompiled taps Blocks[firstSkip-1].Output
+// into tapBuffer during the conditional pass and compiled runs only the suffix
+// starting at firstSkip.
 type sessionSkipGraph struct {
-	blocks      []int
-	spec        stepGraphSpec
-	compiled    *executor.IndexedGraph
-	crossSlots  []crossInputSlots
-	headTargets *executor.RetainedTargets
-	inputs      *executor.DeviceInputs
+	blocks         []int
+	firstSkip      int
+	fullCompiled   *executor.IndexedGraph
+	fullCrossSlots []crossInputSlots
+	fullTargets    *executor.RetainedTargets
+	fullInputs     *executor.DeviceInputs
+	tapBuffer      *executor.DeviceBuffer
+	spec           stepGraphSpec
+	compiled       *executor.IndexedGraph
+	crossSlots     []crossInputSlots
+	headTargets    *executor.RetainedTargets
+	inputs         *executor.DeviceInputs
 }
 
 // NewDenoiserCUDASession: compile, upload once, bind retained head.
@@ -147,7 +156,6 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 	}
 	program.weights = nil
 	program.contextWeightInputs = nil
-	program.stepWeightInputs = nil
 	return session, nil
 }
 
@@ -361,11 +369,27 @@ func (s *DenoiserCUDASession) ForwardHead(patchTokens, blockE, headE []float32, 
 	return value.Data, nil
 }
 
+func (s *DenoiserCUDASession) bindWeights(compiled *executor.IndexedGraph, weights tensor.WeightBindings, what string) error {
+	for _, node := range weights {
+		pointer, ok := s.weightPtrs[node.Name]
+		if !ok {
+			return fmt.Errorf("denoiser session %s weight %s is not uploaded", what, node.Name)
+		}
+		slot, ok := compiled.Graph.InputSlot(node)
+		if !ok {
+			return fmt.Errorf("denoiser session %s weight %s is not compiled", what, node.Name)
+		}
+		compiled.Inputs.Pointers[slot] = pointer
+	}
+	return nil
+}
+
 func (s *DenoiserCUDASession) ensureSkipGraph(skipBlocks []int) (*sessionSkipGraph, error) {
 	if s.skip != nil && slices.Equal(s.skip.blocks, skipBlocks) {
 		return s.skip, nil
 	}
-	spec, err := s.Program.buildStepGraph(skipBlocks)
+	firstSkip := slices.Min(skipBlocks)
+	spec, err := s.Program.buildStepGraph(firstSkip, skipBlocks)
 	if err != nil {
 		return nil, err
 	}
@@ -373,16 +397,8 @@ func (s *DenoiserCUDASession) ensureSkipGraph(skipBlocks []int) (*sessionSkipGra
 	if err != nil {
 		return nil, fmt.Errorf("denoiser session skip graph: %w", err)
 	}
-	for _, node := range spec.weightInputs {
-		pointer, ok := s.weightPtrs[node.Name]
-		if !ok {
-			return nil, fmt.Errorf("denoiser session skip weight %s is not uploaded", node.Name)
-		}
-		slot, ok := compiled.Graph.InputSlot(node)
-		if !ok {
-			return nil, fmt.Errorf("denoiser session skip weight %s is not compiled", node.Name)
-		}
-		compiled.Inputs.Pointers[slot] = pointer
+	if err := s.bindWeights(compiled, spec.weightInputs, "skip"); err != nil {
+		return nil, err
 	}
 	if err := s.bindCameraBiasInput(compiled, spec.cameraBias); err != nil {
 		return nil, err
@@ -399,14 +415,74 @@ func (s *DenoiserCUDASession) ensureSkipGraph(skipBlocks []int) (*sessionSkipGra
 	if err := headTargets.Set(spec.head, headValue); err != nil {
 		return nil, err
 	}
-	s.skip = &sessionSkipGraph{
+	next := &sessionSkipGraph{
 		blocks:      append([]int(nil), skipBlocks...),
+		firstSkip:   firstSkip,
 		spec:        spec,
 		compiled:    compiled,
 		crossSlots:  crossSlots,
 		headTargets: headTargets,
 		inputs:      compiled.Graph.NewDeviceInputs(),
 	}
+	if firstSkip > 0 {
+		tapNode := s.Program.Blocks[firstSkip-1].Output
+		tapBytes, err := tapNode.Shape.Bytes(dtype.F32)
+		if err != nil {
+			return nil, err
+		}
+		fullCompiled, err := executor.CompileIndexed(s.Program.Head, tapNode)
+		if err != nil {
+			return nil, fmt.Errorf("denoiser session skip tap graph: %w", err)
+		}
+		if err := s.bindWeights(fullCompiled, s.Program.stepWeightInputs, "skip tap"); err != nil {
+			return nil, err
+		}
+		if err := s.bindCameraBiasInput(fullCompiled, s.Program.stepCameraBias); err != nil {
+			return nil, err
+		}
+		fullCrossSlots, err := resolveCrossSlots(fullCompiled.Graph, s.Program.stepCrossKeys, s.Program.stepCrossValues)
+		if err != nil {
+			return nil, err
+		}
+		tapBuffer, err := s.cuda.AllocateFixedDeviceBuffer(s.ctx, tapBytes)
+		if err != nil {
+			return nil, fmt.Errorf("denoiser session skip tap buffer: %w", err)
+		}
+		tapValue, err := tapBuffer.Value(tapNode.Shape)
+		if err != nil {
+			return nil, errors.Join(err, tapBuffer.Release(context.WithoutCancel(s.ctx)))
+		}
+		fullHeadValue, err := s.headBuffer.Value(s.Program.Head.Shape)
+		if err != nil {
+			return nil, errors.Join(err, tapBuffer.Release(context.WithoutCancel(s.ctx)))
+		}
+		fullTargets := fullCompiled.Graph.NewRetainedTargets()
+		if err := fullTargets.Set(s.Program.Head, fullHeadValue); err != nil {
+			return nil, errors.Join(err, tapBuffer.Release(context.WithoutCancel(s.ctx)))
+		}
+		if err := fullTargets.Set(tapNode, tapValue); err != nil {
+			return nil, errors.Join(err, tapBuffer.Release(context.WithoutCancel(s.ctx)))
+		}
+		hiddenSlot, ok := compiled.Graph.InputSlot(spec.hiddenIn)
+		if !ok {
+			return nil, errors.Join(errors.New("denoiser session skip hidden input is not compiled"), tapBuffer.Release(context.WithoutCancel(s.ctx)))
+		}
+		compiled.Inputs.Pointers[hiddenSlot] = tapValue.Pointer
+		next.fullCompiled = fullCompiled
+		next.fullCrossSlots = fullCrossSlots
+		next.fullTargets = fullTargets
+		next.fullInputs = fullCompiled.Graph.NewDeviceInputs()
+		next.tapBuffer = tapBuffer
+	}
+	if s.skip != nil && s.skip.tapBuffer != nil {
+		if err := s.skip.tapBuffer.Release(context.WithoutCancel(s.ctx)); err != nil {
+			if next.tapBuffer != nil {
+				_ = next.tapBuffer.Release(context.WithoutCancel(s.ctx))
+			}
+			return nil, err
+		}
+	}
+	s.skip = next
 	return s.skip, nil
 }
 
@@ -447,20 +523,65 @@ func (s *DenoiserCUDASession) bindCameraBiasInput(compiled *executor.IndexedGrap
 	return nil
 }
 
-// ForwardHeadSkip executes one single-branch step pass with skipBlocks set to
-// identity, sharing the session's resident weights, retained headBuffer, and
-// branch K/V projections.
-func (s *DenoiserCUDASession) ForwardHeadSkip(patchTokens, blockE, headE []float32, handle any, skipBlocks []int) ([]float32, error) {
+// ForwardHeadWithSkip executes the full conditional pass and its skip-layer
+// variant sharing resident weights, headBuffer, and branch K/V projections.
+// When the first skipped layer is past block 0, the prefix hidden state is
+// retained on device during the full pass so the skip pass runs only the tail.
+func (s *DenoiserCUDASession) ForwardHeadWithSkip(patchTokens, blockE, headE []float32, handle any, skipBlocks []int) ([]float32, []float32, error) {
 	if s == nil || s.Program == nil || s.cuda == nil || s.stepCompiled == nil || s.headBuffer == nil {
-		return nil, errors.New("denoiser session skip forward: closed")
+		return nil, nil, errors.New("denoiser session skip forward: closed")
 	}
 	branch, err := s.branchContext(handle)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sg, err := s.ensureSkipGraph(skipBlocks)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	var fullOut []float32
+	if sg.firstSkip > 0 {
+		copy(sg.fullInputs.Pointers, sg.fullCompiled.Inputs.Pointers)
+		for i, dst := range sg.fullCrossSlots {
+			src := s.stepCrossSlots[i]
+			sg.fullInputs.Pointers[dst.key] = branch.inputs.Pointers[src.key]
+			sg.fullInputs.Pointers[dst.value] = branch.inputs.Pointers[src.value]
+		}
+		fullFeeds := make(map[*tensor.Tensor]reference.Value, tensor.TripleExtent)
+		for _, feed := range []struct {
+			node *tensor.Tensor
+			data []float32
+			what string
+		}{
+			{s.Program.stepPatch, patchTokens, "patch tokens"},
+			{s.Program.stepBlockE, blockE, "block conditioning"},
+			{s.Program.stepHeadE, headE, "head conditioning"},
+		} {
+			value, err := feedValue(feed.node, feed.data, feed.what)
+			if err != nil {
+				return nil, nil, err
+			}
+			fullFeeds[feed.node] = value
+		}
+		retained, err := s.cuda.ExecuteRetainedCompiled(
+			s.ctx, sg.fullCompiled.Graph, fullFeeds, sg.fullInputs, sg.fullTargets, nil,
+		)
+		if err != nil {
+			return nil, nil, fmt.Errorf("denoiser session step tap execution: %w", err)
+		}
+		value, err := retained.CopyToHost(s.ctx, s.Program.Head)
+		if releaseErr := retained.Release(context.WithoutCancel(s.ctx)); releaseErr != nil {
+			err = errors.Join(err, releaseErr)
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		fullOut = value.Data
+	} else {
+		fullOut, err = s.ForwardHead(patchTokens, blockE, headE, handle)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	copy(sg.inputs.Pointers, sg.compiled.Inputs.Pointers)
 	for i, srcIdx := range sg.spec.crossSourceIndices {
@@ -470,18 +591,24 @@ func (s *DenoiserCUDASession) ForwardHeadSkip(patchTokens, blockE, headE []float
 		sg.inputs.Pointers[dst.value] = branch.inputs.Pointers[src.value]
 	}
 	hostFeeds := make(map[*tensor.Tensor]reference.Value, tensor.TripleExtent)
+	if sg.spec.patch != nil {
+		value, err := feedValue(sg.spec.patch, patchTokens, "skip patch tokens")
+		if err != nil {
+			return nil, nil, err
+		}
+		hostFeeds[sg.spec.patch] = value
+	}
 	for _, feed := range []struct {
 		node *tensor.Tensor
 		data []float32
 		what string
 	}{
-		{sg.spec.patch, patchTokens, "skip patch tokens"},
 		{sg.spec.blockE, blockE, "skip block conditioning"},
 		{sg.spec.headE, headE, "skip head conditioning"},
 	} {
 		value, err := feedValue(feed.node, feed.data, feed.what)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		hostFeeds[feed.node] = value
 	}
@@ -489,16 +616,16 @@ func (s *DenoiserCUDASession) ForwardHeadSkip(patchTokens, blockE, headE []float
 		s.ctx, sg.compiled.Graph, hostFeeds, sg.inputs, sg.headTargets, nil,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("denoiser session skip step execution: %w", err)
+		return nil, nil, fmt.Errorf("denoiser session skip step execution: %w", err)
 	}
 	value, err := retained.CopyToHost(s.ctx, sg.spec.head)
 	if releaseErr := retained.Release(context.WithoutCancel(s.ctx)); releaseErr != nil {
 		err = errors.Join(err, releaseErr)
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return value.Data, nil
+	return fullOut, value.Data, nil
 }
 
 // MemoryStats: runtime-owned device allocation accounting.
@@ -537,6 +664,9 @@ func (s *DenoiserCUDASession) ReleaseDenoiseResources() error {
 	}
 	if s.stepCompiled != nil {
 		s.stepCompiled.Inputs = nil
+	}
+	if s.skip != nil && s.skip.tapBuffer != nil {
+		errs = append(errs, s.skip.tapBuffer.Release(context.WithoutCancel(s.ctx)))
 	}
 	s.stepCrossSlots = nil
 	s.weightPtrs = nil

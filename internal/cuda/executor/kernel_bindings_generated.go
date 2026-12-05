@@ -24,6 +24,7 @@ const (
 	kernelAttentionFlash256F32
 	kernelAttentionFlash64Bf16CacheF32
 	kernelAttentionFlash64F32
+	kernelAttentionFlashBf16F32
 	kernelAttentionNativeBf16F32
 	kernelAttentionOnlineBf16CacheF32
 	kernelAttentionOnlineF32
@@ -68,12 +69,14 @@ const (
 	kernelExpF32
 	kernelF16ToF32
 	kernelF32ToBf16
+	kernelF32ToBf16Bias
 	kernelF32ToF16
 	kernelFlatSliceF32
 	kernelFp8ToF16
 	kernelFp8ToF32
 	kernelFwhtF32
 	kernelGatedAddBf16RoundF32
+	kernelGatedBiasAddF32
 	kernelGatedDeltaChunkF32
 	kernelGatedDeltaConvF32
 	kernelGatedDeltaConvPromptF32
@@ -140,6 +143,7 @@ const (
 	kernelL2NormBackwardF32
 	kernelL2NormF32
 	kernelLayerNormF32
+	kernelLayerNormModulateBf16F32
 	kernelLayerNormModulateF32
 	kernelLoraMergeF32
 	kernelMadNormBackwardF32
@@ -233,6 +237,7 @@ const (
 	kernelRmsNormMeanBf16RoundF32
 	kernelRmsNormMeanF32
 	kernelRmsNormWeightBackwardF32
+	kernelRope3axisF32
 	kernelRopeAppendNeoxF32
 	kernelRopeAppendNormalF32
 	kernelRopeHalfBackwardF32
@@ -290,7 +295,9 @@ const (
 	kernelVaeCausalConv3dF32
 	kernelVaeCausalStageF16
 	kernelVaeChannelRmsNormF32
+	kernelVaeChannelRmsNormFastF32
 	kernelVaeDownsample2dF32
+	kernelVaeSoftmaxRowsF32
 	kernelVaeSpatialAttentionF32
 	kernelVaeSpatialStageF16
 	kernelVaeTailFramesF16
@@ -303,6 +310,8 @@ const (
 	kernelWeightedRmsGateQ80F32
 	kernelWeightedRmsNormAddF32
 	kernelWeightedRmsNormAddQ80F32
+	kernelWeightedRmsNormBiasF32
+	kernelWeightedRmsNormBiasRope3axisF32
 	kernelWeightedRmsNormF32
 	kernelWeightedRmsNormQ80F32
 	kernelWindowPartition2dF32
@@ -532,6 +541,7 @@ var kernelFunctionNames = [...]string{
 	"attention_flash_256_f32",
 	"attention_flash_64_bf16_cache_f32",
 	"attention_flash_64_f32",
+	"attention_flash_bf16_f32",
 	"attention_native_bf16_f32",
 	"attention_online_bf16_cache_f32",
 	"attention_online_f32",
@@ -576,12 +586,14 @@ var kernelFunctionNames = [...]string{
 	"exp_f32",
 	"f16_to_f32",
 	"f32_to_bf16",
+	"f32_to_bf16_bias",
 	"f32_to_f16",
 	"flat_slice_f32",
 	"fp8_to_f16",
 	"fp8_to_f32",
 	"fwht_f32",
 	"gated_add_bf16_round_f32",
+	"gated_bias_add_f32",
 	"gated_delta_chunk_f32",
 	"gated_delta_conv_f32",
 	"gated_delta_conv_prompt_f32",
@@ -648,6 +660,7 @@ var kernelFunctionNames = [...]string{
 	"l2_norm_backward_f32",
 	"l2_norm_f32",
 	"layer_norm_f32",
+	"layer_norm_modulate_bf16_f32",
 	"layer_norm_modulate_f32",
 	"lora_merge_f32",
 	"mad_norm_backward_f32",
@@ -741,6 +754,7 @@ var kernelFunctionNames = [...]string{
 	"rms_norm_mean_bf16_round_f32",
 	"rms_norm_mean_f32",
 	"rms_norm_weight_backward_f32",
+	"rope_3axis_f32",
 	"rope_append_neox_f32",
 	"rope_append_normal_f32",
 	"rope_half_backward_f32",
@@ -798,7 +812,9 @@ var kernelFunctionNames = [...]string{
 	"vae_causal_conv3d_f32",
 	"vae_causal_stage_f16",
 	"vae_channel_rms_norm_f32",
+	"vae_channel_rms_norm_fast_f32",
 	"vae_downsample2d_f32",
+	"vae_softmax_rows_f32",
 	"vae_spatial_attention_f32",
 	"vae_spatial_stage_f16",
 	"vae_tail_frames_f16",
@@ -811,6 +827,8 @@ var kernelFunctionNames = [...]string{
 	"weighted_rms_gate_q8_0_f32",
 	"weighted_rms_norm_add_f32",
 	"weighted_rms_norm_add_q8_0_f32",
+	"weighted_rms_norm_bias_f32",
+	"weighted_rms_norm_bias_rope_3axis_f32",
 	"weighted_rms_norm_f32",
 	"weighted_rms_norm_q8_0_f32",
 	"window_partition_2d_f32",
@@ -1039,6 +1057,7 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	15,
 	15,
 	15,
+	14,
 	12,
 	24,
 	24,
@@ -1083,12 +1102,14 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	3,
 	3,
 	3,
+	5,
 	3,
 	4,
 	5,
 	5,
 	4,
 	6,
+	7,
 	19,
 	11,
 	11,
@@ -1156,6 +1177,7 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	5,
 	5,
 	8,
+	8,
 	10,
 	7,
 	5,
@@ -1248,6 +1270,7 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	5,
 	5,
 	6,
+	12,
 	18,
 	18,
 	5,
@@ -1305,7 +1328,9 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	14,
 	9,
 	6,
+	6,
 	10,
+	4,
 	6,
 	8,
 	6,
@@ -1318,6 +1343,8 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	11,
 	7,
 	8,
+	7,
+	14,
 	7,
 	8,
 	7,
@@ -1547,6 +1574,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
+	{8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
@@ -1591,12 +1619,14 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 4},
 	{8, 8, 4},
 	{8, 8, 4},
+	{8, 8, 8, 4, 4},
 	{8, 8, 4},
 	{8, 8, 4, 4},
 	{8, 8, 8, 4, 4},
 	{8, 8, 8, 4, 4},
 	{8, 8, 4, 4},
 	{8, 8, 8, 8, 4, 4},
+	{8, 8, 8, 8, 8, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
@@ -1663,6 +1693,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 4, 4, 4},
 	{8, 8, 4, 4, 4},
 	{8, 8, 4, 4, 4},
+	{8, 8, 8, 8, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4},
@@ -1756,6 +1787,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 4, 4, 4},
 	{8, 8, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4},
+	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 4, 4, 4},
@@ -1813,7 +1845,9 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4},
+	{8, 8, 8, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4, 4, 4, 4},
+	{8, 4, 4, 4},
 	{8, 8, 4, 4, 4, 4},
 	{8, 8, 4, 4, 4, 4, 4, 4},
 	{8, 8, 4, 4, 4, 4},
@@ -1826,6 +1860,8 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4},
 	{8, 8, 8, 8, 8, 4, 4, 4},
+	{8, 8, 8, 8, 4, 4, 4},
+	{8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4, 4},
 	{8, 8, 4, 4, 4, 4, 4},
@@ -2041,6 +2077,15 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 const kernelModuleCount = 4
 
 var kernelFunctionModules = [...]uint8{
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
+	0,
 	0,
 	0,
 	0,

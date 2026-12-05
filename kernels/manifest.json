@@ -88,7 +88,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_attention_tensor.cuh",
-          "sha256": "3029a502c6002dcb3a02cd2c3898ac077aea948f3c3687cfaee152c8557c0f35"
+          "sha256": "c89853e8e48f6ddaee412292bbff321c9cf5f34384c8a44cce1498536c7bd121"
         },
         {
           "path": "kernels/cuda/ops_f32_common.cuh",
@@ -96,7 +96,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_elementwise.cuh",
-          "sha256": "ccffbd69ba508aab8bea40fe0bb8f57d783391298f159024d4f2698475775508"
+          "sha256": "725fc9152cdb86b0f16977898b550b49f252b00422c6eb2da9bb7c0332d40168"
         },
         {
           "path": "kernels/cuda/ops_f32_experts.cuh",
@@ -112,7 +112,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_norms.cuh",
-          "sha256": "c2ab10a52728c2291f0c5c9a3aaeb169f4b19ce85d003a43b7567ee18eee0a30"
+          "sha256": "4f9a20611965b76df248f5f68bb1d37890b67fd759a0f77682f071048fe8e576"
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
@@ -128,7 +128,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_rows.cuh",
-          "sha256": "6dd16e3e906ae39dbc8942dcd2f15486eb009d46422f4cac2c9dac87c9907b34"
+          "sha256": "a383ccdaf5448be023c9d7338e0c79fc9107a8881d9e4718681c0de645dfd394"
         },
         {
           "path": "kernels/cuda/ops_f32_sage_attention.cuh",
@@ -148,7 +148,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_vae.cuh",
-          "sha256": "c63d3c3a6e08350b0c7d18176bace4ab09fbe0aa840226f8c321b548b3b52365"
+          "sha256": "83af23457f526172c30ecf79b047c8b43d80325a772283c685baded2630a66be"
         },
         {
           "path": "kernels/cuda/ops_f32_vision.cuh",
@@ -160,7 +160,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "e452c9cb23dc38e0e2fd377ca8a768488716242d11a8159a6e340b59e601da35",
+      "assetSha256": "2b1fab9afa4351df2fc02ef1b4403ee8e0966133d647841c11f62f8fabefaaef",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -179,6 +179,7 @@
         "attention_flash_256_f32",
         "attention_flash_64_bf16_cache_f32",
         "attention_flash_64_f32",
+        "attention_flash_bf16_f32",
         "attention_native_bf16_f32",
         "attention_online_bf16_cache_f32",
         "attention_online_f32",
@@ -223,12 +224,14 @@
         "exp_f32",
         "f16_to_f32",
         "f32_to_bf16",
+        "f32_to_bf16_bias",
         "f32_to_f16",
         "flat_slice_f32",
         "fp8_to_f16",
         "fp8_to_f32",
         "fwht_f32",
         "gated_add_bf16_round_f32",
+        "gated_bias_add_f32",
         "gated_delta_chunk_f32",
         "gated_delta_conv_f32",
         "gated_delta_conv_prompt_f32",
@@ -295,6 +298,7 @@
         "l2_norm_backward_f32",
         "l2_norm_f32",
         "layer_norm_f32",
+        "layer_norm_modulate_bf16_f32",
         "layer_norm_modulate_f32",
         "lora_merge_f32",
         "mad_norm_backward_f32",
@@ -388,6 +392,7 @@
         "rms_norm_mean_bf16_round_f32",
         "rms_norm_mean_f32",
         "rms_norm_weight_backward_f32",
+        "rope_3axis_f32",
         "rope_append_neox_f32",
         "rope_append_normal_f32",
         "rope_half_backward_f32",
@@ -445,7 +450,9 @@
         "vae_causal_conv3d_f32",
         "vae_causal_stage_f16",
         "vae_channel_rms_norm_f32",
+        "vae_channel_rms_norm_fast_f32",
         "vae_downsample2d_f32",
+        "vae_softmax_rows_f32",
         "vae_spatial_attention_f32",
         "vae_spatial_stage_f16",
         "vae_tail_frames_f16",
@@ -458,6 +465,8 @@
         "weighted_rms_gate_q8_0_f32",
         "weighted_rms_norm_add_f32",
         "weighted_rms_norm_add_q8_0_f32",
+        "weighted_rms_norm_bias_f32",
+        "weighted_rms_norm_bias_rope_3axis_f32",
         "weighted_rms_norm_f32",
         "weighted_rms_norm_q8_0_f32",
         "window_partition_2d_f32",
@@ -480,6 +489,7 @@
             "decode_int8_convrot_groups_f32",
             "dequantize_int8_convrot_rows_f32",
             "embedding_gather_rows_f32",
+            "f32_to_bf16_bias",
             "fp8_to_f16",
             "fp8_to_f32",
             "get_rows_bf16_f32",
@@ -719,6 +729,27 @@
             "attention_flash_256_f32",
             "attention_flash_64_bf16_cache_f32",
             "attention_flash_64_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".f32"
+          ],
+          "functions": [
+            "attention_flash_bf16_f32"
           ]
         },
         {
@@ -1011,6 +1042,20 @@
             "mul_mat_q8_0_input_f32",
             "sage_quantize_v_fp8_f32",
             "ssm_conv_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".u32"
+          ],
+          "functions": [
+            "gated_bias_add_f32"
           ]
         },
         {
@@ -1423,6 +1468,7 @@
             ".u32"
           ],
           "functions": [
+            "layer_norm_modulate_bf16_f32",
             "layer_norm_modulate_f32"
           ]
         },
@@ -1456,7 +1502,8 @@
           "functions": [
             "mad_norm_backward_f32",
             "rms_norm_input_backward_f32",
-            "weighted_rms_norm_add_f32"
+            "weighted_rms_norm_add_f32",
+            "weighted_rms_norm_bias_f32"
           ]
         },
         {
@@ -1581,7 +1628,8 @@
             "mul_mat_q8_K_f32",
             "mul_mat_tq1_0_f32",
             "mul_mat_tq2_0_f32",
-            "vae_channel_rms_norm_f32"
+            "vae_channel_rms_norm_f32",
+            "vae_channel_rms_norm_fast_f32"
           ]
         },
         {
@@ -1870,6 +1918,25 @@
           ],
           "functions": [
             "rms_norm_mean_affine_bf16_round_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".f32",
+            ".u32"
+          ],
+          "functions": [
+            "rope_3axis_f32"
           ]
         },
         {
@@ -2391,6 +2458,17 @@
         {
           "parameters": [
             ".u64",
+            ".u32",
+            ".u32",
+            ".f32"
+          ],
+          "functions": [
+            "vae_softmax_rows_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
             ".u64",
             ".u32",
             ".u32",
@@ -2468,6 +2546,27 @@
           ],
           "functions": [
             "weighted_rms_gate_q8_0_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".f32",
+            ".f32"
+          ],
+          "functions": [
+            "weighted_rms_norm_bias_rope_3axis_f32"
           ]
         },
         {

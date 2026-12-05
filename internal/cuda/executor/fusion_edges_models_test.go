@@ -224,5 +224,63 @@ func modelFusionCases() []fusionEdgeCase {
 			attend("int8", g.BF16RoundNative, 128, tensor.AttentionOptions{Int8: true})
 			return fusionChain{outputs: outputs, kept: kept}
 		}},
+		{"axis RoPE", 1, folding(compiledFusionAxisRoPE), func(g *chainGraph, edge bool) fusionChain {
+			// Wan's three-axis partitioned normal RoPE over contiguous head spans.
+			heads, tokens := uint64(2), pick(edge, 16, 7)
+			spans := [3]uint64{44, 42, 42}
+			width := spans[0] + spans[1] + spans[2]
+			x := g.input("x", 1.1, -0.1, width, heads, tokens)
+			var joined *tensor.Tensor
+			var kept []*tensor.Tensor
+			offset := uint64(0)
+			for axis, span := range spans {
+				pos := make([]uint32, tokens)
+				for i := range pos {
+					pos[i] = uint32((i + axis) % 5)
+				}
+				part := g.Reshape(g.GroupSlice(x, offset, span, 1, span), span, heads, tokens)
+				rot := g.RoPEWithOptions(part, tensor.RoPEOptions{
+					Layout: tensor.RoPELayoutNormal, Positions: pos, RotaryDimensions: uint32(span), FrequencyBase: 10000, FrequencyScale: 1,
+				})
+				kept = append(kept, rot)
+				if joined == nil {
+					joined = rot
+				} else {
+					joined = g.Concat(joined, rot, 0)
+				}
+				offset += span
+			}
+			return fusionChain{outputs: []*tensor.Tensor{joined}, kept: kept}
+		}},
+		{"gated bias add", 2, folding(compiledFusionGatedBiasAdd), func(g *chainGraph, edge bool) fusionChain {
+			// Wan's gated and ungated biased residual additions.
+			width, tokens := pick(edge, 64, 17), pick(edge, 16, 5)
+			res := g.input("res", 0.9, -0.05, width, tokens)
+			proj1 := g.input("proj1", 0.7, 0.02, width, tokens)
+			bias1 := g.input("bias1", 0.3, -0.01, width)
+			gate := g.input("gate", 0.5, 0.1, width)
+			add1 := g.Add(proj1, bias1)
+			mul1 := g.Multiply(add1, gate)
+			gated := g.Add(res, mul1)
+			proj2 := g.input("proj2", 0.6, 0.03, width, tokens)
+			bias2 := g.input("bias2", 0.2, 0.01, width)
+			add2 := g.Add(proj2, bias2)
+			ungated := g.Add(gated, add2)
+			return fusionChain{outputs: []*tensor.Tensor{ungated}, kept: []*tensor.Tensor{add1, mul1, add2}}
+		}},
+		{"BF16 GELU linear", 1, folding(compiledFusionBF16GeluLinear), func(g *chainGraph, edge bool) fusionChain {
+			// Wan's FFN expand + bias + tanh-GELU writing BF16 directly into staging for FFN contract.
+			width, hidden, tokens := pick(edge, 64, 32), pick(edge, 128, 64), pick(edge, 32, 17)
+			x := g.input("x", 0.8, 0.02, width, tokens)
+			upW := g.weight("up_w", dtype.BF16, width, hidden)
+			upB := g.input("up_b", 0.2, -0.01, hidden)
+			downW := g.weight("down_w", dtype.BF16, hidden, width)
+			act := g.GELUTanhExact(g.Add(g.MulMatWithCompute(upW, x, tensor.MulMatComputeBF16TensorCore), upB))
+			out := g.MulMatWithCompute(downW, act, tensor.MulMatComputeBF16TensorCore)
+			// cuBLASLt CUBLASLT_EPILOGUE_GELU_BIAS computes its vendor BF16-bias +
+			// epilogue GELU rather than separate F32 gelu_tanh_exact_f32 + f32_to_bf16
+			// (bounded by 1 BF16 ULP = 1/128).
+			return fusionChain{outputs: []*tensor.Tensor{out}, kept: []*tensor.Tensor{act}, maxRelL2: 1.0 / 128.0}
+		}},
 	}
 }

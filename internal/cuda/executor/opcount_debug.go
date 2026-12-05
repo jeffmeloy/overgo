@@ -99,6 +99,18 @@ func dumpOpCounts(compiled *CompiledGraph) {
 				key = "fused:bf16_argmax"
 			case compiledFusionRopeAppend:
 				key = "fused:rope_append"
+			case compiledFusionAxisRoPE:
+				key = "fused:axis_rope"
+			case compiledFusionGatedBiasAdd:
+				key = "fused:gated_bias_add"
+			case compiledFusionBF16GeluLinear:
+				key = "fused:bf16_gelu_linear"
+			case compiledFusionLayerNormModulate:
+				key = "fused:layer_norm_modulate"
+			case compiledFusionGELUTanh:
+				key = "fused:gelu_tanh"
+			case compiledFusionBF16Attention:
+				key = "fused:bf16_attention"
 			}
 		} else if node.Op == tensor.OpMulMat {
 			left, right := node.Inputs[0], node.Inputs[1]

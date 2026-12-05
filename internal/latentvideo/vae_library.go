@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"overgo/internal/binaryschema"
+	"overgo/internal/cuda/cublas"
 	"overgo/internal/cuda/cudnn"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
@@ -21,19 +22,23 @@ import (
 // single precision with the bias added, and one packs a filter to half
 // precision once.
 const (
-	libraryStageKernel   = "vae_causal_stage_f16"
-	librarySpatialKernel = "vae_spatial_stage_f16"
-	libraryTailKernel    = "vae_tail_frames_f16"
-	libraryWidenKernel   = "vae_widen_bias_f32"
-	libraryPackKernel    = "f32_to_f16"
+	libraryStageKernel       = "vae_causal_stage_f16"
+	librarySpatialKernel     = "vae_spatial_stage_f16"
+	libraryTailKernel        = "vae_tail_frames_f16"
+	libraryWidenKernel       = "vae_widen_bias_f32"
+	libraryPackKernel        = "f32_to_f16"
+	libraryFastNormKernel    = "vae_channel_rms_norm_fast_f32"
+	librarySoftmaxRowsKernel = "vae_softmax_rows_f32"
 )
 
-// The slots of a session's program workspace the library's convolutions use:
-// the staged input, what the library wrote, and its algorithm's workspace.
+// The slots of a session's program workspace the library's convolutions and
+// spatial attention use: staged input, convolved output, cuDNN workspace, and
+// spatial attention scores.
 const (
 	libraryStageSlot = iota + tensor.TripleExtent
 	libraryConvolvedSlot
 	libraryWorkspaceSlot
+	libraryAttentionSlot
 )
 
 // halfBytes is the size of a half-precision value.
@@ -49,11 +54,13 @@ const halfBytes = binaryschema.Uint32Bytes / tensor.PairedExtent
 // precision operands, so a convolution's input and filter are handed to it in
 // half precision and its sums are kept in single precision.
 type vaeLibrary struct {
-	library                           *cudnn.Library
-	stage, spatial, tail, widen, pack driver.Function
-	plans                             map[cudnn.Shape]cudnn.Convolution
-	refused                           map[cudnn.Shape]bool
-	filters                           map[driver.DevicePtr]driver.DevicePtr
+	library                                                 *cudnn.Library
+	blas                                                    *cublas.Library
+	blasHandle                                              cublas.Handle
+	stage, spatial, tail, widen, pack, fastNorm, softmaxRow driver.Function
+	plans                                                   map[cudnn.Shape]cudnn.Convolution
+	refused                                                 map[cudnn.Shape]bool
+	filters                                                 map[driver.DevicePtr]driver.DevicePtr
 }
 
 // libraryClipValues is the fewest values of one channel, frames by rows by
@@ -123,9 +130,28 @@ func (s *vaeDecoderCUDASession) useLibrary(ctx context.Context) error {
 		for _, entry := range []struct {
 			name     string
 			function *driver.Function
-		}{{libraryStageKernel, &held.stage}, {librarySpatialKernel, &held.spatial}, {libraryTailKernel, &held.tail}, {libraryWidenKernel, &held.widen}, {libraryPackKernel, &held.pack}} {
+		}{
+			{libraryStageKernel, &held.stage},
+			{librarySpatialKernel, &held.spatial},
+			{libraryTailKernel, &held.tail},
+			{libraryWidenKernel, &held.widen},
+			{libraryPackKernel, &held.pack},
+			{libraryFastNormKernel, &held.fastNorm},
+			{librarySoftmaxRowsKernel, &held.softmaxRow},
+		} {
 			if *entry.function, err = state.Driver.ModuleFunction(s.module, entry.name); err != nil {
 				return errors.Join(fmt.Errorf("vae cuda session kernel %s: %w", entry.name, err), library.Close())
+			}
+		}
+		if blasLib, blasErr := cublas.Open(); blasErr == nil {
+			if handle, handleErr := blasLib.Create(); handleErr == nil {
+				if streamErr := blasLib.SetStream(handle, state.Stream); streamErr == nil {
+					held.blas, held.blasHandle = blasLib, handle
+				} else {
+					_ = errors.Join(blasLib.Destroy(handle), blasLib.Close())
+				}
+			} else {
+				_ = blasLib.Close()
 			}
 		}
 		s.library = held
@@ -142,6 +168,12 @@ func (s *vaeDecoderCUDASession) closeLibrary(state *device.State) error {
 	}
 	s.library = nil
 	var failed error
+	if held.blas != nil {
+		if held.blasHandle != 0 {
+			failed = errors.Join(failed, held.blas.Destroy(held.blasHandle))
+		}
+		failed = errors.Join(failed, held.blas.Close())
+	}
 	for _, filter := range held.filters {
 		failed = errors.Join(failed, state.Driver.MemFree(filter))
 	}
@@ -149,6 +181,55 @@ func (s *vaeDecoderCUDASession) closeLibrary(state *device.State) error {
 		failed = errors.Join(failed, held.library.Release(plan))
 	}
 	return errors.Join(failed, held.library.Close())
+}
+
+// librarySpatialAttention computes per-frame VAE middle-block spatial attention
+// via cuBLAS SGEMM and block-parallel row softmax, replacing the scalar
+// per-query loop on the library path while preserving exact F32 arithmetic.
+func (s *vaeDecoderCUDASession) librarySpatialAttention(state *device.State, qkv, out driver.DevicePtr, channels, frames, spatial int, scale float32) (bool, error) {
+	if !s.route.taken || s.library == nil || s.library.blas == nil || s.library.blasHandle == 0 {
+		return false, nil
+	}
+	scores, err := s.buffer(state, media.ProgramCodecWorkspace(media.CodecWorkspaceScratch, libraryAttentionSlot), spatial*spatial)
+	if err != nil {
+		return true, err
+	}
+	ld := int32(frames * spatial)
+	s32, c32 := int32(spatial), int32(channels)
+	kOff := driver.DevicePtr(channels * frames * spatial * binaryschema.Uint32Bytes)
+	vOff := driver.DevicePtr(2 * channels * frames * spatial * binaryschema.Uint32Bytes)
+	widthArg, rowsArg := uint32(spatial), uint32(spatial)
+	for g := range frames {
+		gOff := driver.DevicePtr(g * spatial * binaryschema.Uint32Bytes)
+		qPtr := qkv + gOff
+		kPtr := qkv + kOff + gOff
+		vPtr := qkv + vOff + gOff
+		oPtr := out + gOff
+		if err := s.library.blas.GEMMEx(
+			s.library.blasHandle, cublas.OperationNone, cublas.OperationTranspose,
+			s32, s32, c32, 1,
+			kPtr, cublas.DataF32, ld,
+			qPtr, cublas.DataF32, ld,
+			0, scores, cublas.DataF32, s32, cublas.ComputeF32, cublas.GemmDefault,
+		); err != nil {
+			return true, err
+		}
+		if err := launchVAEKernel(state, s.library.softmaxRow,
+			kernel.Grid1D(spatial), kernel.DefaultBlock1D(), kernel.NoSharedMemoryBytes(),
+			&scores, &widthArg, &rowsArg, &scale); err != nil {
+			return true, err
+		}
+		if err := s.library.blas.GEMMEx(
+			s.library.blasHandle, cublas.OperationTranspose, cublas.OperationNone,
+			s32, c32, s32, 1,
+			scores, cublas.DataF32, s32,
+			vPtr, cublas.DataF32, ld,
+			0, oPtr, cublas.DataF32, ld, cublas.ComputeF32, cublas.GemmDefault,
+		); err != nil {
+			return true, err
+		}
+	}
+	return true, nil
 }
 
 // halves is a buffer of the session's that holds values half-precision

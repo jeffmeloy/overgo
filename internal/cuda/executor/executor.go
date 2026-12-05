@@ -873,6 +873,7 @@ type CompiledGraph struct {
 	targetContracts []tensor.OutputTargetContract
 	externalOutputs bool
 	skipped         map[*tensor.Tensor]struct{}
+	stagedOnly      map[*tensor.Tensor]struct{}
 	needBlas        bool
 	readsRoutes     bool
 	q8InputBytes    uint64
@@ -909,6 +910,7 @@ type compiledNode struct {
 	view          tensor.StorageView
 	aliases       bool
 	skipped       bool
+	stagedOnly    bool
 	launcher      nodeLauncher
 	// output is the node's output index plus one, zero for a node no output names: a run reads it for every node,
 	// where outputIndexes would take a map lookup each.
@@ -957,6 +959,9 @@ const (
 	// compiledFusionMOSSSituHalves is a MOSS SiTU of a product's halves (tensor.OpMOSSSituHalves) as an int8 product's
 	// prologue computes it (applyInt8PrologueRewrite), its one operand the product.
 	compiledFusionMOSSSituHalves
+	compiledFusionAxisRoPE
+	compiledFusionGatedBiasAdd
+	compiledFusionBF16GeluLinear
 	// compiledFusionKinds follows the last kind, so every kind lies below it: a kind no edge case folds is refused
 	// without the card (TestEveryFusionKindHasAnEdgeCase).
 	compiledFusionKinds
@@ -995,6 +1000,9 @@ type compiledFusion struct {
 	streamCombine    streamCombineFusion
 	scaledActivation scaledActivationFusion
 	q8Pair           q8PairFusion
+	axisRoPE         axisRoPEFusion
+	gatedBiasAdd     gatedBiasAddFusion
+	bf16GeluLinear   bf16GeluLinearFusion
 }
 
 type dynamicAttributeSlot struct {
@@ -1527,6 +1535,14 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 			compiled.needBlas = true
 			compiled.matmulStagingBytes = max(compiled.matmulStagingBytes, bytes)
 		}
+		if descriptor := compiled.fusions[node]; descriptor != nil && descriptor.kind == compiledFusionBF16GeluLinear {
+			bytes, err := bf16GeluLinearStagingBytes(descriptor.bf16GeluLinear.projection.Inputs)
+			if err != nil {
+				return nil, err
+			}
+			compiled.needBlas = true
+			compiled.matmulStagingBytes = max(compiled.matmulStagingBytes, bytes)
+		}
 		if node.Op != tensor.OpAttention {
 			continue
 		}
@@ -1573,8 +1589,12 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 		}
 	}
 	// Retained outputs already own storage, whether pooled or caller-bound.
-	plannerExcluded := make(map[*tensor.Tensor]struct{}, len(compiled.skipped)+len(outputs))
+	// stagedOnly nodes write directly into tensor-core staging and hold no arena slot.
+	plannerExcluded := make(map[*tensor.Tensor]struct{}, len(compiled.skipped)+len(compiled.stagedOnly)+len(outputs))
 	for node := range compiled.skipped {
+		plannerExcluded[node] = struct{}{}
+	}
+	for node := range compiled.stagedOnly {
 		plannerExcluded[node] = struct{}{}
 	}
 	for _, output := range outputs {
@@ -1593,7 +1613,14 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 	}
 	compiled.retainedMemory = memory
 	if !externalOutputs {
-		memory, err = planner.BuildReleasing(outputs, deviceAllocationAlignment, dependencies, compiled.skipped, nil)
+		nonRetainedExcluded := make(map[*tensor.Tensor]struct{}, len(compiled.skipped)+len(compiled.stagedOnly))
+		for node := range compiled.skipped {
+			nonRetainedExcluded[node] = struct{}{}
+		}
+		for node := range compiled.stagedOnly {
+			nonRetainedExcluded[node] = struct{}{}
+		}
+		memory, err = planner.BuildReleasing(outputs, deviceAllocationAlignment, dependencies, nonRetainedExcluded, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -1633,6 +1660,7 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 			return nil, viewErr
 		}
 		_, skipped := compiled.skipped[node]
+		_, stagedOnly := compiled.stagedOnly[node]
 		offset := -int(compiled.inputCount) - 1
 		if node.Op != tensor.OpInput {
 			offset = len(compiled.operandSlots)
@@ -1650,7 +1678,7 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 		}
 		frame := compiledNode{
 			operandOffset: offset, fusion: fusion,
-			view: view, aliases: aliases, skipped: skipped,
+			view: view, aliases: aliases, skipped: skipped, stagedOnly: stagedOnly,
 		}
 		if outputIndex, output := compiled.outputIndexes[node]; output {
 			frame.output = int32(outputIndex) + 1
@@ -1680,6 +1708,7 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 	dumpOpCounts(compiled)
 	compiled.fusions = nil
 	compiled.skipped = nil
+	compiled.stagedOnly = nil
 	compiled.elided = nil
 	compiled.q8Emit = nil
 	return compiled, nil
@@ -2217,7 +2246,7 @@ func launchCompiledFusion(
 	node *tensor.Tensor,
 	fusion *compiledFusion,
 	pointers launchPointerFrame,
-	auxiliaryAttributePointer driver.DevicePtr,
+	attributePointers []driver.DevicePtr,
 ) (string, error) {
 	if fusion == nil {
 		return "", nil
@@ -2230,7 +2259,7 @@ func launchCompiledFusion(
 	case compiledFusionGELUTanh:
 		return "gelu_tanh", launchGELUTanh(state, functions, node, fusion.geluTanh, pointers)
 	case compiledFusionLayerNormModulate:
-		return "layer_norm_modulate", launchLayerNormModulate(state, functions, node, fusion.layerNorm, pointers)
+		return "layer_norm_modulate", launchLayerNormModulate(state, functions, blas, node, fusion.layerNorm, pointers)
 	case compiledFusionWeightedRMSGate:
 		return "weighted_rms_gate", launchWeightedRMSGate(state, functions, q8Input, node, fusion.weightedGate, fusion.emitQ8, pointers)
 	case compiledFusionBF16Append:
@@ -2244,8 +2273,18 @@ func launchCompiledFusion(
 	case compiledFusionRopeAppend:
 		return "rope_append", launchRopeAppend(
 			state, functions, node, fusion.ropeAppend, pointers,
-			auxiliaryAttributePointer,
+			attributePointers[fusion.ropeAppend.attributeIndex],
 		)
+	case compiledFusionAxisRoPE:
+		idx := fusion.axisRoPE.attributeIndexes
+		return "axis_rope", launchAxisRoPE(
+			state, functions, node, fusion.axisRoPE, pointers,
+			[3]driver.DevicePtr{attributePointers[idx[0]], attributePointers[idx[1]], attributePointers[idx[2]]},
+		)
+	case compiledFusionGatedBiasAdd:
+		return "gated_bias_add", launchGatedBiasAdd(state, functions, node, fusion.gatedBiasAdd, pointers)
+	case compiledFusionBF16GeluLinear:
+		return "bf16_gelu_linear", launchBF16GeluLinear(state, functions, blas, node, fusion.bf16GeluLinear, pointers)
 	case compiledFusionBF16Gate:
 		return "bf16_gate", launchBF16Gate(state, functions, node, fusion.bf16Gate, pointers)
 	case compiledFusionBF16ProjAdd:
@@ -2611,7 +2650,7 @@ func execute(
 		if node.Type != dtype.F32 && (!cacheWrite || node.Type != dtype.BF16) {
 			return nil, fmt.Errorf("CUDA executor does not support %s for tensor %d", node.Type, node.ID)
 		}
-		if frame.skipped {
+		if frame.skipped || frame.stagedOnly {
 			continue
 		}
 		outputIndex, retainedOutput := frame.outputIndex()
@@ -2698,6 +2737,7 @@ func execute(
 	resetStaged := func() {
 		if blas != nil {
 			blas.stagedNode = nil
+			blas.stagedPtr = 0
 		}
 		if q8Input != nil {
 			q8Input.stagedNode, q8Input.stagedQ81, q8Input.q81 = nil, nil, 0
@@ -2739,13 +2779,9 @@ func execute(
 					attribute: attributePointers[nodeIndex],
 				}
 			}
-			var auxiliaryAttributePointer driver.DevicePtr
-			if frame.fusion != nil && frame.fusion.kind == compiledFusionRopeAppend {
-				auxiliaryAttributePointer = attributePointers[frame.fusion.ropeAppend.attributeIndex]
-			}
 			if label, err := launchCompiledFusion(
 				state, functions, blas, q8Input, node, frame.fusion, fusionOperands,
-				auxiliaryAttributePointer,
+				attributePointers,
 			); label != "" {
 				if err != nil {
 					return fmt.Errorf("launch tensor %d (%s): %w", node.ID, label, err)
@@ -2983,6 +3019,7 @@ type blasState struct {
 	staging      driver.DevicePtr
 	stagingBytes uint64
 	stagedNode   *tensor.Tensor
+	stagedPtr    driver.DevicePtr
 	// stagedType is the dtype the staged activation was packed to; a
 	// node feeding both F16 and BF16 weights repacks when it switches.
 	stagedType dtype.Type

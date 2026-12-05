@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -175,10 +176,48 @@ func (s *mp4Encoder) Add(index int, frame []float32, height, width int) error {
 // frame starts FFmpeg at its size.
 func (s *mp4Encoder) add(_ context.Context, index int, frame []float32, height, width int) error {
 	return s.write(index, height, width, false, func(raw []byte) error {
-		return media.EncodePlanarRGB8Into(raw, frame, height, width, func(value float32) uint8 {
-			return encodeVideoByte(value, s.pixels)
-		})
+		return encodePlanarRGB8Fast(raw, frame, height, width, s.pixels)
 	})
+}
+
+func encodePlanarRGB8Fast(dst []byte, pixels []float32, height, width int, rangeKind PixelRange) error {
+	plane := height * width
+	if height <= 0 || width <= 0 || len(pixels) != plane*media.RGBChannels || len(dst) != len(pixels) {
+		return errors.New("media: invalid planar RGB byte conversion")
+	}
+	rPlane := pixels[:plane]
+	gPlane := pixels[plane : 2*plane]
+	bPlane := pixels[2*plane:]
+	if rangeKind == SignedUnitPixels {
+		for i := range plane {
+			r, g, b := rPlane[i], gPlane[i], bPlane[i]
+			if r != r || g != g || b != b ||
+				r > math.MaxFloat32 || r < -math.MaxFloat32 ||
+				g > math.MaxFloat32 || g < -math.MaxFloat32 ||
+				b > math.MaxFloat32 || b < -math.MaxFloat32 {
+				return errors.New("media: planar RGB value is not finite")
+			}
+			base := i * 3
+			dst[base] = media.SignedUnitF32ToU8(r)
+			dst[base+1] = media.SignedUnitF32ToU8(g)
+			dst[base+2] = media.SignedUnitF32ToU8(b)
+		}
+		return nil
+	}
+	for i := range plane {
+		r, g, b := rPlane[i], gPlane[i], bPlane[i]
+		if r != r || g != g || b != b ||
+			r > math.MaxFloat32 || r < -math.MaxFloat32 ||
+			g > math.MaxFloat32 || g < -math.MaxFloat32 ||
+			b > math.MaxFloat32 || b < -math.MaxFloat32 {
+			return errors.New("media: planar RGB value is not finite")
+		}
+		base := i * 3
+		dst[base] = media.UnitF32ToU8(r)
+		dst[base+1] = media.UnitF32ToU8(g)
+		dst[base+2] = media.UnitF32ToU8(b)
+	}
+	return nil
 }
 
 // addYUV writes a frame already in 8-bit BT.709 limited-range YUV 4:2:0 to FFmpeg, which encodes it as it is, and
@@ -218,14 +257,22 @@ func (s *mp4Encoder) write(index, height, width int, yuv bool, fill func(raw []b
 	if err := fill(s.raw); err != nil {
 		return err
 	}
-	pixelBytes := media.RGBChannels
-	if yuv {
-		pixelBytes = lumaBytes
-	}
-	for index := range height * width {
-		base := index * pixelBytes
-		if s.prior != nil && !bytes.Equal(s.raw[base:base+pixelBytes], s.prior[base:base+pixelBytes]) {
-			s.changed++
+	if s.prior != nil {
+		raw, prior := s.raw, s.prior
+		pixels := height * width
+		if yuv {
+			for i := range pixels {
+				if raw[i] != prior[i] {
+					s.changed++
+				}
+			}
+		} else {
+			end := pixels * media.RGBChannels
+			for base := 0; base < end; base += 3 {
+				if raw[base] != prior[base] || raw[base+1] != prior[base+1] || raw[base+2] != prior[base+2] {
+					s.changed++
+				}
+			}
 		}
 	}
 	if _, err := s.input.Write(s.raw); err != nil {
@@ -234,7 +281,7 @@ func (s *mp4Encoder) write(index, height, width int, yuv bool, fill func(raw []b
 	if s.prior == nil {
 		s.prior = make([]byte, len(s.raw))
 	}
-	copy(s.prior, s.raw)
+	s.raw, s.prior = s.prior, s.raw
 	s.frames++
 	return nil
 }

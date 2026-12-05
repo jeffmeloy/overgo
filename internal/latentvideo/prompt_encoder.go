@@ -223,8 +223,7 @@ func encodePrompts(ctx context.Context, spec TextConditioningSpec, prompts ...st
 	if err != nil {
 		return nil, 0, stats, err
 	}
-	// A request whose prompts are being encoded beside its model's loading waits here for that pass.
-	awaited := processmeasure.Stage(ctx, promptRowsAwaited)
+	awaited := processmeasure.Stage(ctx, "prompt rows awaited")
 	encoder.mu.Lock()
 	awaited()
 	defer encoder.mu.Unlock()

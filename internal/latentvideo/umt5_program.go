@@ -21,8 +21,9 @@ type umt5Program struct {
 	weights       tensor.WeightBindings
 }
 
-// compileUMT5Program builds the encoder's graph for seq tokens under config.
-func compileUMT5Program(config encoderConfig, seq int) (*umt5Program, error) {
+// compileUMT5Program builds the encoder's graph for seq tokens under config
+// with matrix weights in matrixType (dtype.F8E4M3 or dtype.BF16).
+func compileUMT5Program(config encoderConfig, seq int, matrixType dtype.Type) (*umt5Program, error) {
 	if !checked.PositiveInts(seq, config.Layers, config.Dim, config.Heads, config.FFNDim, config.RelativeBuckets) {
 		return nil, fmt.Errorf("umt5 program: tokens=%d and the encoder's geometry must be positive", seq)
 	}
@@ -31,9 +32,14 @@ func compileUMT5Program(config encoderConfig, seq int) (*umt5Program, error) {
 		return nil, errors.New("umt5 program: the width does not divide across the heads")
 	}
 	b := tensor.NewBuilder()
-	b.SetMulMatCompute(tensor.MulMatComputeBF16TensorCore)
+	if matrixType == dtype.F8E4M3 {
+		b.SetMulMatCompute(tensor.MulMatComputeExact)
+	} else {
+		matrixType = dtype.BF16
+		b.SetMulMatCompute(tensor.MulMatComputeBF16TensorCore)
+	}
 	program := &umt5Program{}
-	bind := tensor.WeightInputs{Builder: b, Bindings: &program.weights, MatrixType: dtype.BF16}
+	bind := tensor.WeightInputs{Builder: b, Bindings: &program.weights, MatrixType: matrixType}
 	width, heads, hidden, tokens := uint64(config.Dim), uint64(config.Heads), uint64(config.FFNDim), uint64(seq)
 	eps := float32(config.NormEps)
 	program.Embed = b.Input("umt5_embed", dtype.F32, tensor.MustShape(width, tokens))

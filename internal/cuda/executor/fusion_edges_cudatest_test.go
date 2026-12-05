@@ -5,6 +5,7 @@ package executor
 import (
 	"context"
 	"fmt"
+	"math"
 	"testing"
 
 	"overgo/internal/cuda/device"
@@ -35,7 +36,7 @@ func TestEachFusionMatchesItsChainWhereTheyCouldPart(t *testing.T) {
 		}
 		return placed[key]
 	}
-	run := func(t *testing.T, fusion fusionEdgeCase, how chainRun) [][]float32 {
+	run := func(t *testing.T, fusion fusionEdgeCase, how chainRun) ([][]float32, float64) {
 		t.Helper()
 		g := newChainGraph(weight)
 		chain := fusion.build(g, how.edge)
@@ -76,7 +77,7 @@ func TestEachFusionMatchesItsChainWhereTheyCouldPart(t *testing.T) {
 		for index, output := range outputs {
 			values[index] = got[output].Data
 		}
-		return values
+		return values, chain.maxRelL2
 	}
 	for _, fusion := range fusionCases() {
 		for _, condition := range []struct {
@@ -91,8 +92,22 @@ func TestEachFusionMatchesItsChainWhereTheyCouldPart(t *testing.T) {
 			t.Run(fusion.name+"/"+condition.name, func(t *testing.T) {
 				unfused := condition.how
 				unfused.keep, unfused.views = true, false
-				fused, launched := run(t, fusion, condition.how), run(t, fusion, unfused)
+				fused, maxRelL2 := run(t, fusion, condition.how)
+				launched, _ := run(t, fusion, unfused)
 				for index := range launched {
+					if maxRelL2 > 0 && !condition.how.shared {
+						var diffSq, refSq float64
+						for i := range launched[index] {
+							d := float64(fused[index][i]) - float64(launched[index][i])
+							diffSq += d * d
+							refSq += float64(launched[index][i]) * float64(launched[index][i])
+						}
+						rel := math.Sqrt(diffSq) / math.Sqrt(refSq)
+						if math.IsNaN(rel) || rel > maxRelL2 {
+							t.Fatalf("output[%d] relL2 = %g, want <= %g", index, rel, maxRelL2)
+						}
+						continue
+					}
 					compareBits(t, fused[index], launched[index])
 				}
 			})

@@ -39,6 +39,7 @@ const (
 	attentionRegistersKeys        = uint32(64)
 	attentionRegistersThreads     = uint32(128)
 	attentionRegistersSharedBytes = uint32(2 * 2 * attentionRegistersKeys * (attentionBF16Width + 8))
+	attentionFlashBF16SharedBytes = uint32(2 * 2 * attentionRegistersKeys * attentionBF16Width)
 )
 
 // The established BF16 attention contract uses 64-row tiles and 64-key panels.
@@ -72,6 +73,7 @@ func configureLargeSharedKernels(lib *driver.Library, functions functionSet) err
 	if err := errors.Join(
 		lib.FuncSetMaxDynamicShared(functions[kernelAttentionTiledBf16F32].function, attentionBF16EstablishedShared),
 		lib.FuncSetMaxDynamicShared(functions[kernelAttentionNativeBf16F32].function, attentionBF16SharedBytes),
+		lib.FuncSetPreferredSharedCarveout(functions[kernelAttentionFlashBf16F32].function, 100),
 	); err != nil {
 		return err
 	}
@@ -123,16 +125,16 @@ func launchBF16Attention(
 	fusion bf16AttentionFusion,
 	pointers launchPointerFrame,
 ) error {
-	attributes, ok := node.Attrs.(tensor.AttentionAttributes)
-	if !ok {
-		return errors.New("invalid fused attention attributes")
+	scale := fusion.scale
+	if attributes, ok := node.Attrs.(tensor.AttentionAttributes); ok {
+		scale = attributes.Scale
 	}
 	queryNode, keyNode := fusion.query, fusion.key
 	keyWidth, err := uint32Checked(queryNode.Shape.Dims[0], "fused attention width")
 	if err != nil {
 		return err
 	}
-	if keyWidth == 0 || keyWidth > attentionBF16Width || uint64(keyWidth)%attentionBF16CopyChannels != 0 || fusion.value.Shape.Dims[0] != uint64(keyWidth) {
+	if keyWidth == 0 || keyWidth > attentionBF16Width || uint64(keyWidth)%attentionBF16CopyChannels != 0 || (fusion.valueBias == nil && fusion.value.Shape.Dims[0] != uint64(keyWidth)) {
 		return errors.New("fused attention requires equal head widths divisible by eight and at most 128")
 	}
 	queryHeads, err := uint32Checked(queryNode.Shape.Dims[1], "fused attention query heads")
@@ -161,12 +163,20 @@ func launchBF16Attention(
 	query := pointers.input(0)
 	key := pointers.input(1)
 	value := pointers.input(2)
-	var keyBias driver.DevicePtr
+	var keyBias, valueBias, addInput driver.DevicePtr
+	nextInput := 3
 	if fusion.keyBias != nil {
-		keyBias = pointers.input(3)
+		keyBias = pointers.input(nextInput)
+		nextInput++
+	}
+	if fusion.valueBias != nil {
+		valueBias = pointers.input(nextInput)
+		nextInput++
+	}
+	if fusion.addInput != nil {
+		addInput = pointers.input(nextInput)
 	}
 	output := pointers.output()
-	scale := attributes.Scale
 	if fusion.int8 {
 		if fusion.keyBias != nil || keyWidth != int8AttentionWidth || keyValueHeads == 0 || queryHeads%keyValueHeads != 0 {
 			return errors.New("int8 attention requires heads of 128 channels in whole groups, with no key bias")
@@ -180,18 +190,37 @@ func launchBF16Attention(
 	keyValueCount := uint32(stagingBytes / 4)
 	keyStage := blas.scores
 	valueStage := blas.scores + driver.DevicePtr(uint64(keyValueCount)*2)
-	for _, stage := range [...]struct {
-		source, destination driver.DevicePtr
-	}{{key, keyStage}, {value, valueStage}} {
+	if err := launch1DABI(
+		state, functions[kernelF32ToBf16], keyValueCount,
+		&key, &keyStage, &keyValueCount,
+	); err != nil {
+		return err
+	}
+	if fusion.valueBias != nil {
+		biasWidth, err := uint32Checked(fusion.valueBias.Shape.Dims[0], "fused attention value bias width")
+		if err != nil {
+			return err
+		}
+		if err := launch1DABI(
+			state, functions[kernelF32ToBf16Bias], keyValueCount,
+			&value, &valueBias, &valueStage, &biasWidth, &keyValueCount,
+		); err != nil {
+			return err
+		}
+	} else {
 		if err := launch1DABI(
 			state, functions[kernelF32ToBf16], keyValueCount,
-			&stage.source, &stage.destination, &keyValueCount,
+			&value, &valueStage, &keyValueCount,
 		); err != nil {
 			return err
 		}
 	}
 	function, rows, shared, threads := functions[kernelAttentionTiledBf16F32], attentionBF16EstablishedRows, attentionBF16EstablishedShared, attentionBF16Threads
+	flashPath := false
 	switch {
+	case fusion.registers && !fusion.native && keyWidth == attentionBF16Width:
+		function, rows, shared, threads = functions[kernelAttentionFlashBf16F32], attentionRegistersRows, attentionFlashBF16SharedBytes, attentionRegistersThreads
+		flashPath = true
 	case fusion.registers && keyWidth == attentionBF16Width:
 		function, rows, shared, threads = functions[kernelAttentionRegistersBf16F32], attentionRegistersRows, attentionRegistersSharedBytes, attentionRegistersThreads
 	case fusion.native || fusion.registers:
@@ -203,6 +232,33 @@ func launchBF16Attention(
 		X: (queryTokens + rows - 1) / rows,
 		Y: queryHeads,
 		Z: sequences,
+	}
+	if flashPath {
+		var outputBF16 driver.DevicePtr
+		if fusion.emitBF16 {
+			outBytes := uint64(sequences) * uint64(queryTokens) * uint64(queryHeads) * uint64(keyWidth) * bf16ScalarBytes
+			if blas.staging == 0 || outBytes > blas.stagingBytes {
+				return errors.New("fused attention BF16 output staging is unavailable")
+			}
+			outputBF16 = blas.staging
+		}
+		if err := launchGridSharedABI(
+			state, function,
+			grid, driver.Dim3{X: threads, Y: 1, Z: 1}, shared,
+			&query, &keyStage, &valueStage, &keyBias, &output, &addInput, &outputBF16,
+			&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens,
+			&sequences, &keyWidth, &scale,
+		); err != nil {
+			return err
+		}
+		if fusion.emitBF16 {
+			target := fusion.stagedTarget
+			if target == nil {
+				target = node
+			}
+			blas.stagedNode, blas.stagedType, blas.stagedPtr = target, dtype.BF16, outputBF16
+		}
+		return nil
 	}
 	return launchGridSharedABI(
 		state, function,

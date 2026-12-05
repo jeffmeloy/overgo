@@ -478,6 +478,78 @@ extern "C" __global__ void vae_channel_rms_norm_f32(
     }
 }
 
+// vae_channel_rms_norm_fast_f32 is the FP32 counterpart of
+// vae_channel_rms_norm_f32 used on the cuDNN half-precision codec path where
+// full-rate F32 arithmetic avoids the 1:64 FP64 penalty on consumer GPUs.
+extern "C" __global__ void vae_channel_rms_norm_fast_f32(
+        float * out,
+        const float * x,
+        const float * gamma,
+        int channels,
+        int plane,
+        int apply_silu) {
+    const int pos = blockIdx.x * blockDim.x + threadIdx.x;
+    if (pos >= plane) {
+        return;
+    }
+    float sum_sq = 0.0f;
+    for (int ch = 0; ch < channels; ++ch) {
+        const float v = x[(size_t) ch * plane + pos];
+        sum_sq = fmaf(v, v, sum_sq);
+    }
+    const float norm = fmaxf(sqrtf(sum_sq), 1.0e-12f);
+    const float scale = sqrtf((float) channels) / norm;
+    for (int ch = 0; ch < channels; ++ch) {
+        const size_t idx = (size_t) ch * plane + pos;
+        float value = x[idx] * scale * gamma[ch];
+        if (apply_silu) {
+            value = value / (1.0f + expf(-value));
+        }
+        out[idx] = value;
+    }
+}
+
+// vae_softmax_rows_f32 computes in-place scaled row softmax for cuBLAS-backed
+// VAE spatial attention, one 256-thread block per query row.
+extern "C" __global__ void vae_softmax_rows_f32(
+        float * scores,
+        int width,
+        int rows,
+        float scale) {
+    const int row = blockIdx.x;
+    if (row >= rows) {
+        return;
+    }
+    float * line = scores + (size_t) row * width;
+    float local_max = -3.402823466e38f;
+    for (int col = threadIdx.x; col < width; col += blockDim.x) {
+        const float s = line[col] * scale;
+        line[col] = s;
+        local_max = fmaxf(local_max, s);
+    }
+    __shared__ float partial[256];
+    partial[threadIdx.x] = local_max;
+    __syncthreads();
+    for (unsigned int stride = blockDim.x >> 1; stride > 0; stride >>= 1) {
+        if (threadIdx.x < stride) {
+            partial[threadIdx.x] = fmaxf(partial[threadIdx.x], partial[threadIdx.x + stride]);
+        }
+        __syncthreads();
+    }
+    const float mx = partial[0];
+    __syncthreads();
+    float local_sum = 0.0f;
+    for (int col = threadIdx.x; col < width; col += blockDim.x) {
+        const float e = expf(line[col] - mx);
+        line[col] = e;
+        local_sum += e;
+    }
+    const float inv = 1.0f / block_sum_f32(local_sum, partial);
+    for (int col = threadIdx.x; col < width; col += blockDim.x) {
+        line[col] *= inv;
+    }
+}
+
 // vae_spatial_attention_f32: QKV-packed per-frame spatial self-attention.
 // Layout qkv[section*channels*groups*frame + (ch*groups+g)*frame + pos],
 // sections q=0,k=1,v=2; groups is the frame count, frame the spatial extent.

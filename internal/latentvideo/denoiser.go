@@ -622,7 +622,7 @@ func compileDenoiserProgram(c DenoiserConfig, weights *DenoiserWeights, geometry
 		return nil, fmt.Errorf("denoiser program context graph: %w", err)
 	}
 
-	single, err := program.buildStepGraph(nil)
+	single, err := program.buildStepGraph(0, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -638,17 +638,17 @@ func compileDenoiserProgram(c DenoiserConfig, weights *DenoiserWeights, geometry
 
 // stepGraphSpec holds one compiled step graph (standard or skip-layer).
 type stepGraphSpec struct {
-	patch, cameraBias, blockE, headE, head *tensor.Tensor
-	crossKeys, crossValues                 []*tensor.Tensor
-	crossSourceIndices                     []int
-	negativeKeys, negativeValues           []*tensor.Tensor
-	historyKeys, historyValues             []*tensor.Tensor
-	currentSelfKeys, currentSelfVals       []*tensor.Tensor
-	weightInputs                           tensor.WeightBindings
-	blocks                                 []model.ConditionedDiffusionBlockResult
+	patch, hiddenIn, cameraBias, blockE, headE, head *tensor.Tensor
+	crossKeys, crossValues                           []*tensor.Tensor
+	crossSourceIndices                               []int
+	negativeKeys, negativeValues                     []*tensor.Tensor
+	historyKeys, historyValues                       []*tensor.Tensor
+	currentSelfKeys, currentSelfVals                 []*tensor.Tensor
+	weightInputs                                     tensor.WeightBindings
+	blocks                                           []model.ConditionedDiffusionBlockResult
 }
 
-func (p *DenoiserProgram) buildStepGraph(skipBlocks []int) (stepGraphSpec, error) {
+func (p *DenoiserProgram) buildStepGraph(startLayer int, skipBlocks []int) (stepGraphSpec, error) {
 	c := p.Config
 	d := uint64(c.Dim)
 	heads := uint64(c.NumHeads)
@@ -665,15 +665,21 @@ func (p *DenoiserProgram) buildStepGraph(skipBlocks []int) (stepGraphSpec, error
 	builder := tensor.NewBuilder()
 	builder.SetMulMatCompute(p.matmulCompute)
 	bind := tensor.WeightInputs{Builder: builder, Bindings: &spec.weightInputs, MatrixType: p.matmulWeightType}
-	spec.patch = builder.Input("patch_tokens", dtype.F32, tensor.MustShape(uint64(c.patchIn()), seq))
 	spec.blockE = builder.Input("conditioning_block", dtype.F32, tensor.MustShape(uint64(media.PairedShiftScaleGateWidth(c.Dim))))
 	spec.headE = builder.Input("conditioning_head", dtype.F32, tensor.MustShape(d))
-	embedW := bind.Input("patch_embedding.weight", uint64(c.patchIn()), d)
-	embedB := bind.Input("patch_embedding.bias", d)
-	hidden := builder.Add(builder.MulMat(embedW, spec.patch), embedB)
-	if c.HasCameraAdapter {
-		spec.cameraBias = builder.Input("camera_bias", dtype.F32, tensor.MustShape(d, seq))
-		hidden = builder.Add(hidden, spec.cameraBias)
+	var hidden *tensor.Tensor
+	if startLayer > 0 {
+		spec.hiddenIn = builder.Input("hidden_in", dtype.F32, tensor.MustShape(d, seq))
+		hidden = spec.hiddenIn
+	} else {
+		spec.patch = builder.Input("patch_tokens", dtype.F32, tensor.MustShape(uint64(c.patchIn()), seq))
+		embedW := bind.Input("patch_embedding.weight", uint64(c.patchIn()), d)
+		embedB := bind.Input("patch_embedding.bias", d)
+		hidden = builder.Add(builder.MulMat(embedW, spec.patch), embedB)
+		if c.HasCameraAdapter {
+			spec.cameraBias = builder.Input("camera_bias", dtype.F32, tensor.MustShape(d, seq))
+			hidden = builder.Add(hidden, spec.cameraBias)
+		}
 	}
 
 	crossShape := tensor.MustShape(headWidth, heads, textLen)
@@ -683,7 +689,7 @@ func (p *DenoiserProgram) buildStepGraph(skipBlocks []int) (stepGraphSpec, error
 	}
 	var imgCrossKeys, imgCrossValues []*tensor.Tensor
 	var imgCrossSourceIndices []int
-	for layer := range c.NumLayers {
+	for layer := startLayer; layer < c.NumLayers; layer++ {
 		if slices.Contains(skipBlocks, layer) {
 			continue
 		}
@@ -919,10 +925,11 @@ type denoiseBackend interface {
 	ForwardHead(patchTokens, blockE, headE []float32, branchContext any) ([]float32, error)
 }
 
-// skipLayerDenoiseBackend is implemented by engines that can execute a
-// single-branch step pass with selected blocks set to identity (SkipLayerGuidanceDiT).
+// skipLayerDenoiseBackend is implemented by engines that can execute the
+// conditional pass together with its skip-layer variant (SkipLayerGuidanceDiT),
+// reusing prefix blocks before the first skipped layer without re-running them.
 type skipLayerDenoiseBackend interface {
-	ForwardHeadSkip(patchTokens, blockE, headE []float32, branchContext any, skipBlocks []int) ([]float32, error)
+	ForwardHeadWithSkip(patchTokens, blockE, headE []float32, branchContext any, skipBlocks []int) (full, skipped []float32, err error)
 }
 
 type cameraBiasDenoiseBackend interface {
@@ -1047,6 +1054,10 @@ func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request Den
 		if err != nil {
 			return nil, err
 		}
+		slgBlocks, err := request.Guidance.SkipLayer.BlocksAt(float64(sigmas[i]))
+		if err != nil {
+			return nil, fmt.Errorf("denoise step %d skip-layer blocks: %w", i, err)
+		}
 		branch := func(context any) ([]float32, error) {
 			patches, err := backend.ForwardHead(patchTokens, blockE, headE, context)
 			if err != nil {
@@ -1054,8 +1065,23 @@ func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request Den
 			}
 			return p.UnpatchifyLatent(patches)
 		}
-		condOut, err := branch(condContext)
-		if err != nil {
+		var condOut, slgOut []float32
+		if len(slgBlocks) > 0 {
+			skipBackend, ok := backend.(skipLayerDenoiseBackend)
+			if !ok {
+				return nil, fmt.Errorf("denoise step %d: backend %T does not support skip-layer guidance", i, backend)
+			}
+			fullPatches, slgPatches, err := skipBackend.ForwardHeadWithSkip(patchTokens, blockE, headE, condContext, slgBlocks)
+			if err != nil {
+				return nil, fmt.Errorf("denoise step %d conditional/skip branch: %w", i, err)
+			}
+			if condOut, err = p.UnpatchifyLatent(fullPatches); err != nil {
+				return nil, fmt.Errorf("denoise step %d conditional unpatchify: %w", i, err)
+			}
+			if slgOut, err = p.UnpatchifyLatent(slgPatches); err != nil {
+				return nil, fmt.Errorf("denoise step %d skip-layer unpatchify: %w", i, err)
+			}
+		} else if condOut, err = branch(condContext); err != nil {
 			return nil, fmt.Errorf("denoise step %d conditional branch: %w", i, err)
 		}
 		// At guidance 1 the guided output is the conditional one, so the unconditioned pass is not run.
@@ -1068,21 +1094,7 @@ func (p *DenoiserProgram) DenoiseWithBackend(backend denoiseBackend, request Den
 		if err := step.Combine(guided, condOut, uncondOut); err != nil {
 			return nil, err
 		}
-		if slgBlocks, err := request.Guidance.SkipLayer.BlocksAt(float64(sigmas[i])); err != nil {
-			return nil, fmt.Errorf("denoise step %d skip-layer blocks: %w", i, err)
-		} else if len(slgBlocks) > 0 {
-			skipBackend, ok := backend.(skipLayerDenoiseBackend)
-			if !ok {
-				return nil, fmt.Errorf("denoise step %d: backend %T does not support skip-layer guidance", i, backend)
-			}
-			slgPatches, err := skipBackend.ForwardHeadSkip(patchTokens, blockE, headE, condContext, slgBlocks)
-			if err != nil {
-				return nil, fmt.Errorf("denoise step %d skip-layer branch: %w", i, err)
-			}
-			slgOut, err := p.UnpatchifyLatent(slgPatches)
-			if err != nil {
-				return nil, fmt.Errorf("denoise step %d skip-layer unpatchify: %w", i, err)
-			}
+		if len(slgOut) > 0 {
 			if err := request.Guidance.SkipLayer.ApplyVelocity(guided, condOut, slgOut); err != nil {
 				return nil, fmt.Errorf("denoise step %d skip-layer combine: %w", i, err)
 			}

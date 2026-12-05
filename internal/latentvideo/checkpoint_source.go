@@ -29,6 +29,14 @@ type wanCheckpoint interface {
 	Close() error
 }
 
+// fp8WanCheckpoint is implemented by checkpoints whose matrix tensors are stored
+// natively as scaled OCP F8_E4M3FN so they upload directly as dtype.F8E4M3
+// without widening to BF16.
+type fp8WanCheckpoint interface {
+	IsFP8(name string) bool
+	ReadF8E4M3(binding pytorchzip.TensorBinding) ([]byte, error)
+}
+
 // isSafetensorsPath reports whether path names a single .safetensors file.
 func isSafetensorsPath(path string) bool {
 	return strings.EqualFold(filepath.Ext(path), ".safetensors")
@@ -246,6 +254,39 @@ func (c *safetensorsCheckpoint) ReadBindingValues(bindings []pytorchzip.TensorBi
 			return nil, err
 		}
 		out[i] = vals
+	}
+	return out, nil
+}
+
+// IsFP8 reports whether the named canonical tensor is stored natively as F8_E4M3.
+func (c *safetensorsCheckpoint) IsFP8(name string) bool {
+	t, ok := c.tensors[name]
+	return ok && t.DType == "F8_E4M3"
+}
+
+// ReadF8E4M3 reads a scaled F8_E4M3 matrix into dtype.F8E4M3 device layout:
+// rows*inner raw E4M3FN bytes followed by rows F32 output-row scales.
+func (c *safetensorsCheckpoint) ReadF8E4M3(binding pytorchzip.TensorBinding) ([]byte, error) {
+	t, ok := c.tensors[binding.Meta.Name]
+	if !ok {
+		return nil, fmt.Errorf("wan safetensors: missing tensor %s", binding.Meta.Name)
+	}
+	if t.DType != "F8_E4M3" || len(t.Shape) != 2 {
+		return nil, fmt.Errorf("wan safetensors: %s is %s shape %v, want 2D F8_E4M3", binding.Meta.Name, t.DType, t.Shape)
+	}
+	scale, err := c.readScale(binding.Meta.Name)
+	if err != nil {
+		return nil, err
+	}
+	payloadBytes := int(t.Size())
+	rows := int(t.Shape[0])
+	out := make([]byte, payloadBytes+rows*binaryschema.Uint32Bytes)
+	if _, err := io.ReadFull(t.Reader(), out[:payloadBytes]); err != nil {
+		return nil, err
+	}
+	scaleBits := math.Float32bits(scale)
+	for row := range rows {
+		binary.LittleEndian.PutUint32(out[payloadBytes+row*binaryschema.Uint32Bytes:], scaleBits)
 	}
 	return out, nil
 }

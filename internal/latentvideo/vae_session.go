@@ -270,7 +270,11 @@ func (s *vaeDecoderCUDASession) rmsNorm(state *device.State, out, x, gamma drive
 	if silu {
 		applySiLU = uint32(tensor.SingletonExtent)
 	}
-	return launchVAEKernel(state, s.kernels[media.CodecKernelRMSNorm],
+	fn := s.kernels[media.CodecKernelRMSNorm]
+	if s.route.taken && s.library != nil {
+		fn = s.library.fastNorm
+	}
+	return launchVAEKernel(state, fn,
 		kernel.ElementwiseGrid(plane), kernel.DefaultBlock1D(), kernel.NoSharedMemoryBytes(),
 		&out, &x, &gamma, &channels, &planeArg, &applySiLU)
 }
@@ -424,17 +428,23 @@ func (s *vaeDecoderCUDASession) runOp(state *device.State, opIndex, chunkIndex i
 		if err := s.conv3d(state, qkv, norm, noCache, tensor.FirstOffset, qkvW, qkvB, c, qkvChannels, frames, h, w, tensor.SingletonExtent, tensor.SingletonExtent, tensor.SingletonExtent); err != nil {
 			return 0, 0, 0, 0, err
 		}
-		// scores (8-aligned) + one double per thread (kernel shared layout).
-		shared, ok := kernel.AttentionSharedMemoryBytes(spatial, kernel.DefaultThreads())
-		if !ok {
-			return 0, 0, 0, 0, fmt.Errorf("vae cuda attention shared-memory geometry overflows")
-		}
-		channels, groups, frame := uint32(c), uint32(frames), uint32(spatial)
 		scale := float32(tensor.SingletonExtent) / float32(math.Sqrt(float64(c)))
-		if err := launchVAEKernel(state, s.kernels[media.CodecKernelAttention],
-			kernel.Grid1D(frames*spatial), kernel.DefaultBlock1D(), shared,
-			&qkv, &norm, &channels, &groups, &frame, &scale); err != nil {
-			return 0, 0, 0, 0, err
+		usedBlas, attnErr := s.librarySpatialAttention(state, qkv, norm, c, frames, spatial, scale)
+		if attnErr != nil {
+			return 0, 0, 0, 0, attnErr
+		}
+		if !usedBlas {
+			// scores (8-aligned) + one double per thread (kernel shared layout).
+			shared, ok := kernel.AttentionSharedMemoryBytes(spatial, kernel.DefaultThreads())
+			if !ok {
+				return 0, 0, 0, 0, fmt.Errorf("vae cuda attention shared-memory geometry overflows")
+			}
+			channels, groups, frame := uint32(c), uint32(frames), uint32(spatial)
+			if err := launchVAEKernel(state, s.kernels[media.CodecKernelAttention],
+				kernel.Grid1D(frames*spatial), kernel.DefaultBlock1D(), shared,
+				&qkv, &norm, &channels, &groups, &frame, &scale); err != nil {
+				return 0, 0, 0, 0, err
+			}
 		}
 		out, err := s.buffer(state, activation, c*frames*spatial)
 		if err != nil {

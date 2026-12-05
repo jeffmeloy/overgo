@@ -673,6 +673,7 @@ const (
 	gapBelowBase = "below-base"
 	// gapTraining is a declared training target no verdict meets; its key names the model (TrainingTarget).
 	gapTraining   = "train"
+	gapReference  = "reference"
 	gapFailing    = "failing"
 	gapUncompared = "uncompared"
 	gapUnmeasured = "unmeasured"
@@ -734,7 +735,7 @@ func regressionKeys(row Row, column metric.Name, cell Cell) (own, inherited []st
 // kind of gap on a task the catalog holds, or the decline of a cell. A key that
 // matches neither is not a gap that is closed; nothing could ever open it.
 func KnownGapKey(key string) bool {
-	for _, prefix := range []string{regressionKeyPrefix, trainingKeyPrefix} {
+	for _, prefix := range []string{regressionKeyPrefix, trainingKeyPrefix, workflowReferenceKeyPrefix} {
 		if digest, found := strings.CutPrefix(key, prefix); found {
 			raw, err := hex.DecodeString(digest)
 			return err == nil && hex.EncodedLen(len(raw)) == regressionDigits
@@ -820,7 +821,11 @@ func (c Cell) bar(direction runrecord.Direction) float64 {
 // worse than the level it was accepted at by more than its readings allow, and
 // then to be restored to that level.
 func (record Record) Gaps(reference *Record) []Gap {
-	return append(record.gaps(reference, declaredTrades), record.trainingGaps(declaredTargets)...)
+	return slices.Concat(
+		record.gaps(reference, declaredTrades),
+		record.trainingGaps(declaredTargets),
+		record.workflowReferenceGaps(declaredWorkflowReferences),
+	)
 }
 
 // gaps is Gaps under the trades given.

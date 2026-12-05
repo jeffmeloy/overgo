@@ -31,6 +31,10 @@ func int8WeightBytes(seed, inner, out int) []byte {
 // outputs leaves the chain unfused, launched step by step.
 type fusionChain struct {
 	outputs, kept []*tensor.Tensor
+	// maxRelL2, when nonzero, checks relative L2 agreement instead of exact
+	// bit equality (used only where a vendor library epilogue such as
+	// cuBLASLt GELU+bias replaces separate F32 elementwise ops).
+	maxRelL2 float64
 }
 
 // chainGraph builds a fusion's chain with its inputs: each F32 input fed a patterned value, each weight of a stored

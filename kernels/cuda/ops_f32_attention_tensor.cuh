@@ -2,10 +2,11 @@
 // kernels, with concatenation, in ops_f32.cu's order after ops_f32_attention.cuh. ops_f32.cu includes it once; it
 // compiles only there.
 
-// attention_bf16_stage_rows issues one 128-token panel's cp.async copies of a
+// attention_bf16_stage_rows issues one 64-token panel's cp.async copies of a
 // pre-packed BF16 tensor into the given shared stage (16 bytes = 8 bf16
 // channels per copy; pointer pre-offset to the sequence and KV head); rows
 // past the sequence zero-fill directly.
+template <bool FULL_TILE = false>
 __device__ __forceinline__ void attention_bf16_stage_rows(
         const unsigned short * base,
         __nv_bfloat16 * stage,
@@ -17,18 +18,17 @@ __device__ __forceinline__ void attention_bf16_stage_rows(
     const unsigned int W = 128u;
     const unsigned int LD = W + 8u;
     const unsigned int copies = BN * (W / 8u);
+#pragma unroll
     for (unsigned int copy = threadIdx.x; copy < copies; copy += blockDim.x) {
-        const unsigned int token = copy / (W / 8u);
-        const unsigned int channel = (copy % (W / 8u)) * 8u;
+        const unsigned int token = copy >> 4;
+        const unsigned int channel = (copy & 15u) << 3;
         __nv_bfloat16 * destination = stage + token * LD + channel;
         const unsigned int kv = tile_base + token;
-        if (kv < key_value_tokens && channel < head_width) {
+        if (FULL_TILE || (kv < key_value_tokens && channel < head_width)) {
             __pipeline_memcpy_async(
                 destination, base + (size_t) kv * token_stride + channel, 16);
         } else {
-            for (unsigned int i = 0; i < 8u; ++i) {
-                destination[i] = __float2bfloat16(0.0f);
-            }
+            *reinterpret_cast<uint4 *>(destination) = make_uint4(0u, 0u, 0u, 0u);
         }
     }
 }
@@ -338,6 +338,7 @@ extern "C" __global__ void __launch_bounds__(512, 1) attention_native_bf16_f32(
 // attention_registers_scores: a warp's 16 query rows against one 64-key tile held in tile, scaled, biased and
 // multiplied by log2(e) at their own F32 roundings, the keys past the last masked, each of the lane's two rows' largest
 // score taken into maximum.
+template <bool FULL_NO_BIAS = false>
 __device__ __forceinline__ void attention_registers_scores(
         float (&scores)[8][4],
         const unsigned int (&q_frag)[8][4],
@@ -367,6 +368,18 @@ __device__ __forceinline__ void attention_registers_scores(
             attention_mma(scores[2u * pair + 1u], q_frag[k], b2, b3);
         }
     }
+    if (FULL_NO_BIAS) {
+#pragma unroll
+        for (unsigned int column = 0; column < 8u; ++column) {
+#pragma unroll
+            for (unsigned int element = 0; element < 4u; ++element) {
+                const float scaled = __fmul_rn(__fmul_rn(scores[column][element], scale), log2e);
+                scores[column][element] = scaled;
+                maximum[element >> 1] = fmaxf(maximum[element >> 1], scaled);
+            }
+        }
+        return;
+    }
 #pragma unroll
     for (unsigned int column = 0; column < 8u; ++column) {
 #pragma unroll
@@ -386,13 +399,14 @@ __device__ __forceinline__ void attention_registers_scores(
 }
 
 // attention_registers_probabilities: a tile's scores exponentiated in base 2 against their rows' running maximum.
+template <bool FULL_TILE = false>
 __device__ __forceinline__ void attention_registers_probabilities(float (&scores)[8][4], const float (&maximum)[2]) {
 #pragma unroll
     for (unsigned int column = 0; column < 8u; ++column) {
 #pragma unroll
         for (unsigned int element = 0; element < 4u; ++element) {
             const float score = scores[column][element];
-            scores[column][element] = score == -INFINITY ? 0.0f : __nv_exp2f(score - maximum[element / 2u]);
+            scores[column][element] = (!FULL_TILE && score == -INFINITY) ? 0.0f : __nv_exp2f(score - maximum[element >> 1]);
         }
     }
 }
@@ -519,28 +533,45 @@ extern "C" __global__ void __launch_bounds__(ATTENTION_REGISTERS_THREADS) attent
     // probability is rounded, as the native kernel and PyTorch's memory-efficient attention take theirs. The two shared
     // tiles serve in turn: the panel's first keys in k_tile, its second in v_tile, its first values in k_tile once its
     // scores are taken, its second in v_tile, and the next panel's first keys in k_tile during the second product.
+    const bool full_width = head_width == W;
+    const bool no_bias = key_bias == nullptr;
     attention_bf16_stage_rows(key_base, k_tile, 0u, key_value_tokens, kv_token_stride, head_width, BN);
     __pipeline_commit();
     for (unsigned int panel = 0; panel < key_value_tokens; panel += 2u * BN) {
-        const bool second = panel + BN < key_value_tokens;
+        const bool full_panel = panel + 2u * BN <= key_value_tokens;
+        const bool second = full_panel || panel + BN < key_value_tokens;
         // The first key tile is in, and every warp finished the last panel's products, so v_tile is free.
         __pipeline_wait_prior(0);
         __syncthreads();
-        if (second) {
-            attention_bf16_stage_rows(key_base, v_tile, panel + BN, key_value_tokens, kv_token_stride, head_width, BN);
+        if (full_panel && full_width) {
+            attention_bf16_stage_rows<true>(key_base, v_tile, panel + BN, key_value_tokens, kv_token_stride, head_width, BN);
+            __pipeline_commit();
+        } else if (second) {
+            attention_bf16_stage_rows<false>(key_base, v_tile, panel + BN, key_value_tokens, kv_token_stride, head_width, BN);
             __pipeline_commit();
         }
         float first[8][4], following[8][4];
         float panel_maximum[2] = {-3.402823466e+38F, -3.402823466e+38F};
-        attention_registers_scores(first, q_frag, k_tile, panel, key_value_tokens, key_bias, scale, bk_row, bk_col, t, panel_maximum);
+        if (full_panel && no_bias) {
+            attention_registers_scores<true>(first, q_frag, k_tile, panel, key_value_tokens, key_bias, scale, bk_row, bk_col, t, panel_maximum);
+        } else {
+            attention_registers_scores<false>(first, q_frag, k_tile, panel, key_value_tokens, key_bias, scale, bk_row, bk_col, t, panel_maximum);
+        }
 
         // The second key tile is in, and every warp finished its scores against k_tile, so the first values may load.
         __pipeline_wait_prior(0);
         __syncthreads();
-        attention_bf16_stage_rows(value_base, k_tile, panel, key_value_tokens, kv_token_stride, head_width, BN);
-        __pipeline_commit();
-        if (second) {
-            attention_registers_scores(following, q_frag, v_tile, panel + BN, key_value_tokens, key_bias, scale, bk_row, bk_col, t, panel_maximum);
+        if (full_panel && full_width) {
+            attention_bf16_stage_rows<true>(value_base, k_tile, panel, key_value_tokens, kv_token_stride, head_width, BN);
+            __pipeline_commit();
+        } else {
+            attention_bf16_stage_rows<false>(value_base, k_tile, panel, key_value_tokens, kv_token_stride, head_width, BN);
+            __pipeline_commit();
+        }
+        if (full_panel && no_bias) {
+            attention_registers_scores<true>(following, q_frag, v_tile, panel + BN, key_value_tokens, key_bias, scale, bk_row, bk_col, t, panel_maximum);
+        } else if (second) {
+            attention_registers_scores<false>(following, q_frag, v_tile, panel + BN, key_value_tokens, key_bias, scale, bk_row, bk_col, t, panel_maximum);
         }
 
         // Each of the lane's two rows' running maximum over its quad and the panel.
@@ -553,27 +584,6 @@ extern "C" __global__ void __launch_bounds__(ATTENTION_REGISTERS_THREADS) attent
             alpha[half] = __nv_exp2f(maximum[half] - next);
             maximum[half] = next;
         }
-        attention_registers_probabilities(first, maximum);
-        if (second) {
-            attention_registers_probabilities(following, maximum);
-        } else {
-#pragma unroll
-            for (unsigned int column = 0; column < 8u; ++column) {
-                following[column][0] = following[column][1] = following[column][2] = following[column][3] = 0.0f;
-            }
-        }
-        // Each row's sum, rescaled and then the panel's four 32-key groups added in order, as the native kernel adds them.
-#pragma unroll
-        for (unsigned int half = 0; half < 2u; ++half) {
-            const float group0 = attention_registers_group(first, 0u, half);
-            const float group1 = attention_registers_group(first, 4u, half);
-            const float group2 = attention_registers_group(following, 0u, half);
-            const float group3 = attention_registers_group(following, 4u, half);
-            sum[half] = __fmul_rn(sum[half], alpha[half]) + group0;
-            sum[half] += group1;
-            sum[half] += group2;
-            sum[half] += group3;
-        }
 #pragma unroll
         for (unsigned int tile = 0; tile < 16u; ++tile) {
             weighted[tile][0] *= alpha[0];
@@ -581,21 +591,52 @@ extern "C" __global__ void __launch_bounds__(ATTENTION_REGISTERS_THREADS) attent
             weighted[tile][2] *= alpha[1];
             weighted[tile][3] *= alpha[1];
         }
+        if (full_panel) {
+            attention_registers_probabilities<true>(first, maximum);
+        } else {
+            attention_registers_probabilities<false>(first, maximum);
+        }
+#pragma unroll
+        for (unsigned int half = 0; half < 2u; ++half) {
+            const float group0 = attention_registers_group(first, 0u, half);
+            const float group1 = attention_registers_group(first, 4u, half);
+            sum[half] = __fmul_rn(sum[half], alpha[half]) + group0;
+            sum[half] += group1;
+        }
 
         // The first values are in, and every warp finished its scores against v_tile, so the second values may load.
         __pipeline_wait_prior(0);
         __syncthreads();
-        if (second) {
-            attention_bf16_stage_rows(value_base, v_tile, panel + BN, key_value_tokens, kv_token_stride, head_width, BN);
+        if (full_panel && full_width) {
+            attention_bf16_stage_rows<true>(value_base, v_tile, panel + BN, key_value_tokens, kv_token_stride, head_width, BN);
+            __pipeline_commit();
+        } else if (second) {
+            attention_bf16_stage_rows<false>(value_base, v_tile, panel + BN, key_value_tokens, kv_token_stride, head_width, BN);
             __pipeline_commit();
         }
         attention_registers_values(weighted, first, k_tile, a_row, a_col);
         if (second) {
+            if (full_panel) {
+                attention_registers_probabilities<true>(following, maximum);
+            } else {
+                attention_registers_probabilities<false>(following, maximum);
+            }
+#pragma unroll
+            for (unsigned int half = 0; half < 2u; ++half) {
+                const float group2 = attention_registers_group(following, 0u, half);
+                const float group3 = attention_registers_group(following, 4u, half);
+                sum[half] += group2;
+                sum[half] += group3;
+            }
             // The second values are in, and every warp finished its product with k_tile, so the next keys may load.
             __pipeline_wait_prior(0);
             __syncthreads();
             if (panel + 2u * BN < key_value_tokens) {
-                attention_bf16_stage_rows(key_base, k_tile, panel + 2u * BN, key_value_tokens, kv_token_stride, head_width, BN);
+                if (panel + 3u * BN <= key_value_tokens && full_width) {
+                    attention_bf16_stage_rows<true>(key_base, k_tile, panel + 2u * BN, key_value_tokens, kv_token_stride, head_width, BN);
+                } else {
+                    attention_bf16_stage_rows<false>(key_base, k_tile, panel + 2u * BN, key_value_tokens, kv_token_stride, head_width, BN);
+                }
                 __pipeline_commit();
             }
             attention_registers_values(weighted, following, v_tile, a_row, a_col);
@@ -615,6 +656,343 @@ extern "C" __global__ void __launch_bounds__(ATTENTION_REGISTERS_THREADS) attent
             if (tile * 8u + 2u * t < head_width) {
                 *reinterpret_cast<float2 *>(out + tile * 8u) =
                     make_float2(weighted[tile][2u * half] * inverse, weighted[tile][2u * half + 1u] * inverse);
+            }
+        }
+    }
+}
+
+// attention_bf16_stage_swizzled copies one 64x128 BF16 tile into a 16-byte
+// XOR-swizzled shared layout (LD=128, 16384 bytes/tile) so two tiles fit in
+// 32768 bytes (allowing 3 blocks/SM on 100 KB SM89 shared memory) with zero
+// ldmatrix bank conflicts.
+template <bool FULL_TILE = false>
+__device__ __forceinline__ void attention_bf16_stage_swizzled(
+        const unsigned short * base,
+        __nv_bfloat16 * stage,
+        unsigned int tile_base,
+        unsigned int key_value_tokens,
+        unsigned int token_stride,
+        unsigned int head_width) {
+    const unsigned int copies = 64u * 16u;
+#pragma unroll
+    for (unsigned int copy = threadIdx.x; copy < copies; copy += 128u) {
+        const unsigned int token = copy >> 4;
+        const unsigned int chunk = copy & 15u;
+        const unsigned int channel = chunk << 3;
+        __nv_bfloat16 * destination = stage + (token << 7) + ((chunk ^ (token & 7u)) << 3);
+        const unsigned int kv = tile_base + token;
+        if (FULL_TILE || (kv < key_value_tokens && channel < head_width)) {
+            __pipeline_memcpy_async(
+                destination, base + (size_t) kv * token_stride + channel, 16);
+        } else {
+            *reinterpret_cast<uint4 *>(destination) = make_uint4(0u, 0u, 0u, 0u);
+        }
+    }
+}
+
+// attention_flash_bf16_f32: 64-key online-softmax BF16 FlashAttention-2 for
+// 128-channel heads (non-native storage-rounded attention such as Wan 2.1).
+// Eliminates the second 64-key score tile in registers and uses XOR-swizzled
+// 32 KiB shared memory so SM89 sustains 3 blocks/SM (12 warps/SM).
+extern "C" __global__ void __launch_bounds__(128, 3) attention_flash_bf16_f32(
+        const float * query,
+        const unsigned short * key,
+        const unsigned short * value,
+        const float * key_bias,
+        float * output,
+        const float * add_in,
+        unsigned short * output_bf16,
+        unsigned int query_heads,
+        unsigned int key_value_heads,
+        unsigned int query_tokens,
+        unsigned int key_value_tokens,
+        unsigned int sequences,
+        unsigned int head_width,
+        float scale) {
+    const unsigned int BM = 64u;
+    const unsigned int BN = 64u;
+    const unsigned int row_tile = blockIdx.x;
+    const unsigned int query_head = blockIdx.y;
+    const unsigned int sequence = blockIdx.z;
+    if (sequence >= sequences || query_head >= query_heads) {
+        return;
+    }
+    const unsigned int key_value_head = query_head / (query_heads / key_value_heads);
+    const unsigned int warp = threadIdx.x >> 5;
+    const unsigned int lane = threadIdx.x & 31u;
+    const unsigned int g = lane >> 2;
+    const unsigned int t = lane & 3u;
+
+    extern __shared__ unsigned char attention_flash_bf16_shared[];
+    __nv_bfloat16 * k_tile = (__nv_bfloat16 *) attention_flash_bf16_shared; // [64][128] = 16 KiB
+    __nv_bfloat16 * v_tile = k_tile + BN * 128u;                            // [64][128] = 16 KiB
+    __nv_bfloat16 * q_tile = v_tile;                                        // [64][128], dead before first V
+
+    const unsigned int row_base = row_tile * BM;
+    for (unsigned int index = threadIdx.x; index < BM * 128u; index += 128u) {
+        const unsigned int row = index >> 7;
+        const unsigned int channel = index & 127u;
+        const unsigned int chunk = channel >> 3;
+        const unsigned int swizzled = ((chunk ^ (row & 7u)) << 3) | (channel & 7u);
+        const unsigned int token = row_base + row;
+        q_tile[(row << 7) + swizzled] = __float2bfloat16(token < query_tokens && channel < head_width
+            ? query[((sequence * query_tokens + token) * query_heads + query_head) * head_width + channel]
+            : 0.0f);
+    }
+    __syncthreads();
+
+    const unsigned int a_row = (lane & 7u) + ((lane >> 3u) & 1u) * 8u;
+    const unsigned int a_chunk = (lane >> 4u);
+    const unsigned int bk_row = (lane & 7u) + (lane >> 4u) * 8u;
+    const unsigned int bk_chunk = (lane >> 3u) & 1u;
+    unsigned int q_frag[8][4];
+    const unsigned int q_row = warp * 16u + a_row;
+#pragma unroll
+    for (unsigned int k = 0; k < 8u; ++k) {
+        const unsigned int chunk = (k << 1) + a_chunk;
+        attention_ldx4(
+            attention_shared_address(q_tile + (q_row << 7) + ((chunk ^ (q_row & 7u)) << 3)),
+            q_frag[k][0], q_frag[k][1], q_frag[k][2], q_frag[k][3]);
+    }
+    __syncthreads();
+
+    const unsigned int kv_token_stride = key_value_heads * head_width;
+    const unsigned short * key_base = key +
+        sequence * key_value_tokens * kv_token_stride + key_value_head * head_width;
+    const unsigned short * value_base = value +
+        sequence * key_value_tokens * kv_token_stride + key_value_head * head_width;
+
+    float weighted[16][4];
+#pragma unroll
+    for (unsigned int tile = 0; tile < 16u; ++tile) {
+        weighted[tile][0] = weighted[tile][1] = weighted[tile][2] = weighted[tile][3] = 0.0f;
+    }
+    float maximum[2] = {-3.402823466e+38F, -3.402823466e+38F};
+    float sum[2] = {0.0f, 0.0f};
+    const float scale_log2e = scale * 1.4426950408889634074f;
+    const bool full_width = head_width == 128u;
+    const bool no_bias = key_bias == nullptr;
+
+    if (BN <= key_value_tokens && full_width) {
+        attention_bf16_stage_swizzled<true>(key_base, k_tile, 0u, key_value_tokens, kv_token_stride, head_width);
+    } else {
+        attention_bf16_stage_swizzled<false>(key_base, k_tile, 0u, key_value_tokens, kv_token_stride, head_width);
+    }
+    __pipeline_commit();
+
+    for (unsigned int tile_base = 0; tile_base < key_value_tokens; tile_base += BN) {
+        const bool full_tile = tile_base + BN <= key_value_tokens;
+        __pipeline_wait_prior(0);
+        __syncthreads();
+        if (full_tile && full_width) {
+            attention_bf16_stage_swizzled<true>(value_base, v_tile, tile_base, key_value_tokens, kv_token_stride, head_width);
+        } else {
+            attention_bf16_stage_swizzled<false>(value_base, v_tile, tile_base, key_value_tokens, kv_token_stride, head_width);
+        }
+        __pipeline_commit();
+
+        float scores[8][4];
+#pragma unroll
+        for (unsigned int column = 0; column < 8u; ++column) {
+            scores[column][0] = scores[column][1] = scores[column][2] = scores[column][3] = 0.0f;
+        }
+        const unsigned int bk_row_xor = bk_row & 7u;
+        const __nv_bfloat16 * k_row_base = k_tile + (bk_row << 7);
+#pragma unroll
+        for (unsigned int k = 0; k < 8u; ++k) {
+            const unsigned int chunk = (k << 1) + bk_chunk;
+            const __nv_bfloat16 * k_col_ptr = k_row_base + ((chunk ^ bk_row_xor) << 3);
+            unsigned int b0, b1, b2, b3;
+            unsigned int nb0, nb1, nb2, nb3;
+            attention_ldx4(attention_shared_address(k_col_ptr), b0, b1, b2, b3);
+#pragma unroll
+            for (unsigned int pair = 0; pair < 4u; ++pair) {
+                if (pair + 1u < 4u) {
+                    attention_ldx4(attention_shared_address(k_col_ptr + ((pair + 1u) << 11)), nb0, nb1, nb2, nb3);
+                }
+                attention_mma(scores[2u * pair], q_frag[k], b0, b1);
+                attention_mma(scores[2u * pair + 1u], q_frag[k], b2, b3);
+                b0 = nb0;
+                b1 = nb1;
+                b2 = nb2;
+                b3 = nb3;
+            }
+        }
+
+        const bool fast_softmax = full_tile && no_bias;
+        float tile_max[2] = {-3.402823466e+38F, -3.402823466e+38F};
+        if (fast_softmax) {
+#pragma unroll
+            for (unsigned int column = 0; column < 8u; ++column) {
+                tile_max[0] = fmaxf(tile_max[0], fmaxf(scores[column][0], scores[column][1]));
+                tile_max[1] = fmaxf(tile_max[1], fmaxf(scores[column][2], scores[column][3]));
+            }
+            tile_max[0] *= scale_log2e;
+            tile_max[1] *= scale_log2e;
+        } else {
+#pragma unroll
+            for (unsigned int column = 0; column < 8u; ++column) {
+#pragma unroll
+                for (unsigned int e = 0; e < 4u; ++e) {
+                    const unsigned int key_token = tile_base + column * 8u + 2u * t + (e & 1u);
+                    const bool held = key_token < key_value_tokens;
+                    const float s = held
+                        ? (scores[column][e] * scale + (key_bias != nullptr ? key_bias[key_token] : 0.0f)) * 1.4426950408889634074f
+                        : -INFINITY;
+                    scores[column][e] = s;
+                    if (held) {
+                        tile_max[e >> 1] = fmaxf(tile_max[e >> 1], s);
+                    }
+                }
+            }
+        }
+
+        float alpha[2];
+#pragma unroll
+        for (unsigned int half = 0; half < 2u; ++half) {
+            tile_max[half] = fmaxf(tile_max[half], __shfl_xor_sync(0xffffffffu, tile_max[half], 1));
+            tile_max[half] = fmaxf(tile_max[half], __shfl_xor_sync(0xffffffffu, tile_max[half], 2));
+            const float next = fmaxf(maximum[half], tile_max[half]);
+            alpha[half] = __nv_exp2f(maximum[half] - next);
+            maximum[half] = next;
+        }
+        if (__any_sync(0xffffffffu, alpha[0] != 1.0f)) {
+#pragma unroll
+            for (unsigned int tile = 0; tile < 16u; ++tile) {
+                weighted[tile][0] *= alpha[0];
+                weighted[tile][1] *= alpha[0];
+            }
+        }
+        if (__any_sync(0xffffffffu, alpha[1] != 1.0f)) {
+#pragma unroll
+            for (unsigned int tile = 0; tile < 16u; ++tile) {
+                weighted[tile][2] *= alpha[1];
+                weighted[tile][3] *= alpha[1];
+            }
+        }
+        float row_sum[2] = {0.0f, 0.0f};
+        if (fast_softmax) {
+            const float neg_max0 = -maximum[0];
+            const float neg_max1 = -maximum[1];
+#pragma unroll
+            for (unsigned int column = 0; column < 8u; ++column) {
+                scores[column][0] = __nv_exp2f(fmaf(scores[column][0], scale_log2e, neg_max0));
+                scores[column][1] = __nv_exp2f(fmaf(scores[column][1], scale_log2e, neg_max0));
+                scores[column][2] = __nv_exp2f(fmaf(scores[column][2], scale_log2e, neg_max1));
+                scores[column][3] = __nv_exp2f(fmaf(scores[column][3], scale_log2e, neg_max1));
+                row_sum[0] += scores[column][0] + scores[column][1];
+                row_sum[1] += scores[column][2] + scores[column][3];
+            }
+        } else if (full_tile) {
+#pragma unroll
+            for (unsigned int column = 0; column < 8u; ++column) {
+                scores[column][0] = __nv_exp2f(scores[column][0] - maximum[0]);
+                scores[column][1] = __nv_exp2f(scores[column][1] - maximum[0]);
+                scores[column][2] = __nv_exp2f(scores[column][2] - maximum[1]);
+                scores[column][3] = __nv_exp2f(scores[column][3] - maximum[1]);
+                row_sum[0] += scores[column][0] + scores[column][1];
+                row_sum[1] += scores[column][2] + scores[column][3];
+            }
+        } else {
+#pragma unroll
+            for (unsigned int column = 0; column < 8u; ++column) {
+#pragma unroll
+                for (unsigned int e = 0; e < 4u; ++e) {
+                    const float p = scores[column][e] == -INFINITY ? 0.0f : __nv_exp2f(scores[column][e] - maximum[e >> 1]);
+                    scores[column][e] = p;
+                    row_sum[e >> 1] += p;
+                }
+            }
+        }
+#pragma unroll
+        for (unsigned int half = 0; half < 2u; ++half) {
+            row_sum[half] += __shfl_xor_sync(0xffffffffu, row_sum[half], 1);
+            row_sum[half] += __shfl_xor_sync(0xffffffffu, row_sum[half], 2);
+            sum[half] = sum[half] * alpha[half] + row_sum[half];
+        }
+
+        __pipeline_wait_prior(0);
+        __syncthreads();
+        if (tile_base + BN < key_value_tokens) {
+            if (tile_base + 2u * BN <= key_value_tokens && full_width) {
+                attention_bf16_stage_swizzled<true>(key_base, k_tile, tile_base + BN, key_value_tokens, kv_token_stride, head_width);
+            } else {
+                attention_bf16_stage_swizzled<false>(key_base, k_tile, tile_base + BN, key_value_tokens, kv_token_stride, head_width);
+            }
+            __pipeline_commit();
+        }
+        const unsigned int a_row_xor = a_row & 7u;
+        const __nv_bfloat16 * v_row_base = v_tile + (a_row << 7);
+#pragma unroll
+        for (unsigned int step = 0; step < 4u; ++step) {
+            unsigned int p_frag[4];
+            const __nv_bfloat162 p0 = __floats2bfloat162_rn(scores[2u * step][0], scores[2u * step][1]);
+            const __nv_bfloat162 p1 = __floats2bfloat162_rn(scores[2u * step][2], scores[2u * step][3]);
+            const __nv_bfloat162 p2 = __floats2bfloat162_rn(scores[2u * step + 1u][0], scores[2u * step + 1u][1]);
+            const __nv_bfloat162 p3 = __floats2bfloat162_rn(scores[2u * step + 1u][2], scores[2u * step + 1u][3]);
+            p_frag[0] = *reinterpret_cast<const unsigned int *>(&p0);
+            p_frag[1] = *reinterpret_cast<const unsigned int *>(&p1);
+            p_frag[2] = *reinterpret_cast<const unsigned int *>(&p2);
+            p_frag[3] = *reinterpret_cast<const unsigned int *>(&p3);
+            const __nv_bfloat16 * v_step_ptr = v_row_base + (step << 11);
+            unsigned int b0, b1, b2, b3;
+            unsigned int nb0, nb1, nb2, nb3;
+            attention_ldx4_trans(attention_shared_address(v_step_ptr + ((a_chunk ^ a_row_xor) << 3)), b0, b1, b2, b3);
+#pragma unroll
+            for (unsigned int column = 0; column < 8u; ++column) {
+                if (column + 1u < 8u) {
+                    const unsigned int nchunk = ((column + 1u) << 1) + a_chunk;
+                    attention_ldx4_trans(attention_shared_address(v_step_ptr + ((nchunk ^ a_row_xor) << 3)), nb0, nb1, nb2, nb3);
+                }
+                attention_mma(weighted[2u * column], p_frag, b0, b1);
+                attention_mma(weighted[2u * column + 1u], p_frag, b2, b3);
+                b0 = nb0;
+                b1 = nb1;
+                b2 = nb2;
+                b3 = nb3;
+            }
+        }
+    }
+
+#pragma unroll
+    for (unsigned int half = 0; half < 2u; ++half) {
+        const unsigned int token = row_base + warp * 16u + g + 8u * half;
+        if (token >= query_tokens) {
+            continue;
+        }
+        const float inverse = attention_row_frcp(sum[half]);
+        const size_t base = ((size_t) (sequence * query_tokens + token) * query_heads + query_head) * head_width + 2u * t;
+        const float * add = add_in != nullptr ? add_in + base : nullptr;
+        if (output_bf16 != nullptr) {
+            unsigned short * out = output_bf16 + base;
+#pragma unroll
+            for (unsigned int tile = 0; tile < 16u; ++tile) {
+                if (tile * 8u + 2u * t < head_width) {
+                    float v0 = weighted[tile][2u * half] * inverse;
+                    float v1 = weighted[tile][2u * half + 1u] * inverse;
+                    if (add != nullptr) {
+                        const float2 prev = *reinterpret_cast<const float2 *>(add + tile * 8u);
+                        v0 += prev.x;
+                        v1 += prev.y;
+                    }
+                    const __nv_bfloat162 packed = __floats2bfloat162_rn(v0, v1);
+                    *reinterpret_cast<unsigned int *>(out + tile * 8u) = *reinterpret_cast<const unsigned int *>(&packed);
+                }
+            }
+        } else {
+            float * out = output + base;
+#pragma unroll
+            for (unsigned int tile = 0; tile < 16u; ++tile) {
+                if (tile * 8u + 2u * t < head_width) {
+                    float v0 = weighted[tile][2u * half] * inverse;
+                    float v1 = weighted[tile][2u * half + 1u] * inverse;
+                    if (add != nullptr) {
+                        const float2 prev = *reinterpret_cast<const float2 *>(add + tile * 8u);
+                        v0 += prev.x;
+                        v1 += prev.y;
+                    }
+                    *reinterpret_cast<float2 *>(out + tile * 8u) = make_float2(v0, v1);
+                }
             }
         }
     }

@@ -141,7 +141,10 @@ func launchLinearLayout(
 				if leftNode.Type == dtype.F16 {
 					packKernel, operandType = kernelF32ToF16, cublas.DataF16
 				}
-				if blas.stagedNode != rightNode || blas.stagedType != leftNode.Type {
+				activationPtr := blas.staging
+				if blas.stagedNode == rightNode && blas.stagedType == leftNode.Type && blas.stagedPtr != 0 {
+					activationPtr = blas.stagedPtr
+				} else {
 					count := uint32(elements)
 					if err := launch1DABI(
 						state, functions[packKernel], count,
@@ -149,11 +152,11 @@ func launchLinearLayout(
 					); err != nil {
 						return err
 					}
-					blas.stagedNode, blas.stagedType = rightNode, leftNode.Type
+					blas.stagedNode, blas.stagedType, blas.stagedPtr = rightNode, leftNode.Type, blas.staging
 				}
 				if traceExternalCall(
 					state, traceTagGEMMEx,
-					uint64(left), uint64(blas.staging), uint64(output),
+					uint64(left), uint64(activationPtr), uint64(output),
 					uint64(leftRows), uint64(rightRows), uint64(inner),
 				) {
 					return nil
@@ -162,7 +165,7 @@ func launchLinearLayout(
 					blas.handle, cublas.OperationTranspose, cublas.OperationNone,
 					int32(leftRows), int32(rightRows), int32(inner), gemmProductScale,
 					left, operandType, int32(inner),
-					blas.staging, operandType, int32(inner), gemmAccumulatorScale,
+					activationPtr, operandType, int32(inner), gemmAccumulatorScale,
 					output, cublas.DataF32, int32(leftRows), cublas.ComputeF32, cublas.GemmDefault,
 				)
 			}
@@ -591,12 +594,14 @@ type matmulProduct uint8
 const (
 	matmulFP8 matmulProduct = iota
 	matmulBF16Bias
+	matmulBF16GeluBias
 )
 
 // matmulPlanners builds each product's cuBLASLt plan.
 var matmulPlanners = [...]func(*cublas.Library, cublas.LtHandle, uint64, uint64, uint64, uint64) (*cublas.MatmulPlan, error){
-	matmulFP8:      (*cublas.Library).PlanFP8,
-	matmulBF16Bias: (*cublas.Library).PlanBF16Bias,
+	matmulFP8:          (*cublas.Library).PlanFP8,
+	matmulBF16Bias:     (*cublas.Library).PlanBF16Bias,
+	matmulBF16GeluBias: (*cublas.Library).PlanBF16GeluBias,
 }
 
 // matmulWeightShape keys native tensor-core products by geometry and arithmetic.
@@ -991,6 +996,13 @@ func launchWeightedRMSNorm(
 			&left, &right, &weight, &result, &width, &rows, &epsilon,
 		)
 	}
+	if fusion.bias != nil {
+		bias := pointers.input(2)
+		return launchNormalizationABI(
+			state, functions[kernelWeightedRmsNormBiasF32], rows,
+			&input, &bias, &weight, &result, &width, &rows, &epsilon,
+		)
+	}
 	if emitQ8 {
 		if q8Input == nil || q8Input.staging == 0 {
 			return errors.New("weighted RMS Q8 workspace is unavailable")
@@ -1047,6 +1059,7 @@ func launchGELUTanh(
 func launchLayerNormModulate(
 	state *device.State,
 	functions functionSet,
+	blas *blasState,
 	output *tensor.Tensor,
 	fusion layerNormModulateFusion,
 	pointers launchPointerFrame,
@@ -1062,16 +1075,164 @@ func launchLayerNormModulate(
 	input := pointers.input(0)
 	scale := pointers.input(1)
 	shift := pointers.input(2)
-	result := pointers.output()
 	epsilon := attributes.Epsilon
 	adaptive := uint32(0)
 	if fusion.adaptive {
 		adaptive = 1
 	}
+	if fusion.emitBF16 {
+		need := uint64(width) * uint64(rows) * bf16ScalarBytes
+		if blas == nil || blas.staging == 0 || blas.stagingBytes < need {
+			return errors.New("layer norm modulate BF16 staging is unavailable")
+		}
+		staged := blas.staging
+		if err := launchNormalizationABI(
+			state, functions[kernelLayerNormModulateBf16F32], rows,
+			&input, &scale, &shift, &staged, &width, &rows, &epsilon, &adaptive,
+		); err != nil {
+			return err
+		}
+		blas.stagedNode, blas.stagedType, blas.stagedPtr = output, dtype.BF16, staged
+		return nil
+	}
+	result := pointers.output()
 	return launchNormalizationABI(
 		state, functions[kernelLayerNormModulateF32], rows,
 		&input, &scale, &shift, &result, &width, &rows, &epsilon, &adaptive,
 	)
+}
+
+func launchAxisRoPE(
+	state *device.State,
+	functions functionSet,
+	output *tensor.Tensor,
+	fusion axisRoPEFusion,
+	pointers launchPointerFrame,
+	posPtrs [3]driver.DevicePtr,
+) error {
+	count, err := elementCount32(output.Shape)
+	if err != nil {
+		return err
+	}
+	pairCount := count / 2
+	heads := uint32(output.Shape.Dims[1])
+	tokens := uint32(output.Shape.Dims[2])
+	input := pointers.input(0)
+	result := pointers.output()
+	c0, c1, c2 := fusion.channels[0], fusion.channels[1], fusion.channels[2]
+	p0, p1, p2 := posPtrs[0], posPtrs[1], posPtrs[2]
+	base := fusion.frequencyBase
+	if fusion.hasNorm {
+		weight := pointers.input(1)
+		var bias driver.DevicePtr
+		if fusion.hasBias {
+			bias = pointers.input(2)
+		}
+		eps := fusion.normEpsilon
+		return launchNormalizationABI(
+			state, functions[kernelWeightedRmsNormBiasRope3axisF32], tokens,
+			&input, &bias, &weight, &p0, &p1, &p2, &result, &c0, &c1, &c2, &heads, &tokens, &base, &eps,
+		)
+	}
+	return launch1DABI(
+		state, functions[kernelRope3axisF32], pairCount,
+		&input, &p0, &p1, &p2, &result, &c0, &c1, &c2, &heads, &tokens, &base, &pairCount,
+	)
+}
+
+func launchGatedBiasAdd(
+	state *device.State,
+	functions functionSet,
+	output *tensor.Tensor,
+	fusion gatedBiasAddFusion,
+	pointers launchPointerFrame,
+) error {
+	count, err := elementCount32(output.Shape)
+	if err != nil {
+		return err
+	}
+	width, err := uint32Checked(output.Shape.Dims[0], "gated_bias_add width")
+	if err != nil {
+		return err
+	}
+	residual := pointers.input(0)
+	projection := pointers.input(1)
+	var bias, gate driver.DevicePtr
+	next := 2
+	if fusion.hasBias {
+		bias = pointers.input(next)
+		next++
+	}
+	if fusion.hasGate {
+		gate = pointers.input(next)
+	}
+	result := pointers.output()
+	return launch1DABI(
+		state, functions[kernelGatedBiasAddF32], count,
+		&residual, &projection, &bias, &gate, &result, &width, &count,
+	)
+}
+
+func bf16GeluLinearStagingBytes(operands []*tensor.Tensor) (uint64, error) {
+	inner, rows, tokens := operands[0].Shape.Dims[0], operands[0].Shape.Dims[1], operands[1].Shape.Dims[1]
+	if inner > math.MaxInt32 || rows > math.MaxInt32 || tokens > math.MaxInt32 ||
+		inner*tokens > math.MaxUint32 || rows*tokens > math.MaxUint32 {
+		return 0, errors.New("BF16 GELU linear dimensions exceed cuBLAS or packing limits")
+	}
+	actSpan := (bf16LinearSpan(inner*tokens) + deviceAllocationAlignment - 1) / deviceAllocationAlignment * deviceAllocationAlignment
+	return actSpan + ltGemmWorkspaceBytes + bf16LinearSpan(rows) + bf16LinearSpan(rows*tokens), nil
+}
+
+func launchBF16GeluLinear(
+	state *device.State,
+	functions functionSet,
+	blas *blasState,
+	node *tensor.Tensor,
+	fusion bf16GeluLinearFusion,
+	pointers launchPointerFrame,
+) error {
+	operands := fusion.projection.Inputs
+	bytes, err := bf16GeluLinearStagingBytes(operands)
+	if err != nil {
+		return err
+	}
+	if blas == nil || blas.lt == 0 || blas.staging == 0 || blas.stagingBytes < bytes {
+		return errors.New("BF16 GELU linear staging is unavailable")
+	}
+	inner, rows, tokens := uint32(operands[0].Shape.Dims[0]), uint32(operands[0].Shape.Dims[1]), uint32(operands[1].Shape.Dims[1])
+	weight, inputNode := pointers.input(0), operands[1]
+	bias := pointers.input(2)
+	if uint64(weight)%bf16LinearAlignment != 0 {
+		return errors.New("BF16 GELU linear weight requires 16-byte alignment")
+	}
+	activation := blas.staging
+	if blas.stagedNode == inputNode && blas.stagedType == dtype.BF16 && blas.stagedPtr == blas.staging {
+		// Activation was already emitted into blas.staging by LayerNormModulate.
+	} else {
+		input := pointers.input(1)
+		count := inner * tokens
+		if err := launch1DABI(state, functions[kernelF32ToBf16], count, &input, &activation, &count); err != nil {
+			return err
+		}
+	}
+	actSpan := (bf16LinearSpan(uint64(inner)*uint64(tokens)) + deviceAllocationAlignment - 1) / deviceAllocationAlignment * deviceAllocationAlignment
+	workspace := activation + driver.DevicePtr(actSpan)
+	packedBias := workspace + driver.DevicePtr(ltGemmWorkspaceBytes)
+	packedOutput := packedBias + driver.DevicePtr(bf16LinearSpan(uint64(rows)))
+	if err := launch1DABI(state, functions[kernelF32ToBf16], rows, &bias, &packedBias, &rows); err != nil {
+		return err
+	}
+	if !traceExternalCall(state, traceTagBF16Matmul, uint64(weight), uint64(activation), uint64(packedOutput), uint64(rows), uint64(tokens), uint64(inner), uint64(bias)) {
+		plan, err := blas.matmulPlan(inner, rows, tokens, matmulBF16GeluBias)
+		if err != nil {
+			return err
+		}
+		if err := blas.library.Matmul(blas.lt, plan, weight, activation, packedOutput, packedBias, workspace, ltGemmWorkspaceBytes, state.Stream); err != nil {
+			return err
+		}
+	}
+	blas.stagedNode, blas.stagedType, blas.stagedPtr = node, dtype.BF16, packedOutput
+	return nil
 }
 
 func launchActivatedGate(

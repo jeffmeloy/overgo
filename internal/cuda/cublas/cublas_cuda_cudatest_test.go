@@ -4,6 +4,7 @@ package cublas
 
 import (
 	"errors"
+	"math"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor/dtype"
@@ -286,4 +287,91 @@ func TestCuBLASLtGetVersion(t *testing.T) {
 		t.Fatalf("cublasLtGetVersion() = %d, want >= 110000", version)
 	}
 	t.Logf("cublasLtGetVersion() = %d", version)
+}
+
+func TestPlanBF16GeluBiasIntegration(t *testing.T) {
+	fixture := newBLASFixture(t)
+	const m, n, k = 128, 32, 64
+	const workspaceLimit = 1 << 20
+	a := make([]uint16, m*k)
+	b := make([]uint16, n*k)
+	bias := make([]uint16, m)
+	for i := range a {
+		a[i] = dtype.Float32ToBF16(0.125*float32(((i*7+3)%19)-9) + 0.01)
+	}
+	for i := range b {
+		b[i] = dtype.Float32ToBF16(0.8*float32(((i*7+6)%19)-9) + 0.02)
+	}
+	for i := range bias {
+		bias[i] = dtype.Float32ToBF16(0.2*float32(((i*7+9)%19)-9) - 0.01)
+	}
+	want := make([]float32, m*n)
+	sqrt2OverPi := math.Sqrt(2 / math.Pi)
+	for col := range n {
+		for row := range m {
+			var sum float64
+			for p := range k {
+				sum += float64(dtype.BF16ToFloat32(a[row*k+p])) * float64(dtype.BF16ToFloat32(b[col*k+p]))
+			}
+			x := sum + float64(dtype.BF16ToFloat32(bias[row]))
+			g := 0.5 * x * (1 + math.Tanh(sqrt2OverPi*(x+0.044715*x*x*x)))
+			want[col*m+row] = dtype.BF16ToFloat32(dtype.Float32ToBF16(float32(g)))
+		}
+	}
+	gotBits := make([]uint16, m*n)
+	fixture.run(func(state *device.State, lib *Library, _ Handle, memory *fixtureMemory) (resultErr error) {
+		lt, err := lib.CreateLt()
+		if err != nil {
+			return err
+		}
+		defer func() { resultErr = errors.Join(resultErr, lib.DestroyLt(lt)) }()
+		plan, err := lib.PlanBF16GeluBias(lt, m, n, k, workspaceLimit)
+		if err != nil {
+			return err
+		}
+		defer func() { resultErr = errors.Join(resultErr, lib.DestroyMatmulPlan(plan)) }()
+		aPtr, err := memory.copy(driver.Bytes(a))
+		if err != nil {
+			return err
+		}
+		bPtr, err := memory.copy(driver.Bytes(b))
+		if err != nil {
+			return err
+		}
+		biasPtr, err := memory.copy(driver.Bytes(bias))
+		if err != nil {
+			return err
+		}
+		output, err := memory.allocate(uint64(len(gotBits)) * 2)
+		if err != nil {
+			return err
+		}
+		workspace, err := memory.allocate(workspaceLimit)
+		if err != nil {
+			return err
+		}
+		if err := lib.Matmul(lt, plan, aPtr, bPtr, output, biasPtr, workspace, workspaceLimit, state.Stream); err != nil {
+			return err
+		}
+		if err := state.Driver.StreamSynchronize(state.Stream); err != nil {
+			return err
+		}
+		return state.Driver.MemcpyDtoH(driver.Bytes(gotBits), output)
+	})
+	var maxDiff float64
+	diffCount := 0
+	for i := range want {
+		got := dtype.BF16ToFloat32(gotBits[i])
+		d := math.Abs(float64(got - want[i]))
+		if d > 0 {
+			diffCount++
+			if d > maxDiff {
+				maxDiff = d
+			}
+		}
+	}
+	t.Logf("PlanBF16GeluBias: diffs=%d/%d maxAbs=%g", diffCount, len(want), maxDiff)
+	if maxDiff > 1e-4 {
+		t.Fatalf("PlanBF16GeluBias maxAbs=%g > 1e-4", maxDiff)
+	}
 }

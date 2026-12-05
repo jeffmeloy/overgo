@@ -90,7 +90,11 @@ func (d *umt5Device) programFor(ctx context.Context, reader wanCheckpoint, seq i
 	if resident, held := d.programs[seq]; held {
 		return resident, nil
 	}
-	graph, err := compileUMT5Program(d.plan.Config, seq)
+	matrixType := dtype.BF16
+	if fp8, ok := reader.(fp8WanCheckpoint); ok && fp8.IsFP8("blocks.0.attn.q.weight") {
+		matrixType = dtype.F8E4M3
+	}
+	graph, err := compileUMT5Program(d.plan.Config, seq, matrixType)
 	if err != nil {
 		return umt5Resident{}, err
 	}
@@ -111,8 +115,16 @@ func (d *umt5Device) programFor(ctx context.Context, reader wanCheckpoint, seq i
 	return d.programs[seq], nil
 }
 
-// umt5Payload is a tensor's bytes in the storage its graph input reads: a matrix's BF16 as stored, anything else as F32.
+// umt5Payload is a tensor's bytes in the storage its graph input reads: a
+// matrix's native F8E4M3 or BF16 as stored, anything else as F32.
 func umt5Payload(reader wanCheckpoint, binding pytorchzip.TensorBinding, storage dtype.Type) ([]byte, error) {
+	if storage == dtype.F8E4M3 {
+		fp8, ok := reader.(fp8WanCheckpoint)
+		if !ok {
+			return nil, fmt.Errorf("umt5 device: checkpoint does not support F8E4M3 reads for %s", binding.Meta.Name)
+		}
+		return fp8.ReadF8E4M3(binding)
+	}
 	if storage == dtype.BF16 {
 		values, err := reader.ReadBF16(binding, nil)
 		data := make([]byte, len(values)*binaryschema.Uint16Bytes)

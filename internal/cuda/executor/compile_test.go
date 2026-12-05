@@ -8,6 +8,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 func TestCompiledRetainedMemory(t *testing.T) {
@@ -15,10 +16,7 @@ func TestCompiledRetainedMemory(t *testing.T) {
 	input := builder.Input("input", dtype.F32, tensor.MustShape(1024))
 	producer := builder.Add(input, input)
 	view := builder.FlatSlice(producer, 24, 1000)
-	compiled, err := Compile(view)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compiled := testcheck.Must(Compile(view))(t)
 	inputs := compiled.NewDeviceInputs()
 	check := func(slots []OutputSlot, capacity []uint64, arena, pooled, owned uint64) {
 		t.Helper()
@@ -29,9 +27,7 @@ func TestCompiledRetainedMemory(t *testing.T) {
 	}
 	// The 1000-value view retains its 1024-value producer exactly once.
 	check(nil, nil, 0, 8192, 0)
-	if err := inputs.Set(input, driver.DevicePtr(deviceAllocationAlignment)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, inputs.Set(input, driver.DevicePtr(deviceAllocationAlignment)))
 	check(nil, nil, 0, 4096, 0)
 	slot, _ := compiled.OutputSlot(view)
 	// An external view destination restores the producer's arena allocation.
@@ -53,10 +49,7 @@ func TestIndexedGraphOwnsCompilation(t *testing.T) {
 	left := builder.Input("left", dtype.F32, shape)
 	right := builder.Input("right", dtype.F32, shape)
 	output := builder.Add(left, right)
-	indexed, err := CompileIndexed(output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	indexed := testcheck.Must(CompileIndexed(output))(t)
 	compiled := indexed.Graph
 	if len(compiled.order) != 3 || len(compiled.outputs) != 1 || compiled.outputs[0] != output {
 		t.Fatalf("compiled graph = %+v", compiled)
@@ -131,9 +124,7 @@ func TestCompileHoldsLaunchWords(t *testing.T) {
 			t.Parallel()
 			builder := tensor.NewBuilder()
 			output := test.output(builder)
-			if err := builder.Err(); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, builder.Err())
 			_, err := Compile(output)
 			if test.refusal == nil {
 				if err != nil {
@@ -172,23 +163,15 @@ func TestCompiledRetainedTargetsUseOutputSlots(t *testing.T) {
 	input := builder.Input("input", dtype.F32, tensor.MustShape(fixtureWidth))
 	first := builder.Scale(input, 2)
 	second := builder.Scale(first, 3)
-	compiled, err := Compile(first, second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixtureBytes, err := second.Shape.Bytes(dtype.F32)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compiled := testcheck.Must(Compile(first, second))(t)
+	fixtureBytes := testcheck.Must(second.Shape.Bytes(dtype.F32))(t)
 	targets := compiled.NewRetainedTargets()
 	value := DeviceValue{
 		Pointer:       fixturePointer,
 		Shape:         second.Shape,
 		CapacityBytes: fixtureBytes,
 	}
-	if err := targets.Set(second, value); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, targets.Set(second, value))
 	if targets.values[0].Pointer != 0 || targets.values[1].Pointer != value.Pointer ||
 		!targets.values[1].Shape.Equal(value.Shape) ||
 		targets.values[1].CapacityBytes != value.CapacityBytes {
@@ -221,10 +204,7 @@ func TestCompileExternalOmitsCallerOwnedOutput(t *testing.T) {
 	builder := tensor.NewBuilder()
 	input := builder.Input("input", dtype.F32, tensor.MustShape(1024))
 	output := builder.Scale(input, 2)
-	compiled, err := CompileExternal(output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compiled := testcheck.Must(CompileExternal(output))(t)
 	if !compiled.externalOutputs || compiled.memory.ArenaSize != 0 {
 		t.Fatalf("external output plan external=%t arena=%d", compiled.externalOutputs, compiled.memory.ArenaSize)
 	}
@@ -235,10 +215,7 @@ func TestRetainedPlanOmitsOutputStorage(t *testing.T) {
 	input := builder.Input("input", dtype.F32, tensor.MustShape(1024))
 	first := builder.Scale(input, 2)
 	second := builder.Add(first, input)
-	compiled, err := Compile(first, second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compiled := testcheck.Must(Compile(first, second))(t)
 	if compiled.memory.ArenaSize == 0 {
 		t.Fatal("host-output execution lost its arena")
 	}
@@ -262,10 +239,7 @@ func TestRetainedPlanDoesNotIncreaseArena(t *testing.T) {
 			outputs = append(outputs, value)
 		}
 	}
-	compiled, err := Compile(outputs...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compiled := testcheck.Must(Compile(outputs...))(t)
 	if compiled.retainedMemory.ArenaSize > compiled.memory.ArenaSize {
 		t.Fatalf("retained arena = %d, managed arena = %d", compiled.retainedMemory.ArenaSize, compiled.memory.ArenaSize)
 	}
@@ -292,9 +266,7 @@ func TestRetainedSmallViewCopiesOutOfItsSource(t *testing.T) {
 	producer := builder.Add(input, input)
 	view := builder.FlatSlice(producer, producerValues-viewValues, viewValues)
 	compiled, err := Compile(view)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if compiled.outputAliases[0] {
 		t.Fatal("small retained view still aliases its source")
 	}
@@ -307,9 +279,7 @@ func TestRetainedSmallViewCopiesOutOfItsSource(t *testing.T) {
 		}
 	}
 	check(producerBytes, viewBucket+producerBytes)
-	if err := inputs.Set(input, driver.DevicePtr(deviceAllocationAlignment)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, inputs.Set(input, driver.DevicePtr(deviceAllocationAlignment)))
 	check(producerBytes, viewBucket)
 	// Layers whose small states are copied out reuse one another's storage:
 	// three chained producers with a retained tail each hold at most two at
@@ -322,9 +292,7 @@ func TestRetainedSmallViewCopiesOutOfItsSource(t *testing.T) {
 		value = builder.Scale(value, 2)
 	}
 	chained, err := Compile(views...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if arena := chained.retainedMemory.ArenaSize; arena != 2*producerBytes {
 		t.Fatalf("chained retained arena = %d, want %d", arena, 2*producerBytes)
 	}
@@ -340,10 +308,7 @@ func TestRetainedAliasPlanOmitsProducerStorage(t *testing.T) {
 	input := builder.Input("input", dtype.F32, tensor.MustShape(1024))
 	producer := builder.Scale(input, 2)
 	view := builder.FlatSlice(producer, 24, 1000)
-	compiled, err := Compile(view)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compiled := testcheck.Must(Compile(view))(t)
 	if arena := compiled.executionMemory(true, nil).ArenaSize; arena != 0 {
 		t.Fatalf("retained alias producer still reserves %d duplicate arena bytes", arena)
 	}
@@ -351,9 +316,7 @@ func TestRetainedAliasPlanOmitsProducerStorage(t *testing.T) {
 		t.Fatal("host output lost its producer storage")
 	}
 	targets := compiled.NewRetainedTargets()
-	if err := targets.Set(view, DeviceValue{Pointer: driver.DevicePtr(deviceAllocationAlignment), Shape: view.Shape, CapacityBytes: 1000 * 4}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, targets.Set(view, DeviceValue{Pointer: driver.DevicePtr(deviceAllocationAlignment), Shape: view.Shape, CapacityBytes: 1000 * 4}))
 	if compiled.executionMemory(true, targets).ArenaSize == 0 {
 		t.Fatal("caller-bound alias lost its intermediate producer storage")
 	}
@@ -366,14 +329,9 @@ func TestRetainedAliasPlanPreservesBoundWholeViews(t *testing.T) {
 	view := builder.FlatSlice(producer, 24, 1000)
 	other := builder.Scale(input, 3)
 	whole := builder.Reshape(other, 32, 32)
-	compiled, err := Compile(view, whole)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compiled := testcheck.Must(Compile(view, whole))(t)
 	targets := compiled.NewRetainedTargets()
-	if err := targets.Set(whole, DeviceValue{Pointer: driver.DevicePtr(deviceAllocationAlignment), Shape: whole.Shape, CapacityBytes: 1024 * 4}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, targets.Set(whole, DeviceValue{Pointer: driver.DevicePtr(deviceAllocationAlignment), Shape: whole.Shape, CapacityBytes: 1024 * 4}))
 	plan := compiled.executionMemory(true, targets)
 	if _, duplicate := plan.Allocations[producer]; duplicate {
 		t.Fatal("bound whole view kept an unrelated retained slice producer in the arena")
@@ -390,9 +348,7 @@ func TestCompiledRuntimeAttributesUseNodeIndexes(t *testing.T) {
 	appendValue := builder.Input("append", dtype.F32, tensor.MustShape(2, 1, 1))
 	output := builder.AppendCache(input, appendValue, 2)
 	compiled, err := Compile(output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	attributes := compiled.NewRuntimeAttributes()
 	if err = attributes.Set(output, tensor.CacheAppendAttributes{Axis: 2, Offset: 3}); err != nil {
 		t.Fatal(err)
@@ -422,13 +378,8 @@ func TestCompiledMultiRoPERetainsPolicy(t *testing.T) {
 			RotaryDimensions: 8, FrequencyBase: 10000, FrequencyScale: tensor.UnitFrequencyScale,
 			InterleavedSections: true,
 		})
-		if err := builder.Err(); err != nil {
-			t.Fatal(err)
-		}
-		compiled, err := Compile(output)
-		if err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, builder.Err())
+		compiled := testcheck.Must(Compile(output))(t)
 		attributes := compiled.NewRuntimeAttributes()
 		next := output.Attrs.(tensor.RoPEMultiAttributes)
 		next.Positions[0] = []uint32{4}
@@ -470,9 +421,7 @@ func TestAWrongArgumentWidthIsRefused(t *testing.T) {
 		t.Fatalf("%d widths for %d arguments", len(widths), kernel.argumentCount)
 	}
 	for index, width := range widths {
-		if err := validateKernelArgumentWidth(kernel, index, uintptr(width)); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, validateKernelArgumentWidth(kernel, index, uintptr(width)))
 	}
 	if err := validateKernelArgumentWidth(kernel, 0, uintptr(widths[0])/2); err == nil {
 		t.Fatal("an argument of half its parameter's width was accepted")
@@ -492,9 +441,7 @@ func TestGeneratedKernelArgumentCountValidation(t *testing.T) {
 		id:            kernelAddF32,
 		argumentCount: kernelFunctionArgumentCounts[kernelAddF32],
 	}
-	if err := validateKernelArgumentCount(kernel, int(kernel.argumentCount)); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, validateKernelArgumentCount(kernel, int(kernel.argumentCount)))
 	if err := validateKernelArgumentCount(kernel, int(kernel.argumentCount)-1); err == nil ||
 		!strings.Contains(err.Error(), kernelFunctionNames[kernelAddF32]) {
 		t.Fatalf("argument mismatch error = %v", err)
@@ -505,10 +452,7 @@ func TestCompileDetectsBLASAndRejectsNilGraph(t *testing.T) {
 	builder := tensor.NewBuilder()
 	left := builder.Input("left", dtype.F32, tensor.MustShape(2, 2))
 	right := builder.Input("right", dtype.F32, tensor.MustShape(2, 2))
-	compiled, err := Compile(builder.MulMat(left, right))
-	if err != nil {
-		t.Fatal(err)
-	}
+	compiled := testcheck.Must(Compile(builder.MulMat(left, right)))(t)
 	if !compiled.needBlas {
 		t.Fatal("F32 matrix graph did not request BLAS")
 	}
@@ -543,18 +487,12 @@ func TestRetainedOutputLayoutUsesOneAlignedSpan(t *testing.T) {
 	input := builder.Input("input", dtype.F32, tensor.MustShape(fixtureWidth, 1))
 	first := builder.SiLU(input)
 	second := builder.Sigmoid(first)
-	compiled, err := Compile(second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compiled := testcheck.Must(Compile(second))(t)
 	storage := make([]bool, len(compiled.order))
 	offsets := make([]uint64, len(compiled.order))
 	storage[compiled.orderIndexes[first]] = true
 	storage[compiled.orderIndexes[second]] = true
-	bytes, err := retainedOutputLayout(compiled, storage, offsets)
-	if err != nil {
-		t.Fatal(err)
-	}
+	bytes := testcheck.Must(retainedOutputLayout(compiled, storage, offsets))(t)
 	firstOffset := offsets[compiled.orderIndexes[first]]
 	secondOffset := offsets[compiled.orderIndexes[second]]
 	if firstOffset%deviceAllocationAlignment != 0 || secondOffset%deviceAllocationAlignment != 0 {
@@ -572,10 +510,7 @@ func TestCompileFusesSingleUseWeightedRMSNorm(t *testing.T) {
 	weight := builder.Input("weight", dtype.F32, tensor.MustShape(fixtureWidth))
 	normalized := builder.RMSNorm(input, 1e-5)
 	output := builder.Multiply(normalized, weight)
-	compiled, err := Compile(output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compiled := testcheck.Must(Compile(output))(t)
 	descriptor := compiled.nodes[compiled.orderIndexes[output]].fusion
 	if descriptor == nil || descriptor.kind != compiledFusionWeightedRMS ||
 		descriptor.weightedRMS.normalization != normalized || descriptor.weightedRMS.weight != weight {
@@ -599,10 +534,7 @@ func TestCompileFusesResidualAddIntoWeightedRMSNorm(t *testing.T) {
 	residual := builder.Add(left, right)
 	normalized := builder.RMSNorm(residual, 1e-5)
 	output := builder.Multiply(normalized, weight)
-	compiled, err := Compile(output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compiled := testcheck.Must(Compile(output))(t)
 	descriptor := compiled.nodes[compiled.orderIndexes[output]].fusion
 	if descriptor == nil || descriptor.kind != compiledFusionWeightedRMS ||
 		descriptor.weightedRMS.addLeft != left || descriptor.weightedRMS.addRight != right {
@@ -613,10 +545,10 @@ func TestCompileFusesResidualAddIntoWeightedRMSNorm(t *testing.T) {
 	}
 }
 
-// A broadcast add (rank-1 bias) ahead of the norm must NOT fold into the
-// fused kernel: weighted_rms_norm_add_f32 reads both operands at full row
-// extent, so folding a bias reads past its storage.
-func TestCompileKeepsBroadcastAddOutOfWeightedRMSNorm(t *testing.T) {
+// A rank-1 broadcast bias add ahead of the norm folds into
+// weighted_rms_norm_bias_f32 (never weighted_rms_norm_add_f32, which reads
+// both operands at full row extent).
+func TestCompileFoldsBroadcastBiasIntoWeightedRMSNorm(t *testing.T) {
 	const fixtureWidth = 8
 	builder := tensor.NewBuilder()
 	input := builder.Input("input", dtype.F32, tensor.MustShape(fixtureWidth, 2))
@@ -625,10 +557,7 @@ func TestCompileKeepsBroadcastAddOutOfWeightedRMSNorm(t *testing.T) {
 	biased := builder.Add(input, bias)
 	normalized := builder.RMSNorm(biased, 1e-5)
 	output := builder.Multiply(normalized, weight)
-	compiled, err := Compile(output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compiled := testcheck.Must(Compile(output))(t)
 	descriptor := compiled.nodes[compiled.orderIndexes[output]].fusion
 	if descriptor == nil || descriptor.kind != compiledFusionWeightedRMS ||
 		descriptor.weightedRMS.normalization != normalized {
@@ -636,10 +565,13 @@ func TestCompileKeepsBroadcastAddOutOfWeightedRMSNorm(t *testing.T) {
 	}
 	fusion := descriptor.weightedRMS
 	if fusion.addLeft != nil || fusion.addRight != nil {
-		t.Fatal("broadcast bias add was folded into the fused RMSNorm")
+		t.Fatal("broadcast bias add was folded into full-row residual RMSNorm")
 	}
-	if compiled.nodes[compiled.orderIndexes[biased]].skipped {
-		t.Fatal("broadcast bias add launch was skipped")
+	if fusion.bias != bias {
+		t.Fatalf("broadcast bias add was not folded into weighted_rms_norm_bias_f32: %+v", fusion)
+	}
+	if !compiled.nodes[compiled.orderIndexes[biased]].skipped {
+		t.Fatal("broadcast bias add launch was not skipped")
 	}
 }
 
@@ -674,9 +606,7 @@ func TestCompileFusesStreamSum(t *testing.T) {
 	gated := builder.Multiply(builder.Sigmoid(gate), up)
 	output, first := streamMix(builder, gated, width, streams)
 	compiled, err := Compile(output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	descriptor := compiled.nodes[compiled.orderIndexes[output]].fusion
 	if descriptor == nil || descriptor.kind != compiledFusionStreamSum {
 		t.Fatalf("stream-sum fusion = %+v", descriptor)
@@ -732,9 +662,7 @@ func TestCompileFusesStreamCombine(t *testing.T) {
 	x := builder.Input("x", dtype.F32, tensor.MustShape(streams, tokens))
 	output, product, gate := streamCombine(builder, residual, current, x)
 	compiled, err := Compile(output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	descriptor := compiled.nodes[compiled.orderIndexes[output]].fusion
 	if descriptor == nil || descriptor.kind != compiledFusionStreamCombine {
 		t.Fatalf("stream-combine fusion = %+v", descriptor)
@@ -788,10 +716,7 @@ func TestCompileFusesHyperNorms(t *testing.T) {
 	down := builder.Input("down", dtype.Q8_0, tensor.MustShape(width*streams, rank))
 	up := builder.Input("up", dtype.Q8_0, tensor.MustShape(rank, width))
 	normalized, gate, low, output := hyperNorms(builder, input, weight, down, up)
-	compiled, err := Compile(output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compiled := testcheck.Must(Compile(output))(t)
 	descriptor := compiled.nodes[compiled.orderIndexes[normalized]].fusion
 	if descriptor == nil || descriptor.kind != compiledFusionWeightedRMS || descriptor.weightedRMS.weightRows != streams || !descriptor.emitQ8 {
 		t.Fatalf("hyper-connection normalization fusion = %+v", descriptor)
@@ -815,10 +740,7 @@ func TestCompileFusesWeightedRMSNormAndActivatedGate(t *testing.T) {
 	weighted := builder.Multiply(normalized, weight)
 	activation := builder.SiLU(gate)
 	output := builder.Multiply(weighted, activation)
-	compiled, err := Compile(output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compiled := testcheck.Must(Compile(output))(t)
 	descriptor := compiled.nodes[compiled.orderIndexes[output]].fusion
 	if descriptor == nil || descriptor.kind != compiledFusionWeightedRMSGate {
 		t.Fatalf("weighted RMS gate fusion = %+v", descriptor)

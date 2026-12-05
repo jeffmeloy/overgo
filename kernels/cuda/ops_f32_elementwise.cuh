@@ -12,6 +12,46 @@ extern "C" __global__ void f32_to_bf16(
     output[index] = bf16_pack(input[index]);
 }
 
+// f32_to_bf16_bias packs an F32 matrix with a per-channel rank-1 bias directly
+// into BF16 staging so attention value staging skips a standalone bias add.
+extern "C" __global__ void f32_to_bf16_bias(
+        const float * input,
+        const float * bias,
+        unsigned short * output,
+        unsigned int width,
+        unsigned int count) {
+    const unsigned int index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index >= count) {
+        return;
+    }
+    output[index] = bf16_pack(input[index] + bias[index % width]);
+}
+
+// gated_bias_add_f32 fuses residual + (proj + bias) * gate in one memory pass;
+// either bias or gate may be null for biasless gated or ungated bias residuals.
+extern "C" __global__ void gated_bias_add_f32(
+        const float * residual,
+        const float * projection,
+        const float * bias,
+        const float * gate,
+        float * output,
+        unsigned int width,
+        unsigned int count) {
+    const unsigned int index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index >= count) {
+        return;
+    }
+    const unsigned int column = index % width;
+    float value = projection[index];
+    if (bias != nullptr) {
+        value = __fadd_rn(value, bias[column]);
+    }
+    if (gate != nullptr) {
+        value = __fmul_rn(value, gate[column]);
+    }
+    output[index] = __fadd_rn(residual[index], value);
+}
+
 // F32 -> F16 round-to-nearest-even pack (tensor-core prefill stages the F32
 // activation as F16 next to a resident F16 weight; cuBLAS multiplies both in
 // F16 and accumulates in F32). Values beyond the F16 range saturate to

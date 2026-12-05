@@ -2,9 +2,14 @@ package latentvideo
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash"
 	"image"
+	"math"
+	"sync"
 
 	"overgo/internal/checked"
 	"overgo/internal/media"
@@ -286,4 +291,152 @@ func buildWanFrameMask(latentFrames, latentH, latentW, startCount, endCount int)
 		}
 	}
 	return mask
+}
+
+// wanVisualMemo retains the most recent content-addressed visual conditioning
+// results (CLIP vision tokens, VAE-encoded conditioning latent, and camera
+// bias) for one resident runtime so repeated requests against unchanged input
+// pictures or control clips do not re-encode them.
+type wanVisualMemo struct {
+	mu          sync.Mutex
+	clipKey     [sha256.Size]byte
+	clipReady   bool
+	clipValue   []float32
+	condKey     [sha256.Size]byte
+	condReady   bool
+	condValue   WanConditioning
+	cameraKey   [sha256.Size]byte
+	cameraReady bool
+	cameraValue []float32
+}
+
+func (m *wanVisualMemo) clipTokens(clipPath, ditPath string, png []byte, compute func() ([]float32, error)) ([]float32, error) {
+	sum := sha256.New()
+	writeMemoString(sum, clipPath)
+	writeMemoString(sum, ditPath)
+	writeMemoUint64(sum, uint64(len(png)))
+	_, _ = sum.Write(png)
+	var key [sha256.Size]byte
+	sum.Sum(key[:0])
+	m.mu.Lock()
+	if m.clipReady && m.clipKey == key {
+		cached := m.clipValue
+		m.mu.Unlock()
+		return cached, nil
+	}
+	m.mu.Unlock()
+	value, err := compute()
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	m.clipKey, m.clipValue, m.clipReady = key, value, true
+	m.mu.Unlock()
+	return value, nil
+}
+
+func (m *wanVisualMemo) conditioning(req WanConditioningRequest, compute func() (WanConditioning, error)) (WanConditioning, error) {
+	sum := sha256.New()
+	writeMemoString(sum, string(req.Mode))
+	writeMemoUint64(sum, uint64(req.Width))
+	writeMemoUint64(sum, uint64(req.Height))
+	writeMemoUint64(sum, uint64(req.Frames))
+	writeMemoImages(sum, req.StartImages)
+	writeMemoImages(sum, req.EndImages)
+	writeMemoImages(sum, req.ControlFrames)
+	var key [sha256.Size]byte
+	sum.Sum(key[:0])
+	m.mu.Lock()
+	if m.condReady && m.condKey == key {
+		cached := m.condValue
+		m.mu.Unlock()
+		return cached, nil
+	}
+	m.mu.Unlock()
+	value, err := compute()
+	if err != nil {
+		return WanConditioning{}, err
+	}
+	m.mu.Lock()
+	m.condKey, m.condValue, m.condReady = key, value, true
+	m.mu.Unlock()
+	return value, nil
+}
+
+func (m *wanVisualMemo) cameraBias(ditPath, move string, speed float64, width, height, frames int, compute func() ([]float32, error)) ([]float32, error) {
+	sum := sha256.New()
+	writeMemoString(sum, ditPath)
+	writeMemoString(sum, move)
+	writeMemoUint64(sum, math.Float64bits(speed))
+	writeMemoUint64(sum, uint64(width))
+	writeMemoUint64(sum, uint64(height))
+	writeMemoUint64(sum, uint64(frames))
+	var key [sha256.Size]byte
+	sum.Sum(key[:0])
+	m.mu.Lock()
+	if m.cameraReady && m.cameraKey == key {
+		cached := m.cameraValue
+		m.mu.Unlock()
+		return cached, nil
+	}
+	m.mu.Unlock()
+	value, err := compute()
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	m.cameraKey, m.cameraValue, m.cameraReady = key, value, true
+	m.mu.Unlock()
+	return value, nil
+}
+
+func writeMemoUint64(h hash.Hash, v uint64) {
+	var buf [8]byte
+	binary.LittleEndian.PutUint64(buf[:], v)
+	_, _ = h.Write(buf[:])
+}
+
+func writeMemoString(h hash.Hash, s string) {
+	writeMemoUint64(h, uint64(len(s)))
+	_, _ = h.Write([]byte(s))
+}
+
+func writeMemoImages(h hash.Hash, imgs []image.Image) {
+	writeMemoUint64(h, uint64(len(imgs)))
+	for _, img := range imgs {
+		if img == nil {
+			writeMemoUint64(h, 0)
+			continue
+		}
+		b := img.Bounds()
+		writeMemoUint64(h, uint64(b.Dx()))
+		writeMemoUint64(h, uint64(b.Dy()))
+		switch typed := img.(type) {
+		case *image.RGBA:
+			writeMemoUint64(h, 1)
+			for y := b.Min.Y; y < b.Max.Y; y++ {
+				row := typed.PixOffset(b.Min.X, y)
+				_, _ = h.Write(typed.Pix[row : row+b.Dx()*4])
+			}
+		case *image.NRGBA:
+			writeMemoUint64(h, 2)
+			for y := b.Min.Y; y < b.Max.Y; y++ {
+				row := typed.PixOffset(b.Min.X, y)
+				_, _ = h.Write(typed.Pix[row : row+b.Dx()*4])
+			}
+		default:
+			writeMemoUint64(h, 3)
+			var px [8]byte
+			for y := b.Min.Y; y < b.Max.Y; y++ {
+				for x := b.Min.X; x < b.Max.X; x++ {
+					r, g, bl, a := img.At(x, y).RGBA()
+					binary.LittleEndian.PutUint16(px[0:2], uint16(r))
+					binary.LittleEndian.PutUint16(px[2:4], uint16(g))
+					binary.LittleEndian.PutUint16(px[4:6], uint16(bl))
+					binary.LittleEndian.PutUint16(px[6:8], uint16(a))
+					_, _ = h.Write(px[:])
+				}
+			}
+		}
+	}
 }

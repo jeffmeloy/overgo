@@ -9,28 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "wan-comfyui-speed-memory-parity",
-      "title": "Match ComfyUI wall time and peak VRAM on all four Wan 2.1 1.3B workflows via shared components (SQA-614)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Wire ComfyUI references into Wan scorecard rows and eliminate the 1.5-1.9x time and 1.4-2.1x VRAM gap",
-          "verify": "go test -count=1 ./cmd/comfy-reference ./internal/scorecard ./internal/latentvideo ./internal/model",
-          "files": [
-            "internal/latentvideo",
-            "internal/model",
-            "internal/cuda",
-            "internal/scorecard",
-            "cmd/validate",
-            "cmd/comfy-reference",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-614 per owner directive after SQA-616: wire ComfyUI warm time and peak card bytes as scorecard references and close the Wan transformer, FP8 UMT5, conditioning, decode, and encoder-reload gaps using shared executor/runtime components and recipes."
-        }
-      ]
-    },
-    {
       "id": "scorecard-failing-training",
       "title": "Fix the training attempts that failed",
       "steps": [

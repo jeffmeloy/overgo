@@ -75,7 +75,7 @@ Notation: `A => B` (if A then B), `A <=> B` (A iff B), `A -> B` (A then B), `A =
 ## Training
 
 - derive optimizer rates and momentum from `internal/trainingprogram/optimizer_policy.json` (`P^-0.6` fine-tuning, `P^-0.5` from init, momentum from N=30), keep optimizer math on device with only scalars crossing to host, and enter training through `cmd/train` (`-route`, `-objective`) (check: internal/trainingprogram TestBuiltinOptimizerPolicyDerivesConfig, internal/scratchtrain TestScratchResidentTrajectoryParity, cmd/train TestTrainRoutesEveryProbe)
-- prefer native quantized fast paths guarded by held-out quality, keeping paired fast-path comparisons under the `pairtest` tag outside the standing cycle (check: internal/evaluation TestKQuantProductsHoldHeldOut, internal/landing TestReachInvariants)
+- prefer native quantized fast paths guarded by held-out quality on the scorecard (check: internal/evaluation TestBBHAndMuSRPinnedOracleParity, internal/landing TestReachInvariants)
 
 ## Implementation and cleanup
 

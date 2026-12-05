@@ -9,6 +9,33 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "drop-unmeasured-package-peak",
+      "title": "Delete unused 0.0 GiB per-package process peak reporting across processcontrol, testevidence, validate, and plan (SQA-629)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Delete PeakProcessBytes, PackageRun.PeakBytes, and the unmeasured lane peak column",
+          "verify": "go test -count=1 ./internal/processcontrol ./internal/testevidence ./internal/plan ./cmd/validate ./cmd/loop",
+          "files": [
+            "internal/processcontrol/supervisor_unix.go",
+            "internal/processcontrol/supervisor.go",
+            "internal/processcontrol/supervisor_windows.go",
+            "internal/testevidence/command.go",
+            "internal/testevidence/evidence.go",
+            "cmd/validate/run.go",
+            "cmd/validate/lane_walls.go",
+            "cmd/validate/lane_packages_test.go",
+            "cmd/validate/lane_failure_test.go",
+            "cmd/loop/run_record_test.go",
+            "internal/plan/measurement_run.go",
+            "docs/plan.json",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Closes SQA-629: nothing reads per-package PeakBytes and Linux always reports 0.0 GiB; deletes the unmeasured peak plumbing and dead conditional test assertion."
+        }
+      ]
+    },
+    {
       "id": "reach-driven-test-checks",
       "title": "Replace tag filters, hand-kept lane lists, and pairtest with reach- and data-identity-driven landing checks (SQA-631 part 2)",
       "steps": [
@@ -47,30 +74,6 @@
             "docs/sqa_findings.json"
           ],
           "rationale": "Closes SQA-619 aligned with SQA-631: keeps CPU real-model/live-store tests in reach-driven checks instead of tagging them modeltest, decouples verdicts from live store writes, and deletes dataRootReaders and testskip.Short guards."
-        }
-      ]
-    },
-    {
-      "id": "drop-unmeasured-package-peak",
-      "title": "Delete unused 0.0 GiB per-package process peak reporting across processcontrol, testevidence, validate, and plan (SQA-629)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Delete PeakProcessBytes, PackageRun.PeakBytes, and the unmeasured lane peak column",
-          "verify": "go test -count=1 ./internal/processcontrol ./internal/testevidence ./internal/plan ./cmd/validate",
-          "files": [
-            "internal/processcontrol/supervisor_unix.go",
-            "internal/processcontrol/supervisor.go",
-            "internal/processcontrol/supervisor_windows.go",
-            "internal/testevidence/command.go",
-            "cmd/validate/run.go",
-            "cmd/validate/lane_walls.go",
-            "cmd/validate/lane_packages_test.go",
-            "internal/plan/measurement_run.go",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-629: nothing reads per-package PeakBytes and Linux always reports 0.0 GiB; deletes the unmeasured peak plumbing and dead conditional test assertion."
         }
       ]
     },

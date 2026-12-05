@@ -223,3 +223,20 @@ func TestTestEventLoggerStreamsTopLevelTests(t *testing.T) {
 		t.Fatalf("streamed log =\n%s\nwant:\n%s", out.String(), want)
 	}
 }
+
+func TestOrderFailFastPackages(t *testing.T) {
+	t.Parallel()
+	pkgs := []string{"./cmd/evaluate", "./cmd/recipe", "./internal/inference", "./internal/modelcli", "./internal/server"}
+	pkgTests := map[string][]string{
+		"./cmd/evaluate":       make([]string, 21),
+		"./cmd/recipe":         make([]string, 1),
+		"./internal/inference": make([]string, 30),
+		"./internal/modelcli":  make([]string, 1),
+		"./internal/server":    make([]string, 4),
+	}
+	got := orderFailFastPackages(pkgs, pkgTests, []string{"internal/inference/runner_generation.go", "internal/server/generation_store_workspace_model_test.go"})
+	want := []string{"./internal/server", "./internal/inference", "./internal/modelcli", "./cmd/recipe", "./cmd/evaluate"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("orderFailFastPackages = %v, want %v", got, want)
+	}
+}

@@ -876,6 +876,38 @@ func (l *landing) inTurnFor(ctx context.Context, shared []lane, work func() erro
 	return work()
 }
 
+// orderFailFastPackages sorts a tagged lane's packages so edited packages run
+// first, followed by packages with fewer tagged tests (putting multi-hour
+// suites such as cmd/evaluate last), with internal packages before cmd on ties.
+func orderFailFastPackages(packages []string, pkgTests map[string][]string, changedPaths []string) []string {
+	edited := map[string]bool{}
+	for _, changed := range changedPaths {
+		edited["./"+path.Dir(filepath.ToSlash(changed))] = true
+	}
+	ordered := slices.Clone(packages)
+	slices.SortFunc(ordered, func(a, b string) int {
+		aEdited, bEdited := edited[a], edited[b]
+		if aEdited != bEdited {
+			if aEdited {
+				return -1
+			}
+			return 1
+		}
+		if c := cmp.Compare(len(pkgTests[a]), len(pkgTests[b])); c != 0 {
+			return c
+		}
+		aCmd, bCmd := strings.HasPrefix(a, "./cmd/"), strings.HasPrefix(b, "./cmd/")
+		if aCmd != bCmd {
+			if aCmd {
+				return 1
+			}
+			return -1
+		}
+		return strings.Compare(a, b)
+	})
+	return ordered
+}
+
 // againAlone runs a lane on the card, and where the landing holds a share of the card and a process of the lane was
 // refused memory that another run held, runs the lane again once the landing holds the whole card and answers that
 // run alone: the refusal says nothing of the change (card-held/lanes).
@@ -948,25 +980,39 @@ func (l *landing) lanes(ctx context.Context) error {
 		turnWait := l.spent.Turn - beforeCard
 		entries, err := l.runLanes(ctx, beside, shared, func(ctx context.Context, candidate lane) (string, error) {
 			item := byName[candidate.name]
-			run := func() (string, error) {
-				if len(item.pkgTests) > 0 {
-					fmt.Fprintf(l.Log, "land: lane %s scope: %s\n", candidate.name, item.pulled)
-					var combined strings.Builder
-					streamCtx := context.WithValue(ctx, outputStreamKey{}, &testEventLogger{lane: candidate.name, log: l.Log})
-					for _, pkg := range item.packages {
+			if len(item.pkgTests) > 0 {
+				ordered := orderFailFastPackages(item.packages, item.pkgTests, l.paths)
+				fmt.Fprintf(l.Log, "land: lane %s scope: %s\n", candidate.name, item.pulled)
+				var combined strings.Builder
+				streamCtx := context.WithValue(ctx, outputStreamKey{}, &testEventLogger{lane: candidate.name, log: l.Log})
+				for _, pkg := range ordered {
+					if !candidate.hostOnly && l.cardShared {
+						// Drain any handled refusal from an earlier passing package so it cannot trigger a bogus rerun here.
+						_, _ = laneRefused()
+					}
+					runPkg := func() (string, error) {
 						args := append(candidate.arguments(changed.Name()), "-failfast")
 						if tests := item.pkgTests[pkg]; len(tests) > 0 {
 							args = append(args, "-run", "^("+strings.Join(tests, "|")+")$")
 						}
 						args = append(args, pkg)
-						out, pkgErr := l.runIn(streamCtx, l.stageRoot(), laneEnvironment(candidate), "go", args...)
-						combined.WriteString(out)
-						if pkgErr != nil {
-							return combined.String(), pkgErr
-						}
+						return l.runIn(streamCtx, l.stageRoot(), laneEnvironment(candidate), "go", args...)
 					}
-					return combined.String(), nil
+					var out string
+					var pkgErr error
+					if candidate.hostOnly {
+						out, pkgErr = runPkg()
+					} else {
+						out, pkgErr = l.againAlone(ctx, candidate.name+" "+pkg, runPkg)
+					}
+					combined.WriteString(out)
+					if pkgErr != nil {
+						return combined.String(), pkgErr
+					}
 				}
+				return combined.String(), nil
+			}
+			run := func() (string, error) {
 				arguments := append(candidate.arguments(changed.Name()), item.packages...)
 				if len(item.tests) > 0 {
 					arguments = append(arguments, "-run", "^("+strings.Join(item.tests, "|")+")$")

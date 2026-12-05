@@ -1545,6 +1545,8 @@ func (l *landing) run(ctx context.Context, environment []string, name string, ar
 // was let go (letGo), or the checkout.
 func (l *landing) stageRoot() string { return cmp.Or(l.tree, l.Repo) }
 
+type outputStreamKey struct{}
+
 // runIn is run in the directory named.
 func (l *landing) runIn(ctx context.Context, directory string, environment []string, name string, arguments ...string) (string, error) {
 	// Every command says whose it is, so a measurement it runs does not wait for this landing.
@@ -1556,8 +1558,12 @@ func (l *landing) runIn(ctx context.Context, directory string, environment []str
 		environment = append(environment, l.roots...)
 	}
 	var output, diagnostics bytes.Buffer
+	var stdout io.Writer = &output
+	if mirror, ok := ctx.Value(outputStreamKey{}).(io.Writer); ok && mirror != nil {
+		stdout = io.MultiWriter(&output, mirror)
+	}
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
-		Path: name, Args: arguments, Dir: directory, Env: environment, Stdout: &output, Stderr: &diagnostics,
+		Path: name, Args: arguments, Dir: directory, Env: environment, Stdout: stdout, Stderr: &diagnostics,
 	})
 	if err == nil && receipt.ExitCode != 0 {
 		// The reason comes first, the line the command ended on, then its exit and itself: a refusal's record keeps its

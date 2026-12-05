@@ -755,21 +755,94 @@ func (l *landing) takeCard(ctx context.Context, share bool) error {
 	return l.takeTurnBack(ctx)
 }
 
-// reachedLanes returns the gate lanes reached by the change's paths.
-func (l *landing) reachedLanes() ([]lane, error) {
+// resolvedLane holds one reached gate lane together with its reach description
+// and any narrowed test selection.
+type resolvedLane struct {
+	lane     lane
+	pulled   string
+	tests    []string
+	packages []string
+	pkgTests map[string][]string
+}
+
+// resolveLanes discovers the gate lanes reached by the change's paths and
+// narrows tagged package-discovered lanes (cuda, models-host, models) to the
+// tagged-only tests that reach the changed declarations.
+func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, skipped []string, err error) {
 	candidates, err := lanesOf(l.stageRoot())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	reaches, err := discover(l.stageRoot(), candidates...)
+	reaches, selections, err := discoverWithSelections(l.stageRoot(), candidates...)
+	if err != nil {
+		return nil, nil, err
+	}
+	var readBase func(string) ([]byte, bool)
+	if _, statErr := os.Stat(filepath.Join(l.Repo, ".git")); statErr == nil {
+		readBase = func(rel string) ([]byte, bool) {
+			data, queryErr := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.builtOn()+":"+rel)
+			return data, queryErr == nil
+		}
+	}
+	for _, candidate := range candidates {
+		got := reaches(candidate, l.paths)
+		if got.by == "" {
+			skipped = append(skipped, candidate.name)
+			continue
+		}
+		if candidate.find != nil && candidate.tags != "" {
+			pkgTests, narrowErr := narrowTaggedLanePackages(
+				l.stageRoot(), readBase, l.paths, candidate.tags, got.packages, selections[candidate.tags],
+			)
+			if narrowErr != nil {
+				return nil, nil, narrowErr
+			}
+			if len(pkgTests) == 0 {
+				skipped = append(skipped, candidate.name)
+				continue
+			}
+			testCount := 0
+			for _, tests := range pkgTests {
+				testCount += len(tests)
+			}
+			pulled := fmt.Sprintf("%s, %d of its %d packages", got.by, len(pkgTests), len(candidate.packages))
+			if testCount > 0 {
+				pulled += fmt.Sprintf(" (%d tagged tests)", testCount)
+			}
+			resolved = append(resolved, resolvedLane{
+				lane:     candidate,
+				pulled:   pulled,
+				packages: slices.Sorted(maps.Keys(pkgTests)),
+				pkgTests: pkgTests,
+			})
+			continue
+		}
+		pulled := got.by
+		if len(got.tests) > 0 {
+			pulled += fmt.Sprintf(", %d of its tests", len(got.tests))
+		}
+		if candidate.find != nil {
+			pulled += fmt.Sprintf(", %d of its %d packages", len(got.packages), len(candidate.packages))
+		}
+		resolved = append(resolved, resolvedLane{
+			lane:     candidate,
+			pulled:   pulled,
+			tests:    got.tests,
+			packages: got.packages,
+		})
+	}
+	return resolved, skipped, nil
+}
+
+// reachedLanes returns the gate lanes reached by the change's paths.
+func (l *landing) reachedLanes() ([]lane, error) {
+	resolved, _, err := l.resolveLanes(context.Background())
 	if err != nil {
 		return nil, err
 	}
-	var hit []lane
-	for _, candidate := range candidates {
-		if reaches(candidate, l.paths).by != "" {
-			hit = append(hit, candidate)
-		}
+	hit := make([]lane, len(resolved))
+	for i, item := range resolved {
+		hit[i] = item.lane
 	}
 	return hit, nil
 }
@@ -844,30 +917,16 @@ func (l *landing) lanes(ctx context.Context) error {
 	if err := changed.Close(); err != nil {
 		return err
 	}
-	var reached []lane
-	var skipped []string
 	started := time.Now()
-	candidates, err := lanesOf(l.stageRoot())
+	resolved, skipped, err := l.resolveLanes(ctx)
 	if err != nil {
 		return err
 	}
-	reaches, err := discover(l.stageRoot(), candidates...)
-	if err != nil {
-		return err
-	}
-	pulled, named, entered := map[string]string{}, map[string][]string{}, map[string][]string{}
-	for _, candidate := range candidates {
-		if got := reaches(candidate, l.paths); got.by != "" {
-			reached, pulled[candidate.name], named[candidate.name], entered[candidate.name] = append(reached, candidate), got.by, got.tests, got.packages
-			if len(got.tests) > 0 {
-				pulled[candidate.name] += fmt.Sprintf(", %d of its tests", len(got.tests))
-			}
-			if candidate.find != nil {
-				pulled[candidate.name] += fmt.Sprintf(", %d of its %d packages", len(got.packages), len(candidate.packages))
-			}
-		} else {
-			skipped = append(skipped, candidate.name)
-		}
+	var reached []lane
+	byName := map[string]resolvedLane{}
+	for _, item := range resolved {
+		reached = append(reached, item.lane)
+		byName[item.lane.name] = item
 	}
 	if l.cardOff {
 		reached, skipped = withoutCard(reached, skipped)
@@ -888,11 +947,29 @@ func (l *landing) lanes(ctx context.Context) error {
 	return l.inTurnFor(ctx, shared, func() error {
 		turnWait := l.spent.Turn - beforeCard
 		entries, err := l.runLanes(ctx, beside, shared, func(ctx context.Context, candidate lane) (string, error) {
-			arguments := append(candidate.arguments(changed.Name()), entered[candidate.name]...)
-			if tests := named[candidate.name]; len(tests) > 0 {
-				arguments = append(arguments, "-run", "^("+strings.Join(tests, "|")+")$")
-			}
+			item := byName[candidate.name]
 			run := func() (string, error) {
+				if len(item.pkgTests) > 0 {
+					var combined strings.Builder
+					streamCtx := context.WithValue(ctx, outputStreamKey{}, &testEventLogger{lane: candidate.name, log: l.Log})
+					for _, pkg := range item.packages {
+						args := append(candidate.arguments(changed.Name()), "-failfast")
+						if tests := item.pkgTests[pkg]; len(tests) > 0 {
+							args = append(args, "-run", "^("+strings.Join(tests, "|")+")$")
+						}
+						args = append(args, pkg)
+						out, pkgErr := l.runIn(streamCtx, l.stageRoot(), laneEnvironment(candidate), "go", args...)
+						combined.WriteString(out)
+						if pkgErr != nil {
+							return combined.String(), pkgErr
+						}
+					}
+					return combined.String(), nil
+				}
+				arguments := append(candidate.arguments(changed.Name()), item.packages...)
+				if len(item.tests) > 0 {
+					arguments = append(arguments, "-run", "^("+strings.Join(item.tests, "|")+")$")
+				}
 				return l.runIn(ctx, l.stageRoot(), laneEnvironment(candidate), "go", arguments...)
 			}
 			if candidate.hostOnly {
@@ -905,7 +982,7 @@ func (l *landing) lanes(ctx context.Context) error {
 		}
 		var passed []string
 		for _, candidate := range reached {
-			passed = append(passed, entries[candidate.name]+" for "+pulled[candidate.name])
+			passed = append(passed, entries[candidate.name]+" for "+byName[candidate.name].pulled)
 		}
 		l.details["lanes"] = describeLanes(discovery, turnWait, passed, skipped)
 		return nil
@@ -1014,6 +1091,13 @@ func describeLanes(discovery, turnWait time.Duration, passed, skipped []string) 
 // one whose tests are named runs alone those a path reaching it only through
 // their package's imports calls.
 func discover(repo string, candidates ...lane) (func(lane, []string) reach, error) {
+	reaches, _, err := discoverWithSelections(repo, candidates...)
+	return reaches, err
+}
+
+// discoverWithSelections runs discover and also returns the loaded
+// HostBuildSelection per tag set so symbol narrowing reuses the exact closure.
+func discoverWithSelections(repo string, candidates ...lane) (func(lane, []string) reach, map[string]gosource.BuildSelection, error) {
 	patterns := map[string][]string{}
 	for _, candidate := range candidates {
 		for _, pattern := range candidate.packages {
@@ -1029,7 +1113,7 @@ func discover(repo string, candidates ...lane) (func(lane, []string) reach, erro
 	for tags, packages := range patterns {
 		selection, err := gosource.HostBuildClosure(repo, append([]string{"-tags", tags, "-test"}, packages...)...)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		selections[tags] = selection
 	}
@@ -1045,7 +1129,7 @@ func discover(repo string, candidates ...lane) (func(lane, []string) reach, erro
 		if candidate.tests != "" {
 			called, err := calledTests(repo, candidate, selections[candidate.tags], directories[candidate.tags])
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			calls[candidate.name] = called
 		}
@@ -1208,7 +1292,7 @@ func discover(repo string, candidates ...lane) (func(lane, []string) reach, erro
 		slices.Sort(narrowed.tests)
 		narrowed.tests = slices.Compact(narrowed.tests)
 		return narrowed
-	}, nil
+	}, selections, nil
 }
 
 // documentReaders returns, for each document of the checkout at repo, the

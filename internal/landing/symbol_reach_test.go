@@ -1,0 +1,145 @@
+package landing
+
+import (
+	"bytes"
+	"slices"
+	"strings"
+	"testing"
+
+	"overgo/internal/gosource"
+	"overgo/internal/testcheck"
+)
+
+func TestNarrowTaggedLanePackagesSymbolReach(t *testing.T) {
+	repo := t.TempDir()
+	coreBase := `package core
+
+var GlobalSetting = 1
+
+type S struct{}
+
+func (*S) M() int { return 1 }
+
+func fooHelper() int { return 1 }
+
+func Foo() int { return fooHelper() }
+
+func Bar() int { return 2 }
+`
+	writeModule(t, repo, map[string]string{
+		"go.mod":                "module example.com/demo\n\ngo 1.24\n",
+		"internal/core/core.go": coreBase,
+		"internal/mid/mid.go": `package mid
+
+import "example.com/demo/internal/core"
+
+func CallFoo() int { return core.Foo() }
+
+func CallBar() int { return core.Bar() }
+`,
+		"cmd/app/main.go": `package main
+
+import "example.com/demo/internal/mid"
+
+func main() { _ = mid.CallFoo() }
+`,
+		"cmd/app/unit_test.go": `package main
+
+import (
+	"testing"
+	"example.com/demo/internal/mid"
+)
+
+func TestUntaggedUsesFoo(t *testing.T) { _ = mid.CallFoo() }
+`,
+		"cmd/app/app_model_test.go": `//go:build modeltest
+
+package main
+
+import (
+	"os/exec"
+	"testing"
+	"example.com/demo/internal/mid"
+)
+
+func TestAppUsesFoo(t *testing.T) { _ = mid.CallFoo() }
+
+func TestAppUsesBar(t *testing.T) { _ = mid.CallBar() }
+
+func TestAppSpawnsMain(t *testing.T) { _ = exec.Command("go", "run", ".") }
+`,
+	})
+
+	selection := testcheck.Must(gosource.HostBuildClosure(repo, "-tags", CycleTags, "-test", "./cmd/app"))(t)
+	readBase := func(rel string) ([]byte, bool) {
+		if rel == "internal/core/core.go" {
+			return []byte(coreBase), true
+		}
+		return nil, false
+	}
+	updateCore := func(oldText, newText string) {
+		t.Helper()
+		writeModule(t, repo, map[string]string{"internal/core/core.go": strings.Replace(coreBase, oldText, newText, 1)})
+	}
+
+	// 1. Changing unexported fooHelper propagates through Foo -> mid.CallFoo -> TestAppUsesFoo + main -> TestAppSpawnsMain.
+	updateCore("func fooHelper() int { return 1 }", "func fooHelper() int { return 42 }")
+	got := testcheck.Must(narrowTaggedLanePackages(repo, readBase, []string{"internal/core/core.go"}, CycleTags, []string{"./cmd/app"}, selection))(t)
+	if want := []string{"TestAppSpawnsMain", "TestAppUsesFoo"}; !slices.Equal(got["./cmd/app"], want) {
+		t.Fatalf("fooHelper change reached %v, want %v", got["./cmd/app"], want)
+	}
+
+	// 2. Changing Bar reaches only TestAppUsesBar (and not TestAppSpawnsMain or TestAppUsesFoo).
+	updateCore("func Bar() int { return 2 }", "func Bar() int { return 99 }")
+	got = testcheck.Must(narrowTaggedLanePackages(repo, readBase, []string{"internal/core/core.go"}, CycleTags, []string{"./cmd/app"}, selection))(t)
+	if want := []string{"TestAppUsesBar"}; !slices.Equal(got["./cmd/app"], want) {
+		t.Fatalf("Bar change reached %v, want %v", got["./cmd/app"], want)
+	}
+
+	// 3. Comment-only edit reaches zero tagged tests.
+	writeModule(t, repo, map[string]string{"internal/core/core.go": "// comment only\n" + coreBase})
+	got = testcheck.Must(narrowTaggedLanePackages(repo, readBase, []string{"internal/core/core.go"}, CycleTags, []string{"./cmd/app"}, selection))(t)
+	if len(got) != 0 {
+		t.Fatalf("comment-only change reached %v, want empty", got)
+	}
+
+	// 4. Changing a method conservatively escalates to all tagged tests.
+	updateCore("func (*S) M() int { return 1 }", "func (*S) M() int { return 7 }")
+	got = testcheck.Must(narrowTaggedLanePackages(repo, readBase, []string{"internal/core/core.go"}, CycleTags, []string{"./cmd/app"}, selection))(t)
+	if want := []string{"TestAppSpawnsMain", "TestAppUsesBar", "TestAppUsesFoo"}; !slices.Equal(got["./cmd/app"], want) {
+		t.Fatalf("method change reached %v, want all %v", got["./cmd/app"], want)
+	}
+
+	// 5. Changing a package var conservatively escalates to all tagged tests.
+	updateCore("var GlobalSetting = 1", "var GlobalSetting = 2")
+	got = testcheck.Must(narrowTaggedLanePackages(repo, readBase, []string{"internal/core/core.go"}, CycleTags, []string{"./cmd/app"}, selection))(t)
+	if want := []string{"TestAppSpawnsMain", "TestAppUsesBar", "TestAppUsesFoo"}; !slices.Equal(got["./cmd/app"], want) {
+		t.Fatalf("var change reached %v, want all %v", got["./cmd/app"], want)
+	}
+}
+
+func TestTestEventLoggerStreamsTopLevelTests(t *testing.T) {
+	var out bytes.Buffer
+	logger := &testEventLogger{lane: "models", log: &out}
+	lines := strings.Join([]string{
+		`{"Action":"run","Package":"overgo/cmd/recipe","Test":"TestFractale"}`,
+		`{"Action":"run","Package":"overgo/cmd/recipe","Test":"TestFractale/sub"}`,
+		`{"Action":"output","Package":"overgo/cmd/recipe","Test":"TestFractale","Output":"hello\n"}`,
+		`{"Action":"pass","Package":"overgo/cmd/recipe","Test":"TestFractale/sub","Elapsed":0.5}`,
+		`{"Action":"pass","Package":"overgo/cmd/recipe","Test":"TestFractale","Elapsed":3.42}`,
+		`{"Action":"fail","Package":"overgo/cmd/recipe","Test":"TestBroken","Elapsed":1.2}`,
+		"",
+	}, "\n")
+	if _, err := logger.Write([]byte(lines)); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Join([]string{
+		"land: models: run overgo/cmd/recipe TestFractale",
+		"land: models: pass overgo/cmd/recipe TestFractale (3.4s)",
+		"land: models: fail overgo/cmd/recipe TestBroken (1.2s)",
+		"",
+	}, "\n")
+	if out.String() != want {
+		t.Fatalf("streamed log =\n%s\nwant:\n%s", out.String(), want)
+	}
+}

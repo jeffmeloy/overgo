@@ -26,15 +26,11 @@ type GoTestOptions struct {
 }
 
 // PackageProgress is one package's terminal event: the action go test
-// reported (pass, fail or skip), the elapsed time it measured, and the most
-// memory any one process of the command had committed by then. With -p=1 the
-// packages run one at a time, so a package whose peak exceeds the one before
-// raised it.
+// reported (pass, fail or skip) and the elapsed time it measured.
 type PackageProgress struct {
-	Package   string
-	Action    string
-	Elapsed   time.Duration
-	PeakBytes uint64
+	Package string
+	Action  string
+	Elapsed time.Duration
 }
 
 // TestProgress is a top-level test's lifecycle event: run when it starts, and the action that ended it (pass, fail
@@ -121,15 +117,8 @@ func RunGoTestCommand(ctx context.Context, command processcontrol.Command, optio
 		writer.Close()
 		finished <- err
 	}()
-	progress := options.Progress
-	if progress != nil {
-		progress = func(done PackageProgress) {
-			done.PeakBytes = supervised.PeakProcessBytes()
-			options.Progress(done)
-		}
-	}
 	reading := options
-	reading.Observe, reading.Progress = observe, progress
+	reading.Observe = observe
 	report, parseErr := ReadGoTestJSON(reader, reading)
 	if parseErr != nil {
 		cancel(parseErr)
@@ -137,6 +126,5 @@ func RunGoTestCommand(ctx context.Context, command processcontrol.Command, optio
 	// Even an oversized or unreadable event must not strand a writer on a full pipe.
 	_, drainErr := io.Copy(io.Discard, reader)
 	runErr := <-finished
-	report.PeakBytes = supervised.PeakProcessBytes()
 	return report, errors.Join(parseErr, drainErr, runErr, context.Cause(ctx), flush())
 }

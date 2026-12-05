@@ -70,30 +70,29 @@ func (w *laneWatch) recordFailure(key string) {
 }
 
 // ended reports, the moment a lane's test process ends without its result, each test it was running as failed, with
-// how the process ended and the most memory one of its processes committed, and records each in the run where a
-// measurement run gives one (lanes-ended). A process its tree's bound ends writes no event of its own: ten tests the
-// run at f46760944 ended at its bound reached the lanes log in the run's summary alone, at 20:20 on 2026-11-19, 8h32m
-// after the run began, where a watch over the log read only the failures go test reported.
-func (w *laneWatch) ended(err error, peak uint64) {
+// how the process ended, and records each in the run where a measurement run gives one (lanes-ended). A process its
+// tree's bound ends writes no event of its own: ten tests the run at f46760944 ended at its bound reached the lanes
+// log in the run's summary alone, at 20:20 on 2026-11-19, 8h32m after the run began, where a watch over the log read
+// only the failures go test reported.
+func (w *laneWatch) ended(err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, key := range slices.Sorted(maps.Keys(w.open)) {
 		pkg, test, _ := strings.Cut(key, " ")
 		fmt.Fprintf(w.output, "fail\t%s\t%s\t%s\n", pkg, test, time.Since(w.open[key]).Round(time.Second))
-		fmt.Fprintf(w.output, "validate -run: %s ended without its result, its largest process at %.1f GiB: %s\n", key,
-			float64(peak)/(1<<30), strings.ReplaceAll(err.Error(), "\n", "; "))
+		fmt.Fprintf(w.output, "validate -run: %s ended without its result: %s\n", key,
+			strings.ReplaceAll(err.Error(), "\n", "; "))
 		w.recordFailure(key)
 	}
 	clear(w.open)
 }
 
-// ran adds a package the lane ran, its wall and the lane's peak process memory by its end, to the run record where a
-// measurement run gives one.
+// ran adds a package the lane ran and its wall to the run record where a measurement run gives one.
 func (w *laneWatch) ran(done testevidence.PackageProgress) {
 	if w.record == "" {
 		return
 	}
-	if err := plan.RecordPackage(w.record, plan.PackageRun{Package: done.Package, Wall: done.Elapsed, PeakBytes: done.PeakBytes}); err != nil {
+	if err := plan.RecordPackage(w.record, plan.PackageRun{Package: done.Package, Wall: done.Elapsed}); err != nil {
 		fmt.Fprintf(w.output, "validate -run: the run record %s does not name %s: %v\n", w.record, done.Package, err)
 	}
 }

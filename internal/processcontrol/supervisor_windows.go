@@ -251,23 +251,6 @@ func (t processTree) terminate() error {
 	return nil
 }
 
-// peakProcessBytes is the most memory any one process of the job has committed; zero when the job cannot be read.
-func (t processTree) peakProcessBytes() uint64 {
-	return uint64(t.extendedLimits().PeakProcessMemoryUsed)
-}
-
-// extendedLimits reads the job's extended limits and counters; zero when the job cannot be read.
-func (t processTree) extendedLimits() jobExtendedLimits {
-	limits := jobExtendedLimits{}
-	if t.job == 0 {
-		return limits
-	}
-	if ok, _, _ := procQueryInformationJob.Call(t.job, uintptr(jobObjectExtendedLimitClass), uintptr(unsafe.Pointer(&limits)), unsafe.Sizeof(limits), 0); ok == 0 {
-		return jobExtendedLimits{}
-	}
-	return limits
-}
-
 func (t processTree) close() error {
 	if t.job == 0 {
 		return nil

@@ -734,11 +734,11 @@ func acquire(ctx context.Context, output io.Writer, root, name string, args []st
 	report, err := testevidence.RunGoTestCommand(ctx, processcontrol.Command{
 		Path: name, Args: testArgs, Dir: root, Env: mergeEnvironment(inherited, environment),
 	}, testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Progress: func(done testevidence.PackageProgress) {
-		fmt.Fprintf(output, "%s\t%s\t%s\tpeak %.1f GiB\n", done.Action, done.Package, done.Elapsed, float64(done.PeakBytes)/(1<<30))
+		fmt.Fprintf(output, "%s\t%s\t%s\n", done.Action, done.Package, done.Elapsed)
 		watch.ran(done)
 	}, Tests: watch.observe})
 	if err != nil && ctx.Err() == nil {
-		watch.ended(err, report.PeakBytes)
+		watch.ended(err)
 		for _, diagnostic := range report.Diagnostics {
 			fmt.Fprintf(output, "validate -run: diagnostic: %s\n", diagnostic)
 		}

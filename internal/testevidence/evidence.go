@@ -44,11 +44,8 @@ type GoTestReport struct {
 	Diagnostics []string
 	// Executions retain package lifecycle costs independently of evidence credit.
 	Executions []PackageExecution
-	// PeakBytes is the most memory one process of the run committed, read as its tree ended (processcontrol
-	// Receipt.PeakProcessBytes); zero for a report read from a stream alone.
-	PeakBytes uint64
-	tests     []testResult
-	packages  map[string]packageEvidence
+	tests      []testResult
+	packages   map[string]packageEvidence
 }
 
 type packageEvidence struct {

@@ -75,12 +75,10 @@ type MeasurementPhase struct {
 	Packages []PackageRun `json:"packages,omitempty"`
 }
 
-// PackageRun is one test package of a lane: its wall as go test measured it, and the most memory any one process of
-// the lane had committed by its end, which a package raised when it exceeds the one before.
+// PackageRun is one test package of a lane and its wall as go test measured it.
 type PackageRun struct {
-	Package   string        `json:"package"`
-	Wall      time.Duration `json:"wall_ns"`
-	PeakBytes uint64        `json:"peak_bytes,omitzero"`
+	Package string        `json:"package"`
+	Wall    time.Duration `json:"wall_ns"`
 }
 
 // RecordDigests keeps the file digests a phase of the run recorded at path took, beside the phases' before: each phase

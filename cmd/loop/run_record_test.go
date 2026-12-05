@@ -62,7 +62,7 @@ func TestARunRecordsItsEnd(t *testing.T) {
 						if err := plan.RecordFailure(record, "overgo/cmd/benchmark TestACellMeasures"); err != nil {
 							t.Error(err)
 						}
-						if err := plan.RecordPackage(record, plan.PackageRun{Package: "overgo/cmd/benchmark", Wall: time.Minute, PeakBytes: 1 << 30}); err != nil {
+						if err := plan.RecordPackage(record, plan.PackageRun{Package: "overgo/cmd/benchmark", Wall: time.Minute}); err != nil {
 							t.Error(err)
 						}
 						if err := plan.RecordDigests(record, map[string]string{fmt.Sprintf("run-%d.gguf", runs): "digest"}); err != nil {

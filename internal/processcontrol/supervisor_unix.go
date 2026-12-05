@@ -317,9 +317,6 @@ func processGroupAlive(pgid int) bool {
 
 func (t processTree) close() error { return nil }
 
-// peakProcessBytes is zero: per-job peak memory accounting is Windows job-object specific.
-func (t processTree) peakProcessBytes() uint64 { return 0 }
-
 // ProcessAlive reports whether the process still runs: signal 0 performs
 // the existence check, and /proc/<pid>/stat excludes zombie/dead states.
 func ProcessAlive(pid int) bool {

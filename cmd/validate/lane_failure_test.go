@@ -87,9 +87,8 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 
 // TestAnEndedTestIsLoggedAsItEnds runs a lane over a package whose test ends its go test process from outside, as a
 // tree's bound ends one, so go test reports nothing of it (lanes-ended): the test is reported as failed the moment its
-// process ends, with how it ended and its largest process's memory, and recorded in the run, where ten tests the run
-// at f46760944 ended at its bound reached the lanes log only in the run's summary, 8h32m after the run began. A
-// package that ends is reported with its largest process's memory.
+// process ends, with how it ended, and recorded in the run, where ten tests the run at f46760944 ended at its bound
+// reached the lanes log only in the run's summary, 8h32m after the run began.
 func TestAnEndedTestIsLoggedAsItEnds(t *testing.T) {
 	root := t.TempDir()
 	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content, 0o600) }
@@ -110,11 +109,11 @@ func TestAnEndedTestIsLoggedAsItEnds(t *testing.T) {
 	_, err := acquire(t.Context(), &output, root, "go", []string{"test", "-count=1", "-p=1", "-timeout=0", "./ran", "./ended"})
 	reported := output.String()
 	if err == nil || !strings.Contains(reported, "fail\tlanefixture/ended\tTestEndsItsRun\t") ||
-		!strings.Contains(reported, "validate -run: lanefixture/ended TestEndsItsRun ended without its result, its largest process at ") {
+		!strings.Contains(reported, "validate -run: lanefixture/ended TestEndsItsRun ended without its result: ") {
 		t.Fatalf("a test whose process ended without its result ended the lane with %v, said as:\n%s", err, reported)
 	}
-	if !strings.Contains(reported, "pass\tlanefixture/ran\t") || !strings.Contains(reported, " GiB\n") {
-		t.Fatalf("the package that ran was not said with its largest process's memory:\n%s", reported)
+	if !strings.Contains(reported, "pass\tlanefixture/ran\t") {
+		t.Fatalf("the package that ran was not reported:\n%s", reported)
 	}
 	var kept plan.MeasurementRun
 	testcheck.NoError(t, jsonfile.Decode(record, &kept))

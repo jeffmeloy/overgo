@@ -593,6 +593,12 @@
         "note": "Moved zero-overgo-dependency numeric, path, oracle, and HTTP test helpers from internal/testutil into internal/testcheck, image pixel helpers (CanonicalPixels/PixelDigest) into internal/mediatest, and GGUF writers (Metadata/WriteGGUF/TempGGUF) into internal/gguftest, updating all callers and guarding kernel/pure closures against internal/artifact, internal/dataroot, and internal/testutil in internal/landing/cuda_helper_deps_test.go.",
         "plan_row": "split-testutil-kernel-helpers/do"
       },
+      "SQA-629": {
+        "action": "implemented",
+        "answered": "ecbfa8f9db2a",
+        "note": "Deleted unread per-package process peak plumbing across processcontrol (Receipt.PeakProcessBytes, Supervised.PeakProcessBytes, processTree.peakProcessBytes, extendedLimits), testevidence (PackageProgress.PeakBytes, GoTestReport.PeakBytes), plan (PackageRun.PeakBytes), and cmd/validate (unmeasured peak column and largest-process clause), and updated lane tests to assert package wall recording without conditional Windows-only checks.",
+        "plan_row": "drop-unmeasured-package-peak/do"
+      },
       "SQA-630": {
         "action": "implemented",
         "answered": "a88e50119182",

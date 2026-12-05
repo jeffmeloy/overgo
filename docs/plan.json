@@ -13,18 +13,32 @@
       "title": "Replace tag filters, hand-kept lane lists, and pairtest with reach- and data-identity-driven landing checks (SQA-631 part 2)",
       "steps": [
         {
+          "id": "retire-pairtest",
+          "title": "Delete retired pairtest tag, its five unused comparison files, and skill.md pairtest clause",
+          "verify": "go test -tags wholetree -count=1 ./internal/landing -run '^TestReachInvariants$' \u0026\u0026 go test -count=1 ./internal/evaluation -run '^TestBBHAndMuSRPinnedOracleParity$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run 'Doctrine|Citation'",
+          "files": [
+            "internal/evaluation/attention_cells_heldout_windows_model_test.go",
+            "internal/evaluation/flashnext_speculation_test.go",
+            "internal/evaluation/kquant_products_heldout_windows_model_test.go",
+            "internal/evaluation/prompt_tensor_cores_heldout_windows_model_test.go",
+            "internal/evaluation/qwen35_cells_heldout_windows_model_test.go",
+            "internal/landing/lanes.go",
+            "internal/landing/reach_invariants_wholetree_test.go",
+            "skill.md"
+          ],
+          "rationale": "Part of SQA-631: deletes the pairtest tag and its five paired comparisons (unused since 2026-10-31; served paths are guarded by held-out quality every cycle) and updates skill.md:78."
+        },
+        {
           "id": "do",
           "title": "Remove silent skip calls, per-model env switches, and hand-kept lane lists so reached tests run cleanly",
           "verify": "go test -count=1 ./internal/landing ./internal/testskip",
           "files": [
             "internal/landing/landing.go",
             "internal/landing/lanes.go",
-            "internal/evaluation/flashnext_speculation_test.go",
-            "skill.md",
             "docs/plan.json",
             "docs/sqa_findings.json"
           ],
-          "rationale": "Closes the selection overhaul of SQA-631 after SQA-616 and SQA-614: runs reached model/integration tests in landings on reach + data identity, deletes hand-kept lane package/prefix lists, and retires pairtest."
+          "rationale": "Closes the selection overhaul of SQA-631 after SQA-616 and SQA-614: runs reached model/integration tests in landings on reach + data identity, deletes hand-kept lane package/prefix lists, and removes silent skips."
         }
       ]
     },

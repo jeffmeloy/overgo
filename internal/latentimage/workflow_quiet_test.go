@@ -2,8 +2,6 @@ package latentimage
 
 import (
 	"errors"
-	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -45,7 +43,7 @@ func TestAWorkflowTimingHoldsTheMachineQuietAlone(t *testing.T) {
 	// command they run, this test's binary among them.
 	t.Setenv(quietmachine.HeldEnvironment, "")
 	ctx := t.Context()
-	machine := fmt.Sprintf("overgo-test-workflow-quiet-%d", os.Getpid())
+	const machine = "overgo-test-workflow-quiet"
 	checks, _, err := quietmachine.Await(ctx, machine, false, func() {})
 	testcheck.NoError(t, err)
 	var taken []string

@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +12,7 @@ import (
 	"testing"
 
 	"overgo/internal/landing"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
 )
@@ -208,7 +211,31 @@ func TestLaterLane(t *testing.T) {
 			{Lane: "models", Arguments: []string{"test", "-count=1", "./p"}, Each: [][]string{{"test", "-count=1", "./p"}}, Environment: env},
 			{Lane: "later", Arguments: []string{"test", "-count=1", "./q"}, Each: [][]string{{"test", "-count=1", "./q"}}, Environment: env},
 		},
-		TakesTurns: landing.HoldTestTurnEach,
+		// Use a dedicated test turn instead of the live machine-wide overgo-test-turn
+		// so concurrent background cycle lanes cannot pause this fixture test.
+		TakesTurns: func(purpose string, outer func(func() error) error, steps []func() error) error {
+			const turnName = "overgo-test-card-rerun"
+			var failed error
+			for index, step := range steps {
+				var taking, stopped error
+				failed = errors.Join(failed, outer(func() error {
+					taking, stopped = nil, nil
+					release, err := processcontrol.TakeTurn(turnName, fmt.Sprintf("%s, %d of %d", purpose, index+1, len(steps)), io.Discard)
+					if taking = err; err != nil {
+						return err
+					}
+					ran := step()
+					if errors.Is(ran, landing.ErrNoMoreSteps) {
+						stopped, ran = ran, nil
+					}
+					return errors.Join(ran, processcontrol.YieldTurn(turnName, release))
+				}))
+				if taking != nil || stopped != nil {
+					return failed
+				}
+			}
+			return failed
+		},
 		HoldsCard: func(_ string, work func() error) error {
 			err := work()
 			if !rerunDone {

@@ -207,7 +207,7 @@ func TestARecordingKeepsAClipItsFramesAndEachNodesTime(t *testing.T) {
 	taken := testcheck.Must(recorder{
 		ultra: fx, recipe: recipe, server: server.URL, install: install, out: out,
 		latents: []string{"2"}, poll: time.Millisecond,
-		quietMachine: fmt.Sprintf("overgo-test-clip-%d-%s", os.Getpid(), t.Name()),
+		quietMachine: "overgo-test-clip-recording",
 	}.record(t.Context(), "TEXT TO VIDEO"))(t)
 
 	if len(taken.Clips) != 1 {
@@ -267,7 +267,7 @@ func TestTheRecorderRecordsAnyWorkflowsFolder(t *testing.T) {
 	out := t.TempDir()
 	taken := testcheck.Must(recorder{
 		ultra: fx, recipe: recipe, server: server.URL, install: install, out: out,
-		poll: time.Millisecond, quietMachine: fmt.Sprintf("overgo-test-any-%d-%s", os.Getpid(), t.Name()),
+		poll: time.Millisecond, quietMachine: "overgo-test-any-workflow",
 	}.record(t.Context(), "CUSTOM CLIP"))(t)
 	if taken.Section != "CUSTOM CLIP" || taken.Workflow != hashOf(fx.workflow) || len(taken.Models) != 1 || taken.Models[0].Name != "custom_wan.safetensors" {
 		t.Fatalf("unexpected non-MOSS recording: %+v", taken)
@@ -294,7 +294,7 @@ func (s *spokenWriter) Write(p []byte) (int, error) {
 // waits for them, logs that it is waiting, runs nothing until released, and then holds the machine exclusively.
 func TestARecordingTakesTheMachineQuiet(t *testing.T) {
 	t.Setenv(quietmachine.HeldEnvironment, "")
-	machine := fmt.Sprintf("overgo-test-recorder-quiet-%d", os.Getpid())
+	const machine = "overgo-test-recorder-quiet"
 	checks, _, err := quietmachine.Await(t.Context(), machine, false, func() {})
 	testcheck.NoError(t, err)
 

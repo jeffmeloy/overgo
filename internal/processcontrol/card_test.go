@@ -100,6 +100,7 @@ func TestCardProcess(t *testing.T) {
 		}
 	}
 	release := testcheck.Must(take())(t)
+	defer func() { _ = release() }()
 	fmt.Println("taken")
 	input := bufio.NewScanner(os.Stdin)
 	for input.Scan() {

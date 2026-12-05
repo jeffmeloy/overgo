@@ -16,7 +16,7 @@ import (
 const unixCardFileMode = 0o600
 
 func unixRefusalPath(name string, holder uint32) (string, error) {
-	return unixLockPath(name, ".refused."+strconv.FormatUint(uint64(holder), 10))
+	return unixLockPath(name, unixRefusedToken+strconv.FormatUint(uint64(holder), 10))
 }
 
 func openRefusals(name string) (refused func() (bool, error), closed func() error, err error) {
@@ -67,7 +67,7 @@ func (h *unixPartsHolder) takeFree(want int) (busy int, err error) {
 		if h.files[part] != nil {
 			continue
 		}
-		path, err := unixLockPath(h.name, ".part."+strconv.Itoa(part))
+		path, err := unixLockPath(h.name, unixPartToken+strconv.Itoa(part))
 		if err != nil {
 			return -1, err
 		}
@@ -127,7 +127,7 @@ func (h *unixPartsHolder) take(need int, output io.Writer) error {
 		if busy < 0 {
 			busy = 0
 		}
-		path, err := unixLockPath(h.name, ".part."+strconv.Itoa(busy))
+		path, err := unixLockPath(h.name, unixPartToken+strconv.Itoa(busy))
 		if err != nil {
 			return err
 		}

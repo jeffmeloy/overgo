@@ -294,6 +294,9 @@ func NoteCardRefusal(name string) {
 	if hold.give == nil {
 		holder = heldTurns()[name]
 	}
+	if holder == 0 {
+		return
+	}
 	sayRefused(name, holder)
 }
 

@@ -11,6 +11,10 @@ import (
 // the end no failure. A run of the lanes that yielded had taken the card's turn and the test turn for each step after
 // its yield, to run nothing.
 func TestAStepThatEndsTheStepsTakesNoMoreTurns(t *testing.T) {
+	// Serial: overrides testTurn so the fixture never contends on the live machine-wide test turn.
+	turn := testTurn
+	testTurn = func() string { return "overgo-test-no-more-steps" }
+	t.Cleanup(func() { testTurn = turn })
 	turns, ran := 0, 0
 	steps := []func() error{
 		func() error { ran++; return nil },
@@ -28,6 +32,10 @@ func TestAStepThatEndsTheStepsTakesNoMoreTurns(t *testing.T) {
 // first attempt returned ErrNoMoreSteps while the rerun returns nil, the rerun is the
 // step's answer and the remaining steps still run.
 func TestARerunThatPassesContinuesTheRemainingSteps(t *testing.T) {
+	// Serial: overrides testTurn so the fixture never contends on the live machine-wide test turn.
+	turn := testTurn
+	testTurn = func() string { return "overgo-test-no-more-steps" }
+	t.Cleanup(func() { testTurn = turn })
 	attempts, ran := 0, 0
 	steps := []func() error{
 		func() error { ran++; return nil },

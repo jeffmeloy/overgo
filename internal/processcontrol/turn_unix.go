@@ -23,6 +23,8 @@ const (
 	unixTurnLockSuffix   = ".turn.lock"
 	unixWaiterToken      = ".waiter."
 	unixHolderToken      = ".holder."
+	unixRefusedToken     = ".refused."
+	unixPartToken        = ".part."
 )
 
 var unixWaiterSeq atomic.Uint64
@@ -42,13 +44,25 @@ func heldTurnRecords(prefix string) ([]turnRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	matches, err := filepath.Glob(filepath.Join(dir, unixResourcePrefix+"*"+unixTurnRecordSuffix))
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
 	self := uint32(os.Getpid())
 	var held []turnRecord
-	for _, path := range matches {
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, unixResourcePrefix) {
+			continue
+		}
+		if !strings.HasSuffix(name, unixTurnRecordSuffix) {
+			pruneDeadUnixEntry(dir, name, self)
+			continue
+		}
+		path := filepath.Join(dir, name)
 		data, err := os.ReadFile(path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -60,11 +74,13 @@ func heldTurnRecords(prefix string) ([]turnRecord, error) {
 		if json.Unmarshal(data, &record) != nil {
 			continue
 		}
-		if !strings.HasPrefix(record.Name, prefix) || record.Process == self {
+		if record.Process == self {
 			continue
 		}
 		if isUnixTurnLive(record.Name, record.Process) {
-			held = append(held, record)
+			if strings.HasPrefix(record.Name, prefix) {
+				held = append(held, record)
+			}
 		} else if record.Process == 0 || !ProcessAlive(int(record.Process)) {
 			pruneDeadUnixTurnRecord(record.Name, path)
 		}
@@ -72,8 +88,62 @@ func heldTurnRecords(prefix string) ([]turnRecord, error) {
 	return held, nil
 }
 
+// parseUnixEntryPID parses the leading decimal process id that follows token in a resource filename.
+func parseUnixEntryPID(name, token string) (uint32, bool) {
+	_, after, ok := strings.Cut(name, token)
+	if !ok {
+		return 0, false
+	}
+	pidStr, _, _ := strings.Cut(after, ".")
+	pid64, err := strconv.ParseUint(pidStr, 10, 32)
+	if err != nil {
+		return 0, false
+	}
+	return uint32(pid64), true
+}
+
+// removeUnlockedFile unlinks path only when it already exists and no process holds an flock on it.
+func removeUnlockedFile(path string) {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return
+	}
+	if flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+		_ = os.Remove(path)
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	}
+	_ = f.Close()
+}
+
+// pruneDeadUnixEntry removes a dead process's member, refusal, or temp record file during a directory scan.
+func pruneDeadUnixEntry(dir, name string, self uint32) {
+	if pid, ok := parseUnixEntryPID(name, unixHolderToken); ok {
+		if pid != self && (pid == 0 || !ProcessAlive(int(pid))) {
+			removeUnlockedFile(filepath.Join(dir, name))
+		}
+		return
+	}
+	if pid, ok := parseUnixEntryPID(name, unixWaiterToken); ok {
+		if pid != self && (pid == 0 || !ProcessAlive(int(pid))) {
+			removeUnlockedFile(filepath.Join(dir, name))
+		}
+		return
+	}
+	if pid, ok := parseUnixEntryPID(name, unixRefusedToken); ok {
+		if pid != self && (pid == 0 || !ProcessAlive(int(pid))) {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+		return
+	}
+	if pid, ok := parseUnixEntryPID(name, unixTurnRecordSuffix+".tmp."); ok {
+		if pid != self && (pid == 0 || !ProcessAlive(int(pid))) {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+	}
+}
+
 // pruneDeadUnixTurnRecord removes a dead holder's turn record when no live process holds its turn lock.
-// For one-shot per-PID attempt turns (AttemptTurnPrefix), it also removes the lock files once unused.
+// For one-shot per-PID attempt turns (AttemptTurnPrefix), it also removes all unused files of that turn.
 func pruneDeadUnixTurnRecord(name, recordPath string) {
 	lockPath, err := unixLockPath(name, unixTurnLockSuffix)
 	if err != nil {
@@ -98,25 +168,42 @@ func pruneDeadUnixTurnRecord(name, recordPath string) {
 	}
 }
 
-// cleanupEndedTurn removes the lock files of a one-shot per-PID attempt turn once no process holds them.
+// cleanupEndedTurn removes the lock, part, member, and refusal files of a one-shot per-PID attempt turn once unused.
 func cleanupEndedTurn(name string) {
 	if !strings.HasPrefix(name, AttemptTurnPrefix) {
 		return
 	}
-	for _, suffix := range []string{unixTurnLockSuffix, ".tx.lock"} {
-		path, err := unixLockPath(name, suffix)
-		if err != nil {
+	for _, suffix := range []string{unixTurnLockSuffix, ".tx.lock", ".res.lock"} {
+		if path, err := unixLockPath(name, suffix); err == nil {
+			removeUnlockedFile(path)
+		}
+	}
+	dir, err := unixResourceDir()
+	if err != nil {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	hashPrefix := unixResourceHash(name) + "."
+	for _, entry := range entries {
+		if entry.IsDir() {
 			continue
 		}
-		f, err := os.OpenFile(path, os.O_RDWR, 0)
-		if err != nil {
+		entryName := entry.Name()
+		if !strings.HasPrefix(entryName, hashPrefix) {
 			continue
 		}
-		if flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+		path := filepath.Join(dir, entryName)
+		switch {
+		case strings.Contains(entryName, unixHolderToken),
+			strings.Contains(entryName, unixWaiterToken),
+			strings.Contains(entryName, unixPartToken):
+			removeUnlockedFile(path)
+		case strings.Contains(entryName, unixRefusedToken):
 			_ = os.Remove(path)
-			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		}
-		_ = f.Close()
 	}
 }
 
@@ -269,16 +356,24 @@ func turnMembers(name, token string, includeSelf bool) ([]uint32, error) {
 	if err != nil {
 		return nil, err
 	}
-	prefix := unixResourceHash(name) + token
-	matches, err := filepath.Glob(filepath.Join(dir, prefix+"*"))
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
+	prefix := unixResourceHash(name) + token
 	self := uint32(os.Getpid())
 	seen := map[uint32]bool{}
 	var members []uint32
-	for _, path := range matches {
-		rest := strings.TrimPrefix(filepath.Base(path), prefix)
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		entryName := entry.Name()
+		if !strings.HasPrefix(entryName, prefix) {
+			continue
+		}
+		path := filepath.Join(dir, entryName)
+		rest := strings.TrimPrefix(entryName, prefix)
 		pidStr, _, _ := strings.Cut(rest, ".")
 		pid64, parseErr := strconv.ParseUint(pidStr, 10, 32)
 		if parseErr != nil {

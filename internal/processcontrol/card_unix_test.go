@@ -3,13 +3,11 @@
 package processcontrol
 
 import (
-	"fmt"
 	"os"
 	"strconv"
 	"sync"
 	"syscall"
 	"testing"
-	"time"
 
 	"overgo/internal/testcheck"
 )
@@ -34,14 +32,14 @@ func (w *signalWriter) Write(p []byte) (int, error) {
 // acquires the parts promptly instead of blocking forever.
 func TestCardWaiterWakesAfterKilledHolder(t *testing.T) {
 	t.Parallel()
-	card := fmt.Sprintf("test-card-dead-holder-%d-%d", os.Getpid(), time.Now().UnixNano())
+	const card = "test-card-dead-holder"
 
 	// Lock 5 parts directly via flock (simulating a holder that dies without calling giveBack).
 	held := make([]*os.File, 5)
 	for i := range held {
 		path := testcheck.Must(unixLockPath(card, ".part."+strconv.Itoa(i)))(t)
 		f := testcheck.Must(openFlockFile(path))(t)
-		testcheck.NoError(t, flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
+		testcheck.NoError(t, flockRetry(int(f.Fd()), syscall.LOCK_EX))
 		held[i] = f
 	}
 	t.Cleanup(func() {
@@ -77,7 +75,7 @@ func TestCardWaiterWakesAfterKilledHolder(t *testing.T) {
 // exceeds free parts cannot deadlock each other.
 func TestTwoCardWaitersDoNotDeadlock(t *testing.T) {
 	t.Parallel()
-	card := fmt.Sprintf("test-card-two-waiters-%d-%d", os.Getpid(), time.Now().UnixNano())
+	const card = "test-card-two-waiters"
 
 	// Hold 20 parts so only 28 are free; two waiters each want 30 (30+30 > 28).
 	initial := testcheck.Must(holdCardParts(card, 20, newSignalWriter()))(t)

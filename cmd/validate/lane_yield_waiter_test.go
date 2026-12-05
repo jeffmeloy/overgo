@@ -12,7 +12,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
@@ -73,7 +72,7 @@ import "testing"
 func TestRunsAfterWaiter(t *testing.T) {}
 `), 0o644))
 
-	turnName := fmt.Sprintf("overgo-test-lane-waiter-%d-%d", os.Getpid(), time.Now().UnixNano())
+	const turnName = "overgo-test-lane-waiter"
 	exe := testcheck.Must(os.Executable())(t)
 	waiterDone := make(chan error, 1)
 	go func() {

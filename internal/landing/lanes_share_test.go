@@ -3,8 +3,6 @@ package landing
 import (
 	"bytes"
 	"errors"
-	"os"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -20,7 +18,7 @@ import (
 // and takes the whole card for the stage after, the benchmark's, which is timed; once it holds the whole card it keeps it.
 func TestACommitsCardLanesShareTheCard(t *testing.T) {
 	// Serial: it names the lane turn the tests take, not the host's own, and the environment the turn is passed in.
-	name := processcontrol.CardTurnPrefix + "test-lanes-share-" + strconv.Itoa(os.Getpid())
+	const name = processcontrol.CardTurnPrefix + "test-lanes-share"
 	turn := laneTurn
 	laneTurn = func() (string, error) { return name, nil }
 	t.Cleanup(func() { laneTurn = turn })

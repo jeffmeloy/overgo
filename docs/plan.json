@@ -9,38 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "fixed-turn-names-and-cleanup",
-      "title": "Use fixed test card/turn names across packages and remove dead holder/part/lock files on release (SQA-636)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Remove per-PID test card/turn names and prune dead holder and lock files in processcontrol",
-          "verify": "go test -count=1 ./internal/processcontrol ./internal/landing ./internal/latentimage ./cmd/gate ./cmd/plan ./cmd/validate ./cmd/comfy-reference",
-          "files": [
-            "internal/processcontrol/turn_unix.go",
-            "internal/processcontrol/card_unix.go",
-            "internal/processcontrol/card.go",
-            "internal/processcontrol/card_test.go",
-            "internal/processcontrol/card_unix_test.go",
-            "internal/processcontrol/machine_locks_unix_test.go",
-            "internal/landing/lanes_share_test.go",
-            "internal/landing/no_more_steps_test.go",
-            "internal/landing/preflight_holders_test.go",
-            "internal/landing/landing.go",
-            "internal/latentimage/workflow_quiet_test.go",
-            "cmd/validate/lane_yield_waiter_test.go",
-            "cmd/validate/test_steps_test.go",
-            "cmd/plan/next_says_it_test.go",
-            "cmd/gate/preflight_holders_test.go",
-            "cmd/comfy-reference/clips_test.go",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-636: replaces per-PID/timestamp card and turn names in tests with fixed names so reruns reuse files, cleans up holder/refused/part/lock files when releases end or dead holders are pruned, and bounds /tmp/overgo-processcontrol scans to live turns."
-        }
-      ]
-    },
-    {
       "id": "scorecard-failing-training",
       "title": "Fix the training attempts that failed",
       "steps": [

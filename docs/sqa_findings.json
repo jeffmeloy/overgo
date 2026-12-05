@@ -625,9 +625,9 @@
       },
       "SQA-636": {
         "action": "implemented",
-        "answered": "97d2c54a9e7d",
-        "note": "Pruned dead turn records (and dead AttemptTurnPrefix lock files) during heldTurnRecords scans, opened turnMembers files without O_CREATE and pruned dead member files, cleaned up AttemptTurnPrefix lock files on release (cleanupEndedTurn), removed per-PID/timestamp suffixes from processcontrol test turn/card names so reruns reuse files, and purged the 148,000+ dead leftover files in /tmp/overgo-processcontrol.",
-        "plan_row": "prune-dead-turn-files/do"
+        "answered": "41412d812ae4",
+        "note": "Replaced all remaining per-PID/timestamp test card, turn, and quiet-machine names with fixed names across landing, processcontrol, latentimage, gate, plan, validate, and comfy-reference; added defer release() in TestCardProcess and zero-holder guard in NoteCardRefusal; skipped AttemptTurnPrefix in preflight runs; expanded cleanupEndedTurn to remove all unused lock/part/member/refusal files of ended attempt turns; switched heldTurnRecords and turnMembers to os.ReadDir and pruned dead holder, waiter, refusal, and temp files across all hashes during scans; purged stale dead files in /tmp/overgo-processcontrol.",
+        "plan_row": "fixed-turn-names-and-cleanup/do"
       }
     }
   },

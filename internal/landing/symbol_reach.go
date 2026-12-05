@@ -78,22 +78,24 @@ func taggedTestFunctions(repo, pkgPattern string, tags []string) (taggedTestsInf
 }
 
 // fileDecls holds canonical formatted representations of top-level Go
-// declarations for AST-level change classification.
+// declarations for AST-level change classification. Methods and non-function
+// declarations are counted by formatted body so inserting a new function above
+// an unchanged declaration does not trigger a spurious broad fallback.
 type fileDecls struct {
 	funcs        map[string]string
-	methods      map[string]string
-	nonFuncs     map[string]string
+	methods      map[string]int
+	nonFuncs     map[string]int
 	blankImports map[string]bool
 	hasLinkname  bool
 }
 
 // parseFileDecls parses one Go source buffer into its top-level declaration
-// maps, ignoring comments and formatting differences.
+// maps, ignoring comments, formatting, and declaration order.
 func parseFileDecls(src []byte) (fileDecls, error) {
 	result := fileDecls{
 		funcs:        map[string]string{},
-		methods:      map[string]string{},
-		nonFuncs:     map[string]string{},
+		methods:      map[string]int{},
+		nonFuncs:     map[string]int{},
 		blankImports: map[string]bool{},
 	}
 	if bytes.Contains(src, []byte("//go:linkname")) {
@@ -116,25 +118,25 @@ func parseFileDecls(src []byte) (fileDecls, error) {
 		_ = format.Node(&buf, fset, node)
 		return buf.String()
 	}
-	for index, decl := range file.Decls {
+	for _, decl := range file.Decls {
 		switch typed := decl.(type) {
 		case *ast.FuncDecl:
 			formatted := formatNode(typed)
 			if typed.Recv == nil {
 				name := typed.Name.Name
 				if name == "init" || name == "TestMain" {
-					result.nonFuncs[fmt.Sprintf("special:%s:%d", name, index)] = formatted
+					result.nonFuncs["special:"+formatted]++
 				} else {
 					result.funcs[name] = formatted
 				}
 			} else {
-				result.methods[fmt.Sprintf("method:%s:%d", typed.Name.Name, index)] = formatted
+				result.methods[formatted]++
 			}
 		case *ast.GenDecl:
 			if typed.Tok == token.IMPORT {
 				continue
 			}
-			result.nonFuncs[fmt.Sprintf("gen:%s:%d", typed.Tok, index)] = formatNode(typed)
+			result.nonFuncs["gen:"+formatNode(typed)]++
 		}
 	}
 	return result, nil
@@ -152,7 +154,7 @@ func changedFileSymbols(baseBytes, currBytes []byte, currExists bool) (funcs []s
 			return nil, true
 		}
 	} else {
-		base = fileDecls{funcs: map[string]string{}, methods: map[string]string{}, nonFuncs: map[string]string{}, blankImports: map[string]bool{}}
+		base = fileDecls{funcs: map[string]string{}, methods: map[string]int{}, nonFuncs: map[string]int{}, blankImports: map[string]bool{}}
 	}
 	if currExists && len(currBytes) > 0 {
 		curr, err = parseFileDecls(currBytes)
@@ -160,7 +162,7 @@ func changedFileSymbols(baseBytes, currBytes []byte, currExists bool) (funcs []s
 			return nil, true
 		}
 	} else {
-		curr = fileDecls{funcs: map[string]string{}, methods: map[string]string{}, nonFuncs: map[string]string{}, blankImports: map[string]bool{}}
+		curr = fileDecls{funcs: map[string]string{}, methods: map[string]int{}, nonFuncs: map[string]int{}, blankImports: map[string]bool{}}
 	}
 	if !maps.Equal(base.blankImports, curr.blankImports) ||
 		!maps.Equal(base.methods, curr.methods) ||

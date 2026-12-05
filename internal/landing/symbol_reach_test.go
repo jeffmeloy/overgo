@@ -89,11 +89,16 @@ func TestAppSpawnsMain(t *testing.T) { _ = exec.Command("go", "run", ".") }
 		t.Fatalf("fooHelper change reached %v, want %v", got["./cmd/app"], want)
 	}
 
-	// 2. Changing Bar reaches only TestAppUsesBar (and not TestAppSpawnsMain or TestAppUsesFoo).
-	updateCore("func Bar() int { return 2 }", "func Bar() int { return 99 }")
+	// 2. Changing Bar and inserting a new helper above var/method reaches only TestAppUsesBar.
+	writeModule(t, repo, map[string]string{
+		"internal/core/core.go": strings.Replace(
+			strings.Replace(coreBase, "var GlobalSetting = 1", "func addedBarHelper() int { return 99 }\n\nvar GlobalSetting = 1", 1),
+			"func Bar() int { return 2 }", "func Bar() int { return addedBarHelper() }", 1,
+		),
+	})
 	got = testcheck.Must(narrowTaggedLanePackages(repo, readBase, []string{"internal/core/core.go"}, CycleTags, []string{"./cmd/app"}, selection))(t)
 	if want := []string{"TestAppUsesBar"}; !slices.Equal(got["./cmd/app"], want) {
-		t.Fatalf("Bar change reached %v, want %v", got["./cmd/app"], want)
+		t.Fatalf("Bar + added helper above var/method reached %v, want %v", got["./cmd/app"], want)
 	}
 
 	// 3. Comment-only edit reaches zero tagged tests.

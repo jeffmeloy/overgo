@@ -950,6 +950,7 @@ func (l *landing) lanes(ctx context.Context) error {
 			item := byName[candidate.name]
 			run := func() (string, error) {
 				if len(item.pkgTests) > 0 {
+					fmt.Fprintf(l.Log, "land: lane %s scope: %s\n", candidate.name, item.pulled)
 					var combined strings.Builder
 					streamCtx := context.WithValue(ctx, outputStreamKey{}, &testEventLogger{lane: candidate.name, log: l.Log})
 					for _, pkg := range item.packages {

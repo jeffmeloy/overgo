@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"overgo/internal/gosource"
@@ -22,13 +21,13 @@ import (
 // fails the table rather than silently emptying the rows that name its set.
 var (
 	// servingLanes build or run what serves a model: the page at the gate,
-	// and in the cycle the served-model journeys and the speech
-	// acceptances.
-	servingLanes = []string{"webui", "model-journey", "audio"}
-	// browserOnlyLanes drive a browser and never the device. Every other
-	// gate lane is a device lane, so a lane added to the gate's table counts
-	// as one until it is named here.
-	browserOnlyLanes = []string{"webui"}
+	// and in the cycle the served-model journeys.
+	servingLanes = []string{"webui", "model-journey"}
+	// kernelLanes run synthetic CUDA kernel and trainer suites, never plan or
+	// gate tooling.
+	kernelLanes = []string{"device", "cuda"}
+	// hostOnlyLanes drive a browser or host-only model suites and never the device.
+	hostOnlyLanes = []string{"webui", "models-host"}
 )
 
 // TestReachInvariants pins the boundaries between a changed path and the
@@ -60,20 +59,14 @@ func TestReachInvariants(t *testing.T) {
 	gates := testcheck.Must(lanesOf(repo))(t)
 	cycles := testcheck.Must(cycleLanesOf(repo))(t)
 	everyLane := slices.Concat(gates, cycles)
-	for _, name := range slices.Concat(servingLanes, browserOnlyLanes) {
+	for _, name := range slices.Concat(servingLanes, kernelLanes, hostOnlyLanes) {
 		if !slices.ContainsFunc(everyLane, func(candidate lane) bool { return candidate.name == name }) {
 			t.Fatalf("no lane is named %s; the rows naming its set would hold nothing", name)
 		}
 	}
-	var gateLanes, deviceLanes []string
+	var gateLanes []string
 	for _, candidate := range gates {
-		if slices.ContainsFunc(strings.Split(candidate.tags, ","), func(tag string) bool { return slices.Contains(strings.Split(CycleTags, ","), tag) }) {
-			t.Errorf("gate lane %s builds with the cycle's tags %s; a landing would run the suites the cycle owns", candidate.name, candidate.tags)
-		}
 		gateLanes = append(gateLanes, candidate.name)
-		if !slices.Contains(browserOnlyLanes, candidate.name) {
-			deviceLanes = append(deviceLanes, candidate.name)
-		}
 	}
 	rows := []struct {
 		path         string
@@ -82,18 +75,18 @@ func TestReachInvariants(t *testing.T) {
 		cycle        string
 		reason       string
 	}{
-		{"skill.md", gateLanes, false, "", "skill.md is read only by governance and landing checks; editing it runs no device, browser or CUDA lane"},
-		{"internal/plan/plan.go", deviceLanes, true, "", "the plan is the loop's work list; editing it runs no model or kernel"},
-		{"internal/landing/landing.go", deviceLanes, true, "", "the gate chooses the lanes; no lane runs the gate"},
-		{"internal/loop/driver.go", deviceLanes, true, "", "the loop driver dispatches rows; no speech model or CUDA suite runs it"},
-		{"internal/scorecard/scorecard.go", deviceLanes, true, "", "the scorecard reads recorded evidence; it measures nothing on the device"},
+		{"skill.md", gateLanes, false, "", "skill.md is read only by governance and landing checks; editing it runs no device, browser, CUDA or model lane"},
+		{"internal/plan/plan.go", kernelLanes, true, "", "the plan is the loop's work list; editing it runs no kernel or synthetic CUDA lane"},
+		{"internal/landing/landing.go", kernelLanes, true, "", "the gate chooses the lanes; no kernel or synthetic CUDA lane runs the gate"},
+		{"internal/loop/driver.go", kernelLanes, true, "", "the loop driver dispatches rows; no kernel or synthetic CUDA lane runs it"},
+		{"internal/scorecard/scorecard.go", kernelLanes, true, "", "the scorecard reads recorded evidence; it measures nothing on the device"},
 		{"internal/devicegrad/windowed_attention_backward_cuda.go", servingLanes, false, "", "devicegrad holds kernels only trainers call, and no serving package links a trainer"},
 		{"internal/densecausaltrain/train_resident_cuda.go", servingLanes, false, "", "the device dense-causal trainer is imported only by the commands that train"},
 		{"internal/scratchtrain/resident_cuda.go", servingLanes, false, "", "the device scratch trainer is imported only by trainers, never by the model builder the server links"},
 		{"internal/e4btrain/model.go", servingLanes, false, "", "E4B training is a trainer; serving E4B never links it"},
 		{"internal/devicemath/cuda_scope_gpu.go", servingLanes, false, "", "no serving path calls devicemath; the served-model lanes link only host training"},
-		{"cmd/server/main.go", gateLanes, false, "model-journey", "the served-model journeys build the server command and serve real models"},
-		{"fixtures/rae/raw/decoder_latent.f32le", servingLanes, false, "models", "a manifest-named golden tensor reaches only the models lane that tests its manifest, never an audio or serving lane via a bare word (SQA-544, SQA-549)"},
+		{"cmd/server/main.go", kernelLanes, false, "model-journey", "the served-model journeys build the server command and serve real models"},
+		{"fixtures/rae/raw/decoder_latent.f32le", servingLanes, false, "models", "a manifest-named golden tensor reaches only the models lane that tests its manifest, never a serving lane via a bare word (SQA-544, SQA-549)"},
 	}
 	gateReaches := testcheck.Must(discover(repo, gates...))(t)
 	cycleReaches := testcheck.Must(discover(repo, cycles...))(t)

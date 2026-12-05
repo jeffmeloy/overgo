@@ -16,13 +16,15 @@ import (
 	"overgo/internal/processlock"
 )
 
-// TestResult is a test's last result: the commit the run that ran it read,
-// whether it failed or yielded before finishing, and when it ended.
+// TestResult is a test's last result: the commit and external data identity
+// the run that ran it read, whether it failed or yielded before finishing, and
+// when it ended.
 type TestResult struct {
-	Commit  string    `json:"commit"`
-	Failed  bool      `json:"failed,omitzero"`
-	Yielded bool      `json:"yielded,omitzero"`
-	Ended   time.Time `json:"ended"`
+	Commit     string    `json:"commit"`
+	DataDigest string    `json:"data_digest,omitzero"`
+	Failed     bool      `json:"failed,omitzero"`
+	Yielded    bool      `json:"yielded,omitzero"`
+	Ended      time.Time `json:"ended"`
 }
 
 // testResultsFile keeps each test's last result in the trunk checkout's state, which a landing and a run of the cycle's

@@ -295,7 +295,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		steps := []laneStep{{arguments: suite.Arguments}}
 		var left map[int]int
 		if len(suite.Each) > 0 {
-			listedSteps, listedLeft, inventory := testSteps(ctx, root, suite.Each, suite.Environment, suite.Excluded, suite.Current)
+			listedSteps, listedLeft, inventory := testSteps(ctx, root, suite.Each, suite.Environment, suite.Current)
 			steps, left = orderKept(listedSteps, plan.LanesKept, orderStepsOldestPackageFirst), listedLeft
 			recordInventory(suite.Lane, inventory)
 			total := 0
@@ -966,8 +966,9 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 		return nil, err
 	}
 	commit := strings.TrimSpace(string(head))
+	dataDigest := plan.CurrentDataDigest()
 	return func(failed, yielded bool, tests ...string) {
-		if err := plan.RecordTestResults(kept, plan.TestResult{Commit: commit, Failed: failed, Yielded: yielded, Ended: time.Now()}, tests...); err != nil {
+		if err := plan.RecordTestResults(kept, plan.TestResult{Commit: commit, DataDigest: dataDigest, Failed: failed, Yielded: yielded, Ended: time.Now()}, tests...); err != nil {
 			fmt.Fprintf(output, "validate -run: the results of %s are not kept: %v\n", strings.Join(tests, ", "), err)
 		}
 	}, nil

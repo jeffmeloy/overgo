@@ -35,7 +35,7 @@ type laneStep struct {
 // is nil where every test runs. A package that cannot be listed, or lists no test, runs whole, its run saying what
 // failed. The steps run in the lane's own order, and left is how many tests of each package, by its place, were left
 // out, each a pass the package holds (laneVerdict).
-func testSteps(ctx context.Context, root string, packages [][]string, environment []string, excluded map[string][]string, current func(pkg, test string) bool) (steps []laneStep, left map[int]int, inventory []plan.LaneTestEntry) {
+func testSteps(ctx context.Context, root string, packages [][]string, environment []string, current func(pkg, test string) bool) (steps []laneStep, left map[int]int, inventory []plan.LaneTestEntry) {
 	left = map[int]int{}
 	for pkg, arguments := range packages {
 		pkgPath := arguments[len(arguments)-1]
@@ -44,11 +44,7 @@ func testSteps(ctx context.Context, root string, packages [][]string, environmen
 			steps = append(steps, laneStep{arguments: arguments, pkg: pkg})
 			continue
 		}
-		claimed := excluded[pkgPath]
 		for _, name := range names {
-			if slices.Contains(claimed, name) {
-				continue
-			}
 			inventory = append(inventory, plan.LaneTestEntry{Package: pkgPath, Name: name})
 			if current != nil && current(pkgPath, name) {
 				left[pkg]++

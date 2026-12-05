@@ -45,7 +45,7 @@ func TestASlowRunMissingARequiredTestDidNotPass(t *testing.T) {
 
 // TestLanesPassedAtReadsRevisionBoundInventory verifies that -lanes-passed-at reads
 // a revision's recorded lane inventory receipt directly without calling listed against
-// the current checkout, and that fallback discovery honors lane.Excluded.
+// the current checkout.
 func TestLanesPassedAtReadsRevisionBoundInventory(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -54,24 +54,22 @@ func TestLanesPassedAtReadsRevisionBoundInventory(t *testing.T) {
 		{Package: "./internal/seq2seq", Name: "TestNeedleRealGSM8KTrainingPair"},
 	}
 	testcheck.NoError(t, plan.RecordLaneInventory(root, "rev1", "models", entries))
-	testcheck.NoError(t, plan.RecordLaneInventory(root, "rev1", "needle-reference", nil))
+	testcheck.NoError(t, plan.RecordLaneInventory(root, "rev1", "model-journey", nil))
 	inventory, ok := plan.ReadLaneInventory(root, "rev1")
 	if !ok {
 		t.Fatal("ReadLaneInventory missed recorded rev1 receipt")
 	}
 	lanes := []landing.CycleLane{
-		{Name: "needle-reference"},
+		{Name: "model-journey"},
 		{
-			Name:     "models",
-			Each:     [][]string{{"test", "./internal/seq2seq"}},
-			Excluded: map[string][]string{"./internal/seq2seq": {"TestNeedleCallsMatchUpstreamOnEvaluationCases"}},
+			Name: "models",
+			Each: [][]string{{"test", "./internal/seq2seq"}},
 		},
 	}
 	held := map[string]bool{
-		testKey("", "needle-reference"):                                                true,
-		testKey("./internal/seq2seq", "TestRealTextGeneration"):                        true,
-		testKey("./internal/seq2seq", "TestNeedleRealGSM8KTrainingPair"):               true,
-		testKey("./internal/seq2seq", "TestNeedleCallsMatchUpstreamOnEvaluationCases"): false,
+		testKey("", "model-journey"):                                     true,
+		testKey("./internal/seq2seq", "TestRealTextGeneration"):          true,
+		testKey("./internal/seq2seq", "TestNeedleRealGSM8KTrainingPair"): true,
 	}
 	current := func(_, _, key string) bool { return held[key] }
 	noDiscover := func(_, _ []string) ([]string, error) {
@@ -82,13 +80,12 @@ func TestLanesPassedAtReadsRevisionBoundInventory(t *testing.T) {
 	if err := lanesPassedAt(&output, lanes, "rev1", inventory, current, noDiscover); err != nil {
 		t.Fatalf("receipt lookup failed: %v\n%s", err, output.String())
 	}
-	// Fallback without a receipt filters out tests claimed by narrower lanes.
 	fallbackList := func(_, _ []string) ([]string, error) {
-		return []string{"TestRealTextGeneration", "TestNeedleRealGSM8KTrainingPair", "TestNeedleCallsMatchUpstreamOnEvaluationCases"}, nil
+		return []string{"TestRealTextGeneration", "TestNeedleRealGSM8KTrainingPair"}, nil
 	}
 	output.Reset()
 	if err := lanesPassedAt(&output, lanes, "rev0", nil, current, fallbackList); err != nil {
-		t.Fatalf("fallback with Excluded failed: %v\n%s", err, output.String())
+		t.Fatalf("fallback failed: %v\n%s", err, output.String())
 	}
 	if !strings.Contains(output.String(), "models: 2 listed tests passed and current at rev0, 0 not") {
 		t.Fatalf("unexpected fallback summary:\n%s", output.String())

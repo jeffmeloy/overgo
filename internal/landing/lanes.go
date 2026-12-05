@@ -127,80 +127,62 @@ var lanes = []lane{
 		command:     func(string) []string { return []string{"test", "-json", "-p=1", "-timeout=0"} },
 		environment: []string{cudaTestEnvironment},
 	},
+	{
+		// Host-only model and integration suites whose test closures import no
+		// CUDA package: they run beside the card lanes whenever a change
+		// reaches them, with -count=1 because their inputs live outside the
+		// module (SQA-631).
+		name: "models-host", tags: CycleTags, hostOnly: true, find: modelsHostLanePackages,
+		command: func(string) []string { return []string{"test", "-json", "-count=1", "-p=1", "-timeout=0"} },
+	},
+	{
+		// Card-using model and integration suites whose test closures import
+		// internal/cuda/...: they run on the card whenever a change reaches
+		// them, and their passing tests are recorded into test_passes.json so
+		// cycle lanes run only what no landing reached (SQA-631).
+		name: "models", tags: CycleTags, find: modelsCardLanePackages,
+		command:     func(string) []string { return []string{"test", "-json", "-count=1", "-p=1", "-timeout=0"} },
+		environment: []string{cudaTestEnvironment},
+	},
 }
 
 // cudaTag is the build tag of synthetic real-device tests run by the device
 // and cuda lanes so host `go test ./...` never compiles or runs them (SQA-564).
 const cudaTag = "cudatest"
 
-// CycleTags are the build tags of the tests only the improvement cycle runs,
-// aliased from runrecord.CycleTags so card-verify detection and cycle lanes
-// share one constant (SQA-620).
+// CycleTags are the build tags of tests that read external models or stores,
+// aliased from runrecord.CycleTags so card-verify detection, landing checks,
+// and cycle lanes share one constant (SQA-620, SQA-631).
 const CycleTags = runrecord.CycleTags
 
 // checkedTags are the tags vet and fix read the tree with, so every tagged file is still checked.
 const checkedTags = CycleTags + "," + wholeTreeTag + "," + cudaTag
 
-// cycleLanes are what the improvement cycle runs in the gate's place: real
-// models, the live store and the served-model journeys, which guard what
-// the cycle compares. validate -run runs each of them every cycle, and a lane
-// that runs go test runs it with -count=1, since the models and references
-// it reads lie outside the module and go test's cache does not see them
-// change (SQA-315); the cycle reports its pass.
+// cycleLanes are what the improvement cycle runs for tests no landing reached
+// or whose external data changed since their last recorded pass (SQA-315,
+// SQA-631). Package lists are discovered from the checkout rather than kept by
+// hand.
 var cycleLanes = []lane{
 	{
-		// A served-model journey or the server command.
-		name:     "model-journey",
-		packages: []string{"./internal/modelswap", "./internal/libraryintake", "./internal/discovery", "./cmd/server"},
-		prefixes: []string{"cmd/server/", "internal/server/webui_browser_firstrun", "internal/server/webui_browser_library_validation",
-			"internal/server/webui_browser_preparation", "internal/server/webui_browser_store_test.go", "internal/server/webui_served_projector",
-			// The microphone journey lives in audioparity with the fixtures
-			// it shares, so any file there reaches it.
-			"internal/audioparity/"},
-		command: func(string) []string { return []string{"run", "./cmd/webui-lane", "-journeys"} },
-		// A journey's Library validation runs in its own test process, the cold proxy's workbench, and records and
-		// replays its suite on the card, which a test reaches only under the CUDA switch (driver hostTestReach): run
-		// without it, the validation failed on 2026-11-17 and its cause stayed hidden (failure-cause).
+		// Served-model browser journeys: packages declaring TestModelJourney*
+		// plus cmd/server are discovered from the tree (journeyLanePackages).
+		name:        "model-journey",
+		prefixes:    []string{"cmd/webui-lane/"},
+		tests:       "internal/server",
+		testPrefix:  "TestModelJourney",
+		command:     func(string) []string { return []string{"run", "./cmd/webui-lane", "-journeys"} },
 		environment: []string{cudaTestEnvironment},
 	},
 	{
-		// The audio acceptances run the recorded speech models against the
-		// reference store; the landing's go test skips them.
-		// cmd/evaluate and cmd/recipe are the producers the acceptances
-		// build and run as their own processes.
-		name: "audio", packages: []string{"./internal/audioparity", "./cmd/evaluate", "./cmd/recipe"},
-		tags: CycleTags,
-		// Device acceptance executes against external weights and kernels each cycle. No clock of go test's ends it: its
-		// tests wait their card turns behind a render, and go test's default ten minutes ended the lane in the middle of
-		// TestASRResidentReference on 2026-11-14 (no-clocks).
-		command:     func(string) []string { return []string{"test", "-count=1", "-timeout=0", "./internal/audioparity"} },
-		environment: []string{cudaTestEnvironment},
-	},
-	{
-		// The real-model suites: every package with a CycleTags-only test file
-		// outside the other tagged cycle lanes (cycleLanesOf). One package at
-		// a time shares the device; adaptiveparity alone runs about 11
-		// minutes, past go test's default timeout.
+		// Every package with a CycleTags-only test file discovered from the
+		// tree (modelsLanePackages). One package at a time shares the device;
+		// tests already passed at a current commit and external data digest in
+		// test_passes.json are skipped by validate -run.
 		name: "models", tags: CycleTags,
 		command: func(string) []string {
 			return []string{"test", "-count=1", "-p=1", "-timeout=0"}
 		},
 		environment: []string{cudaTestEnvironment},
-	},
-	{
-		name: "needle-reference", packages: []string{"./internal/seq2seq"}, tags: CycleTags,
-		command: func(string) []string {
-			return []string{"test", "-count=1", "-timeout=0", "./internal/seq2seq", "-run", "^TestNeedleCallsMatchUpstreamOnEvaluationCases$"}
-		},
-		environment: []string{cudaTestEnvironment},
-	},
-	{
-		// The long generated sequences: the store's lifecycles at crashLongSeeds, minutes a commit's checks do not
-		// spend, held to the promises a commit holds a few dozen to.
-		name: "sequences", packages: []string{"./internal/overgodb"}, tags: CycleTags,
-		command: func(string) []string {
-			return []string{"test", "-count=1", "-timeout=0", "./internal/overgodb", "-run", "^TestLongStoreLifecycles$"}
-		},
 	},
 }
 
@@ -278,132 +260,140 @@ func walkTestPackages(repo string, skip func(directory string) bool, include fun
 	return packages, nil
 }
 
-// cudaLanePackages are the packages the cuda lane runs: each package under internal/ or cmd/ one of whose test files
-// builds only under cudaTag (//go:build cudatest, excluding device lane scopes and CycleTags) (SQA-564).
-func cudaLanePackages(repo string) ([]string, error) {
-	device := lane{packages: devicePackages()}
-	withCUDA, withoutCUDA := build.Default, build.Default
-	withCUDA.BuildTags, withoutCUDA.BuildTags = []string{cudaTag}, nil
-	return walkTestPackages(repo, device.owns, func(dir, name, _ string) (bool, error) {
-		with, err := withCUDA.MatchFile(dir, name)
+// taggedTestPackages returns every package under internal/ or cmd/ (not skipped
+// by skip) that holds at least one *_test.go file building only when tags are set.
+func taggedTestPackages(repo string, skip func(string) bool, tags []string) ([]string, error) {
+	withTags, withoutTags := build.Default, build.Default
+	withTags.BuildTags, withoutTags.BuildTags = tags, nil
+	return walkTestPackages(repo, skip, func(dir, name, _ string) (bool, error) {
+		with, err := withTags.MatchFile(dir, name)
 		if err != nil || !with {
 			return false, err
 		}
-		without, err := withoutCUDA.MatchFile(dir, name)
+		without, err := withoutTags.MatchFile(dir, name)
 		return !without, err
 	})
 }
 
-// narrowLaneClaims splits what other tagged cycle lanes claim: whole packages
-// run without a -run selector, and exact named tests claimed via -run ^Name$.
-func narrowLaneClaims(candidates []lane) (whole map[string]bool, named map[string][]string) {
-	whole, named = map[string]bool{}, map[string][]string{}
-	for _, candidate := range candidates {
-		if candidate.name == "models" || candidate.tags == "" {
-			continue
-		}
-		args := candidate.command("")
-		var pkgs []string
-		exact := ""
-		hasRun := false
-		for i := 0; i < len(args); i++ {
-			switch {
-			case args[i] == "-run" && i+1 < len(args):
-				hasRun = true
-				exact = exactTestName(args[i+1])
-				i++
-			case strings.HasPrefix(args[i], "-run="):
-				hasRun = true
-				exact = exactTestName(strings.TrimPrefix(args[i], "-run="))
-			case strings.HasPrefix(args[i], "./"):
-				pkgs = append(pkgs, args[i])
-			}
-		}
-		for _, pkg := range pkgs {
-			if !hasRun || exact == "" {
-				whole[strings.TrimPrefix(pkg, "./")] = true
-				continue
-			}
-			if !slices.Contains(named[pkg], exact) {
-				named[pkg] = append(named[pkg], exact)
-			}
-		}
-	}
-	for pkg := range named {
-		slices.Sort(named[pkg])
-	}
-	return whole, named
+// cudaLanePackages are the packages the cuda lane runs: each package under internal/ or cmd/ one of whose test files
+// builds only under cudaTag (//go:build cudatest, excluding device lane scopes and CycleTags) (SQA-564).
+func cudaLanePackages(repo string) ([]string, error) {
+	device := lane{packages: devicePackages()}
+	return taggedTestPackages(repo, device.owns, []string{cudaTag})
 }
 
-// exactTestName extracts Name from an exact ^Name$ go test -run selector, or ""
-// if the selector contains any regex syntax beyond anchors and identifier chars.
-func exactTestName(pattern string) string {
-	body, ok := strings.CutPrefix(pattern, "^")
-	if !ok {
-		return ""
-	}
-	body, ok = strings.CutSuffix(body, "$")
-	if !ok || body == "" {
-		return ""
-	}
-	for _, r := range body {
-		if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') {
-			return ""
-		}
-	}
-	return body
-}
-
-// fileHasUnclaimedTest reports whether the Go test file at fullPath declares at
-// least one top-level Test*, Example*, or Fuzz* function not in claimed.
-func fileHasUnclaimedTest(fullPath string, claimed []string) (bool, error) {
+// fileHasTestPrefix reports whether the Go test file at fullPath declares at
+// least one top-level function whose name starts with prefix.
+func fileHasTestPrefix(fullPath, prefix string) (bool, error) {
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, fullPath, nil, 0)
+	file, err := parser.ParseFile(fset, fullPath, nil, parser.SkipObjectResolution)
 	if err != nil {
 		return false, err
 	}
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Recv != nil || fn.Name == nil {
-			continue
-		}
-		name := fn.Name.Name
-		if !strings.HasPrefix(name, "Test") && !strings.HasPrefix(name, "Example") && !strings.HasPrefix(name, "Fuzz") {
-			continue
-		}
-		if !slices.Contains(claimed, name) {
+		if ok && fn.Recv == nil && fn.Name != nil && strings.HasPrefix(fn.Name.Name, prefix) {
 			return true, nil
 		}
 	}
 	return false, nil
 }
 
-// modelsLanePackages are the packages the cycle's models lane runs: every
-// package under internal/ or cmd/ with a CycleTags-only test file that declares
-// at least one test not claimed by a narrower tagged cycle lane.
-func modelsLanePackages(repo string) ([]string, error) {
-	whole, named := narrowLaneClaims(cycleLanes)
-	withCycle, withoutCycle := build.Default, build.Default
-	withCycle.BuildTags, withoutCycle.BuildTags = strings.Split(CycleTags, ","), nil
-	return walkTestPackages(repo, func(dir string) bool { return whole[dir] }, func(dir, name, fullPath string) (bool, error) {
-		with, err := withCycle.MatchFile(dir, name)
-		if err != nil || !with {
-			return false, err
-		}
-		without, err := withoutCycle.MatchFile(dir, name)
-		if err != nil || without {
-			return false, err
-		}
-		rel, relErr := filepath.Rel(repo, dir)
-		if relErr != nil {
-			return false, relErr
-		}
-		claimed := named["./"+filepath.ToSlash(rel)]
-		if len(claimed) == 0 {
-			return true, nil
-		}
-		return fileHasUnclaimedTest(fullPath, claimed)
+// journeyLanePackages discovers the packages that declare TestModelJourney*
+// tests plus ./cmd/server when present, replacing hand-kept journey lists
+// (SQA-631).
+func journeyLanePackages(repo string) ([]string, error) {
+	pkgs, err := walkTestPackages(repo, func(string) bool { return false }, func(_, _, fullPath string) (bool, error) {
+		return fileHasTestPrefix(fullPath, "TestModelJourney")
 	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(filepath.Join(repo, "cmd", "server")); err == nil && !slices.Contains(pkgs, "./cmd/server") {
+		pkgs = append(pkgs, "./cmd/server")
+		slices.Sort(pkgs)
+	}
+	return pkgs, nil
+}
+
+// modelsLanePackages discovers every package under internal/ or cmd/ with a
+// CycleTags-only test file (SQA-631).
+func modelsLanePackages(repo string) ([]string, error) {
+	return taggedTestPackages(repo, func(string) bool { return false }, strings.Split(CycleTags, ","))
+}
+
+// modelsCardPartition splits modelsLanePackages by whether each package's test
+// build closure imports any internal/cuda package, so host-only model tests
+// never take the card turn (SQA-631).
+func modelsCardPartition(repo string) (card, host []string, err error) {
+	pkgs, err := modelsLanePackages(repo)
+	if err != nil || len(pkgs) == 0 {
+		return nil, nil, err
+	}
+	usesCard := map[string]bool{}
+	if _, statErr := os.Stat(filepath.Join(repo, "go.mod")); statErr == nil {
+		selection, listErr := gosource.HostBuildClosure(repo, append([]string{"-tags", CycleTags, "-test"}, pkgs...)...)
+		if listErr != nil {
+			return nil, nil, listErr
+		}
+		for file, importPath := range selection.Packages {
+			pattern := "./" + path.Dir(file)
+			if !slices.Contains(pkgs, pattern) || usesCard[pattern] {
+				continue
+			}
+			for _, dep := range slices.Concat(selection.Dependencies[importPath], selection.Dependencies[importPath+".test"]) {
+				dep, _, _ = strings.Cut(dep, " [")
+				if strings.HasSuffix(dep, "/internal/cuda") || strings.Contains(dep, "/internal/cuda/") {
+					usesCard[pattern] = true
+					break
+				}
+			}
+		}
+	} else {
+		for _, pkg := range pkgs {
+			dir := filepath.Join(repo, filepath.FromSlash(strings.TrimPrefix(pkg, "./")))
+			entries, readErr := os.ReadDir(dir)
+			if readErr != nil {
+				return nil, nil, readErr
+			}
+			for _, entry := range entries {
+				if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") {
+					continue
+				}
+				parsed, parseErr := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, entry.Name()), nil, parser.ImportsOnly)
+				if parseErr != nil {
+					continue
+				}
+				for _, spec := range parsed.Imports {
+					imported, _ := strconv.Unquote(spec.Path.Value)
+					if strings.HasSuffix(imported, "/internal/cuda") || strings.Contains(imported, "/internal/cuda/") {
+						usesCard[pkg] = true
+						break
+					}
+				}
+			}
+		}
+	}
+	for _, pkg := range pkgs {
+		if usesCard[pkg] {
+			card = append(card, pkg)
+		} else {
+			host = append(host, pkg)
+		}
+	}
+	return card, host, nil
+}
+
+// modelsCardLanePackages returns CycleTags packages whose test closures import CUDA.
+func modelsCardLanePackages(repo string) ([]string, error) {
+	card, _, err := modelsCardPartition(repo)
+	return card, err
+}
+
+// modelsHostLanePackages returns CycleTags packages whose test closures import no CUDA.
+func modelsHostLanePackages(repo string) ([]string, error) {
+	_, host, err := modelsCardPartition(repo)
+	return host, err
 }
 
 // lanesOf are the gate's lanes as the checkout at repo holds them.
@@ -423,19 +413,25 @@ func lanesOf(repo string) ([]lane, error) {
 }
 
 // cycleLanesOf are the cycle's lanes as the checkout at repo holds them, with
-// the models lane's packages discovered from the tree.
+// packages discovered from the tree rather than hand-kept lists.
 func cycleLanesOf(repo string) ([]lane, error) {
 	found := slices.Clone(cycleLanes)
 	for index := range found {
-		if found[index].name != "models" {
-			continue
+		switch found[index].name {
+		case "model-journey":
+			packages, err := journeyLanePackages(repo)
+			if err != nil {
+				return nil, err
+			}
+			found[index].packages = packages
+		case "models":
+			packages, err := modelsLanePackages(repo)
+			if err != nil {
+				return nil, err
+			}
+			found[index].packages = packages
+			found[index].find = func(string) ([]string, error) { return packages, nil }
 		}
-		packages, err := modelsLanePackages(repo)
-		if err != nil {
-			return nil, err
-		}
-		found[index].packages = packages
-		found[index].find = func(string) ([]string, error) { return packages, nil }
 	}
 	return found, nil
 }
@@ -460,14 +456,9 @@ type CycleLane struct {
 	Arguments   []string
 	Environment []string
 	Each        [][]string
-	// Excluded names exact tests per package (keyed as "./pkg") claimed by a
-	// narrower tagged cycle lane, so the broad models lane skips them while
-	// running every sibling test in those packages.
-	Excluded map[string][]string
 }
 
 func cycleLanesFrom(candidates []lane) []CycleLane {
-	_, named := narrowLaneClaims(candidates)
 	listed := make([]CycleLane, 0, len(candidates))
 	for _, candidate := range candidates {
 		base := candidate.arguments("")
@@ -476,12 +467,6 @@ func cycleLanesFrom(candidates []lane) []CycleLane {
 			cycle.Arguments = append(slices.Clone(base), candidate.packages...)
 			for _, pkg := range candidate.packages {
 				cycle.Each = append(cycle.Each, append(slices.Clone(base), pkg))
-				if candidate.name == "models" && len(named[pkg]) > 0 {
-					if cycle.Excluded == nil {
-						cycle.Excluded = map[string][]string{}
-					}
-					cycle.Excluded[pkg] = slices.Clone(named[pkg])
-				}
 			}
 		}
 		listed = append(listed, cycle)
@@ -950,6 +935,7 @@ func (l *landing) runLanes(ctx context.Context, beside, shared []lane, run func(
 		switch {
 		case err == nil:
 			entries[candidate.name] = describeLane(candidate.name, wall, output)
+			l.passed = append(l.passed, passedTests(output)...)
 		case ctx.Err() != nil:
 			fmt.Fprintf(l.Log, "land: lane %s cancelled after %s\n", candidate.name, wall)
 		default:

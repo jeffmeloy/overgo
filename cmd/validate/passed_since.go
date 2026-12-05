@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 
 	"overgo/internal/gitauthority"
@@ -54,7 +53,7 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 	if !recorded {
 		inventory = nil
 	}
-	current := stillCurrent(root, results, func(base string) ([]string, error) {
+	current := stillCurrent(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
 		if !since(base, at) {
 			return nil, fmt.Errorf("%.12s is not %.12s or before it", base, at)
 		}
@@ -116,11 +115,7 @@ func lanesPassedAt(output io.Writer, lanes []landing.CycleLane, commit string, i
 				fmt.Fprintf(output, "%s %s: its tests cannot be listed: %v\n", lane.Name, pkg, err)
 				not++
 			}
-			claimed := lane.Excluded[pkg]
 			for _, name := range names {
-				if slices.Contains(claimed, name) {
-					continue
-				}
 				if current(lane.Name, pkg, testKey(pkg, name)) {
 					passed++
 				} else {

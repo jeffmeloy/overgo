@@ -9,27 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "reach-driven-test-checks",
-      "title": "Replace tag filters, hand-kept lane lists, and pairtest with reach- and data-identity-driven landing checks (SQA-631 part 2)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Replace hand-kept lane lists with reach- and data-identity-driven landing checks and close SQA-631",
-          "verify": "go test -count=1 ./internal/landing ./internal/plan ./internal/dataroot ./cmd/validate -run 'Lane|Current|DataDigest|Cycle|Reach'",
-          "files": [
-            "internal/dataroot",
-            "internal/plan",
-            "internal/landing",
-            "cmd/validate",
-            "cmd/loop",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-631: binds test_passes.json to external data identity, deletes hand-kept cycle lane package/prefix lists (audio, needle-reference, sequences, model-journey prefixes), and runs reached CycleTags tests in landings on the card where their imports use CUDA so cycle lanes run only unreached work."
-        }
-      ]
-    },
-    {
       "id": "scorecard-unmeasured-image-gen-20261204t142017z",
       "title": "Measure image-gen's unmeasured cells",
       "steps": [

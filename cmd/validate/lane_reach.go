@@ -15,14 +15,17 @@ import (
 
 // stillCurrent says whether a result kept under key, a test of pkg in lane, or the lane itself run whole (pkg empty),
 // is a pass that is current: one whose commit's changes, as diff reads them, reach neither the package nor, for a lane
-// run whole, the lane (landing.CycleLanesReached), each commit's changes read once a lane. A failure, a test with no
-// result, and a commit whose changes diff cannot read are never current (lanes-record): a slow test runs again only when
-// what it reads changed since it passed.
-func stillCurrent(root string, results map[string]plan.TestResult, diff func(base string) ([]string, error)) func(lane, pkg, key string) bool {
+// run whole, the lane (landing.CycleLanesReached), and whose recorded external data digest matches dataDigest when
+// dataDigest is non-empty (SQA-315, SQA-631). A failure, a test with no result, a changed external data root, and a
+// commit whose changes diff cannot read are never current (lanes-record).
+func stillCurrent(root string, results map[string]plan.TestResult, dataDigest string, diff func(base string) ([]string, error)) func(lane, pkg, key string) bool {
 	reached := map[[2]string]map[string]bool{}
 	return func(lane, pkg, key string) bool {
 		result, held := results[key]
 		if !held || result.Failed || result.Yielded || result.Commit == "" {
+			return false
+		}
+		if dataDigest != "" && result.DataDigest != dataDigest {
 			return false
 		}
 		at := [2]string{result.Commit, lane}
@@ -143,7 +146,7 @@ func orderStepsOldestPackageFirst(steps []laneStep, results map[string]plan.Test
 // is; it says on output each lane it leaves out.
 func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]SelectedSuite, error) {
 	results := plan.ReadTestResults(kept)
-	current := stillCurrent(root, results, func(base string) ([]string, error) {
+	current := stillCurrent(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
 		listed, err := gitauthority.Query(ctx, root, "diff", "--name-only", base, "HEAD")
 		return strings.Fields(string(listed)), err
 	})

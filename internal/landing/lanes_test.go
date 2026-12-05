@@ -233,8 +233,8 @@ func TestCPULanesOverlapTheDeviceLane(t *testing.T) {
 		return named
 	}
 	beside, shared := splitLanes(lanes)
-	if !slices.Equal(names(beside), []string{"webui"}) || !slices.Equal(names(shared), []string{"device", "cuda"}) {
-		t.Fatalf("lanes split into %v beside and %v sharing the device, want the page beside the device and CUDA lanes in order", names(beside), names(shared))
+	if !slices.Equal(names(beside), []string{"webui", "models-host"}) || !slices.Equal(names(shared), []string{"device", "cuda", "models"}) {
+		t.Fatalf("lanes split into %v beside and %v sharing the device, want webui and models-host beside device, cuda and models in order", names(beside), names(shared))
 	}
 	reached := []lane{{name: "a"}, {name: "page", hostOnly: true}, {name: "b"}, {name: "other", hostOnly: true}}
 	beside, shared = splitLanes(reached)
@@ -282,16 +282,22 @@ func TestLanesMeasurementLine(t *testing.T) {
 	}
 }
 
-// TestAudioLaneOptsIntoTheStoreAcceptance holds the audio cycle lane to building
-// and freshly running the resident device reference on the card.
-func TestAudioLaneOptsIntoTheStoreAcceptance(t *testing.T) {
+// TestModelsPartitionSplitsCardFromHostByImports verifies SQA-631: CycleTags
+// packages whose test closures import internal/cuda/... run in models on the
+// card, while host-only CycleTags packages run in models-host without the card.
+func TestModelsPartitionSplitsCardFromHostByImports(t *testing.T) {
 	t.Parallel()
-	index := slices.IndexFunc(cycleLanes, func(candidate lane) bool { return slices.Contains(candidate.packages, "./internal/audioparity") })
-	if index < 0 {
-		t.Fatal("no cycle lane reaches internal/audioparity; its acceptances would run nowhere")
-	}
-	if !slices.Contains(cycleLanes[index].environment, cudaTestEnvironment) || cycleLanes[index].tags != CycleTags || !slices.Contains(cycleLanes[index].command(""), "-count=1") {
-		t.Fatal("audio cycle must build and freshly execute the resident device reference")
+	repo := t.TempDir()
+	writeModule(t, repo, map[string]string{
+		"go.mod":                         "module fixture\n\ngo 1.26\n",
+		"internal/cuda/driver/driver.go": "package driver\n\nvar Ready = true\n",
+		"internal/gpu/gpu_model_test.go": "//go:build modeltest\n\npackage gpu\n\nimport (\n\t\"testing\"\n\n\t_ \"fixture/internal/cuda/driver\"\n)\n\nfunc TestGPU(t *testing.T) {}\n",
+		"internal/cpu/cpu_model_test.go": "//go:build integration\n\npackage cpu\n\nimport \"testing\"\n\nfunc TestCPU(t *testing.T) {}\n",
+	})
+	card, host, err := modelsCardPartition(repo)
+	testcheck.NoError(t, err)
+	if !slices.Equal(card, []string{"./internal/gpu"}) || !slices.Equal(host, []string{"./internal/cpu"}) {
+		t.Fatalf("modelsCardPartition = card %v host %v, want [./internal/gpu] and [./internal/cpu]", card, host)
 	}
 }
 

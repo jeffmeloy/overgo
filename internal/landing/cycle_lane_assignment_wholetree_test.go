@@ -10,9 +10,9 @@ import (
 )
 
 // TestRealTreeCycleLaneAssignmentAndPerPackageModels holds the live repository's
-// cycle-lane discovery in the whole-tree invariants suite (SQA-606) so ordinary
-// internal/landing tests never walk internal/ and cmd/ and replay from Go's cache
-// on unrelated edits.
+// cycle-lane discovery in the whole-tree invariants suite (SQA-606, SQA-631) so
+// ordinary internal/landing tests never walk internal/ and cmd/ and replay from
+// Go's cache on unrelated edits.
 func TestRealTreeCycleLaneAssignmentAndPerPackageModels(t *testing.T) {
 	t.Parallel()
 	repo := testcheck.RepoRoot(t)
@@ -20,14 +20,10 @@ func TestRealTreeCycleLaneAssignmentAndPerPackageModels(t *testing.T) {
 	if len(pkgs) == 0 {
 		t.Fatal("modelsLanePackages discovered no packages in the live repository")
 	}
-	if !slices.Contains(pkgs, "./internal/seq2seq") {
-		t.Fatalf("modelsLanePackages omitted ./internal/seq2seq despite unclaimed CycleTags tests: %v", pkgs)
-	}
-	if slices.Contains(pkgs, "./internal/audioparity") {
-		t.Fatalf("modelsLanePackages included ./internal/audioparity, which audio owns whole: %v", pkgs)
-	}
-	if slices.Contains(pkgs, "./internal/overgodb") {
-		t.Fatalf("modelsLanePackages included ./internal/overgodb, whose only CycleTags test belongs to sequences: %v", pkgs)
+	for _, mustInclude := range []string{"./internal/audioparity", "./internal/overgodb", "./internal/seq2seq"} {
+		if !slices.Contains(pkgs, mustInclude) {
+			t.Fatalf("modelsLanePackages omitted %s: %v", mustInclude, pkgs)
+		}
 	}
 	cycle := CycleLanes(repo)
 	at := slices.IndexFunc(cycle, func(c CycleLane) bool { return c.Name == "models" })
@@ -43,10 +39,5 @@ func TestRealTreeCycleLaneAssignmentAndPerPackageModels(t *testing.T) {
 			slices.ContainsFunc(pkgs, func(other string) bool { return other != pkgs[position] && slices.Contains(arguments, other) }) {
 			t.Errorf("the models lane runs %s as %q; want it alone with the lane's flags and tags", pkgs[position], arguments)
 		}
-	}
-	excluded := models.Excluded["./internal/seq2seq"]
-	want := []string{"TestNeedleCallsMatchUpstreamOnEvaluationCases"}
-	if !slices.Equal(excluded, want) {
-		t.Fatalf("models.Excluded[./internal/seq2seq] = %v, want %v", excluded, want)
 	}
 }

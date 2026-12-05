@@ -123,6 +123,81 @@ func TestAppSpawnsMain(t *testing.T) { _ = exec.Command("go", "run", ".") }
 	}
 }
 
+func TestNarrowTaggedLanePackagesIgnoresTestOnlyImportPoisoning(t *testing.T) {
+	repo := t.TempDir()
+	coreBase := `package core
+
+func Foo() int { return 1 }
+
+func Bar() int { return 2 }
+`
+	writeModule(t, repo, map[string]string{
+		"go.mod":                "module example.com/demo\n\ngo 1.24\n",
+		"internal/core/core.go": coreBase,
+		"internal/poison/poison.go": `package poison
+
+import "example.com/demo/internal/core"
+
+type Worker struct{}
+
+func (*Worker) Run() int { return core.Foo() }
+`,
+		"internal/mid/mid.go": `package mid
+
+import "example.com/demo/internal/core"
+
+func CallBar() int { return core.Bar() }
+`,
+		"internal/mid/mid_test.go": `package mid
+
+import (
+	"testing"
+	"example.com/demo/internal/poison"
+)
+
+func TestMidUsesPoison(t *testing.T) { _ = (&poison.Worker{}).Run() }
+`,
+		"internal/mid/mid_model_test.go": `//go:build modeltest
+
+package mid
+
+import "testing"
+
+func TestMidModelUsesBar(t *testing.T) { _ = CallBar() }
+`,
+		"cmd/app/app_model_test.go": `//go:build modeltest
+
+package main
+
+import (
+	"testing"
+	"example.com/demo/internal/mid"
+)
+
+func TestAppUsesMid(t *testing.T) { _ = mid.CallBar() }
+`,
+	})
+
+	selection := testcheck.Must(gosource.HostBuildClosure(repo, "-tags", CycleTags, "-test", "./internal/mid", "./cmd/app"))(t)
+	readBase := func(rel string) ([]byte, bool) {
+		if rel == "internal/core/core.go" {
+			return []byte(coreBase), true
+		}
+		return nil, false
+	}
+
+	// Changing core.Foo escalates internal/poison (via method Worker.Run), which
+	// internal/mid imports only in untagged mid_test.go. Neither mid's modeltest
+	// nor cmd/app's modeltest should be poisoned.
+	writeModule(t, repo, map[string]string{
+		"internal/core/core.go": strings.Replace(coreBase, "func Foo() int { return 1 }", "func Foo() int { return 99 }", 1),
+	})
+	got := testcheck.Must(narrowTaggedLanePackages(repo, readBase, []string{"internal/core/core.go"}, CycleTags, []string{"./internal/mid", "./cmd/app"}, selection))(t)
+	if len(got) != 0 {
+		t.Fatalf("test-only import of broad package poisoned %v, want empty", got)
+	}
+}
+
 func TestTestEventLoggerStreamsTopLevelTests(t *testing.T) {
 	var out bytes.Buffer
 	logger := &testEventLogger{lane: "models", log: &out}

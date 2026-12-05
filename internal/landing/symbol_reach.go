@@ -576,14 +576,20 @@ func narrowTaggedLanePackages(
 		}
 	}
 
-	// Collect all module packages in topological order (deps before dependents).
+	// Collect all module packages in topological order (deps before dependents),
+	// using BuildDependencies (production-only closure) so a package's test-only
+	// imports never poison broadProd for downstream importers of that package.
 	inSelection := map[string]bool{}
 	for imp := range importToDir {
 		inSelection[imp] = true
 	}
 	depsOf := func(imp string) []string {
+		raw, ok := selection.BuildDependencies[imp]
+		if !ok {
+			raw = selection.Dependencies[imp]
+		}
 		var out []string
-		for _, dep := range selection.Dependencies[imp] {
+		for _, dep := range raw {
 			dep, _, _ = strings.Cut(dep, " [")
 			if inSelection[dep] && dep != imp {
 				out = append(out, dep)
@@ -667,6 +673,18 @@ func narrowTaggedLanePackages(
 		}
 		testBroad := broadProd[imp] || broadTest[imp]
 		incoming := map[string]map[string]bool{}
+		broadTestDeps := map[string]bool{}
+		if !testBroad {
+			for _, dep := range depsOf(imp) {
+				if broadProd[dep] {
+					testBroad = true
+					break
+				}
+				if len(exportedAffected[dep]) > 0 {
+					incoming[dep] = exportedAffected[dep]
+				}
+			}
+		}
 		if !testBroad {
 			for _, dep := range slices.Concat(selection.Dependencies[imp], selection.Dependencies[imp+".test"]) {
 				dep, _, _ = strings.Cut(dep, " [")
@@ -674,8 +692,7 @@ func narrowTaggedLanePackages(
 					continue
 				}
 				if broadProd[dep] {
-					testBroad = true
-					break
+					broadTestDeps[dep] = true
 				}
 				if len(exportedAffected[dep]) > 0 {
 					incoming[dep] = exportedAffected[dep]
@@ -686,7 +703,7 @@ func narrowTaggedLanePackages(
 			addAll(result, pkg, info)
 			continue
 		}
-		if len(incoming) == 0 && len(prodAffected[imp]) == 0 && len(seedTest[imp]) == 0 {
+		if len(incoming) == 0 && len(broadTestDeps) == 0 && len(prodAffected[imp]) == 0 && len(seedTest[imp]) == 0 {
 			continue
 		}
 
@@ -694,6 +711,66 @@ func narrowTaggedLanePackages(
 		for _, rel := range testFiles[imp] {
 			if isTaggedFile(rel) {
 				taggedSet[rel] = true
+			}
+		}
+		// If a tagged test file directly imports a broad test-only dependency
+		// (or an import whose production closure contains one), mark that
+		// package broad; untagged test files importing one do not poison
+		// unrelated tagged tests unless a tagged test calls them.
+		if len(broadTestDeps) > 0 {
+			fset := token.NewFileSet()
+			importsBroad := func(rel string) bool {
+				parsed, parseErr := parser.ParseFile(fset, filepath.Join(repo, filepath.FromSlash(rel)), nil, parser.ImportsOnly)
+				if parseErr != nil {
+					return true
+				}
+				for _, spec := range parsed.Imports {
+					imported, _ := strconv.Unquote(spec.Path.Value)
+					if broadTestDeps[imported] {
+						return true
+					}
+					for _, td := range depsOf(imported) {
+						if broadTestDeps[td] {
+							return true
+						}
+					}
+				}
+				return false
+			}
+			for rel := range taggedSet {
+				if importsBroad(rel) {
+					testBroad = true
+					break
+				}
+			}
+			if !testBroad {
+				for _, rel := range testFiles[imp] {
+					if taggedSet[rel] || !importsBroad(rel) {
+						continue
+					}
+					parsed, parseErr := parser.ParseFile(fset, filepath.Join(repo, filepath.FromSlash(rel)), nil, parser.SkipObjectResolution)
+					if parseErr != nil {
+						testBroad = true
+						break
+					}
+					for _, decl := range parsed.Decls {
+						switch typed := decl.(type) {
+						case *ast.FuncDecl:
+							if typed.Recv == nil && typed.Name != nil && typed.Name.Name != "init" && typed.Name.Name != "TestMain" {
+								if seedTest[imp] == nil {
+									seedTest[imp] = map[string]bool{}
+								}
+								seedTest[imp][typed.Name.Name] = true
+							} else {
+								testBroad = true
+							}
+						}
+					}
+				}
+			}
+			if testBroad {
+				addAll(result, pkg, info)
+				continue
 			}
 		}
 		allFiles := slices.Concat(prodFiles[imp], testFiles[imp])

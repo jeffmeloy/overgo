@@ -9,6 +9,28 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "unbind-gate-data-roots",
+      "title": "Decouple CPU real-model and live-store gate tests from live store state and delete dataRootReaders walker (SQA-619)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Bind CPU real-model/live-store gate tests to recorded data identities rather than live store state and delete dataRootReaders",
+          "verify": "go test -tags wholetree -count=1 ./internal/landing -run '^TestTheGateRunsNoRealModelTest$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestImageVideoInventoryAcceptance$|^TestMediaPendingAdditions$'",
+          "files": [
+            "internal/landing",
+            "internal/capabilityruntime/native_asr_session_test.go",
+            "cmd/validate/image_video_inventory_test.go",
+            "cmd/validate/image_video_pending_test.go",
+            "internal/projector",
+            "internal/tabularicl/predict_golden_test.go",
+            "docs/plan.json",
+            "docs/sqa_findings.json"
+          ],
+          "rationale": "Closes SQA-619 aligned with SQA-631: keeps CPU real-model/live-store tests in reach-driven checks instead of tagging them modeltest, decouples verdicts from live store writes, and deletes dataRootReaders and testskip.Short guards."
+        }
+      ]
+    },
+    {
       "id": "reach-driven-test-checks",
       "title": "Replace tag filters, hand-kept lane lists, and pairtest with reach- and data-identity-driven landing checks (SQA-631 part 2)",
       "steps": [
@@ -25,28 +47,6 @@
             "docs/sqa_findings.json"
           ],
           "rationale": "Closes the selection overhaul of SQA-631 after SQA-616 and SQA-614: runs reached model/integration tests in landings on reach + data identity, deletes hand-kept lane package/prefix lists, and retires pairtest."
-        }
-      ]
-    },
-    {
-      "id": "unbind-gate-data-roots",
-      "title": "Decouple CPU real-model and live-store gate tests from live store state and delete dataRootReaders walker (SQA-619)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Bind CPU real-model/live-store gate tests to recorded data identities rather than live store state and delete dataRootReaders",
-          "verify": "go test -count=1 ./internal/landing -run '^TestTheGateRunsNoRealModelTest$'",
-          "files": [
-            "internal/landing",
-            "internal/capabilityruntime/native_asr_session_test.go",
-            "cmd/validate/image_video_inventory_test.go",
-            "cmd/validate/image_video_pending_test.go",
-            "internal/projector/fixture_test.go",
-            "internal/tabularicl/predict_golden_test.go",
-            "docs/plan.json",
-            "docs/sqa_findings.json"
-          ],
-          "rationale": "Closes SQA-619 aligned with SQA-631: keeps CPU real-model/live-store tests in reach-driven checks instead of tagging them modeltest, decouples verdicts from live store writes, and deletes dataRootReaders and testskip.Short guards."
         }
       ]
     },

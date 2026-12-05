@@ -13,16 +13,24 @@
       "title": "Fix the training attempts that failed",
       "steps": [
         {
+          "id": "fix",
+          "title": "Validate InputChannels and allocate InputElements in DiT trainer and dit route",
+          "verify": "go test -count=1 -tags cudatest ./internal/latentvideo -run 'TestIndexedMediaProgramBindings|TestDiTTrainer'",
+          "files": [
+            "internal/latentvideo/dittrain.go",
+            "internal/latentvideo/dittrain_test.go",
+            "cmd/train/route_dit.go"
+          ],
+          "rationale": "Fixes LiveEdit bid-diffusion_009200.pt (InDim=32, OutDim=16) training failure: validates InputChannels/Channels against InDim/OutDim, uses InputElements() in patchify and route_dit mixBatch, and aligns ditTestConfig with CompileLatentGeometry."
+        },
+        {
           "id": "do",
           "title": "Fix the training attempts that failed",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-failing-training",
           "files": [
-            "internal/latentvideo/dittrain.go",
-            "internal/latentvideo/dittrain_test.go",
-            "cmd/train/route_dit.go",
             "docs/plan.json"
           ],
-          "rationale": "- LiveEdit failure-rate: 1 failed and 0 cancelled of the newest 9 attempts\nScorecard scorecard-20261204T142017Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+          "rationale": "- LiveEdit failure-rate: 1 failed and 0 cancelled of the newest 9 attempts\nScorecard scorecard-20261204T142017Z.json; verifier reads the stored scorecard. Close after clean-tree training-proof run."
         }
       ]
     },

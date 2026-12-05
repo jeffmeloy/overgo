@@ -56,7 +56,7 @@ imported artifact to that evidence.
 Example:
 
 ```bash
-overgodb import -repo /data/overgodb-store -root /data/adaptive-export < export.jsonl
+overgodb import -root /data/adaptive-export < export.jsonl
 ```
 
 Repeated exports are separate evidence-bearing batches. The source store may

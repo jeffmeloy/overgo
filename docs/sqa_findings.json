@@ -553,9 +553,9 @@
       },
       "SQA-622": {
         "action": "implemented",
-        "answered": "899007647fab",
-        "note": "Completed SQA-622 follow-up (store-owned-data-roots/do) on top of 842aa5bf0: deleted all -repo and -store CLI flags across cmd/ and internal/modelcli (guarded by TestEveryStoreFlagResolvesThroughTheDataRoot), deleted dataroot.StoreRoot/ResolveStore and ResolveModelPath's working-directory check, added dataroot.EnvWith so every child process selects another store exclusively through OVERGO_DATA_ROOT, deleted Config.HubDownloadRoot so hub downloads always derive from repository.DataRoots(), removed remaining local-models.json help text (and commanddoc -repo text), and updated private test stores in internal/server, internal/audioparity, internal/trainingworkflow, and cmd/ to own their own single-root role folders.",
-        "plan_row": "store-owned-data-roots/do"
+        "answered": "c7feaf72849e",
+        "note": "Closed remaining SQA-622 follow-up (close-sqa622-launchers-and-cuda-stores/do) on top of e9fb17ddd and 945363b81: removed retired -repo flags from overgo_gui.bat, overgo_gui.sh, README.md, and docs/OVERGODB_IMPORT.md, removed OVERGO_REPO from overgo_gui.sh and local-models.json writing from colab/bootstrap.sh, and migrated the five remaining bare-store modeltest CUDA tests (adaptiveparity/image_own_pipeline_cuda_test.go, mediacapability/frozen_krea_cuda_test.go, diffusionimage/frozen_generation_cuda_test.go, latentvideo/frozen_generation_cuda_test.go, sensenovarecipe/frozen_generation_cuda_test.go) onto overgodbtest.ScratchDataRoot + StageModel + artifact.CommitBatch.",
+        "plan_row": "close-sqa622-launchers-and-cuda-stores/do"
       },
       "SQA-623": {
         "action": "implemented",

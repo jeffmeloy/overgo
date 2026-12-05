@@ -37,9 +37,9 @@ if "%MODEL%"=="" (
 )
 echo Close this window to stop the server.
 if "%MODEL%"=="" (
-  bin\overgo-swap.exe -listen 127.0.0.1:8080 -repo overgodb-store -server bin\overgo-server.exe%WORKSPACES%
+  bin\overgo-swap.exe -listen 127.0.0.1:8080 -server bin\overgo-server.exe%WORKSPACES%
 ) else (
-  bin\overgo-swap.exe -listen 127.0.0.1:8080 -repo overgodb-store -server bin\overgo-server.exe -default "%MODEL%"%WORKSPACES%
+  bin\overgo-swap.exe -listen 127.0.0.1:8080 -server bin\overgo-server.exe -default "%MODEL%"%WORKSPACES%
 )
 goto :eof
 

@@ -24,6 +24,7 @@ import (
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/routedlm"
 	"overgo/internal/runrecord"
@@ -44,7 +45,8 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	directory := testutil.ModelArtifactDir(t, "SenseNova-U1-8B-MoT-Infographic-V3")
+	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
+	directory := overgodbtest.StageModel(t, privateRoots, testutil.ModelArtifactDir(t, "SenseNova-U1-8B-MoT-Infographic-V3"))
 	inventory := testcheck.Must(modelartifact.FromHFPath(directory))(t)
 	if inventory.Manifest.ID.String() != "model:sha256:03a237541f9d21f2c0fd477e5f29b56fecaf5dfa26a8cadc8da69aa5e3a42476" {
 		t.Fatal("frozen model changed", inventory.Manifest.ID)
@@ -55,16 +57,10 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 		t.Fatal("frozen recipe/profile changed", definition.ID)
 	}
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
-	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	batch := testcheck.Must(inventory.Batch(t.Name() + "/inventory"))(t)
 	profileContent := testcheck.Must(profile.Content())(t)
 	batch.Contents = append(batch.Contents, profileContent)
-	if _, err := store.Commit(t.Context(), batch); err != nil {
+	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
 	generator := testcheck.Must(LoadGenerator(t.Context(), store, directory, definition))(t)

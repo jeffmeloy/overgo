@@ -25,6 +25,7 @@ import (
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
@@ -212,6 +213,9 @@ type frozenVideoFixture struct {
 func newFrozenVideoFixture(t *testing.T, edit bool) frozenVideoFixture {
 	t.Helper()
 	wan := testutil.ModelArtifactDir(t, "Wan2.1-T2V-1.3B")
+	liveRoots := testcheck.Must(dataroot.Resolve())(t)
+	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
+	wan = overgodbtest.StageModel(t, privateRoots, wan)
 	directory, inventoryRoot := wan, wan
 	files := []modelartifact.FileSpec{
 		{Path: filepath.Join(wan, "config.json"), Name: "config", Role: artifact.ComponentConfig},
@@ -220,7 +224,7 @@ func newFrozenVideoFixture(t *testing.T, edit bool) frozenVideoFixture {
 	}
 	wantModel, wantRecipe := "7bb7f43a42450222e958436862c219aa87806f0301c457a0d32043da4b46cce1", "bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4"
 	if edit {
-		directory = testutil.ModelArtifactDir(t, "LiveEdit")
+		directory = overgodbtest.StageModel(t, privateRoots, testutil.ModelArtifactDir(t, "LiveEdit"))
 		inventoryRoot = filepath.Dir(directory)
 		files = []modelartifact.FileSpec{
 			{Path: filepath.Join(directory, "ar-forcing_002000.pt"), Name: "liveedit/weights", Role: artifact.ComponentWeights},
@@ -249,19 +253,12 @@ func newFrozenVideoFixture(t *testing.T, edit bool) frozenVideoFixture {
 	}
 	program, err := modelrecipe.CompileCapability(definition)
 	testcheck.NoError(t, err)
-	store, err := overgodb.Open(t.TempDir())
-	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	batch, err := inventory.Batch(t.Name() + "/inventory")
 	testcheck.NoError(t, err)
 	content, err := profile.Content()
 	testcheck.NoError(t, err)
 	batch.Contents = append(batch.Contents, content)
-	if _, err := store.Commit(t.Context(), batch); err != nil {
+	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
 	return frozenVideoFixture{model: inventory.Manifest.ID, store: store, directory: directory, definition: definition, program: program, profile: profile}

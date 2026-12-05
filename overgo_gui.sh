@@ -8,9 +8,9 @@
 #   ./overgo_gui.sh "" -training -model-builder  # enable training & model builder
 #
 # Environment overrides:
-#   OVERGO_LISTEN   proxy listen address (default 127.0.0.1:8080)
-#   OVERGO_REPO     OvergoDB store path (default resolved from local-models.json / OVERGO_DATA_ROOT)
-#   OVERGO_NO_OPEN  set to 1 to skip opening the browser (useful over SSH or Colab)
+#   OVERGO_DATA_ROOT  single data root holding overgodb-store, models, checkpoints, datasets, references
+#   OVERGO_LISTEN     proxy listen address (default 127.0.0.1:8080)
+#   OVERGO_NO_OPEN    set to 1 to skip opening the browser (useful over SSH or Colab)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -36,9 +36,6 @@ go build -o bin/overgo-swap ./cmd/swap
 go build -o bin/overgo-train ./cmd/train
 
 ARGS=(-listen "$LISTEN" -server bin/overgo-server)
-if [ -n "${OVERGO_REPO:-}" ]; then
-  ARGS+=(-repo "$OVERGO_REPO")
-fi
 if [ -n "$MODEL" ]; then
   echo "Starting on $MODEL -- switch models from the GUI's model pill."
   ARGS+=(-default "$MODEL")

@@ -58,15 +58,6 @@ export GOTOOLCHAIN="$GO_TOOLCHAIN"
 mkdir -p "$DATA_ROOT/overgodb-store" "$DATA_ROOT/models" "$DATA_ROOT/datasets" "$DATA_ROOT/checkpoints"
 export OVERGO_DATA_ROOT="$DATA_ROOT"
 
-cat > "$WORKDIR/local-models.json" << EOF
-{
-  "store": "${DATA_ROOT}/overgodb-store",
-  "models": "${DATA_ROOT}/models",
-  "datasets": "${DATA_ROOT}/datasets",
-  "checkpoints": "${DATA_ROOT}/checkpoints"
-}
-EOF
-
 echo "=== 4. Building Linux Overgo binaries ==="
 cd "$WORKDIR"
 mkdir -p bin

@@ -66,7 +66,7 @@ authentication and network settings.
 
 Available operations depend on the active model, recipe, backend, and
 workspace. The [compatibility matrix](docs/COMPATIBILITY.md), the model catalog
-(`go run ./cmd/validate -models -repo <store>`), and the
+(`go run ./cmd/validate -models`), and the
 [training report](docs/TRAINING_COMPATIBILITY.md) record verification scope and
 separate bounded smoke runs from broader claims.
 
@@ -135,7 +135,7 @@ held on the card; "host" marks a model that runs on the CPU, and — a cell this
 record did not measure, whose reason the scorecard gives. Speed is reported
 warm and follows the table. The full scorecard, with failure rate, load time and
 setup steps, is `go run ./cmd/validate -scorecard`; beyond these models, 138
-architecture profiles are registered (`go run ./cmd/validate -models -repo <store>`).
+architecture profiles are registered (`go run ./cmd/validate -models`).
 
 <!-- served-model table: go run ./cmd/validate -readme writes it from the newest scorecard record -->
 Read from the record `scorecard-20261204T142017Z`.
@@ -239,7 +239,7 @@ from the context already read, in about 1.3 s.
 Each sample is named by the SHA-256 of its bytes, so it is checkable against
 the run that produced it. A timing request is an output of the attempts the
 scorecard reads, exported from the store into [assets](assets) by
-`go run ./cmd/validate -export-samples -media-scope measured -repo <store>`; its
+`go run ./cmd/validate -export-samples -media-scope measured`; its
 time and memory are in the tables above, written from the scorecard. A sample
 drawn at its developer's recommended settings says so, with its whole request,
 and was drawn by `go run ./cmd/recipe run -fresh` on the date and commit it
@@ -462,9 +462,9 @@ models are checked with `go run ./cmd/validate -smoke`.
 ## References
 
 - [API manifest](docs/api_manifest.json) — commands, routes, typed contracts
-- Benchmark report — `go run ./cmd/benchmark-report -repo <store>` prints evaluation and performance results
-- Model catalog — `go run ./cmd/validate -models -repo <store>`
-- Media report — `go run ./cmd/validate -media markdown -repo <store>` (`-media json` for the typed projection)
+- Benchmark report — `go run ./cmd/benchmark-report` prints evaluation and performance results
+- Model catalog — `go run ./cmd/validate -models`
+- Media report — `go run ./cmd/validate -media markdown` (`-media json` for the typed projection)
 - [Training compatibility](docs/TRAINING_COMPATIBILITY.md) — training evidence and scope
 - [Compatibility matrix](docs/COMPATIBILITY.md) — features and verification references
 - [Development plan](docs/plan.json) — current work and completion checks

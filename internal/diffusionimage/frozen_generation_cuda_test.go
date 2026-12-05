@@ -15,11 +15,12 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/dataroot"
 	"overgo/internal/latentimage"
 	"overgo/internal/mediatest"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
@@ -29,7 +30,9 @@ import (
 // Protocol: image_video_protocol.json; accepted samples: image_video_latent_images.json,
 // acquisition 7a5f4da7. These noisy smoke images establish no semantic quality.
 func TestFrozenDiffusionGeneration(t *testing.T) {
-	directory := artifactDir(t)
+	liveRoots := testcheck.Must(dataroot.Resolve())(t)
+	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
+	directory := overgodbtest.StageModel(t, privateRoots, artifactDir(t))
 	weights, err := filepath.Glob(filepath.Join(directory, "*.safetensors"))
 	if err != nil || len(weights) != 1 {
 		t.Fatalf("required single-checkpoint inventory: files=%v error=%v", weights, err)
@@ -49,16 +52,9 @@ func TestFrozenDiffusionGeneration(t *testing.T) {
 	}
 	program, err := modelrecipe.CompileCapability(definition)
 	testcheck.NoError(t, err)
-	store, err := overgodb.Open(t.TempDir())
-	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	batch, err := inventory.Batch(t.Name() + "/inventory")
 	testcheck.NoError(t, err)
-	if _, err := store.Commit(t.Context(), batch); err != nil {
+	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
 	// The outputs are the protocol's recorded originals of 2026-08-27, which

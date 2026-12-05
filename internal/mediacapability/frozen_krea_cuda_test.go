@@ -18,6 +18,7 @@ import (
 	"overgo/internal/latentimage"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
@@ -51,7 +52,8 @@ func TestFrozenKreaGeneration(t *testing.T) {
 	const outputHash = "4844851dc3b37f5ec51704cc74f4863f53077ff903efde231daa482d834fc327"
 	want, err := os.ReadFile(filepath.Join(root, "assets", outputHash+".png"))
 	testcheck.NoError(t, err)
-	directory := testutil.ModelArtifactDir(t, "Krea-2-Turbo")
+	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
+	directory := overgodbtest.StageModel(t, privateRoots, testutil.ModelArtifactDir(t, "Krea-2-Turbo"))
 	source, err := resolveImageSource(t.Context(), directory)
 	testcheck.NoError(t, err)
 	modelID := source.Inventory.Manifest.ID
@@ -71,18 +73,11 @@ func TestFrozenKreaGeneration(t *testing.T) {
 	if len(source.Manifests) != len(program.Stages()) {
 		t.Fatal("current component recipe was not selected")
 	}
-	store, err := overgodb.Open(t.TempDir())
-	testcheck.NoError(t, err)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	batch, err := source.Inventory.Batch(t.Name() + "/inventory")
 	testcheck.NoError(t, err)
 	batch.Manifests = append(batch.Manifests, source.Manifests...)
 	batch.Contents = append(batch.Contents, contents...)
-	if _, err := store.Commit(t.Context(), batch); err != nil {
+	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
 	executor, err := workflowruntime.NewForProgram(store, program)

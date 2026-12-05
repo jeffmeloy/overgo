@@ -8,10 +8,13 @@ import (
 	"image"
 	"image/png"
 	"math"
+	"path/filepath"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
 	cudatest "overgo/internal/cuda/testutil"
+	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/mediacapability"
@@ -19,6 +22,7 @@ import (
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 )
@@ -70,24 +74,21 @@ type pictureService struct {
 // its profile.
 func pictureServing(t *testing.T, directory, name string) pictureService {
 	t.Helper()
-	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	liveRoots := testcheck.Must(dataroot.Resolve())(t)
+	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
+	stagedDir := overgodbtest.StageModel(t, privateRoots, directory)
 	capability := mediacapability.Catalog[recipe.TaskImageGen]
-	source := testcheck.Must(capability.Resolve(t.Context(), directory))(t)
+	source := testcheck.Must(capability.Resolve(t.Context(), stagedDir))(t)
 	definition, facts, err := source.Define(source.Inventory.Manifest.ID)
 	testcheck.NoError(t, err)
 	batch := testcheck.Must(source.Inventory.Batch("test/" + name + "/inventory"))(t)
 	batch.Manifests = append(batch.Manifests, source.Manifests...)
 	batch.Contents = append(batch.Contents, facts...)
-	if _, err := store.Commit(t.Context(), batch); err != nil {
+	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
-	return pictureService{store: store, capability: capability, execution: modelrecipetest.CandidateExecution(t, store, program), directory: directory}
+	return pictureService{store: store, capability: capability, execution: modelrecipetest.CandidateExecution(t, store, program), directory: stagedDir}
 }
 
 // agreement serves one request for a picture and returns how nearly the

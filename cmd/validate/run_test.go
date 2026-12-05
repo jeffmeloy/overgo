@@ -2,16 +2,21 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/hfrepo"
+	"overgo/internal/landing"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
@@ -346,6 +351,41 @@ func TestOnlyACommandStartedWithGoRunIsLinkedWithIdentities(t *testing.T) {
 	} {
 		if got := linkedRun(kept.name, kept.args, kept.linked); !slices.Equal(got, kept.args) {
 			t.Errorf("%s %v with the flag %q is started with %v; want it left as it is", kept.name, kept.args, kept.linked, got)
+		}
+	}
+}
+
+// TestExecuteMeasuredPreservesLiveScratchEntries holds executeMeasured to
+// sweeping only abandoned scratch folders so a background validate -run never
+// deletes a concurrent test's live private data root under OVERGO_DATA_ROOT/scratch.
+func TestExecuteMeasuredPreservesLiveScratchEntries(t *testing.T) {
+	t.Parallel()
+	roots, store := overgodbtest.DataRoot(t)
+	scratch := roots.Scratch()
+	livePID := filepath.Join(scratch, fmt.Sprintf("pid-%d-live", os.Getpid()))
+	deadPID := filepath.Join(scratch, "pid-1073741824-dead")
+	recentLegacy := filepath.Join(scratch, "overgodbtest-recent")
+	staleLegacy := filepath.Join(scratch, "overgodbtest-stale")
+	for _, dir := range []string{livePID, deadPID, recentLegacy, staleLegacy} {
+		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "marker"), []byte("x"), 0o600))
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	testcheck.NoError(t, os.Chtimes(staleLegacy, old, old))
+
+	noopMeasure := func(_ context.Context, _ io.Writer, run func() error) (landing.Reading, error) {
+		return landing.Reading{}, run()
+	}
+	testcheck.NoError(t, executeMeasured(t.Context(), io.Discard, t.TempDir(), roots.Store, store, Plan{}, scopeLanes, noopMeasure))
+
+	for _, keep := range []string{livePID, recentLegacy} {
+		if _, err := os.Stat(keep); err != nil {
+			t.Errorf("live scratch entry %s was removed by executeMeasured: %v", keep, err)
+		}
+	}
+	for _, drop := range []string{deadPID, staleLegacy} {
+		if _, err := os.Stat(drop); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("stale scratch entry %s survived executeMeasured: err=%v", drop, err)
 		}
 	}
 }

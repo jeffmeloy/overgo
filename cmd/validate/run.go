@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -196,7 +197,7 @@ type timedMeasurement func(ctx context.Context, output io.Writer, run func() err
 func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot string, store *overgodb.Store, plan Plan, scope runScope, measure timedMeasurement) error {
 	if store != nil && (scope == scopeCycle || scope == scopeLanes || scope == scopeCells) {
 		if scratch := store.DataRoots().Scratch(); scratch != "" {
-			_ = os.RemoveAll(scratch)
+			cleanStaleScratch(scratch, time.Now())
 		}
 	}
 	for _, sel := range plan.OperatorOwned {
@@ -1003,4 +1004,40 @@ func resultsIn(report testevidence.GoTestReport) (passed, failed []string) {
 		}
 	}
 	return passed, failed
+}
+
+const staleLegacyScratchAge = 24 * time.Hour
+
+// cleanStaleScratch removes only abandoned entries under scratch so concurrent
+// tests holding live scratch directories are never wiped mid-run. Entries
+// prefixed with pid-<pid>- are reaped once their owning process is gone;
+// unprefixed entries are reaped only once older than staleLegacyScratchAge.
+func cleanStaleScratch(scratch string, now time.Time) {
+	entries, err := os.ReadDir(scratch)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		full := filepath.Join(scratch, name)
+		if rest, ok := strings.CutPrefix(name, "pid-"); ok {
+			pidStr, _, hasDash := strings.Cut(rest, "-")
+			if hasDash {
+				if pid, parseErr := strconv.Atoi(pidStr); parseErr == nil && pid > 0 {
+					if !processcontrol.ProcessAlive(pid) {
+						_ = os.RemoveAll(full)
+					}
+					continue
+				}
+			}
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			continue
+		}
+		if now.Sub(info.ModTime()) >= staleLegacyScratchAge {
+			_ = os.RemoveAll(full)
+		}
+	}
+	_ = os.Remove(scratch)
 }

@@ -76,7 +76,7 @@ func TestOneModelsCellsAreMeasuredAlone(t *testing.T) {
 	if err := runArgsIn(t.Context(), roots, []string{"-root", fixtureRoot, "-model", "Carbon-500M"}, io.Discard); err == nil || !strings.Contains(err.Error(), "no cell of the plan is that model's") {
 		t.Errorf("validate -model on a store without the model gave %v, want the selection's refusal", err)
 	}
-	if err := runArgsIn(t.Context(), roots, []string{"-validation", servingValidation}, io.Discard); err == nil || !strings.Contains(err.Error(), "-validation goes with -model") {
-		t.Errorf("-validation without -model gave %v, want it refused", err)
+	if err := runArgsIn(t.Context(), roots, []string{"-root", fixtureRoot, "-validation", servingValidation}, io.Discard); err == nil || !strings.Contains(err.Error(), "no cell of the plan has those validations") {
+		t.Errorf("-validation on an empty store gave %v, want no-cell refusal", err)
 	}
 }

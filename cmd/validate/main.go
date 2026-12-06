@@ -160,9 +160,6 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	if *budget != 0 || *diagnostic {
 		return errors.New("-budget and -diagnostic go with -smoke")
 	}
-	if *cellValidation != "" && *smokeModel == "" {
-		return errors.New("-validation goes with -model")
-	}
 	if *onboardPath != "" {
 		steps, err := newOnboarding(*root, output)
 		if err != nil {

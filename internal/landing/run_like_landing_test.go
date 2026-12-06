@@ -64,6 +64,9 @@ func TestSecondStillRunsAndPasses(t *testing.T) {
 	if err == nil {
 		t.Fatal("RunLikeLanding returned nil error despite failing test")
 	}
+	if !strings.Contains(log.String(), "expected failure") || !strings.Contains(err.Error(), "expected failure") {
+		t.Fatalf("failing assertion text missing from log/error:\nlog=%s\nerr=%v", log.String(), err)
+	}
 	if !slices.Equal(report.Passed, []string{"fixture/p TestSecondStillRunsAndPasses"}) {
 		t.Fatalf("report.Passed = %v; want TestSecondStillRunsAndPasses (must not stop at first failure)", report.Passed)
 	}
@@ -82,5 +85,25 @@ func TestSecondStillRunsAndPasses(t *testing.T) {
 	}
 	if _, statErr := os.Stat(report.TempDir); statErr != nil {
 		testcheck.NoError(t, statErr)
+	}
+
+	// Build/compile stderr is surfaced directly too, so a broken package never
+	// needs a separate raw go test or go vet command to read the compiler error.
+	broken := t.TempDir()
+	writeModule(t, broken, map[string]string{
+		"go.mod": "module broken\n\ngo 1.26\n",
+		"b/b_test.go": `package b
+import "testing"
+func TestBroken(t *testing.T) { _ = missingSymbol }
+`,
+	})
+	var buildLog bytes.Buffer
+	_, buildErr := RunLikeLanding(t.Context(), RunLikeOptions{
+		Repo:     broken,
+		Packages: []string{"./b"},
+		Log:      &buildLog,
+	})
+	if buildErr == nil || !strings.Contains(buildLog.String(), "undefined: missingSymbol") || !strings.Contains(buildErr.Error(), "undefined: missingSymbol") {
+		t.Fatalf("build stderr missing compiler diagnostic:\nlog=%s\nerr=%v", buildLog.String(), buildErr)
 	}
 }

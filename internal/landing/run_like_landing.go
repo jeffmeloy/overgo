@@ -18,6 +18,7 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/quietmachine"
+	"overgo/internal/testevidence"
 )
 
 // RunLikeOptions configures RunLikeLanding to execute named tests, packages,
@@ -126,13 +127,58 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (RunLikeReport, er
 		TempDir:  tempDir,
 		Recorded: recorded,
 	}
-	if runErr != nil {
-		return report, errors.Join(runErr, recordErr)
-	}
-	if receipt.ExitCode != 0 {
-		return report, errors.Join(fmt.Errorf("go test exited %d (%d passed, %d failed)", receipt.ExitCode, len(passed), len(failed)), recordErr)
+	if runErr != nil || receipt.ExitCode != 0 {
+		detail := formatRunLikeFailure(output.String(), diagnostics.String())
+		if opts.Log != nil && detail != "" {
+			_, _ = fmt.Fprintln(opts.Log, detail)
+		}
+		if runErr != nil {
+			return report, errors.Join(runErr, recordErr)
+		}
+		base := fmt.Errorf("go test exited %d (%d passed, %d failed)", receipt.ExitCode, len(passed), len(failed))
+		if detail != "" {
+			base = fmt.Errorf("%w\n%s", base, detail)
+		}
+		return report, errors.Join(base, recordErr)
 	}
 	return report, recordErr
+}
+
+// formatRunLikeFailure combines failing test assertion tails and Go 1.24+
+// build-output diagnostics from go test -json output with stderr so callers
+// never need a separate raw go test run to read why a test or build failed.
+func formatRunLikeFailure(stdout, stderr string) string {
+	var parts []string
+	if summary := strings.TrimSpace(testevidence.FailureSummary(stdout)); summary != "" {
+		parts = append(parts, summary)
+	}
+	if buildOut := extractBuildOutput(stdout); buildOut != "" {
+		parts = append(parts, buildOut)
+	}
+	if diag := strings.TrimSpace(stderr); diag != "" {
+		parts = append(parts, diag)
+	}
+	return strings.Join(parts, "\n")
+}
+
+// extractBuildOutput gathers compiler diagnostics from go test -json
+// build-output events.
+func extractBuildOutput(raw string) string {
+	var out strings.Builder
+	for line := range strings.Lines(raw) {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "{") {
+			continue
+		}
+		var event struct {
+			Action string `json:"Action"`
+			Output string `json:"Output"`
+		}
+		if json.Unmarshal([]byte(trimmed), &event) == nil && event.Action == "build-output" && event.Output != "" {
+			out.WriteString(event.Output)
+		}
+	}
+	return strings.TrimSpace(out.String())
 }
 
 // parseTestOutcomes extracts sorted, deduplicated top-level passed and failed

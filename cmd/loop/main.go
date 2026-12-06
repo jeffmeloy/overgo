@@ -124,6 +124,11 @@ func run(args []string) error {
 	preflightReference := flags.String("preflight", "", "run the cheap checks of a commit of <item>/<step>[,<item>/<step>...] as -land would begin, the checker built from the trunk's commit and run in the commit's environment, and commit nothing")
 	landReference := flags.String("land", "", "land one row through the small gate over the dirty tree and confirm the landing from git: -land <item>/<step>; the landing writes the commit message")
 	landMessage := flags.String("message-file", "", "with -land: optional words of the lead the landing's message opens with, from a file; - reads them from standard input")
+	runTests := flags.Bool("run-tests", false, "run named packages or tests in the landing's own environment without stopping at the first failure and record every result into test_passes.json")
+	runTestsPackages := flags.String("packages", "", "with -run-tests: comma-separated package patterns (default ./...)")
+	runTestsTags := flags.String("tags", "", "with -run-tests: Go build tags such as modeltest,integration or cudatest")
+	runTestsFilter := flags.String("test-run", "", "with -run-tests: Go -run test filter regex")
+	runTestsCard := flags.Bool("card", false, "with -run-tests: run with OVERGO_CUDA_TEST=1 on the GPU card")
 	improveOnce := flags.Bool("improve", false, "run one improvement cycle now if one is due (HandStartDue says why when none is), for a dispatched measurement row once lanes are green: measure the scorecard, judge each cell against what its earlier readings held, and file the declines and the other gaps as rows")
 	statusView := flags.Bool("status", false, "read the state of the work in this checkout, the dispatched step, the last commit, the decisions waiting for an answer and the week's pace, keep it in the process state as status.json and print it; runs nothing")
 	sessionPrompt := flags.Bool("session-prompt", false, "print the instructions a session the Claude app's scheduled task starts follows, with the environment its commands run in from loop.json; runs nothing")
@@ -169,6 +174,9 @@ func run(args []string) error {
 	}
 	if *preflightReference != "" {
 		return preflightCommand(*preflightReference)
+	}
+	if *runTests {
+		return runTestsCommand(loopWorktree, *runTestsCard, *runTestsTags, *runTestsFilter, *runTestsPackages, os.Stdout, os.Stderr)
 	}
 	if *landReference != "" {
 		return landCommand(*landReference, *landMessage, os.Stdin, os.Stdout)
@@ -721,3 +729,24 @@ func loopEnvironment() []string {
 
 // The loop executes against its current registered checkout.
 const loopWorktree = "."
+
+// runTestsCommand runs named packages or tests in the landing's own environment
+// without stopping at the first failure and writes the JSON report to output.
+func runTestsCommand(root string, card bool, tags, filter, packagesArg string, output, progress io.Writer) error {
+	var packages []string
+	for part := range strings.SplitSeq(packagesArg, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			packages = append(packages, trimmed)
+		}
+	}
+	report, runErr := landing.RunLikeLanding(context.Background(), landing.RunLikeOptions{
+		Repo:     root,
+		Packages: packages,
+		Tags:     tags,
+		Run:      filter,
+		Card:     card,
+		Log:      progress,
+	})
+	encodeErr := json.NewEncoder(output).Encode(report)
+	return errors.Join(runErr, encodeErr)
+}

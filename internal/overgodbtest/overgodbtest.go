@@ -3,13 +3,15 @@
 package overgodbtest
 
 import (
-	"io"
+	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/gguf"
 	"overgo/internal/overgodb"
 	"overgo/internal/pathidentity"
 	"overgo/internal/testcheck"
@@ -22,29 +24,42 @@ func DataRoot(t testing.TB) (dataroot.Roots, *overgodb.Store) {
 	return initDataRoot(t, t.TempDir())
 }
 
-// ScratchDataRootDir creates a temporary single-root directory layout under
-// <liveBase>/scratch (without opening its store yet) so same-volume hard links
-// (StageFile, StageDir, StageModel) stage read-only live artifacts inside the
-// private data root without copying bytes. When liveBase is empty it falls
-// back to t.TempDir().
-func ScratchDataRootDir(t testing.TB, liveBase string) dataroot.Roots {
-	t.Helper()
-	var base string
+// CreateScratchDataRoot creates a temporary single-root directory layout under
+// <liveBase>/scratch (without opening its store) so same-volume hard links
+// (LinkFile, LinkDir, LinkModel) stage read-only live artifacts inside the
+// private data root with no /tmp or copy fallback.
+func CreateScratchDataRoot(liveBase string) (dataroot.Roots, func(), error) {
 	if liveBase == "" {
-		base = t.TempDir()
-	} else {
-		scratch := dataroot.ForBase(liveBase).Scratch()
-		testcheck.NoError(t, os.MkdirAll(scratch, 0o755))
-		base = testcheck.Must(os.MkdirTemp(scratch, "overgodbtest-*"))(t)
-		t.Cleanup(func() {
-			_ = os.RemoveAll(base)
-			_ = os.Remove(scratch)
-		})
+		return dataroot.Roots{}, nil, errors.New("overgodbtest: scratch data root requires live data root base")
+	}
+	scratch := dataroot.ForBase(liveBase).Scratch()
+	if err := os.MkdirAll(scratch, 0o755); err != nil {
+		return dataroot.Roots{}, nil, err
+	}
+	base, err := os.MkdirTemp(scratch, fmt.Sprintf("pid-%d-overgodbtest-*", os.Getpid()))
+	if err != nil {
+		return dataroot.Roots{}, nil, err
+	}
+	cleanup := func() {
+		_ = os.RemoveAll(base)
 	}
 	roots := dataroot.ForBase(base)
 	for _, dir := range []string{roots.Models, roots.Checkpoints, roots.Datasets, roots.References()} {
-		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			cleanup()
+			return dataroot.Roots{}, nil, err
+		}
 	}
+	return roots, cleanup, nil
+}
+
+// ScratchDataRootDir creates a temporary single-root directory layout under
+// <liveBase>/scratch (without opening its store yet) and registers cleanup.
+func ScratchDataRootDir(t testing.TB, liveBase string) dataroot.Roots {
+	t.Helper()
+	roots, cleanup, err := CreateScratchDataRoot(liveBase)
+	testcheck.NoError(t, err)
+	t.Cleanup(cleanup)
 	return roots
 }
 
@@ -65,73 +80,115 @@ func initDataRoot(t testing.TB, base string) (dataroot.Roots, *overgodb.Store) {
 	return roots, Create(t, roots.Store)
 }
 
-// StageFile places src at dst inside a private data root using a hard link
-// when on the same volume, falling back to a streamed copy across volumes so
-// pathidentity.Canonical(dst) stays strictly inside the private data root.
-func StageFile(t testing.TB, dst, src string) string {
-	t.Helper()
-	realSrc := testcheck.Must(pathidentity.Canonical(src))(t)
-	srcInfo := testcheck.Must(os.Stat(realSrc))(t)
-	testcheck.NoError(t, os.MkdirAll(filepath.Dir(dst), 0o700))
+// LinkFile places src at dst via a same-volume hard link with no copy fallback
+// so canonical paths stay inside the private data root without copying bytes.
+func LinkFile(dst, src string) (string, error) {
+	realSrc, err := pathidentity.Canonical(src)
+	if err != nil {
+		return "", err
+	}
+	srcInfo, err := os.Stat(realSrc)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return "", err
+	}
 	if existing, err := os.Stat(dst); err == nil {
 		if os.SameFile(srcInfo, existing) {
-			return dst
+			return dst, nil
 		}
-		testcheck.NoError(t, os.Remove(dst))
+		if err := os.Remove(dst); err != nil {
+			return "", err
+		}
 	}
-	if err := os.Link(realSrc, dst); err == nil {
-		return dst
+	if err := os.Link(realSrc, dst); err != nil {
+		return "", fmt.Errorf("overgodbtest: link %s to %s: %w", realSrc, dst, err)
 	}
-	in := testcheck.Must(os.Open(realSrc))(t)
-	defer in.Close()
-	out := testcheck.Must(os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, srcInfo.Mode().Perm()))(t)
-	_, copyErr := io.Copy(out, in)
-	closeErr := out.Close()
-	testcheck.NoError(t, copyErr)
-	testcheck.NoError(t, closeErr)
-	return dst
+	return dst, nil
 }
 
-// StageDir mirrors srcDir's directory tree at dstDir inside a private data
-// root via StageFile so canonical paths stay under dstDir without copying
-// bytes on the same volume.
-func StageDir(t testing.TB, dstDir, srcDir string) string {
+// StageFile hard-links src at dst inside a private data root, failing the test on error.
+func StageFile(t testing.TB, dst, src string) string {
 	t.Helper()
-	realSrc := testcheck.Must(pathidentity.Canonical(srcDir))(t)
-	testcheck.NoError(t, os.MkdirAll(dstDir, 0o700))
-	testcheck.NoError(t, filepath.WalkDir(realSrc, func(path string, entry fs.DirEntry, walkErr error) error {
+	return testcheck.Must(LinkFile(dst, src))(t)
+}
+
+// LinkDir mirrors srcDir's directory tree at dstDir via LinkFile.
+func LinkDir(dstDir, srcDir string) (string, error) {
+	realSrc, err := pathidentity.Canonical(srcDir)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dstDir, 0o700); err != nil {
+		return "", err
+	}
+	if err := filepath.WalkDir(realSrc, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
 		rel, err := filepath.Rel(realSrc, path)
-		if err != nil {
+		if err != nil || rel == "." {
 			return err
-		}
-		if rel == "." {
-			return nil
 		}
 		target := filepath.Join(dstDir, rel)
 		if entry.IsDir() {
 			return os.MkdirAll(target, 0o700)
 		}
-		StageFile(t, target, path)
-		return nil
-	}))
-	return dstDir
+		_, err = LinkFile(target, path)
+		return err
+	}); err != nil {
+		return "", err
+	}
+	return dstDir, nil
 }
 
-// StageModel places a read-only live model file or directory into
-// roots.Models/<filepath.Base(src)> so registrations against the private store
-// stay within roots.Models.
-func StageModel(t testing.TB, roots dataroot.Roots, src string) string {
+// StageDir mirrors srcDir's directory tree at dstDir inside a private data root.
+func StageDir(t testing.TB, dstDir, srcDir string) string {
 	t.Helper()
-	realSrc := testcheck.Must(pathidentity.Canonical(src))(t)
-	info := testcheck.Must(os.Stat(realSrc))(t)
+	return testcheck.Must(LinkDir(dstDir, srcDir))(t)
+}
+
+// LinkModel stages a read-only model directory, single file, or multi-shard
+// GGUF (every split returned by gguf.File.SourcePaths) into roots.Models via
+// same-volume hard links so registrations stay strictly within roots.Models.
+func LinkModel(roots dataroot.Roots, src string) (string, error) {
+	realSrc, err := pathidentity.Canonical(src)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(realSrc)
+	if err != nil {
+		return "", err
+	}
 	dst := filepath.Join(roots.Models, filepath.Base(realSrc))
 	if info.IsDir() {
-		return StageDir(t, dst, realSrc)
+		return LinkDir(dst, realSrc)
 	}
-	return StageFile(t, dst, realSrc)
+	sources := []string{realSrc}
+	if file, openErr := gguf.Open(realSrc); openErr == nil {
+		if paths := file.SourcePaths(); len(paths) > 0 {
+			sources = paths
+		}
+		_ = file.Close()
+	}
+	for _, shard := range sources {
+		realShard, canonErr := pathidentity.Canonical(shard)
+		if canonErr != nil {
+			return "", canonErr
+		}
+		if _, err := LinkFile(filepath.Join(roots.Models, filepath.Base(realShard)), realShard); err != nil {
+			return "", err
+		}
+	}
+	return dst, nil
+}
+
+// StageModel stages a read-only live model (file, split GGUF, or directory)
+// into roots.Models, failing the test on error.
+func StageModel(t testing.TB, roots dataroot.Roots, src string) string {
+	t.Helper()
+	return testcheck.Must(LinkModel(roots, src))(t)
 }
 
 // Open opens the store at directory, as overgodb.Open does, for the rest of the test.

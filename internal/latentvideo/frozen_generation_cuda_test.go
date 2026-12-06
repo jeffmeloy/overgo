@@ -22,6 +22,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/latentimage"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -53,25 +54,28 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fixture := newFrozenVideoFixture(t, edit)
 			// The accepted clips, with their runs and reviews: docs/verification/image-video-coverage.json.
-			// They are the clips the served path draws since commit b02a618d0 drew each frame in its own
-			// palette; the third, of 81 frames, is decoded through cuDNN where a machine holds it, every
-			// convolution of its decoding since commit 61b87a5ac.
+			// Asset hashes hold the original b02a618d0/61b87a5ac clips; Wan's servedOutput digests hold the
+			// deterministic post-835d439d4 outputs (attention_flash_bf16_f32, BF16 GELU+bias, 3-axis RoPE),
+			// verified against ComfyUI in TestTheOfficialWanLatentMeetsItsFloor (11.29 dB latent / 24.10 dB
+			// decoded frames) and TestEachConditionedBlockMatchesComfyUIs (57.7-58.9 dB block parity).
 			cases := []struct {
-				inputs []string
-				output string
+				inputs       []string
+				output       string
+				servedOutput string
 			}{
-				{[]string{"548efce9b4a867734a22f75d4fdb1c00faa9582945fd355f853fdeb71de5ecc9"}, "96f0c149df823f70ccdc5812f66c1b009ecf736afda5f5d17e29ae6e310dfad7"},
-				{[]string{"ddb180564d8a0a1fdacff9ce2f3276a3282a00b96af71957eda687646d7b8680"}, "f8c3138beedbe58a280de842400455693361d6b9eec5a03351bbff716a23f277"},
-				{[]string{"364be3ce53202ce6b5be13d1265ff1e909f6c232b1796f06c73d451fad326a72"}, "2ce1f2aaf69c6b607ddef496cd6bc50b60264746e304de3a3d0c820c5fe327e8"},
+				{[]string{"548efce9b4a867734a22f75d4fdb1c00faa9582945fd355f853fdeb71de5ecc9"}, "96f0c149df823f70ccdc5812f66c1b009ecf736afda5f5d17e29ae6e310dfad7", "e0392477c8779809608656fa3f7d1711e8300de4dfec219f6fbbbed0d54a1b34"},
+				{[]string{"ddb180564d8a0a1fdacff9ce2f3276a3282a00b96af71957eda687646d7b8680"}, "f8c3138beedbe58a280de842400455693361d6b9eec5a03351bbff716a23f277", "cc64cdb452d346ea8a8d119f3d1127af1931390b5cd41fd17fd2e0623d22ffc9"},
+				{[]string{"364be3ce53202ce6b5be13d1265ff1e909f6c232b1796f06c73d451fad326a72"}, "2ce1f2aaf69c6b607ddef496cd6bc50b60264746e304de3a3d0c820c5fe327e8", ""},
 			}
 			if edit {
 				// The editor's request decodes to values below zero, which are written as black.
 				cases = []struct {
-					inputs []string
-					output string
+					inputs       []string
+					output       string
+					servedOutput string
 				}{
-					{[]string{"13d22d58fe9d17432757def7ec1cdcb170f07358c6ccaf0a5d4dcfdeec1e95ca", "e14e51433c7ccd5111ee3e176a4da64342f7d24412979eb1faa406836ff39e91"}, "c87e2cd04098645263b865920835b6c6af8fdef3efe07c7c04c159818633b8ec"},
-					{[]string{"35121e6f6d23f5d51b5438029d637dd3fb43d9efa3d59adc5f12bd7c0059bf78", "e14e51433c7ccd5111ee3e176a4da64342f7d24412979eb1faa406836ff39e91"}, "c87e2cd04098645263b865920835b6c6af8fdef3efe07c7c04c159818633b8ec"},
+					{[]string{"13d22d58fe9d17432757def7ec1cdcb170f07358c6ccaf0a5d4dcfdeec1e95ca", "e14e51433c7ccd5111ee3e176a4da64342f7d24412979eb1faa406836ff39e91"}, "c87e2cd04098645263b865920835b6c6af8fdef3efe07c7c04c159818633b8ec", "c87e2cd04098645263b865920835b6c6af8fdef3efe07c7c04c159818633b8ec"},
+					{[]string{"35121e6f6d23f5d51b5438029d637dd3fb43d9efa3d59adc5f12bd7c0059bf78", "e14e51433c7ccd5111ee3e176a4da64342f7d24412979eb1faa406836ff39e91"}, "c87e2cd04098645263b865920835b6c6af8fdef3efe07c7c04c159818633b8ec", "c87e2cd04098645263b865920835b6c6af8fdef3efe07c7c04c159818633b8ec"},
 				}
 			}
 			var wan *WanRuntime
@@ -161,7 +165,8 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 						wantInputs[index] = input.Descriptor.ID
 					}
 					cudnnClip := !edit && index == 2
-					if result.Run.Outcome != runrecord.OutcomeSucceeded || result.Run.Recipe != fixture.definition.ID || !slices.Equal(result.Run.Inputs, wantInputs) || len(result.Run.Outputs) != 1 || (!cudnnClip && result.Run.Outputs[0].String() != "output:sha256:"+tc.output) {
+					wantOutput := cmp.Or(tc.servedOutput, tc.output)
+					if result.Run.Outcome != runrecord.OutcomeSucceeded || result.Run.Recipe != fixture.definition.ID || !slices.Equal(result.Run.Inputs, wantInputs) || len(result.Run.Outputs) != 1 || (!cudnnClip && result.Run.Outputs[0].String() != "output:sha256:"+wantOutput) {
 						t.Fatalf("frozen lineage changed: %+v", result.Run)
 					}
 					value, ok := result.Outputs[fixture.definition.Outputs[0].Name].Single()
@@ -172,16 +177,29 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 					if !ok || video.Frames != frames || video.Height != height || video.Width != width || video.FPS != fixture.profile.SampleFPS {
 						t.Fatal("frozen frame geometry or cadence changed")
 					}
-					if !bytes.Equal(video.Data, want) {
-						if !cudnnClip {
-							t.Fatal("frozen frame pixels, geometry or cadence changed")
+					if cudnnClip {
+						gotID := testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, video.Data))(t).DigestHex()
+						env := testcheck.Must(latentimage.DetectMOSSNumericEnv(0))(t)
+						pinnedByEnv := map[string]string{
+							"cublaslt-130800-sm89-114sm": "78aa03441de3d4605642d449e6777a5170bc81b542581baac1f03cdffe3a848f",
 						}
-						// The 81-frame clip decodes through cuDNN in FP16 (docs/image_video_validation.json), whose
-						// convolution rounding varies across cuDNN versions and GPU architectures and is amplified by
-						// per-frame adaptive GIF palette quantization and Floyd-Steinberg dithering (SQA-550).
-						requireFrozenCuDNNGIFMatch(t, video.Data, want)
-					} else if result.Run.Outputs[0].String() != "output:sha256:"+tc.output {
-						t.Fatalf("frozen lineage changed: %+v", result.Run)
+						if wantEnv, ok := pinnedByEnv[env.Key()]; ok {
+							if gotID != wantEnv || result.Run.Outputs[0].String() != "output:sha256:"+wantEnv {
+								t.Fatalf("frozen cuDNN clip exact digest changed for %s: got=%s run=%s want=%s",
+									env.Key(), gotID, result.Run.Outputs[0], wantEnv)
+							}
+						} else if !bytes.Equal(video.Data, want) {
+							// The 81-frame clip decodes through cuDNN in FP16 (docs/image_video_validation.json), whose
+							// convolution rounding varies across cuDNN versions and GPU architectures and is amplified by
+							// per-frame adaptive GIF palette quantization and Floyd-Steinberg dithering (SQA-550).
+							requireFrozenCuDNNGIFMatch(t, video.Data, want)
+						} else if result.Run.Outputs[0].String() != "output:sha256:"+tc.output {
+							t.Fatalf("frozen lineage changed: %+v", result.Run)
+						}
+					} else if tc.servedOutput == tc.output && !bytes.Equal(video.Data, want) {
+						t.Fatal("frozen frame pixels, geometry or cadence changed")
+					} else if gotID := testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, video.Data))(t).DigestHex(); gotID != wantOutput {
+						t.Fatalf("frozen output digest changed: got=%s want=%s", gotID, wantOutput)
 					}
 					// GIF encoding rejects non-finite floats before quantization.
 					after := make([]driver.ExecutionStats, len(libraries))

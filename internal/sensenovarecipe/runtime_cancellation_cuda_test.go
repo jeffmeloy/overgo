@@ -23,10 +23,11 @@ func TestSenseNovaCancellationRecovery(t *testing.T) {
 	request := GenerationRequest{Prompt: oracle.Request.Prompt, Width: oracle.Request.Width, Height: oracle.Request.Height, Steps: oracle.Request.Steps, Seed: oracle.Request.Seed, CFGScale: oracle.Request.CFGScale, TimestepShift: oracle.Request.TimestepShift}
 	var library *driver.Library
 	testcheck.NoError(t, generator.worker.Do(t.Context(), func(state *device.State) error { library = state.Driver; return nil }))
+	wantPNG := expectedSenseNovaProductionPNG(t)
 	checkImage := func(t testing.TB, image latentimage.EncodedImage) {
 		t.Helper()
-		if hash := senseNovaPicture(t, image.Data); hash != senseNovaProductionPNG || image.Width != request.Width || image.Height != request.Height {
-			t.Fatalf("recovered native PNG differs: %s %dx%d", hash, image.Width, image.Height)
+		if hash := senseNovaPicture(t, image.Data); hash != wantPNG || image.Width != request.Width || image.Height != request.Height {
+			t.Fatalf("recovered native PNG differs: %s (want %s) %dx%d", hash, wantPNG, image.Width, image.Height)
 		}
 	}
 	generate := func(t testing.TB) generationFeatures {
@@ -67,7 +68,7 @@ func TestSenseNovaCancellationRecovery(t *testing.T) {
 			if recovered.CurrentBytes != idle.CurrentBytes {
 				t.Fatal("recovered request increased retained device bytes")
 			}
-			t.Logf("%s canceled after CUDA work; idle bytes=%d; recovered native PNG=%s", phase, after.CurrentBytes, senseNovaProductionPNG)
+			t.Logf("%s canceled after CUDA work; idle bytes=%d; recovered native PNG=%s", phase, after.CurrentBytes, wantPNG)
 		})
 	}
 	canceled, cancel := context.WithCancelCause(t.Context())

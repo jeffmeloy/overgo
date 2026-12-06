@@ -4,6 +4,7 @@ package server
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -52,8 +53,9 @@ func TestGenerationWorkspaceServesStoreMedia(t *testing.T) {
 	if tasks[recipe.TaskSpeech] == 0 || tasks[recipe.TaskVideoGen] == 0 {
 		t.Errorf("the store's speech and video activations are not listed: %v", tasks)
 	}
-	store := overgodbtest.Open(t, t.TempDir())
-	activateModelAt(t, store, oscillator.Location, oscillatorImageDefinition)
+	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
+	stagedDir := overgodbtest.StageModel(t, privateRoots, filepath.Dir(oscillator.Location))
+	activateModelAt(t, store, filepath.Join(stagedDir, filepath.Base(oscillator.Location)), oscillatorImageDefinition)
 	workspace := NewStoreGenerationWorkspace(store, catalog, 256)
 	scratch, err := workspace.WorkflowCapabilities(ctx, workflowGeneration)
 	if err != nil || len(scratch) != 1 || scratch[0].Refusal != "" {

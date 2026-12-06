@@ -55,4 +55,8 @@ func TestScratchDataRootAndStageModelKeepCanonicalPathsInRoot(t *testing.T) {
 	}); err == nil {
 		t.Fatal("external path outside private data root was accepted")
 	}
+
+	if _, _, err := CreateScratchDataRoot(""); err == nil {
+		t.Fatal("CreateScratchDataRoot accepted an empty live base instead of refusing")
+	}
 }

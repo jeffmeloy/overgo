@@ -147,7 +147,7 @@ func TestAServedRequestRedrawsAClipByItsDepth(t *testing.T) {
 	}
 	t.Cleanup(func() { heldfile.Session.Open = origOpen })
 
-	cap := videoCapability()
+	cap := testVideoCapability(t)
 	execution := modelrecipetest.CandidateExecution(t, store, program)
 	posPrompt := "a red and white sailboat gliding across bright blue water under drifting white clouds, clear daylight"
 	negPrompt := readWanTemplateNeg(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_control.json"))

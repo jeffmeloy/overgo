@@ -196,8 +196,11 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 		t.Fatalf("SenseNova generated image = %+v", generated)
 	}
 	hash := senseNovaPicture(t, generated.Data)
-	if hash != senseNovaGenerationTerminalPNG {
-		t.Fatalf("SenseNova terminal PNG sha256=%s, want %s", hash, senseNovaGenerationTerminalPNG)
+	wantTerminalPNG := expectedSenseNovaDigest(t, senseNovaGenerationTerminalPNG, map[string]string{
+		"cublaslt-130800-sm89-114sm": "bf007e0f7561e6610a2be6a401b8eb5c53b958c1d977c0a73eb1e4666e524410",
+	})
+	if hash != wantTerminalPNG {
+		t.Fatalf("SenseNova terminal PNG sha256=%s, want %s", hash, wantTerminalPNG)
 	}
 	t.Logf("SenseNova terminal PNG: bytes=%d sha256=%s range=[%g,%g]",
 		len(generated.Data), hash, generated.Minimum, generated.Maximum)

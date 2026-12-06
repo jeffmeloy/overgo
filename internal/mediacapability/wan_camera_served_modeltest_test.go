@@ -93,7 +93,7 @@ func TestAServedRequestMovesTheCamera(t *testing.T) {
 	}
 	t.Cleanup(func() { heldfile.Session.Open = origOpen })
 
-	cap := videoCapability()
+	cap := testVideoCapability(t)
 	execution := modelrecipetest.CandidateExecution(t, store, program)
 	posPrompt := "a peaceful alpine valley with a red wooden barn beside a winding river and pine trees under soft morning clouds"
 	negPrompt := readWanTemplateNeg(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/video_wan2.1_fun_camera_v1.1_1.3B.json"))

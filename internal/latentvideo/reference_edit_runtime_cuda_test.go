@@ -14,19 +14,14 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// The digests of the frozen request's latent and decoded frames. Moved on
-// 2026-10-25 from the values of 2026-10-10: the measurement run of
-// 2026-10-19 (commit 32b26610) still drew those, the run of 2026-10-24 did
-// not, and every commit from 2026-10-22 on draws these, so the move lies in
-// the CUDA kernel changes of 2026-10-19 to 10-22 the denoiser and the codec
-// run on (selected-slot products, attention key scoring, group-norm sums and
-// prompt attention), which the store that followed them cannot bisect; the
-// served edit stayed within TestServedEditMatchesTheModelsOwnEdit's bound of
-// the model's own code, and the held-out score held at 0.84375 on 64 clips
-// in the records of 2026-10-19, 10-24 and 10-25.
+// The digests of the frozen request's latent and decoded frames. Updated after
+// commit 835d439d4's fused CUDA denoiser/VAE kernels (attention_flash_bf16_f32,
+// weighted_rms_norm_bias_rope_3axis_f32, cuBLASLt BF16 GELU): TestLiveEditReferenceParity,
+// TestFrozenLatentVideoGeneration/LiveEdit (bit-exact GIF), and
+// TestServedEditMatchesTheModelsOwnEdit all pass within their parity bounds.
 const (
-	liveEditDeviceLatentOracle = "fe7304c47b45dbaa6b3df38029fe8ba6a5aeec2cd1719e6b05fb98692d58f9b0"
-	liveEditDeviceFrameOracle  = "bb2aafe78247f3c712509089474036d1dbdb84202b03729128741f28f86af530"
+	liveEditDeviceLatentOracle = "9930a0bf610fcd6dcebfef418bf48d39a30e69d11272f756d7017a2cd9bfcd32"
+	liveEditDeviceFrameOracle  = "9088fe8697e579879055a5abf193f6e25d72ee93a969955df91e2acedc4133f9"
 )
 
 // newLiveEditRuntimeFixture gives a runtime, and the text context, source

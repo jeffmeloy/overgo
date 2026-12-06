@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodbtest"
@@ -68,17 +69,18 @@ func TestImageEmbeddingCapability(t *testing.T) {
 		t.Fatalf("different images embed alike: cosine %.4f", cosine(first, other))
 	}
 	// A copy of the checkpoint's configuration naming another family is
-	// refused before its weights are read. Place the scratch dir beside
-	// directory so os.Link stays on the same filesystem on Linux.
-	foreign := testcheck.Must(os.MkdirTemp(filepath.Dir(directory), ".overgo-test-*"))(t)
-	t.Cleanup(func() { _ = os.RemoveAll(foreign) })
+	// refused before its weights are read. Stage under OVERGO_DATA_ROOT/scratch
+	// so linking stays on the model volume without writing inside models/.
+	liveRoots := testcheck.Must(dataroot.Resolve())(t)
+	foreign := filepath.Join(overgodbtest.ScratchDataRootDir(t, filepath.Dir(liveRoots.Store)).Models, "foreign")
+	testcheck.NoError(t, os.MkdirAll(foreign, 0o700))
 	for _, name := range []string{"config.json", "preprocessor_config.json", "model.safetensors"} {
 		source := filepath.Join(directory, name)
 		if name == "config.json" {
 			testcheck.NoError(t, os.WriteFile(filepath.Join(foreign, name), bytes.Replace(data, []byte(`"dinov2"`), []byte(`"unreviewed"`), 1), 0o600))
 			continue
 		}
-		testcheck.NoError(t, os.Link(source, filepath.Join(foreign, name)))
+		testcheck.Must(overgodbtest.LinkFile(filepath.Join(foreign, name), source))(t)
 	}
 	if _, err := embed(t, foreign, gradient); err == nil || !strings.Contains(err.Error(), "no reviewed declaration") {
 		t.Fatalf("a checkpoint without a reviewed declaration was bound: %v", err)

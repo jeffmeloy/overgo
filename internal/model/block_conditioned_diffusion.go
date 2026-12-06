@@ -418,7 +418,7 @@ func buildConditionedDiffusionBlock(
 		builder.LayerNorm(result.CrossResidual, options.Epsilon),
 		chunk(conditionedFFNShift), chunk(conditionedFFNScale),
 	)
-	hidden := builder.GELUTanhExact(buildBiasedProjection(builder, weights.FFNExpand, weights.FFNExpandBias, ffnIn))
+	hidden := roundStorage(builder.GELUTanhExact(buildBiasedProjection(builder, weights.FFNExpand, weights.FFNExpandBias, ffnIn)))
 	result.FeedForward = buildBiasedProjection(builder, weights.FFNContract, weights.FFNContractBias, hidden)
 	result.Output = builder.Add(result.CrossResidual, builder.Multiply(result.FeedForward, chunk(conditionedFFNGate)))
 	if err := builder.Err(); err != nil {

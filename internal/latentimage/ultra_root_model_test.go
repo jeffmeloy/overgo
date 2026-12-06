@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -67,11 +68,7 @@ func ultraModelRoot(t *testing.T) string {
 func sameVolumeTempDir(t *testing.T, _ string) string {
 	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	scratch := roots.Scratch()
-	testcheck.NoError(t, os.MkdirAll(scratch, 0o755))
-	dir := testcheck.Must(os.MkdirTemp(scratch, "overgo-test-*"))(t)
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	return dir
+	return filepath.Dir(overgodbtest.ScratchDataRootDir(t, filepath.Dir(roots.Store)).Store)
 }
 
 // ultraDepth gives a root its depth folder (depthDirectory), the Depth Anything V2 Small checkpoint its depth sections

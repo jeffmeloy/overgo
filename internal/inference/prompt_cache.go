@@ -564,5 +564,6 @@ func trimDeviceCacheSuffix(cache *deviceKVCache, keep uint32, session recipe.Ses
 	cache.session = nil
 	cache.Logits = nil
 	cache.Candidates = nil
+	cache.Selection = executor.DeviceValue{}
 	return rebuildDeviceCachePages(cache, session, stored)
 }

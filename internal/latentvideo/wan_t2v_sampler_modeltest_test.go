@@ -67,17 +67,20 @@ func TestTheOfficialWanLatentMeetsItsFloor(t *testing.T) {
 	// exceeds live free VRAM (while staying within uint32 kernel element bounds)
 	// must be refused before uploading weights.
 	ditCfg := testcheck.Must(LoadDenoiserConfig(ditPath, profile.Policy))(t)
-	oversizedGeom := testcheck.Must(ditCfg.CompileLatentGeometry(81, 2304, 2048))(t)
+	oversizedGeom := testcheck.Must(ditCfg.CompileLatentGeometry(81, 2560, 2240))(t)
 	oversizedWeights := testcheck.Must(openDenoiserWeights(ditPath, ditCfg))(t)
 	oversizedProg := testcheck.Must(compileDenoiserProgram(
 		ditCfg, oversizedWeights, oversizedGeom,
-		DenoiserPrecision{MatmulWeights: dtype.BF16, RoundAttentionStorage: profile.Precision.RoundAttentionStorage},
+		DenoiserPrecision{MatmulWeights: dtype.F32, RoundAttentionStorage: false},
 		denoiserHistory{}, sampling.NormalizedAttention{},
 	))(t)
-	_, memErr := NewDenoiserCUDASession(oversizedProg, 0)
+	oversizedSess, memErr := NewDenoiserCUDASession(oversizedProg, 0)
+	if oversizedSess != nil {
+		_ = oversizedSess.Close()
+	}
 	testcheck.NoError(t, oversizedWeights.Close())
 	if _, ok := errors.AsType[*executor.MemoryCapacityError](memErr); !ok {
-		t.Fatalf("oversized 2304x2048x81 session open returned %v; want *executor.MemoryCapacityError", memErr)
+		t.Fatalf("oversized 2560x2240x81 F32 session open returned %v; want *executor.MemoryCapacityError", memErr)
 	}
 	t.Logf("oversized session refused at open: %v", memErr)
 

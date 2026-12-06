@@ -61,7 +61,7 @@ func TestVideoProductionActivation(t *testing.T) {
 		},
 	}
 	raw := testcheck.Must(json.Marshal(request))(t)
-	capability := videoCapability()
+	capability := testVideoCapability(t)
 	execution := modelrecipetest.CandidateExecution(t, store, program)
 	var firstHash string
 	for run := 1; run <= 2; run++ {
@@ -84,6 +84,19 @@ func TestVideoProductionActivation(t *testing.T) {
 		}
 		t.Logf("LiveEdit production activation run=%d gif=%dB hash=%s changed=%d", run, len(video.Data), encodedHash, video.ChangedPixels)
 	}
+}
+
+// testVideoCapability returns a video capability whose idle sessions and card
+// encoders are released when the test ends so GPU memory is not retained across
+// tests in the same package binary.
+func testVideoCapability(t testing.TB) Capability {
+	t.Helper()
+	t.Cleanup(func() {
+		if _, err := capabilityruntime.ReleaseIdleSessions(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return videoCapability()
 }
 
 func readVideoF32(t testing.TB, path string, elements int) []float32 {

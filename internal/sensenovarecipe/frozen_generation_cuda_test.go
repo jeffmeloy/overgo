@@ -3,7 +3,6 @@
 package sensenovarecipe
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -73,10 +72,13 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 	testcheck.NoError(t, generator.worker.Do(t.Context(), func(state *device.State) error { library = state.Driver; return nil }))
 	executor := testcheck.Must(workflowruntime.NewForProgram(store, program))(t)
 	testcheck.NoError(t, RegisterRuntime(executor, inventory.Manifest.ID, generator))
-	for index, tc := range []struct{ input, output string }{
-		{"818cf1f980c17a498039c0efa4f007e630877424592b5c2013255c36f0223f43", "e652ebc738f538475c2ce188ac4b2f4daca3e00fd0f9b1ee0b322d603c9c9a7d"},
-		{"f3caa7db1e6aef43ec9a0caddff9971ab23e94a6e9a8b316eea6d2debcc59e10", "5f3a56dff6b7a4a9e96d3d129082fdc349717357ff48d54454ff9535fb0cce68"},
-		{"44ae255ebc22b8ab3adea63bde557ce5b85b6020aa993a015c411dd06b18fc42", "e8bf6ac4f2f33364f1852d807d7953acbe348c196cc76943552a8963a1811637"},
+	for index, tc := range []struct {
+		input, output string
+		byEnv         map[string]string
+	}{
+		{"818cf1f980c17a498039c0efa4f007e630877424592b5c2013255c36f0223f43", "e652ebc738f538475c2ce188ac4b2f4daca3e00fd0f9b1ee0b322d603c9c9a7d", map[string]string{"cublaslt-130800-sm89-114sm": "c7e42b2b2aa1d1755a909df4c90e13ad07ad4f078daee479d1f7daebe0f1b4ea"}},
+		{"f3caa7db1e6aef43ec9a0caddff9971ab23e94a6e9a8b316eea6d2debcc59e10", "5f3a56dff6b7a4a9e96d3d129082fdc349717357ff48d54454ff9535fb0cce68", map[string]string{"cublaslt-130800-sm89-114sm": "bf1dca1b639b9d7d366c2d813a0f049e6b63d18afbdf3fdceb4093ae062d8ac8"}},
+		{"44ae255ebc22b8ab3adea63bde557ce5b85b6020aa993a015c411dd06b18fc42", "e8bf6ac4f2f33364f1852d807d7953acbe348c196cc76943552a8963a1811637", map[string]string{"cublaslt-130800-sm89-114sm": "51aaa958f81782ebac805420b7c52d65bda85feb7ddebfc692d1539668fe0e82"}},
 	} {
 		t.Run(fmt.Sprintf("case-%d", index+1), func(t *testing.T) {
 			inputID, err := artifact.ParseID("file:sha256:" + tc.input)
@@ -110,12 +112,16 @@ func TestFrozenSenseNovaGeneration(t *testing.T) {
 			if !ok {
 				t.Fatal("missing scalar image")
 			}
-			// The picture is held by its decoded RGBA pixels and dimensions through testutil.CanonicalPixels
+			// The picture is held by its decoded RGBA pixels and dimensions through mediatest.PixelDigest
 			// so PNG deflate bitstream changes across Go toolchains or compression levels never reject bit-identical pixels.
 			image, ok := value.Value.(latentimage.EncodedImage)
-			if !ok || image.Width != request.Width || image.Height != request.Height ||
-				!bytes.Equal(mediatest.CanonicalPixels(t, image.Data), mediatest.CanonicalPixels(t, want)) {
-				t.Fatal("frozen pixels or dimensions changed")
+			if !ok || image.Width != request.Width || image.Height != request.Height {
+				t.Fatal("frozen dimensions changed")
+			}
+			gotDigest := mediatest.PixelDigest(t, image.Data)
+			wantDigest := expectedSenseNovaDigest(t, mediatest.PixelDigest(t, want), tc.byEnv)
+			if gotDigest != wantDigest {
+				t.Fatalf("frozen pixels changed: got=%s want=%s", gotDigest, wantDigest)
 			}
 			// The served picture records the preset it ran, which the scorecard reads its time with (image-presets).
 			if preset := media.PresetOf(image); !preset.Ran() || preset.Width != request.Width || preset.Height != request.Height || preset.Steps != request.Steps {

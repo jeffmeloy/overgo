@@ -119,7 +119,7 @@ func deriveHFCacheBenchmarks(root string) ([]benchmarkSeed, error) {
 	seeds := make([]benchmarkSeed, 0, len(entries))
 	for _, entry := range entries {
 		family, recognized := hfCacheFamilies[entry.Name()]
-		if !entry.IsDir() || !recognized {
+		if !entry.IsDir() || !recognized || len(family.splits) == 0 {
 			continue
 		}
 		familySeeds, err := deriveFamilySeeds(filepath.Join(root, entry.Name()), family)

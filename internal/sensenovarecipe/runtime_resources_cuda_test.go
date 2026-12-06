@@ -66,8 +66,9 @@ func TestSenseNovaVariableRequestResources(t *testing.T) {
 		return digest
 	}
 	first := generate("native", generator, base)
-	if first != senseNovaProductionPNG {
-		t.Fatalf("native PNG changed: %s", first)
+	wantPNG := expectedSenseNovaProductionPNG(t)
+	if first != wantPNG {
+		t.Fatalf("native PNG changed: %s want %s", first, wantPNG)
 	}
 	wider := generate("changed", generator, changed)
 	idle := library.MemoryStats().CurrentBytes

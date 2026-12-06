@@ -29,7 +29,7 @@ import (
 func TestTheWanStudentIsServedAsItsOwnModel(t *testing.T) {
 	t.Parallel()
 	directory := modeltest.Directory(t, "Self-Forcing")
-	capability := videoCapability()
+	capability := testVideoCapability(t)
 	source := testcheck.Must(capability.Resolve(t.Context(), directory))(t)
 	modelID := source.Inventory.Manifest.ID
 	define := func() (recipe.Definition, error) {

@@ -18,6 +18,7 @@ import (
 	"overgo/internal/inference"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/servingtest"
@@ -94,12 +95,20 @@ func evaluateExactGGUF(ctx context.Context, path string, suite []byte) (evaluati
 	if ctx == nil {
 		return evaluation.CampaignResult{}, errors.New("serving test: evaluation context is absent")
 	}
-	root, err := os.MkdirTemp("", "overgo-evaluation-fixture-")
+	liveRoots, err := dataroot.Resolve()
 	if err != nil {
 		return evaluation.CampaignResult{}, err
 	}
-	defer os.RemoveAll(root)
-	store, err := overgodb.Create(root)
+	roots, cleanup, err := overgodbtest.CreateScratchDataRoot(filepath.Dir(liveRoots.Store))
+	if err != nil {
+		return evaluation.CampaignResult{}, err
+	}
+	defer cleanup()
+	staged, err := overgodbtest.LinkModel(roots, path)
+	if err != nil {
+		return evaluation.CampaignResult{}, err
+	}
+	store, err := overgodb.Create(roots.Store)
 	if err != nil {
 		return evaluation.CampaignResult{}, err
 	}
@@ -107,7 +116,7 @@ func evaluateExactGGUF(ctx context.Context, path string, suite []byte) (evaluati
 		return evaluation.CampaignResult{}, errors.Join(cause, store.Close())
 	}
 	if err := servingtest.PublishActiveGGUFWithPolicy(
-		ctx, store, path, recipe.PlacementHybrid,
+		ctx, store, staged, recipe.PlacementHybrid,
 		modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative,
 	); err != nil {
 		return fail(err)

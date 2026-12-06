@@ -30,6 +30,7 @@ func TestHFCacheBenchmarkCatalog(t *testing.T) {
 	place("cais___mmlu", "abstract_algebra", "0.0.0", "aa11", "mmlu-test.arrow")
 	place("cais___mmlu", "abstract_algebra", "0.0.0", "aa11", "cache-deadbeef.arrow")
 	place("TAUR-Lab___mu_sr", "default", "0.0.0", "bb22", "mu_sr-murder_mysteries.arrow")
+	place("carbon-pretraining-corpus", "README.md")
 	place("unrelated___scratch", "default", "0.0.0", "cc33", "scratch-test.arrow")
 
 	seeds := testcheck.Must(deriveHFCacheBenchmarks(root))(t)

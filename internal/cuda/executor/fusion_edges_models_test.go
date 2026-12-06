@@ -275,7 +275,7 @@ func modelFusionCases() []fusionEdgeCase {
 			upW := g.weight("up_w", dtype.BF16, width, hidden)
 			upB := g.input("up_b", 0.2, -0.01, hidden)
 			downW := g.weight("down_w", dtype.BF16, hidden, width)
-			act := g.GELUTanhExact(g.Add(g.MulMatWithCompute(upW, x, tensor.MulMatComputeBF16TensorCore), upB))
+			act := g.BF16Round(g.GELUTanhExact(g.Add(g.MulMatWithCompute(upW, x, tensor.MulMatComputeBF16TensorCore), upB)))
 			out := g.MulMatWithCompute(downW, act, tensor.MulMatComputeBF16TensorCore)
 			// cuBLASLt CUBLASLT_EPILOGUE_GELU_BIAS computes its vendor BF16-bias +
 			// epilogue GELU rather than separate F32 gelu_tanh_exact_f32 + f32_to_bf16

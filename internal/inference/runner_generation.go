@@ -174,9 +174,15 @@ func (r *Runner) Generate(
 						return nil, "", err
 					}
 				}
-				// Device greedy selects from the prompt's last token, which an entry holding the whole prompt
-				// does not keep, and a recurrent state cannot step back a token: the prompt is read again.
-				if deviceGreedy && needLogits && cached == len(read) {
+				hasGreedySelection := deviceGreedy &&
+					selectedPromptCache.Device != nil &&
+					selectedPromptCache.Device.Selection.Pointer != 0 &&
+					cached == len(selectedPromptCache.Tokens) &&
+					!(r.hyperDraft != nil && r.deviceSpeculationReady(options))
+				// Device greedy selects from the prompt's last token: reuse an exact entry that
+				// already holds its device selection; otherwise a recurrent state cannot step
+				// back a token and reads the prompt again.
+				if deviceGreedy && needLogits && cached == len(read) && !hasGreedySelection {
 					cached = 0
 				}
 				if cached > 0 {
@@ -205,8 +211,13 @@ func (r *Runner) Generate(
 					}
 				}
 			}
+			hasGreedySelection := deviceGreedy &&
+				retainedPrefix != nil &&
+				retainedPrefix.Selection.Pointer != 0 &&
+				!(r.hyperDraft != nil && r.deviceSpeculationReady(options))
 			if needLogits && cached == len(read) &&
 				retainedPrefix != nil &&
+				!hasGreedySelection &&
 				len(retainedPrefix.Logits) == 0 {
 				if cached <= 1 {
 					cached = 0
@@ -222,7 +233,7 @@ func (r *Runner) Generate(
 					selectedPromptCache.Tokens = slices.Clone(read[:cached])
 				}
 			}
-			if cached == len(read) && (!needLogits || len(retainedPrefix.Logits) > 0) {
+			if cached == len(read) && (!needLogits || hasGreedySelection || (!deviceGreedy && len(retainedPrefix.Logits) > 0)) {
 				deviceCache = retainedPrefix
 			} else {
 				deviceCache = retainedPrefix

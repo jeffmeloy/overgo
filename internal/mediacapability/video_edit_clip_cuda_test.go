@@ -57,7 +57,7 @@ func TestVideoEditClipActivation(t *testing.T) {
 		Prompt: "a red fox licking a vanilla ice cream cone on a snowy pine forest trail",
 		Seed:   7, SourceArtifact: clip.Descriptor.ID,
 	}))(t)
-	capability := videoCapability()
+	capability := testVideoCapability(t)
 	execution := modelrecipetest.CandidateExecution(t, store, program)
 	var firstHash string
 	for run := 1; run <= 2; run++ {

@@ -1248,14 +1248,24 @@ func applyBF16AttentionRewrite(context *rewriteContext) {
 	}
 }
 
-// applyBF16GeluLinearRewrite folds a BF16 tensor-core MulMat, rank-1 bias, and
-// tanh-GELU into one cuBLASLt GELU+bias product writing BF16 directly into
-// tensor-core staging for the immediately following BF16 tensor-core MulMat.
+// applyBF16GeluLinearRewrite folds a BF16 tensor-core MulMat, rank-1 bias,
+// tanh-GELU, and explicit BF16Round into one cuBLASLt GELU+bias product
+// writing BF16 directly into tensor-core staging for the immediately following
+// BF16 tensor-core MulMat. Requiring OpBF16Round keeps unrounded GELUTanhExact
+// chains (such as Krea's txt_in) on exact F32 arithmetic while BF16-rounded FFN
+// chains (such as Wan's) take the fused epilogue.
 func applyBF16GeluLinearRewrite(context *rewriteContext) {
 	compiled := context.compiled
 	for _, node := range context.order {
-		descriptor := compiled.fusions[node]
-		if descriptor == nil || descriptor.kind != compiledFusionGELUTanh {
+		if node.Op != tensor.OpBF16Round || len(node.Inputs) != 1 || compiled.fusions[node] != nil {
+			continue
+		}
+		if _, skipped := compiled.skipped[node]; skipped {
+			continue
+		}
+		geluNode := node.Inputs[0]
+		descriptor := compiled.fusions[geluNode]
+		if descriptor == nil || descriptor.kind != compiledFusionGELUTanh || !context.fusableIntermediate(geluNode, 1) {
 			continue
 		}
 		gelu := descriptor.geluTanh
@@ -1298,9 +1308,11 @@ func applyBF16GeluLinearRewrite(context *rewriteContext) {
 			operands:       []*tensor.Tensor{mulMat.Inputs[0], mulMat.Inputs[1], gelu.bias},
 			bf16GeluLinear: bf16GeluLinearFusion{projection: mulMat, bias: gelu.bias},
 		})
+		delete(compiled.fusions, geluNode)
 		if compiled.skipped == nil {
 			compiled.skipped = make(map[*tensor.Tensor]struct{})
 		}
+		compiled.skipped[geluNode] = struct{}{}
 		compiled.skipped[mulMat] = struct{}{}
 		if compiled.stagedOnly == nil {
 			compiled.stagedOnly = make(map[*tensor.Tensor]struct{})

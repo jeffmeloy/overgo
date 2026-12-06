@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechrecognitiontest"
@@ -34,14 +36,8 @@ func TestNativeASRSessionAcceptance(t *testing.T) {
 		return
 	}
 	liveRoots := testcheck.Must(dataroot.Resolve())(t)
-	scratch := liveRoots.Scratch()
-	testcheck.NoError(t, os.MkdirAll(scratch, 0o755))
-	base := testcheck.Must(os.MkdirTemp(scratch, "native-asr-*"))(t)
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
-	roots := dataroot.ForBase(base)
+	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
 	storePath := roots.Store
-	store := testcheck.Must(overgodb.Create(storePath))(t)
-	t.Cleanup(func() { store.Close() })
 	fixture := speechrecognitiontest.PublishNative(t, store)
 	// The longest capture crosses the bounded attention-history rollover.
 	longest := slices.MaxFunc(fixture.Clips, func(a, b speechrecognitiontest.NativeClip) int { return len(a.PCM) - len(b.PCM) })

@@ -12,9 +12,10 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 )
@@ -121,13 +122,15 @@ func testServedSpeech(t *testing.T, fixtureName, directory string, prepareVoice 
 	}
 	var preparedID artifact.ID
 	if prepareVoice {
-		store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
-		defer store.Close()
-		batch := testcheck.Must(inventory.Batch("voice-reference-model"))(t)
+		liveRoots := testcheck.Must(dataroot.Resolve())(t)
+		privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
+		stagedDir := overgodbtest.StageModel(t, privateRoots, directory)
+		stagedInventory := testcheck.Must(Inventory(stagedDir))(t)
+		batch := testcheck.Must(stagedInventory.Batch("voice-reference-model"))(t)
 		if _, err := artifact.Publish(t.Context(), store, batch); err != nil {
 			t.Fatal(err)
 		}
-		definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskSpeech, inventory.Manifest.ID))(t)
+		definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskSpeech, stagedInventory.Manifest.ID))(t)
 		if _, _, err := modelrecipe.PublishCandidate(t.Context(), store, "voice-reference-recipe", definition); err != nil {
 			t.Fatal(err)
 		}

@@ -1,4 +1,4 @@
-//go:build cudatest
+//go:build modeltest
 
 package latentimage
 

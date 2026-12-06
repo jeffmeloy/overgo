@@ -24,9 +24,10 @@ type DenoiserCUDASession struct {
 	worker *device.Worker
 	cuda   *executor.Executor
 
-	weightAllocs device.AllocationSet
-	weightPtrs   map[string]driver.DevicePtr
-	WeightBytes  uint64
+	weightAllocs     device.AllocationSet
+	weightPtrs       map[string]driver.DevicePtr
+	stepWeightInputs tensor.WeightBindings
+	WeightBytes      uint64
 
 	contextCompiled *executor.IndexedGraph
 	stepCompiled    *executor.IndexedGraph
@@ -156,6 +157,8 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 	}
 	program.weights = nil
 	program.contextWeightInputs = nil
+	session.stepWeightInputs = program.stepWeightInputs
+	program.stepWeightInputs = nil
 	return session, nil
 }
 
@@ -434,7 +437,7 @@ func (s *DenoiserCUDASession) ensureSkipGraph(skipBlocks []int) (*sessionSkipGra
 		if err != nil {
 			return nil, fmt.Errorf("denoiser session skip tap graph: %w", err)
 		}
-		if err := s.bindWeights(fullCompiled, s.Program.stepWeightInputs, "skip tap"); err != nil {
+		if err := s.bindWeights(fullCompiled, s.stepWeightInputs, "skip tap"); err != nil {
 			return nil, err
 		}
 		if err := s.bindCameraBiasInput(fullCompiled, s.Program.stepCameraBias); err != nil {
@@ -670,6 +673,7 @@ func (s *DenoiserCUDASession) ReleaseDenoiseResources() error {
 	}
 	s.stepCrossSlots = nil
 	s.weightPtrs = nil
+	s.stepWeightInputs = nil
 	s.skip = nil
 	return errors.Join(errs...)
 }

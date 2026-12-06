@@ -1039,5 +1039,4 @@ func cleanStaleScratch(scratch string, now time.Time) {
 			_ = os.RemoveAll(full)
 		}
 	}
-	_ = os.Remove(scratch)
 }

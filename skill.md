@@ -28,6 +28,7 @@ A term used in this file is plain English or is defined here.
 - gate, landing, lane, cycle and cell = the automated commit checks, a commit landed through them, a longer test run (device, browser, cuda), the measurement run (`go run ./cmd/loop -improve`) and one scorecard measure
 - home = the one package owning a mechanic
 - leftover and place = an unreferenced run or build file and a declared directory where leftovers accumulate
+- sqa = the independent quality assurance review process in `docs/sqa.md`, whose register is `docs/sqa_findings.json`
 
 Notation: `A => B` (if A then B), `A <=> B` (A iff B), `A -> B` (A then B), `A = B` (A is B), `A != B` (A is not B), `A > B` (prefer A over B), `never A`, `A because B`, `A except B`. Rules outside Terms and Judgement cite `(check: <package> <test>, ...)`.
 

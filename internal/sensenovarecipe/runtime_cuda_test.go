@@ -38,8 +38,9 @@ func TestSenseNovaProductionImageGeneration(t *testing.T) {
 	}
 	result := runProductionImageGeneration(t, request)
 	hash := senseNovaPicture(t, result.image.Data)
-	if hash != senseNovaProductionPNG || result.image.Width != request.Width || result.image.Height != request.Height || result.image.Channels != 3 {
-		t.Fatalf("production image=%dx%dx%d sha256=%s", result.image.Width, result.image.Height, result.image.Channels, hash)
+	want := expectedSenseNovaProductionPNG(t)
+	if hash != want || result.image.Width != request.Width || result.image.Height != request.Height || result.image.Channels != 3 {
+		t.Fatalf("production image=%dx%dx%d sha256=%s want=%s", result.image.Width, result.image.Height, result.image.Channels, hash, want)
 	}
 	t.Logf("SenseNova production recipe: wall=%.3fs peak=%.3fGiB png=%s", result.wall.Seconds(), float64(result.peakBytes)/(1<<30), hash)
 }

@@ -49,7 +49,7 @@ func TestVideoPromptActivation(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	capability := videoCapability()
+	capability := testVideoCapability(t)
 	execution := modelrecipetest.CandidateExecution(t, store, program)
 	// The generator stays resident across formats, so its runs count on: the
 	// GIF's first run is its first, and the MP4's first its second.

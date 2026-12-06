@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -47,12 +46,10 @@ func TestModelsRunFromTheirOwnFiles(t *testing.T) {
 		"a safetensors directory": directory,
 	} {
 		t.Run(name, func(t *testing.T) {
-			root := filepath.Join(t.TempDir(), "store")
-			created := testcheck.Must(overgodb.Create(root))(t)
-			testcheck.NoError(t, created.Close())
-			runner := testcheck.Must(modelcli.OpenRunner(t.Context(), root, path, inference.OpenOptions{}))(t)
+			roots, store := overgodbtest.DataRoot(t)
+			staged := overgodbtest.StageModel(t, roots, path)
+			runner := testcheck.Must(modelcli.OpenRunner(t.Context(), roots.Store, staged, inference.OpenOptions{}))(t)
 			defer runner.Close()
-			store := overgodbtest.Open(t, root)
 			handler := testcheck.Must(New(Config{
 				ModelID: testModelID, MaxTokens: testMaxTokens, DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 				Analysis: testAnalysisPolicy, Repository: store,

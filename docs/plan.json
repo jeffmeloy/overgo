@@ -84,6 +84,22 @@
           "rationale": "Owner-requested capstone README.md refactor after SQA-616, SQA-614, gate cleanups, and scorecard gaps: extend cmd/validate -readme to generate host/OS/GPU metadata, at-a-glance capability \u0026 performance highlights, ComfyUI reference parity, and served/speed/training tables directly from the newest scorecard; update Quick Start for Linux/Windows single OVERGO_DATA_ROOT; move capabilities \u0026 architecture ahead of sample outputs; and drop retired commands and hardcoded counts."
         }
       ]
+    },
+    {
+      "id": "fix-turn-member-tmp-race",
+      "title": "Eliminate turn_unix.go staging .tmp deletion race",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Use a non-matching staging prefix and ProcessAlive guard in turn_unix.go",
+          "verify": "go test -count=1 ./internal/processcontrol/...",
+          "files": [
+            "internal/processcontrol",
+            "docs/plan.json"
+          ],
+          "rationale": "markTurnMember stages path+.tmp with the same prefix turnMembers scans, letting another process unlink an unlocked live staging file before flockRetry; stage with a non-matching prefix and guard unlinking in turnMembers with !ProcessAlive."
+        }
+      ]
     }
   ]
 }

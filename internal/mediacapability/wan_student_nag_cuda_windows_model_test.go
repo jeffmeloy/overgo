@@ -26,7 +26,7 @@ import (
 // negative prompt is what steers it. The negative prompt the profile fills where none is given guides nothing.
 func TestATypedNegativePromptGuidesTheStudentByNAG(t *testing.T) {
 	directory := modeltest.Directory(t, "Self-Forcing")
-	capability := videoCapability()
+	capability := testVideoCapability(t)
 	source := testcheck.Must(capability.Resolve(t.Context(), directory))(t)
 	modelID := source.Inventory.Manifest.ID
 	definition, _, err := source.Define(modelID)

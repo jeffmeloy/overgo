@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"overgo/internal/artifact"
 	"overgo/internal/authoritylock"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
@@ -748,9 +749,32 @@ func validateTo(ctx context.Context, output io.Writer, checkout, store string, e
 	if err != nil {
 		return err
 	}
-	command := append([]string{"go", "-C", checkout, "run", "-ldflags=" + identities, "./cmd/validate"}, arguments...)
-	env := dataroot.EnvWith(loopEnvironment(), filepath.Dir(store))
-	return runToolEnvContext(ctx, slices.Concat(env, environment), nil, output, os.Stderr, command...)
+	// Build cmd/validate from checkout and execute the built binary directly
+	// rather than via `go run` (SQA-644): `go run` swallows child exit codes
+	// like IncompleteRunExitCode (76) and ResourceBusyExitCode (75) and exits 1,
+	// which turned yielded re-tests into false red verdicts.
+	buildDir, err := os.MkdirTemp("", "overgo-validate-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(buildDir)
+	binary := filepath.Join(buildDir, artifact.ExecutableName("validate"))
+	env := slices.Concat(dataroot.EnvWith(loopEnvironment(), filepath.Dir(store)), environment)
+	if err := runToolEnvContext(ctx, env, nil, output, os.Stderr, "go", "-C", checkout, "build", "-ldflags="+identities, "-o", binary, "./cmd/validate"); err != nil {
+		return err
+	}
+	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
+		Path:   binary,
+		Dir:    checkout,
+		Env:    env,
+		Args:   arguments,
+		Stdout: output,
+		Stderr: os.Stderr,
+	})
+	if err == nil && receipt.ExitCode != 0 {
+		err = toolExit(receipt.ExitCode)
+	}
+	return err
 }
 
 // findingsWaiting are the findings an empty plan at root falls through to before the measurement run

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
@@ -103,5 +104,65 @@ func TestYieldedLaneIsNeitherCreditedNorMarkedComplete(t *testing.T) {
 	var state cycleState
 	if decodeErr := jsonfile.DecodeStrict(statePath, &state); decodeErr == nil && state.Lanes {
 		t.Fatal("incomplete lanes phase was credited in cycle_state.json")
+	}
+}
+
+// TestValidateToPreservesYieldExitCode holds SQA-644 end-to-end: validateTo
+// builds cmd/validate from the checkout and runs the binary directly so child
+// exit codes (IncompleteRunExitCode 76, ResourceBusyExitCode 75) reach toolExit
+// instead of being masked to 1 by `go run`, and runLanesAt withholds writing a
+// red verdict when validate exits 76.
+func TestValidateToPreservesYieldExitCode(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	gitFixture(t, root, "init", "-q", "-b", "master")
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "internal/mediacapability/catalog.go", "package mediacapability\n\nimport _ \"fixture/internal/capabilityruntime\"\n")
+	testcheck.WriteTextFile(t, root, "internal/capabilityruntime/runtime.go", "package capabilityruntime\n")
+	testcheck.WriteTextFile(t, root, "cmd/validate/main.go", `package main
+import (
+	"os"
+	"strconv"
+)
+func main() {
+	code, _ := strconv.Atoi(os.Args[1])
+	os.Exit(code)
+}
+`)
+	gitFixture(t, root, "add", ".")
+	gitFixture(t, root, "commit", "-q", "-m", "fixture validate")
+	commit := gitFixture(t, root, "rev-parse", "HEAD")
+
+	store := filepath.Join(t.TempDir(), "overgodb-store")
+	testcheck.NoError(t, os.MkdirAll(store, 0o700))
+
+	// Direct check: ResourceBusyExitCode (75) and IncompleteRunExitCode (76) survive validateTo.
+	var busyOut bytes.Buffer
+	if err := validateTo(t.Context(), &busyOut, root, store, nil, "75"); !errors.Is(err, processcontrol.ErrResourceBusy) {
+		t.Fatalf("validateTo exit 75 = %v; want ErrResourceBusy", err)
+	}
+
+	// End-to-end through runLanesAt: a 76 yield writes no verdict and keeps the commit due.
+	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
+	state := filepath.Join(root, processlock.StateDirectory)
+	due := lanesDue{Commit: commit, Rows: []string{"fixture"}}
+	testcheck.NoError(t, jsonfile.Write(filepath.Join(state, lanesDueFile), due, 0o600))
+	checkout := filepath.Join(state, lanesCheckout)
+	completedCalled := false
+	var log bytes.Buffer
+	testcheck.NoError(t, runLanesAt(root, checkout, due, "fixture", &log, func(dir string) error {
+		return validateTo(t.Context(), &log, dir, store, nil, "76")
+	}, func(runErr error) error {
+		completedCalled = true
+		return landing.WriteLanesVerdict(root, landing.LanesVerdict{Commit: commit, Passed: runErr == nil})
+	}))
+	if completedCalled {
+		t.Fatalf("completed callback ran on exit 76 yield:\n%s", log.String())
+	}
+	if _, present, err := landing.ReadLanesVerdict(root); err != nil || present {
+		t.Fatalf("lanes_verdict.json written on yield (present=%t err=%v)", present, err)
+	}
+	if !strings.Contains(log.String(), "stopped incomplete") || strings.Contains(log.String(), "did not pass") {
+		t.Fatalf("unexpected yield log:\n%s", log.String())
 	}
 }

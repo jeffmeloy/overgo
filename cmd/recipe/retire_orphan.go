@@ -29,7 +29,17 @@ func retireOrphan(repository, modelID string, task recipe.Task, reason string) e
 		return err
 	}
 	defer store.Close()
-	if err := modelrecipe.RetireOrphanedActivation(context.Background(), store, model, task, revision, reason, nil); err != nil {
+	var bound func(path string) (artifact.ID, error)
+	if task != recipe.TaskTraining {
+		bound = func(path string) (artifact.ID, error) {
+			inventory, err := taskModelInventory(path, task)
+			if err != nil {
+				return artifact.ID{}, err
+			}
+			return inventory.Manifest.ID, nil
+		}
+	}
+	if err := modelrecipe.RetireOrphanedActivation(context.Background(), store, model, task, revision, reason, bound); err != nil {
 		return err
 	}
 	fmt.Printf("retired orphaned %s activation for %s\n", task, model)

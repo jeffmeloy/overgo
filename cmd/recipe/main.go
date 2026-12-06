@@ -770,6 +770,11 @@ func taskModelInventory(path string, task recipe.Task) (modelartifact.Inventory,
 	if task != recipe.TaskInference && task != recipe.TaskProjection {
 		return modelartifact.Inventory{}, fmt.Errorf("unsupported model recipe task %q", task)
 	}
+	if task == recipe.TaskInference {
+		if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
+			return modelartifact.FromHFPath(path)
+		}
+	}
 	file, err := gguf.Open(path)
 	if err != nil {
 		return modelartifact.Inventory{}, err

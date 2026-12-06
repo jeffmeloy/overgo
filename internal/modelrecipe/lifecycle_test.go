@@ -1,6 +1,9 @@
 package modelrecipe
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -83,21 +86,17 @@ func TestActivateCapabilityRequiresBoundVerification(t *testing.T) {
 		t.Fatalf("unverified active = (%v, %v)", active, err)
 	}
 	verification := publishVerification(t, store, definition.ID, "fixture/activation/verification")
-	if err := ActivateCapability(
+	testcheck.NoError(t, ActivateCapability(
 		ctx, store, definition, verification, recipe.EvidenceVerified, "verified fixture",
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	activation, active, err := ActiveRecord(ctx, store, modelID, definition.Task)
 	if err != nil || !active || activation.Definition.ID != definition.ID {
 		t.Fatalf("active = (%s, %v, %v)", activation.Definition.ID, active, err)
 	}
 	refreshed := publishVerification(t, store, definition.ID, "fixture/activation/refreshed")
-	if err := ActivateCapability(
+	testcheck.NoError(t, ActivateCapability(
 		ctx, store, definition, refreshed, recipe.EvidenceParity, "refreshed verifier",
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	activation, active, err = ActiveRecord(ctx, store, modelID, definition.Task)
 	if err != nil || !active || activation.Tier != recipe.EvidenceParity ||
 		!slices.Contains(activation.Event.Evidence, refreshed.Gate) ||
@@ -105,11 +104,9 @@ func TestActivateCapabilityRequiresBoundVerification(t *testing.T) {
 		t.Fatalf("refreshed active = (%+v, %v, %v)", activation, active, err)
 	}
 	secondRefresh := publishVerification(t, store, definition.ID, "fixture/activation/refreshed-again")
-	if err := ActivateCapability(
+	testcheck.NoError(t, ActivateCapability(
 		ctx, store, definition, secondRefresh, recipe.EvidenceProduction, "refreshed verifier again",
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	activation, active, err = ActiveRecord(ctx, store, modelID, definition.Task)
 	if err != nil || !active || activation.Tier != recipe.EvidenceProduction ||
 		!slices.Contains(activation.Event.Evidence, secondRefresh.Gate) {
@@ -221,11 +218,9 @@ func TestActiveRecordRejectsLegacyIntentEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	verification := publishVerification(t, store, replacement.ID, "fixture/legacy/replacement/verification")
-	if err := ActivateCapability(
+	testcheck.NoError(t, ActivateCapability(
 		ctx, store, replacement, verification, recipe.EvidenceParity, "replace legacy evidence",
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	activation, ok, err := ActiveRecord(ctx, store, modelID, definition.Task)
 	if err != nil || !ok || activation.Definition.ID != replacement.ID {
 		t.Fatalf("replacement activation = (%s, %v, %v)", activation.Definition.ID, ok, err)
@@ -242,5 +237,95 @@ func publishDecision(t *testing.T, store artifact.Repository, key string, decisi
 		}},
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDeadChecksDirectoryLocationsAndReboundIdentity(t *testing.T) {
+	ctx := t.Context()
+	roots, store := overgodbtest.DataRoot(t)
+	modelDir := filepath.Join(roots.Models, "krea-fixture")
+	testcheck.NoError(t, os.MkdirAll(modelDir, 0o755))
+
+	oldModel := testutil.ArtifactID(t, artifact.KindModel, "krea-old")
+	newModel := testutil.ArtifactID(t, artifact.KindModel, "krea-new")
+	loc := testcheck.Must(artifact.CanonicalLocalLocation(oldModel, artifact.LocationDirectory, modelDir))(t)
+	testcheck.Must(artifact.CommitBatch(ctx, store, artifact.Batch{
+		Key:       "fixture/dead-dir/model",
+		Artifacts: []artifact.Descriptor{{ID: oldModel, Size: 8}},
+		Locations: []artifact.LocationEvent{{Location: loc, Action: artifact.LocationAdd}},
+	}))(t)
+
+	if _, refusal := dead(ctx, store, oldModel, nil); !errors.Is(refusal, ErrTrustedActivation) {
+		t.Fatalf("dead(dir, nil) refusal = %v, want ErrTrustedActivation", refusal)
+	}
+	if _, refusal := dead(ctx, store, oldModel, func(string) (artifact.ID, error) { return oldModel, nil }); !errors.Is(refusal, ErrTrustedActivation) {
+		t.Fatalf("dead(dir, same) refusal = %v, want ErrTrustedActivation", refusal)
+	}
+	evidence, refusal := dead(ctx, store, oldModel, func(string) (artifact.ID, error) { return newModel, nil })
+	if refusal != nil || evidence == nil || !strings.Contains(evidence.Error(), newModel.String()) {
+		t.Fatalf("dead(dir, rebound) = (%v, %v), want evidence naming %s", evidence, refusal, newModel)
+	}
+}
+
+func TestActivateCapabilityRetiresSameLocationDuplicate(t *testing.T) {
+	ctx := t.Context()
+	roots, store := overgodbtest.DataRoot(t)
+	sharedDir := filepath.Join(roots.Models, "shared-model")
+	otherDir := filepath.Join(roots.Models, "other-model")
+	testcheck.NoError(t, os.MkdirAll(sharedDir, 0o755))
+	testcheck.NoError(t, os.MkdirAll(otherDir, 0o755))
+
+	oldModel := testutil.ArtifactID(t, artifact.KindModel, "shared-old")
+	newModel := testutil.ArtifactID(t, artifact.KindModel, "shared-new")
+	otherModel := testutil.ArtifactID(t, artifact.KindModel, "other")
+	for _, entry := range []struct {
+		key   string
+		model artifact.ID
+		dir   string
+	}{
+		{"fixture/same-loc/old", oldModel, sharedDir},
+		{"fixture/same-loc/new", newModel, sharedDir},
+		{"fixture/same-loc/other", otherModel, otherDir},
+	} {
+		loc := testcheck.Must(artifact.CanonicalLocalLocation(entry.model, artifact.LocationDirectory, entry.dir))(t)
+		testcheck.Must(artifact.CommitBatch(ctx, store, artifact.Batch{
+			Key:       entry.key,
+			Artifacts: []artifact.Descriptor{{ID: entry.model, Size: 8}},
+			Locations: []artifact.LocationEvent{{Location: loc, Action: artifact.LocationAdd}},
+		}))(t)
+	}
+
+	oldDef := testcheck.Must(inferenceFixture(oldModel, recipe.PlacementHost, DecodeSessionRequest))(t)
+	otherDef := testcheck.Must(inferenceFixture(otherModel, recipe.PlacementHost, DecodeSessionRequest))(t)
+	newDef := testcheck.Must(inferenceFixture(newModel, recipe.PlacementHost, DecodeSessionRequest))(t)
+	for _, pair := range []struct {
+		key string
+		def recipe.Definition
+	}{
+		{"fixture/same-loc/verify-old", oldDef},
+		{"fixture/same-loc/verify-other", otherDef},
+	} {
+		_, _, err := PublishCandidate(ctx, store, pair.key+"/candidate", pair.def)
+		testcheck.NoError(t, err)
+		verification := publishVerification(t, store, pair.def.ID, pair.key)
+		testcheck.NoError(t, ActivateCapability(ctx, store, pair.def, verification, recipe.EvidenceVerified, "initial activation"))
+	}
+
+	_, _, err := PublishCandidate(ctx, store, "fixture/same-loc/verify-new/candidate", newDef)
+	testcheck.NoError(t, err)
+	newVerification := publishVerification(t, store, newDef.ID, "fixture/same-loc/verify-new")
+	testcheck.NoError(t, ActivateCapability(ctx, store, newDef, newVerification, recipe.EvidenceVerified, "successor activation"))
+
+	if _, active, err := ActiveRecord(ctx, store, oldModel, recipe.TaskInference); err != nil || active {
+		t.Fatalf("superseded same-location model active = (%v, %v), want false", active, err)
+	}
+	if state, published, err := Status(ctx, store, oldDef.ID); err != nil || !published || state != recipe.StatusSuperseded {
+		t.Fatalf("superseded same-location status = (%q, %v, %v), want superseded", state, published, err)
+	}
+	if _, active, err := ActiveRecord(ctx, store, newModel, recipe.TaskInference); err != nil || !active {
+		t.Fatalf("new model active = (%v, %v), want true", active, err)
+	}
+	if _, active, err := ActiveRecord(ctx, store, otherModel, recipe.TaskInference); err != nil || !active {
+		t.Fatalf("unrelated model active = (%v, %v), want true", active, err)
 	}
 }

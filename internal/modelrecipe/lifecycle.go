@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 )
@@ -125,7 +126,10 @@ func ActivateCapability(
 	}
 	switch state {
 	case recipe.StatusActive:
-		return reverifyActiveCapability(ctx, store, definition, verification, tier, reason)
+		if err := reverifyActiveCapability(ctx, store, definition, verification, tier, reason); err != nil {
+			return err
+		}
+		return retireSameLocationActivations(ctx, store, definition, verification)
 	case recipe.StatusValidated:
 	default:
 		return fmt.Errorf("model recipe: recipe %s is %q; activation resumes only from candidate or validated", definition.ID, state)
@@ -144,7 +148,7 @@ func ActivateCapability(
 	); err != nil {
 		return fmt.Errorf("model recipe: transition active: %w", err)
 	}
-	return nil
+	return retireSameLocationActivations(ctx, store, definition, verification)
 }
 
 // RetireActiveCapability supersedes an invalid active recipe with failed proof.
@@ -240,36 +244,126 @@ func ReleaseRetiredAlias(ctx context.Context, store artifact.Repository, model a
 // that is trusted and that something can still run under.
 var ErrTrustedActivation = errors.New("model recipe: the activation is trusted and its bytes are present; retire it through the evidence-backed path")
 
-// dead says why nothing can run under a trusted activation of model, which is
-// the evidence of its retirement, or refuses with ErrTrustedActivation when
-// something can. A live file of the model's is one a run can be given. With
-// no bound, one live file refuses. With one, a file that a run still binds as
-// the model refuses, and a file a run binds as another model is evidence.
-func dead(ctx context.Context, store artifact.Reader, model artifact.ID, bound func(path string) (artifact.ID, error)) (evidence, refusal error) {
+// liveLocalLocations returns every recorded file or directory location of model
+// that still exists on this machine, canonicalized and deduplicated.
+func liveLocalLocations(ctx context.Context, store artifact.Reader, model artifact.ID) ([]artifact.Location, error) {
+	type key struct {
+		kind  artifact.LocationKind
+		value string
+	}
 	locations, err := store.Locations(ctx, model)
 	if err != nil {
 		return nil, err
 	}
-	var moved []string
+	var live []artifact.Location
+	seen := map[key]struct{}{}
 	for _, location := range locations {
-		if location.Kind != artifact.LocationFile {
+		if location.Kind != artifact.LocationFile && location.Kind != artifact.LocationDirectory {
 			continue
 		}
-		live, liveErr := artifact.CanonicalLocalLocation(model, artifact.LocationFile, location.Value)
-		if liveErr != nil {
+		canonical, canonicalErr := artifact.CanonicalLocalLocation(model, location.Kind, location.Value)
+		if canonicalErr != nil {
 			continue
 		}
+		k := key{kind: canonical.Kind, value: canonical.Value}
+		if _, dup := seen[k]; dup {
+			continue
+		}
+		seen[k] = struct{}{}
+		live = append(live, canonical)
+	}
+	return live, nil
+}
+
+// retireSameLocationActivations retires any other active model for the same
+// task whose live local locations are all live local locations of definition's
+// newly activated model, preventing duplicate active identities for one path.
+func retireSameLocationActivations(
+	ctx context.Context,
+	store artifact.Repository,
+	definition recipe.Definition,
+	verification Verification,
+) error {
+	type key struct {
+		kind  artifact.LocationKind
+		value string
+	}
+	aliases, ok := store.(interface {
+		VisitAliases(context.Context, string, func(overgodb.AliasView) error) error
+	})
+	if !ok {
+		return nil
+	}
+	heirLocations, err := liveLocalLocations(ctx, store, definition.Model)
+	if err != nil || len(heirLocations) == 0 {
+		return err
+	}
+	heirSet := make(map[key]struct{}, len(heirLocations))
+	for _, location := range heirLocations {
+		heirSet[key{kind: location.Kind, value: location.Value}] = struct{}{}
+	}
+	var superseded []artifact.ID
+	if err := aliases.VisitAliases(ctx, ActiveAliasPrefix(definition.Task), func(alias overgodb.AliasView) error {
+		otherModel, otherTask, parsed := ParseActiveAlias(alias.Name)
+		if !parsed || otherTask != definition.Task || otherModel == definition.Model {
+			return nil
+		}
+		otherLocations, locErr := liveLocalLocations(ctx, store, otherModel)
+		if locErr != nil || len(otherLocations) == 0 {
+			return locErr
+		}
+		for _, location := range otherLocations {
+			if _, shared := heirSet[key{kind: location.Kind, value: location.Value}]; !shared {
+				return nil
+			}
+		}
+		superseded = append(superseded, otherModel)
+		return nil
+	}); err != nil {
+		return err
+	}
+	if len(superseded) == 0 {
+		return nil
+	}
+	verified, err := runrecord.VerifyGateRun(ctx, store, definition.ID, verification.Gate, verification.Run)
+	if err != nil {
+		return err
+	}
+	reason := fmt.Sprintf("same %s location now activates %s", definition.Task, definition.Model)
+	for _, otherModel := range superseded {
+		if err := RetireSupersededActivation(
+			ctx, store, otherModel, definition.Model, definition.Task, verified.Gate.CodeCommit, reason,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dead says why nothing can run under a trusted activation of model, which is
+// the evidence of its retirement, or refuses with ErrTrustedActivation when
+// something can. A live file or directory of the model's is one a run can be
+// given. With no bound, one live location refuses. With one, a location that a
+// run still binds as the model refuses, and a location a run binds as another
+// model is evidence.
+func dead(ctx context.Context, store artifact.Reader, model artifact.ID, bound func(path string) (artifact.ID, error)) (evidence, refusal error) {
+	live, err := liveLocalLocations(ctx, store, model)
+	if err != nil {
+		return nil, err
+	}
+	var moved []string
+	for _, location := range live {
 		if bound == nil {
 			return nil, ErrTrustedActivation
 		}
-		now, err := bound(live.Value)
+		now, err := bound(location.Value)
 		if err != nil {
 			return nil, err
 		}
 		if now == model {
 			return nil, ErrTrustedActivation
 		}
-		moved = append(moved, fmt.Sprintf("a run over %s binds %s", live.Value, now))
+		moved = append(moved, fmt.Sprintf("a run over %s binds %s", location.Value, now))
 	}
 	if len(moved) != 0 {
 		return fmt.Errorf("model recipe: no run binds %s any more: %s", model, strings.Join(moved, "; ")), nil

@@ -177,7 +177,7 @@ func trainHybridStack(ctx context.Context, flags *flag.FlagSet, args []string) (
 	fmt.Printf("derived hyperparameters: baseLR=%.6g momentum=%.6g schedule=constant (no free knobs)\n",
 		config.BaseLearningRate, config.Momentum)
 	fmt.Printf("load wall: %s  program=%s\n", loadWall.Round(time.Millisecond), trained.Program().ID())
-	session.observer.Phase(runrecord.PhaseLoad, loadWall)
+	session.recordLoad(loadWall)
 	runtime.GC()
 	if *lane == "layer-streamed" {
 		budget, err := trained.LayerStreamedBudget()

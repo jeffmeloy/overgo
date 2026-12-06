@@ -22,6 +22,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipecontract"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingdata"
 	"overgo/internal/trainingprogram"
@@ -538,4 +539,43 @@ func publishUnderObjective(t *testing.T, ctx context.Context, store *overgodb.St
 		t.Fatalf("checkpoint %s of program %s recorded %t (%v), want %s's checkpoint %s recorded", loaded.ID(), loaded.Program, recorded, err, matrix.program.ID(), published.ID())
 	}
 	return published, nil
+}
+
+// TestBoundedRunRecordsLoadPhase verifies that boundedRun.train records a
+// positive runrecord.PhaseLoad metric from session admission even when the
+// route does not report its own load phase, and that an explicit recordLoad
+// call prevents duplicate PhaseLoad entries.
+func TestBoundedRunRecordsLoadPhase(t *testing.T) {
+	t.Parallel()
+	_, store, modelPath, datasetPath := routeFixture(t)
+	ctx := t.Context()
+	session := testcheck.Must(openSession(ctx, store, modelPath, datasetPath))(t)
+	plan := testcheck.Must(probeSession(session.authority.Objective, 2, testMatrix.End, 0))(t)
+	matrix := newHostMatrix(t, session.authority.Objective, plan.Optimizer())
+	run := boundedRun{
+		name:    "load-phase",
+		plan:    plan,
+		session: session,
+		loss:    matrix.loss,
+		step:    func(int) (optimizer.ObservedStepResult, error) { return matrix.step(), nil },
+	}
+	testcheck.NoError(t, run.train(ctx))
+	listed := testcheck.Must(store.Query(ctx, overgodb.Query{
+		Artifact: &session.model, Follow: overgodb.FollowChildren, MaxDepth: 1,
+		MediaType: runrecord.ServingObservationMediaType, Schema: runrecord.ServingObservationSchema,
+		MaxResults: 8, Projection: overgodb.ProjectArtifacts,
+	}))(t)
+	if len(listed.Artifacts) == 0 {
+		t.Fatal("expected committed ServingObservation from boundedRun.train")
+	}
+	obs := testcheck.Must(runrecord.RequireServingObservation(ctx, store, listed.Artifacts[len(listed.Artifacts)-1].ID))(t)
+	loadPhases := 0
+	for _, phase := range obs.Phases {
+		if phase.Phase == runrecord.PhaseLoad && phase.DurationNS > 0 {
+			loadPhases++
+		}
+	}
+	if loadPhases != 1 {
+		t.Fatalf("recorded %d positive PhaseLoad entries in %+v; want 1", loadPhases, obs.Phases)
+	}
 }

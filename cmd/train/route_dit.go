@@ -21,7 +21,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/recipecontract"
-	"overgo/internal/runrecord"
 	"overgo/internal/sampling"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
@@ -349,7 +348,7 @@ func trainDiT(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 	if err != nil {
 		return err
 	}
-	session.observer.Phase(runrecord.PhaseLoad, time.Since(loadStarted))
+	session.recordLoad(time.Since(loadStarted))
 	fmt.Printf("full DiT: layers=%d trainable_parameters=%d seq=%d latent=%dx%dx%dx%d text_tokens=%d\n",
 		cfg.NumLayers, trainer.ParameterCount(), geometry.Seq,
 		geometry.Channels, geometry.LatentFrames, geometry.LatentHeight, geometry.LatentWidth, textTokens)

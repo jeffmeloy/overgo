@@ -63,13 +63,21 @@ func TestImageVideoMergedCapabilitiesAcceptance(t *testing.T) {
 	pending := testcheck.Must(loadMediaPending(root))(t)
 	testcheck.NoError(t, checkImageVideoDefinitions(t.Context(), store, inventory, pending))
 	scope := testcheck.Must(resolveMediaReportScope("image-video"))(t)
-	entries, truncated, err := discovery.CapabilityCatalogForTasks(t.Context(), store, catalogLimit, discovery.LoadMemo(t.Context(), store), scope.Tasks...)
-	if err != nil || truncated {
-		t.Fatalf("current media catalog incomplete: %v", err)
+	// Derive the frozen media catalog entries from the pinned census rather than
+	// scanning the live mutable store (SQA-619), so retiring a superseded model
+	// identity does not couple frozen merge-acceptance evidence to live state.
+	var entries []discovery.CatalogEntry
+	for _, model := range mediaScopeModels(census.Models, scope.Tasks) {
+		entry := discovery.CatalogEntry{Model: model.Model, Location: model.Location, Present: model.Present}
+		for _, capability := range model.Capabilities {
+			if slices.Contains(scope.Tasks, capability.Task) {
+				entry.Capabilities = append(entry.Capabilities, discovery.Capability{Task: capability.Task, Recipe: capability.Recipe, Tier: capability.Tier, Stale: capability.Stale})
+			}
+		}
+		if len(entry.Capabilities) > 0 {
+			entries = append(entries, entry)
+		}
 	}
-	// A pending addition has no protocol case or frozen cell yet; the merged
-	// cells answer for the rest.
-	entries = pending.catalogEntries(entries)
 	if _, err := loadMediaSampleSelection(t.Context(), root, store, scope, entries); err != nil {
 		t.Fatal(err)
 	}

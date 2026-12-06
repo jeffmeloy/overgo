@@ -304,6 +304,7 @@ func trainMOSS(ctx context.Context, flags *flag.FlagSet, args []string) (err err
 	if err := trainer.Reserve(ctx, largest); err != nil {
 		return err
 	}
+	session.recordLoad(time.Since(loadStarted))
 	fmt.Printf("trainable parameters=%d pictures=%d derived_lr=%.4g derived_momentum=%.4f\n", mosstrain.ParameterCount(spec, options), len(examples), config.BaseLearningRate, config.Momentum)
 	// path draws an example's timestep and noise from a stream, the source's
 	// uniform draw over its training grid.

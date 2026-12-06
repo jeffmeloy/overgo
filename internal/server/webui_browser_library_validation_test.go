@@ -87,22 +87,15 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
 		t.Fatalf("library validation unavailable: the server binary did not build: %v (exit %d)", err, receipt.ExitCode)
 	}
 	hub := hubFixtureServer(t, small)
-	// The private store owns its own single-root layout: the registered
-	// architecture profiles copy into its overgodb-store, downloads write into
-	// its models folder, and the projector fixture links inside its models
-	// folder so nothing the journey writes reaches the live data root.
-	privateRoots := dataroot.ForBase(t.TempDir())
-	for _, dir := range []string{privateRoots.Models, privateRoots.Checkpoints, privateRoots.Datasets, privateRoots.References()} {
-		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
-	}
-	linkIntoPrivate := func(src string) string {
-		dst := filepath.Join(privateRoots.Models, filepath.Base(src))
-		testcheck.NoError(t, os.Symlink(src, dst))
-		return dst
-	}
-	projectedLocation = linkIntoPrivate(projectedLocation)
+	// The private store owns its own single-root layout under the live data
+	// root's scratch directory: the registered architecture profiles copy into
+	// its overgodb-store, downloads write into its models folder, and the
+	// projector fixture hard-links inside its models folder (no symlink back
+	// outside privateRoots) so nothing the journey writes reaches the live root.
+	privateRoots := overgodbtest.ScratchDataRootDir(t, filepath.Dir(roots.Store))
+	projectedLocation = overgodbtest.StageModel(t, privateRoots, projectedLocation)
 	if projectorPath != "" {
-		projectorPath = linkIntoPrivate(projectorPath)
+		projectorPath = overgodbtest.StageFile(t, filepath.Join(privateRoots.Models, filepath.Base(projectorPath)), projectorPath)
 	}
 	testcheck.NoError(t, prepareBrowserJourneyStore(ctx, roots.Store, privateRoots.Store))
 	store := overgodbtest.Create(t, privateRoots.Store)

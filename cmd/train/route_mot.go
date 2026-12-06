@@ -16,7 +16,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/patchtower"
 	"overgo/internal/routedlm"
-	"overgo/internal/runrecord"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/trainingprogram"
@@ -219,7 +218,7 @@ func trainMot(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 	if err != nil {
 		return err
 	}
-	session.observer.Phase(runrecord.PhaseLoad, time.Since(loadStarted))
+	session.recordLoad(time.Since(loadStarted))
 	fmt.Printf("full modality-transformer: layers=%d trainable_parameters=%d prompt_tokens=%d image_rows=%d supervised_positions=%d\n",
 		cfg.NumHiddenLayers, trainer.ParameterCount(), fg.PromptLen, imageRows, len(targets))
 	fmt.Printf("derived_lr=%.6g derived_momentum=%.10g load_wall=%s\n",

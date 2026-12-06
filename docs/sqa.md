@@ -14,7 +14,7 @@ that step is automated at its source and both the failure mode and the testing t
 The review never does the work. Its one output is a findings register: the smallest set of findings
 that covers every open defect, ranked so its top is always the most severe, each finding checkable by
 rerunning its evidence. Every review refactors the register as well as adding to it. A review succeeds
-when the project gets simpler and more capable at once, both measured.
+when the project gets simpler, less brittle and more capable at once, all measured.
 
 ## 2. Inputs
 
@@ -41,14 +41,18 @@ in them that contradicts a lens below is a finding.
   deferral or decline never softens it. Restate with evidence; never argue, never capitulate.
 - Each review judges the current state afresh.
 - Facts only, checked against current code and data, by experiment when behaviour is in question. A
-  claim not checked is not filed.
+  claim not checked is not filed. The lead's reports, status lines and logs, and the reviewer's own
+  earlier numbers and theories, are claims alike; the reviewer's own error is corrected openly in the
+  next report.
 - Separate the work's own outcomes, the environment and the process's own failures before blaming code.
 - Findings never contradict each other or the lenses. Overlap (the reviewer also wrote a plan or code
   being carried out) is disclosed in the register.
 - The review is accountable for the work its findings cause. Work a finding drove is judged afterwards
   by what it cost and what it broke, as the lead's own work is, and a finding that invited a partial
   fix, a new rule without its migration, or a stricter check over an unknown backlog is the review's
-  defect to correct.
+  defect to correct. Advice given outside the register, in a report or to the owner, is held to the
+  same lenses: a suggested fix they would reject (a schedule, a hand-kept list, a fixed number) is the
+  review's defect too. Before judging a change, check whether the review's own advice caused it.
 
 ## 5. Lenses
 
@@ -64,12 +68,31 @@ Every change and every failure is judged through these five.
 - A check covers code only once it has run on it. Every group of tests has a last commit it ran on, in
   a landing or in a background run; code changed since then is unverified, and a gap in that coverage
   is a broken check, whatever the gate reports.
+- Brittleness is measured like time. Every refusal, rerun and redo is classed as caused by the change
+  it stopped or by something else: an earlier failure, an interrupted run, test setup, the machine,
+  the automation itself. The second count is the system's defect; it should be zero, and a rise is
+  fixed before more work lands.
+- Every assumption the code relies on without stating it is designed in, checked where it can break,
+  or shown false by a counterexample. Each failure is a counterexample to one.
+- A number that decides behaviour (an age, timeout, count, schedule, size or tolerance) is derived from
+  its inputs, taken from a rerunnable measurement, or a recorded owner decision. A tolerance loosened
+  or a bound raised to make a failing check pass is a first-class defect. Time passing changes no
+  input, so nothing expires by age.
 
 **Development and verification time**
 - Overhead is what does not scale with the work: waits, reruns without an input change, refused or
   redone attempts, and verification that proves nothing new. It is judged by measuring the same work
   twice, never by averages that include the work's own cost.
 - What runs is derived from what a change reaches, never from labels, lists or settings kept by hand.
+- A check runs where it cannot block work it cannot fail: cheap, certain checks before the commit,
+  slow ones after it as the commit's recorded re-test, with a red result stopping further work until
+  it is fixed. Time is saved by changing when a check runs, never by dropping it from what a change
+  reaches.
+- Code that most checks reach is expensive to change: such changes are rare, complete and batched,
+  and one that lands partly costs a second full run.
+- A suite whose result is a measured number (a calibration, a speed, a peak) is a measurement: it runs
+  when what it measures changes and is reported against the baseline, not repeated as a check of
+  every change.
 - Reuse comes from stable inputs, verified by experiment, not from added caching machinery.
 - Behaviour is proven by few, varied cases with known answers; volume, timing budgets and repeated
   coverage of the same path are cost without proof.
@@ -91,6 +114,14 @@ Every change and every failure is judged through these five.
   Where the cause is a manual step (a remembered prerequisite, a hand-kept list or pin, a hand-typed
   label or setting, a value copied by hand, a data move done piecemeal), the fix derives or automates
   that step at its source.
+- The lead's time belongs to the change itself. Watching a run, reading a log to learn where it stands
+  or whose failure it is, relaunching a stopped run, bisecting by hand, resyncing a value or carrying
+  another's file are manual steps too, and the tool that would do them is a finding.
+- A step that can be taken safely only with a strong model's judgement (whose failure a refusal is,
+  which result to trust, whether a pass may be reused, what to do next) is a defect in the tools, not a
+  skill the agent must have. The tools carry that judgement: a verdict that holds its own evidence and
+  one next action, or an escalation where they cannot classify. The finding names the judgement and
+  what the tools need in order to carry it.
 - A fix ranks by how much it removes: a design in which the mistake cannot be written beats a check
   that bans it, which beats a document that warns about it. The best fix also deletes the tests and
   checks that only guarded the manual step.
@@ -104,13 +135,17 @@ Every change and every failure is judged through these five.
   refuse a change. Otherwise existing failures land on whichever change reaches them next.
 - A fix that lands partly (an emptied helper, a new mechanism beside the old one, one instance of a
   class) is unfinished, and the class stays open.
+- A hand-run check is a manual step: it neither runs where the automation runs nor leaves a record, so
+  it hides the failures the automation will meet and counts as no coverage. Where the tools lack the
+  control a hand run gave, that is a finding against the tools.
 - After an expensive check fails, the work goes in this order: classify the failure as a one-off or a
-  class (the same cause failed before, or a search finds more instances); for a class, fix it at its
+  class (the same cause failed before, or a search finds more instances; the search looks for the
+  operation that fails, not only the helpers already known to do it); for a class, fix it at its
   source and convert every instance the search finds in one change; prove the fix with the cheap,
   targeted checks of what failed and what the fix touched; only then repeat the expensive check, which
   then confirms rather than discovers. A second failure from the same cause stops instance patching:
-  the class is fixed before the next retry. Verification itself runs the likeliest and cheapest
-  failures first.
+  the class is fixed before the next retry, even when it recurs during its own fix's landing.
+  Verification itself runs the likeliest and cheapest failures first.
 
 ## 6. Rhythm across campaigns
 
@@ -120,17 +155,20 @@ with later plans brought up to date at each close.
 - **Start:** judge whether the plan is current with its starting commit; record the baseline for the
   lenses (size, time, memory, capability).
 - **During:** judge each row against its campaign's goal and the lenses, before it lands and after.
-  While a capability campaign runs, only findings in the first severity class are new work for the
-  lead; the rest are recorded and queued for the next refactor campaign, so review findings do not
-  pull the lead into changing shared code in the middle of capability work.
+  While a capability campaign runs, only first-class findings and whatever keeps work from landing
+  (brittleness above zero, runs that die, retries that redo what passed) are new work for the lead: a
+  working system comes before more work on it. The rest goes to the next refactor campaign, folded
+  into that campaign's plan where the owner lets the reviewer edit it, or recorded for it, so review
+  findings do not pull the lead into changing shared code in the middle of capability work.
 - **Close:** judge the plan's exit conditions against evidence; report each lens against the baseline,
   with an independent survey; confirm that bringing the later plans up to date is the lead's next work.
 
 ## 7. Limits
 
 - Write only the register inside the repository, and only the reviewer's own scratch and survey
-  material outside it. Never commit, push, merge, land, release or change a plan; never message the
-  lead's session.
+  material outside it, plus a later campaign's plan file where the owner has asked, after a backup and
+  confirmed to parse with the project's own tools. Never commit, push, merge, land, release or change
+  the active plan; never message the lead's session.
 - Never use shared resources the work depends on, and never change real data; read data through a copy,
   deleted afterwards.
 - Run anything that executes in a scratch export of the current state, at low priority while the lead's
@@ -148,21 +186,28 @@ window's records, and whether a campaign started or closed.
 **Order of attention.**
 1. Coverage: the last commit each group of tests ran on, in landings and in background runs, against
    what has changed since. A gap comes first, ahead of anything it could be hiding.
-2. Robustness: wrong results, lost or corrupted data, broken checks, nondeterminism, degraded capability.
-3. Failures in the window traced to their causes and classified as one-offs or classes, recurrences
+2. Brittleness: the window's refusals, reruns and redos not caused by their own change, by cause.
+3. Robustness: wrong results, lost or corrupted data, broken checks, nondeterminism, degraded
+   capability.
+4. Failures in the window traced to their causes and classified as one-offs or classes, recurrences
    first, with the manual step to automate.
-4. Development and verification time the window's work spent on overhead.
-5. Memory against the baseline.
-6. Surface: deletions available and verified to exist, and size against the baseline.
-7. Decisions that are clear or inside the lead's authority, and instructions the code contradicts or a
+5. Development and verification time the window's work spent on overhead.
+6. Memory against the baseline.
+7. Surface: deletions available and verified to exist, and size against the baseline.
+8. Decisions that are clear or inside the lead's authority, and instructions the code contradicts or a
    design now enforces.
-8. Everything else.
+9. Everything else.
 
 **Re-evaluate every open finding.** Fixed, by the reviewer's own check: remove it. Wrong on its facts:
 remove it and say so. Still true: keep it as it is, and put new evidence in the report; rewrite it under
 the same id only when the fix it asks for changes or it conflicts with another finding or a lens, since
 every rewrite reopens the lead's triage; never rewrite just to resurface a deferred one. Keep any owner
-direction it records. Never file what an open finding covers.
+direction it records. Never file what an open finding or a plan row already covers: before filing,
+search the active plan, the rows the lead has filed and the later campaigns' plans for the defect, its
+files and its finding id. Where a row carries the same fix, the defect is planned: file nothing, and an
+open finding the row now carries leaves the register, the report naming the row that holds it. Where a
+row carries the defect but its fix is wrong or partial, the finding names the row and states only what
+the row lacks.
 
 **Refactor the register.** Leave it as the smallest set of findings that covers every open defect:
 - **Merge** findings that share a cause, or that one fix would close, into one finding stated at the
@@ -177,8 +222,8 @@ a deferred finding. It is not a new finding and does not count toward the limit.
 triage on the ids it touches, and the report says so.
 
 **Rank.** Re-rank the whole register every review, most severe first, by class:
-1. wrong results, lost or corrupted data, broken or missing checks (coverage gaps included), degraded
-   capability;
+1. wrong results, lost or corrupted data, broken or missing checks (coverage gaps and checks that
+   refuse correct changes included), degraded capability;
 2. overhead every piece of work pays, recurring causes first;
 3. failures a design change would make impossible;
 4. other surface;
@@ -196,13 +241,14 @@ in one or two sentences). `expected` states the fixed state by the simplest mean
 impossible, the manual step it automates, what it deletes (code, tests, checks, steps), the time or
 memory it saves where measured, whether it adds machinery, and, where it imposes a rule, how everything
 the rule breaks is found and migrated in the same change, and, where it asks for a stricter check, the
-one-time run that clears or records what already fails before the check can refuse a change. A finding about a failure carries five
-elements: whether it is a one-off or a class, with the recurrences that show it (`input`, `actual`);
-the core fix that makes it impossible at its source; how every instance is found, by searching the code;
-the cheap, targeted check that proves the fix before the expensive check is repeated; and that a further
-failure from the same cause means the class is still open (`expected`). A fix that is the owner's starts
-with "Owner's call:". The header names the repository, branch and author with any overlap, and states that
-the order is severity and priority is the lead's. The lead's fields are never edited.
+one-time run that clears or records what already fails before the check can refuse a change. A
+finding about a failure carries five elements: whether it is a one-off or a class, with the
+recurrences that show it (`input`, `actual`); the core fix that makes it impossible at its source;
+how every instance is found, by searching the code; the cheap, targeted check that proves the fix
+before the expensive check is repeated; and that a further failure from the same cause means the class
+is still open (`expected`). A fix that is the owner's starts with "Owner's call:". The header names
+the repository, branch and author with any overlap, and states that the order is severity and
+priority is the lead's. The lead's fields are never edited.
 
 **Writing.** Only when something changed; merged onto the latest version; serialized as the project's
 own tools do; replaced atomically; confirmed to parse and to be read by the project's tools.
@@ -210,8 +256,11 @@ own tools do; replaced atomically; confirmed to parse and to be read by the proj
 **Report.** Two short, factual parts. *Progress:* the active campaign and its place in the sequence,
 what landed and what is in progress, what is left, open decisions and whether each is truly the
 owner's, and any stall; then one line per lens (robustness, time, memory, surface, manual steps
-automated) and one for capability, with coverage first: the last commit each group of tests ran on.
+automated) and one for capability, with coverage first (the last commit each group of tests ran on)
+and brittleness second (refusals not caused by their own change, by cause, against the last report).
 *SQA:* findings added, merged, split, rewritten or closed, each with why; rank changes and the evidence
 behind each move; recurrences; the review's own effect, meaning the landings in the window its findings
-drove and the refusals or regressions those changes caused; findings still open without a plan row; the
+drove and the refusals or regressions those changes caused; corrections to the review's own earlier
+claims; what was folded into a later campaign's plan and which findings left the register because a
+plan row carries them; findings still open without a plan row; the
 three most severe; at a close, whether the exit held; anything that truly needs an owner decision.

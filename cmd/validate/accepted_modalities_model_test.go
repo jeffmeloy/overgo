@@ -295,8 +295,18 @@ func checkAcceptedDenominator(ctx context.Context, store artifact.Reader, expect
 			delete(wanted, k)
 		}
 	}
-	if len(wanted) != 0 {
-		return fmt.Errorf("coverage: %d required activations missing", len(wanted))
+	missing := 0
+	for _, cell := range wanted {
+		retired, err := acceptedCellRetired(ctx, store, cell.Recipe)
+		if err != nil {
+			return err
+		}
+		if !retired {
+			missing++
+		}
+	}
+	if missing != 0 {
+		return fmt.Errorf("coverage: %d required activations missing", missing)
 	}
 	return nil
 }

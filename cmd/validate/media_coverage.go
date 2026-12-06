@@ -20,6 +20,7 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelartifact"
+	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -274,10 +275,24 @@ func projectModalityCoverage(ctx context.Context, root string, store *overgodb.S
 		}
 		value.Models = append(value.Models, row)
 	}
-	if len(cells) != 0 {
-		return nil, errors.New("coverage: accepted activation omitted from catalog")
+	for _, cell := range cells {
+		retired, err := acceptedCellRetired(ctx, store, cell.Recipe)
+		if err != nil {
+			return nil, err
+		}
+		if !retired {
+			return nil, errors.New("coverage: accepted activation omitted from catalog")
+		}
 	}
 	return value, checkModalityCoverageProjection(value, entries)
+}
+
+// acceptedCellRetired reports whether a historical accepted cell's recipe has
+// been explicitly superseded in the store (for example, after its model
+// identity moved and the orphaned superseded activation was retired).
+func acceptedCellRetired(ctx context.Context, store artifact.Reader, recipeID artifact.ID) (bool, error) {
+	status, found, err := modelrecipe.Status(ctx, store, recipeID)
+	return found && status == recipe.StatusSuperseded, err
 }
 
 // Reconcile the view against its catalog, never trust aggregate counters.

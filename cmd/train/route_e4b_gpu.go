@@ -13,7 +13,6 @@ import (
 	"overgo/internal/e4btrain"
 	"overgo/internal/optimizer"
 	"overgo/internal/overgodb"
-	"overgo/internal/runrecord"
 	"overgo/internal/trainingprogram"
 )
 
@@ -74,7 +73,7 @@ func trainE4B(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 	if err != nil {
 		return err
 	}
-	session.observer.Phase(runrecord.PhaseLoad, time.Since(loadStarted))
+	session.recordLoad(time.Since(loadStarted))
 	worker, err := device.New(device.DefaultOrdinal())
 	if err != nil {
 		return err

@@ -110,11 +110,10 @@ func TestImageVideoCompositionAcceptance(t *testing.T) {
 		if entry.Model != cell.Model || entry.Recipe != cell.Recipe || entry.Task != cell.Task {
 			t.Fatal("scope differs from inventory")
 		}
-		active, found, err := modelrecipe.ActiveRecord(t.Context(), store, cell.Model, cell.Task)
-		if err != nil || !found || active.Definition.ID != cell.Recipe {
-			t.Fatal("active recipe changed", err)
-		}
 		definition := testcheck.Must(recipe.RequireDefinition(t.Context(), store, cell.Recipe))(t)
+		if definition.Model != cell.Model || definition.Task != cell.Task {
+			t.Fatal("frozen recipe definition changed")
+		}
 		if scope[index].Model != cell.Model || scope[index].Recipe != cell.Recipe || !slices.Equal(scope[index].Dependencies, definition.Dependencies) {
 			t.Fatal("retained scope differs from actual dependencies")
 		}

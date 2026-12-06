@@ -19,7 +19,6 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
-	"overgo/internal/modelrecipe"
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
@@ -156,13 +155,13 @@ func TestImageVideoCostAttributionAcceptance(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	store := overgodbtest.OpenReadOnly(t, retainedReferenceStore(roots.Store))
 	for _, p := range cost.Pipelines {
-		active, found, err := modelrecipe.ActiveRecord(t.Context(), store, p.Model, p.Task)
-		if err != nil || !found {
+		definition, err := recipe.RequireDefinition(t.Context(), store, p.Recipe)
+		if err != nil {
 			t.Fatalf("recipe unavailable: %v", err)
 		}
-		actual, _ := json.Marshal(active.Definition.Nodes)
+		actual, _ := json.Marshal(definition.Nodes)
 		retained, _ := json.Marshal(p.Nodes)
-		if active.Definition.ID != p.Recipe || !bytes.Equal(actual, retained) {
+		if definition.ID != p.Recipe || definition.Model != p.Model || definition.Task != p.Task || !bytes.Equal(actual, retained) {
 			t.Fatal("compiled stages differ from cost attribution")
 		}
 	}

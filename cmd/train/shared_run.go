@@ -53,6 +53,9 @@ func (run boundedRun) trained(ctx context.Context) error {
 		return fmt.Errorf("%s: the trainer steps %s, but the session's recipe declares %s; its checkpoint would name a program the run did not execute", run.name, trained, declared)
 	}
 	started := time.Now()
+	if !run.session.opened.IsZero() {
+		run.session.recordLoad(time.Since(run.session.opened))
+	}
 	err := run.descend(ctx)
 	run.session.observer.Phase(runrecord.PhaseForwardBackward, time.Since(started))
 	if err == nil {
@@ -138,6 +141,10 @@ type routeSession struct {
 	data     []byte
 	scratch  *trainingprogram.ScratchConstruction
 	observer *trainingworkflow.Observer
+	// opened marks session admission before weights load so boundedRun can
+	// record runrecord.PhaseLoad when a route does not report its own load wall.
+	opened       time.Time
+	loadRecorded *bool
 	// published is the checkpoint the session published, which its finish
 	// verifies the recipe on; every copy of the session shares it.
 	published *artifact.ID
@@ -228,8 +235,26 @@ func (session routeSession) admitted(ctx context.Context) (routeSession, error) 
 	if err := session.observer.Admit(ctx, session.model, session.recipe); err != nil {
 		return routeSession{}, err
 	}
+	session.opened = time.Now()
+	if session.loadRecorded == nil {
+		session.loadRecorded = new(bool)
+	}
 	fmt.Printf("session admitted: model=%s recipe=%s\n", session.model, session.recipe)
 	return session, nil
+}
+
+// recordLoad records runrecord.PhaseLoad at most once per admitted session.
+func (session routeSession) recordLoad(wall time.Duration) {
+	if session.observer == nil || wall <= 0 {
+		return
+	}
+	if session.loadRecorded != nil {
+		if *session.loadRecorded {
+			return
+		}
+		*session.loadRecorded = true
+	}
+	session.observer.Phase(runrecord.PhaseLoad, wall)
 }
 
 // bindSession resolves the authority of a published training recipe, so

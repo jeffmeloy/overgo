@@ -485,4 +485,11 @@ func TestATrainedModelIsMeasuredOnce(t *testing.T) {
 	if err != nil || len(named.Run) != 2 {
 		t.Fatalf("a run that names the model holds %+v (%v), want its cells", named.Run, err)
 	}
+	filtered, err := pending.OnlyValidations([]string{servingValidation, guardValidation})
+	if err != nil || len(filtered.Run) != 3 || len(filtered.Suites) != 0 {
+		t.Fatalf("OnlyValidations(serving,guard) = %+v (%v), want 3 run cells and no suites", filtered.Run, err)
+	}
+	if _, err := pending.OnlyValidations([]string{"nonexistent"}); err == nil {
+		t.Fatal("OnlyValidations(nonexistent) succeeded, want error")
+	}
 }

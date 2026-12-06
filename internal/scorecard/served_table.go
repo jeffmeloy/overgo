@@ -146,7 +146,7 @@ func (record Record) HighlightsSummary() string {
 		commit = commit[:12]
 	}
 	if recordID != "" && commit != "" {
-		fmt.Fprintf(&out, "Derived from `%s` (commit `%s`, Ryzen 9 9950X + NVIDIA RTX 4090 D 48 GiB, Linux/Windows single `OVERGO_DATA_ROOT`):\n\n", recordID, commit)
+		fmt.Fprintf(&out, "Derived from `%s` (commit `%s`, Ryzen 9 9950X + NVIDIA RTX 4090 D 48 GiB, Linux; Windows last tested 2026-12-05):\n\n", recordID, commit)
 	} else if recordID != "" {
 		fmt.Fprintf(&out, "Derived from `%s`:\n\n", recordID)
 	}

@@ -126,7 +126,7 @@ func TestTheReadmeSummaryAndWorkflowParityComeFromTheScorecard(t *testing.T) {
 	}))(t)
 	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-root", root, "-readme"}, io.Discard))
 	written := string(testcheck.Must(os.ReadFile(readme))(t))
-	for _, want := range []string{"1 served models across 1 tasks", "Wan2.1-Fun-1.3B-InP", "ComfyUI 0.46.0", "200.1 s"} {
+	for _, want := range []string{"Linux; Windows last tested 2026-12-05", "1 served models across 1 tasks", "Wan2.1-Fun-1.3B-InP", "ComfyUI 0.46.0", "200.1 s"} {
 		if !strings.Contains(written, want) {
 			t.Fatalf("README after -readme missing %q:\n%s", want, written)
 		}

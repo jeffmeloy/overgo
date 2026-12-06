@@ -163,6 +163,29 @@ func (plan Plan) OnlyModel(name string, named func(ModelValidation) bool) (Plan,
 	return only, nil
 }
 
+// OnlyValidations narrows the plan's Run and Background cells to the named
+// validation kinds (comma-separated via -validation without -model), leaving
+// MeasuredOnce trained models excluded and dropping cycle lanes.
+func (plan Plan) OnlyValidations(validations []string) (Plan, error) {
+	wanted := make([]string, 0, len(validations))
+	for _, raw := range validations {
+		if trimmed := strings.TrimSpace(raw); trimmed != "" {
+			wanted = append(wanted, trimmed)
+		}
+	}
+	keep := func(cells []Selected) []Selected {
+		return slices.DeleteFunc(slices.Clone(cells), func(sel Selected) bool { return !slices.Contains(wanted, sel.Validation) })
+	}
+	only := Plan{
+		Scorecard: plan.Scorecard, Run: keep(plan.Run), Background: keep(plan.Background), OperatorOwned: keep(plan.OperatorOwned),
+		RegisteredInactive: []Selected{}, SkipInappropriate: []Selected{}, MeasuredOnce: plan.MeasuredOnce,
+	}
+	if len(only.Run)+len(only.Background)+len(only.OperatorOwned) == 0 {
+		return Plan{}, fmt.Errorf("validate -validation %s: no cell of the plan has those validations", strings.Join(wanted, ","))
+	}
+	return only, nil
+}
+
 // OnlyTrained is the plan of the trained models still to be measured: their cells, which SelectValidation holds in Run
 // all of them, and no lane.
 func (plan Plan) OnlyTrained() Plan {

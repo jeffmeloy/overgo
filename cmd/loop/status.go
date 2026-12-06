@@ -36,6 +36,9 @@ type workStatus struct {
 	Worklist []landing.WorkItem `json:"worklist,omitzero"`
 	// Lanes are where each cycle lane stands (lane-passes/do).
 	Lanes []laneStanding `json:"lanes,omitzero"`
+	// Retest is the newest completed post-commit lanes re-test verdict
+	// (slow-tests-after-commit/do).
+	Retest *landing.LanesVerdict `json:"retest,omitempty"`
 	// CampaignSize compares the checkout's current written size to the plan's
 	// baseline as pressure, never a gate refusal (SQA-595).
 	CampaignSize *campaignSizeStatus `json:"campaign_size,omitempty"`
@@ -49,11 +52,12 @@ type campaignSizeStatus struct {
 // laneStanding is a cycle lane as the status says it, from the results its tests keep wherever they ran
 // (plan.RecordTestResults, lanes-record): how many passed, failed, or yielded, and the newest.
 type laneStanding struct {
-	Lane    string          `json:"lane"`
-	Passed  int             `json:"passed"`
-	Failed  int             `json:"failed"`
-	Yielded int             `json:"yielded,omitzero"`
-	Newest  plan.TestResult `json:"newest,omitzero"`
+	Lane       string          `json:"lane"`
+	Passed     int             `json:"passed"`
+	Failed     int             `json:"failed"`
+	Yielded    int             `json:"yielded,omitzero"`
+	LastPassed string          `json:"last_passed,omitempty"`
+	Newest     plan.TestResult `json:"newest,omitzero"`
 }
 
 // laneStandings reads where each of the cycle's declared lanes stands in the
@@ -74,6 +78,7 @@ func laneStandings(root string) []laneStanding {
 				standing.Failed = 1
 			default:
 				standing.Passed = 1
+				standing.LastPassed = result.Commit
 			}
 			standing.Newest = result
 		}
@@ -137,6 +142,9 @@ func writeStatus(root string, said io.Writer) error {
 		return err
 	}
 	status.Lanes = laneStandings(root)
+	if verdict, ok, err := landing.ReadLanesVerdict(root); err == nil && ok {
+		status.Retest = &verdict
+	}
 	if document.Baseline != nil {
 		if current, err := plan.MeasureCampaignSize(root); err == nil {
 			status.CampaignSize = &campaignSizeStatus{Current: current, Baseline: *document.Baseline}
@@ -174,6 +182,15 @@ func writeStatus(root string, said io.Writer) error {
 	}
 	for _, standing := range status.Lanes {
 		if _, err := fmt.Fprintln(said, standing); err != nil {
+			return err
+		}
+	}
+	if status.Retest != nil {
+		state := "passed"
+		if status.Retest.IsRed() {
+			state = "RED (" + status.Retest.Summary() + ")"
+		}
+		if _, err := fmt.Fprintf(said, "re-test at %.12s: %s\n", status.Retest.Commit, state); err != nil {
 			return err
 		}
 	}

@@ -16,6 +16,11 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// lanesOnClose exercises lanesAfterLanding for a landing without deferred GPU/model tests.
+func lanesOnClose(root, reference, commit string, start func() error) (string, error) {
+	return lanesAfterLanding(root, reference, commit, false, start)
+}
+
 // closingFixture is a repository whose plan a commit rewrites: it answers the repository, which keeps roots as its data
 // roots, and a function that commits a plan of the rows named, a step each, and answers the commit.
 func closingFixture(t *testing.T, _ string) (string, func(rows ...string) string) {

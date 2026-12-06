@@ -788,6 +788,14 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 			return data, queryErr == nil
 		}
 	}
+	l.deferredLanes = nil
+	edited := editedPackages(l.paths)
+	var redPkgs map[string]bool
+	var redVerdict LanesVerdict
+	if v, ok, err := ReadLanesVerdict(cmp.Or(l.trunk, l.Repo)); err == nil && ok && v.IsRed() {
+		redVerdict = v
+		redPkgs = v.FailedPackages()
+	}
 	for _, candidate := range candidates {
 		got := reaches(candidate, l.paths)
 		if got.by == "" {
@@ -805,6 +813,30 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 				skipped = append(skipped, candidate.name)
 				continue
 			}
+			// Card-using GPU/model suites run pre-commit for directly edited
+			// packages (and any package currently red in lanes_verdict.json);
+			// all other reached GPU/model packages run post-commit in lanesOnClose
+			// so nothing is excluded from reach while commits stay fast
+			// (slow-tests-after-commit/do).
+			if !candidate.hostOnly {
+				runNow := map[string][]string{}
+				deferredCount := 0
+				for pkg, tests := range pkgTests {
+					if edited[pkg] || redPkgs[pkg] {
+						runNow[pkg] = tests
+					} else {
+						deferredCount++
+					}
+				}
+				if deferredCount > 0 {
+					l.deferredLanes = append(l.deferredLanes, fmt.Sprintf("%s %d of %d reached packages", candidate.name, deferredCount, len(pkgTests)))
+				}
+				if len(runNow) == 0 {
+					skipped = append(skipped, candidate.name)
+					continue
+				}
+				pkgTests = runNow
+			}
 			testCount := 0
 			for _, tests := range pkgTests {
 				testCount += len(tests)
@@ -820,6 +852,26 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 				pkgTests: pkgTests,
 			})
 			continue
+		}
+		if !candidate.hostOnly && candidate.find == nil {
+			directEdit := slices.ContainsFunc(l.paths, func(p string) bool {
+				if pathMatchesPackagePatterns(p, candidate.packages) {
+					return true
+				}
+				slash := filepath.ToSlash(p)
+				return slices.ContainsFunc(candidate.prefixes, func(prefix string) bool {
+					return strings.HasPrefix(slash, prefix)
+				})
+			})
+			fixesRed := redVerdict.IsRed() && (slices.Contains(redVerdict.Failed, candidate.name) ||
+				slices.ContainsFunc(slices.Sorted(maps.Keys(redPkgs)), func(pkg string) bool {
+					return pathMatchesPackagePatterns(strings.TrimPrefix(pkg, "./")+"/x.go", candidate.packages)
+				}))
+			if !directEdit && !fixesRed {
+				l.deferredLanes = append(l.deferredLanes, candidate.name)
+				skipped = append(skipped, candidate.name)
+				continue
+			}
 		}
 		pulled := got.by
 		if len(got.tests) > 0 {
@@ -885,10 +937,7 @@ func (l *landing) inTurnFor(ctx context.Context, shared []lane, work func() erro
 // with fewer tagged tests (putting multi-hour suites such as cmd/evaluate
 // last), with internal packages before cmd on ties.
 func orderFailFastPackages(packages []string, pkgTests map[string][]string, changedPaths []string, lastRefused map[string]bool) []string {
-	edited := map[string]bool{}
-	for _, changed := range changedPaths {
-		edited["./"+path.Dir(filepath.ToSlash(changed))] = true
-	}
+	edited := editedPackages(changedPaths)
 	ordered := slices.Clone(packages)
 	slices.SortFunc(ordered, func(a, b string) int {
 		aRefused, bRefused := lastRefused[a], lastRefused[b]
@@ -982,7 +1031,11 @@ func (l *landing) lanes(ctx context.Context) error {
 	}
 	discovery := time.Since(started).Round(time.Millisecond)
 	if len(reached) == 0 {
-		l.details["lanes"] = describeLanes(discovery, 0, nil, skipped)
+		detail := describeLanes(discovery, 0, nil, skipped)
+		if len(l.deferredLanes) > 0 {
+			detail += "; " + DeferredRetestMarker + ": " + strings.Join(l.deferredLanes, ", ")
+		}
+		l.details["lanes"] = detail
 		return nil
 	}
 	beside, shared := splitLanes(reached)
@@ -1044,7 +1097,11 @@ func (l *landing) lanes(ctx context.Context) error {
 		for _, candidate := range reached {
 			passed = append(passed, entries[candidate.name]+" for "+byName[candidate.name].pulled)
 		}
-		l.details["lanes"] = describeLanes(discovery, turnWait, passed, skipped)
+		detail := describeLanes(discovery, turnWait, passed, skipped)
+		if len(l.deferredLanes) > 0 {
+			detail += "; " + DeferredRetestMarker + ": " + strings.Join(l.deferredLanes, ", ")
+		}
+		l.details["lanes"] = detail
 		return nil
 	})
 }

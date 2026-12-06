@@ -185,6 +185,9 @@ type landing struct {
 	unevidenced []string
 	// produced are the change's paths that are production, nil until the undo run reads them (production).
 	produced map[string]bool
+	// deferredLanes names reached non-edited GPU/model suites deferred from
+	// the pre-commit gate to the post-commit re-test runner (slow-tests-after-commit/do).
+	deferredLanes []string
 }
 
 // PlanOnlyRef names a landing that changes only docs/plan.json and docs/sqa_findings.json without naming a step.
@@ -345,6 +348,9 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 			l.spent.Outcome = outcomeLanded
 			return landed, nil
 		}
+		return "", refused(err)
+	}
+	if err := l.checkRedRetest(); err != nil {
 		return "", refused(err)
 	}
 	if options.Preflight {

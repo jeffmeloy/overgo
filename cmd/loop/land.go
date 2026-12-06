@@ -101,6 +101,9 @@ type execRowWorld struct {
 	read       bool
 	// reported is the commit the gate said the row landed as.
 	reported string
+	// deferred reports whether the gate deferred non-edited GPU/model tests to
+	// the post-commit re-test runner (slow-tests-after-commit/do).
+	deferred bool
 	// preflight has the gate run its cheap stages over the same tree and commit nothing (preflightCommand).
 	preflight bool
 }
@@ -226,6 +229,7 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, error) {
 		if _, commit, found := strings.Cut(said.String(), landedAs); found {
 			w.reported, _, _ = strings.Cut(commit, "\n")
 		}
+		w.deferred = strings.Contains(said.String(), landing.DeferredRetestMarker)
 	}
 	return refusal, nil
 }
@@ -287,14 +291,15 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 		}
 	}
 	beforeRefusals, _ := landing.ReadRefusals(loopWorktree)
-	outcome, err := landRow(&execRowWorld{message: message}, reference, messageFile)
+	world := &execRowWorld{message: message}
+	outcome, err := landRow(world, reference, messageFile)
 	if err == nil && outcome.Outcome == outcomeReady {
 		// The commit landed whatever the lanes do: a runner that does not start is said, and fails the command.
 		start := startLanesRunner
 		if deferred, deferErr := cardDeferred(); deferErr == nil && deferred {
 			start = nil
 		}
-		outcome.Lanes, err = lanesOnClose(loopWorktree, reference, outcome.Commit, start)
+		outcome.Lanes, err = lanesAfterLanding(loopWorktree, reference, outcome.Commit, world.deferred, start)
 		if err != nil {
 			outcome.Lanes = "the cycle's lanes did not start: " + err.Error()
 		}

@@ -9,21 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scorecard-unmeasured-inference-20261204t142017z",
-      "title": "Measure inference's unmeasured cells",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Measure inference's unmeasured cells",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unmeasured-inference",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- gemma-4-12B-it held-out-quality: no held-out evaluation of this recipe\nScorecard scorecard-20261204T142017Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
       "id": "scorecard-unmeasured-training-20261204t142017z",
       "title": "Measure training's unmeasured cells",
       "steps": [

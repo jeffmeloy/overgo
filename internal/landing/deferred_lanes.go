@@ -51,6 +51,13 @@ func ReadDeferredLanes(path string) (DeferredLanes, error) {
 func DeferredCycleLanes(deferred DeferredLanes, changedFile string) ([]CycleLane, error) {
 	byPackage := cycleLanes[slices.IndexFunc(cycleLanes, func(cycle lane) bool { return cycle.name == "models" })]
 	var listed []CycleLane
+	// The packages whose real-data tests the native test stage put off run whole, on the host, as the models lane runs
+	// its packages (real-data-tests-after-commit).
+	if packages := deferred[RealDataLane]; len(packages) > 0 {
+		host := lane{name: RealDataLane, command: byPackage.command, packages: slices.Clone(packages)}
+		host.find = func(string) ([]string, error) { return host.packages, nil }
+		listed = append(listed, cycleLanesFrom([]lane{host})...)
+	}
 	for _, candidate := range lanes {
 		entries := deferred[candidate.name]
 		if len(entries) == 0 {

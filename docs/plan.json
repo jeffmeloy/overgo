@@ -9,27 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "real-data-tests-after-commit",
-      "title": "A test that reads the real data root runs after the commit unless the change edits its package, decided by what it read, not by a tag",
-      "steps": [
-        {
-          "id": "do",
-          "title": "internal/dataroot records, when the gate names a record file in the environment, each test that resolves the real data root, named from the resolving goroutine's test frame (a resolution outside any test names the package); the gate keeps that record per package, runs a recorded real-data test before the commit only when the change edits its package, otherwise skips it there (go test -skip) and writes it into the commit's re-test, which runs it; a test with no record runs before the commit as now and is recorded; no build tag or hand-kept list is added (SQA-619 chose recorded reach over hand-typed tags)",
-          "verify": "go test ./internal/landing ./internal/dataroot -count=1 -run '^(TestARealDataTestOfAnUneditedPackageRunsAfterTheCommit|TestTheDataRootNamesTheTestThatResolvedIt)$'",
-          "files": [
-            "internal/dataroot",
-            "internal/landing",
-            "cmd/loop",
-            "cmd/validate"
-          ],
-          "rationale": "internal/audioparity ran 205 to 245 s in 5 of the last 8 landings' test stages (dce1fd7a1, a README change: 205 s of 3m34s): 16 acceptance tests load real ASR models on the CPU, 23 to 139 s each, and its test binary's closure is 131 of 228 packages, so narrowing what it reads does not keep it cached. capabilityruntime's TestNativeASRSessionAcceptance (113 s) and projector (103 s) are the same. Without them the stage ran 45 s to 1m40s.",
-          "depends_on": [
-            "every-deferred-lane-runs/do"
-          ]
-        }
-      ]
-    },
-    {
       "id": "landing-outlives-its-session",
       "title": "A landing finishes whatever happens to the session that started it",
       "steps": [

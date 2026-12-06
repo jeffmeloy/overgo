@@ -191,6 +191,8 @@ type landing struct {
 	deferredLanes []string
 	// deferredRuns are those of them the cycle's own lanes do not run, with what the re-test runs for each (putOff).
 	deferredRuns DeferredLanes
+	// realDataOff are the packages whose tests that read the real data root the native test stage left for the re-test.
+	realDataOff DeferredLanes
 }
 
 // PlanOnlyRef names a landing that changes only docs/plan.json and docs/sqa_findings.json without naming a step.
@@ -440,7 +442,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	l.spent.Outcome = outcomeConflict
 	if landed, err = l.commit(ctx); landed != "" {
 		l.spent.Outcome = outcomeLanded
-		l.spent.Commit, l.spent.Deferred = landed, l.deferredRuns
+		l.spent.Commit, l.spent.Deferred = landed, l.deferredRuns.Merge(l.realDataOff)
 		l.fileLeftOut(ctx, landed)
 		// The tests that passed in the stages passed at the commit the change landed as, which a claim reads
 		// (single-source/claim-record).
@@ -954,11 +956,41 @@ func (l *landing) vet(ctx context.Context) error {
 }
 
 // test runs every package; go test's cache replays a package whose inputs
-// did not change, and go test's default per-package timeout bounds hangs.
+// did not change, and go test's default per-package timeout bounds hangs. A test the record says reads the real data
+// root runs here only where the change edits its package, and otherwise after the commit, in its re-test
+// (realDataRuns); the tests that resolve it as this stage runs them are added to the record, through a file at one path
+// in the gate's folder, since the path is a setting a test reads and Go's cache keys on it.
 func (l *landing) test(ctx context.Context) error {
-	output, err := l.goTests(ctx, "test", []string{"./..."})
+	root := cmp.Or(l.trunk, l.Repo)
+	record, err := realDataReaders(root)
 	if err != nil {
 		return err
+	}
+	packages := []string{"./..."}
+	if len(record) > 0 {
+		if packages, err = l.modulePackages(ctx); err != nil {
+			return err
+		}
+	}
+	runs, putOff := realDataRuns(packages, record, editedPackages(l.paths))
+	gateTemp, err := GateTempDir(nil)
+	if err != nil {
+		return err
+	}
+	noted := filepath.Join(gateTemp, "data-root-readers.txt")
+	if err := os.Remove(noted); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	output, err := l.goTestsWith(ctx, "test", []string{dataroot.ReadersEnvironment + "=" + noted}, runs...)
+	if err != nil {
+		return err
+	}
+	if err := keepRealDataReaders(root, noted, modulePath(l.stageRoot())); err != nil {
+		fmt.Fprintf(l.Log, "land: the tests that read the real data root were not recorded: %v\n", err)
+	}
+	if len(putOff) > 0 {
+		l.realDataOff = DeferredLanes{RealDataLane: putOff}
+		l.details["test"] += "; " + DeferredRetestMarker + ": " + RealDataLane + " " + strings.Join(putOff, ", ")
 	}
 	l.collectShapeCounts(output)
 	return nil
@@ -1041,10 +1073,16 @@ func testFailure(output string, err error) error {
 // goTests runs go test once with each set of arguments, a run with none skipped, and says which packages ran rather
 // than replayed over them all, under the stage's name; it returns what the runs said.
 func (l *landing) goTests(ctx context.Context, stage string, runs ...[]string) (string, error) {
+	return l.goTestsWith(ctx, stage, nil, runs...)
+}
+
+// goTestsWith is goTests with settings added to the gate's test environment.
+func (l *landing) goTestsWith(ctx context.Context, stage string, settings []string, runs ...[]string) (string, error) {
 	environment, err := stableTestEnvironment(nil)
 	if err != nil {
 		return "", err
 	}
+	environment = append(environment, settings...)
 	var outputs strings.Builder
 	for _, arguments := range runs {
 		if len(arguments) == 0 {

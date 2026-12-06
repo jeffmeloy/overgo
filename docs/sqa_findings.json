@@ -598,6 +598,12 @@
         "note": "Replaced all remaining per-PID/timestamp test card, turn, and quiet-machine names with fixed names across landing, processcontrol, latentimage, gate, plan, validate, and comfy-reference; added defer release() in TestCardProcess and zero-holder guard in NoteCardRefusal; skipped AttemptTurnPrefix in preflight runs; expanded cleanupEndedTurn to remove all unused lock/part/member/refusal files of ended attempt turns; switched heldTurnRecords and turnMembers to os.ReadDir and pruned dead holder, waiter, refusal, and temp files across all hashes during scans; purged stale dead files in /tmp/overgo-processcontrol.",
         "plan_row": "fixed-turn-names-and-cleanup/do"
       },
+      "SQA-643": {
+        "action": "implemented",
+        "answered": "76c666da976f",
+        "note": "Landed in every-deferred-lane-runs/do: a landing records in its run record the lanes it puts off that the cycle's own lanes do not run (the cuda lane's packages, the device lane's changed paths); cmd/loop keeps them in lanes_due.json, merged with those of earlier commits whose run reached no verdict, and the run at the due commit runs them as lanes of their own by the gate's definitions (cmd/validate reachedSuites, deferredSuites). A yield leaves them due; a verdict ends their carrying. Checks: internal/landing and cmd/loop TestEveryDeferredLaneRunsInItsRetest, cmd/validate TestARunnerRunsTheLanesLandingsPutOff.",
+        "plan_row": "every-deferred-lane-runs/do"
+      },
       "SQA-647": {
         "action": "implemented",
         "answered": "26b68976db28",

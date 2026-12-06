@@ -9,21 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scorecard-unmeasured-image-gen-20261204t142017z",
-      "title": "Measure image-gen's unmeasured cells",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Measure image-gen's unmeasured cells",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unmeasured-image-gen",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Krea-2-Turbo first-output: its measured attempt recorded no preset, the size and steps it ran, so it is measured again\n- Krea-2-Turbo load-time: not measured since the previous scorecard: its newest reading is of 2026-10-31\n- Krea-2-Turbo peak-device-memory: not measured since the previous scorecard: its newest reading is of 2026-10-31\nScorecard scorecard-20261204T142017Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
       "id": "scorecard-unmeasured-inference-20261204t142017z",
       "title": "Measure inference's unmeasured cells",
       "steps": [

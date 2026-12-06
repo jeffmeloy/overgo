@@ -168,6 +168,12 @@ func startLanesRunnerWithLimit(limit time.Duration) error {
 	if err != nil {
 		return err
 	}
+	// The runner outlives the session that starts it, so it keeps its files in the gate's temporary folder and not
+	// in the session's, which ends with the session: the runner at dce1fd7a1 died when it did (SQA-647).
+	environment, err := toolEnvironment(os.Environ(), configured)
+	if err != nil {
+		return err
+	}
 	log, err := os.OpenFile(filepath.Join(state, lanesLogFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, clioptions.PrivateFileMode)
 	if err != nil {
 		return err
@@ -175,7 +181,7 @@ func startLanesRunnerWithLimit(limit time.Duration) error {
 	trunk, err := filepath.Abs(loopWorktree)
 	if err == nil {
 		_, err = processcontrol.StartDetached(processcontrol.Command{
-			Path: runner, Args: lanesRunnerArgs(limit), Dir: trunk, Env: landingEnvironment(os.Environ(), configured), Stdout: log, Stderr: log,
+			Path: runner, Args: lanesRunnerArgs(limit), Dir: trunk, Env: environment, Stdout: log, Stderr: log,
 		})
 	}
 	return errors.Join(err, log.Close())

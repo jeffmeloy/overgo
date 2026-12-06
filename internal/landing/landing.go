@@ -46,6 +46,7 @@ import (
 
 	"overgo/internal/authoritylock"
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/fsatomic"
 	"overgo/internal/gitauthority"
 	"overgo/internal/plan"
@@ -221,7 +222,11 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	if err := TrimBuilds(); err != nil {
 		return "", err
 	}
-	scratch, err := os.MkdirTemp("", "overgo-landing-*")
+	gateTemp, err := GateTempDir(nil)
+	if err != nil {
+		return "", err
+	}
+	scratch, err := os.MkdirTemp(gateTemp, "overgo-landing-*")
 	if err != nil {
 		return "", err
 	}
@@ -1060,27 +1065,46 @@ func stableTestEnvironment(base []string) ([]string, error) {
 	if base == nil {
 		base = os.Environ()
 	}
-	tempDir, err := stableGateTempDir(base)
+	environment, err := ToolTempEnvironment(base)
 	if err != nil {
 		return nil, err
 	}
-	pathValue := stableGatePath(base)
-	cleaned := make([]string, 0, len(base)+5)
-	for _, entry := range base {
-		name, _, ok := strings.Cut(entry, "=")
-		if ok && (strings.EqualFold(name, "PATH") || strings.EqualFold(name, "TMPDIR") ||
-			strings.EqualFold(name, "GOTMPDIR") || strings.EqualFold(name, "TEMP") || strings.EqualFold(name, "TMP")) {
-			continue
-		}
-		cleaned = append(cleaned, entry)
+	return withSettings(environment, [][2]string{{"PATH", stableGatePath(base)}}), nil
+}
+
+// ToolTempEnvironment returns base with TMPDIR, GOTMPDIR, TEMP and TMP naming GateTempDir, the environment the gate's
+// tests and every runner, worker and tool the loop starts are given, so none keeps its files in the temporary folder
+// of the session that started it: a runner given a session's folder died when that session ended and removed it
+// (SQA-647).
+func ToolTempEnvironment(base []string) ([]string, error) {
+	if base == nil {
+		base = os.Environ()
 	}
-	return append(cleaned,
-		"PATH="+pathValue,
-		"TMPDIR="+tempDir,
-		"GOTMPDIR="+tempDir,
-		"TEMP="+tempDir,
-		"TMP="+tempDir,
-	), nil
+	dir, err := GateTempDir(base)
+	if err != nil {
+		return nil, err
+	}
+	return WithToolTemp(base, dir), nil
+}
+
+// WithToolTemp returns base with TMPDIR, GOTMPDIR, TEMP and TMP naming dir.
+func WithToolTemp(base []string, dir string) []string {
+	return withSettings(base, [][2]string{{"TMPDIR", dir}, {"GOTMPDIR", dir}, {"TEMP", dir}, {"TMP", dir}})
+}
+
+// withSettings returns base without any entry naming one of settings, in any case, followed by settings in order.
+func withSettings(base []string, settings [][2]string) []string {
+	kept := make([]string, 0, len(base)+len(settings))
+	for _, entry := range base {
+		name, _, _ := strings.Cut(entry, "=")
+		if !slices.ContainsFunc(settings, func(setting [2]string) bool { return strings.EqualFold(setting[0], name) }) {
+			kept = append(kept, entry)
+		}
+	}
+	for _, setting := range settings {
+		kept = append(kept, setting[0]+"="+setting[1])
+	}
+	return kept
 }
 
 func envLookup(env []string, key string) string {
@@ -1093,20 +1117,24 @@ func envLookup(env []string, key string) string {
 	return value
 }
 
-func stableGateTempDir(base []string) (string, error) {
-	tempBase := ""
-	if info, err := os.Stat("/tmp"); err == nil && info.IsDir() {
-		tempBase = "/tmp"
-	} else if localAppData := envLookup(base, "LOCALAPPDATA"); localAppData != "" {
-		tempBase = filepath.Join(localAppData, "Temp")
-	} else if systemRoot := envLookup(base, "SystemRoot"); systemRoot != "" {
-		tempBase = filepath.Join(systemRoot, "Temp")
-	} else {
-		tempBase = os.TempDir()
+// GateTempName is the folder, in the data root's scratch, that GateTempDir names.
+const GateTempName = "overgo-gate-tmp"
+
+// GateTempDir returns the one folder the gate's tests and the processes the loop starts keep their temporary files
+// in, made if absent: GateTempName in the scratch of the data root base names, on the data root's filesystem, so a
+// test's hard link from the data root crosses no device, and at one path, since Go's test cache records the TMPDIR a
+// test reads and replays a package only when it is unchanged (SQA-613). A base naming no data root stops the caller.
+func GateTempDir(base []string) (string, error) {
+	if base == nil {
+		base = os.Environ()
 	}
-	dir := filepath.Join(tempBase, "overgo-gate-tmp")
+	root := strings.TrimSpace(envLookup(base, dataroot.Env))
+	if root == "" {
+		return "", fmt.Errorf("land: %s is unset, so there is no data root to keep the gate's temporary folder in; set it to the data root", dataroot.Env)
+	}
+	dir := filepath.Join(dataroot.ForBase(root).Scratch(), GateTempName)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
-		return "", fmt.Errorf("land: create gate temp dir: %w", err)
+		return "", fmt.Errorf("land: the gate's temporary folder %s cannot be made in the data root: %w", dir, err)
 	}
 	return dir, nil
 }

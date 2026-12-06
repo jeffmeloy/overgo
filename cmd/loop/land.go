@@ -133,7 +133,11 @@ func (w *execRowWorld) tool(echo, said io.Writer, arguments ...string) (string, 
 		}
 		w.configured, w.read = configured, true
 	}
-	err := runToolEnv(append(landingEnvironment(os.Environ(), w.configured), clioptions.ErrorFileEnvironment+"="+errorFile), bytes.NewReader(w.message), echo, io.MultiWriter(progress, said), arguments...)
+	environment, err := toolEnvironment(os.Environ(), w.configured)
+	if err != nil {
+		return err.Error(), err
+	}
+	err = runToolEnv(append(environment, clioptions.ErrorFileEnvironment+"="+errorFile), bytes.NewReader(w.message), echo, io.MultiWriter(progress, said), arguments...)
 	if err == nil {
 		return "", nil
 	}
@@ -410,6 +414,13 @@ func configuredEnvironment() (map[string]string, error) {
 		return nil, fmt.Errorf("loop: the configuration %s: %w", path, err)
 	}
 	return loaded.Environment, nil
+}
+
+// toolEnvironment is the environment the gate a landing runs and the detached lanes runner are given: the landing's
+// (landingEnvironment), with their temporary folders in the gate's (landing.ToolTempEnvironment), since the runner
+// outlives the session that starts it and a session's folder ends with the session (SQA-647).
+func toolEnvironment(environ []string, configured map[string]string) ([]string, error) {
+	return landing.ToolTempEnvironment(landingEnvironment(environ, configured))
 }
 
 // landingEnvironment is the environment a landing's tools run in, from environ, the session's: each setting configured

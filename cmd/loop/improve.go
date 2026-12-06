@@ -753,13 +753,20 @@ func validateTo(ctx context.Context, output io.Writer, checkout, store string, e
 	// rather than via `go run` (SQA-644): `go run` swallows child exit codes
 	// like IncompleteRunExitCode (76) and ResourceBusyExitCode (75) and exits 1,
 	// which turned yielded re-tests into false red verdicts.
-	buildDir, err := os.MkdirTemp("", "overgo-validate-*")
+	// The built binary and every build and test it starts keep their files in the gate's temporary folder, not in the
+	// session's, which a session that ends takes with it: the runner at dce1fd7a1 lost its own binary's folder (SQA-647).
+	env := slices.Concat(dataroot.EnvWith(loopEnvironment(), filepath.Dir(store)), environment)
+	gateTemp, err := landing.GateTempDir(env)
+	if err != nil {
+		return err
+	}
+	env = landing.WithToolTemp(env, gateTemp)
+	buildDir, err := os.MkdirTemp(gateTemp, "overgo-validate-*")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(buildDir)
 	binary := filepath.Join(buildDir, artifact.ExecutableName("validate"))
-	env := slices.Concat(dataroot.EnvWith(loopEnvironment(), filepath.Dir(store)), environment)
 	if err := runToolEnvContext(ctx, env, nil, output, os.Stderr, "go", "-C", checkout, "build", "-ldflags="+identities, "-o", binary, "./cmd/validate"); err != nil {
 		return err
 	}

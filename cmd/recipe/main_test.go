@@ -18,6 +18,7 @@ import (
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/gguf"
 	"overgo/internal/gguftest"
+	"overgo/internal/hfconvert"
 	"overgo/internal/jsonfile"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelartifact"
@@ -666,5 +667,46 @@ func TestAPolicyEditLeavesPublishedRecipesServable(t *testing.T) {
 	verified := testcheck.Must(loaded.RuntimePolicy())(t)
 	if verified.ID != edited.ID {
 		t.Fatalf("the candidate is verified under %v, and the store binds it %v", verified.ID, edited.ID)
+	}
+}
+
+// TestTaskModelInventoryPrefersGGUFViewForInferenceDirectory verifies that an
+// inference directory with a linked GGUF directory view resolves to the GGUF
+// view's manifest ID (matching registered directory-served text models) and
+// only falls back to FromHFPath when GGUF view opening fails.
+func TestTaskModelInventoryPrefersGGUFViewForInferenceDirectory(t *testing.T) {
+	viewedDir := t.TempDir()
+	fallbackDir := t.TempDir()
+	header := `{"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}`
+	stBytes := make([]byte, 8+len(header)+4)
+	binary.LittleEndian.PutUint64(stBytes[:8], uint64(len(header)))
+	copy(stBytes[8:], header)
+	for _, dir := range []string{viewedDir, fallbackDir} {
+		testcheck.WriteTextFile(t, dir, "config.json", `{"model_type":"llama"}`)
+		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "model.safetensors"), stBytes, 0o600))
+	}
+	hermetic := testutil.HermeticLlamaGGUF(t, 32)
+	ggufFile := testcheck.Must(gguf.Open(hermetic))(t)
+	wantGGUF := testcheck.Must(modelartifact.FromGGUF(ggufFile, artifact.KindModel))(t)
+	testcheck.NoError(t, ggufFile.Close())
+	wantHF := testcheck.Must(modelartifact.FromHFPath(fallbackDir))(t)
+
+	t.Cleanup(func() {
+		gguf.RegisterDirectoryOpener(func(directory string) (*gguf.File, error) { return hfconvert.View(directory, "") })
+	})
+	gguf.RegisterDirectoryOpener(func(directory string) (*gguf.File, error) {
+		if directory == viewedDir {
+			return gguf.Open(hermetic)
+		}
+		return nil, errors.New("not a viewed inference directory")
+	})
+
+	gotViewed := testcheck.Must(taskModelInventory(viewedDir, recipe.TaskInference))(t)
+	if gotViewed.Manifest.ID != wantGGUF.Manifest.ID {
+		t.Fatalf("viewed inference dir manifest = %s, want GGUF view %s", gotViewed.Manifest.ID, wantGGUF.Manifest.ID)
+	}
+	gotFallback := testcheck.Must(taskModelInventory(fallbackDir, recipe.TaskInference))(t)
+	if gotFallback.Manifest.ID != wantHF.Manifest.ID {
+		t.Fatalf("fallback inference dir manifest = %s, want HF %s", gotFallback.Manifest.ID, wantHF.Manifest.ID)
 	}
 }

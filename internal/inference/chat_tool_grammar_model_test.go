@@ -19,7 +19,7 @@ func TestNativeToolGrammarsCompileForLocalTemplateFamilies(t *testing.T) {
 		{name: "bonsai-hermes", model: bonsaiFixture},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
-			runner := testcheck.Must(openFixtureRunner(modeltest.Directory(t, fixture.model), 0))(t)
+			runner := testcheck.Must(openFixtureRunner(t, modeltest.Directory(t, fixture.model), 0))(t)
 			defer runner.Close()
 			source, root, patterns, err := runner.ChatToolGrammar(
 				[]ChatTool{toolWeatherDefinition()},

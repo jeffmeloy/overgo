@@ -22,7 +22,7 @@ import (
 // that token after.
 func TestLazyGrammarDecodesGreedilyUntilItsTrigger(t *testing.T) {
 	requireIntegration(t)
-	runner := testcheck.Must(openF32FixtureRunner(writeHermeticQwen35GGUF(t), OpenOptions{}))(t)
+	runner := testcheck.Must(openF32FixtureRunner(t, writeHermeticQwen35GGUF(t), OpenOptions{}))(t)
 	defer runner.Close()
 	const generated = 8
 	prompt := []tokenizer.TokenID{1, 4, 5}
@@ -74,7 +74,7 @@ func TestLazyGrammarDecodesGreedilyUntilItsTrigger(t *testing.T) {
 func TestLazyGrammarTriggersOnAnAcceptedDraft(t *testing.T) {
 	requireIntegration(t)
 	trunk := writeHermeticFlashNextGGUF(t)
-	runner := testcheck.Must(openFixtureRunnerWithResidency(trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, true)}, recipe.ResidencyDeviceF32))(t)
+	runner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, true)}, recipe.ResidencyDeviceF32))(t)
 	defer runner.Close()
 	const generated = 24
 	prompt := []tokenizer.TokenID{4, 9, 17}

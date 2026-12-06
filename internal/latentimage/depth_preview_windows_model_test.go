@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/dataroot"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
@@ -24,7 +26,7 @@ func TestTheDepthPreviewAgreesWithComfyUIs(t *testing.T) {
 	if recording.Set["513.image"] != "overgo-recorder-input.png" || recording.inputs("612:438")["resolution"] != float64(depthResolution) {
 		t.Fatalf("the recording set %v with a detect resolution of %v; want the recorder's picture at %d", recording.Set, recording.inputs("612:438")["resolution"], depthResolution)
 	}
-	root := sameVolumeTempDir(t, "")
+	root := filepath.Dir(overgodbtest.ScratchDataRootDir(t, filepath.Dir(testcheck.Must(dataroot.Resolve())(t).Store)).Store)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "model_index.json"), []byte(`{"_class_name": "MOSSImagePipeline"}`), 0o600))
 	ultraDepth(t, root)
 	const width, height = 1024, 576

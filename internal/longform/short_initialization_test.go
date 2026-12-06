@@ -25,7 +25,7 @@ func TestShortInitializesMeasuredShape(t *testing.T) {
 	}
 	var control ShortShape
 	for _, explicit := range []bool{true, false} {
-		program := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceF32))(t)
+		program := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(t, path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceF32))(t)
 		runner := testcheck.Must(inference.OpenWithProgram(t.Context(), &program, inference.OpenOptions{}))(t)
 		func() {
 			defer runner.Close()

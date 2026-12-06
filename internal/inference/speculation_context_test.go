@@ -31,7 +31,7 @@ func TestSpeculationStopsAtTheContextLimit(t *testing.T) {
 		{"nextn", writeHermeticQwen35GGUF(t), OpenOptions{}, int(hermeticContext)},
 		{"mtp", flashNext, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, flashNext, true)}, int(flashNextContext)},
 	} {
-		runner := testcheck.Must(openFixtureRunnerWithResidency(draft.path, draft.options, recipe.ResidencyDeviceF32))(t)
+		runner := testcheck.Must(openFixtureRunnerWithResidency(t, draft.path, draft.options, recipe.ResidencyDeviceF32))(t)
 		t.Cleanup(func() {
 			if err := runner.Close(); err != nil {
 				t.Error(err)

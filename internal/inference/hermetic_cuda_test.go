@@ -25,7 +25,7 @@ const (
 func TestHermeticCUDAContinuousCacheParity(t *testing.T) {
 	requireIntegration(t)
 	path := testutil.HermeticLlamaGGUF(t, hermeticContext)
-	runner, err := openF32FixtureRunner(path, OpenOptions{})
+	runner, err := openF32FixtureRunner(t, path, OpenOptions{})
 	testcheck.NoError(t, err)
 	defer runner.Close()
 	deviceBatch := testcheck.Must(runner.NewContinuousBatch(ContinuousBatchOptions{
@@ -146,7 +146,7 @@ func TestHermeticCUDADeviceCacheRoundTrip(t *testing.T) {
 		t.Run(fixture.name, func(t *testing.T) {
 			open := func() *Runner {
 				t.Helper()
-				runner := testcheck.Must(openF32FixtureRunner(fixture.path, OpenOptions{}))(t)
+				runner := testcheck.Must(openF32FixtureRunner(t, fixture.path, OpenOptions{}))(t)
 				t.Cleanup(func() { _ = runner.Close() })
 				return runner
 			}
@@ -257,7 +257,7 @@ func deviceCacheRoundTrip(t *testing.T, runner *Runner, prompt, appended []token
 func TestHermeticCUDACapacityCachePageBoundary(t *testing.T) {
 	requireIntegration(t)
 	path := testutil.HermeticLlamaGGUF(t, hermeticContext)
-	runner := testcheck.Must(openF32FixtureRunner(path, OpenOptions{}))(t)
+	runner := testcheck.Must(openF32FixtureRunner(t, path, OpenOptions{}))(t)
 	defer runner.Close()
 	deviceBatch := testcheck.Must(runner.NewContinuousBatch(ContinuousBatchOptions{
 		MaxSequences: 1, Device: true,

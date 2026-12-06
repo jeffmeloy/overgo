@@ -32,7 +32,7 @@ func TestSampledVerifyWindowsKeepTheDistribution(t *testing.T) {
 	trunk := writeHermeticFlashNextGGUF(t)
 	prompt := []tokenizer.TokenID{4, 9, 17}
 	for _, copyTrunk := range []bool{false, true} {
-		runner := testcheck.Must(openFixtureRunnerWithResidency(trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, copyTrunk)}, recipe.ResidencyDeviceNative))(t)
+		runner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, copyTrunk)}, recipe.ResidencyDeviceNative))(t)
 		var drafted, kept, same int
 		counts := [2]map[tokenizer.TokenID]int{{}, {}}
 		for seed := range int64(seeds) {

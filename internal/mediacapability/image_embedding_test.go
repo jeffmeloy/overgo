@@ -80,7 +80,7 @@ func TestImageEmbeddingCapability(t *testing.T) {
 			testcheck.NoError(t, os.WriteFile(filepath.Join(foreign, name), bytes.Replace(data, []byte(`"dinov2"`), []byte(`"unreviewed"`), 1), 0o600))
 			continue
 		}
-		testcheck.Must(overgodbtest.LinkFile(filepath.Join(foreign, name), source))(t)
+		overgodbtest.StageFile(t, filepath.Join(foreign, name), source)
 	}
 	if _, err := embed(t, foreign, gradient); err == nil || !strings.Contains(err.Error(), "no reviewed declaration") {
 		t.Fatalf("a checkpoint without a reviewed declaration was bound: %v", err)

@@ -15,7 +15,6 @@ import (
 // and directories into its own models role folder so artifact.CommitBatch
 // encodes them as managed locations while refusing unstaged external paths.
 func TestScratchDataRootAndStageModelKeepCanonicalPathsInRoot(t *testing.T) {
-	t.Parallel()
 	liveBase := t.TempDir()
 	liveRoots := dataroot.ForBase(liveBase)
 	liveModelDir := filepath.Join(liveRoots.Models, "demo-model")
@@ -56,7 +55,11 @@ func TestScratchDataRootAndStageModelKeepCanonicalPathsInRoot(t *testing.T) {
 		t.Fatal("external path outside private data root was accepted")
 	}
 
-	if _, _, err := CreateScratchDataRoot(""); err == nil {
-		t.Fatal("CreateScratchDataRoot accepted an empty live base instead of refusing")
+	// Staging a live OVERGO_DATA_ROOT artifact outside OVERGO_DATA_ROOT/scratch
+	// must be refused even when both paths live on the same volume (SQA-622).
+	testcheck.NoError(t, os.MkdirAll(liveRoots.Store, 0o700))
+	t.Setenv(dataroot.Env, liveBase)
+	if _, err := linkFile(filepath.Join(t.TempDir(), "weights.bin"), liveFile); err == nil {
+		t.Fatal("linkFile accepted staging a live OVERGO_DATA_ROOT file outside scratch")
 	}
 }

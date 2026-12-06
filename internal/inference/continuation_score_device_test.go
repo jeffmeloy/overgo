@@ -22,7 +22,7 @@ func openHermeticScoringRunner(t *testing.T) *Runner {
 	t.Helper()
 	requireIntegration(t)
 	path := testutil.HermeticLlamaGGUF(t, hermeticContext)
-	runner := testcheck.Must(openF32FixtureRunner(path, OpenOptions{}))(t)
+	runner := testcheck.Must(openF32FixtureRunner(t, path, OpenOptions{}))(t)
 	t.Cleanup(func() { _ = runner.Close() })
 	if !runner.hasPreloadedWeights() || !runner.forwardProgram().PersistentDeviceCache() {
 		t.Fatal("fixture runner does not hold a resident device cache")

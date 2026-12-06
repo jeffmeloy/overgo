@@ -255,7 +255,7 @@ func TestGreedySessionReplaysAcrossCapacityClasses(t *testing.T) {
 	// Serial: the generations share one runner and its kept sessions on the one CUDA device.
 	requireIntegration(t)
 	const steps = 14
-	runner := testcheck.Must(openF32FixtureRunner(writeHermeticFlashNextGGUF(t), OpenOptions{}))(t)
+	runner := testcheck.Must(openF32FixtureRunner(t, writeHermeticFlashNextGGUF(t), OpenOptions{}))(t)
 	defer runner.Close()
 	ctx := t.Context()
 	runner.mu.Lock()

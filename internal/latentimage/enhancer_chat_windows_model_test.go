@@ -69,7 +69,7 @@ func TestTheEnhancersGreedyTextHoldsComfyUIs(t *testing.T) {
 		"negative_system_protected": enhancer.NegativeSystemProtected}
 
 	directory := ultraEnhancer(t, ultraModelRoot(t))
-	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(directory, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative))(t)
+	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(t, directory, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative))(t)
 	runner := testcheck.Must(inference.OpenWithProgram(ctx, &loaded, inference.OpenOptions{}))(t)
 	t.Cleanup(func() { testcheck.NoError(t, runner.Close()) })
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)

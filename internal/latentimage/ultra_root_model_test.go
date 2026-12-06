@@ -41,7 +41,7 @@ func ultraModelRoot(t *testing.T) string {
 	}
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(repo, "internal", "modelrecipe", "moss_ultra_import.json")))(t), &recipe))
 	sft, ultra := testutil.ModelArtifactDir(t, "MOSS-Image-SFT-797fa8e678b4f"), testutil.ModelArtifactDir(t, "moss-ultra")
-	root := sameVolumeTempDir(t, ultra)
+	root := filepath.Dir(overgodbtest.ScratchDataRootDir(t, filepath.Dir(testcheck.Must(dataroot.Resolve())(t).Store)).Store)
 	for _, folder := range []string{"scheduler", "transformer", "text_encoder", "tokenizer", "vae", "adapters"} {
 		testcheck.NoError(t, os.Mkdir(filepath.Join(root, folder), 0o700))
 	}
@@ -57,26 +57,16 @@ func ultraModelRoot(t *testing.T) string {
 		if !pinned[path] {
 			t.Fatalf("the import recipe pins no %s", path)
 		}
-		testcheck.NoError(t, os.Link(filepath.Join(ultra, filepath.FromSlash(path)), filepath.Join(root, filepath.FromSlash(path))))
+		overgodbtest.StageFile(t, filepath.Join(root, filepath.FromSlash(path)), filepath.Join(ultra, filepath.FromSlash(path)))
 	}
 	return root
-}
-
-// sameVolumeTempDir creates a temporary directory under overgo_data/scratch on
-// the same volume as the data root so os.Link hard-links model shards without
-// copying or leaving temporary folders inside a role directory (SQA-622).
-func sameVolumeTempDir(t *testing.T, _ string) string {
-	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	return filepath.Dir(overgodbtest.ScratchDataRootDir(t, filepath.Dir(roots.Store)).Store)
 }
 
 // ultraDepth gives a root its depth folder (depthDirectory), the Depth Anything V2 Small checkpoint its depth sections
 // estimate a picture's depth with, hard-linked from the model store.
 func ultraDepth(t *testing.T, root string) {
 	t.Helper()
-	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, depthDirectory), 0o755))
-	testcheck.NoError(t, os.Link(filepath.Join(testutil.ModelArtifactDir(t, "depth-anything-v2-small"), depthCheckpoint), filepath.Join(root, depthDirectory, depthCheckpoint)))
+	overgodbtest.StageFile(t, filepath.Join(root, depthDirectory, depthCheckpoint), filepath.Join(testutil.ModelArtifactDir(t, "depth-anything-v2-small"), depthCheckpoint))
 }
 
 // ultraEnhancer gives an Ultra root its enhancer folder (enhancerDirectory), the encoder file served as a chat model:
@@ -92,6 +82,6 @@ func ultraEnhancer(t *testing.T, root string) string {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), testcheck.Must(os.ReadFile(filepath.Join(root, "tokenizer", name)))(t), 0o600))
 	}
 	encoder := filepath.FromSlash(ultraFiles["text_encoder"])
-	testcheck.NoError(t, os.Link(filepath.Join(root, encoder), filepath.Join(directory, filepath.Base(encoder))))
+	overgodbtest.StageFile(t, filepath.Join(directory, filepath.Base(encoder)), filepath.Join(root, encoder))
 	return directory
 }

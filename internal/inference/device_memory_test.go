@@ -22,7 +22,7 @@ import (
 // driver-reported total.
 func TestDeviceMemoryOwners(t *testing.T) {
 	requireIntegration(t)
-	runner := testcheck.Must(openF32FixtureRunner(testutil.HermeticLlamaGGUF(t, hermeticContext), OpenOptions{}))(t)
+	runner := testcheck.Must(openF32FixtureRunner(t, testutil.HermeticLlamaGGUF(t, hermeticContext), OpenOptions{}))(t)
 	defer runner.Close()
 	ctx := t.Context()
 	if _, _, err := runner.Generate(ctx, "ab", GenerateOptions{MaxNewTokens: 4}); err != nil {

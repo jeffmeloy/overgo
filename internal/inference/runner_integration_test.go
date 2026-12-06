@@ -17,7 +17,7 @@ import (
 
 func TestIncrementalCacheMatchesFullForward(t *testing.T) {
 	requireIntegration(t)
-	runner := testcheck.Must(openFixtureRunner(modeltest.GGUF(t, "qwen2"), 0))(t)
+	runner := testcheck.Must(openFixtureRunner(t, modeltest.GGUF(t, "qwen2"), 0))(t)
 	defer runner.Close()
 	ctx := t.Context()
 	full := testcheck.Must(runner.Forward(ctx, []tokenizer.TokenID{9707, 27}))(t)
@@ -128,7 +128,7 @@ func TestIncrementalCacheMatchesFullForward(t *testing.T) {
 
 func TestPreloadedCachedLayerInputsMatchFullExtraction(t *testing.T) {
 	requireIntegration(t)
-	runner := testcheck.Must(openNativeFixtureRunner(modeltest.GGUF(t, "qwen2"), OpenOptions{
+	runner := testcheck.Must(openNativeFixtureRunner(t, modeltest.GGUF(t, "qwen2"), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)
 	defer runner.Close()
@@ -162,7 +162,7 @@ func assertMaximumDifference(t *testing.T, label string, got, want []float32, to
 
 func TestEmbeddingOverrideMatchesTokenLookupAndProducesUsableCache(t *testing.T) {
 	requireIntegration(t)
-	runner := testcheck.Must(openFixtureRunner(modeltest.GGUF(t, "qwen2"), 0))(t)
+	runner := testcheck.Must(openFixtureRunner(t, modeltest.GGUF(t, "qwen2"), 0))(t)
 	defer runner.Close()
 	ctx := t.Context()
 	replacement := testcheck.Must(runner.gatherTensor(ctx, runner.weights.TokenEmbedding, []uint32{27}))(t)
@@ -198,7 +198,7 @@ func TestEmbeddingOverrideMatchesTokenLookupAndProducesUsableCache(t *testing.T)
 // with no logits sent to the host.
 func TestProjectedPromptDecodesOnTheDeviceCache(t *testing.T) {
 	requireIntegration(t)
-	runner := testcheck.Must(openFixtureRunner(modeltest.GGUF(t, "qwen2"), 0))(t)
+	runner := testcheck.Must(openFixtureRunner(t, modeltest.GGUF(t, "qwen2"), 0))(t)
 	defer runner.Close()
 	if !runner.persistentDeviceCache() {
 		t.Fatal("the fixture keeps no device cache, so nothing here decodes on the device")
@@ -234,7 +234,7 @@ func TestProjectedPromptDecodesOnTheDeviceCache(t *testing.T) {
 
 func TestNativeQ8DeviceContextShift(t *testing.T) {
 	requireIntegration(t)
-	runner := testcheck.Must(openNativeFixtureRunner(modeltest.GGUF(t, "qwen2"), OpenOptions{
+	runner := testcheck.Must(openNativeFixtureRunner(t, modeltest.GGUF(t, "qwen2"), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)
 	defer runner.Close()
@@ -417,7 +417,7 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 
 func TestNativeQwen35HybridMatchesOracleAndResumes(t *testing.T) {
 	requireIntegration(t)
-	runner := testcheck.Must(openNativeFixtureRunner(modeltest.Directory(t, qwen35Fixture), OpenOptions{
+	runner := testcheck.Must(openNativeFixtureRunner(t, modeltest.Directory(t, qwen35Fixture), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)
 	defer runner.Close()
@@ -521,7 +521,7 @@ ws ::= [ \t\n\r]*
 
 func TestNativeQwen35FusedContinuousBatch(t *testing.T) {
 	requireIntegration(t)
-	runner, err := openNativeFixtureRunner(modeltest.GGUF(t, "qwen35"), OpenOptions{
+	runner, err := openNativeFixtureRunner(t, modeltest.GGUF(t, "qwen35"), OpenOptions{
 		DeviceOrdinal: 0,
 	})
 	testcheck.NoError(t, err)
@@ -628,7 +628,7 @@ func TestNativeQwen35FusedContinuousBatch(t *testing.T) {
 
 func TestNativeQ1BonsaiMatchesPinnedOracle(t *testing.T) {
 	requireIntegration(t)
-	runner := testcheck.Must(openNativeFixtureRunner(modeltest.Directory(t, bonsaiFixture), OpenOptions{
+	runner := testcheck.Must(openNativeFixtureRunner(t, modeltest.Directory(t, bonsaiFixture), OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)
 	defer runner.Close()

@@ -98,7 +98,7 @@ func TestGemma4FP8Leadership(t *testing.T) {
 	assertSHA256(t, modelPath, evidence.CandidateArtifactSHA256)
 	started := time.Now()
 	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(
-		modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyDeviceNative,
+		t, modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyDeviceNative,
 	))(t)
 	runner := testcheck.Must(inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{}))(t)
 	defer runner.Close()

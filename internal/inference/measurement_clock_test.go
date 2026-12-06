@@ -13,7 +13,7 @@ import (
 
 func TestPromptMeasurementClock(t *testing.T) {
 	path := testutil.HermeticLlamaGGUF(t, 16)
-	runner := testcheck.Must(openFixtureRunnerWithResidency(path, OpenOptions{}, recipe.ResidencyHostReference))(t)
+	runner := testcheck.Must(openFixtureRunnerWithResidency(t, path, OpenOptions{}, recipe.ResidencyHostReference))(t)
 	defer runner.Close()
 	sampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
 	for _, cached := range []bool{false, true} {

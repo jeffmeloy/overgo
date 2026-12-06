@@ -36,7 +36,7 @@ func TestCardTopKDrawsAsTheHostSampler(t *testing.T) {
 		{"hermetic", hermetic, writeHermeticFlashNextMTPGGUF(t, hermetic, false), false},
 		{"windows", windows, writeFlashNextMTPFixture(t, windows, false, strataFlashNextWindows), true},
 	} {
-		runner := testcheck.Must(openFixtureRunnerWithResidency(fixture.trunk, OpenOptions{Draft: fixture.draft}, recipe.ResidencyDeviceNative))(t)
+		runner := testcheck.Must(openFixtureRunnerWithResidency(t, fixture.trunk, OpenOptions{Draft: fixture.draft}, recipe.ResidencyDeviceNative))(t)
 		if runner.windowsDecode() != fixture.windows {
 			_ = runner.Close()
 			t.Fatalf("%s: the runner decodes through windows %t", fixture.name, runner.windowsDecode())
@@ -161,7 +161,7 @@ func TestSampledToolRequestTriggersOnAnAcceptedDraft(t *testing.T) {
 		{"hermetic", hermetic, writeHermeticFlashNextMTPGGUF(t, hermetic, true)},
 		{"windows", windows, writeFlashNextMTPFixture(t, windows, true, strataFlashNextWindows)},
 	} {
-		runner := testcheck.Must(openFixtureRunnerWithResidency(fixture.trunk, OpenOptions{Draft: fixture.draft}, recipe.ResidencyDeviceNative))(t)
+		runner := testcheck.Must(openFixtureRunnerWithResidency(t, fixture.trunk, OpenOptions{Draft: fixture.draft}, recipe.ResidencyDeviceNative))(t)
 		text := func(ids []tokenizer.TokenID) string {
 			var joined strings.Builder
 			for _, id := range ids {

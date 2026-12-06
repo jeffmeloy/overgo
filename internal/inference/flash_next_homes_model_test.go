@@ -19,7 +19,7 @@ func TestFlashNextHomesEveryExpert(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	model, draft := roots.ResolveModelPath(strataRoundModel), roots.ResolveModelPath(strataDraftModel)
 	requireFlashNext(t, model, draft)
-	runner := testcheck.Must(openFixtureRunnerWithResidency(model, OpenOptions{Draft: draft, StrataRound: true}, recipe.ResidencyHybridNative))(t)
+	runner := testcheck.Must(openFixtureRunnerWithResidency(t, model, OpenOptions{Draft: draft, StrataRound: true}, recipe.ResidencyHybridNative))(t)
 	t.Cleanup(func() {
 		if err := runner.Close(); err != nil {
 			t.Error(err)

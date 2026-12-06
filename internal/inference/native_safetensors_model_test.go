@@ -68,7 +68,7 @@ func TestQwen35ServesFromItsSafetensors(t *testing.T) {
 	t.Logf("%d tensors byte for byte the conversion's, %d the same values in the type the converter now stores; the draft layer's norms the fix shifted: %v",
 		len(written.Tensors)-len(shifted)-len(promoted), len(promoted), shifted)
 
-	runner := testcheck.Must(openNativeFixtureRunner(native, OpenOptions{}))(t)
+	runner := testcheck.Must(openNativeFixtureRunner(t, native, OpenOptions{}))(t)
 	defer runner.Close()
 	if !runner.SpeculatesByDefault() {
 		t.Fatal("the 4B served from its own files does not draft by default")

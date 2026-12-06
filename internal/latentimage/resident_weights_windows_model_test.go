@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/heldfile"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
 
@@ -152,7 +154,7 @@ func TestAKeptMergeFollowsItsAdaptersContent(t *testing.T) {
 // a test may change without touching root.
 func mirroredModel(t *testing.T, root, changeable string) string {
 	t.Helper()
-	mirror := sameVolumeTempDir(t, root)
+	mirror := filepath.Dir(overgodbtest.ScratchDataRootDir(t, filepath.Dir(testcheck.Must(dataroot.Resolve())(t).Store)).Store)
 	testcheck.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -169,7 +171,8 @@ func mirroredModel(t *testing.T, root, changeable string) string {
 			}
 			return os.WriteFile(target, data, 0o600)
 		default:
-			return os.Link(path, target)
+			overgodbtest.StageFile(t, target, path)
+			return nil
 		}
 	}))
 	return mirror

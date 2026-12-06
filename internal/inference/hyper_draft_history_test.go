@@ -30,7 +30,7 @@ import (
 func TestFlashNextMTPHistoryDraftsAsOneRead(t *testing.T) {
 	requireIntegration(t)
 	trunk := writeHermeticFlashNextGGUF(t)
-	runner := testcheck.Must(openFixtureRunnerWithResidency(trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, false)}, recipe.ResidencyDeviceF32))(t)
+	runner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, false)}, recipe.ResidencyDeviceF32))(t)
 	defer runner.Close()
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	prompt := []tokenizer.TokenID{4, 9, 17}
@@ -92,7 +92,7 @@ func TestFlashNextMTPHistoryDraftsAsOneRead(t *testing.T) {
 func TestFlashNextMTPHistoryHoldsThePrompt(t *testing.T) {
 	requireIntegration(t)
 	trunk := writeHermeticFlashNextGGUF(t)
-	runner := testcheck.Must(openFixtureRunnerWithResidency(trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, false)}, recipe.ResidencyDeviceF32))(t)
+	runner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, false)}, recipe.ResidencyDeviceF32))(t)
 	defer runner.Close()
 	// Chunks of four read the eleven tokens in three reads, each writing its rows' cells and the last row's before it.
 	runner.promptChunkTokens = 4

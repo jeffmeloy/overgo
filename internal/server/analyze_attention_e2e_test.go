@@ -27,7 +27,7 @@ import (
 func TestAnalyzeAttentionEndToEnd(t *testing.T) {
 	t.Parallel()
 	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(
-		modeltest.GGUF(t, "qwen2"), recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative,
+		t, modeltest.GGUF(t, "qwen2"), recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative,
 	))(t)
 	runner := testcheck.Must(inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{DeviceOrdinal: 0}))(t)
 	defer runner.Close()

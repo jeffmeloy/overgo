@@ -51,7 +51,7 @@ func TestCarbonSpeculativeChain(t *testing.T) {
 		t.Fatal("golden suite lacks the k-aligned corpus case")
 	}
 	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(
-		modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative,
+		t, modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative,
 	))(t)
 	runner := testcheck.Must(inference.OpenWithProgram(context.Background(), &loaded, inference.OpenOptions{}))(t)
 	defer runner.Close()

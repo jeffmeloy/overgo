@@ -48,7 +48,7 @@ func int8KVDecoding(t *testing.T, path string, promptTokens int, ring uint32) {
 	)
 	open := func() *Runner {
 		t.Helper()
-		runner := testcheck.Must(openF32FixtureRunner(path, OpenOptions{}))(t)
+		runner := testcheck.Must(openF32FixtureRunner(t, path, OpenOptions{}))(t)
 		t.Cleanup(func() {
 			if err := runner.Close(); err != nil {
 				t.Error(err)
@@ -153,7 +153,7 @@ func TestQSACellsHoldOneCapacity(t *testing.T) {
 	trunk := writeFlashNextFixture(t, strataFlashNext)
 	greedy, err := sampling.New(sampling.Config{Temperature: 0})
 	testcheck.NoError(t, err)
-	runner := testcheck.Must(openFixtureRunnerWithResidency(trunk,
+	runner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk,
 		OpenOptions{Draft: writeFlashNextMTPFixture(t, trunk, false, strataFlashNext), PromptCacheEntries: 1}, recipe.ResidencyDeviceNative))(t)
 	t.Cleanup(func() {
 		if err := runner.Close(); err != nil {
@@ -221,7 +221,7 @@ func TestQSACellsHoldOneCapacity(t *testing.T) {
 func TestQSABranchReadsOnFromAHeldBoundary(t *testing.T) {
 	requireIntegration(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-	runner := testcheck.Must(openFixtureRunnerWithResidency(writeFlashNextFixture(t, strataFlashNextWindows), OpenOptions{PromptCacheEntries: 1},
+	runner := testcheck.Must(openFixtureRunnerWithResidency(t, writeFlashNextFixture(t, strataFlashNextWindows), OpenOptions{PromptCacheEntries: 1},
 		recipe.ResidencyDeviceNative))(t)
 	t.Cleanup(func() {
 		if err := runner.Close(); err != nil {

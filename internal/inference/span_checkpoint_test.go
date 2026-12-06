@@ -25,7 +25,7 @@ const spanCheckpointTolerance = 2e-4
 func TestSpanCheckpointKeepsThePendingTokens(t *testing.T) {
 	// Serial: the spans share the one CUDA device.
 	requireIntegration(t)
-	runner := testcheck.Must(openFixtureRunnerWithResidency(writeHermeticFlashNextGGUF(t), OpenOptions{}, recipe.ResidencyDeviceNative))(t)
+	runner := testcheck.Must(openFixtureRunnerWithResidency(t, writeHermeticFlashNextGGUF(t), OpenOptions{}, recipe.ResidencyDeviceNative))(t)
 	t.Cleanup(func() {
 		if err := runner.Close(); err != nil {
 			t.Error(err)

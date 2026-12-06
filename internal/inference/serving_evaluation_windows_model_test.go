@@ -17,7 +17,6 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -58,7 +57,7 @@ func TestServingGoldenEvidence(t *testing.T) {
 			}
 			requireServingFileIdentity(t, modelPath, artifact.KindModel, test.ModelIdentity)
 			golden, suite := readServingGolden(t, test)
-			if _, err := evaluateExactGGUF(context.Background(), modelPath, suite); err != nil {
+			if _, err := evaluateExactGGUF(t, context.Background(), modelPath, suite); err != nil {
 				t.Fatal(err)
 			}
 			t.Logf("%s real serving: %d cases match %s", test.Name, len(golden.Cases), golden.Source)
@@ -91,7 +90,8 @@ func requireServingFileIdentity(t testing.TB, path string, kind artifact.Kind, w
 }
 
 // evaluateExactGGUF: exact suite through compiled serving authority.
-func evaluateExactGGUF(ctx context.Context, path string, suite []byte) (evaluation.CampaignResult, error) {
+func evaluateExactGGUF(t testing.TB, ctx context.Context, path string, suite []byte) (evaluation.CampaignResult, error) {
+	t.Helper()
 	if ctx == nil {
 		return evaluation.CampaignResult{}, errors.New("serving test: evaluation context is absent")
 	}
@@ -99,36 +99,22 @@ func evaluateExactGGUF(ctx context.Context, path string, suite []byte) (evaluati
 	if err != nil {
 		return evaluation.CampaignResult{}, err
 	}
-	roots, cleanup, err := overgodbtest.CreateScratchDataRoot(filepath.Dir(liveRoots.Store))
-	if err != nil {
-		return evaluation.CampaignResult{}, err
-	}
-	defer cleanup()
-	staged, err := overgodbtest.LinkModel(roots, path)
-	if err != nil {
-		return evaluation.CampaignResult{}, err
-	}
-	store, err := overgodb.Create(roots.Store)
-	if err != nil {
-		return evaluation.CampaignResult{}, err
-	}
-	fail := func(cause error) (evaluation.CampaignResult, error) {
-		return evaluation.CampaignResult{}, errors.Join(cause, store.Close())
-	}
+	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
+	staged := overgodbtest.StageModel(t, roots, path)
 	if err := servingtest.PublishActiveGGUFWithPolicy(
 		ctx, store, staged, recipe.PlacementHybrid,
 		modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative,
 	); err != nil {
-		return fail(err)
+		return evaluation.CampaignResult{}, err
 	}
 	loaded, err := modelrecipe.ResolveActiveGGUF(ctx, store, path)
 	if err != nil {
-		return fail(err)
+		return evaluation.CampaignResult{}, err
 	}
 	identity, err := loaded.Identity()
 	if err != nil {
 		_ = loaded.Close()
-		return fail(err)
+		return evaluation.CampaignResult{}, err
 	}
 	// The goldens were drawn on F32 keys and values, and the cache serving keeps in BF16 (c857f459a), admitted by
 	// held-out quality, moves Qwen2.5's greedy text after five tokens: the forward meets its reference on the cache the
@@ -136,23 +122,23 @@ func evaluateExactGGUF(ctx context.Context, path string, suite []byte) (evaluati
 	runner, err := inference.OpenWithProgram(ctx, &loaded, inference.OpenOptions{F32Cache: true})
 	if err != nil {
 		_ = loaded.Close()
-		return fail(err)
+		return evaluation.CampaignResult{}, err
 	}
 	environment, err := runrecord.CurrentEnvironment("cuda:0", "cuda")
 	if err != nil {
 		_ = runner.Close()
-		return fail(err)
+		return evaluation.CampaignResult{}, err
 	}
 	campaign, err := evaluation.NewCampaign(store, runner, identity, environment, strings.Repeat("0", 40))
 	if err != nil {
 		_ = runner.Close()
-		return fail(err)
+		return evaluation.CampaignResult{}, err
 	}
 	compiled, err := evaluation.CompileSuite(suite, campaign.Authorities())
 	if err != nil {
 		_ = runner.Close()
-		return fail(fmt.Errorf("serving test: compile exact suite: %w", err))
+		return evaluation.CampaignResult{}, fmt.Errorf("serving test: compile exact suite: %w", err)
 	}
 	result, evaluateErr := campaign.Evaluate(ctx, compiled)
-	return result, errors.Join(evaluateErr, runner.Close(), store.Close())
+	return result, errors.Join(evaluateErr, runner.Close())
 }

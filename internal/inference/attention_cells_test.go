@@ -31,7 +31,7 @@ func TestAttentionCellsMatchF32Decoding(t *testing.T) {
 	path := testutil.HermeticGemma4CellsGGUF(t, 1024)
 	open := func(cells bool) *Runner {
 		t.Helper()
-		loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity,
+		loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(t, path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity,
 			recipe.ResidencyDeviceF32))(t)
 		runner := testcheck.Must(OpenWithProgram(t.Context(), &loaded, OpenOptions{}))(t)
 		t.Cleanup(func() { _ = runner.Close() })

@@ -25,7 +25,7 @@ func TestQwen35GatedDeltaLayersHoldTheWindow(t *testing.T) {
 		{"the family's geometry", writeQwen35Fixture(t, family, "d", qwen35CellsContext, qwen35CellsWidth, qwen35CellsHeads, qwen35CellsKVHeads), true},
 		{"the hermetic hybrid", writeHermeticQwen35GGUF(t), false},
 	} {
-		runner, err := openF32FixtureRunner(c.path, OpenOptions{})
+		runner, err := openF32FixtureRunner(t, c.path, OpenOptions{})
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}

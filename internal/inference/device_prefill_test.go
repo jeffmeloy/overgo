@@ -22,7 +22,7 @@ func TestDeviceBoundedPrefill(t *testing.T) {
 		path func(*testing.T) string
 	}{{"dense", func(t *testing.T) string { return testutil.HermeticLlamaGGUF(t, hermeticContext) }}, {"recurrent", writeHermeticQwen35GGUF}} {
 		t.Run(fixture.name, func(t *testing.T) {
-			runner, err := openF32FixtureRunner(fixture.path(t), OpenOptions{})
+			runner, err := openF32FixtureRunner(t, fixture.path(t), OpenOptions{})
 			testcheck.NoError(t, err)
 			defer runner.Close()
 			ctx := t.Context()

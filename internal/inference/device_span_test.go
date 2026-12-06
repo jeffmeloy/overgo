@@ -32,7 +32,7 @@ func greedyToken(t *testing.T, logits []float32) tokenizer.TokenID {
 func TestDeviceDecodeSpan(t *testing.T) {
 	requireIntegration(t)
 	path := testutil.HermeticLlamaGGUF(t, hermeticContext)
-	runner := testcheck.Must(openF32FixtureRunner(path, OpenOptions{}))(t)
+	runner := testcheck.Must(openF32FixtureRunner(t, path, OpenOptions{}))(t)
 	defer runner.Close()
 	ctx := t.Context()
 	tokens := []tokenizer.TokenID{1, 4, 5, 6}

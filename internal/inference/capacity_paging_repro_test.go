@@ -20,7 +20,7 @@ func generateCapacityPagingRepro(
 ) []tokenizer.TokenID {
 	t.Helper()
 	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(
-		path, recipe.PlacementHybrid, session, recipe.ResidencyDeviceF32,
+		t, path, recipe.PlacementHybrid, session, recipe.ResidencyDeviceF32,
 	))(t)
 	runner := testcheck.Must(OpenWithProgram(t.Context(), &loaded, OpenOptions{}))(t)
 	defer runner.Close()

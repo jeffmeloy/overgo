@@ -176,7 +176,7 @@ func TestFlashNextMTPKeepsThePromptCache(t *testing.T) {
 	first := []tokenizer.TokenID{4, 9, 17}
 	// The follow-up turn adds a user's tokens after the first turn's answer.
 	followUp := []tokenizer.TokenID{21, 30}
-	plainRunner := testcheck.Must(openFixtureRunnerWithResidency(trunk, OpenOptions{}, recipe.ResidencyDeviceNative))(t)
+	plainRunner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk, OpenOptions{}, recipe.ResidencyDeviceNative))(t)
 	plain := func(prompt []tokenizer.TokenID) []tokenizer.TokenID {
 		t.Helper()
 		ids, _, err := plainRunner.Generate(t.Context(), "", GenerateOptions{
@@ -189,7 +189,7 @@ func TestFlashNextMTPKeepsThePromptCache(t *testing.T) {
 	plainSecond := plain(append(slices.Clone(plainFirst), followUp...))
 	testcheck.NoError(t, plainRunner.Close())
 	for _, copyTrunk := range []bool{false, true} {
-		runner := testcheck.Must(openFixtureRunnerWithResidency(trunk,
+		runner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk,
 			OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, copyTrunk), PromptCacheEntries: 1}, recipe.ResidencyDeviceNative))(t)
 		turn := func(prompt []tokenizer.TokenID) ([]tokenizer.TokenID, int) {
 			t.Helper()
@@ -232,7 +232,7 @@ func TestFlashNextMTPKeepsGreedyText(t *testing.T) {
 	const generated = 24
 	prompt := []tokenizer.TokenID{4, 9, 17}
 	for _, residency := range []recipe.ResidencyPolicy{recipe.ResidencyDeviceF32, recipe.ResidencyDeviceNative} {
-		plainRunner := testcheck.Must(openFixtureRunnerWithResidency(trunk, OpenOptions{}, residency))(t)
+		plainRunner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk, OpenOptions{}, residency))(t)
 		if tokens := plainRunner.SpeculativeDraftTokens(); tokens != 0 || plainRunner.SpeculatesByDefault() {
 			t.Fatalf("%s: the trunk alone declares %d draft tokens", residency, tokens)
 		}
@@ -249,7 +249,7 @@ func TestFlashNextMTPKeepsGreedyText(t *testing.T) {
 			t.Fatalf("%s: the fixture selects one token throughout (%v)", residency, lookahead)
 		}
 		for _, copyTrunk := range []bool{false, true} {
-			runner := testcheck.Must(openFixtureRunnerWithResidency(trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, copyTrunk)}, residency))(t)
+			runner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, copyTrunk)}, residency))(t)
 			if tokens := runner.SpeculativeDraftTokens(); tokens != hyperDraftTokens || !runner.SpeculatesByDefault() {
 				_ = runner.Close()
 				t.Fatalf("%s: the attached draft declares %d draft tokens, speculating by default %t", residency, tokens, runner.SpeculatesByDefault())

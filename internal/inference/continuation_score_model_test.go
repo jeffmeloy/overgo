@@ -71,7 +71,7 @@ func openParityRunner(t *testing.T, path string, residency recipe.ResidencyPolic
 	t.Helper()
 	var lastErr error
 	for _, session := range []modelrecipe.DecodeSessionPolicy{modelrecipe.DecodeSessionCapacity, modelrecipe.DecodeSessionRequest} {
-		loaded, err := servingtest.ResolveActiveGGUFWithPolicy(path, recipe.PlacementHybrid, session, residency)
+		loaded, err := servingtest.ResolveActiveGGUFWithPolicy(t, path, recipe.PlacementHybrid, session, residency)
 		if err != nil {
 			lastErr = err
 			continue

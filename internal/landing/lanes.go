@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"overgo/internal/cuda/driver"
+	"overgo/internal/dataroot"
 	"overgo/internal/devicescope"
 	"overgo/internal/envsetting"
 	"overgo/internal/gitauthority"
@@ -436,10 +437,6 @@ func cycleLanesOf(repo string) ([]lane, error) {
 	return found, nil
 }
 
-// dataDigestEnvironment names the external data fingerprint passed to lanes so
-// Go's test cache keys cached real-model passes on external data changes (SQA-640).
-const dataDigestEnvironment = "OVERGO_DATA_DIGEST"
-
 // laneEnvironment is the environment a lane's command runs in: the gate's own
 // stable test environment, what the lane adds, the CUDA driver the host runs,
 // and the external data digest, keying cached passes on driver and data.
@@ -450,7 +447,7 @@ func laneEnvironment(candidate lane) []string {
 	}
 	return append(append(base, candidate.environment...),
 		driver.IdentityEnvironment+"="+driver.LibraryIdentity(),
-		dataDigestEnvironment+"="+plan.CurrentDataDigest(),
+		dataroot.DataDigestEnvironment+"="+plan.CurrentDataDigest(),
 	)
 }
 

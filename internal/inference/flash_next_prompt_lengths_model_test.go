@@ -29,7 +29,7 @@ func TestFlashNextAnswersEveryPromptLength(t *testing.T) {
 	model, draft := roots.ResolveModelPath(strataRoundModel), roots.ResolveModelPath(strataDraftModel)
 	requireFlashNext(t, model, draft)
 	for open := range 3 {
-		runner, err := openFixtureRunnerWithResidency(model, OpenOptions{Draft: draft, StrataRound: true}, recipe.ResidencyHybridNative)
+		runner, err := openFixtureRunnerWithResidency(t, model, OpenOptions{Draft: draft, StrataRound: true}, recipe.ResidencyHybridNative)
 		if err != nil {
 			t.Fatalf("open %d: %v", open+1, err)
 		}

@@ -37,7 +37,7 @@ func TestResolveActiveGGUFStagesUnderDataRootScratch(t *testing.T) {
 
 	for _, target := range []string{modelPath, modelDir} {
 		_, err := ResolveActiveGGUFWithPolicy(
-			target, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyDeviceNative,
+			t, target, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyDeviceNative,
 		)
 		if err == nil {
 			t.Fatalf("ResolveActiveGGUFWithPolicy(%s) accepted invalid model bytes", target)

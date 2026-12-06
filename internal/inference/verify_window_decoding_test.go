@@ -51,7 +51,7 @@ func TestVerifyWindowsMatchPlainDecoding(t *testing.T) {
 		return ids[len(prompt):]
 	}
 	// The verifier off: the steps write their state out, as before the port.
-	stepped := testcheck.Must(openFixtureRunnerWithResidency(trunk, OpenOptions{}, recipe.ResidencyDeviceNative))(t)
+	stepped := testcheck.Must(openFixtureRunnerWithResidency(t, trunk, OpenOptions{}, recipe.ResidencyDeviceNative))(t)
 	stepped.qsaWindows = false
 	written := generate(stepped, true, nil)
 	testcheck.NoError(t, stepped.Close())
@@ -60,7 +60,7 @@ func TestVerifyWindowsMatchPlainDecoding(t *testing.T) {
 	}
 	keptOverall := 0
 	for _, copyTrunk := range []bool{false, true} {
-		runner := testcheck.Must(openFixtureRunnerWithResidency(trunk,
+		runner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk,
 			OpenOptions{Draft: writeFlashNextMTPFixture(t, trunk, copyTrunk, strataFlashNextWindows)}, recipe.ResidencyDeviceNative))(t)
 		if !runner.windowsDecode() {
 			_ = runner.Close()

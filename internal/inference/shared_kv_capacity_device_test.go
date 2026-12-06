@@ -24,7 +24,7 @@ var sharedKVPrompt = []tokenizer.TokenID{3, 5, 8, 13}
 func openSharedKVRunner(t *testing.T, path string, session modelrecipe.DecodeSessionPolicy) *Runner {
 	t.Helper()
 	loaded, err := servingtest.ResolveActiveGGUFWithPolicy(
-		path, recipe.PlacementHybrid, session, recipe.ResidencyDeviceF32,
+		t, path, recipe.PlacementHybrid, session, recipe.ResidencyDeviceF32,
 	)
 	if err != nil {
 		t.Fatalf("%s session: %v", session, err)

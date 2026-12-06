@@ -20,7 +20,7 @@ func TestACellRunnerDecodesPlainlyOutsideWindows(t *testing.T) {
 	requireIntegration(t)
 	family := qwen35Geometry{embedding: 64, ffn: 64, inner: 256, state: 128, groups: 1, rank: 2, gates: dtype.Q8_0}
 	path := writeQwen35Fixture(t, family, "p", qwen35CellsContext, qwen35CellsWidth, qwen35CellsHeads, qwen35CellsKVHeads)
-	runner := testcheck.Must(openF32FixtureRunner(path, OpenOptions{}))(t)
+	runner := testcheck.Must(openF32FixtureRunner(t, path, OpenOptions{}))(t)
 	t.Cleanup(func() { _ = runner.Close() })
 	if !runner.windowsDecode() {
 		t.Fatal("the hybrid over cells verifies outside Strata's window verifier")

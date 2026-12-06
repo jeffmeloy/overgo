@@ -27,7 +27,7 @@ func TestAServedModelDraftsOnlyWhereDraftingIsFaster(t *testing.T) {
 		{"Qwen3.8-27B-UD-Q6_K.gguf", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			runner := testcheck.Must(openNativeFixtureRunner(modeltest.Directory(t, test.name), OpenOptions{JudgeOwnDrafts: true}))(t)
+			runner := testcheck.Must(openNativeFixtureRunner(t, modeltest.Directory(t, test.name), OpenOptions{JudgeOwnDrafts: true}))(t)
 			defer runner.Close()
 			if runner.SpeculatesByDefault() != test.drafts {
 				t.Fatalf("judged at open, %s drafts by default %t, want %t", test.name, runner.SpeculatesByDefault(), test.drafts)

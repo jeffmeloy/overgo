@@ -39,7 +39,7 @@ func TestServingGoldenRegression(t *testing.T) {
 		t.Fatal("serving golden has no cases")
 	}
 	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(
-		modeltest.Directory(t, "Qwen3.5-4B-f16.gguf"), recipe.PlacementHybrid,
+		t, modeltest.Directory(t, "Qwen3.5-4B-f16.gguf"), recipe.PlacementHybrid,
 		modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceF32,
 	))(t)
 	runner := testcheck.Must(OpenWithProgram(t.Context(), &loaded, OpenOptions{}))(t)

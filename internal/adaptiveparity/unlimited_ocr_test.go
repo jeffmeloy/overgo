@@ -93,7 +93,7 @@ func TestUnlimitedOCRProductionParity(t *testing.T) {
 	}
 	defer vision.Close()
 	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(
-		modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyHybridNative,
+		t, modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyHybridNative,
 	))(t)
 	language := testcheck.Must(inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{}))(t)
 	defer language.Close()

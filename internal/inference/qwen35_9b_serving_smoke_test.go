@@ -73,7 +73,7 @@ func TestQwen35_9BServingSmoke(t *testing.T) {
 	path := qwen35_9BServingPath(t)
 
 	loadStart := time.Now()
-	runner := testcheck.Must(openNativeFixtureRunner(path, OpenOptions{
+	runner := testcheck.Must(openNativeFixtureRunner(t, path, OpenOptions{
 		DeviceOrdinal: 0,
 	}))(t)
 	defer runner.Close()

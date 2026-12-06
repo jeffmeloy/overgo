@@ -106,7 +106,7 @@ func TestE4BRoutePublishesAServableModel(t *testing.T) {
 	debug.FreeOSMemory()
 
 	// The base serves as intake registers a trained model's candidate.
-	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(base, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyHybridNative))(t)
+	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(t, base, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyHybridNative))(t)
 	baseline := testcheck.Must(inference.OpenWithProgram(ctx, &loaded, inference.OpenOptions{}))(t)
 	before, err := baseline.ScoreContinuations(ctx, e4bHeldOutPrompt, []string{e4bHeldOutAnswer})
 	if closeErr := baseline.Close(); err != nil || closeErr != nil {

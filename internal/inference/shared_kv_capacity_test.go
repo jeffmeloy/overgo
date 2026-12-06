@@ -23,7 +23,7 @@ func TestSharedKVFixtureResolvesCapacitySession(t *testing.T) {
 		modelrecipe.DecodeSessionRequest, modelrecipe.DecodeSessionCapacity,
 	} {
 		loaded, err := servingtest.ResolveActiveGGUFWithPolicy(
-			path, recipe.PlacementHybrid, session, recipe.ResidencyDeviceF32,
+			t, path, recipe.PlacementHybrid, session, recipe.ResidencyDeviceF32,
 		)
 		if err != nil {
 			t.Fatalf("%s session: %v", session, err)

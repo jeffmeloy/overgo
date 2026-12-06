@@ -78,7 +78,7 @@ func assertDecodedTokensContinue(t *testing.T, runner *Runner) {
 func openPromptCacheHostRunner(t *testing.T) *Runner {
 	t.Helper()
 	path := testutil.HermeticLlamaGGUF(t, 16)
-	runner := testcheck.Must(openFixtureRunnerWithResidency(path, OpenOptions{}, recipe.ResidencyHostReference))(t)
+	runner := testcheck.Must(openFixtureRunnerWithResidency(t, path, OpenOptions{}, recipe.ResidencyHostReference))(t)
 	t.Cleanup(func() { _ = runner.Close() })
 	return runner
 }

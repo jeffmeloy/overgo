@@ -31,7 +31,7 @@ func TestSpeculatingSessionReplaysItsFrames(t *testing.T) {
 	for _, entries := range []int{0, 1} {
 		t.Run(fmt.Sprintf("prompt cache entries %d", entries), func(t *testing.T) {
 			for _, residency := range []recipe.ResidencyPolicy{recipe.ResidencyDeviceF32, recipe.ResidencyDeviceNative} {
-				runner := testcheck.Must(openFixtureRunnerWithResidency(writeHermeticQwen35GGUF(t), OpenOptions{PromptCacheEntries: entries}, residency))(t)
+				runner := testcheck.Must(openFixtureRunnerWithResidency(t, writeHermeticQwen35GGUF(t), OpenOptions{PromptCacheEntries: entries}, residency))(t)
 				t.Cleanup(func() {
 					if err := runner.Close(); err != nil {
 						t.Error(err)

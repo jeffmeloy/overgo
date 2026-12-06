@@ -117,39 +117,44 @@ func bindFixtureSpec(spec model.Spec) model.Spec {
 	return fixtureProgram(spec, model.Weights{}).Model.Spec()
 }
 
-func openFixtureRunner(path string, deviceOrdinal int) (*Runner, error) {
-	return openFixtureRunnerWithOptions(path, OpenOptions{DeviceOrdinal: deviceOrdinal})
+func openFixtureRunner(t testing.TB, path string, deviceOrdinal int) (*Runner, error) {
+	t.Helper()
+	return openFixtureRunnerWithOptions(t, path, OpenOptions{DeviceOrdinal: deviceOrdinal})
 }
 
-func openFixtureRunnerWithOptions(path string, options OpenOptions) (*Runner, error) {
-	return openFixtureRunnerWithResidency(path, options, recipe.ResidencyHybridNative)
+func openFixtureRunnerWithOptions(t testing.TB, path string, options OpenOptions) (*Runner, error) {
+	t.Helper()
+	return openFixtureRunnerWithResidency(t, path, options, recipe.ResidencyHybridNative)
 }
 
 func openFixtureRunnerWithResidency(
-	path string, options OpenOptions, residency recipe.ResidencyPolicy,
+	t testing.TB, path string, options OpenOptions, residency recipe.ResidencyPolicy,
 ) (*Runner, error) {
+	t.Helper()
 	loaded, err := servingtest.ResolveActiveGGUFWithPolicy(
-		path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, residency,
+		t, path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, residency,
 	)
 	if err != nil {
 		return nil, err
 	}
-	return OpenWithProgram(context.Background(), &loaded, options)
+	return OpenWithProgram(t.Context(), &loaded, options)
 }
 
-func openNativeFixtureRunner(path string, options OpenOptions) (*Runner, error) {
-	return openFixtureRunnerWithResidency(path, options, recipe.ResidencyDeviceNative)
+func openNativeFixtureRunner(t testing.TB, path string, options OpenOptions) (*Runner, error) {
+	t.Helper()
+	return openFixtureRunnerWithResidency(t, path, options, recipe.ResidencyDeviceNative)
 }
 
-func openF32FixtureRunner(path string, options OpenOptions) (*Runner, error) {
-	return openFixtureRunnerWithResidency(path, options, recipe.ResidencyDeviceF32)
+func openF32FixtureRunner(t testing.TB, path string, options OpenOptions) (*Runner, error) {
+	t.Helper()
+	return openFixtureRunnerWithResidency(t, path, options, recipe.ResidencyDeviceF32)
 }
 
 // cacheRunnerOpener opens the fixture at path with an F32 cache or without one, closing each runner when the test ends.
 func cacheRunnerOpener(t *testing.T, path string) func(f32 bool) *Runner {
 	return func(f32 bool) *Runner {
 		t.Helper()
-		runner := testcheck.Must(openF32FixtureRunner(path, OpenOptions{F32Cache: f32}))(t)
+		runner := testcheck.Must(openF32FixtureRunner(t, path, OpenOptions{F32Cache: f32}))(t)
 		t.Cleanup(func() { _ = runner.Close() })
 		return runner
 	}

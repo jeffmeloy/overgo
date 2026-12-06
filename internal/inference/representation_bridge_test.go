@@ -107,7 +107,7 @@ func TestACompositionServesThroughARecipe(t *testing.T) {
 	t.Parallel()
 	// The fixture's vocabulary holds no image token, so one of its control tokens stands for one.
 	const placeholder = "</s>"
-	runner := testcheck.Must(openFixtureRunnerWithResidency(testutil.HermeticLlamaGGUF(t, 64), OpenOptions{}, recipe.ResidencyHostReference))(t)
+	runner := testcheck.Must(openFixtureRunnerWithResidency(t, testutil.HermeticLlamaGGUF(t, 64), OpenOptions{}, recipe.ResidencyHostReference))(t)
 	t.Cleanup(func() { _ = runner.Close() })
 	width := int(runner.spec.EmbeddingLength)
 	first := make([]float32, bridgeEncoderChannels*width)
@@ -187,7 +187,7 @@ func TestACompositionServesThroughARecipe(t *testing.T) {
 func TestACandidateCompositeServesItsPromotedRows(t *testing.T) {
 	t.Parallel()
 	const placeholder = "</s>"
-	runner := testcheck.Must(openFixtureRunnerWithResidency(testutil.HermeticLlamaGGUF(t, 64), OpenOptions{}, recipe.ResidencyHostReference))(t)
+	runner := testcheck.Must(openFixtureRunnerWithResidency(t, testutil.HermeticLlamaGGUF(t, 64), OpenOptions{}, recipe.ResidencyHostReference))(t)
 	t.Cleanup(func() { _ = runner.Close() })
 	width := int(runner.spec.EmbeddingLength)
 	first, bias := make([]float32, bridgeEncoderChannels*width), make([]float32, width)

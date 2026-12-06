@@ -149,7 +149,7 @@ func testGemma4InputParity(t *testing.T) {
 	}
 	defer runner.Close()
 	loaded, err := servingtest.ResolveActiveGGUFWithPolicy(
-		modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyDeviceNative,
+		t, modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyDeviceNative,
 	)
 	testcheck.NoError(t, err)
 	language, err := inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{})
@@ -290,7 +290,7 @@ func testQwen35ImageVideoParity(t *testing.T) {
 	}
 	defer vision.Close()
 	loaded, err := servingtest.ResolveActiveGGUFWithPolicy(
-		modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyDeviceF32,
+		t, modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyDeviceF32,
 	)
 	testcheck.NoError(t, err)
 	language, err := inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{})
@@ -468,7 +468,7 @@ func testGemmaE4BImageLanguageParity(t *testing.T) {
 	promptIDs = append(promptIDs, slices.Repeat([]tokenizer.TokenID{golden.ImageToken}, golden.ImageCount)...)
 	promptIDs = append(promptIDs, golden.Suffix...)
 	loaded, err := servingtest.ResolveActiveGGUFWithPolicy(
-		modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyHybridNative,
+		t, modelPath, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyHybridNative,
 	)
 	testcheck.NoError(t, err)
 	languageRunner, err := inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{})

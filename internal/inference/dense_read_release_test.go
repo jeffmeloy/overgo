@@ -30,7 +30,7 @@ const (
 // life. A short request's read leaves the arena and the graphs captured over it as they are, so a short request after
 // another captures nothing again. Every request decodes the tokens it decodes alone.
 func TestALongReadLeavesADenseRunnerItsDecodeScratch(t *testing.T) {
-	runner := testcheck.Must(openNativeFixtureRunner(modeltest.Directory(t, "Qwen3.5-9B-Q8_0.gguf"), OpenOptions{DeviceOrdinal: 0}))(t)
+	runner := testcheck.Must(openNativeFixtureRunner(t, modeltest.Directory(t, "Qwen3.5-9B-Q8_0.gguf"), OpenOptions{DeviceOrdinal: 0}))(t)
 	defer runner.Close()
 	generate := func(tokens int) ([]tokenizer.TokenID, executor.ExecutionMetrics, uint64) {
 		t.Helper()

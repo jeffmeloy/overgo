@@ -5,16 +5,17 @@ package latentimage
 import (
 	"context"
 	"encoding/base64"
-	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
 	"testing"
 
 	// The converter opens a Hugging Face directory as the model it serves (gguf.RegisterDirectoryOpener).
+	"overgo/internal/dataroot"
 	_ "overgo/internal/hfconvert"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -32,22 +33,13 @@ const (
 func sftModelRoot(t *testing.T) string {
 	t.Helper()
 	sft, ultra := testutil.ModelArtifactDir(t, "MOSS-Image-SFT-797fa8e678b4f"), testutil.ModelArtifactDir(t, "moss-ultra")
-	root := sameVolumeTempDir(t, sft)
-	testcheck.NoError(t, filepath.WalkDir(sft, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		relative := testcheck.Must(filepath.Rel(sft, path))(t)
-		if entry.IsDir() {
-			return os.MkdirAll(filepath.Join(root, relative), 0o700)
-		}
-		return os.Link(path, filepath.Join(root, relative))
-	}))
+	root := filepath.Dir(overgodbtest.ScratchDataRootDir(t, filepath.Dir(testcheck.Must(dataroot.Resolve())(t).Store)).Store)
+	overgodbtest.StageDir(t, root, sft)
 	testcheck.NoError(t, os.Mkdir(filepath.Join(root, "adapters"), 0o700))
 	for _, name := range []string{sftControlAdapter, sftTurboAdapter} {
-		testcheck.NoError(t, os.Link(filepath.Join(ultra, "adapters", name+".safetensors"), filepath.Join(root, "adapters", name+".safetensors")))
+		overgodbtest.StageFile(t, filepath.Join(root, "adapters", name+".safetensors"), filepath.Join(ultra, "adapters", name+".safetensors"))
 	}
-	testcheck.NoError(t, os.Link(testutil.ModelArtifactDir(t, "Qwen3.5-9B-Q8_0.gguf"), filepath.Join(root, enhancerDirectory)))
+	overgodbtest.StageFile(t, filepath.Join(root, enhancerDirectory), testutil.ModelArtifactDir(t, "Qwen3.5-9B-Q8_0.gguf"))
 	return root
 }
 

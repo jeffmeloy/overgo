@@ -37,7 +37,7 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 	// The experts stay where the load placed them and the PCIe share is none, so plain decoding and the windows compute
 	// each expert in the same place (a host expert on the CPU, a card expert on the card): Strata's PCIe share takes a
 	// share of each window's misses, which a window's size moves.
-	runner := testcheck.Must(openFixtureRunnerWithResidency(model, OpenOptions{HoldExperts: true, Draft: draftFile, StrataRound: true},
+	runner := testcheck.Must(openFixtureRunnerWithResidency(t, model, OpenOptions{HoldExperts: true, Draft: draftFile, StrataRound: true},
 		recipe.ResidencyHybridNative))(t)
 	t.Cleanup(func() {
 		if err := runner.Close(); err != nil {

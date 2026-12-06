@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
@@ -364,28 +363,23 @@ func TestExecuteMeasuredPreservesLiveScratchEntries(t *testing.T) {
 	scratch := roots.Scratch()
 	livePID := filepath.Join(scratch, fmt.Sprintf("pid-%d-live", os.Getpid()))
 	deadPID := filepath.Join(scratch, "pid-1073741824-dead")
-	recentLegacy := filepath.Join(scratch, "overgodbtest-recent")
-	staleLegacy := filepath.Join(scratch, "overgodbtest-stale")
-	for _, dir := range []string{livePID, deadPID, recentLegacy, staleLegacy} {
+	unprefixed := filepath.Join(scratch, "other-entry")
+	for _, dir := range []string{livePID, deadPID, unprefixed} {
 		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
 		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "marker"), []byte("x"), 0o600))
 	}
-	old := time.Now().Add(-48 * time.Hour)
-	testcheck.NoError(t, os.Chtimes(staleLegacy, old, old))
 
 	noopMeasure := func(_ context.Context, _ io.Writer, run func() error) (landing.Reading, error) {
 		return landing.Reading{}, run()
 	}
 	testcheck.NoError(t, executeMeasured(t.Context(), io.Discard, t.TempDir(), roots.Store, store, Plan{}, scopeLanes, noopMeasure))
 
-	for _, keep := range []string{livePID, recentLegacy} {
+	for _, keep := range []string{livePID, unprefixed} {
 		if _, err := os.Stat(keep); err != nil {
 			t.Errorf("live scratch entry %s was removed by executeMeasured: %v", keep, err)
 		}
 	}
-	for _, drop := range []string{deadPID, staleLegacy} {
-		if _, err := os.Stat(drop); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("stale scratch entry %s survived executeMeasured: err=%v", drop, err)
-		}
+	if _, err := os.Stat(deadPID); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dead pid scratch entry %s survived executeMeasured: err=%v", deadPID, err)
 	}
 }

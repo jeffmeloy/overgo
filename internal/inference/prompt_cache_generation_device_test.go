@@ -23,7 +23,7 @@ func TestPromptCacheRetainsDecodedTokensDevice(t *testing.T) {
 // appends beside the entry in place, and a follow-up that keeps the turns before it reads on from there to a cold
 // read's tokens.
 func TestRecurrentPromptCacheReadsOnFromItsTurn(t *testing.T) {
-	runner := testcheck.Must(openF32FixtureRunner(writeHermeticQwen35GGUFLast(t, chatMLStart), OpenOptions{}))(t)
+	runner := testcheck.Must(openF32FixtureRunner(t, writeHermeticQwen35GGUFLast(t, chatMLStart), OpenOptions{}))(t)
 	defer runner.Close()
 	// Token 7 opens a turn: the prompt's history is 1 4 5 and the follow-up keeps it and that turn's opening token.
 	prompt, followUp := []tokenizer.TokenID{1, 4, 5, 7, 6, 4}, []tokenizer.TokenID{1, 4, 5, 7, 5, 6, 7, 4}

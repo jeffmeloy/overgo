@@ -19,7 +19,7 @@ import (
 // its kept tokens, as Strata's verifier does.
 func TestDraftedWindowStateBytesAreReported(t *testing.T) {
 	requireIntegration(t)
-	runner := testcheck.Must(openFixtureRunnerWithResidency(writeHermeticQwen35GGUF(t), OpenOptions{}, recipe.ResidencyDeviceF32))(t)
+	runner := testcheck.Must(openFixtureRunnerWithResidency(t, writeHermeticQwen35GGUF(t), OpenOptions{}, recipe.ResidencyDeviceF32))(t)
 	t.Cleanup(func() {
 		if err := runner.Close(); err != nil {
 			t.Error(err)

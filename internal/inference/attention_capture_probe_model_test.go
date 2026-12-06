@@ -21,7 +21,7 @@ import (
 // attention layers expose none.
 func TestExtractAttentionShapeGeometry(t *testing.T) {
 	requireIntegration(t)
-	runner, err := openNativeFixtureRunner(modeltest.GGUF(t, "qwen2"), OpenOptions{DeviceOrdinal: 0})
+	runner, err := openNativeFixtureRunner(t, modeltest.GGUF(t, "qwen2"), OpenOptions{DeviceOrdinal: 0})
 	testcheck.NoError(t, err)
 	defer runner.Close()
 

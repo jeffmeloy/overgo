@@ -7,22 +7,5 @@
     "doctrine": 296
   },
   "lane": "master-lead",
-  "items": [
-    {
-      "id": "fix-turn-member-tmp-race",
-      "title": "Eliminate turn_unix.go staging .tmp deletion race",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Use a non-matching staging prefix and ProcessAlive guard in turn_unix.go",
-          "verify": "go test -count=1 ./internal/processcontrol/...",
-          "files": [
-            "internal/processcontrol",
-            "docs/plan.json"
-          ],
-          "rationale": "markTurnMember stages path+.tmp with the same prefix turnMembers scans, letting another process unlink an unlocked live staging file before flockRetry; stage with a non-matching prefix and guard unlinking in turnMembers with !ProcessAlive."
-        }
-      ]
-    }
-  ]
+  "items": []
 }

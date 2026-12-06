@@ -19,12 +19,13 @@ import (
 )
 
 const (
-	unixTurnRecordSuffix = ".turn.json"
-	unixTurnLockSuffix   = ".turn.lock"
-	unixWaiterToken      = ".waiter."
-	unixHolderToken      = ".holder."
-	unixRefusedToken     = ".refused."
-	unixPartToken        = ".part."
+	unixTurnRecordSuffix  = ".turn.json"
+	unixTurnLockSuffix    = ".turn.lock"
+	unixWaiterToken       = ".waiter."
+	unixHolderToken       = ".holder."
+	unixRefusedToken      = ".refused."
+	unixPartToken         = ".part."
+	unixMemberStagePrefix = ".staging."
 )
 
 var unixWaiterSeq atomic.Uint64
@@ -326,9 +327,10 @@ func markTurnMember(name, token string) (func() error, error) {
 	}
 	seq := unixWaiterSeq.Add(1)
 	path := filepath.Join(dir, fmt.Sprintf("%s%s%d.%d", unixResourceHash(name), token, os.Getpid(), seq))
-	// Lock the member file before publishing its final name via rename so a
-	// directory watcher waking on IN_MOVED_TO never observes an unlocked file.
-	tmp := path + ".tmp"
+	// Stage under a prefix that neither turnMembers nor heldTurnRecords scans,
+	// lock before publishing via rename so no scanner can unlink an unlocked
+	// staging file or observe an unlocked published member (SQA-641).
+	tmp := filepath.Join(dir, fmt.Sprintf("%s%s%s%d.%d", unixMemberStagePrefix, unixResourceHash(name), token, os.Getpid(), seq))
 	f, err := openFlockFile(tmp)
 	if err != nil {
 		return nil, fmt.Errorf("processcontrol: open turn member %q: %w", name, err)
@@ -401,12 +403,10 @@ func turnMembers(name, token string, includeSelf bool) ([]uint32, error) {
 			continue
 		}
 		_ = f.Close()
-		if ProcessAlive(int(pid)) {
-			seen[pid] = true
-			members = append(members, pid)
-		} else {
-			_ = os.Remove(path)
-		}
+		// A non-nil flock error guarantees a live process holds an exclusive lock
+		// on path; trust the kernel lock rather than guessing via ProcessAlive (SQA-641).
+		seen[pid] = true
+		members = append(members, pid)
 	}
 	return members, nil
 }

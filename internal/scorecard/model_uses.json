@@ -87,6 +87,30 @@
       "source": "no documentation ships with it: a weights file of 120 kB, a configuration for a picture of 2 by 2 pixels and three classes, and a provenance file that names only its family, un0",
       "measured": "nothing; it takes a class and no words, so the generators' held-out evaluation cannot be asked of it",
       "needs": "the owner to say what Un-0 is for, so a measure of that can be named, or that it is a fixture and leaves the scorecard"
+    },
+    {
+      "model": "Wan2.1-Fun-1.3B-InP",
+      "task": "video-gen",
+      "use": "to animate a start image (and optional end image) into a video matching a prompt",
+      "source": "its model card and ComfyUI official Wan2.1-Fun-1.3B-InP workflow (start/end frame image-to-video conditioning; parity held in internal/scorecard/path_comparisons.json and workflow_references.json)",
+      "measured": "nothing on a held-out benchmark; caption-only video matching proposed for text-to-video does not measure start/end-frame preservation or interpolation fidelity",
+      "needs": "held-out start/end frame pairs with target video prompts and an evaluator checking start/end-frame preservation alongside motion coherence"
+    },
+    {
+      "model": "Wan2.1-Fun-1.3B-Control",
+      "task": "video-gen",
+      "use": "to redraw a source video guided by extracted depth maps (Depth Anything V2 Small) and a prompt",
+      "source": "its model card and ComfyUI official Wan2.1-Fun-1.3B-Control workflow (depth-conditioned video redraw; parity held in internal/scorecard/path_comparisons.json and workflow_references.json)",
+      "measured": "nothing on a held-out benchmark; caption-only video matching proposed for text-to-video does not measure structural depth preservation from the source clip",
+      "needs": "held-out source clips paired with redraw prompts and an evaluator checking depth-structure preservation alongside prompt adherence"
+    },
+    {
+      "model": "Wan2.1-Fun-1.3B-Camera",
+      "task": "video-gen",
+      "use": "to animate a start image along a requested camera trajectory (such as Zoom In or Pan Left) with a prompt",
+      "source": "its model card and ComfyUI official Wan2.1-Fun-1.3B-Camera workflow (camera-trajectory image-to-video conditioning; parity held in internal/scorecard/path_comparisons.json and workflow_references.json)",
+      "measured": "nothing on a held-out benchmark; caption-only video matching proposed for text-to-video does not measure whether the generated clip follows the requested camera trajectory from the start image",
+      "needs": "held-out start images paired with camera moves and a pose or optical-flow evaluator checking trajectory adherence and start-frame preservation"
     }
   ]
 }

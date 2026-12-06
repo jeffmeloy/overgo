@@ -24,21 +24,6 @@
       ]
     },
     {
-      "id": "scorecard-unscored-video-gen-20261204t142017z",
-      "title": "Define the held-out evaluation that measures video-gen quality",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Define the held-out evaluation that measures video-gen quality",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-video-gen",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Wan2.1-Fun-1.3B-Camera held-out-quality: no held-out evaluation for video-gen yet; proposed: held-out VidGen-1M captions (on disk), each clip matched to its caption by a local vision-language model\n- Wan2.1-Fun-1.3B-Control held-out-quality: no held-out evaluation for video-gen yet; proposed: held-out VidGen-1M captions (on disk), each clip matched to its caption by a local...\nScorecard scorecard-20261204T142017Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
       "id": "readme-capability-and-performance-summary",
       "title": "Comprehensive README.md refactor and store-generated capability/performance summary",
       "steps": [

@@ -13,9 +13,9 @@ import (
 )
 
 // TestARefusalKeepsItsCause holds the refusal record to the cause each plan review counts refusals by
-// (refusal-causes/refusal-cause): a refusal no stage made, one of a stage and one of the rules stage are each kept with
-// the first line of their text past the gate's prefix, a long one cut to the bound, and with their class and rules as
-// before.
+// (refusal-causes/refusal-cause, SQA-642): a refusal no stage made, one of a stage and one of the rules stage are each
+// kept with the full first line of their text past the gate's prefix, without cutting long causes, and with their class
+// and rules as before.
 func TestARefusalKeepsItsCause(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -51,7 +51,7 @@ func TestARefusalKeepsItsCause(t *testing.T) {
 	if !slices.Equal(kept[2].Rules, []string{"legacy-forms"}) {
 		t.Errorf("the rules refusal names the rules %v; want legacy-forms", kept[2].Rules)
 	}
-	if cause := kept[3].Cause; len(cause) == 0 || len(cause) > 240 || !strings.HasPrefix(long, "land: "+cause) {
-		t.Errorf("the long refusal's cause is %d bytes, %q; want its opening, at most 240 bytes", len(cause), cause)
+	if wantLong := strings.TrimSpace(strings.TrimPrefix(long, "land: ")); kept[3].Cause != wantLong {
+		t.Errorf("the long refusal's cause is %d bytes, %q; want its full first line %q", len(kept[3].Cause), kept[3].Cause, wantLong)
 	}
 }

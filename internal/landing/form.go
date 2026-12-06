@@ -17,7 +17,6 @@ import (
 func (l *landing) form(ctx context.Context) error {
 	for _, check := range l.verifiers {
 		if err := l.list(ctx, l.stageRoot(), check); err != nil {
-			// The reason comes first, the check after it: a refusal's record keeps its first line cut to causeBytes.
 			return fmt.Errorf("land: a check cannot run as written: %w: %q", err, check)
 		}
 	}

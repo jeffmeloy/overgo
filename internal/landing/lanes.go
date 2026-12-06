@@ -28,6 +28,7 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosource"
 	"overgo/internal/gosyntax"
+	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/repoanalysis"
 	"overgo/internal/runrecord"
@@ -130,18 +131,17 @@ var lanes = []lane{
 	{
 		// Host-only model and integration suites whose test closures import no
 		// CUDA package: they run beside the card lanes whenever a change
-		// reaches them, with -count=1 because their inputs live outside the
-		// module (SQA-631).
+		// reaches them, keyed on OVERGO_DATA_DIGEST in Go's test cache (SQA-631, SQA-640).
 		name: "models-host", tags: CycleTags, hostOnly: true, find: modelsHostLanePackages,
-		command: func(string) []string { return []string{"test", "-json", "-count=1", "-p=1", "-timeout=0"} },
+		command: func(string) []string { return []string{"test", "-json", "-p=1", "-timeout=0"} },
 	},
 	{
 		// Card-using model and integration suites whose test closures import
 		// internal/cuda/...: they run on the card whenever a change reaches
-		// them, and their passing tests are recorded into test_passes.json so
-		// cycle lanes run only what no landing reached (SQA-631).
+		// them, keyed on OVERGO_DATA_DIGEST in Go's test cache so already-passed
+		// packages replay across refused attempts (SQA-631, SQA-640).
 		name: "models", tags: CycleTags, find: modelsCardLanePackages,
-		command:     func(string) []string { return []string{"test", "-json", "-count=1", "-p=1", "-timeout=0"} },
+		command:     func(string) []string { return []string{"test", "-json", "-p=1", "-timeout=0"} },
 		environment: []string{cudaTestEnvironment},
 	},
 }
@@ -436,15 +436,22 @@ func cycleLanesOf(repo string) ([]lane, error) {
 	return found, nil
 }
 
+// dataDigestEnvironment names the external data fingerprint passed to lanes so
+// Go's test cache keys cached real-model passes on external data changes (SQA-640).
+const dataDigestEnvironment = "OVERGO_DATA_DIGEST"
+
 // laneEnvironment is the environment a lane's command runs in: the gate's own
-// stable test environment, what the lane adds, and the CUDA driver the host
-// runs, which keys a cached CUDA pass on its driver.
+// stable test environment, what the lane adds, the CUDA driver the host runs,
+// and the external data digest, keying cached passes on driver and data.
 func laneEnvironment(candidate lane) []string {
 	base, err := stableTestEnvironment(nil)
 	if err != nil {
 		base = os.Environ()
 	}
-	return append(append(base, candidate.environment...), driver.IdentityEnvironment+"="+driver.LibraryIdentity())
+	return append(append(base, candidate.environment...),
+		driver.IdentityEnvironment+"="+driver.LibraryIdentity(),
+		dataDigestEnvironment+"="+plan.CurrentDataDigest(),
+	)
 }
 
 // CycleLane is one lane of the improvement cycle: the go command's arguments that run it, the environment it adds, and,
@@ -876,16 +883,24 @@ func (l *landing) inTurnFor(ctx context.Context, shared []lane, work func() erro
 	return work()
 }
 
-// orderFailFastPackages sorts a tagged lane's packages so edited packages run
-// first, followed by packages with fewer tagged tests (putting multi-hour
-// suites such as cmd/evaluate last), with internal packages before cmd on ties.
-func orderFailFastPackages(packages []string, pkgTests map[string][]string, changedPaths []string) []string {
+// orderFailFastPackages sorts a tagged lane's packages so packages that failed
+// the row's previous refusal run first, then edited packages, then packages
+// with fewer tagged tests (putting multi-hour suites such as cmd/evaluate
+// last), with internal packages before cmd on ties.
+func orderFailFastPackages(packages []string, pkgTests map[string][]string, changedPaths []string, lastRefused map[string]bool) []string {
 	edited := map[string]bool{}
 	for _, changed := range changedPaths {
 		edited["./"+path.Dir(filepath.ToSlash(changed))] = true
 	}
 	ordered := slices.Clone(packages)
 	slices.SortFunc(ordered, func(a, b string) int {
+		aRefused, bRefused := lastRefused[a], lastRefused[b]
+		if aRefused != bRefused {
+			if aRefused {
+				return -1
+			}
+			return 1
+		}
 		aEdited, bEdited := edited[a], edited[b]
 		if aEdited != bEdited {
 			if aEdited {
@@ -978,10 +993,11 @@ func (l *landing) lanes(ctx context.Context) error {
 	beforeCard := l.spent.Turn
 	return l.inTurnFor(ctx, shared, func() error {
 		turnWait := l.spent.Turn - beforeCard
+		refusedPkgs := lastRefusedPackages(cmp.Or(l.trunk, l.Repo), l.Ref)
 		entries, err := l.runLanes(ctx, beside, shared, func(ctx context.Context, candidate lane) (string, error) {
 			item := byName[candidate.name]
 			if len(item.pkgTests) > 0 {
-				ordered := orderFailFastPackages(item.packages, item.pkgTests, l.paths)
+				ordered := orderFailFastPackages(item.packages, item.pkgTests, l.paths, refusedPkgs)
 				fmt.Fprintf(l.Log, "land: lane %s scope: %s\n", candidate.name, item.pulled)
 				var combined strings.Builder
 				streamCtx := context.WithValue(ctx, outputStreamKey{}, &testEventLogger{lane: candidate.name, log: l.Log})

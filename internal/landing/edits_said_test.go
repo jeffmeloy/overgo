@@ -30,7 +30,7 @@ func TestEveryFailingCheckSaysItsEdit(t *testing.T) {
 	long := strings.Repeat("internal/x/pinned_file.go, ", 12)
 	pinned := Classify("row/do", "gate: land: rules: changes bytes a record pins: "+long+"(pinned by docs/record.json; edit: run go run ./cmd/pins -update)\n")
 	if want := "edit: run go run ./cmd/pins -update; rules: changes bytes a record pins: "; !strings.HasPrefix(pinned.Cause, want) {
-		t.Errorf("a rule's refusal with its edit past %d bytes is recorded as %q; want it to lead with %q", causeBytes, pinned.Cause, want)
+		t.Errorf("a rule's refusal with a long finding is recorded as %q; want it to lead with %q", pinned.Cause, want)
 	}
 	root := t.TempDir()
 	for _, refusal := range []Refusal{failed, pinned} {

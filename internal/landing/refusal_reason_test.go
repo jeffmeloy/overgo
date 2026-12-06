@@ -8,10 +8,9 @@ import (
 )
 
 // TestARefusalSaysItsReasonBeforeItsCommand holds a refused command's record to its reason (the owner's review,
-// 2026-11-14): a refusal is recorded by its first line cut to causeBytes, and a command's failure opened with the
-// command, so four device lane refusals on record held only "go run ./cmd/device-lane -paths-file ...: exit 1". A lane
-// whose step fails with output that is no test's, ending on the line that names the failed step, and run with a paths
-// file long enough to fill the line alone, is recorded by that last line.
+// 2026-11-14): a command's failure previously opened with the command, so four device lane refusals on record led with
+// "go run ./cmd/device-lane -paths-file ...: exit 1". A lane whose step fails with output that is no test's, ending on
+// the line that names the failed step, and run with a long paths file, is recorded by that last line.
 func TestARefusalSaysItsReasonBeforeItsCommand(t *testing.T) {
 	const child, failed = "OVERGO_LANDING_REASON_CHILD", "device-lane: go test ./internal/cuda/executor failed"
 	if os.Getenv(child) != "" {

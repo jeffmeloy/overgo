@@ -1566,9 +1566,8 @@ func (l *landing) runIn(ctx context.Context, directory string, environment []str
 		Path: name, Args: arguments, Dir: directory, Env: environment, Stdout: stdout, Stderr: &diagnostics,
 	})
 	if err == nil && receipt.ExitCode != 0 {
-		// The reason comes first, the line the command ended on, then its exit and itself: a refusal's record keeps its
-		// first line cut to causeBytes, and the command with its paths file had filled that line before any reason (the
-		// owner's review, 2026-11-14: four device lane refusals held only the command).
+		// The reason comes first, the line the command ended on, then its exit and itself, so the refusal leads with
+		// why the command failed instead of its arguments.
 		said := output.String() + diagnostics.String()
 		err = fmt.Errorf("%s (exit %d, %s %s)\n%s", cmp.Or(lastLine(said), "it said nothing"), receipt.ExitCode, name, strings.Join(arguments, " "),
 			clioptions.Tail(said, clioptions.DiagnosticTailBytes))

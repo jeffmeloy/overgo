@@ -18,8 +18,15 @@ func TestACachedCUDAPassIsKeyedOnItsDriver(t *testing.T) {
 	t.Parallel()
 	identity := driver.IdentityEnvironment + "=" + driver.LibraryIdentity()
 	for _, candidate := range lanes {
-		if !slices.Contains(laneEnvironment(candidate), identity) {
+		env := laneEnvironment(candidate)
+		if !slices.Contains(env, identity) {
 			t.Errorf("the %s lane runs without %s", candidate.name, identity)
+		}
+		if !slices.ContainsFunc(env, func(entry string) bool { return strings.HasPrefix(entry, dataDigestEnvironment+"=") }) {
+			t.Errorf("the %s lane runs without %s", candidate.name, dataDigestEnvironment)
+		}
+		if (candidate.name == "models" || candidate.name == "models-host") && slices.Contains(candidate.command(""), "-count=1") {
+			t.Errorf("the %s lane passes -count=1, defeating cached pass reuse across retries (SQA-640)", candidate.name)
 		}
 	}
 	repo := t.TempDir()

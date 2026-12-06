@@ -11,7 +11,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode/utf8"
 
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
@@ -34,24 +33,19 @@ type Refusal struct {
 	// Rules names the rules a refusal of the rules stage broke, so a rule
 	// whose refusals are not defects can be counted, and found.
 	Rules []string `json:"rules,omitzero"`
-	// Cause is the first line of the refusal's text past the gate's prefix, cut to causeBytes: what each plan review
-	// counts refusals by, to find the brittle ones, where the class names only the stage (refusal-causes, 2026-11-11).
+	// Cause is the full first line of the refusal's text past the gate's prefix, led by the edit or failing assertion:
+	// what each plan review counts refusals by, to find the brittle ones, where the class names only the stage (SQA-642).
 	Cause string `json:"cause,omitzero"`
 	// DryRun says a dry run made the refusal and no commit attempt (check-refusals/do). A change is tried in dry runs
 	// before its commit, so what refuses changes most refuses them there: on 2026-11-28 five rule failures were all a
 	// dry run's, and the worklist, which counted attempts alone, showed none of them.
 	DryRun bool `json:"dry_run,omitzero"`
 	// By names what made the refusal, read from its whole text as it is classed (madeBy): the worklist counts by it.
-	// The cause keeps one line cut to causeBytes, which ended inside the failed tests' names and holds the first alone
-	// of the several stages a dry run goes on through.
 	By []string `json:"by,omitzero"`
 	// RunStarted identifies the gate run (spent.Started) that produced this refusal
 	// so loop and kill-sweeps never append a duplicate row for the same run.
 	RunStarted time.Time `json:"run_started,omitzero"`
 }
-
-// causeBytes bounds a refusal's cause in the record, which keeps every refusal: its first line says why.
-const causeBytes = 240
 
 // stageRules are the rules the rules stage holds a change to, each by its
 // name and a phrase its refusal carries, which no other rule's does.
@@ -82,10 +76,7 @@ func Classify(reference, refusal string) Refusal {
 	classified := Refusal{Reference: reference, Class: gateClass}
 	_, stage, _ := strings.Cut(refusal, stagePrefix)
 	cause, rest, _ := strings.Cut(cmp.Or(stage, refusal), "\n")
-	if cause = saidFirst(strings.TrimSpace(cause), rest); len(cause) > causeBytes {
-		cause = strings.ToValidUTF8(cause[:causeBytes], "")
-	}
-	classified.Cause = cause
+	classified.Cause = saidFirst(strings.TrimSpace(cause), rest)
 	// The stage space is none of checks, and what it refuses is the machine, not the change.
 	if strings.HasPrefix(stage, spaceClass+":") {
 		classified.Class, classified.Probe = spaceClass, "go run ./cmd/gate -plan <item>/<step> -message-file - -preflight"
@@ -174,9 +165,7 @@ const editSaid = "edit: "
 
 // saidFirst is a refusal's first line led by the edit its text says (single-source/edits-said): the edit a rule names
 // after its finding, or, for failed tests, the first failing test's last assertion, which says what it found and where;
-// a line that says none stands as it is. The record cuts a cause to causeBytes, and of 25 refused landings listed on
-// 2026-11-14 none kept the edit that clears it: a failed test's line named the tests alone, and a rule's edit came
-// after a finding the cut ended.
+// a line that says none stands as it is.
 func saidFirst(first, rest string) string {
 	if before, edit, found := strings.Cut(first, editSaid); found {
 		return editSaid + strings.TrimSuffix(strings.TrimSpace(edit), ")") + "; " + strings.TrimRight(strings.TrimSpace(before), " (")
@@ -336,10 +325,6 @@ func refusedBy(refusal Refusal) []string {
 	}
 	_, failed, _ := strings.Cut(refusal.Cause, testevidence.FailedTests)
 	names := strings.Split(failed, ", ")
-	// A cause cut to causeBytes may end inside a name, which is left out.
-	if len(refusal.Cause) > causeBytes-utf8.UTFMax {
-		names = names[:len(names)-1]
-	}
 	var tests []string
 	for _, name := range names {
 		if strings.Contains(name, ": Test") {
@@ -350,4 +335,33 @@ func refusedBy(refusal Refusal) []string {
 		return []string{refusal.Class}
 	}
 	return tests
+}
+
+// lastRefusedPackages returns the module-relative package paths (such as
+// "./internal/latentimage") named by the most recent lanes refusal for
+// reference in root's refusal record, so fail-fast ordering retries them first.
+func lastRefusedPackages(root, reference string) map[string]bool {
+	if root == "" || reference == "" {
+		return nil
+	}
+	_, refusals, err := stateRecords[Refusal](root, refusalRecord)
+	if err != nil {
+		return nil
+	}
+	for _, refusal := range slices.Backward(refusals) {
+
+		if refusal.Reference != reference || refusal.Class != "lanes" {
+			continue
+		}
+		packages := map[string]bool{}
+		for _, entry := range refusedBy(refusal) {
+			pkg, _, _ := strings.Cut(entry, ":")
+			pkg = strings.TrimSpace(strings.TrimPrefix(pkg, "overgo/"))
+			if pkg != "" && !strings.ContainsAny(pkg, " \t") {
+				packages["./"+pkg] = true
+			}
+		}
+		return packages
+	}
+	return nil
 }

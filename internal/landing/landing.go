@@ -189,6 +189,8 @@ type landing struct {
 	// deferredLanes names reached non-edited GPU/model suites deferred from
 	// the pre-commit gate to the post-commit re-test runner (slow-tests-after-commit/do).
 	deferredLanes []string
+	// deferredRuns are those of them the cycle's own lanes do not run, with what the re-test runs for each (putOff).
+	deferredRuns DeferredLanes
 }
 
 // PlanOnlyRef names a landing that changes only docs/plan.json and docs/sqa_findings.json without naming a step.
@@ -438,6 +440,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	l.spent.Outcome = outcomeConflict
 	if landed, err = l.commit(ctx); landed != "" {
 		l.spent.Outcome = outcomeLanded
+		l.spent.Commit, l.spent.Deferred = landed, l.deferredRuns
 		l.fileLeftOut(ctx, landed)
 		// The tests that passed in the stages passed at the commit the change landed as, which a claim reads
 		// (single-source/claim-record).

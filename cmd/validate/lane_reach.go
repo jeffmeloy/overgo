@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -143,8 +145,14 @@ func orderStepsOldestPackageFirst(steps []laneStep, results map[string]plan.Test
 
 // reachedSuites are the cycle's lanes as a run on a row's close runs them (lanes-record): a lane run test by test takes
 // each test whose last result kept at kept is not a pass current at root's HEAD, and a lane run whole runs unless its own
-// is; it says on output each lane it leaves out.
+// is; it says on output each lane it leaves out. The lanes the landings since the last verdict put off that the cycle's
+// lanes do not run, which the due record its runner names keeps, run whole, since no pass of theirs is at the code
+// they were put off for (every-deferred-lane-runs).
 func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]SelectedSuite, error) {
+	putOff, err := deferredSuites(output)
+	if err != nil {
+		return nil, err
+	}
 	results := plan.ReadTestResults(kept)
 	current := stillCurrent(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
 		listed, err := gitauthority.Query(ctx, root, "diff", "--name-only", base, "HEAD")
@@ -160,5 +168,33 @@ func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]
 		suite.Current = func(pkg, test string) bool { return current(lane, pkg, testKey(pkg, test)) }
 		suites = append(suites, suite)
 	}
-	return orderSuitesOldestFinished(suites, results), nil
+	return orderSuitesOldestFinished(append(suites, putOff...), results), nil
+}
+
+// deferredSuites are the lanes put off that the due record a runner names (plan.LanesDueEnvironment) keeps, given as
+// suites by the gate's own lane definitions (landing.DeferredCycleLanes); none for a run no runner started.
+func deferredSuites(output io.Writer) ([]SelectedSuite, error) {
+	due := os.Getenv(plan.LanesDueEnvironment)
+	if due == "" {
+		return nil, nil
+	}
+	deferred, err := landing.ReadDeferredLanes(due)
+	if err != nil || len(deferred) == 0 {
+		return nil, err
+	}
+	changed, err := os.CreateTemp("", "overgo-deferred-paths-*.txt")
+	if err != nil {
+		return nil, err
+	}
+	if err := changed.Close(); err != nil {
+		return nil, err
+	}
+	lanes, err := landing.DeferredCycleLanes(deferred, changed.Name())
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range slices.Sorted(maps.Keys(deferred)) {
+		fmt.Fprintf(output, "validate -run: lane %s runs what landings put off: %s\n", name, strings.Join(deferred[name], ", "))
+	}
+	return suitesOf(lanes), nil
 }

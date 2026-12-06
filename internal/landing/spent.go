@@ -60,6 +60,10 @@ type spent struct {
 	// tag (running a real model check), so its verify wall counts as model time
 	// rather than gate overhead (SQA-587).
 	ModelVerify bool `json:"model_verify,omitzero"`
+	// Commit is the commit a landed run landed as, and Deferred the lanes it put off that the cycle's own lanes do not
+	// run, which the commit's re-test runs (LandedDeferred).
+	Commit   string        `json:"commit,omitempty"`
+	Deferred DeferredLanes `json:"deferred,omitempty"`
 }
 
 // reachedLane reports whether the run's change reached a card or browser lane.

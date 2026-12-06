@@ -9,51 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "delete-dead-code",
-      "title": "Delete the dead code the starting survey found, and make the gate's reach check find the next",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Delete testprocess's PinnedTree, BuildTestBinary, MeasureTestProcesses, MedianProcessPeak, FormatProcessMeasurements and MiB, speechrecognitiontest.Publish, the 15 test helpers no test calls, and the three requireIntegration helpers that do nothing with their 68 calls in 48 test files (SQA-637), and make TestNoDeclarationIsReachedByNothing count test-support packages and test helpers as unreached unless a test reaches them",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoDeclarationIsReachedByNothing$'",
-          "files": [
-            "internal/testprocess",
-            "internal/speechrecognitiontest",
-            "internal/repoanalysis",
-            "cmd/plan",
-            "internal/cuda/executor",
-            "internal/evaluation",
-            "internal/inference",
-            "internal/model",
-            "internal/modelrecipe",
-            "internal/plan",
-            "internal/projector",
-            "internal/scratchmodel",
-            "cmd/generate",
-            "internal/modeldevice"
-          ],
-          "rationale": "Survey at 6c50922d5 (/home/ai/Projects/overgo_survey/2026-12-05-6c50922d5): 7 dead test-support functions (111 lines) and 15 unused test helpers (162 lines, dead_test_spans.txt less crash_record_test.go), all unchanged since 2026-12-04. The reach check passes with them because it counts test support as reached; once it does not, no survey is needed to find the next. 1166fdbf6 emptied requireIntegration in three packages instead of deleting it (git grep at e36e346b2)."
-        }
-      ]
-    },
-    {
-      "id": "every-deferred-lane-runs",
-      "title": "Every lane a landing defers runs in its commit's re-test",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The landing writes the lanes and packages it deferred beside the commit in lanes_due.json, from the reach it already computed, and the close runner runs those lanes' own commands (the device lane with the changed paths, the cuda lane's packages) with the cycle lanes, its verdict covering them; until it does, the landing defers only lanes the runner runs (SQA-643, moved here 2026-12-06)",
-          "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^TestEveryDeferredLaneRunsInItsRetest$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/validate"
-          ],
-          "rationale": "5661b0208 defers reached device and cuda lanes to the post-commit re-test, but the runner runs only model-journey and models (cmd/validate/selection.go:194), so 372281faa's card tests ran nowhere. The roadblock fix (defer only what the runner runs) keeps the Wan rows moving; this row restores the time the deferral was meant to save."
-        }
-      ]
-    },
-    {
       "id": "real-data-tests-after-commit",
       "title": "A test that reads the real data root runs after the commit unless the change edits its package, decided by what it read, not by a tag",
       "steps": [
@@ -70,41 +25,6 @@
           "rationale": "internal/audioparity ran 205 to 245 s in 5 of the last 8 landings' test stages (dce1fd7a1, a README change: 205 s of 3m34s): 16 acceptance tests load real ASR models on the CPU, 23 to 139 s each, and its test binary's closure is 131 of 228 packages, so narrowing what it reads does not keep it cached. capabilityruntime's TestNativeASRSessionAcceptance (113 s) and projector (103 s) are the same. Without them the stage ran 45 s to 1m40s.",
           "depends_on": [
             "every-deferred-lane-runs/do"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "fast-gate-readers",
-      "title": "Cut landing wall time first: narrow whole-tree test readers and enforce package/OS boundaries at compile time",
-      "steps": [
-        {
-          "id": "narrow-readers",
-          "title": "Go's test cache replays every test whose reads did not change: tests that read the whole tree read only what they judge (internal/audioparity stops reading the source of about 130 packages, repository checks read the packages a rule names), and checks that judge only document wording go unless a recorded failure shows the wording mattered; a second landing of an unchanged tree replaying every cacheable package proves it; and a change to a document or an asset runs only the tests that opened that file, recorded from the log Go's test binary writes for Go's own cache (-test.testlogfile names every file a test opens and variable it reads), never every test of a package whose source merely names the path (internal/landing/symbol_reach.go broadens such a package whole) and never the card's scorecard slice, so a README or sample-media change, which no model test opens, runs the README generator's check and the checks that read README.md, in seconds",
-          "verify": "go test ./internal/landing ./internal/audioparity ./internal/repoanalysis -count=1 -run '^(TestAnUnchangedTreeReplaysFromTheTestCache|TestASourceCheckReadsOnlyWhatItJudges|TestADocumentChangeRunsOnlyTheTestsThatOpenedIt)$'",
-          "files": [
-            "internal/landing",
-            "internal/audioparity",
-            "internal/repoanalysis",
-            "skill.md"
-          ],
-          "rationale": "internal/audioparity reruns 214 to 258 seconds on every landing (SQA-639), about the whole native test stage's 218 seconds at b0aa74cab, because reading the source of 130 packages makes almost every change its input. The candidate checkout is not the cause: git read-tree -u --reset with the checkout's own index keeps unchanged files' times (tested 2026-12-06). On 2026-12-06 a README.md and assets/ change ran 217 s of tests, then 214 s more, the 185 s webui lane and the scorecard slice.",
-          "depends_on": [
-            "delete-dead-code/do"
-          ]
-        },
-        {
-          "id": "compile-time-boundaries",
-          "title": "Package and operating-system boundaries that repository tests ban by reading source become ones the compiler enforces: code only some packages may use moves under internal/ directories that admit only them, and OS-specific code into _linux.go and _windows.go files; TestProductionAuthorityBoundaries, TestOSExecLivesOnlyInProcessHomes, TestOperatingSystemCodeLivesInItsHomes, TestNoOtherPackageReadsADriveLetter and every other check the layout makes impossible to fail are deleted, found by search",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestACrossBoundaryImportDoesNotBuild$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/processcontrol",
-            "internal/dataroot"
-          ],
-          "rationale": "A design in which the mistake cannot be written beats a check that bans it: Go refuses an import of another tree's internal/ package and builds _windows.go files only for Windows. internal/repoanalysis holds about 80 tests that read the whole tree, about 6 minutes of CPU on every landing (measured in a scratch export on 2026-12-05); those that restate a layout rule need no test once the layout holds it.",
-          "depends_on": [
-            "delete-dead-code/do"
           ]
         }
       ]
@@ -323,9 +243,84 @@
       ]
     },
     {
+      "id": "delete-dead-code",
+      "title": "Delete the dead code the starting survey found, and make the gate's reach check find the next",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Delete testprocess's PinnedTree, BuildTestBinary, MeasureTestProcesses, MedianProcessPeak, FormatProcessMeasurements and MiB, speechrecognitiontest.Publish, the 15 test helpers no test calls, and the three requireIntegration helpers that do nothing with their 68 calls in 48 test files (SQA-637), and make TestNoDeclarationIsReachedByNothing count test-support packages and test helpers as unreached unless a test reaches them",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoDeclarationIsReachedByNothing$'",
+          "files": [
+            "internal/testprocess",
+            "internal/speechrecognitiontest",
+            "internal/repoanalysis",
+            "cmd/plan",
+            "internal/cuda/executor",
+            "internal/evaluation",
+            "internal/inference",
+            "internal/model",
+            "internal/modelrecipe",
+            "internal/plan",
+            "internal/projector",
+            "internal/scratchmodel",
+            "cmd/generate",
+            "internal/modeldevice"
+          ],
+          "rationale": "Survey at 6c50922d5 (/home/ai/Projects/overgo_survey/2026-12-05-6c50922d5): 7 dead test-support functions (111 lines) and 15 unused test helpers (162 lines, dead_test_spans.txt less crash_record_test.go), all unchanged since 2026-12-04. The reach check passes with them because it counts test support as reached; once it does not, no survey is needed to find the next. 1166fdbf6 emptied requireIntegration in three packages instead of deleting it (git grep at e36e346b2)."
+        }
+      ]
+    },
+    {
+      "id": "fast-gate-readers",
+      "title": "Cut landing wall time first: narrow whole-tree test readers and enforce package/OS boundaries at compile time",
+      "steps": [
+        {
+          "id": "narrow-readers",
+          "title": "Go's test cache replays every test whose reads did not change: tests that read the whole tree read only what they judge (internal/audioparity stops reading the source of about 130 packages, repository checks read the packages a rule names), and checks that judge only document wording go unless a recorded failure shows the wording mattered; a second landing of an unchanged tree replaying every cacheable package proves it; and a change to a document or an asset runs only the tests that opened that file, recorded from the log Go's test binary writes for Go's own cache (-test.testlogfile names every file a test opens and variable it reads), never every test of a package whose source merely names the path (internal/landing/symbol_reach.go broadens such a package whole) and never the card's scorecard slice, so a README or sample-media change, which no model test opens, runs the README generator's check and the checks that read README.md, in seconds",
+          "verify": "go test ./internal/landing ./internal/audioparity ./internal/repoanalysis -count=1 -run '^(TestAnUnchangedTreeReplaysFromTheTestCache|TestASourceCheckReadsOnlyWhatItJudges|TestADocumentChangeRunsOnlyTheTestsThatOpenedIt)$'",
+          "files": [
+            "internal/landing",
+            "internal/audioparity",
+            "internal/repoanalysis",
+            "skill.md"
+          ],
+          "rationale": "internal/audioparity reruns 214 to 258 seconds on every landing (SQA-639), about the whole native test stage's 218 seconds at b0aa74cab, because reading the source of 130 packages makes almost every change its input. The candidate checkout is not the cause: git read-tree -u --reset with the checkout's own index keeps unchanged files' times (tested 2026-12-06). On 2026-12-06 a README.md and assets/ change ran 217 s of tests, then 214 s more, the 185 s webui lane and the scorecard slice.",
+          "depends_on": [
+            "delete-dead-code/do"
+          ]
+        },
+        {
+          "id": "compile-time-boundaries",
+          "title": "Package and operating-system boundaries that repository tests ban by reading source become ones the compiler enforces: code only some packages may use moves under internal/ directories that admit only them, and OS-specific code into _linux.go and _windows.go files; TestProductionAuthorityBoundaries, TestOSExecLivesOnlyInProcessHomes, TestOperatingSystemCodeLivesInItsHomes, TestNoOtherPackageReadsADriveLetter and every other check the layout makes impossible to fail are deleted, found by search",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestACrossBoundaryImportDoesNotBuild$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/processcontrol",
+            "internal/dataroot"
+          ],
+          "rationale": "A design in which the mistake cannot be written beats a check that bans it: Go refuses an import of another tree's internal/ package and builds _windows.go files only for Windows. internal/repoanalysis holds about 80 tests that read the whole tree, about 6 minutes of CPU on every landing (measured in a scratch export on 2026-12-05); those that restate a layout rule need no test once the layout holds it.",
+          "depends_on": [
+            "delete-dead-code/do"
+          ]
+        }
+      ]
+    },
+    {
       "id": "tools-not-hands",
       "title": "The agent develops; the tools verify, record, triage and report",
       "steps": [
+        {
+          "id": "publish-files-its-gaps",
+          "title": "A scorecard published by cmd/validate -scorecard -publish files its gaps (scorecard.Record.Gaps) as plan rows as cmd/loop -improve's publication does, so no published scorecard leaves a reference or comparison gap unfiled",
+          "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^TestAPublishedScorecardFilesItsGaps$'",
+          "files": [
+            "cmd/validate",
+            "cmd/loop",
+            "internal/scorecard",
+            "internal/plan"
+          ],
+          "rationale": "scorecard-20261206T210651Z (948e194a4) was published with cmd/validate -scorecard -publish outside cmd/loop -improve, so its five Wan workflowReferenceGaps (7 to 21% over ComfyUI 0.46.0's warm times, Control 4% over its peak memory) and one gemma-4-12B-it comparison gap were filed nowhere and docs/plan.json stayed empty (SQA-648).\n\nNote: files set from none to cmd/validate, cmd/loop, internal/scorecard, internal/plan: SQA-648"
+        },
         {
           "id": "cheap-stages-once",
           "title": "The cheap stages run once per change: once a landing commits right after them (campaign 0), a separate preflight runs the same stages a second time, so the preflight command goes, or its results count for the landing that follows through the one record of passes",

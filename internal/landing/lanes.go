@@ -788,7 +788,7 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 			return data, queryErr == nil
 		}
 	}
-	l.deferredLanes = nil
+	l.deferredLanes, l.deferredRuns = nil, nil
 	edited := editedPackages(l.paths)
 	var redPkgs map[string]bool
 	var redVerdict LanesVerdict
@@ -820,16 +820,17 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 			// (slow-tests-after-commit/do).
 			if !candidate.hostOnly {
 				runNow := map[string][]string{}
-				deferredCount := 0
+				var putOff []string
 				for pkg, tests := range pkgTests {
 					if edited[pkg] || redPkgs[pkg] {
 						runNow[pkg] = tests
 					} else {
-						deferredCount++
+						putOff = append(putOff, pkg)
 					}
 				}
-				if deferredCount > 0 {
-					l.deferredLanes = append(l.deferredLanes, fmt.Sprintf("%s %d of %d reached packages", candidate.name, deferredCount, len(pkgTests)))
+				if len(putOff) > 0 {
+					l.deferredLanes = append(l.deferredLanes, fmt.Sprintf("%s %d of %d reached packages", candidate.name, len(putOff), len(pkgTests)))
+					l.putOff(candidate, putOff)
 				}
 				if len(runNow) == 0 {
 					skipped = append(skipped, candidate.name)
@@ -869,6 +870,7 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 				}))
 			if !directEdit && !fixesRed {
 				l.deferredLanes = append(l.deferredLanes, candidate.name)
+				l.putOff(candidate, l.paths)
 				skipped = append(skipped, candidate.name)
 				continue
 			}

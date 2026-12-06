@@ -48,10 +48,12 @@ const (
 	lanesRunnerPrefix = "lanes-runner-"
 )
 
-// lanesDue is the newest commit that closed a row, and the rows it closed.
+// lanesDue is the newest commit that closed a row, the rows it closed, and the lanes the landings since the last run
+// that reached a verdict put off that the cycle's own lanes do not run, which the run at the commit runs too.
 type lanesDue struct {
-	Commit string   `json:"commit"`
-	Rows   []string `json:"rows"`
+	Commit   string                `json:"commit"`
+	Rows     []string              `json:"rows"`
+	Deferred landing.DeferredLanes `json:"deferred,omitempty"`
 }
 
 // closedRows are the rows of reference that commit's plan no longer holds: the landing that completes a row's last open
@@ -79,8 +81,10 @@ func closedRows(root, reference, commit string) ([]string, error) {
 }
 
 // lanesAfterLanding schedules the post-commit re-test runner whenever commit
-// closed a row or deferred reached GPU/model tests (slow-tests-after-commit/do).
-func lanesAfterLanding(root, reference, commit string, deferred bool, start func() error) (string, error) {
+// closed a row or deferred reached GPU/model tests (slow-tests-after-commit/do). The lanes putOff names, those the
+// cycle's own lanes do not run, are kept in the due record with those an earlier commit put off whose run reached no
+// verdict, so the run at commit runs them all (every-deferred-lane-runs).
+func lanesAfterLanding(root, reference, commit string, deferred bool, putOff landing.DeferredLanes, start func() error) (string, error) {
 	closed, err := closedRows(root, reference, commit)
 	if err != nil {
 		return "", err
@@ -91,7 +95,7 @@ func lanesAfterLanding(root, reference, commit string, deferred bool, start func
 	case len(closed) > 0:
 		rows = closed
 		label = strings.Join(closed, ", ") + " closed"
-	case deferred && !landing.IsPlanOnlyRef(reference):
+	case (deferred || len(putOff) > 0) && !landing.IsPlanOnlyRef(reference):
 		rows = []string{reference}
 		label = reference + " deferred GPU/model tests"
 	default:
@@ -101,7 +105,14 @@ func lanesAfterLanding(root, reference, commit string, deferred bool, start func
 		return "", err
 	}
 	state := filepath.Join(root, processlock.StateDirectory)
-	if err := jsonfile.Write(filepath.Join(state, lanesDueFile), lanesDue{Commit: commit, Rows: rows}, clioptions.PrivateFileMode); err != nil {
+	earlier, completed, err := lanesRecords(state)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	if earlier.Commit != "" && earlier.Commit != completed.Commit {
+		putOff = earlier.Deferred.Merge(putOff)
+	}
+	if err := jsonfile.Write(filepath.Join(state, lanesDueFile), lanesDue{Commit: commit, Rows: rows, Deferred: putOff}, clioptions.PrivateFileMode); err != nil {
 		return "", err
 	}
 	// A checkout that puts the card off names the commit due and starts nothing (landing.DeferCardEnvironment).

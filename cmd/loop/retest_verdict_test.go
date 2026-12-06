@@ -29,13 +29,13 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	start := func() error { starts++; return nil }
 
 	// Without deferred tests and without closing a row, nothing starts.
-	said := testcheck.Must(lanesAfterLanding(root, "kept/do", first, false, start))(t)
+	said := testcheck.Must(lanesAfterLanding(root, "kept/do", first, false, nil, start))(t)
 	if said != "" || starts != 0 {
 		t.Fatalf("non-closing landing without deferred tests said %q starts=%d; want empty and 0", said, starts)
 	}
 
 	// With deferred GPU/model tests, the post-commit re-test starts even when the row stays open.
-	said = testcheck.Must(lanesAfterLanding(root, "kept/do", first, true, start))(t)
+	said = testcheck.Must(lanesAfterLanding(root, "kept/do", first, true, nil, start))(t)
 	if starts != 1 || !strings.Contains(said, "deferred GPU/model tests") || !strings.Contains(said, first[:12]) {
 		t.Fatalf("deferred landing said %q starts=%d; want deferred re-test at %s", said, starts, first[:12])
 	}
@@ -55,7 +55,7 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	}
 
 	// A subsequent passing re-test turns lanes_verdict.json green.
-	testcheck.Must(lanesAfterLanding(root, "kept/do", second, true, start))(t)
+	testcheck.Must(lanesAfterLanding(root, "kept/do", second, true, nil, start))(t)
 	testcheck.NoError(t, runLanesDue(root, &log, func(string) error { return nil }, start))
 	verdict, ok, err = landing.ReadLanesVerdict(root)
 	testcheck.NoError(t, err)

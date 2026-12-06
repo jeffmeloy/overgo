@@ -1,0 +1,54 @@
+package landing
+
+import (
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"overgo/internal/testcheck"
+)
+
+// TestEveryDeferredLaneRunsInItsRetest verifies that a landing records the lanes it puts off that the cycle's own
+// lanes do not run (the cuda lane's packages and the device lane's changed paths, not the models lane the cycle runs
+// whole), and that the re-test is given them as lanes by the gate's own definitions: the cuda packages one by one with
+// its tag and card setting, as the cycle's models lane runs its packages, and the device lane over the paths put off.
+func TestEveryDeferredLaneRunsInItsRetest(t *testing.T) {
+	t.Parallel()
+	named := func(name string) lane {
+		return lanes[slices.IndexFunc(lanes, func(candidate lane) bool { return candidate.name == name })]
+	}
+	l := &landing{}
+	l.putOff(named("models"), []string{"./internal/modelonly"})
+	l.putOff(named("cuda"), []string{"./internal/b", "./internal/a"})
+	l.putOff(named("device"), []string{"kernels/k.cu"})
+	l.putOff(named("cuda"), []string{"./internal/a"})
+	want := DeferredLanes{"cuda": {"./internal/a", "./internal/b"}, "device": {"kernels/k.cu"}}
+	if !maps.EqualFunc(l.deferredRuns, want, slices.Equal) {
+		t.Fatalf("put off = %v, want %v: the cycle's models lane runs its own, the rest are kept once each", l.deferredRuns, want)
+	}
+
+	changed := filepath.Join(t.TempDir(), "changed.txt")
+	byName := map[string]CycleLane{}
+	for _, cycle := range testcheck.Must(DeferredCycleLanes(l.deferredRuns, changed))(t) {
+		byName[cycle.Name] = cycle
+	}
+	if len(byName) != 2 {
+		t.Fatalf("the re-test is given lanes %v, want cuda and device", slices.Sorted(maps.Keys(byName)))
+	}
+	cuda := byName["cuda"]
+	if len(cuda.Each) != 2 || cuda.Each[0][len(cuda.Each[0])-1] != "./internal/a" || cuda.Each[1][len(cuda.Each[1])-1] != "./internal/b" {
+		t.Fatalf("the cuda lane runs %q, want ./internal/a and ./internal/b one by one", cuda.Each)
+	}
+	if !slices.Contains(cuda.Each[0], cudaTag) || !slices.Contains(cuda.Environment, cudaTestEnvironment) || slices.Contains(cuda.Each[0], "-json") {
+		t.Fatalf("the cuda lane runs %q under %q, want its tag and the card, listed test by test as the models lane is", cuda.Each[0], cuda.Environment)
+	}
+	device := byName["device"]
+	if !slices.Contains(device.Arguments, changed) || string(testcheck.Must(os.ReadFile(changed))(t)) != "kernels/k.cu" {
+		t.Fatalf("the device lane runs %q, want its command over the paths put off in %s", device.Arguments, changed)
+	}
+	if empty := testcheck.Must(DeferredCycleLanes(nil, changed))(t); len(empty) != 0 {
+		t.Fatalf("nothing put off gave the re-test lanes %v", empty)
+	}
+}

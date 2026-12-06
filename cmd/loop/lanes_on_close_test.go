@@ -18,7 +18,7 @@ import (
 
 // lanesOnClose exercises lanesAfterLanding for a landing without deferred GPU/model tests.
 func lanesOnClose(root, reference, commit string, start func() error) (string, error) {
-	return lanesAfterLanding(root, reference, commit, false, start)
+	return lanesAfterLanding(root, reference, commit, false, nil, start)
 }
 
 // closingFixture is a repository whose plan a commit rewrites: it answers the repository, which keeps roots as its data

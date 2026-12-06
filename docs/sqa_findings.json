@@ -597,6 +597,12 @@
         "answered": "41412d812ae4",
         "note": "Replaced all remaining per-PID/timestamp test card, turn, and quiet-machine names with fixed names across landing, processcontrol, latentimage, gate, plan, validate, and comfy-reference; added defer release() in TestCardProcess and zero-holder guard in NoteCardRefusal; skipped AttemptTurnPrefix in preflight runs; expanded cleanupEndedTurn to remove all unused lock/part/member/refusal files of ended attempt turns; switched heldTurnRecords and turnMembers to os.ReadDir and pruned dead holder, waiter, refusal, and temp files across all hashes during scans; purged stale dead files in /tmp/overgo-processcontrol.",
         "plan_row": "fixed-turn-names-and-cleanup/do"
+      },
+      "SQA-647": {
+        "action": "implemented",
+        "answered": "26b68976db28",
+        "note": "Landed in gate-temp-on-data-volume/do: the gate's tests, the gate a landing runs, the detached lanes runner and the validate binary it builds keep their temporary files in one folder, overgo-gate-tmp in the data root's scratch (one path, so Go's test cache replays), never the starting session's; a session naming no data root stops the landing at its start. The runner the landing started at 67027ca6c runs with TMPDIR, GOTMPDIR, TEMP and TMP there (checked in /proc). Emptying the folder once no live process names it moved to working-folders-in-data-root.",
+        "plan_row": "gate-temp-on-data-volume/do"
       }
     }
   },

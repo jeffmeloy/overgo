@@ -303,7 +303,10 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 		if deferred, deferErr := cardDeferred(); deferErr == nil && deferred {
 			start = nil
 		}
-		outcome.Lanes, err = lanesAfterLanding(loopWorktree, reference, outcome.Commit, world.deferred, start)
+		var putOff landing.DeferredLanes
+		if putOff, err = landing.LandedDeferred(loopWorktree, outcome.Commit); err == nil {
+			outcome.Lanes, err = lanesAfterLanding(loopWorktree, reference, outcome.Commit, world.deferred, putOff, start)
+		}
 		if err != nil {
 			outcome.Lanes = "the cycle's lanes did not start: " + err.Error()
 		}

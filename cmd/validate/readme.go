@@ -17,6 +17,10 @@ import (
 
 // The README's written parts stand between these pairs of lines; -readme writes what stands between them.
 const (
+	readmeSummaryBegin              = "<!-- summary: go run ./cmd/validate -readme writes it from the newest scorecard record -->"
+	readmeSummaryEnd                = "<!-- end of the summary -->"
+	readmeParityBegin               = "<!-- workflow-parity: go run ./cmd/validate -readme writes it from the newest scorecard record and internal/scorecard/workflow_references.json -->"
+	readmeParityEnd                 = "<!-- end of the workflow-parity -->"
 	readmeSpeedBegin                = "<!-- speed table: go run ./cmd/validate -readme writes it from the newest scorecard record -->"
 	readmeSpeedEnd                  = "<!-- end of the speed table -->"
 	readmeServedBegin               = "<!-- served-model table: go run ./cmd/validate -readme writes it from the newest scorecard record -->"
@@ -35,6 +39,9 @@ type readmePart struct {
 
 // readmeParts are the parts -readme writes, each where its marker lines stand.
 var readmeParts = []readmePart{
+	{readmeSummaryBegin, readmeSummaryEnd, func(_ string, newest scorecard.Record) (string, error) {
+		return newest.HighlightsSummary(), nil
+	}},
 	{readmeServedBegin, readmeServedEnd, func(_ string, newest scorecard.Record) (string, error) {
 		words, err := scorecard.DeclaredServedWords()
 		if err != nil {
@@ -46,6 +53,9 @@ var readmeParts = []readmePart{
 	{readmeTrainingBegin, readmeTrainingEnd, trainingLine},
 	{readmeSpeedBegin, readmeSpeedEnd, func(_ string, newest scorecard.Record) (string, error) {
 		return newest.SpeedTable() + newest.GenerationTable(), nil
+	}},
+	{readmeParityBegin, readmeParityEnd, func(_ string, newest scorecard.Record) (string, error) {
+		return newest.WorkflowParityTable(), nil
 	}},
 }
 

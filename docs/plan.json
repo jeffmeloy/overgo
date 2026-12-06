@@ -9,23 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "readme-capability-and-performance-summary",
-      "title": "Comprehensive README.md refactor and store-generated capability/performance summary",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Extend cmd/validate -readme and refactor README.md to summarize system capabilities and performance",
-          "verify": "go test -count=1 ./cmd/validate -run 'Readme'",
-          "files": [
-            "README.md",
-            "cmd/validate",
-            "docs/plan.json"
-          ],
-          "rationale": "Owner-requested capstone README.md refactor after SQA-616, SQA-614, gate cleanups, and scorecard gaps: extend cmd/validate -readme to generate host/OS/GPU metadata, at-a-glance capability \u0026 performance highlights, ComfyUI reference parity, and served/speed/training tables directly from the newest scorecard; update Quick Start for Linux/Windows single OVERGO_DATA_ROOT; move capabilities \u0026 architecture ahead of sample outputs; and drop retired commands and hardcoded counts."
-        }
-      ]
-    },
-    {
       "id": "fix-turn-member-tmp-race",
       "title": "Eliminate turn_unix.go staging .tmp deletion race",
       "steps": [

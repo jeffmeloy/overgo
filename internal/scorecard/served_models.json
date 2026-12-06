@@ -44,6 +44,7 @@
     {"measure": "store/mmlu-pro", "words": "MMLU-Pro"},
     {"measure": "store/mmlu", "words": "MMLU"},
     {"measure": "store/bbh", "words": "BBH"},
+    {"measure": "store/ifeval", "words": "IFEval"},
     {"measure": "store/dna", "words": "DNA perplexity"},
     {"measure": "wikitext-2-raw-v1/test/carried", "words": "carried gain (WikiText-2)"},
     {"measure": "vidgen-1m/frame-description-matching", "words": "image questions"},

@@ -11,56 +11,23 @@ on the [scorecard](#measured-improvement). Operators set goals, budgets, and
 stop conditions; agents propose changes; executable policy checks admission,
 verification, and activation.
 
-[Quick start](#quick-start) · [Capabilities](#capabilities) ·
+[At a glance](#at-a-glance) · [Capabilities](#capabilities) ·
+[Architecture](#architecture-and-state) · [Quick start](#quick-start) ·
 [Measured improvement](#measured-improvement) · [Training](#training) ·
 [Development](#development-and-verification) · [References](#references)
 
-## Quick start
+## At a glance
 
-The runtime target is Windows and Linux amd64 with Go 1.27 (see [Colab](colab/README.md) for Google Colab GPU setup). GPU execution requires an
-NVIDIA CUDA driver; bundled kernels target compute capability 8.0/8.9 or newer (see
-[kernels](kernels/README.md)).
+<!-- summary: go run ./cmd/validate -readme writes it from the newest scorecard record -->
+Derived from `scorecard-20261206T171234Z` (commit `776890bcc01e`, Ryzen 9 9950X + NVIDIA RTX 4090 D 48 GiB, Linux/Windows single `OVERGO_DATA_ROOT`):
 
-```powershell
-.\overgo_gui.bat                          # build, start, open the workbench
-.\overgo_gui.bat "D:\models\model.gguf"   # start on a supported GGUF model
-.\overgo_gui.bat "" -training -model-builder
-```
-
-The launcher builds the server and the model-swap proxy and opens
-[the workbench](http://localhost:8080/). The model picker switches the served
-model live; Library registers local models or configures a hosted provider.
-Flags after the model reach every served child, so enabled workspaces survive
-model switches. Conversation fine-tuning and `cmd/train` routes need no recipe;
-other training and construction need their registered inputs and recipes.
-
-![The overgo page: a conversation with a served model](assets/e3727ed4aea531f174d31154fed34cc35d7daa2c5eea81a9fdb80533961401ae.png)
-
-![The overgo page: a series forecast on the Generate tab](assets/8a8cc09c78c5f5c04fd00a00c0ef60d4f520a886aeadf4408571e52c8cff926d.png)
-
-The same page on a phone:
-
-![The overgo page on a phone: a conversation](assets/86020841d57f404050f3664251f5711acad964b1c0ae5845813e7bb2cd18d4a1.png) ![The overgo page on a phone: a series forecast](assets/06c7b25066be68413ee49ae239d647cab47ed3089e8c3c2dfc8ff560b1e7a124.png)
-
-Opening the workbench moves 227 kB in 47 requests and opening it again 27 kB in
-46; when the measuring began an open moved 621 kB and a second open 621 kB (the
-first and last lines of [the page-open
-record](docs/verification/webui-load.jsonl)).
-
-To serve one model directly:
-
-```powershell
-go run ./cmd/server -listen 127.0.0.1:8080 D:/models/model.gguf
-```
-
-A model runs from its own files whether or not anything has verified it: the
-prototype its architecture selects, sized by its metadata or `config.json`, and
-the template and sampling they declare. The catalog, each response and each
-attempt's record say whether it is verified. Directories run for the `llama`,
-`qwen2` and `qwen3_5` model types; other architectures run from a GGUF file.
-
-The server binds to loopback by default; see [SECURITY.md](SECURITY.md) for
-authentication and network settings.
+- **Active coverage:** 38 served models across 14 tasks, plus 11 active training recipes.
+- **Reliability:** 51 of 51 measured rows recorded 0% failures across their newest window.
+- **Text throughput (warm):** up to 544 tok/s decode (`Qwen2.5-0.5B`); up to 67,655 tok/s 4K prompt processing (`Qwen2.5-0.5B`).
+- **Top text quality:** `MMLU-Pro` 0.682 (`Qwen3.8 Flash Next`).
+- **Top text-to-image quality:** 0.924 TIFA image-question accuracy (`Krea-2-Turbo`).
+- **Fastest user-size video clip:** 20.4 s (`LiveEdit`).
+<!-- end of the summary -->
 
 ## Capabilities
 
@@ -73,7 +40,7 @@ separate bounded smoke runs from broader claims.
 | Area | Operations |
 | --- | --- |
 | Serving | Chat, generation, embeddings, reranking, sequence scoring, streaming, constrained output, prompt caching, live model switching |
-| Media and structured data | Image and video generation, video editing, speech synthesis, transcription, vision QA, time series, tabular execution |
+| Media and structured data | Image and video generation (including Wan 2.1 1.3B T2V, InP, Control, and Camera), video editing, speech synthesis, transcription, vision QA, time series, tabular execution |
 | Model lifecycle | GGUF and safetensors intake, Hugging Face integration, conversion, quantization, inspection, construction, adapters, composition |
 | Training | Token prediction, DPO, GRPO, host and CUDA execution, Muon, checkpoint and resume |
 | Evaluation | Benchmarks, reference comparisons, long-context and retrieval checks, ablations, quality, throughput, and memory measurements |
@@ -94,15 +61,66 @@ audio.cpp, and [Transformers](https://github.com/huggingface/transformers);
 provenance and license records accompany ported capabilities.
 
 OvergoDB retains artifacts, recipes, runs, measurements, decisions,
-checkpoints, and active versions. Content identities bind results to their
-inputs for reuse, comparison, resume, and rollback. Evaluation retains
-responses and protocols, so a compatible run carries forward instead of
-repeating.
+checkpoints, and active versions under one `OVERGO_DATA_ROOT` directory
+(`overgodb-store`, `models`, `datasets`, `checkpoints`, `references`,
+`scorecards`, `scratch`). Content identities bind results to their inputs for
+reuse, comparison, resume, and rollback. Evaluation retains responses and
+protocols, so a compatible run carries forward instead of repeating.
 
 ![Overgo architecture and improvement loop](docs/assets/overgo-platform-technical-architecture.png)
 
 [Editable SVG](docs/assets/overgo-platform-technical-architecture.svg) ·
 [Figure definition](docs/assets/overgo_graphic.json)
+
+## Quick start
+
+The runtime target is Linux and Windows amd64 with Go 1.27 (see
+[Colab](colab/README.md) for Google Colab GPU setup). GPU execution requires an
+NVIDIA CUDA driver; bundled kernels target compute capability 8.0/8.9 or newer
+(see [kernels](kernels/README.md)).
+
+Point `OVERGO_DATA_ROOT` at one data folder for the store, models, datasets,
+checkpoints, and scorecards:
+
+```bash
+export OVERGO_DATA_ROOT=/path/to/overgo_data
+go run ./cmd/server -listen 127.0.0.1:8080
+```
+
+```powershell
+$env:OVERGO_DATA_ROOT = "D:\overgo_data"
+.\overgo_gui.bat                                  # build, start, open the workbench
+.\overgo_gui.bat "" -training -model-builder      # enable training & builder workspaces
+```
+
+The launcher builds the server and the model-swap proxy and opens
+[the workbench](http://localhost:8080/). The model picker switches the served
+model live; Library registers local models or configures a hosted provider.
+Flags after the model reach every served child, so enabled workspaces survive
+model switches. Conversation fine-tuning and `cmd/train` routes need no recipe;
+other training and construction need their registered inputs and recipes.
+
+A model runs from its own files whether or not anything has verified it: the
+prototype its architecture selects, sized by its metadata or `config.json`, and
+the template and sampling they declare. The catalog, each response and each
+attempt's record say whether it is verified. Directories run for the `llama`,
+`qwen2` and `qwen3_5` model types; other architectures run from a GGUF file.
+
+The server binds to loopback by default; see [SECURITY.md](SECURITY.md) for
+authentication and network settings.
+
+![The overgo page: a conversation with a served model](assets/e3727ed4aea531f174d31154fed34cc35d7daa2c5eea81a9fdb80533961401ae.png)
+
+![The overgo page: a series forecast on the Generate tab](assets/8a8cc09c78c5f5c04fd00a00c0ef60d4f520a886aeadf4408571e52c8cff926d.png)
+
+The same page on a phone:
+
+![The overgo page on a phone: a conversation](assets/86020841d57f404050f3664251f5711acad964b1c0ae5845813e7bb2cd18d4a1.png) ![The overgo page on a phone: a series forecast](assets/06c7b25066be68413ee49ae239d647cab47ed3089e8c3c2dfc8ff560b1e7a124.png)
+
+Opening the workbench moves 227 kB in 47 requests and opening it again 27 kB in
+46; when the measuring began an open moved 621 kB and a second open 621 kB (the
+first and last lines of [the page-open
+record](docs/verification/webui-load.jsonl)).
 
 ## Measured improvement
 
@@ -125,20 +143,21 @@ measurement.
 
 Every model with an active recipe, as the newest scorecard record measured it:
 one measurement run on the reference PC (Ryzen 9 9950X, RTX 4090 D with 48 GiB,
-Windows 11), every row served and scored on this machine. Modality is the kind
-of data a model works in; input → output is what a request gives it and what it
-answers. Held-out quality is each reading the scorecard shows first for one of
-the model's tasks, with its standard error, the cases it rests on, the answers
-it counted wrong because they named no option, and where it does not clear what
-a constant answer scores. Peak device memory is the most a measured attempt
-held on the card; "host" marks a model that runs on the CPU, and — a cell this
-record did not measure, whose reason the scorecard gives. Speed is reported
-warm and follows the table. The full scorecard, with failure rate, load time and
-setup steps, is `go run ./cmd/validate -scorecard`; beyond these models, 138
-architecture profiles are registered (`go run ./cmd/validate -models`).
+Linux and Windows 11 under one `OVERGO_DATA_ROOT`), every row served and scored
+locally. Modality is the kind of data a model works in; input → output is what a
+request gives it and what it answers. Held-out quality is each reading the
+scorecard shows first for one of the model's tasks, with its standard error, the
+cases it rests on, the answers it counted wrong because they named no option,
+and where it does not clear what a constant answer scores. Peak device memory is
+the most a measured attempt held on the card; "host" marks a model that runs on
+the CPU, and — a cell this record did not measure, whose reason the scorecard
+gives. Speed is reported warm and follows the table. The full scorecard, with
+failure rate, load time and setup steps, is `go run ./cmd/validate -scorecard`;
+beyond these active models, registered architecture profiles are listed by
+`go run ./cmd/validate -models`.
 
 <!-- served-model table: go run ./cmd/validate -readme writes it from the newest scorecard record -->
-Read from the record `scorecard-20261204T142017Z`.
+Read from the record `scorecard-20261206T171234Z`.
 
 | Model | Modality | Input → output | Held-out quality | Peak device memory |
 | --- | --- | --- | --- | --- |
@@ -147,7 +166,7 @@ Read from the record `scorecard-20261204T142017Z`.
 | Qwen3.5-9B (Q8_0) | text | text → text | BBH 0.624 ±0.02 on 577 cases | 11.6 GiB |
 | Qwen3.5-4B | text | text → text | MMLU-Pro 0.501 ±0.014 on 1,209 cases | 10.3 GiB |
 | gemma-4-12B-it (fp8, its own files) | text | text → text | MMLU-Pro 0.485 ±0.014 on 1,209 cases | 18.2 GiB |
-| gemma-4-12B-it (bf16, its published files) | text, vision-language | text → text; image → text | — | 26.3 GiB |
+| gemma-4-12B-it (bf16, its published files) | text, vision-language | text → text; image → text | IFEval 0.891 on 55 cases | 26.3 GiB |
 | gemma-4-E4B-it | text, vision-language, audio-language | text → text; audio or image → text | MMLU-Pro 0.413 ±0.014 on 1,209 cases; word error rate 0.0191 ±0.005 on 32 cases | 19.6 GiB |
 | Bonsai-27B (Q1_0) | text | text → text | MMLU-Pro 0.393 ±0.014 on 1,209 cases | 8.5 GiB |
 | MiniCPM5-1B | text | text → text | MMLU-Pro 0.285 ±0.013 on 1,209 cases | 3.5 GiB |
@@ -159,7 +178,7 @@ Read from the record `scorecard-20261204T142017Z`.
 | Fractale-350M-base | text | text → text, carrying notes between chunks | carried gain (WikiText-2) 5.64 on 37 cases | host |
 | needle | function calling | text → function call | BFCL simple calls 0.255 ±0.022 on 400 cases | host |
 | Hy-Embodied-RxBrain-1.0 | vision-language | image + question → answer | image questions 0.625 ±0.061 on 64 cases, not a measure of what the model is for | 3.5 GiB |
-| Krea-2-Turbo | text-to-image | text → image | questions about the drawn picture 0.94 ±0.012 on 415 cases; questions about the drawn picture 0.924 ±0.012 on 524 cases | 31.3 GiB |
+| Krea-2-Turbo | text-to-image | text → image | questions about the drawn picture 0.924 ±0.012 on 524 cases | 31.3 GiB |
 | SenseNova-U1-8B-MoT-Infographic-V3 | text-to-image | text → image (infographics) | drawn text 1 on 100 cases | 31.9 GiB |
 | SimpleDiffusion-TensorProductAttentionRope | image generation | noise → image, no caption | no held-out measure applies | 0.6 GiB |
 | MOSS-Image-SFT | text-to-image | text → image; [trains adapters](docs/MOSS_IMAGE.md) | questions about the drawn picture 0.922 ±0.012 on 524 cases | 14.0 GiB |
@@ -213,7 +232,7 @@ tokens over decode time on a request again on the loaded model.
 
 | Model | time at the size a person asks for | time of the scorecard's timing request | where its newest attempt at a person's size went |
 | --- | --- | --- | --- |
-| Krea-2-Turbo | 56.9 s (2048 x 2048, 8 steps, flow Euler, shift 3.158) | 8.3 s (512 x 512, 4 steps, flow Euler, shift 3.158) | 56.9 s: picture prompt encoded 6.2 s, picture denoised 48.1 s |
+| Krea-2-Turbo | 56.9 s (2048 x 2048, 8 steps, flow Euler, shift 3.158) | 8.4 s (512 x 512, 4 steps, flow Euler, shift 3.158) | 56.9 s: picture prompt encoded 6.2 s, picture denoised 48.1 s |
 | LiveEdit | 20.4 s (832 x 480, 33 frames, 4 steps, chunk-causal flow) | 18.6 s (832 x 480, 21 frames, 4 steps, chunk-causal flow) | 20.4 s: files beside the model named 4.3 s, text encoder run 3.8 s, model session leased 1.8 s, source clip encoded 2.3 s, denoising pass 3.5 s, clip decoded 3.1 s |
 | MOSS-Image-SFT-797fa8e678b4f | 57.9 s (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | 57.9 s (1024 x 1024, 50 steps, flow Euler, guidance 3, shift 5) | 57.9 s: picture prompt encoded 6.1 s, picture denoised 50.8 s |
 | Self-Forcing | 30.1 s (832 x 480, 81 frames, 4 steps, chunk-causal flow, guidance 1, shift 5) | 30.0 s (832 x 480, 81 frames, 4 steps, chunk-causal flow, guidance 1, shift 5) | 30.1 s: model session leased 3.6 s, text encoder run 5.1 s, denoising pass 11.3 s, clip decoded 8.0 s |
@@ -226,6 +245,23 @@ tokens over decode time on a request again on the loaded model.
 | Wan2.1-Fun-1.3B-InP | 200.1 s (480 x 768, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 17.5 s (64 x 64, 5 frames, 2 steps, uni_pc / simple, guidance 6, shift 5) | 199.7 s: clip denoised 163.3 s, model.latent-video-integrate 11.5 s |
 | Wan2.1-T2V-1.3B | 337.7 s (832 x 480, 81 frames, 50 steps, flow UniPC, guidance 6, shift 5) | 11.1 s (32 x 16, 21 frames, 2 steps, flow UniPC, guidance 6, shift 5) | 337.7 s: clip denoised 320.0 s |
 <!-- end of the speed table -->
+
+### ComfyUI workflow reference parity
+
+Official Wan 2.1 1.3B workflow recordings (`ComfyUI 0.46.0`, declared in
+[workflow_references.json](internal/scorecard/workflow_references.json))
+compared against Overgo's warm user-size wall time and peak device memory from
+the newest scorecard record (functional frame-floor parity is held in
+[path_comparisons.json](internal/scorecard/path_comparisons.json)):
+
+<!-- workflow-parity: go run ./cmd/validate -readme writes it from the newest scorecard record and internal/scorecard/workflow_references.json -->
+| Model | Workflow | Reference | Overgo warm time | Reference warm time | Overgo peak memory | Reference peak memory |
+| --- | --- | --- | --- | --- | --- | --- |
+| Wan2.1-T2V-1.3B | `t2v-81f` | ComfyUI 0.46.0 | 337.7 s (1.47x) | 229.2 s | 18.1 GiB (1.43x) | 12.6 GiB |
+| Wan2.1-Fun-1.3B-InP | `inp-published` | ComfyUI 0.46.0 | 200.1 s (1.93x) | 103.5 s | 27.0 GiB (1.96x) | 13.7 GiB |
+| Wan2.1-Fun-1.3B-Control | `control-published` | ComfyUI 0.46.0 | 317.9 s (1.87x) | 169.8 s | 32.0 GiB (2.17x) | 14.7 GiB |
+| Wan2.1-Fun-1.3B-Camera | `camera-zoom-in` | ComfyUI 0.46.0 | 164.9 s (1.77x) | 93.2 s | 23.5 GiB (1.70x) | 13.8 GiB |
+<!-- end of the workflow-parity -->
 
 Strata, on the same PC and model, processes Flash-Next's 4,096-token prompt at
 1,850 tok/s and its 16,384-token prompt at 3,290 tok/s, and generates 135 tok/s
@@ -443,16 +479,19 @@ holds priorities, dependencies, owners, and acceptance.
 3. The improvement cycle measures the scorecard and files each decline as a row.
 4. Scorecard gaps become the next rows.
 
-The gate judges a commit from the tree alone: unit, golden, hermetic, and
-small-device checks. Real-model and live-store suites belong to the cycle.
-Priorities are fewer components, facts classified once through existing owners,
-and less repeated work; rules that matter are enforced by the gate. The
-[loop driver](cmd/loop/main.go) supervises workers under configured limits and
-operator stops.
+The gate runs cheap, deterministic checks (format, fix, Linux/Windows vet,
+rules, form, verify, invariants, reached unit tests, and directly edited GPU
+packages) before committing, and runs remaining reached slow/GPU suites
+post-commit as the commit's recorded re-test; a red re-test blocks unrelated
+landings until fixed. Priorities are fewer components, facts classified once
+through existing owners, and less repeated work; rules that matter are enforced
+by the gate. The [loop driver](cmd/loop/main.go) supervises workers under
+configured limits and operator stops.
 
-Local feedback on affected packages:
+Run tests under the landing's stable environment (recording passes/failures):
 
-```powershell
+```bash
+go run ./cmd/loop -run-tests -packages ./internal/recipe
 go run ./cmd/validate -tests ./internal/recipe
 ```
 

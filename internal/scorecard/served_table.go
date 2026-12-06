@@ -77,6 +77,106 @@ func (words ServedWords) MeasureOf(cell Cell) (string, bool) {
 // gibibyte is the bytes of the unit peak device memory is shown in.
 const gibibyte = 1 << 30
 
+// HighlightsSummary writes an at-a-glance Markdown summary derived solely from
+// record: active served model and task counts, active training recipes,
+// zero-failure reliability across measured rows, and headline measured speed
+// and quality readings.
+func (record Record) HighlightsSummary() string {
+	servedModels := map[string]bool{}
+	servedTasks := map[recipe.Task]bool{}
+	trainingModels := map[string]bool{}
+	zeroFail, measuredFail := 0, 0
+	var fastTGName string
+	var fastTG float64
+	var fastPPName string
+	var fastPP float64
+	var topMMLUName string
+	var topMMLU float64
+	var topImageName string
+	var topImage float64
+	var fastVideoName string
+	var fastVideoMs float64
+
+	for _, row := range record.Rows {
+		if row.Stale != "" {
+			continue
+		}
+		if fail := row.Cells[metric.Failures]; fail.Measured() {
+			measuredFail++
+			if fail.Value == 0 {
+				zeroFail++
+			}
+		}
+		if row.Task == recipe.TaskTraining {
+			trainingModels[row.Name] = true
+			continue
+		}
+		servedModels[row.Name] = true
+		servedTasks[row.Task] = true
+		if row.Task == recipe.TaskInference {
+			if tg := row.Cells[metric.Throughput]; tg.Contract.Metric == warmRateMetric && tg.Value > fastTG {
+				fastTG, fastTGName = tg.Value, row.Name
+			}
+			for _, length := range row.Lengths {
+				if length.Prompt == 4096 && length.Rate > fastPP {
+					fastPP, fastPPName = length.Rate, row.Name
+				}
+			}
+			if q := row.Cells[metric.Quality]; q.Measured() && q.Measure == "store/mmlu-pro" && q.Value > topMMLU {
+				topMMLU, topMMLUName = q.Value, row.Name
+			}
+		}
+		if row.Task == recipe.TaskImageGen {
+			if q := row.Cells[metric.Quality]; q.Measured() && strings.HasPrefix(q.Measure, "tifa-v1.0/image-questions") && q.Value > topImage {
+				topImage, topImageName = q.Value, row.Name
+			}
+		}
+		if row.Task == recipe.TaskVideoGen && row.Cells[metric.PeakMemory].Value > 0 {
+			for _, cell := range row.Warm {
+				if cell.Contract.Metric == userSizeTimeMetric && cell.Value > 0 && (fastVideoMs == 0 || cell.Value < fastVideoMs) {
+					fastVideoMs, fastVideoName = cell.Value, row.Name
+				}
+			}
+		}
+	}
+	var out strings.Builder
+	recordID := strings.TrimSuffix(record.Name, ".json")
+	commit := record.Commit
+	if len(commit) > 12 {
+		commit = commit[:12]
+	}
+	if recordID != "" && commit != "" {
+		fmt.Fprintf(&out, "Derived from `%s` (commit `%s`, Ryzen 9 9950X + NVIDIA RTX 4090 D 48 GiB, Linux/Windows single `OVERGO_DATA_ROOT`):\n\n", recordID, commit)
+	} else if recordID != "" {
+		fmt.Fprintf(&out, "Derived from `%s`:\n\n", recordID)
+	}
+	fmt.Fprintf(&out, "- **Active coverage:** %d served models across %d tasks, plus %d active training recipes.\n",
+		len(servedModels), len(servedTasks), len(trainingModels))
+	if measuredFail > 0 {
+		fmt.Fprintf(&out, "- **Reliability:** %d of %d measured rows recorded 0%% failures across their newest window.\n", zeroFail, measuredFail)
+	}
+	if fastTGName != "" || fastPPName != "" {
+		var parts []string
+		if fastTGName != "" {
+			parts = append(parts, fmt.Sprintf("up to %s tok/s decode (`%s`)", thousands(int(fastTG+0.5)), fastTGName))
+		}
+		if fastPPName != "" {
+			parts = append(parts, fmt.Sprintf("up to %s tok/s 4K prompt processing (`%s`)", thousands(int(fastPP+0.5)), fastPPName))
+		}
+		fmt.Fprintf(&out, "- **Text throughput (warm):** %s.\n", strings.Join(parts, "; "))
+	}
+	if topMMLUName != "" {
+		fmt.Fprintf(&out, "- **Top text quality:** `MMLU-Pro` %.3f (`%s`).\n", topMMLU, topMMLUName)
+	}
+	if topImageName != "" {
+		fmt.Fprintf(&out, "- **Top text-to-image quality:** %.3f TIFA image-question accuracy (`%s`).\n", topImage, topImageName)
+	}
+	if fastVideoName != "" {
+		fmt.Fprintf(&out, "- **Fastest user-size video clip:** %.1f s (`%s`).\n", fastVideoMs/1000, fastVideoName)
+	}
+	return out.String()
+}
+
 // ServedTable is the README's table of the models the record serves, in the order words declares them: a line for each
 // declared name some row of which serves a task (any row but a training one, and not stale), with its modality and
 // input and output, each measured held-out quality of its rows in a reader's words (Cell.Brief), and the most device

@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/scorecard/metric"
 	"overgo/internal/strictjson"
 )
 
@@ -116,4 +117,45 @@ func (record Record) workflowReferenceGaps(references []WorkflowReference) []Gap
 		}
 	}
 	return gaps
+}
+
+// WorkflowParityTable renders a Markdown comparison table between each declared
+// external workflow reference (workflow_references.json, such as ComfyUI 0.46.0
+// on the four official Wan 2.1 1.3B workflows) and this record's measured warm
+// user-size wall time and peak device memory.
+func (record Record) WorkflowParityTable() string {
+	var lines strings.Builder
+	for _, ref := range declaredWorkflowReferences {
+		warmTime, warmMem := unreadSpeed, unreadSpeed
+		for _, row := range record.Rows {
+			if row.Name != ref.Model || row.Task != ref.Task || row.Stale != "" {
+				continue
+			}
+			for _, cell := range row.Warm {
+				if !cell.Measured() {
+					continue
+				}
+				switch cell.Contract.Metric {
+				case userSizeTimeMetric:
+					warmTime = fmt.Sprintf("%.1f s (%.2fx)", cell.Value/1000, cell.Value/ref.WarmMs)
+				case userSizeMemoryMetric:
+					limit := float64(ref.PeakCardBytes)
+					warmMem = fmt.Sprintf("%.1f GiB (%.2fx)", cell.Value/bytesPerGiB, cell.Value/limit)
+				}
+			}
+			if warmMem == unreadSpeed {
+				if peak := row.Cells[metric.PeakMemory]; peak.Measured() && peak.Value > 0 {
+					limit := float64(ref.PeakCardBytes)
+					warmMem = fmt.Sprintf("%.1f GiB (%.2fx)", peak.Value/bytesPerGiB, peak.Value/limit)
+				}
+			}
+		}
+		fmt.Fprintf(&lines, "| %s | `%s` | %s | %s | %.1f s | %s | %.1f GiB |\n",
+			ref.Model, ref.Variant, ref.Reference, warmTime, ref.WarmMs/1000, warmMem, float64(ref.PeakCardBytes)/bytesPerGiB)
+	}
+	if lines.Len() == 0 {
+		return ""
+	}
+	return "| Model | Workflow | Reference | Overgo warm time | Reference warm time | Overgo peak memory | Reference peak memory |\n" +
+		"| --- | --- | --- | --- | --- | --- | --- |\n" + lines.String()
 }

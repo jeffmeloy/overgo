@@ -92,3 +92,48 @@ func TestAMediaCellRecordsThePresetItRan(t *testing.T) {
 		t.Fatalf("the README after -readme =\n%s\nwant the clip's time with its preset:\n%s", written, want)
 	}
 }
+
+// TestTheReadmeSummaryAndWorkflowParityComeFromTheScorecard verifies that
+// -readme writes both the at-a-glance highlights summary and the ComfyUI
+// workflow reference parity table from the newest scorecard record and refuses
+// hand-edited figures under -check.
+func TestTheReadmeSummaryAndWorkflowParityComeFromTheScorecard(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	roots := dataroot.ForBase(t.TempDir())
+	testcheck.NoError(t, os.MkdirAll(roots.Store, 0o700))
+	readme := filepath.Join(root, readmeFile)
+	content := "# Overgo\n\n" +
+		readmeSummaryBegin + "\nstale\n" + readmeSummaryEnd + "\n\n" +
+		readmeParityBegin + "\nstale\n" + readmeParityEnd + "\n"
+	testcheck.NoError(t, os.WriteFile(readme, []byte(content), readmeMode))
+	source := testutil.ArtifactID(t, artifact.KindEvidence, "wan-user-size")
+	row := scorecard.Row{
+		Name: "Wan2.1-Fun-1.3B-InP", Task: recipe.TaskVideoGen,
+		Cells: map[metric.Name]scorecard.Cell{},
+		Warm: []scorecard.Cell{
+			{Value: 200_100, Unit: "ms", Source: source, Contract: scorecard.Contract{Metric: "time to the whole output, at the size a person asks for"}},
+			{Value: 27 * gibibytes, Unit: "bytes", Source: source, Contract: scorecard.Contract{Metric: "peak device memory, at the size a person asks for"}},
+		},
+	}
+	for _, column := range metric.Columns {
+		row.Cells[column] = scorecard.Cell{Reason: "a fixture measures nothing"}
+	}
+	row.Cells[metric.Failures] = scorecard.Cell{Value: 0, Source: source}
+	testcheck.Must(scorecard.Publish(scorecard.Directory(roots.Store), time.Date(2026, time.December, 6, 17, 0, 0, 0, time.UTC), scorecard.Record{
+		Commit: strings.Repeat("a", 40), Rows: []scorecard.Row{row},
+	}))(t)
+	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-root", root, "-readme"}, io.Discard))
+	written := string(testcheck.Must(os.ReadFile(readme))(t))
+	for _, want := range []string{"1 served models across 1 tasks", "Wan2.1-Fun-1.3B-InP", "ComfyUI 0.46.0", "200.1 s"} {
+		if !strings.Contains(written, want) {
+			t.Fatalf("README after -readme missing %q:\n%s", want, written)
+		}
+	}
+	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-root", root, "-readme", "-check"}, io.Discard))
+	edited := strings.Replace(written, "200.1 s", "99.9 s", 1)
+	testcheck.NoError(t, os.WriteFile(readme, []byte(edited), readmeMode))
+	if err := runArgsIn(t.Context(), roots, []string{"-root", root, "-readme", "-check"}, io.Discard); err == nil {
+		t.Fatal("-readme -check admitted a hand-edited workflow parity figure")
+	}
+}

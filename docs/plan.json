@@ -9,21 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scorecard-unmeasured-training-20261204t142017z",
-      "title": "Measure training's unmeasured cells",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Measure training's unmeasured cells",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unmeasured-training",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- LiveEdit load-time: not measured since the previous scorecard: its newest reading is of 2026-11-28\n- LiveEdit peak-device-memory: not measured since the previous scorecard: its newest reading is of 2026-11-28\n- MOSS-Image-SFT-797fa8e678b4f load-time: no benchmark load time and no recorded load phase\n- segment-1 failure-rate: no completed serving attempts recorded\n- segment-...\nScorecard scorecard-20261204T142017Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
-        }
-      ]
-    },
-    {
       "id": "readme-capability-and-performance-summary",
       "title": "Comprehensive README.md refactor and store-generated capability/performance summary",
       "steps": [

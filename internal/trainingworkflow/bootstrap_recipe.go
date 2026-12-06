@@ -179,6 +179,11 @@ func identifyAndRecordWeights(ctx context.Context, store *overgodb.Store, modelP
 		// Registration already recorded these manifests and locations when it
 		// holds the model: nothing to add, and the run goes on. A source file
 		// it recorded under another text type keeps that fact.
+		if recorded, err := batchFactsRecorded(ctx, store, batch); err != nil {
+			return artifact.ID{}, err
+		} else if recorded {
+			return modelID, retireLoneFile(ctx, store, modelPath, modelID)
+		}
 		if err := modelartifact.PreserveRawFileDescriptors(ctx, store, &batch); err != nil {
 			return artifact.ID{}, err
 		}
@@ -205,6 +210,35 @@ func identifyAndRecordWeights(ctx context.Context, store *overgodb.Store, modelP
 		return artifact.ID{}, err
 	}
 	return modelID, nil
+}
+
+// batchFactsRecorded reports whether every manifest, artifact descriptor, and
+// resolved location in batch is already committed in store. When true,
+// identifyAndRecordWeights has nothing to add and skips re-publishing a
+// legacy batch key whose pre-migration location spelling differs.
+func batchFactsRecorded(ctx context.Context, store *overgodb.Store, batch artifact.Batch) (bool, error) {
+	for _, manifest := range batch.Manifests {
+		if _, found, err := store.Manifest(ctx, manifest.ID); err != nil || !found {
+			return false, err
+		}
+	}
+	for _, descriptor := range batch.Artifacts {
+		if _, found, err := store.Artifact(ctx, descriptor.ID); err != nil || !found {
+			return false, err
+		}
+	}
+	for _, entry := range batch.Locations {
+		existing, err := store.Locations(ctx, entry.Artifact)
+		if err != nil {
+			return false, err
+		}
+		if !slices.ContainsFunc(existing, func(have artifact.Location) bool {
+			return have.Kind == entry.Location.Kind && have.Value == entry.Location.Value
+		}) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // loneFileReason is the reason recorded with the retirement of an activation

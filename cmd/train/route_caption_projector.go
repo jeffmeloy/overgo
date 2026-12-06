@@ -80,6 +80,7 @@ func trainCaptionProjector(ctx context.Context, flags *flag.FlagSet, args []stri
 	held := flags.Int("held", 0, "source videos, the first in the capture's seeded order, whose samples no step trains on and whose loss scores the run before and after in place of its first batch")
 	seed := flags.Uint64("seed", 0, "the seed that orders the samples the run trains on, for an independent run of the same bridge; 0 keeps the capture's order")
 	host := flags.Bool("host", false, "run the frozen text model on the host instead of the card")
+	proof := flags.Bool("proof", false, "re-verify the recipe without keeping the published checkpoint file")
 	out := flags.String("out", "", "directory the trained bridge's checkpoint publishes to")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -96,6 +97,8 @@ func trainCaptionProjector(ctx context.Context, flags *flag.FlagSet, args []stri
 	if err := jsonfile.DecodeStrict(*capturePath, &capture); err != nil {
 		return err
 	}
+	capture.TextModel = rebaseCapturePath(roots, capture.TextModel)
+	capture.Tokens = rebaseCapturePath(roots, capture.Tokens)
 	if capture.EncoderWidth <= 0 || capture.TextWidth <= 0 || len(capture.Samples) == 0 {
 		return fmt.Errorf("%s: the capture holds %d samples of widths %d and %d", name, len(capture.Samples), capture.EncoderWidth, capture.TextWidth)
 	}
@@ -122,6 +125,7 @@ func trainCaptionProjector(ctx context.Context, flags *flag.FlagSet, args []stri
 	if err != nil {
 		return err
 	}
+	session.proof = *proof
 	defer session.settle(ctx, &err)
 	bridge, err := rae.LoadEncoderBridge(*from)
 	if err != nil {
@@ -344,4 +348,34 @@ func (t captionTokenizer) TokenizeText(text string, _, parseSpecial bool) ([]tok
 		tokens[index] = tokenizer.TokenID(id)
 	}
 	return tokens, nil
+}
+
+// rebaseCapturePath resolves a path recorded in a CaptionTrainingCapture JSON
+// under the current OVERGO_DATA_ROOT role folders when the literal path does
+// not exist on this host (for example, a Windows-captured file run on Linux),
+// without modifying the capture file bytes or its content identity.
+func rebaseCapturePath(roots dataroot.Roots, recorded string) string {
+	if recorded == "" {
+		return recorded
+	}
+	if _, err := os.Stat(recorded); err == nil {
+		return recorded
+	}
+	slash := strings.ReplaceAll(recorded, "\\", "/")
+	for _, mapping := range []struct {
+		marker string
+		base   string
+	}{
+		{"/models/", roots.Models},
+		{"/datasets/", roots.Datasets},
+		{"/checkpoints/", roots.Checkpoints},
+	} {
+		if _, rel, found := strings.Cut(slash, mapping.marker); found && rel != "" {
+			candidate := filepath.Join(mapping.base, filepath.FromSlash(rel))
+			if _, err := os.Stat(candidate); err == nil {
+				return candidate
+			}
+		}
+	}
+	return recorded
 }

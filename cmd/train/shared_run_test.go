@@ -579,3 +579,25 @@ func TestBoundedRunRecordsLoadPhase(t *testing.T) {
 		t.Fatalf("recorded %d positive PhaseLoad entries in %+v; want 1", loadPhases, obs.Phases)
 	}
 }
+
+// TestRebaseCapturePathAcrossDataRoots verifies that Windows-recorded paths inside
+// a CaptionTrainingCapture JSON rebase cleanly onto the current OVERGO_DATA_ROOT
+// role folders without modifying the capture file bytes or SHA-256 identity.
+func TestRebaseCapturePathAcrossDataRoots(t *testing.T) {
+	t.Parallel()
+	roots := dataroot.ForBase(t.TempDir())
+	modelFile := filepath.Join(roots.Models, "Qwen3.5-9B-Q8_0.gguf")
+	tokenDir := filepath.Join(roots.Datasets, "vision-bridge-capture-9b", "cache")
+	testcheck.NoError(t, os.MkdirAll(roots.Models, 0o700))
+	testcheck.NoError(t, os.MkdirAll(tokenDir, 0o700))
+	testcheck.NoError(t, os.WriteFile(modelFile, []byte("gguf"), 0o600))
+	if got := rebaseCapturePath(roots, `C:/Users/jeffm/overgo_data/models/Qwen3.5-9B-Q8_0.gguf`); got != modelFile {
+		t.Fatalf("rebaseCapturePath(model) = %q, want %q", got, modelFile)
+	}
+	if got := rebaseCapturePath(roots, `C:\Users\jeffm\overgo_data\datasets\vision-bridge-capture-9b\cache`); got != tokenDir {
+		t.Fatalf("rebaseCapturePath(tokens) = %q, want %q", got, tokenDir)
+	}
+	if got := rebaseCapturePath(roots, modelFile); got != modelFile {
+		t.Fatalf("rebaseCapturePath(existing) = %q, want %q", got, modelFile)
+	}
+}

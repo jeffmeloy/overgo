@@ -237,3 +237,33 @@ func TestBootstrapTokenRecipeBindsStoredOptimizerPolicy(t *testing.T) {
 		t.Fatalf("repeat recipe = %s, want %s", repeatedID, definitionID)
 	}
 }
+
+// TestBootstrapSkipsPublishWhenFactsAlreadyRecorded holds identifyAndRecordWeights
+// to skipping redundant Publish calls when the store already holds every manifest,
+// descriptor, and resolved location, so an existing legacy batch key cannot block
+// a training proof rerun.
+func TestBootstrapSkipsPublishWhenFactsAlreadyRecorded(t *testing.T) {
+	t.Parallel()
+	extracted := testutil.ExtractTarGzip(t, filepath.Join("..", "..", "fixtures", "moss", "generator-compact.tar.gz"), "150c4263057d72476ef4399a442c2b7dbadcb955670232fc2ea869c71f07c5db")
+	roots, store := overgodbtest.DataRoot(t)
+	root := stageDir(t, extracted, filepath.Join(roots.Models, "moss"))
+	testcheck.NoError(t, os.Remove(filepath.Join(root, "reference.safetensors")))
+	ctx := t.Context()
+	modelID, batch, err := identifyWeights(ctx, root)
+	testcheck.NoError(t, err)
+	location := batch.Locations[len(batch.Locations)-1].Location
+	batch.Key = "registered/moss"
+	_, err = artifact.Publish(ctx, store, batch)
+	testcheck.NoError(t, err)
+	// Occupy the bootstrap location batch key with a distinct pre-migration batch.
+	legacyID := testutil.ArtifactID(t, artifact.KindEvidence, "pre-migration")
+	_, err = artifact.CommitBatch(ctx, store, artifact.Batch{
+		Key:       "training/bootstrap/location/" + modelID.String() + "/" + location.Value,
+		Artifacts: []artifact.Descriptor{{ID: legacyID, Size: 1, MediaType: "application/octet-stream"}},
+	})
+	testcheck.NoError(t, err)
+	recorded := testcheck.Must(identifyAndRecordWeights(ctx, store, root))(t)
+	if recorded != modelID {
+		t.Fatalf("recorded model = %s, want %s", recorded, modelID)
+	}
+}

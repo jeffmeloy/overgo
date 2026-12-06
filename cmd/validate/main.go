@@ -181,7 +181,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		if err != nil {
 			return err
 		}
-		return writeReadme(*root, scorecard.Directory(roots.Store), *readmeCheck, output)
+		return writeReadme(ctx, *root, scorecard.Directory(roots.Store), *readmeCheck, output)
 	}
 	if *scorecardView {
 		roots, err := resolveRoots()

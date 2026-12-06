@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
-	"overgo/internal/scorecard/metric"
 	"overgo/internal/strictjson"
 )
 
@@ -141,12 +140,6 @@ func (record Record) WorkflowParityTable() string {
 				case userSizeMemoryMetric:
 					limit := float64(ref.PeakCardBytes)
 					warmMem = fmt.Sprintf("%.1f GiB (%.2fx)", cell.Value/bytesPerGiB, cell.Value/limit)
-				}
-			}
-			if warmMem == unreadSpeed {
-				if peak := row.Cells[metric.PeakMemory]; peak.Measured() && peak.Value > 0 {
-					limit := float64(ref.PeakCardBytes)
-					warmMem = fmt.Sprintf("%.1f GiB (%.2fx)", peak.Value/bytesPerGiB, peak.Value/limit)
 				}
 			}
 		}

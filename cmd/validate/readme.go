@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"io/fs"
@@ -63,7 +64,7 @@ var readmeParts = []readmePart{
 // scorecard record in records and the training specifications beneath root. With check it writes nothing and refuses a
 // README any part of which is not what they give, so a hand-typed figure, a cold one among them, cannot stand in it. A
 // README holding none of the parts is refused.
-func writeReadme(root, records string, check bool, output io.Writer) error {
+func writeReadme(ctx context.Context, root, records string, check bool, output io.Writer) error {
 	published, err := scorecard.Records(records)
 	if err != nil {
 		return err
@@ -72,6 +73,16 @@ func writeReadme(root, records string, check bool, output io.Writer) error {
 		return fmt.Errorf("validate: no scorecard record in %s to write the README's tables from", records)
 	}
 	newest := published[len(published)-1]
+	// In a git checkout whose newest record names a commit, refuse to write or
+	// approve README tables from a record whose re-measured readings do not
+	// cover HEAD's measured surface (SQA-645).
+	if newest.Commit != "" {
+		if _, statErr := os.Stat(filepath.Join(root, ".git")); statErr == nil {
+			if err := scorecard.CheckPublishedCoversSurface(ctx, root, records); err != nil {
+				return err
+			}
+		}
+	}
 	path := filepath.Join(root, readmeFile)
 	data, err := os.ReadFile(path)
 	if err != nil {

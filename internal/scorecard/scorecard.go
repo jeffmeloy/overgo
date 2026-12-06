@@ -828,6 +828,10 @@ type servingSummary struct {
 	loaded, deviceSampled    bool
 	peakDeviceBytes          uint64
 	latest, measured, recipe artifact.ID
+	// codeCommit is the git commit the measured serving attempt ran at
+	// (runrecord.ServingObservation.CodeCommit), recorded on each serving cell
+	// so surface coverage reads when cells were measured (SQA-645).
+	codeCommit string
 	// environment is where the measured attempt ran, or the latest while none has succeeded: a serving value
 	// is read under it, and a baseline measured under another, or naming none, is Unknown, not a change.
 	environment artifact.ID
@@ -994,7 +998,7 @@ func (summary *servingSummary) readLength(length int, observation runrecord.Serv
 	}
 	read := summary.lengths[length]
 	if read == nil {
-		read = &servingSummary{measured: observation.ID, recipe: observation.Recipe, environment: observation.Environment, policy: observation.Policy, peakDeviceBytes: observedPeak(observation)}
+		read = &servingSummary{measured: observation.ID, recipe: observation.Recipe, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy, peakDeviceBytes: observedPeak(observation)}
 		summary.lengths[length] = read
 	}
 	if len(read.window) >= recentAttempts || !read.repeatedBy(observation) {
@@ -1015,7 +1019,7 @@ func (summary *servingSummary) readLength(length int, observation runrecord.Serv
 // its prompt's read through the cache, and its rate its decode's.
 func (summary *servingSummary) readWarm(observation runrecord.ServingObservation) {
 	if summary.warm == nil {
-		summary.warm = &servingSummary{measured: observation.ID, recipe: observation.Recipe, environment: observation.Environment, policy: observation.Policy}
+		summary.warm = &servingSummary{measured: observation.ID, recipe: observation.Recipe, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy}
 	}
 	read := summary.warm
 	if len(read.window) >= recentAttempts || !read.repeatedBy(observation) {
@@ -1048,7 +1052,7 @@ func (summary *servingSummary) warmTimed(timing int, unit, metric string) (Cell,
 func (summary *servingSummary) readUserSize(observation runrecord.ServingObservation) {
 	if summary.userSize == nil {
 		summary.userSize = &servingSummary{
-			measured: observation.ID, recipe: observation.Recipe, environment: observation.Environment, policy: observation.Policy,
+			measured: observation.ID, recipe: observation.Recipe, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy,
 			peakDeviceBytes: observation.Resources.PeakDeviceBytes, preset: observation.Preset, stages: observation.Stages,
 		}
 	}
@@ -1136,7 +1140,7 @@ func (summary *servingSummary) repeatedBy(observation runrecord.ServingObservati
 // cell is a value read from source, an attempt of the summary's window or
 // its latest, as label says.
 func (summary *servingSummary) cell(source artifact.ID, value float64, unit, metric, label string) Cell {
-	return Cell{Value: value, Unit: unit, Label: label, Source: source, Environment: summary.environment, Policy: summary.policy, Preset: summary.preset,
+	return Cell{Value: value, Unit: unit, Label: label, Source: source, CodeCommit: summary.codeCommit, Environment: summary.environment, Policy: summary.policy, Preset: summary.preset,
 		Contract: Contract{Metric: metric, Origin: originServing, Scope: summary.recipe}}
 }
 
@@ -1178,7 +1182,7 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store) (map[artifact.I
 		}
 		summary := summaries[observation.Recipe]
 		if summary == nil {
-			summary = &servingSummary{latest: observation.ID, recipe: observation.Recipe, environment: observation.Environment}
+			summary = &servingSummary{latest: observation.ID, recipe: observation.Recipe, codeCommit: observation.CodeCommit, environment: observation.Environment}
 			summaries[observation.Recipe] = summary
 		}
 		if !summary.tally(observation) {
@@ -1213,7 +1217,7 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store) (map[artifact.I
 		if observation.Outcome != runrecord.OutcomeSucceeded || summary.loaded && len(summary.window) >= recentAttempts {
 			return nil
 		}
-		measured := servingSummary{measured: observation.ID, environment: observation.Environment, policy: observation.Policy, preset: observation.Preset, lengths: summary.lengths, warm: summary.warm, userSize: summary.userSize}
+		measured := servingSummary{measured: observation.ID, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy, preset: observation.Preset, lengths: summary.lengths, warm: summary.warm, userSize: summary.userSize}
 		timings := servingSample{attempt: observation.ID, started: observation.StartedUnixNS}
 		for _, sample := range observation.Hardware {
 			if sample.Stage == runrecord.ServingHardwarePrefill {

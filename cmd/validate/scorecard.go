@@ -273,7 +273,8 @@ func runChoice() ([]string, bool, error) {
 }
 
 // unchosen is the rows with each marked Unchosen whose model none of names answers to, as -model reads a name: by the
-// name its row shows, the name of the file the catalog finds it by, or its identity.
+// name its row shows, the name of the file the catalog finds it by, or its identity, or whose registered cells for the
+// row's task are all operator-owned (never run by a measurement cycle).
 func unchosen(rows []scorecard.Row, registered []ModelValidation, names []string) []scorecard.Row {
 	named := make([]func(ModelValidation) bool, len(names))
 	for index, name := range names {
@@ -283,7 +284,9 @@ func unchosen(rows []scorecard.Row, registered []ModelValidation, names []string
 	for index := range marked {
 		row := &marked[index]
 		cells := append([]ModelValidation{{Model: row.Model}}, slices.DeleteFunc(slices.Clone(registered), func(cell ModelValidation) bool { return cell.Model != row.Model })...)
-		row.Unchosen = !slices.ContainsFunc(named, func(each func(ModelValidation) bool) bool { return slices.ContainsFunc(cells, each) })
+		taskCells := slices.DeleteFunc(slices.Clone(registered), func(cell ModelValidation) bool { return cell.Model != row.Model || cell.Kind != row.Task })
+		operatorOwned := len(taskCells) > 0 && !slices.ContainsFunc(taskCells, func(cell ModelValidation) bool { return !cell.OperatorOnly })
+		row.Unchosen = operatorOwned || !slices.ContainsFunc(named, func(each func(ModelValidation) bool) bool { return slices.ContainsFunc(cells, each) })
 	}
 	return marked
 }

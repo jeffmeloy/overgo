@@ -262,18 +262,22 @@ func TestTheGapVerifierRefusesWhatNoCellCarries(t *testing.T) {
 // for what a cycle measures at -root: it fails while no scorecard is published or after a
 // commit touches the measured surface, passes after -scorecard -publish and across commits
 // outside the surface, and prints the scorecard table in every case (SQA-632).
+// runTestGit runs git in dir and returns its trimmed combined output.
+func runTestGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	command := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, output)
+	}
+	return strings.TrimSpace(string(output))
+}
+
 func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	repo := t.TempDir()
-	git := func(args ...string) {
-		t.Helper()
-		command := exec.Command("git", append([]string{"-C", repo}, args...)...)
-		output, err := command.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, output)
-		}
-	}
+	git := func(args ...string) string { return runTestGit(t, repo, args...) }
 	git("init", "-q", "-b", "master")
 	git("config", "user.name", "Overgo Test")
 	git("config", "user.email", "overgo@example.invalid")
@@ -283,8 +287,26 @@ func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
 	}
 	git("add", "-A")
 	git("commit", "-q", "-m", "initial surface")
+	initial := git("rev-parse", "HEAD")
 
 	roots := scorecardFixture(t)
+	recordServingAt := func(commit string, when time.Time) {
+		t.Helper()
+		store := testcheck.Must(overgodb.Open(roots.Store))(t)
+		forecastModel := testutil.ArtifactID(t, artifact.KindModel, "scorecard-forecast")
+		environment := testutil.ArtifactID(t, artifact.KindEvidence, "scorecard-environment")
+		forecast := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskForecast, forecastModel))(t)
+		if _, err := runrecord.PublishServingObservation(ctx, store, runrecord.ServingObservation{
+			Version: artifact.InitialDocumentVersion, Model: forecastModel, Recipe: forecast.ID, Environment: environment,
+			Task: recipe.TaskForecast, Outcome: runrecord.OutcomeSucceeded, CodeCommit: commit,
+			StartedUnixNS: when.UnixNano(), MeasuredNS: uint64(10 * time.Second),
+			Hardware: []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwarePrefill, ElapsedNS: uint64(20 * time.Millisecond)}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		testcheck.NoError(t, store.Close())
+	}
+	recordServingAt(initial, time.Unix(100, 0))
 	var out bytes.Buffer
 	if err := runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out); err == nil || !strings.Contains(err.Error(), "no published scorecard") {
 		t.Fatalf("unpublished scorecard = %v, want no published scorecard error", err)
@@ -316,6 +338,17 @@ func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
 	if !strings.Contains(out.String(), "| Model |") {
 		t.Fatalf("stale scorecard did not print table:\n%s", out.String())
 	}
+
+	// Republishing without a fresh serving measurement still fails because the carried reading predates the surface move (SQA-645).
+	out.Reset()
+	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-publish", "-root", repo}, &out))
+	out.Reset()
+	if err := runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out); err == nil || !strings.Contains(err.Error(), "what a cycle measures moved in 1 commit") {
+		t.Fatalf("republished scorecard carrying pre-move reading = %v, want moved-surface error", err)
+	}
+
+	// Recording a fresh serving measurement at HEAD and republishing clears the surface check.
+	recordServingAt(git("rev-parse", "HEAD"), time.Unix(200, 0))
 
 	out.Reset()
 	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-publish", "-root", repo}, &out))

@@ -17,17 +17,22 @@ import (
 func TestARowOfAModelTheListLeavesOutIsUnchosen(t *testing.T) {
 	t.Parallel()
 	model := func(name string) artifact.ID { return testutil.ArtifactID(t, artifact.KindModel, name) }
-	small, large, vae := model("Qwen3.5-4B"), model("Qwen3.5-9B"), model("Wan VAE")
+	small, large, vae, reward := model("Qwen3.5-4B"), model("Qwen3.5-9B"), model("Wan VAE"), model("Qwen2.5-0.5B-reward")
 	rows := []scorecard.Row{
 		{Model: small, Name: "Qwen3.5-4B", Task: recipe.TaskInference},
 		{Model: large, Name: "Qwen3.5-9B", Task: recipe.TaskInference},
 		{Model: large, Name: "Qwen3.5-9B", Task: recipe.TaskTraining},
 		{Model: vae, Name: "Wan2.1 VAE", Task: recipe.TaskReconstruction},
+		{Model: reward, Name: "Qwen3.5-4B", Task: recipe.TaskTraining},
 	}
-	registered := []ModelValidation{{Model: vae, ModelName: "Wan2.1_VAE.pth"}, {Model: large, ModelName: "Qwen3.5-9B-bf16.safetensors"}}
+	registered := []ModelValidation{
+		{Model: vae, ModelName: "Wan2.1_VAE.pth"},
+		{Model: large, ModelName: "Qwen3.5-9B-bf16.safetensors"},
+		{Model: reward, Kind: recipe.TaskTraining, OperatorOnly: true},
+	}
 	marked := unchosen(rows, registered, []string{"Qwen3.5-4B", "Wan2.1_VAE.pth"})
 	for index, row := range marked {
-		if want := row.Model == large; row.Unchosen != want {
+		if want := row.Model == large || row.Model == reward; row.Unchosen != want {
 			t.Errorf("%s %s is marked unchosen %t, want %t", row.Name, row.Task, row.Unchosen, want)
 		}
 		if rows[index].Unchosen {

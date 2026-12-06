@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -46,15 +45,7 @@ func TestTrainingVerificationMatrix(t *testing.T) {
 func trainingFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	git := func(args ...string) string {
-		t.Helper()
-		command := exec.Command("git", append([]string{"-C", root}, args...)...)
-		output, err := command.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, output)
-		}
-		return strings.TrimSpace(string(output))
-	}
+	git := func(args ...string) string { return runTestGit(t, root, args...) }
 	git("init")
 	git("config", "user.name", "Overgo Test")
 	git("config", "user.email", "overgo@example.invalid")

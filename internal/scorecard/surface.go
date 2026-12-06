@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosource"
+	"overgo/internal/scorecard/metric"
 )
 
 // A cycle measures what the commands its cells run execute, so a commit moves what it measures
@@ -77,25 +79,111 @@ func touchesSurface(root, file string, closure map[string]bool) bool {
 	return false
 }
 
-// LandingsThatMovedTheSurface counts the commits after the newest published scorecard's that touch
-// what a cycle measures, and reports that scorecard's commit.
+// LandingsThatMovedTheSurface counts the commits after the oldest commit that
+// any re-measured serving reading in the newest published scorecard covers
+// (rows neither Unchosen nor MeasuredOnce, reading Cell.CodeCommit or, for
+// carried readings published before serving cells recorded CodeCommit, the
+// earlier record whose published window held Cell.Newest) that touch what a
+// cycle measures, and reports that oldest covering commit (SQA-645).
 func LandingsThatMovedTheSurface(ctx context.Context, root, records string, closure map[string]bool) (last string, moved int, err error) {
 	published, err := Records(records)
 	if err != nil || len(published) == 0 {
 		return "", 0, err
 	}
-	last = published[len(published)-1].Commit
-	log, err := gitauthority.Query(ctx, root, "log", "--name-only", "-z", "--format=%x00%H", last+"..HEAD")
-	if err != nil {
-		return last, 0, err
+	newest := published[len(published)-1]
+	commits := readingCommits(published)
+	if len(commits) == 0 {
+		return "", 0, nil
 	}
-	for commit := range strings.SplitSeq(strings.TrimPrefix(string(log), "\x00"), "\x00\x00") {
-		_, files, _ := strings.Cut(commit, "\x00")
+	bestCommit := newest.Commit
+	bestMoved := -1
+	for _, commit := range commits {
+		count, countErr := surfaceMovesSince(ctx, root, commit, closure)
+		if countErr != nil {
+			return commit, 0, countErr
+		}
+		if count > bestMoved {
+			bestMoved = count
+			bestCommit = commit
+		}
+	}
+	return bestCommit, bestMoved, nil
+}
+
+// surfaceMovesSince counts commits in commit..HEAD that touch the measured surface.
+func surfaceMovesSince(ctx context.Context, root, commit string, closure map[string]bool) (int, error) {
+	log, err := gitauthority.Query(ctx, root, "log", "--name-only", "-z", "--format=%x00%H", commit+"..HEAD")
+	if err != nil {
+		return 0, err
+	}
+	moved := 0
+	for entry := range strings.SplitSeq(strings.TrimPrefix(string(log), "\x00"), "\x00\x00") {
+		_, files, _ := strings.Cut(entry, "\x00")
 		if slices.ContainsFunc(strings.Split(strings.TrimPrefix(files, "\n"), "\x00"), func(file string) bool { return file != "" && touchesSurface(root, file, closure) }) {
 			moved++
 		}
 	}
-	return last, moved, nil
+	return moved, nil
+}
+
+// readingCommits gathers the distinct git commits covering the newest
+// published scorecard's re-measured serving readings (excluding stale,
+// Unchosen, and MeasuredOnce rows), always including newest.Commit when set.
+func readingCommits(published []Record) []string {
+	newest := published[len(published)-1]
+	earlier := published[:len(published)-1]
+	seen := map[string]struct{}{}
+	if commit := strings.TrimSpace(newest.Commit); commit != "" {
+		seen[commit] = struct{}{}
+	}
+	inspect := func(cell Cell) {
+		if !cell.Measured() {
+			return
+		}
+		commit := strings.TrimSpace(cell.CodeCommit)
+		if commit == "" && cell.Carried {
+			commit = strings.TrimSpace(carriedCommit(earlier, cell.Newest))
+		}
+		if commit != "" {
+			seen[commit] = struct{}{}
+		}
+	}
+	for _, row := range newest.Rows {
+		if row.Stale != "" || row.Unchosen || row.MeasuredOnce {
+			continue
+		}
+		for column, cell := range row.Cells {
+			if column == metric.Quality || column == metric.SetupSteps {
+				continue
+			}
+			inspect(cell)
+		}
+		for _, cell := range row.Warm {
+			inspect(cell)
+		}
+		for _, cell := range row.Lengths {
+			inspect(cell)
+		}
+	}
+	return slices.Sorted(maps.Keys(seen))
+}
+
+// carriedCommit maps a legacy carried serving cell's Newest timestamp back to
+// the earliest published record whose publication time is at or after it
+// (or the oldest earlier record when Newest predates them all).
+func carriedCommit(earlier []Record, newestUnixNS int64) string {
+	if len(earlier) == 0 {
+		return ""
+	}
+	if newestUnixNS == 0 {
+		return earlier[len(earlier)-1].Commit
+	}
+	for _, record := range earlier {
+		if publishedAt, ok := record.Published(); ok && publishedAt.UnixNano() >= newestUnixNS {
+			return record.Commit
+		}
+	}
+	return earlier[len(earlier)-1].Commit
 }
 
 // CheckPublishedCoversSurface verifies that the newest published scorecard in records covers

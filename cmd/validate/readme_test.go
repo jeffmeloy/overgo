@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -136,4 +137,65 @@ func TestTheReadmeSummaryAndWorkflowParityComeFromTheScorecard(t *testing.T) {
 	if err := runArgsIn(t.Context(), roots, []string{"-root", root, "-readme", "-check"}, io.Discard); err == nil {
 		t.Fatal("-readme -check admitted a hand-edited workflow parity figure")
 	}
+}
+
+// TestTheReadmeRefusesAStalePublishedScorecard verifies SQA-645: in a git
+// checkout, cmd/validate -readme refuses to render README tables from a
+// scorecard published at HEAD whose re-measured readings were taken before a
+// surface-moving commit, and succeeds once readings cover HEAD.
+func TestTheReadmeRefusesAStalePublishedScorecard(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	runGit := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = root
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGit("init", "-q", "-b", "master")
+	runGit("config", "user.email", "test@example.com")
+	runGit("config", "user.name", "Test")
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	for _, cmdPath := range []string{"cmd/evaluate", "cmd/train", "cmd/longform", "cmd/recipe", "cmd/server", "cmd/validate"} {
+		testcheck.WriteTextFile(t, root, cmdPath+"/main.go", "package main\n\nimport _ \"overgo/internal/model\"\n\nfunc main() {}\n")
+	}
+	testcheck.WriteTextFile(t, root, "internal/model/model.go", "package model\nconst V = 1\n")
+	testcheck.WriteTextFile(t, root, readmeFile, "# Overgo\n\n"+readmeSummaryBegin+"\n"+readmeSummaryEnd+"\n")
+	runGit("add", ".")
+	runGit("commit", "-q", "-m", "initial")
+	c1 := runGit("rev-parse", "HEAD")
+
+	testcheck.WriteTextFile(t, root, "internal/model/model.go", "package model\nconst V = 2\n")
+	runGit("add", ".")
+	runGit("commit", "-q", "-m", "move surface")
+	c2 := runGit("rev-parse", "HEAD")
+
+	roots := dataroot.ForBase(t.TempDir())
+	testcheck.NoError(t, os.MkdirAll(roots.Store, 0o700))
+	records := scorecard.Directory(roots.Store)
+	src := testutil.ArtifactID(t, artifact.KindEvidence, "wan-reading")
+	makeRow := func(commit string) scorecard.Row {
+		cells := map[metric.Name]scorecard.Cell{}
+		for _, col := range metric.Columns {
+			cells[col] = scorecard.Cell{Reason: "fixture", NotApplicable: true}
+		}
+		cells[metric.FirstOutput] = scorecard.Cell{
+			Value: 100, Unit: "ms", Source: src, CodeCommit: commit,
+			Contract: scorecard.Contract{Metric: "time to the whole output", Origin: "serving"},
+		}
+		return scorecard.Row{Name: "Wan2.1-T2V-1.3B", Task: recipe.TaskVideoGen, Cells: cells}
+	}
+	t1 := time.Date(2026, time.December, 4, 14, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, time.December, 6, 17, 0, 0, 0, time.UTC)
+	testcheck.Must(scorecard.Publish(records, t1, scorecard.Record{Commit: c1, Rows: []scorecard.Row{makeRow(c1)}}))(t)
+	testcheck.Must(scorecard.Publish(records, t2, scorecard.Record{Commit: c2, Rows: []scorecard.Row{makeRow(c1)}}))(t)
+	if err := runArgsIn(t.Context(), roots, []string{"-root", root, "-readme"}, io.Discard); err == nil {
+		t.Fatal("cmd/validate -readme accepted a scorecard carrying pre-move readings")
+	}
+	testcheck.Must(scorecard.Publish(records, t2.Add(time.Minute), scorecard.Record{Commit: c2, Rows: []scorecard.Row{makeRow(c2)}}))(t)
+	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-root", root, "-readme"}, io.Discard))
 }

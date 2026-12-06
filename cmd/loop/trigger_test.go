@@ -9,10 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/artifact"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/scorecard"
+	"overgo/internal/scorecard/metric"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 // TestLoopStartsACycleWhenTheMeasuredSurfaceMoved holds the trigger to what moves a cycle's
@@ -99,6 +102,27 @@ func TestLoopStartsACycleWhenTheMeasuredSurfaceMoved(t *testing.T) {
 	closure, _ := surface(t.Context(), repository)
 	if _, moved, err := scorecard.LandingsThatMovedTheSurface(t.Context(), repository, records, closure); err != nil || moved != 5 {
 		t.Fatalf("embedded paths must remain whole: moved %d landings, want 5 (%v)", moved, err)
+	}
+
+	// Publishing at HEAD while carrying a serving reading from before the surface moved still leaves
+	// the cycle worth running until that reading is re-measured after the move (SQA-645).
+	carriedCells := map[metric.Name]scorecard.Cell{}
+	for _, col := range metric.Columns {
+		carriedCells[col] = scorecard.Cell{NotApplicable: true, Reason: "fixture"}
+	}
+	carriedCells[metric.FirstOutput] = scorecard.Cell{
+		Value: 300, Source: testutil.ArtifactID(t, artifact.KindEvidence, "old"),
+		Carried: true, Newest: time.Date(2026, time.October, 5, 11, 30, 0, 0, time.UTC).UnixNano(),
+	}
+	carriedRecord := scorecard.Record{
+		Commit: git("rev-parse", "HEAD"),
+		Rows:   []scorecard.Row{{Name: "example-video", Cells: carriedCells}},
+	}
+	if _, err := scorecard.Publish(records, time.Date(2026, time.October, 5, 15, 0, 0, 0, time.UTC), carriedRecord); err != nil {
+		t.Fatal(err)
+	}
+	if worth, reason, err := world.CycleWorthRunning(); err != nil || !worth {
+		t.Fatalf("published at HEAD carrying a pre-move reading: worth=%t (%s, %v), want true", worth, reason, err)
 	}
 }
 

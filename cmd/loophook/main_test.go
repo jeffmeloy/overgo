@@ -99,7 +99,6 @@ func TestPersistentStopHook(t *testing.T) {
 	t.Chdir(root)
 	t.Setenv(plan.AutomationRoleEnvironment, worklease.UnassignedRole)
 	t.Setenv(plan.AutomationWorkerEnvironment, "")
-	t.Setenv(plan.AutomationMaintenanceEnvironment, "")
 	git := func(args ...string) {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-c", "core.hooksPath="}, args...)...)

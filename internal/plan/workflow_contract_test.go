@@ -29,38 +29,13 @@ func recordStop(t *testing.T, event ControlEvent) ControlEvent {
 
 func TestStopStateContract(t *testing.T) {
 	t.Parallel()
-	t.Run("persistent scope and exact maintenance", func(t *testing.T) {
+	t.Run("persistent scope and exact resume", func(t *testing.T) {
 		root, event := stopFixture(t)
 		stop := recordStop(t, event)
 		changed := strings.Repeat("b", len(orchestrationHead))
 		current, err := ReadStop(t.Context(), root, changed, ExecutionInteractive)
-		if err != nil || !current.Blocked || current.ID != stop.ID {
+		if err != nil || !current.Blocked || current.ID != stop.ID || current.RequireExecution() == nil {
 			t.Fatalf("foreign commit resumed stop: %+v %v", current, err)
-		}
-		grant := event
-		grant.Kind = "maintenance"
-		grant.ReasonCode = "maintenance"
-		grant.Detail = "publish the stop repair"
-		grant.Task = "row/do"
-		grant.Previous = stop.ID
-		grant.CodeCommit = changed
-		granted := recordStop(t, grant)
-		current = testcheck.Must(ReadStop(t.Context(), root, changed, ExecutionInteractive))(t)
-		testcheck.NoError(t, current.RequireExecution(event.Lane, event.Worker, ExecutionInteractive, grant.Task, granted.ID.String()))
-		for _, mutate := range []func(*ControlEvent){func(e *ControlEvent) { e.Worker = "another-worker" }, func(e *ControlEvent) { e.Task = "row/other" }, func(e *ControlEvent) { e.Lane = "other-owner" }} {
-			wrong := event
-			wrong.Task = grant.Task
-			mutate(&wrong)
-			if err := current.RequireExecution(wrong.Lane, wrong.Worker, ExecutionInteractive, wrong.Task, granted.ID.String()); err == nil {
-				t.Fatal("maintenance escaped owner/task scope")
-			}
-		}
-		if err := current.RequireExecution(event.Lane, event.Worker, ExecutionUnattended, grant.Task, granted.ID.String()); err == nil {
-			t.Fatal("maintenance resumed unattended work")
-		}
-		persisted, err := ReadStop(t.Context(), root, changed, ExecutionUnattended)
-		if err != nil || !persisted.Blocked || persisted.ID != stop.ID {
-			t.Fatalf("grant moved stop: %+v %v", persisted, err)
 		}
 		resumed := event
 		resumed.Kind = "resume"
@@ -68,7 +43,8 @@ func TestStopStateContract(t *testing.T) {
 		resumed.Detail = "operator continued"
 		resumed.Previous = stop.ID
 		resumed.CodeCommit = changed
-		for _, mutate := range []func(*ControlEvent){func(e *ControlEvent) { e.Lane = "other-owner" }, func(e *ControlEvent) { e.Mode = ExecutionUnattended }, func(e *ControlEvent) { e.Previous = granted.ID }} {
+		other := testcheck.Must(identify(resumed))(t).ID
+		for _, mutate := range []func(*ControlEvent){func(e *ControlEvent) { e.Lane = "other-owner" }, func(e *ControlEvent) { e.Mode = ExecutionUnattended }, func(e *ControlEvent) { e.Previous = other }} {
 			wrong := resumed
 			mutate(&wrong)
 			if _, err := RecordStop(t.Context(), wrong); err == nil {
@@ -77,11 +53,8 @@ func TestStopStateContract(t *testing.T) {
 		}
 		done := recordStop(t, resumed)
 		after, err := ReadStop(t.Context(), root, orchestrationHead, ExecutionUnattended)
-		if err != nil || after.Blocked || after.State != "resumed" || after.ID != done.ID {
+		if err != nil || after.Blocked || after.State != "resumed" || after.ID != done.ID || after.RequireExecution() != nil {
 			t.Fatalf("explicit resume not visible: %+v %v", after, err)
-		}
-		if err := after.RequireExecution(event.Lane, event.Worker, ExecutionInteractive, grant.Task, granted.ID.String()); err == nil {
-			t.Fatal("stale maintenance survived explicit resume")
 		}
 	})
 	t.Run("stop while gate mutation owner runs", func(t *testing.T) {

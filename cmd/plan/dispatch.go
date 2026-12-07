@@ -43,7 +43,7 @@ func recordStopControlCommand(root string, c cli, args []string, output io.Write
 	if err != nil {
 		return err
 	}
-	event := plan.ControlEvent{Kind: plan.ControlStop, Lane: role, Worker: worker, Worktree: filepath.ToSlash(root), Mode: cmp.Or(c.stopMode, plan.ExecutionAll), CodeCommit: strings.TrimSpace(string(head)), Previous: current.ID}
+	event := plan.ControlEvent{Kind: plan.ControlStop, Lane: role, Worker: worker, Worktree: filepath.ToSlash(root), Mode: plan.ExecutionAll, CodeCommit: strings.TrimSpace(string(head)), Previous: current.ID}
 	if c.stop {
 		reason := strings.TrimSpace(strings.Join(args, commandWordSeparator))
 		code, detail, err := plan.ParseStopReason(reason)
@@ -59,7 +59,7 @@ func recordStopControlCommand(root string, c cli, args []string, output io.Write
 			}
 		}
 	} else {
-		expected, err := artifact.ParseID(cmp.Or(c.resumeStop, c.maintenanceStop))
+		expected, err := artifact.ParseID(c.resumeStop)
 		if err != nil {
 			return err
 		}
@@ -67,20 +67,8 @@ func recordStopControlCommand(root string, c cli, args []string, output io.Write
 			return errors.New("plan: requested stop is not the current scoped authority")
 		}
 		event.Mode = current.Event.Mode
-		if c.stopMode != "" && c.stopMode != event.Mode {
-			return errors.New("plan: resume cannot change stop scope")
-		}
 		event.Kind = plan.ControlResume
 		event.ReasonCode = plan.ResumeCode
-		if c.maintenanceStop != "" {
-			if len(args) == 0 {
-				return errors.New("plan: maintenance requires item/step and a reason")
-			}
-			event.Kind = plan.ControlMaintenance
-			event.ReasonCode = plan.MaintenanceCode
-			event.Task = args[0]
-			args = args[1:]
-		}
 		event.Detail = strings.TrimSpace(strings.Join(args, commandWordSeparator))
 		if event.Detail == "" {
 			return errors.New("plan: explicit resume requires a reason")
@@ -97,9 +85,6 @@ func recordStopControlCommand(root string, c cli, args []string, output io.Write
 		}{recorded.ID, recorded})
 	}
 	fmt.Fprintf(output, "recorded %s %s lane=%s scope=%s worktree=%s\n", recorded.Kind, recorded.ID, recorded.Lane, recorded.Mode, recorded.Worktree)
-	if recorded.Kind == plan.ControlMaintenance {
-		fmt.Fprintf(output, "For task %s only: inherit %s=%s with worker=%s; unattended work remains stopped.\n", recorded.Task, plan.AutomationMaintenanceEnvironment, recorded.ID, recorded.Worker)
-	}
 	return nil
 }
 

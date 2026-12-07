@@ -82,7 +82,6 @@ func TestPromptContractProjection(t *testing.T) {
 func TestPromptReadsWithoutWriting(t *testing.T) {
 	t.Setenv(plan.AutomationRoleEnvironment, worklease.UnassignedRole)
 	t.Setenv(plan.AutomationWorkerEnvironment, "")
-	t.Setenv(plan.AutomationMaintenanceEnvironment, "")
 	root := initializePlanTestRepository(t, mutationPlan(t, "Prompt task"))
 	t.Chdir(root)
 	store := testcheck.Must(overgodb.Create(filepath.Join(root, "overgodb-store")))(t)
@@ -110,7 +109,6 @@ func TestStopStatusProjection(t *testing.T) {
 	t.Setenv(plan.AutomationRoleEnvironment, worklease.UnassignedRole)
 	t.Setenv(plan.AutomationWorkerEnvironment, "stop-command-worker")
 	t.Setenv(plan.AutomationModeEnvironment, plan.ExecutionInteractive)
-	t.Setenv(plan.AutomationMaintenanceEnvironment, "")
 	root := initializePlanTestRepository(t, mutationPlan(t, "stop projection"))
 	t.Chdir(root)
 	if _, err := plan.ResolveDispatch(t.Context(), root, plan.DispatchRequest{}); err != nil {

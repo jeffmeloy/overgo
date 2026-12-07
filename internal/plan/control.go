@@ -20,8 +20,8 @@ import (
 	"overgo/internal/worklease"
 )
 
-// stopFile holds a worktree's current stop or resume and the maintenance
-// grants under it, in the checkout's process state. It is operational state,
+// stopFile holds a worktree's current stop or resume, in the checkout's
+// process state. It is operational state,
 // kept out of the evidence store: a stop neither churns the store every
 // store-reading suite depends on, nor needs the store opened to be read.
 const stopFile = "stop.json"
@@ -36,18 +36,16 @@ const stopFileMode = 0o600
 const (
 	// AutomationModeEnvironment follows the driver into dispatch and gate subprocesses.
 	AutomationModeEnvironment = "OVERGO_AUTOMATION_MODE"
-	// AutomationMaintenanceEnvironment names an exact maintenance grant.
-	AutomationMaintenanceEnvironment = "OVERGO_AUTOMATION_MAINTENANCE"
 	// ExecutionInteractive identifies supervised work; the loop sets unattended explicitly.
 	ExecutionInteractive = "interactive"
-	// ExecutionUnattended cannot consume a supervised maintenance grant.
+	// ExecutionUnattended identifies the loop's own work.
 	ExecutionUnattended = "unattended"
 	// ExecutionAll scopes a recorded stop to both execution modes.
 	ExecutionAll = "all"
 )
 
-// ControlEvent is one recorded decision on a worktree's execution: a stop,
-// the resume that retires it, or a maintenance grant for one task under it.
+// ControlEvent is one recorded decision on a worktree's execution: a stop or
+// the resume that retires it.
 type ControlEvent struct {
 	Kind       string      `json:"kind"`
 	Lane       string      `json:"lane"`
@@ -58,18 +56,15 @@ type ControlEvent struct {
 	Worktree   string      `json:"worktree"`
 	Worker     string      `json:"worker"`
 	Mode       string      `json:"mode"`
-	Task       string      `json:"task,omitzero"`
 	Previous   artifact.ID `json:"previous,omitzero"`
 	// ClearsWhen is, for a stop on an outside need, the command that exits zero once the need is met: dispatch runs it
 	// while the stop stands and resumes the work when it passes (clearOutsideStop).
 	ClearsWhen string `json:"clears_when,omitzero"`
 }
 
-// stopState is the stop file: the current stop or resume, and the
-// maintenance grants issued under that stop.
+// stopState is the stop file: the current stop or resume.
 type stopState struct {
-	Current     ControlEvent   `json:"current"`
-	Maintenance []ControlEvent `json:"maintenance,omitempty"`
+	Current ControlEvent `json:"current"`
 }
 
 func validateControl(event ControlEvent) error {
@@ -83,9 +78,6 @@ func validateControl(event ControlEvent) error {
 	}
 	switch event.Kind {
 	case ControlStop:
-		if event.Task != "" {
-			return errors.New("plan: stop does not name a maintenance task")
-		}
 		// An outside need names the check that finds it met; the owner's request is lifted by the owner alone.
 		if outside := event.ReasonCode != StopRequested; outside != (strings.TrimSpace(event.ClearsWhen) != "") {
 			return errors.New("plan: a licence or hardware stop names the command that passes once its need is met (-clears-when), and a requested stop names none")
@@ -93,12 +85,8 @@ func validateControl(event ControlEvent) error {
 		_, _, err := ParseStopReason(event.ReasonCode + ": " + event.Detail)
 		return err
 	case ControlResume:
-		if event.ReasonCode != ResumeCode || !event.Previous.Valid() || event.Task != "" || event.ClearsWhen != "" {
+		if event.ReasonCode != ResumeCode || !event.Previous.Valid() || event.ClearsWhen != "" {
 			return errors.New("plan: resume requires an exact recorded stop")
-		}
-	case ControlMaintenance:
-		if event.ReasonCode != MaintenanceCode || !event.Previous.Valid() || !strings.Contains(event.Task, stepReferenceSeparator) || !worklease.ValidAutomationText(event.Task) {
-			return errors.New("plan: maintenance requires an exact stop and task")
 		}
 	default:
 		return errors.New("plan: invalid stop control kind")
@@ -107,7 +95,7 @@ func validateControl(event ControlEvent) error {
 }
 
 // identify gives an event its content identity, the ID a request names to
-// resume a stop or to use a maintenance grant.
+// resume a stop.
 func identify(event ControlEvent) (ControlEvent, error) {
 	id, err := artifact.JSONID(artifact.KindEvidence, event)
 	event.ID = id
@@ -133,7 +121,6 @@ type StopStatus struct {
 	CurrentHead string        `json:"current_head,omitzero"`
 	Blocked     bool          `json:"blocked"`
 	Problem     string        `json:"problem,omitzero"`
-	grants      []ControlEvent
 }
 
 // ReadStop reads the worktree's stop file.
@@ -159,19 +146,12 @@ func ReadStop(ctx context.Context, root, head, mode string) (StopStatus, error) 
 		return StopStatus{State: stopInvalid, Blocked: true, Problem: "stop file is malformed: " + err.Error()}, nil
 	}
 	current, err := identify(state.Current)
-	if err != nil || validateWritten(current) != nil || current.Kind == ControlMaintenance || !strings.EqualFold(current.Worktree, root) {
+	if err != nil || validateWritten(current) != nil || !strings.EqualFold(current.Worktree, root) {
 		return StopStatus{State: stopInvalid, Blocked: true, Problem: "stop file does not name a valid stop or resume for this worktree"}, nil
 	}
 	status := StopStatus{State: stopActive, ID: current.ID, Event: &current, CurrentHead: head}
 	if current.Kind == ControlResume {
 		status.State = stopResumed
-	}
-	for _, grant := range state.Maintenance {
-		identified, err := identify(grant)
-		if err != nil || validateWritten(identified) != nil || identified.Kind != ControlMaintenance {
-			return StopStatus{State: stopInvalid, ID: current.ID, Blocked: true, Problem: "stop file holds an invalid maintenance grant"}, nil
-		}
-		status.grants = append(status.grants, identified)
 	}
 	if head == "" {
 		if _, resolved, headErr := resolveRevision(ctx, root, gitHeadRevision); headErr == nil {
@@ -190,37 +170,16 @@ func (status StopStatus) String() string {
 	return fmt.Sprintf("stop=%s id=%s lane=%s worker=%s scope=%s worktree=%s bound_head=%s current_head=%s reason=%s: %s %s", status.State, status.ID, status.Event.Lane, status.Event.Worker, status.Event.Mode, status.Event.Worktree, status.Event.CodeCommit, status.CurrentHead, controlCode(status.Event.ReasonCode), status.Event.Detail, status.Problem)
 }
 
-// RequireExecution checks a current stop and an optional exact maintenance
-// grant. Maintenance does not retire the stop and cannot authorize
-// unattended work.
-func (status StopStatus) RequireExecution(role, worker, mode, task, grant string) error {
-	if status.State == stopInvalid {
+// RequireExecution refuses execution under an unreadable stop or one that holds the caller's mode.
+func (status StopStatus) RequireExecution() error {
+	if status.State == stopInvalid || status.Blocked {
 		return errors.New(status.String())
-	}
-	if grant == "" {
-		if status.Blocked {
-			return errors.New(status.String())
-		}
-		return nil
-	}
-	id, err := artifact.ParseID(grant)
-	if err != nil {
-		return err
-	}
-	at := slices.IndexFunc(status.grants, func(event ControlEvent) bool { return event.ID == id })
-	if at < 0 || status.State != stopActive {
-		return errors.New("plan: maintenance requires its exact active stop, supervised worker, task and HEAD")
-	}
-	event := status.grants[at]
-	if event.Previous != status.ID || event.Lane != role || event.Worker != worker || event.Task != task || event.CodeCommit != status.CurrentHead || mode != ExecutionInteractive {
-		return errors.New("plan: maintenance requires its exact active stop, supervised worker, task and HEAD")
 	}
 	return nil
 }
 
 // RecordStop writes one recorded decision to the worktree's stop file: a
-// stop or resume replaces the current decision, a maintenance grant joins
-// the stop it names. Each must name the decision it follows, so a stale
+// stop or resume replaces the current decision. Each must name the decision it follows, so a stale
 // decision is refused rather than overwriting a newer one.
 func RecordStop(ctx context.Context, event ControlEvent) (ControlEvent, error) {
 	root, err := filepath.Abs(event.Worktree)
@@ -250,17 +209,13 @@ func RecordStop(ctx context.Context, event ControlEvent) (ControlEvent, error) {
 		return ControlEvent{}, errors.New("plan: stop lane or scope mismatch")
 	}
 	if event.Kind != ControlStop && (current.Event == nil || current.State != stopActive || event.Mode != current.Event.Mode) {
-		return ControlEvent{}, errors.New("plan: resume or maintenance requires the exact scope of a valid active stop")
+		return ControlEvent{}, errors.New("plan: resume requires the exact scope of a valid active stop")
 	}
 	identified, err := identify(event)
 	if err != nil {
 		return ControlEvent{}, err
 	}
-	state := stopState{Current: identified}
-	if identified.Kind == ControlMaintenance {
-		state = stopState{Current: *current.Event, Maintenance: append(slices.Clone(current.grants), identified)}
-	}
-	data, err := json.MarshalIndent(state, "", "  ")
+	data, err := json.MarshalIndent(stopState{Current: identified}, "", "  ")
 	if err != nil {
 		return ControlEvent{}, err
 	}
@@ -275,8 +230,7 @@ func RecordStop(ctx context.Context, event ControlEvent) (ControlEvent, error) {
 	return identified, nil
 }
 
-// The control vocabulary: a stop's kinds, and the codes of the resume that retires a stop and of a maintenance grant
-// under one. A stop is the owner's request or an outside need it names; a choice between options is never a stop, since
+// The control vocabulary: a stop's kinds, and the code of the resume that retires a stop. A stop is the owner's request or an outside need it names; a choice between options is never a stop, since
 // the work takes its default and goes on.
 const (
 	// StopRequested is the reason code of a stop a prompt asked for (RequireStopRequest).
@@ -287,19 +241,17 @@ const (
 	stopHardware = "hardware"
 	// ResumeCode is the code of the resume that retires a stop.
 	ResumeCode = "resume"
-	// MaintenanceCode is the code of a maintenance grant under a stop.
-	MaintenanceCode = "maintenance"
 )
 
 var stopKinds = []string{StopRequested, stopLicence, stopHardware}
 
 // writtenControlCodes are the codes older stop files hold, which a read judges and shows as the codes that replaced
-// them while each event keeps the identity its written codes give, the ID its stop or grant was issued with: a stop
-// file is each checkout's own state, and its next stop or resume writes it in the current codes. Before 2026-10-23 the
-// codes were user-stop and operator-resume or -maintenance; before 2026-11-07 a stop could be irreversible or
+// them while each event keeps the identity its written codes give, the ID its stop was issued with: a stop file is each
+// checkout's own state, and its next stop or resume writes it in the current codes. Before 2026-10-23 the codes were
+// user-stop and operator-resume; before 2026-11-07 a stop could be irreversible or
 // external-prereq, each read now as a stop that holds until the owner resumes it, which is what each was.
 var writtenControlCodes = map[string]string{
-	"user-stop": StopRequested, "operator-resume": ResumeCode, "operator-maintenance": MaintenanceCode,
+	"user-stop": StopRequested, "operator-resume": ResumeCode,
 	"irreversible": StopRequested, "external-prereq": StopRequested,
 }
 
@@ -332,9 +284,6 @@ const ControlStop = "stop"
 
 // ControlResume explicitly retires one scoped stop.
 const ControlResume = "resume"
-
-// ControlMaintenance authorizes one supervised task without resuming the loop.
-const ControlMaintenance = "maintenance"
 
 const (
 	stopAbsent  = "absent"

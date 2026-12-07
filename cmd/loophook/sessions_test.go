@@ -20,7 +20,6 @@ func sessionCheckout(t *testing.T) func(name, content string) {
 	root := t.TempDir()
 	t.Chdir(root)
 	t.Setenv(plan.AutomationWorkerEnvironment, "")
-	t.Setenv(plan.AutomationMaintenanceEnvironment, "")
 	t.Setenv(plan.AutomationRoleEnvironment, "master-lead")
 	// The gate runs this test, and a gate that is committing lets every turn end.
 	committing := gateCommitting
@@ -40,11 +39,9 @@ func sessionCheckout(t *testing.T) func(name, content string) {
 	}
 	git("init", "-q")
 	testcheck.NoError(t, os.MkdirAll("docs", 0o755))
-	if err := plan.Save(plan.Path, plan.Plan{Campaign: "fixture", Lane: "master-lead", Items: []plan.Item{{
+	testcheck.NoError(t, plan.Save(plan.Path, plan.Plan{Campaign: "fixture", Lane: "master-lead", Items: []plan.Item{{
 		ID: "row", Title: "row", Steps: []plan.Step{{ID: "do", Title: "row", Verify: "true"}},
-	}}}); err != nil {
-		t.Fatal(err)
-	}
+	}}}))
 	git("add", "-A")
 	git("commit", "-qm", "plan")
 	return write

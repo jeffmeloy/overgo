@@ -45,14 +45,13 @@ const gitRevisionCommand = "rev-parse"
 const gitHeadRevision = "HEAD"
 
 // DispatchRequest names whose row is resolved: the role and worker a stop
-// is scoped by, the execution mode, a maintenance grant, and optionally the
-// one row the caller asks for.
+// is scoped by, the execution mode, and optionally the one row the caller
+// asks for.
 type DispatchRequest struct {
-	Mode        string
-	Maintenance string
-	Role        string
-	Worker      string
-	Reference   string
+	Mode      string
+	Role      string
+	Worker    string
+	Reference string
 }
 
 // AutomationWorkerEnvironment is inherited by a driver and its gate subprocesses.
@@ -145,8 +144,7 @@ func ResolveDispatch(ctx context.Context, root string, request DispatchRequest) 
 	if err != nil {
 		return Dispatch{}, err
 	}
-	worker, err := dispatchWorker(request.Worker)
-	if err != nil {
+	if _, err := dispatchWorker(request.Worker); err != nil {
 		return Dispatch{}, err
 	}
 	repository, head, err := resolveRevision(ctx, root, gitHeadRevision)
@@ -165,8 +163,7 @@ func ResolveDispatch(ctx context.Context, root string, request DispatchRequest) 
 	if stop, _, err = clearOutsideStop(ctx, repository, head, mode, stop); err != nil {
 		return Dispatch{}, err
 	}
-	grant := cmp.Or(request.Maintenance, strings.TrimSpace(os.Getenv(AutomationMaintenanceEnvironment)))
-	if stop.Blocked && grant == "" {
+	if stop.Blocked {
 		return finishDispatch(Dispatch{Stop: &stop, Waiting: stop.String()}), nil
 	}
 	document, err := Load(filepath.Join(repository, filepath.FromSlash(Path)))
@@ -194,10 +191,6 @@ func ResolveDispatch(ctx context.Context, root string, request DispatchRequest) 
 	dispatch.Line = dispatchLine(dispatch)
 	if stop.State != stopAbsent {
 		dispatch.Stop = &stop
-	}
-	if stopErr := stop.RequireExecution(role, worker, mode, dispatch.Item+"/"+dispatch.Step, grant); stopErr != nil {
-		dispatch.Waiting = stopErr.Error()
-		dispatch = finishDispatch(dispatch)
 	}
 	return dispatch, nil
 }
@@ -352,9 +345,8 @@ func AdmitLanding(ctx context.Context, root string, document Plan, request Dispa
 	if err != nil {
 		return err
 	}
-	grant := cmp.Or(request.Maintenance, strings.TrimSpace(os.Getenv(AutomationMaintenanceEnvironment)))
 	for _, ref := range refs {
-		if err := stop.RequireExecution(role, worker, mode, ref.String(), grant); err != nil {
+		if err := stop.RequireExecution(); err != nil {
 			return fmt.Errorf("plan: a recorded stop holds %s: %w", ref, err)
 		}
 		if err := admits(document, role, worker != "", ref); err != nil {

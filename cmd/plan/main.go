@@ -80,8 +80,6 @@ func main() {
 	stop := flag.Bool("stop", false, "record a scoped stop until explicit resume: -stop <requested|licence|hardware>: <detail>, a licence or hardware stop naming what it waits on and -clears-when; a choice between options is no stop")
 	clearsWhen := flag.String("clears-when", "", "with -stop licence: or hardware:, the command that exits zero once the need is met; dispatch runs it while the stop stands and resumes the work when it passes")
 	resumeStop := flag.String("resume-stop", "", "explicitly resume the exact stop ID, preserving its lane and scope")
-	maintenanceStop := flag.String("maintenance-stop", "", "authorize one supervised task while the exact stop remains active: -maintenance-stop <stop-id> <item/step> <reason>")
-	stopMode := flag.String("stop-mode", "", "stop scope: all (default), interactive or unattended; resume preserves the recorded scope")
 	executionMode := flag.String("mode", "", "execution mode: interactive or unattended; default inherited from the driver")
 	title := flag.String("title", "", "with -add or -addstep: the task title")
 	class := flag.String("class", "", "with -add: the row class (merge; empty is an ordinary row)")
@@ -94,14 +92,14 @@ func main() {
 	worker := flag.String("worker", "", "stable session identity a stop is scoped by (default OVERGO_AUTOMATION_WORKER)")
 	handled, err := commanddoc.Plan.Command.ParseCommandLine(flag.CommandLine, os.Stdout)
 	if err == nil && !handled {
-		err = run(cli{runCmd: *runCmd, record: *record, files: *files, clearsWhen: *clearsWhen, resumeStop: *resumeStop, maintenanceStop: *maintenanceStop, stopMode: *stopMode, mode: *executionMode, json: *jsonFlag, move: *move, retitle: *retitle, campaign: *campaign, next: *next, prompt: *prompt, verify: *verify, status: *status, decisions: *decisions, answer: *answer, doctrine: *doctrine, reserved: *reserved, add: *add, setverify: *setverify, stop: *stop, title: *title, class: *class, before: *before, verifyCmd: *verifyCmd, role: *role, worker: *worker,
+		err = run(cli{runCmd: *runCmd, record: *record, files: *files, clearsWhen: *clearsWhen, resumeStop: *resumeStop, mode: *executionMode, json: *jsonFlag, move: *move, retitle: *retitle, campaign: *campaign, next: *next, prompt: *prompt, verify: *verify, status: *status, decisions: *decisions, answer: *answer, doctrine: *doctrine, reserved: *reserved, add: *add, setverify: *setverify, stop: *stop, title: *title, class: *class, before: *before, verifyCmd: *verifyCmd, role: *role, worker: *worker,
 			from: *from, setfiles: *setfiles, reason: *reason, addstep: *addstep, note: *note, rationaleFile: *rationaleFile, show: *show, retire: *retire, into: *into}, flag.Args())
 	}
 	clioptions.MainNamed("plan", func() error { return err })
 }
 
 type cli struct {
-	resumeStop, maintenanceStop, stopMode, mode  string
+	resumeStop, mode                             string
 	worker                                       string
 	next, prompt, verify, status, add, setverify bool
 	decisions, answer, doctrine                  bool
@@ -117,15 +115,12 @@ type cli struct {
 }
 
 func run(c cli, args []string) error {
-	if c.stop || c.resumeStop != "" || c.maintenanceStop != "" {
-		allowed := cli{stop: c.stop, clearsWhen: c.clearsWhen, resumeStop: c.resumeStop, maintenanceStop: c.maintenanceStop, stopMode: c.stopMode, role: c.role, worker: c.worker, json: c.json}
-		if c != allowed || c.stop && (c.resumeStop != "" || c.maintenanceStop != "") || c.resumeStop != "" && c.maintenanceStop != "" {
+	if c.stop || c.resumeStop != "" {
+		allowed := cli{stop: c.stop, clearsWhen: c.clearsWhen, resumeStop: c.resumeStop, role: c.role, worker: c.worker, json: c.json}
+		if c != allowed || c.stop && c.resumeStop != "" {
 			return errors.New("plan: stop control cannot be combined with another operation")
 		}
 		return recordStopControlCommand(commandWorktree, c, args, os.Stdout)
-	}
-	if c.stopMode != "" {
-		return errors.New("-stop-mode requires a stop control operation")
 	}
 
 	if c.next || c.prompt || c.verify {

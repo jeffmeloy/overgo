@@ -10,5 +10,3 @@ cmd/loop/main.go -publish-task
 cmd/loop/main.go -replay-limit
 cmd/loop/main.go -test-run
 cmd/loop/main.go -tools-log
-cmd/plan/main.go -maintenance-stop
-cmd/plan/main.go -stop-mode

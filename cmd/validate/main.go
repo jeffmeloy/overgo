@@ -55,7 +55,21 @@ func main() { clioptions.MainNamed("validate", run) }
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	if err := refuseHandPublication(publishing(os.Args[1:])); err != nil {
+		return err
+	}
 	return runArgs(ctx, os.Args[1:], dataroot.Resolve, os.Stdout)
+}
+
+// publishing says args ask for a scorecard's publication (-publish, -publish=true).
+func publishing(args []string) bool {
+	for _, argument := range args {
+		name, value, valued := strings.Cut(strings.TrimLeft(argument, "-"), "=")
+		if strings.HasPrefix(argument, "-") && name == "publish" && (!valued || value == "true" || value == "1") {
+			return true
+		}
+	}
+	return false
 }
 
 // runArgs runs the validate CLI with an explicit data-root resolver so main

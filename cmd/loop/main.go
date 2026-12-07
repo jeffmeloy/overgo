@@ -129,6 +129,7 @@ func run(args []string) error {
 	runTestsTags := flags.String("tags", "", "with -run-tests: Go build tags such as modeltest,integration or cudatest")
 	runTestsFilter := flags.String("test-run", "", "with -run-tests: Go -run test filter regex")
 	runTestsCard := flags.Bool("card", false, "with -run-tests: run with OVERGO_CUDA_TEST=1 on the GPU card")
+	publishScorecard := flags.Bool("publish-scorecard", false, "publish the scorecard of what the store holds at HEAD and file its gaps as rows, as a measurement run's publication does; cmd/validate publishes only for the loop")
 	improveOnce := flags.Bool("improve", false, "run one improvement cycle now if one is due (HandStartDue says why when none is), for a dispatched measurement row once lanes are green: measure the scorecard, judge each cell against what its earlier readings held, and file the declines and the other gaps as rows")
 	statusView := flags.Bool("status", false, "read the state of the work in this checkout, the dispatched step, the last commit, the decisions waiting for an answer and the week's pace, keep it in the process state as status.json and print it; runs nothing")
 	sessionPrompt := flags.Bool("session-prompt", false, "print the instructions a session the Claude app's scheduled task starts follows, with the environment its commands run in from loop.json; runs nothing")
@@ -225,6 +226,20 @@ func run(args []string) error {
 			fmt.Printf("loop: %s/main holds %s\n", pushRemote, commit)
 		}
 		return err
+	}
+	if *publishScorecard {
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		head, err := gitauthority.Query(context.Background(), loopWorktree, "rev-parse", "HEAD")
+		if err != nil {
+			return err
+		}
+		world := improvementFor(roots.Store, limits.Phase)
+		return publishThenFile(strings.TrimSpace(string(head)), func(environment []string) error {
+			return validateTo(context.Background(), os.Stdout, loopWorktree, roots.Store, environment, "-scorecard", "-publish")
+		}, world.file)
 	}
 	if *improveOnce {
 		roots, err := dataroot.Resolve()

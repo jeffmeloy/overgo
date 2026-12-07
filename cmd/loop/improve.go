@@ -316,6 +316,16 @@ func (w improvement) file(commit string) error {
 	return err
 }
 
+// publishThenFile publishes the scorecard of what the store holds at head, as a run the loop started
+// (plan.PublishedByTheLoopEnvironment), and files its gaps as rows once it is published (file): a scorecard published
+// by hand at 948e194a4 had filed none of its five Wan reference gaps (SQA-648). A publication that fails files nothing.
+func publishThenFile(head string, publish func(environment []string) error, file func(commit string) error) error {
+	if err := publish([]string{plan.PublishedByTheLoopEnvironment + "=1"}); err != nil {
+		return err
+	}
+	return file(head)
+}
+
 // gitWrite runs one git command that writes the checkout at directory.
 func gitWrite(directory string, arguments ...string) error {
 	var output bytes.Buffer
@@ -657,7 +667,8 @@ func measurePhasesLimited(statePath, key string, report io.Writer, published fun
 	phase := func(name string, arguments ...string) bool {
 		_ = os.Remove(errorFile)
 		started, ended := time.Now(), run.phase(name)
-		env := append([]string{clioptions.ErrorFileEnvironment + "=" + errorFile, cycleCreditEnvironment(filepath.Dir(statePath))}, run.environment()...)
+		env := append([]string{clioptions.ErrorFileEnvironment + "=" + errorFile, cycleCreditEnvironment(filepath.Dir(statePath)),
+			plan.PublishedByTheLoopEnvironment + "=1"}, run.environment()...)
 		err := runLimited(context.Background(), root, "cycle/"+name, "phase", name, phaseLimit, func(ctx context.Context) error {
 			return validate(ctx, env, arguments...)
 		})

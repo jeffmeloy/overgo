@@ -13,18 +13,6 @@
       "title": "The agent develops; the tools verify, record, triage and report",
       "steps": [
         {
-          "id": "publish-files-its-gaps",
-          "title": "A scorecard published by cmd/validate -scorecard -publish files its gaps (scorecard.Record.Gaps) as plan rows as cmd/loop -improve's publication does, so no published scorecard leaves a reference or comparison gap unfiled",
-          "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^TestAPublishedScorecardFilesItsGaps$'",
-          "files": [
-            "cmd/validate",
-            "cmd/loop",
-            "internal/scorecard",
-            "internal/plan"
-          ],
-          "rationale": "scorecard-20261206T210651Z (948e194a4) was published with cmd/validate -scorecard -publish outside cmd/loop -improve, so its five Wan workflowReferenceGaps (7 to 21% over ComfyUI 0.46.0's warm times, Control 4% over its peak memory) and one gemma-4-12B-it comparison gap were filed nowhere and docs/plan.json stayed empty (SQA-648).\n\nNote: files set from none to cmd/validate, cmd/loop, internal/scorecard, internal/plan: SQA-648"
-        },
-        {
           "id": "cheap-stages-once",
           "title": "The cheap stages run once per change: once a landing commits right after them (campaign 0), a separate preflight runs the same stages a second time, so the preflight command goes, or its results count for the landing that follows through the one record of passes",
           "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^TestALandingDoesNotRepeatItsPreflight$'",

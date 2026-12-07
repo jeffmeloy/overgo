@@ -57,7 +57,7 @@ func TestARehearsalCopyOfTheStoreEndsWithItsRow(t *testing.T) {
 	scratch := func() map[string]string {
 		t.Helper()
 		states := map[string]string{}
-		for _, entry := range testcheck.Must(listLeftovers(h, true))(t) {
+		for _, entry := range testcheck.Must(listLeftovers(h))(t) {
 			if entry.place == "tmp" {
 				states[filepath.Base(entry.path)] = entry.state
 			}

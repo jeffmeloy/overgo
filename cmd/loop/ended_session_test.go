@@ -63,7 +63,7 @@ func TestAnEndedSessionsScratchIsFinished(t *testing.T) {
 		processes: func() ([]string, error) { return nil, nil },
 	}
 	got := map[string]leftover{}
-	for _, entry := range testcheck.Must(listLeftovers(h, true))(t) {
+	for _, entry := range testcheck.Must(listLeftovers(h))(t) {
 		if entry.place == "session-scratch" {
 			got[filepath.Base(entry.path)] = entry
 		}
@@ -77,4 +77,11 @@ func TestAnEndedSessionsScratchIsFinished(t *testing.T) {
 			t.Errorf("the session folder %s is %s on a line that does %s, by %q (listed %t); want %s on a line that deletes", session, entry.state, entry.action, entry.rule, listed, want)
 		}
 	}
+}
+
+// madeFolder makes path with its parents and returns it.
+func madeFolder(t *testing.T, path string) string {
+	t.Helper()
+	testcheck.NoError(t, os.MkdirAll(path, 0o755))
+	return path
 }

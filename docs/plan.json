@@ -13,8 +13,8 @@
       "title": "Delete the dead code the starting survey found and the flags nothing sets, and make the gate's reach check find the next",
       "steps": [
         {
-          "id": "loop-unset-flags",
-          "title": "Delete cmd/loop's other flags nothing sets with the code only they reach (the evidence.go spec publishers, -closeout, -test-run, -install-startup), so the unset-flag list empties and goes and the census refuses any unset flag of the repository's commands",
+          "id": "spec-publishers",
+          "title": "Retire the record kinds only cmd/loop's spec publishers wrote: delete the six publishers of evidence.go with the types, validators and codecs of the kinds nothing else writes, so the unset-flag list empties and goes and the census refuses any unset flag of the repository's commands",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryFlagIsSetSomewhere$'",
           "files": [
             "cmd/loop",
@@ -22,7 +22,7 @@
             "docs",
             "skill.md"
           ],
-          "rationale": "After the local worker goes, cmd/loop keeps nine flags nothing sets: the six spec publishers of cmd/loop/evidence.go (resource fitness and runs, MoE coverage, task contracts, delegations, efficiency traces), -closeout, -test-run and -install-startup (a Windows scheduled task; Windows is deferred). Deleting them empties testdata/unset_flags.txt, which then goes, and the census refuses every unset flag outright."
+          "rationale": "cmd/loop/evidence.go's six spec publishers (-compare-resource-fitness, -compare-resource-runs, -moe-coverage, -publish-task, -publish-delegation, -publish-efficiency-trace) are the only writers reached for several record kinds: deleting them leaves 37 declarations unreached (the Content and Lineage of task contracts, delegations, efficiency and interaction traces, budgets, attempts and more) and record schemas unwritten, so the kinds go with their types, validators and codecs."
         }
       ]
     },

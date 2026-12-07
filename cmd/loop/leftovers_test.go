@@ -98,7 +98,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 	}
 	list := func(t *testing.T, h hygiene) []leftover {
 		t.Helper()
-		found := testcheck.Must(listLeftovers(h, true))(t)
+		found := testcheck.Must(listLeftovers(h))(t)
 		return found
 	}
 
@@ -583,7 +583,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 
 	t.Run("the command prints the listing, writes it as a receipt and removes nothing", func(t *testing.T) {
 		var output bytes.Buffer
-		testcheck.NoError(t, leftoversCommand(h, false, &output))
+		testcheck.NoError(t, leftoversCommand(h, &output))
 		receipt := filepath.Join(repo, processlock.StateDirectory, "leftovers-"+trunk[:12]+".txt")
 		written := testcheck.Must(os.ReadFile(receipt))(t)
 		text, last := output.String(), ""
@@ -739,7 +739,7 @@ func TestTmpEntryBelongsToAnOpenRowOrIsFinished(t *testing.T) {
 	// states as sorted lines. Every entry is a child of the folder, and its action is delete.
 	scratch := func(t *testing.T, h hygiene) (map[string]leftover, []string) {
 		t.Helper()
-		found := testcheck.Must(listLeftovers(h, true))(t)
+		found := testcheck.Must(listLeftovers(h))(t)
 		entries, states := map[string]leftover{}, []string{}
 		for _, entry := range found {
 			if entry.place != "tmp" {
@@ -1822,7 +1822,7 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 	})
 
 	t.Run("nothing finished is left but the scratch entries no landed row is named for, and what a rule keeps is still there", func(t *testing.T) {
-		found := testcheck.Must(listLeftovers(h, true, deletingPlaces()...))(t)
+		found := testcheck.Must(listLeftovers(h, deletingPlaces()...))(t)
 		if at := slices.IndexFunc(found, func(listed leftover) bool {
 			return listed.state == stateFinished && !slices.ContainsFunc(unclaimed, func(slash string) bool { return listed.path == s.at(slash) })
 		}); at >= 0 {

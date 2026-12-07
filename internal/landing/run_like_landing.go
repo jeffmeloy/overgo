@@ -28,7 +28,6 @@ type RunLikeOptions struct {
 	Repo     string
 	Packages []string
 	Tags     string
-	Run      string
 	Card     bool
 	Log      io.Writer
 }
@@ -75,9 +74,6 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (RunLikeReport, er
 	args := []string{"test", "-json", "-p=1", "-timeout=0"}
 	if tags := strings.TrimSpace(opts.Tags); tags != "" {
 		args = append(args, "-tags", tags)
-	}
-	if pattern := strings.TrimSpace(opts.Run); pattern != "" {
-		args = append(args, "-run", pattern)
 	}
 	packages := opts.Packages
 	if len(packages) == 0 {

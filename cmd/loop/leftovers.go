@@ -53,9 +53,6 @@ const (
 	// receiptPrefix opens the name of a listing's receipt, which ends with the trunk's commit:
 	// the listings of two commits are two files, and no literal is a whole file name.
 	receiptPrefix = "leftovers-"
-	// closeoutPrefix opens the name of a close-out's receipt, so a close-out leaves the measured
-	// listing of the same commit as it was written.
-	closeoutPrefix = "closeout-"
 	// registrationPage bounds one read of the store's catalog, which refuses a read with no
 	// bound; it is the page cmd/overgodb's own walk of the catalog defaults to.
 	registrationPage = 1000
@@ -180,10 +177,8 @@ var leftoverPlaces = []place{
 // beside the store is a backup, not an undeclared directory. With places
 // named it lists those lines alone, for a removal: it reads only the facts
 // they read, so a removal of helper copies never opens the store, and it
-// walks only the entries a removal would take. Without measure, a close-out's
-// listing of every line, no entry reads as measured, and only an entry a
-// delete could take is walked.
-func listLeftovers(h hygiene, measure bool, only ...string) ([]leftover, error) {
+// walks only the entries a removal would take.
+func listLeftovers(h hygiene, only ...string) ([]leftover, error) {
 	trees, err := landing.Worktrees(context.Background(), h.checkout)
 	if err != nil {
 		return nil, err
@@ -208,7 +203,7 @@ func listLeftovers(h hygiene, measure bool, only ...string) ([]leftover, error) 
 				f.named = append(f.named, entry.path)
 			}
 			if len(only) == 0 || entry.state == stateFinished {
-				entry = weighed(entry, measure)
+				entry = weighed(entry)
 			}
 			found = append(found, entry)
 		}
@@ -224,12 +219,10 @@ func listLeftovers(h hygiene, measure bool, only ...string) ([]leftover, error) 
 // be walked, is not finished. Neither is one that holds, at any depth, a
 // store, a store backup or the lock of a run that is still going: those are
 // never deleted, whatever line the entry is on. On a line that reports
-// nothing is deleted, so its entries are only measured. Without measure only
-// an entry a delete could take is walked, since the walk is what decides its
-// state, and no entry reads as measured.
-func weighed(entry leftover, measure bool) leftover {
+// nothing is deleted, so its entries are only measured.
+func weighed(entry leftover) leftover {
 	deletable, state := entry.action == actionDelete && entry.state == stateFinished, stateUnknown
-	if !filepath.IsAbs(entry.path) || entry.action == actionNever || !measure && !deletable {
+	if !filepath.IsAbs(entry.path) || entry.action == actionNever {
 		return entry
 	}
 	err := filepath.WalkDir(entry.path, func(path string, item fs.DirEntry, err error) error {
@@ -249,7 +242,7 @@ func weighed(entry leftover, measure bool) leftover {
 	if deletable && err != nil {
 		entry.state, entry.rule = state, err.Error()
 	}
-	entry.measured = measure && err == nil
+	entry.measured = err == nil
 	return entry
 }
 
@@ -1195,20 +1188,15 @@ func goProcesses(listed []landing.Process, parent int) (running []string, err er
 // state, bytes, place, path, rule) and then the table, a line a place with
 // what the listing found there, and writes the same text as a receipt in the
 // process state of the trunk's checkout: the guard refuses to redirect this
-// command's output into a file. It removes nothing. As a campaign's close-out
-// it measures no bytes, prints after the table each finished entry of a line
-// that deletes once more, so those are the last entry lines, and then the
-// counts; it names its receipt apart from a listing's, and it fails while
-// such an entry remains.
-func leftoversCommand(h hygiene, closeout bool, output io.Writer) error {
-	found, err := listLeftovers(h, !closeout)
+// command's output into a file. It removes nothing.
+func leftoversCommand(h hygiene, output io.Writer) error {
+	found, err := listLeftovers(h)
 	head, headErr := gitRead(h.checkout, "rev-parse", "HEAD")
 	if err = errors.Join(err, headErr, processlock.EnsureStateDirectory(h.checkout)); err != nil {
 		return err
 	}
 	var text strings.Builder
-	entries, states, bytes, prefix := map[string]int{}, map[string]int{}, map[string]int64{}, receiptPrefix
-	var refusing []leftover
+	entries, bytes := map[string]int{}, map[string]int64{}
 	write := func(entry leftover) {
 		size := "-"
 		if entry.measured {
@@ -1221,54 +1209,17 @@ func leftoversCommand(h hygiene, closeout bool, output io.Writer) error {
 		write(entry)
 		entries[entry.place]++
 		entries[entry.place+entry.state]++
-		states[entry.state]++
-		if entry.action == actionDelete && entry.state == stateFinished {
-			refusing = append(refusing, entry)
-		}
 	}
 	for _, line := range leftoverPlaces {
 		fmt.Fprintf(&text, "# %s at %s: %s; finished: %s; a finished entry: %s; %d entries, %d bytes measured, %d finished\n",
 			line.name, line.at, line.holds, line.finished, line.action, entries[line.name], bytes[line.name], entries[line.name+stateFinished])
 	}
-	if closeout {
-		prefix = closeoutPrefix
-		for _, entry := range refusing {
-			write(entry)
-		}
-		fmt.Fprintf(&text, "loop: close-out listed %d entries: %d unknown, %d undeclared, %d finished on a line whose action is delete\n",
-			len(found), states[stateUnknown], states[stateUndeclared], len(refusing))
-	}
-	receipt := filepath.Join(h.checkout, processlock.StateDirectory, prefix+head[:min(len(head), commitAbbreviation)]+".txt")
+	receipt := filepath.Join(h.checkout, processlock.StateDirectory, receiptPrefix+head[:min(len(head), commitAbbreviation)]+".txt")
 	if err := os.WriteFile(receipt, []byte(text.String()), clioptions.PrivateFileMode); err != nil {
 		return err
 	}
-	if _, err = fmt.Fprintf(output, "%sloop: wrote this listing to %s\n", text.String(), receipt); err != nil || !closeout {
-		return err
-	}
-	return closeoutRefusal(refusing, receipt)
-}
-
-// closeoutRefusal is why a close-out fails while the entries given remain,
-// and nothing when none does. A commit's checks keep only the end of what a
-// failed check printed, so it names no entry: it counts them by line and ends
-// with the total, the receipt that lists each, and the command that removes
-// a place's finished entries (deleteLeftovers).
-func closeoutRefusal(refusing []leftover, receipt string) error {
-	if len(refusing) == 0 {
-		return nil
-	}
-	counts := map[string]int{}
-	for _, entry := range refusing {
-		counts[entry.place]++
-	}
-	var lines []string
-	for _, line := range leftoverPlaces {
-		if count := counts[line.name]; count != 0 {
-			lines = append(lines, fmt.Sprintf("%s %d", line.name, count))
-		}
-	}
-	return fmt.Errorf("close-out is refused while finished entries remain on lines whose action is delete: %s; %d in all, each listed last in %s; remove them with go run ./cmd/loop -leftovers -delete <place>",
-		strings.Join(lines, ", "), len(refusing), receipt)
+	_, err = fmt.Fprintf(output, "%sloop: wrote this listing to %s\n", text.String(), receipt)
+	return err
 }
 
 // sessionFolderName turns a checkout's path into the name of the folder the
@@ -1387,7 +1338,7 @@ func deleteLeftovers(h hygiene, name, token string, output io.Writer) error {
 		return err
 	}
 	defer lock.Close()
-	found, err := listLeftovers(h, true, name)
+	found, err := listLeftovers(h, name)
 	if err != nil {
 		return err
 	}
@@ -1458,7 +1409,7 @@ func clearFinished(h hygiene, landed []string) string {
 		if line.remove == nil {
 			continue
 		}
-		found, failure := listLeftovers(h, true, line.name)
+		found, failure := listLeftovers(h, line.name)
 		if line.name == scratchPlace {
 			found = slices.DeleteFunc(found, func(entry leftover) bool {
 				if entry.state == stateFinished && !landedRowFolder(entry.path, landed) {
@@ -1745,9 +1696,8 @@ func realMachine() (h hygiene, err error) {
 // leftoversFor lists the leftovers of the real machine, or, named a place,
 // removes that place's finished entries as deleteLeftovers does, or, named a
 // run's directory, withdraws its checkpoints' locations as
-// withdrawRegistrations does. With closeout, and neither named, it is the
-// campaign's close-out check.
-func leftoversFor(deleting, withdrawing, token string, closeout bool, output io.Writer) error {
+// withdrawRegistrations does.
+func leftoversFor(deleting, withdrawing, token string, output io.Writer) error {
 	h, err := realMachine()
 	switch {
 	case err != nil:
@@ -1757,5 +1707,5 @@ func leftoversFor(deleting, withdrawing, token string, closeout bool, output io.
 	case withdrawing != "":
 		return withdrawRegistrations(h, withdrawing, token, output)
 	}
-	return leftoversCommand(h, closeout, output)
+	return leftoversCommand(h, output)
 }

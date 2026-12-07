@@ -16,11 +16,6 @@
 //
 // lists the locations the store registers for the checkpoints of one run with
 // a token, and withdraws them, and no file, when it is given that token back.
-//
-//	go run ./cmd/loop -closeout
-//
-// is a campaign's close-out check: the listing without sizes, which fails
-// while a finished entry remains on a line whose action is delete.
 package main
 
 import (
@@ -76,7 +71,6 @@ func run(args []string) error {
 	runTests := flags.Bool("run-tests", false, "run named packages or tests in the landing's own environment without stopping at the first failure and record every result into test_passes.json")
 	runTestsPackages := flags.String("packages", "", "with -run-tests: comma-separated package patterns (default ./...)")
 	runTestsTags := flags.String("tags", "", "with -run-tests: Go build tags such as modeltest,integration or cudatest")
-	runTestsFilter := flags.String("test-run", "", "with -run-tests: Go -run test filter regex")
 	runTestsCard := flags.Bool("card", false, "with -run-tests: run with OVERGO_CUDA_TEST=1 on the GPU card")
 	publishScorecard := flags.Bool("publish-scorecard", false, "publish the scorecard of what the store holds at HEAD and file its gaps as rows, as a measurement run's publication does; cmd/validate publishes only for the loop")
 	improveOnce := flags.Bool("improve", false, "run one improvement cycle now if one is due (HandStartDue says why when none is), for a dispatched measurement row once lanes are green: measure the scorecard, judge each cell against what its earlier readings held, and file the declines and the other gaps as rows")
@@ -90,7 +84,6 @@ func run(args []string) error {
 	withdrawRun := flags.String("withdraw", "", "with -leftovers: list the locations the store registers for the checkpoints in one run's output directory, which lies in the experiments folder and is named itself by a committed record, and print a token; withdraws nothing without -confirm, never a location of a model no checkpoint of the run produced, and nothing when a served model or such a model would be left a component with no location")
 	endSession := flags.String("end-session", "", "with -leftovers: record that the session of this id has ended, as the session-end hook does, for a session that ended before the hook was there; its scratch folder may then be finished, and nothing is removed")
 	confirmToken := flags.String("confirm", "", "with -leftovers -delete or -withdraw: the token the listing printed; removes or withdraws exactly the entries that listing showed, a line each, appended to a receipt in the trunk checkout's process state, and is refused when the listing is no longer the same")
-	closeout := flags.Bool("closeout", false, "the campaign's close-out check: list every place files accumulate, without sizes, write the listing to the trunk checkout's process state, and fail while an entry of a line whose action is delete is finished; removes nothing, and takes no -delete and no -withdraw")
 	lanesDueRun := flags.Bool("lanes-due", false, "run the cycle's lanes at the newest commit that closed a row, which its landing names and starts this run for, in the lanes checkout under the trunk's process state, and again at the newest commit that closed one while they ran, until none is newer; runs nothing where another run holds the lanes")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -100,12 +93,11 @@ func run(args []string) error {
 	if flags.NArg() != 0 {
 		return fmt.Errorf("loop: %q is read by no flag: a flag takes one value, and -land takes its rows joined by commas", flags.Args())
 	}
-	// A close-out is never a removal: with -closeout a place or a run's directory is refused as it is without -leftovers.
-	if err := removalFlags(*leftovers && !*closeout, *deletePlace, *withdrawRun, *confirmToken); err != nil {
+	if err := removalFlags(*leftovers, *deletePlace, *withdrawRun, *confirmToken); err != nil {
 		return err
 	}
 	if *runTests {
-		return runTestsCommand(loopWorktree, *runTestsCard, *runTestsTags, *runTestsFilter, *runTestsPackages, os.Stdout, os.Stderr)
+		return runTestsCommand(loopWorktree, *runTestsCard, *runTestsTags, *runTestsPackages, os.Stdout, os.Stderr)
 	}
 	if *landReference != "" {
 		sweepGateTemp(os.Stdout)
@@ -121,8 +113,8 @@ func run(args []string) error {
 		fmt.Printf("loop: the end of session %s is recorded; its scratch folder is finished once nothing in it is kept\n", *endSession)
 		return nil
 	}
-	if *leftovers || *closeout {
-		return leftoversFor(*deletePlace, *withdrawRun, *confirmToken, *closeout, os.Stdout)
+	if *leftovers {
+		return leftoversFor(*deletePlace, *withdrawRun, *confirmToken, os.Stdout)
 	}
 	if *initialize {
 		if *configPath == "" {
@@ -292,7 +284,7 @@ const loopWorktree = "."
 
 // runTestsCommand runs named packages or tests in the landing's own environment
 // without stopping at the first failure and writes the JSON report to output.
-func runTestsCommand(root string, card bool, tags, filter, packagesArg string, output, progress io.Writer) error {
+func runTestsCommand(root string, card bool, tags, packagesArg string, output, progress io.Writer) error {
 	var packages []string
 	for part := range strings.SplitSeq(packagesArg, ",") {
 		if trimmed := strings.TrimSpace(part); trimmed != "" {
@@ -303,7 +295,6 @@ func runTestsCommand(root string, card bool, tags, filter, packagesArg string, o
 		Repo:     root,
 		Packages: packages,
 		Tags:     tags,
-		Run:      filter,
 		Card:     card,
 		Log:      progress,
 	})

@@ -26,7 +26,7 @@ func TestRemovingASessionFolderLeavesLinkedDataWhole(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(model, 0o600) })
 	weigh := func(folder string) leftover {
 		t.Helper()
-		return weighed(leftover{path: folder, action: actionDelete, state: stateFinished}, true)
+		return weighed(leftover{path: folder, action: actionDelete, state: stateFinished})
 	}
 
 	linked := filepath.Join(sessions, "linked")

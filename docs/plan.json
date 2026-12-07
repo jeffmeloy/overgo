@@ -28,6 +28,54 @@
       ]
     },
     {
+      "id": "test-edits-by-declaration",
+      "title": "A test file's edit reruns only what it changed: a comment or formatting edit reruns nothing, an edit to one test function reruns that test, and only a shared helper, a package-level declaration or directive, or an added or deleted test file reruns the package's tests; the gate's discovery and executed reach read a test file's change by the same declaration diff as a production file's (SQA-666)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A test file's edit reruns only what it changed: a comment or formatting edit reruns nothing, an edit to one test function reruns that test, and only a shared helper, a package-level declaration or directive, or an added or deleted test file reruns the package's tests; the gate's discovery and executed reach read a test file's change by the same declaration diff as a production file's (SQA-666)",
+          "verify": "go test ./internal/landing -count=1 -run '^TestATestFileEditReachesOnlyWhatItChanged$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "SQA-666: a modified _test.go marks its whole package changed (executed_reach.go testPackages) and reaches its lane's whole package (lanes.go enters) without changedDeclarations, so a one-line comment in cmd/evaluate/soak_test.go ran its 23 GPU tests in device-joins-cuda/lane, and an untagged lane_reach_test.go edit ran cmd/validate's 28 model tests (8m37s of 11m07s at 88faa5318). One declaration diff reads both kinds of file."
+        }
+      ]
+    },
+    {
+      "id": "tagged-lanes-list-tagged-tests",
+      "title": "The re-test lists a tagged lane's tests by the gate's own tagged-test parser, so the models and cuda lanes and lane_inventory.json hold only the tests their build tags gate and -lanes-passed-at passes once those pass; cmd/validate's go test -list compile per tagged package goes (SQA-664)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The re-test lists a tagged lane's tests by the gate's own tagged-test parser, so the models and cuda lanes and lane_inventory.json hold only the tests their build tags gate and -lanes-passed-at passes once those pass; cmd/validate's go test -list compile per tagged package goes (SQA-664)",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestATaggedLaneListsOnlyItsTaggedTests$'",
+          "files": [
+            "cmd/validate",
+            "internal/landing"
+          ],
+          "rationale": "SQA-664: cmd/validate/test_steps.go lists a tagged lane's steps with go test -tags \u003ctags\u003e -list ., so lane_inventory's models lane held 2,550 tests, 2,150 of them untagged and 165 browser tests that always skip there, and -lanes-passed-at can never pass; internal/server's browser tests ran skipped 924 times (about 2.7 min a pass). The gate already parses tagged tests (internal/landing/tagged_tests.go): one lister serves both."
+        }
+      ]
+    },
+    {
+      "id": "journeys-test-by-test",
+      "title": "The model-journey lane runs its journeys one package and one test at a time through the cycle's per-test runner, keeping each journey's pass, executed reach and inventory entry, so a yield discards no finished journey (SQA-665)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The model-journey lane runs its journeys one package and one test at a time through the cycle's per-test runner, keeping each journey's pass, executed reach and inventory entry, so a yield discards no finished journey (SQA-665)",
+          "verify": "go test ./internal/landing -count=1 -run '^TestTheJourneyLaneRunsTestByTest$'",
+          "files": [
+            "internal/landing",
+            "cmd/webui-lane",
+            "cmd/validate"
+          ],
+          "rationale": "SQA-665: model-journey runs its five TestModelJourney tests (about 11 min) as one cmd/webui-lane -journeys process with no per-test record; lanes.log shows it killed mid-run 11 times since dce1fd7a1, and -lanes-passed-at fails on it. The class of SQA-663: run it through CycleLane.Each, with the browser preflight once."
+        }
+      ]
+    },
+    {
       "id": "fast-gate-readers",
       "title": "Cut landing wall time first: narrow whole-tree test readers and enforce package/OS boundaries at compile time",
       "steps": [

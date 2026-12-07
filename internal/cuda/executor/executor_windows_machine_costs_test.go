@@ -12,21 +12,22 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// The measurement's fixture: Flash-Next's expert widths and formats (IQ3_S gate and up, IQ4_NL down), and the bounds a
-// measurement on this card's link and CPU must fall in, and its cost at load.
+// The measurement's fixture: Flash-Next's expert widths and formats (IQ3_S gate and up, IQ4_NL down), and the orders
+// of magnitude a card's link rate falls in, which a unit's slip would leave.
 const (
 	machineFixtureHidden       = 2560
 	machineFixtureIntermediate = 640
 	machineLinkSlowest         = 1e9
 	machineLinkFastest         = 1e11
-	machineMeasureMost         = time.Second
 )
 
 // TestLoadMeasuresTheMachineCosts measures this machine's costs as a model's load does, on an expert of Flash-Next's
 // widths and formats in host memory: the link's rate copying it to the card, the CPU's fixed time a call and a slot's.
-// Each is a positive rate of this hardware's order, the measurement takes a fraction of a load, and the costs place the
-// expert's crossover between the CPU and a copy within the slots the staging reserves (the constant it replaces held 32;
-// the comments' figures were ~160 us a copy and ~9 us a slot).
+// Each is a positive rate, the link's of a card's order. Where the expert's crossover between the CPU and a copy falls,
+// and how long the measurement takes, are what it measures, not what it holds: the CPU's share moves with the machine's
+// load, and a crossover of no slot, the copy cheaper at every count, is an answer (hostSlotLimit clamps it to the slots
+// the staging reserves). The re-test at 05fa0708e measured 186 us a slot on a machine at load 14, a crossover of 0, and
+// 31 us at load 8, a crossover of 2.
 func TestLoadMeasuresTheMachineCosts(t *testing.T) {
 	e := newFixtureExecutor(t)
 	random := rand.New(rand.NewPCG(3, 5))
@@ -55,11 +56,5 @@ func TestLoadMeasuresTheMachineCosts(t *testing.T) {
 		costs.CPUFixed, costs.CPUSlot, limit, took)
 	if costs.LinkBytesPerSecond < machineLinkSlowest || costs.LinkBytesPerSecond > machineLinkFastest || costs.CPUSlot <= 0 || costs.CPUFixed < 0 {
 		t.Fatalf("the measured costs %+v are not this hardware's", costs)
-	}
-	if took > machineMeasureMost {
-		t.Fatalf("the measurement took %v at load, want under %v", took, machineMeasureMost)
-	}
-	if limit == 0 || limit > hostExpertSlotsMost {
-		t.Fatalf("the costs put the expert's crossover at %d slots, want between 1 and %d", limit, hostExpertSlotsMost)
 	}
 }

@@ -317,9 +317,20 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		runs, verdicts := make([]func() error, len(steps)), make([]error, len(steps))
 		environment := stepEnvironment(selected, suite.Environment)
 		tookTurn := false
+		// Each package the lane finishes without a failure or a yield is kept as finished in it as it finishes, which
+		// settles that package where a landing put it off (landing.LanePackageKey, SQA-657).
+		finishes := newPackageFinishes(nil, nil, func(int) {})
+		if len(suite.Each) > 0 {
+			finishes = newPackageFinishes(steps, left, func(pkg int) {
+				if pkg < len(suite.Each) {
+					keep(false, false, landing.LanePackageKey(suite.Lane, suite.Each[pkg][len(suite.Each[pkg])-1]))
+				}
+			})
+		}
 		for index, step := range steps {
 			verdicts[index] = errNotRun(step)
 			runs[index] = func() error {
+				defer func() { finishes.ended(step.pkg, verdicts[index]) }()
 				// Before each test the run yields to a newer commit due, the tests so far kept: it had asked only as it
 				// turned to another package, and stayed in cmd/evaluate's 80 minutes on a stale commit (SQA-655).
 				if yielded == "" && selected.Yields != nil {
@@ -428,13 +439,6 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		err := each("the cycle lane "+suite.Lane, outer, runs)
 		// A failure to take a turn stands with the packages' failures, never beside an inapplicable verdict that would hide it.
 		verdict := laneVerdict(steps, verdicts, left)
-		// Each package the lane finished without a failure or a yield is kept as finished in it, which settles that
-		// package where a landing put it off (landing.LanePackageKey, SQA-657).
-		for _, pkg := range finishedPackages(steps, verdicts, left) {
-			if pkg < len(suite.Each) {
-				keep(false, false, landing.LanePackageKey(suite.Lane, suite.Each[pkg][len(suite.Each[pkg])-1]))
-			}
-		}
 		switch {
 		case err == nil:
 			err = verdict

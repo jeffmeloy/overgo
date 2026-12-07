@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -129,28 +130,40 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int) error {
 	return errors.Join(declared...)
 }
 
-// finishedPackages are the packages of a lane run package by package (indexes into its Each) that a run finished without
-// a failure or a yield: every step of it passed or declared itself inapplicable, or all its tests were left out as passes
-// still current.
-func finishedPackages(steps []laneStep, verdicts []error, left map[int]int) []int {
-	seen, broken := map[int]bool{}, map[int]bool{}
-	for pkg, count := range left {
-		seen[pkg] = seen[pkg] || count > 0
+// packageFinishes settles each package of a lane run package by package (an index into its Each) the moment it
+// finishes without a failure or a yield (finish): a package whose tests were all left out as passes still current at
+// once, and any other when its last step ends having passed or declared itself inapplicable, before the next step
+// waits on a turn, so a landing that reads what is owed while the run waits sees it settled (SQA-657: the run kept
+// them only when the whole lane run returned, after the landing had read).
+type packageFinishes struct {
+	remaining map[int]int
+	broken    map[int]bool
+	finish    func(pkg int)
+}
+
+// newPackageFinishes counts each package's steps and settles at once each package left wholly current.
+func newPackageFinishes(steps []laneStep, left map[int]int, finish func(pkg int)) *packageFinishes {
+	finishes := &packageFinishes{remaining: map[int]int{}, broken: map[int]bool{}, finish: finish}
+	for _, step := range steps {
+		finishes.remaining[step.pkg]++
 	}
-	for index, step := range steps {
-		seen[step.pkg] = true
-		if verdict := verdicts[index]; verdict != nil && !errors.Is(verdict, errInapplicable) {
-			broken[step.pkg] = true
+	for _, pkg := range slices.Sorted(maps.Keys(left)) {
+		if left[pkg] > 0 && finishes.remaining[pkg] == 0 {
+			finish(pkg)
 		}
 	}
-	var finished []int
-	for pkg := range seen {
-		if !broken[pkg] {
-			finished = append(finished, pkg)
-		}
+	return finishes
+}
+
+// ended takes a step of pkg that ended with verdict, settling pkg when it was its last and none of its steps failed or
+// yielded.
+func (finishes *packageFinishes) ended(pkg int, verdict error) {
+	if verdict != nil && !errors.Is(verdict, errInapplicable) {
+		finishes.broken[pkg] = true
 	}
-	slices.Sort(finished)
-	return finished
+	if finishes.remaining[pkg]--; finishes.remaining[pkg] == 0 && !finishes.broken[pkg] {
+		finishes.finish(pkg)
+	}
 }
 
 // errYielded is the verdict of a step a run of the lanes did not run because it yielded to a newer commit due

@@ -9,21 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "package-settles-as-it-finishes",
-      "title": "A put-off package settles as it finishes: the runner keeps each package's LanePackageKey the moment its last step passes or is current, not when the lane run returns, so a landing's Owed, read while the runner waits on the turn, sees every package already finished (SQA-657)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A put-off package settles as it finishes: the runner keeps each package's LanePackageKey the moment its last step passes or is current, not when the lane run returns, so a landing's Owed, read while the runner waits on the turn, sees every package already finished (SQA-657)",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestAPackageIsKeptFinishedBeforeTheNextStepWaits$'",
-          "files": [
-            "cmd/validate"
-          ],
-          "rationale": "Note: SQA-657 again: the runner writes each package's LanePackageKey only when the whole lane run returns, while b4bb8b463 has the landing compute Owed holding the attempt turn the runner waits on, so packages finished before the yield are owed again (3 of 3 partial cuda runs since 5015874ad)."
-        }
-      ]
-    },
-    {
       "id": "one-rule-decides-what-runs",
       "title": "One record of passes and one rule decide what runs, on campaign 0's commit-first landing",
       "steps": [

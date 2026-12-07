@@ -32,7 +32,7 @@ func ValidateTrackedDocuments(census []TrackedDocument) error {
 // last reader.
 func TestEveryTrackedFileHasAReader(t *testing.T) {
 	t.Parallel()
-	census := testcheck.Must(CheckoutDocuments(t.Context(), "../.."))(t)
+	census := testcheck.Must(liveDocuments())(t)
 	testcheck.NoError(t, ValidateTrackedDocuments(census))
 	t.Logf("documents=%d all read", len(census))
 }
@@ -80,7 +80,7 @@ func TestGolden(t *testing.T) { load("fixtures/model/latent.f32le"); open("fixtu
 	}
 
 	listed := testcheck.Must(checkoutFiles(t.Context(), "../..", []string{fixtures}))(t)
-	checkout := testcheck.Must(CheckoutDocuments(t.Context(), "../.."))(t)
+	checkout := testcheck.Must(liveDocuments())(t)
 	live, covered := LiveDocuments(checkout), 0
 	for _, document := range checkout {
 		if !strings.HasPrefix(document.Path, fixtures) {
@@ -274,7 +274,7 @@ var _ = "corpus.json"
 	if got := byPath["skill.md"].Readers; len(got) != 0 {
 		t.Errorf("skill.md wrongly matched bare stem in another package: %v", got)
 	}
-	live := testcheck.Must(CheckoutDocuments(t.Context(), checkoutRoot))(t)
+	live := testcheck.Must(liveDocuments())(t)
 	readers := DocumentReaders(live)
 	for _, reader := range readers["skill.md"] {
 		if reader == "internal/server" || reader == "internal/webuilane" || reader == "cmd/train" || reader == "internal/densecausal" || reader == "internal/trainingworkflow" {

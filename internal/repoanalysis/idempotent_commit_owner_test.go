@@ -3,7 +3,6 @@ package repoanalysis
 import (
 	"go/ast"
 	"path"
-	"path/filepath"
 	"testing"
 
 	"overgo/internal/gosyntax"
@@ -25,7 +24,7 @@ const noChangeTests = 10
 // the statement out is held to being found, so the walk is not vacuous.
 func TestIdempotentCommitHasOneOwner(t *testing.T) {
 	t.Parallel()
-	snapshot := testcheck.Must(gosyntax.DiscoverGo(filepath.Join("..", ".."), "internal", "cmd"))(t)
+	snapshot := testcheck.Must(liveTree())(t)
 	survey := func(snapshot gosyntax.Snapshot) (written []string, tests int) {
 		for _, file := range snapshot.Files {
 			if file.Test || path.Dir(file.Path) == "internal/artifact" {

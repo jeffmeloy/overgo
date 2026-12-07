@@ -3,7 +3,6 @@ package repoanalysis
 import (
 	"go/ast"
 	"path"
-	"path/filepath"
 	"testing"
 
 	"overgo/internal/gosyntax"
@@ -22,7 +21,7 @@ import (
 // out four ways is held to being found four times.
 func TestAliasMovesHaveOneOwner(t *testing.T) {
 	t.Parallel()
-	snapshot := testcheck.Must(gosyntax.DiscoverGo(filepath.Join("..", ".."), "internal", "cmd"))(t)
+	snapshot := testcheck.Must(liveTree())(t)
 	handwritten := func(snapshot gosyntax.Snapshot) []string {
 		var sites []string
 		for _, file := range snapshot.Files {

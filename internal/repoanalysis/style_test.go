@@ -3,7 +3,6 @@ package repoanalysis
 import (
 	"fmt"
 	"go/ast"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -37,8 +36,7 @@ func repositoryGoStyleReport(t *testing.T) goStyleReport {
 
 func liveRepositoryCensus[T any](t *testing.T, census func(gosyntax.Snapshot) (T, error)) T {
 	t.Helper()
-	root := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
-	snapshot := testcheck.Must(gosyntax.DiscoverGo(root, "cmd", "internal"))(t)
+	snapshot := testcheck.Must(liveTreeCmdFirst())(t)
 	report := testcheck.Must(census(snapshot))(t)
 	return report
 }

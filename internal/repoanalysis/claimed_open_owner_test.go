@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	"overgo/internal/gosyntax"
 	"overgo/internal/testcheck"
 )
 
@@ -31,7 +30,7 @@ var hashingOpeners = map[string]string{
 // uploads instead of hashing the file first.
 func TestModelOpensShareTheClaimedLoad(t *testing.T) {
 	t.Parallel()
-	snapshot := testcheck.Must(gosyntax.DiscoverGo(filepath.Join("..", ".."), "internal", "cmd"))(t)
+	snapshot := testcheck.Must(liveTree())(t)
 	var found []string
 	for _, file := range snapshot.Files {
 		if file.Test || filepath.ToSlash(filepath.Dir(file.Path)) == "internal/modelrecipe" {

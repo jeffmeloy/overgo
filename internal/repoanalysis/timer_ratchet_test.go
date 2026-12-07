@@ -1,7 +1,6 @@
 package repoanalysis
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -81,8 +80,7 @@ func Declared(ctx context.Context, budget time.Duration, o options) {
 		t.Fatalf("a source with no fixed timer was refused: %v", err)
 	}
 
-	repository := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
-	live := testcheck.Must(gosyntax.DiscoverGo(repository, "internal", "cmd"))(t)
+	live := testcheck.Must(liveTree())(t)
 	liveCensus := testcheck.Must(FixedTimerCensus(live))(t)
 	testcheck.NoError(t, RefuseFixedTimers(liveCensus))
 }

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"overgo/internal/gosyntax"
 	"overgo/internal/testcheck"
 )
 
@@ -17,7 +16,7 @@ import (
 func TestRootHoldsNoPolicyDocuments(t *testing.T) {
 	t.Parallel()
 	root := "../.."
-	snapshot := testcheck.Must(gosyntax.DiscoverGo(root, "internal", "cmd"))(t)
+	snapshot := testcheck.Must(liveTree())(t)
 	documents := testcheck.Must(TrackedDocuments(t.Context(), root))(t)
 	census := testcheck.Must(TrackedDocumentCensus(snapshot, documents))(t)
 	shared := 0

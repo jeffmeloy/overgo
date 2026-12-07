@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/gosyntax"
+	"overgo/internal/repoanalysis"
 	"overgo/internal/testcheck"
 )
 
@@ -147,8 +148,7 @@ func unclassifiedSkip(statement ast.Stmt) bool {
 // accepts never reach acceptance.
 func TestIntegrationSkipReasonNamesItsGate(t *testing.T) {
 	t.Parallel()
-	repo := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
-	snapshot := testcheck.Must(gosyntax.DiscoverGo(repo, "internal", "cmd"))(t)
+	snapshot := testcheck.Must(repoanalysis.LiveTree())(t)
 	sites := testcheck.Must(skipReasonSites(snapshot))(t)
 	if len(sites) != 0 {
 		t.Fatalf("environment-gated skips cite no reason a complete run classifies:\n%s", strings.Join(sites, "\n"))

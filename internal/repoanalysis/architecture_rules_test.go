@@ -48,8 +48,7 @@ func TestEntryAuthoritiesHoldOverTheTree(t *testing.T) {
 
 func TestProductionAuthorityBoundaries(t *testing.T) {
 	t.Parallel()
-	repo := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
-	snapshot := testcheck.Must(gosyntax.DiscoverGo(repo, "internal", "cmd"))(t)
+	snapshot := testcheck.Must(repoanalysis.LiveTree())(t)
 	clean := testcheck.Must(repoanalysis.AuditProductionAuthorityBoundaries(snapshot))(t)
 	testcheck.NoError(t, clean.Error())
 
@@ -148,8 +147,7 @@ func architectureRSIFinding(t *testing.T, path, body, family, kind string) {
 
 func architectureRSISnapshot(t *testing.T) gosyntax.Snapshot {
 	t.Helper()
-	repo := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
-	snapshot := testcheck.Must(gosyntax.DiscoverGo(repo, "internal", "cmd"))(t)
+	snapshot := testcheck.Must(repoanalysis.LiveTree())(t)
 	return snapshot
 }
 

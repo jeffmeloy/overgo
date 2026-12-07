@@ -51,7 +51,7 @@ func TestNoTestSkipsOnASetting(t *testing.T) {
 		t.Fatalf("the fixture's settings read %q, want the one call in slow_test.go", found)
 	}
 	repository := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
-	if found := shortSettings(t, testcheck.Must(gosyntax.DiscoverGo(repository, "internal", "cmd"))(t)); len(found) != 0 {
+	if found := shortSettings(t, testcheck.Must(liveTree())(t)); len(found) != 0 {
 		t.Errorf("tests skip on -short at %q: delete the guard; the test's lane decides where it runs", found)
 	}
 	if source := string(testcheck.Must(os.ReadFile(filepath.Join(repository, "cmd", "validate", "tests.go")))(t)); strings.Contains(source, `"-short"`) {

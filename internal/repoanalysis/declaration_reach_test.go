@@ -430,7 +430,7 @@ const checkoutRoot = "../.."
 func checkoutSource(t *testing.T) (gosyntax.Snapshot, map[string]bool) {
 	t.Helper()
 	const root = checkoutRoot
-	snapshot := testcheck.Must(gosyntax.DiscoverGo(root, "cmd", "internal"))(t)
+	snapshot := testcheck.Must(liveTreeCmdFirst())(t)
 	outside := testcheck.Must(outsideMethods(t.Context(), root))(t)
 	return snapshot, outside
 }

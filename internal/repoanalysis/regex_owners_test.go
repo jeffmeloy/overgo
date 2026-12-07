@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"testing"
 
-	"overgo/internal/gosyntax"
 	"overgo/internal/testcheck"
 )
 
@@ -31,7 +30,7 @@ var regexOwners = map[string]string{
 // longer uses regexp is stale.
 func TestNoRegexParsesStructuredData(t *testing.T) {
 	t.Parallel()
-	snapshot := testcheck.Must(gosyntax.DiscoverGo("../..", "internal", "cmd"))(t)
+	snapshot := testcheck.Must(liveTree())(t)
 	importing := map[string]bool{}
 	for _, file := range snapshot.Files {
 		if file.Test {

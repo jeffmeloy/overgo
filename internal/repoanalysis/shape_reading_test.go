@@ -8,7 +8,6 @@ import (
 	"go/token"
 	"go/types"
 	"path"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -1077,7 +1076,7 @@ func TestShapeReadingFindsPlantedFamilies(t *testing.T) {
 			`group "planted files" repeats in run call-and-test lines=20 places=2 internal/archive/archive.go:10-19 Restore, internal/store/store.go:10-19 Import`,
 		})
 	}
-	snapshot := testcheck.Must(gosyntax.DiscoverGo(filepath.Join("..", ".."), "cmd", "internal"))(t)
+	snapshot := testcheck.Must(liveTreeCmdFirst())(t)
 	reading = testcheck.Must(readShapes(snapshot))(t)
 	if reading.files == 0 {
 		t.Fatal("the shape reading read no production file of the repository, want the files of cmd and internal")

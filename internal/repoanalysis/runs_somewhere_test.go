@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/gosyntax"
 	"overgo/internal/landing"
+	"overgo/internal/repoanalysis"
 	"overgo/internal/testcheck"
 )
 
@@ -186,7 +186,7 @@ func TestEveryTestRunsSomewhere(t *testing.T) {
 			set[name] = true
 		}
 	}
-	tree := testcheck.Must(gosyntax.DiscoverGo(repo, "internal", "cmd"))(t)
+	tree := testcheck.Must(repoanalysis.LiveTree())(t)
 	gates := map[string][]string{}
 	for _, file := range tree.Files {
 		syntax := testcheck.Must(file.Syntax())(t)

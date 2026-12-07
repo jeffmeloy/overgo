@@ -25,9 +25,6 @@ type BuildSelection struct {
 	Packages map[string]string
 	// Dependencies is the toolchain's transitive import closure per package.
 	Dependencies map[string][]string
-	// BuildDependencies is each package's own import closure, as its binary builds it, without what a test
-	// variant of it imports for its tests.
-	BuildDependencies map[string][]string
 }
 
 // TargetBuildSelection selects the repository Go files for an explicit target
@@ -60,7 +57,7 @@ func buildSelection(root string, dependencies bool, env []string, contextID stri
 		return BuildSelection{}, err
 	}
 	selection := BuildSelection{
-		Context: contextID, Root: root, Files: map[string]bool{}, Packages: map[string]string{}, Dependencies: map[string][]string{}, BuildDependencies: map[string][]string{},
+		Context: contextID, Root: root, Files: map[string]bool{}, Packages: map[string]string{}, Dependencies: map[string][]string{},
 	}
 	if selection.Context == "" {
 		if target, err := goOutputEnv(context.Background(), root, env, "env", "GOOS", "GOARCH"); err == nil {
@@ -69,13 +66,7 @@ func buildSelection(root string, dependencies bool, env []string, contextID stri
 	}
 	for _, pkg := range graph {
 		if dependencies {
-			var variant bool
-			pkg.ImportPath, _, variant = strings.Cut(pkg.ImportPath, " [")
-			if !variant {
-				if relative, err := filepath.Rel(root, pkg.Dir); err == nil && filepath.IsLocal(relative) {
-					selection.BuildDependencies[pkg.ImportPath] = pkg.Deps
-				}
-			}
+			pkg.ImportPath, _, _ = strings.Cut(pkg.ImportPath, " [")
 			relative, err := filepath.Rel(root, pkg.Dir)
 			if err != nil || !filepath.IsLocal(relative) {
 				continue

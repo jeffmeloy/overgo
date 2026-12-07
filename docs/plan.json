@@ -13,18 +13,6 @@
       "title": "Cut landing wall time first: narrow whole-tree test readers and enforce package/OS boundaries at compile time",
       "steps": [
         {
-          "id": "rules-as-analyzers",
-          "title": "Repository rules that judge one package at a time run as go/analysis analyzers under go vet -vettool, checked per package and kept by Go's build cache, so a landing rechecks only the packages it changed; the whole-tree tests they replace are deleted, found by search, and whole-tree tests remain only for rules across packages",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestAPerPackageRuleRunsAsAnAnalyzer$'",
-          "files": [
-            "internal/repoanalysis",
-            "cmd",
-            "internal/landing",
-            "skill.md"
-          ],
-          "rationale": "internal/repoanalysis's about 80 whole-tree tests cost about 6 CPU-minutes on every landing: any change invalidates their cache. A rule that judges one package at a time runs as a go/analysis analyzer under go vet -vettool, whose results Go's build cache keeps per package, so a landing rechecks only what it changed; whole-tree tests remain only for rules across packages (reach, record schemas, readers)."
-        },
-        {
           "id": "cache-replays",
           "title": "A landing of a tree whose test inputs did not change replays every cacheable package from Go's test cache, and what does not replay is fixed at its reader; checks that judge only document wording go, found by search, unless a recorded refusal shows one caught a real defect",
           "verify": "go test ./internal/landing ./internal/repoanalysis -count=1 -run '^(TestAnUnchangedTreeReplaysFromTheTestCache|TestNoCheckJudgesOnlyWording)$'",

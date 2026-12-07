@@ -12,7 +12,10 @@ import (
 // Package is one package of a package graph as go list reports it: the fields the code identities, the cycle's
 // trigger and the lanes' reach read of it.
 type Package struct {
-	ImportPath, Dir                                              string
+	ImportPath, Dir string
+	// BuildID is the package's build identity, which a list with -export fills: its sources, cgo and embedded files
+	// decide it.
+	BuildID                                                      string
 	Imports, Deps                                                []string
 	GoFiles, CgoFiles, TestGoFiles, XTestGoFiles, IgnoredGoFiles []string
 	EmbedPatterns, EmbedFiles                                    []string

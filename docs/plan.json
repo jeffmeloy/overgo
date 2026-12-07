@@ -9,21 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "slice-key-holds-every-package",
-      "title": "The slice key holds the build identity of every package the benchmark links (go list -deps -export), so a dependency's function body or embedded kernel changes it while a document or a test does not (SQA-662)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The slice key holds the build identity of every package the benchmark links (go list -deps -export), so a dependency's function body or embedded kernel changes it while a document or a test does not (SQA-662)",
-          "verify": "go test ./internal/landing -count=1 -run '^TestTheSliceRunsOnlyForANewBinary$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "Note: SQA-662: the slice key read the main package's BuildID, which a dependency's function body or embedded PTX does not change (probe: ops_f32.ptx, sm80.go and cublas.go edits left it identical); the BuildIDs of every package the binary links do."
-        }
-      ]
-    },
-    {
       "id": "device-lane-by-package",
       "title": "The device lane runs its packages one by one through the runner cuda uses, test by test, keeping each pass, its executed reach and each finished package, so a yield discards nothing finished; cmd/device-lane keeps its card pre-checks and its multi-package go test goes (SQA-663)",
       "steps": [

@@ -211,6 +211,14 @@ func TestTheSliceRunsOnlyForANewBinary(t *testing.T) {
 		sliceDocument:           `{"task":"inference"}`,
 		result:                  sliceResult("inf-1", "a", ""),
 	})
+	dep := func(literal string) string {
+		return "package dep\n\nimport (\n\t_ \"embed\"\n\t\"fmt\"\n)\n\n//go:embed kernel.txt\nvar Kernel string\n\n" +
+			"// Value says its value.\nfunc Value() string { return fmt.Sprintf(\"" + literal + " %d %s\", 1, Kernel) }\n"
+	}
+	fixture.write("internal/dep/dep.go", dep("value"))
+	fixture.write("internal/dep/kernel.txt", "kernel one\n")
+	fixture.write("internal/mid/mid.go", "package mid\n\nimport \"fixture/internal/dep\"\n\n// Say says.\nfunc Say() string { return dep.Value() }\n")
+	fixture.write("cmd/benchmark/dep.go", "package main\n\nimport \"fixture/internal/mid\"\n\nvar _ = mid.Say\n")
 	first := fixture.land(result)
 	if len(first.trailers) != 1 || first.sliceMeasured == "" {
 		t.Fatalf("the first slice measured %q with key %q, want one trailer and a key", first.trailers, first.sliceMeasured)
@@ -223,8 +231,19 @@ func TestTheSliceRunsOnlyForANewBinary(t *testing.T) {
 			t.Fatalf("a change of %s ran the slice: %q with trailers %q", changed, l.details["scorecard"], l.trailers)
 		}
 	}
-	fixture.write(result, sliceResult("inf-1", "b", ""))
-	if l := fixture.land(result); strings.HasPrefix(l.details["scorecard"], "not run: ") || len(l.trailers) != 1 {
-		t.Fatalf("a change the binary compiles ran no slice: %q with trailers %q", l.details["scorecard"], l.trailers)
+	// A change any package the binary links compiles runs a slice: its own embedded input, a function body of a package
+	// it links through another, and an embedded kernel of such a package, which leaves the main package's own build
+	// identity as it was (SQA-662).
+	for _, change := range []struct{ path, content string }{
+		{result, sliceResult("inf-1", "b", "")},
+		{"internal/dep/dep.go", dep("value code")},
+		{"internal/dep/kernel.txt", "kernel two\n"},
+	} {
+		fixture.write(change.path, change.content)
+		l := fixture.land(change.path)
+		if strings.HasPrefix(l.details["scorecard"], "not run: ") || len(l.trailers) != 1 {
+			t.Fatalf("a change of %s, which the binary compiles, ran no slice: %q with trailers %q", change.path, l.details["scorecard"], l.trailers)
+		}
+		fixture.commit(l)
 	}
 }

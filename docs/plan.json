@@ -27,25 +27,6 @@
       ]
     },
     {
-      "id": "register-is-the-reviewers",
-      "title": "The findings register is the reviewer's alone: a finding is answered by a plan row naming its id, and the lead's triage map in the register, its answer digests and the landing's stamping of them are deleted, every reader migrated in the same change",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The findings register is the reviewer's alone: a finding is answered by a plan row naming its id, and the lead's triage map in the register, its answer digests and the landing's stamping of them are deleted, every reader migrated in the same change",
-          "verify": "go test ./internal/plan ./internal/landing -count=1 -run '^TestAFindingIsAnsweredOnlyByARowNamingIt$'",
-          "files": [
-            "internal/plan",
-            "internal/landing",
-            "cmd/loop",
-            "skill.md",
-            "docs/sqa.md"
-          ],
-          "rationale": "Note: Owner, 2026-12-06: the reviewer overwrites docs/sqa_findings.json after each review with the open findings alone, most severe first, so the lead's master_lead_triage is gone each time. A plan row naming a finding's id already answers it at dispatch (namedByARow); the triage map, its answer digests and the landing's stamping of them (StampTriageAnswers, landing.go's commit) then answer nothing."
-        }
-      ]
-    },
-    {
       "id": "wan-remeasured",
       "title": "The four official Wan 2.1 1.3B workflows are measured again at HEAD, after warm sessions (fbc7a5e21), with cmd/validate -run -model for each, published with cmd/loop -publish-scorecard, which files any gap left as rows, and the README regenerated from that record",
       "steps": [

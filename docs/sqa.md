@@ -200,8 +200,8 @@ window's records, and whether a campaign started or closed.
 
 **Re-evaluate every open finding.** Fixed, by the reviewer's own check: remove it. Wrong on its facts:
 remove it and say so. Still true: keep it as it is, and put new evidence in the report; rewrite it under
-the same id only when the fix it asks for changes or it conflicts with another finding or a lens, since
-every rewrite reopens the lead's triage; never rewrite just to resurface a deferred one. Keep any owner
+the same id only when the fix it asks for changes or it conflicts with another finding or a lens; never
+rewrite just to resurface a deferred one. Keep any owner
 direction it records. Never file what an open finding or a plan row already covers: before filing,
 search the active plan, the rows the lead has filed and the later campaigns' plans for the defect, its
 files and its finding id. Where a row carries the same fix, the defect is planned: file nothing, and an
@@ -218,8 +218,8 @@ the row lacks.
 - **Trim** wording the current evidence no longer supports.
 
 A merge or split is justified only by shared or differing causes and fixes, never by a wish to resurface
-a deferred finding. It is not a new finding and does not count toward the limit. It reopens the lead's
-triage on the ids it touches, and the report says so.
+a deferred finding. It is not a new finding and does not count toward the limit, and the report says
+which ids it touched.
 
 **Rank.** Re-rank the whole register every review, most severe first, by class:
 1. wrong results, lost or corrupted data, broken or missing checks (coverage gaps and checks that

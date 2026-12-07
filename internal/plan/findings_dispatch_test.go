@@ -9,42 +9,20 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestDispatchPreservesPlanOrderAndNamesUnfiledFindings verifies SQA-630: dispatch keeps docs/plan.json order first
-// without any severity-label override, names every unfiled open finding in register order beside the step, and omits
-// findings answered implemented or declined while keeping deferred ones visible.
-func TestDispatchPreservesPlanOrderAndNamesUnfiledFindings(t *testing.T) {
+// TestAFindingIsAnsweredOnlyByARowNamingIt verifies SQA-630: dispatch keeps docs/plan.json order first
+// without any severity-label override, and names beside the step every open finding no row names, in register order;
+// a row naming a finding's id answers it, the register being the reviewer's alone (register-is-the-reviewers).
+func TestAFindingIsAnsweredOnlyByARowNamingIt(t *testing.T) {
 	t.Parallel()
-	repository := planRepository(t, Plan{Campaign: "fixture", Items: []Item{{ID: "row", Title: "Row",
-		Steps: []Step{{ID: "do", Title: "Do", Verify: "true"}}}}})
-	register := func(triage string) {
-		t.Helper()
-		testcheck.NoError(t, os.WriteFile(filepath.Join(repository, filepath.FromSlash(FindingsRegister)), []byte(`{"findings": [
-			{"id": "SQA-7", "actual": "an urgent defect"},
-			{"id": "SQA-10", "actual": "a second-rank defect"}],
-			"master_lead_triage": {"findings": {`+triage+`}}}`), 0o644))
-	}
-	line := func() string {
-		t.Helper()
-		return testcheck.Must(ResolveDispatch(t.Context(), repository, DispatchRequest{Mode: ExecutionInteractive}))(t).Line
-	}
-	answered := func(id, action, actual string) string {
-		return `"` + id + `": {"action": "` + action + `", "answered": "` + openFinding{Actual: actual}.answeredAs() + `"}`
-	}
-	urgent, second := answered("SQA-7", "implemented", "an urgent defect"), answered("SQA-10", "declined", "a second-rank defect")
-	register("")
-	if got := line(); !strings.HasPrefix(got, "row / do:") || !strings.HasSuffix(got, "(findings no row names: SQA-7, SQA-10)") {
-		t.Fatalf("with unfiled findings the dispatch reads %q, want row/do first and both findings in register order", got)
-	}
-	register(urgent)
-	if got := line(); !strings.HasPrefix(got, "row / do:") || !strings.HasSuffix(got, "(findings no row names: SQA-10)") || strings.Contains(got, "SQA-7") {
-		t.Fatalf("with SQA-7 implemented the dispatch reads %q, want row/do first and SQA-10 alone named", got)
-	}
-	register(urgent + ", " + answered("SQA-10", "deferred", "a second-rank defect"))
-	if got := line(); !strings.HasSuffix(got, "(findings no row names: SQA-10)") {
-		t.Fatalf("with SQA-10 deferred the dispatch reads %q, want SQA-10 still named", got)
-	}
-	register(urgent + ", " + second)
-	if got := line(); strings.Contains(got, "SQA-") {
-		t.Fatalf("with both findings answered, one declined, the dispatch reads %q, want neither named", got)
+	repository := planRepository(t, Plan{Campaign: "fixture", Items: []Item{
+		{ID: "row", Title: "Row", Steps: []Step{{ID: "do", Title: "Do", Verify: "true"}}},
+		{ID: "fix", Title: "Fix the urgent defect (SQA-7)", Steps: []Step{{ID: "do", Title: "Fix it", Verify: "true"}}}}})
+	testcheck.NoError(t, os.WriteFile(filepath.Join(repository, filepath.FromSlash(FindingsRegister)), []byte(`{"findings": [
+		{"id": "SQA-7", "actual": "an urgent defect"},
+		{"id": "SQA-12", "actual": "a second-rank defect"},
+		{"id": "SQA-10", "actual": "a third-rank defect"}]}`), 0o644))
+	line := testcheck.Must(ResolveDispatch(t.Context(), repository, DispatchRequest{Mode: ExecutionInteractive}))(t).Line
+	if !strings.HasPrefix(line, "row / do:") || !strings.HasSuffix(line, "(findings no row names: SQA-12, SQA-10)") || strings.Contains(line, "SQA-7") {
+		t.Fatalf("the dispatch reads %q, want row/do first and SQA-12 then SQA-10 named, SQA-7 answered by its row", line)
 	}
 }

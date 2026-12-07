@@ -58,7 +58,7 @@ func TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged(t *testing.T) {
 		testKey("./internal/latentimage", "TestUnreadable"): {Commit: "pruned", DataDigest: digest},
 		testKey("", "model-journey"):                        {Commit: "plan-only", DataDigest: digest},
 	}
-	current := stillCurrent(root, results, digest, func(base string) ([]string, error) {
+	current := landing.StillCurrent(root, results, digest, func(base string) ([]string, error) {
 		switch base {
 		case "plan-only":
 			return []string{"docs/plan.json"}, nil
@@ -79,7 +79,7 @@ func TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged(t *testing.T) {
 		t.Error("model-journey, passed at a commit since which only the plan changed with matching data digest, is run again; want it left out")
 	}
 	// Changing external data invalidates the whole-lane pass even with no code diff.
-	stale := stillCurrent(root, results, "sha256:changed", func(string) ([]string, error) {
+	stale := landing.StillCurrent(root, results, "sha256:changed", func(string) ([]string, error) {
 		return []string{"docs/plan.json"}, nil
 	}, nil)
 	if stale("model-journey", "", testKey("", "model-journey")) {
@@ -136,7 +136,7 @@ func TestADeletedFixtureRunsItsReaderAgain(t *testing.T) {
 	current := func(deleted string) bool {
 		t.Helper()
 		since := func(string) ([]string, error) { return []string{deleted}, nil }
-		return stillCurrent(root, map[string]plan.TestResult{key: {Commit: "before"}}, "", since, nil)("models", "./internal/seq2seq", key)
+		return landing.StillCurrent(root, map[string]plan.TestResult{key: {Commit: "before"}}, "", since, nil)("models", "./internal/seq2seq", key)
 	}
 	if current("fixtures/needle_upstream_calls.json") {
 		t.Error("seq2seq's pass, its fixture deleted since while its test names it, is current; want it run again")

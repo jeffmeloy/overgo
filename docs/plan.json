@@ -9,52 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "one-rule-decides-what-runs",
-      "title": "One record of passes and one rule decide what runs, on campaign 0's commit-first landing",
-      "steps": [
-        {
-          "id": "executed-reach-selects",
-          "title": "One rule selects the tests the landing and the re-test run, by executed reach; the static symbol reach and the package reach go",
-          "verify": "go test ./internal/landing -count=1 -run '^TestOneRuleDecidesWhatRuns$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/validate",
-            "internal/plan",
-            "internal/repoanalysis"
-          ],
-          "rationale": "With every lane test recorded, the landing's and the runner's selection is one rule: a test runs when a function it executed, its package's declarations, its own tests or the machine changed, or it has no record; internal/landing/symbol_reach.go and the package reach go."
-        },
-        {
-          "id": "tags-go",
-          "title": "Imports decide card or host: the modeltest, cudatest and integration tags and the OVERGO_CUDA_TEST switch go",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoBuildTagSelectsATest$'",
-          "files": [
-            "internal",
-            "cmd"
-          ],
-          "rationale": "539 files carry modeltest, cudatest or integration tags and 55 places read OVERGO_CUDA_TEST; once the rule decides what runs and imports decide card or host, the tags and the switch select nothing."
-        },
-        {
-          "id": "delete-second-selectors",
-          "title": "Delete what one record and campaign 0's re-test replace, found by search and migrated in one change: the cycle as a run of its own (its lane list, card deferral setting and standings; the close runner that runs each commit's re-test is the one runner left), the landing's hand-written lane list, the package reach and the static declaration reach (landing.CycleLanesReached and internal/landing/symbol_reach.go's 889 lines) that the record of what each test executed replaces, the modeltest, cudatest and integration tags and the OVERGO_CUDA_TEST switch (imports decide card or host, recorded inputs decide what runs), skip helpers and testing.Short guards so a missing tool, store or data fails, and the three empty requireIntegration helpers with all 68 calls. Nothing replaces them: no timer, count, schedule or package list",
-          "verify": "go test ./internal/landing ./internal/repoanalysis -count=1 -run '^(TestOneRuleDecidesWhatRuns|TestNoBuildTagSelectsATest|TestNoTestSkipsOnASetting|TestNoHelperChecksNothing)$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/validate",
-            "internal/plan",
-            "internal/repoanalysis",
-            "internal/cudatest"
-          ],
-          "rationale": "About 6,000 lines across the lane, reach and pass files decide what runs; 53 of 504 commits since 2026-11-20 changed them, each fix adding a mechanism. The five-day gap was a seam between two selectors. At 3f8a1c803, 166 of the cycle models lane's 178 steps were browser tests that skip outside their own lane and, kept as no result, rerun every cycle. One rule over recorded inputs leaves the rest nothing to do. Absorbs labels-stop-deciding (SQA-631, SQA-637).",
-          "depends_on": [
-            "retries-keep-passes/do"
-          ]
-        }
-      ]
-    },
-    {
       "id": "fast-gate-readers",
       "title": "Cut landing wall time first: narrow whole-tree test readers and enforce package/OS boundaries at compile time",
       "steps": [
@@ -90,6 +44,61 @@
       ]
     },
     {
+      "id": "tests-prove-once",
+      "title": "Every test proves something once, in the cheapest place that can prove it",
+      "steps": [
+        {
+          "id": "no-budget-tests",
+          "title": "Delete every test whose pass depends on a time or memory budget, found by search (among them cmd/evaluate's judge speed model test and the ...IsTimedInItsOrder workflow tests in internal/latentimage and internal/latentvideo): the scorecard measures speed and memory per cell against the baseline, and a cell a deleted test covered that the scorecard lacks is added to the scorecard first",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestAssertsATimeOrMemoryBudget$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/scorecard",
+            "internal/mediacapability",
+            "internal/inference",
+            "internal/latentimage",
+            "internal/latentvideo"
+          ],
+          "rationale": "A budget test fails on a busy machine and passes a regression its budget hides, and its number is a hand-picked threshold; the measurement it stands in for is the scorecard's, judged against the baseline with the cell's own allowance.",
+          "depends_on": [
+            "linux-baseline/complete"
+          ]
+        },
+        {
+          "id": "measurements-are-not-tests",
+          "title": "What measures rather than checks runs as a measurement: cmd/evaluate's judge calibration and pairwise sensitivity model tests become scorecard cells measured when the judge, its prompts or its data change, recorded with the cell, and stop running as pass/fail tests of every change that reaches cmd/evaluate; any other suite whose result is a calibrated number rather than a contract, found by search, goes the same way",
+          "verify": "go test ./internal/scorecard ./cmd/evaluate -count=1 -run '^TestAJudgeCalibrationIsAScorecardCell$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard",
+            "cmd/validate"
+          ],
+          "rationale": "In the five-hour model run that landed 3f8a1c803 on 2026-12-06, cmd/evaluate took 82.6 minutes for 19 judge calibration and pairwise tests (the lead's measure), the largest share of any package, repeated by every change that reaches cmd/evaluate. A calibration measures the judge: it changes only when the judge or its data does, and its number belongs on the scorecard.",
+          "depends_on": [
+            "linux-baseline/one-environment"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report-publishers",
+      "title": "Retire cmd/loop's four report publishers nothing sets (-compare-resource-fitness, -compare-resource-runs, -moe-coverage, -publish-efficiency-trace), moving the readers tests check their records by into a test-support package, so the unset-flag list empties and goes",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Retire cmd/loop's four report publishers nothing sets (-compare-resource-fitness, -compare-resource-runs, -moe-coverage, -publish-efficiency-trace), moving the readers tests check their records by into a test-support package, so the unset-flag list empties and goes",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryFlagIsSetSomewhere$'",
+          "files": [
+            "cmd/loop",
+            "internal",
+            "docs",
+            "skill.md"
+          ],
+          "rationale": "Note: Nothing sets -compare-resource-fitness, -compare-resource-runs, -moe-coverage or -publish-efficiency-trace. Their readers (runrecord.RequireMoERouterObservationCoverage, RequireObservationStream, NewEfficiencyTrace) are what trainingworkflow, audioparity and overgodb tests check those writers by, so the readers move into a test-support package before the publishers go."
+        }
+      ]
+    },
+    {
       "id": "implicit-invariants",
       "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
       "steps": [
@@ -103,10 +112,7 @@
             "cmd/validate",
             "cmd/loop"
           ],
-          "rationale": "A fallback hides the failure it answers and an ignored error is an invariant nobody wrote down: modelcli's OpenRunner discards registerDerived's error (model.go:234), turning a staging bug into a missing observation on 2026-12-05; checkRedRetest admits a landing when lanes_verdict.json cannot be read (internal/landing/retest.go:214-216).",
-          "depends_on": [
-            "one-rule-decides-what-runs/delete-second-selectors"
-          ]
+          "rationale": "A fallback hides the failure it answers and an ignored error is an invariant nobody wrote down: modelcli's OpenRunner discards registerDerived's error (model.go:234), turning a staging bug into a missing observation on 2026-12-05; checkRedRetest admits a landing when lanes_verdict.json cannot be read (internal/landing/retest.go:214-216)."
         }
       ]
     },
@@ -197,29 +203,52 @@
       ]
     },
     {
-      "id": "report-publishers",
-      "title": "Retire cmd/loop's four report publishers nothing sets (-compare-resource-fitness, -compare-resource-runs, -moe-coverage, -publish-efficiency-trace), moving the readers tests check their records by into a test-support package, so the unset-flag list empties and goes",
+      "id": "selection-cleanup",
+      "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",
       "steps": [
         {
           "id": "do",
-          "title": "Retire cmd/loop's four report publishers nothing sets (-compare-resource-fitness, -compare-resource-runs, -moe-coverage, -publish-efficiency-trace), moving the readers tests check their records by into a test-support package, so the unset-flag list empties and goes",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryFlagIsSetSomewhere$'",
+          "title": "The re-test leaves package reach once records cover the lanes: every spawning test records the coverage of the processes it starts (GOCOVERDIR), and package reach goes from the runner when test_reach.json covers every lane test",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestTheReTestJudgesEveryTestByWhatItExecuted$'",
           "files": [
-            "cmd/loop",
-            "internal",
-            "docs",
-            "skill.md"
+            "cmd/validate",
+            "internal/landing",
+            "internal/plan",
+            "internal/processcontrol"
           ],
-          "rationale": "Note: Nothing sets -compare-resource-fitness, -compare-resource-runs, -moe-coverage or -publish-efficiency-trace. Their readers (runrecord.RequireMoERouterObservationCoverage, RequireObservationStream, NewEfficiencyTrace) are what trainingworkflow, audioparity and overgodb tests check those writers by, so the readers move into a test-support package before the publishers go."
+          "rationale": "Note: Gated on evidence: one-rule-selects running cleanly on real landings, and test_reach.json covering the lanes' tests (259 at bec0ef78f). Package reach goes from the re-test then; spawning tests first get the coverage of what they start (GOCOVERDIR)."
+        },
+        {
+          "id": "tags-decision",
+          "title": "Decide on evidence whether the modeltest, cudatest and integration tags and OVERGO_CUDA_TEST still select anything one rule does not, and remove them only where they do not",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoBuildTagSelectsATest$'",
+          "files": [
+            "internal",
+            "cmd"
+          ],
+          "rationale": "539 files carry modeltest, cudatest or integration tags and 55 places read OVERGO_CUDA_TEST. Many tagged files import CUDA and cgo packages, so without tags plain go test ./... compiles them everywhere unless the runner filters them: decide on evidence whether the tags still select anything worth removing, and remove them only if they do not."
+        },
+        {
+          "id": "delete-second-selectors",
+          "title": "Delete the cycle as a run of its own, the landing's hand-written lane list and landing.CycleLanesReached, which one rule over records replaces, found by search and migrated in one change",
+          "verify": "go test ./internal/landing -count=1 -run '^TestOneRuleDecidesWhatRuns$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop",
+            "cmd/validate",
+            "internal/plan",
+            "internal/repoanalysis"
+          ],
+          "rationale": "The rest of what one rule over records replaces: the cycle as a run of its own, the landing's hand-written lane list and landing.CycleLanesReached, found by search and migrated in one change; nothing replaces them, no timer, count, schedule or package list. Absorbs labels-stop-deciding (SQA-631, SQA-637)."
         }
       ]
     },
     {
-      "id": "tests-prove-once",
-      "title": "Every test proves something once, in the cheapest place that can prove it",
+      "id": "synthetic-plumbing",
+      "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
       "steps": [
         {
-          "id": "synthetic-plumbing",
+          "id": "do",
           "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
           "files": [
@@ -231,41 +260,7 @@
             "internal/servingtest",
             "internal/overgodbtest"
           ],
-          "rationale": "376 tests (374 on Linux, in 37 packages) need the GPU or real models and ran in the lanes stage that took 24 of 44 landing hours from 2026-11-29 to 2026-12-05. Some check numbers against a reference; others check serving, session, cancellation, route or cache behaviour, loading gigabytes of weights to prove control flow a synthetic model proves in seconds. An earlier count of 875 included files built only without the tags.",
-          "depends_on": [
-            "one-rule-decides-what-runs/delete-second-selectors"
-          ]
-        },
-        {
-          "id": "no-budget-tests",
-          "title": "Delete every test whose pass depends on a time or memory budget, found by search (among them cmd/evaluate's judge speed model test and the ...IsTimedInItsOrder workflow tests in internal/latentimage and internal/latentvideo): the scorecard measures speed and memory per cell against the baseline, and a cell a deleted test covered that the scorecard lacks is added to the scorecard first",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestAssertsATimeOrMemoryBudget$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/scorecard",
-            "internal/mediacapability",
-            "internal/inference",
-            "internal/latentimage",
-            "internal/latentvideo"
-          ],
-          "rationale": "A budget test fails on a busy machine and passes a regression its budget hides, and its number is a hand-picked threshold; the measurement it stands in for is the scorecard's, judged against the baseline with the cell's own allowance.",
-          "depends_on": [
-            "linux-baseline/complete"
-          ]
-        },
-        {
-          "id": "measurements-are-not-tests",
-          "title": "What measures rather than checks runs as a measurement: cmd/evaluate's judge calibration and pairwise sensitivity model tests become scorecard cells measured when the judge, its prompts or its data change, recorded with the cell, and stop running as pass/fail tests of every change that reaches cmd/evaluate; any other suite whose result is a calibrated number rather than a contract, found by search, goes the same way",
-          "verify": "go test ./internal/scorecard ./cmd/evaluate -count=1 -run '^TestAJudgeCalibrationIsAScorecardCell$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/scorecard",
-            "cmd/validate"
-          ],
-          "rationale": "In the five-hour model run that landed 3f8a1c803 on 2026-12-06, cmd/evaluate took 82.6 minutes for 19 judge calibration and pairwise tests (the lead's measure), the largest share of any package, repeated by every change that reaches cmd/evaluate. A calibration measures the judge: it changes only when the judge or its data does, and its number belongs on the scorecard.",
-          "depends_on": [
-            "linux-baseline/one-environment"
-          ]
+          "rationale": "Note: 376 tests (374 on Linux, in 37 packages) need the GPU or real models; some prove control flow a synthetic model proves in seconds. Placed after one-rule-selects, which stops unchanged model tests rerunning: measure the drag left, then convert."
         }
       ]
     },
@@ -469,7 +464,6 @@
             "live-visibility-and-hygiene/status-shows-owed-retests",
             "live-visibility-and-hygiene/red-verdict-names-its-tests",
             "retries-keep-passes/do",
-            "one-rule-decides-what-runs/delete-second-selectors",
             "tools-not-hands/no-second-preflight",
             "implicit-invariants/assumptions-checked",
             "no-endless-loops/no-rerun-at-same-inputs",
@@ -477,7 +471,6 @@
             "linux-baseline/one-environment",
             "linux-baseline/complete",
             "retire-declared-trades/do",
-            "tests-prove-once/synthetic-plumbing",
             "tests-prove-once/no-budget-tests",
             "tests-prove-once/measurements-are-not-tests",
             "exact-pins-by-environment/do",

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
@@ -62,17 +63,17 @@ func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
 	digest := plan.CurrentDataDigest()
 	results := map[string]plan.TestResult{app: {Commit: ran, DataDigest: digest}, spawner: {Commit: ran, DataDigest: digest}}
 	current := func() func(lane, pkg, key string) bool {
-		return stillCurrent(root, results, digest, func(base string) ([]string, error) {
+		return landing.StillCurrent(root, results, digest, func(base string) ([]string, error) {
 			listed, err := exec.Command("git", "-C", root, "diff", "--name-only", base, "HEAD").Output()
 			return strings.Fields(string(listed)), err
-		}, executedReach(t.Context(), root, kept))
+		}, landing.ExecutedReach(t.Context(), root, kept))
 	}
 	write("lib/lib.go", lib("1", "3"))
 	commit("a function no test ran")
 	if !current()("models", "./app", app) {
 		t.Fatal("after a change to a function no test ran, the test's pass is not current; want it kept")
 	}
-	if judged, _, _ := executedReach(t.Context(), root, kept)("./spawner", spawner, ran); judged {
+	if judged, _, _ := landing.ExecutedReach(t.Context(), root, kept)("./spawner", spawner, ran); judged {
 		t.Fatal("the pass of a test that starts a process is judged by what it executed; want it left to package reach")
 	}
 	write("lib/lib.go", "package lib\n\n// Used is what the test runs, now said.\nfunc Used() int {\n\treturn 1\n}\n\nfunc Unused() int { return 3 }\n")

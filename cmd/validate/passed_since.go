@@ -53,7 +53,7 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 	if !recorded {
 		inventory = nil
 	}
-	current := stillCurrent(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
+	current := landing.StillCurrent(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
 		if !since(base, at) {
 			return nil, fmt.Errorf("%.12s is not %.12s or before it", base, at)
 		}

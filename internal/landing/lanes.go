@@ -776,16 +776,9 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 	if err != nil {
 		return nil, nil, err
 	}
-	reaches, selections, err := discoverWithSelections(l.stageRoot(), candidates...)
+	reaches, err := discover(l.stageRoot(), candidates...)
 	if err != nil {
 		return nil, nil, err
-	}
-	var readBase func(string) ([]byte, bool)
-	if _, statErr := os.Stat(filepath.Join(l.Repo, ".git")); statErr == nil {
-		readBase = func(rel string) ([]byte, bool) {
-			data, queryErr := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.builtOn()+":"+rel)
-			return data, queryErr == nil
-		}
 	}
 	l.deferredLanes, l.deferredRuns = nil, nil
 	edited := editedPackages(l.paths)
@@ -802,9 +795,7 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 			continue
 		}
 		if candidate.find != nil && candidate.tags != "" {
-			pkgTests, narrowErr := narrowTaggedLanePackages(
-				l.stageRoot(), readBase, l.paths, candidate.tags, got.packages, selections[candidate.tags],
-			)
+			pkgTests, narrowErr := l.reachedTests(ctx, candidate, got.packages)
 			if narrowErr != nil {
 				return nil, nil, narrowErr
 			}
@@ -889,6 +880,28 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 		})
 	}
 	return resolved, skipped, nil
+}
+
+// reachedTests are the tests of each of packages, by candidate's tags, that one rule over records says the landing runs
+// (CurrentTests, the rule the re-test reads): a test with no pass kept at the data it reads, or one a change reaches
+// through what its pass executed, its package's declarations, its own tests or the machine; a package with none left
+// runs nothing. It replaces the static reach of changed symbols, which ran every test that could name one.
+func (l *landing) reachedTests(ctx context.Context, candidate lane, packages []string) (map[string][]string, error) {
+	kept, root := cmp.Or(l.trunk, l.Repo), l.stageRoot()
+	module, current := ModulePath(root), CurrentTests(ctx, root, kept, plan.ReadTestResults(kept))
+	selected := map[string][]string{}
+	for _, pkg := range packages {
+		info, err := taggedTestFunctions(root, pkg, strings.Split(candidate.tags, ","))
+		if err != nil {
+			return nil, err
+		}
+		for _, test := range info.tests {
+			if !current(candidate.name, pkg, plan.PassedTest(module+"/"+strings.TrimPrefix(pkg, "./"), test)) {
+				selected[pkg] = append(selected[pkg], test)
+			}
+		}
+	}
+	return selected, nil
 }
 
 // reachedLanes returns the gate lanes reached by the change's paths.
@@ -1204,13 +1217,6 @@ func describeLanes(discovery, turnWait time.Duration, passed, skipped []string) 
 // one whose tests are named runs alone those a path reaching it only through
 // their package's imports calls.
 func discover(repo string, candidates ...lane) (func(lane, []string) reach, error) {
-	reaches, _, err := discoverWithSelections(repo, candidates...)
-	return reaches, err
-}
-
-// discoverWithSelections runs discover and also returns the loaded
-// HostBuildSelection per tag set so symbol narrowing reuses the exact closure.
-func discoverWithSelections(repo string, candidates ...lane) (func(lane, []string) reach, map[string]gosource.BuildSelection, error) {
 	patterns := map[string][]string{}
 	for _, candidate := range candidates {
 		for _, pattern := range candidate.packages {
@@ -1226,7 +1232,7 @@ func discoverWithSelections(repo string, candidates ...lane) (func(lane, []strin
 	for tags, packages := range patterns {
 		selection, err := gosource.HostBuildClosure(repo, append([]string{"-tags", tags, "-test"}, packages...)...)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		selections[tags] = selection
 	}
@@ -1242,7 +1248,7 @@ func discoverWithSelections(repo string, candidates ...lane) (func(lane, []strin
 		if candidate.tests != "" {
 			called, err := calledTests(repo, candidate, selections[candidate.tags], directories[candidate.tags])
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			calls[candidate.name] = called
 		}
@@ -1405,7 +1411,7 @@ func discoverWithSelections(repo string, candidates ...lane) (func(lane, []strin
 		slices.Sort(narrowed.tests)
 		narrowed.tests = slices.Compact(narrowed.tests)
 		return narrowed
-	}, selections, nil
+	}, nil
 }
 
 // documentReaders returns, for each document of the checkout at repo, the

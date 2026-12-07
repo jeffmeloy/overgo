@@ -1,4 +1,4 @@
-package main
+package landing
 
 import (
 	"context"
@@ -19,7 +19,7 @@ import (
 // whose declaration changed, the package directories whose package-level declarations, files or non-Go files changed
 // (every function of which counts as changed), the package directories whose test files changed (whose own tests a
 // change reaches, coverage leaving test code out), and the paths outside any package, which the record of what each
-// lane reads decides (landing.CycleLanesReached).
+// lane reads decides (CycleLanesReached).
 type codeChanges struct {
 	functions, packages, testPackages map[string]bool
 	elsewhere                         []string
@@ -27,7 +27,7 @@ type codeChanges struct {
 
 // changesSince reads what changed in the checkout at root between base and its HEAD.
 func changesSince(ctx context.Context, root, base string) (codeChanges, error) {
-	listed, err := gitauthority.Query(ctx, root, "diff", "--name-status", "--no-renames", base, "HEAD")
+	listed, err := gitauthority.Query(ctx, root, "diff", "--name-status", "--no-renames", base)
 	if err != nil {
 		return codeChanges{}, err
 	}
@@ -193,4 +193,103 @@ func reachStillHolds(reach plan.ExecutedReach, pkg, machine string, changes code
 		}
 	}
 	return true
+}
+
+// StillCurrent says whether a result kept under key, a test of pkg in lane, or the lane itself run whole (pkg empty),
+// is a pass that is current: one whose commit's changes, as diff reads them, reach neither the package nor, for a lane
+// run whole, the lane (CycleLanesReached), and whose recorded external data digest matches dataDigest when
+// dataDigest is non-empty (SQA-315, SQA-631). A failure, a test with no result, a changed external data root, and a
+// commit whose changes diff cannot read are never current (lanes-record). Where judge answers for a test (what its pass
+// executed, retries-keep-passes), its answer replaces package reach for the code, and the changed paths outside any
+// package it names are read by the lane's reads as before.
+func StillCurrent(root string, results map[string]plan.TestResult, dataDigest string, diff func(base string) ([]string, error), judge ReachJudge) func(lane, pkg, key string) bool {
+	reached := map[[3]string]map[string]bool{}
+	// reachedBy are the packages of lane the paths reach, read once for each commit and lane (and kind of paths); nil
+	// where they cannot be read.
+	reachedBy := func(commit, lane, kind string, paths func() ([]string, error)) map[string]bool {
+		at := [3]string{commit, lane, kind}
+		packages, read := reached[at]
+		if !read {
+			listed, err := paths()
+			lanes, reachErr := CycleLanesReached(root, map[string][]string{lane: listed})
+			if err == nil && reachErr == nil {
+				packages = map[string]bool{}
+				// A lane the changes are not given for is returned whole, so only the lane asked about is read.
+				for _, each := range lanes {
+					if each.Name != lane {
+						continue
+					}
+					packages[""] = true
+					for _, arguments := range each.Each {
+						packages[arguments[len(arguments)-1]] = true
+					}
+				}
+			}
+			reached[at] = packages
+		}
+		return packages
+	}
+	return func(lane, pkg, key string) bool {
+		result, held := results[key]
+		if !held || result.Failed || result.Yielded || result.Commit == "" {
+			return false
+		}
+		if dataDigest != "" && result.DataDigest != dataDigest {
+			return false
+		}
+		if judge != nil && pkg != "" {
+			if judged, holds, elsewhere := judge(pkg, key, result.Commit); judged {
+				if !holds || len(elsewhere) == 0 {
+					return holds
+				}
+				packages := reachedBy(result.Commit, lane, "elsewhere", func() ([]string, error) { return elsewhere, nil })
+				return packages != nil && !packages[pkg]
+			}
+		}
+		packages := reachedBy(result.Commit, lane, "all", func() ([]string, error) { return diff(result.Commit) })
+		return packages != nil && !packages[pkg]
+	}
+}
+
+// ReachJudge answers, for a test of pkg kept under key whose pass ran at base, whether what that pass executed decides
+// it (judged), whether the pass holds across what changed in the code since, and which changed paths lie outside any
+// package, left to the lane's reads.
+type ReachJudge func(pkg, key, base string) (judged, holds bool, elsewhere []string)
+
+// ExecutedReach is the ReachJudge of the records kept at kept for the checkout at root, at its HEAD: a test with a
+// record of what its pass at base executed, which started no process, is judged by it; any other is not.
+func ExecutedReach(ctx context.Context, root, kept string) ReachJudge {
+	reaches, machine := plan.ReadTestReach(kept), plan.MachineIdentity()
+	changes := map[string]codeChanges{}
+	failed := map[string]bool{}
+	return func(pkg, key, base string) (bool, bool, []string) {
+		reach, recorded := reaches[key]
+		if !recorded || reach.Commit != base || reach.Spawns {
+			return false, false, nil
+		}
+		changed, read := changes[base]
+		if !read && !failed[base] {
+			var err error
+			if changed, err = changesSince(ctx, root, base); err != nil {
+				failed[base] = true
+			} else {
+				changes[base] = changed
+			}
+		}
+		if failed[base] {
+			return true, false, nil
+		}
+		return true, reachStillHolds(reach, pkg, machine, changed), changed.elsewhere
+	}
+}
+
+// CurrentTests is the one rule over records the landing and the re-test both read (one-rule-decides-what-runs): whether
+// the test kept under key, of the package directory pkg in lane, passed at a commit since which nothing it executed or
+// reads changed, for the checkout at root (its working tree, where a landing's candidate stands) against the results
+// and reaches kept at kept (StillCurrent, ExecutedReach).
+func CurrentTests(ctx context.Context, root, kept string, results map[string]plan.TestResult) func(lane, pkg, key string) bool {
+	return StillCurrent(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
+		listed, err := gitauthority.Query(ctx, root, "diff", "--name-only", "--no-renames", base)
+		return strings.Fields(string(listed)), err
+	}, ExecutedReach(ctx, root, kept))
 }

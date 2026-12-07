@@ -27,6 +27,21 @@
       ]
     },
     {
+      "id": "measurement-waits-a-test",
+      "title": "The re-test takes the quiet machine's shared side for each test it runs, not for a whole lane, so a timed measurement waits for the test running, not for the lane",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The re-test takes the quiet machine's shared side for each test it runs, not for a whole lane, so a timed measurement waits for the test running, not for the lane",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestAMeasurementWaitsForATestNotALane$'",
+          "files": [
+            "cmd/validate"
+          ],
+          "rationale": "Note: On 2026-12-06 at 22:02 the wan-remeasured measurement waited behind the re-test runner: cmd/validate takes the quiet machine's shared side for a whole lane (SharesMachine wraps the lane in run.go), so a timed cell waits for the runner's models lane to end, cmd/evaluate alone about 80 minutes, though the runner's work is work no one waits on."
+        }
+      ]
+    },
+    {
       "id": "wan-remeasured",
       "title": "The four official Wan 2.1 1.3B workflows are measured again at HEAD, after warm sessions (fbc7a5e21), with cmd/validate -run -model for each, published with cmd/loop -publish-scorecard, which files any gap left as rows, and the README regenerated from that record",
       "steps": [

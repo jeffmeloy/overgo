@@ -7,10 +7,13 @@ import (
 	"go/scanner"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/plan"
@@ -18,12 +21,31 @@ import (
 
 // codeChanges are what changed in a checkout's Go code between two commits, as a pass's reach reads it: the functions
 // whose declaration changed, the package directories whose package-level declarations, files or non-Go files changed
-// (every function of which counts as changed), the package directories whose test files changed (whose own tests a
-// change reaches, coverage leaving test code out), and the paths outside any package, which the record of what each
-// lane reads decides (StillCurrent).
+// (every function of which counts as changed), the package directories whose test code changed beyond its tests' own
+// functions (every test of which a change reaches, coverage leaving test code out), the tests whose own function alone
+// changed (testEntries, by directory and name), the Go files whose edit reaches no package whole (narrow: a test file
+// with the tests whose own functions it changed, and any Go file whose edit is only comments and layout, with none),
+// every changed path, and the paths outside any package, which the record of what each lane reads decides
+// (StillCurrent).
 type codeChanges struct {
-	functions, packages, testPackages map[string]bool
-	elsewhere                         []string
+	functions, packages, testPackages, testEntries map[string]bool
+	narrow                                         map[string][]string
+	paths, elsewhere                               []string
+}
+
+// wholePaths are the changed paths that reach every test of a package: all but a Go file whose edit is narrower
+// (narrow).
+func (c codeChanges) wholePaths() []string {
+	return slices.DeleteFunc(slices.Clone(c.paths), func(path string) bool {
+		_, narrow := c.narrow[path]
+		return narrow
+	})
+}
+
+// silent says path is a Go file whose edit is only comments and layout, which changes no test.
+func (c codeChanges) silent(path string) bool {
+	tests, narrow := c.narrow[path]
+	return narrow && len(tests) == 0
 }
 
 // changesSince reads what changed in the checkout at root between base and its HEAD.
@@ -32,14 +54,37 @@ func changesSince(ctx context.Context, root, base string) (codeChanges, error) {
 	if err != nil {
 		return codeChanges{}, err
 	}
-	changes := codeChanges{functions: map[string]bool{}, packages: map[string]bool{}, testPackages: map[string]bool{}}
+	changes := codeChanges{functions: map[string]bool{}, packages: map[string]bool{}, testPackages: map[string]bool{},
+		testEntries: map[string]bool{}, narrow: map[string][]string{}}
 	for line := range strings.Lines(string(listed)) {
 		status, path, found := strings.Cut(strings.TrimSpace(line), "\t")
 		if !found {
 			continue
 		}
+		changes.paths = append(changes.paths, path)
 		directory := filepath.ToSlash(filepath.Dir(path))
 		switch {
+		case strings.HasSuffix(path, "_test.go") && status == "M":
+			before, err := gitauthority.Query(ctx, root, "show", base+":"+path)
+			if err != nil {
+				return codeChanges{}, err
+			}
+			after, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+			if err != nil {
+				return codeChanges{}, err
+			}
+			tests, whole, err := changedTests(root, path, before, after)
+			if err != nil {
+				return codeChanges{}, err
+			}
+			if whole {
+				changes.testPackages[directory] = true
+				continue
+			}
+			changes.narrow[path] = tests
+			for _, test := range tests {
+				changes.testEntries[directory+" "+test] = true
+			}
 		case strings.HasSuffix(path, "_test.go"):
 			changes.testPackages[directory] = true
 		case strings.HasSuffix(path, ".go") && status == "M":
@@ -54,6 +99,9 @@ func changesSince(ctx context.Context, root, base string) (codeChanges, error) {
 			changed, packageLevel, err := changedDeclarations(path, before, after)
 			if err != nil {
 				return codeChanges{}, err
+			}
+			if len(changed) == 0 && !packageLevel {
+				changes.narrow[path] = nil
 			}
 			for _, key := range changed {
 				changes.functions[key] = true
@@ -155,6 +203,82 @@ func cgoPreambles(imports *ast.GenDecl) []string {
 	return preambles
 }
 
+// changedTests are the tests of the test file file whose own function alone differs between before and after, and
+// whether the edit reaches every test of its package instead (SQA-666): a test file's comments and layout change no
+// test; a changed or deleted Test, Benchmark, Fuzz or Example function that no test code of its package names changes
+// only that test; and a changed helper, TestMain, method, declaration or directive changes them all, as does a test
+// function another names, since coverage records no test code a test runs.
+func changedTests(root, file string, before, after []byte) (tests []string, whole bool, err error) {
+	functions, packageLevel, err := changedDeclarations(file, before, after)
+	if err != nil || packageLevel {
+		return nil, true, err
+	}
+	if len(functions) == 0 {
+		return nil, false, nil
+	}
+	named, err := namedInTests(filepath.Join(root, filepath.FromSlash(path.Dir(file))))
+	if err != nil {
+		return nil, true, err
+	}
+	for _, key := range functions {
+		_, name, _ := strings.Cut(key, " ")
+		if !testFunction(name) || named[name] {
+			return nil, true, nil
+		}
+		tests = append(tests, name)
+	}
+	slices.Sort(tests)
+	return tests, false, nil
+}
+
+// testFunction says name is a function go test runs on its own: Test, Benchmark, Fuzz or Example and what follows,
+// which begins with no lower-case letter; TestMain, which runs them all, is none.
+func testFunction(name string) bool {
+	for _, prefix := range []string{"Test", "Benchmark", "Fuzz", "Example"} {
+		if rest, found := strings.CutPrefix(name, prefix); found && name != "TestMain" {
+			first, _ := utf8.DecodeRuneInString(rest)
+			return rest == "" || !unicode.IsLower(first)
+		}
+	}
+	return false
+}
+
+// namedInTests are the identifiers the test files in directory use, each function's own name aside.
+func namedInTests(directory string) (map[string]bool, error) {
+	files, err := filepath.Glob(filepath.Join(directory, "*_test.go"))
+	if err != nil {
+		return nil, err
+	}
+	named := map[string]bool{}
+	use := func(node ast.Node) bool {
+		if identifier, isIdentifier := node.(*ast.Ident); isIdentifier {
+			named[identifier.Name] = true
+		}
+		return true
+	}
+	for _, file := range files {
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		for _, declaration := range parsed.Decls {
+			function, isFunction := declaration.(*ast.FuncDecl)
+			if !isFunction {
+				ast.Inspect(declaration, use)
+				continue
+			}
+			if function.Recv != nil {
+				ast.Inspect(function.Recv, use)
+			}
+			ast.Inspect(function.Type, use)
+			if function.Body != nil {
+				ast.Inspect(function.Body, use)
+			}
+		}
+	}
+	return named, nil
+}
+
 // declarationTokens is a declaration of source as its tokens, a space between each, without its comments or layout.
 func declarationTokens(fset *token.FileSet, source []byte, declaration ast.Decl) string {
 	from, to := fset.Position(declaration.Pos()).Offset, fset.Position(declaration.End()).Offset
@@ -179,10 +303,10 @@ func declarationTokens(fset *token.FileSet, source []byte, declaration ast.Decl)
 	return strings.Join(tokens, " ")
 }
 
-// reachStillHolds says a pass of test in the package directory pkg, whose reach is reach, holds across changes: no
-// function it executed changed, no package it executed code of changed beyond its functions, no test file of its own
-// package changed, it ran on this machine and started no process; the paths outside any package are left to the
-// lane's reads (elsewhere, answered by the caller).
+// reachStillHolds says a pass of a test in the package directory pkg, whose reach is reach, holds across changes: no
+// function it executed changed, no package it executed code of changed beyond its functions, no test code of its own
+// package changed beyond other tests' own functions, it ran on this machine and started no process; a change to its
+// own function (testEntries) and the paths outside any package are left to the caller (CurrentTests, elsewhere).
 func reachStillHolds(reach plan.ExecutedReach, pkg, machine string, changes codeChanges) bool {
 	if reach.Spawns || reach.Machine != machine || changes.testPackages[strings.TrimPrefix(pkg, "./")] {
 		return false
@@ -275,40 +399,59 @@ func StillCurrent(root string, results map[string]plan.TestResult, dataDigest st
 // package, left to the lane's reads.
 type ReachJudge func(pkg, key, base string) (judged, holds bool, elsewhere []string)
 
-// ExecutedReach is the ReachJudge of the records kept at kept for the checkout at root, at its HEAD: a test with a
-// record of what its pass at base executed, which started no process, is judged by it; any other is not.
-func ExecutedReach(ctx context.Context, root, kept string) ReachJudge {
+// executedReach is the ReachJudge of the records kept at kept, over the changes since each base as changes reads them:
+// a test with a record of what its pass at base executed, which started no process, is judged by it; any other is
+// not.
+func executedReach(changes func(base string) (codeChanges, error), kept string) ReachJudge {
 	reaches, machine := plan.ReadTestReach(kept), plan.MachineIdentity()
-	changes := map[string]codeChanges{}
-	failed := map[string]bool{}
 	return func(pkg, key, base string) (bool, bool, []string) {
 		reach, recorded := reaches[key]
 		if !recorded || reach.Commit != base || reach.Spawns {
 			return false, false, nil
 		}
-		changed, read := changes[base]
-		if !read && !failed[base] {
-			var err error
-			if changed, err = changesSince(ctx, root, base); err != nil {
-				failed[base] = true
-			} else {
-				changes[base] = changed
-			}
-		}
-		if failed[base] {
+		changed, err := changes(base)
+		if err != nil {
 			return true, false, nil
 		}
 		return true, reachStillHolds(reach, pkg, machine, changed), changed.elsewhere
 	}
 }
 
+// changesAt reads the changes since each base in the checkout at root once (changesSince).
+func changesAt(ctx context.Context, root string) func(base string) (codeChanges, error) {
+	type read struct {
+		changes codeChanges
+		err     error
+	}
+	reads := map[string]read{}
+	return func(base string) (codeChanges, error) {
+		got, done := reads[base]
+		if !done {
+			got.changes, got.err = changesSince(ctx, root, base)
+			reads[base] = got
+		}
+		return got.changes, got.err
+	}
+}
+
 // CurrentTests is the one rule over records the landing and the re-test both read (one-rule-decides-what-runs): whether
 // the test kept under key, of the package directory pkg in lane, passed at a commit since which nothing it executed or
-// reads changed, for the checkout at root (its working tree, where a landing's candidate stands) against the results
-// and reaches kept at kept (StillCurrent, ExecutedReach).
+// reads changed, nor its own function, for the checkout at root (its working tree, where a landing's candidate stands)
+// against the results and reaches kept at kept (StillCurrent, executedReach). A test file whose edit changed only some
+// tests' own functions, or only comments and layout, reaches no other test, judged by what it executed or by its
+// lane's package reach alike (SQA-666).
 func CurrentTests(ctx context.Context, root, kept string, results map[string]plan.TestResult) func(lane, pkg, key string) bool {
-	return StillCurrent(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
-		listed, err := gitauthority.Query(ctx, root, "diff", "--name-only", "--no-renames", base)
-		return strings.Fields(string(listed)), err
-	}, ExecutedReach(ctx, root, kept))
+	changes := changesAt(ctx, root)
+	current := StillCurrent(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
+		changed, err := changes(base)
+		return changed.wholePaths(), err
+	}, executedReach(changes, kept))
+	return func(lane, pkg, key string) bool {
+		if !current(lane, pkg, key) {
+			return false
+		}
+		changed, err := changes(results[key].Commit)
+		_, test, _ := strings.Cut(key, " ")
+		return err == nil && !changed.testEntries[strings.TrimPrefix(pkg, "./")+" "+test]
+	}
 }

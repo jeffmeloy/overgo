@@ -13,6 +13,19 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// fixtureGit runs git in the fixture repository at root as a fixed author, saying its output trimmed, and fails t on
+// an error.
+func fixtureGit(t *testing.T, root string) func(arguments ...string) string {
+	return func(arguments ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", root, "-c", "user.name=test", "-c", "user.email=test@example.com"}, arguments...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", arguments, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+}
+
 // TestAnUnjudgedTestFallsBackToItsOwnLanesReach verifies that a test executed reach cannot judge (a pass with no
 // reach kept, or one that starts a process) is judged by the package reach of its own lane, a gate lane as well as the
 // cycle's (SQA-661: the fallback knew only the cycle's lanes and called every cuda and models-host test current): a
@@ -21,14 +34,7 @@ import (
 func TestAnUnjudgedTestFallsBackToItsOwnLanesReach(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	git := func(arguments ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", root, "-c", "user.name=test", "-c", "user.email=test@example.com"}, arguments...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", arguments, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	git := fixtureGit(t, root)
 	git("init", "-q")
 	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
 	testcheck.WriteTextFile(t, root, "internal/work/work.go", "package work\n\n// Do works.\nfunc Do() int { return 1 }\n")

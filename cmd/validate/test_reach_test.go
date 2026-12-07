@@ -17,8 +17,8 @@ import (
 // TestAnImportedButUnrunChangeKeepsAPass verifies that a run of the lanes keeps, with each test's pass, what it executed,
 // and that a pass is judged by it (retries-keep-passes; owner, 2026-12-06: a touch is no reason to rerun): a change to
 // a function of an imported package that the test never ran keeps the pass, where package reach had rerun it, and so
-// does a change to the comments and layout of one it ran; a change to a function it ran reruns it; and a test that starts a process, whose code its coverage cannot see, is left to
-// package reach as before.
+// does a change to the comments and layout of one it ran; a change to a function it ran reruns it; and a test that
+// starts a process, whose code its coverage cannot see, is recorded as one (internal/landing judges it by package reach).
 func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
 	t.Parallel()
 	root, _ := fixtureRepository(t)
@@ -63,18 +63,12 @@ func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
 	digest := plan.CurrentDataDigest()
 	results := map[string]plan.TestResult{app: {Commit: ran, DataDigest: digest}, spawner: {Commit: ran, DataDigest: digest}}
 	current := func() func(lane, pkg, key string) bool {
-		return landing.StillCurrent(root, results, digest, func(base string) ([]string, error) {
-			listed, err := exec.Command("git", "-C", root, "diff", "--name-only", base, "HEAD").Output()
-			return strings.Fields(string(listed)), err
-		}, landing.ExecutedReach(t.Context(), root, kept))
+		return landing.CurrentTests(t.Context(), root, kept, results)
 	}
 	write("lib/lib.go", lib("1", "3"))
 	commit("a function no test ran")
 	if !current()("models", "./app", app) {
 		t.Fatal("after a change to a function no test ran, the test's pass is not current; want it kept")
-	}
-	if judged, _, _ := landing.ExecutedReach(t.Context(), root, kept)("./spawner", spawner, ran); judged {
-		t.Fatal("the pass of a test that starts a process is judged by what it executed; want it left to package reach")
 	}
 	write("lib/lib.go", "package lib\n\n// Used is what the test runs, now said.\nfunc Used() int {\n\treturn 1\n}\n\nfunc Unused() int { return 3 }\n")
 	commit("a comment and the layout of the function the test ran")

@@ -731,13 +731,14 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 		return nil, nil, err
 	}
 	l.deferredLanes, l.deferredRuns = nil, nil
-	edited := editedPackages(l.paths)
+	paths := l.reachingPaths(ctx)
+	edited := editedPackages(paths)
 	var redPkgs map[string]bool
 	if v, ok, err := ReadLanesVerdict(cmp.Or(l.trunk, l.Repo)); err == nil && ok && v.IsRed() {
 		redPkgs = v.FailedPackages()
 	}
 	for _, candidate := range candidates {
-		got := reaches(candidate, l.paths)
+		got := reaches(candidate, paths)
 		if got.by == "" {
 			skipped = append(skipped, candidate.name)
 			continue
@@ -807,6 +808,17 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 		})
 	}
 	return resolved, skipped, nil
+}
+
+// reachingPaths are the change's paths that can reach a lane: a Go file whose edit is only comments and layout changes
+// no test and reaches none (SQA-666: a comment in cmd/evaluate/soak_test.go ran its 23 GPU tests); where the change
+// cannot be read so, every path.
+func (l *landing) reachingPaths(ctx context.Context) []string {
+	changed, err := changesSince(ctx, l.stageRoot(), l.builtOn())
+	if err != nil {
+		return l.paths
+	}
+	return slices.DeleteFunc(slices.Clone(l.paths), changed.silent)
 }
 
 // reachedTests are the tests of each of packages, by candidate's tags, that one rule over records says the landing runs

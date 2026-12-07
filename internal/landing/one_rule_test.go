@@ -2,10 +2,8 @@ package landing
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -22,14 +20,7 @@ import (
 func TestOneRuleDecidesWhatRuns(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	git := func(arguments ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", root, "-c", "user.name=test", "-c", "user.email=test@example.com"}, arguments...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", arguments, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	git := fixtureGit(t, root)
 	git("init", "-q")
 	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
 	testcheck.WriteTextFile(t, root, "work/work.go", "package work\n\n// First doubles.\nfunc First(x int) int { return 2 * x }\n\n// Second triples.\nfunc Second(x int) int { return 3 * x }\n")

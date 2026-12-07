@@ -9,21 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "test-edits-by-declaration",
-      "title": "A test file's edit reruns only what it changed: a comment or formatting edit reruns nothing, an edit to one test function reruns that test, and only a shared helper, a package-level declaration or directive, or an added or deleted test file reruns the package's tests; the gate's discovery and executed reach read a test file's change by the same declaration diff as a production file's (SQA-666)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A test file's edit reruns only what it changed: a comment or formatting edit reruns nothing, an edit to one test function reruns that test, and only a shared helper, a package-level declaration or directive, or an added or deleted test file reruns the package's tests; the gate's discovery and executed reach read a test file's change by the same declaration diff as a production file's (SQA-666)",
-          "verify": "go test ./internal/landing -count=1 -run '^TestATestFileEditReachesOnlyWhatItChanged$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "SQA-666: a modified _test.go marks its whole package changed (executed_reach.go testPackages) and reaches its lane's whole package (lanes.go enters) without changedDeclarations, so a one-line comment in cmd/evaluate/soak_test.go ran its 23 GPU tests in device-joins-cuda/lane, and an untagged lane_reach_test.go edit ran cmd/validate's 28 model tests (8m37s of 11m07s at 88faa5318). One declaration diff reads both kinds of file."
-        }
-      ]
-    },
-    {
       "id": "tagged-lanes-list-tagged-tests",
       "title": "The re-test lists a tagged lane's tests by the gate's own tagged-test parser, so the models and cuda lanes and lane_inventory.json hold only the tests their build tags gate and -lanes-passed-at passes once those pass; cmd/validate's go test -list compile per tagged package goes (SQA-664)",
       "steps": [

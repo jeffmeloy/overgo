@@ -9,23 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "retest-settles-by-the-run",
-      "title": "A put-off lane settles as its run settles it: a lane run whole that passed at the commit leaves the due record whole, and a package of a lane run package by package leaves once the run finished it in that lane without a failure or a yield, recorded by the runner per lane and package, never read from test results another run rewrote or a skipped test lacks (SQA-657)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A put-off lane settles as its run settles it: a lane run whole that passed at the commit leaves the due record whole, and a package of a lane run package by package leaves once the run finished it in that lane without a failure or a yield, recorded by the runner per lane and package, never read from test results another run rewrote or a skipped test lacks (SQA-657)",
-          "verify": "go test ./internal/landing ./cmd/validate -count=1 -run '^(TestEveryDeferredLaneRunsInItsRetest|TestARunKeepsWhatEachLanePackageFinished)$'",
-          "files": [
-            "internal/landing",
-            "cmd/validate",
-            "cmd/loop"
-          ],
-          "rationale": "Note: SQA-657: DeferredLanes.Owed (f328f9769) settles a package only when each test its lane listed passed at the commit, but a landing rewrites its host tests' results under the landed commit and a test skipped as not applicable keeps no pass, so passed packages are put off again at every landing until a whole run passes."
-        }
-      ]
-    },
-    {
       "id": "due-before-the-turn",
       "title": "A landing names its commit due (lanes_due.json) before the commit-attempt turn is given back, so no runner waiting on the turn starts a test against the commit before (SQA-658)",
       "steps": [

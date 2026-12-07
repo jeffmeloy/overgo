@@ -34,42 +34,36 @@ func (d DeferredLanes) Merge(more DeferredLanes) DeferredLanes {
 	return merged
 }
 
+// LanePackageKey is how the run of a lane run package by package keeps, beside each test's result, that it finished a
+// package without a failure or a yield (plan.RecordTestResults), which settles that package of the lane where it was
+// put off (DeferredLanes.Owed).
+func LanePackageKey(lane, pkg string) string { return plan.LaneTest(lane) + " " + pkg }
+
 // Owed are the entries of d, put off at commit, that the re-test still owes once the run at commit ended as the results
-// kept at root say: a lane run whole leaves once it passed there, and a package of a lane run package by package once
-// every test that lane listed for it at commit (plan.ReadLaneInventory) passed there, the real-data lane owing only the
-// tests the real-data record names, a landing having run the rest before its commit (SQA-651). A pass another lane made
-// settles nothing, and with no list of the lane's at commit nothing of it settles (SQA-654: a cuda package left once
-// the models lane had passed a test of it).
+// kept at root say: a lane that passed whole at commit leaves whole, and a package of a lane run package by package
+// leaves once that run finished it at commit without a failure or a yield (LanePackageKey), as the run itself says, so
+// neither a pass another run rewrote nor a test skipped as inapplicable keeps it owed (SQA-657); a package of the
+// real-data lane leaves too once the real-data record names no test of it, a landing having run its other tests before
+// its commit (SQA-651). Nothing else settles a lane (SQA-654).
 func (d DeferredLanes) Owed(root, commit string) (DeferredLanes, error) {
 	results := plan.ReadTestResults(root)
 	record, err := RealDataReaders(root)
 	if err != nil {
 		return nil, err
 	}
-	inventory, listed := plan.ReadLaneInventory(root, commit)
-	module := ModulePath(root)
-	passed := func(pkg, test string) bool {
-		result, kept := results[plan.PassedTest(module+"/"+strings.TrimPrefix(pkg, "./"), test)]
+	passed := func(key string) bool {
+		result, kept := results[key]
 		return kept && result.Commit == commit && !result.Failed && !result.Yielded
 	}
 	owed := DeferredLanes{}
 	for name, entries := range d {
-		if len(entries) == 0 {
-			continue
-		}
-		if whole, kept := results[plan.LaneTest(name)]; !strings.HasPrefix(entries[0], "./") && kept && whole.Commit == commit && !whole.Failed && !whole.Yielded {
+		if passed(plan.LaneTest(name)) {
 			continue
 		}
 		for _, entry := range entries {
-			var tests []string
-			for _, listedTest := range inventory[name] {
-				if listedTest.Package == entry && (name != RealDataLane || slices.Contains(record[entry], listedTest.Name)) {
-					tests = append(tests, listedTest.Name)
-				}
-			}
 			switch {
 			case name == RealDataLane && len(record[entry]) == 0:
-			case strings.HasPrefix(entry, "./") && listed && len(tests) > 0 && !slices.ContainsFunc(tests, func(test string) bool { return !passed(entry, test) }):
+			case strings.HasPrefix(entry, "./") && passed(LanePackageKey(name, entry)):
 			default:
 				owed[name] = append(owed[name], entry)
 			}

@@ -428,6 +428,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		err := each("the cycle lane "+suite.Lane, outer, runs)
 		// A failure to take a turn stands with the packages' failures, never beside an inapplicable verdict that would hide it.
 		verdict := laneVerdict(steps, verdicts, left)
+		// Each package the lane finished without a failure or a yield is kept as finished in it, which settles that
+		// package where a landing put it off (landing.LanePackageKey, SQA-657).
+		for _, pkg := range finishedPackages(steps, verdicts, left) {
+			if pkg < len(suite.Each) {
+				keep(false, false, landing.LanePackageKey(suite.Lane, suite.Each[pkg][len(suite.Each[pkg])-1]))
+			}
+		}
 		switch {
 		case err == nil:
 			err = verdict

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -88,5 +89,34 @@ func TestTheRealDataLaneRunsOnlyRecordedTests(t *testing.T) {
 		if got := left[0].Current(check.pkg, check.test); got != check.current {
 			t.Errorf("%s %s is current: %v, want %v", check.pkg, check.test, got, check.current)
 		}
+	}
+}
+
+// TestARunKeepsWhatEachLanePackageFinished verifies that a run of a lane run package by package keeps, beside each test's
+// result, each package it finished without a failure or a yield (landing.LanePackageKey), which settles that package where
+// a landing put it off (SQA-657): a step that passed or declared itself inapplicable finishes, a yielded, failed or
+// unrun one does not, and a package whose tests were all left out as current is finished; and that a real run keeps the
+// key of the package that passed and not of the one that failed.
+func TestARunKeepsWhatEachLanePackageFinished(t *testing.T) {
+	t.Parallel()
+	steps := []laneStep{{pkg: 0, test: "TestA"}, {pkg: 0, test: "TestSkips"}, {pkg: 1, test: "TestB"}, {pkg: 1, test: "TestC"}, {pkg: 3, test: "TestD"}}
+	verdicts := []error{nil, errInapplicable, nil, errYielded, errors.New("go test -run ^TestD$ did not run")}
+	if got := finishedPackages(steps, verdicts, map[int]int{2: 3}); !slices.Equal(got, []int{0, 2}) {
+		t.Fatalf("the packages finished read %v, want the passed and inapplicable one and the one left out as current", got)
+	}
+
+	root, head := fixtureRepository(t)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module fixture\n\ngo 1.26\n"), 0o644))
+	for pkg, body := range map[string]string{"passes": "", "fails": "\tt.Fatal(\"broken\")\n"} {
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, pkg), 0o755))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, pkg, pkg+"_test.go"), []byte("package "+pkg+"\n\nimport \"testing\"\n\nfunc TestIt(t *testing.T) {\n"+body+"}\n"), 0o644))
+	}
+	lanes := Plan{Suites: []SelectedSuite{{Lane: "cuda", Arguments: []string{"test", "-count=1", "./passes", "./fails"},
+		Each: [][]string{{"test", "-count=1", "./passes"}, {"test", "-count=1", "./fails"}}}}, LanesKept: t.TempDir()}
+	_ = executeRun(t.Context(), &bytes.Buffer{}, root, "C:/stores/selected", nil, lanes, scopeLanes)
+	results := plan.ReadTestResults(lanes.LanesKept)
+	passed, kept := results[landing.LanePackageKey("cuda", "./passes")]
+	if _, failedKept := results[landing.LanePackageKey("cuda", "./fails")]; !kept || passed.Commit != head || passed.Failed || failedKept {
+		t.Fatalf("the run kept %+v; want ./passes kept as finished in the lane at %.12s and ./fails not", results, head)
 	}
 }

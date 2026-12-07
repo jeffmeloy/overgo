@@ -129,6 +129,30 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int) error {
 	return errors.Join(declared...)
 }
 
+// finishedPackages are the packages of a lane run package by package (indexes into its Each) that a run finished without
+// a failure or a yield: every step of it passed or declared itself inapplicable, or all its tests were left out as passes
+// still current.
+func finishedPackages(steps []laneStep, verdicts []error, left map[int]int) []int {
+	seen, broken := map[int]bool{}, map[int]bool{}
+	for pkg, count := range left {
+		seen[pkg] = seen[pkg] || count > 0
+	}
+	for index, step := range steps {
+		seen[step.pkg] = true
+		if verdict := verdicts[index]; verdict != nil && !errors.Is(verdict, errInapplicable) {
+			broken[step.pkg] = true
+		}
+	}
+	var finished []int
+	for pkg := range seen {
+		if !broken[pkg] {
+			finished = append(finished, pkg)
+		}
+	}
+	slices.Sort(finished)
+	return finished
+}
+
 // errYielded is the verdict of a step a run of the lanes did not run because it yielded to a newer commit due
 // (lanes-first/yield): its package neither passes nor fails, and the lane is not passed.
 var errYielded = errors.New("yielded to the newer commit due")

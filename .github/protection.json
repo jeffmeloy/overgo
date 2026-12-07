@@ -1,5 +1,4 @@
 {
-  "gpu_workflow": ".github/workflows/gpu.yml",
   "host_enforcement_required": true,
   "protected_branches": [
     "master"

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -417,30 +416,6 @@ func auxiliaryOutput(parsed runrecord.VerifyCommand) bool {
 	return slices.ContainsFunc(parsed.Segments, func(segment runrecord.VerifySegment) bool {
 		return segment.Kind != runrecord.SegmentGoTest || len(segment.Env) != 0
 	})
-}
-
-// VerifyGoTestNames parses out once and verifies that every named test passed
-// with complete package evidence. A caller checking many declared contracts
-// against one command's output calls this instead of re-parsing the output per
-// name.
-func VerifyGoTestNames(out string, short bool, names []string) error {
-	report, err := goTestJSONReport(out, short, false)
-	if err != nil {
-		return err
-	}
-	for _, name := range names {
-		targets, err := runrecord.GoTestTargets("go test -run '^"+regexp.QuoteMeta(name)+"$'", true)
-		if err != nil {
-			return err
-		}
-		if len(targets) != 1 {
-			return fmt.Errorf("go test names verifier: %q is not one target", name)
-		}
-		if err := verifyTarget(targets[0], report); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // goTestSegment is one go test invocation of a chained verifier: the packages

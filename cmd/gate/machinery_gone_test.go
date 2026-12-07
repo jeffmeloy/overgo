@@ -109,8 +109,8 @@ func TestOldGateMachineryGone(t *testing.T) {
 	requireGone(t, "cmd/coverage-lanes", "docs/coverage_lanes_baseline.json")
 }
 
-// TestUncalledLaneCommandsGone holds the lane commands to the two the gate's
-// lanes run, device-lane and webui-lane. The evaluation, race, smoke, test,
+// TestUncalledLaneCommandsGone holds the lane commands to the one the gate's
+// lanes run, webui-lane. The evaluation, race, smoke, test,
 // train and composite-generation lanes are deleted: validate runs the smoke
 // oracles, the hermetic test lane and the test receipts, cmd/train's tests
 // keep its training routes running, and the composite-generation parity is a

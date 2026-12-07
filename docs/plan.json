@@ -9,25 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "device-joins-cuda",
-      "title": "The cuda lane runs every cudatest package, the device lane's eleven among them, one by one and test by test with each pass, its executed reach and each finished package kept, so a yield discards nothing finished; the device lane, cmd/device-lane and internal/devicescope go, and a due record's device paths are owed as the cuda packages they reach (SQA-663)",
-      "steps": [
-        {
-          "id": "merge",
-          "title": "The cuda lane runs every cudatest package, the device lane's eleven among them, one by one and test by test with each pass, its executed reach and each finished package kept; the device lane, cmd/device-lane, internal/devicescope, the lanes' changed-paths file and the Windows GPU workflow go, and a due record's device paths read as the cuda packages they sit in (SQA-663)",
-          "verify": "go test ./internal/landing -count=1 -run '^TestEveryCUDATestPackageRunsInTheCUDALane$'",
-          "files": [
-            "internal",
-            "cmd",
-            "skill.md",
-            "README.md",
-            ".github"
-          ],
-          "rationale": "SQA-663: the device lane ran 11 cudatest packages (313 tests) as one go test through cmd/device-lane, keeping no per-test pass, reach or package settlement, so each yield discarded its work. The cuda lane runs every cudatest package test by test with records. Only the device lane read a changed-paths file or ran whole when put off, and the Windows GPU workflow only ran it, so those go too."
-        }
-      ]
-    },
-    {
       "id": "test-edits-by-declaration",
       "title": "A test file's edit reruns only what it changed: a comment or formatting edit reruns nothing, an edit to one test function reruns that test, and only a shared helper, a package-level declaration or directive, or an added or deleted test file reruns the package's tests; the gate's discovery and executed reach read a test file's change by the same declaration diff as a production file's (SQA-666)",
       "steps": [

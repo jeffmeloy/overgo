@@ -271,14 +271,6 @@ func POSIXShell() (string, error) {
 	return "", errors.New("POSIX shell unavailable")
 }
 
-// Verdict renders command success without treating skipped work as green.
-func Verdict(err error) string {
-	if err != nil {
-		return "FAIL"
-	}
-	return "ok"
-}
-
 // WriteJSON: one JSON document.
 func WriteJSON(writer io.Writer, value any) error {
 	return json.NewEncoder(writer).Encode(value)

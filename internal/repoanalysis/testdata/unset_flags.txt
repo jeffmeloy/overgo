@@ -1,6 +1,4 @@
 cmd/loop/main.go -compare-resource-fitness
 cmd/loop/main.go -compare-resource-runs
 cmd/loop/main.go -moe-coverage
-cmd/loop/main.go -publish-delegation
 cmd/loop/main.go -publish-efficiency-trace
-cmd/loop/main.go -publish-task

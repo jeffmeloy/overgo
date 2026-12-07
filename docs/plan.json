@@ -9,24 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "delete-dead-code",
-      "title": "Delete the dead code the starting survey found and the flags nothing sets, and make the gate's reach check find the next",
-      "steps": [
-        {
-          "id": "spec-publishers",
-          "title": "Retire the record kinds only cmd/loop's spec publishers wrote: delete the six publishers of evidence.go with the types, validators and codecs of the kinds nothing else writes, so the unset-flag list empties and goes and the census refuses any unset flag of the repository's commands",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryFlagIsSetSomewhere$'",
-          "files": [
-            "cmd/loop",
-            "internal",
-            "docs",
-            "skill.md"
-          ],
-          "rationale": "cmd/loop/evidence.go's six spec publishers (-compare-resource-fitness, -compare-resource-runs, -moe-coverage, -publish-task, -publish-delegation, -publish-efficiency-trace) are the only writers reached for several record kinds: deleting them leaves 37 declarations unreached (the Content and Lineage of task contracts, delegations, efficiency and interaction traces, budgets, attempts and more) and record schemas unwritten, so the kinds go with their types, validators and codecs."
-        }
-      ]
-    },
-    {
       "id": "one-rule-decides-what-runs",
       "title": "One record of passes and one rule decide what runs, on campaign 0's commit-first landing",
       "steps": [
@@ -188,6 +170,24 @@
           "depends_on": [
             "linux-baseline/complete"
           ]
+        }
+      ]
+    },
+    {
+      "id": "report-publishers",
+      "title": "Retire cmd/loop's four report publishers nothing sets (-compare-resource-fitness, -compare-resource-runs, -moe-coverage, -publish-efficiency-trace), moving the readers tests check their records by into a test-support package, so the unset-flag list empties and goes",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Retire cmd/loop's four report publishers nothing sets (-compare-resource-fitness, -compare-resource-runs, -moe-coverage, -publish-efficiency-trace), moving the readers tests check their records by into a test-support package, so the unset-flag list empties and goes",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryFlagIsSetSomewhere$'",
+          "files": [
+            "cmd/loop",
+            "internal",
+            "docs",
+            "skill.md"
+          ],
+          "rationale": "Note: Nothing sets -compare-resource-fitness, -compare-resource-runs, -moe-coverage or -publish-efficiency-trace. Their readers (runrecord.RequireMoERouterObservationCoverage, RequireObservationStream, NewEfficiencyTrace) are what trainingworkflow, audioparity and overgodb tests check those writers by, so the readers move into a test-support package before the publishers go."
         }
       ]
     },

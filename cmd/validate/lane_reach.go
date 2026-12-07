@@ -146,14 +146,18 @@ func orderStepsOldestPackageFirst(steps []laneStep, results map[string]plan.Test
 // reachedSuites are the cycle's lanes as a run on a row's close runs them (lanes-record): a lane run test by test takes
 // each test whose last result kept at kept is not a pass current at root's HEAD, and a lane run whole runs unless its own
 // is; it says on output each lane it leaves out. The lanes the landings since the last verdict put off that the cycle's
-// lanes do not run, which the due record its runner names keeps, run whole, since no pass of theirs is at the code
-// they were put off for (every-deferred-lane-runs).
+// lanes do not run, which the due record its runner names keeps, run but for what a run at HEAD itself passed before it
+// yielded, since no other pass of theirs is at the code they were put off for (every-deferred-lane-runs); a yield had
+// restarted them whole (SQA-650).
 func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]SelectedSuite, error) {
 	putOff, err := deferredSuites(output)
 	if err != nil {
 		return nil, err
 	}
 	results := plan.ReadTestResults(kept)
+	if putOff, err = passedHere(ctx, output, root, results, putOff); err != nil {
+		return nil, err
+	}
 	current := stillCurrent(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
 		listed, err := gitauthority.Query(ctx, root, "diff", "--name-only", base, "HEAD")
 		return strings.Fields(string(listed)), err
@@ -169,6 +173,33 @@ func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]
 		suites = append(suites, suite)
 	}
 	return orderSuitesOldestFinished(append(suites, putOff...), results), nil
+}
+
+// passedHere leaves out of suites, the lanes put off, what a run at root's HEAD passed already on the data it reads now:
+// a lane run whole that passed there, and in a lane run test by test each test that did.
+func passedHere(ctx context.Context, output io.Writer, root string, results map[string]plan.TestResult, suites []SelectedSuite) ([]SelectedSuite, error) {
+	if len(suites) == 0 {
+		return nil, nil
+	}
+	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	at, dataDigest := strings.TrimSpace(string(head)), plan.CurrentDataDigest()
+	passed := func(key string) bool {
+		result, held := results[key]
+		return held && !result.Failed && !result.Yielded && result.Commit == at && (dataDigest == "" || result.DataDigest == dataDigest)
+	}
+	var left []SelectedSuite
+	for _, suite := range suites {
+		if len(suite.Each) == 0 && passed(testKey("", suite.Lane)) {
+			fmt.Fprintf(output, "validate -run: lane %s, put off, passed at %.12s before the run yielded\n", suite.Lane, at)
+			continue
+		}
+		suite.Current = func(pkg, test string) bool { return passed(testKey(pkg, test)) }
+		left = append(left, suite)
+	}
+	return left, nil
 }
 
 // deferredSuites are the lanes put off that the due record a runner names (plan.LanesDueEnvironment) keeps, given as

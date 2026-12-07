@@ -966,13 +966,17 @@ func (l *landing) test(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	reached, err := l.recordedReached(record)
+	if err != nil {
+		return err
+	}
 	packages := []string{"./..."}
-	if len(record) > 0 {
+	if len(reached) > 0 {
 		if packages, err = l.modulePackages(ctx); err != nil {
 			return err
 		}
 	}
-	runs, putOff := realDataRuns(packages, record, editedPackages(l.paths))
+	runs, putOff := realDataRuns(packages, record, editedPackages(l.paths), reached)
 	gateTemp, err := GateTempDir(nil)
 	if err != nil {
 		return err
@@ -985,8 +989,12 @@ func (l *landing) test(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := keepRealDataReaders(root, noted, modulePath(l.stageRoot())); err != nil {
-		fmt.Fprintf(l.Log, "land: the tests that read the real data root were not recorded: %v\n", err)
+	// What the record holds is said every landing, so a test it should not hold is seen the day it is recorded
+	// (SQA-649 found a record no one had looked at).
+	if tests, recorded, err := keepRealDataReaders(root, noted, modulePath(l.stageRoot()), envLookup(os.Environ(), dataroot.Env)); err != nil {
+		l.details["test"] += "; the tests that read the real data were not recorded: " + err.Error()
+	} else {
+		l.details["test"] += fmt.Sprintf("; %d tests in %d packages read the real data (%s)", tests, recorded, realDataRecord)
 	}
 	if len(putOff) > 0 {
 		l.realDataOff = DeferredLanes{RealDataLane: putOff}

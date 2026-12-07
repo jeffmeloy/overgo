@@ -1,5 +1,5 @@
 {
-  "campaign": "Campaign 1 of 4 in /home/ai/Projects/overgo_plans: the Wan campaign closed at dce1fd7a1 (pushed to origin/main 2026-12-06), and campaign 0's open rows (every-deferred-lane-runs, gate-temp-on-data-volume, landing-outlives-its-session, retries-keep-passes) are folded in here; then attention_plan.json, dataset_upgrade_plan.json and planokeys_weight_space_plan.json, each refactored against the closing commit before it is filed. ORDER: rows that make every later landing cheaper or its verdict trustworthy come first (dead code out, deferred lanes run, real-data tests after the commit), then the records every runner reads, then the rows that delete what those records replace. PHILOSOPHY, learned from 2026-11-29 to 2026-12-06, when 40% of landing attempts failed and one batch took ten hours to land. (1) Measure brittleness like speed: a refusal caused by anything but the change it refused (an old failure, a dead landing, staging, the machine) is the system's defect, not the change's; its count belongs on status beside the time, should be zero, and any rise is the first thing fixed. (2) A failure is a gift: it exposes an assumption nobody wrote down. Fix its class at the root, found by searching for the operation that fails rather than the helpers known to do it, prove the fix with the cheapest check that shows it, then repeat the expensive check, which confirms instead of discovering. A second failure from the same cause means the class is still open; a partial fix costs a second full run. (3) A check covers code only once it has run on it; a gap in coverage is a broken check however green the gate looks, and five days without model tests hid what one day of them exposed. (4) A check runs where it cannot block unrelated work: cheap checks before the commit, slow ones after it, a red result stopping the line; nothing is dropped from what a change reaches, and no hand-kept list decides what runs. (5) Nothing is done by hand that the tools could do: a hand run hides the failures the automation will meet, so where the tools lack the control a hand run gave, the tools gain it. (6) No number that decides behaviour is picked by hand: it is derived from its inputs, measured by a rerunnable measurement, or a recorded owner decision; time passing changes no input. (7) Shared code is expensive to touch: a change to a package most tests import reruns them all, so such changes are rare, complete and batched, and finishing a class in one change beats two. (8) The best fix makes the mistake impossible to write, the next best is a check that refuses it, a warning in a document is last; a fix deletes what it makes redundant and adds no mechanism the effect does not need. (9) A rule arrives with its migration: every caller it breaks is found by search and changed in the same change, and a stricter check first runs once over everything it will cover. (10) Measurements are not tests, and tests prove something once, in the cheapest place that can prove it. (11) Claims are checked before they are acted on: a status line, a log reading, a reviewer's number or a lead's theory is verified against the records, the code or an experiment, and reports say only what was checked. (12) A working system comes before more work on it: when the automation itself fails, fixing it goes ahead of the next capability. (13) The agent develops; the tools verify, record, triage and report. Every hour an agent spends watching a run, reading a log, relaunching, rerunning, bisecting, resyncing a value or carrying another's file by hand is a missing tool, and the row that adds it ranks with the fix it saves. (14) Build it so a small model could run it: the loop's safety lives in the tools, not in the agent's judgement. The agent needs a few verbs, reads one verdict with one next action, cannot weaken a check or set a pin by hand, and escalates what the tools cannot classify instead of improvising; a step that needs a strong model's judgement to be done safely is a defect in the tools. (15) No loop runs forever: a run is never repeated at the inputs it failed at, long runs resume rather than restart and show their failures early, a second failure from the same cause escalates, and long model work spends a budget the owner set, not an open-ended one. GOAL, first of all: mechanize the development and verification loop. The tools decide what runs and when, record every result against its inputs, say whose each failure is and which commit caused it, judge a moved output by its reference, refuse a weakened check, stop a loop that repeats or never converges, and give the agent one next action; the agent only develops, and a scripted agent that follows the next actions alone can run the loop (small-model-loop/scripted-agent-proof). With that: the automation stops spending time it does not need and stops asking people to do what it can, brittleness is zero, the code and tests keep shrinking toward the Wan baseline 189885c1a, and every Linux scorecard cell holds. Each row serves that goal somewhere specific: one record of passes that every runner reads, the tools doing what hands did, a loop a small model could run, no endless loops, invariants proven or disproven, tests that prove something once. STARTING POINT: test model staging is the lead's landed unify-test-model-staging row (3f8a1c803) and its close-staging follow-up (d80ff35cb); the dead-code survey at 6c50922d5 (/home/ai/Projects/overgo_survey/2026-12-05-6c50922d5) is the starting list, re-run with its run.sh if the base has moved. Landed from earlier drafts: delete-unused-code-and-commands (9ec874a92), unbind-gate-data-roots (ce39e772b), reach-driven-test-checks (6120c6452, 1166fdbf6, ce5eed280), fail-fast lane order (b0aa74cab, e36e346b2), from campaign 0 slow-tests-after-commit (5661b0208) and run-like-a-landing (8f6b441d7, diagnostics in f918f4c9c), SQA-641 turn-member staging (3a0abeea2), SQA-644 yield exit codes (b2ef95463), SQA-645 reading-based scorecard coverage (6a2365798), and the Wan 2.1 1.3B Linux scorecard and README close pushed to origin/main at dce1fd7a1. Deferred by the owner (2026-12-05, Windows not a priority): os-seams-one-contract, a Windows scorecard and Windows pins, running on Windows, kept in /home/ai/Projects/overgo_survey/cleanup_plan.prev-2026-12-05.json. ROLES (owner, 2026-12-06): Neon sharpened this plan, then reviews as SQA by docs/sqa.md against skill.md while Claude leads; the overlap is disclosed in the register. CLOSE: linux-close/check holds, no SQA finding the plan names is open, and master is pushed to GitHub as the owner directed (2026-12-04).",
+  "campaign": "Campaign 1 of 4 in /home/ai/Projects/overgo_plans: the Wan campaign closed at dce1fd7a1 (pushed to origin/main 2026-12-06), and campaign 0's open rows (landing-outlives-its-session, retries-keep-passes) are folded in here; then attention_plan.json, dataset_upgrade_plan.json and planokeys_weight_space_plan.json, each refactored against the closing commit before it is filed. GOAL: less surface and a loop that is fast and trusted. The code, the tests, the flags and the test-selection code shrink toward the Wan baseline 189885c1a; a test reruns only when the code it ran, the data it read or the machine changed; a refusal is caused by the change it refuses (brittleness zero); no run repeats at the inputs it failed at; no number that decides behaviour is hand-picked; and every Linux scorecard cell holds. ORDER: rows that make every later landing cheaper or its verdict trustworthy come first, then the one record of passes every runner reads, then the rows that delete what that record replaces. PHILOSOPHY, learned from 2026-11-29 to 2026-12-06, when 40% of landing attempts failed and one batch took ten hours to land. (1) Surface shrinks: a row deletes code, tests or flags, or fixes a failure that happened; a mechanism for a failure that has not happened, or a harness for an operator nobody runs, is not filed, since a speculative abstraction is tomorrow's debt (owner, 2026-12-06). (2) Measure brittleness like speed: a refusal caused by anything but the change it refused (an old failure, a dead landing, staging, the machine) is the system's defect, and any rise is the first thing fixed. (3) A failure is a gift: it exposes an assumption nobody wrote down. Fix its class at the root, found by searching for the operation that fails rather than the helpers known to do it, prove the fix with the cheapest check that shows it, then repeat the expensive check, which confirms instead of discovering. (4) A check covers code only once it has run on it, and work is done only where a record says it ran and passed. (5) A check runs where it cannot block unrelated work: cheap checks before the commit, slow ones after it, a red result stopping the line; nothing a change reaches is dropped, what a selector cannot place runs, and no hand-kept list decides what runs. (6) A hand run hides the failures the automation will meet; where the tools lack a control a hand run gave, the smallest change to an existing tool gives it. (7) No number that decides behaviour is picked by hand: it is derived from its inputs, measured by a rerunnable measurement, or a recorded owner decision; time passing changes no input. (8) Shared code is expensive to touch: a change to a package most tests import reruns them all, so such changes are rare, complete and batched. (9) The best fix makes the mistake impossible to write, the next best is a check that refuses it, a warning in a document is last; a fix deletes what it makes redundant. (10) A rule arrives with its migration: every caller it breaks is found by search and changed in the same change, and a stricter check or a new selector first runs once over the real tree and its record is audited before it decides anything. (11) Measurements are not tests, and tests prove something once, in the cheapest place that can prove it. (12) Claims are checked before they are acted on or reported: a status line, a log reading, a reviewer's number, a lead's theory or a promised gain. (13) A working system comes before more work on it: when the automation itself fails, fixing it goes ahead of the next capability. STARTING POINT: the dead-code survey at 6c50922d5 (/home/ai/Projects/overgo_survey/2026-12-05-6c50922d5) is the starting list, re-run with its run.sh if the base has moved. Landed: delete-unused-code-and-commands (9ec874a92), unbind-gate-data-roots (ce39e772b), reach-driven-test-checks (6120c6452, 1166fdbf6, ce5eed280), fail-fast lane order (b0aa74cab, e36e346b2), unify-test-model-staging (3f8a1c803, d80ff35cb), from campaign 0 slow-tests-after-commit (5661b0208), run-like-a-landing (8f6b441d7, f918f4c9c), every-deferred-lane-runs (02784287b), gate-temp-on-data-volume (67027ca6c), real-data-tests-after-commit (4a0d68541) and warm-sessions-stay-loaded (fbc7a5e21), SQA-641 turn-member staging (3a0abeea2), SQA-644 yield exit codes (b2ef95463), SQA-645 reading-based scorecard coverage (6a2365798), and the Wan 2.1 1.3B Linux scorecard and README close at dce1fd7a1. Retired 2026-12-06 as new mechanism without a failure behind it (owner: reduce surface): small-model-loop, hermetic-test-inputs, resource-limit-preflight, no-paths-outside-root/relocate, state-survives-stops, equivalences, plumbing-outside-the-test, refusals-say-whose-they-are, reviewer-files-land-themselves; passes-by-inputs folded into retries-keep-passes. Deferred by the owner (2026-12-05, Windows not a priority): os-seams-one-contract, a Windows scorecard and Windows pins, running on Windows, kept in /home/ai/Projects/overgo_survey/cleanup_plan.prev-2026-12-05.json. ROLES (owner, 2026-12-06): Neon reviews as SQA by docs/sqa.md against skill.md while Claude leads; the overlap is disclosed in the register. CLOSE: linux-close/check holds, no SQA finding the plan names is open, and master is pushed to GitHub as the owner directed (2026-12-04).",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -9,35 +9,91 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "landing-outlives-its-session",
-      "title": "A landing finishes whatever happens to the session that started it",
+      "id": "tools-not-hands",
+      "title": "The agent develops; the tools verify, record, triage and report",
+      "steps": [
+        {
+          "id": "publish-files-its-gaps",
+          "title": "A scorecard published by cmd/validate -scorecard -publish files its gaps (scorecard.Record.Gaps) as plan rows as cmd/loop -improve's publication does, so no published scorecard leaves a reference or comparison gap unfiled",
+          "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^TestAPublishedScorecardFilesItsGaps$'",
+          "files": [
+            "cmd/validate",
+            "cmd/loop",
+            "internal/scorecard",
+            "internal/plan"
+          ],
+          "rationale": "scorecard-20261206T210651Z (948e194a4) was published with cmd/validate -scorecard -publish outside cmd/loop -improve, so its five Wan workflowReferenceGaps (7 to 21% over ComfyUI 0.46.0's warm times, Control 4% over its peak memory) and one gemma-4-12B-it comparison gap were filed nowhere and docs/plan.json stayed empty (SQA-648).\n\nNote: files set from none to cmd/validate, cmd/loop, internal/scorecard, internal/plan: SQA-648"
+        },
+        {
+          "id": "cheap-stages-once",
+          "title": "The cheap stages run once per change: once a landing commits right after them (campaign 0), a separate preflight runs the same stages a second time, so the preflight command goes, or its results count for the landing that follows through the one record of passes",
+          "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^TestALandingDoesNotRepeatItsPreflight$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop",
+            "cmd/gate",
+            "skill.md"
+          ],
+          "rationale": "From 2026-11-29 to 2026-12-06 the records hold 159 preflights (4.6 hours) beside 385 landing attempts, each landing then running the same space, form, rules, vet, fix and invariants stages again. When a landing commits right after its cheap stages, a refusal there costs what a preflight costs, so the second pass proves nothing new.",
+          "depends_on": [
+            "one-rule-decides-what-runs/passes-by-inputs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "delete-dead-code",
+      "title": "Delete the dead code the starting survey found and the flags nothing sets, and make the gate's reach check find the next",
       "steps": [
         {
           "id": "do",
-          "title": "A landing runs as its own user service (systemd-run --user, as T3 Code is now started) rather than as a child of the session or shell that asked for it, so a chat turn ending, the app closing or a session restart does not end it; the session follows it through cmd/loop -status and the landing's record; and a run that stops without a verdict records what stopped it (signal, cancel or reboot); a close runner's re-test that stops without a verdict does the same, so status and the next runner show how it ended instead of an older verdict (SQA-646: the runners at 6a2365798, b653dded8 and 62281ce1e ended when they were paused by hand for the measurement, and left no line saying so)",
+          "title": "Delete testprocess's PinnedTree, BuildTestBinary, MeasureTestProcesses, MedianProcessPeak, FormatProcessMeasurements and MiB, speechrecognitiontest.Publish, the 15 test helpers no test calls, and the three requireIntegration helpers that do nothing with their 68 calls in 48 test files (SQA-637), and make TestNoDeclarationIsReachedByNothing count test-support packages and test helpers as unreached unless a test reaches them",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoDeclarationIsReachedByNothing$'",
+          "files": [
+            "internal/testprocess",
+            "internal/speechrecognitiontest",
+            "internal/repoanalysis",
+            "cmd/plan",
+            "internal/cuda/executor",
+            "internal/evaluation",
+            "internal/inference",
+            "internal/model",
+            "internal/modelrecipe",
+            "internal/plan",
+            "internal/projector",
+            "internal/scratchmodel",
+            "cmd/generate",
+            "internal/modeldevice"
+          ],
+          "rationale": "Survey at 6c50922d5 (/home/ai/Projects/overgo_survey/2026-12-05-6c50922d5): 7 dead test-support functions (111 lines) and 15 unused test helpers (162 lines, dead_test_spans.txt less crash_record_test.go), all unchanged since 2026-12-04. The reach check passes with them because it counts test support as reached; once it does not, no survey is needed to find the next. 1166fdbf6 emptied requireIntegration in three packages instead of deleting it (git grep at e36e346b2)."
+        },
+        {
+          "id": "unused-flags",
+          "title": "Delete every command flag that no caller, test, document or record sets, found by search, with the code only that flag reached",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryFlagIsSetSomewhere$'",
+          "files": [
+            "cmd",
+            "internal/repoanalysis",
+            "skill.md",
+            "docs"
+          ],
+          "rationale": "On 2026-12-06 cmd/loop, cmd/validate, cmd/plan, cmd/gate and cmd/finding held 168 flags (46, 72, 37, 3 and 10). Rewriting them into a few verbs (small-model-loop/few-verbs, retired 2026-12-06) was a harness for an operator nobody runs; deleting a flag nothing sets, with the branch only it reaches, is surface that goes."
+        }
+      ]
+    },
+    {
+      "id": "landing-outlives-its-session",
+      "title": "A landing or a close runner's re-test that stops without a verdict records how it ended (the signal, cancel or scope result that ended it) in its own record, which cmd/loop -status and the next runner read, so a dead run shows instead of an older verdict and its commit stays due (SQA-646); no service or resume mechanism is added",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A landing or a close runner's re-test that stops without a verdict records how it ended (the signal, cancel or scope result that ended it) in its own record, which cmd/loop -status and the next runner read, so a dead run shows instead of an older verdict and its commit stays due (SQA-646); no service or resume mechanism is added",
           "verify": "go test ./cmd/loop ./internal/landing -count=1 -run '^(TestALandingOutlivesTheSessionThatStartedIt|TestAStoppedLandingNamesWhatStoppedIt|TestAStoppedRetestNamesWhatStoppedIt)$'",
           "files": [
             "cmd/loop",
             "internal/landing"
           ],
           "rationale": "21 of 176 refusals since 2026-11-29 (6 of 16 since 2026-12-04) were a landing process ending with no verdict, each redone in full, some after hours of lanes. The lead traced four recent ones to agent sessions stopping and one to a reboot; the record does not say which. A user service outlives the process that starts it, so the landing needs no other change to finish."
-        }
-      ]
-    },
-    {
-      "id": "resource-limit-preflight",
-      "title": "A resource limit a test needs stops the run at start, naming itself",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A landing and validate -run read the process limits reached tests depend on, starting with RLIMIT_RTTIME, before the first lane, and stop naming the limit, its value and the command that raises it, instead of a test dying by SIGKILL mid-lane",
-          "verify": "go test ./internal/landing ./cmd/validate -count=1 -run '^TestALimitATestNeedsStopsTheRunAtStart$'",
-          "files": [
-            "internal/landing",
-            "cmd/validate",
-            "internal/processcontrol"
-          ],
-          "rationale": "2026-12-05: T3 Code inherited RLIMIT_RTTIME 0/0 from Omarchy's quickshell; Linux SIGKILLs a process arming a per-thread CPU timer under a zero hard limit, so Go's CPU profiler killed TestAudioResourceFitnessAcceptance (internal/audioparity/cpu_profile_test.go:51) on every run and held a landing for hours. No overgo code reads a resource limit. A start check turns hours into seconds."
         }
       ]
     },
@@ -85,78 +141,33 @@
             "cmd/validate"
           ],
           "rationale": "73 tracked files named an absolute data path on 2026-12-04; 6 remain at 6c50922d5 (docs/verification smoke-carbon and smoke-qwen05 references, capability_census_v1, two Pocket TTS fixtures, bbh_native_profile), each a C:\\Users\\jeffm path. references/self-forcing-golden/_runtime/wan_models/Wan2.1-T2V-1.3B still links into ../Users/jeffm/adaptive_new, which resolves nowhere on Linux."
-        },
-        {
-          "id": "relocate",
-          "title": "Prove the data folder is portable on Linux: a reflink copy of overgo_data at another path, with OVERGO_DATA_ROOT naming it and nothing else changed, passes the scorecard preflight and every recorded location resolves inside the copy",
-          "verify": "go test ./internal/dataroot ./internal/overgodb -count=1 -run '^TestTheDataFolderRunsFromAnotherPath$'",
-          "files": [
-            "internal/dataroot",
-            "internal/overgodb",
-            "cmd/validate"
-          ],
-          "rationale": "The folder will move to another disk, machine or Colab. On btrfs a reflink copy is instant and costs no space, so Linux proves relocation before anything moves: any location, link or config that still pins the old path fails here.",
-          "depends_on": [
-            "no-paths-outside-root/do"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "hermetic-test-inputs",
-      "title": "Every test declares and reads only hermetic inputs, unlocking input-keyed pass reuse",
-      "steps": [
-        {
-          "id": "hermetic-tests",
-          "title": "Every test reads only the inputs it declares: the landing runs tests with Go's own input log (-test.testlogfile, the record go test keeps of every environment variable read, stat and open), and a read outside the package, its testdata, the module, GOROOT or the data root's managed paths refuses, naming the test, the path and what to declare. One run over every package first finds every existing reader, fixed or recorded before the check can refuse a change, and the same run answers by experiment whether Go's test cache, given the data and machine identity as environment the tests read, can replace the recorded passes. A fake service talks to its test in process (net.Pipe or an in-memory transport) rather than through the machine's loopback, so another workload's connection table cannot fail it",
-          "verify": "go test ./internal/landing -count=1 -run '^TestATestReadingAnUndeclaredInputIsNamed$'",
-          "files": [
-            "internal/landing",
-            "cmd/validate",
-            "internal/repoanalysis",
-            "internal/overgodbtest",
-            "internal/audioparity"
-          ],
-          "rationale": "Reusing a pass until its inputs change and retesting after a commit assume a test depends only on the code it links, the data it reads and the machine; nothing checks it. internal/audioparity reads the source of about 130 packages, tests read /tmp, the data root and settings, and on 2026-12-05 two landings failed when a fake relay's loopback dial timed out because another workload had filled the connection table. Go logs each test's reads but hashes only those inside the module."
         }
       ]
     },
     {
       "id": "live-visibility-and-hygiene",
-      "title": "Live run visibility, self-landing reviewer files, and exact failing-test bisect on red re-tests",
+      "title": "What the re-test owes and which tests a red verdict failed are shown, never read from logs",
       "steps": [
         {
-          "id": "status-shows-the-live-run",
-          "title": "cmd/loop -status shows each running landing, close-runner re-test and measurement from its own record (stage, package and test, results so far, elapsed time, and what it waits on and since when), and beside the week's time the brittleness count: refused attempts split into those caused by their own change and all others (an old failure, a dead landing, staging, the machine), each other one named by cause, so nobody reads a raw log to learn where work stands and a rise in brittleness shows the day it happens, and how many reached tests are owed a first run at the code they now reach (deferred by a landing and not yet run by a finished re-test), split by the commit whose change they are owed for, so deferred testing never piles up unseen",
-          "verify": "go test ./cmd/loop -count=1 -run '^(TestStatusShowsWhereARunningLandingIs|TestStatusCountsRefusalsTheChangeDidNotCause)$'",
+          "id": "status-shows-owed-retests",
+          "title": "cmd/loop -status shows, per commit, the reached tests a landing put off that no finished re-test has run yet, from lanes_due.json and lanes_verdict.json, so deferred testing never piles up unseen",
+          "verify": "go test ./cmd/loop -count=1 -run '^TestStatusShowsTheTestsARetestOwes$'",
           "files": [
             "cmd/loop",
             "internal/landing"
           ],
-          "rationale": "At 09:30 on 2026-12-06 status named the dispatched row but not that its landing had spent 50 minutes in latentvideo, nor that the close runner had waited five hours for the card (lanes.log said so). The lead reads raw task logs instead, and on 2026-12-05 reported a package as passed that had not yet run. The records already hold what status needs. At 13:00 on 2026-12-06, 367 of 374 GPU tests imported the modelrecipe 372281faa changed at 10:13 and none had run since; every re-test had yielded, unseen."
+          "rationale": "At 13:00 on 2026-12-06, 367 of 374 GPU tests imported the modelrecipe 372281faa changed at 10:13 and none had run since; every re-test had yielded, unseen. lanes_due.json and lanes_verdict.json already hold what is owed. Trimmed from status-shows-the-live-run: the live stage display and the brittleness split are dropped (owner: reduce surface)."
         },
         {
-          "id": "reviewer-files-land-themselves",
-          "title": "Files the reviewer or the owner own (the findings register and the SQA process document) are committed by the tools when they change, through the gate stages they reach (which run no model test), without a plan row and without the lead carrying them; the lead's rows stop listing them and the lead's commits stop including them",
-          "verify": "go test ./cmd/loop ./internal/landing -count=1 -run '^TestAReviewerFileLandsWithoutTheLead$'",
+          "id": "red-verdict-names-its-tests",
+          "title": "A red re-test verdict names its failing tests, never only a lane, so while it is red only a change reaching those tests lands, and a verdict that names no test admits only a change to the runner that wrote it",
+          "verify": "go test ./cmd/loop ./internal/landing -count=1 -run '^(TestARedVerdictNamesItsFailingTests|TestARedVerdictWithoutTestsAdmitsOnlyTheRunnersFix)$'",
           "files": [
             "cmd/loop",
             "internal/landing",
-            "internal/plan",
-            "skill.md"
+            "cmd/validate"
           ],
-          "rationale": "142 of the 284 commits from 2026-11-29 to 2026-12-06 changed docs/sqa_findings.json, the lead's rows listed it and docs/sqa.md among their files, and on 2026-12-06 docs/sqa.md, edited at the owner's request, sat uncommitted in the lead's checkout until a lead row carried it. Carrying another's file is bookkeeping, not development."
-        },
-        {
-          "id": "red-retest-names-its-commit",
-          "title": "When a re-test turns red, the tools find the first commit since the failing tests last passed that fails them (git bisect run over only those tests, in the landing's environment, on the card when they need it) and record it with the failure, so the fix starts from the commit and change that caused it rather than from a hand bisect; and a red verdict names the failing tests themselves, never only a lane, so while it is red only a change reaching those tests may land, and a verdict that names no test admits only a change to the runner that wrote it rather than any change that reaches a lane",
-          "verify": "go test ./cmd/loop ./internal/landing -count=1 -run '^(TestARedRetestNamesItsFirstBadCommit|TestARedVerdictNamesItsFailingTests|TestARedVerdictWithoutTestsAdmitsOnlyTheRunnersFix)$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing",
-            "internal/plan"
-          ],
-          "rationale": "On 2026-12-05 the lead bisected three failures to 835d439d4 by hand; with slow tests after the commit, several commits can land before a re-test turns red. On 2026-12-06 the red verdict at 8f6b441d7 recorded only \"cycle lane model-journey\" though lanes.log named internal/server TestModelJourneyLibraryValidation, so checkRedRetest admitted any change reaching a cycle lane: 1d82f7ad3 (the fix), 91864f4b6 and 727a5d4d4 all landed on the red line."
+          "rationale": "On 2026-12-06 the red verdict at 8f6b441d7 recorded only \"cycle lane model-journey\" though lanes.log named internal/server TestModelJourneyLibraryValidation, so checkRedRetest admitted any change reaching a cycle lane: 1d82f7ad3 (the fix), 91864f4b6 and 727a5d4d4 all landed on the red line. Trimmed from red-retest-names-its-commit: automatic bisect is dropped (owner: reduce surface)."
         }
       ]
     },
@@ -186,23 +197,6 @@
       "title": "One record of passes and one rule decide what runs, on campaign 0's commit-first landing",
       "steps": [
         {
-          "id": "passes-by-inputs",
-          "title": "Generalize campaign 0's retries-keep-passes to every input a test has: every run through the tools (a landing's pre-commit stages, the close runner's re-test, a measurement's lanes phase, a run-like-a-landing request) records each test's result against the functions it executed (campaign 0's record, extended to every runner), the files it read (each weight, kernel and reference by digest, replacing the one data digest), the machine (GPU, driver, CUDA and Go versions) and the environment it ran in, one environment for every runner (the landing's pinned TMPDIR, PATH and temporary folder, internal/landing/landing.go:1063-1083, applied by the close runner too), with its elapsed time, in one record all of them read; a test reruns only when one of those changed, and no age or count expires a pass; a measurement cell is due again by the same rule, from the code its measured run executed and the files it read, never from the import closure of the cycle's commands (internal/scorecard/surface.go's SurfaceClosure, under which a change to process control, gate or scorecard code, 3a0abeea2, f918f4c9c and 6a2365798 on 2026-12-06, moves every cell just as 835d439d4's change to the shared CUDA executor and kernels did)",
-          "verify": "go test ./internal/landing ./cmd/validate ./internal/plan -count=1 -run '^(TestAPassHoldsUntilItsInputsChange|TestARetryRerunsOnlyWhatFailedOrChanged|TestAMachineChangeRerunsWhatItRan)$'",
-          "files": [
-            "internal/landing",
-            "cmd/validate",
-            "cmd/loop",
-            "internal/plan",
-            "internal/scorecard"
-          ],
-          "rationale": "Each runner decides alone: a landing keeps nothing, the close runner reads only test_passes.json, and validate -run runs the lanes before any measured cell (run.go:163), so a scorecard measurement can first rerun what landings just proved. On 2026-12-06 a close's runner waited five hours for the card to rerun what its landing had passed. Re-tests ran under the caller's TMPDIR, not the gate's (lanes.log 2026-12-06 10:14). A pass keyed by inputs is exact only for hermetic tests, hence hermetic-tests first.",
-          "depends_on": [
-            "hermetic-test-inputs/hermetic-tests",
-            "retries-keep-passes/do"
-          ]
-        },
-        {
           "id": "delete-second-selectors",
           "title": "Delete what one record and campaign 0's re-test replace, found by search and migrated in one change: the cycle as a run of its own (its lane list, card deferral setting and standings; the close runner that runs each commit's re-test is the one runner left), the landing's hand-written lane list, the package reach and the static declaration reach (landing.CycleLanesReached and internal/landing/symbol_reach.go's 889 lines) that the record of what each test executed replaces, the modeltest, cudatest and integration tags and the OVERGO_CUDA_TEST switch (imports decide card or host, recorded inputs decide what runs), skip helpers and testing.Short guards so a missing tool, store or data fails, and the three empty requireIntegration helpers with all 68 calls. Nothing replaces them: no timer, count, schedule or package list",
           "verify": "go test ./internal/landing ./internal/repoanalysis -count=1 -run '^(TestOneRuleDecidesWhatRuns|TestNoBuildTagSelectsATest|TestNoTestSkipsOnASetting|TestNoHelperChecksNothing)$'",
@@ -218,34 +212,6 @@
           "depends_on": [
             "one-rule-decides-what-runs/passes-by-inputs"
           ]
-        }
-      ]
-    },
-    {
-      "id": "delete-dead-code",
-      "title": "Delete the dead code the starting survey found, and make the gate's reach check find the next",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Delete testprocess's PinnedTree, BuildTestBinary, MeasureTestProcesses, MedianProcessPeak, FormatProcessMeasurements and MiB, speechrecognitiontest.Publish, the 15 test helpers no test calls, and the three requireIntegration helpers that do nothing with their 68 calls in 48 test files (SQA-637), and make TestNoDeclarationIsReachedByNothing count test-support packages and test helpers as unreached unless a test reaches them",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoDeclarationIsReachedByNothing$'",
-          "files": [
-            "internal/testprocess",
-            "internal/speechrecognitiontest",
-            "internal/repoanalysis",
-            "cmd/plan",
-            "internal/cuda/executor",
-            "internal/evaluation",
-            "internal/inference",
-            "internal/model",
-            "internal/modelrecipe",
-            "internal/plan",
-            "internal/projector",
-            "internal/scratchmodel",
-            "cmd/generate",
-            "internal/modeldevice"
-          ],
-          "rationale": "Survey at 6c50922d5 (/home/ai/Projects/overgo_survey/2026-12-05-6c50922d5): 7 dead test-support functions (111 lines) and 15 unused test helpers (162 lines, dead_test_spans.txt less crash_record_test.go), all unchanged since 2026-12-04. The reach check passes with them because it counts test support as reached; once it does not, no survey is needed to find the next. 1166fdbf6 emptied requireIntegration in three packages instead of deleting it (git grep at e36e346b2)."
         }
       ]
     },
@@ -285,72 +251,9 @@
       ]
     },
     {
-      "id": "tools-not-hands",
-      "title": "The agent develops; the tools verify, record, triage and report",
-      "steps": [
-        {
-          "id": "publish-files-its-gaps",
-          "title": "A scorecard published by cmd/validate -scorecard -publish files its gaps (scorecard.Record.Gaps) as plan rows as cmd/loop -improve's publication does, so no published scorecard leaves a reference or comparison gap unfiled",
-          "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^TestAPublishedScorecardFilesItsGaps$'",
-          "files": [
-            "cmd/validate",
-            "cmd/loop",
-            "internal/scorecard",
-            "internal/plan"
-          ],
-          "rationale": "scorecard-20261206T210651Z (948e194a4) was published with cmd/validate -scorecard -publish outside cmd/loop -improve, so its five Wan workflowReferenceGaps (7 to 21% over ComfyUI 0.46.0's warm times, Control 4% over its peak memory) and one gemma-4-12B-it comparison gap were filed nowhere and docs/plan.json stayed empty (SQA-648).\n\nNote: files set from none to cmd/validate, cmd/loop, internal/scorecard, internal/plan: SQA-648"
-        },
-        {
-          "id": "cheap-stages-once",
-          "title": "The cheap stages run once per change: once a landing commits right after them (campaign 0), a separate preflight runs the same stages a second time, so the preflight command goes, or its results count for the landing that follows through the one record of passes",
-          "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^TestALandingDoesNotRepeatItsPreflight$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/gate",
-            "skill.md"
-          ],
-          "rationale": "From 2026-11-29 to 2026-12-06 the records hold 159 preflights (4.6 hours) beside 385 landing attempts, each landing then running the same space, form, rules, vet, fix and invariants stages again. When a landing commits right after its cheap stages, a refusal there costs what a preflight costs, so the second pass proves nothing new.",
-          "depends_on": [
-            "one-rule-decides-what-runs/passes-by-inputs"
-          ]
-        },
-        {
-          "id": "refusals-say-whose-they-are",
-          "title": "Every refusal says whether its change caused it: the tool compares each failing test with its recorded result at the base commit and, where the record does not settle it, reruns only that test at the base in the landing's environment; a failure the change did not cause is recorded against the trunk as a red re-test (the line stops for it as for any red re-test), and the refusal names it so, with its cause, so nobody reads logs to learn whether a failure is theirs",
-          "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^TestARefusalSaysWhetherItsChangeCausedIt$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop"
-          ],
-          "rationale": "Since model tests joined landings on 2026-12-04, most refusals were failures already on the trunk that landed on unrelated changes, and the lead sorted each by reading logs and rerunning by hand; 85% of that period's landing time went to refused attempts. The record of passes already holds each test's result at the base, so the question is a lookup, and only an unknown needs a rerun.",
-          "depends_on": [
-            "one-rule-decides-what-runs/passes-by-inputs"
-          ]
-        }
-      ]
-    },
-    {
       "id": "implicit-invariants",
-      "title": "Every invariant the code relies on without stating it is found, then proven by a check that runs where it can break or disproven by a counterexample fixed at its class",
+      "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
       "steps": [
-        {
-          "id": "state-survives-stops",
-          "title": "Any stop leaves state consistent and the run resumes by itself, on top of working_system_plan.json's landing-outlives-its-session: a landing, re-test or measurement that stops without a verdict (reboot, kill, lost session) resumes at its first unpassed stage when the machine can run it, with nobody relaunching it; a test ends each of them at every stage boundary and fills the disk under each write that must survive, and each finds its state whole and resumes or refuses naming what to do; every write that must survive a stop is atomic (SQA-641 turn-member staging already landed in 3a0abeea2)",
-          "verify": "go test ./internal/landing ./cmd/validate -count=1 -run '^TestAStopAtAnyStageLeavesStateResumable$'",
-          "files": [
-            "internal/landing",
-            "cmd/validate",
-            "cmd/loop",
-            "internal/processcontrol",
-            "internal/plan"
-          ],
-          "rationale": "21 of 176 refusals since 2026-11-29 (6 of 16 since 2026-12-04) were a landing that ended with no verdict, each redone in full and relaunched by hand. A disk quota broke runs mid-write, and markTurnMember stages \u003chash\u003e\u003ctoken\u003e\u003cpid\u003e.\u003cseq\u003e.tmp under the prefix turnMembers scans, so a scan can unlink a live member before it is locked (turn_unix.go:322-411). internal/processcontrol is imported by 36 of the 37 GPU and model test packages on Linux, so this waits for cleanup.",
-          "depends_on": [
-            "one-rule-decides-what-runs/delete-second-selectors",
-            "landing-outlives-its-session/do"
-          ]
-        },
         {
           "id": "assumptions-checked",
           "title": "Nothing assumes what it can check: found by search, every error answered by a built-in fallback (on 2026-12-05 internal/landing/lanes.go's CycleLanes fell back to its compiled-in list when discovery failed) and every ignored error fails loud or is handled, all in one change after one run over the tree, and a repository check refuses new ones; a number typed where a check or a derivation belongs is no-magic-numbers",
@@ -365,28 +268,12 @@
           "depends_on": [
             "one-rule-decides-what-runs/delete-second-selectors"
           ]
-        },
-        {
-          "id": "equivalences",
-          "title": "What the code treats as equal is shown equal or a counterexample is kept: every fusion rewrite against the graph it replaces on generated graphs, shapes and dtypes; every cache, reuse and resume against recomputing; every encode and decode pair (plan, findings register, test results, GGUF and safetensors headers, scorecard) by Go's native fuzzing; every run against a second run of the same inputs. A counterexample is fixed at its class and kept as a seed case that ordinary go test replays",
-          "verify": "go test ./internal/cuda/executor ./internal/plan -count=1 -run '^(TestEveryRewriteEqualsTheGraphItReplaces|FuzzAPlanRoundTrips)$'",
-          "files": [
-            "internal/cuda/executor",
-            "internal/plan",
-            "internal/scorecard",
-            "internal/gguf",
-            "internal/safetensors"
-          ],
-          "rationale": "835d439d4's GELU-bias rewrite assumed a fused epilogue equals GELU then bf16 rounding and changed Krea's output unseen for days, and a Wan test assumed a geometry too large to fit until the arena shrank. Rewrites, caches and codecs each assume an equality no generated case tests. A kept seed case turns each counterexample into a cheap permanent check instead of a GPU rerun.",
-          "depends_on": [
-            "delete-dead-code/do"
-          ]
         }
       ]
     },
     {
       "id": "no-endless-loops",
-      "title": "No loop runs forever: long model work is never repeated at the inputs it failed at, resumes instead of restarting, and spends a budget the owner set",
+      "title": "No loop runs forever: long model work is never repeated at the inputs it failed at, and resumes instead of restarting",
       "steps": [
         {
           "id": "no-rerun-at-same-inputs",
@@ -494,24 +381,6 @@
           ]
         },
         {
-          "id": "plumbing-outside-the-test",
-          "title": "A long model test runs only the computation it checks: the runner takes the card turn, makes the temporary folder and stages the data before it starts the test and passes them in, so the test's executed code holds no process control, locking or staging; those are proven by their own fast tests and by every run that uses them, and a change to them reruns those tests, not the model suite",
-          "verify": "go test ./internal/landing ./cmd/validate -count=1 -run '^TestALongModelTestExecutesNoPlumbing$'",
-          "files": [
-            "cmd/validate",
-            "internal/landing",
-            "internal/processcontrol",
-            "internal/processlock",
-            "internal/overgodbtest",
-            "internal/dataroot"
-          ],
-          "rationale": "internal/processcontrol, processlock and dataroot are each imported by 36 of the 37 GPU and model test packages on Linux (373 of 374 tests), overgodbtest by 22, and every test process takes the card turn itself, so a turn-member fix (3a0abeea2) reaches every GPU test by import, by any call graph and by what each test runs. The names only aim the check: a long test that still runs them reruns when they change, so a wrong name costs time, never a missed rerun.",
-          "depends_on": [
-            "one-rule-decides-what-runs/passes-by-inputs",
-            "tests-prove-once/synthetic-plumbing"
-          ]
-        },
-        {
           "id": "no-budget-tests",
           "title": "Delete every test whose pass depends on a time or memory budget, found by search (among them cmd/evaluate's judge speed model test and the ...IsTimedInItsOrder workflow tests in internal/latentimage and internal/latentvideo): the scorecard measures speed and memory per cell against the baseline, and a cell a deleted test covered that the scorecard lacks is added to the scorecard first",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestAssertsATimeOrMemoryBudget$'",
@@ -565,136 +434,16 @@
             "docs/verification"
           ],
           "rationale": "Only moss_env.go keyed its goldens. On 2026-12-05 two failing outputs were first passed by hand-raised bounds (relative L2 5e-4, MAE 3.5), then pinned exactly by hand, and landings were refused with printed sed edits to keep the same digest in step between docs/verification/image-video-coverage.json and its test. Parity with the reference is the contract and a pin only detects change, so the tool records a pin only on parity. No tolerance is loosened."
-        }
-      ]
-    },
-    {
-      "id": "small-model-loop",
-      "title": "A small model could run the loop: few verbs, one next action, checks it cannot weaken, regressions judged by the tools, escalation instead of improvisation",
-      "steps": [
-        {
-          "id": "few-verbs",
-          "title": "The agent's whole interface is a few verbs that read and write the one record: next (what to do), run (checks in the landing's environment), land (commit after the cheap checks), status (where everything stands). Every other flag of cmd/loop, cmd/validate, cmd/plan, cmd/gate and cmd/finding becomes something those verbs derive or goes, each found by searching for its callers, and skill.md's working loop names only the verbs",
-          "verify": "go test ./internal/repoanalysis ./cmd/loop -count=1 -run '^TestTheLoopNeedsOnlyItsVerbs$'",
-          "files": [
-            "cmd/loop",
-            "cmd/validate",
-            "cmd/plan",
-            "cmd/gate",
-            "cmd/finding",
-            "skill.md"
-          ],
-          "rationale": "On 2026-12-06 those five commands held 168 flags (46, 72, 37, 3 and 10), and an agent had to know which fits which state; this week a strong agent still picked runs by hand, read logs to learn status and relaunched by hand. Each flag a verb can derive is a choice no agent has to make.",
-          "depends_on": [
-            "live-visibility-and-hygiene/status-shows-the-live-run"
-          ]
-        },
-        {
-          "id": "one-verdict-one-action",
-          "title": "Every verdict the tools print (a dispatch, a refusal, a re-test result, a status) is short, machine-readable and ends in exactly one next action from a closed set (edit this file to fix this test, wait for this run, land, nothing to do, escalate), and carries what a fix needs: the failing test, the assertion's file and line, expected and actual values, whether the change caused it, and the first bad commit when known",
-          "verify": "go test ./cmd/loop ./internal/landing -count=1 -run '^TestEveryVerdictEndsInOneNextAction$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing",
-            "cmd/plan"
-          ],
-          "rationale": "This week the lead read raw task logs to learn where a landing stood and whose a failure was, misreported progress once, and refusal causes were cut to 240 bytes until e36e346b2. A verdict that carries its own evidence and its one next step needs no interpretation, so a weaker agent acts on it as correctly as a strong one.",
-          "depends_on": [
-            "tools-not-hands/refusals-say-whose-they-are",
-            "live-visibility-and-hygiene/red-retest-names-its-commit"
-          ]
-        },
-        {
-          "id": "regressions-judge-themselves",
-          "title": "Every model output a test pins is judged one way, by the tools: unchanged against its environment's pin passes; changed but within its reference's parity is re-pinned by the tool with the parity evidence in the record; parity lost is a red result carrying each case's metric against its reference and floor, the first bad commit and the reached kernel files that commit changed. No agent decides whether a moved output is a regression",
-          "verify": "go test ./internal/mediatest ./internal/landing -count=1 -run '^TestAMovedOutputIsJudgedByParityNotByTheAgent$'",
-          "files": [
-            "internal/mediatest",
-            "internal/landing",
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/sensenovarecipe"
-          ],
-          "rationale": "On 2026-12-05 835d439d4 moved Krea, SenseNova and Wan outputs, and the lead judged each by hand: Krea was a real rounding bug, while the Wan shift was first called a math bug and then intended. The parity tests already hold the answer; a tool that reads them removes the judgement a small model would get wrong.",
-          "depends_on": [
-            "exact-pins-by-environment/do",
-            "live-visibility-and-hygiene/red-retest-names-its-commit"
-          ]
         },
         {
           "id": "checks-the-agent-cannot-weaken",
-          "title": "A change cannot weaken a check: one that alters a test's expected value, pin, tolerance or floor without the tool's parity record, adds a skip or a fallback, or edits the gate's own rules in a row that is not about the gate is refused, and its next action is to escalate, not to edit",
+          "title": "A change cannot weaken a check: one that alters a test's expected value, pin, tolerance or floor without the tool's parity record, or adds a skip or a fallback, is refused, naming the check it weakens",
           "verify": "go test ./internal/landing ./internal/repoanalysis -count=1 -run '^TestAChangeCannotWeakenACheckWithoutTheToolsEvidence$'",
           "files": [
             "internal/landing",
             "internal/repoanalysis"
           ],
-          "rationale": "On 2026-12-05 two failing outputs were first passed by raising their bounds by hand (relative L2 5e-4, MAE 3.5), reversed only because the owner noticed, and a 24-hour pass expiry was drafted the same day. A strong agent was corrected by review; a small one would not be, so the gate itself refuses a weakened check.",
-          "depends_on": [
-            "exact-pins-by-environment/do"
-          ]
-        },
-        {
-          "id": "escalate-not-improvise",
-          "title": "When the tools cannot classify a failure (not the change's own, not on the trunk, no known cause), a decision falls outside the row, or the same cause fails twice, the loop stops that row and records an escalation with its evidence for the owner or a stronger reviewer; the agent's next action is another row or nothing, never a retry",
-          "verify": "go test ./cmd/loop ./internal/plan -count=1 -run '^TestAnUnclassifiedFailureEscalatesInsteadOfRetrying$'",
-          "files": [
-            "cmd/loop",
-            "internal/plan",
-            "internal/landing"
-          ],
-          "rationale": "This week's costliest hours came from improvising past failures: relaunching after a class recurred, re-pinning on a guess, a timer to cover a gap. The rule that a second failure from the same cause stops instance patching was forgotten under pressure by a strong agent; a tool that stops the row makes it hold for any agent.",
-          "depends_on": [
-            "small-model-loop/one-verdict-one-action"
-          ]
-        },
-        {
-          "id": "doctrine-the-tools-hold",
-          "title": "skill.md keeps only the verbs, the next-action contract and rules the tools enforce, each citing its check; a judgement line becomes a check or moves to docs/sqa.md for the reviewer, so the doctrine an agent needs is what it can read whole at every start",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEverySkillLineCitesItsCheck$'",
-          "files": [
-            "skill.md",
-            "docs/sqa.md",
-            "internal/repoanalysis"
-          ],
-          "rationale": "On 2026-12-06 skill.md held 2,364 words and 22 of its 57 rule lines cited no check, so following them rested on the agent's reading and memory. A rule the tools enforce holds for any agent; a rule that rests on judgement holds only for an agent that remembers it.",
-          "depends_on": [
-            "small-model-loop/few-verbs"
-          ]
-        },
-        {
-          "id": "owner-budget-per-row",
-          "title": "Owner's call: each row that runs long model work carries the card hours the owner allows it, a recorded owner decision; the loop stops the row when they are spent and escalates with what was measured and what failed, and status shows each row's attempts, causes and hours spent against its budget",
-          "verify": "go test ./cmd/loop ./internal/plan -count=1 -run '^TestARowStopsWhenItsOwnerBudgetIsSpent$'",
-          "files": [
-            "cmd/loop",
-            "internal/plan",
-            "docs/plan.json"
-          ],
-          "rationale": "Refusing reruns at unchanged inputs and escalating a repeated cause stop loops that repeat; a loop that changes something every time but never converges is stopped only by a limit, and a limit on spending is the owner's decision under the campaign's rule on numbers, not one the tools or the agent pick.",
-          "depends_on": [
-            "small-model-loop/escalate-not-improvise"
-          ]
-        },
-        {
-          "id": "scripted-agent-proof",
-          "title": "A scripted agent that only ever does each verdict's next action, with no other knowledge, carries a seeded row from dispatch to landing, has a seeded regression refused, judged and escalated without weakening a check, resumes after a seeded stop, is refused a rerun of a seeded failing long task until its inputs change, and stops a seeded row that never converges at its budget; the test runs on every change to the loop's tools",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestAScriptedAgentRunsTheLoopFromVerdictsAlone$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing",
-            "internal/plan"
-          ],
-          "rationale": "If a script that follows only the next action can run the loop, so can a small model, and the proof is deterministic and cheap, with no model in it. A trial with a small local model driving the verbs, on a seeded row, is the owner's call on top.",
-          "depends_on": [
-            "small-model-loop/few-verbs",
-            "small-model-loop/one-verdict-one-action",
-            "small-model-loop/regressions-judge-themselves",
-            "small-model-loop/checks-the-agent-cannot-weaken",
-            "small-model-loop/escalate-not-improvise",
-            "no-endless-loops/no-rerun-at-same-inputs",
-            "small-model-loop/owner-budget-per-row"
-          ]
+          "rationale": "On 2026-12-05 two failing outputs were first passed by raising their bounds by hand (relative L2 5e-4, MAE 3.5), reversed only because the owner noticed. Moved from small-model-loop (retired 2026-12-06): this one rests on a failure that happened, so the gate refuses a weakened check for any author."
         }
       ]
     },
@@ -815,16 +564,13 @@
           ]
         },
         {
-          "id": "check",
-          "title": "Close when no Linux cell is worse than its baseline cell by more than that cell allows, no gap is open, and the records since campaign 0 show a brittleness count of zero (no landing refused for anything but its own change), every commit with a recorded re-test, no test rerun without an input change, and every test run of the window made and recorded by the tools, every refusal saying whether its change caused it, every red re-test naming its first bad commit, no stopped run relaunched by hand, no long run repeated at the inputs it failed at, and the scripted agent running the loop from verdicts alone, and the census of numbers that decide behaviour with no hand-picked one left; report against 189885c1a and the campaign's start the size of the code, the tests and the test-selection code, the gate's minutes per landing and the hours spent on refused attempts; then push master to GitHub",
+          "id": "close",
+          "title": "Close when no Linux cell is worse than its baseline cell by more than that cell allows, no gap is open, and the records since campaign 0 show a brittleness count of zero (no landing refused for anything but its own change), every commit with a recorded re-test, no test rerun without an input change, every red re-test naming its failing tests, no long run repeated at the inputs it failed at, and no hand-picked number that decides behaviour; report against 189885c1a and the campaign's start the size of the code, the tests, the flags and the test-selection code, the gate's minutes per landing and the hours spent on refused attempts; then push master to GitHub",
           "verify": "go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$'",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "The allowance is each baseline cell's own (Cell.bar), not a new threshold. Size is pressure, not a gate: at 6c50922d5 production Go is 439,973 lines (451,090 at 189885c1a) and test Go 390,862 (392,334). The reviewer re-runs /home/ai/Projects/overgo_survey/2026-12-05-6c50922d5/run.sh at the close commit to audit it. The owner directed the push at the close (2026-12-04).",
-          "depends_on": [
-            "linux-close/measure"
-          ]
+          "rationale": "The allowance is each baseline cell's own (Cell.bar), not a new threshold. Size is pressure, not a gate: at 6c50922d5 production Go is 439,973 lines (451,090 at 189885c1a) and test Go 390,862 (392,334). The reviewer re-runs /home/ai/Projects/overgo_survey/2026-12-05-6c50922d5/run.sh at the close commit to audit it. The owner directed the push at the close (2026-12-04)."
         }
       ]
     }

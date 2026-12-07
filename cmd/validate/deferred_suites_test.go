@@ -35,3 +35,35 @@ func TestARunnerRunsTheLanesLandingsPutOff(t *testing.T) {
 		t.Fatalf("a run no runner started was given lanes %v", none)
 	}
 }
+
+// TestAYieldResumesTheDeferredSuite verifies that a run given lanes put off leaves out only what a run at its own HEAD
+// passed before it yielded, on the data it reads now: a lane run whole that passed there goes, and in a lane run test
+// by test a test that passed there is current while one that yielded, one that passed at another commit and one never
+// run are not (SQA-650: a yield had restarted every put-off lane whole).
+func TestAYieldResumesTheDeferredSuite(t *testing.T) {
+	t.Parallel()
+	root, head := fixtureRepository(t)
+	digest := plan.CurrentDataDigest()
+	results := map[string]plan.TestResult{
+		testKey("./internal/a", "TestPassedHere"):   {Commit: head, DataDigest: digest},
+		testKey("./internal/a", "TestYieldedHere"):  {Commit: head, DataDigest: digest, Yielded: true},
+		testKey("./internal/a", "TestPassedBefore"): {Commit: "0123456789ab", DataDigest: digest},
+		testKey("", "device"):                       {Commit: head, DataDigest: digest},
+	}
+	suites := []SelectedSuite{{Lane: "cuda", Each: [][]string{{"./internal/a"}}}, {Lane: "device"}, {Lane: "whole"}}
+	var said bytes.Buffer
+	left := testcheck.Must(passedHere(t.Context(), &said, root, results, suites))(t)
+	var names []string
+	for _, suite := range left {
+		names = append(names, suite.Lane)
+	}
+	if !slices.Equal(names, []string{"cuda", "whole"}) || !strings.Contains(said.String(), "lane device, put off, passed at") {
+		t.Fatalf("the run keeps lanes %q and says %q, want cuda and whole, the device lane named as passed", names, said.String())
+	}
+	current := left[0].Current
+	for test, want := range map[string]bool{"TestPassedHere": true, "TestYieldedHere": false, "TestPassedBefore": false, "TestNeverRun": false} {
+		if got := current("./internal/a", test); got != want {
+			t.Errorf("%s is current: %v, want %v", test, got, want)
+		}
+	}
+}

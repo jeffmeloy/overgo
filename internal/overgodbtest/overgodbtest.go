@@ -133,6 +133,7 @@ func linkFile(dst, src string) (string, error) {
 // StageFile hard-links src at dst inside a private data root, failing the test on error.
 func StageFile(t testing.TB, dst, src string) string {
 	t.Helper()
+	noteRead(t, src)
 	return testcheck.Must(linkFile(dst, src))(t)
 }
 
@@ -168,6 +169,7 @@ func linkDir(dstDir, srcDir string) (string, error) {
 // StageDir mirrors srcDir's directory tree at dstDir inside a private data root.
 func StageDir(t testing.TB, dstDir, srcDir string) string {
 	t.Helper()
+	noteRead(t, srcDir)
 	return testcheck.Must(linkDir(dstDir, srcDir))(t)
 }
 
@@ -199,6 +201,7 @@ func StageModel(t testing.TB, roots dataroot.Roots, src string) string {
 // Open opens the store at directory, as overgodb.Open does, for the rest of the test.
 func Open(t testing.TB, directory string) *overgodb.Store {
 	t.Helper()
+	noteRead(t, directory)
 	return held(t, overgodb.Open, directory)
 }
 
@@ -211,6 +214,7 @@ func Create(t testing.TB, directory string) *overgodb.Store {
 // OpenReadOnly opens the store at directory for reading, as overgodb.OpenReadOnly does, for the rest of the test.
 func OpenReadOnly(t testing.TB, directory string) *overgodb.Store {
 	t.Helper()
+	noteRead(t, directory)
 	return held(t, overgodb.OpenReadOnly, directory)
 }
 

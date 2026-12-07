@@ -102,7 +102,6 @@ func OpenBase(base string) (Roots, error) {
 // It also reads DataDigestEnvironment so Go's test cache keys tests that read
 // external data on the lane's data digest (SQA-640).
 func Resolve() (Roots, error) {
-	noteReader()
 	base := strings.TrimSpace(envsetting.Neutral(Env, "says where overgo's data is: the libraries found there are counted as libraries"))
 	_ = envsetting.Neutral(DataDigestEnvironment, "fingerprints the external data root so cached real-model test passes invalidate when external data changes")
 	return OpenBase(base)

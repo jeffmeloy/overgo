@@ -48,6 +48,10 @@ func TestEveryDeferredLaneRunsInItsRetest(t *testing.T) {
 	if !slices.Contains(device.Arguments, changed) || string(testcheck.Must(os.ReadFile(changed))(t)) != "kernels/k.cu" {
 		t.Fatalf("the device lane runs %q, want its command over the paths put off in %s", device.Arguments, changed)
 	}
+	// The device lane's tests use the card, so the re-test holds the card's turn for it (SQA-650).
+	if !OnCard(device.Environment) {
+		t.Fatalf("the device lane runs under %q, want the card's turn held", device.Environment)
+	}
 	if empty := testcheck.Must(DeferredCycleLanes(nil, changed))(t); len(empty) != 0 {
 		t.Fatalf("nothing put off gave the re-test lanes %v", empty)
 	}

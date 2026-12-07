@@ -246,9 +246,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		switch {
 		case err == nil:
 			acquired++
-		case errors.Is(err, errYielded):
-			// A yielded lane neither passed nor failed: each test it ran kept its result, and the rest stay due,
-			// while the run itself is explicitly incomplete so no caller credits unfinished work.
+		case unfinished(err):
+			// A yielded lane, or one whose go test reported nothing, neither passed nor failed: each test it ran kept its
+			// result, and the rest stay due, while the run itself is explicitly incomplete so no caller credits
+			// unfinished work.
 			incomplete = append(incomplete, fmt.Sprintf("%s: %v", subject, err))
 		case errors.Is(err, errInapplicable):
 			inapplicable = append(inapplicable, fmt.Sprintf("%s: %v", subject, err))
@@ -360,6 +361,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 					return nil
 				}
 				verdicts[index] = err
+				if err != nil && len(report.Executions) == 0 && len(report.TestCosts()) == 0 {
+					fmt.Fprintf(output, "validate -run: cycle lane %s stops: go test reported nothing, so no test is failed for it: %v\n", suite.Lane, err)
+					for rest := index; rest < len(steps); rest++ {
+						verdicts[rest] = fmt.Errorf("%w: %w", errNoEvents, err)
+					}
+					return landing.ErrNoMoreSteps
+				}
 				// Each test is kept as it ends: what go test reported of it, and a step's own test that failed with no
 				// report of its own, as a process its tree's bound ends writes none (lanes-record).
 				passed, broke := resultsIn(report)
@@ -413,9 +421,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// lane result (plan.LaneTest): a yielded lane writes Yielded: true (not
 		// Failed) so oldest-finished-first rotates it behind never-run lanes
 		// while status and -next distinguish a yield from a failure (SQA-608, SQA-618).
-		laneIncomplete := yielded != "" || errors.Is(err, errYielded) || slices.ContainsFunc(verdicts, func(v error) bool {
-			return errors.Is(v, errYielded)
-		})
+		laneIncomplete := yielded != "" || unfinished(err) || slices.ContainsFunc(verdicts, unfinished)
 		switch {
 		case !laneIncomplete && !errors.Is(err, errInapplicable):
 			keep(err != nil, false, testKey("", suite.Lane))

@@ -82,8 +82,9 @@ func closedRows(root, reference, commit string) ([]string, error) {
 
 // lanesAfterLanding schedules the post-commit re-test runner whenever commit
 // closed a row or deferred reached GPU/model tests (slow-tests-after-commit/do). The lanes putOff names, those the
-// cycle's own lanes do not run, are kept in the due record with those an earlier commit put off whose run reached no
-// verdict, so the run at commit runs them all (every-deferred-lane-runs).
+// cycle's own lanes do not run, are kept in the due record with those an earlier commit put off that no passing verdict
+// at that commit ran, so the run at commit runs them all (every-deferred-lane-runs): a red verdict stops at the first
+// failing lane, so it does not say the lanes after it ran (SQA-650).
 func lanesAfterLanding(root, reference, commit string, deferred bool, putOff landing.DeferredLanes, start func() error) (string, error) {
 	closed, err := closedRows(root, reference, commit)
 	if err != nil {
@@ -109,7 +110,7 @@ func lanesAfterLanding(root, reference, commit string, deferred bool, putOff lan
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	if earlier.Commit != "" && earlier.Commit != completed.Commit {
+	if earlier.Commit != "" && (earlier.Commit != completed.Commit || !completed.Passed) {
 		putOff = earlier.Deferred.Merge(putOff)
 	}
 	if err := jsonfile.Write(filepath.Join(state, lanesDueFile), lanesDue{Commit: commit, Rows: rows, Deferred: putOff}, clioptions.PrivateFileMode); err != nil {
@@ -282,7 +283,7 @@ func holdingTheLanes(root string, output io.Writer, work, next func() error) err
 
 // lanesRecords reads the commit due and the one a runner last completed with a verdict, none where none completed:
 // a runner started as another let the lock go, after it ran the commit due, does not run it again once its verdict is recorded.
-func lanesRecords(state string) (due, completed lanesDue, err error) {
+func lanesRecords(state string) (due lanesDue, completed landing.LanesVerdict, err error) {
 	err = jsonfile.Decode(filepath.Join(state, lanesDueFile), &due)
 	if verdictErr := jsonfile.Decode(filepath.Join(state, lanesVerdictFile), &completed); !errors.Is(verdictErr, fs.ErrNotExist) {
 		err = errors.Join(err, verdictErr)

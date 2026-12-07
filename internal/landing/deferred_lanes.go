@@ -71,7 +71,10 @@ func DeferredCycleLanes(deferred DeferredLanes, changedFile string) ([]CycleLane
 		if err := os.WriteFile(changedFile, []byte(strings.Join(entries, "\n")), clioptions.PrivateFileMode); err != nil {
 			return nil, err
 		}
-		listed = append(listed, CycleLane{Name: candidate.name, Arguments: candidate.arguments(changedFile), Environment: candidate.environment})
+		// The device lane's tests use the card, so the re-test holds the card's turn for it as a landing does
+		// (OnCard), where it had run it holding none (SQA-650).
+		environment := append(slices.Clone(candidate.environment), cudaTestEnvironment)
+		listed = append(listed, CycleLane{Name: candidate.name, Arguments: candidate.arguments(changedFile), Environment: environment})
 	}
 	return listed, nil
 }

@@ -1,0 +1,50 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
+	"overgo/internal/testcheck"
+)
+
+// TestAToolchainErrorIsNotAFailedTest verifies that a go test that reports no package and no test, here because the
+// first package's test removed the go command's work folder as a session ending removes its temporary folder, fails no
+// test: the second package's test is not kept as failed, the lane is kept as unfinished, and the run ends incomplete,
+// so no red verdict blocks the line and its commit stays due (SQA-647: the next queued test was recorded as failed).
+func TestAToolchainErrorIsNotAFailedTest(t *testing.T) {
+	t.Parallel()
+	root, head := fixtureRepository(t)
+	work := filepath.Join(t.TempDir(), "go-work")
+	testcheck.NoError(t, os.MkdirAll(work, 0o755))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module fixture\n\ngo 1.26\n"), 0o644))
+	sources := map[string]string{
+		"first":  "package first\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestEndsTheSession(t *testing.T) {\n\tif err := os.RemoveAll(os.Getenv(\"GOTMPDIR\")); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n",
+		"second": "package second\n\nimport \"testing\"\n\nfunc TestRuns(t *testing.T) {}\n",
+	}
+	for pkg, source := range sources {
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, pkg), 0o755))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, pkg, pkg+"_test.go"), []byte(source), 0o644))
+	}
+	lanes := Plan{
+		Suites: []SelectedSuite{{Lane: "models", Arguments: []string{"test", "-count=1", "./first", "./second"}, Environment: []string{"GOTMPDIR=" + work},
+			Each: [][]string{{"test", "-count=1", "./first"}, {"test", "-count=1", "./second"}}}},
+		LanesKept: t.TempDir(),
+	}
+	var out bytes.Buffer
+	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
+	results := plan.ReadTestResults(lanes.LanesKept)
+	if !errors.Is(err, processcontrol.ErrIncompleteRun) || !strings.Contains(out.String(), "go test reported nothing") {
+		t.Fatalf("a run whose go command lost its work folder ended %v; want ErrIncompleteRun, said\n%s", err, out.String())
+	}
+	second, kept := results["fixture/second TestRuns"]
+	lane := results[plan.LaneTest("models")]
+	if first := results["fixture/first TestEndsTheSession"]; first.Commit != head || first.Failed || kept && second.Failed || lane.Failed || !lane.Yielded {
+		t.Fatalf("the run kept %+v; want the first test passed, the second not failed and the lane unfinished", results)
+	}
+}

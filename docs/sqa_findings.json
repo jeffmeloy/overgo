@@ -604,11 +604,23 @@
         "note": "Landed in every-deferred-lane-runs/do: a landing records in its run record the lanes it puts off that the cycle's own lanes do not run (the cuda lane's packages, the device lane's changed paths); cmd/loop keeps them in lanes_due.json, merged with those of earlier commits whose run reached no verdict, and the run at the due commit runs them as lanes of their own by the gate's definitions (cmd/validate reachedSuites, deferredSuites). A yield leaves them due; a verdict ends their carrying. Checks: internal/landing and cmd/loop TestEveryDeferredLaneRunsInItsRetest, cmd/validate TestARunnerRunsTheLanesLandingsPutOff.",
         "plan_row": "every-deferred-lane-runs/do"
       },
+      "SQA-646": {
+        "action": "planned",
+        "answered": "b1d4ae620d5a",
+        "note": "Agreed on the ask, trimmed to it (owner 2026-12-06: reduce surface): a landing or a close runner's re-test that stops without a verdict records how it ended (the signal, cancel or scope result) in its own record, which status and the next runner read, so its commit stays due and a dead run shows instead of an older verdict. The user-service rebuild is dropped; the cause of the four silent runner deaths is found at its source in the same row.",
+        "plan_row": "landing-outlives-its-session/do"
+      },
       "SQA-647": {
         "action": "implemented",
         "answered": "26b68976db28",
         "note": "Landed in gate-temp-on-data-volume/do: the gate's tests, the gate a landing runs, the detached lanes runner and the validate binary it builds keep their temporary files in one folder, overgo-gate-tmp in the data root's scratch (one path, so Go's test cache replays), never the starting session's; a session naming no data root stops the landing at its start. The runner the landing started at 67027ca6c runs with TMPDIR, GOTMPDIR, TEMP and TMP there (checked in /proc). Emptying the folder once no live process names it moved to working-folders-in-data-root.",
         "plan_row": "gate-temp-on-data-volume/do"
+      },
+      "SQA-648": {
+        "action": "planned",
+        "answered": "a1f66c276c44",
+        "note": "Agreed. The per-request reload is gone (warm-sessions-stay-loaded, fbc7a5e21): a request-scoped session stays loaded and a model about to load takes the card back from idle ones. publish-files-its-gaps (next after retest-runs-what-it-owes) makes cmd/validate publish only for the loop and adds cmd/loop -publish-scorecard, which files a publication's gaps as rows; the four Wan user-size cells are then re-measured through the tools and whatever gap remains (Control's peak memory, gemma-4-12B-it's comparison) is filed by that publication, not by hand.",
+        "plan_row": "tools-not-hands/publish-files-its-gaps"
       }
     }
   },

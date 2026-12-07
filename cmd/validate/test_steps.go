@@ -104,7 +104,7 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int) error {
 				passed = true
 			case errors.Is(verdict, errInapplicable):
 				excluded = append(excluded, verdict)
-			case errors.Is(verdict, errYielded):
+			case unfinished(verdict):
 				yielded = append(yielded, verdict)
 			default:
 				broke = append(broke, verdict)
@@ -132,6 +132,16 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int) error {
 // errYielded is the verdict of a step a run of the lanes did not run because it yielded to a newer commit due
 // (lanes-first/yield): its package neither passes nor fails, and the lane is not passed.
 var errYielded = errors.New("yielded to the newer commit due")
+
+// errNoEvents is the verdict of a step whose go test reported no package and no test: the go command failed before
+// any test ran (its work folder gone, SQA-647), so the run, not a test, failed; no test is failed for it, the lane is
+// unfinished as a yielded one is, and its commit stays due.
+var errNoEvents = errors.New("go test reported no package and no test")
+
+// unfinished is whether verdict leaves its step neither passed nor failed: yielded, or a go test that reported nothing.
+func unfinished(verdict error) bool {
+	return errors.Is(verdict, errYielded) || errors.Is(verdict, errNoEvents)
+}
 
 // errNotRun is the verdict of a lane's step before it runs, which a step that never ran keeps: it lends its package no
 // pass.

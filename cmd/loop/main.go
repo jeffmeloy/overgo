@@ -116,11 +116,7 @@ func run(args []string) error {
 	moeCoverageSpec := flags.String("moe-coverage", "", "run one indexed MoE router observation read from this spec")
 	publishTaskSpec := flags.String("publish-task", "", "publish one agent task contract from this spec")
 	publishDelegationSpec := flags.String("publish-delegation", "", "publish one delegated agent invocation from this spec")
-	automationTransitionSpecPath := flags.String("publish-automation-transition", "", "publish one automation policy lifecycle transition from this spec")
-	trajectoryPlanSpecPath := flags.String("bind-trajectory-plan", "", "bind agent trajectories onto one stored evaluation plan from this spec")
 	efficiencyTraceSpecPath := flags.String("publish-efficiency-trace", "", "publish one measured interaction-work trace from this spec")
-	directionSpecPath := flags.String("publish-direction", "", "publish one extracted residual-direction claim from this spec")
-	resumeMediaExperimentSpec := flags.String("resume-media-experiment", "", "resume one media experiment from this spec, reusing retained acquisitions and publishing the report without opening a model")
 	preflightReference := flags.String("preflight", "", "run the cheap checks of a commit of <item>/<step>[,<item>/<step>...] as -land would begin, the checker built from the trunk's commit and run in the commit's environment, and commit nothing")
 	landReference := flags.String("land", "", "land one row through the small gate over the dirty tree and confirm the landing from git: -land <item>/<step>; the landing writes the commit message")
 	landMessage := flags.String("message-file", "", "with -land: optional words of the lead the landing's message opens with, from a file; - reads them from standard input")
@@ -258,16 +254,12 @@ func run(args []string) error {
 		spec string
 		run  func(string, string, io.Writer) error
 	}{
-		{*resumeMediaExperimentSpec, resumeMediaExperiment},
 		{*resourceLanesSpec, compareResourceLanes},
 		{*resourceRunsSpec, compareResourceRuns},
 		{*moeCoverageSpec, queryMoECoverage},
 		{*publishTaskSpec, publishTaskContract},
 		{*publishDelegationSpec, publishDelegation},
-		{*automationTransitionSpecPath, publishAutomationTransition},
-		{*trajectoryPlanSpecPath, bindTrajectoryPlan},
 		{*efficiencyTraceSpecPath, publishEfficiencyTrace},
-		{*directionSpecPath, publishDirection},
 	} {
 		if door.spec == "" {
 			continue

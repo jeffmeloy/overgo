@@ -11,59 +11,11 @@ import (
 	"math"
 
 	"overgo/internal/artifact"
-	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
-	"overgo/internal/loop"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
-	"overgo/internal/representation"
 	"overgo/internal/runrecord"
 )
-
-// mediaExperimentSpec binds one media experiment: the model and data
-// identities, the budget authority, and the per-cell acquisition requests.
-type mediaExperimentSpec struct {
-	Model  artifact.ID      `json:"model"`
-	Data   artifact.ID      `json:"data"`
-	Budget artifact.ID      `json:"budget"`
-	Cells  []loop.MediaCell `json:"cells"`
-}
-
-// resumeMediaExperiment resumes one media experiment from this spec, reusing
-// every retained acquisition and publishing the idempotent report without
-// opening a model. It acquires nothing: a missing cell is reported as an error
-// directing acquisition, so this door never loads a model.
-func resumeMediaExperiment(root, specPath string, output io.Writer) error {
-	var spec mediaExperimentSpec
-	if err := jsonfile.DecodeStrict(specPath, &spec); err != nil {
-		return err
-	}
-	experiment, err := loop.NewMediaExperiment(spec.Model, spec.Data, spec.Budget, spec.Cells)
-	if err != nil {
-		return err
-	}
-	store, err := overgodb.Open(root)
-	if err != nil {
-		return err
-	}
-	defer store.Close()
-	report, err := loop.ResumeMediaExperiment(context.Background(), store, experiment, nil)
-	if err != nil {
-		return err
-	}
-	encoded, err := json.MarshalIndent(struct {
-		Report       artifact.ID   `json:"report"`
-		Experiment   artifact.ID   `json:"experiment"`
-		Acquisitions []artifact.ID `json:"acquisitions"`
-		Reused       int           `json:"reused"`
-		Acquired     int           `json:"acquired"`
-	}{report.ID, report.Experiment, report.Acquisitions, report.Reused, report.Acquired}, "", " ")
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(output, "%s\n", encoded)
-	return err
-}
 
 // taskContractSpec is one operator-authored agent task contract.
 type taskContractSpec struct {
@@ -106,84 +58,6 @@ func publishDelegation(root, specPath string, output io.Writer) error {
 		fmt.Sprintf("published delegated invocation %s\n", invocation.ID))
 }
 
-// automationTransitionSpec is one automation policy lifecycle transition.
-type automationTransitionSpec struct {
-	Lifecycle runrecord.AutomationPolicyLifecycle `json:"lifecycle"`
-}
-
-// publishAutomationTransition commits one standing-grant lifecycle
-// transition through its chained owner; an invalid chain refuses.
-func publishAutomationTransition(root, specPath string, output io.Writer) error {
-	var spec automationTransitionSpec
-	if err := jsonfile.DecodeStrict(specPath, &spec); err != nil {
-		return err
-	}
-	store, err := overgodb.Open(root)
-	if err != nil {
-		return err
-	}
-	defer store.Close()
-	published, err := runrecord.PublishAutomationPolicyTransition(context.Background(), store, spec.Lifecycle)
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(output, "published automation policy transition %s\n", published.ID)
-	return err
-}
-
-// trajectoryPlanSpec binds agent trajectories and advisory judges onto one
-// stored evaluation plan.
-type trajectoryPlanSpec struct {
-	Plan           artifact.ID   `json:"plan"`
-	Trajectories   []artifact.ID `json:"trajectories"`
-	AdvisoryJudges []artifact.ID `json:"advisory_judges,omitempty"`
-}
-
-// bindTrajectoryPlan loads the base evaluation plan, binds the trajectory
-// authorities -- deterministic scores stay fixed, model judges stay
-// advisory -- and commits the re-identified plan.
-func bindTrajectoryPlan(root, specPath string, output io.Writer) error {
-	var spec trajectoryPlanSpec
-	if err := jsonfile.DecodeStrict(specPath, &spec); err != nil {
-		return err
-	}
-	store, err := overgodb.Open(root)
-	if err != nil {
-		return err
-	}
-	defer store.Close()
-	ctx := context.Background()
-	content, found, err := artifact.ReadContent(ctx, store, spec.Plan)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return errors.New("loop: base evaluation plan is not in the store")
-	}
-	base, err := evaluation.ParsePlan(content.Data)
-	if err != nil {
-		return err
-	}
-	bound, err := evaluation.BindAgentTrajectoryPlan(base, spec.Trajectories, spec.AdvisoryJudges)
-	if err != nil {
-		return err
-	}
-	boundContent, err := bound.Content()
-	if err != nil {
-		return err
-	}
-	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{
-		Key:       "loop/trajectory-plan/" + bound.Identity().String(),
-		Artifacts: []artifact.Descriptor{boundContent.Descriptor},
-		Contents:  []artifact.Content{boundContent},
-		Lineage:   bound.Lineage(),
-	}); err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(output, "bound trajectory plan %s\n", bound.Identity())
-	return err
-}
-
 // efficiencyTraceSpec is one measured interaction-work record.
 type efficiencyTraceSpec struct {
 	Trace runrecord.EfficiencyTrace `json:"trace"`
@@ -219,44 +93,6 @@ func publishEfficiencyTrace(root, specPath string, output io.Writer) error {
 		return err
 	}
 	_, err = fmt.Fprintf(output, "published efficiency trace %s\n", trace.ID)
-	return err
-}
-
-// directionSpec is one extracted residual-direction claim.
-type directionSpec struct {
-	Direction representation.ResidualDirection `json:"direction"`
-}
-
-// publishDirection mints and commits one residual direction with the full
-// authority lineage its claim depends on; the steering candidate spine
-// admits it only through the common admission entry.
-func publishDirection(root, specPath string, output io.Writer) error {
-	var spec directionSpec
-	if err := jsonfile.DecodeStrict(specPath, &spec); err != nil {
-		return err
-	}
-	direction, err := representation.NewResidualDirection(spec.Direction)
-	if err != nil {
-		return err
-	}
-	store, err := overgodb.Open(root)
-	if err != nil {
-		return err
-	}
-	defer store.Close()
-	content, err := direction.Content()
-	if err != nil {
-		return err
-	}
-	if _, err := artifact.CommitBatch(context.Background(), store, artifact.Batch{
-		Key:       "loop/residual-direction/" + direction.ID.String(),
-		Artifacts: []artifact.Descriptor{content.Descriptor},
-		Contents:  []artifact.Content{content},
-		Lineage:   direction.Lineage(),
-	}); err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(output, "published residual direction %s\n", direction.ID)
 	return err
 }
 

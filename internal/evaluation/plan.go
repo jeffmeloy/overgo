@@ -202,25 +202,6 @@ var requiredAgentTrajectoryScores = []agentTrajectoryScore{
 	agentScoreUnsupportedCompletion,
 }
 
-// BindAgentTrajectoryPlan binds exact trajectories to the existing evaluation
-// plan identity without granting model judges promotion authority.
-func BindAgentTrajectoryPlan(base Plan, trajectories, advisoryJudges []artifact.ID) (Plan, error) {
-	if err := base.ValidateIdentity(); err != nil {
-		return Plan{}, err
-	}
-	agent := &agentTrajectoryAuthorities{Trajectories: slices.Clone(trajectories), Deterministic: slices.Clone(requiredAgentTrajectoryScores), AdvisoryJudges: slices.Clone(advisoryJudges)}
-	if err := canonicalizeAgentTrajectoryAuthorities(agent); err != nil {
-		return Plan{}, err
-	}
-	body := base.body
-	body.Agent = agent
-	identity, err := artifact.JSONID(artifact.KindProfile, body)
-	if err != nil {
-		return Plan{}, err
-	}
-	return Plan{identity: identity, body: body, authorities: slices.Clone(base.authorities)}, nil
-}
-
 func BindExact(exact ExactPlan, authorities ExactAuthorities) (Plan, error) {
 	if !exact.identity.Valid() {
 		return Plan{}, errors.New("evaluation: invalid exact authorities")

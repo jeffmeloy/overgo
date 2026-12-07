@@ -270,7 +270,7 @@ func newSupervisedVerificationFixtureForTask(t *testing.T, launchTask recipe.Tas
 		Artifacts: []artifact.Descriptor{{ID: active, Size: 1}, {ID: automation, Size: 1}},
 		Aliases: []artifact.AliasBinding{
 			{Name: activeAlias(definition.Model, definition.Task), Target: active},
-			{Name: runrecord.AutomationPolicyActiveAliasRoot + "supervised-fixture", Target: automation},
+			{Name: automationAlias, Target: automation},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -358,7 +358,7 @@ func assertSupervisedAliases(
 	if err != nil || !found || active != fixture.active {
 		t.Fatalf("production incumbent changed = (%s, %v, %v)", active, found, err)
 	}
-	automation, found, err := reader.ResolveAlias(t.Context(), runrecord.AutomationPolicyActiveAliasRoot+"supervised-fixture")
+	automation, found, err := reader.ResolveAlias(t.Context(), automationAlias)
 	if err != nil || !found || automation != fixture.automation {
 		t.Fatalf("automation grant changed = (%s, %v, %v)", automation, found, err)
 	}
@@ -406,3 +406,6 @@ func withInvocation(edit func(*invocation.ReceiptBinding)) func(*runrecord.Stage
 		value.Invocation = &binding
 	}
 }
+
+// automationAlias is an automation grant's alias, which a supervised verification leaves as it is.
+const automationAlias = "automation/policy/active/supervised-fixture"

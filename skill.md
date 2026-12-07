@@ -12,7 +12,7 @@ description: The rules for Overgo development, written as one logical statement 
 - `go run ./cmd/loop -improve` measures, publishes the scorecard and files every regression or gap as a row (check: cmd/loop TestTheGapsAreFiledOnceTheScorecardPublishes, internal/loop TestCycleFilesDeclinesAndAcceptsNothing)
 - the configured trunk takes landings, local `main` is unread GitHub staging, and a push happens only when asked (check: internal/landing TestWorktreeCandidateIsIntegratedOntoTheTrunk, cmd/loop TestPushPushesTheNamedCommitOnlyWhenAsked)
 - this file holds the written doctrine with no person's preferences, `docs/plan.json` holds only rows and open decisions, OvergoDB holds durable state, and session memory stays a one-line pointer here (check: internal/repoanalysis TestRuleTextLivesOnlyInSkillAndThePointer, internal/plan TestSinglePlanAuthority, internal/overgodb TestProjectionPublicationIsAtomic, internal/repoanalysis TestTheProjectKeepsNoSessionMemory)
-- requests and models propose while executable policy admits and activates, staying inside scope, budgets, stops and downloads set from outside (check: internal/runrecord TestAutomationPolicyLifecycle, internal/plan TestAStopIsTheOwnersOrAnOutsideNeed)
+- requests and models propose while executable policy admits and activates, staying inside scope, budgets, stops and downloads set from outside (check: internal/plan TestAStopIsTheOwnersOrAnOutsideNeed)
 - any changed check or file list is written old and new in the commit (check: internal/landing TestAChangedCheckOrCountIsWrittenInTheCommit)
 - every refused landing classifies its cause, counts recurrences and reports the failed attempt in the day's status (check: internal/landing TestRecoveryDrills, cmd/loop TestTheStatusSaysTheDaysFiveMeasures)
 

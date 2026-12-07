@@ -23,8 +23,8 @@ func TestADirectLaneRunRecordsEachLanesPass(t *testing.T) {
 		t.Fatalf("git worktree add: %v: %s", err, output)
 	}
 	keep := testcheck.Must(resultKeeper(t.Context(), io.Discard, worktree, trunkCheckout(t.Context(), worktree), true))(t)
-	keep(false, false, "overgo/internal/audioparity TestPasses")
-	keep(true, false, "overgo/internal/audioparity TestFails")
+	keep(plan.TestResult{}, "overgo/internal/audioparity TestPasses")
+	keep(plan.TestResult{Failed: true}, "overgo/internal/audioparity TestFails")
 	results := plan.ReadTestResults(trunk)
 	passed, failed := results["overgo/internal/audioparity TestPasses"], results["overgo/internal/audioparity TestFails"]
 	if passed.Commit != head || passed.Failed || failed.Commit != head || !failed.Failed || passed.Ended.IsZero() {
@@ -32,5 +32,24 @@ func TestADirectLaneRunRecordsEachLanesPass(t *testing.T) {
 	}
 	if kept := plan.ReadTestResults(worktree); len(kept) != 0 {
 		t.Fatalf("the worktree the lanes ran in keeps %+v; want the trunk's checkout to keep them", kept)
+	}
+}
+
+// TestARunKeepsADeclaredInapplicableOutcome holds a lane run to keeping a test that declares itself inapplicable where it
+// ran as such (SQA-672): beside the passes of its package, its result is kept as declared inapplicable, current until
+// what it reads changes and no pass, where it had been kept as nothing and so ran again on every run to skip again.
+func TestARunKeepsADeclaredInapplicableOutcome(t *testing.T) {
+	t.Parallel()
+	const probes = "./internal/testevidence/testdata/probefixture"
+	kept := t.TempDir()
+	lanes := Plan{Suites: []SelectedSuite{{Lane: "models", Arguments: []string{"test", "-count=1", probes}, Each: [][]string{{"test", "-count=1", probes}}}}, LanesKept: kept}
+	testcheck.NoError(t, executeRun(t.Context(), io.Discard, testcheck.RepoRoot(t), "C:/stores/selected", nil, lanes, scopeLanes))
+	results := plan.ReadTestResults(kept)
+	module := "overgo/internal/testevidence/testdata/probefixture"
+	if elsewhere := results[plan.PassedTest(module, "TestElsewhere")]; !elsewhere.Inapplicable || elsewhere.Passed() {
+		t.Errorf("the test that declared itself inapplicable is kept as %+v; want inapplicable and no pass", elsewhere)
+	}
+	if existing := results[plan.PassedTest(module, "TestExisting")]; !existing.Passed() {
+		t.Errorf("the test that passed beside it is kept as %+v; want a pass", existing)
 	}
 }

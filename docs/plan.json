@@ -69,23 +69,6 @@
       ]
     },
     {
-      "id": "passed-at-one-rule",
-      "title": "-lanes-passed-at judges each listed test by the one rule the re-test reads (CurrentTests, at the commit named), and a test that declares itself inapplicable is kept as such against its inputs, current until they change and no pass, so the lanes can answer passed on Linux (SQA-672)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "-lanes-passed-at judges each listed test by the one rule the re-test reads (CurrentTests, at the commit named), and a test that declares itself inapplicable is kept as such against its inputs, current until they change and no pass, so the lanes can answer passed on Linux (SQA-672)",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestLanesPassedAtReadsTheOneRule$'",
-          "files": [
-            "cmd/validate",
-            "internal/landing",
-            "internal/plan"
-          ],
-          "rationale": "SQA-672: answerLanesPassedAt calls StillCurrent with no judge, so it refuses 89 of 141 models tests validate -run left out as current at 860234b5a, and a declared-inapplicable outcome is never recorded, so 11 Linux modeltest tests rerun every run and are never current."
-        }
-      ]
-    },
-    {
       "id": "lanes-resolved-once",
       "title": "A landing resolves its lanes once and every stage that asks reuses the answer, and one judge of what is current, with its changes read once a commit, serves every lane it selects in (SQA-674)",
       "steps": [

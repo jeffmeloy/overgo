@@ -323,7 +323,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		if len(suite.Each) > 0 {
 			finishes = newPackageFinishes(steps, left, func(pkg int) {
 				if pkg < len(suite.Each) {
-					keep(false, false, landing.LanePackageKey(suite.Lane, suite.Each[pkg][len(suite.Each[pkg])-1]))
+					keep(plan.TestResult{}, landing.LanePackageKey(suite.Lane, suite.Each[pkg][len(suite.Each[pkg])-1]))
 				}
 			})
 		}
@@ -399,12 +399,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				}
 				// Each test is kept as it ends: what go test reported of it, and a step's own test that failed with no
 				// report of its own, as a process its tree's bound ends writes none (lanes-record).
-				passed, broke := resultsIn(report)
+				passed, broke, inapplicable := resultsIn(report)
 				if step.test != "" && err != nil && !errors.Is(err, errInapplicable) {
 					broke = append(broke, testKey(step.arguments[len(step.arguments)-1], step.test))
 				}
-				keep(false, false, passed...)
-				keep(true, false, broke...)
+				keep(plan.TestResult{}, passed...)
+				keep(plan.TestResult{Failed: true}, broke...)
+				keep(plan.TestResult{Inapplicable: true}, inapplicable...)
 				if err != nil && !errors.Is(err, errInapplicable) {
 					failedFast = step.test
 					if failedFast == "" {
@@ -460,9 +461,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		laneIncomplete := yielded != "" || unfinished(err) || slices.ContainsFunc(verdicts, unfinished)
 		switch {
 		case !laneIncomplete && !errors.Is(err, errInapplicable):
-			keep(err != nil, false, testKey("", suite.Lane))
+			keep(plan.TestResult{Failed: err != nil}, testKey("", suite.Lane))
 		case laneIncomplete && tookTurn:
-			keep(false, true, testKey("", suite.Lane))
+			keep(plan.TestResult{Yielded: true}, testKey("", suite.Lane))
 		}
 	}
 	if len(failed)+len(inapplicable)+len(incomplete) > 0 && len(cells) > 0 {
@@ -1000,9 +1001,9 @@ func trunkCheckout(ctx context.Context, root string) string {
 // resultKeeper keeps a run's lane tests' results as each ends (plan.RecordTestResults), at the commit root holds, which
 // may be a worktree of the trunk's, in the state of the checkout kept, so a run cut short or yielded keeps what it ran
 // (lanes-record); it keeps nothing where none is kept or no lane runs.
-func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (func(failed, yielded bool, tests ...string), error) {
+func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (func(outcome plan.TestResult, tests ...string), error) {
 	if kept == "" || !lanes {
-		return func(bool, bool, ...string) {}, nil
+		return func(plan.TestResult, ...string) {}, nil
 	}
 	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
 	if err != nil {
@@ -1010,8 +1011,9 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 	}
 	commit := strings.TrimSpace(string(head))
 	dataDigest := plan.CurrentDataDigest()
-	return func(failed, yielded bool, tests ...string) {
-		if err := plan.RecordTestResults(kept, plan.TestResult{Commit: commit, DataDigest: dataDigest, Failed: failed, Yielded: yielded, Ended: time.Now()}, tests...); err != nil {
+	return func(outcome plan.TestResult, tests ...string) {
+		outcome.Commit, outcome.DataDigest, outcome.Ended = commit, dataDigest, time.Now()
+		if err := plan.RecordTestResults(kept, outcome, tests...); err != nil {
 			fmt.Fprintf(output, "validate -run: the results of %s are not kept: %v\n", strings.Join(tests, ", "), err)
 		}
 	}, nil
@@ -1057,9 +1059,9 @@ func inventoryKeeper(ctx context.Context, output io.Writer, root, kept string, l
 	}, nil
 }
 
-// resultsIn are the top-level tests a run of go test passed and failed, as their results are kept (plan.PassedTest); a
-// pass is what a claim reads too (single-source/claim-record).
-func resultsIn(report testevidence.GoTestReport) (passed, failed []string) {
+// resultsIn are the top-level tests a run of go test passed, failed and declared inapplicable, as their results are
+// kept (plan.PassedTest); a pass is what a claim reads too (single-source/claim-record).
+func resultsIn(report testevidence.GoTestReport) (passed, failed, inapplicable []string) {
 	for _, test := range report.TestCosts() {
 		switch named := plan.PassedTest(test.Package, test.Name); {
 		case strings.Contains(test.Name, "/"):
@@ -1069,7 +1071,15 @@ func resultsIn(report testevidence.GoTestReport) (passed, failed []string) {
 			failed = append(failed, named)
 		}
 	}
-	return passed, failed
+	// A test that declared itself inapplicable where it ran is kept as such against what it reads, so it is not rerun
+	// to skip again until that changes (SQA-672: 11 Linux modeltest tests had run on every pass); one declared while
+	// its data is re-made says nothing of where it runs, and is not kept.
+	for _, entry := range report.ClassifiedSkipped {
+		if pkg, test, found := strings.Cut(entry, ": "); found && !strings.Contains(test, "/") && !slices.Contains(report.Remade, entry) {
+			inapplicable = append(inapplicable, plan.PassedTest(pkg, test))
+		}
+	}
+	return passed, failed, inapplicable
 }
 
 // cleanStaleScratch removes only abandoned pid-<pid>-* scratch directories

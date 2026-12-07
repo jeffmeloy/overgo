@@ -17,14 +17,23 @@ import (
 )
 
 // TestResult is a test's last result: the commit and external data identity
-// the run that ran it read, whether it failed or yielded before finishing, and
-// when it ended.
+// the run that ran it read, whether it failed or yielded before finishing, or
+// declared itself inapplicable where it ran, and when it ended. An inapplicable
+// result neither failed nor passed: the rule over records keeps it current until
+// what it reads changes, so the test is not rerun to skip again, and nothing that
+// counts passes counts it (SQA-672).
 type TestResult struct {
-	Commit     string    `json:"commit"`
-	DataDigest string    `json:"data_digest,omitzero"`
-	Failed     bool      `json:"failed,omitzero"`
-	Yielded    bool      `json:"yielded,omitzero"`
-	Ended      time.Time `json:"ended"`
+	Commit       string    `json:"commit"`
+	DataDigest   string    `json:"data_digest,omitzero"`
+	Failed       bool      `json:"failed,omitzero"`
+	Yielded      bool      `json:"yielded,omitzero"`
+	Inapplicable bool      `json:"inapplicable,omitzero"`
+	Ended        time.Time `json:"ended"`
+}
+
+// Passed says the result is a pass: it neither failed, yielded nor declared itself inapplicable.
+func (result TestResult) Passed() bool {
+	return !result.Failed && !result.Yielded && !result.Inapplicable
 }
 
 // testResultsFile keeps each test's last result in the trunk checkout's state, which a landing and a run of the cycle's

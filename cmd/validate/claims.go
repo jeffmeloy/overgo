@@ -164,11 +164,11 @@ func claimStandings(ctx context.Context, output io.Writer, root string) error {
 }
 
 // lastPass is the pass kept for test in the package at directory, which the
-// record names by its import path (plan.PassedTest); a kept failure is no pass.
+// record names by its import path (plan.PassedTest); a kept failure, yield or declared inapplicability is no pass.
 func lastPass(results map[string]plan.TestResult, directory, test string) (plan.TestResult, bool) {
 	for name, result := range results {
 		pkg, named, found := strings.Cut(name, " ")
-		if found && named == test && !result.Failed && !result.Yielded && samePackage("./"+directory, pkg) {
+		if found && named == test && result.Passed() && samePackage("./"+directory, pkg) {
 			return result, true
 		}
 	}

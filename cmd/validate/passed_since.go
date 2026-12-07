@@ -40,7 +40,7 @@ func answerPassedSince(ctx context.Context, output io.Writer, root, named string
 }
 
 // answerLanesPassedAt answers -lanes-passed-at: the commit named, resolved in the repository at root, against the results
-// the trunk keeps (lanesPassedAt), each one's changes read from its commit to the one named.
+// the trunk keeps (lanesPassedAt), each judged by the one rule (landing.CurrentTestsAt) from its commit to the one named.
 func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named string) error {
 	commit, err := gitauthority.Query(ctx, root, "rev-parse", "--verify", named+"^{commit}")
 	if err != nil {
@@ -53,13 +53,16 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 	if !recorded {
 		inventory = nil
 	}
-	current := landing.StillCurrent(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
-		if !since(base, at) {
-			return nil, fmt.Errorf("%.12s is not %.12s or before it", base, at)
+	// A result is evidence for the commit named only when it was kept there or at a commit before it, and it is judged
+	// by the one rule a run reads, at that commit (SQA-672: without the executed-reach judge, 89 of 141 models tests the
+	// re-test had left out as current at 860234b5a read as not current here).
+	before := map[string]plan.TestResult{}
+	for key, result := range results {
+		if since(result.Commit, at) {
+			before[key] = result
 		}
-		listed, err := gitauthority.Query(ctx, root, "diff", "--name-only", base, at)
-		return strings.Fields(string(listed)), err
-	}, nil)
+	}
+	current := landing.CurrentTestsAt(ctx, root, at, keptRoot, before)
 	listed := func(arguments, environment []string) ([]string, error) {
 		return listedTests(ctx, root, arguments, environment)
 	}
@@ -159,6 +162,9 @@ func testsPassedSince(output io.Writer, results map[string]plan.TestResult, comm
 			missing = append(missing, named)
 		case result.Failed:
 			fmt.Fprintf(output, "%s: failed at %.12s on %s\n", named, result.Commit, result.Ended.Format("2006-01-02 15:04"))
+			missing = append(missing, named)
+		case result.Inapplicable:
+			fmt.Fprintf(output, "%s: declared inapplicable at %.12s on %s\n", named, result.Commit, result.Ended.Format("2006-01-02 15:04"))
 			missing = append(missing, named)
 		case !since(commit, result.Commit):
 			fmt.Fprintf(output, "%s: last passed at %.12s on %s, before %.12s\n", named, result.Commit, result.Ended.Format("2006-01-02 15:04"), commit)

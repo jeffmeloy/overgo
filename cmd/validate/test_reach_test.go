@@ -90,14 +90,8 @@ func TestADeferredPassStaysCurrentAcrossCommits(t *testing.T) {
 	t.Parallel()
 	root, _ := fixtureRepository(t)
 	commit := func(text string) string {
-		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "lib"), 0o755))
-		testcheck.NoError(t, os.WriteFile(filepath.Join(root, "lib", "lib.go"), []byte(text), 0o644))
-		for _, arguments := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "lib"}} {
-			command := exec.Command("git", append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, arguments...)...)
-			command.Dir = root
-			testcheck.Must(command.CombinedOutput())(t)
-		}
-		return strings.TrimSpace(string(testcheck.Must(exec.Command("git", "-C", root, "rev-parse", "HEAD").Output())(t)))
+		testcheck.WriteTextFile(t, root, "lib/lib.go", text)
+		return commitFixture(t, root, "lib")
 	}
 	lib := func(used, unused string) string {
 		return "package lib\n\nfunc Used() int { return " + used + " }\n\nfunc Unused() int { return " + unused + " }\n"
@@ -120,5 +114,48 @@ func TestADeferredPassStaysCurrentAcrossCommits(t *testing.T) {
 	commit(lib("4", "3"))
 	if current()("./app", "TestApp") {
 		t.Fatal("after a commit that changed the function the pass ran, the pass is current; want it owed")
+	}
+}
+
+// TestLanesPassedAtReadsTheOneRule holds -lanes-passed-at to the rule a run reads (SQA-672): at a commit after the one a
+// lane's tests last ran at, a test whose pass executed only what the later commit left alone passes there, as a run
+// leaves it out as current, and a test kept as declared inapplicable is accepted, current until what it reads changes,
+// so the lane answers passed; once a later commit changes what the pass executed, the lane does not. Judged without
+// what each pass executed, 89 of 141 models tests a run had left out as current read as not current, and an
+// inapplicable outcome was never kept, so no Linux run could answer passed.
+func TestLanesPassedAtReadsTheOneRule(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	lib := func(used, unused string) string {
+		return "package lib\n\nfunc Used() int { return " + used + " }\n\nfunc Unused() int { return " + unused + " }\n"
+	}
+	commit := func(text string) string {
+		testcheck.WriteTextFile(t, root, "lib/lib.go", text)
+		return commitFixture(t, root, "lib")
+	}
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	ran := commit(lib("1", "2"))
+	digest, passed, skips := plan.CurrentDataDigest(), testKey("./app", "TestApp"), testKey("./app", "TestElsewhere")
+	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: ran, DataDigest: digest}, passed))
+	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: ran, DataDigest: digest, Inapplicable: true}, skips))
+	for _, key := range []string{passed, skips} {
+		testcheck.NoError(t, plan.RecordTestReach(root, key, plan.ExecutedReach{Commit: ran, Machine: plan.MachineIdentity(), Functions: []string{"lib/lib.go Used"}}))
+	}
+	answer := func() error {
+		at := strings.TrimSpace(string(testcheck.Must(exec.Command("git", "-C", root, "rev-parse", "HEAD").Output())(t)))
+		for _, lane := range landing.CycleLanes(root) {
+			entries := []plan.LaneTestEntry{{Package: "./app", Name: "TestApp"}, {Package: "./app", Name: "TestElsewhere"}}
+			testcheck.NoError(t, plan.RecordLaneInventory(root, at, lane.Name, entries))
+		}
+		var said bytes.Buffer
+		return answerLanesPassedAt(t.Context(), &said, root, "HEAD")
+	}
+	commit(lib("1", "3"))
+	if err := answer(); err != nil {
+		t.Fatalf("after a commit that changed only a function no pass ran, -lanes-passed-at answers %v; want passed", err)
+	}
+	commit(lib("4", "3"))
+	if err := answer(); err == nil {
+		t.Fatal("after a commit that changed the function the pass ran, -lanes-passed-at answers passed; want not")
 	}
 }

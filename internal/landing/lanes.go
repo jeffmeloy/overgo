@@ -821,7 +821,7 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 // no test and reaches none (SQA-666: a comment in cmd/evaluate/soak_test.go ran its 23 GPU tests); where the change
 // cannot be read so, every path.
 func (l *landing) reachingPaths(ctx context.Context) []string {
-	changed, err := changesSince(ctx, l.stageRoot(), l.builtOn())
+	changed, err := changesSince(treeAt{ctx: ctx, root: l.stageRoot()}, l.builtOn())
 	if err != nil {
 		return l.paths
 	}

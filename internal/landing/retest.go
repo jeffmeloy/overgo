@@ -89,7 +89,7 @@ func ReadLanesVerdict(root string) (LanesVerdict, bool, error) {
 	verdict.Failed = slices.DeleteFunc(verdict.Failed, func(entry string) bool {
 		key, named := failedTest(entry)
 		result, kept := results[key]
-		settled := named && kept && !result.Failed && !result.Yielded && result.Ended.After(verdict.Ended)
+		settled := named && kept && result.Passed() && result.Ended.After(verdict.Ended)
 		if settled {
 			verdict.Settled = append(verdict.Settled, entry)
 		}

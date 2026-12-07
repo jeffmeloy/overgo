@@ -48,9 +48,48 @@ func (c codeChanges) silent(path string) bool {
 	return narrow && len(tests) == 0
 }
 
-// changesSince reads what changed in the checkout at root between base and its HEAD.
-func changesSince(ctx context.Context, root, base string) (codeChanges, error) {
-	listed, err := gitauthority.Query(ctx, root, "diff", "--name-status", "--no-renames", base)
+// treeAt is the checkout at root as the commit at holds it, or its working tree, where a landing's candidate stands,
+// where at is empty.
+type treeAt struct {
+	ctx      context.Context
+	root, at string
+}
+
+// read is the file at the slash path of the tree.
+func (tree treeAt) read(path string) ([]byte, error) {
+	if tree.at == "" {
+		return os.ReadFile(filepath.Join(tree.root, filepath.FromSlash(path)))
+	}
+	return gitauthority.Query(tree.ctx, tree.root, "show", tree.at+":"+path)
+}
+
+// testFiles are the slash paths of the test files the tree holds in directory.
+func (tree treeAt) testFiles(directory string) ([]string, error) {
+	var listed []string
+	if tree.at == "" {
+		found, err := filepath.Glob(filepath.Join(tree.root, filepath.FromSlash(directory), "*_test.go"))
+		for _, file := range found {
+			listed = append(listed, path.Join(directory, filepath.Base(file)))
+		}
+		return listed, err
+	}
+	names, err := gitauthority.Query(tree.ctx, tree.root, "ls-tree", "--name-only", tree.at, directory+"/")
+	for name := range strings.FieldsSeq(string(names)) {
+		if strings.HasSuffix(name, "_test.go") {
+			listed = append(listed, name)
+		}
+	}
+	return listed, err
+}
+
+// changesSince reads what changed in tree since base: up to its commit, or to its working tree.
+func changesSince(tree treeAt, base string) (codeChanges, error) {
+	arguments := []string{"diff", "--name-status", "--no-renames", base}
+	if tree.at != "" {
+		arguments = append(arguments, tree.at)
+	}
+	ctx, root := tree.ctx, tree.root
+	listed, err := gitauthority.Query(ctx, root, arguments...)
 	if err != nil {
 		return codeChanges{}, err
 	}
@@ -69,11 +108,11 @@ func changesSince(ctx context.Context, root, base string) (codeChanges, error) {
 			if err != nil {
 				return codeChanges{}, err
 			}
-			after, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+			after, err := tree.read(path)
 			if err != nil {
 				return codeChanges{}, err
 			}
-			tests, whole, err := changedTests(root, path, before, after)
+			tests, whole, err := changedTests(tree, path, before, after)
 			if err != nil {
 				return codeChanges{}, err
 			}
@@ -92,7 +131,7 @@ func changesSince(ctx context.Context, root, base string) (codeChanges, error) {
 			if err != nil {
 				return codeChanges{}, err
 			}
-			after, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+			after, err := tree.read(path)
 			if err != nil {
 				return codeChanges{}, err
 			}
@@ -208,7 +247,7 @@ func cgoPreambles(imports *ast.GenDecl) []string {
 // test; a changed or deleted Test, Benchmark, Fuzz or Example function that no test code of its package names changes
 // only that test; and a changed helper, TestMain, method, declaration or directive changes them all, as does a test
 // function another names, since coverage records no test code a test runs.
-func changedTests(root, file string, before, after []byte) (tests []string, whole bool, err error) {
+func changedTests(tree treeAt, file string, before, after []byte) (tests []string, whole bool, err error) {
 	functions, packageLevel, err := changedDeclarations(file, before, after)
 	if err != nil || packageLevel {
 		return nil, true, err
@@ -216,7 +255,7 @@ func changedTests(root, file string, before, after []byte) (tests []string, whol
 	if len(functions) == 0 {
 		return nil, false, nil
 	}
-	named, err := namedInTests(filepath.Join(root, filepath.FromSlash(path.Dir(file))))
+	named, err := namedInTests(tree, path.Dir(file))
 	if err != nil {
 		return nil, true, err
 	}
@@ -243,9 +282,9 @@ func testFunction(name string) bool {
 	return false
 }
 
-// namedInTests are the identifiers the test files in directory use, each function's own name aside.
-func namedInTests(directory string) (map[string]bool, error) {
-	files, err := filepath.Glob(filepath.Join(directory, "*_test.go"))
+// namedInTests are the identifiers the test files of tree in directory use, each function's own name aside.
+func namedInTests(tree treeAt, directory string) (map[string]bool, error) {
+	files, err := tree.testFiles(directory)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +296,11 @@ func namedInTests(directory string) (map[string]bool, error) {
 		return true
 	}
 	for _, file := range files {
-		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+		source, err := tree.read(file)
+		if err != nil {
+			return nil, err
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
 		}
@@ -417,8 +460,8 @@ func executedReach(changes func(base string) (codeChanges, error), kept string) 
 	}
 }
 
-// changesAt reads the changes since each base in the checkout at root once (changesSince).
-func changesAt(ctx context.Context, root string) func(base string) (codeChanges, error) {
+// changesAt reads the changes since each base in tree once (changesSince).
+func changesAt(tree treeAt) func(base string) (codeChanges, error) {
 	type read struct {
 		changes codeChanges
 		err     error
@@ -427,7 +470,7 @@ func changesAt(ctx context.Context, root string) func(base string) (codeChanges,
 	return func(base string) (codeChanges, error) {
 		got, done := reads[base]
 		if !done {
-			got.changes, got.err = changesSince(ctx, root, base)
+			got.changes, got.err = changesSince(tree, base)
 			reads[base] = got
 		}
 		return got.changes, got.err
@@ -439,9 +482,17 @@ func changesAt(ctx context.Context, root string) func(base string) (codeChanges,
 // reads changed, nor its own function, for the checkout at root (its working tree, where a landing's candidate stands)
 // against the results and reaches kept at kept (StillCurrent, executedReach). A test file whose edit changed only some
 // tests' own functions, or only comments and layout, reaches no other test, judged by what it executed or by its
-// lane's package reach alike (SQA-666).
+// lane's package reach alike (SQA-666). A test kept as declared inapplicable here is current as a pass is, until what it
+// reads changes, and is no pass to anything that counts passes (SQA-672).
 func CurrentTests(ctx context.Context, root, kept string, results map[string]plan.TestResult) func(lane, pkg, key string) bool {
-	changes := changesAt(ctx, root)
+	return CurrentTestsAt(ctx, root, "", kept, results)
+}
+
+// CurrentTestsAt is CurrentTests at the commit at of the checkout at root, its changes read up to that commit rather
+// than to the working tree, so a question about a commit, as -lanes-passed-at asks, reads the rule a run reads (SQA-672);
+// at empty is the working tree.
+func CurrentTestsAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult) func(lane, pkg, key string) bool {
+	changes := changesAt(treeAt{ctx: ctx, root: root, at: at})
 	current := StillCurrent(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
 		changed, err := changes(base)
 		return changed.wholePaths(), err

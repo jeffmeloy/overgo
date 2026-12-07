@@ -102,7 +102,7 @@ func TestATestFileEditReachesOnlyWhatItChanged(t *testing.T) {
 	read := func(before, after string) ([]string, bool) {
 		t.Helper()
 		testcheck.WriteTextFile(t, root, testFile, after)
-		got, whole, err := changedTests(root, testFile, []byte(before), []byte(after))
+		got, whole, err := changedTests(treeAt{ctx: t.Context(), root: root}, testFile, []byte(before), []byte(after))
 		testcheck.NoError(t, err)
 		return got, whole
 	}

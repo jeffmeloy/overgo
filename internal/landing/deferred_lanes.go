@@ -35,24 +35,22 @@ func (d DeferredLanes) Merge(more DeferredLanes) DeferredLanes {
 }
 
 // Owed are the entries of d, put off at commit, that the re-test still owes once the run at commit ended as the results
-// kept at root say: a package of a lane run package by package leaves once its tests ran at commit and none failed or
-// yielded, a lane run whole once it passed there, and a package of the real-data lane once the real-data record names
-// no test of it, a landing having run its other tests before its commit (SQA-651: 18 packages an earlier gate put off
-// were carried, and the whole carry restarted, after every landing until a whole run passed).
+// kept at root say: a lane run whole leaves once it passed there, and a package of a lane run package by package once
+// every test that lane listed for it at commit (plan.ReadLaneInventory) passed there, the real-data lane owing only the
+// tests the real-data record names, a landing having run the rest before its commit (SQA-651). A pass another lane made
+// settles nothing, and with no list of the lane's at commit nothing of it settles (SQA-654: a cuda package left once
+// the models lane had passed a test of it).
 func (d DeferredLanes) Owed(root, commit string) (DeferredLanes, error) {
 	results := plan.ReadTestResults(root)
 	record, err := RealDataReaders(root)
 	if err != nil {
 		return nil, err
 	}
-	ran, broke := map[string]bool{}, map[string]bool{}
-	for key, result := range results {
-		pkg := moduleRelativePackage(key)
-		if result.Commit != commit || pkg == "" {
-			continue
-		}
-		ran[pkg] = true
-		broke[pkg] = broke[pkg] || result.Failed || result.Yielded
+	inventory, listed := plan.ReadLaneInventory(root, commit)
+	module := modulePath(root)
+	passed := func(pkg, test string) bool {
+		result, kept := results[plan.PassedTest(module+"/"+strings.TrimPrefix(pkg, "./"), test)]
+		return kept && result.Commit == commit && !result.Failed && !result.Yielded
 	}
 	owed := DeferredLanes{}
 	for name, entries := range d {
@@ -63,8 +61,16 @@ func (d DeferredLanes) Owed(root, commit string) (DeferredLanes, error) {
 			continue
 		}
 		for _, entry := range entries {
-			settled := strings.HasPrefix(entry, "./") && ran[entry] && !broke[entry]
-			if !settled && (name != RealDataLane || len(record[entry]) > 0) {
+			var tests []string
+			for _, listedTest := range inventory[name] {
+				if listedTest.Package == entry && (name != RealDataLane || slices.Contains(record[entry], listedTest.Name)) {
+					tests = append(tests, listedTest.Name)
+				}
+			}
+			switch {
+			case name == RealDataLane && len(record[entry]) == 0:
+			case strings.HasPrefix(entry, "./") && listed && len(tests) > 0 && !slices.ContainsFunc(tests, func(test string) bool { return !passed(entry, test) }):
+			default:
 				owed[name] = append(owed[name], entry)
 			}
 		}

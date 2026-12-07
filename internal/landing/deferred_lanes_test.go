@@ -61,17 +61,28 @@ func TestEveryDeferredLaneRunsInItsRetest(t *testing.T) {
 		t.Fatalf("nothing put off gave the re-test lanes %v", empty)
 	}
 
-	// Of what was put off at a commit, what the run there passed leaves: a lane run whole that passed, a package whose
-	// tests passed; a package with a failure stays, and so does a real-data package only while the record names a test
-	// of it (SQA-651).
+	// Of what was put off at a commit, what the run there passed leaves: a lane run whole that passed, a package every
+	// test of which its own lane listed passed (SQA-651); a package with a failure stays, a package another lane passed a
+	// test of stays (SQA-654), and a real-data package stays until its recorded tests pass and leaves once the record
+	// names none of it.
 	root := t.TempDir()
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module overgo\n"), 0o644))
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, processlock.StateDirectory), 0o700))
-	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "c", Ended: time.Now()}, plan.LaneTest("device"), plan.PassedTest("overgo/internal/a", "TestA")))
+	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "c", Ended: time.Now()}, plan.LaneTest("device"),
+		plan.PassedTest("overgo/internal/a", "TestA"), plan.PassedTest("overgo/internal/e", "TestModelOfE"), plan.PassedTest("overgo/internal/reads", "TestComputes")))
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "c", Failed: true, Ended: time.Now()}, plan.PassedTest("overgo/internal/b", "TestB")))
+	testcheck.NoError(t, plan.RecordLaneInventory(root, "c", "cuda", []plan.LaneTestEntry{
+		{Package: "./internal/a", Name: "TestA"}, {Package: "./internal/b", Name: "TestB"}, {Package: "./internal/e", Name: "TestCardOfE"}}))
+	testcheck.NoError(t, plan.RecordLaneInventory(root, "c", RealDataLane, []plan.LaneTestEntry{
+		{Package: "./internal/reads", Name: "TestReads"}, {Package: "./internal/reads", Name: "TestComputes"}}))
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, realDataRecord), map[string][]string{"./internal/reads": {"TestReads"}}, clioptions.PrivateFileMode))
-	carried := DeferredLanes{"cuda": {"./internal/a", "./internal/b"}, "device": {"kernels/k.cu"}, RealDataLane: {"./internal/reads", "./internal/stale"}}
+	carried := DeferredLanes{"cuda": {"./internal/a", "./internal/b", "./internal/e"}, "device": {"kernels/k.cu"}, RealDataLane: {"./internal/reads", "./internal/stale"}}
 	owed := testcheck.Must(carried.Owed(root, "c"))(t)
-	if want := (DeferredLanes{"cuda": {"./internal/b"}, RealDataLane: {"./internal/reads"}}); !maps.EqualFunc(owed, want, slices.Equal) {
+	if want := (DeferredLanes{"cuda": {"./internal/b", "./internal/e"}, RealDataLane: {"./internal/reads"}}); !maps.EqualFunc(owed, want, slices.Equal) {
 		t.Fatalf("after the run at the commit, the re-test owes %v, want %v", owed, want)
+	}
+	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "c", Ended: time.Now()}, plan.PassedTest("overgo/internal/reads", "TestReads")))
+	if owed := testcheck.Must(carried.Owed(root, "c"))(t); slices.Contains(owed[RealDataLane], "./internal/reads") {
+		t.Fatalf("with its recorded test passed, the re-test still owes the real-data package: %v", owed)
 	}
 }

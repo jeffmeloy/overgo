@@ -27,23 +27,6 @@
       ]
     },
     {
-      "id": "retest-settles-per-lane",
-      "title": "A put-off package leaves the due record once every test its own lane listed for it at the commit passed there, never on another lane's pass (SQA-654), and the re-test checks for a newer commit due between tests, not only between packages (SQA-655)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A put-off package leaves the due record once every test its own lane listed for it at the commit passed there, never on another lane's pass (SQA-654), and the re-test checks for a newer commit due between tests, not only between packages (SQA-655)",
-          "verify": "go test ./internal/landing ./cmd/validate -count=1 -run '^(TestEveryDeferredLaneRunsInItsRetest|TestARunYieldsBetweenTests)$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/validate"
-          ],
-          "rationale": "Note: SQA-654: DeferredLanes.Owed (a1df2bca0) settles a put-off package from any pass at the commit, whatever lane ran it, so a cuda package the models lane touched leaves unrun. SQA-655: the runner checks for a newer commit only between packages, so it stays in cmd/evaluate (about 80 minutes) on a stale commit while newer commits' put-off lanes wait."
-        }
-      ]
-    },
-    {
       "id": "turns-are-the-repositorys",
       "title": "The commit-attempt and test turns are the repository's: a landing of a fixture repository, in a test or a preflight, takes turns of its own and never pauses the trunk's re-test (SQA-656)",
       "steps": [

@@ -312,16 +312,16 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		runs, verdicts := make([]func() error, len(steps)), make([]error, len(steps))
 		environment := stepEnvironment(plan, suite.Environment)
-		last := -1
 		tookTurn := false
 		for index, step := range steps {
 			verdicts[index] = errNotRun(step)
 			runs[index] = func() error {
-				// As the run turns to another package it yields to a newer commit due, its packages so far kept.
-				if yielded == "" && plan.Yields != nil && step.pkg != last {
+				// Before each test the run yields to a newer commit due, the tests so far kept: it had asked only as it
+				// turned to another package, and stayed in cmd/evaluate's 80 minutes on a stale commit (SQA-655).
+				if yielded == "" && plan.Yields != nil {
 					if to, yield := plan.Yields(); yield {
 						yielded = to
-						fmt.Fprintf(output, "validate -run: cycle lane %s yields to %.12s, a newer commit due, as it turns to another package\n", suite.Lane, to)
+						fmt.Fprintf(output, "validate -run: cycle lane %s yields to %.12s, a newer commit due, before its next test\n", suite.Lane, to)
 					}
 				}
 				if yielded != "" {
@@ -332,7 +332,6 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 					return landing.ErrNoMoreSteps
 				}
 				tookTurn = true
-				last = step.pkg
 				stepCtx, cancelStep := context.WithCancel(ctx)
 				var pausedForWaiter atomic.Bool
 				stopWatch := func() {}

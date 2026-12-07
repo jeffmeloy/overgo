@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -40,7 +41,9 @@ func TestEveryDeferredLaneRunsInItsRetest(t *testing.T) {
 
 	// The run at the second commit passed ./internal/a, failed in ./internal/b and stopped before the device lane: what it
 	// passed leaves, the rest is carried (SQA-651).
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module overgo\n"), 0o644))
 	_ = runLanesDue(root, &bytes.Buffer{}, func(string) error {
+		testcheck.NoError(t, plan.RecordLaneInventory(root, second, "cuda", []plan.LaneTestEntry{{Package: "./internal/a", Name: "TestA"}, {Package: "./internal/b", Name: "TestB"}}))
 		testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: second, Ended: time.Now()}, plan.PassedTest("overgo/internal/a", "TestA")))
 		testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: second, Failed: true, Ended: time.Now()}, plan.PassedTest("overgo/internal/b", "TestB")))
 		return errors.New("the first lane failed")

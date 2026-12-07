@@ -60,3 +60,31 @@ func TestALanesRunYieldsAtAPackageToANewerClose(t *testing.T) {
 		t.Errorf("a run with a newer commit named due yielded %t to %q; want it yielded to that commit", yields, to)
 	}
 }
+
+// TestARunYieldsBetweenTests verifies that a run of the lanes yields to a newer commit due between two tests of one
+// package, keeping the first's pass and running neither the second nor any after it, where it had asked only as it
+// turned to another package and stayed in cmd/evaluate's 80 minutes on a stale commit (SQA-655).
+func TestARunYieldsBetweenTests(t *testing.T) {
+	t.Parallel()
+	root, head := fixtureRepository(t)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module fixture\n\ngo 1.26\n"), 0o644))
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "only"), 0o755))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "only", "only_test.go"), []byte("package only\n\nimport \"testing\"\n\nfunc TestFirst(t *testing.T) {}\n\nfunc TestSecond(t *testing.T) {}\n"), 0o644))
+	asked := 0
+	lanes := Plan{
+		Suites:    []SelectedSuite{{Lane: "models", Arguments: []string{"test", "-count=1", "./only"}, Each: [][]string{{"test", "-count=1", "./only"}}}},
+		LanesKept: t.TempDir(),
+		Yields: func() (string, bool) {
+			asked++
+			return "newer", asked > 1
+		},
+	}
+	var out bytes.Buffer
+	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
+	results := plan.ReadTestResults(lanes.LanesKept)
+	first, firstKept := results["fixture/only TestFirst"]
+	_, secondKept := results["fixture/only TestSecond"]
+	if !errors.Is(err, processcontrol.ErrIncompleteRun) || !firstKept || first.Commit != head || first.Failed || secondKept || asked != 2 {
+		t.Fatalf("a run told after its first test that a newer commit is due ended %v, kept %+v and asked %d times; want it yielded before the second test, the first's pass kept\n%s", err, results, asked, out.String())
+	}
+}

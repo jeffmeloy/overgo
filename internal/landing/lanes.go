@@ -56,10 +56,6 @@ type lane struct {
 	// what that package imports reaches just the tests whose files' own
 	// imports take it in, and the lane runs those alone.
 	tests, testPrefix string
-	// binary says the lane runs its packages' built binaries, not their
-	// tests: its reach is their build closure, so a test file, the test
-	// support only tests import and a test's data reach it nowhere.
-	binary bool
 	// find finds the lane's packages in the checkout, where packages does not name them, and the lane runs only those
 	// of them whose test closure the change enters, named after its command (reach.packages).
 	find func(repo string) ([]string, error)
@@ -1301,15 +1297,10 @@ func discover(repo string, candidates ...lane) (func(lane, []string) reach, erro
 		// one outside the repository has no directory.
 		for _, file := range slices.Sorted(maps.Keys(selection.Packages)) {
 			importPath := selection.Packages[file]
-			if !candidate.owns(path.Dir(file)) || candidate.binary && strings.HasSuffix(file, "_test.go") {
+			if !candidate.owns(path.Dir(file)) {
 				continue
 			}
 			imports, tested := selection.Dependencies[importPath], selection.Dependencies[importPath+".test"]
-			if candidate.binary {
-				// A test variant of the package imports what its tests do; the
-				// binary builds the package alone.
-				imports, tested = selection.BuildDependencies[importPath], nil
-			}
 			for _, dependency := range slices.Concat([]string{importPath}, imports, tested) {
 				dependency, _, _ = strings.Cut(dependency, " [")
 				if _, held := closure[directories[dependency]]; !held {
@@ -1332,9 +1323,6 @@ func discover(repo string, candidates ...lane) (func(lane, []string) reach, erro
 			// so it reaches the lane only when that package is the lane's and
 			// the lane's build compiles it; a deleted one no longer says
 			// which builds did, so its package's lane is reached.
-			if candidate.binary && (strings.HasSuffix(name, "_test.go") || slices.Contains(strings.Split(path.Dir(name), "/"), "testdata")) {
-				return "", nil, nil
-			}
 			if strings.HasSuffix(name, "_test.go") {
 				_, absent := os.Stat(filepath.Join(repo, filepath.FromSlash(name)))
 				if candidate.owns(path.Dir(name)) && (selection.Files[name] || errors.Is(absent, fs.ErrNotExist)) {

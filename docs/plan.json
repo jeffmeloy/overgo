@@ -13,21 +13,6 @@
       "title": "Cut landing wall time first: narrow whole-tree test readers and enforce package/OS boundaries at compile time",
       "steps": [
         {
-          "id": "narrow-readers",
-          "title": "Go's test cache replays every test whose reads did not change: tests that read the whole tree read only what they judge (internal/audioparity stops reading the source of about 130 packages, repository checks read the packages a rule names), and checks that judge only document wording go unless a recorded failure shows the wording mattered; a second landing of an unchanged tree replaying every cacheable package proves it; and a change to a document or an asset runs only the tests that opened that file, recorded from the log Go's test binary writes for Go's own cache (-test.testlogfile names every file a test opens and variable it reads), never every test of a package whose source merely names the path (internal/landing/symbol_reach.go broadens such a package whole) and never the card's scorecard slice, so a README or sample-media change, which no model test opens, runs the README generator's check and the checks that read README.md, in seconds",
-          "verify": "go test ./internal/landing ./internal/audioparity ./internal/repoanalysis -count=1 -run '^(TestAnUnchangedTreeReplaysFromTheTestCache|TestASourceCheckReadsOnlyWhatItJudges|TestADocumentChangeRunsOnlyTheTestsThatOpenedIt)$'",
-          "files": [
-            "internal/landing",
-            "internal/audioparity",
-            "internal/repoanalysis",
-            "skill.md"
-          ],
-          "rationale": "internal/audioparity reruns 214 to 258 seconds on every landing (SQA-639), about the whole native test stage's 218 seconds at b0aa74cab, because reading the source of 130 packages makes almost every change its input. The candidate checkout is not the cause: git read-tree -u --reset with the checkout's own index keeps unchanged files' times (tested 2026-12-06). On 2026-12-06 a README.md and assets/ change ran 217 s of tests, then 214 s more, the 185 s webui lane and the scorecard slice.",
-          "depends_on": [
-            "delete-dead-code/dead-code"
-          ]
-        },
-        {
           "id": "rules-as-analyzers",
           "title": "Repository rules that judge one package at a time run as go/analysis analyzers under go vet -vettool, checked per package and kept by Go's build cache, so a landing rechecks only the packages it changed; the whole-tree tests they replace are deleted, found by search, and whole-tree tests remain only for rules across packages",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestAPerPackageRuleRunsAsAnAnalyzer$'",
@@ -38,6 +23,17 @@
             "skill.md"
           ],
           "rationale": "internal/repoanalysis's about 80 whole-tree tests cost about 6 CPU-minutes on every landing: any change invalidates their cache. A rule that judges one package at a time runs as a go/analysis analyzer under go vet -vettool, whose results Go's build cache keeps per package, so a landing rechecks only what it changed; whole-tree tests remain only for rules across packages (reach, record schemas, readers)."
+        },
+        {
+          "id": "cache-replays",
+          "title": "A landing of a tree whose test inputs did not change replays every cacheable package from Go's test cache, and what does not replay is fixed at its reader; checks that judge only document wording go, found by search, unless a recorded refusal shows one caught a real defect",
+          "verify": "go test ./internal/landing ./internal/repoanalysis -count=1 -run '^(TestAnUnchangedTreeReplaysFromTheTestCache|TestNoCheckJudgesOnlyWording)$'",
+          "files": [
+            "internal/landing",
+            "internal/repoanalysis",
+            "skill.md"
+          ],
+          "rationale": "Once whole-tree readers are gone (audio-acceptances-in-lane, rules-as-analyzers), a landing of a tree no test input changed should replay every cacheable package from Go's test cache; what still reruns names the reader to fix. Checks that judge only document wording go unless a recorded refusal shows the wording caught a real defect."
         },
         {
           "id": "compile-time-boundaries",
@@ -470,7 +466,6 @@
           "rationale": "Same host and environment record as linux-baseline/complete, so every cell compares like with like.",
           "depends_on": [
             "delete-dead-code/dead-code",
-            "fast-gate-readers/narrow-readers",
             "fast-gate-readers/compile-time-boundaries",
             "working-folders-in-data-root/do",
             "live-visibility-and-hygiene/status-shows-owed-retests",

@@ -2,10 +2,16 @@ package landing
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
+	"overgo/internal/jsonfile"
+	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,13 +39,6 @@ const trailerSeparator = "\x1f"
 // bytesPerMiB is the unit peak device memory is compared in.
 const bytesPerMiB = 1 << 20
 
-// slice is what the scorecard slice depends on: the benchmark binary's
-// build closure, which embeds the built kernels, and the document; the module
-// files reach every lane. A change of tests alone, the test support only tests
-// import or a test's data cannot move what the binary measures, so it runs no
-// slice.
-var slice = lane{packages: []string{"./cmd/benchmark"}, prefixes: []string{sliceDocument}, binary: true}
-
 // timedMetrics are the timed cells, reported as measured: one run cannot
 // tell a change from noise.
 var timedMetrics = []struct {
@@ -53,12 +52,15 @@ var timedMetrics = []struct {
 // options and environment. It reports and never refuses: a slice that does
 // not measure says why.
 func (l *landing) scorecard(ctx context.Context) error {
-	reaches, err := discover(l.stageRoot(), slice)
-	if err != nil {
-		return err
-	}
-	if _, err := os.Stat(filepath.Join(l.stageRoot(), filepath.FromSlash(sliceDocument))); reaches(slice, l.paths).by == "" || err != nil {
+	if _, err := os.Stat(filepath.Join(l.stageRoot(), filepath.FromSlash(sliceDocument))); err != nil {
 		l.details["scorecard"] = "not reached"
+		return nil
+	}
+	// A slice measures a binary: one whose build identity, document, machine and data a landed slice measured
+	// measures nothing new, so a change the benchmark does not compile from, a document among them, runs none.
+	key, keyErr := l.sliceKey(ctx)
+	if kept := readSliceKey(cmp.Or(l.trunk, l.Repo)); keyErr == nil && kept.Key == key {
+		l.details["scorecard"] = fmt.Sprintf("not run: the benchmark, slice, machine and data are those %.12s measured", kept.Commit)
 		return nil
 	}
 	// The benchmark measures on the card, which a checkout that puts the card off leaves to the one that holds it.
@@ -85,6 +87,9 @@ func (l *landing) scorecard(ctx context.Context) error {
 		return err
 	}
 	l.details["scorecard"] = describeSlice(record, base, commit)
+	if measured(record) && keyErr == nil {
+		l.sliceMeasured = key
+	}
 	if record.Failure != "" || measured(record) {
 		encoded, err := json.Marshal(record)
 		if err != nil {
@@ -227,4 +232,48 @@ func describeSlice(record metric.Record, base metric.Record, commit string) stri
 		return prefix + record.Model + ", " + exact
 	}
 	return prefix + record.Model + ", " + exact + "; " + strings.Join(timed, ", ")
+}
+
+// sliceKeyFile keeps, in the trunk checkout's process state, the key of the newest slice a landing measured and landed.
+const sliceKeyFile = "scorecard_slice.json"
+
+// keptSlice is the key of the slice a landing measured and the commit it landed as, whose trailer holds the measurement.
+type keptSlice struct {
+	Key    string `json:"key"`
+	Commit string `json:"commit"`
+}
+
+// sliceKey is what a slice measures, for the candidate: the benchmark's build identity (go list -export's BuildID,
+// which every source, cgo and embedded file it compiles from decides, read without the version control stamp a main
+// package compiles in, which changes with every commit), the slice document, the machine and the data the run reads.
+func (l *landing) sliceKey(ctx context.Context) (string, error) {
+	built, err := l.runIn(ctx, l.stageRoot(), nil, "go", "list", "-buildvcs=false", "-export", "-f", "{{.BuildID}}", "./cmd/benchmark")
+	if err != nil {
+		return "", err
+	}
+	document, err := os.ReadFile(filepath.Join(l.stageRoot(), filepath.FromSlash(sliceDocument)))
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(document)
+	return strings.Join([]string{strings.TrimSpace(built), hex.EncodeToString(digest[:]), plan.MachineIdentity(), plan.CurrentDataDigest()}, " "), nil
+}
+
+// readSliceKey reads the kept slice key at root; none where none is kept.
+func readSliceKey(root string) keptSlice {
+	var kept keptSlice
+	_ = jsonfile.Decode(filepath.Join(root, processlock.StateDirectory, sliceKeyFile), &kept)
+	return kept
+}
+
+// recordSlice keeps, at root, the key of the slice the landing measured, under landed, the commit whose trailer holds
+// it; nothing where it measured none.
+func (l *landing) recordSlice(root, landed string) error {
+	if l.sliceMeasured == "" {
+		return nil
+	}
+	if err := processlock.EnsureStateDirectory(root); err != nil {
+		return err
+	}
+	return jsonfile.Write(filepath.Join(root, processlock.StateDirectory, sliceKeyFile), keptSlice{Key: l.sliceMeasured, Commit: landed}, clioptions.PrivateFileMode)
 }

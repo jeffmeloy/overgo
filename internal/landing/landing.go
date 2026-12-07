@@ -125,6 +125,8 @@ type landing struct {
 	// reaches are what each lane test the stages passed executed (laneTestRuns), recorded once the change lands.
 	reaches map[string]plan.ExecutedReach
 	reachMu sync.Mutex
+	// sliceMeasured is the key of the scorecard slice the landing measured (sliceKey), kept once the change lands.
+	sliceMeasured string
 	// changedTerms are the trailers that state each row's check and count this change alters.
 	changedTerms []string
 	// trunk is the directory of the repository's main worktree and branch the
@@ -454,6 +456,9 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		}
 		if kept := l.recordReaches(cmp.Or(l.trunk, l.Repo), landed); kept != nil {
 			fmt.Fprintf(options.Log, "land: what %s's lane tests executed is not kept: %v\n", l.Ref, kept)
+		}
+		if kept := l.recordSlice(cmp.Or(l.trunk, l.Repo), landed); kept != nil {
+			fmt.Fprintf(options.Log, "land: the scorecard slice %s measured is not kept: %v\n", l.Ref, kept)
 		}
 	}
 	return landed, err

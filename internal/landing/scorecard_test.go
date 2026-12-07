@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/scorecard/metric"
+	"overgo/internal/testcheck"
 )
 
 // sliceFixture is a repository whose cmd/benchmark is a stub the slice
@@ -60,29 +61,33 @@ func (f *sliceFixture) land(changed string) *landing {
 	return l
 }
 
-// commit lands the tree as the gate would and returns the short commit.
+// commit lands the tree as the gate would, keeping the key of the slice it measured, and returns the short commit.
 func (f *sliceFixture) commit(l *landing) string {
 	f.t.Helper()
 	f.git("add", "-A")
 	f.git("commit", "-q", "--allow-empty", "-m", l.message())
+	testcheck.NoError(f.t, l.recordSlice(f.repo, f.git("rev-parse", "HEAD")))
 	return f.git("rev-parse", "--short", "HEAD")
 }
 
-// sliceStub stands in for the benchmark's slice mode. It reads what to do
-// from cmd/benchmark/result.json: a record to measure, with "then" panicking
-// or failing after it selects; or busy.
+// sliceStub stands in for the benchmark's slice mode. It embeds what to do
+// from cmd/benchmark/result.json, so a change of it is a change of the binary:
+// a record to measure, with "then" panicking or failing after it selects; or
+// busy.
 const sliceStub = `package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 )
 
+//go:embed result.json
+var data string
+
 func main() {
-	data, _ := os.ReadFile("cmd/benchmark/result.json")
-	behaviour := strings.TrimSpace(string(data))
+	behaviour := strings.TrimSpace(data)
 	write := func(record map[string]any) {
 		record["slice"] = "inference"
 		data, _ := json.Marshal(record)
@@ -147,7 +152,7 @@ func TestLandingMeasuresTheScorecardSlice(t *testing.T) {
 		t.Fatalf("first: trailers = %q, want the measured slice's", first.trailers)
 	}
 	firstCommit := fixture.commit(first)
-	expect("unchanged", fixture.land(result), "inference: small, against "+firstCommit+": outputs identical; peak-device-memory 100.0 MiB (+0.0)")
+	expect("unchanged", fixture.land(result), "not run: the benchmark, slice, machine and data are those "+firstCommit)
 	fixture.write(result, sliceResult("inf-1", "b", ""))
 	changed := fixture.land(result)
 	expect("changed", changed, "against "+firstCommit+": outputs differ")
@@ -188,7 +193,38 @@ func TestLandingMeasuresTheScorecardSlice(t *testing.T) {
 		t.Fatalf("busy: slice = %q with trailers %q", busy.details["scorecard"], busy.trailers)
 	}
 
-	if l := fixture.land("docs/readme.md"); l.details["scorecard"] != "not reached" || len(l.trailers) != 0 {
+	fixture.write(result, sliceResult("inf-1", metric.VariedOutputs, ""))
+	if l := fixture.land("docs/readme.md"); !strings.HasPrefix(l.details["scorecard"], "not run: ") || len(l.trailers) != 0 {
 		t.Fatalf("outside: slice = %q with trailers %q", l.details["scorecard"], l.trailers)
+	}
+}
+
+// TestTheSliceRunsOnlyForANewBinary verifies that the scorecard slice measures only what it has not measured: once a
+// landed slice measured the benchmark's build, a change of a document or of the benchmark's own tests, which no binary
+// compiles from, runs no slice and names the commit that measured it, while a change the binary compiles (here its
+// embedded input) runs one; the key is kept only for a slice that measured and landed.
+func TestTheSliceRunsOnlyForANewBinary(t *testing.T) {
+	t.Parallel()
+	const result = "cmd/benchmark/result.json"
+	fixture := newSliceFixture(t, map[string]string{
+		"cmd/benchmark/main.go": sliceStub,
+		sliceDocument:           `{"task":"inference"}`,
+		result:                  sliceResult("inf-1", "a", ""),
+	})
+	first := fixture.land(result)
+	if len(first.trailers) != 1 || first.sliceMeasured == "" {
+		t.Fatalf("the first slice measured %q with key %q, want one trailer and a key", first.trailers, first.sliceMeasured)
+	}
+	measuredAt := fixture.commit(first)
+	fixture.write("docs/readme.md", "changed\n")
+	fixture.write("cmd/benchmark/main_test.go", "package main\n\nimport \"testing\"\n\nfunc TestNothing(t *testing.T) { _ = t.Name() }\n")
+	for _, changed := range []string{"docs/readme.md", "cmd/benchmark/main_test.go"} {
+		if l := fixture.land(changed); !strings.Contains(l.details["scorecard"], "not run: ") || !strings.Contains(l.details["scorecard"], measuredAt) || len(l.trailers) != 0 {
+			t.Fatalf("a change of %s ran the slice: %q with trailers %q", changed, l.details["scorecard"], l.trailers)
+		}
+	}
+	fixture.write(result, sliceResult("inf-1", "b", ""))
+	if l := fixture.land(result); strings.HasPrefix(l.details["scorecard"], "not run: ") || len(l.trailers) != 1 {
+		t.Fatalf("a change the binary compiles ran no slice: %q with trailers %q", l.details["scorecard"], l.trailers)
 	}
 }

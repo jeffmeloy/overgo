@@ -991,7 +991,7 @@ func (l *landing) test(ctx context.Context) error {
 	}
 	// What the record holds is said every landing, so a test it should not hold is seen the day it is recorded
 	// (SQA-649 found a record no one had looked at).
-	if tests, recorded, err := keepRealDataReaders(root, noted, modulePath(l.stageRoot()), envLookup(os.Environ(), dataroot.Env)); err != nil {
+	if tests, recorded, err := keepRealDataReaders(root, noted, ModulePath(l.stageRoot()), envLookup(os.Environ(), dataroot.Env)); err != nil {
 		l.details["test"] += "; the tests that read the real data were not recorded: " + err.Error()
 	} else {
 		l.details["test"] += fmt.Sprintf("; %d tests in %d packages read the real data (%s)", tests, recorded, realDataRecord)

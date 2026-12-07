@@ -66,7 +66,7 @@ func TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged(t *testing.T) {
 			return []string{"internal/latentimage/rotary_joint.go"}, nil
 		}
 		return nil, errors.New("unknown revision")
-	})
+	}, nil)
 	for test, want := range map[string]bool{
 		"TestQuiet": true, "TestStaleData": false, "TestReached": false,
 		"TestFailed": false, "TestUnreadable": false, "TestMissing": false,
@@ -81,7 +81,7 @@ func TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged(t *testing.T) {
 	// Changing external data invalidates the whole-lane pass even with no code diff.
 	stale := stillCurrent(root, results, "sha256:changed", func(string) ([]string, error) {
 		return []string{"docs/plan.json"}, nil
-	})
+	}, nil)
 	if stale("model-journey", "", testKey("", "model-journey")) {
 		t.Error("model-journey stayed current after external data digest changed; want it run again")
 	}
@@ -136,7 +136,7 @@ func TestADeletedFixtureRunsItsReaderAgain(t *testing.T) {
 	current := func(deleted string) bool {
 		t.Helper()
 		since := func(string) ([]string, error) { return []string{deleted}, nil }
-		return stillCurrent(root, map[string]plan.TestResult{key: {Commit: "before"}}, "", since)("models", "./internal/seq2seq", key)
+		return stillCurrent(root, map[string]plan.TestResult{key: {Commit: "before"}}, "", since, nil)("models", "./internal/seq2seq", key)
 	}
 	if current("fixtures/needle_upstream_calls.json") {
 		t.Error("seq2seq's pass, its fixture deleted since while its test names it, is current; want it run again")

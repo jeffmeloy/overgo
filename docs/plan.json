@@ -27,27 +27,6 @@
       ]
     },
     {
-      "id": "retries-keep-passes",
-      "title": "The re-test reruns a test only when something it ran or read changed: each pass the runner keeps records the functions its one test executed (Go's coverage of the module), the machine (the GPU driver and model) and whether it started a process; a later run keeps the pass unless a function it executed changed (its tokens, not its comments or layout), a package it executed changed a package-level declaration or a non-Go file, its own package's tests changed, the machine changed, or a changed path outside any package reaches its lane by the lane's reads; a test that starts a process, or has no record yet, is judged by package reach as before",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The re-test reruns a test only when something it ran or read changed: each pass the runner keeps records the functions its one test executed (Go's coverage of the module), the machine (the GPU driver and model) and whether it started a process; a later run keeps the pass unless a function it executed changed (its tokens, not its comments or layout), a package it executed changed a package-level declaration or a non-Go file, its own package's tests changed, the machine changed, or a changed path outside any package reaches its lane by the lane's reads; a test that starts a process, or has no record yet, is judged by package reach as before",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestAnImportedButUnrunChangeKeepsAPass$'",
-          "files": [
-            "internal/landing",
-            "cmd/validate",
-            "internal/plan",
-            "internal/cuda/driver"
-          ],
-          "rationale": "On 2026-12-05 retries ran 19 to 218 minutes of lanes, one rerunning seven passed packages before the failed one. On 2026-12-06, 373 of the 374 GPU and model tests on Linux were due again because their packages import internal/modelrecipe (372281faa) or internal/processcontrol, whether or not they ran the changed code; package reach, Go's test cache and x/tools' RTA and VTA call graphs all said every one could reach both changes.",
-          "depends_on": [
-            "slow-tests-after-commit/do"
-          ]
-        }
-      ]
-    },
-    {
       "id": "tools-not-hands",
       "title": "The agent develops; the tools verify, record, triage and report",
       "steps": [

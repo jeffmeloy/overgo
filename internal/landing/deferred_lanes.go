@@ -47,7 +47,7 @@ func (d DeferredLanes) Owed(root, commit string) (DeferredLanes, error) {
 		return nil, err
 	}
 	inventory, listed := plan.ReadLaneInventory(root, commit)
-	module := modulePath(root)
+	module := ModulePath(root)
 	passed := func(pkg, test string) bool {
 		result, kept := results[plan.PassedTest(module+"/"+strings.TrimPrefix(pkg, "./"), test)]
 		return kept && result.Commit == commit && !result.Failed && !result.Yielded

@@ -14,7 +14,7 @@ import (
 )
 
 // TestAToolchainErrorIsNotAFailedTest verifies that a go test that reports no package and no test, here because the
-// first package's test removed the go command's work folder as a session ending removes its temporary folder, fails no
+// go command's work folder was removed between the two tests as a session ending removes its temporary folder, fails no
 // test: the second package's test is not kept as failed, the lane is kept as unfinished, and the run ends incomplete,
 // so no red verdict blocks the line and its commit stays due (SQA-647: the next queued test was recorded as failed).
 func TestAToolchainErrorIsNotAFailedTest(t *testing.T) {
@@ -24,17 +24,25 @@ func TestAToolchainErrorIsNotAFailedTest(t *testing.T) {
 	testcheck.NoError(t, os.MkdirAll(work, 0o755))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module fixture\n\ngo 1.26\n"), 0o644))
 	sources := map[string]string{
-		"first":  "package first\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestEndsTheSession(t *testing.T) {\n\tif err := os.RemoveAll(os.Getenv(\"GOTMPDIR\")); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n",
+		"first":  "package first\n\nimport \"testing\"\n\nfunc TestEndsTheSession(t *testing.T) {}\n",
 		"second": "package second\n\nimport \"testing\"\n\nfunc TestRuns(t *testing.T) {}\n",
 	}
 	for pkg, source := range sources {
 		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, pkg), 0o755))
 		testcheck.NoError(t, os.WriteFile(filepath.Join(root, pkg, pkg+"_test.go"), []byte(source), 0o644))
 	}
+	// The session ends between the two tests: before the second, the go command's work folder is gone.
+	asked := 0
 	lanes := Plan{
 		Suites: []SelectedSuite{{Lane: "models", Arguments: []string{"test", "-count=1", "./first", "./second"}, Environment: []string{"GOTMPDIR=" + work},
 			Each: [][]string{{"test", "-count=1", "./first"}, {"test", "-count=1", "./second"}}}},
 		LanesKept: t.TempDir(),
+		Yields: func() (string, bool) {
+			if asked++; asked == 2 {
+				testcheck.NoError(t, os.RemoveAll(work))
+			}
+			return "", false
+		},
 	}
 	var out bytes.Buffer
 	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)

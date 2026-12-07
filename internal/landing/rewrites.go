@@ -28,7 +28,7 @@ const testcheckPackage = "internal/testcheck"
 // program cannot write. On 2026-11-28 both forms were written by hand, refused by a dry run minutes later and written
 // again; a file the stage rewrites is the stage's write, as one gofmt rewrites is.
 func (l *landing) rewriteTests() error {
-	module := modulePath(l.Repo)
+	module := ModulePath(l.Repo)
 	_, missing := os.Stat(filepath.Join(l.Repo, filepath.FromSlash(testcheckPackage)))
 	for _, name := range l.paths {
 		if !strings.HasSuffix(name, "_test.go") || slices.Contains(strings.Split(name, "/"), "testdata") {
@@ -59,8 +59,8 @@ func (l *landing) rewriteTests() error {
 	return nil
 }
 
-// modulePath is the module the checkout at root declares, empty where it declares none.
-func modulePath(root string) string {
+// ModulePath is the module the checkout at root declares, empty where it declares none.
+func ModulePath(root string) string {
 	declared, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
 		return ""

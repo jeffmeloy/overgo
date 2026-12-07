@@ -35,7 +35,7 @@ func (l *landing) modulePackages(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	module := modulePath(l.stageRoot())
+	module := ModulePath(l.stageRoot())
 	var packages []string
 	for line := range strings.Lines(listed) {
 		importPath := strings.TrimSpace(line)

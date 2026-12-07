@@ -59,7 +59,7 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 		}
 		listed, err := gitauthority.Query(ctx, root, "diff", "--name-only", base, at)
 		return strings.Fields(string(listed)), err
-	})
+	}, nil)
 	listed := func(arguments, environment []string) ([]string, error) {
 		return listedTests(ctx, root, arguments, environment)
 	}

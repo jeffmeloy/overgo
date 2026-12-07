@@ -1,0 +1,88 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"overgo/internal/plan"
+	"overgo/internal/testcheck"
+)
+
+// TestAnImportedButUnrunChangeKeepsAPass verifies that a run of the lanes keeps, with each test's pass, what it executed,
+// and that a pass is judged by it (retries-keep-passes; owner, 2026-12-06: a touch is no reason to rerun): a change to
+// a function of an imported package that the test never ran keeps the pass, where package reach had rerun it, and so
+// does a change to the comments and layout of one it ran; a change to a function it ran reruns it; and a test that starts a process, whose code its coverage cannot see, is left to
+// package reach as before.
+func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	write := func(path, text string) {
+		testcheck.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, path), []byte(text), 0o644))
+	}
+	commit := func(message string) string {
+		for _, arguments := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", message}} {
+			command := exec.Command("git", append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, arguments...)...)
+			command.Dir = root
+			if output, err := command.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v: %s", arguments, err, output)
+			}
+		}
+		head := testcheck.Must(exec.Command("git", "-C", root, "rev-parse", "HEAD").Output())(t)
+		return strings.TrimSpace(string(head))
+	}
+	lib := func(used, unused string) string {
+		return "package lib\n\nfunc Used() int { return " + used + " }\n\nfunc Unused() int { return " + unused + " }\n"
+	}
+	write("go.mod", "module overgo\n\ngo 1.26\n")
+	write("lib/lib.go", lib("1", "2"))
+	write("app/app_test.go", "package app\n\nimport (\n\t\"testing\"\n\n\t\"overgo/lib\"\n)\n\nfunc TestApp(t *testing.T) {\n\tif lib.Used() != 1 {\n\t\tt.Fatal(lib.Used())\n\t}\n}\n")
+	write("spawner/spawner_test.go", "package spawner\n\nimport (\n\t\"os/exec\"\n\t\"testing\"\n\n\t\"overgo/lib\"\n)\n\nfunc TestSpawns(t *testing.T) {\n\t_ = lib.Used()\n\t_ = exec.Command(\"true\").Run()\n}\n")
+	ran := commit("the fixture's code")
+
+	kept := t.TempDir()
+	lanes := Plan{Suites: []SelectedSuite{{Lane: "models", Arguments: []string{"test", "-count=1", "./app", "./spawner"},
+		Each: [][]string{{"test", "-count=1", "./app"}, {"test", "-count=1", "./spawner"}}}}, LanesKept: kept}
+	var out bytes.Buffer
+	testcheck.NoError(t, executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes))
+	reaches := plan.ReadTestReach(kept)
+	app, spawner := testKey("./app", "TestApp"), testKey("./spawner", "TestSpawns")
+	if reach := reaches[app]; reach.Commit != ran || reach.Spawns || !slices.Contains(reach.Functions, "lib/lib.go Used") || slices.Contains(reach.Functions, "lib/lib.go Unused") {
+		t.Fatalf("the reach kept for %s is %+v; want lib.Used alone, at %.12s, no process started\n%s", app, reach, ran, out.String())
+	}
+	if !reaches[spawner].Spawns {
+		t.Fatalf("the reach kept for %s is %+v; want it to say the test starts a process", spawner, reaches[spawner])
+	}
+
+	digest := plan.CurrentDataDigest()
+	results := map[string]plan.TestResult{app: {Commit: ran, DataDigest: digest}, spawner: {Commit: ran, DataDigest: digest}}
+	current := func() func(lane, pkg, key string) bool {
+		return stillCurrent(root, results, digest, func(base string) ([]string, error) {
+			listed, err := exec.Command("git", "-C", root, "diff", "--name-only", base, "HEAD").Output()
+			return strings.Fields(string(listed)), err
+		}, executedReach(t.Context(), root, kept))
+	}
+	write("lib/lib.go", lib("1", "3"))
+	commit("a function no test ran")
+	if !current()("models", "./app", app) {
+		t.Fatal("after a change to a function no test ran, the test's pass is not current; want it kept")
+	}
+	if judged, _, _ := executedReach(t.Context(), root, kept)("./spawner", spawner, ran); judged {
+		t.Fatal("the pass of a test that starts a process is judged by what it executed; want it left to package reach")
+	}
+	write("lib/lib.go", "package lib\n\n// Used is what the test runs, now said.\nfunc Used() int {\n\treturn 1\n}\n\nfunc Unused() int { return 3 }\n")
+	commit("a comment and the layout of the function the test ran")
+	if !current()("models", "./app", app) {
+		t.Fatal("after a change to the comment and layout of the function the test ran, its pass is not current; want it kept")
+	}
+	write("lib/lib.go", lib("4", "3"))
+	commit("a function the test ran")
+	if current()("models", "./app", app) {
+		t.Fatal("after a change to the function the test ran, its pass is current; want it run again")
+	}
+}

@@ -62,31 +62,6 @@
       ]
     },
     {
-      "id": "working-folders-in-data-root",
-      "title": "cmd/loop -land and -lanes-due, as they start, empty the gate's folder (overgo-gate-tmp in the data root's scratch) of what stopped tests, killed landings and ended go commands left there, where no other process runs with it as its temporary folder (TMPDIR) and the machine's process list can be read; production code's other temporary folders and the link rule stay as they are",
-      "steps": [
-        {
-          "id": "do",
-          "title": "cmd/loop -land and -lanes-due, as they start, empty the gate's folder (overgo-gate-tmp in the data root's scratch) of what stopped tests, killed landings and ended go commands left there, where no other process runs with it as its temporary folder (TMPDIR) and the machine's process list can be read; production code's other temporary folders and the link rule stay as they are",
-          "verify": "go test ./internal/landing -count=1 -run '^TestTheGateFolderEmptiesWhenNothingUsesIt$'",
-          "files": [
-            "internal/landing",
-            "cmd/validate",
-            "cmd/loop",
-            "internal/trainingworkflow",
-            "internal/dataroot",
-            "internal/repoanalysis",
-            "internal/overgodbtest",
-            "internal/latentimage"
-          ],
-          "rationale": "On 2026-12-05 a landing of the row meant to end the staging class was refused after 83 minutes: a latentimage test hard-linked a model into t.TempDir(), which a landing puts on /tmp's tmpfs, a different filesystem from the data root. A search for os.Link and t.TempDir() then found one more. With every working folder on the data root's filesystem a link cannot cross devices, and the check keeps tests on the one stager.",
-          "depends_on": [
-            "gate-temp-on-data-volume/do"
-          ]
-        }
-      ]
-    },
-    {
       "id": "no-paths-outside-root",
       "title": "Nothing tracked or kept beside the data names a path outside the data folder",
       "steps": [

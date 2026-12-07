@@ -179,6 +179,7 @@ func run(args []string) error {
 		return runTestsCommand(loopWorktree, *runTestsCard, *runTestsTags, *runTestsFilter, *runTestsPackages, os.Stdout, os.Stderr)
 	}
 	if *landReference != "" {
+		sweepGateTemp(os.Stdout)
 		return landCommand(*landReference, *landMessage, os.Stdin, os.Stdout)
 	}
 	if *endSession != "" {
@@ -205,6 +206,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+		sweepGateTemp(os.Stdout)
 		return runLanesDue(loopWorktree, os.Stdout, func(checkout string) error {
 			// The run yields between packages to a newer commit due (lanes-first/yield).
 			due, err := filepath.Abs(filepath.Join(loopWorktree, processlock.StateDirectory, lanesDueFile))

@@ -13,6 +13,31 @@
       "title": "Delete the dead code the starting survey found and the flags nothing sets, and make the gate's reach check find the next",
       "steps": [
         {
+          "id": "unset-validate-flags",
+          "title": "Delete cmd/validate's flags nothing sets with the code only they reach: the -parity audio-oracle subcommand (its required roots and capture paths), the seven -parity vqa modes (-device-decode, -device-vision, -device-merger, -device-prefill, -device-full, -recipe-serve, -recipe-verify-activate) and -record-verification",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryFlagIsSetSomewhere$'",
+          "files": [
+            "cmd/validate",
+            "internal",
+            "docs",
+            "skill.md"
+          ],
+          "rationale": "Its -election path needs -model-root and -dataset-root and its transducer path -capture-source and -capture-tensors, none of which any file sets, so the subcommand never runs; the seven vqa modes and -record-verification likewise."
+        },
+        {
+          "id": "unset-plan-flags",
+          "title": "Delete cmd/plan's -maintenance-stop and -stop-mode, nothing setting either, with the stop scopes only they wrote",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryFlagIsSetSomewhere$'",
+          "files": [
+            "cmd/plan",
+            "internal/plan",
+            "internal/repoanalysis",
+            "docs",
+            "skill.md"
+          ],
+          "rationale": "Nothing sets -maintenance-stop or -stop-mode; every stop is of scope all, so the interactive and unattended scopes are written by nothing."
+        },
+        {
           "id": "unused-flags",
           "title": "Delete every command flag that no caller, test, document or record sets, found by search, with the code only that flag reached",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryFlagIsSetSomewhere$'",

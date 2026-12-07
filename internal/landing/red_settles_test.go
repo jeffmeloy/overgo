@@ -49,3 +49,16 @@ func TestARedVerdictBlocksOnlyWhileItsTestsFail(t *testing.T) {
 		t.Fatalf("with a failing test failed again, the verdict reads %+v, want red", verdict)
 	}
 }
+
+// TestARedVerdictWithoutTestsAdmitsOnlyTheRunnersFix verifies that a red verdict whose failures name no package (a lane
+// that failed before any test reported) admits only a change to the runner that wrote it, cmd/loop or cmd/validate, and
+// refuses any other change, where it had admitted any change reaching a cycle lane (red-verdict-names-its-tests).
+func TestARedVerdictWithoutTestsAdmitsOnlyTheRunnersFix(t *testing.T) {
+	t.Parallel()
+	verdict := LanesVerdict{Commit: "red", Failed: []string{"cycle lane device"}, Error: "exit status 1"}
+	for paths, admitted := range map[string]bool{"cmd/loop/lanes_on_close.go": true, "cmd/validate/run.go": true, "internal/server/route.go": false, "README.md": false} {
+		if got := (&landing{paths: []string{paths}}).fixesRedVerdict(verdict); got != admitted {
+			t.Errorf("a red verdict naming no package admits a change to %s: %v, want %v", paths, got, admitted)
+		}
+	}
+}

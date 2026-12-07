@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
@@ -83,5 +84,29 @@ func TestAStoppedRetestNamesWhatStoppedIt(t *testing.T) {
 	_ = runner.Wait()
 	if run, found, err := lastLanesRun(signalled); err != nil || !found || run.How != endedWithoutVerdict+": terminated" || run.Ended.IsZero() {
 		t.Fatalf("a runner ended by SIGTERM is recorded as %+v (%v), want the signal", run, err)
+	}
+}
+
+// TestStatusShowsTheTestsARetestOwes verifies that status says what the re-test owes at the commit due: the cycle's
+// lanes and each lane landings put off, by how many packages or paths, until a run there passes, after which it says
+// nothing (status-shows-owed-retests: at 13:00 on 2026-12-06, 367 of 374 GPU tests were owed a run and none showed it).
+func TestStatusShowsTheTestsARetestOwes(t *testing.T) {
+	// Serial: status reads the plan of the folder it runs in.
+	root, commitPlan := closingFixture(t, "")
+	t.Chdir(root)
+	commitPlan("kept", "other")
+	closed := commitPlan("kept")
+	start := func() error { return nil }
+	testcheck.Must(lanesAfterLanding(root, "kept/do", closed, true, landing.DeferredLanes{"cuda": {"./internal/a", "./internal/b"}, "device": {"kernels/k.cu"}}, start))(t)
+	var said bytes.Buffer
+	testcheck.NoError(t, writeStatus(root, &said))
+	if want := "re-test owes at " + closed[:12] + ": the cycle's lanes and what landings put off: cuda 2 packages, device 1 paths"; !strings.Contains(said.String(), want) {
+		t.Fatalf("status with a re-test due says\n%s\nwant %q", said.String(), want)
+	}
+	testcheck.NoError(t, runLanesDue(root, &bytes.Buffer{}, func(string) error { return nil }, start))
+	said.Reset()
+	testcheck.NoError(t, writeStatus(root, &said))
+	if strings.Contains(said.String(), "re-test owes") {
+		t.Fatalf("status after the re-test passed at the commit due says\n%s\nwant nothing owed", said.String())
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,5 +85,26 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("models lane missing from laneStandings")
+	}
+}
+
+// TestARedVerdictNamesItsFailingTests verifies that a run of the lanes in which a test fails writes a red verdict that
+// names that test as the runner keeps it ("overgo/internal/judge TestScores", plan.PassedTest), and that the verdict
+// names its package, so the red blocks what does not reach it (SQA-652: the name had been read as naming no package).
+func TestARedVerdictNamesItsFailingTests(t *testing.T) {
+	t.Parallel()
+	root, commitPlan := closingFixture(t, "")
+	commitPlan("kept", "other")
+	closed := commitPlan("kept")
+	start := func() error { return nil }
+	testcheck.Must(lanesAfterLanding(root, "kept/do", closed, true, nil, start))(t)
+	failing := plan.PassedTest("overgo/internal/judge", "TestScores")
+	_ = runLanesDue(root, &bytes.Buffer{}, func(string) error {
+		testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: closed, Failed: true, Ended: time.Now()}, failing))
+		return errors.New("a lane failed")
+	}, start)
+	verdict, _, err := landing.ReadLanesVerdict(root)
+	if err != nil || !verdict.IsRed() || !slices.Contains(verdict.Failed, failing) || !verdict.FailedPackages()["./internal/judge"] {
+		t.Fatalf("the verdict after a failing test reads %+v (%v), want red naming %q and its package", verdict, err, failing)
 	}
 }

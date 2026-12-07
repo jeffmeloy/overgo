@@ -284,20 +284,10 @@ func (l *landing) fixesRedVerdict(verdict LanesVerdict) bool {
 		}
 		return false
 	}
-	// When no specific package was parsed from the failure, admit changes that
-	// reach a cycle lane or touch the gate/loop runners themselves.
-	cycles, err := cycleLanesOf(l.stageRoot())
-	if err != nil {
-		return false
-	}
-	reaches, err := discover(l.stageRoot(), cycles...)
-	if err != nil {
-		return false
-	}
-	for _, candidate := range cycles {
-		if reaches(candidate, l.paths).by != "" {
-			return true
-		}
-	}
-	return false
+	// A verdict whose failures name no package (a lane that failed before any test reported, a run's own error) says
+	// nothing a change could reach, so it admits only a change to the runner that wrote it; it had admitted any change
+	// reaching a cycle lane, and 91864f4b6 and 727a5d4d4 landed on the red line so (red-verdict-names-its-tests).
+	return slices.ContainsFunc(l.paths, func(path string) bool {
+		return strings.HasPrefix(path, "cmd/loop/") || strings.HasPrefix(path, "cmd/validate/")
+	})
 }

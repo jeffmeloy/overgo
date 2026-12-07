@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 )
 
 // statusFile is where go run ./cmd/loop -status keeps what it last read, in the checkout's process state, and percent
@@ -41,6 +44,10 @@ type workStatus struct {
 	Retest *landing.LanesVerdict `json:"retest,omitempty"`
 	// RetestRun is the re-test run last begun, which says how a run that reached no verdict ended (SQA-646).
 	RetestRun *lanesRun `json:"retest_run,omitempty"`
+	// RetestOwes is the commit the re-test is due at with the lanes landings put off that it has not run yet, so testing
+	// put off never piles up unseen (status-shows-owed-retests: at 13:00 on 2026-12-06, 367 of 374 GPU tests were owed a
+	// run at the code they reached and none showed it).
+	RetestOwes *lanesDue `json:"retest_owes,omitempty"`
 	// CampaignSize compares the checkout's current written size to the plan's
 	// baseline as pressure, never a gate refusal (SQA-595).
 	CampaignSize *campaignSizeStatus `json:"campaign_size,omitempty"`
@@ -150,6 +157,17 @@ func writeStatus(root string, said io.Writer) error {
 	if run, found, err := lastLanesRun(root); err == nil && found {
 		status.RetestRun = &run
 	}
+	if due, completed, err := lanesRecords(filepath.Join(root, processlock.StateDirectory)); err == nil && due.Commit != "" && !(completed.Commit == due.Commit && completed.Passed) {
+		// A red run at the commit due leaves owed only what it did not pass (DeferredLanes.Owed).
+		if completed.Commit == due.Commit {
+			if due.Deferred, err = due.Deferred.Owed(root, due.Commit); err != nil {
+				return err
+			}
+		}
+		if due.Commit != completed.Commit || len(due.Deferred) > 0 {
+			status.RetestOwes = &due
+		}
+	}
 	if document.Baseline != nil {
 		if current, err := plan.MeasureCampaignSize(root); err == nil {
 			status.CampaignSize = &campaignSizeStatus{Current: current, Baseline: *document.Baseline}
@@ -199,6 +217,23 @@ func writeStatus(root string, said io.Writer) error {
 			state = "settled: its failing tests passed since (" + strings.Join(status.Retest.Settled, ", ") + ")"
 		}
 		if _, err := fmt.Fprintf(said, "re-test at %.12s: %s\n", status.Retest.Commit, state); err != nil {
+			return err
+		}
+	}
+	if owes := status.RetestOwes; owes != nil {
+		var put []string
+		for _, lane := range slices.Sorted(maps.Keys(owes.Deferred)) {
+			unit := "packages"
+			if !strings.HasPrefix(owes.Deferred[lane][0], "./") {
+				unit = "paths"
+			}
+			put = append(put, fmt.Sprintf("%s %d %s", lane, len(owes.Deferred[lane]), unit))
+		}
+		owed := "the cycle's lanes"
+		if len(put) > 0 {
+			owed += " and what landings put off: " + strings.Join(put, ", ")
+		}
+		if _, err := fmt.Fprintf(said, "re-test owes at %.12s: %s\n", owes.Commit, owed); err != nil {
 			return err
 		}
 	}

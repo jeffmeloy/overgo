@@ -27,55 +27,6 @@
       ]
     },
     {
-      "id": "no-paths-outside-root",
-      "title": "Nothing tracked or kept beside the data names a path outside the data folder",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Rewrite the six tracked records that name a Windows data path to name data by managed path or identity, make every reader of a recorded path refuse an absolute one, and replace the data folder's link into adaptive_new with the folder it means",
-          "verify": "go test ./cmd/validate ./internal/artifact -count=1 -run '^TestARecordedPathOutsideTheRootIsRefused$' \u0026\u0026 go run ./cmd/validate -claims",
-          "files": [
-            "docs/verification",
-            "fixtures",
-            "cmd/validate/testdata",
-            "internal/evaluation/testdata",
-            "internal/artifact",
-            "internal/scorecard",
-            "internal/evaluation",
-            "cmd/validate"
-          ],
-          "rationale": "73 tracked files named an absolute data path on 2026-12-04; 6 remain at 6c50922d5 (docs/verification smoke-carbon and smoke-qwen05 references, capability_census_v1, two Pocket TTS fixtures, bbh_native_profile), each a C:\\Users\\jeffm path. references/self-forcing-golden/_runtime/wan_models/Wan2.1-T2V-1.3B still links into ../Users/jeffm/adaptive_new, which resolves nowhere on Linux."
-        }
-      ]
-    },
-    {
-      "id": "live-visibility-and-hygiene",
-      "title": "What the re-test owes and which tests a red verdict failed are shown, never read from logs",
-      "steps": [
-        {
-          "id": "status-shows-owed-retests",
-          "title": "cmd/loop -status shows, per commit, the reached tests a landing put off that no finished re-test has run yet, from lanes_due.json and lanes_verdict.json, so deferred testing never piles up unseen",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestStatusShowsTheTestsARetestOwes$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing"
-          ],
-          "rationale": "At 13:00 on 2026-12-06, 367 of 374 GPU tests imported the modelrecipe 372281faa changed at 10:13 and none had run since; every re-test had yielded, unseen. lanes_due.json and lanes_verdict.json already hold what is owed. Trimmed from status-shows-the-live-run: the live stage display and the brittleness split are dropped (owner: reduce surface)."
-        },
-        {
-          "id": "red-verdict-names-its-tests",
-          "title": "A red re-test verdict names its failing tests, never only a lane, so while it is red only a change reaching those tests lands, and a verdict that names no test admits only a change to the runner that wrote it",
-          "verify": "go test ./cmd/loop ./internal/landing -count=1 -run '^(TestARedVerdictNamesItsFailingTests|TestARedVerdictWithoutTestsAdmitsOnlyTheRunnersFix)$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing",
-            "cmd/validate"
-          ],
-          "rationale": "On 2026-12-06 the red verdict at 8f6b441d7 recorded only \"cycle lane model-journey\" though lanes.log named internal/server TestModelJourneyLibraryValidation, so checkRedRetest admitted any change reaching a cycle lane: 1d82f7ad3 (the fix), 91864f4b6 and 727a5d4d4 all landed on the red line. Trimmed from red-retest-names-its-commit: automatic bisect is dropped (owner: reduce surface)."
-        }
-      ]
-    },
-    {
       "id": "retries-keep-passes",
       "title": "A test reruns only when what it ran or read changed, never because a changed file is merely imported",
       "steps": [
@@ -534,7 +485,6 @@
             "fast-gate-readers/narrow-readers",
             "fast-gate-readers/compile-time-boundaries",
             "working-folders-in-data-root/do",
-            "no-paths-outside-root/do",
             "live-visibility-and-hygiene/status-shows-owed-retests",
             "live-visibility-and-hygiene/red-verdict-names-its-tests",
             "retries-keep-passes/do",

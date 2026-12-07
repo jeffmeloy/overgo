@@ -86,21 +86,6 @@
       ]
     },
     {
-      "id": "deferred-one-rule",
-      "title": "The lanes landings put off judge each test by the one rule (CurrentTests): a pass at an earlier commit whose reach the later commits left untouched stays current, so a yield or a new due commit discards no finished package; the exact-HEAD selector goes, keeping the real-data record's filter (SQA-668)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The lanes landings put off judge each test by the one rule (CurrentTests): a pass at an earlier commit whose reach the later commits left untouched stays current, so a yield or a new due commit discards no finished package; the exact-HEAD selector goes, keeping the real-data record's filter (SQA-668)",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestADeferredPassStaysCurrentAcrossCommits$'",
-          "files": [
-            "cmd/validate"
-          ],
-          "rationale": "SQA-668: passedHere counts a deferred test current only when its pass is at HEAD exactly, a second selector beside CurrentTests, so every landing that moves lanes_due.json forward makes the put-off cuda packages run again from their first test."
-        }
-      ]
-    },
-    {
       "id": "lanes-resolved-once",
       "title": "A landing resolves its lanes once and every stage that asks reuses the answer, and one judge of what is current, with its changes read once a commit, serves every lane it selects in (SQA-674)",
       "steps": [

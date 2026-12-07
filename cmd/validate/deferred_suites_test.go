@@ -38,9 +38,10 @@ func TestARunnerRunsTheLanesLandingsPutOff(t *testing.T) {
 	}
 }
 
-// TestAYieldResumesTheDeferredSuite verifies that a run given lanes put off leaves out only what a run at its own HEAD
-// passed before it yielded, on the data it reads now: a test that passed there is current while one that yielded, one
-// that passed at another commit and one never run are not (SQA-650: a yield had restarted every put-off lane whole).
+// TestAYieldResumesTheDeferredSuite verifies that a run given lanes put off leaves out what the one rule finds current,
+// on the data it reads now: a test that passed at HEAD before the run yielded is current while one that yielded, one
+// that passed at a commit the checkout does not hold and one never run are not (SQA-650: a yield had restarted every
+// put-off lane whole).
 func TestAYieldResumesTheDeferredSuite(t *testing.T) {
 	t.Parallel()
 	root, head := fixtureRepository(t)
@@ -51,7 +52,7 @@ func TestAYieldResumesTheDeferredSuite(t *testing.T) {
 		testKey("./internal/a", "TestPassedBefore"): {Commit: "0123456789ab", DataDigest: digest},
 	}
 	suites := []SelectedSuite{{Lane: "cuda", Each: [][]string{{"./internal/a"}}}}
-	left := testcheck.Must(passedHere(t.Context(), root, results, suites))(t)
+	left := testcheck.Must(deferredCurrent(t.Context(), root, results, landing.CurrentTests(t.Context(), root, t.TempDir(), results), suites))(t)
 	if len(left) != 1 || left[0].Lane != "cuda" {
 		t.Fatalf("the run keeps lanes %+v, want cuda", left)
 	}
@@ -74,7 +75,8 @@ func TestTheRealDataLaneRunsOnlyRecordedTests(t *testing.T) {
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(state, "real_data_readers.json"), map[string][]string{"./internal/a": {"TestReads", "TestReadsPassed"}}, clioptions.PrivateFileMode))
 	t.Setenv(plan.LanesDueEnvironment, filepath.Join(state, "lanes_due.json"))
 	results := map[string]plan.TestResult{testKey("./internal/a", "TestReadsPassed"): {Commit: head, DataDigest: plan.CurrentDataDigest()}}
-	left := testcheck.Must(passedHere(t.Context(), root, results, []SelectedSuite{{Lane: landing.RealDataLane, Each: [][]string{{"./internal/a"}, {"./internal/stale"}}}}))(t)
+	current := landing.CurrentTests(t.Context(), root, t.TempDir(), results)
+	left := testcheck.Must(deferredCurrent(t.Context(), root, results, current, []SelectedSuite{{Lane: landing.RealDataLane, Each: [][]string{{"./internal/a"}, {"./internal/stale"}}}}))(t)
 	for _, check := range []struct {
 		pkg, test string
 		current   bool

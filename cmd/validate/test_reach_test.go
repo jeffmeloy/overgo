@@ -81,3 +81,44 @@ func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
 		t.Fatal("after a change to the function the test ran, its pass is current; want it run again")
 	}
 }
+
+// TestADeferredPassStaysCurrentAcrossCommits holds the lanes landings put off to the one rule (SQA-668): a cuda test
+// whose pass at one commit executed lib.Used stays current after a later commit changes only lib.Unused, as a finished
+// package's passes stay when a new landing moves the due record forward, and it is owed once a commit changes lib.Used;
+// a pass whose run yielded is owed throughout. The put-off lanes had counted a pass only at HEAD itself.
+func TestADeferredPassStaysCurrentAcrossCommits(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	commit := func(text string) string {
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "lib"), 0o755))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, "lib", "lib.go"), []byte(text), 0o644))
+		for _, arguments := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "lib"}} {
+			command := exec.Command("git", append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, arguments...)...)
+			command.Dir = root
+			testcheck.Must(command.CombinedOutput())(t)
+		}
+		return strings.TrimSpace(string(testcheck.Must(exec.Command("git", "-C", root, "rev-parse", "HEAD").Output())(t)))
+	}
+	lib := func(used, unused string) string {
+		return "package lib\n\nfunc Used() int { return " + used + " }\n\nfunc Unused() int { return " + unused + " }\n"
+	}
+	ran := commit(lib("1", "2"))
+	kept, digest := t.TempDir(), plan.CurrentDataDigest()
+	passed, yielded := testKey("./app", "TestApp"), testKey("./app", "TestYielded")
+	results := map[string]plan.TestResult{passed: {Commit: ran, DataDigest: digest}, yielded: {Commit: ran, DataDigest: digest, Yielded: true}}
+	for _, key := range []string{passed, yielded} {
+		testcheck.NoError(t, plan.RecordTestReach(kept, key, plan.ExecutedReach{Commit: ran, Machine: plan.MachineIdentity(), Functions: []string{"lib/lib.go Used"}}))
+	}
+	current := func() func(pkg, test string) bool {
+		suites := []SelectedSuite{{Lane: "cuda", Each: [][]string{{"./app"}}}}
+		return testcheck.Must(deferredCurrent(t.Context(), root, results, landing.CurrentTests(t.Context(), root, kept, results), suites))(t)[0].Current
+	}
+	commit(lib("1", "3"))
+	if now := current(); !now("./app", "TestApp") || now("./app", "TestYielded") {
+		t.Fatal("after a commit that changed only a function the pass did not run, the pass is owed or the yielded run is current; want the pass kept and the yield owed")
+	}
+	commit(lib("4", "3"))
+	if current()("./app", "TestApp") {
+		t.Fatal("after a commit that changed the function the pass ran, the pass is current; want it owed")
+	}
+}

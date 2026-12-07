@@ -11,7 +11,6 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // Parity gates: the reference port's committed tolerances (adaptive
@@ -35,9 +34,6 @@ func referenceFixturePath(t *testing.T, name string) string {
 // loadReferenceGolden decodes a reference-shipped golden; absence skips LOUDLY.
 func loadReferenceGolden(t *testing.T, name string, out any) {
 	t.Helper()
-	if testing.Short() {
-		t.Skip(testskip.ShortIntegration + ": requires adaptive_new reference goldens")
-	}
 	raw, err := os.ReadFile(referenceFixturePath(t, name))
 	if err != nil {
 		t.Fatalf("UNAVAILABLE: reference golden %s absent; parity NOT verified", name)
@@ -92,9 +88,6 @@ var (
 
 func artifactDir(t *testing.T) string {
 	t.Helper()
-	if testing.Short() {
-		t.Skip(testskip.ShortIntegration + ": requires the Un-0 model artifact")
-	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	return roots.ResolveModelPath("Un-0")
 }

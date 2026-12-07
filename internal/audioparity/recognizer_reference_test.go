@@ -11,7 +11,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/strictjson"
-	"overgo/internal/testskip"
+	"overgo/internal/testcheck"
 )
 
 // TestRecognizerReproducesReferenceTranscripts holds the packaged recognizer
@@ -24,52 +24,30 @@ import (
 // before a model is read.
 func TestRecognizerReproducesReferenceTranscripts(t *testing.T) {
 	t.Parallel()
-	if testing.Short() {
-		t.Skip(testskip.ShortIntegration)
-	}
 	if err := speechrecognition.ValidateTranscriptionRequest(speechrecognition.TranscriptionRequest{}); err == nil {
 		t.Fatal("an empty transcription request was accepted")
 	}
 	storeRoot := resolveReferenceRoots(t).store
 	store, err := overgodb.OpenReadOnly(storeRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	defer store.Close()
 	encoded, err := os.ReadFile("testdata/granite_speech_5_election.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	election, err := NormalizeElection(encoded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	encoded, err = os.ReadFile("testdata/encoder_capture.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
+	encoded = testcheck.Must(os.ReadFile("testdata/encoder_capture.json"))(t)
 	var capture encoderCapture
-	if err := strictjson.DecodeBytes(encoded, &capture); err != nil {
-		t.Fatal(err)
-	}
-	if err := capture.validate(election); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, strictjson.DecodeBytes(encoded, &capture))
+	testcheck.NoError(t, capture.validate(election))
 	modelRoot, _ := loadASRModel(t, store, election)
 	spec, err := graniteRecognizerSpec()
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	// Explicit integration-test host ceiling, not a production default.
 	const referenceMemoryBytes = 4 << 30
 	recognizer, err := speechrecognition.LoadRecognizer(t.Context(), modelRoot, spec, referenceMemoryBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	corpusPath, err := artifact.AvailablePath(t.Context(), store, election.Dataset.Artifact, artifact.LocationFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	completed := 0
 	err = dataset.ReadParquetTextRows(t.Context(), corpusPath, "bytes", len(capture.Cases), func(index uint64, payload string) error {
 		if index >= uint64(len(capture.Cases)) {
@@ -88,9 +66,7 @@ func TestRecognizerReproducesReferenceTranscripts(t *testing.T) {
 		completed++
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	if completed != len(capture.Cases) {
 		t.Fatalf("transcribed %d of %d recordings", completed, len(capture.Cases))
 	}

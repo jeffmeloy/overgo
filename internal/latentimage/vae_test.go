@@ -67,13 +67,6 @@ func TestVAEDenormFromConfig(t *testing.T) {
 	if err := readJSON(filepath.Join(dir, "vae", "config.json"), &cfg); err != nil {
 		t.Fatalf("read config: %v", err)
 	}
-	if testing.Short() {
-		// stats-only check without loading weights.
-		if len(cfg.LatentsMean) != 16 {
-			t.Fatalf("config mean len=%d", len(cfg.LatentsMean))
-		}
-		return
-	}
 	d, err := loadVAEDecoder(dir, kreaProfileOrSkip(t).Classes.VAE)
 	if err != nil {
 		t.Fatalf("LoadVAEDecoder: %v", err)

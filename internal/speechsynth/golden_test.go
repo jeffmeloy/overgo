@@ -9,7 +9,6 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"overgo/internal/testutil"
 )
 
@@ -135,9 +134,6 @@ var (
 
 func loadArtifactModel(t *testing.T) *Model {
 	t.Helper()
-	if testing.Short() {
-		t.Skip(testskip.ShortIntegration)
-	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	dir := roots.ResolveModelPath("pocket-tts")
 	if _, err := os.Stat(filepath.Join(dir, configFileName)); err != nil {
@@ -158,9 +154,6 @@ func artifactDir(t *testing.T) string {
 // Real-model synthesis belongs to the explicit native checkpoint, not -short.
 func loadArtifactSynthesizer(t *testing.T) *Synthesizer {
 	t.Helper()
-	if testing.Short() {
-		t.Skip(testskip.ShortIntegration)
-	}
 	synth := testcheck.Must(LoadSynthesizer(artifactDir(t)))(t)
 	return synth
 }

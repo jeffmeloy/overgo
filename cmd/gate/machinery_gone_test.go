@@ -112,7 +112,7 @@ func TestOldGateMachineryGone(t *testing.T) {
 // TestUncalledLaneCommandsGone holds the lane commands to the two the gate's
 // lanes run, device-lane and webui-lane. The evaluation, race, smoke, test,
 // train and composite-generation lanes are deleted: validate runs the smoke
-// oracles, the hermetic short lane and the test receipts, cmd/train's tests
+// oracles, the hermetic test lane and the test receipts, cmd/train's tests
 // keep its training routes running, and the composite-generation parity is a
 // cmd/recipe test the cuda lane runs.
 func TestUncalledLaneCommandsGone(t *testing.T) {

@@ -121,7 +121,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	cellValidation := flags.String("validation", "", "comma-separated validation kinds to select (with -model, only that model's cells of that kind; without -model, all chosen models' cells of those kinds, e.g. serving,video-proof,video-user-size)")
 	diagnostic := flags.Bool("diagnostic", false, "with -smoke: inspect behavior without recording a run")
 	parityRun := flags.Bool("parity", false, "run the named reference comparison with the flags after it: moss-transformer, sensenova or vqa")
-	testLane := flags.Bool("tests", false, "run the hermetic short test lane over the packages after the flags (default ./...): a failed, unfinished or unclassified skipped test refuses it")
+	testLane := flags.Bool("tests", false, "run the hermetic test lane over the packages after the flags (default ./...): a failed, unfinished or unclassified skipped test refuses it")
 	receipt := flags.Bool("receipt", false, "run go test -json, one package at a time, with the go test arguments after the flags, and keep the passing stream in the store as a receipt")
 	command := clioptions.Command{
 		Name:     "validate",

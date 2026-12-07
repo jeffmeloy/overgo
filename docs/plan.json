@@ -13,6 +13,40 @@
       "title": "One record of passes and one rule decide what runs, on campaign 0's commit-first landing",
       "steps": [
         {
+          "id": "lane-tests-recorded",
+          "title": "Every lane test keeps a record of what it executed: the landing's lanes, as the re-test runner does, run a test per go test under coverage and record its executed functions when it passes",
+          "verify": "go test ./internal/landing -count=1 -run '^TestALandingLaneRecordsWhatEachTestExecuted$'",
+          "files": [
+            "internal/landing",
+            "cmd/validate",
+            "internal/plan"
+          ],
+          "rationale": "Executed reach (test_reach.json) holds 145 tests at 13b82f90e, only those the re-test runner ran one by one; the landing's lanes run a package's tests in one go test with no coverage, so no record grows from a landing. A rule over records can decide only once every lane test has one."
+        },
+        {
+          "id": "executed-reach-selects",
+          "title": "One rule selects the tests the landing and the re-test run, by executed reach; the static symbol reach and the package reach go",
+          "verify": "go test ./internal/landing -count=1 -run '^TestOneRuleDecidesWhatRuns$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop",
+            "cmd/validate",
+            "internal/plan",
+            "internal/repoanalysis"
+          ],
+          "rationale": "With every lane test recorded, the landing's and the runner's selection is one rule: a test runs when a function it executed, its package's declarations, its own tests or the machine changed, or it has no record; internal/landing/symbol_reach.go and the package reach go."
+        },
+        {
+          "id": "tags-go",
+          "title": "Imports decide card or host: the modeltest, cudatest and integration tags and the OVERGO_CUDA_TEST switch go",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoBuildTagSelectsATest$'",
+          "files": [
+            "internal",
+            "cmd"
+          ],
+          "rationale": "539 files carry modeltest, cudatest or integration tags and 55 places read OVERGO_CUDA_TEST; once the rule decides what runs and imports decide card or host, the tags and the switch select nothing."
+        },
+        {
           "id": "delete-second-selectors",
           "title": "Delete what one record and campaign 0's re-test replace, found by search and migrated in one change: the cycle as a run of its own (its lane list, card deferral setting and standings; the close runner that runs each commit's re-test is the one runner left), the landing's hand-written lane list, the package reach and the static declaration reach (landing.CycleLanesReached and internal/landing/symbol_reach.go's 889 lines) that the record of what each test executed replaces, the modeltest, cudatest and integration tags and the OVERGO_CUDA_TEST switch (imports decide card or host, recorded inputs decide what runs), skip helpers and testing.Short guards so a missing tool, store or data fails, and the three empty requireIntegration helpers with all 68 calls. Nothing replaces them: no timer, count, schedule or package list",
           "verify": "go test ./internal/landing ./internal/repoanalysis -count=1 -run '^(TestOneRuleDecidesWhatRuns|TestNoBuildTagSelectsATest|TestNoTestSkipsOnASetting|TestNoHelperChecksNothing)$'",

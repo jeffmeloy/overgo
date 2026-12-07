@@ -19,13 +19,13 @@ func TestCIRequiredEvidenceCommand(t *testing.T) {
 			"{\"Action\":\"attr\",\"Package\":\"x\",\"Test\":\"TestSlow\",\"Key\":%q,\"Value\":%q}\n"+
 			"{\"Action\":\"skip\",\"Package\":\"x\",\"Test\":\"TestSlow\"}\n"+
 			"{\"Action\":\"pass\",\"Package\":\"x\"}\n",
-		testskip.Key, testskip.KindShort,
+		testskip.Key, testskip.KindInapplicable,
 	)
 	var output bytes.Buffer
 	err := runTests([]string{"./..."}, &output, func([]string) (testevidence.GoTestReport, error) {
-		return testevidence.ReadGoTestJSON(strings.NewReader(events), testevidence.GoTestOptions{Short: true, DiagnosticBytes: clioptions.DiagnosticTailBytes})
+		return testevidence.ReadGoTestJSON(strings.NewReader(events), testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes})
 	})
-	if err != nil || !strings.Contains(output.String(), "tests=1 classified_short_skips=1") {
+	if err != nil || !strings.Contains(output.String(), "tests=1 classified_skips=1") {
 		t.Fatalf("err=%v output=%q", err, output.String())
 	}
 

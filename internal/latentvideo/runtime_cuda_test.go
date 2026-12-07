@@ -44,9 +44,6 @@ func newWanRuntimeCase(t *testing.T, fixture string) (*Generator, GenerateReques
 }
 
 func TestWanProductionRuntime(t *testing.T) {
-	if testing.Short() {
-		t.Skip("integration excluded by -short: loads the real Wan denoiser and VAE")
-	}
 	generator, request, wantLatent := newWanRuntimeCase(t, "g3_denoise.json")
 	// A request gives its denoiser's arena back before the decode (e62f57544, 4.09 GiB less at a person's size, in the
 	// same time), and the executor drops the graphs bound to memory it freed, so each request instantiates its step
@@ -98,9 +95,6 @@ func TestWanPartialInitialization(t *testing.T) {
 }
 
 func TestWanChangedNegativeConditioning(t *testing.T) {
-	if testing.Short() {
-		t.Skip("integration excluded by -short: compares two real Wan sessions")
-	}
 	reused, request, _ := newWanRuntimeCase(t, "g3_denoise.json")
 	request.Sink = func(int, []float32, int, int) error { return nil }
 	if _, err := reused.Generate(t.Context(), request); err != nil {
@@ -143,9 +137,6 @@ func TestWanChangedNegativeConditioning(t *testing.T) {
 }
 
 func TestWanDecodeCancellation(t *testing.T) {
-	if testing.Short() {
-		t.Skip("integration excluded by -short: cancels and reuses a real Wan decoder")
-	}
 	generator, request, want := newWanRuntimeCase(t, "g4_denoise.json")
 	generateFrames := func() ([][]float32, GenerationResult) {
 		t.Helper()
@@ -187,9 +178,6 @@ func TestWanDecodeCancellation(t *testing.T) {
 
 func TestWanLifecycleAcceptance(t *testing.T) {
 	// Native parity and session residency do not require device exclusivity.
-	if testing.Short() {
-		t.Skip("integration excluded by -short: checks real Wan lifecycle and references")
-	}
 	if os.Getenv("OVERGO_WAN_MODEL") == "" {
 		roots := testcheck.Must(dataroot.Resolve())(t)
 		t.Setenv("OVERGO_WAN_MODEL", filepath.Join(roots.Models, "Wan2.1-T2V-1.3B"))

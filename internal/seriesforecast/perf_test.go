@@ -4,7 +4,6 @@ package seriesforecast
 
 import (
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"slices"
 	"testing"
 	"time"
@@ -15,9 +14,6 @@ import (
 // leg's evidence. Not an assertion — the at-or-below verdict lives in the
 // plan measurement, and this probe feeds it.
 func TestForecastWallDecomposition(t *testing.T) {
-	if testing.Short() {
-		t.Skip(testskip.ShortIntegration + ": loads ~930MB weights")
-	}
 	g := readGolden(t)
 	dir := artifactDir(t)
 

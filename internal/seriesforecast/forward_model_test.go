@@ -5,7 +5,6 @@ package seriesforecast
 import (
 	"overgo/internal/hostmath"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 	"testing"
 )
 
@@ -26,9 +25,6 @@ func embedCase(t *testing.T, m *Model, context []float32) (padded, masks, hidden
 // TestTokenizerMatchesGolden pins padding, masks, and the RevIN+tokenizer
 // embedding against the reference intermediates.
 func TestTokenizerMatchesGolden(t *testing.T) {
-	if testing.Short() {
-		t.Skip(testskip.ShortIntegration + ": loads ~930MB weights")
-	}
 	g := readGolden(t)
 	model := testcheck.Must(Load(artifactDir(t)))(t)
 	padded, masks, hidden, _, _ := embedCase(t, model, g.Cases[g.IntermediateTokenizer.Case].Context)
@@ -50,9 +46,6 @@ func TestTokenizerMatchesGolden(t *testing.T) {
 // TestDecoderLayer0MatchesGolden pins one post-norm layer: RoPE-before-norm,
 // per-dim softplus query scale, causal attention, sequential feed-forward.
 func TestDecoderLayer0MatchesGolden(t *testing.T) {
-	if testing.Short() {
-		t.Skip(testskip.ShortIntegration + ": loads ~930MB weights")
-	}
 	g := readGolden(t)
 	model := testcheck.Must(Load(artifactDir(t)))(t)
 	_, _, hidden, _, _ := embedCase(t, model, g.Cases[g.IntermediateTokenizer.Case].Context)
@@ -69,9 +62,6 @@ func TestDecoderLayer0MatchesGolden(t *testing.T) {
 // TestForecastMatchesGolden is the port's forward parity gate: both golden
 // cases through the full 20-layer stack and denormalized quantile head.
 func TestForecastMatchesGolden(t *testing.T) {
-	if testing.Short() {
-		t.Skip(testskip.ShortIntegration + ": loads ~930MB weights")
-	}
 	g := readGolden(t)
 	model := testcheck.Must(Load(artifactDir(t)))(t)
 	if model.Dims.Horizon != g.Horizon || model.Dims.Quantiles != 1+len(g.Quantiles) {

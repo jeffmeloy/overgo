@@ -9,7 +9,6 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // oracleFile mirrors fixtures/needle_forward_oracle.json: a JAX 0.11.0
@@ -59,9 +58,6 @@ func readOracle(t *testing.T) *oracleFile {
 // absent artifact skips LOUDLY (UNAVAILABLE is never green).
 func loadArtifactModel(t *testing.T) *Model {
 	t.Helper()
-	if testing.Short() {
-		t.Skip(testskip.ShortIntegration + ": loads the full artifact")
-	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	dir := roots.ResolveModelPath("needle")
 	if _, err := os.Stat(filepath.Join(dir, "model.safetensors")); err != nil {

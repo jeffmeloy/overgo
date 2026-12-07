@@ -24,7 +24,6 @@ import (
 	"overgo/internal/speechrecognitiontest"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 type transducerDeclaration struct {
@@ -229,9 +228,6 @@ func TestSecondASROfflineAcceptance(t *testing.T) {
 }
 
 func testSecondASROffline(t *testing.T) {
-	if testing.Short() {
-		t.Skip(testskip.ShortIntegration + ": exact second-ASR acceptance requires registered native traces")
-	}
 	f := loadTransducerFixture(t)
 	defer f.model.Close(context.Background())
 	for _, id := range f.captures {
@@ -279,9 +275,6 @@ func requireTransducerResult(t *testing.T, f *transducerFixture, oracle *safeten
 
 func TestSecondASRStreamingAcceptance(t *testing.T) {
 	t.Parallel()
-	if testing.Short() {
-		t.Skip(testskip.ShortIntegration + ": exact second-ASR acceptance requires cache-aware streaming traces")
-	}
 	f := loadTransducerFixture(t)
 	for _, id := range f.captures {
 		capture := f.capture(t, id)

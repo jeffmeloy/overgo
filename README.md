@@ -545,8 +545,8 @@ go run ./cmd/loop -run-tests -packages ./internal/recipe
 go run ./cmd/validate -tests ./internal/recipe
 ```
 
-Device and browser checks use `cmd/device-lane` and `cmd/webui-lane`; installed
-models are checked with `go run ./cmd/validate -smoke`.
+Device checks are the `cudatest` tests the landing's cuda lane runs, browser checks
+use `cmd/webui-lane`, and installed models are checked with `go run ./cmd/validate -smoke`.
 
 ## References
 

@@ -33,7 +33,7 @@ func TestALandingsLanesRideOnTheCardTurnItTakes(t *testing.T) {
 		})
 	}
 	l := &landing{Options: Options{Log: io.Discard, Ref: "row/step"}}
-	_, shared := splitLanes([]lane{{name: "device"}})
+	_, shared := splitLanes([]lane{{name: "cuda"}})
 	testcheck.NoError(t, l.inTurnFor(t.Context(), shared, func() error {
 		if !rides() {
 			t.Errorf("a lane starts in %q, want it to ride on the landing's card turn", uncachedHeldTurns())
@@ -68,7 +68,7 @@ func TestALandingHoldsTheCardForItsCardStagesAlone(t *testing.T) {
 	cardHeld(t)
 	turn, gated := laneTurn, lanes
 	laneTurn = func() (string, error) { return name, nil }
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: func(string) []string { return []string{"test", "-count=1", "./internal/p"} }}}
+	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-count=1", "./internal/p"}}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
 	fixture := newCheckedFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)
 	fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
@@ -116,7 +116,7 @@ func TestALandingHoldsTheCardForItsCardStagesAlone(t *testing.T) {
 	if !rides() {
 		t.Fatalf("the landing's processes start in %q after it took the card's turn, want them to ride on it", uncachedHeldTurns())
 	}
-	_, shared := splitLanes([]lane{{name: "device"}})
+	_, shared := splitLanes([]lane{{name: "cuda"}})
 	testcheck.NoError(t, l.inTurnFor(t.Context(), shared, func() error {
 		if !rides() || l.card == nil {
 			t.Error("the lanes ran outside the turn the landing took at its first stage that runs tests")
@@ -139,7 +139,7 @@ func TestAHostLaneRunsOutsideTheLaneTurn(t *testing.T) {
 	laneTurn = func() (string, error) { return "", nil }
 	t.Cleanup(func() { laneTurn = turn })
 	l := &landing{Options: Options{Log: io.Discard}}
-	for _, candidate := range []lane{{name: "webui", hostOnly: true}, {name: "device"}} {
+	for _, candidate := range []lane{{name: "webui", hostOnly: true}, {name: "cuda"}} {
 		_, shared := splitLanes([]lane{candidate})
 		ran := false
 		err := l.inTurnFor(t.Context(), shared, func() error {

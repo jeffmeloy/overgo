@@ -2,7 +2,6 @@ package devicescope
 
 import (
 	"slices"
-	"strings"
 )
 
 // TestScope declares a lane's package and test selection. Named Tests
@@ -38,16 +37,6 @@ var deviceLaneScopes = []TestScope{
 		"TestRecurrentCheckpoint",
 		"TestNextNMTPDeviceSpeculationLossless",
 	}},
-}
-
-// Packages derives impact ownership from the lane's executed scopes.
-// internal/cuda is recursive; all remaining packages are exact owners.
-func Packages() []string {
-	var packages []string
-	for _, scope := range deviceLaneScopes {
-		packages = append(packages, strings.TrimSuffix(strings.TrimPrefix(scope.Package, "./"), "/..."))
-	}
-	return packages
 }
 
 // Scopes uses the same test contracts for full and scoped verification.

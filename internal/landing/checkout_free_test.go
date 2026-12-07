@@ -39,7 +39,7 @@ func TestALandingWaitingOnARunLeavesTheCheckoutFree(t *testing.T) {
 	turn, gated := laneTurn, lanes
 	cardHeld(t)
 	laneTurn = func() (string, error) { return "overgo-test-checkout-free-turn", nil }
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: func(string) []string { return []string{"test", "-count=1", "./internal/p"} }}}
+	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-count=1", "./internal/p"}}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
 	answer := func(value string) string {
 		return "package p\n\nfunc a() string { return \"" + value + "\" }\n"
@@ -100,7 +100,7 @@ func TestALandingThatFindsTheCardFreeGivesUpItsCommitTurn(t *testing.T) {
 	turn, gated := laneTurn, lanes
 	cardHeld(t)
 	laneTurn = func() (string, error) { return "overgo-test-free-card-turn", nil }
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: func(string) []string { return []string{"test", "-count=1", "./internal/p"} }}}
+	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-count=1", "./internal/p"}}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
 	fixture := newCheckedFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)
 	fixture.git("config", "core.autocrlf", "false")
@@ -127,7 +127,7 @@ func landBesideACommit(t *testing.T) (fixture *sliceFixture, moved, said string,
 	turn, gated := laneTurn, lanes
 	cardHeld(t)
 	laneTurn = func() (string, error) { return "overgo-test-commit-turn", nil }
-	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: func(string) []string { return []string{"test", "-count=1", "./internal/p"} }}}
+	lanes = []lane{{name: "fixture", packages: []string{"./internal/p"}, command: []string{"test", "-count=1", "./internal/p"}}}
 	t.Cleanup(func() { laneTurn, lanes = turn, gated })
 	fixture = newCheckedFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n", "docs/notes.txt": "base\n"}, shippedCheck)
 	fixture.git("config", "core.autocrlf", "false")

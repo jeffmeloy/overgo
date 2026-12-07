@@ -23,12 +23,10 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	t.Cleanup(func() { lanes = previous })
 	lanes = []lane{
 		{
-			name: "models",
-			tags: CycleTags,
-			find: func(string) ([]string, error) { return []string{"./shared", "./consumer"}, nil },
-			command: func(string) []string {
-				return []string{"test", "-json", "-p=1", "-timeout=0"}
-			},
+			name:    "models",
+			tags:    CycleTags,
+			find:    func(string) ([]string, error) { return []string{"./shared", "./consumer"}, nil },
+			command: []string{"test", "-json", "-p=1", "-timeout=0"},
 		},
 	}
 
@@ -107,12 +105,10 @@ func TestARedRetestAdmitsOnlyItsFix(t *testing.T) {
 	t.Cleanup(func() { lanes = previous })
 	lanes = []lane{
 		{
-			name: "models",
-			tags: CycleTags,
-			find: func(string) ([]string, error) { return []string{"./shared", "./consumer", "./unrelated"}, nil },
-			command: func(string) []string {
-				return []string{"test", "-json", "-p=1", "-timeout=0"}
-			},
+			name:    "models",
+			tags:    CycleTags,
+			find:    func(string) ([]string, error) { return []string{"./shared", "./consumer", "./unrelated"}, nil },
+			command: []string{"test", "-json", "-p=1", "-timeout=0"},
 		},
 	}
 

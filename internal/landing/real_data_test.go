@@ -51,7 +51,7 @@ func TestARealDataTestOfAnUneditedPackageRunsAfterTheCommit(t *testing.T) {
 		t.Fatalf("with nothing reached the stage runs %q and puts off %q, want one run of ./...", runs, putOff)
 	}
 
-	cycles := testcheck.Must(DeferredCycleLanes(DeferredLanes{RealDataLane: putOff}, filepath.Join(t.TempDir(), "unused")))(t)
+	cycles := DeferredCycleLanes(DeferredLanes{RealDataLane: putOff})
 	if len(cycles) != 1 || cycles[0].Name != RealDataLane || len(cycles[0].Each) != 1 || len(cycles[0].Environment) != 0 || slices.Contains(cycles[0].Each[0], "-json") {
 		t.Fatalf("the re-test is given %+v, want the audio package on the host, test by test", cycles)
 	}

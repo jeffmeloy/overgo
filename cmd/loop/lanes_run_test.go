@@ -97,10 +97,10 @@ func TestStatusShowsTheTestsARetestOwes(t *testing.T) {
 	commitPlan("kept", "other")
 	closed := commitPlan("kept")
 	start := func() error { return nil }
-	testcheck.Must(lanesAfterLanding(root, "kept/do", closed, true, landing.DeferredLanes{"cuda": {"./internal/a", "./internal/b"}, "device": {"kernels/k.cu"}}, start))(t)
+	testcheck.Must(lanesAfterLanding(root, "kept/do", closed, true, landing.DeferredLanes{"cuda": {"./internal/a", "./internal/b"}, "models-host": {"./internal/c"}}, start))(t)
 	var said bytes.Buffer
 	testcheck.NoError(t, writeStatus(root, &said))
-	if want := "re-test owes at " + closed[:12] + ": the cycle's lanes and what landings put off: cuda 2 packages, device 1 paths"; !strings.Contains(said.String(), want) {
+	if want := "re-test owes at " + closed[:12] + ": the cycle's lanes and what landings put off: cuda 2 packages, models-host 1 packages"; !strings.Contains(said.String(), want) {
 		t.Fatalf("status with a re-test due says\n%s\nwant %q", said.String(), want)
 	}
 	testcheck.NoError(t, runLanesDue(root, &bytes.Buffer{}, func(string) error { return nil }, start))

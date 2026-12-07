@@ -276,10 +276,10 @@ func (f *facts) directory(line place) string {
 // under reports whether path is root or lies beneath it, by file identity: a
 // short name, a link or another letter case is the same place, and a path
 // that does not exist lies where it would. A root that cannot be read holds
-// nothing, and no path lies anywhere: an empty path is not resolved to the current folder, whose ancestors the walk
-// would read.
+// nothing, and no path lies anywhere: an empty or relative path, such as a record's "store:", names no place on this
+// machine and is not resolved against the current folder, whose ancestors the walk would read.
 func under(root, path string) bool {
-	if path == "" {
+	if !filepath.IsAbs(path) {
 		return false
 	}
 	inside, err := pathidentity.Contains(root, path)

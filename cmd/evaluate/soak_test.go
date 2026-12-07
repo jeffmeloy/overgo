@@ -46,7 +46,7 @@ var soakRepeats = []int{1, 3, 7, 15, 31, 63, 2, 30, 62, 8, 4, 16}
 // model through hundreds of chat-template generations whose prompt lengths
 // sweep the capacity bands, asserting that no generation errors and that
 // the first prompt, repeated at the end, generates the same text as at the
-// start. It runs under the device lane with the store resolved through the
+// start. It runs under the models lane with the store resolved through the
 // data-root contract.
 func TestGenerationSoakSurvivesLengthSweep(t *testing.T) {
 	roots, err := dataroot.Resolve()

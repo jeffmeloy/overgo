@@ -74,9 +74,9 @@ func TestStatusPrintsEachStagesWall(t *testing.T) {
 			"ended":         recent.Add(9 * time.Minute),
 			"outcome":       "landed",
 			"kind":          "commit",
-			"reached_lanes": []string{"device", "webui"},
+			"reached_lanes": []string{"models", "webui"},
 			"lane_walls": map[string]time.Duration{
-				"device": 90 * time.Second,
+				"models": 90 * time.Second,
 				"webui":  30 * time.Second,
 			},
 			"stages": map[string]time.Duration{
@@ -119,11 +119,11 @@ func TestStatusPrintsEachStagesWall(t *testing.T) {
 	if decoded.StageWalls.Reached["lanes"] != 2*time.Minute || decoded.StageWalls.Reached["scorecard"] != 50*time.Second || decoded.StageWalls.Reached["test"] != 45*time.Second {
 		t.Fatalf("reached stage walls = %v, want lanes=2m0s scorecard=50s test=45s", decoded.StageWalls.Reached)
 	}
-	if decoded.LaneWalls["device"] != 90*time.Second || decoded.LaneWalls["webui"] != 30*time.Second {
-		t.Fatalf("lane_walls = %v, want device=1m30s webui=30s", decoded.LaneWalls)
+	if decoded.LaneWalls["models"] != 90*time.Second || decoded.LaneWalls["webui"] != 30*time.Second {
+		t.Fatalf("lane_walls = %v, want models=1m30s webui=30s", decoded.LaneWalls)
 	}
 	// Overhead excludes only gpu/a's scorecard (50s), counting kernel/browser lanes
-	// (device 90s, webui 30s) as overhead: cpu/a (40s) + cpu/b (60s) + gpu/a (240s - 50s = 190s) + preflight (5s) = 295s.
+	// (models 90s, webui 30s) as overhead: cpu/a (40s) + cpu/b (60s) + gpu/a (240s - 50s = 190s) + preflight (5s) = 295s.
 	wantOverhead := (295 * time.Second).Hours()
 	if diff := decoded.OverheadHours - wantOverhead; diff < -1e-6 || diff > 1e-6 {
 		t.Fatalf("overhead_hours = %.6f, want %.6f (295s)", decoded.OverheadHours, wantOverhead)
@@ -142,9 +142,9 @@ func TestOverheadDurationCountsKernelLanesAsOverheadAndModelVerifyAsModelTime(t 
 		Started:      now.Add(-5 * time.Minute),
 		Ended:        now,
 		Outcome:      outcomeLanded,
-		ReachedLanes: []string{"device", "cuda", "webui"},
+		ReachedLanes: []string{"models", "cuda", "webui"},
 		LaneWalls: map[string]time.Duration{
-			"device": 90 * time.Second,
+			"models": 90 * time.Second,
 			"cuda":   60 * time.Second,
 			"webui":  30 * time.Second,
 		},
@@ -179,7 +179,7 @@ func TestOverheadDurationCountsKernelLanesAsOverheadAndModelVerifyAsModelTime(t 
 			"ended":         recent.Add(5 * time.Minute),
 			"outcome":       "landed",
 			"kind":          "commit",
-			"reached_lanes": []string{"device"},
+			"reached_lanes": []string{"models"},
 			"stages": map[string]time.Duration{
 				"verify": 30 * time.Second,
 				"lanes":  70 * time.Second,

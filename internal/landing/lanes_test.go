@@ -1,7 +1,9 @@
 package landing
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,7 +114,7 @@ func TestLaneSelectionUsesTheLaneBuildContext(t *testing.T) {
 	t.Parallel()
 	var tagged []string
 	for _, candidate := range slices.Concat(lanes, cycleLanes) {
-		if slices.Contains(candidate.command(""), "-tags") {
+		if slices.Contains(candidate.command, "-tags") {
 			t.Errorf("lane %s's command names its own tags; its build context belongs in the descriptor", candidate.name)
 		}
 		if candidate.tags != "" && !slices.Contains(tagged, candidate.tags) {
@@ -168,38 +170,65 @@ func TestLaneSelectionUsesTheLaneBuildContext(t *testing.T) {
 	}
 }
 
-// TestTheCUDALaneRunsOnlyThePackagesAChangeEnters holds the cuda lane to the packages its change can move (the
-// owner's review, 2026-11-14): it ran every package of a hand-kept list and leaned on go test's cache to replay the
-// rest, and a failure is never cached, so trainingworkflow's failing sampler test refused image-readings, which it
-// did not enter. Its packages are found in the checkout: each package one of whose test files, as this host builds
-// them, calls cudatest.Require, once however many do; a device lane scope's, a production file quoting the call and a
-// test file behind CycleTags add none. Of them a change runs those whose test closure it enters: a package's own file
-// that one alone, a dependency both take in both, go.mod all, and a package neither imports none, the lane unreached.
-// The walk reads a fixture tree here, so this package's tests read none of the repository's.
-func TestTheCUDALaneRunsOnlyThePackagesAChangeEnters(t *testing.T) {
-	t.Parallel()
+// cudaLaneFixture writes a module whose packages a and b each carry cudatest files over a shared dependency, beside a
+// device package under internal/cuda, a production file quoting the tag, a test file behind CycleTags and a host-only
+// command, and returns its root.
+func cudaLaneFixture(t *testing.T) string {
+	t.Helper()
 	repo := t.TempDir()
 	gated := func(name string) string {
 		return "//go:build " + cudaTag + "\n\npackage " + name + "\n\nimport \"testing\"\n\nfunc TestDevice(t *testing.T) {}\n"
 	}
 	writeModule(t, repo, map[string]string{
-		"go.mod":                          "module fixture\n\ngo 1.26\n",
-		"internal/a/a.go":                 "package a\n\nimport \"fixture/internal/shared\"\n\nvar A = shared.S\n",
-		"internal/a/a_test.go":            gated("a"),
-		"internal/a/b_test.go":            gated("a"),
-		"internal/b/b.go":                 "package b\n\nimport \"fixture/internal/shared\"\n\nvar B = shared.S\n",
-		"internal/b/b_test.go":            gated("b"),
-		"internal/shared/shared.go":       "package shared\n\nvar S = 1\n",
-		"internal/other/other.go":         "package other\n",
-		"internal/cuda/kernels/k_test.go": gated("kernels"),
-		"internal/quoting/q.go":           "package quoting\n\nconst tag = \"//go:build " + cudaTag + "\"\n",
-		"internal/tagged/t_test.go":       "//go:build modeltest\n\npackage tagged\n\nimport \"testing\"\n\nfunc TestModel(t *testing.T) {}\n",
-		"cmd/hostonly/h_test.go":          "package main\n",
+		"go.mod":                         "module fixture\n\ngo 1.26\n",
+		"internal/a/a.go":                "package a\n\nimport \"fixture/internal/shared\"\n\nvar A = shared.S\n",
+		"internal/a/a_test.go":           gated("a"),
+		"internal/a/b_test.go":           gated("a"),
+		"internal/b/b.go":                "package b\n\nimport \"fixture/internal/shared\"\n\nvar B = shared.S\n",
+		"internal/b/b_test.go":           gated("b"),
+		"internal/shared/shared.go":      "package shared\n\nvar S = 1\n",
+		"internal/other/other.go":        "package other\n",
+		"internal/cuda/kernel/k.go":      "package kernel\n\nvar PTX = 1\n",
+		"internal/cuda/kernel/k_test.go": gated("kernel"),
+		"internal/quoting/q.go":          "package quoting\n\nconst tag = \"//go:build " + cudaTag + "\"\n",
+		"internal/tagged/t_test.go":      "//go:build modeltest\n\npackage tagged\n\nimport \"testing\"\n\nfunc TestModel(t *testing.T) {}\n",
+		"cmd/hostonly/h_test.go":         "package main\n",
 	})
-	found := testcheck.Must(cudaLanePackages(repo))(t)
-	if !slices.Equal(found, []string{"./internal/a", "./internal/b"}) {
-		t.Fatalf("the cuda lane found %q, want ./internal/a and ./internal/b alone", found)
+	return repo
+}
+
+// TestEveryCUDATestPackageRunsInTheCUDALane holds the cuda lane to every package one of whose test files, as this
+// host builds them, builds only under cudaTag, once however many do, the device packages under internal/cuda among
+// them (SQA-663: a device lane ran eleven of them as one go test, keeping no pass, reach or finished package, so each
+// yield discarded its work); a production file quoting the tag and a test file behind CycleTags add none. A due record
+// written before the device lane joined, which put it off with every path its landing changed, owes the cuda lane the
+// retired lane's packages, and names no device lane. The walk reads a fixture tree here, so this package's tests read
+// none of the repository's.
+func TestEveryCUDATestPackageRunsInTheCUDALane(t *testing.T) {
+	t.Parallel()
+	found := testcheck.Must(cudaLanePackages(cudaLaneFixture(t)))(t)
+	if want := []string{"./internal/a", "./internal/b", "./internal/cuda/kernel"}; !slices.Equal(found, want) {
+		t.Fatalf("the cuda lane found %q, want %q", found, want)
 	}
+	var due struct {
+		Deferred DeferredLanes `json:"deferred"`
+	}
+	record := `{"deferred": {"cuda": ["./internal/a"], "device": ["docs/x.md", "internal/landing/lanes.go"]}}`
+	testcheck.NoError(t, json.Unmarshal([]byte(record), &due))
+	if want := (DeferredLanes{"cuda": append([]string{"./internal/a"}, retiredDevicePackages...)}); !maps.EqualFunc(due.Deferred, want, slices.Equal) {
+		t.Fatalf("a due record from before the device lane joined reads %v, want %v", due.Deferred, want)
+	}
+}
+
+// TestTheCUDALaneRunsOnlyThePackagesAChangeEnters holds the cuda lane to the packages its change can move (the
+// owner's review, 2026-11-14): it ran every package of a hand-kept list and leaned on go test's cache to replay the
+// rest, and a failure is never cached, so trainingworkflow's failing sampler test refused image-readings, which it
+// did not enter. Of its packages a change runs those whose test closure it enters: a package's own file that one
+// alone, a dependency both take in both, go.mod all, and a package none imports none, the lane unreached.
+func TestTheCUDALaneRunsOnlyThePackagesAChangeEnters(t *testing.T) {
+	t.Parallel()
+	repo := cudaLaneFixture(t)
+	found := testcheck.Must(cudaLanePackages(repo))(t)
 	candidate := lane{name: "cuda", tags: cudaTag, packages: found, find: cudaLanePackages}
 	reaches := testcheck.Must(discover(repo, candidate))(t)
 	for _, change := range []struct {
@@ -209,7 +238,7 @@ func TestTheCUDALaneRunsOnlyThePackagesAChangeEnters(t *testing.T) {
 		{[]string{"internal/a/a.go"}, []string{"./internal/a"}},
 		{[]string{"internal/b/b_test.go"}, []string{"./internal/b"}},
 		{[]string{"internal/shared/shared.go"}, []string{"./internal/a", "./internal/b"}},
-		{[]string{"go.mod"}, []string{"./internal/a", "./internal/b"}},
+		{[]string{"go.mod"}, []string{"./internal/a", "./internal/b", "./internal/cuda/kernel"}},
 		{[]string{"internal/other/other.go"}, nil},
 	} {
 		got := reaches(candidate, change.paths)
@@ -219,11 +248,11 @@ func TestTheCUDALaneRunsOnlyThePackagesAChangeEnters(t *testing.T) {
 	}
 }
 
-// TestCPULanesOverlapTheDeviceLane holds the lanes a change reaches to the schedule that shares the
+// TestCPULanesOverlapTheCardLanes holds the lanes a change reaches to the schedule that shares the
 // device and no more: the lanes that need none start at once, beside the rest, and the lanes that
-// share it keep their order and run one at a time; the page's lane is the one that needs no
-// device, and the device and CUDA lanes are the ones that do.
-func TestCPULanesOverlapTheDeviceLane(t *testing.T) {
+// share it keep their order and run one at a time; the page's lane and the host models lane need no
+// device, and the cuda and models lanes do.
+func TestCPULanesOverlapTheCardLanes(t *testing.T) {
 	t.Parallel()
 	names := func(candidates []lane) []string {
 		var named []string
@@ -233,8 +262,8 @@ func TestCPULanesOverlapTheDeviceLane(t *testing.T) {
 		return named
 	}
 	beside, shared := splitLanes(lanes)
-	if !slices.Equal(names(beside), []string{"webui", "models-host"}) || !slices.Equal(names(shared), []string{"device", "cuda", "models"}) {
-		t.Fatalf("lanes split into %v beside and %v sharing the device, want webui and models-host beside device, cuda and models in order", names(beside), names(shared))
+	if !slices.Equal(names(beside), []string{"webui", "models-host"}) || !slices.Equal(names(shared), []string{"cuda", "models"}) {
+		t.Fatalf("lanes split into %v beside and %v sharing the device, want webui and models-host beside cuda and models in order", names(beside), names(shared))
 	}
 	reached := []lane{{name: "a"}, {name: "page", hostOnly: true}, {name: "b"}, {name: "other", hostOnly: true}}
 	beside, shared = splitLanes(reached)
@@ -256,8 +285,7 @@ func TestCPULanesOverlapTheDeviceLane(t *testing.T) {
 // reached there is no turn to wait for.
 func TestLanesMeasurementLine(t *testing.T) {
 	t.Parallel()
-	device := "[device] step 1 of 3: go run ./cmd/cuda-info\n" +
-		"ok  \tovergo/internal/cuda/kernel\t12.5s\n"
+	models := "ok  \tovergo/internal/cuda/kernel\t12.5s\n"
 	cuda := "ok  \tovergo/internal/hybridtrain\t61.204s\n" +
 		"ok  \tovergo/internal/torchrng\t(cached)\n" +
 		"ok  \tovergo/cmd/recipe\t(cached)\n" +
@@ -268,16 +296,16 @@ func TestLanesMeasurementLine(t *testing.T) {
 		name   string
 		wall   time.Duration
 		output string
-	}{{"device", 2 * time.Minute, device}, {"cuda", 30*time.Minute + time.Second, cuda}, {"webui", 3 * time.Second, "webui lane: PASS browser=edge\n"}} {
+	}{{"models", 2 * time.Minute, models}, {"cuda", 30*time.Minute + time.Second, cuda}, {"webui", 3 * time.Second, "webui lane: PASS browser=edge\n"}} {
 		passed = append(passed, describeLane(described.name, described.wall, described.output))
 	}
 	got := describeLanes(41200*time.Millisecond, 12*time.Minute, passed, []string{"audio", "e4b"})
-	want := "discovery 41.2s, card wait 12m0s, device passed 2m0s executed 1 cached 0, " +
+	want := "discovery 41.2s, card wait 12m0s, models passed 2m0s executed 1 cached 0, " +
 		"cuda passed 30m1s executed 1 cached 2, webui passed 3s, skipped audio e4b"
 	if got != want {
 		t.Errorf("lanes measurement = %q, want %q", got, want)
 	}
-	if got := describeLanes(900*time.Millisecond, 0, nil, []string{"device", "cuda"}); got != "discovery 900ms, skipped device cuda" {
+	if got := describeLanes(900*time.Millisecond, 0, nil, []string{"models", "cuda"}); got != "discovery 900ms, skipped models cuda" {
 		t.Errorf("lanes measurement with no lane reached = %q", got)
 	}
 }
@@ -312,20 +340,19 @@ func TestTheModelJourneyLaneAdmitsTheCard(t *testing.T) {
 	}
 }
 
-// TestARunnersImportsRunOnlyItsOwnTests holds the device and browser lanes' reach to their tests: each runner's own
-// files reach its lane, through a prefix of its directory, and what the runner alone imports does not, since that
-// cannot change a device or browser result and the runner's tests hold the commands it builds. A fixture module pins the
+// TestARunnersImportsRunOnlyItsOwnTests holds the browser lane's reach to its tests: its runner's own files reach it,
+// through a prefix of its directory, and what the runner alone imports does not, since that cannot change a browser
+// result and the runner's tests hold the commands it builds. A fixture module pins the
 // reading: a lane whose runner imports a package is reached by the runner's own file and not by that package.
 func TestARunnersImportsRunOnlyItsOwnTests(t *testing.T) {
 	t.Parallel()
-	for name, runner := range map[string]string{"device": "cmd/device-lane", "webui": "cmd/webui-lane"} {
-		index := slices.IndexFunc(lanes, func(candidate lane) bool { return candidate.name == name })
-		if index < 0 {
-			t.Fatalf("no %s lane", name)
-		}
-		if candidate := lanes[index]; slices.Contains(candidate.packages, "./"+runner) || !slices.Contains(candidate.prefixes, runner+"/") {
-			t.Errorf("the %s lane reaches through %v and prefixes %v, want its runner %s by its own files alone", name, candidate.packages, candidate.prefixes, runner)
-		}
+	const runner = "cmd/webui-lane"
+	index := slices.IndexFunc(lanes, func(candidate lane) bool { return candidate.name == "webui" })
+	if index < 0 {
+		t.Fatal("no webui lane")
+	}
+	if candidate := lanes[index]; slices.Contains(candidate.packages, "./"+runner) || !slices.Contains(candidate.prefixes, runner+"/") {
+		t.Errorf("the webui lane reaches through %v and prefixes %v, want its runner %s by its own files alone", candidate.packages, candidate.prefixes, runner)
 	}
 	repo := t.TempDir()
 	writeModule(t, repo, map[string]string{

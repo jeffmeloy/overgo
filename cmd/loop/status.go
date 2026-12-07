@@ -224,11 +224,7 @@ func writeStatus(root string, said io.Writer) error {
 	if owes := status.RetestOwes; owes != nil {
 		var put []string
 		for _, lane := range slices.Sorted(maps.Keys(owes.Deferred)) {
-			unit := "packages"
-			if !strings.HasPrefix(owes.Deferred[lane][0], "./") {
-				unit = "paths"
-			}
-			put = append(put, fmt.Sprintf("%s %d %s", lane, len(owes.Deferred[lane]), unit))
+			put = append(put, fmt.Sprintf("%s %d packages", lane, len(owes.Deferred[lane])))
 		}
 		owed := "the cycle's lanes"
 		if len(put) > 0 {

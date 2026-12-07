@@ -66,7 +66,7 @@ func TestACommitsCardLanesShareTheCard(t *testing.T) {
 		t.Fatal("a commit's lanes hold the whole card instead of taking a dynamic share")
 	}
 	passedRuns = 0
-	if out, err := l.againAlone(t.Context(), "device", func() (string, error) {
+	if out, err := l.againAlone(t.Context(), "cuda", func() (string, error) {
 		passedRuns++
 		processcontrol.NoteCardRefusal(name)
 		return "passed", nil
@@ -74,18 +74,18 @@ func TestACommitsCardLanesShareTheCard(t *testing.T) {
 		t.Fatalf("passing lane that noted a card refusal ran %d times (out=%q err=%v shared=%v), want 1 and still shared", passedRuns, out, err, l.cardShared)
 	}
 	runs := 0
-	output, err := l.againAlone(t.Context(), "device", func() (string, error) {
+	output, err := l.againAlone(t.Context(), "cuda", func() (string, error) {
 		if runs++; runs > 1 {
 			return "passed", nil
 		}
 		processcontrol.NoteCardRefusal(name)
 		return "", failure
 	})
-	if runs != 2 || err != nil || output != "passed" || l.cardShared || !strings.Contains(said.String(), "lane device was refused memory of the card that other runs held") {
+	if runs != 2 || err != nil || output != "passed" || l.cardShared || !strings.Contains(said.String(), "lane cuda was refused memory of the card that other runs held") {
 		t.Fatalf("a lane refused memory under the commit's share ran %d times and ended with %q, %v, the card shared %v, the commit saying %q; want a second run with the whole card", runs, output, err, l.cardShared, said.String())
 	}
 	runs = 0
-	if _, err := l.againAlone(t.Context(), "device", func() (string, error) { runs++; return "", failure }); runs != 1 || !errors.Is(err, failure) {
+	if _, err := l.againAlone(t.Context(), "cuda", func() (string, error) { runs++; return "", failure }); runs != 1 || !errors.Is(err, failure) {
 		t.Fatalf("a lane that failed with the whole card ran %d times and ended with %v, want once and its own failure", runs, err)
 	}
 	testcheck.NoError(t, l.takeCard(t.Context(), true))

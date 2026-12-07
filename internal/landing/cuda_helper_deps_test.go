@@ -32,7 +32,7 @@ func TestCUDAHelperDoesNotImportRunRecordClosure(t *testing.T) {
 	}
 	// SQA-598: internal/model and internal/cuda/executor must stay free of
 	// internal/sampling so sampler/guidance edits never trigger the 16-minute
-	// executor device lane.
+	// executor cuda lane run.
 	execOut, err := exec.CommandContext(t.Context(), "go", "list", "-test", "-deps", "../model", "../cuda/executor").CombinedOutput()
 	if err != nil {
 		t.Fatalf("go list -test -deps ../model ../cuda/executor: %v\n%s", err, execOut)

@@ -25,7 +25,7 @@ var (
 	servingLanes = []string{"webui", "model-journey"}
 	// kernelLanes run synthetic CUDA kernel and trainer suites, never plan or
 	// gate tooling.
-	kernelLanes = []string{"device", "cuda"}
+	kernelLanes = []string{"cuda"}
 	// hostOnlyLanes drive a browser or host-only model suites and never the device.
 	hostOnlyLanes = []string{"webui", "models-host"}
 )

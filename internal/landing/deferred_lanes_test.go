@@ -16,9 +16,9 @@ import (
 )
 
 // TestEveryDeferredLaneRunsInItsRetest verifies that a landing records the lanes it puts off that the cycle's own
-// lanes do not run (the cuda lane's packages and the device lane's changed paths, not the models lane the cycle runs
-// whole), and that the re-test is given them as lanes by the gate's own definitions: the cuda packages one by one with
-// its tag and card setting, as the cycle's models lane runs its packages, and the device lane over the paths put off.
+// lanes do not run (the cuda lane's packages, not the models lane the cycle runs whole), and that the re-test is given
+// them as lanes by the gate's own definitions: the cuda packages one by one with its tag and card setting, as the
+// cycle's models lane runs its packages.
 func TestEveryDeferredLaneRunsInItsRetest(t *testing.T) {
 	t.Parallel()
 	named := func(name string) lane {
@@ -27,37 +27,24 @@ func TestEveryDeferredLaneRunsInItsRetest(t *testing.T) {
 	l := &landing{}
 	l.putOff(named("models"), []string{"./internal/modelonly"})
 	l.putOff(named("cuda"), []string{"./internal/b", "./internal/a"})
-	l.putOff(named("device"), []string{"kernels/k.cu"})
 	l.putOff(named("cuda"), []string{"./internal/a"})
-	want := DeferredLanes{"cuda": {"./internal/a", "./internal/b"}, "device": {"kernels/k.cu"}}
+	want := DeferredLanes{"cuda": {"./internal/a", "./internal/b"}}
 	if !maps.EqualFunc(l.deferredRuns, want, slices.Equal) {
 		t.Fatalf("put off = %v, want %v: the cycle's models lane runs its own, the rest are kept once each", l.deferredRuns, want)
 	}
 
-	changed := filepath.Join(t.TempDir(), "changed.txt")
-	byName := map[string]CycleLane{}
-	for _, cycle := range testcheck.Must(DeferredCycleLanes(l.deferredRuns, changed))(t) {
-		byName[cycle.Name] = cycle
+	given := DeferredCycleLanes(l.deferredRuns)
+	if len(given) != 1 || given[0].Name != "cuda" {
+		t.Fatalf("the re-test is given lanes %v, want cuda alone", given)
 	}
-	if len(byName) != 2 {
-		t.Fatalf("the re-test is given lanes %v, want cuda and device", slices.Sorted(maps.Keys(byName)))
-	}
-	cuda := byName["cuda"]
+	cuda := given[0]
 	if len(cuda.Each) != 2 || cuda.Each[0][len(cuda.Each[0])-1] != "./internal/a" || cuda.Each[1][len(cuda.Each[1])-1] != "./internal/b" {
 		t.Fatalf("the cuda lane runs %q, want ./internal/a and ./internal/b one by one", cuda.Each)
 	}
 	if !slices.Contains(cuda.Each[0], cudaTag) || !slices.Contains(cuda.Environment, cudaTestEnvironment) || slices.Contains(cuda.Each[0], "-json") {
 		t.Fatalf("the cuda lane runs %q under %q, want its tag and the card, listed test by test as the models lane is", cuda.Each[0], cuda.Environment)
 	}
-	device := byName["device"]
-	if !slices.Contains(device.Arguments, changed) || string(testcheck.Must(os.ReadFile(changed))(t)) != "kernels/k.cu" {
-		t.Fatalf("the device lane runs %q, want its command over the paths put off in %s", device.Arguments, changed)
-	}
-	// The device lane's tests use the card, so the re-test holds the card's turn for it (SQA-650).
-	if !OnCard(device.Environment) {
-		t.Fatalf("the device lane runs under %q, want the card's turn held", device.Environment)
-	}
-	if empty := testcheck.Must(DeferredCycleLanes(nil, changed))(t); len(empty) != 0 {
+	if empty := DeferredCycleLanes(nil); len(empty) != 0 {
 		t.Fatalf("nothing put off gave the re-test lanes %v", empty)
 	}
 
@@ -68,12 +55,12 @@ func TestEveryDeferredLaneRunsInItsRetest(t *testing.T) {
 	// its lane finishes it and leaves once the record names none of it.
 	root := t.TempDir()
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, processlock.StateDirectory), 0o700))
-	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "c", Ended: time.Now()}, plan.LaneTest("device"),
+	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "c", Ended: time.Now()},
 		LanePackageKey("cuda", "./internal/a"), plan.PassedTest("overgo/internal/b", "TestB"), LanePackageKey("models", "./internal/e")))
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "c", Yielded: true, Ended: time.Now()}, LanePackageKey("cuda", "./internal/y")))
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "other", Ended: time.Now()}, LanePackageKey("cuda", "./internal/f")))
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, realDataRecord), map[string][]string{"./internal/reads": {"TestReads"}}, clioptions.PrivateFileMode))
-	carried := DeferredLanes{"cuda": {"./internal/a", "./internal/b", "./internal/e", "./internal/f", "./internal/y"}, "device": {"kernels/k.cu"}, RealDataLane: {"./internal/reads", "./internal/stale"}}
+	carried := DeferredLanes{"cuda": {"./internal/a", "./internal/b", "./internal/e", "./internal/f", "./internal/y"}, RealDataLane: {"./internal/reads", "./internal/stale"}}
 	owed := testcheck.Must(carried.Owed(root, "c"))(t)
 	if want := (DeferredLanes{"cuda": {"./internal/b", "./internal/e", "./internal/f", "./internal/y"}, RealDataLane: {"./internal/reads"}}); !maps.EqualFunc(owed, want, slices.Equal) {
 		t.Fatalf("after the run at the commit, the re-test owes %v, want %v", owed, want)

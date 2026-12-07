@@ -1,31 +1,48 @@
 package landing
 
 import (
-	"os"
+	"encoding/json"
 	"slices"
-	"strings"
 
-	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
 	"overgo/internal/plan"
 )
 
 // DeferredLanes are the lanes, of those a landing puts off to its commit's re-test, that the cycle's own lanes do not
-// run, each with what it was put off for: a lane run package by package (cuda) its packages, the device lane the paths
-// the change changed. The re-test had run only the cycle's lanes, so a cuda or device lane a landing put off ran
-// nowhere (SQA-643).
+// run, each with the packages it was put off for. The re-test had run only the cycle's lanes, so a cuda lane a landing
+// put off ran nowhere (SQA-643).
 type DeferredLanes map[string][]string
 
-// Merge returns the lanes of d and more together, each lane's entries sorted, each once.
-func (d DeferredLanes) Merge(more DeferredLanes) DeferredLanes {
-	if len(d)+len(more) == 0 {
-		return nil
+// UnmarshalJSON reads a record's lanes put off, a retired device lane put off as the cuda packages it ran
+// (retiredDevicePackages), so a record from before the device lane joined the cuda lane owes what the cuda lane runs
+// and settles as the cuda lane finishes each (SQA-663). The device lane was put off with every path its landing
+// changed, which name no package of it.
+func (d *DeferredLanes) UnmarshalJSON(data []byte) error {
+	var recorded map[string][]string
+	if err := json.Unmarshal(data, &recorded); err != nil {
+		return err
 	}
+	var owed []string
+	if len(recorded[retiredDeviceLane]) > 0 {
+		owed = retiredDevicePackages
+	}
+	delete(recorded, retiredDeviceLane)
+	*d = DeferredLanes(recorded).Merge(DeferredLanes{"cuda": owed})
+	return nil
+}
+
+// Merge returns the lanes of d and more together, each lane's entries sorted, each once; a lane with none is left out.
+func (d DeferredLanes) Merge(more DeferredLanes) DeferredLanes {
 	merged := DeferredLanes{}
 	for _, from := range []DeferredLanes{d, more} {
 		for name, entries := range from {
-			merged[name] = append(merged[name], entries...)
+			if len(entries) > 0 {
+				merged[name] = append(merged[name], entries...)
+			}
 		}
+	}
+	if len(merged) == 0 {
+		return nil
 	}
 	for name, entries := range merged {
 		slices.Sort(entries)
@@ -40,11 +57,10 @@ func (d DeferredLanes) Merge(more DeferredLanes) DeferredLanes {
 func LanePackageKey(lane, pkg string) string { return plan.LaneTest(lane) + " " + pkg }
 
 // Owed are the entries of d, put off at commit, that the re-test still owes once the run at commit ended as the results
-// kept at root say: a lane that passed whole at commit leaves whole, and a package of a lane run package by package
-// leaves once that run finished it at commit without a failure or a yield (LanePackageKey), as the run itself says, so
-// neither a pass another run rewrote nor a test skipped as inapplicable keeps it owed (SQA-657); a package of the
-// real-data lane leaves too once the real-data record names no test of it, a landing having run its other tests before
-// its commit (SQA-651). Nothing else settles a lane (SQA-654).
+// kept at root say: a package of a lane leaves once that run finished it at commit without a failure or a yield
+// (LanePackageKey), as the run itself says, so neither a pass another run rewrote nor a test skipped as inapplicable
+// keeps it owed (SQA-657); a package of the real-data lane leaves too once the real-data record names no test of it, a
+// landing having run its other tests before its commit (SQA-651). Nothing else settles a lane (SQA-654).
 func (d DeferredLanes) Owed(root, commit string) (DeferredLanes, error) {
 	results := plan.ReadTestResults(root)
 	record, err := RealDataReaders(root)
@@ -57,13 +73,10 @@ func (d DeferredLanes) Owed(root, commit string) (DeferredLanes, error) {
 	}
 	owed := DeferredLanes{}
 	for name, entries := range d {
-		if passed(plan.LaneTest(name)) {
-			continue
-		}
 		for _, entry := range entries {
 			switch {
 			case name == RealDataLane && len(record[entry]) == 0:
-			case strings.HasPrefix(entry, "./") && passed(LanePackageKey(name, entry)):
+			case passed(LanePackageKey(name, entry)):
 			default:
 				owed[name] = append(owed[name], entry)
 			}
@@ -83,11 +96,10 @@ func ReadDeferredLanes(path string) (DeferredLanes, error) {
 	return due.Deferred, nil
 }
 
-// DeferredCycleLanes are deferred given as lanes a re-test runs, by the gate's own lane definitions: a lane run package
-// by package runs the packages put off, each alone, with its tags and environment and as the cycle's models lane runs
-// its packages, test by test; and the device lane runs its command over the paths put off, which it writes to
-// changedFile.
-func DeferredCycleLanes(deferred DeferredLanes, changedFile string) ([]CycleLane, error) {
+// DeferredCycleLanes are deferred given as lanes a re-test runs, by the gate's own lane definitions: each lane runs the
+// packages put off, each alone, with its tags and environment and as the cycle's models lane runs its packages, test by
+// test.
+func DeferredCycleLanes(deferred DeferredLanes) []CycleLane {
 	byPackage := cycleLanes[slices.IndexFunc(cycleLanes, func(cycle lane) bool { return cycle.name == "models" })]
 	var listed []CycleLane
 	// The packages whose real-data tests the native test stage put off run whole, on the host, as the models lane runs
@@ -98,24 +110,12 @@ func DeferredCycleLanes(deferred DeferredLanes, changedFile string) ([]CycleLane
 		listed = append(listed, cycleLanesFrom([]lane{host})...)
 	}
 	for _, candidate := range lanes {
-		entries := deferred[candidate.name]
-		if len(entries) == 0 {
-			continue
-		}
-		if candidate.find != nil {
+		if entries := deferred[candidate.name]; len(entries) > 0 {
 			candidate.packages, candidate.command = slices.Clone(entries), byPackage.command
 			listed = append(listed, cycleLanesFrom([]lane{candidate})...)
-			continue
 		}
-		if err := os.WriteFile(changedFile, []byte(strings.Join(entries, "\n")), clioptions.PrivateFileMode); err != nil {
-			return nil, err
-		}
-		// The device lane's tests use the card, so the re-test holds the card's turn for it as a landing does
-		// (OnCard), where it had run it holding none (SQA-650).
-		environment := append(slices.Clone(candidate.environment), cudaTestEnvironment)
-		listed = append(listed, CycleLane{Name: candidate.name, Arguments: candidate.arguments(changedFile), Environment: environment})
 	}
-	return listed, nil
+	return listed
 }
 
 // LandedDeferred are the lanes the landing that landed as commit put off that the cycle's lanes do not run, as its run
@@ -140,4 +140,15 @@ func (l *landing) putOff(candidate lane, entries []string) {
 		return
 	}
 	l.deferredRuns = l.deferredRuns.Merge(DeferredLanes{candidate.name: entries})
+}
+
+// retiredDeviceLane names the lane that ran the device packages' cudatest tests until it joined the cuda lane.
+const retiredDeviceLane = "device"
+
+// retiredDevicePackages are the packages of the retired device lane's scopes that hold cudatest tests, as it ran them
+// when it was retired (internal/devicescope at 3e9ccc07f): a record that put it off owes them to the cuda lane.
+var retiredDevicePackages = []string{
+	"./internal/cuda/cublas", "./internal/cuda/cudnn", "./internal/cuda/device", "./internal/cuda/driver",
+	"./internal/cuda/executor", "./internal/cuda/kernel", "./internal/devicemath", "./internal/inference",
+	"./internal/model", "./internal/optimizer", "./internal/projector", "./internal/speechrecognition",
 }

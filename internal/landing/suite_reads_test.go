@@ -22,10 +22,6 @@ import (
 var suiteDependencies = []string{
 	// cmd/loop TestChecksRunTheLongSequences: the long sequences' test, which the cycle runs.
 	"internal/overgodb/long_sequences_test.go",
-	// internal/landing TestLanesMeasurementLine: the device lane's admission, whose line it reads.
-	"cmd/device-lane/admission.go",
-	// internal/landing TestInvariantPackagesExist: the invariant packages.
-	"internal/commanddoc", "internal/plan", "internal/repoanalysis",
 	// internal/landing TestATestOnlyChangeRunsNoScorecardSlice: the benchmark command.
 	"cmd/benchmark",
 	// internal/landing's hook tests: the module and the hook a trunk carries.

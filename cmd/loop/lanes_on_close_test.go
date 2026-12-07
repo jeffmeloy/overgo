@@ -111,14 +111,14 @@ func TestARowsClosingRunsTheLanesAtItsCommit(t *testing.T) {
 		if starts != 1 || !strings.Contains(closing, "once the run going there ends") {
 			t.Errorf("a close while the lanes ran said %q and started %d runners in all; want the one, and its run after", closing, starts)
 		}
-		return errors.New("the device lane did not pass")
+		return errors.New("the cuda lane did not pass")
 	}
 	testcheck.NoError(t, runLanesDue(root, &output, run, start))
 	if !slices.Equal(ran, []string{first}) || starts != 2 {
 		t.Fatalf("the first runner ran the lanes at %q and %d runners were started in all; want it to run its own commit %s alone and start the next for the later one",
 			ran, starts, first)
 	}
-	if !strings.Contains(output.String(), "did not pass: the device lane did not pass") || !strings.Contains(output.String(), "the runner built from the trunk runs it") {
+	if !strings.Contains(output.String(), "did not pass: the cuda lane did not pass") || !strings.Contains(output.String(), "the runner built from the trunk runs it") {
 		t.Fatalf("the runner said:\n%s\nwant its run's failure, and the later commit left to the runner it started", output.String())
 	}
 	// The runner it started, built from the trunk, runs the later commit.

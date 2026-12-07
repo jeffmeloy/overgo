@@ -19,7 +19,7 @@ import (
 const testRepeatMost = 2
 
 // testRepeatDeferred are the directories whose tests fold with consolidate/cell-step-reads, the next landing that
-// runs the device lane in full, as any change to them does.
+// runs their cuda lane packages, as any change to them does.
 var testRepeatDeferred = []string{"internal/cuda/driver", "internal/cuda/executor"}
 
 // boundTests are the test files a claim of compatibility.json names as its

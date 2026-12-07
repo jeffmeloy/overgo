@@ -24,7 +24,6 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
-	"overgo/internal/devicescope"
 	"overgo/internal/envsetting"
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosource"
@@ -45,7 +44,7 @@ type lane struct {
 	// tags are the lane's build context: go lists its closure and runs its
 	// command, after the command's verb, with them.
 	tags    string
-	command func(changed string) []string
+	command []string
 	// environment is added to the gate's own for the lane's command.
 	environment []string
 	// hostOnly says the lane needs no device, a browser against a server on the
@@ -89,22 +88,13 @@ func splitLanes(reached []lane) (beside, shared []lane) {
 
 var lanes = []lane{
 	{
-		// The device lane runs its scopes' tests as its own processes, not as
-		// imports, so its reach is the closure of those packages. Its runner's
-		// own files reach it, and what the runner alone imports does not: that
-		// cannot change a device result, and the runner's tests hold the
-		// commands it builds.
-		name: "device", tags: cudaTag, packages: devicePackages(), prefixes: []string{"kernels/", "cmd/device-lane/"},
-		command: func(changed string) []string { return []string{"run", "./cmd/device-lane", "-paths-file", changed} },
-	},
-	{
 		// The page's assets, browser tests, lane and page declarations. Its
 		// runner's own files reach it, as a prefix, and what the runner alone
 		// imports does not.
 		name: "webui", packages: []string{"./internal/server", "./internal/webuilane"},
 		prefixes: []string{"internal/server/webui/", "internal/server/webui_", "cmd/webui-lane/", "internal/webuilane/",
 			"internal/server/workspace_manifest.json", "internal/server/workspace_schema.json"},
-		command:  func(string) []string { return []string{"run", "./cmd/webui-lane"} },
+		command:  []string{"run", "./cmd/webui-lane"},
 		hostOnly: true,
 		// The server imports every model runtime, and of its browser tests only
 		// those whose files take one in call it: a media change runs those
@@ -113,16 +103,16 @@ var lanes = []lane{
 		tests: "internal/server", testPrefix: "TestWebUIBrowser",
 	},
 	{
-		// The CUDA suites outside the device lane's scopes that build their
-		// own inputs: programs on synthetic weights, the trainers and the
-		// kernels only they call, found in the checkout (cudaLanePackages).
+		// The CUDA suites that build their own inputs: the device packages,
+		// programs on synthetic weights, the trainers and the kernels only
+		// they call, found in the checkout (cudaLanePackages).
 		// One package at a time shares the device, and only those the change
 		// enters run: a failing test of one it does not enter refused it,
 		// since go test's cache replays a pass and never a failure (the
 		// owner's review, 2026-11-14: image-readings refused by
 		// trainingworkflow's sampler test).
 		name: "cuda", tags: cudaTag, find: cudaLanePackages,
-		command:     func(string) []string { return []string{"test", "-json", "-p=1", "-timeout=0"} },
+		command:     []string{"test", "-json", "-p=1", "-timeout=0"},
 		environment: []string{cudaTestEnvironment},
 	},
 	{
@@ -130,7 +120,7 @@ var lanes = []lane{
 		// CUDA package: they run beside the card lanes whenever a change
 		// reaches them, keyed on OVERGO_DATA_DIGEST in Go's test cache (SQA-631, SQA-640).
 		name: "models-host", tags: CycleTags, hostOnly: true, find: modelsHostLanePackages,
-		command: func(string) []string { return []string{"test", "-json", "-p=1", "-timeout=0"} },
+		command: []string{"test", "-json", "-p=1", "-timeout=0"},
 	},
 	{
 		// Card-using model and integration suites whose test closures import
@@ -138,13 +128,13 @@ var lanes = []lane{
 		// them, keyed on OVERGO_DATA_DIGEST in Go's test cache so already-passed
 		// packages replay across refused attempts (SQA-631, SQA-640).
 		name: "models", tags: CycleTags, find: modelsCardLanePackages,
-		command:     func(string) []string { return []string{"test", "-json", "-p=1", "-timeout=0"} },
+		command:     []string{"test", "-json", "-p=1", "-timeout=0"},
 		environment: []string{cudaTestEnvironment},
 	},
 }
 
-// cudaTag is the build tag of synthetic real-device tests run by the device
-// and cuda lanes so host `go test ./...` never compiles or runs them (SQA-564).
+// cudaTag is the build tag of synthetic real-device tests run by the cuda
+// lane so host `go test ./...` never compiles or runs them (SQA-564).
 const cudaTag = "cudatest"
 
 // CycleTags are the build tags of tests that read external models or stores,
@@ -167,7 +157,7 @@ var cycleLanes = []lane{
 		prefixes:    []string{"cmd/webui-lane/"},
 		tests:       "internal/server",
 		testPrefix:  "TestModelJourney",
-		command:     func(string) []string { return []string{"run", "./cmd/webui-lane", "-journeys"} },
+		command:     []string{"run", "./cmd/webui-lane", "-journeys"},
 		environment: []string{cudaTestEnvironment},
 	},
 	{
@@ -176,9 +166,7 @@ var cycleLanes = []lane{
 		// tests already passed at a current commit and external data digest in
 		// test_passes.json are skipped by validate -run.
 		name: "models", tags: CycleTags,
-		command: func(string) []string {
-			return []string{"test", "-count=1", "-p=1", "-timeout=0"}
-		},
+		command:     []string{"test", "-count=1", "-p=1", "-timeout=0"},
 		environment: []string{cudaTestEnvironment},
 	},
 }
@@ -273,10 +261,10 @@ func taggedTestPackages(repo string, skip func(string) bool, tags []string) ([]s
 }
 
 // cudaLanePackages are the packages the cuda lane runs: each package under internal/ or cmd/ one of whose test files
-// builds only under cudaTag (//go:build cudatest, excluding device lane scopes and CycleTags) (SQA-564).
+// builds only under cudaTag (//go:build cudatest) (SQA-564), the device lane's eleven among them since it joined the
+// cuda lane (SQA-663).
 func cudaLanePackages(repo string) ([]string, error) {
-	device := lane{packages: devicePackages()}
-	return taggedTestPackages(repo, device.owns, []string{cudaTag})
+	return taggedTestPackages(repo, func(string) bool { return false }, []string{cudaTag})
 }
 
 // fileHasTestPrefix reports whether the Go test file at fullPath declares at
@@ -461,7 +449,7 @@ type CycleLane struct {
 func cycleLanesFrom(candidates []lane) []CycleLane {
 	listed := make([]CycleLane, 0, len(candidates))
 	for _, candidate := range candidates {
-		base := candidate.arguments("")
+		base := candidate.arguments()
 		cycle := CycleLane{Name: candidate.name, Arguments: base, Environment: candidate.environment}
 		if candidate.find != nil && len(candidate.packages) > 0 {
 			cycle.Arguments = append(slices.Clone(base), candidate.packages...)
@@ -543,8 +531,8 @@ func (l *landing) testInTurn(ctx context.Context) error {
 }
 
 // arguments run the lane, its build tags after the command's verb.
-func (candidate lane) arguments(changed string) []string {
-	return slices.Insert(candidate.command(changed), 1, "-tags", candidate.tags)
+func (candidate lane) arguments() []string {
+	return slices.Insert(slices.Clone(candidate.command), 1, "-tags", candidate.tags)
 }
 
 // laneTurn names the turn a landing holds while its lanes that use the card run, and a measurement run while its
@@ -745,9 +733,7 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 	l.deferredLanes, l.deferredRuns = nil, nil
 	edited := editedPackages(l.paths)
 	var redPkgs map[string]bool
-	var redVerdict LanesVerdict
 	if v, ok, err := ReadLanesVerdict(cmp.Or(l.trunk, l.Repo)); err == nil && ok && v.IsRed() {
-		redVerdict = v
 		redPkgs = v.FailedPackages()
 	}
 	for _, candidate := range candidates {
@@ -805,27 +791,6 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 				pkgTests: pkgTests,
 			})
 			continue
-		}
-		if !candidate.hostOnly && candidate.find == nil {
-			directEdit := slices.ContainsFunc(l.paths, func(p string) bool {
-				if pathMatchesPackagePatterns(p, candidate.packages) {
-					return true
-				}
-				slash := filepath.ToSlash(p)
-				return slices.ContainsFunc(candidate.prefixes, func(prefix string) bool {
-					return strings.HasPrefix(slash, prefix)
-				})
-			})
-			fixesRed := redVerdict.IsRed() && (slices.Contains(redVerdict.Failed, candidate.name) ||
-				slices.ContainsFunc(slices.Sorted(maps.Keys(redPkgs)), func(pkg string) bool {
-					return pathMatchesPackagePatterns(strings.TrimPrefix(pkg, "./")+"/x.go", candidate.packages)
-				}))
-			if !directEdit && !fixesRed {
-				l.deferredLanes = append(l.deferredLanes, candidate.name)
-				l.putOff(candidate, l.paths)
-				skipped = append(skipped, candidate.name)
-				continue
-			}
 		}
 		pulled := got.by
 		if len(got.tests) > 0 {
@@ -974,18 +939,6 @@ func (l *landing) againAlone(ctx context.Context, name string, run func() (strin
 // long finding the reached lanes and waiting for the turn took, and how each lane
 // ended (runLanes).
 func (l *landing) lanes(ctx context.Context) error {
-	changed, err := os.CreateTemp("", "overgo-landing-paths-*.txt")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(changed.Name())
-	if _, err := changed.WriteString(strings.Join(l.paths, "\n")); err != nil {
-		changed.Close()
-		return err
-	}
-	if err := changed.Close(); err != nil {
-		return err
-	}
 	started := time.Now()
 	resolved, skipped, err := l.resolveLanes(ctx)
 	if err != nil {
@@ -1033,7 +986,7 @@ func (l *landing) lanes(ctx context.Context) error {
 						_, _ = laneRefused()
 					}
 					runPkg := func() (string, error) {
-						return l.laneTestRuns(streamCtx, append(candidate.arguments(changed.Name()), "-failfast"), laneEnvironment(candidate), pkg, item.pkgTests[pkg])
+						return l.laneTestRuns(streamCtx, append(candidate.arguments(), "-failfast"), laneEnvironment(candidate), pkg, item.pkgTests[pkg])
 					}
 					var out string
 					var pkgErr error
@@ -1050,7 +1003,7 @@ func (l *landing) lanes(ctx context.Context) error {
 				return combined.String(), nil
 			}
 			run := func() (string, error) {
-				arguments := append(candidate.arguments(changed.Name()), item.packages...)
+				arguments := append(candidate.arguments(), item.packages...)
 				if len(item.tests) > 0 {
 					arguments = append(arguments, "-run", "^("+strings.Join(item.tests, "|")+")$")
 				}
@@ -1423,17 +1376,4 @@ func (candidate lane) owns(directory string) bool {
 		base, recursive := strings.CutSuffix(strings.TrimPrefix(pattern, "./"), "/...")
 		return directory == base || recursive && strings.HasPrefix(directory, base+"/")
 	})
-}
-
-// devicePackages are the device lane's scopes as package patterns; the cuda
-// tree is recursive.
-func devicePackages() []string {
-	var patterns []string
-	for _, packagePath := range devicescope.Packages() {
-		if packagePath == "internal/cuda" {
-			packagePath += "/..."
-		}
-		patterns = append(patterns, "./"+packagePath)
-	}
-	return patterns
 }

@@ -11,7 +11,7 @@ import (
 func TestNoCycleLaneRunsUnderGoTestsClock(t *testing.T) {
 	t.Parallel()
 	for _, lane := range cycleLanes {
-		command := lane.command("")
+		command := lane.command
 		if len(command) == 0 || command[0] != "test" {
 			continue
 		}

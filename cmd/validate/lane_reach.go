@@ -117,7 +117,7 @@ func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]
 		return nil, err
 	}
 	results := plan.ReadTestResults(kept)
-	if putOff, err = passedHere(ctx, output, root, results, putOff); err != nil {
+	if putOff, err = passedHere(ctx, root, results, putOff); err != nil {
 		return nil, err
 	}
 	current := landing.CurrentTests(ctx, root, kept, results)
@@ -135,9 +135,8 @@ func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]
 }
 
 // passedHere leaves out of suites, the lanes put off, what a run at root's HEAD passed already on the data it reads now:
-// a lane run whole that passed there, and in a lane run test by test each test that did; of the real-data lane it
-// leaves out too every test the real-data record does not name.
-func passedHere(ctx context.Context, output io.Writer, root string, results map[string]plan.TestResult, suites []SelectedSuite) ([]SelectedSuite, error) {
+// each test that passed there; of the real-data lane it leaves out too every test the real-data record does not name.
+func passedHere(ctx context.Context, root string, results map[string]plan.TestResult, suites []SelectedSuite) ([]SelectedSuite, error) {
 	if len(suites) == 0 {
 		return nil, nil
 	}
@@ -160,10 +159,6 @@ func passedHere(ctx context.Context, output io.Writer, root string, results map[
 	}
 	var left []SelectedSuite
 	for _, suite := range suites {
-		if len(suite.Each) == 0 && passed(testKey("", suite.Lane)) {
-			fmt.Fprintf(output, "validate -run: lane %s, put off, passed at %.12s before the run yielded\n", suite.Lane, at)
-			continue
-		}
 		owed := func(string, string) bool { return true }
 		if suite.Lane == landing.RealDataLane {
 			owed = func(pkg, test string) bool { return slices.Contains(recorded[pkg], test) }
@@ -185,17 +180,7 @@ func deferredSuites(output io.Writer) ([]SelectedSuite, error) {
 	if err != nil || len(deferred) == 0 {
 		return nil, err
 	}
-	changed, err := os.CreateTemp("", "overgo-deferred-paths-*.txt")
-	if err != nil {
-		return nil, err
-	}
-	if err := changed.Close(); err != nil {
-		return nil, err
-	}
-	lanes, err := landing.DeferredCycleLanes(deferred, changed.Name())
-	if err != nil {
-		return nil, err
-	}
+	lanes := landing.DeferredCycleLanes(deferred)
 	for _, name := range slices.Sorted(maps.Keys(deferred)) {
 		fmt.Fprintf(output, "validate -run: lane %s runs what landings put off: %s\n", name, strings.Join(deferred[name], ", "))
 	}

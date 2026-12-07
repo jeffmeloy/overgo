@@ -217,27 +217,6 @@ func editedPackages(paths []string) map[string]bool {
 	return edited
 }
 
-// pathMatchesPackagePatterns reports whether rel lies inside any Go package
-// pattern in patterns (exact "./a/b" or recursive "./a/...").
-func pathMatchesPackagePatterns(rel string, patterns []string) bool {
-	dir := "./" + path.Dir(filepath.ToSlash(rel))
-	if dir == "./." {
-		dir = "."
-	}
-	for _, pattern := range patterns {
-		if base, recursive := strings.CutSuffix(pattern, "/..."); recursive {
-			if dir == base || strings.HasPrefix(dir, base+"/") {
-				return true
-			}
-			continue
-		}
-		if dir == pattern {
-			return true
-		}
-	}
-	return false
-}
-
 // checkRedRetest refuses a landing while the newest post-commit re-test
 // verdict is red unless the change reaches the recorded failure (so only that
 // failure's fix can land until the line turns green).

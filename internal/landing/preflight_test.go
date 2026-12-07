@@ -84,17 +84,6 @@ func TestALandingRunsEachSuiteOnce(t *testing.T) {
 	}
 }
 
-// TestInvariantPackagesExist holds the invariant stage to packages the tree
-// has: a renamed one would let the stage pass over nothing.
-func TestInvariantPackagesExist(t *testing.T) {
-	t.Parallel()
-	for _, pattern := range invariantPackages {
-		if info, err := os.Stat(filepath.Join("..", "..", filepath.FromSlash(pattern))); err != nil || !info.IsDir() {
-			t.Errorf("invariant package %s is not a directory of the tree: %v", pattern, err)
-		}
-	}
-}
-
 // TestGeneratorsAreThoseTheRepositoryHas holds the derived-file stage to the
 // commands a repository has: the API manifest and the compatibility claims are
 // regenerated and rebound when their commands exist, and a tree without them,

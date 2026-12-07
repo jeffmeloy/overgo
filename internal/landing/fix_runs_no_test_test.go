@@ -1,6 +1,8 @@
 package landing
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -14,7 +16,11 @@ import (
 // last pass is kept; the generator writes the matrices alone, and compatibility.json is no file a generator writes.
 func TestTheFixStageRunsNoClaimTest(t *testing.T) {
 	t.Parallel()
-	generators := (&landing{Options: Options{Repo: testcheck.RepoRoot(t)}}).generators()
+	root := t.TempDir()
+	for _, command := range []string{"api-manifest", "validate"} {
+		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "cmd", command), 0o755))
+	}
+	generators := (&landing{Options: Options{Repo: root}}).generators()
 	claims := slices.IndexFunc(generators, func(held generator) bool { return slices.Contains(held.writes, "docs/COMPATIBILITY.md") })
 	if claims < 0 {
 		t.Fatal("the repository's claims generator is not among the fix stage's")

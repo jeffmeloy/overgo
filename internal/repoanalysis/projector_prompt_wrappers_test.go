@@ -13,7 +13,7 @@ import (
 // TestProjectorSessionOwnsNoPromptWrappers keeps the legacy prompt wrapper
 // methods out of internal/projector. The rule lives here, in a package that
 // already reads Go source, so the projector's own tests parse no Go and the
-// device lane that owns them binds no root beyond what it compiles.
+// cuda lane that runs them binds no root beyond what it compiles.
 func TestProjectorSessionOwnsNoPromptWrappers(t *testing.T) {
 	t.Parallel()
 	directory := filepath.Join("..", "..", "internal", "projector")

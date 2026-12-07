@@ -20,7 +20,7 @@ import (
 // landings put off, runs each as a lane of its own and says so, and that a run no runner started is given none.
 func TestARunnerRunsTheLanesLandingsPutOff(t *testing.T) {
 	due := filepath.Join(t.TempDir(), "lanes_due.json")
-	record := map[string]any{"commit": "c", "rows": []string{"r"}, "deferred": landing.DeferredLanes{"cuda": {"./internal/a"}, "device": {"kernels/k.cu"}}}
+	record := map[string]any{"commit": "c", "rows": []string{"r"}, "deferred": landing.DeferredLanes{"cuda": {"./internal/a"}, "models-host": {"./internal/h"}}}
 	testcheck.NoError(t, jsonfile.Write(due, record, clioptions.PrivateFileMode))
 	t.Setenv(plan.LanesDueEnvironment, due)
 	var said bytes.Buffer
@@ -29,8 +29,8 @@ func TestARunnerRunsTheLanesLandingsPutOff(t *testing.T) {
 		names = append(names, suite.Lane)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"cuda", "device"}) || !strings.Contains(said.String(), "lane cuda runs what landings put off: ./internal/a") {
-		t.Fatalf("the run was given lanes %q and said %q, want cuda and device, named", names, said.String())
+	if !slices.Equal(names, []string{"cuda", "models-host"}) || !strings.Contains(said.String(), "lane cuda runs what landings put off: ./internal/a") {
+		t.Fatalf("the run was given lanes %q and said %q, want cuda and models-host, named", names, said.String())
 	}
 	t.Setenv(plan.LanesDueEnvironment, "")
 	if none := testcheck.Must(deferredSuites(&said))(t); len(none) != 0 {
@@ -39,9 +39,8 @@ func TestARunnerRunsTheLanesLandingsPutOff(t *testing.T) {
 }
 
 // TestAYieldResumesTheDeferredSuite verifies that a run given lanes put off leaves out only what a run at its own HEAD
-// passed before it yielded, on the data it reads now: a lane run whole that passed there goes, and in a lane run test
-// by test a test that passed there is current while one that yielded, one that passed at another commit and one never
-// run are not (SQA-650: a yield had restarted every put-off lane whole).
+// passed before it yielded, on the data it reads now: a test that passed there is current while one that yielded, one
+// that passed at another commit and one never run are not (SQA-650: a yield had restarted every put-off lane whole).
 func TestAYieldResumesTheDeferredSuite(t *testing.T) {
 	t.Parallel()
 	root, head := fixtureRepository(t)
@@ -50,17 +49,11 @@ func TestAYieldResumesTheDeferredSuite(t *testing.T) {
 		testKey("./internal/a", "TestPassedHere"):   {Commit: head, DataDigest: digest},
 		testKey("./internal/a", "TestYieldedHere"):  {Commit: head, DataDigest: digest, Yielded: true},
 		testKey("./internal/a", "TestPassedBefore"): {Commit: "0123456789ab", DataDigest: digest},
-		testKey("", "device"):                       {Commit: head, DataDigest: digest},
 	}
-	suites := []SelectedSuite{{Lane: "cuda", Each: [][]string{{"./internal/a"}}}, {Lane: "device"}, {Lane: "whole"}}
-	var said bytes.Buffer
-	left := testcheck.Must(passedHere(t.Context(), &said, root, results, suites))(t)
-	var names []string
-	for _, suite := range left {
-		names = append(names, suite.Lane)
-	}
-	if !slices.Equal(names, []string{"cuda", "whole"}) || !strings.Contains(said.String(), "lane device, put off, passed at") {
-		t.Fatalf("the run keeps lanes %q and says %q, want cuda and whole, the device lane named as passed", names, said.String())
+	suites := []SelectedSuite{{Lane: "cuda", Each: [][]string{{"./internal/a"}}}}
+	left := testcheck.Must(passedHere(t.Context(), root, results, suites))(t)
+	if len(left) != 1 || left[0].Lane != "cuda" {
+		t.Fatalf("the run keeps lanes %+v, want cuda", left)
 	}
 	current := left[0].Current
 	for test, want := range map[string]bool{"TestPassedHere": true, "TestYieldedHere": false, "TestPassedBefore": false, "TestNeverRun": false} {
@@ -81,7 +74,7 @@ func TestTheRealDataLaneRunsOnlyRecordedTests(t *testing.T) {
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(state, "real_data_readers.json"), map[string][]string{"./internal/a": {"TestReads", "TestReadsPassed"}}, clioptions.PrivateFileMode))
 	t.Setenv(plan.LanesDueEnvironment, filepath.Join(state, "lanes_due.json"))
 	results := map[string]plan.TestResult{testKey("./internal/a", "TestReadsPassed"): {Commit: head, DataDigest: plan.CurrentDataDigest()}}
-	left := testcheck.Must(passedHere(t.Context(), &bytes.Buffer{}, root, results, []SelectedSuite{{Lane: landing.RealDataLane, Each: [][]string{{"./internal/a"}, {"./internal/stale"}}}}))(t)
+	left := testcheck.Must(passedHere(t.Context(), root, results, []SelectedSuite{{Lane: landing.RealDataLane, Each: [][]string{{"./internal/a"}, {"./internal/stale"}}}}))(t)
 	for _, check := range []struct {
 		pkg, test string
 		current   bool

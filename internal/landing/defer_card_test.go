@@ -10,12 +10,12 @@ import (
 // named among the skipped with why, and those that need none stay; of the repository's own lanes none that opts into
 // the card stays; and the setting reads as set only at 1.
 func TestACheckoutThatPutsTheCardOffRunsNoCardLane(t *testing.T) {
-	reached := []lane{{name: "device"}, {name: "webui", hostOnly: true}, {name: "cuda", environment: []string{cudaTestEnvironment}}}
+	reached := []lane{{name: "models"}, {name: "webui", hostOnly: true}, {name: "cuda", environment: []string{cudaTestEnvironment}}}
 	kept, skipped := withoutCard(reached, []string{"other"})
 	if len(kept) != 1 || kept[0].name != "webui" {
 		t.Fatalf("the lanes kept are %+v; want the web UI lane alone", kept)
 	}
-	if want := []string{"other", "device (put off with the card)", "cuda (put off with the card)"}; !slices.Equal(skipped, want) {
+	if want := []string{"other", "models (put off with the card)", "cuda (put off with the card)"}; !slices.Equal(skipped, want) {
 		t.Fatalf("the lanes skipped read %q; want %q", skipped, want)
 	}
 	own, _ := withoutCard(lanes, nil)

@@ -60,9 +60,9 @@ func TestStatusPrintsEachStagesWall(t *testing.T) {
 			"ended":         recent.Add(5 * time.Minute),
 			"outcome":       "landed",
 			"kind":          "commit",
-			"reached_lanes": []string{"device", "webui"},
+			"reached_lanes": []string{"models", "webui"},
 			"lane_walls": map[string]time.Duration{
-				"device": 90 * time.Second,
+				"models": 90 * time.Second,
 				"webui":  30 * time.Second,
 			},
 			"stages": map[string]time.Duration{
@@ -87,7 +87,7 @@ func TestStatusPrintsEachStagesWall(t *testing.T) {
 		"lanes 2m0s",
 		"scorecard 40s",
 		"gate overhead:",
-		"lanes: device 1m30s, webui 30s",
+		"lanes: models 1m30s, webui 30s",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("loop -status output missing %q:\n%s", want, text)

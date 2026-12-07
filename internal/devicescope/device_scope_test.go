@@ -58,9 +58,6 @@ func TestDeviceFullScopeOwnsInference(t *testing.T) {
 		t.Fatalf("full plan = %+v, %v", plan, err)
 	}
 	assertRequiredDeviceScopes(t, Scopes(plan), plan.Full)
-	if !slices.Contains(Packages(), "internal/inference") {
-		t.Fatal("impact ownership omitted inference")
-	}
 	full := Scopes(plan)
 	for _, scope := range full {
 		if len(scope.Tests) > 0 {

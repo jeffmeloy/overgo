@@ -13,7 +13,7 @@ func TestEveryCycleLaneThatRunsGoTestRunsAfresh(t *testing.T) {
 	t.Parallel()
 	tested := 0
 	for _, lane := range cycleLanes {
-		arguments := lane.command("")
+		arguments := lane.command
 		if len(arguments) == 0 || arguments[0] != "test" {
 			continue
 		}

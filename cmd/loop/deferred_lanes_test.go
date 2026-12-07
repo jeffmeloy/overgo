@@ -32,13 +32,13 @@ func TestEveryDeferredLaneRunsInItsRetest(t *testing.T) {
 	due := filepath.Join(root, processlock.StateDirectory, lanesDueFile)
 
 	testcheck.Must(lanesAfterLanding(root, "kept/do", first, false, landing.DeferredLanes{"cuda": {"./internal/a"}}, start))(t)
-	testcheck.Must(lanesAfterLanding(root, "kept/do", second, false, landing.DeferredLanes{"cuda": {"./internal/b"}, "device": {"kernels/k.cu"}}, start))(t)
-	want := landing.DeferredLanes{"cuda": {"./internal/a", "./internal/b"}, "device": {"kernels/k.cu"}}
+	testcheck.Must(lanesAfterLanding(root, "kept/do", second, false, landing.DeferredLanes{"cuda": {"./internal/b"}, "models-host": {"./internal/r"}}, start))(t)
+	want := landing.DeferredLanes{"cuda": {"./internal/a", "./internal/b"}, "models-host": {"./internal/r"}}
 	if held := testcheck.Must(landing.ReadDeferredLanes(due))(t); !maps.EqualFunc(held, want, slices.Equal) {
 		t.Fatalf("the due record after a run that reached no verdict holds %v, want %v", held, want)
 	}
 
-	// The run at the second commit finished ./internal/a in its lane, failed in ./internal/b and stopped before the device lane: what it
+	// The run at the second commit finished ./internal/a in its lane, failed in ./internal/b and stopped before the models-host lane: what it
 	// passed leaves, the rest is carried (SQA-651).
 	_ = runLanesDue(root, &bytes.Buffer{}, func(string) error {
 		testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: second, Ended: time.Now()}, landing.LanePackageKey("cuda", "./internal/a")))
@@ -49,7 +49,7 @@ func TestEveryDeferredLaneRunsInItsRetest(t *testing.T) {
 		t.Fatalf("the verdict after a failing lane is %+v (%v), want red at %.12s", verdict, err, second)
 	}
 	testcheck.Must(lanesAfterLanding(root, "kept/do", third, false, landing.DeferredLanes{"cuda": {"./internal/c"}}, start))(t)
-	want = landing.DeferredLanes{"cuda": {"./internal/b", "./internal/c"}, "device": {"kernels/k.cu"}}
+	want = landing.DeferredLanes{"cuda": {"./internal/b", "./internal/c"}, "models-host": {"./internal/r"}}
 	if held := testcheck.Must(landing.ReadDeferredLanes(due))(t); !maps.EqualFunc(held, want, slices.Equal) {
 		t.Fatalf("the due record after a red verdict holds %v, want %v", held, want)
 	}

@@ -12,9 +12,9 @@ import (
 // "go run ./cmd/device-lane -paths-file ...: exit 1". A lane whose step fails with output that is no test's, ending on
 // the line that names the failed step, and run with a long paths file, is recorded by that last line.
 func TestARefusalSaysItsReasonBeforeItsCommand(t *testing.T) {
-	const child, failed = "OVERGO_LANDING_REASON_CHILD", "device-lane: go test ./internal/cuda/executor failed"
+	const child, failed = "OVERGO_LANDING_REASON_CHILD", "lane: go test ./internal/cuda/executor failed"
 	if os.Getenv(child) != "" {
-		fmt.Println("[device] step 2 of 3: go test ./internal/cuda/executor")
+		fmt.Println("step 2 of 3: go test ./internal/cuda/executor")
 		fmt.Fprintln(os.Stderr, failed)
 		os.Exit(1)
 	}
@@ -24,7 +24,7 @@ func TestARefusalSaysItsReasonBeforeItsCommand(t *testing.T) {
 	if err == nil {
 		t.Fatal("the failing lane's command was taken")
 	}
-	if refusal := Classify("row/do", "gate: land: lanes: lane device: "+testFailure("", err).Error()); !strings.Contains(refusal.Cause, failed) {
+	if refusal := Classify("row/do", "gate: land: lanes: lane cuda: "+testFailure("", err).Error()); !strings.Contains(refusal.Cause, failed) {
 		t.Errorf("the lane's refusal is recorded as %q; want its cause to hold the line the lane failed on, %q", refusal.Cause, failed)
 	}
 }

@@ -73,10 +73,10 @@ func TestTwo(t *testing.T) { record(t) }
 
 // TestALaneRunTestByTestIsJudgedAsItsPackages holds a lane run test by test to the verdict its packages earned run whole
 // (lanes-verdict): a package whose test passed beside one declaring itself inapplicable passes, a package whose test
-// failed beside such a test fails and is not reported inapplicable, a package of declared exclusions alone is
-// inapplicable, and a pass in one package lends another nothing. Judged test by test, the first had been an
-// inapplicable lane, which withheld every cell's measurement, and the second an inapplicable lane hiding its failure
-// (SQA-417).
+// failed beside such a test fails and is not reported inapplicable, and a package of declared exclusions alone neither
+// passes nor fails its lane: beside a package that passed the lane passes, and alone it is inapplicable, which the run
+// says and which fails nothing (SQA-673). Judged test by test, the first had been an inapplicable lane, which withheld
+// every cell's measurement, and the second an inapplicable lane hiding its failure (SQA-417).
 func TestALaneRunTestByTestIsJudgedAsItsPackages(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -104,21 +104,20 @@ func TestALaneRunTestByTestIsJudgedAsItsPackages(t *testing.T) {
 	var out bytes.Buffer
 	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
 	if err == nil {
-		t.Fatalf("the lanes passed; want the failing lane failed and two inapplicable\n%s", out.String())
+		t.Fatalf("the lanes passed; want the failing lane failed\n%s", out.String())
 	}
-	failed, inapplicable, _ := strings.Cut(err.Error(), errInapplicable.Error())
 	for lane, want := range map[string]bool{"passing": false, "failing": true, "declared": false, "lent": false} {
-		if strings.Contains(failed, "cycle lane "+lane+":") != want {
+		if strings.Contains(err.Error(), "cycle lane "+lane+":") != want {
 			t.Errorf("cycle lane %s is reported failed %v, want %v: %v", lane, !want, want, err)
 		}
 	}
-	for lane, want := range map[string]bool{"passing": false, "failing": false, "declared": true, "lent": true} {
-		if strings.Contains(inapplicable, "cycle lane "+lane+":") != want {
-			t.Errorf("cycle lane %s is reported inapplicable %v, want %v: %v", lane, !want, want, err)
+	for lane, want := range map[string]bool{"passing": false, "failing": false, "declared": true, "lent": false} {
+		if strings.Contains(out.String(), "cycle lane "+lane+" declared inapplicable here") != want {
+			t.Errorf("cycle lane %s is said inapplicable %v, want %v:\n%s", lane, !want, want, out.String())
 		}
 	}
-	if !strings.Contains(failed, "re-acquired 1 cell(s)") || !strings.Contains(failed, "TestFails") {
-		t.Errorf("the lanes run = %v; want the passing lane acquired and the failing lane's failure named", err)
+	if !strings.Contains(err.Error(), "re-acquired 2 cell(s)") || !strings.Contains(err.Error(), "TestFails") {
+		t.Errorf("the lanes run = %v; want the passing and the lent lanes acquired and the failing lane's failure named", err)
 	}
 }
 
@@ -312,5 +311,35 @@ func TestAJourneyLaneStepsEachJourney(t *testing.T) {
 	want := []string{"test -tags modeltest,integration -count=1 -run ^TestModelJourneyOne$ ./server", "test -tags modeltest,integration -count=1 -run ^TestModelJourneyTwo$ ./server"}
 	if !slices.Equal(ran, want) || len(inventory) != 2 {
 		t.Fatalf("the journey lane takes steps %q with inventory %+v; want each journey alone and no step of cmdserver", ran, inventory)
+	}
+}
+
+// TestAnInapplicablePackageLeavesItsLanePassing holds a lane to the packages that apply where it runs (SQA-673): beside a
+// package that passes, one whose only test declares itself inapplicable leaves the lane passing, acquired as any
+// passing lane is, and a lane of such a package alone is said inapplicable and fails nothing, so no red verdict names no failed test.
+// Since the lanes list tagged tests alone, ./internal/adaptiveparity on Linux holds only such tests, and it had made the
+// cuda lane inapplicable, unrecorded, and the run red.
+func TestAnInapplicablePackageLeavesItsLanePassing(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "applies/applies_test.go", "package applies\n\nimport \"testing\"\n\nfunc TestApplies(t *testing.T) {}\n")
+	testcheck.WriteTextFile(t, root, "elsewhere/elsewhere_test.go", "package elsewhere\n\nimport \"testing\"\n\n"+
+		fmt.Sprintf("func TestElsewhere(t *testing.T) {\n\tt.Attr(%q, %q)\n\tt.Skip(%q)\n}\n", testskip.Key, testskip.KindInapplicable, testskip.Inapplicable+": a card this host lacks"))
+	lane := func(name string, packages ...string) SelectedSuite {
+		suite := SelectedSuite{Lane: name, Arguments: slices.Concat([]string{"test", "-count=1"}, packages)}
+		for _, pkg := range packages {
+			suite.Each = append(suite.Each, []string{"test", "-count=1", pkg})
+		}
+		return suite
+	}
+	var out bytes.Buffer
+	lanes := Plan{Suites: []SelectedSuite{lane("cuda", "./applies", "./elsewhere"), lane("deferred", "./elsewhere")}}
+	if err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes); err != nil {
+		t.Fatalf("a run of a passing lane and an inapplicable one failed: %v\n%s", err, out.String())
+	}
+	if said := out.String(); !strings.Contains(said, "re-acquired 1 cell(s)") || !strings.Contains(said, "cycle lane deferred declared inapplicable here") ||
+		strings.Contains(said, "cycle lane cuda declared inapplicable") {
+		t.Errorf("the run said\n%s\nwant the lane beside the inapplicable package acquired and the deferred lane alone said inapplicable", said)
 	}
 }

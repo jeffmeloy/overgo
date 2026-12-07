@@ -119,13 +119,14 @@ func oneTest(arguments []string, name string) []string {
 // whole (lanes-verdict): a package passes when a step of it passed and none failed, is inapplicable when declared
 // exclusions alone answered, and fails when a step failed; a pass in one package lends another nothing. The lane fails
 // when a package failed, its error then wrapping no errInapplicable, so a failure is never reported as inapplicable;
-// else it is inapplicable when a package was. Judged test by test, a package whose one test declared itself
+// else it passes when a package passed, and is inapplicable when none did and a package was. Judged test by test, a package whose one test declared itself
 // inapplicable had been an inapplicable lane, and one with a failure beside such a test an inapplicable lane too. A
 // package a test of which was left out as current (testSteps' left) holds that pass: left out, a package's passes had
 // left its optional probes, which declare themselves inapplicable, to answer for it, and the lane, inapplicable, ended
 // the measurement before its cells (SQA-523).
 func laneVerdict(steps []laneStep, verdicts []error, left map[int]int) error {
 	var failed, declared, halted []error
+	answered := false
 	packages := 0
 	for _, step := range steps {
 		packages = max(packages, step.pkg+1)
@@ -145,6 +146,7 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int) error {
 				broke = append(broke, verdict)
 			}
 		}
+		answered = answered || passed
 		switch {
 		case len(broke) > 0:
 			failed = append(failed, broke...)
@@ -160,6 +162,13 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int) error {
 	}
 	if len(halted) > 0 {
 		return halted[0]
+	}
+	// A package whose tests all declared themselves inapplicable here lends the lane nothing and takes nothing from it:
+	// the lane passes on the packages that passed or were current, and is inapplicable only where none did, as where the
+	// card its tests need is absent (SQA-673: ./internal/adaptiveparity, whose tagged tests apply only on Windows, made
+	// Linux's cuda lane inapplicable once the lanes listed tagged tests alone).
+	if answered {
+		return nil
 	}
 	return errors.Join(declared...)
 }

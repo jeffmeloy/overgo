@@ -265,7 +265,7 @@ func TestValidateRunEmpty(t *testing.T) {
 // A failed package, a zero-exit skip that a same-named test passing in
 // another package does not excuse, and a selector matching nothing each
 // withhold by name; a lane whose selected tests only declared themselves
-// inapplicable acquires nothing and is reported apart from the failures.
+// inapplicable acquires nothing, is said, and fails nothing (SQA-673).
 func TestValidateRunCycleLanes(t *testing.T) {
 	t.Parallel()
 	const fixtures = "./internal/testevidence/testdata/"
@@ -276,21 +276,14 @@ func TestValidateRunCycleLanes(t *testing.T) {
 		{Lane: "tested", Arguments: []string{"test", "-tags", "", fixtures + "probefixture"}},
 		{Lane: "inapplicable", Arguments: []string{"test", fixtures + "probefixture", "-run", "^TestElsewhere$"}},
 	}}
-	err := executeRun(t.Context(), &out, repo, "C:/stores/selected", nil, passingPlan, scopeCycle)
-	if err == nil {
-		t.Fatalf("inapplicable cycle lanes run passed; output:\n%s", out.String())
+	if err := executeRun(t.Context(), &out, repo, "C:/stores/selected", nil, passingPlan, scopeCycle); err != nil {
+		t.Fatalf("a run whose one failing-free lane declared itself inapplicable failed: %v\n%s", err, out.String())
 	}
-	failed, inapplicable, _ := strings.Cut(err.Error(), "declared inapplicable here")
-	if !strings.Contains(inapplicable, "cycle lane inapplicable: ") || !strings.Contains(inapplicable, "TestElsewhere") || strings.Contains(failed, "cycle lane inapplicable") {
-		t.Errorf("a lane whose required test declared itself inapplicable is not reported apart from the failures: %v", err)
+	if said := out.String(); !strings.Contains(said, "cycle lane inapplicable declared inapplicable here") || !strings.Contains(said, "TestElsewhere") {
+		t.Errorf("a lane whose required test declared itself inapplicable is not said apart: %s", said)
 	}
-	for _, lane := range []string{"passes", "tested"} {
-		if strings.Contains(err.Error(), "cycle lane "+lane+":") {
-			t.Errorf("cycle lane %s was withheld: %v", lane, err)
-		}
-	}
-	if !strings.Contains(err.Error(), "re-acquired 2 cell(s)") {
-		t.Errorf("cycle lanes run = %v, want the passing and the tested lanes acquired", err)
+	if !strings.Contains(out.String(), "re-acquired 2 cell(s)") {
+		t.Errorf("cycle lanes run said %s, want the passing and the tested lanes acquired", out.String())
 	}
 	if !strings.Contains(out.String(), "lane-environment") {
 		t.Fatalf("cycle lane output = %q, want the passing lane run with its environment", out.String())

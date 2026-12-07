@@ -9,6 +9,113 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "journey-binary-reach",
+      "title": "A change to a package a lane's tests build and start as a process, cmd/server for the model-journey lane, reaches every test of the lane, by what the lane's test packages own: an entered package that holds none of the lane's tests stands for all of them (SQA-670)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A change to a package a lane's tests build and start as a process, cmd/server for the model-journey lane, reaches every test of the lane, by what the lane's test packages own: an entered package that holds none of the lane's tests stands for all of them (SQA-670)",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAServedBinaryChangeReachesEveryJourney$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "SQA-670: 860234b5a gave model-journey a package list with cmd/server for reach, and discover narrows a per-package lane to the packages a change enters, so an edit to cmd/server reached ./cmd/server alone, which holds no journey, and left all five journeys current."
+        }
+      ]
+    },
+    {
+      "id": "spawned-tests-named",
+      "title": "A test function that another test names in a string, as a -test.run selector its process runs, is no test of its own to the declaration diff: changing it reaches every test of its package (SQA-671)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A test function that another test names in a string, as a -test.run selector its process runs, is no test of its own to the declaration diff: changing it reaches every test of its package (SQA-671)",
+          "verify": "go test ./internal/landing -count=1 -run '^TestATestRunByNameElsewhereReachesItsCaller$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "SQA-671: bade7cc5c's namedInTests reads identifiers alone, so a stage test a parent runs as \"-test.run=^TestStage$\" counted as unnamed: editing it made only itself owed, which skips standalone, and left its parent current."
+        }
+      ]
+    },
+    {
+      "id": "package-level-reach",
+      "title": "A package-level change, a constant, variable, type, init or directive, reaches every recorded test whose package imports the changed package, executed function or not; a function body no test executed still reaches none (SQA-667)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A package-level change, a constant, variable, type, init or directive, reaches every recorded test whose package imports the changed package, executed function or not; a function body no test executed still reaches none (SQA-667)",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAPackageLevelChangeReachesItsImporters$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "SQA-667: reachStillHolds weighs a package-level change only for packages a test executed a function of, so editing a constant, a variable or a type of a package a test reads without calling its functions kept the test's pass current in the gate and the re-test."
+        }
+      ]
+    },
+    {
+      "id": "added-files-by-declaration",
+      "title": "An added or deleted Go file is read by the same declaration diff as a changed one, against an empty file: a file of comments and a package clause reaches nothing, an added or deleted test function only that test, and a helper, declaration, import or directive every test of the package (SQA-666)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "An added or deleted Go file is read by the same declaration diff as a changed one, against an empty file: a file of comments and a package clause reaches nothing, an added or deleted test function only that test, and a helper, declaration, import or directive every test of the package (SQA-666)",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAnAddedOrDeletedFileIsReadByItsDeclarations$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "SQA-666, its remaining half: bade7cc5c read modified files alone, so adding or deleting a declaration-free .go or _test.go file still reached every test of its package, among them its GPU tests."
+        }
+      ]
+    },
+    {
+      "id": "passed-at-one-rule",
+      "title": "-lanes-passed-at judges each listed test by the one rule the re-test reads (CurrentTests, at the commit named), and a test that declares itself inapplicable is kept as such against its inputs, current until they change and no pass, so the lanes can answer passed on Linux (SQA-672)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "-lanes-passed-at judges each listed test by the one rule the re-test reads (CurrentTests, at the commit named), and a test that declares itself inapplicable is kept as such against its inputs, current until they change and no pass, so the lanes can answer passed on Linux (SQA-672)",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestLanesPassedAtReadsTheOneRule$'",
+          "files": [
+            "cmd/validate",
+            "internal/landing",
+            "internal/plan"
+          ],
+          "rationale": "SQA-672: answerLanesPassedAt calls StillCurrent with no judge, so it refuses 89 of 141 models tests validate -run left out as current at 860234b5a, and a declared-inapplicable outcome is never recorded, so 11 Linux modeltest tests rerun every run and are never current."
+        }
+      ]
+    },
+    {
+      "id": "deferred-one-rule",
+      "title": "The lanes landings put off judge each test by the one rule (CurrentTests): a pass at an earlier commit whose reach the later commits left untouched stays current, so a yield or a new due commit discards no finished package; the exact-HEAD selector goes, keeping the real-data record's filter (SQA-668)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The lanes landings put off judge each test by the one rule (CurrentTests): a pass at an earlier commit whose reach the later commits left untouched stays current, so a yield or a new due commit discards no finished package; the exact-HEAD selector goes, keeping the real-data record's filter (SQA-668)",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestADeferredPassStaysCurrentAcrossCommits$'",
+          "files": [
+            "cmd/validate"
+          ],
+          "rationale": "SQA-668: passedHere counts a deferred test current only when its pass is at HEAD exactly, a second selector beside CurrentTests, so every landing that moves lanes_due.json forward makes the put-off cuda packages run again from their first test."
+        }
+      ]
+    },
+    {
+      "id": "lanes-resolved-once",
+      "title": "A landing resolves its lanes once and every stage that asks reuses the answer, and one judge of what is current, with its changes read once a commit, serves every lane it selects in (SQA-674)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A landing resolves its lanes once and every stage that asks reuses the answer, and one judge of what is current, with its changes read once a commit, serves every lane it selects in (SQA-674)",
+          "verify": "go test ./internal/landing -count=1 -run '^TestALandingResolvesItsLanesOnce$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "SQA-674: each landing resolved its lanes three times (the card check, the lanes stage and the scorecard's card check) and built a fresh CurrentTests for each tagged lane, repeating discovery, the document census, go list closures and the diff parses: 141 to 172 s a landing, two thirds outside the recorded stage walls (51 s of discovery at b5158e298)."
+        }
+      ]
+    },
+    {
       "id": "tests-prove-once",
       "title": "Every test proves something once, in the cheapest place that can prove it",
       "steps": [
@@ -441,19 +548,6 @@
           "rationale": "The allowance is each baseline cell's own (Cell.bar), not a new threshold. Size is pressure, not a gate: at 6c50922d5 production Go is 439,973 lines (451,090 at 189885c1a) and test Go 390,862 (392,334). The reviewer re-runs /home/ai/Projects/overgo_survey/2026-12-05-6c50922d5/run.sh at the close commit to audit it. The owner directed the push at the close (2026-12-04)."
         }
       ]
-    }
-  ],
-  "decisions": [
-    {
-      "id": "evidence-readers",
-      "question": "cmd/loop's -compare-resource-fitness, -compare-resource-runs and -moe-coverage, which nothing sets, are the only production readers of evidence training (MoE router coverage, internal/trainingworkflow/session_observation.go) and evaluation (resource observation chunks, internal/evaluation) still write; beyond them only tests read it, among them training's claim tests. Their readers share unexported types with the writers, so they cannot move to a test-support package without exporting what no command reaches. Keep the three flags as the readers, delete the flags with the evidence and its writers, or give the evidence a reader the loop runs?",
-      "options": [
-        "keep the three flags as the evidence's readers",
-        "delete the flags, the evidence they read, its writers and its tests",
-        "give the evidence a reader the loop runs, such as the scorecard or status"
-      ],
-      "recommendation": "keep the three flags as the evidence's readers",
-      "asked": "2026-12-07"
     }
   ]
 }

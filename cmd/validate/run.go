@@ -445,7 +445,14 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		case !errors.Is(verdict, errInapplicable):
 			err = errors.Join(err, verdict)
 		}
-		record("cycle lane "+suite.Lane, err)
+		if errors.Is(err, errInapplicable) {
+			// A lane none of whose tests applies here, as where the card they need is absent, measured nothing and failed
+			// nothing: it is said, and neither fails the run, which had written a red verdict naming no failed test, nor
+			// withholds the cells, which need what they need themselves (SQA-673).
+			fmt.Fprintf(output, "validate -run: cycle lane %s declared inapplicable here: %v\n", suite.Lane, err)
+		} else {
+			record("cycle lane "+suite.Lane, err)
+		}
 		// Every lane that finished or took a turn before yielding keeps its own
 		// lane result (plan.LaneTest): a yielded lane writes Yielded: true (not
 		// Failed) so oldest-finished-first rotates it behind never-run lanes

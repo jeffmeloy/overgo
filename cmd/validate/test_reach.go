@@ -77,12 +77,15 @@ func goPackageDirectory(root, directory string) bool {
 }
 
 // changedDeclarations are the functions of file whose declaration differs between before and after, read as their
-// tokens so comments and layout change nothing, and whether a declaration that is no function (a type, a variable, a
-// constant, init) differs.
+// tokens so comments and layout change nothing, and whether the file changed at its package's level: a declaration
+// that is no function (a type, a variable, a constant, init, an import), or a comment the toolchain reads as code (a
+// //go: directive such as //go:embed or //go:build, a // +build line, or the cgo preamble with its #cgo lines above
+// import "C"), any of which changes what every function of the package does (SQA-659: a cgo preamble every recorded
+// test executes, and 50 //go:embed directives, kept passes current).
 func changedDeclarations(file string, before, after []byte) (functions []string, packageLevel bool, err error) {
 	read := func(source []byte) (map[string]string, []string, error) {
 		fset := token.NewFileSet()
-		parsed, err := parser.ParseFile(fset, file, source, parser.SkipObjectResolution)
+		parsed, err := parser.ParseFile(fset, file, source, parser.SkipObjectResolution|parser.ParseComments)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -94,8 +97,16 @@ func changedDeclarations(file string, before, after []byte) (functions []string,
 				functions[plan.FunctionKey(file, function)] = tokens
 				continue
 			}
-			if general, isGeneral := declaration.(*ast.GenDecl); !isGeneral || general.Tok != token.IMPORT {
-				others = append(others, tokens)
+			others = append(others, tokens)
+			if general, isGeneral := declaration.(*ast.GenDecl); isGeneral && general.Tok == token.IMPORT {
+				others = append(others, cgoPreambles(general)...)
+			}
+		}
+		for _, group := range parsed.Comments {
+			for _, comment := range group.List {
+				if strings.HasPrefix(comment.Text, "//go:") || strings.HasPrefix(comment.Text, "// +build") {
+					others = append(others, comment.Text)
+				}
 			}
 		}
 		slices.Sort(others)
@@ -120,6 +131,27 @@ func changedDeclarations(file string, before, after []byte) (functions []string,
 		}
 	}
 	return functions, !slices.Equal(oldOthers, nowOthers), nil
+}
+
+// cgoPreambles are the comments above import "C" in an import declaration, the cgo preamble whose C code and #cgo
+// lines build into the package, each comment as written.
+func cgoPreambles(imports *ast.GenDecl) []string {
+	var preambles []string
+	for _, spec := range imports.Specs {
+		imported, isImport := spec.(*ast.ImportSpec)
+		if !isImport || imported.Path.Value != `"C"` {
+			continue
+		}
+		for _, doc := range []*ast.CommentGroup{imports.Doc, imported.Doc} {
+			if doc == nil {
+				continue
+			}
+			for _, comment := range doc.List {
+				preambles = append(preambles, "cgo "+comment.Text)
+			}
+		}
+	}
+	return preambles
 }
 
 // declarationTokens is a declaration of source as its tokens, a space between each, without its comments or layout.

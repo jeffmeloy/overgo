@@ -31,7 +31,7 @@ type campaignContext struct {
 const vqaModel = "Hy-Embodied-RxBrain-1.0"
 
 // vqaDemoImage is the bridgev2 case a checkpoint directory ships: the image
-// the ladder's goldens were captured on and the recipe modes serve by default.
+// the ladder's goldens were captured on.
 func vqaDemoImage(modelDir string) string {
 	return filepath.Join(modelDir, vqaModel, "demo_cases", "bridgev2_move_toy", "input", "obs_1.jpg")
 }
@@ -45,9 +45,8 @@ func referenceFixtures(roots dataroot.Roots) string {
 // vqaParity is validate -parity vqa: it walks the RxBrain vision-QA fixture
 // parity ladder IN ORDER on the canonical bridgev2 case against overgo's
 // neutral host packages (patchtower + routedlm + hfbpe), asserting each stage
-// at the reference tolerances and stopping at the first failing stage. Its
-// device and recipe flags run one device stage or the activated VQA recipe
-// instead.
+// at the reference tolerances and stopping at the first failing stage; -device
+// runs the device stage instead.
 func vqaParity(flags *flag.FlagSet, args []string) error {
 	roots, err := dataroot.Resolve()
 	if err != nil {
@@ -59,43 +58,15 @@ func vqaParity(flags *flag.FlagSet, args []string) error {
 	fromStage := flags.String("from", "", "skip stages before this name")
 	toStage := flags.String("to", "", "stop after this stage name")
 	deviceMode := flags.Bool("device", false, "run the CUDA device terminal parity + measurement")
-	deviceDecodeMode := flags.Bool("device-decode", false, "run the CUDA device 32-layer decode parity + measurement")
-	deviceVisionMode := flags.Bool("device-vision", false, "run the CUDA device vision-blocks parity + measurement")
-	deviceMergerMode := flags.Bool("device-merger", false, "run the CUDA device merger parity + measurement")
-	devicePrefillMode := flags.Bool("device-prefill", false, "run the CUDA device branch-routed prefill parity + measurement")
-	deviceFullMode := flags.Bool("device-full", false, "run the CUDA device full pipeline (merger->prefill->decode) + measurement")
-	recipeServeMode := flags.Bool("recipe-serve", false, "serve the canonical case THROUGH the activated VQA recipe (gate on active recipe, real processor, decode-until-EOS)")
-	recipeVerifyMode := flags.Bool("recipe-verify-activate", false, "verify the canonical real-device VQA case, activate its recipe, then replay through the active recipe")
-	imageFlag := flags.String("image", "", "serve image path; the model's bridgev2 demo case when empty")
-	questionFlag := flags.String("question", "What objects are on the stovetop, and where is the green toy?", "serve question")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if *imageFlag == "" {
-		*imageFlag = vqaDemoImage(*modelDir)
-	}
 	l := &campaignContext{Campaign: parity.NewCampaign(*logPath), modelDir: *modelDir, fixturesDir: *fixturesDir}
-	// The first mode named runs, in this order; with none the host ladder runs.
-	for _, mode := range []struct {
-		selected bool
-		label    string
-		run      func() error
-	}{
-		{*recipeVerifyMode, "RECIPE verify", func() error { return verifyActivateVQA(l, roots.Store, *imageFlag, *questionFlag) }},
-		{*recipeServeMode, "RECIPE serve", func() error { return runRecipeServe(l, roots.Store, *imageFlag, *questionFlag) }},
-		{*deviceFullMode, "DEVICE FULL", func() error { return runDeviceFull(l) }},
-		{*devicePrefillMode, "DEVICE PREFILL", func() error { return runDevicePrefill(l) }},
-		{*deviceMergerMode, "DEVICE MERGER", func() error { return runDeviceMerger(l) }},
-		{*deviceVisionMode, "DEVICE VISION", func() error { return runDeviceVision(l) }},
-		{*deviceDecodeMode, "DEVICE DECODE", func() error { return runDeviceDecode(l) }},
-		{*deviceMode, "DEVICE", func() error { return vqaDevice(l) }},
-	} {
-		if !mode.selected {
-			continue
-		}
-		err := mode.run()
+	// -device runs the device stage; without it the host ladder runs.
+	if *deviceMode {
+		err := vqaDevice(l)
 		if err != nil {
-			l.Log(mode.label + " ERROR " + err.Error())
+			l.Log("DEVICE ERROR " + err.Error())
 		}
 		return err
 	}

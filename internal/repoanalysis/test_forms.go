@@ -139,7 +139,7 @@ var ParallelSuites = []ParallelSuite{
 	{Directory: "internal/overgodb"},
 	{Directory: "internal/repoanalysis"},
 	{Directory: "internal/server"},
-	{Directory: "cmd/validate", Bound: []string{"verification_workflow_test.go", "parity_vqa_recipe_verify_windows_test.go"}},
+	{Directory: "cmd/validate", Bound: []string{"verification_workflow_test.go"}},
 }
 
 // processGlobal marks a test body that changes state the whole test process shares, which Go allows only in a serial

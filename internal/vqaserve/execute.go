@@ -8,8 +8,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
-	"overgo/internal/modelartifact"
-	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/workflowruntime"
 )
@@ -24,18 +22,6 @@ var QuestionContract = artifact.JSONContract(artifact.KindFile, "overgo.vqa-ques
 
 // AnswerContract is the document form of the published answer.
 var AnswerContract = artifact.JSONContract(artifact.KindOutput, "overgo.vqa-answer.v1")
-
-// ResolveActive resolves the checkpoint directory's model identity and its
-// active VQA recipe program from the store.
-func ResolveActive(ctx context.Context, store artifact.Reader, modelDir string) (artifact.ID, recipe.Program, error) {
-	inventory, err := modelartifact.FromHFPath(modelDir)
-	if err != nil {
-		return artifact.ID{}, recipe.Program{}, err
-	}
-	modelID := inventory.Manifest.ID
-	_, program, err := modelrecipe.ResolveActiveCapability(ctx, store, modelID, recipe.TaskVQA)
-	return modelID, program, err
-}
 
 // Input finds the recipe's single input of one data kind.
 func Input(definition recipe.Definition, kind recipe.DataKind) (recipe.Input, error) {

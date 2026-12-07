@@ -531,7 +531,7 @@
    "evidence": [
     {
      "contains": "func executeVQAProgram(",
-     "path": "cmd/validate/parity_vqa_recipe_serve.go",
+     "path": "cmd/validate/parity_vqa_recipe_serve_test.go",
      "role": "source"
     },
     {

@@ -34,10 +34,6 @@ var consolidatedGroups = []consolidatedGroup{
 		name: "device upload and feed binding",
 		functions: []string{
 			"cmd/validate/parity_vqa_device.go vqaDevice",
-			"cmd/validate/parity_vqa_device_decode.go runDeviceDecode",
-			"cmd/validate/parity_vqa_device_merger.go runDeviceMerger",
-			"cmd/validate/parity_vqa_device_prefill.go runDevicePrefill",
-			"cmd/validate/parity_vqa_device_vision.go runDeviceVision",
 			"internal/vqaserve/pipeline.go RunPipeline",
 			"internal/vqaserve/pipeline.go runMerger",
 			"internal/vqaserve/pipeline.go runPrefill",

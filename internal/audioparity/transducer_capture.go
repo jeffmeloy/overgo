@@ -129,30 +129,6 @@ func mapDigests(groups ...map[string]string) []string {
 	return values
 }
 
-// PublishTransducerCapture uses the existing external-tensor publication owner.
-// It admits source-bound native traces, not a Go parity or quality claim.
-func PublishTransducerCapture(ctx context.Context, repository artifact.Repository, reportPath, sourcePath, tensorsPath string) (artifact.ID, error) {
-	if ctx == nil || repository == nil {
-		return artifact.ID{}, errors.New("transducer capture: incomplete invocation")
-	}
-	if err := ctx.Err(); err != nil {
-		return artifact.ID{}, err
-	}
-	data, err := artifact.ReadContentFile(reportPath)
-	if err != nil {
-		return artifact.ID{}, err
-	}
-	var capture transducerCapture
-	if err := strictjson.DecodeBytes(data, &capture); err != nil {
-		return artifact.ID{}, err
-	}
-	source, err := artifact.ReadContentFile(sourcePath)
-	if err != nil {
-		return artifact.ID{}, err
-	}
-	return publishTransducerCapture(ctx, repository, capture, source, tensorsPath)
-}
-
 // publishTransducerCapture registers a validated transducer capture of a registered model, every component of which
 // its files name, with the source that made it and its tensors file.
 func publishTransducerCapture(ctx context.Context, repository artifact.Repository, capture transducerCapture, source []byte, tensorsPath string) (artifact.ID, error) {

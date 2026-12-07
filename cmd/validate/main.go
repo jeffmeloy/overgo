@@ -120,7 +120,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	smokeModel := flags.String("model", "", "with -smoke: the exact model identity to serve; omitted models receive no evidence credit. Otherwise: plan, and with -run measure, that model's cells alone, and no lane, the model named by its scorecard row, its file or its identity, so a decline's row is judged without a run of every model")
 	cellValidation := flags.String("validation", "", "comma-separated validation kinds to select (with -model, only that model's cells of that kind; without -model, all chosen models' cells of those kinds, e.g. serving,video-proof,video-user-size)")
 	diagnostic := flags.Bool("diagnostic", false, "with -smoke: inspect behavior without recording a run")
-	parityRun := flags.Bool("parity", false, "run the named reference comparison with the flags after it: audio-oracle, moss-transformer, sensenova or vqa")
+	parityRun := flags.Bool("parity", false, "run the named reference comparison with the flags after it: moss-transformer, sensenova or vqa")
 	testLane := flags.Bool("tests", false, "run the hermetic short test lane over the packages after the flags (default ./...): a failed, unfinished or unclassified skipped test refuses it")
 	receipt := flags.Bool("receipt", false, "run go test -json, one package at a time, with the go test arguments after the flags, and keep the passing stream in the store as a receipt")
 	command := clioptions.Command{

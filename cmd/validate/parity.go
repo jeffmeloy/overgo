@@ -10,10 +10,9 @@ import (
 )
 
 // paritySubcommands are the reference comparisons validate -parity runs by
-// name, each once its own command: the external audio-oracle election and
-// the SenseNova and RxBrain VQA ladders against their pinned fixtures.
+// name, each once its own command: the SenseNova and RxBrain VQA ladders
+// against their pinned fixtures and the MOSS transformer.
 var paritySubcommands = map[string]func(flags *flag.FlagSet, args []string) error{
-	"audio-oracle":     audioOracleParity,
 	"sensenova":        senseNovaParity,
 	"vqa":              vqaParity,
 	"moss-transformer": mossTransformerParity,

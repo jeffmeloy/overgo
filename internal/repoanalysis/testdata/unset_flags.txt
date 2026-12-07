@@ -12,15 +12,3 @@ cmd/loop/main.go -test-run
 cmd/loop/main.go -tools-log
 cmd/plan/main.go -maintenance-stop
 cmd/plan/main.go -stop-mode
-cmd/validate/main.go -record-verification
-cmd/validate/parity_audio_oracle.go -capture-source
-cmd/validate/parity_audio_oracle.go -capture-tensors
-cmd/validate/parity_audio_oracle.go -dataset-root
-cmd/validate/parity_audio_oracle.go -model-root
-cmd/validate/parity_vqa.go -device-decode
-cmd/validate/parity_vqa.go -device-full
-cmd/validate/parity_vqa.go -device-merger
-cmd/validate/parity_vqa.go -device-prefill
-cmd/validate/parity_vqa.go -device-vision
-cmd/validate/parity_vqa.go -recipe-serve
-cmd/validate/parity_vqa.go -recipe-verify-activate

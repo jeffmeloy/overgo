@@ -1,23 +1,18 @@
 package audioparity
 
 import (
-	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"unicode"
 
 	"overgo/internal/artifact"
 	"overgo/internal/gitauthority"
-	"overgo/internal/modelartifact"
 	"overgo/internal/pathidentity"
-	"overgo/internal/processcontrol"
 )
 
 const (
@@ -141,11 +136,6 @@ func NormalizeElection(data []byte) (Election, error) {
 	return value, err
 }
 
-// Content returns the canonical election document.
-func (e Election) Content() (artifact.Content, error) {
-	return electionCodec.Content(e)
-}
-
 // Summary derives transcript agreement and total CPU work without stored counters.
 func (e Election) Summary() ElectionSummary {
 	summary := ElectionSummary{Fixtures: len(e.Observations)}
@@ -160,120 +150,6 @@ func (e Election) Summary() ElectionSummary {
 		summary.WallNS += observation.WallNS
 	}
 	return summary
-}
-
-// Batch compiles the complete external artifact and evidence graph for atomic publication.
-func (e Election) Batch(key string) (artifact.Batch, error) {
-	content, err := e.Content()
-	if err != nil {
-		return artifact.Batch{}, err
-	}
-	descriptors := make([]artifact.Descriptor, 0, len(e.Files)+len(e.Observations)+1)
-	parents := make([]artifact.ID, 0, len(e.Files)+len(e.Observations)+2)
-	parents = append(parents, e.Model.ID)
-	for _, file := range e.Files {
-		descriptors = append(descriptors, artifact.Descriptor{
-			ID: file.Artifact, Size: file.Bytes, MediaType: file.MediaType,
-		})
-		parents = append(parents, file.Artifact)
-	}
-	descriptors = append(descriptors, artifact.Descriptor{
-		ID: e.Dataset.Artifact, Size: e.Dataset.Bytes, MediaType: e.Dataset.MediaType,
-	})
-	parents = append(parents, e.Dataset.Artifact)
-	for _, observation := range e.Observations {
-		descriptors = append(descriptors, artifact.Descriptor{
-			ID: observation.Audio, Size: observation.AudioBytes, MediaType: "audio/flac",
-		})
-		parents = append(parents, observation.Audio)
-	}
-	batch, err := artifact.NewDocumentBatch(
-		key,
-		[]artifact.Content{content},
-		artifact.UniqueDependencyLineage(e.ID, parents...),
-		[]artifact.AliasBinding{{Name: FirstOfflineASRAlias, Target: e.ID}},
-	)
-	if err != nil {
-		return artifact.Batch{}, err
-	}
-	batch.Artifacts = descriptors
-	batch.Manifests = []artifact.Manifest{e.Model}
-	if err := batch.Validate(); err != nil {
-		return artifact.Batch{}, err
-	}
-	return batch, nil
-}
-
-// VerifyInstalled checks the exact model Git snapshot, model manifest, and corpus-shard bytes.
-func (e Election) VerifyInstalled(ctx context.Context, modelRoot, datasetRoot string) error {
-	if ctx == nil {
-		return errors.New("audio parity: nil verification context")
-	}
-	if err := e.verifyRepository(ctx, modelRoot, e.ModelSource, true); err != nil {
-		return fmt.Errorf("audio parity: model source: %w", err)
-	}
-	if err := e.verifyRepository(ctx, datasetRoot, e.Dataset.Source, false); err != nil {
-		return fmt.Errorf("audio parity: dataset source: %w", err)
-	}
-	inventory, err := modelartifact.FromHFPath(modelRoot)
-	if err != nil {
-		return err
-	}
-	if !reflect.DeepEqual(inventory.Manifest, e.Model) {
-		return errors.New("audio parity: installed model manifest differs from election")
-	}
-	for _, file := range e.Files {
-		if err := verifyFile(modelRoot, file.Path, file.Artifact, file.Bytes); err != nil {
-			return err
-		}
-	}
-	if err := verifyFile(datasetRoot, e.Dataset.Path, e.Dataset.Artifact, e.Dataset.Bytes); err != nil {
-		return err
-	}
-	return nil
-}
-
-func (e Election) verifyRepository(ctx context.Context, root string, source SourceIdentity, complete bool) error {
-	absolute, err := pathidentity.Canonical(root)
-	if err != nil {
-		return err
-	}
-	commit, err := gitOutput(ctx, absolute, "rev-parse", "HEAD")
-	if err != nil || strings.TrimSpace(string(commit)) != source.Commit {
-		return errors.Join(errors.New("repository commit differs"), err)
-	}
-	if !complete {
-		return nil
-	}
-	tracked, err := gitOutput(ctx, absolute, "ls-files", "-z")
-	if err != nil {
-		return err
-	}
-	paths := strings.Split(strings.TrimSuffix(string(tracked), "\x00"), "\x00")
-	want := make([]string, len(e.Files))
-	for index, file := range e.Files {
-		want[index] = file.Path
-	}
-	slices.Sort(paths)
-	if !slices.Equal(paths, want) {
-		return fmt.Errorf("tracked files differ: got %v, want %v", paths, want)
-	}
-	return nil
-}
-
-func gitOutput(ctx context.Context, root string, args ...string) ([]byte, error) {
-	arguments := append([]string{"-C", root}, args...)
-	var stdout, stderr bytes.Buffer
-	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
-		Path: "git", Args: arguments, Stdout: &stdout, Stderr: &stderr,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	if receipt.ExitCode != 0 {
-		return nil, fmt.Errorf("git %s: exit=%d: %s", strings.Join(args, " "), receipt.ExitCode, strings.TrimSpace(stderr.String()))
-	}
-	return stdout.Bytes(), nil
 }
 
 func verifyFile(root, relative string, id artifact.ID, wantBytes uint64) error {

@@ -11,6 +11,8 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/dataroot"
+	"overgo/internal/modelartifact"
+	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/vqaserve"
@@ -119,7 +121,7 @@ func runRecipeServe(l *campaignContext, repo, imagePath, question string) error 
 		return err
 	}
 	defer store.Close()
-	modelID, program, err := vqaserve.ResolveActive(ctx, store, l.modelDir)
+	modelID, program, err := resolveActiveVQA(ctx, store, l.modelDir)
 	if err != nil {
 		return err
 	}
@@ -150,4 +152,14 @@ func runRecipeServe(l *campaignContext, repo, imagePath, question string) error 
 	l.Log(fmt.Sprintf("RECIPE serve ANSWER %q", first.text))
 	l.Log("RECIPE serve LANE GREEN (served THROUGH activated recipe " + recipeID + ")")
 	return nil
+}
+
+// resolveActiveVQA resolves the checkpoint directory's model identity and its active VQA recipe program from the store.
+func resolveActiveVQA(ctx context.Context, store artifact.Reader, modelDir string) (artifact.ID, recipe.Program, error) {
+	inventory, err := modelartifact.FromHFPath(modelDir)
+	if err != nil {
+		return artifact.ID{}, recipe.Program{}, err
+	}
+	_, program, err := modelrecipe.ResolveActiveCapability(ctx, store, inventory.Manifest.ID, recipe.TaskVQA)
+	return inventory.Manifest.ID, program, err
 }

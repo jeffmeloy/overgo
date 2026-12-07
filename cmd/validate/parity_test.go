@@ -13,7 +13,7 @@ import (
 
 // formerParityCommands are the commands each parity replaced.
 var formerParityCommands = map[string]string{
-	"audio-oracle": "audio-oracle", "sensenova": "sensenovaparity", "vqa": "vqaparity",
+	"sensenova": "sensenovaparity", "vqa": "vqaparity",
 }
 
 // TestParitySubcommandsReplaceTheirCommands holds each parity, one subtest by
@@ -38,7 +38,7 @@ func TestParitySubcommandsReplaceTheirCommands(t *testing.T) {
 		})
 	}
 	for _, args := range [][]string{{"-parity"}, {"-parity", "absent"}} {
-		if err := runArgs(t.Context(), args, nil, io.Discard); err == nil || !strings.Contains(err.Error(), "audio-oracle, moss-transformer, sensenova, vqa") {
+		if err := runArgs(t.Context(), args, nil, io.Discard); err == nil || !strings.Contains(err.Error(), "moss-transformer, sensenova, vqa") {
 			t.Errorf("validate %v = %v, want the parities listed", args, err)
 		}
 	}

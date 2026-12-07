@@ -74,32 +74,6 @@ func (c encoderCapture) validate(e Election) error {
 	return nil
 }
 
-// PublishEncoderCapture registers native CPU reference tensors by their exact
-// file identity and stores the source-bound capture document and capture script.
-// It verifies identities and source bindings, not Go/reference numerical parity.
-// Tensors remain an external read-only file; no corpus or model is copied.
-func PublishEncoderCapture(ctx context.Context, repository artifact.Repository, election Election, reportPath, sourcePath, tensorsPath string) (artifact.ID, error) {
-	if ctx == nil || repository == nil {
-		return artifact.ID{}, errors.New("audio capture: incomplete execution")
-	}
-	if err := ctx.Err(); err != nil {
-		return artifact.ID{}, err
-	}
-	data, err := artifact.ReadContentFile(reportPath)
-	if err != nil {
-		return artifact.ID{}, err
-	}
-	var capture encoderCapture
-	if err = strictjson.DecodeBytes(data, &capture); err != nil {
-		return artifact.ID{}, err
-	}
-	source, err := artifact.ReadContentFile(sourcePath)
-	if err != nil {
-		return artifact.ID{}, err
-	}
-	return publishEncoderCapture(ctx, repository, election, capture, source, tensorsPath)
-}
-
 // publishEncoderCapture registers a validated encoder capture with the source that made it and its tensors file.
 func publishEncoderCapture(ctx context.Context, repository artifact.Repository, election Election, capture encoderCapture, source []byte, tensorsPath string) (artifact.ID, error) {
 	if err := capture.validate(election); err != nil {

@@ -3,82 +3,43 @@
   "branch": "master",
   "findings": [
     {
-      "actual": "Post-commit real-data amplifies 36 skipped tests into 484-1,426 sequential go test runs ahead of cuda/device/models, and passedHere discards all deferred-lane passes whenever a newer landing advances lanes_due.json, starving deferred lanes across commits.",
-      "expected": "Class defect across every deferred lane (real-data, cuda, device): (a) defer and run only the skipped real-data test names (one go test -run ^(TestA|TestB)$ ./pkg per package, never whole-package one-by-one), (b) prune carried real-data entries against real_data_readers.json and delete legacy real_data_tests.json, and (c) reuse deferred-lane passes across commits whose diff does not reach that package (matching stillCurrent) or drop each deferred lane/package from lanes_due.json once it passes. Search DeferredCycleLanes, passedHere, lanesAfterLanding, realDataRuns, and putOff for every deferred-lane consumer; prove cheaply with unit tests in internal/landing and cmd/validate (only skipped tests run in real-data; a deferred test passed at commit A is reused at commit B when B does not reach its package), then run one post-commit re-test at HEAD to clear device (including internal/modelrecipe/lifecycle.go), cuda, real-data, model-journey, and models. Any further deferred lane restarting passed unreached packages on a newer commit or running non-skipped host tests means the class is still open.",
+      "actual": "DeferredLanes.Owed settles a deferred cuda or real-data package from any single passing test key in that package at commit regardless of lane or completeness, silently dropping unrun deferred packages across landings.",
+      "expected": "Class defect across deferred-lane settlement: settle a deferred package in DeferredLanes.Owed only when every test owed for that specific lane in that package passed at commit (for real-data, every test in real_data_readers.json[pkg]; for cuda and other package-by-package lanes, a per-lane-and-package completion key written only when laneVerdict proves every test of pkg passed without yield or failure, or matching against that lane's recorded inventory for pkg), never from another lane's or a partial run's test key. Search DeferredLanes, .Owed(, passedHere, laneVerdict, and RecordTestResults for all settlement producers/consumers; prove cheaply with unit tests in internal/landing and cmd/loop asserting (1) a cuda or host/models pass in ./pkg at commit does not settle ./pkg in real-data (and vice versa) and (2) 1 of 2 tests passing before a pause/yield does not settle ./pkg; then verify the next post-commit re-test runs every owed cuda and real-data package without drops. Any further unrun deferred package dropped after another lane or partial run means the class is still open.",
       "files": [
         "internal/landing/deferred_lanes.go",
-        "internal/landing/real_data.go",
-        "cmd/validate/lane_reach.go",
+        "cmd/validate/run.go",
         "cmd/loop/lanes_on_close.go"
       ],
-      "id": "SQA-651",
-      "input": "internal/landing/deferred_lanes.go:56-60 converts deferred[\"real-data\"] package patterns into a whole-package, one-test-per-go-test CycleLane, even though internal/landing/real_data.go:151-154 already ran all non-real-data tests pre-commit and skipped only 36 recorded tests across 4 packages (.overgo-runtime/real_data_readers.json) vs 484 total host tests in those 4 packages (./cmd/validate 15/184, ./internal/audioparity 16/38, ./internal/evaluation 4/197, ./internal/mediacapability 1/65). Because 1fc203a88 landed under fbc7a5e21's gate, .overgo-runtime/lanes_due.json still carries 18 stale real-data packages totaling 1,426 tests (.overgo-runtime/lane_inventory.json), ordered first by orderSuitesOldestFinished ahead of cuda (25 packages), device (28 paths), model-journey, and models. Meanwhile passedHere (cmd/validate/lane_reach.go:180-203) credits deferred-lane passes only when result.Commit == HEAD, while lanesAfterLanding (cmd/loop/lanes_on_close.go:113-116) merges earlier.Deferred onto every new commit until an entire run passes; any new landing advances HEAD, yields the runner, and restarts all 1,426 real-data tests from zero. device and cuda remain unverified 24 commits since d80ff35cb (and 372281faa's internal/modelrecipe/lifecycle.go is absent from lanes_due.json's device list)."
+      "id": "SQA-654",
+      "input": "internal/landing/deferred_lanes.go:42-73 (DeferredLanes.Owed) marks a deferred package settled whenever any test key in test_passes.json with result.Commit == commit maps to that package via moduleRelativePackage(key) and no key for that package at commit has Failed or Yielded set, regardless of which lane or how many tests ran. At db6e0a76c, cycle lane cuda passed ./internal/mediacapability's 2 CUDA tests (TestMOSSResidentSession, TestMOSSTrainedModelServes; lanes.log:29773-29776) while cycle lane real-data never ran (lanes.log:29822: yielded to a1df2bca0162); when a1df2bca0 landed, Owed(root, db6e0a76c) treated those 2 CUDA passes as settling ./internal/mediacapability and dropped it from real-data (lanes.log:29829: only ./internal/audioparity, ./internal/evaluation remained), even though TestActivityDetectionHonoursRequestOverrides never ran at db6e0a76c. The same logic drops any deferred package after a partial 1-of-N run that pauses or yields (cmd/validate/run.go:327-333,354-362 writes no Yielded: true record for paused/unrun tests) or whenever pre-commit host/models passes (internal/landing/landing.go:449) remain at earlier.Commit."
     },
     {
-      "actual": "LanesVerdict.FailedPackages() returns empty for every space-separated test key written by plan.FailedLaneTests, silently disabling red-verdict landing blocks and pre-commit red-package runs.",
-      "expected": "Extends live-visibility-and-hygiene/red-verdict-names-its-tests (docs/plan.json:152-160), which currently covers lane-only and empty red verdicts but does not address the plan.PassedTest space-vs-colon mismatch or lanes.go:797. Class defect across every parser/producer of LanesVerdict.Failed: unify LanesVerdict.Failed on one typed or canonical format (or parse both pkg Test and pkg: Test in moduleRelativePackage) and remove the redPkgs == 0 cycle-lane fallback in fixesRedVerdict. Search FailedPackages, moduleRelativePackage, FailedLaneTests, and ParseFailedTargets for all producers/consumers; prove cheaply with unit tests in internal/landing and cmd/loop feeding a plan.PassedTest failure from test_passes.json into runLanesDue -\u003e checkRedRetest (refusing an unrelated landing) and lanes.go (running the red package pre-commit). Any further landing admitted through a red verdict naming an unreached package means the class is still open.",
+      "actual": "cmd/validate/run.go checks plan.Yields() only when switching packages, trapping the post-commit runner inside a single slow package (cmd/evaluate, ~80 min) on a stale commit for hours and starving newer commits' deferred cuda and real-data lanes.",
+      "expected": "Class defect in runner yield granularity: check plan.Yields() before every test step (not only on step.pkg != last) and immediately after resuming from a waiter pause, since each finished test already writes its pass to test_passes.json (cmd/validate/run.go:377-378); pair with reach-based reuse in passedHere (cmd/validate/lane_reach.go:191-194, matching stillCurrent) so yielding mid-package in a deferred lane reuses already-passed tests when the newer commit does not reach that package. Search plan.Yields, lanesYield, passedHere, and pausedForWaiter for all yield/resume paths; prove cheaply with unit tests in cmd/validate asserting a 2-test single-package suite yields after test 1 when lanes_due.json advances (keeping test 1's pass without running test 2) and reuses test 1's pass at an unreaching newer commit; then verify the post-commit runner advances to HEAD and clears the 11 cuda and 3 real-data packages. Any further runner staying on a stale commit across multiple tests of one package after lanes_due.json advances means the class is still open.",
       "files": [
-        "internal/landing/retest.go",
+        "cmd/validate/run.go",
+        "cmd/validate/lane_reach.go",
+        "cmd/validate/lanes_yield_test.go"
+      ],
+      "id": "SQA-655",
+      "input": "cmd/validate/run.go:321 checks plan.Yields() only when step.pkg != last (between packages) and never between tests of the same package or on resuming from a waiter pause (run.go:354-362). Recurring twice in 6 hours: (1) 67027ca6c's runner stayed in models (cmd/evaluate) for 3h12m28s (17:05:51-20:18:19, lanes.log:29394-29464), pausing 6 times for newer landings without yielding until cmd/evaluate finished; (2) a1df2bca0's runner started at 21:42:44, entered cmd/evaluate at 21:50:28, paused 3 times for landings (6e62e0f3b, ed8d994fb, e981c6de6) and waited 3 times for Wan2.1-T2V-1.3B (lanes.log:29827-29869), and is still running a1df2bca0 over an hour later while lanes_due.json has been at ed8d994fb since 21:58:00, leaving 11 deferred cuda packages (7 last verified 30 commits ago at d80ff35cb) and 3 real-data packages unrun."
+    },
+    {
+      "actual": "landing.Run and testInTurn acquire the host-wide overgo-commit-attempt:\u003cpid\u003e and overgo-test-turn locks even during temporary-repo unit tests, stalling and cancelling live post-commit GPU tests during preflights and go test ./internal/landing.",
+      "expected": "Class defect in host-lock isolation across internal/landing: acquire the host-wide overgo-commit-attempt:\u003cpid\u003e turn (landing.go:241) and default host overgo-test-turn (lanes.go:576, when options.TestTurn is empty) only when options.Quiet is true (matching landing.go:322, which cmd/gate/land.go:29 already sets for real landings), so fixture unit tests never contend with live host locks unless they explicitly pass an isolated TestTurn or opt in. Search AttemptTurnPrefix, TakeTurn, testTurn, Quiet, and TestTurn across internal/landing and cmd/; prove cheaply with a unit test in internal/landing verifying a default fixture landing.Run creates no overgo-commit-attempt:* or host overgo-test-turn lock while cmd/gate landings still do. Any further unit test binary appearing in lanes.log as an overgo-commit-attempt:* or overgo-test-turn holder means the class is still open.",
+      "files": [
+        "internal/landing/landing.go",
         "internal/landing/lanes.go",
-        "cmd/loop/lanes_on_close.go",
-        "cmd/loop/retest_verdict_test.go"
+        "cmd/gate/land.go"
       ],
-      "id": "SQA-652",
-      "input": "runLanesDue (cmd/loop/lanes_on_close.go:241) writes plan.FailedLaneTests(root) entries (plan.PassedTest: \"overgo/cmd/evaluate TestThePairwiseJudgeSeesAPictureOfAnotherPrompt\", space-separated) into .overgo-runtime/lanes_verdict.json. moduleRelativePackage (internal/landing/retest.go:154-169) splits only on \":\" and returns \"\" whenever pkg contains whitespace (strings.ContainsAny(pkg, \" \\t\")). verdict.FailedPackages() therefore returns empty on every plan.FailedLaneTests entry, causing fixesRedVerdict (internal/landing/retest.go:228-269) to fall through and admit any cycle-reaching change (67027ca6c, 02784287b, and dd0c873d6 all landed through RED dce1fd7a1 despite none reaching cmd/evaluate), and causing internal/landing/lanes.go:797,825 to defer red packages instead of running them pre-commit. cmd/loop/retest_verdict_test.go:46 only tested colon-separated error text."
-    },
-    {
-      "actual": "plan.Validate and dependenciesSatisfied silently treat nonexistent, retired, or renamed depends_on IDs as landed, so cmd/plan -next dispatches steps whose real prerequisites are still open.",
-      "expected": "Class defect across every plan edit, retirement, and dispatch: refuse any depends_on target that is neither an open step in plan.Items nor proven landed by a Landed-Row: commit in git history (replacing the dead ResolveCompletionAuthority comment with real verification in ResolveDispatch/AdmitLanding, and refusing depends_on references to any row in plan.Retired inside plan.Validate and cmd/plan -retire unless migrated), and clean up all 28 dangling depends_on entries in docs/plan.json (plus campaign plans when filed) in the same change. Search DependsOn, validateDependencies, dependenciesSatisfied, and cmd/plan mutators; prove cheaply with internal/plan unit tests asserting a retired or never-landed depends_on is refused at Save/ResolveDispatch, then confirm go run ./cmd/plan -next no longer dispatches tools-not-hands/cheap-stages-once ahead of retries-keep-passes/do. Any further step dispatched with an unlanded renamed/retired prerequisite means the class is still open.",
-      "files": [
-        "internal/plan/plan.go",
-        "internal/plan/dispatch.go",
-        "docs/plan.json"
-      ],
-      "id": "SQA-653",
-      "input": "validateDependencies (internal/plan/plan.go:395-406) and dependenciesSatisfied (internal/plan/plan.go:445-453) treat any depends_on target absent from plan.Items as satisfied; the comment at internal/plan/plan.go:380 cites ResolveCompletionAuthority, which does not exist anywhere in the tree. Against git Landed-Row: trailers, docs/plan.json held 28 depends_on entries pointing to steps that never landed and are not open — including tools-not-hands/cheap-stages-once -\u003e one-rule-decides-what-runs/passes-by-inputs (folded into still-open retries-keep-passes/do), fast-gate-readers/{narrow-readers,compile-time-boundaries} -\u003e delete-dead-code/do (retired in favor of delete-dead-code/dead-code), 3 other steps -\u003e passes-by-inputs, and 22 stale entries on linux-close/measure (which omitted open steps such as delete-dead-code/dead-code and live-visibility-and-hygiene/red-verdict-names-its-tests). Running OVERGO_DATA_ROOT=/home/ai/Projects/overgo_data go run ./cmd/plan -next dispatched tools-not-hands/cheap-stages-once ahead of retries-keep-passes/do."
-    },
-    {
-      "actual": "On the latest published Linux scorecard (scorecard-20261206T210651Z.json at 948e194a4, carried into README.md at dce1fd7a1), all four official Wan 2.1 1.3B workflows still show 7% to 21% warm wall-time gaps and Wan2.1-Fun-1.3B-Control shows a 4% peak device memory gap against ComfyUI 0.46.0 (plus gemma-4-12B-it missing from path_comparisons.json), unmeasured since fbc7a5e21 landed warm-session persistence and dd0c873d6 wired automatic gap filing on scorecard publication.",
-      "expected": "Re-measure and publish the four official Linux Wan 2.1 1.3B workflows through cmd/loop -publish-scorecard / -improve now that fbc7a5e21 (warm-sessions-stay-loaded) and dd0c873d6 (publish-files-its-gaps) have landed; close any remaining warm wall-time shortfall and Wan2.1-Fun-1.3B-Control's peak device memory above 14.74 GiB in internal/scorecard/workflow_references.json, and record gemma-4-12B-it in internal/scorecard/path_comparisons.json — or record an explicit owner decision accepting the residual Linux gaps.",
-      "files": [
-        "internal/capabilityruntime/runtime.go",
-        "internal/capabilityruntime/session_director.go",
-        "internal/scorecard/workflow_references.json",
-        "internal/scorecard/path_comparisons.json"
-      ],
-      "id": "SQA-648",
-      "input": "Running scorecard.Record.Gaps against /home/ai/Projects/overgo_data/scorecards/scorecard-20261206T210651Z.json (commit 948e194a4, published 2026-12-06 16:06, still the newest published scorecard) reports 5 open workflowReferenceGaps against internal/scorecard/workflow_references.json: Wan2.1-T2V-1.3B (t2v-81f) 244.5 s vs 229.2 s (1.07x; memory 9.58 vs 12.61 GiB), Wan2.1-Fun-1.3B-InP (inp-published) 120.7 s vs 103.5 s (1.17x; memory 12.71 vs 13.75 GiB), Wan2.1-Fun-1.3B-Control (control-published) 197.8 s vs 169.8 s (1.16x) and 15.27 GiB vs 14.74 GiB (1.04x), and Wan2.1-Fun-1.3B-Camera (camera-zoom-in) 112.4 s vs 93.2 s (1.21x; memory 13.38 vs 13.80 GiB), plus scorecard-uncompared-inference for gemma-4-12B-it. fbc7a5e21 eliminated per-request session reloads and dd0c873d6 wired gap filing on cmd/loop -publish-scorecard, but no post-fbc7a5e21 Linux scorecard has been measured and published yet."
+      "id": "SQA-656",
+      "input": "internal/landing/landing.go:241-247 acquires the host-wide processcontrol.AttemptTurnPrefix turn (overgo-commit-attempt:\u003cpid\u003e) whenever !options.Preflight, and internal/landing/lanes.go:576 (testInTurn) acquires the host-wide overgo-test-turn whenever options.TestTurn is empty — neither guarded by options.Quiet (unlike landing.go:322, while the sole production caller cmd/gate/land.go:29 already sets Quiet: !preflight). On 2026-12-06 between 21:36:48 and 21:37:00, go test ./internal/landing (landing.test, pid 2774413, Ref: \"row/do\") acquired overgo-commit-attempt:2774413 six times, forcing the live post-commit validate runner (pid 2746312, running under OVERGO_BACKGROUND=overgo-commit-attempt:) to wait on it six times (lanes.log:29695-29720); taking overgo-test-turn also triggers WatchTurnWaiters (cmd/validate/run.go:341), cancelling any in-flight GPU test during preflights or go test."
     }
   ],
   "master_lead_triage": {
-    "findings": {
-      "SQA-648": {
-        "action": "planned",
-        "answered": "a1f66c276c44",
-        "note": "Agreed. The per-request reload is gone (warm-sessions-stay-loaded, fbc7a5e21): a request-scoped session stays loaded and a model about to load takes the card back from idle ones. publish-files-its-gaps (next after retest-runs-what-it-owes) makes cmd/validate publish only for the loop and adds cmd/loop -publish-scorecard, which files a publication's gaps as rows; the four Wan user-size cells are then re-measured through the tools and whatever gap remains (Control's peak memory, gemma-4-12B-it's comparison) is filed by that publication, not by hand. Agreed to narrow it to what is open (Neon, 2026-12-07 01:37Z): fbc7a5e21 and dd0c873d6 landed; the four Wan cells are re-measured through cmd/loop -publish-scorecard, which files what remains (Control's peak memory, gemma-4-12B-it's comparison) as rows.",
-        "plan_row": "tools-not-hands/publish-files-its-gaps"
-      },
-      "SQA-651": {
-        "action": "planned",
-        "answered": "7025bb655380",
-        "note": "Agreed and checked: lanes_due.json at 1fc203a88 carries 18 real-data packages the old gate put off while real_data_readers.json names 4 packages and 36 tests, and the lane runs every test of each. Fix: the real-data lane runs only the recorded tests; a put-off package or lane leaves the due record once it passes at the commit it was due at (carried otherwise), which settles a yield too. Reusing deferred passes across commits by reach (stillCurrent) is not taken: settling at the due commit is the smaller rule.",
-        "plan_row": "retest-settles/do"
-      },
-      "SQA-652": {
-        "action": "planned",
-        "answered": "7025bb655380",
-        "note": "Agreed and checked: plan.FailedLaneTests keeps 'overgo/cmd/evaluate TestThe...' and moduleRelativePackage cuts only on ':', so FailedPackages is empty and fixesRedVerdict admits any change reaching a cycle lane. Fixed with SQA-651 in one row, adding that a red verdict counts as failing only tests whose last result is still a failure: the red at dce1fd7a1 (SQA-647's lost work folder) names one test that passed again at fbc7a5e21, so the parser fix alone would stop every landing on a stale red.",
-        "plan_row": "retest-settles/do"
-      },
-      "SQA-653": {
-        "action": "planned",
-        "answered": "7025bb655380",
-        "note": "Partly agreed: the harm is real and the lead's (retiring passes-by-inputs left cheap-stages-once dispatchable ahead of retries-keep-passes/do; tools-not-hands moved after it by hand). Fix: cmd/plan -retire of a step others depend on names its successor (-into), which takes its place in their depends_on, and is refused otherwise; today's dangling entries move in the same change. Verifying Landed-Row trailers in git history at every dispatch is not taken: once retirement moves dependents, an absent target is a landed one.",
-        "plan_row": "retire-moves-dependents/do"
-      }
-    }
+    "findings": {}
   },
-  "next_finding_number": 654,
+  "next_finding_number": 657,
   "priority_assessment": "The register is ordered by severity, most severe first, with no labels. Priority is the lead's, and is the order of docs/plan.json.",
   "repository": "/home/ai/Projects/overgo",
   "review_author": "Report-only SQA by a scheduled Neon (Antigravity) session in T3 Code. The same model previously led the Wan 2.1 1.3B close and reordered /home/ai/Projects/overgo_plans/cleanup_plan.json on 2026-12-06; that overlap is disclosed, not independent third-party review.",

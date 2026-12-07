@@ -27,43 +27,48 @@
       ]
     },
     {
-      "id": "measurement-waits-a-test",
-      "title": "The re-test takes the quiet machine's shared side for each test it runs, not for a whole lane, so a timed measurement waits for the test running, not for the lane",
+      "id": "retest-settles-per-lane",
+      "title": "A put-off package leaves the due record once every test its own lane listed for it at the commit passed there, never on another lane's pass (SQA-654), and the re-test checks for a newer commit due between tests, not only between packages (SQA-655)",
       "steps": [
         {
           "id": "do",
-          "title": "The re-test takes the quiet machine's shared side for each test it runs, not for a whole lane, so a timed measurement waits for the test running, not for the lane",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestAMeasurementWaitsForATestNotALane$'",
+          "title": "A put-off package leaves the due record once every test its own lane listed for it at the commit passed there, never on another lane's pass (SQA-654), and the re-test checks for a newer commit due between tests, not only between packages (SQA-655)",
+          "verify": "go test ./internal/landing ./cmd/validate -count=1 -run '^(TestEveryDeferredLaneRunsInItsRetest|TestARunYieldsBetweenTests)$'",
           "files": [
+            "internal/landing",
+            "cmd/loop",
             "cmd/validate"
           ],
-          "rationale": "Note: On 2026-12-06 at 22:02 the wan-remeasured measurement waited behind the re-test runner: cmd/validate takes the quiet machine's shared side for a whole lane (SharesMachine wraps the lane in run.go), so a timed cell waits for the runner's models lane to end, cmd/evaluate alone about 80 minutes, though the runner's work is work no one waits on."
+          "rationale": "Note: SQA-654: DeferredLanes.Owed (a1df2bca0) settles a put-off package from any pass at the commit, whatever lane ran it, so a cuda package the models lane touched leaves unrun. SQA-655: the runner checks for a newer commit only between packages, so it stays in cmd/evaluate (about 80 minutes) on a stale commit while newer commits' put-off lanes wait."
         }
       ]
     },
     {
-      "id": "wan-remeasured",
-      "title": "The four official Wan 2.1 1.3B workflows are measured again at HEAD, after warm sessions (fbc7a5e21), with cmd/validate -run -model for each, published with cmd/loop -publish-scorecard, which files any gap left as rows, and the README regenerated from that record",
+      "id": "turns-are-the-repositorys",
+      "title": "The commit-attempt and test turns are the repository's: a landing of a fixture repository, in a test or a preflight, takes turns of its own and never pauses the trunk's re-test (SQA-656)",
       "steps": [
         {
           "id": "do",
-          "title": "The four official Wan 2.1 1.3B workflows are measured again at HEAD, after warm sessions (fbc7a5e21), with cmd/validate -run -model for each, published with cmd/loop -publish-scorecard, which files any gap left as rows, and the README regenerated from that record",
-          "verify": "go run ./cmd/validate -readme -check",
+          "title": "The commit-attempt and test turns are the repository's: a landing of a fixture repository, in a test or a preflight, takes turns of its own and never pauses the trunk's re-test (SQA-656)",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAFixtureLandingTakesNoTurnOfTheTrunk$'",
           "files": [
-            "README.md"
+            "internal/landing",
+            "internal/processcontrol",
+            "cmd/loop",
+            "cmd/validate"
           ],
-          "rationale": "Note: SQA-648: the newest Linux scorecard (scorecard-20261206T210651Z at 948e194a4) was measured before warm sessions landed (fbc7a5e21) and shows the four Wan 2.1 1.3B workflows 7% to 21% over ComfyUI 0.46.0's warm times and Control 4% over its peak memory. Whether a gap remains is known only from a new measurement; the publication files what remains as rows."
+          "rationale": "Note: SQA-656: landing.Run and testInTurn take the host's commit-attempt and test turns by fixed names, so a unit test landing a fixture repository, or a preflight, pauses and cancels the real re-test's GPU tests, as go test ./internal/landing did by hand on 2026-12-06."
         }
       ]
     },
     {
       "id": "working-folders-in-data-root",
-      "title": "Found by searching for os.MkdirTemp(\"\", and os.TempDir(), every production working folder that can hold models, checkpoints or large outputs and that working_system_plan.json's gate-temp-on-data-volume did not already move (the landing, judge and scorecard scratch, validate's preflight and proof folders, reward runs) moves under OVERGO_DATA_ROOT/scratch in one change; small throwaway files may stay. Only internal/overgodbtest hard-links a file out of the data root, refused elsewhere by a repository check, and per-package wrappers around it (latentimage's sameVolumeTempDir) fold into it; and the gate's folder (overgo-gate-tmp) is emptied once no live process's environment names it, the rule the leftovers' temporary-build line cannot hold there, since a lanes runner between tests runs no go command while its validate binary and working files live in that folder",
+      "title": "cmd/loop -land and -lanes-due, as they start, empty the gate's folder (overgo-gate-tmp in the data root's scratch) of what stopped tests, killed landings and ended go commands left there, where no other process runs with it as its temporary folder (TMPDIR) and the machine's process list can be read; production code's other temporary folders and the link rule stay as they are",
       "steps": [
         {
           "id": "do",
-          "title": "Found by searching for os.MkdirTemp(\"\", and os.TempDir(), every production working folder that can hold models, checkpoints or large outputs and that working_system_plan.json's gate-temp-on-data-volume did not already move (the landing, judge and scorecard scratch, validate's preflight and proof folders, reward runs) moves under OVERGO_DATA_ROOT/scratch in one change; small throwaway files may stay. Only internal/overgodbtest hard-links a file out of the data root, refused elsewhere by a repository check, and per-package wrappers around it (latentimage's sameVolumeTempDir) fold into it; and the gate's folder (overgo-gate-tmp) is emptied once no live process's environment names it, the rule the leftovers' temporary-build line cannot hold there, since a lanes runner between tests runs no go command while its validate binary and working files live in that folder",
-          "verify": "go test ./internal/landing ./cmd/validate ./internal/repoanalysis -count=1 -run '^(TestLargeWorkingFoldersAreInTheDataRoot|TestOnlyTheStagerLinksFromTheDataRoot)$'",
+          "title": "cmd/loop -land and -lanes-due, as they start, empty the gate's folder (overgo-gate-tmp in the data root's scratch) of what stopped tests, killed landings and ended go commands left there, where no other process runs with it as its temporary folder (TMPDIR) and the machine's process list can be read; production code's other temporary folders and the link rule stay as they are",
+          "verify": "go test ./internal/landing -count=1 -run '^TestTheGateFolderEmptiesWhenNothingUsesIt$'",
           "files": [
             "internal/landing",
             "cmd/validate",
@@ -483,6 +488,96 @@
       ]
     },
     {
+      "id": "scorecard-reference-c4f1fd8d622d53db",
+      "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-T2V-1.3B (244.9s vs 229.2s)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-T2V-1.3B (244.9s vs 229.2s)",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-c4f1fd8d622d53db",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Wan2.1-T2V-1.3B time to the whole output, at the size a person asks for (t2v-81f): 244905.8 ms exceeds ComfyUI 0.46.0 reference 229230.0 ms (1.07x)\nScorecard scorecard-20261207T042856Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-reference-b0ddd9ea088b10d1",
+      "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-InP (121.6s vs 103.5s)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-InP (121.6s vs 103.5s)",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-b0ddd9ea088b10d1",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Wan2.1-Fun-1.3B-InP time to the whole output, at the size a person asks for (inp-published): 121609.9 ms exceeds ComfyUI 0.46.0 reference 103501.2 ms (1.17x)\nScorecard scorecard-20261207T042856Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-reference-95a1458f33562efd",
+      "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-Control (198.2s vs 169.8s)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-Control (198.2s vs 169.8s)",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-95a1458f33562efd",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Wan2.1-Fun-1.3B-Control time to the whole output, at the size a person asks for (control-published): 198169.9 ms exceeds ComfyUI 0.46.0 reference 169796.4 ms (1.17x)\nScorecard scorecard-20261207T042856Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-reference-5ad1d9790565248f",
+      "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-Camera (112.7s vs 93.2s)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Match ComfyUI 0.46.0 wall time on Wan2.1-Fun-1.3B-Camera (112.7s vs 93.2s)",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-5ad1d9790565248f",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Wan2.1-Fun-1.3B-Camera time to the whole output, at the size a person asks for (camera-zoom-in): 112675.8 ms exceeds ComfyUI 0.46.0 reference 93239.2 ms (1.21x)\nScorecard scorecard-20261207T042856Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-reference-108d091433a50343",
+      "title": "Match ComfyUI 0.46.0 peak memory on Wan2.1-Fun-1.3B-Control (15.27 GiB vs 14.74 GiB)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Match ComfyUI 0.46.0 peak memory on Wan2.1-Fun-1.3B-Control (15.27 GiB vs 14.74 GiB)",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-108d091433a50343",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Wan2.1-Fun-1.3B-Control peak device memory, at the size a person asks for (control-published): 15.27 GiB exceeds ComfyUI 0.46.0 reference 14.74 GiB (1.04x)\nScorecard scorecard-20261207T042856Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-uncompared-inference-20261207t042856z",
+      "title": "Compare the path a inference request takes with a reference output for each model it is scored on",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Compare the path a inference request takes with a reference output for each model it is scored on",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-uncompared-inference",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- gemma-4-12B-it held-out-quality: no comparison of the path a request takes with a reference output is named for this reading, so a fault in that path would read as the model's score; name the test that makes the comparison in internal/scorecard/path_comparisons.json, write it where none exists, or record there why none is made and what would reopen it\nScorecard scorecard-20261207T042856Z.json; verifier reads the stored scorecard. Triage and scope with plan -setfiles before edits."
+        }
+      ]
+    },
+    {
       "id": "linux-close",
       "title": "Close on Linux: every scorecard cell equal or better, the surface smaller, the gate cheaper",
       "steps": [
@@ -525,8 +620,7 @@
             "landing-outlives-its-session/do",
             "delete-dead-code/unused-flags",
             "retire-moves-dependents/do",
-            "register-is-the-reviewers/do",
-            "wan-remeasured/do"
+            "register-is-the-reviewers/do"
           ]
         },
         {

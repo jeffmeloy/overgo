@@ -30,7 +30,7 @@ func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	if len(named) == 0 {
-		return []string{plan.Path, findingsRegister}, nil
+		return slices.Clone(reviewerFiles), nil
 	}
 	var document, terms plan.Plan
 	if written, err := os.ReadFile(filepath.Join(l.Repo, filepath.FromSlash(plan.Path))); err == nil {
@@ -58,7 +58,7 @@ func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 		}
 		listed = append(listed, files...)
 	}
-	return append(listed, plan.Path, findingsRegister), nil
+	return append(listed, reviewerFiles...), nil
 }
 
 // held splits the changed paths of the checkout into those the commit takes and those it leaves as they stand: those

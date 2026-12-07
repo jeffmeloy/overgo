@@ -28,9 +28,6 @@ const (
 	unknownCount   = -1
 )
 
-// planOnlyFiles are the files a commit may touch and still be a change of the plan alone.
-var planOnlyFiles = []string{"docs/plan.json", "docs/sqa_findings.json"}
-
 // Delivery is what the day before now says of the work's delivery, read from Git and the gate's run records of a
 // checkout and nothing else (review-fixes/status-measures, SQA-376): the commits, those changing the plan alone apart;
 // the steps they landed, the steps added to the plan and those retired; how many landings were of the report's rows;
@@ -187,7 +184,7 @@ func DayDelivery(ctx context.Context, root string, now time.Time, reportFiling s
 		}
 		delivery.Commits++
 		touched := strings.Fields(files)
-		if len(touched) != 0 && !slices.ContainsFunc(touched, func(file string) bool { return !slices.Contains(planOnlyFiles, file) }) {
+		if len(touched) != 0 && !slices.ContainsFunc(touched, func(file string) bool { return !slices.Contains(reviewerFiles, file) }) {
 			delivery.PlanOnly++
 		}
 		for line := range strings.Lines(body) {

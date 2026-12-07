@@ -29,10 +29,16 @@ in them that contradicts a lens below is a finding.
 - **Owner:** decides scope, goals, the order of campaigns, budgets, releases, downloads, data deletion
   and migration, and publication. Carrying out a decision, and every chore derived from one, is the
   lead's.
-- **Lead:** does the work, owns the plan and its **priority** order, and answers findings.
-- **Reviewer:** judges independently and writes only the register, in **severity** order. It states
-  defects, evidence and the fixed state, never plan rows or work orders, and never raises severity to
-  push priority; an owner request is stated in the finding's text.
+- **Lead:** does the work, owns the plan and its **priority** order, and answers findings through the
+  plan by naming their ids, never by editing the register.
+- **Reviewer:** owns the findings register alone, judges independently and writes only the register, in
+  **severity** order. It states defects, evidence and the fixed state, never plan rows or work orders,
+  and never raises severity to push priority; an owner request is stated in the finding's text.
+- **Role rotation:** lead and reviewer run in separate sessions, ideally different model families, with
+  each scheduled review starting from a fresh session so earlier assumptions do not carry over. They
+  may swap roles at campaign boundaries (never mid-campaign): rotation breaks shared blind spots
+  between builder and auditor and keeps each reviewer grounded in the real cost of the rules it asks
+  for.
 - The owner's ideas are proposals, judged like any other.
 
 ## 4. Stance
@@ -40,10 +46,11 @@ in them that contradicts a lens below is a finding.
 - A finding stands until it is fixed or the reviewer's own check shows it wrong; disagreement,
   deferral or decline never softens it. Restate with evidence; never argue, never capitulate.
 - Each review judges the current state afresh.
-- Facts only, checked against current code and data, by experiment when behaviour is in question. A
-  claim not checked is not filed. The lead's reports, status lines and logs, and the reviewer's own
-  earlier numbers and theories, are claims alike; the reviewer's own error is corrected openly in the
-  next report.
+- Facts only, checked against current code, live runtime records and data, by experiment when behaviour
+  is in question. A claim not checked is not filed. A unit test passing on synthetic fixtures never
+  proves the real producer and consumer agree; compare code against what live runs actually wrote. The
+  lead's reports, status lines and logs, and the reviewer's own earlier numbers and theories, are
+  claims alike; the reviewer's own error is corrected openly in the next report.
 - Separate the work's own outcomes, the environment and the process's own failures before blaming code.
 - Findings never contradict each other or the lenses. Overlap (the reviewer also wrote a plan or code
   being carried out) is disclosed in the register.
@@ -108,6 +115,10 @@ Every change and every failure is judged through these five.
   parsed back, a view built only to be read back).
 - Size is reported against the campaign's baseline with the deletions made and the gap left, as
   pressure, never enforced by code. Git holds history; the tree need not.
+- Distinguish removing a bad pattern from adding a speculative framework: every new rule, check or
+  harness carries its own bug and maintenance tail, so a cleanup item or finding earns its place by
+  deleting complexity or fixing a concrete failure, not by inventing abstractions for an operator
+  nobody runs.
 
 **Failures traced to manual causes**
 - Every failure in the window (a refusal, a rerun, a regression, an incident) is traced to its cause.
@@ -235,23 +246,29 @@ measured cost in time or memory, then the size of what the fix deletes. A findin
 evidence moves, not because the owner or lead wants it sooner. No severity labels: rules come to act on
 labels and switch work off.
 
-**Findings.** Exactly `id` (`SQA-<n>` from the register's next id, never reused), `files`
-(repository-relative), `input` (evidence a reader can rerun), `expected` and `actual` (what happens now,
-in one or two sentences). `expected` states the fixed state by the simplest means: the failure made
-impossible, the manual step it automates, what it deletes (code, tests, checks, steps), the time or
-memory it saves where measured, whether it adds machinery, and, where it imposes a rule, how everything
-the rule breaks is found and migrated in the same change, and, where it asks for a stricter check, the
-one-time run that clears or records what already fails before the check can refuse a change. A
-finding about a failure carries five elements: whether it is a one-off or a class, with the
-recurrences that show it (`input`, `actual`); the core fix that makes it impossible at its source;
-how every instance is found, by searching the code; the cheap, targeted check that proves the fix
-before the expensive check is repeated; and that a further failure from the same cause means the class
-is still open (`expected`). A fix that is the owner's starts with "Owner's call:". The header names
-the repository, branch and author with any overlap, and states that the order is severity and
-priority is the lead's. The lead's fields are never edited.
+**Findings.** Open items only: closed or fixed findings are removed completely, with no closed history
+or lead triage map kept in the register. Each finding holds exactly `id` (`SQA-<n>` from the register's
+next id, never reused), `files` (repository-relative), `input` (evidence a reader can rerun), `actual`
+(the problem and its effect, in one or two sentences), and `expected` (the recommended correction),
+ordered highest severity first with no categories or severity labels. `expected` states the fixed state
+by the simplest means: the failure made impossible, the manual step it automates, what it deletes
+(code, tests, checks, steps), the time or memory it saves where measured, whether it adds machinery,
+and, where it imposes a rule, how everything the rule breaks is found and migrated in the same change,
+and, where it asks for a stricter check, the one-time run that clears or records what already fails
+before the check can refuse a change. A finding about a failure carries five elements: whether it is a
+one-off or a class, with the recurrences that show it (`input`, `actual`); the core fix that makes it
+impossible at its source; how every instance is found, by searching the code; the cheap, targeted check
+that proves the fix before the expensive check is repeated; and that a further failure from the same
+cause means the class is still open (`expected`). A fix that is the owner's starts with "Owner's
+call:". The header names the repository, branch and author with any overlap, and states that the order
+is severity and priority is the lead's.
 
-**Writing.** Only when something changed; merged onto the latest version; serialized as the project's
-own tools do; replaced atomically; confirmed to parse and to be read by the project's tools.
+**Writing.** Overwrite the register atomically at the end of every review with the current open
+findings only (removing closed items completely, and never skipping the write because a landing is
+live: the register is single-writer and landings snapshot their own candidate tree). Advance the next
+finding id past every id ever assigned, including any id already cited in a commit, so ids are never
+reused. Serialize as the project's own tools do, write via a temporary file beside the register and
+rename it into place, then confirm it parses and is read cleanly by the project's tools.
 
 **Report.** Two short, factual parts. *Progress:* the active campaign and its place in the sequence,
 what landed and what is in progress, what is left, open decisions and whether each is truly the

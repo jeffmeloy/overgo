@@ -632,9 +632,17 @@ func (l *landing) shipSet(ctx context.Context) error {
 // landing.
 const findingsRegister = plan.FindingsRegister
 
-// planOnly reports a change to the plan alone, or to the plan and the findings register a review left uncommitted.
+// reviewProcess is the document the reviewer reviews by, which the reviewer edits as the register and the lead commits
+// with the next landing, as it does the register: no step lists it (owner, 2026-12-07).
+const reviewProcess = "docs/sqa.md"
+
+// reviewerFiles are the files every landing commits where they changed, whatever its step lists: the plan, the findings
+// register and the review process.
+var reviewerFiles = []string{plan.Path, findingsRegister, reviewProcess}
+
+// planOnly reports a change to the plan alone, or to the plan and the files a review left uncommitted.
 func (l *landing) planOnly() bool {
-	return !slices.ContainsFunc(l.paths, func(changed string) bool { return changed != plan.Path && changed != findingsRegister })
+	return !slices.ContainsFunc(l.paths, func(changed string) bool { return !slices.Contains(reviewerFiles, changed) })
 }
 
 // capture writes the working tree, as git add -A stages it, through the

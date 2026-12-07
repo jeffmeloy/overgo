@@ -9,27 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "tools-not-hands",
-      "title": "The agent develops; the tools verify, record, triage and report",
-      "steps": [
-        {
-          "id": "cheap-stages-once",
-          "title": "The cheap stages run once per change: once a landing commits right after them (campaign 0), a separate preflight runs the same stages a second time, so the preflight command goes, or its results count for the landing that follows through the one record of passes",
-          "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^TestALandingDoesNotRepeatItsPreflight$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/gate",
-            "skill.md"
-          ],
-          "rationale": "From 2026-11-29 to 2026-12-06 the records hold 159 preflights (4.6 hours) beside 385 landing attempts, each landing then running the same space, form, rules, vet, fix and invariants stages again. When a landing commits right after its cheap stages, a refusal there costs what a preflight costs, so the second pass proves nothing new.",
-          "depends_on": [
-            "one-rule-decides-what-runs/passes-by-inputs"
-          ]
-        }
-      ]
-    },
-    {
       "id": "delete-dead-code",
       "title": "Delete the dead code the starting survey found and the flags nothing sets, and make the gate's reach check find the next",
       "steps": [
@@ -48,18 +27,36 @@
       ]
     },
     {
-      "id": "landing-outlives-its-session",
-      "title": "A close runner's re-test that stops without a verdict records how it ended (the signal that ended it, or that its process is gone), which the next runner and cmd/loop -status say, so a dead run shows instead of an older verdict and its commit stays due (SQA-646); a landing already records its stops with their stage (SweepKilledRefusals), and no service or resume mechanism is added",
+      "id": "retest-settles",
+      "title": "The re-test finishes what it owes and a red verdict blocks only while its tests fail: the real-data lane runs only the tests the record names (the rest ran before the commit); a put-off package or lane leaves the due record once it passes at the commit it was due at; a failed test kept as \"pkg Test\" names its package as \"pkg: Test\" does; and a red verdict counts as failing only the tests whose last result is still a failure (SQA-651, SQA-652)",
       "steps": [
         {
           "id": "do",
-          "title": "A close runner's re-test that stops without a verdict records how it ended (the signal that ended it, or that its process is gone), which the next runner and cmd/loop -status say, so a dead run shows instead of an older verdict and its commit stays due (SQA-646); a landing already records its stops with their stage (SweepKilledRefusals), and no service or resume mechanism is added",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestAStoppedRetestNamesWhatStoppedIt$'",
+          "title": "The re-test finishes what it owes and a red verdict blocks only while its tests fail: the real-data lane runs only the tests the record names (the rest ran before the commit); a put-off package or lane leaves the due record once it passes at the commit it was due at; a failed test kept as \"pkg Test\" names its package as \"pkg: Test\" does; and a red verdict counts as failing only the tests whose last result is still a failure (SQA-651, SQA-652)",
+          "verify": "go test ./internal/landing ./cmd/loop ./cmd/validate -count=1 -run '^(TestARedVerdictBlocksOnlyWhileItsTestsFail|TestEveryDeferredLaneRunsInItsRetest|TestTheRealDataLaneRunsOnlyRecordedTests)$'",
           "files": [
+            "internal/landing",
             "cmd/loop",
-            "internal/landing"
+            "cmd/validate"
           ],
-          "rationale": "21 of 176 refusals since 2026-11-29 (6 of 16 since 2026-12-04) were a landing process ending with no verdict, each redone in full, some after hours of lanes. The lead traced four recent ones to agent sessions stopping and one to a reboot; the record does not say which. A user service outlives the process that starts it, so the landing needs no other change to finish."
+          "rationale": "Note: SQA-651: lanes_due.json at 1fc203a88 carries 18 real-data packages the old gate put off (about 1,426 tests run one by one) though the record names 4 packages and 36 tests, and a carried lane restarts after each landing. SQA-652: a failed test is kept as \"overgo/cmd/evaluate TestThe...\" and moduleRelativePackage cuts only on ':', so a red verdict maps to no package and admits any change reaching a cycle lane; its one test passed again at fbc7a5e21."
+        }
+      ]
+    },
+    {
+      "id": "retire-moves-dependents",
+      "title": "Retiring a step other steps depend on names the step that carries its work (cmd/plan -retire -into), which takes its place in their depends_on, and is refused otherwise; the plan's depends_on on steps retired without landing move in the same change (SQA-653)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Retiring a step other steps depend on names the step that carries its work (cmd/plan -retire -into), which takes its place in their depends_on, and is refused otherwise; the plan's depends_on on steps retired without landing move in the same change (SQA-653)",
+          "verify": "go test ./cmd/plan -count=1 -run '^TestARetiredStepsDependentsMoveToItsSuccessor$'",
+          "files": [
+            "cmd/plan",
+            "internal/plan",
+            "docs/plan.json"
+          ],
+          "rationale": "Note: SQA-653: retiring one-rule-decides-what-runs/passes-by-inputs (folded into retries-keep-passes/do) left tools-not-hands/cheap-stages-once depending on an absent step, which dispatch counts as done, so cmd/plan -next dispatched it ahead of the step that now carries its prerequisite. A retirement that names its successor moves its dependents with it."
         }
       ]
     },
@@ -154,6 +151,27 @@
           "rationale": "On 2026-12-05 retries ran 19 to 218 minutes of lanes, one rerunning seven passed packages before the failed one. On 2026-12-06, 373 of the 374 GPU and model tests on Linux were due again because their packages import internal/modelrecipe (372281faa) or internal/processcontrol, whether or not they ran the changed code; package reach, Go's test cache and x/tools' RTA and VTA call graphs all said every one could reach both changes.",
           "depends_on": [
             "slow-tests-after-commit/do"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tools-not-hands",
+      "title": "The agent develops; the tools verify, record, triage and report",
+      "steps": [
+        {
+          "id": "cheap-stages-once",
+          "title": "The cheap stages run once per change: once a landing commits right after them (campaign 0), a separate preflight runs the same stages a second time, so the preflight command goes, or its results count for the landing that follows through the one record of passes",
+          "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^TestALandingDoesNotRepeatItsPreflight$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop",
+            "cmd/gate",
+            "skill.md"
+          ],
+          "rationale": "From 2026-11-29 to 2026-12-06 the records hold 159 preflights (4.6 hours) beside 385 landing attempts, each landing then running the same space, form, rules, vet, fix and invariants stages again. When a landing commits right after its cheap stages, a refusal there costs what a preflight costs, so the second pass proves nothing new.",
+          "depends_on": [
+            "one-rule-decides-what-runs/passes-by-inputs"
           ]
         }
       ]

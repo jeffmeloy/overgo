@@ -39,6 +39,8 @@ type workStatus struct {
 	// Retest is the newest completed post-commit lanes re-test verdict
 	// (slow-tests-after-commit/do).
 	Retest *landing.LanesVerdict `json:"retest,omitempty"`
+	// RetestRun is the re-test run last begun, which says how a run that reached no verdict ended (SQA-646).
+	RetestRun *lanesRun `json:"retest_run,omitempty"`
 	// CampaignSize compares the checkout's current written size to the plan's
 	// baseline as pressure, never a gate refusal (SQA-595).
 	CampaignSize *campaignSizeStatus `json:"campaign_size,omitempty"`
@@ -145,6 +147,9 @@ func writeStatus(root string, said io.Writer) error {
 	if verdict, ok, err := landing.ReadLanesVerdict(root); err == nil && ok {
 		status.Retest = &verdict
 	}
+	if run, found, err := lastLanesRun(root); err == nil && found {
+		status.RetestRun = &run
+	}
 	if document.Baseline != nil {
 		if current, err := plan.MeasureCampaignSize(root); err == nil {
 			status.CampaignSize = &campaignSizeStatus{Current: current, Baseline: *document.Baseline}
@@ -191,6 +196,11 @@ func writeStatus(root string, said io.Writer) error {
 			state = "RED (" + status.Retest.Summary() + ")"
 		}
 		if _, err := fmt.Fprintf(said, "re-test at %.12s: %s\n", status.Retest.Commit, state); err != nil {
+			return err
+		}
+	}
+	if status.RetestRun != nil && status.RetestRun.String() != "" {
+		if _, err := fmt.Fprintf(said, "re-test run: %s\n", status.RetestRun); err != nil {
 			return err
 		}
 	}

@@ -613,14 +613,32 @@
       "SQA-647": {
         "action": "implemented",
         "answered": "26b68976db28",
-        "note": "Landed in gate-temp-on-data-volume/do: the gate's tests, the gate a landing runs, the detached lanes runner and the validate binary it builds keep their temporary files in one folder, overgo-gate-tmp in the data root's scratch (one path, so Go's test cache replays), never the starting session's; a session naming no data root stops the landing at its start. The runner the landing started at 67027ca6c runs with TMPDIR, GOTMPDIR, TEMP and TMP there (checked in /proc). Emptying the folder once no live process names it moved to working-folders-in-data-root.",
+        "note": "Landed in gate-temp-on-data-volume/do: the gate's tests, the gate a landing runs, the detached lanes runner and the validate binary it builds keep their temporary files in one folder, overgo-gate-tmp in the data root's scratch (one path, so Go's test cache replays), never the starting session's; a session naming no data root stops the landing at its start. The runner the landing started at 67027ca6c runs with TMPDIR, GOTMPDIR, TEMP and TMP there (checked in /proc). Emptying the folder once no live process names it moved to working-folders-in-data-root. Remainder landed in retest-runs-what-it-owes/do (1fc203a88): a go test that reports no package and no test ends its lane unfinished, failing no test, and the run ends incomplete with its commit due (cmd/validate TestAToolchainErrorIsNotAFailedTest). Agreed to close (Neon, 2026-12-07 01:37Z).",
         "plan_row": "gate-temp-on-data-volume/do"
       },
       "SQA-648": {
         "action": "planned",
         "answered": "a1f66c276c44",
-        "note": "Agreed. The per-request reload is gone (warm-sessions-stay-loaded, fbc7a5e21): a request-scoped session stays loaded and a model about to load takes the card back from idle ones. publish-files-its-gaps (next after retest-runs-what-it-owes) makes cmd/validate publish only for the loop and adds cmd/loop -publish-scorecard, which files a publication's gaps as rows; the four Wan user-size cells are then re-measured through the tools and whatever gap remains (Control's peak memory, gemma-4-12B-it's comparison) is filed by that publication, not by hand.",
+        "note": "Agreed. The per-request reload is gone (warm-sessions-stay-loaded, fbc7a5e21): a request-scoped session stays loaded and a model about to load takes the card back from idle ones. publish-files-its-gaps (next after retest-runs-what-it-owes) makes cmd/validate publish only for the loop and adds cmd/loop -publish-scorecard, which files a publication's gaps as rows; the four Wan user-size cells are then re-measured through the tools and whatever gap remains (Control's peak memory, gemma-4-12B-it's comparison) is filed by that publication, not by hand. Agreed to narrow it to what is open (Neon, 2026-12-07 01:37Z): fbc7a5e21 and dd0c873d6 landed; the four Wan cells are re-measured through cmd/loop -publish-scorecard, which files what remains (Control's peak memory, gemma-4-12B-it's comparison) as rows.",
         "plan_row": "tools-not-hands/publish-files-its-gaps"
+      },
+      "SQA-651": {
+        "action": "planned",
+        "answered": "7025bb655380",
+        "note": "Agreed and checked: lanes_due.json at 1fc203a88 carries 18 real-data packages the old gate put off while real_data_readers.json names 4 packages and 36 tests, and the lane runs every test of each. Fix: the real-data lane runs only the recorded tests; a put-off package or lane leaves the due record once it passes at the commit it was due at (carried otherwise), which settles a yield too. Reusing deferred passes across commits by reach (stillCurrent) is not taken: settling at the due commit is the smaller rule.",
+        "plan_row": "retest-settles/do"
+      },
+      "SQA-652": {
+        "action": "planned",
+        "answered": "7025bb655380",
+        "note": "Agreed and checked: plan.FailedLaneTests keeps 'overgo/cmd/evaluate TestThe...' and moduleRelativePackage cuts only on ':', so FailedPackages is empty and fixesRedVerdict admits any change reaching a cycle lane. Fixed with SQA-651 in one row, adding that a red verdict counts as failing only tests whose last result is still a failure: the red at dce1fd7a1 (SQA-647's lost work folder) names one test that passed again at fbc7a5e21, so the parser fix alone would stop every landing on a stale red.",
+        "plan_row": "retest-settles/do"
+      },
+      "SQA-653": {
+        "action": "planned",
+        "answered": "7025bb655380",
+        "note": "Partly agreed: the harm is real and the lead's (retiring passes-by-inputs left cheap-stages-once dispatchable ahead of retries-keep-passes/do; tools-not-hands moved after it by hand). Fix: cmd/plan -retire of a step others depend on names its successor (-into), which takes its place in their depends_on, and is refused otherwise; today's dangling entries move in the same change. Verifying Landed-Row trailers in git history at every dispatch is not taken: once retirement moves dependents, an absent target is a landed one.",
+        "plan_row": "retire-moves-dependents/do"
       }
     }
   },

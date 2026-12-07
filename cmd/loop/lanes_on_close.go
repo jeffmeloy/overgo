@@ -342,6 +342,12 @@ func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Wr
 		return err
 	}
 	began := time.Now()
+	sayLastLanesRun(root, output)
+	end, stop, err := beginLanesRun(root, due.Commit, runner, began)
+	if err != nil {
+		return err
+	}
+	defer stop()
 	fmt.Fprintf(output, "loop: %s the cycle's lanes run at %.12s, which closed %s, under the runner built at %s\n",
 		began.Format(time.DateTime), due.Commit, strings.Join(due.Rows, ", "), runner)
 	verdict := "ended without a failure"
@@ -352,6 +358,9 @@ func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Wr
 		verdict = "did not pass: " + runErr.Error()
 	}
 	fmt.Fprintf(output, "loop: %s the lanes at %.12s %s after %s\n", time.Now().Format(time.DateTime), due.Commit, verdict, time.Since(began).Round(time.Second))
+	if err := end(verdict); err != nil {
+		return err
+	}
 	if completed != nil && !errors.Is(runErr, errLimitReached) && !errors.Is(runErr, processcontrol.ErrIncompleteRun) {
 		return completed(runErr)
 	}

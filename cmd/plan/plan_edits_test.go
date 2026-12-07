@@ -419,15 +419,15 @@ Why the second waits.
 	}
 }
 
-// TestRetireRemovesARowOrAStep holds plan -retire to removing work that will
+// TestARetiredStepsDependentsMoveToItsSuccessor holds plan -retire to removing work that will
 // not be done, with a stated reason and no check: one step whatever its
 // state, where a commit completes only an open one; a whole row with every
 // step it has; and a row with its last step. A step that awaited retired work
-// keeps its list and waits no longer, as after a completion. The command
+// awaits instead the open step -into names, which carries it (SQA-653). The command
 // repeats the reason, and the plan records each retirement with it for the
 // next landing's message; it refuses a retirement with no reason, and a row
 // or a step the plan lacks.
-func TestRetireRemovesARowOrAStep(t *testing.T) {
+func TestARetiredStepsDependentsMoveToItsSuccessor(t *testing.T) {
 	t.Parallel()
 	blocked := openStep("blocked")
 	waiting := openStep("do")
@@ -443,8 +443,12 @@ func TestRetireRemovesARowOrAStep(t *testing.T) {
 	}
 	root, _ := editFixture(t, held)
 	const reason = "Superseded by the listing."
-	for _, reference := range []string{"work/blocked", "dropped", "single/only"} {
-		output, err := planCommand(t, root, "-retire", "-reason", reason, reference)
+	for _, retirement := range [][2]string{{"work/blocked", "work/open"}, {"dropped", "none"}, {"single/only", ""}} {
+		reference, arguments := retirement[0], []string{"-retire", "-reason", reason, retirement[0]}
+		if retirement[1] != "" {
+			arguments = append([]string{"-into", retirement[1]}, arguments...)
+		}
+		output, err := planCommand(t, root, arguments...)
 		if err != nil || !strings.HasPrefix(output, reference+": retired; the next landing's message says why: "+reason+"; next: ") {
 			t.Fatalf("plan -retire %s: %v\n%s", reference, err, output)
 		}
@@ -456,22 +460,28 @@ func TestRetireRemovesARowOrAStep(t *testing.T) {
 	if want := []plan.Retirement{{Row: "work/blocked", Reason: reason}, {Row: "dropped", Reason: reason}, {Row: "single/only", Reason: reason}}; !slices.Equal(after.Retired, want) {
 		t.Fatalf("the plan records the retirements %v, want %v", after.Retired, want)
 	}
-	if rendered(t, after.Items[0]) != rendered(t, held.Items[0]) || rendered(t, after.Items[1].Steps) != rendered(t, held.Items[1].Steps[1:]) {
+	moved := held.Items[0]
+	moved.Steps = []plan.Step{waiting}
+	moved.Steps[0].DependsOn = []string{"work/open"}
+	if rendered(t, after.Items[0]) != rendered(t, moved) || rendered(t, after.Items[1].Steps) != rendered(t, held.Items[1].Steps[1:]) {
 		t.Fatalf("rows left after the retirements:\n%s", rendered(t, after.Items))
 	}
-	if item, step, ok := plan.Current(after); !ok || item.ID != "waits" || step.ID != "do" {
-		t.Fatalf("after the retirements the dispatch is %s/%s, want the step that awaited the retired work", item.ID, step.ID)
+	if item, step, ok := plan.Current(after); !ok || item.ID != "work" || step.ID != "open" {
+		t.Fatalf("after the retirements the dispatch is %s/%s, want the step that carries the retired work", item.ID, step.ID)
 	}
 	requireNoCheckRan(t, root)
 
 	refusing, written := editFixture(t, held)
-	const usage = "plan -retire -reason <why> <item-id>[/<step-id>]"
+	const usage = "plan -retire -reason <why> [-into <item-id>/<step-id>] <item-id>[/<step-id>]"
 	requireRefused(t, refusing, written, usage, "-retire", "work/blocked")
 	requireRefused(t, refusing, written, "not found", "-retire", "-reason", reason)
 	requireRefused(t, refusing, written, `"absent"`, "-retire", "-reason", reason, "absent")
 	requireRefused(t, refusing, written, `"absent"`, "-retire", "-reason", reason, "work/absent")
 	requireRefused(t, refusing, written, `"absent"`, "-retire", "-reason", reason, "single/absent")
 	requireRefused(t, refusing, written, "not found", "-retire", "-reason", reason, "work/")
+	requireRefused(t, refusing, written, "awaited by waits/do", "-retire", "-reason", reason, "work/blocked")
+	requireRefused(t, refusing, written, "awaited by waits/do", "-retire", "-reason", reason, "-into", "dropped/do", "dropped")
+	requireRefused(t, refusing, written, "awaited by waits/do", "-retire", "-reason", reason, "-into", "absent/do", "work/blocked")
 	requireOffered(t, refusing, "-retire", "-retire -reason <why> <item-id>[/<step-id>]",
 		"A landing completes an open step by its check and records it in a Landed-Row trailer; a retirement runs no check, and the plan records it with its reason until the next landing's message says it")
 }

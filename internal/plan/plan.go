@@ -375,9 +375,10 @@ func validatePlanGraph(d Plan) error {
 }
 
 // validateDependencies requires exact item/step references and refuses
-// dependency cycles among retained steps. References to absent rows remain
-// structurally representable because completion prunes them; dispatch requires
-// ResolveCompletionAuthority to prove each such reference independently.
+// dependency cycles among retained steps. A reference to an absent step names
+// one that landed: a landing removes the step it completes, and a retirement
+// moves the steps that awaited it to the step that carries its work, or to none
+// where it says none does (cmd/plan -retire -into, SQA-653).
 func validateDependencies(d Plan) error {
 	itemIndex := map[string]Item{}
 	for _, item := range d.Items {
@@ -393,15 +394,14 @@ func validateDependencies(d Plan) error {
 					return fmt.Errorf("plan step %s: depends_on %q must name one exact item/step", source, reference)
 				}
 				// Only present targets join the retained cycle graph. An
-				// absent target is a retired or landed step, which dispatch
-				// counts as satisfied.
+				// absent target is a landed step, which dispatch counts as
+				// satisfied (a retirement moves its dependents).
 				targetItem, present := itemIndex[target]
 				if !present {
 					continue
 				}
 				if !slices.ContainsFunc(targetItem.Steps, func(candidate Step) bool { return candidate.ID == targetStep }) {
-					// Pruned sibling steps likewise leave the retained graph;
-					// their Git-and-store proof is checked at dispatch.
+					// A landed sibling step likewise leaves the retained graph.
 					continue
 				}
 				if target == item.ID && targetStep == step.ID {
@@ -440,8 +440,9 @@ func validateDependencies(d Plan) error {
 }
 
 // dependenciesSatisfied reports whether every depends_on reference is
-// settled: no longer in the plan. A row leaves the plan when a
-// landing completes or retires it, and that commit's message says which.
+// settled: no longer in the plan. A step leaves the plan when a landing
+// completes it; a retirement moves the steps that awaited it (cmd/plan -retire
+// -into), so none awaits a step that went undone.
 func dependenciesSatisfied(d Plan, step Step) bool {
 	for _, reference := range step.DependsOn {
 		itemID, stepID, _ := strings.Cut(reference, "/")

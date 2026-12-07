@@ -70,6 +70,7 @@ func main() {
 	note := flag.Bool("note", false, "add a working note to a step's reasoning, before its closing Serves lines, which -prompt shows with the step: -note -rationale-file <file> <item-id> <step-id>")
 	show := flag.Bool("show", false, "print one row whole, with each step's check, what it awaits and the reasoning -prompt leaves out: -show <item-id>")
 	setfiles := flag.Bool("setfiles", false, "replace an open step's files and say why, running no check, so the change that does the step is judged by them: -setfiles -files <a,b> -reason <why> <item-id> <step-id>")
+	into := flag.String("into", "", "with -retire: the open step (item/step) that carries the retired work, which takes its place in the depends_on of every step that awaited it, or none where no step carries it; a retirement another step awaits is refused without it")
 	retire := flag.Bool("retire", false, "remove a row, or one step, that will not be worked: -retire -reason <why> <item-id>[/<step-id>]. A landing completes an open step by its check and records it in a Landed-Row trailer; a retirement runs no check, and the plan records it with its reason until the next landing's message says it")
 	move := flag.Bool("move", false, "re-rank an open item: -move <item-id> [-before <id>] (default: top of the plan)")
 	retitle := flag.Bool("retitle", false, "re-scope an open item and its single step: -retitle <item-id> -title <t>")
@@ -94,7 +95,7 @@ func main() {
 	handled, err := commanddoc.Plan.Command.ParseCommandLine(flag.CommandLine, os.Stdout)
 	if err == nil && !handled {
 		err = run(cli{runCmd: *runCmd, record: *record, files: *files, clearsWhen: *clearsWhen, resumeStop: *resumeStop, maintenanceStop: *maintenanceStop, stopMode: *stopMode, mode: *executionMode, json: *jsonFlag, move: *move, retitle: *retitle, campaign: *campaign, next: *next, prompt: *prompt, verify: *verify, status: *status, decisions: *decisions, answer: *answer, doctrine: *doctrine, reserved: *reserved, add: *add, setverify: *setverify, stop: *stop, title: *title, class: *class, before: *before, verifyCmd: *verifyCmd, role: *role, worker: *worker,
-			from: *from, setfiles: *setfiles, reason: *reason, addstep: *addstep, note: *note, rationaleFile: *rationaleFile, show: *show, retire: *retire}, flag.Args())
+			from: *from, setfiles: *setfiles, reason: *reason, addstep: *addstep, note: *note, rationaleFile: *rationaleFile, show: *show, retire: *retire, into: *into}, flag.Args())
 	}
 	clioptions.MainNamed("plan", func() error { return err })
 }
@@ -108,9 +109,11 @@ type cli struct {
 	stop, move, retitle, campaign, json          bool
 	title, class, before, verifyCmd, role        string
 	addstep, note, show, retire                  bool
-	setfiles                                     bool
-	from, reason, rationaleFile, clearsWhen      string
-	runCmd, record, files                        string
+	// into is the open step a retirement's dependents await instead (retire-moves-dependents).
+	into                                    string
+	setfiles                                bool
+	from, reason, rationaleFile, clearsWhen string
+	runCmd, record, files                   string
 }
 
 func run(c cli, args []string) error {
@@ -488,7 +491,7 @@ const editUsage = `usage, with every flag before the names, where Go's flag pars
   plan -setfiles -files <a,b> -reason <why> <item-id> <step-id>
   plan -addstep -title <title> -vcmd <cmd> -rationale-file <file> [-before <step-id>] <item-id> <step-id>
   plan -note -rationale-file <file> <item-id> <step-id>
-  plan -retire -reason <why> <item-id>[/<step-id>]
+  plan -retire -reason <why> [-into <item-id>/<step-id>] <item-id>[/<step-id>]
 -reason gives an edit's words, its reason or reasoning, and -rationale-file a file that holds them`
 
 // editPlan makes one of the edits of a row or a step that one-use programs
@@ -551,6 +554,19 @@ func editPlan(role string, c cli, args []string, did string) error {
 			return document, err
 		}
 		row := &document.Items[item]
+		if c.retire {
+			gone := []string{reference}
+			if !named || len(row.Steps) == 1 {
+				gone = gone[:0]
+				for _, retired := range row.Steps {
+					gone = append(gone, itemID+"/"+retired.ID)
+				}
+			}
+			if err := moveDependents(&document, gone, c.into); err != nil {
+				return document, err
+			}
+			row = &document.Items[item]
+		}
 		switch {
 		case c.addstep:
 			row.Steps = slices.Insert(row.Steps, step, plan.Step{ID: stepID, Title: c.title, Verify: c.verifyCmd, Run: c.runCmd, Record: c.record,
@@ -568,6 +584,50 @@ func editPlan(role string, c cli, args []string, did string) error {
 		}
 		return document, nil
 	})
+}
+
+// intoNone is the -into of a retirement whose work no step carries: the steps that awaited it await it no longer, a
+// choice the command is told rather than one it makes.
+const intoNone = "none"
+
+// moveDependents makes every step that awaited a step of gone await into instead (none, where into is intoNone), each prerequisite once and no step
+// itself, and refuses where a step awaited one and into names no open step outside gone: a retired step's dependents had
+// been left awaiting a step dispatch counts as done, so cmd/plan -next dispatched them before the step that carried the
+// work (SQA-653).
+func moveDependents(document *plan.Plan, gone []string, into string) error {
+	var awaiting []string
+	for _, item := range document.Items {
+		for _, step := range item.Steps {
+			if self := item.ID + "/" + step.ID; !slices.Contains(gone, self) && slices.ContainsFunc(step.DependsOn, func(prerequisite string) bool { return slices.Contains(gone, prerequisite) }) {
+				awaiting = append(awaiting, self)
+			}
+		}
+	}
+	if len(awaiting) == 0 {
+		return nil
+	}
+	successorItem, successorStep, _ := strings.Cut(into, "/")
+	if _, open := plan.ExactStep(*document, successorItem, successorStep); into != intoNone && (!open || slices.Contains(gone, into)) {
+		return fmt.Errorf("retire: %s awaited by %s; name the open step that carries its work with -into <item>/<step>, or -into %s where none does",
+			strings.Join(gone, ", "), strings.Join(awaiting, ", "), intoNone)
+	}
+	for index := range document.Items {
+		for stepIndex := range document.Items[index].Steps {
+			step := &document.Items[index].Steps[stepIndex]
+			self := document.Items[index].ID + "/" + step.ID
+			var moved []string
+			for _, prerequisite := range step.DependsOn {
+				if slices.Contains(gone, prerequisite) {
+					prerequisite = into
+				}
+				if prerequisite != intoNone && prerequisite != self && !slices.Contains(moved, prerequisite) {
+					moved = append(moved, prerequisite)
+				}
+			}
+			step.DependsOn = moved
+		}
+	}
+	return nil
 }
 
 // addNote adds a working note to a step's reasoning, before its closing Serves lines.

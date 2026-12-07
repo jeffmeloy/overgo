@@ -27,23 +27,6 @@
       ]
     },
     {
-      "id": "retire-moves-dependents",
-      "title": "Retiring a step other steps depend on names the step that carries its work (cmd/plan -retire -into), which takes its place in their depends_on, and is refused otherwise; the plan's depends_on on steps retired without landing move in the same change (SQA-653)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Retiring a step other steps depend on names the step that carries its work (cmd/plan -retire -into), which takes its place in their depends_on, and is refused otherwise; the plan's depends_on on steps retired without landing move in the same change (SQA-653)",
-          "verify": "go test ./cmd/plan -count=1 -run '^TestARetiredStepsDependentsMoveToItsSuccessor$'",
-          "files": [
-            "cmd/plan",
-            "internal/plan",
-            "docs/plan.json"
-          ],
-          "rationale": "Note: SQA-653: retiring one-rule-decides-what-runs/passes-by-inputs (folded into retries-keep-passes/do) left tools-not-hands/cheap-stages-once depending on an absent step, which dispatch counts as done, so cmd/plan -next dispatched it ahead of the step that now carries its prerequisite. A retirement that names its successor moves its dependents with it."
-        }
-      ]
-    },
-    {
       "id": "register-is-the-reviewers",
       "title": "The findings register is the reviewer's alone: a finding is answered by a plan row naming its id, and the lead's triage map in the register, its answer digests and the landing's stamping of them are deleted, every reader migrated in the same change",
       "steps": [
@@ -188,7 +171,7 @@
           ],
           "rationale": "From 2026-11-29 to 2026-12-06 the records hold 159 preflights (4.6 hours) beside 385 landing attempts, each landing then running the same space, form, rules, vet, fix and invariants stages again. When a landing commits right after its cheap stages, a refusal there costs what a preflight costs, so the second pass proves nothing new.",
           "depends_on": [
-            "one-rule-decides-what-runs/passes-by-inputs"
+            "retries-keep-passes/do"
           ]
         }
       ]
@@ -211,7 +194,7 @@
           ],
           "rationale": "About 6,000 lines across the lane, reach and pass files decide what runs; 53 of 504 commits since 2026-11-20 changed them, each fix adding a mechanism. The five-day gap was a seam between two selectors. At 3f8a1c803, 166 of the cycle models lane's 178 steps were browser tests that skip outside their own lane and, kept as no result, rerun every cycle. One rule over recorded inputs leaves the rest nothing to do. Absorbs labels-stop-deciding (SQA-631, SQA-637).",
           "depends_on": [
-            "one-rule-decides-what-runs/passes-by-inputs"
+            "retries-keep-passes/do"
           ]
         }
       ]
@@ -232,7 +215,7 @@
           ],
           "rationale": "internal/audioparity reruns 214 to 258 seconds on every landing (SQA-639), about the whole native test stage's 218 seconds at b0aa74cab, because reading the source of 130 packages makes almost every change its input. The candidate checkout is not the cause: git read-tree -u --reset with the checkout's own index keeps unchanged files' times (tested 2026-12-06). On 2026-12-06 a README.md and assets/ change ran 217 s of tests, then 214 s more, the 185 s webui lane and the scorecard slice.",
           "depends_on": [
-            "delete-dead-code/do"
+            "delete-dead-code/dead-code"
           ]
         },
         {
@@ -246,7 +229,7 @@
           ],
           "rationale": "A design in which the mistake cannot be written beats a check that bans it: Go refuses an import of another tree's internal/ package and builds _windows.go files only for Windows. internal/repoanalysis holds about 80 tests that read the whole tree, about 6 minutes of CPU on every landing (measured in a scratch export on 2026-12-05); those that restate a layout rule need no test once the layout holds it.",
           "depends_on": [
-            "delete-dead-code/do"
+            "delete-dead-code/dead-code"
           ]
         }
       ]
@@ -288,7 +271,7 @@
           ],
           "rationale": "From 2026-11-29 to 2026-12-06 the most retried rows took 9, 7, 6 and 5 attempts, one with lanes of 19, 34, 33 and 218 minutes, and 21 landings were relaunched after ending with no verdict. Deterministic work rerun at unchanged inputs gives the same answer; refusing it ends the loop without a counter.",
           "depends_on": [
-            "one-rule-decides-what-runs/passes-by-inputs"
+            "retries-keep-passes/do"
           ]
         },
         {
@@ -304,8 +287,7 @@
           ],
           "rationale": "On 2026-12-04 the measurement's cells phase ran 3h15m and failed on one cell (a bid-diffusion_009200.pt training proof); a whole-phase rerun repeats hours already measured. On 2026-12-06 the re-test runner yielded the card to five landings and an evaluation, waited 52 of its 87 minutes, and restarted four judge tests paused mid-run, while the verdict stayed red from 10:24.",
           "depends_on": [
-            "one-rule-decides-what-runs/passes-by-inputs",
-            "implicit-invariants/state-survives-stops"
+            "retries-keep-passes/do"
           ]
         }
       ]
@@ -480,8 +462,7 @@
           "rationale": "Each decides an outcome with no input behind it: a two-second doorbell wait fails a correct step on a busy card, a day or week window changes what status counts as time passes, three attempts and forty invocations stop or continue the loop whatever changed, and a six-hour guess orders benchmarks however the run it came from has moved. Wan's oversized test geometry was typed and retyped when memory shrank.",
           "depends_on": [
             "no-magic-numbers/census",
-            "no-endless-loops/no-rerun-at-same-inputs",
-            "small-model-loop/owner-budget-per-row"
+            "no-endless-loops/no-rerun-at-same-inputs"
           ]
         },
         {
@@ -518,42 +499,27 @@
           ],
           "rationale": "Same host and environment record as linux-baseline/complete, so every cell compares like with like.",
           "depends_on": [
-            "delete-dead-code/do",
+            "delete-dead-code/dead-code",
             "fast-gate-readers/narrow-readers",
             "fast-gate-readers/compile-time-boundaries",
-            "resource-limit-preflight/do",
             "working-folders-in-data-root/do",
             "no-paths-outside-root/do",
-            "no-paths-outside-root/relocate",
-            "hermetic-test-inputs/hermetic-tests",
-            "live-visibility-and-hygiene/status-shows-the-live-run",
-            "live-visibility-and-hygiene/reviewer-files-land-themselves",
-            "live-visibility-and-hygiene/red-retest-names-its-commit",
-            "one-rule-decides-what-runs/passes-by-inputs",
+            "live-visibility-and-hygiene/status-shows-owed-retests",
+            "live-visibility-and-hygiene/red-verdict-names-its-tests",
+            "retries-keep-passes/do",
             "one-rule-decides-what-runs/delete-second-selectors",
             "tools-not-hands/cheap-stages-once",
-            "tools-not-hands/refusals-say-whose-they-are",
-            "implicit-invariants/state-survives-stops",
             "implicit-invariants/assumptions-checked",
-            "implicit-invariants/equivalences",
             "no-endless-loops/no-rerun-at-same-inputs",
             "no-endless-loops/long-runs-resume-by-case",
             "linux-baseline/one-environment",
             "linux-baseline/complete",
             "retire-declared-trades/do",
             "tests-prove-once/synthetic-plumbing",
-            "tests-prove-once/plumbing-outside-the-test",
             "tests-prove-once/no-budget-tests",
             "tests-prove-once/measurements-are-not-tests",
             "exact-pins-by-environment/do",
-            "small-model-loop/few-verbs",
-            "small-model-loop/one-verdict-one-action",
-            "small-model-loop/regressions-judge-themselves",
-            "small-model-loop/checks-the-agent-cannot-weaken",
-            "small-model-loop/escalate-not-improvise",
-            "small-model-loop/doctrine-the-tools-hold",
-            "small-model-loop/owner-budget-per-row",
-            "small-model-loop/scripted-agent-proof",
+            "exact-pins-by-environment/checks-the-agent-cannot-weaken",
             "no-magic-numbers/census",
             "no-magic-numbers/derive-or-decide",
             "no-magic-numbers/derived-tolerances",
@@ -561,7 +527,10 @@
             "real-data-tests-after-commit/do",
             "gate-temp-on-data-volume/do",
             "landing-outlives-its-session/do",
-            "retries-keep-passes/do"
+            "delete-dead-code/unused-flags",
+            "retire-moves-dependents/do",
+            "register-is-the-reviewers/do",
+            "wan-remeasured/do"
           ]
         },
         {

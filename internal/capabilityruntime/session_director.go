@@ -398,8 +398,8 @@ func (c *ModelSessionDirector[Input, Model, Output]) LeaseComponent(
 	lease := &SessionLease[Model]{model: entry.model}
 	lease.release = func() error {
 		var closeErr error
-		if component.Session == recipe.SessionRequest && !heldSessions(ctx) {
-			closeErr = c.retire(ctx, key, entry, nil)
+		if component.Session == recipe.SessionRequest {
+			closeErr = c.keep(ctx, key, entry)
 		}
 		c.release(entry)
 		return closeErr
@@ -638,8 +638,8 @@ func (c *ModelSessionDirector[Input, Model, Output]) serve(
 	measured.Input = content
 	if executeErr != nil {
 		err = c.retire(ctx, key, entry, executeErr)
-	} else if resources.RequestScoped() && !heldSessions(ctx) {
-		err = c.retire(ctx, key, entry, nil)
+	} else if resources.RequestScoped() {
+		err = c.keep(ctx, key, entry)
 	}
 	return measured, err
 }
@@ -659,6 +659,12 @@ func (c *ModelSessionDirector[Input, Model, Output]) lease(
 			return err
 		},
 		func(ctx context.Context) (Model, error) {
+			// A model about to load takes the card back from the sessions requests left loaded (keep), as a text model
+			// does as it opens; the session being loaded is not ready, so it is not among them.
+			if _, err := ReleaseIdleSessions(ctx); err != nil {
+				var none Model
+				return none, err
+			}
 			clock := processmeasure.NewStopwatch()
 			model, err := c.load(ctx, store, path, execution.Program, input)
 			// A wall the clock could not read stays zero: absent, not guessed.

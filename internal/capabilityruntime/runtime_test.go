@@ -223,15 +223,24 @@ func TestTerminalMeasurementRetainsPublishedRun(t *testing.T) {
 						})
 				}
 				execute := JSONScalar[scalarRequest, *terminalScalarModel, int]("scalar", validate, load, bind)
+				var director *ModelSessionDirector[scalarRequest, *terminalScalarModel, int]
 				if shape == "session" {
-					director := testcheck.Must(NewModelSessionDirector[scalarRequest, *terminalScalarModel, int]("scalar", "host", 1,
+					director = testcheck.Must(NewModelSessionDirector[scalarRequest, *terminalScalarModel, int]("scalar", "host", 1,
 						validate, load, func(context.Context, *terminalScalarModel, scalarRequest) error { return nil }, bind))(t)
 					execute = director.Executor()
 					t.Cleanup(func() { _ = director.Close(t.Context()) })
 				}
 				value, err := execute(ctx, store, "model", execution, `{"value":4}`)
-				if test.executeErr != nil && !errors.Is(err, test.executeErr) || test.closeErr != nil && !errors.Is(err, test.closeErr) || !model.closed {
-					t.Fatalf("terminal execution: error %v, closed %t; want %v and %v after close", err, model.closed, test.executeErr, test.closeErr)
+				// A session whose request succeeded is left loaded for the next (keep), so its close, and what its close
+				// says, come when its director closes it.
+				kept := director != nil && test.executeErr == nil
+				if test.executeErr != nil && !errors.Is(err, test.executeErr) || test.closeErr != nil && !kept && !errors.Is(err, test.closeErr) || model.closed == kept {
+					t.Fatalf("terminal execution: error %v, closed %t; want %v and %v after close, the session kept %t", err, model.closed, test.executeErr, test.closeErr, kept)
+				}
+				if kept {
+					if closeErr := director.Close(t.Context()); !errors.Is(closeErr, test.closeErr) || !model.closed {
+						t.Fatalf("the kept session's director closed with %v, closed %t; want %v", closeErr, model.closed, test.closeErr)
+					}
 				}
 				measured, ok := value.(Measured)
 				if !ok {
@@ -546,18 +555,20 @@ func TestComponentSessionDirectorFollowsCompiledLifetimes(t *testing.T) {
 		requestResources.Identity == resources.Identity {
 		t.Fatalf("request resources=%+v", requestResources)
 	}
-	// Two requests, not one twice: a request the store already answers leases no session.
+	// Two requests, not one twice: a request the store already answers leases no session. The request-scoped plan's
+	// session loads once, giving the idle capacity session back first, and its request leaves it loaded for the next
+	// (keep), which resets it.
 	for _, raw := range []string{`{"value":6}`, `{"value":7}`} {
 		if _, err := execute(t.Context(), store, "model", modelrecipetest.CandidateExecution(t, store, requestProgram), raw); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if loads != 3 || resets != 1 || closes != 3 {
-		t.Fatalf("resource plan loads=%d resets=%d closes=%d", loads, resets, closes)
+	if loads != 2 || resets != 2 || closes != 1 {
+		t.Fatalf("resource plan loads=%d resets=%d closes=%d, want 2, 2 and 1", loads, resets, closes)
 	}
 	testcheck.NoError(t, director.Close(t.Context()))
-	if closes != 3 {
-		t.Fatalf("closes=%d", closes)
+	if closes != 2 {
+		t.Fatalf("closes=%d, want the kept session closed with its director", closes)
 	}
 }
 

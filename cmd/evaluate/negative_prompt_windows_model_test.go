@@ -53,7 +53,6 @@ func TestATypedNegativePromptRemovesWhatItNames(t *testing.T) {
 	capability := mediacapability.Catalog[recipe.TaskImageGen]
 	source := testcheck.Must(capability.Resolve(ctx, krea))(t)
 	selected := testcheck.Must(modelrecipe.ResolveActiveExecution(ctx, store, source.Inventory.Manifest.ID, recipe.TaskImageGen, modelrecipe.SessionWarm))(t)
-	held := capabilityruntime.HoldSessions(ctx)
 	root := t.TempDir()
 	var items []evaluation.TIFAItem
 	pictures := map[string]string{}
@@ -66,7 +65,7 @@ func TestATypedNegativePromptRemovesWhatItNames(t *testing.T) {
 					request["negative_prompt"], id = negative, fmt.Sprintf("scene%02d-seed%d-with", scene, seed)
 				}
 				raw := testcheck.Must(json.Marshal(request))(t)
-				output := testcheck.Must(capability.Execute(capabilityruntime.FreshRun(held), store, krea, selected, string(raw)))(t)
+				output := testcheck.Must(capability.Execute(capabilityruntime.FreshRun(ctx), store, krea, selected, string(raw)))(t)
 				content := testcheck.Must(mediacapability.OutputContent(capabilityruntime.Unwrap(output)))(t)
 				testcheck.NoError(t, os.WriteFile(filepath.Join(root, id+".png"), content.Data, 0o644))
 				pictures[id] = id + ".png"

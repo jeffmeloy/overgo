@@ -243,9 +243,8 @@ func renderMedia(ctx context.Context, repository, path string, task recipe.Task,
 		return nil, err
 	}
 	defer store.Close()
-	// The model stays loaded from one draw to the next, its session given back when the suite is drawn: a
-	// request-scoped recipe had reloaded MOSS for each picture, about 10 s of each 70 s one (guidance-ops/held-renders).
-	ctx = capabilityruntime.HoldSessions(ctx)
+	// The model stays loaded from one draw to the next, as every model's session stays between its requests
+	// (capabilityruntime, warm-sessions-stay-loaded), and is given back when the suite is drawn.
 	defer func() {
 		_, releaseErr := capabilityruntime.ReleaseIdleSessions(context.WithoutCancel(ctx))
 		err = errors.Join(err, releaseErr)

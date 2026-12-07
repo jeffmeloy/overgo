@@ -62,8 +62,8 @@ type admission struct {
 }
 
 // TestBlockedCloseHoldsCapacityOnEveryRetirementPath holds a director's capacity to what is still
-// resident: a model leaves it only when its Close returns, whether it was evicted for another model
-// or retired when its request ended, so at capacity one a Close that has not returned keeps a second
+// resident: a model leaves it only when its Close returns, once it is evicted for another model (a
+// request-scoped one too, which its request leaves loaded), so at capacity one a Close that has not returned keeps a second
 // model from loading and shows as retiring in the snapshot. Two requests contend for the place an
 // eviction frees and nothing in the director says which takes it, so the test admits each of them
 // first in turn and gives every lease back before it reads the next: in neither order does it wait on
@@ -78,7 +78,6 @@ func TestBlockedCloseHoldsCapacityOnEveryRetirementPath(t *testing.T) {
 	}{
 		"idle eviction, the evicting request admitted first": {recipe.SessionCapacity, "second"},
 		"idle eviction, the waiting request admitted first":  {recipe.SessionCapacity, "third"},
-		"request retirement": {session: recipe.SessionRequest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -114,14 +113,9 @@ func TestBlockedCloseHoldsCapacityOnEveryRetirementPath(t *testing.T) {
 				})
 				admitted <- admission{lease, err}
 			}
-			// The first model's teardown starts: an idle model is evicted by the next request for another, a
-			// request-scoped one is retired when its lease ends.
-			if row.session == recipe.SessionCapacity {
-				testcheck.NoError(t, held.Release())
-				go contend(secondCtx, component("second"), second, secondLoaded)
-			} else {
-				go func() { _ = held.Release() }()
-			}
+			// The first model's teardown starts: an idle model is evicted by the next request for another.
+			testcheck.NoError(t, held.Release())
+			go contend(secondCtx, component("second"), second, secondLoaded)
 			<-first.closing
 			if snapshot := director.Snapshot(); snapshot.Retiring != 1 {
 				t.Fatalf("a model whose Close has not returned reads %d retiring, want 1: %+v", snapshot.Retiring, snapshot)

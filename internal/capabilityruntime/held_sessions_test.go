@@ -7,48 +7,89 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
+	"overgo/internal/workflowruntime"
 )
 
-// TestAHeldRequestScopedSessionStaysLoaded holds a render's suite of one model to one load (HoldSessions): a
-// request-scoped session whose request ends under the hold is kept, the next request of the model leases it without
-// loading, and it closes with its director; without the hold it is closed as its request ends and the next request
-// loads it again, as a server frees the card between requests.
-func TestAHeldRequestScopedSessionStaysLoaded(t *testing.T) {
+// TestASessionServesTheNextRequestLoaded holds a request-scoped session to one load across its model's requests: a
+// session whose request ends is kept, the next requests lease it without loading, it closes once when the director
+// gives its idle sessions back, and a request after that loads it again.
+func TestASessionServesTheNextRequestLoaded(t *testing.T) {
 	t.Parallel()
-	for _, held := range []bool{true, false} {
-		ctx := t.Context()
-		if held {
-			ctx = HoldSessions(ctx)
-		}
-		director := testcheck.Must(NewComponentSessionDirector[countedModel]("test", "host", 1))(t)
-		component := modelrecipe.ComponentSession{
-			Identity: testutil.ArtifactID(t, artifact.KindProfile, "picture-resources"),
-			Node:     "stage", Module: "test.stage",
-			Model: testutil.ArtifactID(t, artifact.KindModel, "picture"), Session: recipe.SessionRequest,
-		}
-		var closed atomic.Int32
-		loads := 0
-		load := func(context.Context) (countedModel, error) {
-			loads++
-			return countedModel{&closed}, nil
-		}
-		for range 3 {
-			lease := testcheck.Must(director.LeaseComponent(ctx, component, load))(t)
-			testcheck.NoError(t, lease.Release())
-		}
-		wantLoads, wantClosed := 1, int32(0)
-		if !held {
-			wantLoads, wantClosed = 3, 3
-		}
-		if loads != wantLoads || closed.Load() != wantClosed {
-			t.Errorf("held %t: three requests made %d loads and %d closes, want %d and %d", held, loads, closed.Load(), wantLoads, wantClosed)
-		}
-		testcheck.NoError(t, director.Close(t.Context()))
-		if held && closed.Load() != 1 {
-			t.Errorf("a held session closed %d times with its director, want once", closed.Load())
-		}
+	director := testcheck.Must(NewComponentSessionDirector[countedModel]("test", "host", 1))(t)
+	component := modelrecipe.ComponentSession{
+		Identity: testutil.ArtifactID(t, artifact.KindProfile, "picture-resources"),
+		Node:     "stage", Module: "test.stage",
+		Model: testutil.ArtifactID(t, artifact.KindModel, "picture"), Session: recipe.SessionRequest,
 	}
+	var closed atomic.Int32
+	loads := 0
+	load := func(context.Context) (countedModel, error) {
+		loads++
+		return countedModel{&closed}, nil
+	}
+	request := func() {
+		lease := testcheck.Must(director.LeaseComponent(t.Context(), component, load))(t)
+		testcheck.NoError(t, lease.Release())
+	}
+	for range 3 {
+		request()
+	}
+	if loads != 1 || closed.Load() != 0 {
+		t.Fatalf("three requests made %d loads and %d closes, want one load and no close", loads, closed.Load())
+	}
+	if released := testcheck.Must(director.releaseIdle(t.Context()))(t); released != 1 || closed.Load() != 1 {
+		t.Fatalf("giving the idle sessions back closed %d of them (%d closes), want the one", released, closed.Load())
+	}
+	request()
+	if loads != 2 {
+		t.Fatalf("a request after the session was given back made %d loads in all, want it loaded again", loads)
+	}
+	testcheck.NoError(t, director.Close(t.Context()))
+}
+
+// TestASessionAboutToLoadReleasesTheIdleOnes verifies that a model about to load takes the card back from the sessions
+// requests left loaded, of any director of the process. It runs alone, since the release is the process's.
+func TestASessionAboutToLoadReleasesTheIdleOnes(t *testing.T) {
+	components := testcheck.Must(NewComponentSessionDirector[countedModel]("idle", "host", 1))(t)
+	var idleClosed atomic.Int32
+	component := modelrecipe.ComponentSession{
+		Identity: testutil.ArtifactID(t, artifact.KindProfile, "idle-resources"),
+		Node:     "stage", Module: "test.stage",
+		Model: testutil.ArtifactID(t, artifact.KindModel, "idle"), Session: recipe.SessionRequest,
+	}
+	lease := testcheck.Must(components.LeaseComponent(t.Context(), component, func(context.Context) (countedModel, error) {
+		return countedModel{&idleClosed}, nil
+	}))(t)
+	testcheck.NoError(t, lease.Release())
+	if idleClosed.Load() != 0 {
+		t.Fatal("the request's session closed as its request ended, want it kept")
+	}
+
+	store, _, program := capabilityFixture(t, "release-before-load")
+	var modelClosed atomic.Int32
+	director := testcheck.Must(NewModelSessionDirector[scalarRequest, countedModel, int](
+		"scalar", "host", 1,
+		func(scalarRequest) error { return nil },
+		func(context.Context, artifact.Repository, string, recipe.Program, scalarRequest) (countedModel, error) {
+			return countedModel{&modelClosed}, nil
+		},
+		func(context.Context, countedModel, scalarRequest) error { return nil },
+		func(runtime *workflowruntime.Runtime, bound artifact.ID, _ countedModel) error {
+			return workflowruntime.RegisterJSONStage[scalarRequest, int](
+				runtime, scalarModule, bound, artifact.JSONContract(artifact.KindOutput, "test.concurrent-scalar-output.v1"),
+				func(request scalarRequest) (int, error) { return request.Value, nil },
+			)
+		},
+	))(t)
+	execution := modelrecipetest.CandidateExecution(t, store, program)
+	testcheck.Must(director.Executor()(t.Context(), store, "model", execution, `{"value":2}`))(t)
+	if idleClosed.Load() != 1 {
+		t.Fatalf("a model loaded beside an idle session, which closed %d times, want once before the load", idleClosed.Load())
+	}
+	testcheck.NoError(t, director.Close(t.Context()))
+	testcheck.NoError(t, components.Close(t.Context()))
 }

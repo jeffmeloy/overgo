@@ -1,3 +1,5 @@
+//go:build modeltest
+
 package audioparity
 
 import (
@@ -10,8 +12,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,84 +37,40 @@ import (
 )
 
 // snapshotAudioSource captures a clean, independent source fixture for both
-// real server execution and source-bound library acceptance.
-// Candidate verification worktrees intentionally differ from HEAD;
-// attributing their executable to that parent would falsify run provenance.
-// Only the build closure of the commands the acceptances run is copied,
-// never model stores: the copy is this package's test input, so a plan
-// row, a document or another command's code does not rerun the suite.
-// The fixture commit changes no campaign refs and no campaign worktree bytes.
+// real server execution and source-bound library acceptance: one commit of a
+// shared clone holding exactly the checkout's working tree, made by git in an
+// index of its own, and checked out. Candidate verification worktrees
+// intentionally differ from HEAD; attributing their executable to that parent
+// would falsify run provenance. The tests that build from it run in the models
+// lane, where what they executed decides when they rerun, so nothing is copied
+// in-process and no list of a build closure is kept. The fixture commit changes
+// no campaign refs and no campaign worktree bytes.
 func snapshotAudioSource(t *testing.T) (string, string) {
 	t.Helper()
 	root := testcheck.RepoRoot(t)
 	directory := filepath.Join(t.TempDir(), "source")
 	baselineCommand(t, root, "git", "clone", "--quiet", "--shared", "--no-checkout", root, directory)
-	for _, name := range audioSourceClosure(t, root) {
-		if !filepath.IsLocal(name) {
-			t.Fatalf("nonlocal source path %q", name)
+	// The checkout's working tree, every file git does not ignore, becomes one commit of the fixture repository in an
+	// index of its own: git reads the bytes, and the fixture's commit names exactly what the acceptances build.
+	index := filepath.Join(t.TempDir(), "index")
+	inFixture := func(arguments ...string) string {
+		t.Helper()
+		command := exec.CommandContext(t.Context(), "git", append([]string{"--git-dir", filepath.Join(directory, ".git"), "--work-tree", root}, arguments...)...)
+		command.Env = append(os.Environ(), "GIT_INDEX_FILE="+index)
+		output, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", arguments, err, output)
 		}
-		data := testcheck.Must(os.ReadFile(filepath.Join(root, name)))(t)
-		path := filepath.Join(directory, name)
-		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-		testcheck.NoError(t, os.WriteFile(path, data, 0o600))
+		return strings.TrimSpace(string(output))
 	}
-	// This independent test repository has no production commit admission hook.
-	baselineCommand(t, directory, "git", "config", "core.hooksPath", t.TempDir())
-	baselineCommand(t, directory, "git", "add", "--force", "--all")
-	baselineCommand(t, directory, "git", "-c", "user.name=Audio source fixture", "-c", "user.email=audio-fixture@invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "-m", "Exact audio service candidate fixture")
-	commit := testcheck.Must(runrecord.VerifyingCommit(directory))(t)
+	inFixture("read-tree", "HEAD")
+	inFixture("add", "--all")
+	tree := inFixture("write-tree")
+	commit := inFixture("-c", "user.name=Audio source fixture", "-c", "user.email=audio-fixture@invalid", "-c", "commit.gpgsign=false",
+		"commit-tree", tree, "-p", "HEAD", "-m", "Exact audio service candidate fixture")
+	baselineCommand(t, directory, "git", "checkout", "--quiet", "--detach", commit)
+	testcheck.Must(runrecord.VerifyingCommit(directory))(t)
 	return directory, commit
-}
-
-// audioSourceCommands are the commands the acceptances build or run from
-// the source snapshot.
-var audioSourceCommands = []string{"./cmd/server", "./cmd/evaluate"}
-
-// audioSourceClosure lists, relative to root, the main module's files the
-// audio source commands build from: every Go, cgo, C, header, assembly,
-// embedded and syso file of the packages they import, with go.mod and
-// go.sum. Test files, documents and other commands are not in it.
-func audioSourceClosure(t *testing.T, root string) []string {
-	t.Helper()
-	listed := baselineCommand(t, root, "go", append([]string{"list", "-deps", "-json"}, audioSourceCommands...)...)
-	names := []string{"go.mod", "go.sum"}
-	decoder := json.NewDecoder(strings.NewReader(listed))
-	for decoder.More() {
-		var listing struct {
-			Dir                                                              string
-			Module                                                           *struct{ Main bool }
-			GoFiles, CgoFiles, CFiles, HFiles, SFiles, EmbedFiles, SysoFiles []string
-		}
-		testcheck.NoError(t, decoder.Decode(&listing))
-		if listing.Module == nil || !listing.Module.Main {
-			continue
-		}
-		directory := testcheck.Must(filepath.Rel(root, listing.Dir))(t)
-		for _, files := range [][]string{listing.GoFiles, listing.CgoFiles, listing.CFiles, listing.HFiles, listing.SFiles, listing.EmbedFiles, listing.SysoFiles} {
-			for _, file := range files {
-				names = append(names, filepath.ToSlash(filepath.Join(directory, file)))
-			}
-		}
-	}
-	return names
-}
-
-// TestAudioSourceSnapshotCopiesOnlyTheBuildClosure holds the snapshot to
-// the code the acceptances run: the commands' sources and the module files
-// are in it, while the plan, documents and test files are not.
-func TestAudioSourceSnapshotCopiesOnlyTheBuildClosure(t *testing.T) {
-	t.Parallel()
-	closure := audioSourceClosure(t, testcheck.RepoRoot(t))
-	for _, want := range []string{"go.mod", "go.sum", "cmd/server/main.go", "cmd/evaluate/main.go"} {
-		if !slices.Contains(closure, want) {
-			t.Errorf("snapshot lacks %s", want)
-		}
-	}
-	for _, name := range closure {
-		if strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "docs/") {
-			t.Errorf("snapshot copies %s, which no acceptance command builds from", name)
-		}
-	}
 }
 
 func buildLiveASRServer(t *testing.T) (string, string, string) {

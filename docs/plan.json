@@ -28,6 +28,18 @@
           ]
         },
         {
+          "id": "rules-as-analyzers",
+          "title": "Repository rules that judge one package at a time run as go/analysis analyzers under go vet -vettool, checked per package and kept by Go's build cache, so a landing rechecks only the packages it changed; the whole-tree tests they replace are deleted, found by search, and whole-tree tests remain only for rules across packages",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestAPerPackageRuleRunsAsAnAnalyzer$'",
+          "files": [
+            "internal/repoanalysis",
+            "cmd",
+            "internal/landing",
+            "skill.md"
+          ],
+          "rationale": "internal/repoanalysis's about 80 whole-tree tests cost about 6 CPU-minutes on every landing: any change invalidates their cache. A rule that judges one package at a time runs as a go/analysis analyzer under go vet -vettool, whose results Go's build cache keeps per package, so a landing rechecks only what it changed; whole-tree tests remain only for rules across packages (reach, record schemas, readers)."
+        },
+        {
           "id": "compile-time-boundaries",
           "title": "Package and operating-system boundaries that repository tests ban by reading source become ones the compiler enforces: code only some packages may use moves under internal/ directories that admit only them, and OS-specific code into _linux.go and _windows.go files; TestProductionAuthorityBoundaries, TestOSExecLivesOnlyInProcessHomes, TestOperatingSystemCodeLivesInItsHomes, TestNoOtherPackageReadsADriveLetter and every other check the layout makes impossible to fail are deleted, found by search",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestACrossBoundaryImportDoesNotBuild$'",

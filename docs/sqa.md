@@ -113,6 +113,9 @@ Every change and every failure is judged through these five.
 - Delete what nothing uses: code, tests, commands, flags, steps, files and instructions.
 - One owner per concern; no hidden processing steps (a value encoded and decoded again, text passed and
   parsed back, a view built only to be read back).
+- Reuse or extract common components rather than duplicating logic across models, pipelines, tools or
+  tests: when two or more real callers need the same mechanism, factor one shared home for it (while
+  avoiding premature abstractions for a single caller or hypothetical use).
 - Size is reported against the campaign's baseline with the deletions made and the gap left, as
   pressure, never enforced by code. Git holds history; the tree need not.
 - Distinguish removing a bad pattern from adding a speculative framework: every new rule, check or

@@ -49,8 +49,9 @@ func ReadTestResults(root string) map[string]TestResult {
 }
 
 // RecordTestResults keeps result as the last result of each test named (PassedTest) at root, as each ends, so a run
-// cut short or yielded keeps what it ran (single-source/claim-record, lanes-record). Concurrent writers (a landing
-// and a background lane) serialize read-merge-write under the state directory lock (SQA-573).
+// cut short or yielded keeps what it ran (single-source/claim-record, lanes-record), except over a result kept at a
+// commit result's descends from, on the same data (ancestorOf). Concurrent writers (a landing and a background lane)
+// serialize read-merge-write under the state directory lock (SQA-573).
 func RecordTestResults(root string, result TestResult, tests ...string) (err error) {
 	if len(tests) == 0 {
 		return nil
@@ -60,11 +61,34 @@ func RecordTestResults(root string, result TestResult, tests ...string) (err err
 		return err
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
-	results := ReadTestResults(root)
+	results, older := ReadTestResults(root), ancestorOf(root)
 	for _, test := range tests {
+		if kept, recorded := results[test]; recorded && kept.DataDigest == result.DataDigest && older(result.Commit, kept.Commit) {
+			continue
+		}
 		results[test] = result
 	}
 	return jsonfile.Write(filepath.Join(root, processlock.StateDirectory, testResultsFile), results, runRecordMode)
+}
+
+// ancestorOf answers whether one commit of the repository at root is a strict ancestor of another, asking git once a
+// pair: a result or reach kept at a commit stands over one an older run reports at a commit it descends from, on the
+// same data or machine (SQA-660: a re-test on an older commit wrote its passes over the newer landing's). Commits git
+// does not know, as a fixture's are, are no ancestors.
+func ancestorOf(root string) func(older, newer string) bool {
+	asked := map[[2]string]bool{}
+	return func(older, newer string) bool {
+		if older == "" || newer == "" || older == newer {
+			return false
+		}
+		pair := [2]string{older, newer}
+		if answer, known := asked[pair]; known {
+			return answer
+		}
+		_, err := gitCommand(context.Background(), root, "merge-base", "--is-ancestor", older, newer)
+		asked[pair] = err == nil
+		return err == nil
+	}
 }
 
 // LaneTestEntry identifies one test assigned to a cycle lane at a revision:

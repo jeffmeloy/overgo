@@ -1,0 +1,46 @@
+package plan
+
+import (
+	"testing"
+	"time"
+
+	"overgo/internal/testcheck"
+)
+
+// TestAnOlderCommitNeverOverwritesANewerRecord verifies that a test's result or reach kept at a commit stands over one
+// a run reports later at a commit it descends from, on the same data or machine (SQA-660: a re-test on an older
+// commit wrote its passes over the newer landing's): an older pass or failure leaves the newer pass, an older reach
+// leaves the newer reach, while a result on other data, a reach on another machine, and one at a commit git does not
+// relate both write as before.
+func TestAnOlderCommitNeverOverwritesANewerRecord(t *testing.T) {
+	t.Parallel()
+	repository := planRepository(t, Plan{Campaign: "order"})
+	older := git(t, repository, "rev-parse", "HEAD")
+	git(t, repository, "commit", "-q", "--allow-empty", "-m", "newer")
+	newer := git(t, repository, "rev-parse", "HEAD")
+	test, now := PassedTest("overgo/internal/x", "TestX"), time.Now()
+
+	testcheck.NoError(t, RecordTestResults(repository, TestResult{Commit: newer, DataDigest: "d", Ended: now}, test))
+	testcheck.NoError(t, RecordTestResults(repository, TestResult{Commit: older, DataDigest: "d", Failed: true, Ended: now}, test))
+	if kept := ReadTestResults(repository)[test]; kept.Commit != newer || kept.Failed {
+		t.Fatalf("an older failure overwrote the newer pass: %+v", kept)
+	}
+	testcheck.NoError(t, RecordTestResults(repository, TestResult{Commit: older, DataDigest: "other", Ended: now}, test))
+	if kept := ReadTestResults(repository)[test]; kept.Commit != older || kept.DataDigest != "other" {
+		t.Fatalf("a result on other data did not write: %+v", kept)
+	}
+
+	testcheck.NoError(t, RecordTestReach(repository, test, ExecutedReach{Commit: newer, Machine: "m", Functions: []string{"internal/x/x.go New"}}))
+	testcheck.NoError(t, RecordTestReach(repository, test, ExecutedReach{Commit: older, Machine: "m", Functions: []string{"internal/x/x.go Old"}}))
+	if kept := ReadTestReach(repository)[test]; kept.Commit != newer || len(kept.Functions) != 1 || kept.Functions[0] != "internal/x/x.go New" {
+		t.Fatalf("an older reach overwrote the newer one: %+v", kept)
+	}
+	testcheck.NoError(t, RecordTestReach(repository, test, ExecutedReach{Commit: older, Machine: "another", Functions: []string{"internal/x/x.go Old"}}))
+	if kept := ReadTestReach(repository)[test]; kept.Commit != older || kept.Machine != "another" {
+		t.Fatalf("a reach on another machine did not write: %+v", kept)
+	}
+	testcheck.NoError(t, RecordTestReach(repository, test, ExecutedReach{Commit: "unknown", Machine: "another"}))
+	if kept := ReadTestReach(repository)[test]; kept.Commit != "unknown" {
+		t.Fatalf("a reach at a commit git does not relate did not write: %+v", kept)
+	}
+}

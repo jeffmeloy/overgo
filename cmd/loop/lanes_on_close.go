@@ -81,7 +81,8 @@ func closedRows(root, reference, commit string) ([]string, error) {
 }
 
 // lanesAfterLanding schedules the post-commit re-test runner whenever commit
-// closed a row or deferred reached GPU/model tests (slow-tests-after-commit/do). The lanes putOff names, those the
+// closed a row or deferred reached GPU/model tests (slow-tests-after-commit/do), or landed code while an earlier
+// commit's re-test was unfinished (SQA-660). The lanes putOff names, those the
 // cycle's own lanes do not run, are kept in the due record with those an earlier commit put off that no passing verdict
 // at that commit ran, so the run at commit runs them all (every-deferred-lane-runs): a red verdict stops at the first
 // failing lane, so it does not say the lanes after it ran (SQA-650); of those, what the run at the earlier commit passed
@@ -91,6 +92,15 @@ func lanesAfterLanding(root, reference, commit string, deferred bool, putOff lan
 	if err != nil {
 		return "", err
 	}
+	if err := processlock.EnsureStateDirectory(root); err != nil {
+		return "", err
+	}
+	state := filepath.Join(root, processlock.StateDirectory)
+	earlier, completed, err := lanesRecords(state)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	unfinished := earlier.Commit != "" && (earlier.Commit != completed.Commit || !completed.Passed)
 	var rows []string
 	var label string
 	switch {
@@ -100,18 +110,15 @@ func lanesAfterLanding(root, reference, commit string, deferred bool, putOff lan
 	case (deferred || len(putOff) > 0) && !landing.IsPlanOnlyRef(reference):
 		rows = []string{reference}
 		label = reference + " deferred GPU/model tests"
+	// A landing of code while an earlier commit's re-test is unfinished moves it to this commit, so the runner yields
+	// to the code that stands (SQA-660: 13b82f90e stayed due, its runner on obsolete code, after two later landings).
+	case unfinished && !landing.IsPlanOnlyRef(reference):
+		rows = earlier.Rows
+		label = fmt.Sprintf("%s moved the unfinished re-test at %.12s", reference, earlier.Commit)
 	default:
 		return "", nil
 	}
-	if err := processlock.EnsureStateDirectory(root); err != nil {
-		return "", err
-	}
-	state := filepath.Join(root, processlock.StateDirectory)
-	earlier, completed, err := lanesRecords(state)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", err
-	}
-	if earlier.Commit != "" && (earlier.Commit != completed.Commit || !completed.Passed) {
+	if unfinished {
 		owed, err := earlier.Deferred.Owed(root, earlier.Commit)
 		if err != nil {
 			return "", err

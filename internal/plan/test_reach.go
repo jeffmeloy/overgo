@@ -60,7 +60,8 @@ type ExecutedReach struct {
 }
 
 // RecordTestReach keeps reach as what test's last pass executed at root, under the state directory's lock as test
-// results are kept (RecordTestResults).
+// results are kept (RecordTestResults), except over a reach kept at a commit reach's descends from, on the same
+// machine (ancestorOf).
 func RecordTestReach(root, test string, reach ExecutedReach) (err error) {
 	lock, err := authoritylock.AcquireContext(context.Background(), root)
 	if err != nil {
@@ -87,6 +88,9 @@ func RecordTestReach(root, test string, reach ExecutedReach) (err error) {
 		executed = append(executed, at)
 	}
 	slices.Sort(executed)
+	if recorded, known := kept.Tests[test]; known && recorded.Machine == reach.Machine && ancestorOf(root)(reach.Commit, recorded.Commit) {
+		return nil
+	}
 	kept.Tests[test] = TestReach{Commit: reach.Commit, Machine: reach.Machine, Spawns: reach.Spawns, Executed: slices.Compact(executed)}
 	return jsonfile.Write(path, kept, runRecordMode)
 }

@@ -24,22 +24,6 @@
       ]
     },
     {
-      "id": "retest-follows-head",
-      "title": "The re-test follows HEAD and no older result overwrites a newer one: every landing while an earlier commit is due and unfinished names its own commit due, carrying what is still owed, so the runner yields to it; and a test's result or reach recorded at a commit an existing record's commit descends from is not written over it (SQA-660)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The re-test follows HEAD and no older result overwrites a newer one: every landing while an earlier commit is due and unfinished names its own commit due, carrying what is still owed, so the runner yields to it; and a test's result or reach recorded at a commit an existing record's commit descends from is not written over it (SQA-660)",
-          "verify": "go test ./cmd/loop ./internal/plan -count=1 -run '^(TestEveryLandingMovesAnUnfinishedDueToItsCommit|TestAnOlderCommitNeverOverwritesANewerRecord)$'",
-          "files": [
-            "cmd/loop",
-            "internal/plan"
-          ],
-          "rationale": "Note: SQA-660: a landing that closes no row and defers nothing returns before reading the due record, so a runner on an older unfinished commit runs obsolete code for hours (13b82f90e stayed due after 25d95b8de and 20eb9751b); and RecordTestResults and RecordTestReach let an older commit's result overwrite a newer one's."
-        }
-      ]
-    },
-    {
       "id": "one-rule-decides-what-runs",
       "title": "One record of passes and one rule decide what runs, on campaign 0's commit-first landing",
       "steps": [

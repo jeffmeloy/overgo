@@ -13,57 +13,30 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
-	"overgo/internal/loop"
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 )
 
-// The driver's defaults, which -init writes: a step takes at most three worker runs before it is set aside, and a run
-// of the driver at most forty, and the files are the process state's.
-const (
-	defaultAttempts                = 3
-	defaultInvocations             = 40
-	defaultPromptFile              = "loop_prompt.md"
-	defaultWorkerName              = "claude-master-lead"
-	defaultConfigMode  fs.FileMode = 0o600
-)
+// defaultWorkerName is the lane's worker identity -init writes, which a session of the Claude app's scheduled task
+// works as (-session-prompt).
+const defaultWorkerName = "claude-master-lead"
 
-// defaultLocalModel is the model the default worker serves: Qwen3.8-27B, the one the local worker was measured on, named
-// by its identity, which the swap proxy's catalog resolves exactly where its file name is ambiguous (two present
-// entries hold Qwen3.8-27B-UD-Q6_K.gguf), and which the proxy passes to the child as the child's own name.
-const defaultLocalModel = "model:sha256:73dc8d6fd4500f7b9bb76b801e4de3c0e8df971c86163e3cd348e64e2bc74ea6"
-
-// defaultWorker is the local worker: this command reading the prompt on its standard input and working it through the
-// chat route of overgo's own server with the nine tools the driver serves (workerTools). The claude CLI is no worker
-// here: the owner does not use it (2026-11-09).
-var defaultWorker = []string{"go", "run", "./cmd/loop", "-local-worker", localServerAddress, "-local-model", defaultLocalModel}
-
-// defaultPrompt opens every worker's prompt: what the worker is for, where the written guidance is, and that it never
-// stops to ask. It takes no hold by its words (guard.TakeoverDeclaration): a working session's hold sends the worker
-// away. The plan's prompt for the dispatched step follows it.
-const defaultPrompt = "You are the overgo driver's worker, in the repository's main checkout. Work the one step below until its " +
-	"check passes, and end there: the driver lands it through the gate. skill.md is the written " +
-	"guidance. When a command refuses or something breaks, find its cause in the code or by reproducing it before " +
-	"changing anything, and cure it by removing what failed, else fixing what exists, adding last; never stop to ask.\n"
+// defaultConfigMode keeps the configuration private to the account that runs the checkout.
+const defaultConfigMode fs.FileMode = 0o600
 
 // writeDefaultConfig sets the checkout up: a clone of the repository is made ready to commit (setUpClone), and the
-// driver's default configuration is written at path with its worker's prompt beside it, the worker named as the
-// lane's worker. It writes over nothing: where both files stand it leaves them and says so, so the command is run
-// again whenever a commit says the checkout lacks something, and where one stands without the other it refuses.
+// checkout's configuration is written at path: the lane's worker name and the environment its commands run with. It
+// writes over nothing: where the configuration stands it leaves it and says so, so the command is run again whenever a
+// commit says the checkout lacks something.
 func writeDefaultConfig(path string, said io.Writer) error {
 	if path == "" {
-		return errors.New("the checkout's process state holds no place for the driver's configuration")
-	}
-	prompt := filepath.Join(filepath.Dir(path), defaultPromptFile)
-	var standing []string
-	for _, existing := range []string{path, prompt} {
-		if _, err := os.Stat(existing); err == nil || !errors.Is(err, fs.ErrNotExist) {
-			standing = append(standing, existing)
-		}
+		return errors.New("the checkout's process state holds no place for its configuration")
 	}
 	// A configuration that stands names the data folder its commits run with, whatever the session's environment holds.
 	var configured config
-	if len(standing) > 0 && standing[0] == path {
+	_, statErr := os.Stat(path)
+	standing := statErr == nil || !errors.Is(statErr, fs.ErrNotExist)
+	if standing {
 		if err := jsonfile.DecodeStrict(path, &configured); err != nil {
 			return fmt.Errorf("loop: the configuration %s: %w", path, err)
 		}
@@ -72,20 +45,15 @@ func writeDefaultConfig(path string, said io.Writer) error {
 	if err != nil {
 		return err
 	}
-	switch len(standing) {
-	case 1:
-		return fmt.Errorf("%s already stands without the other of %s and %s: -init writes over nothing", standing[0], path, prompt)
-	case 2:
-		_, err := fmt.Fprintf(said, "loop: %s and %s stand and are left as they are: -init writes over nothing\n", path, prompt)
+	if standing {
+		_, err := fmt.Fprintf(said, "loop: %s stands and is left as it is: -init writes over nothing\n", path)
 		return err
 	}
-	defaults := config{Worker: defaultWorker, Name: defaultWorkerName, Prompt: defaultPromptFile,
-		Config: loop.Config{MaxAttemptsPerStep: defaultAttempts, MaxInvocations: defaultInvocations}}
-	// The data root and the role the command runs under are the driver's, which a scheduled task starts with neither,
-	// and so is whether the checkout puts the card off, which its commits and its rows' closes read. A clone's data
-	// root is the one its setup found a store under, whether or not the session's environment named it: a commit's
-	// tools run in other folders too, where the checkout's own data file is not read.
-	defaults.Environment = map[string]string{}
+	defaults := config{Name: defaultWorkerName, Environment: map[string]string{}}
+	// The data root and the role the commands run under, which a scheduled task starts with neither, and whether the
+	// checkout puts the card off, which its commits and its rows' closes read. A clone's data root is the one its
+	// setup found a store under, whether or not the session's environment named it: a commit's tools run in other
+	// folders too, where the checkout's own data file is not read.
 	for _, name := range []string{dataroot.Env, plan.AutomationRoleEnvironment, landing.DeferCardEnvironment} {
 		if value := os.Getenv(name); value != "" {
 			defaults.Environment[name] = value
@@ -97,10 +65,7 @@ func writeDefaultConfig(path string, said io.Writer) error {
 	if err := jsonfile.Write(path, defaults, defaultConfigMode); err != nil {
 		return err
 	}
-	if err := os.WriteFile(prompt, []byte(defaultPrompt), defaultConfigMode); err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(said, "loop: wrote %s and %s; start the driver with go run ./cmd/loop\n", path, prompt)
+	_, err = fmt.Fprintf(said, "loop: wrote %s\n", path)
 	return err
 }
 

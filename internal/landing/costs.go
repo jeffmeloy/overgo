@@ -5,9 +5,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"overgo/internal/clioptions"
-	"overgo/internal/jsonfile"
 )
 
 // attemptsRecord is the record in a checkout's process state of each worker attempt the driver ran at a step: one entry
@@ -25,15 +22,6 @@ type Attempt struct {
 	Interrupted      bool          `json:"interrupted,omitzero"`
 	PromptTokens     int           `json:"prompt_tokens,omitzero"`
 	CompletionTokens int           `json:"completion_tokens,omitzero"`
-}
-
-// RecordAttempt adds the attempt to the record in the process state of the checkout at root.
-func RecordAttempt(root string, attempt Attempt) error {
-	record, earlier, err := stateRecords[Attempt](root, attemptsRecord)
-	if err != nil {
-		return err
-	}
-	return jsonfile.Write(record, append(earlier, attempt), clioptions.PrivateFileMode)
 }
 
 // The trailers a landing's cost is said in, which git log reads back (go run ./cmd/loop -costs).
@@ -123,83 +111,6 @@ func (l *landing) cost(now time.Time) (cost, error) {
 	}
 	spent.attempts = len(order)
 	return spent, nil
-}
-
-// RefusedAttemptTokens reads landing_refusals.json and worker_attempts.json in root and returns
-// the count of refusals whose step has recorded worker tokens alongside the deduplicated prompt
-// and completion tokens spent on attempts at those refused steps (excluding attempts started after
-// a step's last recorded refusal run_started when run_started is present).
-func RefusedAttemptTokens(root string) (refusals, prompt, completion int, err error) {
-	_, recordedRefusals, err := stateRecords[Refusal](root, refusalRecord)
-	if err != nil || len(recordedRefusals) == 0 {
-		return 0, 0, 0, err
-	}
-	_, recordedAttempts, err := stateRecords[Attempt](root, attemptsRecord)
-	if err != nil || len(recordedAttempts) == 0 {
-		return 0, 0, 0, err
-	}
-	refusalCountByStep := map[string]int{}
-	latestRunByStep := map[string]time.Time{}
-	hasUnboundedRun := map[string]bool{}
-	for _, refusal := range recordedRefusals {
-		steps := refSteps(refusal.Reference)
-		for _, step := range steps {
-			refusalCountByStep[step]++
-			if refusal.RunStarted.IsZero() {
-				hasUnboundedRun[step] = true
-			} else if refusal.RunStarted.After(latestRunByStep[step]) {
-				latestRunByStep[step] = refusal.RunStarted
-			}
-		}
-	}
-	promptByAttempt, completionByAttempt := map[string]int{}, map[string]int{}
-	stepByAttempt := map[string]string{}
-	for _, attempt := range recordedAttempts {
-		if refusalCountByStep[attempt.Step] == 0 {
-			continue
-		}
-		if !hasUnboundedRun[attempt.Step] && !latestRunByStep[attempt.Step].IsZero() && attempt.Started.After(latestRunByStep[attempt.Step]) {
-			continue
-		}
-		key := attempt.Step + " " + attempt.Started.String()
-		stepByAttempt[key] = attempt.Step
-		if attempt.PromptTokens > promptByAttempt[key] {
-			promptByAttempt[key] = attempt.PromptTokens
-		}
-		if attempt.CompletionTokens > completionByAttempt[key] {
-			completionByAttempt[key] = attempt.CompletionTokens
-		}
-	}
-	stepHasTokens := map[string]bool{}
-	for key, step := range stepByAttempt {
-		p, c := promptByAttempt[key], completionByAttempt[key]
-		if p > 0 || c > 0 {
-			stepHasTokens[step] = true
-			prompt += p
-			completion += c
-		}
-	}
-	for _, refusal := range recordedRefusals {
-		if slices.ContainsFunc(refSteps(refusal.Reference), func(step string) bool { return stepHasTokens[step] }) {
-			refusals++
-		}
-	}
-	return refusals, prompt, completion, nil
-}
-
-// refSteps splits a landing reference (item/step or comma-joined refs) into step keys.
-func refSteps(reference string) []string {
-	if named, err := rows(reference); err == nil {
-		steps := make([]string, len(named))
-		for i, row := range named {
-			steps[i] = row.String()
-		}
-		return steps
-	}
-	if trimmed := strings.TrimSpace(reference); trimmed != "" {
-		return []string{trimmed}
-	}
-	return nil
 }
 
 // said is the cost as the message's Cost line says it, and its trailers.

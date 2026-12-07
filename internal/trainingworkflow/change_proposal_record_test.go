@@ -22,7 +22,7 @@ func TestChangeProposalRecordIsTheJudgmentItNames(t *testing.T) {
 	t.Parallel()
 	root := testcheck.RepoRoot(t)
 	read := func(name string) map[string]string {
-		raw := testcheck.Must(os.ReadFile(filepath.Join(root, "docs", "verification", name)))(t)
+		raw := testcheck.Must(os.ReadFile(filepath.Join(root, filepath.FromSlash(name))))(t)
 		fields := map[string]string{}
 		for line := range strings.Lines(string(raw)) {
 			if key, value, found := strings.Cut(strings.TrimSpace(line), ": "); found && !strings.Contains(key, " ") {
@@ -31,7 +31,7 @@ func TestChangeProposalRecordIsTheJudgmentItNames(t *testing.T) {
 		}
 		return fields
 	}
-	record := read("change-proposal-qwen25-05b.txt")
+	record := read("docs/verification/change-proposal-qwen25-05b.txt")
 	named := testcheck.Must(artifact.ParseID(record["judgment"]))(t)
 	var judgment changeJudgment
 	testcheck.NoError(t, strictjson.DecodeBytes([]byte(record["document"]), &judgment))
@@ -40,7 +40,7 @@ func TestChangeProposalRecordIsTheJudgmentItNames(t *testing.T) {
 		t.Fatalf("the record's document is judgment %s (%v), and the record names %s", canonical.ID, err, named)
 	}
 	corpus, _, _ := strings.Cut(record["corpus"], " ")
-	if corpus != read("change-corpus-qwen25-05b.txt")["corpus"] || corpus != canonical.Corpus.String() {
+	if corpus != read("docs/verification/change-corpus-qwen25-05b.txt")["corpus"] || corpus != canonical.Corpus.String() {
 		t.Fatalf("the judgment is of corpus %s, the record says %s and the corpus record another", canonical.Corpus, corpus)
 	}
 	scores := map[string]float64{}

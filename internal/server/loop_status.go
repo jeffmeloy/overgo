@@ -17,7 +17,6 @@ type LoopControl interface {
 // supervisor runs it, whether a stop holds it and why, the row it works
 // next, and its last landing.
 type LoopStatus struct {
-	Running    bool        `json:"running"`
 	Stopped    bool        `json:"stopped"`
 	StopReason string      `json:"stop_reason,omitzero"`
 	Complete   bool        `json:"complete"`

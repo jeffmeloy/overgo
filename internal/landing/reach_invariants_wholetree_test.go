@@ -78,7 +78,7 @@ func TestReachInvariants(t *testing.T) {
 		{"skill.md", gateLanes, false, "", "skill.md is read only by governance and landing checks; editing it runs no device, browser, CUDA or model lane"},
 		{"internal/plan/plan.go", kernelLanes, true, "", "the plan is the loop's work list; editing it runs no kernel or synthetic CUDA lane"},
 		{"internal/landing/landing.go", kernelLanes, true, "", "the gate chooses the lanes; no kernel or synthetic CUDA lane runs the gate"},
-		{"internal/loop/driver.go", kernelLanes, true, "", "the loop driver dispatches rows; no kernel or synthetic CUDA lane runs it"},
+		{"internal/loop/improve.go", kernelLanes, true, "", "the loop's measurement cycle files rows; no kernel or synthetic CUDA lane runs it"},
 		{"internal/scorecard/scorecard.go", kernelLanes, true, "", "the scorecard reads recorded evidence; it measures nothing on the device"},
 		{"internal/devicegrad/windowed_attention_backward_cuda.go", servingLanes, false, "", "devicegrad holds kernels only trainers call, and no serving package links a trainer"},
 		{"internal/densecausaltrain/train_resident_cuda.go", servingLanes, false, "", "the device dense-causal trainer is imported only by the commands that train"},

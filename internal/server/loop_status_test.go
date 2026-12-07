@@ -39,7 +39,7 @@ func (loop *fakeLoop) StopLoop(_ context.Context, detail string) error {
 
 // runningLoop is a supervised loop working a row after a landing.
 func runningLoop() LoopStatus {
-	return LoopStatus{Running: true, Row: "gui-next/do", RowTitle: "Build the next view",
+	return LoopStatus{Row: "gui-next/do", RowTitle: "Build the next view",
 		Landing: LoopLanding{Commit: "0f8480fcacd5b99b856b797d89a0ee6048751473", Row: "gui-phase-profile/do", Subject: "Show a turn's tokens per forward", At: "2026-09-27T21:04:00-04:00"}}
 }
 

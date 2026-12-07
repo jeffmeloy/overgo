@@ -179,7 +179,7 @@
   "source_anchors": [
     "README.md",
     "skill.md",
-    "internal/loop/driver.go",
+    "internal/loop/improve.go",
     "internal/recipe/lifecycle.go",
     "internal/workflowruntime/runtime.go",
     "internal/overgodb/store.go"

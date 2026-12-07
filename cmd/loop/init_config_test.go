@@ -55,7 +55,7 @@ func storeUnder(t *testing.T) (folder, store string) {
 // in one refusal everything to give, and writes no configuration then; given them it writes the configuration with
 // the data folder in it, the session's or the checkout's own, since a commit's tools run in other folders too; and
 // run again it switches a hook that went off back on and leaves the configuration as it stands. A directory that
-// carries no hook is no clone and is asked for nothing (TestTheDriversDefaultWorkerIsTheLocalWorker).
+// carries no hook is no clone and is asked for nothing.
 func TestInitSetsACloneUpWhole(t *testing.T) {
 	// Serial: it changes the process's directory and environment.
 	t.Run("the session names the data folder", func(t *testing.T) {
@@ -111,12 +111,6 @@ func TestInitSetsACloneUpWhole(t *testing.T) {
 		}
 		if after := testcheck.Must(os.ReadFile(configuration))(t); string(after) != string(before) {
 			t.Fatal("a second -init wrote over the configuration")
-		}
-
-		// One of the configuration's two files without the other is refused, nothing written over.
-		testcheck.NoError(t, os.Remove(filepath.Join(processlock.StateDirectory, written.Prompt)))
-		if err := run([]string{"-init"}); err == nil || !strings.Contains(err.Error(), "writes over nothing") {
-			t.Fatalf("-init beside a configuration without its prompt = %v; want it refused", err)
 		}
 	})
 }

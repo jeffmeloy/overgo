@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
@@ -29,7 +30,7 @@ func TestTheDriverWritesItsStatus(t *testing.T) {
 	root := t.TempDir()
 	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
 	runs := []map[string]any{run(200, 199.9, "landed"), run(50, 49.9, "landed"), run(48, 47.9, "rules"), run(47, 46.95, "preflight"), run(10, 9.9, "landed")}
-	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, "landing_waits.json"), runs, startupFileMode))
+	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, "landing_waits.json"), runs, clioptions.PrivateFileMode))
 	pace := testcheck.Must(landing.WeekPace(root, now))(t)
 	// From the week's start to the first run, between the runs, and from the last to now, each gap past an hour.
 	idle := (168 - 50) + (49.9 - 48) + (47.9 - 10) + 9.9

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
@@ -177,7 +178,7 @@ func writeStatus(root string, said io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := jsonfile.Write(path, status, startupFileMode); err != nil {
+	if err := jsonfile.Write(path, status, clioptions.PrivateFileMode); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(said, "dispatched: %s\nlast commit: %s\nwaiting for the owner: %d\nweek: %.1f commits a day, %.0f%% of attempts failed, %.1f idle hours\n",
@@ -248,4 +249,12 @@ func writeStatus(root string, said io.Writer) error {
 		}
 	}
 	return nil
+}
+
+// statePath is the file name holds in the process state of the checkout at root, the directory made where it is missing.
+func statePath(root, name string) (string, error) {
+	if err := processlock.EnsureStateDirectory(root); err != nil {
+		return "", err
+	}
+	return filepath.Join(root, processlock.StateDirectory, name), nil
 }

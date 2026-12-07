@@ -31,7 +31,7 @@ func TestInstalledStoreRecordIsWhole(t *testing.T) {
 	root := testcheck.RepoRoot(t)
 	read := func(name string) (lines map[string][]string, fields map[string]map[string]string) {
 		t.Helper()
-		raw := testcheck.Must(os.ReadFile(filepath.Join(root, "docs", "verification", name)))(t)
+		raw := testcheck.Must(os.ReadFile(filepath.Join(root, filepath.FromSlash(name))))(t)
 		lines, fields = map[string][]string{}, map[string]map[string]string{}
 		var part string
 		for line := range strings.Lines(string(raw)) {
@@ -51,7 +51,7 @@ func TestInstalledStoreRecordIsWhole(t *testing.T) {
 		}
 		return lines, fields
 	}
-	lines, fields := read("installed-store.txt")
+	lines, fields := read("docs/verification/installed-store.txt")
 	const installPart, servicePart, loadsPart = "== install ==", "== store in service ==", "== loads =="
 	number := func(part, name string) int64 {
 		t.Helper()
@@ -85,7 +85,7 @@ func TestInstalledStoreRecordIsWhole(t *testing.T) {
 	first(lines, installPart, `^backup published: \S+ head=`+regexp.QuoteMeta(install["head-before"])+` sequence=`+strconv.FormatInt(before, 10)+`$`)
 
 	// The copy the earlier record measured.
-	measured, _ := read("rebuilt-store.txt")
+	measured, _ := read("docs/verification/rebuilt-store.txt")
 	copied := first(measured, "== copy against the installed store ==", `^copy sequence (\d+) head ([0-9a-f]+) `)
 	if copied[1] != strconv.FormatInt(after, 10) || copied[2] != install["head-after"] {
 		t.Errorf("the install ended at sequence %d head %s, and the copy the rebuilt store's record measured at %s head %s", after, install["head-after"], copied[1], copied[2])

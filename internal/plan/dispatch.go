@@ -65,8 +65,8 @@ func dispatchWorker(explicit string) (string, error) {
 	return worker, nil
 }
 
-// DispatchOf is the step the plan alone dispatches, as -next selects it: the first ready by prerequisite, decision and
-// parked row, not the first open, which a decision may hold. What the repository records beside the plan, a stop, the
+// DispatchOf is the step the plan alone dispatches, as -next selects it: the first ready by prerequisite and decision,
+// not the first open, which a decision may hold. What the repository records beside the plan, a stop, the
 // card's holder and the findings register, is ResolveDispatch's.
 func DispatchOf(document Plan) Dispatch {
 	dispatch, err := selectDispatch(document, "")
@@ -231,7 +231,7 @@ func dispatchPriority(document Plan) ([]Ref, error) {
 		visited[ref.String()] = true
 		if ready[ref.String()] {
 			switch {
-			case awaiting[item.ID] || slices.Contains(document.parked, ref.String()):
+			case awaiting[item.ID]:
 			case document.cardWaits(step):
 				carded = append(carded, ref)
 			default:
@@ -268,8 +268,7 @@ func selectDispatch(document Plan, reference string) (Dispatch, error) {
 		return stepDispatch(item, step), nil
 	}
 	awaiting := awaitingDecision(document)
-	if item, step, open := Current(document); open && !awaiting[item.ID] && reference == "" &&
-		!slices.Contains(document.parked, item.ID+"/"+step.ID) {
+	if item, step, open := Current(document); open && !awaiting[item.ID] && reference == "" {
 		// Preserve the empty-rung dispatch until the rung is given steps.
 		return stepDispatch(item, step), nil
 	}
@@ -295,7 +294,6 @@ func selectDispatch(document Plan, reference string) (Dispatch, error) {
 			}
 		}
 	}
-	held = append(held, parkedNote(document)...)
 	if len(held) != 0 {
 		return finishDispatch(Dispatch{Waiting: strings.Join(held, "; "), Answer: answer}), nil
 	}
@@ -306,12 +304,8 @@ func selectDispatch(document Plan, reference string) (Dispatch, error) {
 }
 
 // besideThePlan is document with what the repository records beside it, which dispatch and admission both read: the
-// rows parked at head, and the card's holder while a measurement run measures (cardHolder).
+// card's holder while a measurement run measures (cardHolder).
 func besideThePlan(document Plan, repository, head string) (Plan, error) {
-	var err error
-	if document.parked, err = readParked(repository, head); err != nil {
-		return Plan{}, err
-	}
 	run, recorded := ReadMeasurementRun(repository)
 	document.cardHolder = cardHolder(run, recorded)
 	return document, nil
@@ -442,15 +436,6 @@ func holdingDecision(document Plan, item string) (Decision, bool) {
 		return Decision{}, false
 	}
 	return document.Decisions[at], true
-}
-
-// parkedNote says which rows wait for a commit.
-func parkedNote(document Plan) []string {
-	var notes []string
-	if len(document.parked) != 0 {
-		notes = append(notes, "parked until a commit: "+strings.Join(document.parked, ", "))
-	}
-	return notes
 }
 
 // holds says why a holding decision holds its rows.

@@ -133,12 +133,19 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 }
 
 // stringLiterals returns the string literals beneath node that could name a
-// document: a path, a pattern or a file name. Import paths name packages.
+// document: a path, a pattern or a file name, and the path a call of
+// filepath.Join or path.Join spells by the literals it ends with, as a test
+// that joins the checkout's root to "docs", "verification" and a file's name
+// reads that file. Import paths name packages.
 func stringLiterals(node ast.Node) (names []string) {
 	ast.Inspect(node, func(node ast.Node) bool {
 		switch typed := node.(type) {
 		case *ast.ImportSpec:
 			return false
+		case *ast.CallExpr:
+			if joined := joinedLiterals(typed); strings.Contains(joined, "/") {
+				names = append(names, joined)
+			}
 		case *ast.BasicLit:
 			if value, err := strconv.Unquote(typed.Value); typed.Kind == token.STRING && err == nil && (strings.ContainsAny(value, "./") || contentDigest(value) != "") {
 				names = append(names, value)
@@ -147,6 +154,31 @@ func stringLiterals(node ast.Node) (names []string) {
 		return true
 	})
 	return names
+}
+
+// joinedLiterals is the path a call of filepath.Join or path.Join spells by the string literals it ends with, joined
+// by slashes; nothing for any other call or one that ends in no literal.
+func joinedLiterals(call *ast.CallExpr) string {
+	selector, isSelector := call.Fun.(*ast.SelectorExpr)
+	if !isSelector || selector.Sel.Name != "Join" {
+		return ""
+	}
+	if owner, isIdent := selector.X.(*ast.Ident); !isIdent || owner.Name != "filepath" && owner.Name != "path" {
+		return ""
+	}
+	var parts []string
+	for _, argument := range slices.Backward(call.Args) {
+		literal, isLiteral := argument.(*ast.BasicLit)
+		if !isLiteral || literal.Kind != token.STRING {
+			break
+		}
+		value, err := strconv.Unquote(literal.Value)
+		if err != nil {
+			break
+		}
+		parts = append([]string{value}, parts...)
+	}
+	return path.Join(parts...)
 }
 
 // packageStrings maps each package-level constant or variable, as

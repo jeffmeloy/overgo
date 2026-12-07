@@ -86,7 +86,7 @@ func TestYieldedLaneIsNeitherCreditedNorMarkedComplete(t *testing.T) {
 	cycleRoot := t.TempDir()
 	statePath := filepath.Join(cycleRoot, cycleStateFile)
 	cellsCalled := false
-	phaseErr := measurePhasesLimited(statePath, "commit|store|obligations", io.Discard, nil, nil, cycleRoot, 0, func(_ context.Context, _ []string, args ...string) error {
+	phaseErr := measureCyclePhases(statePath, "commit|store|obligations", io.Discard, nil, nil, func(_ context.Context, _ []string, args ...string) error {
 		if slices.Contains(args, "-lanes") {
 			return incomplete
 		}
@@ -96,7 +96,7 @@ func TestYieldedLaneIsNeitherCreditedNorMarkedComplete(t *testing.T) {
 		return nil
 	})
 	if !errors.Is(phaseErr, processcontrol.ErrIncompleteRun) {
-		t.Fatalf("measurePhasesLimited = %v; want ErrIncompleteRun", phaseErr)
+		t.Fatalf("measureCyclePhases = %v; want ErrIncompleteRun", phaseErr)
 	}
 	if cellsCalled {
 		t.Fatal("cells phase ran after an incomplete lanes phase")

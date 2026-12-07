@@ -1,10 +1,8 @@
 package plan
 
 import (
-	"strings"
 	"testing"
 
-	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
@@ -27,22 +25,11 @@ func TestLoopViewAndStop(t *testing.T) {
 		return read
 	}
 	first := view()
-	if first.Running || first.Stopped || first.Row != "next/do" || first.RowTitle != "Do the next thing" ||
+	if first.Stopped || first.Row != "next/do" || first.RowTitle != "Do the next thing" ||
 		first.Landing.Commit != landed || first.Landing.Row != "earlier/do" || first.Landing.Subject != "Land the earlier row" || first.Landing.At == "" {
 		t.Fatalf("view = %+v", first)
 	}
-	// A live supervisor reads as running, and the stop wakes it.
-	campaign := testcheck.Must(processcontrol.BeginCampaign(repository, "loop-worker"))(t)
-	defer campaign.Close()
-	if !view().Running {
-		t.Fatal("a live supervisor did not read as running")
-	}
 	testcheck.NoError(t, StopLoop(t.Context(), repository, "stopped from the workbench"))
-	select {
-	case <-campaign.Stops():
-	default:
-		t.Fatal("the stop did not wake the live supervisor")
-	}
 	stopped := view()
 	if !stopped.Stopped || stopped.StopReason != "requested: stopped from the workbench" || stopped.Row != "next/do" {
 		t.Fatalf("stopped view = %+v", stopped)
@@ -54,37 +41,5 @@ func TestLoopViewAndStop(t *testing.T) {
 	testcheck.NoError(t, StopLoop(t.Context(), repository, "a second stop"))
 	if again, err := ReadStop(t.Context(), repository, "", ExecutionUnattended); err != nil || again.ID != held.ID {
 		t.Fatalf("a second stop replaced the first: %+v, %v", again, err)
-	}
-}
-
-// TestAParkedRowWaitsForACommit: dispatch passes over a parked row for the one behind it and says when only that row is
-// left, and a commit brings it back.
-func TestAParkedRowWaitsForACommit(t *testing.T) {
-	t.Parallel()
-	row := func(id string) Item {
-		return Item{ID: id, Title: id, Steps: []Step{{ID: "do", Title: id, Verify: "true"}}}
-	}
-	repository := planRepository(t, Plan{Campaign: "loop", Items: []Item{row("failing"), row("behind")}})
-	resolve := func() Dispatch {
-		t.Helper()
-		dispatch := testcheck.Must(ResolveDispatch(t.Context(), repository, DispatchRequest{Mode: ExecutionInteractive}))(t)
-		return dispatch
-	}
-	if dispatch := resolve(); dispatch.Item != "failing" {
-		t.Fatalf("before parking, dispatch = %+v", dispatch)
-	}
-	for _, parked := range []string{"failing/do", "failing/do"} {
-		testcheck.NoError(t, ParkRow(t.Context(), repository, parked))
-	}
-	if dispatch := resolve(); dispatch.Item != "behind" {
-		t.Fatalf("with failing parked, dispatch = %+v", dispatch)
-	}
-	testcheck.NoError(t, ParkRow(t.Context(), repository, "behind/do"))
-	if dispatch := resolve(); dispatch.Item != "" || !strings.Contains(dispatch.Waiting, "parked until a commit: failing/do, behind/do") {
-		t.Fatalf("with both parked, dispatch = %+v", dispatch)
-	}
-	git(t, repository, "commit", "-q", "--allow-empty", "-m", "a commit")
-	if dispatch := resolve(); dispatch.Item != "failing" {
-		t.Fatalf("after a commit, dispatch = %+v", dispatch)
 	}
 }

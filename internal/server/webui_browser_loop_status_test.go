@@ -26,11 +26,11 @@ func TestWebUIBrowserLoopStatus(t *testing.T) {
 	ctx, browser, check, settle := openBrowserLeg(t, looped.URL+"/#runtime")
 	defer browser.Close()
 
-	// The loop runs, working a row after its last landing.
+	// The loop is open, working a row after its last landing.
 	settle(`(() => { const loop = document.querySelector('#panels .loop-status'); return !!loop && !loop.hidden && !!loop.querySelector('.loop-state'); })()`)
 	check(`(() => {
   const loop = document.querySelector('#panels .loop-status');
-  return loop.querySelector('.loop-state').textContent === 'running' && loop.querySelector('.loop-row').textContent === 'Works gui-next/do: Build the next view'
+  return loop.querySelector('.loop-state').textContent === 'open' && loop.querySelector('.loop-row').textContent === 'Works gui-next/do: Build the next view'
     && loop.querySelector('.loop-landing').textContent.startsWith('Last landing: Show a turn\'s tokens per forward (gui-phase-profile/do, 0f8480fcacd5, ')
     && !loop.querySelector('.loop-stop') && !loop.querySelector('button').disabled && !loop.textContent.includes('null');
 })()`)

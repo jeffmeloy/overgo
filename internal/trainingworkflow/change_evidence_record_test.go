@@ -26,7 +26,7 @@ func TestEvidenceConditioningRecordIsOfItsJudgments(t *testing.T) {
 	t.Parallel()
 	read := func(name string) map[string]string {
 		t.Helper()
-		raw := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "docs", "verification", name)))(t)
+		raw := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), filepath.FromSlash(name))))(t)
 		fields := map[string]string{}
 		for line := range strings.Lines(string(raw)) {
 			if key, value, found := strings.Cut(strings.TrimSpace(line), ": "); found && !strings.Contains(key, " ") {
@@ -35,8 +35,8 @@ func TestEvidenceConditioningRecordIsOfItsJudgments(t *testing.T) {
 		}
 		return fields
 	}
-	record := read("evidence-conditioning-qwen25-05b.txt")
-	corpus, _, _ := strings.Cut(read("change-corpus-qwen25-05b.txt")["corpus"], " ")
+	record := read("docs/verification/evidence-conditioning-qwen25-05b.txt")
+	corpus, _, _ := strings.Cut(read("docs/verification/change-corpus-qwen25-05b.txt")["corpus"], " ")
 	arms := map[string]changeJudgment{}
 	candidates := map[string]map[string]changeCandidate{}
 	for arm, shown := range map[string][2]int{"none": {0, 0}, "now": {32, 24}, "cutoff": {24, 16}} {

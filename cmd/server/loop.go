@@ -22,7 +22,7 @@ func (loop checkoutLoop) LoopStatus(ctx context.Context) (llamaserver.LoopStatus
 		return llamaserver.LoopStatus{}, err
 	}
 	return llamaserver.LoopStatus{
-		Running: view.Running, Stopped: view.Stopped, StopReason: view.StopReason, Complete: view.Complete, Row: view.Row, RowTitle: view.RowTitle,
+		Stopped: view.Stopped, StopReason: view.StopReason, Complete: view.Complete, Row: view.Row, RowTitle: view.RowTitle,
 		Landing: llamaserver.LoopLanding{Commit: view.Landing.Commit, Row: view.Landing.Row, Subject: view.Landing.Subject, At: view.Landing.At},
 	}, nil
 }

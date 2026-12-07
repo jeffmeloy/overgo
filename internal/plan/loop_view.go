@@ -4,15 +4,12 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
-
-	"overgo/internal/processcontrol"
 )
 
 // LoopView is what the workbench shows of a worktree's unattended loop:
 // whether a live cmd/loop supervisor owns it, whether a stop holds it and
 // why, the row it works next, and the row it last landed.
 type LoopView struct {
-	Running    bool
 	Stopped    bool
 	StopReason string
 	Complete   bool
@@ -44,10 +41,6 @@ func ReadLoopView(ctx context.Context, root string) (LoopView, error) {
 	if err != nil {
 		return LoopView{}, err
 	}
-	running, err := processcontrol.CampaignRunning(repository)
-	if err != nil {
-		return LoopView{}, err
-	}
 	stop, err := ReadStop(ctx, repository, head, ExecutionUnattended)
 	if err != nil {
 		return LoopView{}, err
@@ -57,7 +50,7 @@ func ReadLoopView(ctx context.Context, root string) (LoopView, error) {
 		return LoopView{}, err
 	}
 	dispatch := DispatchOf(document)
-	view := LoopView{Running: running, Stopped: stop.Blocked, Complete: dispatch.Complete}
+	view := LoopView{Stopped: stop.Blocked, Complete: dispatch.Complete}
 	if stop.Blocked {
 		view.StopReason = stop.Problem
 		if stop.Event != nil {

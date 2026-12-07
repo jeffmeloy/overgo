@@ -26,7 +26,7 @@ const (
 	gemmaFixtures = "docs/verification/fixtures/gemma-4-12b"
 	// gemmaCaseList is the case list: each case's prompt and its ground-truth answer, from which the publisher's
 	// processor and model write the suite (scripts/python_golden_references/gemma4_projection_suite.py).
-	gemmaCaseList = "cases.json"
+	gemmaCaseList = "docs/verification/fixtures/gemma-4-12b/cases.json"
 	// gemmaWriteFixtures, set to 1, writes the fixtures and the case list in place of holding the committed ones to them.
 	gemmaWriteFixtures = "OVERGO_WRITE_GEMMA_FIXTURES"
 	// gemmaSpeechCases is how many LibriSpeech utterances the sound cases ask of.
@@ -107,7 +107,7 @@ func TestGemmaProjectionFixturesAreDrawnFromLibriSpeech(t *testing.T) {
 				Prompt: promptJSON(t, map[string]any{"kind": "mixed", "files": []any{picture.file, sound}, "text": []string{turn, "", question + answerTurn}})})
 	}
 	list := testcheck.Must(json.MarshalIndent(map[string]any{"source": "overgo/gemma-4-12b-projection-cases/v1: qwen27 pictures; librispeech test-clean 0000.parquet", "cases": cases}, "", "  "))(t)
-	files[gemmaFixtures+"/"+gemmaCaseList] = append(list, '\n')
+	files[gemmaCaseList] = append(list, '\n')
 	write := os.Getenv(gemmaWriteFixtures) == "1"
 	for path, data := range files {
 		target := filepath.Join(root, filepath.FromSlash(path))

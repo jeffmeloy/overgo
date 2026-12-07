@@ -193,39 +193,14 @@ func (w *improvement) movedSince() (last string, moved int, err error) {
 	return scorecard.LandingsThatMovedTheSurface(ctx, w.root, w.records, closure)
 }
 
-// FindingsToFile are the open findings no row names, which an empty plan files as rows before the measurement run
-// (loop.FindingsWorld).
-func (w *improvement) FindingsToFile() ([]string, error) { return findingsWaiting(w.root, w.plan) }
-
-// CycleWorthRunning says whether a dispatched measurement row's cycle is ready to run: lanes must have no failed tests
-// on record, and either no cycle has completed, something it measures moved since the last that did, or the last to
-// publish was cut short.
-func (w *improvement) CycleWorthRunning() (bool, string, error) {
-	if failed := plan.FailedLaneTests(w.root); len(failed) != 0 {
-		return false, "failed lane tests remain on record: " + strings.Join(failed, ", "), nil
-	}
-	if !w.watch {
-		return true, "the cycle is not gated on what moved", nil
-	}
-	last, moved, err := w.movedSince()
-	if err != nil {
-		return false, "", err
-	}
-	if last == "" || moved > 0 || last == w.unfinished() {
-		return true, "what a cycle measures moved since the last cycle that completed, or the cycle that published last was cut short", nil
-	}
-	return false, unmovedSince(last), nil
-}
-
 // improvementFor is the loop's improvement world over a store: this
 // checkout's plan, the store's published scorecards, the scorecard run and
 // the background validations.
 // measurementPhases is what a measurement run holds the card's turn for, which a process waiting on it reads.
 const measurementPhases = "a measurement run's phases on the card"
 
-// improvementFor builds the loop's improvement world over store with
-// phaseLimit bounding each cycle phase (none when zero).
-func improvementFor(store string, phaseLimit time.Duration) improvement {
+// improvementFor builds the loop's improvement world over store.
+func improvementFor(store string) improvement {
 	run := &runRecorder{root: loopWorktree}
 	return improvement{
 		watch: true, root: loopWorktree, plan: plan.Path, records: scorecard.Directory(store), store: store, run: run,
@@ -238,13 +213,13 @@ func improvementFor(store string, phaseLimit time.Duration) improvement {
 					return err
 				}
 				return landing.HoldLaneTurn(measurementPhases, func() error {
-					return measureScorecard(checkout, store, published, run, loopWorktree, phaseLimit, validateTo)
+					return measureScorecard(checkout, store, published, run, loopWorktree, validateTo)
 				})
 			}, startLanesRunner)
 		},
 		fill: func(checkout string) error {
 			return landing.HoldLaneTurn(measurementPhases, func() error {
-				return fillCycle(checkout, store, run, loopWorktree, phaseLimit, validateTo)
+				return fillCycle(checkout, store, run, validateTo)
 			})
 		},
 	}
@@ -608,7 +583,7 @@ func obligationsDigest(plan []byte) (string, error) {
 // validateStart starts cmd/validate from checkout into store under ctx, as validateTo does.
 type validateStart func(ctx context.Context, output io.Writer, checkout, store string, environment []string, arguments ...string) error
 
-func measureScorecard(checkout, store string, published func() error, run *runRecorder, root string, phaseLimit time.Duration, start validateStart) error {
+func measureScorecard(checkout, store string, published func() error, run *runRecorder, root string, start validateStart) error {
 	if err := failedLanesRefusal(root); err != nil {
 		return err
 	}
@@ -621,9 +596,7 @@ func measureScorecard(checkout, store string, published func() error, run *runRe
 		return err
 	}
 	var plan bytes.Buffer
-	if err := runLimited(context.Background(), root, "cycle/dry-run", "phase", "dry-run", phaseLimit, func(ctx context.Context) error {
-		return start(ctx, &plan, checkout, store, run.environment())
-	}); err != nil {
+	if err := start(context.Background(), &plan, checkout, store, run.environment()); err != nil {
 		return fmt.Errorf("loop: the dry-run plan the cycle's phases are keyed by: %w", err)
 	}
 	obligations, err := obligationsDigest(plan.Bytes())
@@ -631,21 +604,19 @@ func measureScorecard(checkout, store string, published func() error, run *runRe
 		return err
 	}
 	key := strings.Join([]string{strings.TrimSpace(string(head)), absolute, obligations}, "|")
-	return measurePhasesLimited(filepath.Join(filepath.Dir(checkout), cycleStateFile), key, os.Stdout, published, run, root, phaseLimit, func(ctx context.Context, environment []string, arguments ...string) error {
+	return measureCyclePhases(filepath.Join(filepath.Dir(checkout), cycleStateFile), key, os.Stdout, published, run, func(ctx context.Context, environment []string, arguments ...string) error {
 		return start(ctx, os.Stdout, checkout, store, environment, arguments...)
 	})
 }
 
-// fillCycle runs the background validations of the cycle checkout into store, under the cycle's credit, the run's
-// record (SQA-525), and phaseLimit (none when zero).
-func fillCycle(checkout, store string, run *runRecorder, root string, phaseLimit time.Duration, start validateStart) error {
+// fillCycle runs the background validations of the cycle checkout into store, under the cycle's credit and the run's
+// record (SQA-525).
+func fillCycle(checkout, store string, run *runRecorder, start validateStart) error {
 	environment := append([]string{cycleCreditEnvironment(filepath.Dir(checkout))}, run.environment()...)
-	return runLimited(context.Background(), root, "cycle/fill", "phase", "fill", phaseLimit, func(ctx context.Context) error {
-		return start(ctx, os.Stdout, checkout, store, environment, "-run", "-background")
-	})
+	return start(context.Background(), os.Stdout, checkout, store, environment, "-run", "-background")
 }
 
-// measurePhases runs the cycle's phases for key, the preflight, the lanes,
+// measureCyclePhases runs the cycle's phases for key, the preflight, the lanes,
 // the cells and the publication, in that order, skipping the lanes, the cells and the
 // publication the state at statePath records as passed for that key. The
 // preflight and the lanes are the checks the cells depend on: the preflight always runs, since it measures nothing,
@@ -656,10 +627,7 @@ func fillCycle(checkout, store string, run *runRecorder, root string, phaseLimit
 // When the publication is in hand, published runs, so what the scorecard
 // found is filed. The report says what a resumed cycle credited and, for each
 // phase it ran, how long it took and whether it passed.
-// measurePhasesLimited runs the cycle's phases with phaseLimit bounding each
-// phase (none when zero) and records limit-ended phases as external refusals
-// under root with the phase's name as its stage.
-func measurePhasesLimited(statePath, key string, report io.Writer, published func() error, run *runRecorder, root string, phaseLimit time.Duration, validate func(ctx context.Context, environment []string, arguments ...string) error) error {
+func measureCyclePhases(statePath, key string, report io.Writer, published func() error, run *runRecorder, validate func(ctx context.Context, environment []string, arguments ...string) error) error {
 	errorFile := filepath.Join(os.TempDir(), fmt.Sprintf("overgo-loop-measure-%d.error", os.Getpid()))
 	defer os.Remove(errorFile)
 	state := readCycleState(statePath, key)
@@ -669,9 +637,7 @@ func measurePhasesLimited(statePath, key string, report io.Writer, published fun
 		started, ended := time.Now(), run.phase(name)
 		env := append([]string{clioptions.ErrorFileEnvironment + "=" + errorFile, cycleCreditEnvironment(filepath.Dir(statePath)),
 			plan.PublishedByTheLoopEnvironment + "=1"}, run.environment()...)
-		err := runLimited(context.Background(), root, "cycle/"+name, "phase", name, phaseLimit, func(ctx context.Context) error {
-			return validate(ctx, env, arguments...)
-		})
+		err := validate(context.Background(), env, arguments...)
 		ended(err == nil)
 		verdict := "passed"
 		if err != nil {
@@ -793,21 +759,4 @@ func validateTo(ctx context.Context, output io.Writer, checkout, store string, e
 		err = toolExit(receipt.ExitCode)
 	}
 	return err
-}
-
-// findingsWaiting are the findings an empty plan at root falls through to before the measurement run
-// (plan.FindingsToFile); a checkout with no register has none.
-func findingsWaiting(root, planPath string) ([]string, error) {
-	register, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(plan.FindingsRegister)))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	document, err := plan.Load(filepath.Join(root, filepath.FromSlash(planPath)))
-	if err != nil {
-		return nil, err
-	}
-	return plan.FindingsToFile(document, register)
 }

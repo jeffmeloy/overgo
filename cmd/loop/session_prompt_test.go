@@ -8,7 +8,6 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
-	"overgo/internal/loop"
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
@@ -24,9 +23,8 @@ func TestTheScheduledSessionPromptWorksThePlan(t *testing.T) {
 	if err := writeSessionPrompt(path, &said); err == nil || !strings.Contains(err.Error(), "-init") {
 		t.Fatalf("a machine with no configuration = %v, want it told to write one with -init", err)
 	}
-	testcheck.NoError(t, jsonfile.Write(path, config{Worker: defaultWorker, Name: defaultWorkerName, Prompt: defaultPromptFile,
-		Environment: map[string]string{dataroot.Env: "D:/overgo_data", plan.AutomationRoleEnvironment: "master-lead"},
-		Config:      loop.Config{MaxAttemptsPerStep: defaultAttempts, MaxInvocations: defaultInvocations}}, defaultConfigMode))
+	testcheck.NoError(t, jsonfile.Write(path, config{Name: defaultWorkerName,
+		Environment: map[string]string{dataroot.Env: "D:/overgo_data", plan.AutomationRoleEnvironment: "master-lead"}}, defaultConfigMode))
 	testcheck.NoError(t, writeSessionPrompt(path, &said))
 	printed := said.String()
 	for _, want := range []string{
@@ -40,15 +38,13 @@ func TestTheScheduledSessionPromptWorksThePlan(t *testing.T) {
 	}
 }
 
-// TestEveryWorkerIsToldToFindTheCause holds what the worker and a scheduled session are told to do with a refusal or a
-// break to the owner's method of 2026-11-12: find its cause in the code or by reproducing it before changing anything,
-// and cure it by removing what failed first. Both had said to do what the refusal says and keep going, which patched a
-// symptom and built the next mechanism on it.
+// TestEveryWorkerIsToldToFindTheCause holds what a scheduled session is told to do with a refusal or a break to the
+// owner's method of 2026-11-12: find its cause in the code or by reproducing it before changing anything, and cure it
+// by removing what failed first. It had said to do what the refusal says and keep going, which patched a symptom and
+// built the next mechanism on it.
 func TestEveryWorkerIsToldToFindTheCause(t *testing.T) {
-	for name, said := range map[string]string{"the worker's prompt": defaultPrompt, "a scheduled session's instructions": sessionInstructions} {
-		if !strings.Contains(said, "find its cause in the code or by reproducing it before changing anything") ||
-			!strings.Contains(said, "removing what failed, else fixing what exists, adding last") || strings.Contains(said, "keep going") {
-			t.Errorf("%s does not say to find a refusal's cause and remove what failed first: %q", name, said)
-		}
+	if !strings.Contains(sessionInstructions, "find its cause in the code or by reproducing it before changing anything") ||
+		!strings.Contains(sessionInstructions, "removing what failed, else fixing what exists, adding last") || strings.Contains(sessionInstructions, "keep going") {
+		t.Errorf("a scheduled session's instructions do not say to find a refusal's cause and remove what failed first: %q", sessionInstructions)
 	}
 }

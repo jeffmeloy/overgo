@@ -94,8 +94,6 @@ type Plan struct {
 	// Answered are the decisions answered since the last landing: the plan's save moves an answer here from Decisions,
 	// and the next landing states each in its message and publishes the plan without it, so git keeps the record.
 	Answered []Decision `json:"answered,omitempty"`
-	// parked are the rows dispatch passes over at this commit (ParkRow); they are the worktree's state, not the plan's.
-	parked []string
 	// cardHolder names who holds the graphics card at this reading (cardHolder), empty while it is free: the machine's
 	// state, not the plan's.
 	cardHolder string

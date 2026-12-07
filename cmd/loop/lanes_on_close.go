@@ -140,22 +140,10 @@ func lanesAfterLanding(root, reference, commit string, deferred bool, putOff lan
 	return said + ", said in " + filepath.Join(state, lanesLogFile), start()
 }
 
-// lanesRunnerArgs returns the flags passed to the detached lanes runner,
-// forwarding -lane-limit when set.
-func lanesRunnerArgs(limit time.Duration) []string {
-	if limit > 0 {
-		return []string{"-lanes-due", "-lane-limit", limit.String()}
-	}
-	return []string{"-lanes-due"}
-}
-
-// startLanesRunner starts the lanes runner with no duration limit.
-func startLanesRunner() error { return startLanesRunnerWithLimit(0) }
-
-// startLanesRunnerWithLimit starts the lanes runner (runLanesDue) as a process that outlives the landing
+// startLanesRunner starts the lanes runner (runLanesDue) as a process that outlives the landing
 // (processcontrol.StartDetached), built from the trunk's commit (buildChecker) into a directory of its own under the
 // process state, in the environment a landing's tools run in (landingEnvironment), its output appended to the lanes log.
-func startLanesRunnerWithLimit(limit time.Duration) error {
+func startLanesRunner() error {
 	state, err := filepath.Abs(filepath.Join(loopWorktree, processlock.StateDirectory))
 	if err != nil {
 		return err
@@ -198,7 +186,7 @@ func startLanesRunnerWithLimit(limit time.Duration) error {
 	trunk, err := filepath.Abs(loopWorktree)
 	if err == nil {
 		_, err = processcontrol.StartDetached(processcontrol.Command{
-			Path: runner, Args: lanesRunnerArgs(limit), Dir: trunk, Env: environment, Stdout: log, Stderr: log,
+			Path: runner, Args: []string{"-lanes-due"}, Dir: trunk, Env: environment, Stdout: log, Stderr: log,
 		})
 	}
 	return errors.Join(err, log.Close())
@@ -366,8 +354,17 @@ func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Wr
 	if err := end(verdict); err != nil {
 		return err
 	}
-	if completed != nil && !errors.Is(runErr, errLimitReached) && !errors.Is(runErr, processcontrol.ErrIncompleteRun) {
+	if completed != nil && !errors.Is(runErr, processcontrol.ErrIncompleteRun) {
 		return completed(runErr)
 	}
 	return nil
+}
+
+// moveTree checks a worktree of root's repository out at commit, adding it on first use and discarding what its last
+// use wrote there.
+func moveTree(root, checkout, commit string) error {
+	if _, err := os.Lstat(filepath.Join(checkout, ".git")); errors.Is(err, os.ErrNotExist) {
+		return gitWrite(root, "worktree", "add", "--quiet", "--detach", checkout, commit)
+	}
+	return errors.Join(gitWrite(checkout, "checkout", "--quiet", "--detach", "--force", commit), gitWrite(checkout, "clean", "--quiet", "-d", "--force"))
 }

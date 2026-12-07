@@ -14,7 +14,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/atomicfile"
 	"overgo/internal/planverify"
-	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/strictjson"
 	"overgo/internal/worklease"
@@ -221,11 +220,6 @@ func RecordStop(ctx context.Context, event ControlEvent) (ControlEvent, error) {
 	}
 	if err := atomicfile.Write(filepath.Join(root, processlock.StateDirectory, stopFile), append(data, '\n'), stopFileMode); err != nil {
 		return ControlEvent{}, err
-	}
-	if identified.Kind == ControlStop {
-		if err := processcontrol.NotifyCampaignStop(ctx, root); err != nil {
-			return identified, fmt.Errorf("stop recorded, but live supervisor notification failed: %w", err)
-		}
 	}
 	return identified, nil
 }

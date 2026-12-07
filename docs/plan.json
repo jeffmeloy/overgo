@@ -13,18 +13,6 @@
       "title": "Delete the dead code the starting survey found and the flags nothing sets, and make the gate's reach check find the next",
       "steps": [
         {
-          "id": "retire-local-worker",
-          "title": "Delete the local worker the owner retired with the small-model loop: cmd/loop's -local-worker, -local-model, -local-thinking, -replay, -replay-limit, -tools, -tools-step and -tools-log, with the worker, its replay of landed steps and its tool server, and the code only they reach",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryFlagIsSetSomewhere$'",
-          "files": [
-            "cmd/loop",
-            "internal",
-            "docs",
-            "skill.md"
-          ],
-          "rationale": "The owner retired the small-model loop on 2026-12-06. Its machinery stays in cmd/loop: the local worker (local_worker.go), the replay of landed steps through it (replay.go) and its MCP tool server (tools.go), with about twenty tests, three of whose flags (-local-thinking, -replay-limit, -tools-log) nothing sets. Deleting three flags from a retired subsystem leaves the subsystem; deleting the subsystem is the surface the owner asked to reduce."
-        },
-        {
           "id": "loop-unset-flags",
           "title": "Delete cmd/loop's other flags nothing sets with the code only they reach (the evidence.go spec publishers, -closeout, -test-run, -install-startup), so the unset-flag list empties and goes and the census refuses any unset flag of the repository's commands",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryFlagIsSetSomewhere$'",

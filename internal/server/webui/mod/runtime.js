@@ -99,7 +99,7 @@
       // last landing, and a stop it honours. A server that runs from no such checkout shows none.
       function renderLoop(status, failed) {
         loop.hidden = false;
-        const state = status.stopped ? "stopped" : status.running ? "running" : "not running";
+        const state = status.stopped ? "stopped" : "open";
         const stop = overgo.action("secondary", { text: "Stop the loop", disabled: status.stopped, onclick: async () => {
           stop.disabled = true;
           loopView++;
@@ -108,7 +108,7 @@
         } });
         const landing = status.landing || {};
         loop.replaceChildren(...[
-          el("div", { class: "row" }, el("h3", { text: "Unattended loop" }), el("span", { class: "tag loop-state" + (state === "running" ? " ok" : state === "stopped" ? " caution" : ""), text: state }), el("span", { class: "grow" }), status.running && !status.stopped && stop),
+          el("div", { class: "row" }, el("h3", { text: "Unattended loop" }), el("span", { class: "tag loop-state" + (state === "stopped" ? " caution" : " ok"), text: state }), el("span", { class: "grow" }), !status.stopped && stop),
           el("p", { class: "loop-row", text: status.complete ? "The plan is complete." : "Works " + status.row + ": " + status.row_title }),
           status.stopped ? el("p", { class: "note loop-stop", text: "Stopped (" + status.stop_reason + "). Resume from the checkout with plan -resume-stop." }) : null,
           landing.commit ? el("p", { class: "note loop-landing", text: "Last landing: " + landing.subject + " (" + landing.row + ", " + landing.commit.slice(0, 12) + ", " + new Date(landing.at).toLocaleString() + ")" }) : null,

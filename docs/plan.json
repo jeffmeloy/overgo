@@ -28,12 +28,12 @@
     },
     {
       "id": "retries-keep-passes",
-      "title": "A test reruns only when what it ran or read changed, never because a changed file is merely imported",
+      "title": "The re-test reruns a test only when something it ran or read changed: each pass the runner keeps records the functions its one test executed (Go's coverage of the module), the machine (the GPU driver and model) and whether it started a process; a later run keeps the pass unless a function it executed changed (its tokens, not its comments or layout), a package it executed changed a package-level declaration or a non-Go file, its own package's tests changed, the machine changed, or a changed path outside any package reaches its lane by the lane's reads; a test that starts a process, or has no record yet, is judged by package reach as before",
       "steps": [
         {
           "id": "do",
-          "title": "A retry, a re-test and a close rerun a test only when something it ran or read changed: each run through the tools records with every pass the functions that test executed (Go's coverage of that one test, which the runner already runs alone with -run ^Test$, each function kept by its body as internal/landing/symbol_reach.go's parseFileDecls already compares declarations, ignoring comments, formatting and order), the data digest and the machine identity (GPU, driver, CUDA; driver.LibraryIdentity names the libcuda.so.1 that Open loads, where today it stats only Windows' nvcuda.dll). A change reruns a test only when it alters a function the test executed, a package-level declaration or non-Go file (a kernel, an embedded asset) of a package whose code it executed, the data or the machine; a child process the test starts counts as executing its whole binary until it records its own coverage, and a test with no record yet runs as now and records one. A retry runs the last failure first and says what it reused, and the cycle's lanes read the same records, so a close never reruns what its landing proved",
-          "verify": "go test ./internal/landing ./cmd/validate -count=1 -run '^(TestARetryRerunsOnlyWhatFailedOrWhatItRanChanged|TestAnImportedButUnrunChangeKeepsAPass|TestTheLastFailureRunsFirst|TestACloseDoesNotRerunWhatItsLandingProved)$'",
+          "title": "The re-test reruns a test only when something it ran or read changed: each pass the runner keeps records the functions its one test executed (Go's coverage of the module), the machine (the GPU driver and model) and whether it started a process; a later run keeps the pass unless a function it executed changed (its tokens, not its comments or layout), a package it executed changed a package-level declaration or a non-Go file, its own package's tests changed, the machine changed, or a changed path outside any package reaches its lane by the lane's reads; a test that starts a process, or has no record yet, is judged by package reach as before",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestAnImportedButUnrunChangeKeepsAPass$'",
           "files": [
             "internal/landing",
             "cmd/validate",

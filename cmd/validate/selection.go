@@ -104,7 +104,7 @@ type Plan struct {
 	// (moss-first-run/quiet, 2026-11-21). validate's own run sets it and no test does, so a run without it holds nothing.
 	SharesMachine func(purpose string, work func() error) error `json:"-"`
 	// TakesTurns runs a lane's packages in the machine's test turn, each inside outer, giving the turn to a waiting
-	// commit between them (landing.HoldTestTurnEach); validate's own run sets it and no test does, so a test's lanes take
+	// commit between them (landing.HoldTestTurnEachIn); validate's own run sets it and no test does, so a test's lanes take
 	// no turn of the machine and do not wait out the packages of the cycle's lanes a closing commit runs (lanes-on-close).
 	TakesTurns func(purpose string, outer func(work func() error) error, steps []func() error) error `json:"-"`
 	// Yields says, as a lane's run turns to another package, whether a newer commit than the run's is due and which

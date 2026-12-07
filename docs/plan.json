@@ -27,24 +27,6 @@
       ]
     },
     {
-      "id": "turns-are-the-repositorys",
-      "title": "The commit-attempt and test turns are the repository's: a landing of a fixture repository, in a test or a preflight, takes turns of its own and never pauses the trunk's re-test (SQA-656)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The commit-attempt and test turns are the repository's: a landing of a fixture repository, in a test or a preflight, takes turns of its own and never pauses the trunk's re-test (SQA-656)",
-          "verify": "go test ./internal/landing -count=1 -run '^TestAFixtureLandingTakesNoTurnOfTheTrunk$'",
-          "files": [
-            "internal/landing",
-            "internal/processcontrol",
-            "cmd/loop",
-            "cmd/validate"
-          ],
-          "rationale": "Note: SQA-656: landing.Run and testInTurn take the host's commit-attempt and test turns by fixed names, so a unit test landing a fixture repository, or a preflight, pauses and cancels the real re-test's GPU tests, as go test ./internal/landing did by hand on 2026-12-06."
-        }
-      ]
-    },
-    {
       "id": "no-paths-outside-root",
       "title": "Nothing tracked or kept beside the data names a path outside the data folder",
       "steps": [

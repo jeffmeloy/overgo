@@ -82,7 +82,7 @@ type Options struct {
 	// but the dispatched one are refused (plan.AdmitLanding). The landing command sets it from its environment; a
 	// fixture that tests something else leaves it off.
 	Dispatch *plan.DispatchRequest
-	// TestTurn names the test turn held for stage test; empty uses testTurn().
+	// TestTurn names the test turn held for stage test; empty uses the repository's (TestTurnOf).
 	// Fixtures set a private turn so gate tests never contend with the host's live overgo-test-turn.
 	TestTurn string
 }
@@ -239,7 +239,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	// A non-preflight attempt holds a turn of its own for its life, by which work no one waits on (the lanes run a
 	// landing starts) finds it and starts nothing new until it ends (turn-priority).
 	if !options.Preflight {
-		attempt, err := processcontrol.TakeTurn(processcontrol.AttemptTurnPrefix+strconv.Itoa(os.Getpid()), "the commit attempt of "+options.Ref, options.Log)
+		attempt, err := processcontrol.TakeTurn(AttemptTurnsOf(options.Repo)+strconv.Itoa(os.Getpid()), "the commit attempt of "+options.Ref, options.Log)
 		if err != nil {
 			return "", err
 		}

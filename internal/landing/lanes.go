@@ -453,7 +453,7 @@ func laneEnvironment(candidate lane) []string {
 
 // CycleLane is one lane of the improvement cycle: the go command's arguments that run it, the environment it adds, and,
 // for a lane whose go test runs several packages in turn (the models lane), the arguments that run each package alone,
-// which a run of the lanes runs one by one in the test turn (HoldTestTurnEach), so a commit's tests take the machine
+// which a run of the lanes runs one by one in the test turn (HoldTestTurnEachIn), so a commit's tests take the machine
 // between them.
 type CycleLane struct {
 	Name        string
@@ -532,14 +532,14 @@ func CycleLanesReached(repo string, changed map[string][]string) ([]CycleLane, e
 // never takes it. A test names its own.
 var testTurn = func() string { return "overgo-test-turn" }
 
-// HoldTestTurnEach runs each step in the test turn for purpose, giving the turn up between steps, so a commit's tests
+// holdTurnEach runs each step in the turn named name for purpose, giving the turn up between steps, so a commit's tests
 // waiting for it run before the next step: the packages of a cycle lane, one by one. Each step takes the test turn
 // inside outer, which holds what the step needs beside it and is taken first (a lane on the card holds the card's
 // turn): a package that took the test turn and then waited 20 min 47 s for the card held the turn idle, and a commit's
 // tests, which do not use the card, waited the whole of it (lanes-card-order). It runs every step, and answers their
 // errors together; a turn it cannot take ends it, and so does a step that answers ErrNoMoreSteps, which takes no turn
 // for the steps after it.
-func HoldTestTurnEach(purpose string, outer func(work func() error) error, steps []func() error) error {
+func holdTurnEach(name, purpose string, outer func(work func() error) error, steps []func() error) error {
 	var failed error
 	for index, step := range steps {
 		var taking, stopped error
@@ -547,7 +547,6 @@ func HoldTestTurnEach(purpose string, outer func(work func() error) error, steps
 			// Reset per-attempt state so a whole-card rerun under ShareLaneTurn
 			// replaces an earlier shared-card failure's stop signal (SQA-621).
 			taking, stopped = nil, nil
-			name := testTurn()
 			release, err := processcontrol.TakeTurn(name, fmt.Sprintf("%s, %d of %d", purpose, index+1, len(steps)), os.Stderr)
 			if taking = err; err != nil {
 				return err
@@ -565,7 +564,7 @@ func HoldTestTurnEach(purpose string, outer func(work func() error) error, steps
 	return failed
 }
 
-// ErrNoMoreSteps is what a step of HoldTestTurnEach answers when the steps after it are not to run: a run of the lanes
+// ErrNoMoreSteps is what a step of holdTurnEach answers when the steps after it are not to run: a run of the lanes
 // that yielded to a newer commit due takes no turn of the card or the machine for steps it will not run (SQA-438).
 var ErrNoMoreSteps = errors.New("no more steps")
 
@@ -573,7 +572,7 @@ var ErrNoMoreSteps = errors.New("no more steps")
 // commit's tests have the machine's commit to themselves (testTurn).
 func (l *landing) testInTurn(ctx context.Context) error {
 	waiting := time.Now()
-	release, err := processcontrol.TakeTurn(cmp.Or(l.TestTurn, testTurn()), "the tests of "+l.Ref, l.Log)
+	release, err := processcontrol.TakeTurn(cmp.Or(l.TestTurn, TestTurnOf(cmp.Or(l.trunk, l.Repo))), "the tests of "+l.Ref, l.Log)
 	if err != nil {
 		return err
 	}

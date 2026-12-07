@@ -288,7 +288,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			continue
 		}
 		fmt.Fprintf(output, "validate -run cycle lane %s\n", suite.Lane)
-		// A lane runs in the test turn, a lane of several packages one test at a time (testSteps, landing.HoldTestTurnEach),
+		// A lane runs in the test turn, a lane of several packages one test at a time (testSteps, landing.HoldTestTurnEachIn),
 		// and on the card in the card's turn for each, taken before the test turn, so a commit's tests and its lanes
 		// take the machine between them (lanes-turns) and a step waiting for the card holds no test turn
 		// (lanes-card-order): a commit beside the lanes was refused for memory, its lanes waited the models lane's hours,
@@ -809,7 +809,7 @@ func requiredPass(report testevidence.GoTestReport, packages []string, selected 
 }
 
 // inNoTurn runs each step inside outer and in no turn of the machine, as a test's lanes run (Plan.TakesTurns), and
-// answers their errors together; a step that answers landing.ErrNoMoreSteps ends it, as it ends HoldTestTurnEach.
+// answers their errors together; a step that answers landing.ErrNoMoreSteps ends it, as it ends landing.HoldTestTurnEachIn.
 func inNoTurn(_ string, outer func(work func() error) error, steps []func() error) error {
 	var failed error
 	for _, step := range steps {

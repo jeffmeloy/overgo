@@ -331,7 +331,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 					return err
 				}
 			}
-			lanes := Plan{Suites: suites, LanesKept: kept, HoldsCard: landing.ShareLaneTurn, SharesMachine: shareQuietMachine, TakesTurns: landing.HoldTestTurnEach}
+			lanes := Plan{Suites: suites, LanesKept: kept, HoldsCard: landing.ShareLaneTurn, SharesMachine: shareQuietMachine, TakesTurns: landing.HoldTestTurnEachIn(*root)}
 			// A run a runner starts yields to a newer commit due between packages (lanes-first/yield).
 			lanes.Yields = lanesYield(ctx, *root)
 			return executeRun(ctx, output, *root, storeRoot, store, lanes, scope)
@@ -396,7 +396,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		return executeRun(ctx, output, *root, storeRoot, store, plan.OnlyTrained(), scopeCells)
 	}
 	if *execute {
-		plan.LanesKept, plan.HoldsCard, plan.SharesMachine, plan.TakesTurns = trunkCheckout(ctx, *root), landing.ShareLaneTurn, shareQuietMachine, landing.HoldTestTurnEach
+		plan.LanesKept, plan.HoldsCard, plan.SharesMachine, plan.TakesTurns = trunkCheckout(ctx, *root), landing.ShareLaneTurn, shareQuietMachine, landing.HoldTestTurnEachIn(*root)
 		return executeRun(ctx, output, *root, storeRoot, store, plan, scope)
 	}
 	return clioptions.WritePrettyJSON(output, plan)

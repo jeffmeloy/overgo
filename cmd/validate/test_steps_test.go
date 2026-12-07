@@ -19,7 +19,7 @@ import (
 
 // TestALanePackageRunsTestByTest holds a lane run package by package to running each package's tests one at a time
 // (lanes-yield): a fixture package of two tests is two steps of the lane, each its own go test process naming one test
-// with the lane's flags, so the turn the steps take (Plan.TakesTurns, landing.HoldTestTurnEach) passes to a waiting
+// with the lane's flags, so the turn the steps take (Plan.TakesTurns, landing.HoldTestTurnEachIn) passes to a waiting
 // commit between the tests. In the run at c79cfc121 one package held the card and the test turn 1 h 26 min, and a
 // commit waited 81 min.
 func TestALanePackageRunsTestByTest(t *testing.T) {

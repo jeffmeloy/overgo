@@ -217,7 +217,7 @@ func run(args []string) error {
 			// exists (turn-priority).
 			return runLimited(context.Background(), loopWorktree, "lanes-due", "lane", "lanes", limits.Lane, func(ctx context.Context) error {
 				return validateTo(ctx, os.Stdout, checkout, roots.Store, []string{plan.LanesDueEnvironment + "=" + due,
-					processcontrol.BackgroundEnvironment + "=" + processcontrol.AttemptTurnPrefix}, "-run", "-lanes", "-reached")
+					processcontrol.BackgroundEnvironment + "=" + landing.AttemptTurnsOf(loopWorktree)}, "-run", "-lanes", "-reached")
 			})
 		}, func() error { return startLanesRunnerWithLimit(limits.Lane) })
 	}

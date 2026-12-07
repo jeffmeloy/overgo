@@ -67,7 +67,7 @@ func TestTheLanesGiveTheirTurnToAReadyCommit(t *testing.T) {
 			return nil
 		},
 	}
-	testcheck.NoError(t, HoldTestTurnEach("a fixture lane", func(work func() error) error { return work() }, steps))
+	testcheck.NoError(t, holdTurnEach(testTurn(), "a fixture lane", func(work func() error) error { return work() }, steps))
 	testcheck.NoError(t, <-ended)
 
 	fixture := t.TempDir()
@@ -126,7 +126,7 @@ func TestALanesPackageWaitingForTheCardHoldsNoTestTurn(t *testing.T) {
 		return work()
 	}
 	ran := false
-	testcheck.NoError(t, HoldTestTurnEach("a fixture lane", waitingForTheCard, []func() error{func() error { ran = true; return nil }}))
+	testcheck.NoError(t, holdTurnEach(testTurn(), "a fixture lane", waitingForTheCard, []func() error{func() error { ran = true; return nil }}))
 	if !ran {
 		t.Error("the package did not run once it held the card and the test turn")
 	}

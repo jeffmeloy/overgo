@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"overgo/internal/gitauthority"
@@ -28,6 +31,13 @@ func repositoryKey(dir string) string {
 // go test ./internal/landing run by hand did on 2026-12-06 (SQA-656).
 func AttemptTurnsOf(dir string) string {
 	return processcontrol.AttemptTurnPrefix + repositoryKey(dir) + ":"
+}
+
+// HoldAttemptTurn takes this process's commit-attempt turn (AttemptTurnsOf) of the repository the checkout at dir
+// belongs to for the commit attempt of reference, held until the function it returns is called: work no one waits on
+// starts nothing new while any is held.
+func HoldAttemptTurn(dir, reference string, log io.Writer) (func() error, error) {
+	return processcontrol.TakeTurn(AttemptTurnsOf(dir)+strconv.Itoa(os.Getpid()), "the commit attempt of "+reference, log)
 }
 
 // TestTurnOf is the test turn (testTurn) of the repository the checkout at dir belongs to, the machine's own where git

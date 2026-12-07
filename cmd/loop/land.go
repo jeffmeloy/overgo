@@ -67,9 +67,14 @@ type landOutcome struct {
 // reason as text; an error is the step being unable to run at all. Cleared
 // removes what nothing holds and says what it did: it has no failure to give.
 type rowWorld interface {
+	// Attempt holds a commit-attempt turn of the repository from before the gate takes its own until the function it
+	// returns is called (landing.HoldAttemptTurn).
+	Attempt(reference string) (func() error, error)
 	Gate(reference, messageFile string) (failure string, err error)
 	Landed(reference string) (commit string, err error)
 	Cleared(reference string) string
+	// Deferred says whether the gate deferred non-edited GPU/model tests to the re-test (slow-tests-after-commit/do).
+	Deferred() bool
 }
 
 // landRow runs the sequence and stops at the first phase that does not pass.
@@ -233,6 +238,14 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, error) {
 	return refusal, nil
 }
 
+// Attempt holds the checkout's commit-attempt turn for this process (landing.HoldAttemptTurn).
+func (w *execRowWorld) Attempt(reference string) (func() error, error) {
+	return landing.HoldAttemptTurn(loopWorktree, reference, os.Stderr)
+}
+
+// Deferred says whether the gate said it deferred tests to the re-test.
+func (w *execRowWorld) Deferred() bool { return w.deferred }
+
 // Landed confirms from git that the commit the gate reported, or HEAD when it
 // reported none, is the landing of reference and that HEAD holds it. It is
 // HEAD itself for a commit just made; for one the trunk already held, which a
@@ -290,22 +303,11 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 		}
 	}
 	beforeRefusals, _ := landing.ReadRefusals(loopWorktree)
-	world := &execRowWorld{message: message}
-	outcome, err := landRow(world, reference, messageFile)
-	if err == nil && outcome.Outcome == outcomeReady {
-		// The commit landed whatever the lanes do: a runner that does not start is said, and fails the command.
-		start := startLanesRunner
-		if deferred, deferErr := cardDeferred(); deferErr == nil && deferred {
-			start = nil
-		}
-		var putOff landing.DeferredLanes
-		if putOff, err = landing.LandedDeferred(loopWorktree, outcome.Commit); err == nil {
-			outcome.Lanes, err = lanesAfterLanding(loopWorktree, reference, outcome.Commit, world.deferred, putOff, start)
-		}
-		if err != nil {
-			outcome.Lanes = "the cycle's lanes did not start: " + err.Error()
-		}
+	start := startLanesRunner
+	if deferred, deferErr := cardDeferred(); deferErr == nil && deferred {
+		start = nil
 	}
+	outcome, err := landNamingDue(loopWorktree, &execRowWorld{message: message}, reference, messageFile, start)
 	if outcome.Detail != "" {
 		refusal, recordErr := recordLoopRefusal(loopWorktree, reference, outcome.Detail, false, len(beforeRefusals))
 		outcome.Refusal, err = &refusal, errors.Join(err, recordErr)
@@ -320,6 +322,30 @@ func landCommand(reference, messageFile string, input io.Reader, output io.Write
 		err = fmt.Errorf("%s %s at %s", reference, outcome.Outcome, outcome.Phase)
 	}
 	return err
+}
+
+// landNamingDue runs the row sequence through world and names a commit it confirms due to the re-test
+// (lanesAfterLanding) before it gives back the commit-attempt turn it took before the gate took its own, so no run
+// waiting on the turns starts a test against the commit before (SQA-658: the gate gave its turn back as it exited, and
+// the commit was named due only after the landing's clearing). The commit landed whatever the lanes do: a runner that
+// does not start is said, and fails the command.
+func landNamingDue(root string, world rowWorld, reference, messageFile string, start func() error) (outcome landOutcome, err error) {
+	attempt, err := world.Attempt(reference)
+	if err != nil {
+		return landOutcome{Reference: reference, Outcome: outcomeRefused, Phase: phaseGate}, err
+	}
+	defer func() { err = errors.Join(err, attempt()) }()
+	if outcome, err = landRow(world, reference, messageFile); err != nil || outcome.Outcome != outcomeReady {
+		return outcome, err
+	}
+	var putOff landing.DeferredLanes
+	if putOff, err = landing.LandedDeferred(root, outcome.Commit); err == nil {
+		outcome.Lanes, err = lanesAfterLanding(root, reference, outcome.Commit, world.Deferred(), putOff, start)
+	}
+	if err != nil {
+		outcome.Lanes = "the cycle's lanes did not start: " + err.Error()
+	}
+	return outcome, err
 }
 
 // commitReady refuses, before the checker is built, a commit from a checkout whose data is not there

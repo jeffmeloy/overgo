@@ -39,7 +39,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -239,7 +238,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	// A non-preflight attempt holds a turn of its own for its life, by which work no one waits on (the lanes run a
 	// landing starts) finds it and starts nothing new until it ends (turn-priority).
 	if !options.Preflight {
-		attempt, err := processcontrol.TakeTurn(AttemptTurnsOf(options.Repo)+strconv.Itoa(os.Getpid()), "the commit attempt of "+options.Ref, options.Log)
+		attempt, err := HoldAttemptTurn(options.Repo, options.Ref, options.Log)
 		if err != nil {
 			return "", err
 		}

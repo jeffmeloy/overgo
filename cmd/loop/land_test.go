@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -13,7 +14,27 @@ type fakeRowWorld struct {
 	gate      string
 	landedErr error
 	calls     []string
+	// commit is what git confirms as the landing, a fixed hash where it is empty.
+	commit string
+	// given is called as the commit-attempt turn Attempt took goes.
+	given func()
 }
+
+// attemptCall and givenCall are the calls a world records as the commit-attempt turn is taken and given back.
+const attemptCall, givenCall = "attempt", "given"
+
+func (w *fakeRowWorld) Attempt(string) (func() error, error) {
+	w.calls = append(w.calls, attemptCall)
+	return func() error {
+		w.calls = append(w.calls, givenCall)
+		if w.given != nil {
+			w.given()
+		}
+		return nil
+	}, nil
+}
+
+func (w *fakeRowWorld) Deferred() bool { return false }
 
 func (w *fakeRowWorld) Gate(string, string) (string, error) {
 	w.calls = append(w.calls, phaseGate)
@@ -22,7 +43,7 @@ func (w *fakeRowWorld) Gate(string, string) (string, error) {
 
 func (w *fakeRowWorld) Landed(string) (string, error) {
 	w.calls = append(w.calls, phaseLanded)
-	return "0123456789abcdef0123456789abcdef01234567", w.landedErr
+	return cmp.Or(w.commit, "0123456789abcdef0123456789abcdef01234567"), w.landedErr
 }
 
 // clearedCall is the call a world records when the row sequence asks it to clear, and what the

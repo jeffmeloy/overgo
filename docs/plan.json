@@ -9,22 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "due-before-the-turn",
-      "title": "A landing names its commit due (lanes_due.json) before the commit-attempt turn is given back, so no runner waiting on the turn starts a test against the commit before (SQA-658)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A landing names its commit due (lanes_due.json) before the commit-attempt turn is given back, so no runner waiting on the turn starts a test against the commit before (SQA-658)",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestTheCommitDueIsNamedBeforeTheTurnGoes$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing"
-          ],
-          "rationale": "Note: SQA-658: the gate lets the commit-attempt turn go as it exits, and cmd/loop clears leftovers before it writes lanes_due.json, so a runner waiting on the turn starts a test against the commit before; it yields before its next test, one test spent per landing."
-        }
-      ]
-    },
-    {
       "id": "delete-dead-code",
       "title": "Delete the dead code the starting survey found and the flags nothing sets, and make the gate's reach check find the next",
       "steps": [

@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
+	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testevidence"
 )
@@ -37,13 +38,17 @@ type LanesVerdict struct {
 	Failed []string  `json:"failed,omitempty"`
 	Error  string    `json:"error,omitempty"`
 	Ended  time.Time `json:"ended,omitzero"`
+	// Settled are the failing tests of Failed whose last result, kept since the verdict ended, is a pass: a red verdict
+	// counts as failing only the tests whose last result is still a failure (SQA-652: the red at dce1fd7a1 named one test
+	// that passed again at fbc7a5e21). ReadLanesVerdict moves them here from Failed; the runner writes none.
+	Settled []string `json:"settled,omitempty"`
 }
 
 // IsRed reports whether the verdict records a failing post-commit re-test.
 // Legacy records written before Passed existed carry no Error or Failed entries
 // and are treated as non-red.
 func (v LanesVerdict) IsRed() bool {
-	return v.Commit != "" && !v.Passed && (v.Error != "" || len(v.Failed) > 0)
+	return v.Commit != "" && !v.Passed && (len(v.Failed) > 0 || v.Error != "" && len(v.Settled) == 0)
 }
 
 // Summary formats the failing targets or error text for refusal and status lines.
@@ -80,7 +85,31 @@ func ReadLanesVerdict(root string) (LanesVerdict, bool, error) {
 	if err != nil {
 		return LanesVerdict{}, false, err
 	}
+	results := plan.ReadTestResults(root)
+	verdict.Failed = slices.DeleteFunc(verdict.Failed, func(entry string) bool {
+		key, named := failedTest(entry)
+		result, kept := results[key]
+		settled := named && kept && !result.Failed && !result.Yielded && result.Ended.After(verdict.Ended)
+		if settled {
+			verdict.Settled = append(verdict.Settled, entry)
+		}
+		return settled
+	})
 	return verdict, verdict.Commit != "", nil
+}
+
+// failedTest is the key a failing target that names a test is kept under (plan.PassedTest): "overgo/internal/foo
+// TestBar" or "overgo/internal/foo: TestBar"; none for a target that names no test, a package or a lane.
+func failedTest(entry string) (string, bool) {
+	pkg, test, cut := strings.Cut(entry, ":")
+	if !cut {
+		pkg, test, cut = strings.Cut(entry, " ")
+	}
+	pkg, test = strings.TrimSpace(pkg), strings.TrimSpace(test)
+	if !cut || moduleRelativePackage(pkg) == "" || !strings.HasPrefix(test, "Test") || strings.ContainsAny(test, " \t") {
+		return "", false
+	}
+	return plan.PassedTest(pkg, test), true
 }
 
 // WriteLanesVerdict writes verdict to LanesVerdictFile in root's process state directory.
@@ -153,10 +182,14 @@ func MergeFailedTargets(groups ...[]string) []string {
 // into "./internal/foo".
 func moduleRelativePackage(entry string) string {
 	pkg, _, _ := strings.Cut(entry, ":")
-	pkg = strings.TrimSpace(pkg)
-	if pkg == "" || strings.ContainsAny(pkg, " \t") {
+	// A test kept as the runner keeps it, "overgo/internal/foo TestBar" (plan.PassedTest), names its package first; a lane
+	// ("cycle lane models") names none. It had been read as naming no package, so a red verdict blocked nothing
+	// (SQA-652).
+	fields := strings.Fields(pkg)
+	if len(fields) == 0 {
 		return ""
 	}
+	pkg = fields[0]
 	if strings.HasPrefix(pkg, "./") {
 		return pkg
 	}

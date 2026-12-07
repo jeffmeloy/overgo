@@ -48,8 +48,9 @@ func (l *landing) modulePackages(ctx context.Context) ([]string, error) {
 	return packages, nil
 }
 
-// realDataReaders reads the record of the checkout at root, none where none is kept.
-func realDataReaders(root string) (map[string][]string, error) {
+// RealDataReaders reads the record of the checkout at root, the tests a landing skips before its commit by package, which
+// the re-test owes; none where none is kept.
+func RealDataReaders(root string) (map[string][]string, error) {
 	record := map[string][]string{}
 	err := jsonfile.Decode(filepath.Join(root, processlock.StateDirectory, realDataRecord), &record)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -72,7 +73,7 @@ func readsRealData(root, path string) bool {
 // once, and says how many tests and packages the record holds. A test is never taken out: one that stops reading the
 // real data root runs after the commit still, where every test it was put off for runs.
 func keepRealDataReaders(root, noted, module, dataRoot string) (tests, packages int, err error) {
-	record, err := realDataReaders(root)
+	record, err := RealDataReaders(root)
 	if err != nil {
 		return 0, 0, err
 	}

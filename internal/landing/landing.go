@@ -962,7 +962,7 @@ func (l *landing) vet(ctx context.Context) error {
 // in the gate's folder, since the path is a setting a test reads and Go's cache keys on it.
 func (l *landing) test(ctx context.Context) error {
 	root := cmp.Or(l.trunk, l.Repo)
-	record, err := realDataReaders(root)
+	record, err := RealDataReaders(root)
 	if err != nil {
 		return err
 	}

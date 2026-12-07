@@ -32,7 +32,7 @@ func TestARealDataTestOfAnUneditedPackageRunsAfterTheCommit(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(noted, []byte(lines), 0o600))
 	tests, packages, err := keepRealDataReaders(root, noted, "overgo", dataRoot)
 	testcheck.NoError(t, err)
-	record := testcheck.Must(realDataReaders(root))(t)
+	record := testcheck.Must(RealDataReaders(root))(t)
 	want := map[string][]string{"./internal/audio": {"TestASRAcceptance"}, "./internal/serve": {"TestServesARealModel"}}
 	if !maps.EqualFunc(record, want, slices.Equal) || tests != 2 || packages != 2 {
 		t.Fatalf("the record holds %v (%d tests in %d packages), want %v", record, tests, packages, want)

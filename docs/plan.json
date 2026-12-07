@@ -27,23 +27,6 @@
       ]
     },
     {
-      "id": "retest-settles",
-      "title": "The re-test finishes what it owes and a red verdict blocks only while its tests fail: the real-data lane runs only the tests the record names (the rest ran before the commit); a put-off package or lane leaves the due record once it passes at the commit it was due at; a failed test kept as \"pkg Test\" names its package as \"pkg: Test\" does; and a red verdict counts as failing only the tests whose last result is still a failure (SQA-651, SQA-652)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The re-test finishes what it owes and a red verdict blocks only while its tests fail: the real-data lane runs only the tests the record names (the rest ran before the commit); a put-off package or lane leaves the due record once it passes at the commit it was due at; a failed test kept as \"pkg Test\" names its package as \"pkg: Test\" does; and a red verdict counts as failing only the tests whose last result is still a failure (SQA-651, SQA-652)",
-          "verify": "go test ./internal/landing ./cmd/loop ./cmd/validate -count=1 -run '^(TestARedVerdictBlocksOnlyWhileItsTestsFail|TestEveryDeferredLaneRunsInItsRetest|TestTheRealDataLaneRunsOnlyRecordedTests)$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/validate"
-          ],
-          "rationale": "Note: SQA-651: lanes_due.json at 1fc203a88 carries 18 real-data packages the old gate put off (about 1,426 tests run one by one) though the record names 4 packages and 36 tests, and a carried lane restarts after each landing. SQA-652: a failed test is kept as \"overgo/cmd/evaluate TestThe...\" and moduleRelativePackage cuts only on ':', so a red verdict maps to no package and admits any change reaching a cycle lane; its one test passed again at fbc7a5e21."
-        }
-      ]
-    },
-    {
       "id": "retire-moves-dependents",
       "title": "Retiring a step other steps depend on names the step that carries its work (cmd/plan -retire -into), which takes its place in their depends_on, and is refused otherwise; the plan's depends_on on steps retired without landing move in the same change (SQA-653)",
       "steps": [
@@ -57,6 +40,40 @@
             "docs/plan.json"
           ],
           "rationale": "Note: SQA-653: retiring one-rule-decides-what-runs/passes-by-inputs (folded into retries-keep-passes/do) left tools-not-hands/cheap-stages-once depending on an absent step, which dispatch counts as done, so cmd/plan -next dispatched it ahead of the step that now carries its prerequisite. A retirement that names its successor moves its dependents with it."
+        }
+      ]
+    },
+    {
+      "id": "register-is-the-reviewers",
+      "title": "The findings register is the reviewer's alone: a finding is answered by a plan row naming its id, and the lead's triage map in the register, its answer digests and the landing's stamping of them are deleted, every reader migrated in the same change",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The findings register is the reviewer's alone: a finding is answered by a plan row naming its id, and the lead's triage map in the register, its answer digests and the landing's stamping of them are deleted, every reader migrated in the same change",
+          "verify": "go test ./internal/plan ./internal/landing -count=1 -run '^TestAFindingIsAnsweredOnlyByARowNamingIt$'",
+          "files": [
+            "internal/plan",
+            "internal/landing",
+            "cmd/loop",
+            "skill.md",
+            "docs/sqa.md"
+          ],
+          "rationale": "Note: Owner, 2026-12-06: the reviewer overwrites docs/sqa_findings.json after each review with the open findings alone, most severe first, so the lead's master_lead_triage is gone each time. A plan row naming a finding's id already answers it at dispatch (namedByARow); the triage map, its answer digests and the landing's stamping of them (StampTriageAnswers, landing.go's commit) then answer nothing."
+        }
+      ]
+    },
+    {
+      "id": "wan-remeasured",
+      "title": "The four official Wan 2.1 1.3B workflows are measured again at HEAD, after warm sessions (fbc7a5e21), with cmd/validate -run -model for each, published with cmd/loop -publish-scorecard, which files any gap left as rows, and the README regenerated from that record",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The four official Wan 2.1 1.3B workflows are measured again at HEAD, after warm sessions (fbc7a5e21), with cmd/validate -run -model for each, published with cmd/loop -publish-scorecard, which files any gap left as rows, and the README regenerated from that record",
+          "verify": "go run ./cmd/validate -readme -check",
+          "files": [
+            "README.md"
+          ],
+          "rationale": "Note: SQA-648: the newest Linux scorecard (scorecard-20261206T210651Z at 948e194a4) was measured before warm sessions landed (fbc7a5e21) and shows the four Wan 2.1 1.3B workflows 7% to 21% over ComfyUI 0.46.0's warm times and Control 4% over its peak memory. Whether a gap remains is known only from a new measurement; the publication files what remains as rows."
         }
       ]
     },

@@ -192,8 +192,11 @@ func writeStatus(root string, said io.Writer) error {
 	}
 	if status.Retest != nil {
 		state := "passed"
-		if status.Retest.IsRed() {
+		switch {
+		case status.Retest.IsRed():
 			state = "RED (" + status.Retest.Summary() + ")"
+		case len(status.Retest.Settled) > 0:
+			state = "settled: its failing tests passed since (" + strings.Join(status.Retest.Settled, ", ") + ")"
 		}
 		if _, err := fmt.Fprintf(said, "re-test at %.12s: %s\n", status.Retest.Commit, state); err != nil {
 			return err

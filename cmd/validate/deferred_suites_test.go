@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -64,6 +65,28 @@ func TestAYieldResumesTheDeferredSuite(t *testing.T) {
 	for test, want := range map[string]bool{"TestPassedHere": true, "TestYieldedHere": false, "TestPassedBefore": false, "TestNeverRun": false} {
 		if got := current("./internal/a", test); got != want {
 			t.Errorf("%s is current: %v, want %v", test, got, want)
+		}
+	}
+}
+
+// TestTheRealDataLaneRunsOnlyRecordedTests verifies that the real-data lane a runner is given owes only the tests the
+// real-data record beside its due record names, as a landing skipped those alone and ran the rest of their packages
+// before its commit: a recorded test is owed until it passes at HEAD, an unrecorded test of a recorded package is not,
+// and a package the record no longer names owes nothing (SQA-651: 18 packages an earlier gate put off ran every test).
+func TestTheRealDataLaneRunsOnlyRecordedTests(t *testing.T) {
+	root, head := fixtureRepository(t)
+	state := filepath.Join(t.TempDir(), "trunk", ".overgo-runtime")
+	testcheck.NoError(t, os.MkdirAll(state, 0o700))
+	testcheck.NoError(t, jsonfile.Write(filepath.Join(state, "real_data_readers.json"), map[string][]string{"./internal/a": {"TestReads", "TestReadsPassed"}}, clioptions.PrivateFileMode))
+	t.Setenv(plan.LanesDueEnvironment, filepath.Join(state, "lanes_due.json"))
+	results := map[string]plan.TestResult{testKey("./internal/a", "TestReadsPassed"): {Commit: head, DataDigest: plan.CurrentDataDigest()}}
+	left := testcheck.Must(passedHere(t.Context(), &bytes.Buffer{}, root, results, []SelectedSuite{{Lane: landing.RealDataLane, Each: [][]string{{"./internal/a"}, {"./internal/stale"}}}}))(t)
+	for _, check := range []struct {
+		pkg, test string
+		current   bool
+	}{{"./internal/a", "TestReads", false}, {"./internal/a", "TestReadsPassed", true}, {"./internal/a", "TestComputes", true}, {"./internal/stale", "TestAnything", true}} {
+		if got := left[0].Current(check.pkg, check.test); got != check.current {
+			t.Errorf("%s %s is current: %v, want %v", check.pkg, check.test, got, check.current)
 		}
 	}
 }

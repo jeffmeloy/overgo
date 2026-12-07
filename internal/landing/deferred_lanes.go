@@ -7,6 +7,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
+	"overgo/internal/plan"
 )
 
 // DeferredLanes are the lanes, of those a landing puts off to its commit's re-test, that the cycle's own lanes do not
@@ -31,6 +32,44 @@ func (d DeferredLanes) Merge(more DeferredLanes) DeferredLanes {
 		merged[name] = slices.Compact(entries)
 	}
 	return merged
+}
+
+// Owed are the entries of d, put off at commit, that the re-test still owes once the run at commit ended as the results
+// kept at root say: a package of a lane run package by package leaves once its tests ran at commit and none failed or
+// yielded, a lane run whole once it passed there, and a package of the real-data lane once the real-data record names
+// no test of it, a landing having run its other tests before its commit (SQA-651: 18 packages an earlier gate put off
+// were carried, and the whole carry restarted, after every landing until a whole run passed).
+func (d DeferredLanes) Owed(root, commit string) (DeferredLanes, error) {
+	results := plan.ReadTestResults(root)
+	record, err := RealDataReaders(root)
+	if err != nil {
+		return nil, err
+	}
+	ran, broke := map[string]bool{}, map[string]bool{}
+	for key, result := range results {
+		pkg := moduleRelativePackage(key)
+		if result.Commit != commit || pkg == "" {
+			continue
+		}
+		ran[pkg] = true
+		broke[pkg] = broke[pkg] || result.Failed || result.Yielded
+	}
+	owed := DeferredLanes{}
+	for name, entries := range d {
+		if len(entries) == 0 {
+			continue
+		}
+		if whole, kept := results[plan.LaneTest(name)]; !strings.HasPrefix(entries[0], "./") && kept && whole.Commit == commit && !whole.Failed && !whole.Yielded {
+			continue
+		}
+		for _, entry := range entries {
+			settled := strings.HasPrefix(entry, "./") && ran[entry] && !broke[entry]
+			if !settled && (name != RealDataLane || len(record[entry]) > 0) {
+				owed[name] = append(owed[name], entry)
+			}
+		}
+	}
+	return owed, nil
 }
 
 // ReadDeferredLanes reads the lanes put off that the due record at path (the runner's lanes_due.json) keeps.

@@ -84,7 +84,8 @@ func closedRows(root, reference, commit string) ([]string, error) {
 // closed a row or deferred reached GPU/model tests (slow-tests-after-commit/do). The lanes putOff names, those the
 // cycle's own lanes do not run, are kept in the due record with those an earlier commit put off that no passing verdict
 // at that commit ran, so the run at commit runs them all (every-deferred-lane-runs): a red verdict stops at the first
-// failing lane, so it does not say the lanes after it ran (SQA-650).
+// failing lane, so it does not say the lanes after it ran (SQA-650); of those, what the run at the earlier commit passed
+// leaves (DeferredLanes.Owed, SQA-651).
 func lanesAfterLanding(root, reference, commit string, deferred bool, putOff landing.DeferredLanes, start func() error) (string, error) {
 	closed, err := closedRows(root, reference, commit)
 	if err != nil {
@@ -111,7 +112,11 @@ func lanesAfterLanding(root, reference, commit string, deferred bool, putOff lan
 		return "", err
 	}
 	if earlier.Commit != "" && (earlier.Commit != completed.Commit || !completed.Passed) {
-		putOff = earlier.Deferred.Merge(putOff)
+		owed, err := earlier.Deferred.Owed(root, earlier.Commit)
+		if err != nil {
+			return "", err
+		}
+		putOff = owed.Merge(putOff)
 	}
 	if err := jsonfile.Write(filepath.Join(state, lanesDueFile), lanesDue{Commit: commit, Rows: rows, Deferred: putOff}, clioptions.PrivateFileMode); err != nil {
 		return "", err

@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -176,7 +177,8 @@ func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]
 }
 
 // passedHere leaves out of suites, the lanes put off, what a run at root's HEAD passed already on the data it reads now:
-// a lane run whole that passed there, and in a lane run test by test each test that did.
+// a lane run whole that passed there, and in a lane run test by test each test that did; of the real-data lane it
+// leaves out too every test the real-data record does not name.
 func passedHere(ctx context.Context, output io.Writer, root string, results map[string]plan.TestResult, suites []SelectedSuite) ([]SelectedSuite, error) {
 	if len(suites) == 0 {
 		return nil, nil
@@ -190,13 +192,25 @@ func passedHere(ctx context.Context, output io.Writer, root string, results map[
 		result, held := results[key]
 		return held && !result.Failed && !result.Yielded && result.Commit == at && (dataDigest == "" || result.DataDigest == dataDigest)
 	}
+	// The real-data lane owes only the tests the record beside the due record names: a landing skipped those alone and
+	// ran the rest of their packages before its commit (SQA-651: every test of 18 packages ran one by one).
+	recorded := map[string][]string{}
+	if due := os.Getenv(plan.LanesDueEnvironment); due != "" {
+		if recorded, err = landing.RealDataReaders(filepath.Dir(filepath.Dir(due))); err != nil {
+			return nil, err
+		}
+	}
 	var left []SelectedSuite
 	for _, suite := range suites {
 		if len(suite.Each) == 0 && passed(testKey("", suite.Lane)) {
 			fmt.Fprintf(output, "validate -run: lane %s, put off, passed at %.12s before the run yielded\n", suite.Lane, at)
 			continue
 		}
-		suite.Current = func(pkg, test string) bool { return passed(testKey(pkg, test)) }
+		owed := func(string, string) bool { return true }
+		if suite.Lane == landing.RealDataLane {
+			owed = func(pkg, test string) bool { return slices.Contains(recorded[pkg], test) }
+		}
+		suite.Current = func(pkg, test string) bool { return !owed(pkg, test) || passed(testKey(pkg, test)) }
 		left = append(left, suite)
 	}
 	return left, nil

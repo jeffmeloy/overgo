@@ -22,7 +22,6 @@ type ResourceHolders struct {
 // SessionNotice holds the session-level operational context that both
 // `go run ./cmd/plan -next` and the session hooks print beside the dispatched step.
 type SessionNotice struct {
-	Preflight      string
 	Land           string
 	MeasurementRun string
 	Holders        ResourceHolders
@@ -63,7 +62,6 @@ func BuildSessionNotice(root string, dispatch Dispatch, document *Plan) SessionN
 	}
 	if dispatch.Item != "" && dispatch.Step != "" && dispatch.Step != "." && dispatch.Waiting == "" && !dispatch.Complete {
 		ref := dispatch.Item + "/" + dispatch.Step
-		notice.Preflight = "go run ./cmd/gate -plan " + ref + " -preflight"
 		notice.Land = "go run ./cmd/loop -land " + ref + " -message-file -"
 	}
 	if document != nil {
@@ -107,9 +105,6 @@ func (h ResourceHolders) Lines() []string {
 // session hooks.
 func (n SessionNotice) Lines() []string {
 	var lines []string
-	if n.Preflight != "" {
-		lines = append(lines, "preflight: "+n.Preflight)
-	}
 	if n.Land != "" {
 		lines = append(lines, "land: "+n.Land)
 	}

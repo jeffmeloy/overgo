@@ -41,7 +41,7 @@ func TestChecksAreRankedByWhatTheyRefused(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("the worklist is %v, want %v", got, want)
 	}
-	if err := run([]string{"-preflight", "row/do", "other/do"}); err == nil || !strings.Contains(err.Error(), "read by no flag") || !strings.Contains(err.Error(), "other/do") {
+	if err := run([]string{"-land", "row/do", "other/do"}); err == nil || !strings.Contains(err.Error(), "read by no flag") || !strings.Contains(err.Error(), "other/do") {
 		t.Fatalf("a row given beside the flag's own ended with %v, want it refused by name", err)
 	}
 }

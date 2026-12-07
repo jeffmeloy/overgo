@@ -41,7 +41,6 @@ func TestALandingGoesThroughTheLoop(t *testing.T) {
 		// A command that names the gate's package and no plan lands nothing.
 		"go vet ./cmd/gate/":                      false,
 		"go test ./cmd/gate -count=1":             false,
-		"go run ./cmd/loop -preflight row/do":     false,
 		"go run ./cmd/gate --plan row/do":         true,
 		"go run ./cmd/gate -plan=row/do,row/next": true,
 	})

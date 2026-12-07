@@ -377,8 +377,7 @@ func ruleVerdict(command string) string {
 	}
 	if any(landsDirectly) {
 		return "go run ./cmd/gate lands without the loop's confirmation from git and its refusal's class: land with " +
-			"'go run ./cmd/loop -land <item>/<step> -message-file -', and preflight with 'go run ./cmd/loop -preflight " +
-			"<item>/<step>', which runs the gate as the commit does"
+			"'go run ./cmd/loop -land <item>/<step> -message-file -', which runs the gate as the commit does"
 	}
 	if any(marksTrunkMove) {
 		return "the trunk moves only by a landing: OVERGO_TRUNK_MOVE is the landing's own mark, and git's core.hooksPath is " +

@@ -117,7 +117,6 @@ func run(args []string) error {
 	publishTaskSpec := flags.String("publish-task", "", "publish one agent task contract from this spec")
 	publishDelegationSpec := flags.String("publish-delegation", "", "publish one delegated agent invocation from this spec")
 	efficiencyTraceSpecPath := flags.String("publish-efficiency-trace", "", "publish one measured interaction-work trace from this spec")
-	preflightReference := flags.String("preflight", "", "run the cheap checks of a commit of <item>/<step>[,<item>/<step>...] as -land would begin, the checker built from the trunk's commit and run in the commit's environment, and commit nothing")
 	landReference := flags.String("land", "", "land one row through the small gate over the dirty tree and confirm the landing from git: -land <item>/<step>; the landing writes the commit message")
 	landMessage := flags.String("message-file", "", "with -land: optional words of the lead the landing's message opens with, from a file; - reads them from standard input")
 	runTests := flags.Bool("run-tests", false, "run named packages or tests in the landing's own environment without stopping at the first failure and record every result into test_passes.json")
@@ -159,17 +158,14 @@ func run(args []string) error {
 		return errors.New("loop: -step-limit, -lane-limit and -phase-limit must not be negative")
 	}
 	limits := unattendedLimits{Step: *stepLimit, Lane: *laneLimit, Phase: *phaseLimit}
-	// No flag reads an argument that stands alone. Rows given to -preflight or -land with spaces between them were
+	// No flag reads an argument that stands alone. Rows given to -land with spaces between them were
 	// read as the first row and the rest dropped unsaid, so a commit of three rows made one (2026-11-28).
 	if flags.NArg() != 0 {
-		return fmt.Errorf("loop: %q is read by no flag: a flag takes one value, and -preflight takes its rows joined by commas", flags.Args())
+		return fmt.Errorf("loop: %q is read by no flag: a flag takes one value, and -land takes its rows joined by commas", flags.Args())
 	}
 	// A close-out is never a removal: with -closeout a place or a run's directory is refused as it is without -leftovers.
 	if err := removalFlags(*leftovers && !*closeout, *deletePlace, *withdrawRun, *confirmToken); err != nil {
 		return err
-	}
-	if *preflightReference != "" {
-		return preflightCommand(*preflightReference)
 	}
 	if *runTests {
 		return runTestsCommand(loopWorktree, *runTestsCard, *runTestsTags, *runTestsFilter, *runTestsPackages, os.Stdout, os.Stderr)

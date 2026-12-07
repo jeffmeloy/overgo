@@ -9,6 +9,39 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "retest-settles-by-the-run",
+      "title": "A put-off lane settles as its run settles it: a lane run whole that passed at the commit leaves the due record whole, and a package of a lane run package by package leaves once the run finished it in that lane without a failure or a yield, recorded by the runner per lane and package, never read from test results another run rewrote or a skipped test lacks (SQA-657)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A put-off lane settles as its run settles it: a lane run whole that passed at the commit leaves the due record whole, and a package of a lane run package by package leaves once the run finished it in that lane without a failure or a yield, recorded by the runner per lane and package, never read from test results another run rewrote or a skipped test lacks (SQA-657)",
+          "verify": "go test ./internal/landing ./cmd/validate -count=1 -run '^(TestEveryDeferredLaneRunsInItsRetest|TestARunKeepsWhatEachLanePackageFinished)$'",
+          "files": [
+            "internal/landing",
+            "cmd/validate",
+            "cmd/loop"
+          ],
+          "rationale": "Note: SQA-657: DeferredLanes.Owed (f328f9769) settles a package only when each test its lane listed passed at the commit, but a landing rewrites its host tests' results under the landed commit and a test skipped as not applicable keeps no pass, so passed packages are put off again at every landing until a whole run passes."
+        }
+      ]
+    },
+    {
+      "id": "due-before-the-turn",
+      "title": "A landing names its commit due (lanes_due.json) before the commit-attempt turn is given back, so no runner waiting on the turn starts a test against the commit before (SQA-658)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A landing names its commit due (lanes_due.json) before the commit-attempt turn is given back, so no runner waiting on the turn starts a test against the commit before (SQA-658)",
+          "verify": "go test ./cmd/loop -count=1 -run '^TestTheCommitDueIsNamedBeforeTheTurnGoes$'",
+          "files": [
+            "cmd/loop",
+            "internal/landing"
+          ],
+          "rationale": "Note: SQA-658: the gate lets the commit-attempt turn go as it exits, and cmd/loop clears leftovers before it writes lanes_due.json, so a runner waiting on the turn starts a test against the commit before; it yields before its next test, one test spent per landing."
+        }
+      ]
+    },
+    {
       "id": "delete-dead-code",
       "title": "Delete the dead code the starting survey found and the flags nothing sets, and make the gate's reach check find the next",
       "steps": [
@@ -23,27 +56,6 @@
             "docs"
           ],
           "rationale": "On 2026-12-06 cmd/loop, cmd/validate, cmd/plan, cmd/gate and cmd/finding held 168 flags (46, 72, 37, 3 and 10). Rewriting them into a few verbs (small-model-loop/few-verbs, retired 2026-12-06) was a harness for an operator nobody runs; deleting a flag nothing sets, with the branch only it reaches, is surface that goes."
-        }
-      ]
-    },
-    {
-      "id": "tools-not-hands",
-      "title": "The agent develops; the tools verify, record, triage and report",
-      "steps": [
-        {
-          "id": "cheap-stages-once",
-          "title": "The cheap stages run once per change: once a landing commits right after them (campaign 0), a separate preflight runs the same stages a second time, so the preflight command goes, or its results count for the landing that follows through the one record of passes",
-          "verify": "go test ./internal/landing ./cmd/loop -count=1 -run '^TestALandingDoesNotRepeatItsPreflight$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/gate",
-            "skill.md"
-          ],
-          "rationale": "From 2026-11-29 to 2026-12-06 the records hold 159 preflights (4.6 hours) beside 385 landing attempts, each landing then running the same space, form, rules, vet, fix and invariants stages again. When a landing commits right after its cheap stages, a refusal there costs what a preflight costs, so the second pass proves nothing new.",
-          "depends_on": [
-            "retries-keep-passes/do"
-          ]
         }
       ]
     },
@@ -468,7 +480,7 @@
             "live-visibility-and-hygiene/red-verdict-names-its-tests",
             "retries-keep-passes/do",
             "one-rule-decides-what-runs/delete-second-selectors",
-            "tools-not-hands/cheap-stages-once",
+            "tools-not-hands/no-second-preflight",
             "implicit-invariants/assumptions-checked",
             "no-endless-loops/no-rerun-at-same-inputs",
             "no-endless-loops/long-runs-resume-by-case",

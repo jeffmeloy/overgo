@@ -38,8 +38,7 @@ func TestNextSaysWhatTheHooksSayHelper(t *testing.T) {
 }
 
 // TestNextSaysWhatTheHooksSay verifies that `plan -next` prints everything the
-// session hooks report: the dispatched step with its preflight and land
-// commands, an active measurement run, live card and quiet-machine holders, and
+// session hooks report: the dispatched step with its land command, an active measurement run, live card and quiet-machine holders, and
 // open decisions.
 func TestNextSaysWhatTheHooksSay(t *testing.T) {
 	document := plan.Plan{
@@ -97,7 +96,6 @@ func TestNextSaysWhatTheHooksSay(t *testing.T) {
 
 	for _, want := range []string{
 		"sample-row / do:",
-		"preflight: go run ./cmd/gate -plan sample-row/do -preflight",
 		"land: go run ./cmd/loop -land sample-row/do -message-file -",
 		"OVERGO MEASUREMENT RUN:",
 		"lanes running since",

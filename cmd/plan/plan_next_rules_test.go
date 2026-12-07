@@ -12,8 +12,9 @@ import (
 )
 
 // TestPlanNextLeavesDoctrineToSkillMD verifies SQA-576: cmd/plan -next prints
-// the dispatched step with preflight and land commands and does not reprint
-// skill.md rule lines.
+// the dispatched step with its land command and does not reprint skill.md rule
+// lines; it suggests no preflight, a landing committing right after its cheap
+// stages (cheap-stages-once).
 func TestPlanNextLeavesDoctrineToSkillMD(t *testing.T) {
 	root := t.TempDir()
 	skill := "# Doctrine\n- landing rule for scope checks (check: internal/landing TestReachInvariants)\n"
@@ -41,8 +42,8 @@ func TestPlanNextLeavesDoctrineToSkillMD(t *testing.T) {
 	var out bytes.Buffer
 	testcheck.NoError(t, printDispatch(cli{next: true}, nil, &out))
 	got := out.String()
-	if !strings.Contains(got, "preflight: go run ./cmd/gate -plan demo/do -preflight") || !strings.Contains(got, "land: go run ./cmd/loop -land demo/do -message-file -") {
-		t.Fatalf("plan -next output missing preflight/land lines:\n%s", got)
+	if strings.Contains(got, "preflight: go run") || !strings.Contains(got, "land: go run ./cmd/loop -land demo/do -message-file -") {
+		t.Fatalf("plan -next output suggests a preflight or misses the land line:\n%s", got)
 	}
 	if strings.Contains(got, "rule: ") {
 		t.Fatalf("plan -next output unexpectedly reprinted skill.md rules:\n%s", got)

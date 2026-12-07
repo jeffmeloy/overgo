@@ -104,8 +104,6 @@ type execRowWorld struct {
 	// deferred reports whether the gate deferred non-edited GPU/model tests to
 	// the post-commit re-test runner (slow-tests-after-commit/do).
 	deferred bool
-	// preflight has the gate run its cheap stages over the same tree and commit nothing (preflightCommand).
-	preflight bool
 }
 
 // landedAs opens the commit in the gate's line that says a row landed.
@@ -223,9 +221,6 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, error) {
 		arguments := []string{gate, "-plan", reference}
 		if messageFile != "" {
 			arguments = append(arguments, "-message-file", messageFile)
-		}
-		if w.preflight {
-			arguments = append(arguments, "-preflight")
 		}
 		// The gate's progress is said as it comes, a wait for the card's turn among it, whom it waits for and since
 		// when: a landing's output had said nothing for the 6.8 hours its lanes waited (card-handover/lane-turn).
@@ -345,30 +340,6 @@ func commitReady(root string) error {
 		return fmt.Errorf("loop: this checkout's commits cannot pass, their tests reading a store: %w; go run ./cmd/loop -init checks it and keeps the folder", err)
 	}
 	return nil
-}
-
-// preflightCommand runs a commit's cheap checks for reference as the commit itself would begin, and commits nothing
-// (clone-process/preflight-as-commit): the gate built from the trunk's commit, as a commit's checker is, run under the
-// environment a commit's tools run in (landingEnvironment). The gate's own -preflight, started from a session, runs
-// the session's build under the session's environment: the clone's second commit attempt failed in its seventh stage
-// on a test the gate's preflight had passed minutes before, the card setting standing at 1 for the commit and unset
-// for the session (2026-11-25).
-func preflightCommand(reference string) error {
-	if !landing.IsPlanOnlyRef(reference) && strings.Count(reference, "/") != strings.Count(reference, ",")+1 {
-		return fmt.Errorf("usage: loop -preflight <item>/<step>[,<item>/<step>...]|%s", landing.PlanOnlyRef)
-	}
-	if err := commitReady(loopWorktree); err != nil {
-		return err
-	}
-	beforeRefusals, _ := landing.ReadRefusals(loopWorktree)
-	refusal, err := (&execRowWorld{preflight: true}).Gate(reference, "")
-	if err == nil && refusal != "" {
-		// A dry run's refusal is recorded as a commit attempt's is, marked as a dry run's, so the worklist counts what
-		// refused the change there (check-refusals/do).
-		_, recorded := recordLoopRefusal(loopWorktree, reference, refusal, true, len(beforeRefusals))
-		err = errors.Join(fmt.Errorf("%s fails its preflight: %s", reference, refusal), recorded)
-	}
-	return err
 }
 
 // recordLoopRefusal ensures a failed landing or preflight is recorded once in

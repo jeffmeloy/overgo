@@ -41,9 +41,6 @@ func TestACommitRefusesAtOnceWhereTheStoreDoesNotOpen(t *testing.T) {
 	if outcome.Len() != 0 {
 		t.Fatalf("a commit refused for want of its data went on to print an outcome: %s", outcome.String())
 	}
-	if err := preflightCommand("row/step"); err == nil || !strings.Contains(err.Error(), "go run ./cmd/loop -init") {
-		t.Fatalf("a preflight with no store = %v; want it refused as the commit is", err)
-	}
 
 	// The session names a folder whose store opens.
 	folder, _ := storeUnder(t)

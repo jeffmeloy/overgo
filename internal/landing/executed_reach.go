@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/plan"
@@ -19,7 +20,7 @@ import (
 // whose declaration changed, the package directories whose package-level declarations, files or non-Go files changed
 // (every function of which counts as changed), the package directories whose test files changed (whose own tests a
 // change reaches, coverage leaving test code out), and the paths outside any package, which the record of what each
-// lane reads decides (CycleLanesReached).
+// lane reads decides (StillCurrent).
 type codeChanges struct {
 	functions, packages, testPackages map[string]bool
 	elsewhere                         []string
@@ -197,37 +198,57 @@ func reachStillHolds(reach plan.ExecutedReach, pkg, machine string, changes code
 
 // StillCurrent says whether a result kept under key, a test of pkg in lane, or the lane itself run whole (pkg empty),
 // is a pass that is current: one whose commit's changes, as diff reads them, reach neither the package nor, for a lane
-// run whole, the lane (CycleLanesReached), and whose recorded external data digest matches dataDigest when
+// run whole, the lane (the package reach of every lane, discovered once), and whose recorded external data digest matches dataDigest when
 // dataDigest is non-empty (SQA-315, SQA-631). A failure, a test with no result, a changed external data root, and a
 // commit whose changes diff cannot read are never current (lanes-record). Where judge answers for a test (what its pass
 // executed, retries-keep-passes), its answer replaces package reach for the code, and the changed paths outside any
 // package it names are read by the lane's reads as before.
 func StillCurrent(root string, results map[string]plan.TestResult, dataDigest string, diff func(base string) ([]string, error), judge ReachJudge) func(lane, pkg, key string) bool {
-	reached := map[[3]string]map[string]bool{}
-	// reachedBy are the packages of lane the paths reach, read once for each commit and lane (and kind of paths); nil
-	// where they cannot be read.
-	reachedBy := func(commit, lane, kind string, paths func() ([]string, error)) map[string]bool {
-		at := [3]string{commit, lane, kind}
-		packages, read := reached[at]
-		if !read {
-			listed, err := paths()
-			lanes, reachErr := CycleLanesReached(root, map[string][]string{lane: listed})
-			if err == nil && reachErr == nil {
-				packages = map[string]bool{}
-				// A lane the changes are not given for is returned whole, so only the lane asked about is read.
-				for _, each := range lanes {
-					if each.Name != lane {
-						continue
-					}
-					packages[""] = true
-					for _, arguments := range each.Each {
-						packages[arguments[len(arguments)-1]] = true
-					}
-				}
-			}
-			reached[at] = packages
+	// every lane a test can belong to, the cycle's and the gate's, by name, with their package reach, discovered once a
+	// check (SQA-661: the fallback knew only the cycle's lanes, called the others' tests current, and discovered the
+	// reach again for every commit a pass was kept at).
+	type laneIndex struct {
+		lanes   map[string]lane
+		reaches func(lane, []string) reach
+	}
+	index := sync.OnceValues(func() (laneIndex, error) {
+		cycle, err := cycleLanesOf(root)
+		if err != nil {
+			return laneIndex{}, err
 		}
-		return packages
+		gate, err := lanesOf(root)
+		if err != nil {
+			return laneIndex{}, err
+		}
+		named, all := map[string]lane{}, []lane(nil)
+		for _, candidate := range slices.Concat(cycle, gate) {
+			if _, seen := named[candidate.name]; !seen {
+				named[candidate.name], all = candidate, append(all, candidate)
+			}
+		}
+		reaches, err := discover(root, all...)
+		return laneIndex{lanes: named, reaches: reaches}, err
+	})
+	reached := map[[3]string]func(pkg string) bool{}
+	// reachedBy says which packages of lane the paths reach, read once for each commit and lane (and kind of paths); the
+	// empty package asks whether they reach the lane at all. A lane the reach does not know, or paths that cannot be read,
+	// reach every package, so its tests run.
+	reachedBy := func(commit, lane, kind string, paths func() ([]string, error)) func(pkg string) bool {
+		at := [3]string{commit, lane, kind}
+		if decided, read := reached[at]; read {
+			return decided
+		}
+		decided := func(string) bool { return true }
+		listed, err := paths()
+		known, indexErr := index()
+		if candidate, ok := known.lanes[lane]; err == nil && indexErr == nil && ok {
+			got := known.reaches(candidate, listed)
+			decided = func(pkg string) bool {
+				return got.by != "" && (pkg == "" || len(got.packages) == 0 || slices.Contains(got.packages, pkg))
+			}
+		}
+		reached[at] = decided
+		return decided
 	}
 	return func(lane, pkg, key string) bool {
 		result, held := results[key]
@@ -242,12 +263,10 @@ func StillCurrent(root string, results map[string]plan.TestResult, dataDigest st
 				if !holds || len(elsewhere) == 0 {
 					return holds
 				}
-				packages := reachedBy(result.Commit, lane, "elsewhere", func() ([]string, error) { return elsewhere, nil })
-				return packages != nil && !packages[pkg]
+				return !reachedBy(result.Commit, lane, "elsewhere", func() ([]string, error) { return elsewhere, nil })(pkg)
 			}
 		}
-		packages := reachedBy(result.Commit, lane, "all", func() ([]string, error) { return diff(result.Commit) })
-		return packages != nil && !packages[pkg]
+		return !reachedBy(result.Commit, lane, "all", func() ([]string, error) { return diff(result.Commit) })(pkg)
 	}
 }
 

@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"overgo/internal/landing"
@@ -97,23 +96,23 @@ func TestARepositoryDataFileReachesTheLanesThatReadIt(t *testing.T) {
 	t.Parallel()
 	root := laneReachFixture(t)
 	needle, moss := "fixtures/needle_upstream_calls.json", "fixtures/moss/checkpoint.json"
-	lanes := testcheck.Must(landing.CycleLanesReached(root, map[string][]string{
-		"models":        {needle, moss},
-		"model-journey": {needle, moss},
-	}))(t)
-	held := map[string][]string{}
-	for _, lane := range lanes {
-		held[lane.Name] = nil
-		for _, arguments := range lane.Each {
-			held[lane.Name] = append(held[lane.Name], arguments[len(arguments)-1])
+	since := func(string) ([]string, error) { return []string{needle, moss}, nil }
+	results := map[string]plan.TestResult{}
+	for _, kept := range []string{testKey("./internal/seq2seq", "TestNeedle"), testKey("./internal/latentimage", "TestCheckpoint"),
+		testKey("./internal/mediacapability", "TestCap"), testKey("", "model-journey")} {
+		results[kept] = plan.TestResult{Commit: "before"}
+	}
+	current := landing.StillCurrent(root, results, "", since, nil)
+	for _, check := range []struct {
+		pkg, test string
+		current   bool
+	}{{"./internal/seq2seq", "TestNeedle", false}, {"./internal/latentimage", "TestCheckpoint", false}, {"./internal/mediacapability", "TestCap", true}} {
+		if got := current("models", check.pkg, testKey(check.pkg, check.test)); got != check.current {
+			t.Errorf("after a change to %s and %s, models' %s %s is current: %t, want %t", needle, moss, check.pkg, check.test, got, check.current)
 		}
 	}
-	models, ran := held["models"]
-	if !ran || !slices.Contains(models, "./internal/seq2seq") || !slices.Contains(models, "./internal/latentimage") || slices.Contains(models, "./internal/mediacapability") {
-		t.Errorf("a change to %s and %s runs models packages %v (run %t); want seq2seq and latentimage alone", needle, moss, models, ran)
-	}
-	if _, ran := held["model-journey"]; ran {
-		t.Error("model-journey ran for fixtures none of its packages reads; want it left out")
+	if !current("model-journey", "", testKey("", "model-journey")) {
+		t.Error("model-journey's pass is not current after fixtures none of its packages reads changed; want it left current")
 	}
 }
 

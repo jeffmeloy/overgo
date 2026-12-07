@@ -9,37 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "fast-gate-readers",
-      "title": "Cut landing wall time first: narrow whole-tree test readers and enforce package/OS boundaries at compile time",
-      "steps": [
-        {
-          "id": "cache-replays",
-          "title": "A landing of a tree whose test inputs did not change replays every cacheable package from Go's test cache, and what does not replay is fixed at its reader; checks that judge only document wording go, found by search, unless a recorded refusal shows one caught a real defect",
-          "verify": "go test ./internal/landing ./internal/repoanalysis -count=1 -run '^(TestAnUnchangedTreeReplaysFromTheTestCache|TestNoCheckJudgesOnlyWording)$'",
-          "files": [
-            "internal/landing",
-            "internal/repoanalysis",
-            "skill.md"
-          ],
-          "rationale": "Once whole-tree readers are gone (audio-acceptances-in-lane, rules-as-analyzers), a landing of a tree no test input changed should replay every cacheable package from Go's test cache; what still reruns names the reader to fix. Checks that judge only document wording go unless a recorded refusal shows the wording caught a real defect."
-        },
-        {
-          "id": "compile-time-boundaries",
-          "title": "Package and operating-system boundaries that repository tests ban by reading source become ones the compiler enforces: code only some packages may use moves under internal/ directories that admit only them, and OS-specific code into _linux.go and _windows.go files; TestProductionAuthorityBoundaries, TestOSExecLivesOnlyInProcessHomes, TestOperatingSystemCodeLivesInItsHomes, TestNoOtherPackageReadsADriveLetter and every other check the layout makes impossible to fail are deleted, found by search",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestACrossBoundaryImportDoesNotBuild$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/processcontrol",
-            "internal/dataroot"
-          ],
-          "rationale": "A design in which the mistake cannot be written beats a check that bans it: Go refuses an import of another tree's internal/ package and builds _windows.go files only for Windows. internal/repoanalysis holds about 80 tests that read the whole tree, about 6 minutes of CPU on every landing (measured in a scratch export on 2026-12-05); those that restate a layout rule need no test once the layout holds it.",
-          "depends_on": [
-            "delete-dead-code/dead-code"
-          ]
-        }
-      ]
-    },
-    {
       "id": "tests-prove-once",
       "title": "Every test proves something once, in the cheapest place that can prove it",
       "steps": [
@@ -73,24 +42,6 @@
           "depends_on": [
             "linux-baseline/one-environment"
           ]
-        }
-      ]
-    },
-    {
-      "id": "report-publishers",
-      "title": "Retire cmd/loop's four report publishers nothing sets (-compare-resource-fitness, -compare-resource-runs, -moe-coverage, -publish-efficiency-trace), moving the readers tests check their records by into a test-support package, so the unset-flag list empties and goes",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Retire cmd/loop's four report publishers nothing sets (-compare-resource-fitness, -compare-resource-runs, -moe-coverage, -publish-efficiency-trace), moving the readers tests check their records by into a test-support package, so the unset-flag list empties and goes",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryFlagIsSetSomewhere$'",
-          "files": [
-            "cmd/loop",
-            "internal",
-            "docs",
-            "skill.md"
-          ],
-          "rationale": "Note: Nothing sets -compare-resource-fitness, -compare-resource-runs, -moe-coverage or -publish-efficiency-trace. Their readers (runrecord.RequireMoERouterObservationCoverage, RequireObservationStream, NewEfficiencyTrace) are what trainingworkflow, audioparity and overgodb tests check those writers by, so the readers move into a test-support package before the publishers go."
         }
       ]
     },
@@ -454,7 +405,6 @@
           "rationale": "Same host and environment record as linux-baseline/complete, so every cell compares like with like.",
           "depends_on": [
             "delete-dead-code/dead-code",
-            "fast-gate-readers/compile-time-boundaries",
             "working-folders-in-data-root/do",
             "live-visibility-and-hygiene/status-shows-owed-retests",
             "live-visibility-and-hygiene/red-verdict-names-its-tests",
@@ -491,6 +441,19 @@
           "rationale": "The allowance is each baseline cell's own (Cell.bar), not a new threshold. Size is pressure, not a gate: at 6c50922d5 production Go is 439,973 lines (451,090 at 189885c1a) and test Go 390,862 (392,334). The reviewer re-runs /home/ai/Projects/overgo_survey/2026-12-05-6c50922d5/run.sh at the close commit to audit it. The owner directed the push at the close (2026-12-04)."
         }
       ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "evidence-readers",
+      "question": "cmd/loop's -compare-resource-fitness, -compare-resource-runs and -moe-coverage, which nothing sets, are the only production readers of evidence training (MoE router coverage, internal/trainingworkflow/session_observation.go) and evaluation (resource observation chunks, internal/evaluation) still write; beyond them only tests read it, among them training's claim tests. Their readers share unexported types with the writers, so they cannot move to a test-support package without exporting what no command reaches. Keep the three flags as the readers, delete the flags with the evidence and its writers, or give the evidence a reader the loop runs?",
+      "options": [
+        "keep the three flags as the evidence's readers",
+        "delete the flags, the evidence they read, its writers and its tests",
+        "give the evidence a reader the loop runs, such as the scorecard or status"
+      ],
+      "recommendation": "keep the three flags as the evidence's readers",
+      "asked": "2026-12-07"
     }
   ]
 }

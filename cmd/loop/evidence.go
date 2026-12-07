@@ -58,44 +58,6 @@ func publishDelegation(root, specPath string, output io.Writer) error {
 		fmt.Sprintf("published delegated invocation %s\n", invocation.ID))
 }
 
-// efficiencyTraceSpec is one measured interaction-work record.
-type efficiencyTraceSpec struct {
-	Trace runrecord.EfficiencyTrace `json:"trace"`
-}
-
-// publishEfficiencyTrace mints and commits one efficiency trace: the exact
-// work one representative task cost on one surface, bound to the completed
-// result and its evidence so a reduction can never take credit for doing
-// less of the task.
-func publishEfficiencyTrace(root, specPath string, output io.Writer) error {
-	var spec efficiencyTraceSpec
-	if err := jsonfile.DecodeStrict(specPath, &spec); err != nil {
-		return err
-	}
-	trace, err := runrecord.NewEfficiencyTrace(spec.Trace)
-	if err != nil {
-		return err
-	}
-	store, err := overgodb.Open(root)
-	if err != nil {
-		return err
-	}
-	defer store.Close()
-	content, err := trace.Content()
-	if err != nil {
-		return err
-	}
-	if _, err := artifact.CommitBatch(context.Background(), store, artifact.Batch{
-		Key:       "loop/efficiency-trace/" + trace.ID.String(),
-		Artifacts: []artifact.Descriptor{content.Descriptor},
-		Contents:  []artifact.Content{content},
-	}); err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(output, "published efficiency trace %s\n", trace.ID)
-	return err
-}
-
 // commitDocument commits one content-addressed document with its lineage.
 func commitDocument(root, key string, document interface {
 	Content() (artifact.Content, error)

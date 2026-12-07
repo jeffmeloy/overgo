@@ -65,7 +65,6 @@ func run(args []string) error {
 	moeCoverageSpec := flags.String("moe-coverage", "", "run one indexed MoE router observation read from this spec")
 	publishTaskSpec := flags.String("publish-task", "", "publish one agent task contract from this spec")
 	publishDelegationSpec := flags.String("publish-delegation", "", "publish one delegated agent invocation from this spec")
-	efficiencyTraceSpecPath := flags.String("publish-efficiency-trace", "", "publish one measured interaction-work trace from this spec")
 	landReference := flags.String("land", "", "land one row through the small gate over the dirty tree and confirm the landing from git: -land <item>/<step>; the landing writes the commit message")
 	landMessage := flags.String("message-file", "", "with -land: optional words of the lead the landing's message opens with, from a file; - reads them from standard input")
 	runTests := flags.Bool("run-tests", false, "run named packages or tests in the landing's own environment without stopping at the first failure and record every result into test_passes.json")
@@ -182,7 +181,6 @@ func run(args []string) error {
 		{*moeCoverageSpec, queryMoECoverage},
 		{*publishTaskSpec, publishTaskContract},
 		{*publishDelegationSpec, publishDelegation},
-		{*efficiencyTraceSpecPath, publishEfficiencyTrace},
 	} {
 		if door.spec == "" {
 			continue

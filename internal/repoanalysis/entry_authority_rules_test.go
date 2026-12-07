@@ -29,8 +29,6 @@ const (
 	EntryAuthorityModel EntryAuthorityDomain = "model"
 	// EntryAuthorityRouting guards routing-decision construction owned by internal/modelrecipe.
 	EntryAuthorityRouting EntryAuthorityDomain = "routing"
-	// EntryAuthorityEfficiency guards efficiency-trace construction owned by internal/runrecord.
-	EntryAuthorityEfficiency EntryAuthorityDomain = "efficiency"
 )
 
 // EntryAuthorityRule binds one domain's bypass detection to its single owner.
@@ -221,16 +219,6 @@ func EntryAuthorityRules() []EntryAuthorityRule {
 					nonEmptyCompositeSites(file, "runrecord", "RoutingDecision")
 			},
 			Retire: "internal/modelrecipe stops owning routing decisions",
-		},
-		{
-			Domain:     EntryAuthorityEfficiency,
-			Owner:      "internal/runrecord owns efficiency traces; interaction-efficiency claims enter through its constructor and judgment",
-			OwnerPaths: []string{"internal/runrecord"},
-			Exceptions: map[string]string{},
-			Detect: func(file *ast.File) int {
-				return nonEmptyCompositeSites(file, "runrecord", "EfficiencyTrace")
-			},
-			Retire: "internal/runrecord stops owning efficiency traces",
 		},
 		{
 			Domain: EntryAuthorityGoOnly,

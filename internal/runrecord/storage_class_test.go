@@ -12,7 +12,7 @@ import (
 func TestRSIStorageClassContract(t *testing.T) {
 	for _, schema := range []string{
 		RunSchema, EvaluationSchema, interactionTraceSchema,
-		efficiencyTraceSchema, BudgetSchema, BudgetChargeSchema,
+		BudgetSchema, BudgetChargeSchema,
 	} {
 		if overgodb.IsOperationalSignalSchema(schema) {
 			t.Fatalf("schema %q is shaped like an operational signal", schema)

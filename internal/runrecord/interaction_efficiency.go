@@ -1,21 +1,6 @@
 package runrecord
 
-import (
-	"errors"
-	"slices"
-	"strings"
-
-	"overgo/internal/artifact"
-)
-
-const (
-	// efficiencyTraceMediaType is the wire media type of the document.
-	efficiencyTraceMediaType = "application/vnd.overgo.interaction-efficiency-trace+json"
-	// efficiencyTraceSchema is the versioned document schema name.
-	efficiencyTraceSchema = "overgo/interaction-efficiency-trace/v1"
-)
-
-// InteractionSurface names the system surface a trace measured.
+// InteractionSurface names the system surface a measurement covers.
 type InteractionSurface string
 
 // The surfaces the interaction-efficiency and resource-fitness baselines cover; a
@@ -72,59 +57,4 @@ type InteractionWork struct {
 	Allocations         uint64 `json:"allocations,omitzero"`
 	WallNS              uint64 `json:"wall_ns,omitzero"`
 	ResourcePeakBytes   uint64 `json:"resource_peak_bytes,omitzero"`
-}
-
-// EfficiencyTrace records one representative task's exact work and
-// round-trip counts on one surface, bound to the completed result and
-// its evidence -- so an interaction reduction can never take credit
-// for simply doing less of the task.
-type EfficiencyTrace struct {
-	Version  uint16             `json:"version"`
-	Surface  InteractionSurface `json:"surface"`
-	Task     string             `json:"task"`
-	Work     InteractionWork    `json:"work"`
-	Result   artifact.ID        `json:"result"`
-	Evidence artifact.ID        `json:"evidence"`
-	ID       artifact.ID        `json:"-"`
-}
-
-var efficiencyTraceCodec = artifact.JSONDocumentCodec(
-	"interaction efficiency trace", artifact.KindEvidence, efficiencyTraceMediaType, efficiencyTraceSchema,
-	canonicalizeEfficiencyTrace,
-	func(value EfficiencyTrace) artifact.ID { return value.ID },
-	func(value *EfficiencyTrace, id artifact.ID) { value.ID = id },
-)
-
-func canonicalizeEfficiencyTrace(value *EfficiencyTrace) error {
-	if value.Version != artifact.InitialDocumentVersion {
-		return errors.New("run record: invalid interaction trace version")
-	}
-	if !slices.Contains(interactionSurfaces, value.Surface) {
-		return errors.New("run record: unknown interaction surface")
-	}
-	if value.Task == "" || strings.TrimSpace(value.Task) != value.Task {
-		return errors.New("run record: invalid interaction trace task")
-	}
-	if value.Work == (InteractionWork{}) {
-		return errors.New("run record: interaction trace records no work")
-	}
-	if !value.Result.Valid() || value.Evidence.Kind() != artifact.KindEvidence {
-		return errors.New("run record: interaction trace must bind result and evidence")
-	}
-	return nil
-}
-
-// NewEfficiencyTrace canonicalizes and identifies one trace.
-func NewEfficiencyTrace(value EfficiencyTrace) (EfficiencyTrace, error) {
-	return efficiencyTraceCodec.NewInitial(value)
-}
-
-// Content returns the canonical committed bytes of the trace.
-func (value EfficiencyTrace) Content() (artifact.Content, error) {
-	return efficiencyTraceCodec.Content(value)
-}
-
-// Lineage binds the trace to its result and evidence.
-func (value EfficiencyTrace) Lineage() []artifact.Lineage {
-	return artifact.DependencyLineage(value.ID, value.Result, value.Evidence)
 }

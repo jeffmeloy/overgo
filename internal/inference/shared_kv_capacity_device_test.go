@@ -96,7 +96,6 @@ func stepSharedKVLogits(t *testing.T, path string, session modelrecipe.DecodeSes
 // demands the same greedy ids and the same logits bit for bit, and that only
 // the capacity session replays graphs.
 func TestSharedKVCapacitySessionDecodesLikeRequestSession(t *testing.T) {
-	requireIntegration(t)
 	path := testutil.HermeticGemma4SharedKVGGUF(t, sharedKVFixtureContext)
 	requestIDs, requestGraphs := generateSharedKV(t, path, modelrecipe.DecodeSessionRequest)
 	capacityIDs, capacityGraphs := generateSharedKV(t, path, modelrecipe.DecodeSessionCapacity)

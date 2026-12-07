@@ -28,7 +28,6 @@ import (
 // once drafts it, so the history holds each cell where the layer's own attention would, and a round that does not
 // follow the history's last cell starts it again.
 func TestFlashNextMTPHistoryDraftsAsOneRead(t *testing.T) {
-	requireIntegration(t)
 	trunk := writeHermeticFlashNextGGUF(t)
 	runner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, false)}, recipe.ResidencyDeviceF32))(t)
 	defer runner.Close()
@@ -90,7 +89,6 @@ func TestFlashNextMTPHistoryDraftsAsOneRead(t *testing.T) {
 // four, writes the prompt's cells into the draft's history as the layer reading every cell at once writes them, drafts
 // on its first forward, from the prompt's last row, and keeps greedy's text.
 func TestFlashNextMTPHistoryHoldsThePrompt(t *testing.T) {
-	requireIntegration(t)
 	trunk := writeHermeticFlashNextGGUF(t)
 	runner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, false)}, recipe.ResidencyDeviceF32))(t)
 	defer runner.Close()

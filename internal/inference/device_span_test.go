@@ -30,7 +30,6 @@ func greedyToken(t *testing.T, logits []float32) tokenizer.TokenID {
 // self-feeds its retained selection, so the host path is the oracle that
 // consumes exactly the given tokens).
 func TestDeviceDecodeSpan(t *testing.T) {
-	requireIntegration(t)
 	path := testutil.HermeticLlamaGGUF(t, hermeticContext)
 	runner := testcheck.Must(openF32FixtureRunner(t, path, OpenOptions{}))(t)
 	defer runner.Close()

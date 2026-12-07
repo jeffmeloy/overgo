@@ -253,7 +253,6 @@ func writeFlashNextFixture(t *testing.T, geometry flashNextGeometry) string {
 //   - the replaying generation compiles nothing, and its steps onto a new page bind pasts another session made
 func TestGreedySessionReplaysAcrossCapacityClasses(t *testing.T) {
 	// Serial: the generations share one runner and its kept sessions on the one CUDA device.
-	requireIntegration(t)
 	const steps = 14
 	runner := testcheck.Must(openF32FixtureRunner(t, writeHermeticFlashNextGGUF(t), OpenOptions{}))(t)
 	defer runner.Close()

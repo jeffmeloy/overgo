@@ -21,7 +21,6 @@ import (
 // keep its 128-wide state finite through about 28 tokens, so the prompt and its decode stay within them.
 func TestQwen35DraftsVerifyInAWindow(t *testing.T) {
 	// Serial: device fixtures share the one card.
-	requireIntegration(t)
 	// The family's gated-delta geometry, which Strata's verify window holds (TestQwen35GatedDeltaLayersHoldTheWindow).
 	family := qwen35Geometry{embedding: 64, ffn: 64, inner: 256, state: 128, groups: 1, rank: 2, gates: dtype.Q8_0}
 	path := writeQwen35Fixture(t, family, "w", qwen35CellsContext, qwen35CellsWidth, qwen35CellsHeads, qwen35CellsKVHeads)

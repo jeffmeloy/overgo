@@ -19,7 +19,6 @@ import (
 )
 
 func TestDeviceConvertedWeightsFeedExecutor(t *testing.T) {
-	requireIntegration(t)
 	data := hostTensorFixture(t)
 	file := testcheck.Must(gguf.Parse(bytes.NewReader(data), uint64(len(data)), gguf.DefaultOptions()))(t)
 	info := file.Tensors[tensor.FirstOffset]

@@ -284,15 +284,6 @@ func nonPythonScriptSuffix(value string) bool {
 	return slices.Contains([]string{".sh", ".ps1", ".bat"}, strings.ToLower(path.Ext(value)))
 }
 
-func compositeTypeFromImport(source productionAuthoritySource, expr ast.Expr, importPath, typeName string) bool {
-	sel, ok := expr.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != typeName {
-		return false
-	}
-	ident, ok := sel.X.(*ast.Ident)
-	return ok && source.Imports[ident.Name] == importPath
-}
-
 // EntryAuthorityRuleFor returns one domain's rule from the single policy
 // table, so a protected package can exercise exactly its own boundary.
 func EntryAuthorityRuleFor(domain EntryAuthorityDomain) (EntryAuthorityRule, bool) {

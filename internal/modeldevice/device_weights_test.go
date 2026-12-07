@@ -37,7 +37,6 @@ func (w *DeviceWeights) Do(
 }
 
 func TestDeviceWeightsIntegration(t *testing.T) {
-	requireIntegration(t)
 	var payload, encoded bytes.Buffer
 	for value := uint32(1); value <= 4; value++ {
 		testcheck.NoError(t, binary.Write(&payload, binary.LittleEndian, value))

@@ -31,7 +31,6 @@ type servingGolden struct {
 // Gemma-4 append cache-write fix: Qwen3.5-4B on the capacity session must
 // still match its READ-ONLY golden exactly.
 func TestServingGoldenRegression(t *testing.T) {
-	requireIntegration(t)
 	fixturePath := testcheck.FixturePath(t, "fixtures/qwen35_4b_serving_golden.json")
 	var golden servingGolden
 	testcheck.NoError(t, jsonfile.Decode(fixturePath, &golden))

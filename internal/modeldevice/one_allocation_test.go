@@ -14,7 +14,6 @@ import (
 // each store the load fills, not one a tensor, every tensor lies at an aligned offset in its store's allocation and
 // reads back as the file holds it, and closing the stores leaves the ledger empty.
 func TestAStoreHoldsItsTensorsInOneAllocation(t *testing.T) {
-	requireIntegration(t)
 	source := mixedFixture(t, rand.New(rand.NewPCG(41, 42)))
 	loaded := newDeviceStores(t)
 	before := testcheck.Must(loaded.worker.MemoryStats(t.Context()))(t)

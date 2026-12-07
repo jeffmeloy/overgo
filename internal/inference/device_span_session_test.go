@@ -14,7 +14,6 @@ import (
 // later spans of that shape replay it without recompilation, and replayed
 // selections match a teacher-forced host oracle.
 func TestSpanDecodeSession(t *testing.T) {
-	requireIntegration(t)
 	path := writeHermeticQwen35GGUF(t)
 	runner := testcheck.Must(openF32FixtureRunner(t, path, OpenOptions{}))(t)
 	defer runner.Close()

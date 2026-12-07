@@ -74,7 +74,6 @@ func TestModelPropertiesReturnsDetachedGGUFMetadata(t *testing.T) {
 // TestModelPropertiesFromRealGGUF holds the properties of the smallest registered Qwen2 GGUF to its metadata. The file
 // type is not held: the GGUFs overgo converts declare none (finding evidence:sha256:8deb002ede8a0b41).
 func TestModelPropertiesFromRealGGUF(t *testing.T) {
-	requireIntegration(t)
 	path := modeltest.GGUF(t, "qwen2")
 	file := testcheck.Must(gguf.Open(path))(t)
 	defer file.Close()

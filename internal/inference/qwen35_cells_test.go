@@ -30,7 +30,6 @@ const (
 // next-token layer drafts losslessly: a drafted request emits the plain request's tokens.
 func TestQwen35CellsMatchF32Decoding(t *testing.T) {
 	// Serial: device fixtures share the one card.
-	requireIntegration(t)
 	// The hybrid's random weights keep its recurrent state finite through about 65 tokens; the prompt and its decode stay
 	// within them.
 	const promptTokens, steps = 40, 20

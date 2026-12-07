@@ -22,7 +22,6 @@ import (
 // stream. After every step each table entry on the device names its expert's
 // bytes.
 func TestExpertPromotionsCopyBesideTheRunsOnTheCard(t *testing.T) {
-	requireIntegration(t)
 	f := writeFixture(t, rand.New(rand.NewPCG(19, 31)), []fixtureTensor{
 		{name: "gate", shape: []uint64{2, 2, 3}, kind: dtype.BF16},
 		{name: "down", shape: []uint64{16, 16, 3}, kind: dtype.F32},

@@ -66,18 +66,6 @@ type heldoutFixture struct {
 	split     dataset.SplitPlan
 }
 
-// alternatingReading reads each document a difference of 1 and 2 in turn, counting its calls in prepared.
-func alternatingReading(prepared *int) func(documents []string) ([]float64, error) {
-	return func(documents []string) ([]float64, error) {
-		*prepared++
-		differences := make([]float64, len(documents))
-		for index := range differences {
-			differences[index] = 1 + float64(index%2)
-		}
-		return differences, nil
-	}
-}
-
 // heldoutCommit publishes, under key, the batch stage gives for it, with the artifacts declared beside it.
 type heldoutCommit func(key string, stage func(string) (artifact.Batch, error), declared ...artifact.ID)
 

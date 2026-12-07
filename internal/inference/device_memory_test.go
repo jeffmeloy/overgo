@@ -21,7 +21,6 @@ import (
 // every live byte the runner holds, weights among them, within the device's
 // driver-reported total.
 func TestDeviceMemoryOwners(t *testing.T) {
-	requireIntegration(t)
 	runner := testcheck.Must(openF32FixtureRunner(t, testutil.HermeticLlamaGGUF(t, hermeticContext), OpenOptions{}))(t)
 	defer runner.Close()
 	ctx := t.Context()
@@ -46,7 +45,6 @@ func TestDeviceMemoryOwners(t *testing.T) {
 // TestAcceleratorTeardownReclaimsPromptLoans: the teardown the runner's closers share takes back a one-shot run's
 // memory lent to a real expert residency while the residency lives, so it closes without an error.
 func TestAcceleratorTeardownReclaimsPromptLoans(t *testing.T) {
-	requireIntegration(t)
 	ctx := t.Context()
 	file, err := gguf.Open(writeHermeticFlashNextGGUF(t))
 	testcheck.NoError(t, err)

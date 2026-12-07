@@ -25,7 +25,6 @@ import (
 // file bytes. A claim for other bytes is refused with nothing left resident.
 // Choose a model under 2 GB; the pass reads it once.
 func TestLoaderRealModelResidentBytesMatchTheFile(t *testing.T) {
-	requireIntegration(t)
 	// The smallest registered Qwen2 GGUF.
 	path := modeltest.GGUF(t, "qwen2")
 	file := testcheck.Must(gguf.Open(path))(t)

@@ -175,7 +175,6 @@ func writeQwen35Fixture(t *testing.T, g qwen35Geometry, last string, context uin
 // leaves the boundary cache intact, so rejection rolls back by releasing
 // the speculative cache and decoding again from the boundary.
 func TestRecurrentCheckpoint(t *testing.T) {
-	requireIntegration(t)
 	path := writeHermeticQwen35GGUF(t)
 	runner := testcheck.Must(openF32FixtureRunner(t, path, OpenOptions{}))(t)
 	defer runner.Close()

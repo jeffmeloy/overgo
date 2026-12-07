@@ -18,7 +18,6 @@ import (
 // speculation changes throughput, never output.
 func TestNextNMTPDeviceSpeculationLossless(t *testing.T) {
 	// Serial: device fixtures share the one card.
-	requireIntegration(t)
 	runner := testcheck.Must(openF32FixtureRunner(t, writeHermeticQwen35GGUF(t), OpenOptions{}))(t)
 	defer runner.Close()
 	if !runner.SpeculatesByDefault() {

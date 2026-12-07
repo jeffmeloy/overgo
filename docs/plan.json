@@ -34,28 +34,6 @@
       "title": "Delete the dead code the starting survey found and the flags nothing sets, and make the gate's reach check find the next",
       "steps": [
         {
-          "id": "do",
-          "title": "Delete testprocess's PinnedTree, BuildTestBinary, MeasureTestProcesses, MedianProcessPeak, FormatProcessMeasurements and MiB, speechrecognitiontest.Publish, the 15 test helpers no test calls, and the three requireIntegration helpers that do nothing with their 68 calls in 48 test files (SQA-637), and make TestNoDeclarationIsReachedByNothing count test-support packages and test helpers as unreached unless a test reaches them",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoDeclarationIsReachedByNothing$'",
-          "files": [
-            "internal/testprocess",
-            "internal/speechrecognitiontest",
-            "internal/repoanalysis",
-            "cmd/plan",
-            "internal/cuda/executor",
-            "internal/evaluation",
-            "internal/inference",
-            "internal/model",
-            "internal/modelrecipe",
-            "internal/plan",
-            "internal/projector",
-            "internal/scratchmodel",
-            "cmd/generate",
-            "internal/modeldevice"
-          ],
-          "rationale": "Survey at 6c50922d5 (/home/ai/Projects/overgo_survey/2026-12-05-6c50922d5): 7 dead test-support functions (111 lines) and 15 unused test helpers (162 lines, dead_test_spans.txt less crash_record_test.go), all unchanged since 2026-12-04. The reach check passes with them because it counts test support as reached; once it does not, no survey is needed to find the next. 1166fdbf6 emptied requireIntegration in three packages instead of deleting it (git grep at e36e346b2)."
-        },
-        {
           "id": "unused-flags",
           "title": "Delete every command flag that no caller, test, document or record sets, found by search, with the code only that flag reached",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryFlagIsSetSomewhere$'",
@@ -71,12 +49,12 @@
     },
     {
       "id": "landing-outlives-its-session",
-      "title": "A landing or a close runner's re-test that stops without a verdict records how it ended (the signal, cancel or scope result that ended it) in its own record, which cmd/loop -status and the next runner read, so a dead run shows instead of an older verdict and its commit stays due (SQA-646); no service or resume mechanism is added",
+      "title": "A close runner's re-test that stops without a verdict records how it ended (the signal that ended it, or that its process is gone), which the next runner and cmd/loop -status say, so a dead run shows instead of an older verdict and its commit stays due (SQA-646); a landing already records its stops with their stage (SweepKilledRefusals), and no service or resume mechanism is added",
       "steps": [
         {
           "id": "do",
-          "title": "A landing or a close runner's re-test that stops without a verdict records how it ended (the signal, cancel or scope result that ended it) in its own record, which cmd/loop -status and the next runner read, so a dead run shows instead of an older verdict and its commit stays due (SQA-646); no service or resume mechanism is added",
-          "verify": "go test ./cmd/loop ./internal/landing -count=1 -run '^(TestALandingOutlivesTheSessionThatStartedIt|TestAStoppedLandingNamesWhatStoppedIt|TestAStoppedRetestNamesWhatStoppedIt)$'",
+          "title": "A close runner's re-test that stops without a verdict records how it ended (the signal that ended it, or that its process is gone), which the next runner and cmd/loop -status say, so a dead run shows instead of an older verdict and its commit stays due (SQA-646); a landing already records its stops with their stage (SweepKilledRefusals), and no service or resume mechanism is added",
+          "verify": "go test ./cmd/loop -count=1 -run '^TestAStoppedRetestNamesWhatStoppedIt$'",
           "files": [
             "cmd/loop",
             "internal/landing"

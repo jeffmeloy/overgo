@@ -21,7 +21,6 @@ import (
 // tokens drawn over every seed are distributed as the plain ones within a total variation of one tenth, and the
 // windows drafted and kept drafts.
 func TestSampledVerifyWindowsKeepTheDistribution(t *testing.T) {
-	requireIntegration(t)
 	const (
 		seeds     = 32
 		generated = 24

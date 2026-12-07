@@ -25,7 +25,6 @@ import (
 //   - once two requests have warmed it, a request that reads its prompt afresh captures nothing, its first verify reading
 //     the prompt's states from a span slot, and keeps the plain greedy text
 func TestSpeculatingSessionReplaysItsFrames(t *testing.T) {
-	requireIntegration(t)
 	prompt := []tokenizer.TokenID{1, 4, 5}
 	const served = 8
 	for _, entries := range []int{0, 1} {

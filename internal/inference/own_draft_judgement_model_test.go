@@ -17,7 +17,6 @@ import (
 // request that asks to speculate still drafts, the plain decode's tokens; Qwen3.8-27B, whose window costs about a plain
 // step, drafts by default.
 func TestAServedModelDraftsOnlyWhereDraftingIsFaster(t *testing.T) {
-	requireIntegration(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	for _, test := range []struct {
 		name   string

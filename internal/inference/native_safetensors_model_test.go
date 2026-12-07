@@ -25,7 +25,6 @@ import (
 // keeps at least one draft in ten, the floor below which it stops drafting, and its speculative decode emits what its
 // plain decode does.
 func TestQwen35ServesFromItsSafetensors(t *testing.T) {
-	requireIntegration(t)
 	native := modeltest.Directory(t, "Qwen3.5-4B")
 	converted := modeltest.Directory(t, "Qwen3.5-4B-f16.gguf")
 	viewed := testcheck.Must(gguf.Open(native))(t)

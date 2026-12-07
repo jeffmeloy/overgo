@@ -21,7 +21,6 @@ import (
 // first place, and a grammar that repeats one other token after it, each answer is greedy's through the trigger and
 // that token after.
 func TestLazyGrammarDecodesGreedilyUntilItsTrigger(t *testing.T) {
-	requireIntegration(t)
 	runner := testcheck.Must(openF32FixtureRunner(t, writeHermeticQwen35GGUF(t), OpenOptions{}))(t)
 	defer runner.Close()
 	const generated = 8
@@ -72,7 +71,6 @@ func TestLazyGrammarDecodesGreedilyUntilItsTrigger(t *testing.T) {
 // on the accepted draft, so the span keeps its state before it, and the answer is greedy's through the repeat and the
 // grammar's token after.
 func TestLazyGrammarTriggersOnAnAcceptedDraft(t *testing.T) {
-	requireIntegration(t)
 	trunk := writeHermeticFlashNextGGUF(t)
 	runner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk, OpenOptions{Draft: writeHermeticFlashNextMTPGGUF(t, trunk, true)}, recipe.ResidencyDeviceF32))(t)
 	defer runner.Close()

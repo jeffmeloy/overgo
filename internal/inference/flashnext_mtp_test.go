@@ -169,7 +169,6 @@ func copyDraftAcceptance(plain []tokenizer.TokenID, generated int) (drafted, acc
 // mostly rejected draft layer (whose last boundary lags its tokens) and a copying one.
 func TestFlashNextMTPKeepsThePromptCache(t *testing.T) {
 	// Serial: the generations share the one CUDA device.
-	requireIntegration(t)
 	trunk := writeHermeticFlashNextGGUF(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	const generated = 12
@@ -226,7 +225,6 @@ func TestFlashNextMTPKeepsThePromptCache(t *testing.T) {
 //   - both under F32 and native residency, and the runner without the draft declares no draft span
 func TestFlashNextMTPKeepsGreedyText(t *testing.T) {
 	// Serial: the generations share the one CUDA device.
-	requireIntegration(t)
 	trunk := writeHermeticFlashNextGGUF(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	const generated = 24

@@ -95,7 +95,6 @@ func writeBF16CacheFixture(t *testing.T) string {
 // cache's, selecting its tokens where they lead.
 func TestTheKeyValueCacheIsStoredInBF16(t *testing.T) {
 	// Serial: device fixtures share the one card.
-	requireIntegration(t)
 	path := writeBF16CacheFixture(t)
 	open := cacheRunnerOpener(t, path)
 	f32Runner, bf16Runner := open(true), open(false)

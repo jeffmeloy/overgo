@@ -23,7 +23,6 @@ const (
 )
 
 func TestHermeticCUDAContinuousCacheParity(t *testing.T) {
-	requireIntegration(t)
 	path := testutil.HermeticLlamaGGUF(t, hermeticContext)
 	runner, err := openF32FixtureRunner(t, path, OpenOptions{})
 	testcheck.NoError(t, err)
@@ -132,7 +131,6 @@ func TestHermeticCUDAContinuousCacheParity(t *testing.T) {
 // from the cache with the greedy tokens of an uncached run.
 func TestHermeticCUDADeviceCacheRoundTrip(t *testing.T) {
 	// Serial: each case holds the device for runners it opens one after another.
-	requireIntegration(t)
 	prompt := []tokenizer.TokenID{1, 4, 5, 6, 7}
 	appended := []tokenizer.TokenID{4, 5, 6, 7}
 	const generated = 3
@@ -255,7 +253,6 @@ func deviceCacheRoundTrip(t *testing.T, runner *Runner, prompt, appended []token
 // storage lives in a GROWN page (Cap=8) -- the exact condition that exposed the
 // keyShape/keyCapacity off-by-one on the 12B.
 func TestHermeticCUDACapacityCachePageBoundary(t *testing.T) {
-	requireIntegration(t)
 	path := testutil.HermeticLlamaGGUF(t, hermeticContext)
 	runner := testcheck.Must(openF32FixtureRunner(t, path, OpenOptions{}))(t)
 	defer runner.Close()

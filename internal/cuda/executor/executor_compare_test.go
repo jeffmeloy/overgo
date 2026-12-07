@@ -177,25 +177,6 @@ func (f *cudaReferenceFixture) modelPlan(spec model.Spec) model.ModelPlan {
 	return plan
 }
 
-func (f *cudaReferenceFixture) layer(
-	program model.ModelPlan,
-	layer int,
-	weights model.LayerGraphWeights,
-	context model.CachedBlockContext,
-) model.DenseBlockResult {
-	f.t.Helper()
-	compiled, err := program.LayerProgram(uint32(layer))
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	context.Builder, context.Layer = f.builder, compiled.Layer().Layer
-	result, err := compiled.Build(context, weights)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	return result
-}
-
 func (f *cudaReferenceFixture) requireMatch(outputs []*tensor.Tensor, tolerance float64) {
 	f.t.Helper()
 	checkCUDAGraph(f.t, f.feeds, uniformGraphChecks(outputs, tolerance)...)

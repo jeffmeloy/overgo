@@ -27,7 +27,6 @@ const pagePairContext = uint32(64)
 // selects, and every step completes. The beyond-band prompt decodes first
 // because that is the order in which the cached session over-reads.
 func TestDecodeSessionServesOnlyItsOwnPastPage(t *testing.T) {
-	requireIntegration(t)
 	path := testutil.HermeticLlamaGGUF(t, pagePairContext)
 	const band = 16
 	overhang := band / 2

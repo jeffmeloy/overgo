@@ -332,8 +332,3 @@ func inferenceBridgeContract(
 	parsed := testcheck.Must(representation.ParseContract(content))(t)
 	return content, parsed
 }
-
-func inferenceBridgeValue(t *testing.T, shape tensor.Shape, data []float32) reference.Value {
-	t.Helper()
-	return testcheck.Must(reference.NewValue(shape, data))(t)
-}

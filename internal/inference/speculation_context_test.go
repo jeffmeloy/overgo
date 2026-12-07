@@ -18,7 +18,6 @@ import (
 //   - a request asking for more than the context holds ends where plain decoding ends, with the same tokens and error
 //   - both for NextN's three drafts on the hermetic Qwen3.5 and for the attached MTP layer's one on the hermetic Flash-Next
 func TestSpeculationStopsAtTheContextLimit(t *testing.T) {
-	requireIntegration(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	prompt := []tokenizer.TokenID{1, 4, 5}
 	flashNext := writeHermeticFlashNextGGUF(t)

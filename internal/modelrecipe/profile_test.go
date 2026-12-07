@@ -1,7 +1,6 @@
 package modelrecipe
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -159,22 +158,4 @@ func TestProfileDocumentRejectsNonCanonicalContent(t *testing.T) {
 	if _, err := ParseProfileDocument(content); err == nil {
 		t.Fatal("unknown profile field accepted")
 	}
-}
-
-func commitFixtureModel(
-	t *testing.T,
-	ctx context.Context,
-	store artifact.Repository,
-	key string,
-	payload string,
-) artifact.ID {
-	t.Helper()
-	data := []byte(payload)
-	id := testutil.ArtifactBytesID(t, artifact.KindModel, data)
-	if _, err := store.Commit(ctx, artifact.Batch{Key: key, Contents: []artifact.Content{{
-		Descriptor: artifact.Descriptor{ID: id, Size: uint64(len(data))}, Data: data,
-	}}}); err != nil {
-		t.Fatal(err)
-	}
-	return id
 }

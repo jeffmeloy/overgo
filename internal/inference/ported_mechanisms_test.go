@@ -24,7 +24,6 @@ import (
 //   - drafting by default: a model whose file carries its own next-token layer, and no model without one
 func TestPortedMechanismsFollowModelFacts(t *testing.T) {
 	// Serial: device fixtures share the one card.
-	requireIntegration(t)
 	type facts struct {
 		cells, qsa, windows, drafts bool
 	}

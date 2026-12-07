@@ -10,7 +10,6 @@ import (
 )
 
 func TestNativeQwen35ChatTemplateMatchesPinnedOracle(t *testing.T) {
-	requireIntegration(t)
 	runner := testcheck.Must(openFixtureRunner(t, modeltest.Directory(t, qwen35Fixture), 0))(t)
 	defer runner.Close()
 	got := testcheck.Must(runner.FormatChat([]ChatMessage{
@@ -26,7 +25,6 @@ func TestNativeQwen35ChatTemplateMatchesPinnedOracle(t *testing.T) {
 }
 
 func TestNativeQwen35ToolChatTemplateMatchesPinnedOracle(t *testing.T) {
-	requireIntegration(t)
 	runner := testcheck.Must(openFixtureRunner(t, modeltest.Directory(t, qwen35Fixture), 0))(t)
 	defer runner.Close()
 	tool := toolWeatherDefinition()
@@ -83,7 +81,6 @@ func TestNativeQwen35ToolChatTemplateMatchesPinnedOracle(t *testing.T) {
 }
 
 func TestNativeBonsaiChatTemplateMatchesPinnedOracle(t *testing.T) {
-	requireIntegration(t)
 	runner := testcheck.Must(openFixtureRunner(t, modeltest.Directory(t, bonsaiFixture), 0))(t)
 	defer runner.Close()
 	got := testcheck.Must(runner.FormatChat([]ChatMessage{
@@ -99,7 +96,6 @@ func TestNativeBonsaiChatTemplateMatchesPinnedOracle(t *testing.T) {
 }
 
 func TestNativeBonsaiToolChatTemplateMatchesPinnedOracle(t *testing.T) {
-	requireIntegration(t)
 	runner := testcheck.Must(openFixtureRunner(t, modeltest.Directory(t, bonsaiFixture), 0))(t)
 	defer runner.Close()
 	tool := toolWeatherDefinition()

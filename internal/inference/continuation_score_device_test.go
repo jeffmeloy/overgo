@@ -20,7 +20,6 @@ import (
 // the precondition of the device scoring path.
 func openHermeticScoringRunner(t *testing.T) *Runner {
 	t.Helper()
-	requireIntegration(t)
 	path := testutil.HermeticLlamaGGUF(t, hermeticContext)
 	runner := testcheck.Must(openF32FixtureRunner(t, path, OpenOptions{}))(t)
 	t.Cleanup(func() { _ = runner.Close() })

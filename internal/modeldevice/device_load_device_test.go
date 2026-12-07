@@ -17,7 +17,6 @@ import (
 // same file changed after its claim is refused, with the driver's own ledger
 // back at what it was before the pass.
 func TestLoaderUploadsVerifiedBytesToTheDevice(t *testing.T) {
-	requireIntegration(t)
 	random := rand.New(rand.NewPCG(31, 32))
 	source := mixedFixture(t, random)
 	claim := []artifact.ID{identity(t, source.data)}

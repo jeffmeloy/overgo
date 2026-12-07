@@ -103,16 +103,6 @@ func tinyPaddleOCRMetadata() []gguf.Metadata {
 	}
 }
 
-func tinyPaddleOCRSpec() paddleOCRSpec {
-	backbone := fixtureVisionBackbone(4, 2, 4, 8, 1, 1)
-	backbone.ProjectionNormEpsilon = fixtureNormEpsilon
-	return paddleOCRSpec{
-		visionBackboneSpec: backbone, ProjectorIntermediate: 16,
-		OutputHidden: 6, MergeSize: fixtureSpatialMerge, MinPixels: fixtureSmallPixelBudget, MaxPixels: fixtureLargePixelBudget,
-		FusedQKV: []bool{true},
-	}
-}
-
 func tinyPaddleOCRTensors() []gguf.TensorData {
 	tensors := []gguf.TensorData{
 		f32Tensor("v.patch_embd.weight", []uint64{2, 2, 3, 4}, nil),

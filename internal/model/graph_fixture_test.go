@@ -21,12 +21,6 @@ func compileFixtureModelPlan(spec Spec, weights Weights) (ModelPlan, error) {
 	return CompileModelPlanWithProfile(spec, weights, profile)
 }
 
-func fixtureLayerPlan(t *testing.T, spec Spec, weights Weights, layer int) LayerPlan {
-	t.Helper()
-	plan := testcheck.Must(fixtureModelPlan(t, spec, weights).Layer(uint32(layer)))(t)
-	return plan
-}
-
 func fixtureLayerProgram(t *testing.T, spec Spec, weights Weights, layer int) CompiledLayerProgram {
 	t.Helper()
 	program := testcheck.Must(fixtureModelPlan(t, spec, weights).LayerProgram(uint32(layer)))(t)

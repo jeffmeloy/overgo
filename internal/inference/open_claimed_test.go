@@ -64,7 +64,6 @@ func residentDigests(t *testing.T, loaded modelrecipe.LoadedProgram) map[string]
 // proved by the load itself, and finds the same bytes resident. The same model
 // with a byte changed after its claim is refused.
 func TestOpenWithProgramClaimedLoadMatchesTheVerifiedLoad(t *testing.T) {
-	requireIntegration(t)
 	// The smallest registered Qwen2 GGUF, copied first into the private root's models dir so the original is never written.
 	original := modeltest.GGUF(t, "qwen2")
 	roots, store := overgodbtest.DataRoot(t)

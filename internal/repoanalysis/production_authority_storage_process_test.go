@@ -93,5 +93,5 @@ func isProcessPrimitive(source productionAuthoritySource, selector *ast.Selector
 var processPrimitiveAllowances = []authorityAllowance{
 	{File: "internal/processcontrol/supervisor.go", Function: "Start", Count: twoAuthoritySites},
 	{File: "internal/processcontrol/supervisor.go", Function: "StartDetached", Count: oneAuthoritySite},
-	{File: "internal/testprocess/process.go", Count: threeAuthoritySites},
+	{File: "internal/testprocess/process.go", Count: oneAuthoritySite},
 }

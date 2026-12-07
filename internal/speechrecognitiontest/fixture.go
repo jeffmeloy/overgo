@@ -2,21 +2,15 @@
 package speechrecognitiontest
 
 import (
-	"encoding/json"
 	"math"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/audiodsp"
 	"overgo/internal/dataset"
 	"overgo/internal/hfrepo"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
-	"overgo/internal/recipecontract"
-	"overgo/internal/safetensors"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -26,49 +20,6 @@ import (
 type Fixture struct {
 	Definition recipe.Definition
 	Policy     dataset.AudioInspectionPolicy
-}
-
-// Publish registers captured weights, tokenizer, frontend and an executable recipe.
-// The fixture runs inference; it does not inject recorded predictions.
-func Publish(t *testing.T, store artifact.Repository, oraclePath string) Fixture {
-	t.Helper()
-	data, err := os.ReadFile(oraclePath)
-	testcheck.NoError(t, err)
-	var captured struct {
-		Declaration speechrecognition.Declaration `json:"declaration"`
-		Weights     map[string]struct {
-			Shape  []int     `json:"shape"`
-			Values []float32 `json:"values"`
-		} `json:"weights"`
-	}
-	testcheck.NoError(t, json.Unmarshal(data, &captured))
-	values, shapes := make(map[string][]float32), make(map[string][]int)
-	for name, weight := range captured.Weights {
-		values[name], shapes[name] = weight.Values, weight.Shape
-	}
-	directory := t.TempDir()
-	testcheck.NoError(t, safetensors.Save(filepath.Join(directory, "model.safetensors"), values, shapes, nil))
-	for name, body := range map[string]string{
-		"config.json":    `{"model_type":"fixture"}`,
-		"tokenizer.json": `{"added_tokens":[],"model":{"type":"BPE","vocab":{"a":0,"b":1,"c":2,"x":3,"y":4},"merges":[],"byte_fallback":false}}`,
-	} {
-		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), []byte(body), 0o600))
-	}
-	frontend := audiodsp.FrontendConfig{
-		SampleRate: 16000, Geometry: recipecontract.AudioFrameGeometry{WindowSamples: 4, HopSamples: 2, FeatureBins: 4},
-		FFTLength: 16, FrameSpan: 4, Padding: "zero", Window: "rectangular",
-		Mel: audiodsp.MelConfig{Scale: "htk", MinFrequency: 20, MaxFrequency: 7000},
-		Log: audiodsp.LogConfig{Power: true, Base: "natural", GuardMode: "clamp", Guard: 1e-8, Scale: 1},
-	}
-	profile, err := speechrecognition.NewExecutionProfile(speechrecognition.ExecutionProfile{Frontend: frontend,
-		Grouping: audiodsp.GroupedFeatureConfig{StackFrames: 1, FinalFrameSamples: 4}, Encoder: captured.Declaration, BlankToken: 0, Language: "en"})
-	testcheck.NoError(t, err)
-	definition := PublishModel(t, store, directory, profile)
-	return Fixture{Definition: definition, Policy: dataset.AudioInspectionPolicy{
-		MaximumEncodedBytes: 1 << 20, MaximumSamples: 1 << 16, ClipThreshold: .999,
-		Admission: recipecontract.AudioAdmissionPolicy{MinimumChannels: 1, MaximumChannels: 1,
-			SilenceRMSThreshold: .001, MaximumAbsoluteDCOffset: .1},
-	}}
 }
 
 // PublishModel registers an existing model directory and exact execution profile.

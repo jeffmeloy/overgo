@@ -10,10 +10,6 @@ import (
 	"overgo/internal/testcheck"
 )
 
-func requireIntegration(t *testing.T) {
-	t.Helper()
-}
-
 // hostTensorFixture writes a one-tensor GGUF file, four F32 values named
 // weight, the same fixture the model inventory tests build for themselves.
 func hostTensorFixture(t *testing.T) []byte {

@@ -18,7 +18,6 @@ import (
 // beside them, all within the slot's bytes. The table prices a drafted window's per-position state against replaying
 // its kept tokens, as Strata's verifier does.
 func TestDraftedWindowStateBytesAreReported(t *testing.T) {
-	requireIntegration(t)
 	runner := testcheck.Must(openFixtureRunnerWithResidency(t, writeHermeticQwen35GGUF(t), OpenOptions{}, recipe.ResidencyDeviceF32))(t)
 	t.Cleanup(func() {
 		if err := runner.Close(); err != nil {

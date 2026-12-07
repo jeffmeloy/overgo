@@ -26,7 +26,6 @@ import (
 // reads cells the ring has written over. The cells, the ring among them, take less than a third of the F32 cache's
 // bytes.
 func TestAttentionCellsMatchF32Decoding(t *testing.T) {
-	requireIntegration(t)
 	const promptTokens, steps, chunk = 200, 64, 16
 	path := testutil.HermeticGemma4CellsGGUF(t, 1024)
 	open := func(cells bool) *Runner {

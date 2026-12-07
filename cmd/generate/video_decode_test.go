@@ -10,7 +10,6 @@ import (
 )
 
 func TestDecodeVideoFileFFmpeg(t *testing.T) {
-	requireIntegration(t)
 	// The FFmpeg a served clip is written and read with (media.FFmpeg), where this machine has one.
 	ffmpeg, err := media.FFmpeg()
 	if err != nil {

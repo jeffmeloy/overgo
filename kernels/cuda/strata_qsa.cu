@@ -308,20 +308,6 @@ extern "C" __global__ void strata_indexer_key_append(
     }
 }
 
-// ---- qsa.cu qsa_gate_apply_f32: attn * sigmoid(gate), the gate the SECOND half of each head's 2 * head_dim block
-// of q_full, in double, without the fp16 round (the form a K-quant output projection takes). Launch: grid
-// ceil(n_head * head_dim / 256), 256 threads.
-extern "C" __global__ void strata_gate_apply_f32(
-        const float * __restrict__ attn, const float * __restrict__ q_full,
-        int n_head, int head_dim, float * __restrict__ out) {
-    const long long i = blockIdx.x * (long long) blockDim.x + threadIdx.x;
-    if (i >= (long long) n_head * head_dim) return;
-    const int h = (int) (i / head_dim), d = (int) (i % head_dim);
-    const double g = (double) q_full[((size_t) h * 2 * head_dim) + head_dim + d];
-    const double sig = 1.0 / (1.0 + exp(-g));
-    out[i] = (float) ((double) attn[i] * sig);
-}
-
 // ================= qsa_select.cu: the indexer's block scores and the block top-k =================
 //
 // Compiled for qsa_select's geometry (core/geometry.hpp): a 128-wide indexer key, 4 indexer heads, 4-cell blocks.

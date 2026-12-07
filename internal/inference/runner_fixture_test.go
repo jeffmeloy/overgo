@@ -42,10 +42,6 @@ func (r *Runner) ForwardCached(
 	return r.forwardCachedLocked(ctx, tokenIDs, cache)
 }
 
-func requireIntegration(t *testing.T) {
-	t.Helper()
-}
-
 // The GGUFs the pinned oracles were recorded on: the validated fixture
 // compatibility.json names for each architecture, and the Q6_K sibling of the
 // Qwen3 one. A test holding one of them to its oracle resolves it by name

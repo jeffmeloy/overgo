@@ -34,12 +34,6 @@ func launchStrataKVGather(
 		&keyScratch, &valueScratch)
 }
 
-// launchStrataGateApply is qsa.cu's qsa_gate_apply_f32: attention times the sigmoid of the second half of each
-// head's query-and-gate block, in double, unrounded.
-func launchStrataGateApply(state *device.State, functions functionSet, attention, queryAndGate driver.DevicePtr, heads, width int32, output driver.DevicePtr) error {
-	return launch1DABI(state, functions[kernelStrataGateApplyF32], uint32(heads*width), &attention, &queryAndGate, &heads, &width, &output)
-}
-
 func newStrataRopeScaling(kind int, factor, extFactor float64) strataRopeScaling {
 	return strataRopeScaling{kind: kind, freqBase: strataFreqBaseDefault, factor: factor, extFactor: extFactor, attnFactor: 1,
 		originalContext: 262144, betaFast: 32, betaSlow: 1}

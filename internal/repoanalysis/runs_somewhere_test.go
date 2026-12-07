@@ -144,12 +144,6 @@ func fileConstants(syntax *ast.File) map[string]string {
 	return constants
 }
 
-// asExpr is node as an expression, or nil.
-func asExpr(node ast.Node) ast.Expr {
-	expression, _ := node.(ast.Expr)
-	return expression
-}
-
 // holdsOut reports a statement that ends a test there: a skip, or a return.
 func holdsOut(statement ast.Stmt) bool {
 	if _, returns := statement.(*ast.ReturnStmt); returns {

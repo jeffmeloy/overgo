@@ -43,11 +43,6 @@ const listFields = "-json=ImportPath,Name,Dir,Export,GoFiles,CgoFiles,TestGoFile
 // exportFlags list a package with every package it links, and the export data of each.
 var exportFlags = []string{"-deps", "-export"}
 
-// goList runs go list with flags in root over patterns and returns the packages it lists, in its order.
-func goList(ctx context.Context, root string, flags []string, patterns ...string) ([]listedPackage, error) {
-	return goListEnv(ctx, root, nil, flags, patterns...)
-}
-
 // goListEnv runs go list with optional extra environment variables.
 func goListEnv(ctx context.Context, root string, env, flags []string, patterns ...string) ([]listedPackage, error) {
 	var listed, failure bytes.Buffer
@@ -391,7 +386,8 @@ func loadModuleEnv(ctx context.Context, root string, env []string) (*moduleLoad,
 //   - a method is reached <=> it is selected, or a reached type owes it to an interface the walk met or one outside the module names, through its method set, where an embedded type lends it
 //   - outside = the method names of interfaces declared outside the module, whose callers the walk cannot read
 //   - functions = the functions and methods of linked packages outside generated files, less test support
-//   - everyTest = every test of the module is a root too, as every lane were: the walk then says what no command and no test reaches
+//   - everyTest = every test of the module is a root too, as every lane were: the walk then says what no command and no test reaches,
+//     and functions holds every package's, test support among them
 func reachTypes(ctx context.Context, root string, outside map[string]bool, everyTest bool) (typedReach, error) {
 	return reachTypesEnv(ctx, root, outside, everyTest, nil)
 }
@@ -497,7 +493,9 @@ func reachTypesEnv(ctx context.Context, root string, outside map[string]bool, ev
 		for _, file := range checked.files {
 			relative, _ := filepath.Rel(root, fset.Position(file.Pos()).Filename)
 			relative = filepath.ToSlash(relative)
-			listedFunction := linked[importPath] && !ast.IsGenerated(file)
+			// With every test a root, test support is listed too, a package no command links and a function that takes
+			// a testing.TB among it: a test reaches it or nothing does (delete-dead-code).
+			listedFunction := (linked[importPath] || everyTest) && !ast.IsGenerated(file)
 			for _, declaration := range file.Decls {
 				switch typed := declaration.(type) {
 				case *ast.FuncDecl:
@@ -510,7 +508,7 @@ func reachTypesEnv(ctx context.Context, root string, outside map[string]bool, ev
 					if typed.Recv == nil && linked[importPath] && (typed.Name.Name == "init" || checked.listed.Name == "main" && typed.Name.Name == "main") {
 						roots = append(roots, function)
 					}
-					if listedFunction && !testSupportFunction(function) {
+					if listedFunction && (everyTest || !testSupportFunction(function)) {
 						from := typed.Pos()
 						if typed.Doc != nil {
 							from = typed.Doc.Pos()

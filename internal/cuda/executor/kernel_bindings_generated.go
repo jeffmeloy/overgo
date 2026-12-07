@@ -355,7 +355,6 @@ const (
 	kernelStrataCellPromptAttnI8Smem256x6
 	kernelStrataCellPromptAttnI8Smem512x16
 	kernelStrataCopyIndexed
-	kernelStrataGateApplyF32
 	kernelStrataGdnConvCommit
 	kernelStrataGdnConvCommitLayers
 	kernelStrataGdnConvL2Multi
@@ -872,7 +871,6 @@ var kernelFunctionNames = [...]string{
 	"strata_cell_prompt_attn_i8_smem_256x6",
 	"strata_cell_prompt_attn_i8_smem_512x16",
 	"strata_copy_indexed",
-	"strata_gate_apply_f32",
 	"strata_gdn_conv_commit",
 	"strata_gdn_conv_commit_layers",
 	"strata_gdn_conv_l2_multi",
@@ -1387,7 +1385,6 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	1,
 	1,
 	1,
-	5,
 	5,
 	4,
 	3,
@@ -1905,7 +1902,6 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8},
 	{8},
 	{8, 8, 8, 8, 8},
-	{8, 8, 4, 4, 8},
 	{8, 8, 4, 8},
 	{1024, 4, 8},
 	{8, 8, 8, 8, 4, 4, 4, 4, 4},
@@ -2394,7 +2390,6 @@ var kernelFunctionModules = [...]uint8{
 	1,
 	1,
 	1,
-	2,
 	2,
 	2,
 	2,

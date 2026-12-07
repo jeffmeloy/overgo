@@ -48,7 +48,6 @@ func generateCapacityPagingRepro(
 // Carbon or MiniCPM. Before the fix the capacity session OOMed at
 // pastTokens=256.
 func TestCapacityPagingReproGeneratesPastPageBoundary(t *testing.T) {
-	requireIntegration(t)
 	path := modeltest.GGUF(t, "llama")
 	capacityIDs := generateCapacityPagingRepro(t, path, modelrecipe.DecodeSessionCapacity)
 	if len(capacityIDs) <= 256 {

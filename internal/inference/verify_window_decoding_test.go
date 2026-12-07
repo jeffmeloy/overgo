@@ -28,7 +28,6 @@ var strataFlashNextWindows = func() flashNextGeometry {
 // decoding is the same runner's one-token windows, and both equal the tokens the runner gives with the verifier off, its
 // states written out a step.
 func TestVerifyWindowsMatchPlainDecoding(t *testing.T) {
-	requireIntegration(t)
 	const generated = 24
 	trunk := writeFlashNextFixture(t, strataFlashNextWindows)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)

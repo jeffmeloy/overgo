@@ -24,7 +24,6 @@ import (
 // text, its tokens through the trigger drawn from the top K and those after from whole rows; plainly, the text through
 // the trigger is the seed's text without the grammar, and the grammar's token follows it.
 func TestCardTopKDrawsAsTheHostSampler(t *testing.T) {
-	requireIntegration(t)
 	const seeds, generated = 8, 24
 	prompt := []tokenizer.TokenID{4, 9, 17}
 	hermetic := writeHermeticFlashNextGGUF(t)
@@ -152,7 +151,6 @@ func TestCardTopKDrawsAsTheHostSampler(t *testing.T) {
 // it come from whole rows, which the grammar masks, the text the whole rows' from the same seed, on the stepping
 // fixture and the windows' fixture.
 func TestSampledToolRequestTriggersOnAnAcceptedDraft(t *testing.T) {
-	requireIntegration(t)
 	const generated, seeds = 24, 128
 	prompt := []tokenizer.TokenID{4, 9, 17}
 	hermetic := writeHermeticFlashNextGGUF(t)

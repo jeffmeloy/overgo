@@ -20,7 +20,6 @@ import (
 )
 
 func TestActiveRecipeQwen35Open(t *testing.T) {
-	requireIntegration(t)
 	liveRoots := testcheck.Must(dataroot.Resolve())(t)
 	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
 	path := overgodbtest.StageModel(t, roots, modeltest.GGUF(t, "qwen35"))

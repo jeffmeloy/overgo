@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-func requireIntegration(t *testing.T) {
-	t.Helper()
-}
-
 func TestReadProjectedInputs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "projected.json")
 	data := []byte(`{

@@ -163,39 +163,6 @@ func normalize(t *tape, input []*value, normalizedWeights, rawWeights []float64,
 	return result
 }
 
-func linear(t *tape, input []*value, weights [][]*value, residual []*value) []*value {
-	result := make([]*value, len(weights))
-	for row, matrixRow := range weights {
-		var sum float64
-		for column := range input {
-			sum += matrixRow[column].data * input[column].data
-		}
-		if residual != nil {
-			sum += residual[row].data
-		}
-		result[row] = t.node(sum)
-	}
-	t.append(func() {
-		inputGradient := make([]float64, len(input))
-		for row, matrixRow := range weights {
-			gradient := result[row].grad
-			if gradient != 0 {
-				for column := range input {
-					inputGradient[column] += matrixRow[column].data * gradient
-					matrixRow[column].grad += gradient * input[column].data
-				}
-			}
-		}
-		for column := range input {
-			input[column].grad += inputGradient[column]
-		}
-		for row := range residual {
-			residual[row].grad += result[row].grad
-		}
-	})
-	return result
-}
-
 func softmax(values []float64) []float64 {
 	maximum := values[0]
 	for _, item := range values[1:] {

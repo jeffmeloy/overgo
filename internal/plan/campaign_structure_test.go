@@ -116,37 +116,3 @@ func loadCampaignPlan(t *testing.T) Plan {
 	}
 	return document
 }
-
-func retainedCampaignStep(document Plan, id string) (Step, bool) {
-	itemID, stepID, ok := strings.Cut(id, "/")
-	if !ok {
-		return Step{}, false
-	}
-	for _, item := range document.Items {
-		if item.ID == itemID {
-			for _, step := range item.Steps {
-				if step.ID == stepID {
-					return step, true
-				}
-			}
-		}
-	}
-	return Step{}, false
-}
-
-func campaignDependsOn(document Plan, source, target string, seen map[string]bool) bool {
-	if seen[source] {
-		return false
-	}
-	seen[source] = true
-	step, found := retainedCampaignStep(document, source)
-	if !found {
-		return false
-	}
-	for _, dependency := range step.DependsOn {
-		if dependency == target || campaignDependsOn(document, dependency, target, seen) {
-			return true
-		}
-	}
-	return false
-}

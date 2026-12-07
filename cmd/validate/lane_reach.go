@@ -80,7 +80,7 @@ type reachJudge func(pkg, key, base string) (judged, holds bool, elsewhere []str
 // executedReach is the reachJudge of the records kept at kept for the checkout at root, at its HEAD: a test with a
 // record of what its pass at base executed, which started no process, is judged by it; any other is not.
 func executedReach(ctx context.Context, root, kept string) reachJudge {
-	reaches, machine := plan.ReadTestReach(kept), machineIdentity()
+	reaches, machine := plan.ReadTestReach(kept), plan.MachineIdentity()
 	changes := map[string]codeChanges{}
 	failed := map[string]bool{}
 	return func(pkg, key, base string) (bool, bool, []string) {

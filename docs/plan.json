@@ -13,17 +13,6 @@
       "title": "One record of passes and one rule decide what runs, on campaign 0's commit-first landing",
       "steps": [
         {
-          "id": "lane-tests-recorded",
-          "title": "Every lane test keeps a record of what it executed: the landing's lanes, as the re-test runner does, run a test per go test under coverage and record its executed functions when it passes",
-          "verify": "go test ./internal/landing -count=1 -run '^TestALandingLaneRecordsWhatEachTestExecuted$'",
-          "files": [
-            "internal/landing",
-            "cmd/validate",
-            "internal/plan"
-          ],
-          "rationale": "Executed reach (test_reach.json) holds 145 tests at 13b82f90e, only those the re-test runner ran one by one; the landing's lanes run a package's tests in one go test with no coverage, so no record grows from a landing. A rule over records can decide only once every lane test has one."
-        },
-        {
           "id": "executed-reach-selects",
           "title": "One rule selects the tests the landing and the re-test run, by executed reach; the static symbol reach and the package reach go",
           "verify": "go test ./internal/landing -count=1 -run '^TestOneRuleDecidesWhatRuns$'",

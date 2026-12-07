@@ -1058,12 +1058,7 @@ func (l *landing) lanes(ctx context.Context) error {
 						_, _ = laneRefused()
 					}
 					runPkg := func() (string, error) {
-						args := append(candidate.arguments(changed.Name()), "-failfast")
-						if tests := item.pkgTests[pkg]; len(tests) > 0 {
-							args = append(args, "-run", "^("+strings.Join(tests, "|")+")$")
-						}
-						args = append(args, pkg)
-						return l.runIn(streamCtx, l.stageRoot(), laneEnvironment(candidate), "go", args...)
+						return l.laneTestRuns(streamCtx, append(candidate.arguments(changed.Name()), "-failfast"), laneEnvironment(candidate), pkg, item.pkgTests[pkg])
 					}
 					var out string
 					var pkgErr error

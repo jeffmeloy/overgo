@@ -194,28 +194,28 @@ func executeRun(ctx context.Context, output io.Writer, root, storeRoot string, s
 type timedMeasurement func(ctx context.Context, output io.Writer, run func() error) (landing.Reading, error)
 
 // executeMeasured is executeRun with the measurement its timed cells run under.
-func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot string, store *overgodb.Store, plan Plan, scope runScope, measure timedMeasurement) error {
+func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot string, store *overgodb.Store, selected Plan, scope runScope, measure timedMeasurement) error {
 	if store != nil && (scope == scopeCycle || scope == scopeLanes || scope == scopeCells) {
 		if scratch := store.DataRoots().Scratch(); scratch != "" {
 			cleanStaleScratch(scratch)
 		}
 	}
-	for _, sel := range plan.OperatorOwned {
+	for _, sel := range selected.OperatorOwned {
 		fmt.Fprintf(output, "validate -run: %s %s is not run: %s\n", sel.Validation, displayName(sel.ModelValidation), sel.Reason)
 	}
-	cells, suites := plan.Run, plan.Suites
+	cells, suites := selected.Run, selected.Suites
 	if scope == scopeCells || scope == scopeCycle {
-		noteChosen(output, plan)
+		noteChosen(output, selected)
 	}
 	switch scope {
 	case scopeBackground:
-		cells, suites = plan.Background, nil
+		cells, suites = selected.Background, nil
 	case scopeCells:
 		suites = nil
 	case scopeLanes:
 		cells = nil
 	case scopePreflight:
-		return preflightCells(ctx, output, root, storeRoot, plan.Run, runCell)
+		return preflightCells(ctx, output, root, storeRoot, selected.Run, runCell)
 	case scopeCycle:
 		// The whole cycle by hand runs as the loop runs it: the checks its cells
 		// depend on, the preflight here and the lanes below, before any cell. A
@@ -228,7 +228,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	}
 	if len(cells)+len(suites) == 0 {
 		fmt.Fprintf(output, "validate -run: nothing to re-acquire; %d operator-owned, %d registered-inactive\n",
-			len(plan.OperatorOwned), len(plan.RegisteredInactive))
+			len(selected.OperatorOwned), len(selected.RegisteredInactive))
 		return nil
 	}
 	// besideWork are the timed cells measured beside other work both times, which keep the times the scorecard had and
@@ -265,16 +265,16 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		return false
 	}
-	suites = orderKept(suites, plan.LanesKept, orderSuitesOldestFinished)
-	keep, err := resultKeeper(ctx, output, root, plan.LanesKept, len(suites) > 0)
+	suites = orderKept(suites, selected.LanesKept, orderSuitesOldestFinished)
+	keep, err := resultKeeper(ctx, output, root, selected.LanesKept, len(suites) > 0)
 	if err != nil {
 		return err
 	}
-	recordInventory, err := inventoryKeeper(ctx, output, root, plan.LanesKept, len(suites) > 0)
+	recordInventory, err := inventoryKeeper(ctx, output, root, selected.LanesKept, len(suites) > 0)
 	if err != nil {
 		return err
 	}
-	recordReach, err := reachKeeper(ctx, output, root, plan.LanesKept, len(suites) > 0)
+	recordReach, err := reachKeeper(ctx, output, root, selected.LanesKept, len(suites) > 0)
 	if err != nil {
 		return err
 	}
@@ -302,7 +302,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		var left map[int]int
 		if len(suite.Each) > 0 {
 			listedSteps, listedLeft, inventory := testSteps(ctx, root, suite.Each, suite.Environment, suite.Current)
-			steps, left = orderKept(listedSteps, plan.LanesKept, orderStepsOldestPackageFirst), listedLeft
+			steps, left = orderKept(listedSteps, selected.LanesKept, orderStepsOldestPackageFirst), listedLeft
 			recordInventory(suite.Lane, inventory)
 			total := 0
 			for _, count := range left {
@@ -315,15 +315,15 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			recordInventory(suite.Lane, nil)
 		}
 		runs, verdicts := make([]func() error, len(steps)), make([]error, len(steps))
-		environment := stepEnvironment(plan, suite.Environment)
+		environment := stepEnvironment(selected, suite.Environment)
 		tookTurn := false
 		for index, step := range steps {
 			verdicts[index] = errNotRun(step)
 			runs[index] = func() error {
 				// Before each test the run yields to a newer commit due, the tests so far kept: it had asked only as it
 				// turned to another package, and stayed in cmd/evaluate's 80 minutes on a stale commit (SQA-655).
-				if yielded == "" && plan.Yields != nil {
-					if to, yield := plan.Yields(); yield {
+				if yielded == "" && selected.Yields != nil {
+					if to, yield := selected.Yields(); yield {
 						yielded = to
 						fmt.Fprintf(output, "validate -run: cycle lane %s yields to %.12s, a newer commit due, before its next test\n", suite.Lane, to)
 					}
@@ -339,7 +339,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				stepCtx, cancelStep := context.WithCancel(ctx)
 				var pausedForWaiter atomic.Bool
 				stopWatch := func() {}
-				if plan.TakesTurns != nil {
+				if selected.TakesTurns != nil {
 					var watchErr error
 					stopWatch, watchErr = processcontrol.WatchTurnWaiters(func() {
 						pausedForWaiter.Store(true)
@@ -357,7 +357,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 					if made, err := os.CreateTemp("", "overgo-cover-*.out"); err == nil {
 						profile = made.Name()
 						_ = made.Close()
-						arguments = coverArguments(arguments, module, profile)
+						arguments = plan.CoverArguments(arguments, module, profile)
 					}
 				}
 				report, err := acquire(stepCtx, output, root, "go", arguments, environment...)
@@ -410,18 +410,18 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			}
 		}
 		outer := func(work func() error) error { return work() }
-		if plan.HoldsCard != nil && landing.OnCard(suite.Environment) {
-			outer = func(work func() error) error { return plan.HoldsCard("the cycle lane "+suite.Lane, work) }
+		if selected.HoldsCard != nil && landing.OnCard(suite.Environment) {
+			outer = func(work func() error) error { return selected.HoldsCard("the cycle lane "+suite.Lane, work) }
 		}
 		// The quiet machine's shared side comes before the card's turn, as a commit's checks take it, so a timing that
 		// holds the machine alone and then takes the card never waits for a step that waits for it (Plan.SharesMachine).
-		if plan.SharesMachine != nil {
+		if selected.SharesMachine != nil {
 			card := outer
 			outer = func(work func() error) error {
-				return plan.SharesMachine("the cycle lane "+suite.Lane, func() error { return card(work) })
+				return selected.SharesMachine("the cycle lane "+suite.Lane, func() error { return card(work) })
 			}
 		}
-		each := plan.TakesTurns
+		each := selected.TakesTurns
 		if each == nil {
 			each = inNoTurn
 		}
@@ -1007,7 +1007,7 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 }
 
 // reachKeeper keeps, for a step of one test that passed, what it executed as its coverage profile says (executedFunctions),
-// whether it started a process (testSpawns, spawnStarters), and the commit and machine it ran at, in the state of the
+// whether it started a process (plan.PassReach), and the commit and machine it ran at, in the state of the
 // checkout kept (plan.RecordTestReach); none where none is kept or no lane runs.
 func reachKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (func(pkg, test, profile string), error) {
 	if kept == "" || !lanes {
@@ -1017,12 +1017,12 @@ func reachKeeper(ctx context.Context, output io.Writer, root, kept string, lanes
 	if err != nil {
 		return nil, err
 	}
-	commit, machine := strings.TrimSpace(string(head)), machineIdentity()
+	commit := strings.TrimSpace(string(head))
 	return func(pkg, test, profile string) {
-		executed, err := executedFunctions(root, landing.ModulePath(root), profile)
+		reach, err := plan.PassReach(root, landing.ModulePath(root), pkg, test, profile)
 		if err == nil {
-			spawns := testSpawns(root, pkg, test) || slices.ContainsFunc(spawnStarters, func(starter string) bool { return slices.Contains(executed, starter) })
-			err = plan.RecordTestReach(kept, testKey(pkg, test), plan.ExecutedReach{Commit: commit, Machine: machine, Spawns: spawns, Functions: executed})
+			reach.Commit = commit
+			err = plan.RecordTestReach(kept, testKey(pkg, test), reach)
 		}
 		if err != nil {
 			fmt.Fprintf(output, "validate -run: what %s %s executed is not kept: %v\n", pkg, test, err)

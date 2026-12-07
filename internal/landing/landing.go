@@ -40,6 +40,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -121,6 +122,9 @@ type landing struct {
 	trailers []string
 	// passed are the tests the stages passed (plan.PassedTest), kept once the change lands.
 	passed []string
+	// reaches are what each lane test the stages passed executed (laneTestRuns), recorded once the change lands.
+	reaches map[string]plan.ExecutedReach
+	reachMu sync.Mutex
 	// changedTerms are the trailers that state each row's check and count this change alters.
 	changedTerms []string
 	// trunk is the directory of the repository's main worktree and branch the
@@ -447,6 +451,9 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		// (single-source/claim-record).
 		if kept := plan.RecordTestResults(cmp.Or(l.trunk, l.Repo), plan.TestResult{Commit: landed, DataDigest: plan.CurrentDataDigest(), Ended: time.Now()}, l.passed...); kept != nil {
 			fmt.Fprintf(options.Log, "land: the passes of %s's tests are not kept: %v\n", l.Ref, kept)
+		}
+		if kept := l.recordReaches(cmp.Or(l.trunk, l.Repo), landed); kept != nil {
+			fmt.Fprintf(options.Log, "land: what %s's lane tests executed is not kept: %v\n", l.Ref, kept)
 		}
 	}
 	return landed, err

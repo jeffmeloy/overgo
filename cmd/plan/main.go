@@ -811,7 +811,7 @@ func verifyRefusal(command string) error {
 		// and landed under another step).
 		return errors.New("plan: the check false fails whatever the work does; name the test the change will add (go test ./<package> -run '^<Test>$'), which the commit's form stage finds once it is written")
 	case browserVerifyOutsideLane(command):
-		return errors.New("plan: a browser test is evidence only through cmd/webui-lane (outside it the test skips); name the lane with -run and -leg in the verify")
+		return errors.New("plan: a browser test is evidence only where it runs (outside it the test skips): name a page acceptance through cmd/webui-lane with -run and -leg, and run a model journey with " + webuilane.ModelJourneyEnvironment + "=1 as its lane does")
 	case strings.Contains(command, processlock.StateDirectory):
 		return fmt.Errorf("plan: a check reads %s by hand, which the gate's candidate checkout does not hold; ask the tool that keeps the records: go run ./cmd/validate -passed-since <commit> <package>.<Test>...", processlock.StateDirectory)
 	}
@@ -845,9 +845,12 @@ func checksRefused(items []plan.Item) error {
 	return nil
 }
 
-// browserVerifyOutsideLane: a verify naming a browser acceptance test without the lane runner that makes it run.
+// browserVerifyOutsideLane: a verify naming a browser test without what makes it run, where outside it the test skips:
+// a page acceptance without the lane runner, cmd/webui-lane, and a model journey without its switch, which the
+// model-journey lane sets as it runs each journey by go test (webuilane.ModelJourneyEnvironment).
 func browserVerifyOutsideLane(command string) bool {
-	return (strings.Contains(command, webuilane.BrowserTestPrefix) || strings.Contains(command, webuilane.ModelJourneyPrefix)) && !strings.Contains(command, "cmd/webui-lane")
+	return strings.Contains(command, webuilane.BrowserTestPrefix) && !strings.Contains(command, "cmd/webui-lane") ||
+		strings.Contains(command, webuilane.ModelJourneyPrefix) && !strings.Contains(command, webuilane.ModelJourneyEnvironment+"=1")
 }
 
 // runVerify executes the step's verify command; its exit code is the verdict.

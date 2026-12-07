@@ -66,7 +66,7 @@ func hubFixtureServer(t *testing.T, file string) *httptest.Server {
 func TestModelJourneyLibraryValidation(t *testing.T) {
 	t.Parallel()
 	if os.Getenv(webuilane.ModelJourneyEnvironment) != "1" {
-		testskip.NotApplicable(t, "library validation runs through cmd/webui-lane -journeys")
+		testskip.NotApplicable(t, "library validation runs in the model-journey lane")
 	}
 	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)

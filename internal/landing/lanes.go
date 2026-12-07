@@ -152,13 +152,19 @@ const checkedTags = CycleTags + "," + wholeTreeTag + "," + cudaTag
 var cycleLanes = []lane{
 	{
 		// Served-model browser journeys: packages declaring TestModelJourney*
-		// plus cmd/server are discovered from the tree (journeyLanePackages).
-		name:        "model-journey",
-		prefixes:    []string{"cmd/webui-lane/"},
+		// plus cmd/server, which they build and serve, are discovered from the
+		// tree (journeyLanePackages). Each journey runs as its own go test
+		// process through the cycle's per-test runner, its -run naming the
+		// lane's tests (LaneTests), so a yield keeps every finished journey
+		// and each keeps its pass and reach (SQA-665: one cmd/webui-lane
+		// process ran all five, about 11 minutes, and was killed mid-run 11
+		// times). The journeys switch themselves on by
+		// webuilane.ModelJourneyEnvironment and find the browser themselves.
+		name: "model-journey", tags: CycleTags,
 		tests:       "internal/server",
 		testPrefix:  "TestModelJourney",
-		command:     []string{"run", "./cmd/webui-lane", "-journeys"},
-		environment: []string{cudaTestEnvironment},
+		command:     []string{"test", "-count=1", "-p=1", "-timeout=0", "-run", "^TestModelJourney"},
+		environment: []string{cudaTestEnvironment, "OVERGO_MODEL_JOURNEY=1"},
 	},
 	{
 		// Every package with a CycleTags-only test file discovered from the
@@ -409,6 +415,7 @@ func cycleLanesOf(repo string) ([]lane, error) {
 				return nil, err
 			}
 			found[index].packages = packages
+			found[index].find = func(string) ([]string, error) { return packages, nil }
 		case "models":
 			packages, err := modelsLanePackages(repo)
 			if err != nil {
@@ -830,7 +837,7 @@ func (l *landing) reachedTests(ctx context.Context, candidate lane, packages []s
 	module, current := ModulePath(root), CurrentTests(ctx, root, kept, plan.ReadTestResults(kept))
 	selected := map[string][]string{}
 	for _, pkg := range packages {
-		tests, err := TaggedTests(root, pkg, strings.Split(candidate.tags, ","))
+		tests, err := LaneTests(root, pkg, strings.Split(candidate.tags, ","), "")
 		if err != nil {
 			return nil, err
 		}

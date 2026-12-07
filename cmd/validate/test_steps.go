@@ -35,13 +35,17 @@ type laneStep struct {
 // environment, so the card and the test turn pass to a waiting commit or probe between tests; in the run at
 // c79cfc121 one package held them 1 h 26 min. A test current says is current is left out (lanes-record), and current
 // is nil where every test runs. A package that cannot be listed, or lists no test, runs whole, its run saying what
-// failed. The steps run in the lane's own order, and left is how many tests of each package, by its place, were left
+// failed, except in a lane that names its tests (its -run, laneTestPrefix), where a package with none of them, as
+// cmd/server in the model-journey lane, takes no step. The steps run in the lane's own order, and left is how many tests of each package, by its place, were left
 // out, each a pass the package holds (laneVerdict).
 func testSteps(ctx context.Context, root string, packages [][]string, environment []string, current func(pkg, test string) bool) (steps []laneStep, left map[int]int, inventory []plan.LaneTestEntry) {
 	left = map[int]int{}
 	for pkg, arguments := range packages {
 		pkgPath := arguments[len(arguments)-1]
 		names, err := listedTests(ctx, root, arguments, environment)
+		if err == nil && len(names) == 0 && laneTestPrefix(arguments) != "" {
+			continue
+		}
 		if err != nil || len(names) == 0 {
 			steps = append(steps, laneStep{arguments: arguments, pkg: pkg})
 			continue
@@ -59,12 +63,13 @@ func testSteps(ctx context.Context, root string, packages [][]string, environmen
 }
 
 // listedTests are the tests, examples and fuzz targets a package step runs, its arguments the go command's with the
-// package last: of a step built with tags, those its tagged files declare (landing.TaggedTests, the gate's own list),
-// and of one without, those go test lists.
+// package last: of a step built with tags or naming its tests by prefix, those landing.LaneTests reads from its test
+// files (the gate's own list), and of one with neither, those go test lists.
 func listedTests(ctx context.Context, root string, arguments, environment []string) ([]string, error) {
 	pkg := len(arguments) - 1
-	if at := slices.Index(arguments, "-tags"); at >= 0 && at+1 < pkg && arguments[at+1] != "" {
-		return landing.TaggedTests(root, arguments[pkg], strings.Split(arguments[at+1], ","))
+	tags, prefix := laneFlag(arguments, "-tags"), laneTestPrefix(arguments)
+	if tags != "" || prefix != "" {
+		return landing.LaneTests(root, arguments[pkg], strings.Split(tags, ","), prefix)
 	}
 	var listed bytes.Buffer
 	listing := slices.Concat(arguments[:pkg], []string{"-list", "."}, arguments[pkg:])
@@ -80,9 +85,33 @@ func listedTests(ctx context.Context, root string, arguments, environment []stri
 	return names, nil
 }
 
-// oneTest is a package step's arguments running only the test named.
+// laneFlag is the value a package step's arguments give flag, before the package; empty where they give none.
+func laneFlag(arguments []string, flag string) string {
+	at := slices.Index(arguments[:len(arguments)-1], flag)
+	if at < 0 || at+2 > len(arguments)-1 {
+		return ""
+	}
+	return arguments[at+1]
+}
+
+// laneTestPrefix is the name a lane's tests begin with where its -run names them so, ^ and a name (the model-journey
+// lane's ^TestModelJourney); empty where it names none.
+func laneTestPrefix(arguments []string) string {
+	prefix, anchored := strings.CutPrefix(laneFlag(arguments, "-run"), "^")
+	if !anchored || prefix == "" || strings.ContainsFunc(prefix, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' }) {
+		return ""
+	}
+	return prefix
+}
+
+// oneTest is a package step's arguments running only the test named, in place of the lane's own -run.
 func oneTest(arguments []string, name string) []string {
 	pkg := len(arguments) - 1
+	if at := slices.Index(arguments[:pkg], "-run"); at >= 0 && at+1 < pkg {
+		step := slices.Clone(arguments)
+		step[at+1] = "^" + name + "$"
+		return step
+	}
 	return slices.Concat(arguments[:pkg], []string{"-run", "^" + name + "$"}, arguments[pkg:])
 }
 

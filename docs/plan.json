@@ -9,23 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "journeys-test-by-test",
-      "title": "The model-journey lane runs its journeys one package and one test at a time through the cycle's per-test runner, keeping each journey's pass, executed reach and inventory entry, so a yield discards no finished journey (SQA-665)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The model-journey lane runs its journeys one package and one test at a time through the cycle's per-test runner, keeping each journey's pass, executed reach and inventory entry, so a yield discards no finished journey (SQA-665)",
-          "verify": "go test ./internal/landing -count=1 -run '^TestTheJourneyLaneRunsTestByTest$'",
-          "files": [
-            "internal/landing",
-            "cmd/webui-lane",
-            "cmd/validate"
-          ],
-          "rationale": "SQA-665: model-journey runs its five TestModelJourney tests (about 11 min) as one cmd/webui-lane -journeys process with no per-test record; lanes.log shows it killed mid-run 11 times since dce1fd7a1, and -lanes-passed-at fails on it. The class of SQA-663: run it through CycleLane.Each, with the browser preflight once."
-        }
-      ]
-    },
-    {
       "id": "fast-gate-readers",
       "title": "Cut landing wall time first: narrow whole-tree test readers and enforce package/OS boundaries at compile time",
       "steps": [

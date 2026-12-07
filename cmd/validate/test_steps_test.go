@@ -267,10 +267,7 @@ func TestLaterLane(t *testing.T) {
 func TestATaggedLaneListsOnlyItsTaggedTests(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	write := func(name, text string) {
-		testcheck.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755))
-		testcheck.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(text), 0o644))
-	}
+	write := func(name, text string) { testcheck.WriteTextFile(t, root, name, text) }
 	write("go.mod", "module fixture\n\ngo 1.26\n")
 	write("p/model_test.go", "//go:build modeltest\n\npackage p\n\nimport \"testing\"\n\nfunc TestModel(t *testing.T) {}\n\nfunc BenchmarkModel(b *testing.B) {}\n")
 	write("p/host_test.go", "package p\n\nimport \"testing\"\n\nfunc TestHost(t *testing.T) {}\n\nfunc TestWebUIBrowserPage(t *testing.T) { t.Skip(\"outside its lane\") }\n")
@@ -291,5 +288,29 @@ func TestATaggedLaneListsOnlyItsTaggedTests(t *testing.T) {
 	untagged := testcheck.Must(listedTests(t.Context(), root, []string{"test", "-tags", "", "-count=1", "./p"}, nil))(t)
 	if !slices.Equal(untagged, []string{"TestHost", "TestWebUIBrowserPage"}) {
 		t.Fatalf("the untagged lane lists %v; want what go test lists, TestHost and TestWebUIBrowserPage", untagged)
+	}
+}
+
+// TestAJourneyLaneStepsEachJourney holds a lane that names its tests by -run to one step a test of that name (SQA-665):
+// the model-journey lane's steps run each journey alone, the step's -run in place of the lane's, and a package with no
+// journey, cmd/server, takes no step, where a package listing no test had run whole.
+func TestAJourneyLaneStepsEachJourney(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write := func(name, text string) { testcheck.WriteTextFile(t, root, name, text) }
+	write("go.mod", "module fixture\n\ngo 1.26\n")
+	write("server/journey_test.go", "package server\n\nimport \"testing\"\n\nfunc TestModelJourneyOne(t *testing.T) {}\n\nfunc TestModelJourneyTwo(t *testing.T) {}\n\nfunc TestHost(t *testing.T) {}\n")
+	write("cmdserver/main_test.go", "package main\n\nimport \"testing\"\n\nfunc TestServes(t *testing.T) {}\n")
+	lane := func(pkg string) []string {
+		return []string{"test", "-tags", "modeltest,integration", "-count=1", "-run", "^TestModelJourney", pkg}
+	}
+	steps, _, inventory := testSteps(t.Context(), root, [][]string{lane("./cmdserver"), lane("./server")}, nil, nil)
+	var ran []string
+	for _, step := range steps {
+		ran = append(ran, strings.Join(step.arguments, " "))
+	}
+	want := []string{"test -tags modeltest,integration -count=1 -run ^TestModelJourneyOne$ ./server", "test -tags modeltest,integration -count=1 -run ^TestModelJourneyTwo$ ./server"}
+	if !slices.Equal(ran, want) || len(inventory) != 2 {
+		t.Fatalf("the journey lane takes steps %q with inventory %+v; want each journey alone and no step of cmdserver", ran, inventory)
 	}
 }

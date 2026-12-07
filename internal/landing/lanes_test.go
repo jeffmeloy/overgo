@@ -370,3 +370,44 @@ func TestARunnersImportsRunOnlyItsOwnTests(t *testing.T) {
 		t.Errorf("a change to what the runner alone imports reached the lane for %q, want none", got)
 	}
 }
+
+// TestTheJourneyLaneRunsTestByTest holds the model-journey lane to the cycle's per-test runner (SQA-665: one
+// cmd/webui-lane process ran its five journeys, about 11 minutes, with no record of any, and was killed mid-run 11
+// times): over a fixture tree, the lane runs each journey package alone, cmd/server among them for the reach of the
+// binary the journeys build, with the cycle's tags, the card and the journeys' switch, its -run naming the journeys;
+// and the lane's tests in a package are its journeys, in tagged files and untagged alike, cmd/server holding none.
+func TestTheJourneyLaneRunsTestByTest(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	writeModule(t, repo, map[string]string{
+		"go.mod":                            "module fixture\n\ngo 1.26\n",
+		"cmd/server/main.go":                "package main\n\nfunc main() {}\n",
+		"cmd/server/main_test.go":           "package main\n\nimport \"testing\"\n\nfunc TestServes(t *testing.T) {}\n",
+		"internal/server/journey_test.go":   "package server\n\nimport \"testing\"\n\nfunc TestModelJourneyFirstRun(t *testing.T) {}\n\nfunc TestWebUIBrowserPage(t *testing.T) {}\n\nfunc TestHost(t *testing.T) {}\n",
+		"internal/audio/microphone_test.go": "//go:build modeltest\n\npackage audio\n\nimport \"testing\"\n\nfunc TestModelJourneyMicrophone(t *testing.T) {}\n\nfunc TestModel(t *testing.T) {}\n",
+	})
+	cycles := cycleLanesFrom(testcheck.Must(cycleLanesOf(repo))(t))
+	index := slices.IndexFunc(cycles, func(cycle CycleLane) bool { return cycle.Name == "model-journey" })
+	if index < 0 {
+		t.Fatal("no model-journey lane")
+	}
+	journeys := cycles[index]
+	var packages []string
+	for _, step := range journeys.Each {
+		packages = append(packages, step[len(step)-1])
+		if !slices.Contains(step, CycleTags) || !slices.Contains(step, "^TestModelJourney") || slices.Contains(step, "./cmd/webui-lane") {
+			t.Errorf("a journey step runs %q; want go test with the cycle's tags and -run ^TestModelJourney", step)
+		}
+	}
+	if !slices.Equal(packages, []string{"./cmd/server", "./internal/audio", "./internal/server"}) {
+		t.Fatalf("the journey lane runs packages %v one by one; want cmd/server and the two journey packages", packages)
+	}
+	if !slices.Contains(journeys.Environment, cudaTestEnvironment) || !slices.Contains(journeys.Environment, "OVERGO_MODEL_JOURNEY=1") {
+		t.Fatalf("the journey lane runs under %v; want the card and the journeys' switch", journeys.Environment)
+	}
+	for pkg, want := range map[string][]string{"./internal/server": {"TestModelJourneyFirstRun"}, "./internal/audio": {"TestModelJourneyMicrophone"}, "./cmd/server": nil} {
+		if got := testcheck.Must(LaneTests(repo, pkg, strings.Split(CycleTags, ","), "TestModelJourney"))(t); !slices.Equal(got, want) {
+			t.Errorf("the journey lane's tests in %s are %v; want %v", pkg, got, want)
+		}
+	}
+}

@@ -31,7 +31,6 @@ func run() error {
 	flags := flag.NewFlagSet("webui-lane", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	run := flags.String("run", "^"+webuilane.BrowserTestPrefix, "the browser tests to run, as go test -run takes them; a named test that skips fails the lane")
-	journeys := flags.Bool("journeys", false, "run the model journeys ("+webuilane.ModelJourneyPrefix+"*), which build, serve or hash models, instead of the page acceptances")
 	screens := flags.String("screens", "", "write the captures (every tab and the picker, desktop and phone) as PNGs into this directory")
 	pageURL := flags.String("url", "", "capture and audit a running server's page at this address instead of running the tests")
 	design := flags.Bool("design", false, "derive "+webuilane.DesignDocumentPath+" from "+webuilane.StylesheetPath+" and write it, instead of running the tests")
@@ -63,12 +62,6 @@ func run() error {
 	var extra []string
 	// A wait for the page's answer ends at the page's answer, or its browser's end, or a limit the user set with -wait,
 	// where the failure says what the page showed; no go test timeout ends the lane (no-clocks/own-budgets).
-	if *journeys {
-		if *run == "^"+webuilane.BrowserTestPrefix {
-			*run = "^" + webuilane.ModelJourneyPrefix
-		}
-		extra = append(extra, webuilane.ModelJourneyEnvironment+"=1")
-	}
 	if *wait > 0 {
 		extra = append(extra, webuilane.WaitBudgetEnvironment+"="+wait.String())
 	}

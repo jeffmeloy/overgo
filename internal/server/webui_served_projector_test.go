@@ -35,7 +35,7 @@ import (
 func TestModelJourneyServedProjector(t *testing.T) {
 	t.Parallel()
 	if os.Getenv(webuilane.ModelJourneyEnvironment) != "1" {
-		testskip.NotApplicable(t, "a served model runs through cmd/webui-lane -journeys")
+		testskip.NotApplicable(t, "a served model runs in the model-journey lane")
 	}
 	roots, err := dataroot.Resolve()
 	if err != nil {

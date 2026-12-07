@@ -53,7 +53,7 @@ import (
 // the image-in leg.
 func TestModelJourneyFirstRun(t *testing.T) {
 	if os.Getenv(webuilane.ModelJourneyEnvironment) != "1" {
-		testskip.NotApplicable(t, "the journey runs through cmd/webui-lane -journeys")
+		testskip.NotApplicable(t, "the journey runs in the model-journey lane")
 	}
 	journey := testcheck.Must(prepareBrowserJourney(t))(t)
 	binary, store := journey.binary, journey.store

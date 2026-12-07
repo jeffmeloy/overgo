@@ -128,10 +128,10 @@ func LaneVerdict(report testevidence.GoTestReport, records []LegRecord, required
 const BrowserTestPrefix = "TestWebUIBrowser"
 
 // ModelJourneyPrefix names the browser journeys that build, serve or hash a
-// model: the lane runs them only in its -journeys mode, so the page
+// model: the model-journey cycle lane runs them one by one, so the page
 // acceptances run against retained receipts alone.
 const ModelJourneyPrefix = "TestModelJourney"
 
-// ModelJourneyEnvironment is set by the lane's -journeys mode; a journey
-// skips without it, since outside the lane it proves nothing.
+// ModelJourneyEnvironment is set by the model-journey lane; a journey skips
+// without it, since outside the lane it proves nothing.
 const ModelJourneyEnvironment = "OVERGO_MODEL_JOURNEY"

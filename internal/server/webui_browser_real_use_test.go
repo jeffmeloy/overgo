@@ -35,7 +35,7 @@ import (
 func TestModelJourneyThePageWithRealModels(t *testing.T) {
 	t.Parallel()
 	if os.Getenv(webuilane.ModelJourneyEnvironment) != "1" {
-		testskip.NotApplicable(t, "the journey runs through cmd/webui-lane -journeys")
+		testskip.NotApplicable(t, "the journey runs in the model-journey lane")
 	}
 	journey := testcheck.Must(prepareBrowserJourney(t))(t)
 	// The data root declares its transcription policy beside its store, where a server the proxy launches finds it;

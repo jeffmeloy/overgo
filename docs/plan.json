@@ -9,22 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "tagged-lanes-list-tagged-tests",
-      "title": "The re-test lists a tagged lane's tests by the gate's own tagged-test parser, so the models and cuda lanes and lane_inventory.json hold only the tests their build tags gate and -lanes-passed-at passes once those pass; cmd/validate's go test -list compile per tagged package goes (SQA-664)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The re-test lists a tagged lane's tests by the gate's own tagged-test parser, so the models and cuda lanes and lane_inventory.json hold only the tests their build tags gate and -lanes-passed-at passes once those pass; cmd/validate's go test -list compile per tagged package goes (SQA-664)",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestATaggedLaneListsOnlyItsTaggedTests$'",
-          "files": [
-            "cmd/validate",
-            "internal/landing"
-          ],
-          "rationale": "SQA-664: cmd/validate/test_steps.go lists a tagged lane's steps with go test -tags \u003ctags\u003e -list ., so lane_inventory's models lane held 2,550 tests, 2,150 of them untagged and 165 browser tests that always skip there, and -lanes-passed-at can never pass; internal/server's browser tests ran skipped 924 times (about 2.7 min a pass). The gate already parses tagged tests (internal/landing/tagged_tests.go): one lister serves both."
-        }
-      ]
-    },
-    {
       "id": "journeys-test-by-test",
       "title": "The model-journey lane runs its journeys one package and one test at a time through the cycle's per-test runner, keeping each journey's pass, executed reach and inventory entry, so a yield discards no finished journey (SQA-665)",
       "steps": [

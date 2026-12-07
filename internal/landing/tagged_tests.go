@@ -15,25 +15,21 @@ import (
 	"strings"
 )
 
-// taggedTestsInfo describes the Test* functions declared in files of a package
-// that build only under a lane's tags.
-type taggedTestsInfo struct {
-	tests   []string
-	hasInit bool
-}
-
-// taggedTestFunctions returns the Test* functions declared in *_test.go files
-// of pkgPattern that build only when tags are active, along with whether any
-// such file declares an init function.
-func taggedTestFunctions(repo, pkgPattern string, tags []string) (taggedTestsInfo, error) {
-	dir := filepath.Join(repo, filepath.FromSlash(strings.TrimPrefix(pkgPattern, "./")))
+// TaggedTests are the tests, examples and fuzz targets go test runs on their own (testFunction, no benchmark) that the
+// test files of the package pkg in the checkout at repo declare in files that build only under tags: the tests a lane
+// run with those tags owns, where the untagged tests beside them are the native test stage's (SQA-664: the re-test
+// listed every test go test -list names under the tags, 2,150 untagged among the models lane's 2,550, and 165 browser
+// tests that skip outside their lane, so no run of the lane could pass them all). The gate's lanes and the re-test read
+// the same list.
+func TaggedTests(repo, pkg string, tags []string) ([]string, error) {
+	dir := filepath.Join(repo, filepath.FromSlash(strings.TrimPrefix(pkg, "./")))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return taggedTestsInfo{}, err
+		return nil, err
 	}
 	withTags, withoutTags := build.Default, build.Default
 	withTags.BuildTags, withoutTags.BuildTags = tags, nil
-	var info taggedTestsInfo
+	var tests []string
 	fset := token.NewFileSet()
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
@@ -49,25 +45,17 @@ func taggedTestFunctions(repo, pkgPattern string, tags []string) (taggedTestsInf
 		}
 		parsed, parseErr := parser.ParseFile(fset, filepath.Join(dir, entry.Name()), nil, parser.SkipObjectResolution)
 		if parseErr != nil {
-			return taggedTestsInfo{}, parseErr
+			return nil, parseErr
 		}
 		for _, decl := range parsed.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Recv != nil || fn.Name == nil {
-				continue
-			}
-			if fn.Name.Name == "init" {
-				info.hasInit = true
-				continue
-			}
-			if strings.HasPrefix(fn.Name.Name, "Test") && fn.Name.Name != "TestMain" {
-				info.tests = append(info.tests, fn.Name.Name)
+			if ok && fn.Recv == nil && testFunction(fn.Name.Name) && !strings.HasPrefix(fn.Name.Name, "Benchmark") {
+				tests = append(tests, fn.Name.Name)
 			}
 		}
 	}
-	slices.Sort(info.tests)
-	info.tests = slices.Compact(info.tests)
-	return info, nil
+	slices.Sort(tests)
+	return slices.Compact(tests), nil
 }
 
 // testEventLogger streams top-level run, pass, and fail lines from go test

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"overgo/internal/landing"
 	"overgo/internal/plan"
 )
 
@@ -57,11 +58,15 @@ func testSteps(ctx context.Context, root string, packages [][]string, environmen
 	return steps, left, inventory
 }
 
-// listedTests are the tests, examples and fuzz targets go test lists for a package step, its arguments the go command's
-// with the package last.
+// listedTests are the tests, examples and fuzz targets a package step runs, its arguments the go command's with the
+// package last: of a step built with tags, those its tagged files declare (landing.TaggedTests, the gate's own list),
+// and of one without, those go test lists.
 func listedTests(ctx context.Context, root string, arguments, environment []string) ([]string, error) {
-	var listed bytes.Buffer
 	pkg := len(arguments) - 1
+	if at := slices.Index(arguments, "-tags"); at >= 0 && at+1 < pkg && arguments[at+1] != "" {
+		return landing.TaggedTests(root, arguments[pkg], strings.Split(arguments[at+1], ","))
+	}
+	var listed bytes.Buffer
 	listing := slices.Concat(arguments[:pkg], []string{"-list", "."}, arguments[pkg:])
 	if err := runCell(ctx, &listed, root, "go", listing, environment...); err != nil {
 		return nil, err

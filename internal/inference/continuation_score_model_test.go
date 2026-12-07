@@ -18,7 +18,7 @@ import (
 )
 
 // parityModel is the GGUF the parity tests score: the store's smallest local
-// servable GGUF, the model the scorecard slice measures. The device lane runs
+// servable GGUF, the model the scorecard slice measures. The models lane runs
 // these tests with no variable of their own.
 func parityModel(t *testing.T) string {
 	t.Helper()

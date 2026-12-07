@@ -830,11 +830,11 @@ func (l *landing) reachedTests(ctx context.Context, candidate lane, packages []s
 	module, current := ModulePath(root), CurrentTests(ctx, root, kept, plan.ReadTestResults(kept))
 	selected := map[string][]string{}
 	for _, pkg := range packages {
-		info, err := taggedTestFunctions(root, pkg, strings.Split(candidate.tags, ","))
+		tests, err := TaggedTests(root, pkg, strings.Split(candidate.tags, ","))
 		if err != nil {
 			return nil, err
 		}
-		for _, test := range info.tests {
+		for _, test := range tests {
 			if !current(candidate.name, pkg, plan.PassedTest(module+"/"+strings.TrimPrefix(pkg, "./"), test)) {
 				selected[pkg] = append(selected[pkg], test)
 			}

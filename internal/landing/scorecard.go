@@ -244,21 +244,13 @@ type keptSlice struct {
 	Commit string `json:"commit"`
 }
 
-// sliceKey is what a slice measures, for the candidate: the build identity of every package the benchmark links (the
-// package graph's BuildIDs, gosource.ListGraph with -export, which each package's sources, cgo and embedded files decide, read without the version
-// control stamp a main package compiles in, which changes with every commit), the slice document, the machine and the
-// data the run reads. The main package's BuildID alone missed a dependency's function body or embedded kernel
-// (SQA-662).
+// sliceKey is what a slice measures, for the candidate: the benchmark's build identity (gosource.BuildIdentity), the
+// slice document, the machine and the data the run reads.
 func (l *landing) sliceKey(ctx context.Context) (string, error) {
-	graph, err := gosource.ListGraph(ctx, l.stageRoot(), true, "-buildvcs=false", "-export", "./cmd/benchmark")
+	linked, err := gosource.BuildIdentity(ctx, l.stageRoot(), "./cmd/benchmark")
 	if err != nil {
 		return "", err
 	}
-	var built strings.Builder
-	for _, pkg := range graph {
-		fmt.Fprintf(&built, "%s %s\n", pkg.ImportPath, pkg.BuildID)
-	}
-	linked := sha256.Sum256([]byte(built.String()))
 	document, err := os.ReadFile(filepath.Join(l.stageRoot(), filepath.FromSlash(sliceDocument)))
 	if err != nil {
 		return "", err
@@ -268,7 +260,7 @@ func (l *landing) sliceKey(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.Join([]string{hex.EncodeToString(linked[:]), hex.EncodeToString(digest[:]), plan.MachineIdentity(), data}, " "), nil
+	return strings.Join([]string{linked, hex.EncodeToString(digest[:]), plan.MachineIdentity(), data}, " "), nil
 }
 
 // readSliceKey reads the kept slice key at root, the newest slice a landing measured and landed; none where none is kept.

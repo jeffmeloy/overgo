@@ -114,7 +114,7 @@ func TestAContendedCellIsMeasuredOnceMoreAfterTheOthers(t *testing.T) {
 	}
 	credit := testcheck.Must(cycleCellCredit(t.Context(), root, "C:/stores/selected"))(t)
 	for _, cell := range plan.Run {
-		if want := cell.ModelName == "busy-once" || cell.ModelName == "quiet"; credit.has(cell.ModelValidation) != want {
+		if want := cell.ModelName == "busy-once" || cell.ModelName == "quiet"; creditedTo(t, credit, cell.ModelValidation) != want {
 			t.Errorf("%s is credited %t to a resumed cycle, want %t: only a cell measured on a quiet machine earns credit", cell.ModelName, !want, want)
 		}
 	}

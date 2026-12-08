@@ -233,25 +233,19 @@ func improvementFor(store string) improvement {
 	}
 }
 
-// Measure runs the scorecard at root's HEAD in the cycle checkout and
-// returns the record published at that commit and the reference its cells are
-// compared with (scorecard.Reference). A
-// cycle the run before this one left unfinished continues where it stopped
-// (see cycleState), at the commit it began at and not at the HEAD root has
-// moved to since, and the record it published is the one returned. Rows land
-// in root while it runs: the claims it records bind the commit the cycle
-// checkout holds. A failed validation returns its error beside the record;
-// a run that published nothing at the commit returns none.
+// Measure runs the scorecard at root's HEAD in the cycle checkout and returns the record published at that commit and
+// the reference its cells are compared with (scorecard.Reference). A cycle the run before this one left unfinished
+// continues at HEAD, the cells it measured credited where their inputs are as they were (cellCredit,
+// cells-resume-by-inputs): it had continued at the commit it began at, so a fix that landed since was not measured,
+// and its cells were credited by that commit alone. Rows land in root while it runs: the claims it records bind the
+// commit the cycle checkout holds. A failed validation returns its error beside the record; a run that published
+// nothing at the commit returns none.
 func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 	head, err := gitauthority.Query(context.Background(), w.root, "rev-parse", "HEAD")
 	if err != nil {
 		return nil, nil, err
 	}
 	commit := strings.TrimSpace(string(head))
-	if begun := w.unfinished(); begun != "" && begun != commit {
-		fmt.Printf("loop: continuing the cycle a run began at %.12s and left unfinished; the checkout has moved to %.12s, which the next cycle measures\n", begun, commit)
-		commit = begun
-	}
 	w.run.begin(commit)
 	before, _ := scorecard.Records(w.records)
 	announced := false
@@ -272,17 +266,14 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 	return &records[len(records)-1], scorecard.Reference(records), measured
 }
 
-// unfinished returns the commit of a cycle a run began and did not finish, or
-// nothing: the commit the cells kept beside the cycle checkout were measured
-// at. A cycle that reaches its end removes them (Fill), so cells still kept
-// are those of a run cut short, by its starter's time limit among the causes,
-// and landings since then do not cost the cycle what it measured.
-func (w improvement) unfinished() string {
-	var kept struct{ Commit string }
-	if jsonfile.Decode(processlock.CycleCredit.Path(w.root), &kept) != nil {
-		return ""
+// unfinished says a run left a cycle unfinished: the cells it measured are kept beside the cycle checkout, which a
+// cycle that reaches its end removes (Fill), and the cycle continues, crediting them where their inputs are as they were.
+func (w improvement) unfinished() (bool, error) {
+	_, err := os.Stat(processlock.CycleCredit.Path(w.root))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
 	}
-	return kept.Commit
+	return err == nil, err
 }
 
 // file writes the gaps of the record published for commit as rows, as the cycle's

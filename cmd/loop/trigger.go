@@ -21,14 +21,18 @@ func unmovedSince(last string) string {
 }
 
 // HandStartDue says whether a cycle started by hand (-improve) is due, by the trigger's terms with the dispatched step
-// beside them: a cycle a run left unfinished continues at its own commit, and a new cycle is due only when no cycle
+// beside them: a cycle a run left unfinished continues, at HEAD, and a new cycle is due only when no cycle
 // has completed, or what a cycle measures moved since the last that did and the dispatched step is a measurement row
 // judged by the whole scorecard (judgedByEveryModel). Recorded lane reds are read after waiting for the lanes lock
 // inside Measure, before taking the card turn or running preflight (SQA-633). An empty plan starts no measurement of
 // its own, and any other dispatched step is judged by its own check or model's cells.
 func (w *improvement) HandStartDue(dispatch plan.Dispatch) (bool, string, error) {
-	if begun := w.unfinished(); begun != "" {
-		return true, "the cycle a run began at " + begun[:min(len(begun), commitAbbreviation)] + " continues", nil
+	unfinished, err := w.unfinished()
+	if err != nil {
+		return false, "", err
+	}
+	if unfinished {
+		return true, "the cycle a run left unfinished continues, crediting the cells it measured whose inputs are as they were", nil
 	}
 	last, moved, err := w.movedSince()
 	if err != nil {

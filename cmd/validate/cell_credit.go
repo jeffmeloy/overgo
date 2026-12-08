@@ -13,37 +13,51 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
-	"overgo/internal/gitauthority"
+	"overgo/internal/gosource"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
 	"overgo/internal/pathidentity"
+	"overgo/internal/plan"
 )
 
 // cellCreditMode keeps a cycle's credit private to the checkout's owner.
 const cellCreditMode = 0o600
 
-// cellCredit is the cells acquired for one commit and store, kept in a file so a killed run's
-// work survives it. A credit for another commit or store is none: the file starts over.
+// cellCredit is how each cell this cycle measured last ended, kept in a file so a killed run's work survives it, by the
+// cell's inputs: what it consumes (cellKey) and the code its command runs (code). A cell is credited where it passed
+// under the inputs it has now, whatever the commit, so a rerun after a fix runs only the cells the fix reached, those
+// that failed and those never run, the failed first (cells-resume-by-inputs: credit kept by commit had gone with every
+// fix, and a 3h15m cells phase that failed on one cell ran whole again). A credit for another store is none.
 type cellCredit struct {
-	path   string
-	Commit string   `json:"commit"`
-	Store  string   `json:"store"`
-	Cells  []string `json:"cells"`
-	credit map[string]bool
+	path  string
+	Store string             `json:"store"`
+	Cells map[string]cellEnd `json:"cells"`
+	code  func(ModelValidation) (string, error)
 }
 
-// openCellCredit reads the credit at path for commit and store; an absent path keeps none, a file kept for another
-// commit or store holds none, and one that cannot be read is an error, which the credit's next cell would otherwise
-// write over (SQA-685).
-func openCellCredit(path, commit, store string) (*cellCredit, error) {
-	credit := &cellCredit{path: path, Commit: commit, Store: store, credit: map[string]bool{}}
+// cellEnd is how a cell's measurement ended under the inputs it was kept by.
+type cellEnd struct {
+	Failed bool      `json:"failed,omitzero"`
+	Ended  time.Time `json:"ended"`
+}
+
+// openCellCredit reads the credit at path for store, a cell's code named by code; an absent path keeps none, a file
+// kept for another store holds none, as does one kept by commit before cells were kept by their inputs, which names no
+// inputs; and one that cannot be read is an error, which the credit's next cell would otherwise write over (SQA-685).
+func openCellCredit(path, store string, code func(ModelValidation) (string, error)) (*cellCredit, error) {
+	credit := &cellCredit{path: path, Store: store, Cells: map[string]cellEnd{}, code: code}
 	if path == "" {
 		return credit, nil
 	}
-	var kept cellCredit
+	var kept struct {
+		Commit string          `json:"commit"`
+		Store  string          `json:"store"`
+		Cells  json.RawMessage `json:"cells"`
+	}
 	err := jsonfile.DecodeStrict(path, &kept)
 	if errors.Is(err, fs.ErrNotExist) {
 		return credit, nil
@@ -51,11 +65,11 @@ func openCellCredit(path, commit, store string) (*cellCredit, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the cycle's cell credit %s cannot be read: %w", path, err)
 	}
-	if kept.Commit == commit && kept.Store == store {
-		credit.Cells = kept.Cells
-		for _, cell := range kept.Cells {
-			credit.credit[cell] = true
-		}
+	if kept.Commit != "" || kept.Store != store {
+		return credit, nil
+	}
+	if err := json.Unmarshal(kept.Cells, &credit.Cells); err != nil {
+		return nil, fmt.Errorf("the cycle's cell credit %s cannot be read: %w", path, err)
 	}
 	return credit, nil
 }
@@ -205,34 +219,114 @@ func eachModelFile(directory string, each func(canonical string) error) error {
 	})
 }
 
-// has says the cell was acquired by an earlier run of this commit and store.
-func (credit *cellCredit) has(cell ModelValidation) bool {
+// inputs is the key cell's credit is kept under: what it consumes and the code its command runs.
+func (credit *cellCredit) inputs(cell ModelValidation) (string, error) {
 	key := cellKey(cell)
-	return key != "" && credit.credit[key]
+	if key == "" || credit.code == nil {
+		return key, nil
+	}
+	code, err := credit.code(cell)
+	return key + " " + code, err
 }
 
-// add records the cell as acquired and keeps it; with no file the credit is not kept.
-func (credit *cellCredit) add(cell ModelValidation) error {
-	key := cellKey(cell)
-	if key == "" || credit.credit[key] || credit.path == "" {
-		return nil
+// standing says whether cell passed under the inputs it has now, which credits it, and whether it failed last under any
+// inputs, which runs it among the first.
+func (credit *cellCredit) standing(cell ModelValidation) (passed, failed bool, err error) {
+	key, err := credit.inputs(cell)
+	if err != nil || key == "" {
+		return false, false, err
 	}
-	credit.credit[key] = true
-	credit.Cells = append(credit.Cells, key)
+	end, kept := credit.Cells[key]
+	consumed := cellKey(cell) + " "
+	for held, other := range credit.Cells {
+		failed = failed || other.Failed && (held == key || strings.HasPrefix(held, consumed))
+	}
+	return kept && !end.Failed, failed, nil
+}
+
+// record keeps how cell's measurement ended under its inputs; with no file the credit is not kept.
+func (credit *cellCredit) record(cell ModelValidation, failed bool) error {
+	key, err := credit.inputs(cell)
+	if err != nil || key == "" || credit.path == "" {
+		return err
+	}
+	credit.Cells[key] = cellEnd{Failed: failed, Ended: time.Now()}
 	return jsonfile.Write(credit.path, credit, cellCreditMode)
 }
 
-// cycleCellCredit is the credit of this run: the file the cycle named for the commit root holds
-// and the store the cells go to, or none when no file is named or the commit cannot be read.
+// failedFirst orders cells so those that failed last run first, the rest in the order given, so a rerun after a fix
+// shows whether it holds in the time one cell takes, not at the phase's end (cells-resume-by-inputs).
+func failedFirst(cells []Selected, credit *cellCredit) []Selected {
+	ordered := slices.Clone(cells)
+	slices.SortStableFunc(ordered, func(a, b Selected) int {
+		_, aFailed, _ := credit.standing(a.ModelValidation)
+		_, bFailed, _ := credit.standing(b.ModelValidation)
+		switch {
+		case aFailed == bFailed:
+			return 0
+		case aFailed:
+			return -1
+		}
+		return 1
+	})
+	return ordered
+}
+
+// cellCode names the code a cell's command runs in the checkout at root: the build identity of the packages its go
+// command runs (gosource.BuildIdentity), each set read once, with the machine and the data it reads, which a cell's
+// measurement depends on as much as on its code.
+func cellCode(ctx context.Context, root, storeRoot string) func(ModelValidation) (string, error) {
+	identities := map[string]string{}
+	return func(cell ModelValidation) (string, error) {
+		_, args, _, err := cellCommand(cell, storeRoot)
+		if err != nil {
+			return "", err
+		}
+		packages := commandPackages(args)
+		if len(packages) == 0 {
+			return "", fmt.Errorf("the command %q names no package whose code it runs", strings.Join(args, " "))
+		}
+		named := strings.Join(packages, " ")
+		identity, read := identities[named]
+		if !read {
+			if identity, err = gosource.BuildIdentity(ctx, root, packages...); err != nil {
+				return "", err
+			}
+			identities[named] = identity
+		}
+		data, err := plan.CurrentDataDigest()
+		return strings.Join([]string{identity, plan.MachineIdentity(), data}, " "), err
+	}
+}
+
+// commandPackages are the packages a go command's arguments run: go run's one, the first package path after its verb,
+// and go test's, every one.
+func commandPackages(args []string) []string {
+	if len(args) == 0 || args[0] != "run" && args[0] != "test" {
+		return nil
+	}
+	var packages []string
+	for _, arg := range args[1:] {
+		if strings.HasPrefix(arg, "./") || strings.HasPrefix(arg, "overgo/") {
+			packages = append(packages, arg)
+			if args[0] == "run" {
+				break
+			}
+		}
+	}
+	return packages
+}
+
+// cycleCellCredit is the credit of this run: the file the cycle named and the store the cells go to, each cell's code
+// read in the checkout at root (cellCode); none where no file is named.
 func cycleCellCredit(ctx context.Context, root, storeRoot string) (*cellCredit, error) {
 	path := os.Getenv(clioptions.CycleCreditEnvironment)
-	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
-	if path == "" || err != nil {
-		return openCellCredit("", "", "")
+	if path == "" {
+		return openCellCredit("", "", nil)
 	}
 	store, err := filepath.Abs(storeRoot)
 	if err != nil {
-		return openCellCredit("", "", "")
+		return nil, err
 	}
-	return openCellCredit(path, strings.TrimSpace(string(head)), store)
+	return openCellCredit(path, store, cellCode(ctx, root, storeRoot))
 }

@@ -317,15 +317,13 @@ func TestTheCycleCheckoutHoldsTheDataRoots(t *testing.T) {
 	}
 }
 
-// TestUnfinishedCycleContinuesAtItsOwnCommit holds a cycle a run began and did
-// not finish to the commit it began at. A run measures at one commit, keeps
-// the cells it measured there as validate -run does, and is cut short before
-// it publishes; rows land in the main checkout meanwhile. The run after it
-// measures in the cycle checkout at the first commit, where the kept cells are
-// credited, publishes that commit's record and ends the cycle, which removes
-// what was kept; and the cycle after that measures the commit the checkout has
-// moved to.
-func TestUnfinishedCycleContinuesAtItsOwnCommit(t *testing.T) {
+// TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds holds a cycle a run began and did not finish to continuing at
+// HEAD (cells-resume-by-inputs): a run measures at one commit, keeps the cells it measured as validate -run does, by
+// their inputs, and is cut short before it publishes; a fix lands meanwhile. The run after it measures the commit the
+// checkout has moved to, the kept cells credited where their inputs are as they were (cellCredit), publishes that
+// commit's record and ends the cycle, which removes what was kept. It had continued at the commit it began at, so the
+// fix was not measured.
+func TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds(t *testing.T) {
 	t.Parallel()
 	repository := t.TempDir()
 	git := func(directory string, arguments ...string) string { return gitFixture(t, directory, arguments...) }
@@ -348,7 +346,7 @@ func TestUnfinishedCycleContinuesAtItsOwnCommit(t *testing.T) {
 		measured = append(measured, at)
 		// The first run keeps a cell and ends before it publishes.
 		if len(measured) == 1 {
-			credit := fmt.Sprintf(`{"commit": %q, "store": "store", "cells": ["a measured cell"]}`, at)
+			credit := `{"store": "store", "cells": {"a measured cell's inputs": {"ended": "2026-12-08T00:00:00Z"}}}`
 			return errors.Join(cut, os.WriteFile(kept, []byte(credit), cycleStateMode))
 		}
 		published = published.Add(time.Hour)
@@ -359,8 +357,11 @@ func TestUnfinishedCycleContinuesAtItsOwnCommit(t *testing.T) {
 	if _, err := loop.Improve(improver); !errors.Is(err, cut) {
 		t.Fatalf("the run that was cut short ended with %v", err)
 	}
-	git(repository, "commit", "-q", "--allow-empty", "-m", "landed while the cycle was unfinished")
+	git(repository, "commit", "-q", "--allow-empty", "-m", "a fix landed while the cycle was unfinished")
 	moved := git(repository, "rev-parse", "HEAD")
+	if due, why, err := improver.HandStartDue(plan.Dispatch{}); err != nil || !due || !strings.Contains(why, "left unfinished continues") {
+		t.Fatalf("the unfinished cycle is due %t (%q, %v); want it due, continuing", due, why, err)
+	}
 	if _, err := loop.Improve(improver); err != nil {
 		t.Fatalf("the run that continues the cycle: %v", err)
 	}
@@ -370,12 +371,12 @@ func TestUnfinishedCycleContinuesAtItsOwnCommit(t *testing.T) {
 	if _, err := loop.Improve(improver); err != nil {
 		t.Fatalf("the cycle after the continued one: %v", err)
 	}
-	if want := []string{begun, begun, moved}; !slices.Equal(measured, want) {
-		t.Fatalf("the runs measured at %v; want the unfinished cycle continued at the commit it began at, then the commit the checkout moved to: %v", measured, want)
+	if want := []string{begun, moved, moved}; !slices.Equal(measured, want) {
+		t.Fatalf("the runs measured at %v; want the unfinished cycle continued at the commit the checkout moved to, as the cycle after it: %v", measured, want)
 	}
 	held, err := scorecard.Records(records)
-	if err != nil || len(held) != 2 || held[0].Commit != begun || held[1].Commit != moved {
-		t.Fatalf("the published records are of %+v (%v); want one of the commit the cycle began at and one of the commit after it", held, err)
+	if err != nil || len(held) != 2 || held[0].Commit != moved || held[1].Commit != moved {
+		t.Fatalf("the published records are of %+v (%v); want both of the commit the fix landed as", held, err)
 	}
 }
 

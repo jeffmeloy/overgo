@@ -34,19 +34,19 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	model, recipeID := testutil.ArtifactID(t, artifact.KindModel, "credit"), testutil.ArtifactID(t, artifact.KindRecipe, "credit")
 	cell := ModelValidation{Model: model, Kind: recipe.TaskTraining, Validation: trainingProof, Recipe: recipeID, Directory: "d:/models/a", Grounding: "dataset:1"}
 
-	first := testcheck.Must(openCellCredit(path, "commit-a", "store-a"))(t)
-	if first.has(cell) {
+	first := testcheck.Must(openCellCredit(path, "store-a", codeOf("code-a")))(t)
+	if creditedTo(t, first, cell) {
 		t.Fatal("a cell is credited before any run acquired it")
 	}
-	testcheck.NoError(t, first.add(cell))
+	testcheck.NoError(t, first.record(cell, false))
 	// The next process reads the same file.
-	second := testcheck.Must(openCellCredit(path, "commit-a", "store-a"))(t)
-	if !second.has(cell) {
+	second := testcheck.Must(openCellCredit(path, "store-a", codeOf("code-a")))(t)
+	if !creditedTo(t, second, cell) {
 		t.Fatal("a cell a killed run acquired is not credited to the run that continues it")
 	}
 	measured := cell
 	measured.Cost = 9e9
-	if !second.has(measured) {
+	if !creditedTo(t, second, measured) {
 		t.Error("what a run changes of a cell (its cost) made it another cell")
 	}
 
@@ -61,25 +61,26 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	} {
 		other := cell
 		change(&other)
-		if second.has(other) {
+		if creditedTo(t, second, other) {
 			t.Errorf("another %s retained credit", name)
 		}
 	}
 
 	for name, credit := range map[string]*cellCredit{
-		"another commit": testcheck.Must(openCellCredit(path, "commit-b", "store-a"))(t),
-		"another store":  testcheck.Must(openCellCredit(path, "commit-a", "store-b"))(t),
-		"no file":        testcheck.Must(openCellCredit("", "commit-a", "store-a"))(t),
+		"another code":  testcheck.Must(openCellCredit(path, "store-a", codeOf("code-b")))(t),
+		"another store": testcheck.Must(openCellCredit(path, "store-b", codeOf("code-a")))(t),
+		"no file":       testcheck.Must(openCellCredit("", "store-a", codeOf("code-a")))(t),
 	} {
-		if credit.has(cell) {
+		if creditedTo(t, credit, cell) {
 			t.Errorf("%s credited a cell it did not acquire", name)
 		}
 	}
-	// A run of another commit keeps its own credit, replacing the old.
-	other := testcheck.Must(openCellCredit(path, "commit-b", "store-a"))(t)
-	testcheck.NoError(t, other.add(cell))
-	if testcheck.Must(openCellCredit(path, "commit-a", "store-a"))(t).has(cell) {
-		t.Error("the credit of the earlier commit survived a run of the next")
+	// A run under another code keeps its own credit beside the earlier code's, which a change back to it finds standing
+	// (cells-resume-by-inputs): credit is kept by what a cell runs, not by the commit it ran at.
+	other := testcheck.Must(openCellCredit(path, "store-a", codeOf("code-b")))(t)
+	testcheck.NoError(t, other.record(cell, false))
+	if !creditedTo(t, testcheck.Must(openCellCredit(path, "store-a", codeOf("code-a")))(t), cell) {
+		t.Error("the credit kept under the earlier code was lost to a run under the next")
 	}
 
 	roots, store := overgodbtest.DataRoot(t)
@@ -122,15 +123,15 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 		c.Validation = guardValidation
 		return bound(c)
 	}
-	acquired := testcheck.Must(openCellCredit(kept, "commit-a", "store-a"))(t)
+	acquired := testcheck.Must(openCellCredit(kept, "store-a", codeOf("code-a")))(t)
 	acquire := func(cells ...ModelValidation) {
 		t.Helper()
 		for _, c := range cells {
-			testcheck.NoError(t, acquired.add(c))
+			testcheck.NoError(t, acquired.record(c, false))
 		}
 	}
 	resumed := func(c ModelValidation) bool {
-		return testcheck.Must(openCellCredit(kept, "commit-a", "store-a"))(t).has(c)
+		return creditedTo(t, testcheck.Must(openCellCredit(kept, "store-a", codeOf("code-a")))(t), c)
 	}
 	acquire(serving(), proof(), smoke())
 	if !resumed(serving()) || !resumed(proof()) || !resumed(smoke()) {
@@ -250,13 +251,15 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 }
 
 // TestResumedRunStartsAgainACellWhoseWeightsChanged holds the run that continues a cycle to
-// what it starts: a guard cell an earlier run of the commit and store acquired is not started
-// while its weights file is as it was, and is started again once the file has changed. The
-// fixture repository holds no Go module, so the started command ends at once, failed, which
-// is how the test sees that it was started.
+// what it starts: a guard cell an earlier run of the cycle measured under its inputs is not
+// started while its weights file and the code its command runs are as they were, and is started
+// again once the file has changed. The fixture's command ends at once, failed, which is how the
+// test sees that it was started.
 func TestResumedRunStartsAgainACellWhoseWeightsChanged(t *testing.T) {
 	// Serial: it names the cycle's credit file in the process environment.
-	root, head := fixtureRepository(t)
+	root, _ := fixtureRepository(t)
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "cmd/longform/main.go", "package main\n\nimport \"os\"\n\nfunc main() { os.Exit(1) }\n")
 	roots, store := overgodbtest.DataRoot(t)
 	storeRoot := testcheck.Must(filepath.Abs(roots.Store))(t)
 	kept, weights := filepath.Join(t.TempDir(), "cycle_credit.json"), filepath.Join(roots.Models, "model.gguf")
@@ -272,7 +275,7 @@ func TestResumedRunStartsAgainACellWhoseWeightsChanged(t *testing.T) {
 		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells, "fixture-execution"))
 		return Plan{Run: []Selected{{ModelValidation: cells[0]}}}
 	}
-	testcheck.NoError(t, testcheck.Must(openCellCredit(kept, head, storeRoot))(t).add(bound().Run[0].ModelValidation))
+	testcheck.NoError(t, testcheck.Must(openCellCredit(kept, storeRoot, cellCode(t.Context(), root, storeRoot)))(t).record(bound().Run[0].ModelValidation, false))
 	var out bytes.Buffer
 	if err := executeRun(t.Context(), &out, root, storeRoot, nil, bound(), scopeCells); err != nil || !strings.Contains(out.String(), "kept credited") {
 		t.Fatalf("a cell whose weights are as they were was started again: %v\n%s", err, out.String())
@@ -401,4 +404,50 @@ func creditModel(t *testing.T, store *overgodb.Store, paths ...string) artifact.
 		t.Fatal(err)
 	}
 	return manifest.ID
+}
+
+// codeOf is a cell's code read as the one named, whatever the cell.
+func codeOf(code string) func(ModelValidation) (string, error) {
+	return func(ModelValidation) (string, error) { return code, nil }
+}
+
+// creditedTo says credit holds a pass of cell under the inputs it has now.
+func creditedTo(t *testing.T, credit *cellCredit, cell ModelValidation) bool {
+	t.Helper()
+	passed, _, err := credit.standing(cell)
+	testcheck.NoError(t, err)
+	return passed
+}
+
+// TestARerunMeasuresOnlyWhatFailedOrChanged holds a rerun of a cycle's cells to what a fix could have changed
+// (cells-resume-by-inputs): a cell that passed under the inputs it has now is credited, whatever commit it ran at; one
+// whose code changed since it passed, one that failed and one never run are measured, the failed first. Credit kept by
+// commit had gone with every fix, and a 3h15m cells phase that failed on one cell ran whole again.
+func TestARerunMeasuresOnlyWhatFailedOrChanged(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "cycle_credit.json")
+	model, recipeID := testutil.ArtifactID(t, artifact.KindModel, "rerun"), testutil.ArtifactID(t, artifact.KindRecipe, "rerun")
+	cell := func(name string) Selected {
+		return Selected{ModelValidation: ModelValidation{Model: model, ModelName: name, Kind: recipe.TaskInference, Validation: servingValidation, Recipe: recipeID, Location: "d:/models/" + name}}
+	}
+	code := map[string]string{"passed": "v1", "failed": "v1", "changed": "v0", "never": "v1"}
+	codeOfCell := func(c ModelValidation) (string, error) { return code[c.ModelName], nil }
+	first := testcheck.Must(openCellCredit(path, "store", codeOfCell))(t)
+	testcheck.NoError(t, first.record(cell("passed").ModelValidation, false))
+	testcheck.NoError(t, first.record(cell("failed").ModelValidation, true))
+	testcheck.NoError(t, first.record(cell("changed").ModelValidation, false))
+	code["changed"] = "v1"
+	rerun := testcheck.Must(openCellCredit(path, "store", codeOfCell))(t)
+	for name, want := range map[string]bool{"passed": true, "failed": false, "changed": false, "never": false} {
+		if creditedTo(t, rerun, cell(name).ModelValidation) != want {
+			t.Errorf("the %s cell is credited %t; want %t", name, !want, want)
+		}
+	}
+	var order []string
+	for _, selected := range failedFirst([]Selected{cell("never"), cell("changed"), cell("passed"), cell("failed")}, rerun) {
+		order = append(order, selected.ModelName)
+	}
+	if want := []string{"failed", "never", "changed", "passed"}; !slices.Equal(order, want) {
+		t.Errorf("the rerun orders the cells %v; want the failed first and the rest as given, %v", order, want)
+	}
 }

@@ -440,6 +440,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if err != nil {
 		return err
 	}
+	cells = failedFirst(cells, credit)
 	// again holds the second measurement of each timed cell whose first was taken beside other work.
 	var again []func()
 	for index, sel := range cells {
@@ -448,8 +449,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			unbound = append(unbound, fmt.Sprintf("%s %s: %v", displayName(sel.ModelValidation), sel.Validation, err))
 			continue
 		}
-		if credit.has(sel.ModelValidation) {
-			fmt.Fprintf(output, "validate -run %d/%d: %s %s credited: an earlier run of this cycle acquired it, so it is not run again\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation))
+		passed, _, err := credit.standing(sel.ModelValidation)
+		if err != nil {
+			failed = append(failed, fmt.Sprintf("%s %s: the inputs its credit is kept by cannot be read: %v", displayName(sel.ModelValidation), sel.Validation, err))
+			continue
+		}
+		if passed {
+			fmt.Fprintf(output, "validate -run %d/%d: %s %s credited: a run of this cycle measured it under the inputs it has now, so it is not run again\n", index+1, len(cells), sel.Validation, displayName(sel.ModelValidation))
 			acquired++
 			acquiredOf[sel.Model]++
 			continue
@@ -471,14 +477,18 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		subject := fmt.Sprintf("%s %s", displayName(sel.ModelValidation), sel.Validation)
 		settle := func(err error) {
-			if record(subject, err) {
+			broke := record(subject, err)
+			if broke {
 				noteFailedCell(output, sel.ModelValidation, subject, err)
 			}
 			if err == nil {
 				acquiredOf[sel.Model]++
-				if creditErr := credit.add(sel.ModelValidation); creditErr != nil {
-					fmt.Fprintf(output, "validate -run: the cycle's credit for this cell was not kept: %v\n", creditErr)
-				}
+			}
+			if err != nil && !broke {
+				return
+			}
+			if creditErr := credit.record(sel.ModelValidation, broke); creditErr != nil {
+				fmt.Fprintf(output, "validate -run: the cycle's credit for this cell was not kept: %v\n", creditErr)
 			}
 		}
 		if !timedValidation(sel.Validation) {

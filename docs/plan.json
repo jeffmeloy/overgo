@@ -9,24 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "no-endless-loops",
-      "title": "No loop runs forever: long model work is never repeated at the inputs it failed at, and resumes instead of restarting",
-      "steps": [
-        {
-          "id": "cells-resume-by-inputs",
-          "title": "A measurement resumes by its cells' inputs: each cell is kept as it ends against its inputs (its command's build identity, the files it consumes, the machine), so a rerun after a fix runs only the cells that failed, whose inputs changed or that never ran, those that failed last or changed first, each its cheapest proof before its long work",
-          "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^(TestARerunMeasuresOnlyWhatFailedOrChanged|TestACellsCheapestProofRunsFirst)$'",
-          "files": [
-            "cmd/validate",
-            "internal/scorecard",
-            "internal/plan",
-            "cmd/loop"
-          ],
-          "rationale": "On 2026-12-04 the measurement's cells phase ran 3h15m and failed on one cell (a bid-diffusion_009200.pt training proof); a whole-phase rerun repeats hours already measured, since a cell's credit is keyed by the commit alone. Keyed by its inputs (the command's build identity, the files it consumes, the machine), a cell is run again only where it failed, its inputs changed or it never ran, the failed and changed first, each its cheapest proof first."
-        }
-      ]
-    },
-    {
       "id": "linux-baseline",
       "title": "A Linux baseline that holds only Linux numbers",
       "steps": [

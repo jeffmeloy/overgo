@@ -252,7 +252,7 @@ func (l *landing) fixesRedVerdict(verdict LanesVerdict) bool {
 			{name: "red-cuda", packages: pkgList, tags: cudaTag},
 			{name: "red-host", packages: pkgList},
 		}
-		reaches, err := discover(l.stageRoot(), probes...)
+		reaches, err := discover(l.stageRoot(), l.census(), probes...)
 		if err != nil {
 			return false
 		}

@@ -73,7 +73,7 @@ func TestLaneReachSkipsOtherPackagesTests(t *testing.T) {
 		"d/d.go":      "package d\n",
 	})
 	candidate := lane{packages: []string{"./a"}, prefixes: []string{"web/"}}
-	reaches := testcheck.Must(discover(repo, candidate))(t)
+	reaches := testcheck.Must(discover(repo, nil, candidate))(t)
 	for _, change := range []struct {
 		paths []string
 		want  string
@@ -140,7 +140,7 @@ func TestLaneSelectionUsesTheLaneBuildContext(t *testing.T) {
 			own := lane{name: "tagged", packages: []string{"./a"}, tags: tags}
 			untagged := lane{name: "untagged", packages: own.packages}
 			neighbour := lane{name: "neighbour", packages: []string{"./c"}, tags: tags}
-			reaches := testcheck.Must(discover(repo, own, untagged, neighbour))(t)
+			reaches := testcheck.Must(discover(repo, nil, own, untagged, neighbour))(t)
 			for _, selection := range []struct {
 				selected lane
 				changed  string
@@ -160,10 +160,10 @@ func TestLaneSelectionUsesTheLaneBuildContext(t *testing.T) {
 				}
 			}
 			writeModule(t, repo, map[string]string{"a/tagged_test.go": constraint + "package a\n\nimport _ \"fixture/missing\"\n"})
-			if _, err := discover(repo, own); err == nil || !strings.Contains(err.Error(), "missing") {
+			if _, err := discover(repo, nil, own); err == nil || !strings.Contains(err.Error(), "missing") {
 				t.Errorf("a dependency the tagged build cannot load: discovery error = %v, want it named", err)
 			}
-			if _, err := discover(repo, untagged); err != nil {
+			if _, err := discover(repo, nil, untagged); err != nil {
 				t.Errorf("the untagged build, which never compiles the tagged test, refused: %v", err)
 			}
 		})
@@ -230,7 +230,7 @@ func TestTheCUDALaneRunsOnlyThePackagesAChangeEnters(t *testing.T) {
 	repo := cudaLaneFixture(t)
 	found := testcheck.Must(cudaLanePackages(repo))(t)
 	candidate := lane{name: "cuda", tags: cudaTag, packages: found, find: cudaLanePackages}
-	reaches := testcheck.Must(discover(repo, candidate))(t)
+	reaches := testcheck.Must(discover(repo, nil, candidate))(t)
 	for _, change := range []struct {
 		paths []string
 		want  []string
@@ -362,7 +362,7 @@ func TestARunnersImportsRunOnlyItsOwnTests(t *testing.T) {
 		"options/options.go": "package options\n\nvar Name = \"lane\"\n",
 	})
 	candidate := lane{packages: []string{"./tests"}, prefixes: []string{"runner/"}}
-	reaches := testcheck.Must(discover(repo, candidate))(t)
+	reaches := testcheck.Must(discover(repo, nil, candidate))(t)
 	if got := reaches(candidate, []string{"runner/main.go"}).by; got != "runner/main.go" {
 		t.Errorf("a change to the runner's own file reached the lane for %q, want it", got)
 	}
@@ -409,5 +409,61 @@ func TestTheJourneyLaneRunsTestByTest(t *testing.T) {
 		if got := testcheck.Must(LaneTests(repo, pkg, strings.Split(CycleTags, ","), "TestModelJourney"))(t); !slices.Equal(got, want) {
 			t.Errorf("the journey lane's tests in %s are %v; want %v", pkg, got, want)
 		}
+	}
+}
+
+// TestAServedBinaryChangeReachesEveryJourney holds the model-journey lane's reach to the binary its journeys build and
+// serve (SQA-670): an edit to cmd/server, or to a package only cmd/server imports, reaches every package that holds a
+// journey, though no journey package imports either, while an edit no journey package nor cmd/server takes in reaches
+// none. Run package by package, the lane had reached ./cmd/server alone, which holds no journey.
+func TestAServedBinaryChangeReachesEveryJourney(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	writeModule(t, repo, map[string]string{
+		"go.mod":                            "module fixture\n\ngo 1.26\n",
+		"cmd/server/main.go":                "package main\n\nimport \"fixture/internal/serve\"\n\nfunc main() { serve.Run() }\n",
+		"internal/serve/serve.go":           "package serve\n\n// Run serves.\nfunc Run() {}\n",
+		"internal/other/other.go":           "package other\n\n// Other is elsewhere.\nfunc Other() {}\n",
+		"internal/server/journey_test.go":   "package server\n\nimport \"testing\"\n\nfunc TestModelJourneyFirstRun(t *testing.T) {}\n",
+		"internal/audio/microphone_test.go": "//go:build modeltest\n\npackage audio\n\nimport \"testing\"\n\nfunc TestModelJourneyMicrophone(t *testing.T) {}\n",
+	})
+	cycles := testcheck.Must(cycleLanesOf(repo))(t)
+	journeys := cycles[slices.IndexFunc(cycles, func(candidate lane) bool { return candidate.name == "model-journey" })]
+	reaches := testcheck.Must(discover(repo, nil, journeys))(t)
+	for _, changed := range []string{"cmd/server/main.go", "internal/serve/serve.go"} {
+		got := reaches(journeys, []string{changed}).packages
+		if !slices.Contains(got, "./internal/server") || !slices.Contains(got, "./internal/audio") {
+			t.Errorf("a change to %s reaches journey packages %v; want ./internal/server and ./internal/audio", changed, got)
+		}
+	}
+	if got := reaches(journeys, []string{"internal/other/other.go"}); got.by != "" {
+		t.Errorf("a change nothing of the lane takes in reached it by %q, packages %v", got.by, got.packages)
+	}
+}
+
+// TestALandingResolvesItsLanesOnce holds a landing to one resolution of the lanes its change reaches, which the card's
+// turn before the lanes, the lanes and the scorecard's turn all read (SQA-674: each landing had resolved them three
+// times, 141 to 172 s, two thirds outside the recorded stage walls). After the first resolution the fixture landing's
+// paths are cleared, which a fresh resolution would find reaching no lane; the lanes, and the card they use, read as
+// first resolved.
+func TestALandingResolvesItsLanesOnce(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	writeModule(t, repo, map[string]string{
+		"go.mod":               "module fixture\n\ngo 1.26\n",
+		"internal/a/a.go":      "package a\n\n// A is one.\nfunc A() int { return 1 }\n",
+		"internal/a/a_test.go": "//go:build " + cudaTag + "\n\npackage a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { _ = A() }\n",
+	})
+	l := &landing{Options: Options{Repo: repo}, paths: []string{"internal/a/a.go"}}
+	first := testcheck.Must(l.reachedLanes())(t)
+	if !slices.ContainsFunc(first, func(candidate lane) bool { return candidate.name == "cuda" }) {
+		t.Fatalf("a change to the cuda package reached lanes %v; want the cuda lane", first)
+	}
+	l.paths = nil
+	if !testcheck.Must(l.reachesCard())(t) {
+		t.Fatal("the card's turn asked after the lanes were resolved read a fresh resolution; want the first")
+	}
+	if again, _, err := l.resolveLanes(t.Context()); err != nil || len(again) != len(first) {
+		t.Fatalf("the lanes stage resolved %d lanes (%v); want the %d first resolved", len(again), err, len(first))
 	}
 }

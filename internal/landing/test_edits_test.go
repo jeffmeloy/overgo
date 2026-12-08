@@ -123,3 +123,107 @@ func TestATestFileEditReachesOnlyWhatItChanged(t *testing.T) {
 		}
 	}
 }
+
+// TestATestRunByNameElsewhereReachesItsCaller holds a test function another test runs by its name in a string to every
+// test of its package (SQA-671): a parent that starts its own binary with "-test.run=^TestChildStage$" names the stage
+// there, so an edit to the stage makes the parent owed, where the identifiers alone had left the parent current and
+// owed only the stage, which skips when run alone.
+func TestATestRunByNameElsewhereReachesItsCaller(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	git := fixtureGit(t, root)
+	const file = "internal/work/stage_test.go"
+	stage := func(body string) string {
+		return "//go:build cudatest\n\npackage work\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n\t\"testing\"\n)\n\n" +
+			"func TestParent(t *testing.T) {\n\t_ = exec.Command(os.Args[0], \"-test.run=^TestChildStage$\").Run()\n}\n\n" +
+			"func TestChildStage(t *testing.T) {\n\t" + body + "\n}\n"
+	}
+	git("init", "-q")
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, file, stage("t.Log(1)"))
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	base := git("rev-parse", "HEAD")
+	testcheck.WriteTextFile(t, root, file, stage("t.Log(2)"))
+	if _, whole, err := changedTests(treeAt{ctx: t.Context(), root: root}, file, []byte(stage("t.Log(1)")), []byte(stage("t.Log(2)"))); err != nil || !whole {
+		t.Fatalf("an edit to a stage its parent runs by name reads as whole %t (%v); want every test of the package", whole, err)
+	}
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, processlock.StateDirectory), 0o700))
+	key := plan.PassedTest("fixture/internal/work", "TestParent")
+	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: base, DataDigest: plan.CurrentDataDigest(), Ended: time.Now()}, key))
+	testcheck.NoError(t, plan.RecordTestReach(root, key, plan.ExecutedReach{Commit: base, Machine: plan.MachineIdentity(), Spawns: true}))
+	if CurrentTests(t.Context(), root, root, plan.ReadTestResults(root))("cuda", "./internal/work", key) {
+		t.Error("the parent of an edited stage is current; want it owed")
+	}
+}
+
+// declarationFixture is a module at a temporary root whose cuda test TestWork passed at the commit it returns, its
+// record saying it executed internal/work's Do, which reads the constant consts.Limit without calling consts' code;
+// owed says, after the caller changes the tree, whether TestWork is owed by the one rule.
+func declarationFixture(t *testing.T) (root, base string, owed func() bool) {
+	t.Helper()
+	root = t.TempDir()
+	git := fixtureGit(t, root)
+	git("init", "-q")
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "internal/consts/consts.go", "package consts\n\n// Limit bounds.\nconst Limit = 1\n\n// Unused is called by nothing.\nfunc Unused() int { return 1 }\n")
+	testcheck.WriteTextFile(t, root, "internal/work/work.go", "package work\n\nimport \"fixture/internal/consts\"\n\n// Do works.\nfunc Do() int { return consts.Limit }\n")
+	testcheck.WriteTextFile(t, root, "internal/work/work_cuda_test.go", "//go:build cudatest\n\npackage work\n\nimport \"testing\"\n\nfunc TestWork(t *testing.T) { _ = Do() }\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	base = git("rev-parse", "HEAD")
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, processlock.StateDirectory), 0o700))
+	key := plan.PassedTest("fixture/internal/work", "TestWork")
+	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: base, DataDigest: plan.CurrentDataDigest(), Ended: time.Now()}, key))
+	testcheck.NoError(t, plan.RecordTestReach(root, key, plan.ExecutedReach{Commit: base, Machine: plan.MachineIdentity(), Functions: []string{"internal/work/work.go Do"}}))
+	return root, base, func() bool {
+		return !CurrentTests(t.Context(), root, root, plan.ReadTestResults(root))("cuda", "./internal/work", key)
+	}
+}
+
+// TestAPackageLevelChangeReachesItsImporters holds a pass to the package-level changes of what its test imports
+// (SQA-667): TestWork executed only work.Do, which reads consts.Limit, so a changed constant of consts makes it owed,
+// though it executed no function of consts, while a changed body of consts.Unused, which no pass executed, keeps it
+// current. A package-level change had reached only the packages a pass executed a function of.
+func TestAPackageLevelChangeReachesItsImporters(t *testing.T) {
+	t.Parallel()
+	root, _, owed := declarationFixture(t)
+	testcheck.WriteTextFile(t, root, "internal/consts/consts.go", "package consts\n\n// Limit bounds.\nconst Limit = 1\n\n// Unused is called by nothing.\nfunc Unused() int { return 2 }\n")
+	if owed() {
+		t.Error("a changed body of a function no pass executed made TestWork owed; want it current")
+	}
+	testcheck.WriteTextFile(t, root, "internal/consts/consts.go", "package consts\n\n// Limit bounds.\nconst Limit = 2\n\n// Unused is called by nothing.\nfunc Unused() int { return 1 }\n")
+	if !owed() {
+		t.Error("a changed constant of a package TestWork's test imports kept it current; want it owed")
+	}
+}
+
+// TestAnAddedOrDeletedFileIsReadByItsDeclarations holds an added or deleted Go file to the declaration diff a changed one
+// takes, against an empty file (SQA-666): an added file of a comment and a package clause keeps TestWork current and
+// reaches no lane, an added test file whose import is package-level makes it owed, and deleting the file whose function
+// the pass executed makes it owed. An added or deleted file had reached every test of its package.
+func TestAnAddedOrDeletedFileIsReadByItsDeclarations(t *testing.T) {
+	t.Parallel()
+	root, _, owed := declarationFixture(t)
+	const notes = "internal/work/notes.go"
+	testcheck.WriteTextFile(t, root, notes, "// Package work's notes say nothing.\npackage work\n")
+	fixtureGit(t, root)("add", "-N", notes)
+	if owed() {
+		t.Error("an added file of a comment and a package clause made TestWork owed; want it current")
+	}
+	if got := (&landing{Options: Options{Repo: root}, paths: []string{notes}}).reachingPaths(t.Context()); len(got) != 0 {
+		t.Errorf("an added file of a comment reached the lanes by %v; want no path", got)
+	}
+	const more = "internal/work/more_cuda_test.go"
+	testcheck.WriteTextFile(t, root, more, "//go:build cudatest\n\npackage work\n\nimport \"testing\"\n\nfunc TestMore(t *testing.T) {}\n")
+	fixtureGit(t, root)("add", "-N", more)
+	if !owed() {
+		t.Error("an added test file with an import kept TestWork current; want it owed")
+	}
+	testcheck.NoError(t, os.Remove(filepath.Join(root, more)))
+	fixtureGit(t, root)("rm", "-q", "--cached", more)
+	testcheck.NoError(t, os.Remove(filepath.Join(root, "internal/work/work.go")))
+	if !owed() {
+		t.Error("deleting the file whose function TestWork executed kept it current; want it owed")
+	}
+}

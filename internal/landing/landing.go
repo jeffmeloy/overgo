@@ -198,6 +198,16 @@ type landing struct {
 	deferredRuns DeferredLanes
 	// realDataOff are the packages whose tests that read the real data root the native test stage left for the re-test.
 	realDataOff DeferredLanes
+	// resolveOnce and resolution are the lanes the change reaches, resolved once for every stage that asks (resolveLanes),
+	// and censusOnce and documents the candidate's document census, taken once for every discovery of it (SQA-674).
+	resolveOnce sync.Once
+	resolution  struct {
+		resolved []resolvedLane
+		skipped  []string
+		err      error
+	}
+	censusOnce sync.Once
+	documents  census
 }
 
 // PlanOnlyRef names a landing that changes only docs/plan.json and docs/sqa_findings.json without naming a step.

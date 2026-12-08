@@ -42,7 +42,8 @@ func TestOneRuleDecidesWhatRuns(t *testing.T) {
 	testcheck.WriteTextFile(t, root, "work/work.go", "package work\n\n// First doubles.\nfunc First(x int) int { return x + x }\n\n// Second triples.\nfunc Second(x int) int { return 3 * x }\n")
 
 	l := &landing{Options: Options{Repo: root}}
-	selected := testcheck.Must(l.reachedTests(t.Context(), lane{name: "models", tags: "modeltest"}, []string{"./work"}))(t)
+	current := CurrentTests(t.Context(), root, root, plan.ReadTestResults(root))
+	selected := testcheck.Must(l.reachedTests(lane{name: "models", tags: "modeltest"}, []string{"./work"}, current))(t)
 	if got, want := selected["./work"], []string{"TestFirst", "TestNew", "TestOtherData"}; !slices.Equal(got, want) {
 		t.Fatalf("the landing selects %q of ./work; want %q: the test that executed First, the one never recorded and the one kept at other data", got, want)
 	}

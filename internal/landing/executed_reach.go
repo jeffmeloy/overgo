@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode"
@@ -31,6 +32,11 @@ type codeChanges struct {
 	functions, packages, testPackages, testEntries map[string]bool
 	narrow                                         map[string][]string
 	paths, elsewhere                               []string
+	// packageLevel are the paths of the changes that reach every function of their package (packages): a pass that
+	// executed none of its functions is reached by them still where its test imports the package, which its lane's
+	// package reach decides (SQA-667: a changed constant, variable or type of a package a test read without calling it
+	// kept the test's pass current).
+	packageLevel []string
 }
 
 // wholePaths are the changed paths that reach every test of a package: all but a Go file whose edit is narrower
@@ -102,13 +108,24 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		}
 		changes.paths = append(changes.paths, path)
 		directory := filepath.ToSlash(filepath.Dir(path))
-		switch {
-		case strings.HasSuffix(path, "_test.go") && status == "M":
-			before, err := gitauthority.Query(ctx, root, "show", base+":"+path)
-			if err != nil {
-				return codeChanges{}, err
+		// An added or deleted Go file is read as a changed one against an empty file for the side that lacks it, so a
+		// file of comments and a package clause reaches nothing, and its functions, helpers, declarations, imports and
+		// directives reach what a change to them would (SQA-666).
+		sides := func() (before, after []byte, err error) {
+			if status != "A" {
+				if before, err = gitauthority.Query(ctx, root, "show", base+":"+path); err != nil {
+					return nil, nil, err
+				}
 			}
-			after, err := tree.read(path)
+			if status != "D" {
+				after, err = tree.read(path)
+			}
+			return before, after, err
+		}
+		read := status == "M" || status == "A" || status == "D"
+		switch {
+		case strings.HasSuffix(path, "_test.go") && read:
+			before, after, err := sides()
 			if err != nil {
 				return codeChanges{}, err
 			}
@@ -126,12 +143,8 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 			}
 		case strings.HasSuffix(path, "_test.go"):
 			changes.testPackages[directory] = true
-		case strings.HasSuffix(path, ".go") && status == "M":
-			before, err := gitauthority.Query(ctx, root, "show", base+":"+path)
-			if err != nil {
-				return codeChanges{}, err
-			}
-			after, err := tree.read(path)
+		case strings.HasSuffix(path, ".go") && read:
+			before, after, err := sides()
 			if err != nil {
 				return codeChanges{}, err
 			}
@@ -147,9 +160,11 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 			}
 			if packageLevel {
 				changes.packages[directory] = true
+				changes.packageLevel = append(changes.packageLevel, path)
 			}
 		case strings.HasSuffix(path, ".go") || goPackageDirectory(root, directory):
 			changes.packages[directory] = true
+			changes.packageLevel = append(changes.packageLevel, path)
 		default:
 			changes.elsewhere = append(changes.elsewhere, path)
 		}
@@ -172,6 +187,9 @@ func goPackageDirectory(root, directory string) bool {
 // test executes, and 50 //go:embed directives, kept passes current).
 func changedDeclarations(file string, before, after []byte) (functions []string, packageLevel bool, err error) {
 	read := func(source []byte) (map[string]string, []string, error) {
+		if len(source) == 0 {
+			return map[string]string{}, nil, nil
+		}
 		fset := token.NewFileSet()
 		parsed, err := parser.ParseFile(fset, file, source, parser.SkipObjectResolution|parser.ParseComments)
 		if err != nil {
@@ -282,7 +300,8 @@ func testFunction(name string) bool {
 	return false
 }
 
-// namedInTests are the identifiers the test files of tree in directory use, each function's own name aside.
+// namedInTests are the identifiers the test files of tree in directory use, each function's own name aside, and the
+// words their strings spell, where a test is run by its name.
 func namedInTests(tree treeAt, directory string) (map[string]bool, error) {
 	files, err := tree.testFiles(directory)
 	if err != nil {
@@ -290,8 +309,17 @@ func namedInTests(tree treeAt, directory string) (map[string]bool, error) {
 	}
 	named := map[string]bool{}
 	use := func(node ast.Node) bool {
-		if identifier, isIdentifier := node.(*ast.Ident); isIdentifier {
-			named[identifier.Name] = true
+		switch typed := node.(type) {
+		case *ast.Ident:
+			named[typed.Name] = true
+		case *ast.BasicLit:
+			// A test run by its name in a string, as a stage a parent starts with "-test.run=^TestStage$", is named
+			// there: each word of the string names what it spells (SQA-671).
+			if text, err := strconv.Unquote(typed.Value); typed.Kind == token.STRING && err == nil {
+				for _, word := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' }) {
+					named[word] = true
+				}
+			}
 		}
 		return true
 	}
@@ -368,9 +396,10 @@ func reachStillHolds(reach plan.ExecutedReach, pkg, machine string, changes code
 // run whole, the lane (the package reach of every lane, discovered once), and whose recorded external data digest matches dataDigest when
 // dataDigest is non-empty (SQA-315, SQA-631). A failure, a test with no result, a changed external data root, and a
 // commit whose changes diff cannot read are never current (lanes-record). Where judge answers for a test (what its pass
-// executed, retries-keep-passes), its answer replaces package reach for the code, and the changed paths outside any
-// package it names are read by the lane's reads as before.
-func StillCurrent(root string, results map[string]plan.TestResult, dataDigest string, diff func(base string) ([]string, error), judge ReachJudge) func(lane, pkg, key string) bool {
+// executed, retries-keep-passes), its answer replaces package reach for the code, and the changed paths it names, outside
+// any package or changing one at its level, are read by the lane's reach as before.
+// Its lanes' reach is discovered with the document census readers gives, nil taking one of its own (discover).
+func StillCurrent(root string, results map[string]plan.TestResult, dataDigest string, diff func(base string) ([]string, error), judge ReachJudge, readers func() (map[string][]string, error)) func(lane, pkg, key string) bool {
 	// every lane a test can belong to, the cycle's and the gate's, by name, with their package reach, discovered once a
 	// check (SQA-661: the fallback knew only the cycle's lanes, called the others' tests current, and discovered the
 	// reach again for every commit a pass was kept at).
@@ -393,7 +422,7 @@ func StillCurrent(root string, results map[string]plan.TestResult, dataDigest st
 				named[candidate.name], all = candidate, append(all, candidate)
 			}
 		}
-		reaches, err := discover(root, all...)
+		reaches, err := discover(root, readers, all...)
 		return laneIndex{lanes: named, reaches: reaches}, err
 	})
 	reached := map[[3]string]func(pkg string) bool{}
@@ -438,8 +467,9 @@ func StillCurrent(root string, results map[string]plan.TestResult, dataDigest st
 }
 
 // ReachJudge answers, for a test of pkg kept under key whose pass ran at base, whether what that pass executed decides
-// it (judged), whether the pass holds across what changed in the code since, and which changed paths lie outside any
-// package, left to the lane's reads.
+// it (judged), whether the pass holds across what changed in the code since, and which changed paths its lane's reach
+// decides: those outside any package, left to the lane's reads, and those that changed a package at its level, which
+// reach the test where its test imports the package (SQA-667).
 type ReachJudge func(pkg, key, base string) (judged, holds bool, elsewhere []string)
 
 // executedReach is the ReachJudge of the records kept at kept, over the changes since each base as changes reads them:
@@ -456,7 +486,7 @@ func executedReach(changes func(base string) (codeChanges, error), kept string) 
 		if err != nil {
 			return true, false, nil
 		}
-		return true, reachStillHolds(reach, pkg, machine, changed), changed.elsewhere
+		return true, reachStillHolds(reach, pkg, machine, changed), slices.Concat(changed.elsewhere, changed.packageLevel)
 	}
 }
 
@@ -492,11 +522,16 @@ func CurrentTests(ctx context.Context, root, kept string, results map[string]pla
 // than to the working tree, so a question about a commit, as -lanes-passed-at asks, reads the rule a run reads (SQA-672);
 // at empty is the working tree.
 func CurrentTestsAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult) func(lane, pkg, key string) bool {
+	return currentTestsAt(ctx, root, at, kept, results, nil)
+}
+
+// currentTestsAt is CurrentTestsAt discovering its lanes' reach with the document census readers gives (discover).
+func currentTestsAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult, readers census) func(lane, pkg, key string) bool {
 	changes := changesAt(treeAt{ctx: ctx, root: root, at: at})
 	current := StillCurrent(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
 		changed, err := changes(base)
 		return changed.wholePaths(), err
-	}, executedReach(changes, kept))
+	}, executedReach(changes, kept), readers)
 	return func(lane, pkg, key string) bool {
 		if !current(lane, pkg, key) {
 			return false

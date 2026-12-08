@@ -88,8 +88,8 @@ func TestReachInvariants(t *testing.T) {
 		{"cmd/server/main.go", kernelLanes, false, "model-journey", "the served-model journeys build the server command and serve real models"},
 		{"fixtures/rae/raw/decoder_latent.f32le", servingLanes, false, "models", "a manifest-named golden tensor reaches only the models lane that tests its manifest, never a serving lane via a bare word (SQA-544, SQA-549)"},
 	}
-	gateReaches := testcheck.Must(discover(repo, gates...))(t)
-	cycleReaches := testcheck.Must(discover(repo, cycles...))(t)
+	gateReaches := testcheck.Must(discover(repo, nil, gates...))(t)
+	cycleReaches := testcheck.Must(discover(repo, nil, cycles...))(t)
 	reaches := func(candidate lane, paths []string) bool {
 		if slices.ContainsFunc(gates, func(gate lane) bool { return gate.name == candidate.name }) {
 			return gateReaches(candidate, paths).by != ""

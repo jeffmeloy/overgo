@@ -728,15 +728,42 @@ type resolvedLane struct {
 // resolveLanes discovers the gate lanes reached by the change's paths and
 // narrows tagged package-discovered lanes (cuda, models-host, models) to the
 // tagged-only tests that reach the changed declarations.
-func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, skipped []string, err error) {
+// The answer is resolved once a landing and kept for every stage that asks, the card's turn before the lanes and the
+// scorecard among them (SQA-674: each landing had resolved its lanes three times, 141 to 172 s, two thirds outside the
+// recorded stage walls); one judge of what is current serves every lane it selects in, and one census every discovery.
+func (l *landing) resolveLanes(ctx context.Context) ([]resolvedLane, []string, error) {
+	l.resolveOnce.Do(func() {
+		l.resolution.resolved, l.resolution.skipped, l.resolution.err = l.resolveLanesNow(ctx)
+	})
+	return l.resolution.resolved, l.resolution.skipped, l.resolution.err
+}
+
+// census is a checkout's document census (documentReaders), taken once by whoever shares it.
+type census func() (map[string][]string, error)
+
+// census is the candidate's document census, taken once a landing for every discovery of it (discover).
+func (l *landing) census() census {
+	l.censusOnce.Do(func() {
+		root := l.stageRoot()
+		l.documents = sync.OnceValues(func() (map[string][]string, error) { return documentReaders(root) })
+	})
+	return l.documents
+}
+
+// resolveLanesNow resolves the lanes the change reaches (resolveLanes).
+func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane, skipped []string, err error) {
 	candidates, err := lanesOf(l.stageRoot())
 	if err != nil {
 		return nil, nil, err
 	}
-	reaches, err := discover(l.stageRoot(), candidates...)
+	reaches, err := discover(l.stageRoot(), l.census(), candidates...)
 	if err != nil {
 		return nil, nil, err
 	}
+	kept := cmp.Or(l.trunk, l.Repo)
+	current := sync.OnceValue(func() func(lane, pkg, key string) bool {
+		return currentTestsAt(ctx, l.stageRoot(), "", kept, plan.ReadTestResults(kept), l.census())
+	})
 	l.deferredLanes, l.deferredRuns = nil, nil
 	paths := l.reachingPaths(ctx)
 	edited := editedPackages(paths)
@@ -751,7 +778,7 @@ func (l *landing) resolveLanes(ctx context.Context) (resolved []resolvedLane, sk
 			continue
 		}
 		if candidate.find != nil && candidate.tags != "" {
-			pkgTests, narrowErr := l.reachedTests(ctx, candidate, got.packages)
+			pkgTests, narrowErr := l.reachedTests(candidate, got.packages, current())
 			if narrowErr != nil {
 				return nil, nil, narrowErr
 			}
@@ -832,9 +859,9 @@ func (l *landing) reachingPaths(ctx context.Context) []string {
 // (CurrentTests, the rule the re-test reads): a test with no pass kept at the data it reads, or one a change reaches
 // through what its pass executed, its package's declarations, its own tests or the machine; a package with none left
 // runs nothing. It replaces the static reach of changed symbols, which ran every test that could name one.
-func (l *landing) reachedTests(ctx context.Context, candidate lane, packages []string) (map[string][]string, error) {
-	kept, root := cmp.Or(l.trunk, l.Repo), l.stageRoot()
-	module, current := ModulePath(root), CurrentTests(ctx, root, kept, plan.ReadTestResults(kept))
+func (l *landing) reachedTests(candidate lane, packages []string, current func(lane, pkg, key string) bool) (map[string][]string, error) {
+	root := l.stageRoot()
+	module := ModulePath(root)
 	selected := map[string][]string{}
 	for _, pkg := range packages {
 		tests, err := LaneTests(root, pkg, strings.Split(candidate.tags, ","), "")
@@ -1150,7 +1177,14 @@ func describeLanes(discovery, turnWait time.Duration, passed, skipped []string) 
 // lane is its reach: a lane that runs for a change names what pulled it in, and
 // one whose tests are named runs alone those a path reaching it only through
 // their package's imports calls.
-func discover(repo string, candidates ...lane) (func(lane, []string) reach, error) {
+//
+// It reads the document census readers gives, which callers that discover the same checkout more than once share, as a
+// landing's lanes, its real-data reach and its rule over records do (SQA-674: the census, 9.3 s, was taken again for
+// each); nil takes one of its own.
+func discover(repo string, readers census, candidates ...lane) (func(lane, []string) reach, error) {
+	if readers == nil {
+		readers = sync.OnceValues(func() (map[string][]string, error) { return documentReaders(repo) })
+	}
 	patterns := map[string][]string{}
 	for _, candidate := range candidates {
 		for _, pattern := range candidate.packages {
@@ -1187,6 +1221,22 @@ func discover(repo string, candidates ...lane) (func(lane, []string) reach, erro
 			calls[candidate.name] = called
 		}
 	}
+	// serving are, of a lane run package by package that names its tests by prefix, its packages that hold none of
+	// them: what its tests build and start as a process, as cmd/server for the model-journey lane, which no test
+	// package imports, so a change entering one reaches every package that holds the lane's tests (SQA-670: an edit to
+	// cmd/server reached ./cmd/server alone, which holds no journey, and left all five journeys current).
+	serving := map[string]map[string]bool{}
+	for _, candidate := range candidates {
+		if candidate.find == nil || candidate.testPrefix == "" {
+			continue
+		}
+		serving[candidate.name] = map[string]bool{}
+		for _, pkg := range candidate.packages {
+			if tests, err := LaneTests(repo, pkg, strings.Split(candidate.tags, ","), candidate.testPrefix); err == nil && len(tests) == 0 {
+				serving[candidate.name][pkg] = true
+			}
+		}
+	}
 	// readBy is what a changed data file beneath no package of a lane's closure reaches the lane by, with the lane's own
 	// packages it enters: those that read it, as the checkout's document census finds them (documentReaders, taken once
 	// and only when such a file changed), as a golden test reads fixtures/ (SQA-415). The census counts a test's reads,
@@ -1195,7 +1245,6 @@ func discover(repo string, candidates ...lane) (func(lane, []string) reach, erro
 	// the lane whole. A file the checkout no longer holds is in no census of it, so its readers are the packages whose Go
 	// still names it, as the census finds a held document's: a deleted fixture had reached nothing, its reader's kept pass
 	// staying current under -reached while the reader failed on the missing file (SQA-415).
-	readers := sync.OnceValues(func() (map[string][]string, error) { return documentReaders(repo) })
 	source := sync.OnceValues(func() (gosyntax.Snapshot, error) { return gosyntax.DiscoverGo(repo, "internal", "cmd") })
 	readBy := func(name string, candidate lane) (by string, own []string) {
 		if slices.Contains(repoanalysis.WorkRecords, name) {
@@ -1314,6 +1363,11 @@ func discover(repo string, candidates ...lane) (func(lane, []string) reach, erro
 					}
 				}
 				narrowed.by = cmp.Or(narrowed.by, by)
+			}
+			if built := serving[candidate.name]; slices.ContainsFunc(slices.Collect(maps.Keys(entered)), func(pkg string) bool { return built[pkg] }) {
+				for _, pattern := range candidate.packages {
+					entered[pattern] = true
+				}
 			}
 			narrowed.packages = slices.Sorted(maps.Keys(entered))
 			return narrowed

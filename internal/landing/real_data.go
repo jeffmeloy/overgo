@@ -165,7 +165,7 @@ func (l *landing) recordedReached(record map[string][]string) (map[string]bool, 
 	}
 	held := lane{name: RealDataLane, packages: recorded}
 	held.find = func(string) ([]string, error) { return held.packages, nil }
-	reaches, err := discover(l.stageRoot(), held)
+	reaches, err := discover(l.stageRoot(), l.census(), held)
 	if err != nil {
 		return nil, err
 	}

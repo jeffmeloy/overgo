@@ -9,21 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "reach-holes",
-      "title": "The one rule's four reach holes close together: a change to a binary a lane's tests start reaches every test of the lane (SQA-670), a test run by its name in another test's string reaches its caller when it changes (SQA-671), a package-level change reaches every test whose test imports the package (SQA-667), and an added or deleted Go file is read by its declarations (SQA-666)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The one rule's four reach holes close together: a change to a binary a lane's tests start reaches every test of the lane (SQA-670), a test run by its name in another test's string reaches its caller when it changes (SQA-671), a package-level change reaches every test whose test imports the package (SQA-667), and an added or deleted Go file is read by its declarations (SQA-666)",
-          "verify": "go test ./internal/landing -count=1 -run '^(TestAServedBinaryChangeReachesEveryJourney|TestATestRunByNameElsewhereReachesItsCaller|TestAPackageLevelChangeReachesItsImporters|TestAnAddedOrDeletedFileIsReadByItsDeclarations)$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "Four findings of one class in internal/landing's reach, each a test the one rule left current or ran without cause. They land as one change so the re-test, which yields to each landing and restarts at its commit, is moved on once; each keeps the test that proves it, and each test fails without its part of the change."
-        }
-      ]
-    },
-    {
       "id": "bf16-widening-inline",
       "title": "hostmath's LinearBF16 widens a bf16 weight inline, as its backward pass does, out of a call per element whose coverage counter every worker wrote (SQA-677: under -coverpkg it ran 9.6x-10.3x slower, a 3-minute test taking 29 minutes or more)",
       "steps": [
@@ -35,21 +20,6 @@
             "internal/hostmath"
           ],
           "rationale": "SQA-677's third part, split from coverage-where-read because it changes a package nearly every model test executes, so every such pass is owed again once: it lands after reach-holes, when the re-test is green, so that rerun delays nothing else. The widening is the same shift dtype.BF16ToFloat32 makes, so no result changes."
-        }
-      ]
-    },
-    {
-      "id": "lanes-resolved-once",
-      "title": "A landing resolves its lanes once and every stage that asks reuses the answer, and one judge of what is current, with its changes read once a commit, serves every lane it selects in (SQA-674)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A landing resolves its lanes once and every stage that asks reuses the answer, and one judge of what is current, with its changes read once a commit, serves every lane it selects in (SQA-674)",
-          "verify": "go test ./internal/landing -count=1 -run '^TestALandingResolvesItsLanesOnce$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "SQA-674: each landing resolved its lanes three times (the card check, the lanes stage and the scorecard's card check) and built a fresh CurrentTests for each tagged lane, repeating discovery, the document census, go list closures and the diff parses: 141 to 172 s a landing, two thirds outside the recorded stage walls (51 s of discovery at b5158e298)."
         }
       ]
     },

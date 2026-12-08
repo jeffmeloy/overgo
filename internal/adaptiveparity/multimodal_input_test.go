@@ -609,10 +609,9 @@ func testGemmaE4BImageParity(t *testing.T) {
 	start := time.Now()
 	output, err := runner.EncodeVisionPatches(t.Context(), input.PixelValues, input.Positions)
 	testcheck.NoError(t, err)
+	// How long the encode takes is logged below, the scorecard's to measure against its baseline: a 2 s bound had failed
+	// it on a busy machine (no-budget-tests).
 	wall := time.Since(start)
-	if wall > 2*time.Second {
-		t.Fatalf("E4B resident vision wall = %s, limit 2s", wall)
-	}
 	if output.PatchCount != golden.PatchCount || output.SoftTokens != golden.SoftCount ||
 		int(output.Embeddings.Shape.Dims[0]) != golden.SoftDim {
 		t.Fatalf("E4B vision shape = patches %d, soft [%d,%d], want %d [%d,%d]",

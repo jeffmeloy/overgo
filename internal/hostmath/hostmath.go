@@ -4,8 +4,6 @@ package hostmath
 import (
 	"math"
 	"slices"
-
-	"overgo/internal/tensor/dtype"
 )
 
 const QuickGELUScale = 1.702
@@ -313,7 +311,7 @@ func LinearBF16(dst, x []float32, w []uint16, rows, inDim, outDim int) {
 		wide := make([]float32, inDim)
 		for o := oStart; o < oEnd; o++ {
 			for c, stored := range w[o*inDim : (o+1)*inDim] {
-				wide[c] = dtype.BF16ToFloat32(stored)
+				wide[c] = math.Float32frombits(uint32(stored) << 16)
 			}
 			linearCols(dst[o:], x, wide, rows, inDim, outDim, 0, 1)
 		}

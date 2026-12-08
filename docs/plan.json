@@ -13,17 +13,6 @@
       "title": "Every test proves something once, in the cheapest place that can prove it",
       "steps": [
         {
-          "id": "timed-asserts",
-          "title": "The three tests that failed on the time an internal step took on a shared machine hold their functional checks and log the time, the scorecard measuring speed against its baseline: E4B's vision encode (2 s), MOSS's depth preview (20 s) and the 8-bit attention preset (faster than full precision); and hostmath's LinearBF16 widens bf16 inline, out of the coverage counter a call per element took (SQA-677)",
-          "verify": "go test ./internal/hostmath -count=1 -run '^TestLinearBF16MatchesPromotedLinear$'",
-          "files": [
-            "internal/latentimage",
-            "internal/adaptiveparity",
-            "internal/hostmath"
-          ],
-          "rationale": "Owner's answer (2026-12-07): remove the three time asserts on internal steps, keep each test's functional check, log the time; no whole-tree detector. The judge-residency speed test moves to measurements-are-not-tests. bf16-widening-inline rides along: both make broad sets of model passes owed, and together they are owed once."
-        },
-        {
           "id": "measurements-are-not-tests",
           "title": "What measures rather than checks runs as a measurement: cmd/evaluate's judge calibration and pairwise sensitivity model tests become scorecard cells measured when the judge, its prompts or its data change, recorded with the cell, and stop running as pass/fail tests of every change that reaches cmd/evaluate; any other suite whose result is a calibrated number rather than a contract, found by search, goes the same way",
           "verify": "go test ./internal/scorecard ./cmd/evaluate -count=1 -run '^TestAJudgeCalibrationIsAScorecardCell$'",

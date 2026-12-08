@@ -159,3 +159,37 @@ func TestLanesPassedAtReadsTheOneRule(t *testing.T) {
 		t.Fatal("after a commit that changed the function the pass ran, -lanes-passed-at answers passed; want not")
 	}
 }
+
+// TestASpawningTestRunsWithoutCoverage holds a lane test's run to coverage only where its profile is read (SQA-677): a
+// test that starts a process runs without -coverpkg, its profile being one its process's code is not in, and keeps a
+// reach that says it spawns, which its package reach judges; a test that starts none writes a profile; and a test whose
+// last kept reach started a process runs without coverage too. Every lane test had run instrumented, the spawning ones'
+// profiles thrown away, and the counters slowed parallel code tenfold.
+func TestASpawningTestRunsWithoutCoverage(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "app/app_test.go", "package app\n\nimport (\n\t\"os/exec\"\n\t\"testing\"\n)\n\n"+
+		"func TestSpawns(t *testing.T) { _ = exec.Command(\"true\").Run() }\n\nfunc TestPlain(t *testing.T) {}\n")
+	covered := func(run plan.CoveredRun) bool {
+		return slices.ContainsFunc(run.Arguments, func(argument string) bool { return strings.HasPrefix(argument, "-coverprofile=") })
+	}
+	run := func(test string, spawned bool) plan.CoveredRun {
+		made := plan.NewCoveredRun(root, "overgo", t.TempDir(), []string{"test", "-count=1", "-run", "^" + test + "$", "./app"}, "./app", test, spawned)
+		t.Cleanup(made.Close)
+		return made
+	}
+	spawner := run("TestSpawns", false)
+	if covered(spawner) {
+		t.Fatalf("the spawning test runs %q; want no coverage", spawner.Arguments)
+	}
+	if reach := testcheck.Must(spawner.Reach())(t); !reach.Spawns || len(reach.Functions) != 0 {
+		t.Fatalf("the spawning test keeps %+v; want a reach that says it spawns and names no function", reach)
+	}
+	if plain := run("TestPlain", false); !covered(plain) {
+		t.Fatalf("the plain test runs %q; want its coverage written", plain.Arguments)
+	}
+	if spawnedBefore := run("TestPlain", true); covered(spawnedBefore) {
+		t.Fatalf("a test whose last reach started a process runs %q; want no coverage", spawnedBefore.Arguments)
+	}
+}

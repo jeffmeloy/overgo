@@ -362,22 +362,17 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 						return nil
 					}
 				}
-				// A step of one test also writes what it executed, which its pass keeps (retries-keep-passes).
-				arguments, profile := step.arguments, ""
-				if module := landing.ModulePath(root); step.test != "" && recordReach != nil && module != "" {
-					if made, err := os.CreateTemp("", "overgo-cover-*.out"); err == nil {
-						profile = made.Name()
-						_ = made.Close()
-						arguments = plan.CoverArguments(arguments, module, profile)
-					}
+				// A step of one test also keeps what it executed, which its pass keeps (retries-keep-passes).
+				arguments, keepReach, covered := step.arguments, func() {}, plan.CoveredRun{}
+				if step.test != "" && recordReach != nil && landing.ModulePath(root) != "" {
+					covered, keepReach = recordReach(step.arguments, step.arguments[len(step.arguments)-1], step.test)
+					arguments = covered.Arguments
 				}
 				report, err := acquire(stepCtx, output, root, "go", arguments, environment...)
-				if profile != "" {
-					if err == nil {
-						recordReach(step.arguments[len(step.arguments)-1], step.test, profile)
-					}
-					_ = os.Remove(profile)
+				if err == nil {
+					keepReach()
 				}
+				covered.Close()
 				stopWatch()
 				cancelStep()
 				if pausedForWaiter.Load() && ctx.Err() == nil {
@@ -1019,10 +1014,11 @@ func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lane
 	}, nil
 }
 
-// reachKeeper keeps, for a step of one test that passed, what it executed as its coverage profile says (executedFunctions),
-// whether it started a process (plan.PassReach), and the commit and machine it ran at, in the state of the
-// checkout kept (plan.RecordTestReach); none where none is kept or no lane runs.
-func reachKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (func(pkg, test, profile string), error) {
+// reachKeeper is how a step of one test runs so its pass keeps what it executed: the run the gate's lanes take too
+// (plan.CoveredRun, its last kept reach saying whether it starts a process), and, called once the step passed, keeping
+// that reach with the commit it ran at in the state of the checkout kept (plan.RecordTestReach); none where none is
+// kept or no lane runs.
+func reachKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (func(arguments []string, pkg, test string) (plan.CoveredRun, func()), error) {
 	if kept == "" || !lanes {
 		return nil, nil
 	}
@@ -1030,15 +1026,18 @@ func reachKeeper(ctx context.Context, output io.Writer, root, kept string, lanes
 	if err != nil {
 		return nil, err
 	}
-	commit := strings.TrimSpace(string(head))
-	return func(pkg, test, profile string) {
-		reach, err := plan.PassReach(root, landing.ModulePath(root), pkg, test, profile)
-		if err == nil {
-			reach.Commit = commit
-			err = plan.RecordTestReach(kept, testKey(pkg, test), reach)
-		}
-		if err != nil {
-			fmt.Fprintf(output, "validate -run: what %s %s executed is not kept: %v\n", pkg, test, err)
+	commit, known, module := strings.TrimSpace(string(head)), plan.ReadTestReach(kept), landing.ModulePath(root)
+	return func(arguments []string, pkg, test string) (plan.CoveredRun, func()) {
+		run := plan.NewCoveredRun(root, module, "", arguments, pkg, test, known[testKey(pkg, test)].Spawns)
+		return run, func() {
+			reach, err := run.Reach()
+			if err == nil {
+				reach.Commit = commit
+				err = plan.RecordTestReach(kept, testKey(pkg, test), reach)
+			}
+			if err != nil {
+				fmt.Fprintf(output, "validate -run: what %s %s executed is not kept: %v\n", pkg, test, err)
+			}
 		}
 	}, nil
 }

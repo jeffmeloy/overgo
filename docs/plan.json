@@ -9,24 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "coverage-where-read",
-      "title": "A lane test is run with coverage only where its profile is read: a test that starts a process, whose profile executed reach discards, runs uninstrumented and keeps its reach as spawning; the one per-test coverage run is shared by the gate and the re-test; and hostmath's LinearBF16 widens bf16 inline as its backward pass does, out of the counters' contention (SQA-677)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A lane test is run with coverage only where its profile is read: a test that starts a process, whose profile executed reach discards, runs uninstrumented and keeps its reach as spawning; the one per-test coverage run is shared by the gate and the re-test; and hostmath's LinearBF16 widens bf16 inline as its backward pass does, out of the counters' contention (SQA-677)",
-          "verify": "go test ./internal/plan ./cmd/validate -count=1 -run '^TestASpawningTestRunsWithoutCoverage$'",
-          "files": [
-            "internal/plan",
-            "cmd/validate",
-            "internal/landing",
-            "internal/hostmath"
-          ],
-          "rationale": "SQA-677: every lane test ran under -coverpkg=overgo/..., set in two copies (cmd/validate and internal/landing), the 76 spawning tests too, whose profiles are discarded (+19.2 min on 5 cmd/evaluate tests at b5158e298); the counters' writes across 32 workers slowed LinearBF16 9.6x-10.3x, a 3-minute test taking 29 minutes or more."
-        }
-      ]
-    },
-    {
       "id": "reach-holes",
       "title": "The one rule's four reach holes close together: a change to a binary a lane's tests start reaches every test of the lane (SQA-670), a test run by its name in another test's string reaches its caller when it changes (SQA-671), a package-level change reaches every test whose test imports the package (SQA-667), and an added or deleted Go file is read by its declarations (SQA-666)",
       "steps": [
@@ -38,6 +20,21 @@
             "internal/landing"
           ],
           "rationale": "Four findings of one class in internal/landing's reach, each a test the one rule left current or ran without cause. They land as one change so the re-test, which yields to each landing and restarts at its commit, is moved on once; each keeps the test that proves it, and each test fails without its part of the change."
+        }
+      ]
+    },
+    {
+      "id": "bf16-widening-inline",
+      "title": "hostmath's LinearBF16 widens a bf16 weight inline, as its backward pass does, out of a call per element whose coverage counter every worker wrote (SQA-677: under -coverpkg it ran 9.6x-10.3x slower, a 3-minute test taking 29 minutes or more)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "hostmath's LinearBF16 widens a bf16 weight inline, as its backward pass does, out of a call per element whose coverage counter every worker wrote (SQA-677: under -coverpkg it ran 9.6x-10.3x slower, a 3-minute test taking 29 minutes or more)",
+          "verify": "go test ./internal/hostmath -count=1 -run '^TestLinearBF16MatchesWidenedLinear$'",
+          "files": [
+            "internal/hostmath"
+          ],
+          "rationale": "SQA-677's third part, split from coverage-where-read because it changes a package nearly every model test executes, so every such pass is owed again once: it lands after reach-holes, when the re-test is green, so that rerun delays nothing else. The widening is the same shift dtype.BF16ToFloat32 makes, so no result changes."
         }
       ]
     },

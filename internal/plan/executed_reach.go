@@ -2,6 +2,7 @@ package plan
 
 import (
 	"bufio"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -12,10 +13,57 @@ import (
 	"strings"
 )
 
-// CoverArguments are a step's go test arguments that also write the coverage of the whole of module that its one test
-// executes to profile (retries-keep-passes): the record of what a pass executed, which decides whether a change reruns
-// it.
-func CoverArguments(arguments []string, module, profile string) []string {
+// CoveredRun is one lane test's go test run with what its pass keeps of what it executed (retries-keep-passes), the one
+// way the gate's lanes and the re-test run a test alone: Arguments write the coverage of the whole of the module to a
+// profile Reach reads, except for a test that starts a process, by its own source (TestSpawns) or by the reach its last
+// pass kept, whose process's code its profile cannot hold. That test runs without coverage, whose counters, written by
+// every block on every worker, slowed parallel code tenfold, and its reach says it spawns, which its package reach then
+// judges (SQA-677: 76 spawning tests ran instrumented and their profiles were thrown away, 19.2 min on five cmd/evaluate
+// tests at b5158e298).
+type CoveredRun struct {
+	Arguments                        []string
+	root, module, pkg, test, profile string
+	spawns                           bool
+}
+
+// NewCoveredRun is the run of the one test the step's arguments, its package last, name in the checkout at root of
+// module, its profile made in scratch (the system's temporary folder where empty); spawned says the test's last kept
+// reach started a process.
+func NewCoveredRun(root, module, scratch string, arguments []string, pkg, test string, spawned bool) CoveredRun {
+	run := CoveredRun{Arguments: arguments, root: root, module: module, pkg: pkg, test: test}
+	if run.spawns = spawned || TestSpawns(root, pkg, test); run.spawns || module == "" {
+		return run
+	}
+	if made, err := os.CreateTemp(scratch, "overgo-cover-*.out"); err == nil {
+		run.profile = made.Name()
+		_ = made.Close()
+		run.Arguments = coverArguments(arguments, module, run.profile)
+	}
+	return run
+}
+
+// Reach is what the run's pass executed: the functions its profile names, or, for a test that starts a process, that
+// it spawns, with no functions its coverage could not see.
+func (run CoveredRun) Reach() (ExecutedReach, error) {
+	switch {
+	case run.spawns:
+		return ExecutedReach{Machine: MachineIdentity(), Spawns: true}, nil
+	case run.profile == "":
+		return ExecutedReach{}, errors.New("the run wrote no coverage profile")
+	}
+	return passReach(run.root, run.module, run.pkg, run.test, run.profile)
+}
+
+// Close removes the run's profile.
+func (run CoveredRun) Close() {
+	if run.profile != "" {
+		_ = os.Remove(run.profile)
+	}
+}
+
+// coverArguments are a step's go test arguments that also write the coverage of the whole of module that its one test
+// executes to profile: the record of what a pass executed, which decides whether a change reruns it.
+func coverArguments(arguments []string, module, profile string) []string {
 	pkg := len(arguments) - 1
 	return slices.Concat(arguments[:pkg], []string{"-coverpkg=" + module + "/...", "-coverprofile=" + profile}, arguments[pkg:])
 }
@@ -207,10 +255,10 @@ func MachineIdentity() string {
 	return strings.Join(identity, "; ")
 }
 
-// PassReach is what the pass of test in the package directory pkg of the checkout at root executed, read from the
-// coverage profile of module its one go test wrote (CoverArguments): the functions it ran, whether it started a process
+// passReach is what the pass of test in the package directory pkg of the checkout at root executed, read from the
+// coverage profile of module its one go test wrote (coverArguments): the functions it ran, whether it started a process
 // whose code that coverage cannot see, and the machine it ran on; the caller names the commit it passed at.
-func PassReach(root, module, pkg, test, profile string) (ExecutedReach, error) {
+func passReach(root, module, pkg, test, profile string) (ExecutedReach, error) {
 	executed, err := ExecutedFunctions(root, module, profile)
 	if err != nil {
 		return ExecutedReach{}, err

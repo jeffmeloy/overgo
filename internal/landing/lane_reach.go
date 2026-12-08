@@ -3,32 +3,51 @@ package landing
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
+	"overgo/internal/testevidence"
 )
+
+// laneRun is what a lane's run passed: the tests, by the keys their results are kept under (plan.PassedTest).
+type laneRun struct {
+	passed []string
+}
 
 // laneTestRuns runs the tests of the package directory pkg a card lane named, each in a go test of its own as the
 // re-test runs it (run's Run, under the coverage of the whole module where it can see what the test runs, plan.CoveredRun),
-// and keeps the reach of each that passed, which the landing records under the commit it lands as (recordReaches), as
-// the re-test runner keeps its own: every lane test leaves a record of what it executed, which one rule over records
-// reads (one-rule-decides-what-runs/lane-tests-recorded).
-func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment []string, pkg string, tests []string) (string, error) {
+// judged as the re-test judges it (testevidence.RequiredPass: a failure, an unfinished test or a skip that declares no
+// reason refuses the lane, and a test that declared itself inapplicable here neither passes nor fails it), and keeps the
+// reach of each that passed, which the landing records under the commit it lands as (recordReaches), as the re-test
+// runner keeps its own: every lane test leaves a record of what it executed, which one rule over records reads
+// (one-rule-decides-what-runs/lane-tests-recorded). The gate had read go test's exit alone, so a skip the re-test
+// failed passed the gate.
+func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment []string, pkg string, tests []string) (laneRun, error) {
 	module, known := ModulePath(l.stageRoot()), plan.ReadTestReach(cmp.Or(l.trunk, l.Repo))
-	var combined strings.Builder
+	var ran laneRun
 	for _, test := range tests {
 		key := plan.PassedTest(module+"/"+strings.TrimPrefix(pkg, "./"), test)
 		covered := plan.NewCoveredRun(l.stageRoot(), module, l.scratch, run.Run(pkg, test), pkg, test, known[key].Spawns)
-		out, err := l.runIn(ctx, l.stageRoot(), environment, "go", covered.Arguments...)
-		combined.WriteString(out)
-		if err != nil {
+		report, err := testevidence.RunGoTestCommand(ctx, processcontrol.Command{
+			Path: "go", Args: covered.Arguments, Dir: l.stageRoot(), Env: l.commandEnvironment(l.stageRoot(), environment),
+		}, testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Tests: testProgress(l.Log, run.Name)})
+		verdict := errors.Join(err, testevidence.RequiredPass(report, []string{pkg}, func(name string) bool { return name == test }))
+		if verdict != nil && (err != nil || !errors.Is(verdict, testevidence.ErrInapplicable)) {
 			covered.Close()
-			return combined.String(), err
+			if summary := testevidence.Failures(report); summary != "" {
+				return ran, errors.New(testevidence.FailedTests + summary)
+			}
+			return ran, verdict
 		}
-		if module != "" && slices.Contains(passedTests(out), key) {
+		passed, _, _ := plan.ReportResults(report)
+		ran.passed = append(ran.passed, passed...)
+		if module != "" && slices.Contains(passed, key) {
 			if reach, reachErr := covered.Reach(); reachErr == nil {
 				l.keepReach(key, reach)
 			} else {
@@ -37,7 +56,7 @@ func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment [
 		}
 		covered.Close()
 	}
-	return combined.String(), nil
+	return ran, nil
 }
 
 // keepReach keeps what the pass of the test named key executed until the landing lands; lanes beside each other keep

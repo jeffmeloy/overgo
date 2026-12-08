@@ -1,8 +1,6 @@
 package landing
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/build"
@@ -13,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"overgo/internal/testevidence"
 )
 
 // laneTests are the tests, examples and fuzz targets go test runs on their own (testFunction, no benchmark) that a lane
@@ -60,46 +60,16 @@ func laneTests(repo, pkg string, tags []string, prefix string) ([]string, error)
 	return slices.Compact(tests), nil
 }
 
-// testEventLogger streams top-level run, pass, and fail lines from go test
-// -json output onto log as tests execute, so long card lanes report progress.
-type testEventLogger struct {
-	lane string
-	log  io.Writer
-	buf  bytes.Buffer
-}
-
-// Write parses complete JSON lines from p and emits progress lines to log.
-func (w *testEventLogger) Write(p []byte) (int, error) {
-	if w.log == nil {
-		return len(p), nil
-	}
-	w.buf.Write(p)
-	for {
-		data := w.buf.Bytes()
-		newline := bytes.IndexByte(data, '\n')
-		if newline < 0 {
-			break
-		}
-		line := bytes.TrimSpace(data[:newline])
-		w.buf.Next(newline + 1)
-		if len(line) == 0 {
-			continue
-		}
-		var event struct {
-			Action  string  `json:"Action"`
-			Package string  `json:"Package"`
-			Test    string  `json:"Test"`
-			Elapsed float64 `json:"Elapsed"`
-		}
-		if json.Unmarshal(line, &event) != nil || event.Test == "" || strings.Contains(event.Test, "/") {
-			continue
-		}
-		switch event.Action {
-		case "run":
-			fmt.Fprintf(w.log, "land: %s: run %s %s\n", w.lane, event.Package, event.Test)
-		case "pass", "fail":
-			fmt.Fprintf(w.log, "land: %s: %s %s %s (%.1fs)\n", w.lane, event.Action, event.Package, event.Test, event.Elapsed)
+// testProgress logs each top-level test of a run as it starts and ends (testevidence.GoTestOptions.Tests), as lane
+// names it, so a long lane says where it is; nothing where log is nil.
+func testProgress(log io.Writer, lane string) func(testevidence.TestProgress) {
+	return func(progress testevidence.TestProgress) {
+		switch {
+		case log == nil:
+		case progress.Action == "run":
+			fmt.Fprintf(log, "land: %s: run %s %s\n", lane, progress.Package, progress.Test)
+		case progress.Action == "pass" || progress.Action == "fail":
+			fmt.Fprintf(log, "land: %s: %s %s %s (%.1fs)\n", lane, progress.Action, progress.Package, progress.Test, progress.Elapsed.Seconds())
 		}
 	}
-	return len(p), nil
 }

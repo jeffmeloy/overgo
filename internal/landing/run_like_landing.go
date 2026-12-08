@@ -1,9 +1,7 @@
 package landing
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
@@ -81,20 +80,11 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (RunLikeReport, er
 	}
 	args = append(args, packages...)
 
-	var output, diagnostics bytes.Buffer
-	var stdout io.Writer = &output
-	if opts.Log != nil {
-		stdout = io.MultiWriter(&output, &testEventLogger{lane: "run-tests", log: opts.Log})
-	}
-	receipt, runErr := processcontrol.Run(ctx, processcontrol.Command{
-		Path:   "go",
-		Args:   args,
-		Dir:    repo,
-		Env:    env,
-		Stdout: stdout,
-		Stderr: &diagnostics,
-	})
-	passed, failed := parseTestOutcomes(output.String())
+	report, runErr := testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: "go", Args: args, Dir: repo, Env: env},
+		testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Tests: testProgress(opts.Log, "run-tests")})
+	passed, failed, _ := plan.ReportResults(report)
+	slices.Sort(passed)
+	slices.Sort(failed)
 	commit := ""
 	if out, qErr := gitauthority.Query(ctx, repo, "rev-parse", "HEAD"); qErr == nil {
 		commit = strings.TrimSpace(string(out))
@@ -116,102 +106,25 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (RunLikeReport, er
 			recorded += len(failed)
 		}
 	}
-	report := RunLikeReport{
+	ran := RunLikeReport{
 		Commit:   commit,
 		Passed:   passed,
 		Failed:   failed,
 		TempDir:  tempDir,
 		Recorded: recorded,
 	}
-	if runErr != nil || receipt.ExitCode != 0 {
-		detail := formatRunLikeFailure(output.String(), diagnostics.String())
+	if runErr != nil {
+		// What failed and why, a failing test's assertion tail or the compiler's diagnostic, comes from the run's own
+		// report, so no separate raw go test is needed to read it.
+		detail := strings.Join(report.Diagnostics, "\n")
 		if opts.Log != nil && detail != "" {
 			_, _ = fmt.Fprintln(opts.Log, detail)
 		}
-		if runErr != nil {
-			return report, errors.Join(runErr, recordErr)
-		}
-		base := fmt.Errorf("go test exited %d (%d passed, %d failed)", receipt.ExitCode, len(passed), len(failed))
+		failure := fmt.Errorf("go test: %w (%d passed, %d failed)", runErr, len(passed), len(failed))
 		if detail != "" {
-			base = fmt.Errorf("%w\n%s", base, detail)
+			failure = fmt.Errorf("%w\n%s", failure, detail)
 		}
-		return report, errors.Join(base, recordErr)
+		return ran, errors.Join(failure, recordErr)
 	}
-	return report, recordErr
-}
-
-// formatRunLikeFailure combines failing test assertion tails and Go 1.24+
-// build-output diagnostics from go test -json output with stderr so callers
-// never need a separate raw go test run to read why a test or build failed.
-func formatRunLikeFailure(stdout, stderr string) string {
-	var parts []string
-	if summary := strings.TrimSpace(testevidence.FailureSummary(stdout)); summary != "" {
-		parts = append(parts, summary)
-	}
-	if buildOut := extractBuildOutput(stdout); buildOut != "" {
-		parts = append(parts, buildOut)
-	}
-	if diag := strings.TrimSpace(stderr); diag != "" {
-		parts = append(parts, diag)
-	}
-	return strings.Join(parts, "\n")
-}
-
-// extractBuildOutput gathers compiler diagnostics from go test -json
-// build-output events.
-func extractBuildOutput(raw string) string {
-	var out strings.Builder
-	for line := range strings.Lines(raw) {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "{") {
-			continue
-		}
-		var event struct {
-			Action string `json:"Action"`
-			Output string `json:"Output"`
-		}
-		if json.Unmarshal([]byte(trimmed), &event) == nil && event.Action == "build-output" && event.Output != "" {
-			out.WriteString(event.Output)
-		}
-	}
-	return strings.TrimSpace(out.String())
-}
-
-// parseTestOutcomes extracts sorted, deduplicated top-level passed and failed
-// test keys ("<pkg> <TestName>") from go test -json output.
-func parseTestOutcomes(raw string) (passed, failed []string) {
-	passSet := map[string]bool{}
-	failSet := map[string]bool{}
-	for line := range strings.Lines(raw) {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "{") {
-			continue
-		}
-		var event struct {
-			Action  string `json:"Action"`
-			Package string `json:"Package"`
-			Test    string `json:"Test"`
-		}
-		if json.Unmarshal([]byte(trimmed), &event) != nil || event.Package == "" || event.Test == "" || strings.Contains(event.Test, "/") {
-			continue
-		}
-		key := event.Package + " " + event.Test
-		switch event.Action {
-		case "pass":
-			passSet[key] = true
-		case "fail":
-			failSet[key] = true
-		}
-	}
-	for key := range passSet {
-		if !failSet[key] {
-			passed = append(passed, key)
-		}
-	}
-	for key := range failSet {
-		failed = append(failed, key)
-	}
-	slices.Sort(passed)
-	slices.Sort(failed)
-	return passed, failed
+	return ran, recordErr
 }

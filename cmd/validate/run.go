@@ -251,7 +251,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			// result, and the rest stay due, while the run itself is explicitly incomplete so no caller credits
 			// unfinished work.
 			incomplete = append(incomplete, fmt.Sprintf("%s: %v", subject, err))
-		case errors.Is(err, errInapplicable):
+		case errors.Is(err, testevidence.ErrInapplicable):
 			inapplicable = append(inapplicable, fmt.Sprintf("%s: %v", subject, err))
 		case errors.Is(err, errMeasuredBesideWork):
 			besideWork = append(besideWork, subject)
@@ -372,8 +372,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				}
 				// Each test is kept as it ends: what go test reported of it, and a step's own test that failed with no
 				// report of its own, as a process its tree's bound ends writes none (lanes-record).
-				passed, broke, inapplicable := resultsIn(report)
-				if step.test != "" && err != nil && !errors.Is(err, errInapplicable) {
+				passed, broke, inapplicable := plan.ReportResults(report)
+				if step.test != "" && err != nil && !errors.Is(err, testevidence.ErrInapplicable) {
 					broke = append(broke, testKey(step.path, step.test))
 				}
 				keep(plan.TestResult{Lane: suite.Name}, passed...)
@@ -383,10 +383,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				// is red only while nothing it executed changed (landing.FailingTests). A step paused for a waiter or one
 				// go test reported nothing of returned above with no result, and keeps no reach either: its profile is
 				// empty, which had read as a test that executed nothing (SQA-678).
-				if !errors.Is(err, errInapplicable) {
+				if !errors.Is(err, testevidence.ErrInapplicable) {
 					keepReach()
 				}
-				if err != nil && !errors.Is(err, errInapplicable) {
+				if err != nil && !errors.Is(err, testevidence.ErrInapplicable) {
 					failedFast = step.test
 					if failedFast == "" {
 						if len(broke) > 0 {
@@ -423,10 +423,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		switch {
 		case err == nil:
 			err = verdict
-		case !errors.Is(verdict, errInapplicable):
+		case !errors.Is(verdict, testevidence.ErrInapplicable):
 			err = errors.Join(err, verdict)
 		}
-		if errors.Is(err, errInapplicable) {
+		if errors.Is(err, testevidence.ErrInapplicable) {
 			// A lane none of whose tests applies here, as where the card they need is absent, measured nothing and failed
 			// nothing: it is said, and neither fails the run, which had written a red verdict naming no failed test, nor
 			// withholds the cells, which need what they need themselves (SQA-673).
@@ -440,7 +440,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// while status and -next distinguish a yield from a failure (SQA-608, SQA-618).
 		laneIncomplete := yielded != "" || unfinished(err) || slices.ContainsFunc(verdicts, unfinished)
 		switch {
-		case !laneIncomplete && !errors.Is(err, errInapplicable):
+		case !laneIncomplete && !errors.Is(err, testevidence.ErrInapplicable):
 			keep(plan.TestResult{Failed: err != nil}, testKey("", suite.Name))
 		case laneIncomplete && tookTurn:
 			keep(plan.TestResult{Yielded: true}, testKey("", suite.Name))
@@ -526,7 +526,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	}
 	if len(inapplicable) > 0 {
 		problems = append(problems, fmt.Sprintf("%d acquired nothing, their required tests %s:\n  %s",
-			len(inapplicable), errInapplicable, strings.Join(inapplicable, "\n  ")))
+			len(inapplicable), testevidence.ErrInapplicable, strings.Join(inapplicable, "\n  ")))
 	}
 	if len(unbound) > 0 {
 		problems = append(problems, fmt.Sprintf("%d have no bound command yet:\n  %s", len(unbound), strings.Join(unbound, "\n  ")))
@@ -678,11 +678,6 @@ func timedValidation(validation string) bool {
 	return false
 }
 
-// errInapplicable marks a required outcome that only declared exclusions
-// answered: the tests it selects stated, through testskip.NotApplicable, why
-// they cannot apply where they ran. It is neither a failure nor a pass.
-var errInapplicable = errors.New("declared inapplicable here")
-
 // errNoLargerRequest marks a cell at the size a person asks for whose producer said the model states no size of its
 // own, so there is no larger request than its verified one to measure (servingattempt.NoLargerRequest,
 // user-size-inapplicable): the cell measures nothing and fails nothing, and the scorecard keeps no time at that size.
@@ -767,63 +762,7 @@ func acquire(ctx context.Context, output io.Writer, root, name string, args []st
 			fmt.Fprintf(output, "validate -run: diagnostic: %s\n", diagnostic)
 		}
 	}
-	return report, errors.Join(err, requiredPass(report, invocation.Packages, selected))
-}
-
-// samePackage is whether the package go test reports as path is the one a command names as pkg (./directory).
-func samePackage(pkg, path string) bool {
-	return path == pkg || strings.HasSuffix(path, "/"+strings.TrimPrefix(pkg, "./"))
-}
-
-// requiredPass says why one go test run's report does not prove what the run
-// requires of the packages its command names as ./directory: nil when the
-// run is complete, every test passing or declaring itself inapplicable, and
-// in each package a test selected matches passed. RequireComplete names the
-// first test that failed, did not finish or skipped without declaring
-// itself inapplicable; PackagePassed is each package's authority, and the
-// observed tests say which passed. A package the run never reported, or one
-// in which no selected test passed, is absent, and a same-named test of
-// another package lends it nothing. When declared exclusions are all that
-// answered, the refusal wraps errInapplicable.
-func requiredPass(report testevidence.GoTestReport, packages []string, selected func(string) bool) error {
-	if err := testevidence.RequireComplete(report); err != nil {
-		return err
-	}
-	var refused, declared []string
-	for _, pkg := range packages {
-		at := slices.IndexFunc(report.Executions, func(execution testevidence.PackageExecution) bool {
-			return samePackage(pkg, execution.Package)
-		})
-		if at < 0 {
-			refused = append(refused, pkg+" is absent: the run reported no such package")
-			continue
-		}
-		name := report.Executions[at].Package
-		passed := slices.ContainsFunc(report.TestCosts(), func(test testevidence.TestExecution) bool {
-			return test.Package == name && test.Action == "pass" && selected(test.Name)
-		})
-		excluded := slices.DeleteFunc(slices.Clone(report.ClassifiedSkipped), func(skipped string) bool {
-			test, found := strings.CutPrefix(skipped, name+": ")
-			return !found || !selected(test)
-		})
-		switch {
-		case passed && !report.PackagePassed(name):
-			refused = append(refused, name+" did not complete a passing run")
-		case !passed && len(excluded) > 0:
-			declared = append(declared, strings.Join(excluded, ", "))
-		case !passed:
-			refused = append(refused, name+" is absent: no test the run selected passed there")
-		}
-	}
-	switch {
-	case len(refused) > 0:
-		return errors.New(strings.Join(refused, "; "))
-	case len(declared) > 0:
-		return fmt.Errorf("%w: %s", errInapplicable, strings.Join(declared, "; "))
-	case len(packages) == 0:
-		return errors.New("the run names no package it requires")
-	}
-	return nil
+	return report, errors.Join(err, testevidence.RequiredPass(report, invocation.Packages, selected))
 }
 
 // inNoTurn runs each step inside outer and in no turn of the machine, as a test's lanes run (Plan.TakesTurns), and
@@ -1025,29 +964,6 @@ func reachKeeper(ctx context.Context, output io.Writer, root, kept string, lanes
 			}
 		}
 	}, nil
-}
-
-// resultsIn are the top-level tests a run of go test passed, failed and declared inapplicable, as their results are
-// kept (plan.PassedTest); a pass is what a claim reads too (single-source/claim-record).
-func resultsIn(report testevidence.GoTestReport) (passed, failed, inapplicable []string) {
-	for _, test := range report.TestCosts() {
-		switch named := plan.PassedTest(test.Package, test.Name); {
-		case strings.Contains(test.Name, "/"):
-		case test.Action == "pass":
-			passed = append(passed, named)
-		case test.Action == "fail":
-			failed = append(failed, named)
-		}
-	}
-	// A test that declared itself inapplicable where it ran is kept as such against what it reads, so it is not rerun
-	// to skip again until that changes (SQA-672: 11 Linux modeltest tests had run on every pass); one declared while
-	// its data is re-made says nothing of where it runs, and is not kept.
-	for _, entry := range report.ClassifiedSkipped {
-		if pkg, test, found := strings.Cut(entry, ": "); found && !strings.Contains(test, "/") && !slices.Contains(report.Remade, entry) {
-			inapplicable = append(inapplicable, plan.PassedTest(pkg, test))
-		}
-	}
-	return passed, failed, inapplicable
 }
 
 // cleanStaleScratch removes only abandoned pid-<pid>-* scratch directories

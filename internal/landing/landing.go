@@ -1619,11 +1619,10 @@ func (l *landing) run(ctx context.Context, environment []string, name string, ar
 // was let go (letGo), or the checkout.
 func (l *landing) stageRoot() string { return cmp.Or(l.tree, l.Repo) }
 
-type outputStreamKey struct{}
-
-// runIn is run in the directory named.
-func (l *landing) runIn(ctx context.Context, directory string, environment []string, name string, arguments ...string) (string, error) {
-	// Every command says whose it is, so a measurement it runs does not wait for this landing.
+// commandEnvironment is the environment a command of the landing runs in in directory: environment, or this process's,
+// marked as held, so a measurement it runs does not wait for this landing, with the landing's data roots where it runs
+// outside the repository.
+func (l *landing) commandEnvironment(directory string, environment []string) []string {
 	if environment == nil {
 		environment = os.Environ()
 	}
@@ -1631,13 +1630,14 @@ func (l *landing) runIn(ctx context.Context, directory string, environment []str
 	if directory != l.Repo {
 		environment = append(environment, l.roots...)
 	}
+	return environment
+}
+
+// runIn is run in the directory named.
+func (l *landing) runIn(ctx context.Context, directory string, environment []string, name string, arguments ...string) (string, error) {
 	var output, diagnostics bytes.Buffer
-	var stdout io.Writer = &output
-	if mirror, ok := ctx.Value(outputStreamKey{}).(io.Writer); ok && mirror != nil {
-		stdout = io.MultiWriter(&output, mirror)
-	}
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
-		Path: name, Args: arguments, Dir: directory, Env: environment, Stdout: stdout, Stderr: &diagnostics,
+		Path: name, Args: arguments, Dir: directory, Env: l.commandEnvironment(directory, environment), Stdout: &output, Stderr: &diagnostics,
 	})
 	if err == nil && receipt.ExitCode != 0 {
 		// The reason comes first, the line the command ended on, then its exit and itself, so the refusal leads with

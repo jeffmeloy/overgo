@@ -3,7 +3,6 @@ package landing
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -943,18 +942,18 @@ func orderFailFastPackages(packages []string, pkgTests map[string][]string, chan
 // againAlone runs a lane on the card, and where the landing holds a share of the card and a process of the lane was
 // refused memory that another run held, runs the lane again once the landing holds the whole card and answers that
 // run alone: the refusal says nothing of the change (card-held/lanes).
-func (l *landing) againAlone(ctx context.Context, name string, run func() (string, error)) (string, error) {
-	output, err := run()
+func (l *landing) againAlone(ctx context.Context, name string, run func() (laneRun, error)) (laneRun, error) {
+	ran, err := run()
 	if !l.cardShared {
-		return output, err
+		return ran, err
 	}
 	refused, asked := laneRefused()
 	if asked != nil || err == nil || !refused {
-		return output, errors.Join(err, asked)
+		return ran, errors.Join(err, asked)
 	}
 	fmt.Fprintf(l.Log, "land: lane %s was refused memory of the card that other runs held: it runs again with the whole card\n", name)
 	if err := l.holdCard(ctx); err != nil {
-		return output, err
+		return ran, err
 	}
 	return run()
 }
@@ -1003,41 +1002,44 @@ func (l *landing) lanes(ctx context.Context) error {
 	return l.inTurnFor(ctx, shared, func() error {
 		turnWait := l.spent.Turn - beforeCard
 		refusedPkgs := lastRefusedPackages(cmp.Or(l.trunk, l.Repo), l.Ref)
-		entries, err := l.runLanes(ctx, beside, shared, func(ctx context.Context, candidate lane) (string, error) {
+		entries, err := l.runLanes(ctx, beside, shared, func(ctx context.Context, candidate lane) (laneRun, error) {
 			item := byName[candidate.name]
 			if len(item.pkgTests) > 0 {
 				ordered := orderFailFastPackages(item.packages, item.pkgTests, l.paths, refusedPkgs)
 				fmt.Fprintf(l.Log, "land: lane %s scope: %s\n", candidate.name, item.pulled)
-				var combined strings.Builder
-				streamCtx := context.WithValue(ctx, outputStreamKey{}, &testEventLogger{lane: candidate.name, log: l.Log})
+				var ran laneRun
 				for _, pkg := range ordered {
 					if !candidate.hostOnly && l.cardShared {
 						// Drain any handled refusal from an earlier passing package so it cannot trigger a bogus rerun here.
 						_, _ = laneRefused()
 					}
-					runPkg := func() (string, error) {
-						return l.laneTestRuns(streamCtx, candidate.cycle(append(slices.Clone(candidate.command), "-failfast")), laneEnvironment(candidate), pkg, item.pkgTests[pkg])
+					runPkg := func() (laneRun, error) {
+						return l.laneTestRuns(ctx, candidate.cycle(append(slices.Clone(candidate.command), "-failfast")), laneEnvironment(candidate), pkg, item.pkgTests[pkg])
 					}
-					var out string
+					var pkgRun laneRun
 					var pkgErr error
 					if candidate.hostOnly {
-						out, pkgErr = runPkg()
+						pkgRun, pkgErr = runPkg()
 					} else {
-						out, pkgErr = l.againAlone(ctx, candidate.name+" "+pkg, runPkg)
+						pkgRun, pkgErr = l.againAlone(ctx, candidate.name+" "+pkg, runPkg)
 					}
-					combined.WriteString(out)
+					ran.passed = append(ran.passed, pkgRun.passed...)
 					if pkgErr != nil {
-						return combined.String(), pkgErr
+						return ran, pkgErr
 					}
 				}
-				return combined.String(), nil
+				return ran, nil
 			}
-			run := func() (string, error) {
+			run := func() (laneRun, error) {
 				arguments := append(candidate.arguments(), item.packages...)
 				if len(item.tests) > 0 {
 					arguments = append(arguments, "-run", "^("+strings.Join(item.tests, "|")+")$")
 				}
-				return l.runIn(ctx, l.stageRoot(), laneEnvironment(candidate), "go", arguments...)
+				output, err := l.runIn(ctx, l.stageRoot(), laneEnvironment(candidate), "go", arguments...)
+				if err != nil {
+					err = testFailure(output, err)
+				}
+				return laneRun{passed: passedTests(output)}, err
 			}
 			if candidate.hostOnly {
 				return run()
@@ -1064,7 +1066,7 @@ func (l *landing) lanes(ctx context.Context) error {
 // passed lane ended. The first lane to fail refuses the landing, by the tests it failed, and cancels the others, which
 // are not its cause: the web UI lane's failed test once cancelled the device lane, and the refusal named the device
 // lane's cancellation (lane-cause/do).
-func (l *landing) runLanes(ctx context.Context, beside, shared []lane, run func(context.Context, lane) (string, error)) (map[string]string, error) {
+func (l *landing) runLanes(ctx context.Context, beside, shared []lane, run func(context.Context, lane) (laneRun, error)) (map[string]string, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	entries := map[string]string{}
@@ -1072,7 +1074,7 @@ func (l *landing) runLanes(ctx context.Context, beside, shared []lane, run func(
 	each := func(candidate lane) {
 		fmt.Fprintf(l.Log, "land: lane %s runs\n", candidate.name)
 		began := time.Now()
-		output, err := run(ctx, candidate)
+		ran, err := run(ctx, candidate)
 		wall := time.Since(began).Round(time.Millisecond)
 		mu.Lock()
 		defer mu.Unlock()
@@ -1082,13 +1084,13 @@ func (l *landing) runLanes(ctx context.Context, beside, shared []lane, run func(
 		l.spent.LaneWalls[candidate.name] = wall
 		switch {
 		case err == nil:
-			entries[candidate.name] = describeLane(candidate.name, wall, output)
-			l.passed = append(l.passed, passedTests(output)...)
+			entries[candidate.name] = describeLane(candidate.name, wall, ran)
+			l.passed = append(l.passed, ran.passed...)
 		case ctx.Err() != nil:
 			fmt.Fprintf(l.Log, "land: lane %s cancelled after %s\n", candidate.name, wall)
 		default:
 			fmt.Fprintf(l.Log, "land: lane %s refused after %s\n", candidate.name, wall)
-			cancel(fmt.Errorf("lane %s: %w", candidate.name, testFailure(output, err)))
+			cancel(fmt.Errorf("lane %s: %w", candidate.name, err))
 		}
 	}
 	var group sync.WaitGroup
@@ -1105,34 +1107,17 @@ func (l *landing) runLanes(ctx context.Context, beside, shared []lane, run func(
 	return entries, context.Cause(ctx)
 }
 
-// passedPackage opens go test's line for a package that passed, in its
-// plain output and in the output events of -json alike.
-const passedPackage = "ok  \t"
-
-// describeLane is a passed lane's entry in the measurement: its wall time
-// and, where its output carries go test's package lines, how many packages go
-// test executed and how many it replayed from cache. Its processes ride on the
-// landing's card turn, whose wait the lanes' measurement says once.
-func describeLane(name string, wall time.Duration, output string) string {
-	executed, cached := 0, 0
-	for line := range strings.Lines(output) {
-		var event struct{ Action, Output string }
-		if json.Unmarshal([]byte(line), &event) == nil && event.Action == "output" {
-			line = event.Output
-		}
-		switch {
-		case !strings.HasPrefix(line, passedPackage):
-		case strings.Contains(line, cachedMarker):
-			cached++
-		default:
-			executed++
-		}
+// describeLane is a passed lane's entry in the measurement: its wall time and how many tests it passed, where it read
+// them. Its processes
+// ride on the landing's card turn, whose wait the lanes' measurement says once.
+func describeLane(name string, wall time.Duration, ran laneRun) string {
+	switch len(ran.passed) {
+	case 0:
+		return fmt.Sprintf("%s passed %s", name, wall)
+	case 1:
+		return fmt.Sprintf("%s passed %s, 1 test", name, wall)
 	}
-	entry := fmt.Sprintf("%s passed %s", name, wall)
-	if executed+cached > 0 {
-		entry += fmt.Sprintf(" executed %d cached %d", executed, cached)
-	}
-	return entry
+	return fmt.Sprintf("%s passed %s, %d tests", name, wall, len(ran.passed))
 }
 
 // describeLanes is the lanes stage's measurement: the time finding the

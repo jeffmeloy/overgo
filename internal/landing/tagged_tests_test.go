@@ -1,39 +1,11 @@
 package landing
 
 import (
-	"bytes"
 	"slices"
-	"strings"
 	"testing"
 
 	"overgo/internal/testcheck"
 )
-
-func TestTestEventLoggerStreamsTopLevelTests(t *testing.T) {
-	var out bytes.Buffer
-	logger := &testEventLogger{lane: "models", log: &out}
-	lines := strings.Join([]string{
-		`{"Action":"run","Package":"overgo/cmd/recipe","Test":"TestFractale"}`,
-		`{"Action":"run","Package":"overgo/cmd/recipe","Test":"TestFractale/sub"}`,
-		`{"Action":"output","Package":"overgo/cmd/recipe","Test":"TestFractale","Output":"hello\n"}`,
-		`{"Action":"pass","Package":"overgo/cmd/recipe","Test":"TestFractale/sub","Elapsed":0.5}`,
-		`{"Action":"pass","Package":"overgo/cmd/recipe","Test":"TestFractale","Elapsed":3.42}`,
-		`{"Action":"fail","Package":"overgo/cmd/recipe","Test":"TestBroken","Elapsed":1.2}`,
-		"",
-	}, "\n")
-	if _, err := logger.Write([]byte(lines)); err != nil {
-		t.Fatal(err)
-	}
-	want := strings.Join([]string{
-		"land: models: run overgo/cmd/recipe TestFractale",
-		"land: models: pass overgo/cmd/recipe TestFractale (3.4s)",
-		"land: models: fail overgo/cmd/recipe TestBroken (1.2s)",
-		"",
-	}, "\n")
-	if out.String() != want {
-		t.Fatalf("streamed log =\n%s\nwant:\n%s", out.String(), want)
-	}
-}
 
 func TestOrderFailFastPackages(t *testing.T) {
 	t.Parallel()

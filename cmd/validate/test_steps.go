@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"overgo/internal/landing"
+	"overgo/internal/testevidence"
 )
 
 // laneStep is one go test run of a lane: its arguments, the package it runs and its place among the lane's packages,
@@ -46,7 +47,7 @@ func testSteps(root string, lane landing.CycleLane, current func(pkg, test strin
 // laneVerdict judges a lane's steps, each step's verdict as acquire gave it, as the lane's packages were judged run
 // whole (lanes-verdict): a package passes when a step of it passed and none failed, is inapplicable when declared
 // exclusions alone answered, and fails when a step failed; a pass in one package lends another nothing. The lane fails
-// when a package failed, its error then wrapping no errInapplicable, so a failure is never reported as inapplicable;
+// when a package failed, its error then wrapping no testevidence.ErrInapplicable, so a failure is never reported as inapplicable;
 // else it passes when a package passed, and is inapplicable when none did and a package was. Judged test by test, a package whose one test declared itself
 // inapplicable had been an inapplicable lane, and one with a failure beside such a test an inapplicable lane too. A
 // package a test of which was left out as current (testSteps' left) holds that pass: left out, a package's passes had
@@ -72,7 +73,7 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int) error {
 			case step.pkg != pkg:
 			case verdict == nil:
 				passed = true
-			case errors.Is(verdict, errInapplicable):
+			case errors.Is(verdict, testevidence.ErrInapplicable):
 				excluded = append(excluded, verdict)
 			case unfinished(verdict):
 				yielded = append(yielded, verdict)

@@ -19,6 +19,7 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/model"
 	"overgo/internal/plan"
+	"overgo/internal/testevidence"
 )
 
 // compatibility.json holds the feature claims, each naming the sources it
@@ -168,7 +169,7 @@ func claimStandings(ctx context.Context, output io.Writer, root string) error {
 func lastPass(results map[string]plan.TestResult, directory, test string) (plan.TestResult, bool) {
 	for name, result := range results {
 		pkg, named, found := strings.Cut(name, " ")
-		if found && named == test && result.Passed() && samePackage("./"+directory, pkg) {
+		if found && named == test && result.Passed() && testevidence.SamePackage("./"+directory, pkg) {
 			return result, true
 		}
 	}

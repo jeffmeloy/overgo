@@ -13,6 +13,7 @@ import (
 	"overgo/internal/authoritylock"
 	"overgo/internal/jsonfile"
 	"overgo/internal/processlock"
+	"overgo/internal/testevidence"
 )
 
 // TestResult is a test's last result: the commit and external data identity
@@ -155,4 +156,27 @@ func testFunctionExists(root, key string) bool {
 		}
 	}
 	return false
+}
+
+// ReportResults are the top-level tests a run of go test passed, failed and declared inapplicable, by the key their
+// results are kept under (PassedTest), the gate's lanes and the re-test alike; a pass is what a claim reads too
+// (single-source/claim-record). A test that declared itself inapplicable where it ran is kept as such against what it
+// reads, so it is not rerun to skip again until that changes (SQA-672: 11 Linux modeltest tests had run on every
+// pass); one declared while its data is re-made says nothing of where it runs, and is not kept.
+func ReportResults(report testevidence.GoTestReport) (passed, failed, inapplicable []string) {
+	for _, test := range report.TestCosts() {
+		switch named := PassedTest(test.Package, test.Name); {
+		case strings.Contains(test.Name, "/"):
+		case test.Action == "pass":
+			passed = append(passed, named)
+		case test.Action == "fail":
+			failed = append(failed, named)
+		}
+	}
+	for _, entry := range report.ClassifiedSkipped {
+		if pkg, test, found := strings.Cut(entry, ": "); found && !strings.Contains(test, "/") && !slices.Contains(report.Remade, entry) {
+			inapplicable = append(inapplicable, PassedTest(pkg, test))
+		}
+	}
+	return passed, failed, inapplicable
 }

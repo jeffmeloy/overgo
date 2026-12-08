@@ -260,31 +260,26 @@ func TestCPULanesOverlapTheCardLanes(t *testing.T) {
 	}
 }
 
-// TestLanesMeasurementLine pins the lanes stage's entry in the Measured line
-// over fake lane results: the discovery time, the wait for the card's turn the
-// landing takes once for its lanes, each passed lane with the packages its go
-// test lines executed or replayed from cache, a lane whose output carries none
-// with its time alone, and the unreached lanes as skipped. With no lane
-// reached there is no turn to wait for.
+// TestLanesMeasurementLine pins the lanes stage's entry in the Measured line over fake lane results: the discovery
+// time, the wait for the card's turn the landing takes once for its lanes, each passed lane with how many tests it
+// passed, a lane that read none with its time alone, and the unreached lanes as skipped. With no lane reached there is
+// no turn to wait for.
 func TestLanesMeasurementLine(t *testing.T) {
 	t.Parallel()
-	models := "ok  \tovergo/internal/cuda/kernel\t12.5s\n"
-	cuda := "ok  \tovergo/internal/hybridtrain\t61.204s\n" +
-		"ok  \tovergo/internal/torchrng\t(cached)\n" +
-		"ok  \tovergo/cmd/recipe\t(cached)\n" +
-		"    trainer_test.go:12: ok  \tquoted by a test log\n" +
-		"?   \tovergo/internal/fixture\t[no test files]\n"
 	var passed []string
 	for _, described := range []struct {
-		name   string
-		wall   time.Duration
-		output string
-	}{{"models", 2 * time.Minute, models}, {"cuda", 30*time.Minute + time.Second, cuda}, {"webui", 3 * time.Second, "webui lane: PASS browser=edge\n"}} {
-		passed = append(passed, describeLane(described.name, described.wall, described.output))
+		name string
+		wall time.Duration
+		ran  laneRun
+	}{
+		{"models", 2 * time.Minute, laneRun{passed: []string{"overgo/internal/cuda/kernel TestKernel"}}},
+		{"cuda", 30*time.Minute + time.Second, laneRun{passed: []string{"overgo/internal/hybridtrain TestTrains", "overgo/cmd/recipe TestRecipe"}}},
+		{"webui", 3 * time.Second, laneRun{}},
+	} {
+		passed = append(passed, describeLane(described.name, described.wall, described.ran))
 	}
 	got := describeLanes(41200*time.Millisecond, 12*time.Minute, passed, []string{"audio", "e4b"})
-	want := "discovery 41.2s, card wait 12m0s, models passed 2m0s executed 1 cached 0, " +
-		"cuda passed 30m1s executed 1 cached 2, webui passed 3s, skipped audio e4b"
+	want := "discovery 41.2s, card wait 12m0s, models passed 2m0s, 1 test, cuda passed 30m1s, 2 tests, webui passed 3s, skipped audio e4b"
 	if got != want {
 		t.Errorf("lanes measurement = %q, want %q", got, want)
 	}

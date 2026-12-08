@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"overgo/internal/gitauthority"
 	"overgo/internal/planverify"
 )
 
@@ -324,11 +325,12 @@ func (l *landing) treeAt(ctx context.Context, name string) (string, func(), erro
 		return "", nil, err
 	}
 	tree := filepath.Join(l.scratch, name)
-	if _, err := l.git(ctx, "worktree", "add", "--detach", tree, l.head); err != nil {
+	remove, err := gitauthority.DetachedCheckout(ctx, l.Repo, tree, l.head)
+	if err != nil {
 		return "", nil, err
 	}
 	return tree, func() {
-		if _, removed := l.git(context.WithoutCancel(ctx), "worktree", "remove", "--force", tree); removed != nil {
+		if removed := remove(); removed != nil {
 			fmt.Fprintf(l.Log, "land: the worktree %s a check ran in is left: %v\n", tree, removed)
 		}
 	}, nil

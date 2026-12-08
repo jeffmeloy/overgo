@@ -88,8 +88,6 @@ var (
 	TestResults = stateEntry("test_passes.json")
 	// TestReach is what each test's last run executed (internal/plan).
 	TestReach = stateEntry("test_reach.json")
-	// LaneInventory is each lane's tests at a commit (internal/plan).
-	LaneInventory = stateEntry("lane_inventory.json")
 
 	// LoopConfig is the machine's loop configuration (cmd/loop).
 	LoopConfig = stateEntry("loop.json")

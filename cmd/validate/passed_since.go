@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"overgo/internal/gitauthority"
@@ -49,10 +51,6 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 	at, since := strings.TrimSpace(string(commit)), gitSince(ctx, root)
 	keptRoot := cmp.Or(trunkCheckout(ctx, root), root)
 	results := plan.ReadTestResults(keptRoot)
-	inventory, recorded := plan.ReadLaneInventory(keptRoot, at)
-	if !recorded {
-		inventory = nil
-	}
 	// A result is evidence for the commit named only when it was kept there or at a commit before it, and it is judged
 	// by the one rule a run reads, at that commit (SQA-672: without the executed-reach judge, 89 of 141 models tests the
 	// re-test had left out as current at 860234b5a read as not current here).
@@ -63,42 +61,33 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 		}
 	}
 	current := landing.CurrentTestsAt(ctx, root, at, keptRoot, before)
-	listed := func(arguments, environment []string) ([]string, error) {
-		return listedTests(ctx, root, arguments, environment)
+	// The lanes and their tests are those the commit holds, read from a checkout of it: each run had kept every lane's
+	// tests beside the results for this question alone (lane_inventory.json), and without that record the checkout as
+	// it stood was listed instead.
+	scratch, err := os.MkdirTemp("", "overgo-lanes-at-")
+	if err != nil {
+		return err
 	}
-	return lanesPassedAt(output, landing.RetestLanes(root, keptRoot), at, inventory, current, listed)
+	defer os.RemoveAll(scratch)
+	tree := filepath.Join(scratch, "tree")
+	remove, err := gitauthority.DetachedCheckout(ctx, root, tree, at)
+	if err != nil {
+		return err
+	}
+	listed := func(arguments, environment []string) ([]string, error) {
+		return listedTests(ctx, tree, arguments, environment)
+	}
+	return errors.Join(lanesPassedAt(output, landing.RetestLanes(tree, keptRoot), at, current, listed), remove())
 }
 
 // lanesPassedAt answers, from the results the lanes keep (plan.RecordTestResults), whether the slow tests passed at commit
-// (slow-whole): when a revision-bound test inventory receipt exists for commit (inventory), every lane in that receipt
-// is verified directly against its recorded tests without re-discovering against the current checkout; otherwise it
-// falls back to listing each package's tests while respecting lane.Excluded. It says each lane's answer on output, and
-// is an error naming every lane that does not pass.
-func lanesPassedAt(output io.Writer, lanes []landing.CycleLane, commit string, inventory map[string][]plan.LaneTestEntry, current func(lane, pkg, key string) bool, listed func(arguments, environment []string) ([]string, error)) error {
+// (slow-whole): each lane's tests, as listed lists each of its packages' at the commit, passed and current there. It
+// says each lane's answer on output, and is an error naming every lane that does not pass.
+func lanesPassedAt(output io.Writer, lanes []landing.CycleLane, commit string, current func(lane, pkg, key string) bool, listed func(arguments, environment []string) ([]string, error)) error {
 	var other []string
 	for _, lane := range lanes {
-		if entries, hasReceipt := inventory[lane.Name]; hasReceipt {
-			if len(entries) == 0 {
-				if current(lane.Name, "", testKey("", lane.Name)) {
-					fmt.Fprintf(output, "%s: passed, current at %.12s\n", lane.Name, commit)
-				} else {
-					fmt.Fprintf(output, "%s: no pass current at %.12s\n", lane.Name, commit)
-					other = append(other, lane.Name)
-				}
-				continue
-			}
-			passed, not := 0, 0
-			for _, entry := range entries {
-				if current(lane.Name, entry.Package, testKey(entry.Package, entry.Name)) {
-					passed++
-				} else {
-					not++
-				}
-			}
-			fmt.Fprintf(output, "%s: %d listed tests passed and current at %.12s, %d not\n", lane.Name, passed, commit, not)
-			if not > 0 || passed == 0 {
-				other = append(other, lane.Name)
-			}
+		if len(lane.Arguments) == 0 {
+			fmt.Fprintf(output, "%s: nothing to run at %.12s\n", lane.Name, commit)
 			continue
 		}
 		if len(lane.Each) == 0 {

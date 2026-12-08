@@ -2,7 +2,6 @@ package plan
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -102,58 +101,6 @@ func ancestorOf(root string) func(older, newer string) bool {
 		asked[pair] = err == nil
 		return err == nil
 	}
-}
-
-// LaneTestEntry identifies one test assigned to a cycle lane at a revision:
-// Package is the "./dir" package path and Name is the top-level Go test name.
-type LaneTestEntry struct {
-	Package string `json:"package"`
-	Name    string `json:"name"`
-}
-
-// ReadLaneInventory returns the revision-bound cycle-lane test inventory stored
-// for commit at root, and whether a receipt exists for that commit.
-func ReadLaneInventory(root, commit string) (map[string][]LaneTestEntry, bool) {
-	if commit == "" {
-		return nil, false
-	}
-	all := map[string]map[string][]LaneTestEntry{}
-	if jsonfile.Decode(processlock.LaneInventory.Path(root), &all) != nil {
-		return nil, false
-	}
-	lanes, ok := all[commit]
-	return lanes, ok
-}
-
-// RecordLaneInventory binds a cycle lane's discovered tests to commit in
-// lane_inventory.json, replacing any older commit's receipt so the file stays
-// bounded to the latest commit while older revisions fall back to listing.
-func RecordLaneInventory(root, commit, lane string, tests []LaneTestEntry) (err error) {
-	if commit == "" || lane == "" {
-		return nil
-	}
-	lock, err := authoritylock.AcquireContext(context.Background(), root)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, lock.Close()) }()
-	lanes, ok := ReadLaneInventory(root, commit)
-	if !ok {
-		lanes = map[string][]LaneTestEntry{}
-	}
-	sorted := slices.Clone(tests)
-	if sorted == nil {
-		sorted = []LaneTestEntry{}
-	}
-	slices.SortFunc(sorted, func(a, b LaneTestEntry) int {
-		return cmp.Or(cmp.Compare(a.Package, b.Package), cmp.Compare(a.Name, b.Name))
-	})
-	lanes[lane] = sorted
-	path, err := processlock.LaneInventory.Place(root)
-	if err != nil {
-		return err
-	}
-	return jsonfile.Write(path, map[string]map[string][]LaneTestEntry{commit: lanes}, runRecordMode)
 }
 
 // FailedLaneTests returns every sorted test in test_passes.json whose latest

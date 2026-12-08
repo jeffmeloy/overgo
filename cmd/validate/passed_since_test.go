@@ -8,7 +8,6 @@ import (
 
 	"overgo/internal/landing"
 	"overgo/internal/plan"
-	"overgo/internal/testcheck"
 )
 
 // TestASlowRunMissingARequiredTestDidNotPass holds -lanes-passed-at to every test the lanes require (slow-whole,
@@ -19,8 +18,8 @@ import (
 func TestASlowRunMissingARequiredTestDidNotPass(t *testing.T) {
 	t.Parallel()
 	lanes := []landing.CycleLane{
-		{Name: "audio"},
-		{Name: "models", Each: [][]string{{"test", "./internal/inference"}, {"test", "./cmd/evaluate"}}},
+		{Name: "audio", Arguments: []string{"test", "./internal/audio"}},
+		{Name: "models", Arguments: []string{"test", "./internal/inference", "./cmd/evaluate"}, Each: [][]string{{"test", "./internal/inference"}, {"test", "./cmd/evaluate"}}},
 	}
 	listed := func(arguments, _ []string) ([]string, error) {
 		return map[string][]string{"./internal/inference": {"TestA"}, "./cmd/evaluate": {"TestB", "TestC"}}[arguments[len(arguments)-1]], nil
@@ -28,67 +27,18 @@ func TestASlowRunMissingARequiredTestDidNotPass(t *testing.T) {
 	held := map[string]bool{testKey("", "audio"): true, testKey("./internal/inference", "TestA"): true, testKey("./cmd/evaluate", "TestB"): true}
 	current := func(_, _, key string) bool { return held[key] }
 	var output bytes.Buffer
-	if err := lanesPassedAt(&output, lanes, "c1", nil, current, listed); err == nil || !strings.HasSuffix(err.Error(), ": models") || !strings.Contains(output.String(), "models: 2 listed tests passed and current at c1, 1 not") {
+	if err := lanesPassedAt(&output, lanes, "c1", current, listed); err == nil || !strings.HasSuffix(err.Error(), ": models") || !strings.Contains(output.String(), "models: 2 listed tests passed and current at c1, 1 not") {
 		t.Fatalf("a listed test with no result beside current passes: %v\n%s", err, output.String())
 	}
 	held[testKey("./cmd/evaluate", "TestC")], held[testKey("./cmd/evaluate", "TestGone")] = true, false
 	output.Reset()
-	if err := lanesPassedAt(&output, lanes, "c1", nil, current, listed); err != nil {
+	if err := lanesPassedAt(&output, lanes, "c1", current, listed); err != nil {
 		t.Fatalf("every listed test current, a test no package lists failed: %v\n%s", err, output.String())
 	}
 	held[testKey("", "audio")] = false
 	output.Reset()
-	if err := lanesPassedAt(&output, lanes, "c1", nil, current, listed); err == nil || !strings.Contains(output.String(), "audio: no pass current") {
+	if err := lanesPassedAt(&output, lanes, "c1", current, listed); err == nil || !strings.Contains(output.String(), "audio: no pass current") {
 		t.Fatalf("a lane run whole with no pass current: %v\n%s", err, output.String())
-	}
-}
-
-// TestLanesPassedAtReadsRevisionBoundInventory verifies that -lanes-passed-at reads
-// a revision's recorded lane inventory receipt directly without calling listed against
-// the current checkout.
-func TestLanesPassedAtReadsRevisionBoundInventory(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	entries := []plan.LaneTestEntry{
-		{Package: "./internal/seq2seq", Name: "TestRealTextGeneration"},
-		{Package: "./internal/seq2seq", Name: "TestNeedleRealGSM8KTrainingPair"},
-	}
-	testcheck.NoError(t, plan.RecordLaneInventory(root, "rev1", "models", entries))
-	testcheck.NoError(t, plan.RecordLaneInventory(root, "rev1", "model-journey", nil))
-	inventory, ok := plan.ReadLaneInventory(root, "rev1")
-	if !ok {
-		t.Fatal("ReadLaneInventory missed recorded rev1 receipt")
-	}
-	lanes := []landing.CycleLane{
-		{Name: "model-journey"},
-		{
-			Name: "models",
-			Each: [][]string{{"test", "./internal/seq2seq"}},
-		},
-	}
-	held := map[string]bool{
-		testKey("", "model-journey"):                                     true,
-		testKey("./internal/seq2seq", "TestRealTextGeneration"):          true,
-		testKey("./internal/seq2seq", "TestNeedleRealGSM8KTrainingPair"): true,
-	}
-	current := func(_, _, key string) bool { return held[key] }
-	noDiscover := func(_, _ []string) ([]string, error) {
-		t.Fatal("lanesPassedAt invoked live discovery despite a revision-bound inventory receipt")
-		return nil, nil
-	}
-	var output bytes.Buffer
-	if err := lanesPassedAt(&output, lanes, "rev1", inventory, current, noDiscover); err != nil {
-		t.Fatalf("receipt lookup failed: %v\n%s", err, output.String())
-	}
-	fallbackList := func(_, _ []string) ([]string, error) {
-		return []string{"TestRealTextGeneration", "TestNeedleRealGSM8KTrainingPair"}, nil
-	}
-	output.Reset()
-	if err := lanesPassedAt(&output, lanes, "rev0", nil, current, fallbackList); err != nil {
-		t.Fatalf("fallback failed: %v\n%s", err, output.String())
-	}
-	if !strings.Contains(output.String(), "models: 2 listed tests passed and current at rev0, 0 not") {
-		t.Fatalf("unexpected fallback summary:\n%s", output.String())
 	}
 }
 

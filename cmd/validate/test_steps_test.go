@@ -257,9 +257,9 @@ func TestLaterLane(t *testing.T) {
 	}
 }
 
-// TestATaggedLaneListsOnlyItsTaggedTests holds a tagged lane's steps, its inventory and -lanes-passed-at to the tests
-// its build tags gate (SQA-664): a package of a modeltest file, an untagged host test and an untagged browser test is
-// one step of the models lane, the modeltest test, which its inventory alone holds, and once that test passes the lane
+// TestATaggedLaneListsOnlyItsTaggedTests holds a tagged lane's steps and -lanes-passed-at to the tests its build tags
+// gate (SQA-664): a package of a modeltest file, an untagged host test and an untagged browser test is one step of the
+// models lane, the modeltest test, which -lanes-passed-at alone asks of it, and once that test passes the lane
 // passes at the commit; an untagged lane, the real-data lane's, lists what go test lists. The re-test had listed every
 // test go test -list names under the tags, so the models lane held 2,150 untagged tests and 165 browser tests that skip
 // there and record no pass, and -lanes-passed-at could never pass.
@@ -271,17 +271,17 @@ func TestATaggedLaneListsOnlyItsTaggedTests(t *testing.T) {
 	write("p/model_test.go", "//go:build modeltest\n\npackage p\n\nimport \"testing\"\n\nfunc TestModel(t *testing.T) {}\n\nfunc BenchmarkModel(b *testing.B) {}\n")
 	write("p/host_test.go", "package p\n\nimport \"testing\"\n\nfunc TestHost(t *testing.T) {}\n\nfunc TestWebUIBrowserPage(t *testing.T) { t.Skip(\"outside its lane\") }\n")
 	tagged := []string{"test", "-tags", "modeltest", "-count=1", "./p"}
-	steps, _, inventory := testSteps(t.Context(), root, [][]string{tagged}, nil, nil)
-	if len(steps) != 1 || steps[0].test != "TestModel" || len(inventory) != 1 || inventory[0].Name != "TestModel" {
-		t.Fatalf("the models lane takes steps %+v with inventory %+v; want TestModel alone", steps, inventory)
+	steps, _ := testSteps(t.Context(), root, [][]string{tagged}, nil, nil)
+	if len(steps) != 1 || steps[0].test != "TestModel" {
+		t.Fatalf("the models lane takes steps %+v; want TestModel alone", steps)
 	}
 	listed := func(arguments, environment []string) ([]string, error) {
 		return listedTests(t.Context(), root, arguments, environment)
 	}
-	lane := landing.CycleLane{Name: "models", Each: [][]string{tagged}}
+	lane := landing.CycleLane{Name: "models", Arguments: tagged, Each: [][]string{tagged}}
 	passed := func(_, _, key string) bool { return key == testKey("./p", "TestModel") }
 	var said bytes.Buffer
-	if err := lanesPassedAt(&said, []landing.CycleLane{lane}, "c", nil, passed, listed); err != nil {
+	if err := lanesPassedAt(&said, []landing.CycleLane{lane}, "c", passed, listed); err != nil {
 		t.Fatalf("with its tagged test passed, the models lane does not pass at the commit: %v\n%s", err, said.String())
 	}
 	untagged := testcheck.Must(listedTests(t.Context(), root, []string{"test", "-tags", "", "-count=1", "./p"}, nil))(t)
@@ -303,14 +303,14 @@ func TestAJourneyLaneStepsEachJourney(t *testing.T) {
 	lane := func(pkg string) []string {
 		return []string{"test", "-tags", "modeltest,integration", "-count=1", "-run", "^TestModelJourney", pkg}
 	}
-	steps, _, inventory := testSteps(t.Context(), root, [][]string{lane("./cmdserver"), lane("./server")}, nil, nil)
+	steps, _ := testSteps(t.Context(), root, [][]string{lane("./cmdserver"), lane("./server")}, nil, nil)
 	var ran []string
 	for _, step := range steps {
 		ran = append(ran, strings.Join(step.arguments, " "))
 	}
 	want := []string{"test -tags modeltest,integration -count=1 -run ^TestModelJourneyOne$ ./server", "test -tags modeltest,integration -count=1 -run ^TestModelJourneyTwo$ ./server"}
-	if !slices.Equal(ran, want) || len(inventory) != 2 {
-		t.Fatalf("the journey lane takes steps %q with inventory %+v; want each journey alone and no step of cmdserver", ran, inventory)
+	if !slices.Equal(ran, want) {
+		t.Fatalf("the journey lane takes steps %q; want each journey alone and no step of cmdserver", ran)
 	}
 }
 

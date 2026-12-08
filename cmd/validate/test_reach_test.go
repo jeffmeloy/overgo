@@ -130,32 +130,38 @@ func TestLanesPassedAtReadsTheOneRule(t *testing.T) {
 		return "package lib\n\nfunc Used() int { return " + used + " }\n\nfunc Unused() int { return " + unused + " }\n"
 	}
 	commit := func(text string) string {
-		testcheck.WriteTextFile(t, root, "lib/lib.go", text)
+		testcheck.WriteTextFile(t, root, "internal/lib/lib.go", text)
 		return commitFixture(t, root, "lib")
 	}
 	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "internal/app/app_model_test.go", "//go:build modeltest\n\npackage app\n\nimport (\n\t\"testing\"\n\n\t\"fixture/internal/lib\"\n)\n\n"+
+		"func TestApp(t *testing.T) { _ = lib.Used() }\n\nfunc TestElsewhere(t *testing.T) { _ = lib.Used() }\n")
 	ran := commit(lib("1", "2"))
-	digest, passed, skips := plan.CurrentDataDigest(), testKey("./app", "TestApp"), testKey("./app", "TestElsewhere")
+	digest, passed, skips := plan.CurrentDataDigest(), testKey("./internal/app", "TestApp"), testKey("./internal/app", "TestElsewhere")
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: ran, DataDigest: digest}, passed))
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: ran, DataDigest: digest, Inapplicable: true}, skips))
 	for _, key := range []string{passed, skips} {
-		testcheck.NoError(t, plan.RecordTestReach(root, key, plan.ExecutedReach{Commit: ran, Machine: plan.MachineIdentity(), Functions: []string{"lib/lib.go Used"}}))
+		testcheck.NoError(t, plan.RecordTestReach(root, key, plan.ExecutedReach{Commit: ran, Machine: plan.MachineIdentity(), Functions: []string{"internal/lib/lib.go Used"}}))
 	}
-	answer := func() error {
-		at := strings.TrimSpace(string(testcheck.Must(exec.Command("git", "-C", root, "rev-parse", "HEAD").Output())(t)))
-		for _, lane := range landing.RetestLanes(root, root) {
-			entries := []plan.LaneTestEntry{{Package: "./app", Name: "TestApp"}, {Package: "./app", Name: "TestElsewhere"}}
-			testcheck.NoError(t, plan.RecordLaneInventory(root, at, lane.Name, entries))
-		}
+	answer := func(at string) error {
 		var said bytes.Buffer
-		return answerLanesPassedAt(t.Context(), &said, root, "HEAD")
+		return answerLanesPassedAt(t.Context(), &said, root, at)
 	}
 	commit(lib("1", "3"))
-	if err := answer(); err != nil {
+	if err := answer("HEAD"); err != nil {
 		t.Fatalf("after a commit that changed only a function no pass ran, -lanes-passed-at answers %v; want passed", err)
 	}
+	// The lanes' tests are those of the commit asked about: a test added later is no test the earlier commit needed.
+	testcheck.WriteTextFile(t, root, "internal/app/later_model_test.go", "//go:build modeltest\n\npackage app\n\nimport \"testing\"\n\nfunc TestLater(t *testing.T) {}\n")
+	commitFixture(t, root, "a later test")
+	if err := answer("HEAD"); err == nil {
+		t.Fatal("with a test that never ran, -lanes-passed-at answers passed; want not")
+	}
+	if err := answer("HEAD~1"); err != nil {
+		t.Fatalf("asked about the commit before the later test, -lanes-passed-at answers %v; want passed, that commit holding no such test", err)
+	}
 	commit(lib("4", "3"))
-	if err := answer(); err == nil {
+	if err := answer("HEAD"); err == nil {
 		t.Fatal("after a commit that changed the function the pass ran, -lanes-passed-at answers passed; want not")
 	}
 }

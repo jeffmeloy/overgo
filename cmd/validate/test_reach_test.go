@@ -170,7 +170,7 @@ func TestLanesPassedAtReadsTheOneRule(t *testing.T) {
 // reach that says it spawns, which its package reach judges; a test that starts none writes a profile; and a test whose
 // last kept reach started a process runs without coverage too. Every lane test had run instrumented, the spawning ones'
 // profiles thrown away, and the counters slowed parallel code tenfold. A profile the test binary never wrote, as a run
-// cut short or paused for a waiter leaves the file made for it, is no record of what ran (SQA-678: it had read as a test
+// cut short leaves the file made for it, is no record of what ran (SQA-678: it had read as a test
 // that executed nothing, which no change reaches).
 func TestASpawningTestRunsWithoutCoverage(t *testing.T) {
 	t.Parallel()

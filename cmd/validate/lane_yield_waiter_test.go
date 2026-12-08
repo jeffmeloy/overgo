@@ -21,11 +21,12 @@ import (
 
 const laneWaiterHelperEnv = "OVERGO_LANE_WAITER_HELPER"
 
-// TestCycleLanePausesRunningTestForTurnWaiter holds SQA-589: when a cycle lane runs a long test
-// holding a turn and another process waits for that turn, the lane stops the running test at once,
-// leaves that test due in test_passes.json (neither passed nor failed), yields the turn to the
-// waiter, and takes the turn again for the next test afterwards.
-func TestCycleLanePausesRunningTestForTurnWaiter(t *testing.T) {
+// TestAHandoffKeepsTheRunningTestsResult holds a lane run that holds a turn to running its test to the end though
+// another process waits for the turn (long-runs-resume-by-case): the test that runs as the waiter comes ends and is kept
+// as it ended, the turn passes to the waiter between tests, and the next test runs after it, the lane finishing. The
+// running test had been stopped at once and left due (SQA-589), and run again from its start, four GPU judge tests on
+// 2026-12-06 among them.
+func TestAHandoffKeepsTheRunningTestsResult(t *testing.T) {
 	if turnName := os.Getenv(laneWaiterHelperEnv); turnName != "" {
 		release := testcheck.Must(processcontrol.TakeTurn(turnName, "waiting landing", io.Discard))(t)
 		testcheck.NoError(t, release())
@@ -55,14 +56,14 @@ import (
 	"testing"
 )
 
-func TestBlocksUntilPaused(t *testing.T) {
+func TestRunsAsTheWaiterComes(t *testing.T) {
 	t.Parallel()
 	conn, err := net.Dial("tcp", %q)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = conn.Close()
-	<-t.Context().Done()
+	defer conn.Close()
+	_, _ = conn.Read(make([]byte, 1))
 }
 `, listener.Addr().String())), 0o644))
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "fast"), 0o755))
@@ -82,12 +83,18 @@ func TestRunsAfterWaiter(t *testing.T) {}
 			waiterDone <- err
 			return
 		}
-		_ = conn.Close()
+		// The running test ends once the waiter waits, as a long test's work ends while a commit waits for the turn.
+		stop, err := processcontrol.WatchTurnWaiters(func() { _ = conn.Close() })
+		if err != nil {
+			waiterDone <- err
+			return
+		}
+		defer stop()
 		var out bytes.Buffer
 		childEnv := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, processcontrol.TurnEnvironment+"=") })
 		receipt, err := processcontrol.Run(t.Context(), processcontrol.Command{
 			Path:   exe,
-			Args:   []string{"-test.run=^TestCycleLanePausesRunningTestForTurnWaiter$"},
+			Args:   []string{"-test.run=^TestAHandoffKeepsTheRunningTestsResult$"},
 			Env:    append(childEnv, laneWaiterHelperEnv+"="+turnName),
 			Stdout: &out,
 			Stderr: &out,
@@ -131,22 +138,13 @@ func TestRunsAfterWaiter(t *testing.T) {}
 	head = commitFixture(t, root, "the fixture's packages")
 	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
 	testcheck.NoError(t, <-waiterDone)
-	if !errors.Is(err, processcontrol.ErrIncompleteRun) {
-		t.Fatalf("paused lane returned %v; want ErrIncompleteRun\n%s", err, out.String())
-	}
-	if !strings.Contains(out.String(), "pauses TestBlocksUntilPaused for a waiter on the turn, leaving it due") {
-		t.Fatalf("expected pause message in output:\n%s", out.String())
+	if err != nil {
+		t.Fatalf("a lane run handing its turn to a waiter between tests ended %v; want it finished\n%s", err, out.String())
 	}
 	results := testcheck.Must(plan.ReadTestResults(lanes.LanesKept))(t)
-	if _, recorded := results["fixture/slow TestBlocksUntilPaused"]; recorded {
-		t.Fatalf("paused test was recorded in test_passes.json: %+v; want it left due", results)
-	}
-	fast, ok := results["fixture/fast TestRunsAfterWaiter"]
-	if !ok || fast.Failed || fast.Commit != head {
-		t.Fatalf("second test after waiter = %+v (ok=%t), want passing at %s", fast, ok, head)
-	}
-	lane, ok := results[plan.LaneTest("models")]
-	if !ok || lane.Failed || !lane.Yielded || lane.Commit != head {
-		t.Fatalf("yielded lane record = %+v (ok=%t), want Yielded=true Failed=false at %s", lane, ok, head)
+	for _, key := range []string{"fixture/slow TestRunsAsTheWaiterComes", "fixture/fast TestRunsAfterWaiter", plan.LaneTest("models")} {
+		if result, kept := results[key]; !kept || result.Failed || result.Yielded || result.Commit != head {
+			t.Errorf("%s is kept as %+v (kept %t); want a pass at %s", key, result, kept, head)
+		}
 	}
 }

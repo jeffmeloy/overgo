@@ -13,20 +13,16 @@
       "title": "No loop runs forever: long model work is never repeated at the inputs it failed at, and resumes instead of restarting",
       "steps": [
         {
-          "id": "long-runs-resume-by-case",
-          "title": "A measurement or model evaluation records each case and cell as it ends, so a rerun after a fix runs only the cases that failed, whose inputs changed or that never ran, not the whole phase; each cell runs its cheapest proof (its preflight and smallest case) before its long work, and the cells that failed last or whose inputs changed run first, so a failure shows in minutes rather than at a phase's end; and a re-test or measurement that hands the card to a landing never throws away the test it is running: the handoff waits for that test to end and records its result, so a handoff costs the landing a wait but never repeats work",
-          "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^(TestARerunMeasuresOnlyWhatFailedOrChanged|TestACellsCheapestProofRunsFirst|TestAHandoffKeepsTheRunningTestsResult)$'",
+          "id": "cells-resume-by-inputs",
+          "title": "A measurement resumes by its cells' inputs: each cell is kept as it ends against its inputs (its command's build identity, the files it consumes, the machine), so a rerun after a fix runs only the cells that failed, whose inputs changed or that never ran, those that failed last or changed first, each its cheapest proof before its long work",
+          "verify": "go test ./cmd/validate ./cmd/loop -count=1 -run '^(TestARerunMeasuresOnlyWhatFailedOrChanged|TestACellsCheapestProofRunsFirst)$'",
           "files": [
             "cmd/validate",
             "internal/scorecard",
             "internal/plan",
-            "cmd/loop",
-            "internal/processcontrol"
+            "cmd/loop"
           ],
-          "rationale": "On 2026-12-04 the measurement's cells phase ran 3h15m and failed on one cell (a bid-diffusion_009200.pt training proof); a whole-phase rerun repeats hours already measured. On 2026-12-06 the re-test runner yielded the card to five landings and an evaluation, waited 52 of its 87 minutes, and restarted four judge tests paused mid-run, while the verdict stayed red from 10:24.",
-          "depends_on": [
-            "retries-keep-passes/do"
-          ]
+          "rationale": "On 2026-12-04 the measurement's cells phase ran 3h15m and failed on one cell (a bid-diffusion_009200.pt training proof); a whole-phase rerun repeats hours already measured, since a cell's credit is keyed by the commit alone. Keyed by its inputs (the command's build identity, the files it consumes, the machine), a cell is run again only where it failed, its inputs changed or it never ran, the failed and changed first, each its cheapest proof first."
         }
       ]
     },
@@ -365,7 +361,7 @@
             "tools-not-hands/no-second-preflight",
             "implicit-invariants/loop-machinery",
             "no-endless-loops/retest-holds-failures",
-            "no-endless-loops/long-runs-resume-by-case",
+            "no-endless-loops/handoff-keeps-running-test",
             "linux-baseline/one-environment",
             "linux-baseline/complete",
             "retire-declared-trades/do",

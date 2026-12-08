@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"overgo/internal/artifact"
@@ -337,40 +336,17 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 					return landing.ErrNoMoreSteps
 				}
 				tookTurn = true
-				stepCtx, cancelStep := context.WithCancel(ctx)
-				var pausedForWaiter atomic.Bool
-				stopWatch := func() {}
-				if selected.TakesTurns != nil {
-					var watchErr error
-					stopWatch, watchErr = processcontrol.WatchTurnWaiters(func() {
-						pausedForWaiter.Store(true)
-						cancelStep()
-					})
-					if watchErr != nil {
-						cancelStep()
-						verdicts[index] = watchErr
-						return nil
-					}
-				}
 				// A step runs as the gate's lane tests run (landing.RunLaneTest), a step of one test covered where its
-				// result is kept, so what it executed is kept beside it (retries-keep-passes).
+				// result is kept, so what it executed is kept beside it (retries-keep-passes). A step runs to its end
+				// though a commit waits for the turn, which passes to it between steps (TakesTurns): a test stopped for a
+				// waiter was thrown away and run again from its start, four GPU judge tests on 2026-12-06, so a handoff
+				// costs the waiter the running test's end and repeats nothing (long-runs-resume-by-case).
 				options, ended := watchedRun(output)
-				tested, err := landing.RunLaneTest(stepCtx, landing.LaneTest{Root: root, Module: reaches.module, Lane: suite, Package: step.path,
+				tested, err := landing.RunLaneTest(ctx, landing.LaneTest{Root: root, Module: reaches.module, Lane: suite, Package: step.path,
 					Test: step.test, Environment: testEnvironment(environment), Spawns: reaches.known[testKey(step.path, step.test)].Spawns, Options: options})
 				report := tested.Report
-				if err != nil && !errors.Is(err, testevidence.ErrInapplicable) && stepCtx.Err() == nil {
+				if err != nil && !errors.Is(err, testevidence.ErrInapplicable) && ctx.Err() == nil {
 					ended(report, err)
-				}
-				stopWatch()
-				cancelStep()
-				if pausedForWaiter.Load() && ctx.Err() == nil {
-					label := step.test
-					if label == "" {
-						label = step.path
-					}
-					fmt.Fprintf(output, "validate -run: cycle lane %s pauses %s for a waiter on the turn, leaving it due\n", suite.Name, label)
-					verdicts[index] = fmt.Errorf("%w (paused for a waiter on the turn)", errYielded)
-					return nil
 				}
 				verdicts[index] = err
 				if err != nil && len(report.Executions) == 0 && len(report.TestCosts()) == 0 {
@@ -390,9 +366,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				keep(plan.TestResult{Lane: suite.Name, Failed: true}, broke...)
 				keep(plan.TestResult{Lane: suite.Name, Inapplicable: true}, inapplicable...)
 				// What the step's test executed is kept beside the result just kept, a failure's as a pass's, so the trunk
-				// is red only while nothing it executed changed (landing.FailingTests). A step paused for a waiter or one
-				// go test reported nothing of returned above with no result, and keeps no reach either: its profile is
-				// empty, which had read as a test that executed nothing (SQA-678).
+				// is red only while nothing it executed changed (landing.FailingTests). A step go test reported nothing of
+				// returned above with no result, and keeps no reach either: its profile is empty, which had read as a test
+				// that executed nothing (SQA-678).
 				if !errors.Is(err, testevidence.ErrInapplicable) && step.test != "" {
 					reaches.keep(step.path, step.test, tested)
 				}

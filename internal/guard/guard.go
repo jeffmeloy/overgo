@@ -72,14 +72,11 @@ type ToolCall struct {
 	} `json:"tool_input"`
 }
 
-// WorktreeHolder is the file, in a worktree's process state, that names the
-// implementing session that holds the worktree. A landing takes the files its
-// steps list as its candidate, and the whole tree where a step lists none
-// (landing's commitScope), so two implementing sessions in one worktree would
-// land each other's files where their lists meet; the second is sent to a
-// worktree of its own. A hook is a short process and can keep no lock of the system's
-// open for a session, so the file is the holding, and its creation is atomic.
-const WorktreeHolder = "implementing_session"
+// A worktree's process state names the implementing session that holds the worktree (processlock.WorktreeHolder). A
+// landing takes the files its steps list as its candidate, and the whole tree where a step lists none (landing's
+// commitScope), so two implementing sessions in one worktree would land each other's files where their lists meet; the
+// second is sent to a worktree of its own. A hook is a short process and can keep no lock of the system's open for a
+// session, so the file is the holding, and its creation is atomic.
 
 // TakeoverDeclaration opens, in lower case, the message of a session that takes a worktree from the session that
 // holds it, when that session is gone or its work here is this one's to continue. No worker prompt opens with it.
@@ -106,32 +103,32 @@ func ReadHold(raw []byte) (session string, process int, start int64) {
 	return strings.TrimSpace(lines[0]), process, start
 }
 
-// SessionState names the file, in a checkout's process state, where the
-// loop's hooks keep what they know of one session: the snapshot its turn
-// began with, and whether it declared itself a review session. A session the
-// harness does not name, or whose name is not one path element, has the one
-// file all sessions shared before they were told apart.
-func SessionState(session string) string {
+// SessionSuffix names one session's files among those the loop's hooks keep of sessions (processlock.SessionState):
+// what they know of it, the snapshot its turn began with and whether it declared itself a review session, and, after
+// it, "-ended" its end and "-blocked" its block. A session the harness does not name, or whose name is not one path
+// element, has none, its state the one file all sessions shared before they were told apart.
+func SessionSuffix(session string) string {
 	if session == "" || filepath.Base(session) != session {
-		return "loop_state"
+		return ""
 	}
-	return "loop_state-" + session
+	return "-" + session
 }
 
-// sessionEnd names the file, beside a session's state, that records the session ended.
-func sessionEnd(session string) string { return SessionState(session) + "-ended" }
+// sessionEnded is the suffix, after a session's own, of the file that records the session ended.
+const sessionEnded = "-ended"
 
 // RecordSessionEnd records, in the process state of the checkout at root, that session ended: the session-end hook
 // does, and so does cmd/loop -leftovers -end-session for a session that ended before the hook was there. A session not
 // named by one path element has no state of its own, so no end is recorded for it.
 func RecordSessionEnd(root, session string) error {
-	if SessionState(session) == SessionState("") {
+	if SessionSuffix(session) == "" {
 		return errors.New("guard: a session's end is recorded only for a session named by one path element")
 	}
-	if err := processlock.EnsureStateDirectory(root); err != nil {
+	path, err := processlock.SessionState.Place(root, SessionSuffix(session), sessionEnded)
+	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(root, processlock.StateDirectory, sessionEnd(session)), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
+	return os.WriteFile(path, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
 }
 
 // SessionEnded reports whether session has ended, by a positive sign alone: the checkout's hold naming it and a process
@@ -140,8 +137,7 @@ func RecordSessionEnd(root, session string) error {
 // finished (SQA-384). A session with no sign may be running, a review session among them, which holds nothing, so it
 // is never taken to have ended; a folder's age is no sign.
 func SessionEnded(root, session string) bool {
-	state := filepath.Join(root, processlock.StateDirectory)
-	raw, err := os.ReadFile(filepath.Join(state, WorktreeHolder))
+	raw, err := os.ReadFile(processlock.WorktreeHolder.Path(root))
 	switch {
 	case err == nil:
 		if held, process, start := ReadHold(raw); held == session && process > 0 {
@@ -151,14 +147,14 @@ func SessionEnded(root, session string) bool {
 		// A hold that cannot be read may name the session, so its end is unknown, and an unknown end is no end.
 		return false
 	}
-	end, err := statSession(filepath.Join(state, sessionEnd(session)))
+	end, err := statSession(processlock.SessionState.Path(root, SessionSuffix(session), sessionEnded))
 	if err != nil {
 		return false
 	}
 	// The hooks write a session's state at its turns, so a turn after the recorded end outranks it: a session that
 	// resumed is live whether or not the session-start hook could remove its end record (SQA-384). A state that is not
 	// there leaves the end standing; one that cannot be read leaves it unknown.
-	turn, err := statSession(filepath.Join(state, SessionState(session)))
+	turn, err := statSession(processlock.SessionState.Path(root, SessionSuffix(session)))
 	if errors.Is(err, fs.ErrNotExist) {
 		return true
 	}
@@ -171,10 +167,10 @@ var statSession = os.Stat
 // SessionResumed removes the record of session's end, as the session-start hook does for a session that starts again:
 // its end was its last incarnation's, and its new work is not finished (SQA-384).
 func SessionResumed(root, session string) error {
-	if SessionState(session) == SessionState("") {
+	if SessionSuffix(session) == "" {
 		return nil
 	}
-	err := os.Remove(filepath.Join(root, processlock.StateDirectory, sessionEnd(session)))
+	err := os.Remove(processlock.SessionState.Path(root, SessionSuffix(session), sessionEnded))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -231,7 +227,7 @@ func reviewVerdict(call ToolCall, root string) string {
 		Review bool
 		Holder string
 	}
-	if data, err := os.ReadFile(filepath.Join(root, processlock.StateDirectory, SessionState(call.Session))); err == nil && json.Unmarshal(data, &state) != nil {
+	if data, err := os.ReadFile(processlock.SessionState.Path(root, SessionSuffix(call.Session))); err == nil && json.Unmarshal(data, &state) != nil {
 		state.Review, state.Holder = false, ""
 	}
 	state.Holder = cmp.Or(state.Holder, heldBy(root, call.Session))

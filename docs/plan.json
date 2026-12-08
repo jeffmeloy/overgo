@@ -9,73 +9,20 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "tests-prove-once",
-      "title": "Every test proves something once, in the cheapest place that can prove it",
-      "steps": [
-        {
-          "id": "measurements-are-not-tests",
-          "title": "What measures rather than checks runs as a measurement: cmd/evaluate's judge calibration and pairwise sensitivity model tests become scorecard cells measured when the judge, its prompts or its data change, recorded with the cell, and stop running as pass/fail tests of every change that reaches cmd/evaluate; any other suite whose result is a calibrated number rather than a contract, found by search, goes the same way",
-          "verify": "go test ./internal/scorecard ./cmd/evaluate -count=1 -run '^TestAJudgeCalibrationIsAScorecardCell$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/scorecard",
-            "cmd/validate"
-          ],
-          "rationale": "In the five-hour model run that landed 3f8a1c803 on 2026-12-06, cmd/evaluate took 82.6 minutes for 19 judge calibration and pairwise tests (the lead's measure), the largest share of any package, repeated by every change that reaches cmd/evaluate. A calibration measures the judge: it changes only when the judge or its data does, and its number belongs on the scorecard.\n\nNote: Also cmd/evaluate's judge-residency speed test (1.5x bound beside a resident Wan student).",
-          "depends_on": [
-            "linux-baseline/one-environment"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "orphan-state-files",
-      "title": "State files no code reads go, and leftovers names the next one: lanes_began.json and lanes_verdict.json lose their writers, files and tests, and the leftovers check names a file under .overgo-runtime that no code reads",
-      "steps": [
-        {
-          "id": "do",
-          "title": "State files no code reads go, and leftovers names the next one: lanes_began.json and lanes_verdict.json lose their writers, files and tests, and the leftovers check names a file under .overgo-runtime that no code reads",
-          "verify": "go test ./cmd/loop -count=1 -run '^TestLeftoversNameAStateFileNoCodeReads$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing",
-            "internal/plan"
-          ],
-          "rationale": "Note: lanes_began.json is read by no code, and lanes_verdict.json has been unread since red-from-records (69b1903cc), yet both are still written. Delete their writers, their files and their tests. leftovers then names a state file under .overgo-runtime that no code reads, so the next orphan is caught when its reader goes, not found by hand."
-        }
-      ]
-    },
-    {
-      "id": "plan-tool-friction",
-      "title": "A step's files and verify change without growing its reasoning, and a comment-only fix lands alone: -setfiles and -setverify replace a step's files or verify and keep the reason in the landing's message, not the 512-byte rationale; the gate's undo check skips a change whose production declarations are unchanged, read by the declaration diff the lanes already use (SQA-666)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A step's files and verify change without growing its reasoning, and a comment-only fix lands alone: -setfiles and -setverify replace a step's files or verify and keep the reason in the landing's message, not the 512-byte rationale; the gate's undo check skips a change whose production declarations are unchanged, read by the declaration diff the lanes already use (SQA-666)",
-          "verify": "go test ./internal/landing -count=1 -run '^TestACommentOnlyChangeOwesNoFailingCheck$'",
-          "files": [
-            "cmd/plan",
-            "internal/plan",
-            "internal/landing"
-          ],
-          "rationale": "Note: On 2026-12-07 I replaced a whole step six times (-addstep, then -retire -into) to change its files or verify, because -setfiles appends its reason to a rationale capped at 512 bytes. A comment-only fix to production Go cannot land alone: lines added equal lines deleted, so the undo check wants a failing verify, and none exists. Fix: -setfiles and -setverify replace the step's files or verify without growing it, and the undo check skips a change whose declarations are unchanged."
-        }
-      ]
-    },
-    {
       "id": "ratchet-review",
       "title": "Each ratchet and whole-tree repository check earns its place by the defects it catches: the hand-set ceilings (TestRepeatedProductionBodiesStayUnderTheirCeiling, TestATestTakesACallsValueInOneExpression and the rest) are reviewed by refusals and real defects caught; a check that catches defects stays, a style count becomes a tool rewrite or goes, and each check's cost is measured",
       "steps": [
         {
-          "id": "do",
+          "id": "census",
           "title": "Each ratchet and whole-tree repository check earns its place by the defects it catches: the hand-set ceilings (TestRepeatedProductionBodiesStayUnderTheirCeiling, TestATestTakesACallsValueInOneExpression and the rest) are reviewed by refusals and real defects caught; a check that catches defects stays, a style count becomes a tool rewrite or goes, and each check's cost is measured",
           "verify": "go test ./internal/repoanalysis -count=1",
           "files": [
             "internal/repoanalysis",
+            "internal/landing",
             "cmd/loop",
             "docs"
           ],
-          "rationale": "Note: Ratchet checks hold hand-set ceilings, which no-made-up-thresholds rejects. TestRepeatedProductionBodiesStayUnderTheirCeiling refused 35 landings and TestATestTakesACallsValueInOneExpression 11; on 2026-12-07 the first made me fold closures twice. Review each ratchet and the other whole-tree repository checks by refusals and defects caught: keep those that catch defects, turn style counts into tool rewrites or delete them, and measure each one's cost (invariants grew from 23-27 s to 33 s)."
+          "rationale": "Ratchets hold hand-set ceilings, which no-made-up-thresholds rejects. Census, 2026-12-07: the repeated-bodies check refused 17 times, the last on 12-06, enforcing common components, so it stays. The value-then-check check only logs; the fix stage rewrites the pairs (SQA-603). TestReachInvariants takes 28 s of the invariants stage's 30 s on every landing, rediscovering every lane the lanes stage discovers. lockResources repeats the state locks processlock declares."
         }
       ]
     },
@@ -92,6 +39,21 @@
             "cmd/validate"
           ],
           "rationale": "Owner, 2026-12-07: \"do we need so many independent tests vs consolidate and do better\". About 720 tests hold the machinery (gate 192, runner 232, loop 88, plan 103, repository rules 88); 2026-12-07 alone added eight tests of what a change reruns, each building its own git repository and records for one case. One fixture and a table put the rule in one place and make a finding one row."
+        }
+      ]
+    },
+    {
+      "id": "package-level-uses",
+      "title": "A package-level change reruns what can read it: a changed or added constant, type or function signature reaches the functions that name it, in its package and in those that import it, which executed reach then judges; a variable's initializer, an init, an import or a directive still reaches every importer, as it runs in their binaries",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A package-level change reruns what can read it: a changed or added constant, type or function signature reaches the functions that name it, in its package and in those that import it, which executed reach then judges; a variable's initializer, an init, an import or a directive still reaches every importer, as it runs in their binaries",
+          "verify": "go test ./internal/landing -count=1 -run '^TestWhatAChangeReruns$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "Note: SQA-667's rule reruns every test whose package imports a package whose package-level declarations changed. A new entries.go in processlock, which nearly every package imports, owes most model tests though no existing code reads the new names. Uses decide instead: a changed or added package-level name reaches the packages that name it, and a removed one breaks their build. The gate and the re-test would then rerun what can read the change."
         }
       ]
     },
@@ -191,6 +153,26 @@
             "docs/plan.json"
           ],
           "rationale": "Of the newest scorecard's 406 cells, 173 were never measured (the lead's four scorecard rows) and 57 came from Windows. 'Equal or better' at the close is judged against this Linux-only scorecard, measured on the same host and environment record as linux-close/measure.",
+          "depends_on": [
+            "linux-baseline/one-environment"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tests-prove-once",
+      "title": "Every test proves something once, in the cheapest place that can prove it",
+      "steps": [
+        {
+          "id": "measurements-are-not-tests",
+          "title": "What measures rather than checks runs as a measurement: cmd/evaluate's judge calibration and pairwise sensitivity model tests become scorecard cells measured when the judge, its prompts or its data change, recorded with the cell, and stop running as pass/fail tests of every change that reaches cmd/evaluate; any other suite whose result is a calibrated number rather than a contract, found by search, goes the same way",
+          "verify": "go test ./internal/scorecard ./cmd/evaluate -count=1 -run '^TestAJudgeCalibrationIsAScorecardCell$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/scorecard",
+            "cmd/validate"
+          ],
+          "rationale": "In the five-hour model run that landed 3f8a1c803 on 2026-12-06, cmd/evaluate took 82.6 minutes for 19 judge calibration and pairwise tests (the lead's measure), the largest share of any package, repeated by every change that reaches cmd/evaluate. A calibration measures the judge: it changes only when the judge or its data does, and its number belongs on the scorecard.\n\nNote: Also cmd/evaluate's judge-residency speed test (1.5x bound beside a resident Wan student).",
           "depends_on": [
             "linux-baseline/one-environment"
           ]

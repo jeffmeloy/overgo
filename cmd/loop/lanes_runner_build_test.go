@@ -23,8 +23,8 @@ func TestALanesRunNamesTheBuildThatSupervisedIt(t *testing.T) {
 	gitFixture(t, root, "add", "notes.md")
 	gitFixture(t, root, "commit", "-q", "-m", "fixture")
 	commit := gitFixture(t, root, "rev-parse", "HEAD")
-	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
-	checkout := filepath.Join(root, processlock.StateDirectory, lanesCheckout)
+	testcheck.Must(processlock.StateIgnore.Place(root))(t)
+	checkout := filepath.Join(root, processlock.StateDirectory, processlock.Lanes.Name())
 	var output bytes.Buffer
 	testcheck.NoError(t, runLanesAt(root, checkout, lanesDue{Commit: commit, Rows: []string{"fixture"}}, "28390a169bcf", &output,
 		func(string) error { return nil }))

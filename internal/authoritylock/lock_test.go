@@ -3,7 +3,6 @@ package authoritylock
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -28,7 +27,7 @@ func TestAcquireSerializesPlanAndGateMutation(t *testing.T) {
 
 func TestAcquireDoesNotInventActiveOwner(t *testing.T) {
 	repository := t.TempDir()
-	testcheck.NoError(t, os.MkdirAll(filepath.Join(repository, relativePath), 0o700))
+	testcheck.NoError(t, os.MkdirAll(processlock.GateLock.Path(repository), 0o700))
 	lock, err := Acquire(repository)
 	if lock != nil {
 		_ = lock.Close()

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -215,7 +214,7 @@ func DayDelivery(ctx context.Context, root string, now time.Time, reportFiling s
 
 // readRuns counts the gate's runs that started in the window, from its run records, read and never created.
 func (delivery *Delivery) readRuns(root string) error {
-	data, err := os.ReadFile(filepath.Join(root, processlock.StateDirectory, spentRecord))
+	data, err := os.ReadFile(processlock.LandingWaits.Path(root))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

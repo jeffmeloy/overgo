@@ -43,7 +43,7 @@ func TestAnEndedSessionsScratchIsFinished(t *testing.T) {
 	gitFixture(t, repo, "worktree", "add", "-q", "--detach", filepath.Join(sessions, "ended-worktree", "copy"))
 	state := filepath.Join(repo, processlock.StateDirectory)
 	for _, session := range []string{"done", "ended-row", "ended-cited", "ended-registered", "ended-worktree"} {
-		write("repo/"+processlock.StateDirectory+"/"+guard.SessionState(session)+"-ended", "2026-11-11T00:00:00Z\n")
+		write("repo/"+processlock.StateDirectory+"/"+processlock.SessionState.Name(guard.SessionSuffix(session))+"-ended", "2026-11-11T00:00:00Z\n")
 	}
 	// The hold names a session and a process that has exited, with its start, as a hold records it.
 	// The holder exited and a running process took its id, as Windows hands an exited id on at once: the hold names
@@ -51,7 +51,7 @@ func TestAnEndedSessionsScratchIsFinished(t *testing.T) {
 	exited := os.Getpid()
 	start, _ := processcontrol.ProcessStart(exited)
 	start++
-	testcheck.NoError(t, os.WriteFile(filepath.Join(state, guard.WorktreeHolder), []byte("ended-hold\n"+strconv.Itoa(exited)+"\n"+strconv.FormatInt(start, 10)+"\n"), 0o600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(state, processlock.WorktreeHolder.Name()), []byte("ended-hold\n"+strconv.Itoa(exited)+"\n"+strconv.FormatInt(start, 10)+"\n"), 0o600))
 
 	h := hygiene{
 		checkout: repo, data: madeFolder(t, at("data")), sessions: sessions, temporary: at("temporary"), cache: madeFolder(t, at("cache")),

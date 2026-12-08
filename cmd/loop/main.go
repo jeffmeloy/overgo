@@ -117,7 +117,7 @@ func run(args []string) error {
 	}
 	if *initialize {
 		if *configPath == "" {
-			*configPath, _ = processlock.StateFile(".", processcontrol.LoopConfigFile, processcontrol.LegacyLoopConfigFile)
+			*configPath, _ = processlock.LoopConfig.Place(".")
 		}
 		return writeDefaultConfig(*configPath, os.Stdout)
 	}
@@ -129,7 +129,7 @@ func run(args []string) error {
 		sweepGateTemp(os.Stdout)
 		return runLanesDue(loopWorktree, os.Stdout, func(checkout string) error {
 			// The run yields between packages to a newer commit due (lanes-first/yield).
-			due, err := filepath.Abs(filepath.Join(loopWorktree, processlock.StateDirectory, lanesDueFile))
+			due, err := filepath.Abs(processlock.LanesDue.Path(loopWorktree))
 			if err != nil {
 				return err
 			}
@@ -193,7 +193,7 @@ func run(args []string) error {
 	}
 	if *configPath == "" {
 		// A state directory that cannot be made leaves no path; reading it fails.
-		*configPath, _ = processlock.StateFile(".", processcontrol.LoopConfigFile, processcontrol.LegacyLoopConfigFile)
+		*configPath, _ = processlock.LoopConfig.Place(".")
 	}
 	switch {
 	case *sessionPrompt:

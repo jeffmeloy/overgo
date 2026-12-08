@@ -164,7 +164,9 @@ func TestLanesPassedAtReadsTheOneRule(t *testing.T) {
 // test that starts a process runs without -coverpkg, its profile being one its process's code is not in, and keeps a
 // reach that says it spawns, which its package reach judges; a test that starts none writes a profile; and a test whose
 // last kept reach started a process runs without coverage too. Every lane test had run instrumented, the spawning ones'
-// profiles thrown away, and the counters slowed parallel code tenfold.
+// profiles thrown away, and the counters slowed parallel code tenfold. A profile the test binary never wrote, as a run
+// cut short or paused for a waiter leaves the file made for it, is no record of what ran (SQA-678: it had read as a test
+// that executed nothing, which no change reaches).
 func TestASpawningTestRunsWithoutCoverage(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -186,8 +188,12 @@ func TestASpawningTestRunsWithoutCoverage(t *testing.T) {
 	if reach := testcheck.Must(spawner.Reach())(t); !reach.Spawns || len(reach.Functions) != 0 {
 		t.Fatalf("the spawning test keeps %+v; want a reach that says it spawns and names no function", reach)
 	}
-	if plain := run("TestPlain", false); !covered(plain) {
+	plain := run("TestPlain", false)
+	if !covered(plain) {
 		t.Fatalf("the plain test runs %q; want its coverage written", plain.Arguments)
+	}
+	if reach, err := plain.Reach(); err == nil {
+		t.Fatalf("a run whose profile was never written keeps %+v; want no reach", reach)
 	}
 	if spawnedBefore := run("TestPlain", true); covered(spawnedBefore) {
 		t.Fatalf("a test whose last reach started a process runs %q; want no coverage", spawnedBefore.Arguments)

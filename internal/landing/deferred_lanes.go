@@ -6,6 +6,7 @@ import (
 
 	"overgo/internal/jsonfile"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 )
 
 // DeferredLanes are the lanes, of those a landing puts off to its commit's re-test, that the cycle's own lanes do not
@@ -121,7 +122,7 @@ func DeferredCycleLanes(deferred DeferredLanes) []CycleLane {
 // LandedDeferred are the lanes the landing that landed as commit put off that the cycle's lanes do not run, as its run
 // record in the checkout at root keeps them; none where no record names that commit.
 func LandedDeferred(root, commit string) (DeferredLanes, error) {
-	_, runs, err := stateRecords[spent](root, spentRecord)
+	_, runs, err := stateRecords[spent](root, processlock.LandingWaits)
 	if err != nil {
 		return nil, err
 	}

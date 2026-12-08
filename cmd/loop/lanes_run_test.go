@@ -49,14 +49,14 @@ func TestAStoppedRetestNamesWhatStoppedIt(t *testing.T) {
 	commitPlan("kept", "other")
 	first := commitPlan("kept")
 	start := func() error { return nil }
-	testcheck.Must(lanesAfterLanding(root, "kept/do", first, true, nil, start))(t)
+	testcheck.Must(lanesAfterLanding(root, "kept/do", first, nil, start))(t)
 	testcheck.NoError(t, runLanesDue(root, &bytes.Buffer{}, func(string) error { return errors.New("a lane failed") }, start))
 	if run, found, err := lastLanesRun(root); err != nil || !found || run.Commit != first || !strings.HasPrefix(run.How, "did not pass") || run.String() != "" {
 		t.Fatalf("a run that reached a verdict is recorded as %+v (%v), want its verdict and nothing said", run, err)
 	}
 
 	// A run whose process is gone without its end recorded: this process, started at another time, is another process.
-	path := filepath.Join(root, processlock.StateDirectory, lanesRunFile)
+	path := filepath.Join(root, processlock.StateDirectory, processlock.LanesRun.Name())
 	testcheck.NoError(t, jsonfile.Write(path, lanesRun{Commit: first, Runner: "fixture", Process: os.Getpid(), Start: 1, Began: time.Now()}, clioptions.PrivateFileMode))
 	var said bytes.Buffer
 	testcheck.NoError(t, writeStatus(root, &said))
@@ -64,7 +64,7 @@ func TestAStoppedRetestNamesWhatStoppedIt(t *testing.T) {
 		t.Fatalf("status after a runner died says\n%s\nwant the run that ended without a verdict", said.String())
 	}
 	second := commitPlan("kept", "third")
-	testcheck.Must(lanesAfterLanding(root, "kept/do", second, true, nil, start))(t)
+	testcheck.Must(lanesAfterLanding(root, "kept/do", second, nil, start))(t)
 	said.Reset()
 	testcheck.NoError(t, runLanesDue(root, &said, func(string) error { return nil }, start))
 	if !strings.Contains(said.String(), "ended without a verdict: its process is gone") || !strings.Contains(said.String(), first[:12]+" stays due") {
@@ -97,7 +97,7 @@ func TestStatusShowsTheTestsARetestOwes(t *testing.T) {
 	commitPlan("kept", "other")
 	closed := commitPlan("kept")
 	start := func() error { return nil }
-	testcheck.Must(lanesAfterLanding(root, "kept/do", closed, true, landing.DeferredLanes{"cuda": {"./internal/a", "./internal/b"}, "models-host": {"./internal/c"}}, start))(t)
+	testcheck.Must(lanesAfterLanding(root, "kept/do", closed, landing.DeferredLanes{"cuda": {"./internal/a", "./internal/b"}, "models-host": {"./internal/c"}}, start))(t)
 	var said bytes.Buffer
 	testcheck.NoError(t, writeStatus(root, &said))
 	if want := "re-test owes at " + closed[:12] + ": the cycle's lanes and what landings put off: cuda 2 packages, models-host 1 packages"; !strings.Contains(said.String(), want) {

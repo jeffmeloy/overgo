@@ -100,7 +100,7 @@ func TestTrunkCheckoutFollowsWithItsOwnChangesKept(t *testing.T) {
 	if uncommitted := fixture.git("status", "--porcelain", "--untracked-files=all"); uncommitted != "M a.txt\n M docs/plan.json\n?? "+notes {
 		t.Fatalf("the checkout has uncommitted %q, want the lead's file, its plan and its own file and nothing else", uncommitted)
 	}
-	if _, err := os.Stat(filepath.Join(fixture.repo, processlock.StateDirectory, planAside)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.PlanAside.Name())); !os.IsNotExist(err) {
 		t.Fatalf("the lead's plan is still kept beside the checkout's (%v)", err)
 	}
 	// The lead commits from the checkout as it always has.
@@ -134,7 +134,7 @@ func TestTrunkCheckoutFollowsWithItsOwnChangesKept(t *testing.T) {
 	fixture.git("checkout", "--", plan.Path)
 	working(func(document *plan.Plan) { document.Items[0].Title = retitled })
 	kept := holds(fixture, plan.Path)
-	testcheck.NoError(t, os.Mkdir(filepath.Join(fixture.repo, processlock.StateDirectory, planAside), 0o700))
+	testcheck.NoError(t, os.Mkdir(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.PlanAside.Name()), 0o700))
 	if _, err := land(linked, "second/do"); err == nil || holds(fixture, plan.Path) != kept {
 		t.Fatalf("a follow that could not keep the lead's plan = %v with the plan changed %t, want it refused and the plan as the lead left it", err, holds(fixture, plan.Path) != kept)
 	}

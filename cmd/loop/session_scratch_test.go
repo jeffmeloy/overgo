@@ -28,7 +28,7 @@ func TestSessionScratchIsListedUnderEveryHarnessFolder(t *testing.T) {
 	} {
 		testcheck.NoError(t, os.MkdirAll(folder, 0o700))
 	}
-	testcheck.NoError(t, os.WriteFile(at("checkout", processlock.StateDirectory, guard.SessionState("recorded")), []byte("{}\n"), 0o600))
+	testcheck.NoError(t, os.WriteFile(at("checkout", processlock.StateDirectory, processlock.SessionState.Name(guard.SessionSuffix("recorded"))), []byte("{}\n"), 0o600))
 	line := leftoverPlaces[slices.IndexFunc(leftoverPlaces, func(line place) bool { return line.name == "session-scratch" })]
 	f := &facts{hygiene: hygiene{checkout: at("checkout"), sessions: at("temporary", "claude", "C--checkout"), temporary: at("temporary")}}
 	var listed []string

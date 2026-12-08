@@ -3,7 +3,6 @@ package plan
 import (
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -13,17 +12,14 @@ import (
 	"overgo/internal/processlock"
 )
 
-// measurementRunFile is the record a measurement run (cmd/loop -improve, or the
-// cycle the loop runs when the plan empties) keeps of itself in the process
-// state of the checkout it runs from. The session hooks print it, so a run's end
-// and its times are read from it, never remembered or reckoned: a stop once
-// said a run launched at 02:21 started at 05:35, and on 2026-10-29 a detached
-// run ended unnoticed for five hours.
-const measurementRunFile = "measurement_run.json"
-
 // MeasurementRun is a run's record of itself: the commit it measures, its
 // process, when it began, each phase as it runs, and when it ended with the
-// rows it filed.
+// rows it filed. A measurement run (cmd/loop -improve, or the cycle the loop
+// runs when the plan empties) keeps it in the process state of the checkout it
+// runs from (processlock.MeasurementRun). The session hooks print it, so a
+// run's end and its times are read from it, never remembered or reckoned: a
+// stop once said a run launched at 02:21 started at 05:35, and on 2026-10-29 a
+// detached run ended unnoticed for five hours.
 type MeasurementRun struct {
 	Commit  string `json:"commit"`
 	Process int    `json:"process"`
@@ -106,11 +102,6 @@ const runRecordMode = 0o600
 // reportedFailures is how many of a phase's failed tests the run's report names; the rest are counted.
 const reportedFailures = 3
 
-// MeasurementRunPath is where the run record of the checkout at root is kept.
-func MeasurementRunPath(root string) string {
-	return filepath.Join(root, processlock.StateDirectory, measurementRunFile)
-}
-
 // RecordFailure adds failed to the phase of the run recorded at path that is running; a record with no phase
 // running is left as it is.
 func RecordFailure(path, failed string) error {
@@ -136,7 +127,7 @@ func recordRunning(path string, change func(*MeasurementPhase)) error {
 // false when none is kept or it cannot be read.
 func ReadMeasurementRun(root string) (MeasurementRun, bool) {
 	var run MeasurementRun
-	if jsonfile.Decode(MeasurementRunPath(root), &run) != nil {
+	if jsonfile.Decode(processlock.MeasurementRun.Path(root), &run) != nil {
 		return MeasurementRun{}, false
 	}
 	return run, !run.Started.IsZero()

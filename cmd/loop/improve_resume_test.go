@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -20,7 +21,7 @@ import (
 // preflight it ran again, so no phase is skipped or redone in silence.
 func TestCycleReportsWhatItCreditedAndEachPhaseWall(t *testing.T) {
 	t.Parallel()
-	state := filepath.Join(t.TempDir(), cycleStateFile)
+	state := filepath.Join(t.TempDir(), processlock.CycleState.Name())
 	cycle := func(failing string) string {
 		var report strings.Builder
 		_ = measurePhases(state, "commit|store|obligations", &report, nil, nil, func(_ []string, arguments ...string) error {
@@ -65,7 +66,7 @@ func TestChecksRunBeforeTheCells(t *testing.T) {
 		"":        {preflight, lanes, cells, publish, "filed"},
 	} {
 		var ran []string
-		err := measurePhases(filepath.Join(t.TempDir(), cycleStateFile), "commit|store|obligations", io.Discard, func() error {
+		err := measurePhases(filepath.Join(t.TempDir(), processlock.CycleState.Name()), "commit|store|obligations", io.Discard, func() error {
 			ran = append(ran, "filed")
 			return nil
 		}, nil, phaseRecorder(&ran, &failing, "refused"))
@@ -82,7 +83,7 @@ func TestChecksRunBeforeTheCells(t *testing.T) {
 // another key, another commit, store or obligation, starts over.
 func TestInterruptedCycleResumesAtItsFirstUnpassedPhase(t *testing.T) {
 	t.Parallel()
-	state := filepath.Join(t.TempDir(), cycleStateFile)
+	state := filepath.Join(t.TempDir(), processlock.CycleState.Name())
 	var ran []string
 	var failing string
 	validate := phaseRecorder(&ran, &failing, "ended")
@@ -140,7 +141,7 @@ func TestCycleCreditFollowsTheInputsARunConsumes(t *testing.T) {
 
 	// A cycle whose cells and publication passed runs them again once a file a cell's command is
 	// given has changed, and only its preflight while every such file is as it was.
-	resumed := filepath.Join(t.TempDir(), cycleStateFile)
+	resumed := filepath.Join(t.TempDir(), processlock.CycleState.Name())
 	for _, step := range []struct {
 		consumed string
 		want     int
@@ -154,13 +155,13 @@ func TestCycleCreditFollowsTheInputsARunConsumes(t *testing.T) {
 		}
 	}
 
-	state := filepath.Join(t.TempDir(), cycleStateFile)
+	state := filepath.Join(t.TempDir(), processlock.CycleState.Name())
 	var told [][]string
 	testcheck.NoError(t, measurePhases(state, "commit|store|obligations", io.Discard, nil, nil, func(environment []string, _ ...string) error {
 		told = append(told, environment)
 		return nil
 	}))
-	want := clioptions.CycleCreditEnvironment + "=" + filepath.Join(filepath.Dir(state), cycleCreditFile)
+	want := clioptions.CycleCreditEnvironment + "=" + filepath.Join(filepath.Dir(state), processlock.CycleCredit.Name())
 	if len(told) != 4 {
 		t.Fatalf("the cycle ran %d phases, want four", len(told))
 	}
@@ -222,12 +223,12 @@ func TestTheGapsAreFiledOnceTheScorecardPublishes(t *testing.T) {
 		{"a scorecard that did not publish", "commit-b|store|obligations", publish, []string{preflight, lanes, cells, publish}},
 	} {
 		order, failing = nil, step.fail
-		_ = measurePhases(filepath.Join(t.TempDir(), cycleStateFile), step.key, io.Discard, filed, nil, validate)
+		_ = measurePhases(filepath.Join(t.TempDir(), processlock.CycleState.Name()), step.key, io.Discard, filed, nil, validate)
 		if !slices.Equal(order, step.want) {
 			t.Errorf("%s: ran %q, want %q", step.name, order, step.want)
 		}
 	}
-	state := filepath.Join(t.TempDir(), cycleStateFile)
+	state := filepath.Join(t.TempDir(), processlock.CycleState.Name())
 	failing, order, refuse = "", nil, true
 	_ = measurePhases(state, "commit-c|store|obligations", io.Discard, filed, nil, validate)
 	order, refuse = nil, false
@@ -243,7 +244,7 @@ func TestTheGapsAreFiledOnceTheScorecardPublishes(t *testing.T) {
 func TestARetryRunsNoLanesItPassed(t *testing.T) {
 	t.Parallel()
 	const preflight, lanes, cells, publish = "-run -preflight", "-run -lanes -reached", "-run -cells -reached", "-scorecard -publish"
-	state := filepath.Join(t.TempDir(), cycleStateFile)
+	state := filepath.Join(t.TempDir(), processlock.CycleState.Name())
 	var ran []string
 	failing := lanes
 	retry := func() []string {
@@ -270,7 +271,7 @@ func TestARetryRunsNoLanesItPassed(t *testing.T) {
 func TestAMeasurementRunsOnlyTheLongerTestsItsChangesReach(t *testing.T) {
 	t.Parallel()
 	var asked [][]string
-	_ = measurePhases(filepath.Join(t.TempDir(), cycleStateFile), "commit|store|obligations", io.Discard, nil, nil, func(_ []string, arguments ...string) error {
+	_ = measurePhases(filepath.Join(t.TempDir(), processlock.CycleState.Name()), "commit|store|obligations", io.Discard, nil, nil, func(_ []string, arguments ...string) error {
 		asked = append(asked, arguments)
 		return nil
 	})

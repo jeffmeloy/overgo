@@ -762,7 +762,7 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 	}
 	kept := cmp.Or(l.trunk, l.Repo)
 	current := sync.OnceValue(func() func(lane, pkg, key string) bool {
-		return currentTestsAt(ctx, l.stageRoot(), "", kept, plan.ReadTestResults(kept), l.census())
+		return holdingAt(ctx, l.stageRoot(), "", kept, plan.ReadTestResults(kept), l.census(), false)
 	})
 	l.deferredLanes, l.deferredRuns = nil, nil
 	paths := l.reachingPaths(ctx)
@@ -1005,7 +1005,7 @@ func (l *landing) lanes(ctx context.Context) error {
 	if len(reached) == 0 {
 		detail := describeLanes(discovery, 0, nil, skipped)
 		if len(l.deferredLanes) > 0 {
-			detail += "; " + DeferredRetestMarker + ": " + strings.Join(l.deferredLanes, ", ")
+			detail += "; " + deferredRetestMarker + ": " + strings.Join(l.deferredLanes, ", ")
 		}
 		l.details["lanes"] = detail
 		return nil
@@ -1066,7 +1066,7 @@ func (l *landing) lanes(ctx context.Context) error {
 		}
 		detail := describeLanes(discovery, turnWait, passed, skipped)
 		if len(l.deferredLanes) > 0 {
-			detail += "; " + DeferredRetestMarker + ": " + strings.Join(l.deferredLanes, ", ")
+			detail += "; " + deferredRetestMarker + ": " + strings.Join(l.deferredLanes, ", ")
 		}
 		l.details["lanes"] = detail
 		return nil

@@ -368,13 +368,8 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 					covered, keepReach = recordReach(step.arguments, step.arguments[len(step.arguments)-1], step.test)
 					arguments = covered.Arguments
 				}
+				defer covered.Close()
 				report, err := acquire(stepCtx, output, root, "go", arguments, environment...)
-				// A failure keeps what it executed as a pass does, so the trunk is red only while nothing it executed
-				// changed (landing.FailingTests); a step that yielded or declared itself inapplicable keeps none.
-				if err == nil || !unfinished(err) && !errors.Is(err, errInapplicable) {
-					keepReach()
-				}
-				covered.Close()
 				stopWatch()
 				cancelStep()
 				if pausedForWaiter.Load() && ctx.Err() == nil {
@@ -400,9 +395,16 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				if step.test != "" && err != nil && !errors.Is(err, errInapplicable) {
 					broke = append(broke, testKey(step.arguments[len(step.arguments)-1], step.test))
 				}
-				keep(plan.TestResult{}, passed...)
-				keep(plan.TestResult{Failed: true}, broke...)
-				keep(plan.TestResult{Inapplicable: true}, inapplicable...)
+				keep(plan.TestResult{Lane: suite.Lane}, passed...)
+				keep(plan.TestResult{Lane: suite.Lane, Failed: true}, broke...)
+				keep(plan.TestResult{Lane: suite.Lane, Inapplicable: true}, inapplicable...)
+				// What the step's test executed is kept beside the result just kept, a failure's as a pass's, so the trunk
+				// is red only while nothing it executed changed (landing.FailingTests). A step paused for a waiter or one
+				// go test reported nothing of returned above with no result, and keeps no reach either: its profile is
+				// empty, which had read as a test that executed nothing (SQA-678).
+				if !errors.Is(err, errInapplicable) {
+					keepReach()
+				}
 				if err != nil && !errors.Is(err, errInapplicable) {
 					failedFast = step.test
 					if failedFast == "" {

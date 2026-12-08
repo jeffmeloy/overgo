@@ -14,6 +14,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 )
@@ -78,7 +79,7 @@ func TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine(t *testing.T) {
 		Started: time.Now(),
 		Phases:  []plan.MeasurementPhase{{Name: "validate", Started: time.Now()}},
 	}
-	runPath := plan.MeasurementRunPath(fixture.repo)
+	runPath := processlock.MeasurementRun.Path(fixture.repo)
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(runPath), 0o755))
 	testcheck.NoError(t, jsonfile.Write(runPath, runRecord, 0o600))
 

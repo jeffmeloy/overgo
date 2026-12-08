@@ -15,10 +15,6 @@ import (
 	"overgo/internal/processlock"
 )
 
-// turnLock is the lock of a repository's one commit turn, in the process
-// state of its trunk's checkout.
-const turnLock = "landing_turn.lock"
-
 // Worktree is one registered worktree as git lists it: its directory, the
 // commit it has checked out, its branch, none when it is on no branch, and
 // whether git holds it locked against removal, with the reason given.
@@ -99,10 +95,11 @@ func (l *landing) holdTurn(ctx context.Context) (release func() error, err error
 		return nil, err
 	}
 	l.trunk, l.branch = root, branch
-	if err := processlock.EnsureStateDirectory(root); err != nil {
+	// The lock of a repository's one commit turn is in the process state of its trunk's checkout.
+	path, err := processlock.LandingTurnLock.Place(root)
+	if err != nil {
 		return nil, err
 	}
-	path := filepath.Join(root, processlock.StateDirectory, turnLock)
 	lock, err := processlock.Acquire(path, clioptions.PrivateFileMode)
 	if errors.Is(err, processlock.ErrBusy) {
 		fmt.Fprintln(l.Log, "land: waiting for the commit running in another worktree of this repository to finish")

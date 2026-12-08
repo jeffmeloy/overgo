@@ -29,7 +29,7 @@ func TestASessionsEndIsRecordedAndRead(t *testing.T) {
 	if err := RecordSessionEnd(root, filepath.Join("a", "b")); err == nil {
 		t.Fatal("an end was recorded for a session named by two path elements")
 	}
-	hold := filepath.Join(root, processlock.StateDirectory, WorktreeHolder)
+	hold := filepath.Join(root, processlock.StateDirectory, processlock.WorktreeHolder.Name())
 	testcheck.NoError(t, os.WriteFile(hold, []byte("held\n"+strconv.Itoa(os.Getpid())+"\n"), 0o600))
 	if SessionEnded(root, "held") {
 		t.Fatal("a session whose hold names a running process has ended")

@@ -52,6 +52,7 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/planverify"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
 	"overgo/internal/repoanalysis"
 	"overgo/internal/testevidence"
@@ -1023,11 +1024,11 @@ func (l *landing) test(ctx context.Context) error {
 	if tests, recorded, err := keepRealDataReaders(root, noted, ModulePath(l.stageRoot()), envLookup(os.Environ(), dataroot.Env)); err != nil {
 		l.details["test"] += "; the tests that read the real data were not recorded: " + err.Error()
 	} else {
-		l.details["test"] += fmt.Sprintf("; %d tests in %d packages read the real data (%s)", tests, recorded, realDataRecord)
+		l.details["test"] += fmt.Sprintf("; %d tests in %d packages read the real data (%s)", tests, recorded, processlock.RealDataReaders.Name())
 	}
 	if len(putOff) > 0 {
 		l.realDataOff = DeferredLanes{RealDataLane: putOff}
-		l.details["test"] += "; " + DeferredRetestMarker + ": " + RealDataLane + " " + strings.Join(putOff, ", ")
+		l.details["test"] += "; " + deferredRetestMarker + ": " + RealDataLane + " " + strings.Join(putOff, ", ")
 	}
 	l.collectShapeCounts(output)
 	return nil
@@ -1489,15 +1490,11 @@ func (l *landing) message() string {
 			composed += "\n\n" + l.unevidencedNote()
 		}
 	}
-	// What the landed steps cost, the worker attempts the driver recorded and the gate's run, beside what they measured.
-	costLine := "Cost: unread: "
-	if spent, err := l.cost(time.Now()); err != nil {
-		costLine += err.Error()
-	} else {
-		var costTrailers []string
-		costLine, costTrailers = spent.said()
-		trailers = append(trailers, costTrailers...)
-	}
+	// What the landing cost, beside what it measured: the gate's run. The worker attempts it had counted too were the
+	// retired driver's record, which nothing has written since it went (974b962ec).
+	gate := time.Since(l.spent.Started)
+	costLine := fmt.Sprintf("Cost: the gate took %s.", gate.Round(time.Second))
+	trailers = append(trailers, fmt.Sprintf("Gate-Wall-Seconds: %d", int64(gate.Seconds())))
 	shapeSection := ""
 	if len(l.shapeCounts) > 0 {
 		shapeSection = "\n\nShape counts: " + strings.Join(l.shapeCounts, ", ")

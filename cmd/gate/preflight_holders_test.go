@@ -14,6 +14,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 )
@@ -92,7 +93,7 @@ func TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine(t *testing.T) {
 	git("commit", "-q", "-m", "base")
 
 	testcheck.WriteTextFile(t, repo, "a.txt", "changed\n")
-	runPath := plan.MeasurementRunPath(repo)
+	runPath := processlock.MeasurementRun.Path(repo)
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(runPath), 0o755))
 	testcheck.NoError(t, jsonfile.Write(runPath, plan.MeasurementRun{
 		Commit:  "def456789012",

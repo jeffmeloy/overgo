@@ -99,7 +99,7 @@ func (r *runRecorder) environment() []string {
 	if r == nil {
 		return nil
 	}
-	record, err := filepath.Abs(plan.MeasurementRunPath(r.root))
+	record, err := filepath.Abs(processlock.MeasurementRun.Path(r.root))
 	if err != nil {
 		return nil
 	}
@@ -152,8 +152,8 @@ func (r *runRecorder) write() {
 			r.run.Chosen = kept.Chosen
 		}
 	}
-	if processlock.EnsureStateDirectory(r.root) == nil {
-		_ = jsonfile.Write(plan.MeasurementRunPath(r.root), r.run, cycleStateMode)
+	if path, err := processlock.MeasurementRun.Place(r.root); err == nil {
+		_ = jsonfile.Write(path, r.run, cycleStateMode)
 	}
 }
 
@@ -271,7 +271,7 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 // and landings since then do not cost the cycle what it measured.
 func (w improvement) unfinished() string {
 	var kept struct{ Commit string }
-	if jsonfile.Decode(filepath.Join(w.root, processlock.StateDirectory, cycleCreditFile), &kept) != nil {
+	if jsonfile.Decode(processlock.CycleCredit.Path(w.root), &kept) != nil {
 		return ""
 	}
 	return kept.Commit
@@ -421,8 +421,8 @@ const proposalStep = "do"
 // run.
 func (w improvement) Fill(commit string) {
 	// The cycle has reached its decision: the next one measures afresh.
-	defer os.Remove(filepath.Join(w.root, processlock.StateDirectory, cycleStateFile))
-	defer os.Remove(filepath.Join(w.root, processlock.StateDirectory, cycleCreditFile))
+	defer os.Remove(processlock.CycleState.Path(w.root))
+	defer os.Remove(processlock.CycleCredit.Path(w.root))
 	filled := w.run.phase("fill")
 	err := w.inCycle(commit, func(checkout string) error {
 		fmt.Printf("loop: filling the background validations at %.12s in %s\n", commit, checkout)
@@ -435,34 +435,29 @@ func (w improvement) Fill(commit string) {
 	}
 }
 
-// cycleCheckout is the detached worktree the cycle measures and fills in,
-// kept in the process state of the checkout the loop runs in, with its lock
-// beside it. It is the same directory every cycle, so go reuses the builds
-// and test results it keys by package directory. The state directory
-// ignores everything in it and go's ./... skips a directory whose name
-// starts with a dot, so neither a landing nor a walk of cmd and internal
-// ever reaches it.
-const (
-	cycleCheckout = "cycle"
-	cycleLock     = cycleCheckout + ".lock"
-	// cycleLockMode keeps the lock private to the checkout's owner.
-	cycleLockMode = 0o600
-)
+// cycleLockMode keeps the cycle checkout's lock private to the checkout's owner.
+const cycleLockMode = 0o600
 
 // inCycle moves the cycle checkout to commit and runs run in it, holding
 // the checkout's lock throughout: another cycle refuses rather than move
-// the checkout under a run.
+// the checkout under a run. The checkout is the detached worktree the cycle
+// measures and fills in, kept in the process state of the checkout the loop
+// runs in (processlock.Cycle), with its lock beside it. It is the same
+// directory every cycle, so go reuses the builds and test results it keys by
+// package directory. The state directory ignores everything in it and go's
+// ./... skips a directory whose name starts with a dot, so neither a landing
+// nor a walk of cmd and internal ever reaches it.
 func (w improvement) inCycle(commit string, run func(checkout string) error) (err error) {
-	if err := processlock.EnsureStateDirectory(w.root); err != nil {
+	locked, err := processlock.CycleLock.Place(w.root)
+	if err != nil {
 		return err
 	}
-	state := filepath.Join(w.root, processlock.StateDirectory)
-	lock, err := processlock.Acquire(filepath.Join(state, cycleLock), cycleLockMode)
+	lock, err := processlock.Acquire(locked, cycleLockMode)
 	if err != nil {
 		return fmt.Errorf("another cycle holds the cycle checkout: %w", err)
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
-	checkout, err := filepath.Abs(filepath.Join(state, cycleCheckout))
+	checkout, err := filepath.Abs(processlock.Cycle.Path(w.root))
 	if err != nil {
 		return err
 	}
@@ -513,19 +508,15 @@ type cycleState struct {
 	Chosen []string `json:"chosen"`
 }
 
-const (
-	cycleStateFile = "cycle_state.json"
-	cycleStateMode = 0o600
-	// cycleCreditFile keeps the cells the cycle's runs acquired, beside the state, which
-	// validate -run reads and writes through clioptions.CycleCreditEnvironment so a run
-	// cut short continues from the cell it stopped at.
-	cycleCreditFile = "cycle_credit.json"
-)
+// cycleStateMode keeps the cycle's records private to the checkout's owner.
+const cycleStateMode = 0o600
 
 // cycleCreditEnvironment is the setting that has a validate run of this cycle keep and read
-// the cells it acquired in the state directory beside the cycle's checkout.
+// the cells it acquired in the state directory beside the cycle's checkout, beside the
+// cycle's state (processlock.CycleCredit), so a run cut short continues from the cell it
+// stopped at.
 func cycleCreditEnvironment(stateDirectory string) string {
-	return clioptions.CycleCreditEnvironment + "=" + filepath.Join(stateDirectory, cycleCreditFile)
+	return clioptions.CycleCreditEnvironment + "=" + filepath.Join(stateDirectory, processlock.CycleCredit.Name())
 }
 
 // readCycleState is the state kept for key: none, for another key or when
@@ -604,7 +595,7 @@ func measureScorecard(checkout, store string, published func() error, run *runRe
 		return err
 	}
 	key := strings.Join([]string{strings.TrimSpace(string(head)), absolute, obligations}, "|")
-	return measureCyclePhases(filepath.Join(filepath.Dir(checkout), cycleStateFile), key, os.Stdout, published, run, func(ctx context.Context, environment []string, arguments ...string) error {
+	return measureCyclePhases(filepath.Join(filepath.Dir(checkout), processlock.CycleState.Name()), key, os.Stdout, published, run, func(ctx context.Context, environment []string, arguments ...string) error {
 		return start(ctx, os.Stdout, checkout, store, environment, arguments...)
 	})
 }

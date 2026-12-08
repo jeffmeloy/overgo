@@ -1,0 +1,213 @@
+package landing
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"overgo/internal/plan"
+	"overgo/internal/testcheck"
+)
+
+// fixtureGit runs git in the fixture repository at root as a fixed author, saying its output trimmed, and fails t on
+// an error.
+func fixtureGit(t *testing.T, root string) func(arguments ...string) string {
+	return func(arguments ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", root, "-c", "user.name=test", "-c", "user.email=test@example.com"}, arguments...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", arguments, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+}
+
+// The fixture of TestWhatAChangeReruns: package work, whose code reads the constant consts.Limit, holds cuda tests
+// judged by what they executed (TestOne ran Do), by their lane's package reach (TestTwo, kept with no record of what it
+// ran; TestSpawns and TestParent, which start processes, TestParent its own binary for TestChildStage by name) and
+// model tests (TestFirst ran First, TestSecond and TestOtherData ran Second, TestOtherData kept at another data root,
+// TestNew never kept); package other is unrelated.
+const (
+	reranTests  = "internal/work/work_cuda_test.go"
+	reranStage  = "internal/work/stage_cuda_test.go"
+	reranCode   = "internal/work/work.go"
+	reranConsts = "internal/consts/consts.go"
+	reranWork   = "package work\n\nimport \"fixture/internal/consts\"\n\n// Do works.\nfunc Do() int { return consts.Limit }\n\n" +
+		"// First doubles.\nfunc First(x int) int { return 2 * x }\n\n// Second triples.\nfunc Second(x int) int { return 3 * x }\n"
+	reranLimits = "package consts\n\n// Limit bounds.\nconst Limit = 1\n\n// Unused is called by nothing.\nfunc Unused() int { return 1 }\n"
+	reranModels = "//go:build modeltest\n\npackage work\n\nimport \"testing\"\n\n" +
+		"func TestFirst(t *testing.T) { _ = First(1) }\n\nfunc TestSecond(t *testing.T) { _ = Second(1) }\n\n" +
+		"func TestNew(t *testing.T) { _ = t.Name() }\n\nfunc TestOtherData(t *testing.T) { _ = Second(2) }\n"
+)
+
+// reranCUDA is the cuda test file with TestOne's value, TestSpawns' value, the helper's body and what follows the
+// imports given.
+func reranCUDA(one, spawns, helper, header string) string {
+	return "//go:build cudatest\n\npackage work\n\nimport \"testing\"\n" + header + "\n" +
+		"func value() int { return " + helper + " }\n\n" +
+		"func TestOne(t *testing.T) {\n\tif value() != " + one + " {\n\t\tt.Fatal(\"one\")\n\t}\n}\n\n" +
+		"func TestTwo(t *testing.T) {\n\tif value() != Do() {\n\t\tt.Fatal(\"two\")\n\t}\n}\n\n" +
+		"func TestSpawns(t *testing.T) {\n\tif Do() != " + spawns + " {\n\t\tt.Fatal(\"spawns\")\n\t}\n}\n"
+}
+
+// reranStages is the cuda test file whose parent runs a stage by its name, with the stage's body and TestMain's.
+func reranStages(stage, main string) string {
+	return "//go:build cudatest\n\npackage work\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n\t\"testing\"\n)\n\n" +
+		"func TestMain(m *testing.M) { " + main + " }\n\n" +
+		"func TestParent(t *testing.T) {\n\t_ = exec.Command(os.Args[0], \"-test.run=^TestChildStage$\").Run()\n}\n\n" +
+		"func TestChildStage(t *testing.T) {\n\t" + stage + "\n}\n"
+}
+
+// TestWhatAChangeReruns holds the one rule over records that the landing and the re-test read (CurrentTests) to what
+// each kind of change makes owed, one row a change over one fixture whose tests passed at its base, each row's edit
+// made in the working tree, where a landing's candidate stands, and undone after it (rule-tables: eight tests had each
+// built a repository and records for one case). A test with no result, or one kept at another data root, is owed by
+// every row. Comments and layout reach nothing, in a test file, in the code it tests, or in an added file, and such a
+// path reaches no lane (SQA-666). A change to one test's own function makes that test alone owed, whatever judges it.
+// A change to a test helper, a test file's package-level declarations, an added test file, a test another runs by name
+// (SQA-671) or TestMain makes every test of the package owed. A changed function makes owed the tests that executed it
+// and those judged by package reach, and the landing selects them; an unrelated package's change makes none owed; a
+// package-level change of an imported package makes every test of its importers owed (SQA-667), while a body no pass
+// executed there makes owed only the tests judged by package reach; a test whose lane the reach does not know is owed
+// (SQA-661).
+func TestWhatAChangeReruns(t *testing.T) {
+	// Serial: the data root is set to one of the test's own, so the test kept at another one is owed wherever it runs.
+	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
+	root := t.TempDir()
+	git := fixtureGit(t, root)
+	git("init", "-q")
+	writeModule(t, root, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.26\n", reranCode: reranWork, reranConsts: reranLimits,
+		"internal/work/work_model_test.go": reranModels, reranTests: reranCUDA("1", "1", "Do()", ""), reranStage: reranStages("t.Log(1)", "os.Exit(m.Run())"),
+		"internal/other/other.go": "package other\n\n// Else is elsewhere.\nfunc Else() int { return 2 }\n",
+	})
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	base := git("rev-parse", "HEAD")
+	key := func(test string) string { return plan.PassedTest("fixture/internal/work", test) }
+	digest, machine := plan.CurrentDataDigest(), plan.MachineIdentity()
+	keep := func(lane, data string, tests ...string) {
+		t.Helper()
+		keys := make([]string, len(tests))
+		for index, test := range tests {
+			keys[index] = key(test)
+		}
+		testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: base, Lane: lane, DataDigest: data, Ended: time.Now()}, keys...))
+	}
+	keep("cuda", digest, "TestOne", "TestTwo", "TestSpawns", "TestParent")
+	keep("models", digest, "TestFirst", "TestSecond")
+	keep("models", digest+"-other", "TestOtherData")
+	for test, ran := range map[string]plan.ExecutedReach{
+		"TestOne": {Functions: []string{"internal/work/work.go Do"}}, "TestSpawns": {Spawns: true}, "TestParent": {Spawns: true},
+		"TestFirst": {Functions: []string{"internal/work/work.go First"}}, "TestSecond": {Functions: []string{"internal/work/work.go Second"}},
+		"TestOtherData": {Functions: []string{"internal/work/work.go Second"}},
+	} {
+		ran.Commit, ran.Machine = base, machine
+		testcheck.NoError(t, plan.RecordTestReach(root, key(test), ran))
+	}
+	lanes := map[string]string{"TestOne": "cuda", "TestTwo": "cuda", "TestSpawns": "cuda", "TestParent": "cuda",
+		"TestFirst": "models", "TestSecond": "models", "TestNew": "models", "TestOtherData": "models"}
+	unknown := []string{"TestNew", "TestOtherData"}
+	byPackageReach := []string{"TestParent", "TestSpawns", "TestTwo"}
+	every := slices.Sorted(func(yield func(string) bool) {
+		for test := range lanes {
+			if !yield(test) {
+				return
+			}
+		}
+	})
+	owed := func(tests ...string) []string { return slices.Sorted(slices.Values(slices.Concat(unknown, tests))) }
+	const none = "no path"
+	for _, row := range []struct {
+		name    string
+		edits   map[string]string
+		added   []string
+		deleted string
+		owed    []string
+		// reaches is what the edited path reaches the lanes by: none, or the path itself; empty is not asked.
+		reaches string
+		// selected are the model tests the landing selects of the package, where asked.
+		selected []string
+	}{
+		{name: "nothing", owed: owed()},
+		{name: "a test file's comments and layout", edits: map[string]string{reranTests: strings.Replace(reranCUDA("1", "1", "Do()", ""),
+			"func TestOne(t *testing.T) {\n", "// TestOne checks one.\nfunc TestOne(t *testing.T) {\n\t// the value is one\n", 1)}, owed: owed(), reaches: none},
+		{name: "the tested code's comments and layout", edits: map[string]string{reranCode: strings.Replace(reranWork,
+			"// Do works.\nfunc Do() int { return consts.Limit }", "// Do works, and returns the limit.\nfunc Do() int {\n\treturn consts.Limit\n}", 1)}, owed: owed(), reaches: none},
+		{name: "one test's own function", edits: map[string]string{reranTests: reranCUDA("2", "1", "Do()", "")}, owed: owed("TestOne"), reaches: reranTests},
+		{name: "a spawning test's own function", edits: map[string]string{reranTests: reranCUDA("1", "2", "Do()", "")}, owed: owed("TestSpawns")},
+		{name: "a test helper", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do() + 0", "")}, owed: every},
+		{name: "a test file's package-level declaration", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do()", "\nvar seed = 3\n")}, owed: every},
+		{name: "a test another runs by name", edits: map[string]string{reranStage: reranStages("t.Log(2)", "os.Exit(m.Run())")}, owed: every},
+		{name: "TestMain", edits: map[string]string{reranStage: reranStages("t.Log(1)", "code := m.Run(); os.Exit(code)")}, owed: every},
+		{name: "a function a test executed", edits: map[string]string{reranCode: strings.Replace(reranWork, "return 2 * x", "return x + x", 1)},
+			owed: owed(slices.Concat([]string{"TestFirst"}, byPackageReach)...), selected: []string{"TestFirst", "TestNew", "TestOtherData"}},
+		{name: "an unrelated package", edits: map[string]string{"internal/other/other.go": "package other\n\n// Else is elsewhere.\nfunc Else() int { return 3 }\n"}, owed: owed()},
+		{name: "an imported package's constant", edits: map[string]string{reranConsts: strings.Replace(reranLimits, "Limit = 1", "Limit = 2", 1)}, owed: every},
+		{name: "an imported function no pass executed", edits: map[string]string{reranConsts: strings.Replace(reranLimits, "return 1", "return 2", 1)}, owed: owed(byPackageReach...)},
+		{name: "an added file of a comment", edits: map[string]string{"internal/work/notes.go": "// Package work's notes say nothing.\npackage work\n"},
+			added: []string{"internal/work/notes.go"}, owed: owed(), reaches: none},
+		{name: "an added test file", edits: map[string]string{"internal/work/more_cuda_test.go": "//go:build cudatest\n\npackage work\n\nimport \"testing\"\n\nfunc TestMore(t *testing.T) {}\n"},
+			added: []string{"internal/work/more_cuda_test.go"}, owed: every},
+		{name: "the file of the executed functions deleted", deleted: reranCode, owed: every},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Cleanup(func() {
+				git("reset", "-q")
+				git("checkout", "-q", "--", ".")
+				git("clean", "-fdq")
+			})
+			var edited string
+			for path, content := range row.edits {
+				testcheck.WriteTextFile(t, root, path, content)
+				edited = path
+			}
+			for _, path := range row.added {
+				git("add", "-N", path)
+			}
+			if row.deleted != "" {
+				testcheck.NoError(t, os.Remove(filepath.Join(root, filepath.FromSlash(row.deleted))))
+			}
+			current := CurrentTests(t.Context(), root, root, plan.ReadTestResults(root))
+			var stale []string
+			for _, test := range every {
+				if !current(lanes[test], "./internal/work", key(test)) {
+					stale = append(stale, test)
+				}
+			}
+			if !slices.Equal(stale, row.owed) {
+				t.Errorf("the change makes %v owed; want %v", stale, row.owed)
+			}
+			if current("nonesuch", "./internal/work", key("TestTwo")) {
+				t.Error("a test whose lane the reach does not know is current; want it owed")
+			}
+			if row.reaches != "" {
+				want := []string{row.reaches}
+				if row.reaches == none {
+					want = nil
+				}
+				if got := (&landing{Options: Options{Repo: root}, paths: []string{edited}}).reachingPaths(t.Context()); !slices.Equal(got, want) {
+					t.Errorf("the change reaches the lanes by %v; want %v", got, want)
+				}
+			}
+			if row.selected != nil {
+				l := &landing{Options: Options{Repo: root}}
+				if got := testcheck.Must(l.reachedTests(lane{name: "models", tags: "modeltest"}, []string{"./internal/work"}, current))(t)["./internal/work"]; !slices.Equal(got, row.selected) {
+					t.Errorf("the landing selects %v of the package's model tests; want %v", got, row.selected)
+				}
+			}
+		})
+	}
+	t.Run("what names a test function", func(t *testing.T) {
+		for name, want := range map[string]bool{"Test": true, "TestA": true, "Test_a": true, "Testing": false, "TestMain": false, "Example": true,
+			"ExampleWork_two": true, "Examples": false, "BenchmarkDo": true, "FuzzDo": true, "helper": false, "worker.Test": false} {
+			if testFunction(name) != want {
+				t.Errorf("testFunction(%q) = %v, want %v", name, !want, want)
+			}
+		}
+	})
+}

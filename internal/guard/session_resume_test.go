@@ -21,7 +21,7 @@ func TestASessionThatResumesIsNotEnded(t *testing.T) {
 	if !SessionEnded(root, session) {
 		t.Fatal("a session whose end is recorded and which holds nothing is not ended")
 	}
-	hold := filepath.Join(root, processlock.StateDirectory, WorktreeHolder)
+	hold := filepath.Join(root, processlock.StateDirectory, processlock.WorktreeHolder.Name())
 	testcheck.NoError(t, os.WriteFile(hold, []byte(HoldText(session, os.Getpid())), 0o600))
 	if SessionEnded(root, session) {
 		t.Fatal("a session that holds the checkout with a running process is ended by its last incarnation's record")

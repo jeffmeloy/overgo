@@ -26,7 +26,7 @@ func TestAnEndedSessionsScratchIsFinished(t *testing.T) {
 	hook := exec.Command(built, "session-end")
 	hook.Dir, hook.Stdin = checkout, strings.NewReader(`{"session_id": "ended-one", "hook_event_name": "SessionEnd"}`)
 	output, _ := hook.CombinedOutput()
-	record, err := os.ReadFile(filepath.Join(checkout, processlock.StateDirectory, guard.SessionState("ended-one")+"-ended"))
+	record, err := os.ReadFile(filepath.Join(checkout, processlock.StateDirectory, processlock.SessionState.Name(guard.SessionSuffix("ended-one"))+"-ended"))
 	if err != nil || len(strings.TrimSpace(string(record))) == 0 {
 		t.Fatalf("the session-end hook said %q and recorded %q (%v); want the session's end recorded beside its state", output, record, err)
 	}

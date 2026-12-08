@@ -271,7 +271,7 @@ func TestCycleRunsInItsOwnCheckout(t *testing.T) {
 		t.Error("measured in a cycle checkout another cycle holds or a run left a change in")
 		return nil
 	}
-	held := testcheck.Must(processlock.Acquire(filepath.Join(repository, processlock.StateDirectory, cycleLock), cycleLockMode))(t)
+	held := testcheck.Must(processlock.Acquire(filepath.Join(repository, processlock.StateDirectory, processlock.CycleLock.Name()), cycleLockMode))(t)
 	if _, err := loop.Improve(improver); !errors.Is(err, processlock.ErrBusy) {
 		t.Fatalf("a cycle checkout another cycle holds gave %v; want a refusal", err)
 	}
@@ -339,7 +339,7 @@ func TestUnfinishedCycleContinuesAtItsOwnCommit(t *testing.T) {
 	source := testutil.ArtifactID(t, artifact.KindEvidence, "loop-cycle-continued")
 	records := filepath.Join(t.TempDir(), "scorecards")
 	published := time.Date(2026, time.October, 9, 12, 0, 0, 0, time.UTC)
-	kept := filepath.Join(repository, processlock.StateDirectory, cycleCreditFile)
+	kept := filepath.Join(repository, processlock.StateDirectory, processlock.CycleCredit.Name())
 	cut := errors.New("the run was cut short")
 	var measured []string
 	improver := improvement{root: repository, plan: planPath, records: records, fill: func(string) error { return nil }}
@@ -391,7 +391,7 @@ func TestACycleCutShortAnswersWithNoScorecardItDidNotPublish(t *testing.T) {
 	gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "measured")
 	commit := gitFixture(t, repository, "rev-parse", "HEAD")
 	testcheck.Must(scorecard.Publish(records, time.Date(2026, time.November, 24, 12, 0, 0, 0, time.UTC), scorecard.Record{Commit: commit}))(t)
-	kept := filepath.Join(repository, processlock.StateDirectory, cycleCreditFile)
+	kept := filepath.Join(repository, processlock.StateDirectory, processlock.CycleCredit.Name())
 	failed := errors.New("cycle lane models: test process exited with status 1")
 	world := improvement{root: repository, plan: emptyPlan(t), records: records, fill: func(string) error { return nil },
 		measure: func(checkout string, _ func() error) error {

@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -18,11 +17,6 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 )
-
-// lanesRunFile keeps the run of the lanes going or last ended: its commit, the runner's process and how the run ended,
-// which status and the next runner read, so a run that dies shows instead of hiding behind an older verdict (SQA-646:
-// four runners in a row ended without a line, three of them paused by hand).
-const lanesRunFile = "lanes_run.json"
 
 // How a run of the lanes ended, as its record says: it passed, it did not pass (with what failed), it yielded to a later
 // commit before it finished, or it reached no verdict, a signal ending it or its process gone. A run that passed or did
@@ -46,10 +40,15 @@ type lanesRun struct {
 	How     string    `json:"how,omitempty"`
 }
 
-// beginLanesRun records a run at commit as begun by this process, and until stop is called records a signal that ends
-// it before it ends itself, then lets the signal end it as it would have.
+// beginLanesRun records a run at commit as begun by this process, in the record of the run going or last ended
+// (processlock.LanesRun), which status and the next runner read so a run that dies shows instead of hiding behind an
+// older verdict (SQA-646: four runners in a row ended without a line, three of them paused by hand); until stop is
+// called it records a signal that ends the run before it ends itself, then lets the signal end it as it would have.
 func beginLanesRun(root, commit, runner string, began time.Time) (end func(how string) error, stop func(), err error) {
-	path := filepath.Join(root, processlock.StateDirectory, lanesRunFile)
+	path, err := processlock.LanesRun.Place(root)
+	if err != nil {
+		return nil, nil, err
+	}
 	run := lanesRun{Commit: commit, Runner: runner, Process: os.Getpid(), Began: began}
 	run.Start, _ = processcontrol.ProcessStart(run.Process)
 	if err := jsonfile.Write(path, run, clioptions.PrivateFileMode); err != nil {
@@ -79,7 +78,7 @@ func beginLanesRun(root, commit, runner string, began time.Time) (end func(how s
 // recorded ended; none where no run began.
 func lastLanesRun(root string) (lanesRun, bool, error) {
 	var run lanesRun
-	err := jsonfile.Decode(filepath.Join(root, processlock.StateDirectory, lanesRunFile), &run)
+	err := jsonfile.Decode(processlock.LanesRun.Path(root), &run)
 	if errors.Is(err, fs.ErrNotExist) {
 		return lanesRun{}, false, nil
 	}

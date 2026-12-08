@@ -19,7 +19,7 @@ import (
 func TestAKilledLandingIsRecordedWithItsStage(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
+	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	dead := exec.CommandContext(t.Context(), "git", "--version")
 	testcheck.NoError(t, dead.Run())
 

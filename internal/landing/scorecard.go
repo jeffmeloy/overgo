@@ -235,9 +235,6 @@ func describeSlice(record metric.Record, base metric.Record, commit string) stri
 	return prefix + record.Model + ", " + exact + "; " + strings.Join(timed, ", ")
 }
 
-// sliceKeyFile keeps, in the trunk checkout's process state, the key of the newest slice a landing measured and landed.
-const sliceKeyFile = "scorecard_slice.json"
-
 // keptSlice is the key of the slice a landing measured and the commit it landed as, whose trailer holds the measurement.
 type keptSlice struct {
 	Key    string `json:"key"`
@@ -267,10 +264,10 @@ func (l *landing) sliceKey(ctx context.Context) (string, error) {
 	return strings.Join([]string{hex.EncodeToString(linked[:]), hex.EncodeToString(digest[:]), plan.MachineIdentity(), plan.CurrentDataDigest()}, " "), nil
 }
 
-// readSliceKey reads the kept slice key at root; none where none is kept.
+// readSliceKey reads the kept slice key at root, the newest slice a landing measured and landed; none where none is kept.
 func readSliceKey(root string) keptSlice {
 	var kept keptSlice
-	_ = jsonfile.Decode(filepath.Join(root, processlock.StateDirectory, sliceKeyFile), &kept)
+	_ = jsonfile.Decode(processlock.ScorecardSlice.Path(root), &kept)
 	return kept
 }
 
@@ -280,8 +277,9 @@ func (l *landing) recordSlice(root, landed string) error {
 	if l.sliceMeasured == "" {
 		return nil
 	}
-	if err := processlock.EnsureStateDirectory(root); err != nil {
+	path, err := processlock.ScorecardSlice.Place(root)
+	if err != nil {
 		return err
 	}
-	return jsonfile.Write(filepath.Join(root, processlock.StateDirectory, sliceKeyFile), keptSlice{Key: l.sliceMeasured, Commit: landed}, clioptions.PrivateFileMode)
+	return jsonfile.Write(path, keptSlice{Key: l.sliceMeasured, Commit: landed}, clioptions.PrivateFileMode)
 }

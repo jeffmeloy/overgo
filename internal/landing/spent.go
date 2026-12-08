@@ -8,6 +8,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 )
 
 // spent is where the time of one run of the gate went, a landing or a
@@ -92,9 +93,6 @@ const (
 	outcomeConflict  = "conflict"
 )
 
-// spentRecord holds the runs' records in the checkout's process state.
-const spentRecord = "landing_waits.json"
-
 // writeSpent writes the run's record as it stands into the checkout's, in place of what the run wrote before. A record
 // that cannot be written is said and changes nothing: the landing stands.
 func (l *landing) writeSpent() {
@@ -102,7 +100,7 @@ func (l *landing) writeSpent() {
 	if l.fall != nil {
 		l.spent.Fall = l.fall()
 	}
-	record, earlier, err := stateRecords[spent](l.Repo, spentRecord)
+	record, earlier, err := stateRecords[spent](l.Repo, processlock.LandingWaits)
 	if err == nil {
 		earlier = slices.DeleteFunc(earlier, func(run spent) bool { return run.Process == l.spent.Process && run.Started.Equal(l.spent.Started) })
 		err = jsonfile.Write(record, append(earlier, l.spent), clioptions.PrivateFileMode)

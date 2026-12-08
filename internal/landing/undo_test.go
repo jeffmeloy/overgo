@@ -71,10 +71,30 @@ func TestTheLandingUndoesItsChangeAndTheCheckFails(t *testing.T) {
 		"func TestValue(t *testing.T) {\n\tt.Parallel()\n\tif Value() != 1 {\n\t\tt.Fatal(Value())\n\t}\n}\n"); err == nil || !strings.Contains(err.Error(), "proves nothing") {
 		t.Errorf("a change whose test passes without it ended as %v, want it refused", err)
 	}
-	shrinking, err := undone(t, "", strings.Replace(undoneValue, "// Value is the fixture's value.\n", "", 1),
+	shrinking, err := undone(t, "", strings.Replace(undoneValue, "// Value is the fixture's value.\nfunc Value() int { return 1 }\n", "func Value() int { return 2 - 1 }\n", 1),
 		"func TestValue(t *testing.T) {\n\tt.Parallel()\n\tif Value() != 1 {\n\t\tt.Fatal(Value())\n\t}\n}\n")
 	if err != nil || !strings.Contains(strings.Join(shrinking.undone, "\n"), "shrinks production Go") {
 		t.Errorf("a shrinking production change ended as %v, %q; want no undo run", err, shrinking.undone)
+	}
+}
+
+// TestACommentOnlyChangeOwesNoFailingCheck holds the undo run to what a check can catch (plan-tool-friction): a change
+// to production Go's comments and layout alone, as the declaration diff the lanes read says (codeChanges.silent), is
+// not restored, so it takes no undo run, whether it rewords a comment, adding as many lines as it deletes, or lays a
+// function out anew. A comment's fix could not land alone: its check passed with the change undone, and was refused as
+// proving nothing.
+func TestACommentOnlyChangeOwesNoFailingCheck(t *testing.T) {
+	t.Parallel()
+	kept := "func TestValue(t *testing.T) {\n\tt.Parallel()\n\tif Value() != 1 {\n\t\tt.Fatal(Value())\n\t}\n}\n"
+	for name, source := range map[string]string{
+		"a reworded comment": strings.Replace(undoneValue, "the fixture's value", "what the fixture holds", 1),
+		"a function laid out anew, a comment added": strings.Replace(undoneValue, "func Value() int { return 1 }\n", "func Value() int {\n\treturn 1\n}\n", 1) +
+			"\n// Unused is gone.\n",
+	} {
+		l, err := undone(t, "", source, kept)
+		if err != nil || !strings.Contains(strings.Join(l.undone, "\n"), "only its comments and layout") {
+			t.Errorf("%s of production Go ended as %v, %q; want no undo run", name, err, l.undone)
+		}
 	}
 }
 

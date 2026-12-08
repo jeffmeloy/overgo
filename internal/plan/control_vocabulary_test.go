@@ -33,8 +33,8 @@ func TestLegacyStopKeepsItsIdentity(t *testing.T) {
 	event.ReasonCode = "user-stop"
 	stop := testcheck.Must(identify(event))(t)
 	data := testcheck.Must(json.MarshalIndent(stopState{Current: event}, "", "  "))(t)
-	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
-	path := filepath.Join(root, processlock.StateDirectory, stopFile)
+	testcheck.Must(processlock.StateIgnore.Place(root))(t)
+	path := filepath.Join(root, processlock.StateDirectory, processlock.StopRecord.Name())
 	testcheck.NoError(t, os.WriteFile(path, data, stopFileMode))
 	current, err := ReadStop(t.Context(), root, orchestrationHead, ExecutionInteractive)
 	if err != nil || current.State != stopActive || !current.Blocked || current.ID != stop.ID {

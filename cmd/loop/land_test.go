@@ -34,8 +34,6 @@ func (w *fakeRowWorld) Attempt(string) (func() error, error) {
 	}, nil
 }
 
-func (w *fakeRowWorld) Deferred() bool { return false }
-
 func (w *fakeRowWorld) Gate(string, string) (string, error) {
 	w.calls = append(w.calls, phaseGate)
 	return w.gate, nil

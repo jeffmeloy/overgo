@@ -62,7 +62,7 @@ func TestCommitChecksRefuseBelowTheFreeSpaceFloor(t *testing.T) {
 		reads = 0
 		_, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Message: message, Log: &log, Preflight: preflight, Free: reader})
 		var runs []spent
-		if decodeErr := jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, spentRecord), &runs); decodeErr != nil {
+		if decodeErr := jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingWaits.Name()), &runs); decodeErr != nil {
 			t.Fatal(decodeErr)
 		}
 		return log.String(), runs[len(runs)-1], err

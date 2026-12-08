@@ -486,60 +486,37 @@ func TestARetiredStepsDependentsMoveToItsSuccessor(t *testing.T) {
 		"A landing completes an open step by its check and records it in a Landed-Row trailer; a retirement runs no check, and the plan records it with its reason until the next landing's message says it")
 }
 
-// TestAStepsFilesAreSetWithAReason holds plan -setfiles to correcting an open step's file list before its work
-// begins: on 2026-11-08 four steps of the image-video campaign were refused at their landing for a file their list
-// left out and re-filed, each by a step added and the old one retired, because no tool changed a step's files. It
-// replaces the step's files, notes why in its reasoning before the closing lines, and leaves every other step and row
-// as they were; it refuses a step the row lacks, a row with no step named, an empty list and a change with no reason.
-func TestAStepsFilesAreSetWithAReason(t *testing.T) {
-	t.Parallel()
-	open := openStep("do")
-	open.Files, open.Rationale = []string{"internal/media"}, "Why it exists.\n\nServes: setup-steps."
-	held := plan.Plan{Items: []plan.Item{{ID: "row", Title: "Row", Steps: []plan.Step{openStep("first"), open}}}}
-	root, _ := editFixture(t, held)
-	output, err := planCommand(t, root, "-setfiles", "-files", "internal/media, cmd/recipe,internal/scorecard", "-reason", "The timing chain carries its cell.", "row", "do")
-	if err != nil || !strings.HasPrefix(output, "row/do: files set from internal/media to internal/media, cmd/recipe, internal/scorecard; next: ") {
-		t.Fatalf("plan -setfiles: %v\n%s", err, output)
-	}
-	step := editedPlan(t, root).Items[0].Steps[1]
-	if !slices.Equal(step.Files, []string{"internal/media", "cmd/recipe", "internal/scorecard"}) ||
-		step.Rationale != "Why it exists.\n\nNote: files set from internal/media to internal/media, cmd/recipe, internal/scorecard: The timing chain carries its cell.\n\nServes: setup-steps." {
-		t.Fatalf("the step reads files %v and reasoning %q", step.Files, step.Rationale)
-	}
-	requireNoCheckRan(t, root)
-	refusing, written := editFixture(t, held)
-	const usage = "plan -setfiles -files <a,b> -reason <why> <item-id> <step-id>"
-	requireRefused(t, refusing, written, usage, "-setfiles", "-files", "cmd/plan", "row")
-	requireRefused(t, refusing, written, usage, "-setfiles", "-files", " , ", "-reason", "No files.", "row", "do")
-	requireRefused(t, refusing, written, usage, "-setfiles", "-files", "cmd/plan", "row", "do")
-	requireRefused(t, refusing, written, "not found", "-setfiles", "-files", "cmd/plan", "-reason", "No such step.", "row", "absent")
-}
-
-// TestSetFilesWritesTheOldAndNewList holds doctrine-to-code/files-frozen on cmd/plan -setfiles:
-// setting a step's files records both the old list (or "none" when previously open) and the new list
-// in both stdout and the step's rationale note.
-func TestSetFilesWritesTheOldAndNewList(t *testing.T) {
+// TestAStepsFilesAreSet holds plan -setfiles to correcting an open step's file list before its work begins: on
+// 2026-11-08 four steps of the image-video campaign were refused at their landing for a file their list left out and
+// re-filed, each by a step added and the old one retired, because no tool changed a step's files. It replaces the
+// step's files, saying the old list ("none" where the step was open) and the new, and leaves its reasoning and every
+// other step and row as they were: the next landing's message says the change (plan-tool-friction: a note of it in the
+// reasoning grew past the reasoning's bound, and the lead re-filed steps to widen them). It refuses a step the row
+// lacks, a row with no step named and an empty list.
+func TestAStepsFilesAreSet(t *testing.T) {
 	t.Parallel()
 	narrow := openStep("narrow")
-	narrow.Files, narrow.Rationale = []string{"cmd/a"}, "Starts narrow."
+	narrow.Files, narrow.Rationale = []string{"cmd/a"}, "Why it exists.\n\nServes: setup-steps."
 	open := openStep("open")
 	open.Rationale = "Starts open."
 	held := plan.Plan{Items: []plan.Item{{ID: "row", Title: "Row", Steps: []plan.Step{narrow, open}}}}
 	root, _ := editFixture(t, held)
-
-	out1 := testcheck.Must(planCommand(t, root, "-setfiles", "-files", "cmd/a,internal/b", "-reason", "Needs b.", "row", "narrow"))(t)
-	if !strings.Contains(out1, "row/narrow: files set from cmd/a to cmd/a, internal/b;") {
-		t.Fatalf("narrow output = %q; want old and new list", out1)
+	output, err := planCommand(t, root, "-setfiles", "-files", "cmd/a, internal/b,internal/c", "row", "narrow")
+	if err != nil || !strings.HasPrefix(output, "row/narrow: files set from cmd/a to cmd/a, internal/b, internal/c; next: ") {
+		t.Fatalf("plan -setfiles: %v\n%s", err, output)
 	}
-	out2 := testcheck.Must(planCommand(t, root, "-setfiles", "-files", "internal/c", "-reason", "Bound to c.", "row", "open"))(t)
-	if !strings.Contains(out2, "row/open: files set from none to internal/c;") {
-		t.Fatalf("open output = %q; want none -> internal/c", out2)
+	if output := testcheck.Must(planCommand(t, root, "-setfiles", "-files", "internal/c", "row", "open"))(t); !strings.Contains(output, "row/open: files set from none to internal/c;") {
+		t.Fatalf("plan -setfiles of an open step: %q; want none to internal/c", output)
 	}
-	after := editedPlan(t, root).Items[0].Steps
-	if !strings.Contains(after[0].Rationale, "Note: files set from cmd/a to cmd/a, internal/b: Needs b.") {
-		t.Fatalf("narrow rationale = %q", after[0].Rationale)
+	steps := editedPlan(t, root).Items[0].Steps
+	if !slices.Equal(steps[0].Files, []string{"cmd/a", "internal/b", "internal/c"}) || steps[0].Rationale != narrow.Rationale ||
+		!slices.Equal(steps[1].Files, []string{"internal/c"}) || steps[1].Rationale != open.Rationale {
+		t.Fatalf("the steps read %+v; want their files set and their reasoning as it was", steps)
 	}
-	if !strings.Contains(after[1].Rationale, "Note: files set from none to internal/c: Bound to c.") {
-		t.Fatalf("open rationale = %q", after[1].Rationale)
-	}
+	requireNoCheckRan(t, root)
+	refusing, written := editFixture(t, held)
+	const usage = "plan -setfiles -files <a,b> <item-id> <step-id>"
+	requireRefused(t, refusing, written, usage, "-setfiles", "-files", "cmd/plan", "row")
+	requireRefused(t, refusing, written, usage, "-setfiles", "-files", " , ", "row", "narrow")
+	requireRefused(t, refusing, written, "not found", "-setfiles", "-files", "cmd/plan", "row", "absent")
 }

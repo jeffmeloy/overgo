@@ -86,7 +86,7 @@ func TestALandingWaitingOnARunLeavesTheCheckoutFree(t *testing.T) {
 		t.Fatalf("the checkout's uncommitted work = %q, want the lead's two edits alone", status)
 	}
 	if trees := fixture.git("worktree", "list", "--porcelain"); strings.Count(trees, "worktree ") != 2 ||
-		!strings.Contains(trees, processlock.StateDirectory+"/"+candidateCheckout+"0") {
+		!strings.Contains(trees, processlock.StateDirectory+"/"+processlock.LandingCandidate.Name()+"0") {
 		t.Fatalf("the worktrees are\n%s\nwant the checkout and the one the stages read, kept in its process state", trees)
 	}
 }
@@ -152,7 +152,7 @@ func landBesideACommit(t *testing.T) (fixture *sliceFixture, moved, said string,
 		group.Wait()
 		t.Fatalf("the landing ended, %v, without waiting on the lane turn", err)
 	}
-	path := filepath.Join(fixture.repo, processlock.StateDirectory, turnLock)
+	path := filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingTurnLock.Name())
 	lock, err := processlock.Acquire(path, clioptions.PrivateFileMode)
 	if err == nil {
 		err = lock.Close()

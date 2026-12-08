@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -35,7 +35,7 @@ func TestALandingTakesItsEnvironmentFromTheConfiguration(t *testing.T) {
 		"name": "fixture", "environment": map[string]string{"OVERGO_AUTOMATION_ROLE": "master-lead", "OVERGO_DATA_ROOT": data},
 	}))(t)
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, ".overgo-runtime"), 0o755))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, ".overgo-runtime", processcontrol.LoopConfigFile), configuration, 0o600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, ".overgo-runtime", processlock.LoopConfig.Name()), configuration, 0o600))
 	t.Chdir(root)
 	t.Setenv(child, "1")
 	t.Setenv("OVERGO_AUTOMATION_ROLE", "")
@@ -72,7 +72,7 @@ func TestALandingWithholdsFromTheMergedEnvironment(t *testing.T) {
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, ".overgo-runtime"), 0o755))
 	configure := func(configuration string) {
 		t.Helper()
-		testcheck.NoError(t, os.WriteFile(filepath.Join(root, ".overgo-runtime", processcontrol.LoopConfigFile), []byte(configuration), 0o600))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, ".overgo-runtime", processlock.LoopConfig.Name()), []byte(configuration), 0o600))
 	}
 	t.Chdir(root)
 	t.Setenv(child, "1")

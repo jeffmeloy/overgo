@@ -28,7 +28,7 @@ func TestARefusalKeepsItsCause(t *testing.T) {
 	} {
 		testcheck.Must(RecordRefusal(root, Classify("row/do", text)))(t)
 	}
-	data := testcheck.Must(os.ReadFile(filepath.Join(root, processlock.StateDirectory, refusalRecord)))(t)
+	data := testcheck.Must(os.ReadFile(filepath.Join(root, processlock.StateDirectory, processlock.LandingRefusals.Name())))(t)
 	var kept []struct {
 		Class string   `json:"class"`
 		Rules []string `json:"rules"`

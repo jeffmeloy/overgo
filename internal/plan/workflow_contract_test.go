@@ -80,8 +80,8 @@ func TestStopStateContract(t *testing.T) {
 	})
 	t.Run("malformed stop file blocks for repair", func(t *testing.T) {
 		root, _ := stopFixture(t)
-		testcheck.NoError(t, processlock.EnsureStateDirectory(root))
-		testcheck.NoError(t, os.WriteFile(filepath.Join(root, processlock.StateDirectory, stopFile), []byte("{invalid stop bytes"), 0o600))
+		testcheck.Must(processlock.StateIgnore.Place(root))(t)
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, processlock.StateDirectory, processlock.StopRecord.Name()), []byte("{invalid stop bytes"), 0o600))
 		got, err := ReadStop(t.Context(), root, orchestrationHead, ExecutionUnattended)
 		if err != nil || !got.Blocked || got.State != "invalid" {
 			t.Fatalf("malformed stop file: %+v %v", got, err)
@@ -130,7 +130,7 @@ func TestStopStateLivesOutsideTheStore(t *testing.T) {
 	if after, afterSequence := store.Head(); after != before || afterSequence != sequence {
 		t.Fatalf("recording a stop moved the store head from %v/%d to %v/%d", before, sequence, after, afterSequence)
 	}
-	if _, err := os.Stat(filepath.Join(root, processlock.StateDirectory, stopFile)); err != nil {
+	if _, err := os.Stat(filepath.Join(root, processlock.StateDirectory, processlock.StopRecord.Name())); err != nil {
 		t.Fatalf("stop state is not in the checkout's process state: %v", err)
 	}
 	testcheck.NoError(t, store.Close())

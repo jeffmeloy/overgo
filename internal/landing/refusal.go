@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,8 +62,6 @@ const (
 	// quarantined is ERROR_VIRUS_INFECTED, whose text a build prints when
 	// Windows quarantined its output.
 	quarantined syscall.Errno = 225
-	// refusalRecord holds the refusals in the checkout's process state.
-	refusalRecord = "landing_refusals.json"
 )
 
 // Classify classes a refusal from the text the gate, or its build, reported.
@@ -188,14 +185,13 @@ func saidFirst(first, rest string) string {
 	return first
 }
 
-// stateRecords reads the list the checkout at root keeps under name in its
+// stateRecords reads the list the checkout at root keeps as entry in its
 // process state: where the list is kept, and the records it holds, none when
 // it was never written.
-func stateRecords[Record any](root, name string) (record string, earlier []Record, err error) {
-	if err := processlock.EnsureStateDirectory(root); err != nil {
+func stateRecords[Record any](root string, entry processlock.StateEntry) (record string, earlier []Record, err error) {
+	if record, err = entry.Place(root); err != nil {
 		return "", nil, err
 	}
-	record = filepath.Join(root, processlock.StateDirectory, name)
 	if err := jsonfile.Decode(record, &earlier); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", nil, err
 	}
@@ -206,7 +202,7 @@ func stateRecords[Record any](root, name string) (record string, earlier []Recor
 // the checkout at root. A refusal carrying a RunStarted already recorded for
 // the same reference is returned as recorded without adding a duplicate.
 func RecordRefusal(root string, refusal Refusal) (Refusal, error) {
-	record, earlier, err := stateRecords[Refusal](root, refusalRecord)
+	record, earlier, err := stateRecords[Refusal](root, processlock.LandingRefusals)
 	if err != nil {
 		return refusal, err
 	}
@@ -230,7 +226,7 @@ func RecordRefusal(root string, refusal Refusal) (Refusal, error) {
 // landing_refusals.json with the stage it had reached, and marks the run
 // recorded so later sweeps do not duplicate it.
 func SweepKilledRefusals(root string) error {
-	record, runs, err := stateRecords[spent](root, spentRecord)
+	record, runs, err := stateRecords[spent](root, processlock.LandingWaits)
 	if err != nil || len(runs) == 0 {
 		return err
 	}
@@ -267,7 +263,7 @@ func SweepKilledRefusals(root string) error {
 // the checkout at root.
 func ReadRefusals(root string) ([]Refusal, error) {
 	_ = SweepKilledRefusals(root)
-	_, refusals, err := stateRecords[Refusal](root, refusalRecord)
+	_, refusals, err := stateRecords[Refusal](root, processlock.LandingRefusals)
 	return refusals, err
 }
 
@@ -344,7 +340,7 @@ func lastRefusedPackages(root, reference string) map[string]bool {
 	if root == "" || reference == "" {
 		return nil
 	}
-	_, refusals, err := stateRecords[Refusal](root, refusalRecord)
+	_, refusals, err := stateRecords[Refusal](root, processlock.LandingRefusals)
 	if err != nil {
 		return nil
 	}

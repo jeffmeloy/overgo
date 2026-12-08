@@ -15,8 +15,9 @@ import (
 // TestALandingLaneRecordsWhatEachTestExecuted verifies that a card lane's named tests of a package run each in a go
 // test of its own under coverage, and that the landing records, under the commit it lands as, what each that passed
 // executed, as the re-test runner does (one-rule-decides-what-runs/lane-tests-recorded): the test that calls the
-// package's function has it among its functions and the one that calls nothing has none of it, a skipped test leaves
-// no record, and a failing test fails the lane with no record of its own.
+// package's function has it among its functions; the one that calls nothing leaves no record, a profile naming no
+// function being none of what ran (SQA-678), so its package reach judges it; a skipped test leaves no record, and a
+// failing test fails the lane with no record of its own.
 func TestALandingLaneRecordsWhatEachTestExecuted(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -39,13 +40,12 @@ func TestALandingLaneRecordsWhatEachTestExecuted(t *testing.T) {
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(kept, processlock.StateDirectory), 0o700))
 	testcheck.NoError(t, l.recordReaches(kept, "landed"))
 	reaches := plan.ReadTestReach(kept)
-	doubles, nothing := reaches[plan.PassedTest("fixture/work", "TestDoubles")], reaches[plan.PassedTest("fixture/work", "TestNothing")]
-	if doubles.Commit != "landed" || !slices.Contains(doubles.Functions, "work/work.go Double") || nothing.Commit != "landed" || slices.Contains(nothing.Functions, "work/work.go Double") {
-		t.Fatalf("the reaches kept read %+v; want TestDoubles to have executed Double and TestNothing not, both at the landed commit", reaches)
+	if doubles := reaches[plan.PassedTest("fixture/work", "TestDoubles")]; doubles.Commit != "landed" || !slices.Contains(doubles.Functions, "work/work.go Double") {
+		t.Fatalf("the reaches kept read %+v; want TestDoubles to have executed Double, at the landed commit", reaches)
 	}
-	for _, test := range []string{"TestSkips", "TestFails"} {
+	for _, test := range []string{"TestNothing", "TestSkips", "TestFails"} {
 		if reach, recorded := reaches[plan.PassedTest("fixture/work", test)]; recorded {
-			t.Errorf("%s, which did not pass, left a record %+v", test, reach)
+			t.Errorf("%s, which executed nothing or did not pass, left a record %+v", test, reach)
 		}
 	}
 }

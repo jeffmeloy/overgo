@@ -26,7 +26,7 @@ func TestACloseDuringAMeasurementRunsWhenItLetsGo(t *testing.T) {
 	if started != 0 {
 		t.Fatalf("a measurement no close came during started the runner %d times; want none", started)
 	}
-	due := filepath.Join(root, processlock.StateDirectory, lanesDueFile)
+	due := filepath.Join(root, processlock.StateDirectory, processlock.LanesDue.Name())
 	testcheck.NoError(t, holdingTheLanes(root, &output, func() error {
 		testcheck.NoError(t, jsonfile.Write(due, lanesDue{Commit: "newer", Rows: []string{"a close"}}, clioptions.PrivateFileMode))
 		return runLanesDue(root, &output, func(string) error {

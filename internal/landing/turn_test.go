@@ -88,7 +88,7 @@ func TestCommitsOfTwoWorktreesTakeTurns(t *testing.T) {
 	// When the commit's first stage reports, the turn is taken: no one else has it.
 	during := false
 	reported := firstWrite{sync.OnceFunc(func() {
-		taken, err := processlock.Acquire(filepath.Join(fixture.repo, processlock.StateDirectory, turnLock), clioptions.PrivateFileMode)
+		taken, err := processlock.Acquire(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingTurnLock.Name()), clioptions.PrivateFileMode)
 		if during = errors.Is(err, processlock.ErrBusy); err == nil {
 			_ = taken.Close()
 		}
@@ -98,7 +98,7 @@ func TestCommitsOfTwoWorktreesTakeTurns(t *testing.T) {
 		t.Fatalf("a commit in the linked worktree = %q (%v), the turn held while its stages ran %t; want it landed there under the turn", landed, err, during)
 	}
 	var runs []spent
-	if err := jsonfile.Decode(filepath.Join(linked.repo, processlock.StateDirectory, spentRecord), &runs); err != nil || len(runs) != 1 || runs[0].Outcome != outcomeLanded || runs[0].Queue != 0 {
+	if err := jsonfile.Decode(filepath.Join(linked.repo, processlock.StateDirectory, processlock.LandingWaits.Name()), &runs); err != nil || len(runs) != 1 || runs[0].Outcome != outcomeLanded || runs[0].Queue != 0 {
 		t.Fatalf("the commit's record is %+v (%v), want one landed run that waited for no one", runs, err)
 	}
 	after := &landing{Options: Options{Repo: fixture.repo, Log: io.Discard}}

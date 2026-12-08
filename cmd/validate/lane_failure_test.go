@@ -29,7 +29,7 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 		"func TestFails(t *testing.T) { t.Fatal(\"the answer is 5, want 4\") }\n")
 	write("beta/beta_test.go", "package beta\n\nimport \"testing\"\n\nfunc TestShouldNotRun(t *testing.T) { t.Fatal(\"beta ran after alpha failed\") }\n")
 	write("gamma/gamma_test.go", "package gamma\n\nimport \"testing\"\n\nfunc TestLaterLaneShouldNotRun(t *testing.T) { t.Fatal(\"gamma lane ran after models failed\") }\n")
-	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
+	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	record := filepath.Join(t.TempDir(), "measurement_run.json")
 	started := time.Now()
 	running := plan.MeasurementRun{Commit: "measured", Process: os.Getpid(), Started: started, Phases: []plan.MeasurementPhase{
@@ -98,7 +98,7 @@ func TestAnEndedTestIsLoggedAsItEnds(t *testing.T) {
 	write("ended/ended_test.go", "package ended\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\n"+
 		"func TestEndsItsRun(t *testing.T) {\n\ttime.Sleep(2 * time.Second)\n\tparent, err := os.FindProcess(os.Getppid())\n"+
 		"\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\t_ = parent.Kill()\n\ttime.Sleep(time.Minute)\n}\n")
-	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
+	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	record := filepath.Join(t.TempDir(), "measurement_run.json")
 	started := time.Now()
 	testcheck.NoError(t, jsonfile.Write(record, plan.MeasurementRun{Commit: "measured", Process: os.Getpid(), Started: started,

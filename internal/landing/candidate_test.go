@@ -42,7 +42,7 @@ func TestTheChecksReadTheCommitNotTheFolder(t *testing.T) {
 	fixture.write("cmd/x/x.go", "package main\n\nfunc main() { println(1) }\n")
 	testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/next", Message: message, Log: &said, Preflight: true}))(t)
 	if trees := fixture.git("worktree", "list", "--porcelain"); strings.Count(trees, "worktree ") != 2 ||
-		!strings.Contains(trees, processlock.StateDirectory+"/"+candidateCheckout+"0") {
+		!strings.Contains(trees, processlock.StateDirectory+"/"+processlock.LandingCandidate.Name()+"0") {
 		t.Fatalf("the worktrees are\n%s\nwant the checkout and the one both runs read, kept in its process state", trees)
 	}
 }

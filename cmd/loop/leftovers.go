@@ -50,9 +50,6 @@ const (
 	agentWorktrees = protection.HarnessConfigDirectory + "worktrees/"
 	// noTrunk is why nothing reads as on the trunk when the main worktree is detached.
 	noTrunk = "the main worktree is on no branch, so nothing says what the trunk is"
-	// receiptPrefix opens the name of a listing's receipt, which ends with the trunk's commit:
-	// the listings of two commits are two files, and no literal is a whole file name.
-	receiptPrefix = "leftovers-"
 	// registrationPage bounds one read of the store's catalog, which refuses a read with no
 	// bound; it is the page cmd/overgodb's own walk of the catalog defaults to.
 	registrationPage = 1000
@@ -61,27 +58,25 @@ const (
 	pathRunes, runEnd = "abcdefghijklmnopqrstuvwxyz0123456789_-./", "/\x00/"
 	// noAnswer is the exit status with which git says no: a commit is not an ancestor, no line matches.
 	noAnswer = toolExit(1)
-	// removalReceipt is the file, in the process state of the trunk's checkout, that every removal
-	// appends its lines to. removalLock is the file there that one removing command locks at a
-	// time: nothing else keeps two from running at once, each on a listing the other changes.
-	removalReceipt, removalLock = receiptPrefix + "removed.txt", receiptPrefix + "removal.lock"
+	// removalReceipt names, among the leftovers' entries of the trunk checkout's process state (processlock.Leftovers),
+	// the file every removal appends its lines to, and removalLock the file one removing command locks at a time:
+	// nothing else keeps two from running at once, each on a listing the other changes. A listing's receipt is named by
+	// the trunk's commit: the listings of two commits are two files.
+	removalReceipt, removalLock = "removed.txt", "removal.lock"
 	// tokenDigits is how many hex digits of the digest of a listing's finished entries its token shows.
 	tokenDigits = 16
 	// withdrawalKey opens the key of a withdrawal's one commit, which ends with the head of the
 	// store it was made at: no two withdrawals share a key, so none is taken for another's repeat.
 	withdrawalKey = "loop/leftovers/withdrawn/"
-	// gateLock is the lock a commit holds in the process state of the checkout it runs in (internal/authoritylock).
-	gateLock = "gate.lock"
-	// commitRecord is the record of its waits that every run of a commit's checks adds to as it
-	// ends (internal/landing): the one file there that says a commit ran. The ignore rule and
-	// the gate's lock do not: a command that only takes that lock leaves both.
-	commitRecord = "landing_waits.json"
 )
 
 // commitFiles are what a commit writes in the process state of the checkout it runs in: the
 // ignore rule (internal/processlock), the gate's lock, and the records of its waits and of its
 // refusals (internal/landing). Any other entry there is a session's or a loop's, and holds the copy.
-var commitFiles = []string{".gitignore", gateLock, commitRecord, "landing_refusals.json"}
+// The record of its waits, which every run of a commit's checks adds to as it ends, is the one file
+// there that says a commit ran; the ignore rule and the gate's lock do not: a command that only takes
+// that lock leaves both.
+var commitFiles = []processlock.StateEntry{processlock.StateIgnore, processlock.GateLock, processlock.LandingWaits, processlock.LandingRefusals}
 
 // place is one line of the table: somewhere files accumulate, what it holds,
 // the state that makes an entry finished, the action, the function that lists
@@ -167,7 +162,7 @@ var leftoverPlaces = []place{
 	{"docs-untracked", "checkout:docs/", "files under docs that git does not track", "none: listed, never deleted", actionNever, untrackedUnder, nil},
 	{"media-samples", "checkout:assets/", "media samples, each named by the digest of its bytes", "nothing reads it: no test and no read document carries its digest", actionReport, samples, nil},
 	{"verification", "checkout:docs/verification/", "committed records of runs", "none: a record is kept, and one that names what the tree no longer has is history", actionNever, records, nil},
-	{"process-state", "checkout:" + processlock.StateDirectory + "/", "locks, markers and the cycle checkout", "none: the processes that write it own it", actionNever, wholeDirectory, nil},
+	{"process-state", "checkout:" + processlock.StateDirectory + "/", "the records, locks and checkouts the processes keep, each declared once (processlock.StateEntry), here and in the checkouts kept here", "no declared entry names it, so no process keeps it", actionDelete, unkeptState, removeState},
 	{"undeclared", "elsewhere:", "directories under the checkout or the data root that no line above names", "none: give it a line, or remove it by hand", actionReport, undeclared, nil},
 }
 
@@ -391,7 +386,7 @@ func (f *facts) copyState(tree landing.Worktree, helper bool) (state, rule strin
 	} else if off {
 		return stateHeld, fmt.Sprintf("its commit %.*s is not on the trunk", commitAbbreviation, tree.Head)
 	}
-	if holder, err := os.ReadFile(filepath.Join(written, guard.WorktreeHolder)); err == nil {
+	if holder, err := os.ReadFile(processlock.WorktreeHolder.Path(tree.Root)); err == nil {
 		held, _, _ := guard.ReadHold(holder)
 		return stateHeld, "the session " + held + " holds it"
 	} else if !errors.Is(err, fs.ErrNotExist) {
@@ -406,10 +401,10 @@ func (f *facts) copyState(tree landing.Worktree, helper bool) (state, rule strin
 		}
 		entries, _ := os.ReadDir(written)
 		for _, entry := range entries {
-			if !slices.Contains(commitFiles, entry.Name()) {
+			if !slices.ContainsFunc(commitFiles, func(written processlock.StateEntry) bool { return written.Name() == entry.Name() }) {
 				return stateHeld, "its process state holds " + entry.Name() + ", which no commit writes"
 			}
-			locked, ran = locked || entry.Name() == gateLock, ran || entry.Name() == commitRecord
+			locked, ran = locked || entry.Name() == processlock.GateLock.Name(), ran || entry.Name() == processlock.LandingWaits.Name()
 		}
 	}
 	status, err := gitRead(tree.Root, "status", "--porcelain=v1", "-z", "--ignored")
@@ -440,7 +435,7 @@ func (f *facts) copyState(tree landing.Worktree, helper bool) (state, rule strin
 		}
 	}
 	if !ran {
-		return stateUnknown, "it has no process state that holds the record of a commit's run, " + commitRecord + ", so nothing says a commit ran in it"
+		return stateUnknown, "it has no process state that holds the record of a commit's run, " + processlock.LandingWaits.Name() + ", so nothing says a commit ran in it"
 	}
 	if helper && tree.Locked {
 		return stateHeld, "git holds it locked against removal: " + tree.Lock
@@ -795,7 +790,7 @@ func sessionFolders(f *facts, line place) []leftover {
 	}
 	recorded := map[string]bool{}
 	for _, state := range states {
-		if session, named := strings.CutPrefix(state.Name(), guard.SessionState("")+"-"); named {
+		if session, named := strings.CutPrefix(state.Name(), processlock.SessionState.Name("-")); named {
 			recorded[session] = true
 		}
 	}
@@ -1049,6 +1044,29 @@ func wholeDirectory(f *facts, line place) []leftover {
 	return []leftover{{path: directory, state: state, rule: line.finished}}
 }
 
+// unkeptState lists, in the checkout's process state and in that of each checkout kept there (the cycle's, the lanes',
+// the checker's, the landing candidates'), each entry no declared entry names (processlock.Kept): no process keeps it,
+// so it is finished. Such entries had been found by hand, if at all: records that outlived their readers
+// (lanes_began.json, lanes_verdict.json) and the retired replay's worktree, kept in four of these directories at 367 MB
+// each (orphan-state-files).
+func unkeptState(f *facts, line place) []leftover {
+	unkept := func(child os.DirEntry, _ string) (string, string) {
+		if processlock.Kept(child.Name()) {
+			return "", ""
+		}
+		return stateFinished, line.finished
+	}
+	state := f.directory(line)
+	found := each(state, unkept)
+	children, _ := os.ReadDir(state)
+	for _, child := range children {
+		if child.IsDir() && processlock.Kept(child.Name()) {
+			found = append(found, each(filepath.Join(state, child.Name(), processlock.StateDirectory), unkept)...)
+		}
+	}
+	return found
+}
+
 // undeclared lists the directories nothing names: among the checkout's
 // untracked ones, which git lists without a walk, and among the data root's
 // own when the checkout does not hold it. A directory above a named one is
@@ -1192,7 +1210,8 @@ func goProcesses(listed []landing.Process, parent int) (running []string, err er
 func leftoversCommand(h hygiene, output io.Writer) error {
 	found, err := listLeftovers(h)
 	head, headErr := gitRead(h.checkout, "rev-parse", "HEAD")
-	if err = errors.Join(err, headErr, processlock.EnsureStateDirectory(h.checkout)); err != nil {
+	receipt, placeErr := processlock.Leftovers.Place(h.checkout, head[:min(len(head), commitAbbreviation)]+".txt")
+	if err = errors.Join(err, headErr, placeErr); err != nil {
 		return err
 	}
 	var text strings.Builder
@@ -1214,7 +1233,6 @@ func leftoversCommand(h hygiene, output io.Writer) error {
 		fmt.Fprintf(&text, "# %s at %s: %s; finished: %s; a finished entry: %s; %d entries, %d bytes measured, %d finished\n",
 			line.name, line.at, line.holds, line.finished, line.action, entries[line.name], bytes[line.name], entries[line.name+stateFinished])
 	}
-	receipt := filepath.Join(h.checkout, processlock.StateDirectory, receiptPrefix+head[:min(len(head), commitAbbreviation)]+".txt")
 	if err := os.WriteFile(receipt, []byte(text.String()), clioptions.PrivateFileMode); err != nil {
 		return err
 	}
@@ -1264,6 +1282,19 @@ func removeCopy(h hygiene, path string) error {
 	return nil
 }
 
+// removeState removes an entry no process keeps from a process state, and, where git registers it as a worktree, as
+// the retired replay's were, has git clear that registration once its directory is gone (removeCopy).
+func removeState(h hygiene, path string) error {
+	registered, err := gitRead(h.checkout, "worktree", "list", "--porcelain")
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(strings.Split(registered, "\n"), "worktree "+filepath.ToSlash(path)) {
+		return h.removeTree(path)
+	}
+	return removeCopy(h, path)
+}
+
 // removeBranch deletes a local branch as git does when it is merged, and
 // never by force: a branch git finds unmerged stays.
 func removeBranch(h hygiene, name string) error {
@@ -1273,10 +1304,11 @@ func removeBranch(h hygiene, name string) error {
 // removing takes the lock of the one removal that runs at a time, without
 // waiting: a second removal is refused, since each acts on a listing of its own.
 func (h hygiene) removing() (*processlock.Lock, error) {
-	if err := processlock.EnsureStateDirectory(h.checkout); err != nil {
+	locked, err := processlock.Leftovers.Place(h.checkout, removalLock)
+	if err != nil {
 		return nil, err
 	}
-	lock, err := processlock.Acquire(filepath.Join(h.checkout, processlock.StateDirectory, removalLock), clioptions.PrivateFileMode)
+	lock, err := processlock.Acquire(locked, clioptions.PrivateFileMode)
 	if err != nil {
 		return nil, fmt.Errorf("another removal holds the lock, or it cannot be taken, so nothing was removed: %w", err)
 	}
@@ -1292,7 +1324,7 @@ func (h hygiene) removing() (*processlock.Lock, error) {
 // gone, or stands under the other name the failure gives. A failure goes on
 // to the next entry; the failures are returned together.
 func (h hygiene) removeFinished(remove func(h hygiene, path string) error, commit func() error, done string, found []leftover, output io.Writer) error {
-	receipt, err := os.OpenFile(filepath.Join(h.checkout, processlock.StateDirectory, removalReceipt), os.O_APPEND|os.O_CREATE|os.O_WRONLY, clioptions.PrivateFileMode)
+	receipt, err := os.OpenFile(processlock.Leftovers.Path(h.checkout, removalReceipt), os.O_APPEND|os.O_CREATE|os.O_WRONLY, clioptions.PrivateFileMode)
 	if err != nil {
 		return err
 	}
@@ -1425,7 +1457,7 @@ func clearFinished(h hygiene, landed []string) string {
 		err = errors.Join(err, failure)
 	}
 	text := fmt.Sprintf("cleared %d of %d finished entries of %s, a line for each in %s", strings.Count("\n"+said.String(), "\nremoved\t"),
-		strings.Count(said.String(), "\n"), strings.Join(deletingPlaces(), ", "), filepath.Join(h.checkout, processlock.StateDirectory, removalReceipt))
+		strings.Count(said.String(), "\n"), strings.Join(deletingPlaces(), ", "), processlock.Leftovers.Path(h.checkout, removalReceipt))
 	if unclaimed > 0 {
 		text += fmt.Sprintf("; %s keeps %d entries no landed row is named for, listed by -leftovers", scratchPlace, unclaimed)
 	}

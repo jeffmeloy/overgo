@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -18,12 +17,8 @@ import (
 	"overgo/internal/processlock"
 )
 
-// statusFile is where go run ./cmd/loop -status keeps what it last read, in the checkout's process state, and percent
-// turns the refused share into the percentage it prints.
-const (
-	statusFile = "status.json"
-	percent    = 100
-)
+// percent turns the refused share into the percentage status prints.
+const percent = 100
 
 // workStatus is the state of the work in a checkout, as the owner asks for it: the dispatched step or why none is,
 // the last commit, the decisions waiting on the owner's answer (an act only the owner takes; one that changes a standing
@@ -155,7 +150,7 @@ func writeStatus(root string, said io.Writer) error {
 	if run, found, err := lastLanesRun(root); err == nil && found {
 		status.RetestRun = &run
 	}
-	if due, completed, err := lanesRecords(filepath.Join(root, processlock.StateDirectory)); err == nil && due.Commit != "" && !(completed.Commit == due.Commit && completed.passed()) {
+	if due, completed, err := lanesRecords(root); err == nil && due.Commit != "" && !(completed.Commit == due.Commit && completed.passed()) {
 		// A red run at the commit due leaves owed only what it did not pass (DeferredLanes.Owed).
 		if completed.Commit == due.Commit {
 			if due.Deferred, err = due.Deferred.Owed(root, due.Commit); err != nil {
@@ -171,7 +166,8 @@ func writeStatus(root string, said io.Writer) error {
 			status.CampaignSize = &campaignSizeStatus{Current: current, Baseline: *document.Baseline}
 		}
 	}
-	path, err := statePath(root, statusFile)
+	// What it last read is kept in the checkout's process state.
+	path, err := processlock.Status.Place(root)
 	if err != nil {
 		return err
 	}
@@ -241,12 +237,4 @@ func writeStatus(root string, said io.Writer) error {
 		}
 	}
 	return nil
-}
-
-// statePath is the file name holds in the process state of the checkout at root, the directory made where it is missing.
-func statePath(root, name string) (string, error) {
-	if err := processlock.EnsureStateDirectory(root); err != nil {
-		return "", err
-	}
-	return filepath.Join(root, processlock.StateDirectory, name), nil
 }

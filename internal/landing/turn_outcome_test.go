@@ -58,7 +58,7 @@ func TestACardWaitIsRecordedUnderItsStage(t *testing.T) {
 		t.Fatalf("the landing ended %v; want it refused for the commit made while it waited", err)
 	}
 	var runs []spent
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, spentRecord), &runs))
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingWaits.Name()), &runs))
 	if len(runs) == 0 || runs[len(runs)-1].Outcome != "verify" {
 		t.Fatalf("the refused landing's record reads %+v; want its outcome verify, the stage on the card it waited for", runs)
 	}

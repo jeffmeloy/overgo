@@ -144,7 +144,8 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 	write("repo/scripts/hook.txt", "work a stash holds\n")
 	git(repo, "stash", "push", "-q", "-m", "kept work")
 	git(repo, "branch", "merged-free", "master")
-	testcheck.NoError(t, processlock.EnsureStateDirectory(repo))
+	testcheck.Must(processlock.StateIgnore.Place(repo))(t)
+	write("repo/"+processlock.StateDirectory+"/retired.json", "{}\n")
 	copyAt := func(slash string, arguments ...string) string {
 		t.Helper()
 		git(repo, append(append([]string{"worktree", "add", "-q"}, arguments...), at(slash), "master")...)
@@ -162,7 +163,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 	}
 	// A commit ran in the emptied copy, and left the record of its run in its process state: the
 	// copy with none is of unknown state.
-	testcheck.NoError(t, processlock.EnsureStateDirectory(emptied))
+	testcheck.Must(processlock.StateIgnore.Place(emptied))(t)
 	write("temporary/sessions/s1/scratchpad/emptied/"+processlock.StateDirectory+"/landing_waits.json", "[]\n")
 	// As many changed paths as tracked files, one of them a file added: not an emptied copy.
 	replaced := copyAt("temporary/sessions/s1/scratchpad/replaced", "--detach")
@@ -177,8 +178,8 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 	aheadCommit := git(ahead, "rev-parse", "HEAD")
 	git(repo, "branch", "unmerged-free", aheadCommit)
 	held := copyAt("temporary/sessions/s2/scratchpad/held", "--detach")
-	testcheck.NoError(t, processlock.EnsureStateDirectory(held))
-	write("temporary/sessions/s2/scratchpad/held/"+processlock.StateDirectory+"/"+guard.WorktreeHolder, "s9\n")
+	testcheck.Must(processlock.StateIgnore.Place(held))(t)
+	write("temporary/sessions/s2/scratchpad/held/"+processlock.StateDirectory+"/"+processlock.WorktreeHolder.Name(), "s9\n")
 	testcheck.NoError(t, os.RemoveAll(copyAt("temporary/sessions/s2/scratchpad/gone", "--detach")))
 	copyAt("repo/.claude/worktrees/agent-clean", "--detach")
 	folder("repo/.claude/worktrees/agent-unlinked")
@@ -383,7 +384,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 			"verification|repo/docs/verification/old-probe.txt|never|kept",
 			"verification|repo/docs/verification/chart.dat|never|kept",
 			"verification|repo/docs/verification/suite/inputs.txt|never|kept",
-			"process-state|repo/.overgo-runtime|never|kept",
+			"process-state|repo/.overgo-runtime/retired.json|delete|finished",
 			"undeclared|repo/.claude/other|report|undeclared",
 			"undeclared|repo/stray|report|undeclared",
 			"undeclared|data/mystery|report|undeclared",
@@ -609,7 +610,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 		}
 		for _, line := range []string{
 			"report\tfinished\t7\tbin\t" + at("repo/bin/loose.exe") + "\t",
-			"never\tkept\t-\tprocess-state\t" + at("repo/.overgo-runtime") + "\t",
+			"delete\tfinished\t3\tprocess-state\t" + at("repo/.overgo-runtime/retired.json") + "\t",
 			"delete\theld\t-\tbranch\trefs/heads/merged-held\t",
 			"# bin at checkout:bin/: ",
 			"; a finished entry: report; 4 entries, 25 bytes measured, 1 finished\n",
@@ -964,7 +965,7 @@ func (s sandbox) landedCopy(repo, slash string) string {
 	gitFixture(s.t, helper, "add", "-A")
 	gitFixture(s.t, helper, "commit", "-q", "-m", "the commit of "+slash)
 	gitFixture(s.t, repo, "merge", "-q", "--ff-only", gitFixture(s.t, helper, "rev-parse", "HEAD"))
-	if err := processlock.EnsureStateDirectory(helper); err != nil {
+	if _, err := processlock.StateIgnore.Place(helper); err != nil {
 		s.t.Fatal(err)
 	}
 	for _, written := range []string{"gate.lock", "landing_waits.json", "landing_refusals.json"} {
@@ -1701,7 +1702,7 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 			t.Fatalf("git's worktrees, branches and stashes are\n%s\nwant\n%s", now, git)
 		}
 	}
-	receipt := s.at(removalState + "/" + removalReceipt)
+	receipt := s.at(removalState + "/" + processlock.Leftovers.Name(removalReceipt))
 	// Of the scratch folder a commit of landed-row clears that row's folder alone: the folder no row was ever named
 	// for and the loose files are finished, listed for the deleting command, and left (scratch-kept).
 	finished := []string{"repo/tmp/landed-row"}
@@ -1735,7 +1736,7 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 	}
 
 	t.Run("a commit clears every place whose finished entries are deleted", func(t *testing.T) {
-		if got, want := deletingPlaces(), []string{"helper-copy", "branch", "experiment", "session-scratch", "temporary-build", "build-cache", "tmp"}; !slices.Equal(got, want) {
+		if got, want := deletingPlaces(), []string{"helper-copy", "branch", "experiment", "session-scratch", "temporary-build", "build-cache", "tmp", "process-state"}; !slices.Equal(got, want) {
 			t.Fatalf("the table deletes the finished entries of the places %q, want exactly %q", got, want)
 		}
 	})
@@ -1762,8 +1763,8 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 	})
 
 	t.Run("a clearing that cannot run, or whose remover of directories fails, leaves the commit ready and says why", func(t *testing.T) {
-		testcheck.NoError(t, processlock.EnsureStateDirectory(repo))
-		other := testcheck.Must(processlock.Acquire(s.at(removalState+"/"+removalLock), 0o600))(t)
+		testcheck.Must(processlock.StateIgnore.Place(repo))(t)
+		other := testcheck.Must(processlock.Acquire(s.at(removalState+"/"+processlock.Leftovers.Name(removalLock)), 0o600))(t)
 		outcome, calls := commit(t, h, "", nil)
 		if closeErr := other.Close(); closeErr != nil || outcome.Outcome != outcomeReady || outcome.Commit == "" || !strings.Contains(outcome.Cleared, "another removal") || !slices.Equal(calls, []string{phaseGate, phaseLanded, clearedCall}) {
 			t.Fatalf("with the removal lock held the commit ended %+v after %v (close: %v), want it ready, saying another removal holds the lock", outcome, calls, closeErr)
@@ -1901,12 +1902,12 @@ func TestHelperCopyIsRemovedOnceItsCommitIsOnTheTrunk(t *testing.T) {
 	s.landedCopy(repo, copies+"edited")
 	s.write(copies+"edited/source/tracked.txt", "edited\n")
 	s.landedCopy(repo, copies+"heldby")
-	s.write(copies+"heldby"+state+guard.WorktreeHolder, "s9\n")
+	s.write(copies+"heldby"+state+processlock.WorktreeHolder.Name(), "s9\n")
 	// A hold that cannot be read, as a directory where the hold is kept cannot (SQA-384's class).
 	s.landedCopy(repo, copies+"unreadable")
-	testcheck.NoError(t, os.MkdirAll(s.at(copies+"unreadable"+state+guard.WorktreeHolder), 0o700))
+	testcheck.NoError(t, os.MkdirAll(s.at(copies+"unreadable"+state+processlock.WorktreeHolder.Name()), 0o700))
 	s.landedCopy(repo, copies+"stated")
-	s.write(copies+"stated"+state+guard.SessionState("s3"), "{}\n")
+	s.write(copies+"stated"+state+processlock.SessionState.Name(guard.SessionSuffix("s3")), "{}\n")
 	s.landedCopy(repo, copies+"ignored")
 	s.write(copies+"ignored/tmp/probe.txt", "ignored\n")
 	committing := testcheck.Must(authoritylock.Acquire(s.landedCopy(repo, copies+"locked")))(t)
@@ -1915,14 +1916,14 @@ func TestHelperCopyIsRemovedOnceItsCommitIsOnTheTrunk(t *testing.T) {
 	gitFixture(t, repo, "worktree", "add", "-q", "--detach", s.at(copies+"fresh"), "master")
 	// Process state that no commit made: what a command that only takes the gate's lock leaves.
 	gitFixture(t, repo, "worktree", "add", "-q", "--detach", s.at(copies+"prepared"), "master")
-	testcheck.NoError(t, processlock.EnsureStateDirectory(s.at(copies+"prepared")))
+	testcheck.Must(processlock.StateIgnore.Place(s.at(copies + "prepared")))(t)
 	s.write(copies+"prepared"+state+"gate.lock", "")
 	gitFixture(t, repo, "worktree", "add", "-q", "--detach", s.at(copies+"gone"), "master")
 	testcheck.NoError(t, os.RemoveAll(s.at(copies+"gone")))
 	ahead := s.landedCopy(repo, copies+"ahead")
 	gitFixture(t, ahead, "commit", "-q", "--allow-empty", "-m", "ahead of the trunk")
 	gitFixture(t, repo, "worktree", "add", "-q", "-b", "merged-held", s.at("lanes/merged"), "master")
-	testcheck.NoError(t, processlock.EnsureStateDirectory(repo))
+	testcheck.Must(processlock.StateIgnore.Place(repo))(t)
 	gitFixture(t, repo, "worktree", "add", "-q", "--detach", s.at("repo"+state+"cycle"), "master")
 
 	unread := func() ([]string, error) {
@@ -1996,7 +1997,7 @@ func TestHelperCopyIsRemovedOnceItsCommitIsOnTheTrunk(t *testing.T) {
 			{"ignored", "kept", "the first tmp/"},
 			{"heldby", "kept", "the session s9 holds it"},
 			{"unreadable", "kept", "its hold cannot be read"},
-			{"stated", "kept", "its process state holds " + guard.SessionState("s3")},
+			{"stated", "kept", "its process state holds " + processlock.SessionState.Name(guard.SessionSuffix("s3"))},
 			{"ahead", "kept", "is not on the trunk"},
 			{"locked", "kept", "a commit is running in it"},
 			{"reserved", "kept", "git holds it locked against removal: its session keeps it"},

@@ -14,17 +14,17 @@ import (
 	"overgo/internal/plan"
 )
 
-// DeferredRetestMarker appears in the lanes stage detail whenever reached non-edited GPU/model tests are deferred to the
-// post-commit re-test runner.
-const DeferredRetestMarker = "deferred to post-commit re-test"
+// deferredRetestMarker opens what the lanes stage's detail, and so the landing's message, says of the reached GPU and
+// model tests of packages it did not edit that it puts off to the post-commit re-test, which every landing of code makes
+// its commit due for (cmd/loop): it is said, and nothing reads it back (SQA-680).
+const deferredRetestMarker = "deferred to post-commit re-test"
 
 // FailingTests are the tests failing on the trunk checkout at root, as the results and reaches it keeps say: each whose
-// last result failed (a yield is none) at inputs no commit since has changed, the one rule reading a failure as it reads
-// a pass (executedReach); a failure whose record says nothing of what it executed stands only at the trunk's HEAD. A
-// failure whose inputs changed is owed a rerun, which says again whether it fails, and a run that recorded no failed
-// test leaves none: trunk is red only while a test fails (red-from-records, the owner's "why red if no failure": the
-// verdict file's red at b5158e298 named no test and blocked every landing but the runner's for hours after its fix
-// landed, its settlement waiting on a whole run that each admitted landing restarted).
+// last result failed (a yield is none) and still holds at the trunk's HEAD by the one rule a pass is judged by
+// (holdingAt), in the lane its result was kept in: nothing it executed or reads changed since, nor its own function, nor
+// the data. A failure whose inputs changed is owed a rerun, which says again whether it fails, and a failure kept with
+// no lane is owed one too, no lane's reach deciding what reaches it; a run that recorded no failed test leaves none:
+// trunk is red only while a test fails (red-from-records, the owner's "why red if no failure").
 func FailingTests(ctx context.Context, root string) []string {
 	failed := slices.DeleteFunc(plan.FailedLaneTests(root), func(key string) bool { return strings.HasPrefix(key, "cycle lane ") })
 	if len(failed) == 0 {
@@ -34,15 +34,9 @@ func FailingTests(ctx context.Context, root string) []string {
 	if err != nil {
 		return failed
 	}
-	at, results := strings.TrimSpace(string(head)), plan.ReadTestResults(root)
-	judge := executedReach(changesAt(treeAt{ctx: ctx, root: root, at: at}), root)
-	return slices.DeleteFunc(failed, func(key string) bool {
-		result := results[key]
-		if judged, holds, elsewhere := judge(moduleRelativePackage(key), key, result.Commit); judged {
-			return !holds || len(elsewhere) > 0
-		}
-		return result.Commit != at
-	})
+	results := plan.ReadTestResults(root)
+	holds := holdingAt(ctx, root, strings.TrimSpace(string(head)), root, results, nil, true)
+	return slices.DeleteFunc(failed, func(key string) bool { return !holds(results[key].Lane, moduleRelativePackage(key), key) })
 }
 
 // moduleRelativePackage normalizes a failing target such as

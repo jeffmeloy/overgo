@@ -18,11 +18,11 @@ import (
 // unreadableHold stands for the holder of a hold that cannot be read, where a message names the session holding.
 const unreadableHold = "(unknown: its hold cannot be read)"
 
-// heldBy is the session the hold of the checkout at root names (WorktreeHolder), when that is another session than
+// heldBy is the session the hold of the checkout at root names (processlock.WorktreeHolder), when that is another session than
 // session and its process still runs, or was not recorded: a hold whose process has exited names a session that has
 // ended, which the next implementing session's turn clears.
 func heldBy(root, session string) string {
-	raw, err := os.ReadFile(filepath.Join(root, processlock.StateDirectory, WorktreeHolder))
+	raw, err := os.ReadFile(processlock.WorktreeHolder.Path(root))
 	if errors.Is(err, fs.ErrNotExist) {
 		return ""
 	}

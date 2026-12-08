@@ -19,10 +19,6 @@ import (
 	"overgo/internal/processlock"
 )
 
-// planAside is where the lead's edited plan is kept, in the process state of
-// the trunk's checkout, for the moment its file holds the tip's.
-const planAside = "plan.following"
-
 // followedPlan is the lead's working plan, working, with the commit's own change to the tip's plan, held, made to it
 // again. The steps the commit landed leave it, and each row's count gives up what the commit took from it. What the
 // commit's plan adds to the tip's is added (follow-added/do): a row the commit added and left open goes where the
@@ -208,7 +204,8 @@ func (l *landing) trunkFollows(ctx context.Context, landed string) (func(moved b
 		if !moved {
 			return nil
 		}
-		aside := filepath.Join(l.trunk, processlock.StateDirectory, planAside)
+		// The lead's edited plan is kept aside in the trunk checkout's process state for the moment its file holds the tip's.
+		aside := processlock.PlanAside.Path(l.trunk)
 		if edited != nil {
 			// The merge reads the plan's file as the tip's; the lead's waits beside it, kept there before the tip's
 			// replaces it, so a failure to keep it leaves the lead's plan as it was.

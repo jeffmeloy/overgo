@@ -114,8 +114,8 @@ func (l *landing) production(ctx context.Context) (map[string]bool, error) {
 // on, and its tests and the stages' own rewrites kept, whatever each check runs (undo-every-check/every-kind). A check
 // that passes there proves nothing of the change and is refused; one that fails on a test's assertion caught it; any
 // check that fails before a test asserts anything, such as a package or browser discovery build failure, is no evidence
-// and is said so. A change that shrinks production Go or touches none takes no undo run (SQA-623). What it found goes
-// into the message.
+// and is said so. A change that shrinks production Go, touches none, or changes only its comments and layout takes no
+// undo run (SQA-623). What it found goes into the message.
 func (l *landing) undo(ctx context.Context) error {
 	restored, checks, none, err := l.undoable(ctx)
 	if err != nil {
@@ -196,6 +196,17 @@ func (l *landing) undoable(ctx context.Context) (restored, checks []string, none
 	checks = slices.DeleteFunc(slices.Clone(l.verifiers), func(check string) bool { return strings.TrimSpace(check) == "" })
 	if len(restored) == 0 {
 		none = "none run: the change touches no production Go"
+		return restored, checks, none, nil
+	}
+	// A production file whose edit is only comments and layout changes nothing a check can catch, as the declaration
+	// diff the lanes read says (codeChanges.silent), so it is not restored: a comment's fix could not land alone, no
+	// check able to fail without it (plan-tool-friction).
+	changes, err := changesSince(treeAt{ctx: ctx, root: l.Repo, at: l.candidate}, l.head)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if restored = slices.DeleteFunc(restored, changes.silent); len(restored) == 0 {
+		none = "none run: the change's production Go changes only its comments and layout"
 		return restored, checks, none, nil
 	}
 	shrinks, err := l.shrinksProductionGo(ctx, restored)

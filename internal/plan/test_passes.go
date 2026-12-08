@@ -23,7 +23,10 @@ import (
 // what it reads changes, so the test is not rerun to skip again, and nothing that
 // counts passes counts it (SQA-672).
 type TestResult struct {
-	Commit       string    `json:"commit"`
+	Commit string `json:"commit"`
+	// Lane is the lane the test ran in, whose reach of a change says whether it reaches the test; a result kept with
+	// none, as the gate keeps its passes, is judged by the lane its reader names.
+	Lane         string    `json:"lane,omitzero"`
 	DataDigest   string    `json:"data_digest,omitzero"`
 	Failed       bool      `json:"failed,omitzero"`
 	Yielded      bool      `json:"yielded,omitzero"`
@@ -36,10 +39,6 @@ func (result TestResult) Passed() bool {
 	return !result.Failed && !result.Yielded && !result.Inapplicable
 }
 
-// testResultsFile keeps each test's last result in the trunk checkout's state, which a landing and a run of the cycle's
-// lanes from another checkout write too; it kept passes alone before, which read as results that did not fail.
-const testResultsFile = "test_passes.json"
-
 // PassedTest names a test as its result is kept: its package's import path, a space, and its name; a lane run whole
 // is kept as LaneTest names it.
 func PassedTest(pkg, test string) string { return pkg + " " + test }
@@ -48,10 +47,11 @@ func PassedTest(pkg, test string) string { return pkg + " " + test }
 func LaneTest(lane string) string { return "cycle lane " + lane }
 
 // ReadTestResults reads each test's last result kept at root, by PassedTest; none where nothing is kept or it cannot
-// be read.
+// be read. The trunk checkout keeps them, a landing and a run of the cycle's lanes from another checkout writing them
+// too; it kept passes alone before, which read as results that did not fail.
 func ReadTestResults(root string) map[string]TestResult {
 	kept := map[string]TestResult{}
-	if jsonfile.Decode(filepath.Join(root, processlock.StateDirectory, testResultsFile), &kept) != nil {
+	if jsonfile.Decode(processlock.TestResults.Path(root), &kept) != nil {
 		return map[string]TestResult{}
 	}
 	return kept
@@ -77,7 +77,11 @@ func RecordTestResults(root string, result TestResult, tests ...string) (err err
 		}
 		results[test] = result
 	}
-	return jsonfile.Write(filepath.Join(root, processlock.StateDirectory, testResultsFile), results, runRecordMode)
+	path, err := processlock.TestResults.Place(root)
+	if err != nil {
+		return err
+	}
+	return jsonfile.Write(path, results, runRecordMode)
 }
 
 // ancestorOf answers whether one commit of the repository at root is a strict ancestor of another, asking git once a
@@ -107,8 +111,6 @@ type LaneTestEntry struct {
 	Name    string `json:"name"`
 }
 
-const laneInventoryFile = "lane_inventory.json"
-
 // ReadLaneInventory returns the revision-bound cycle-lane test inventory stored
 // for commit at root, and whether a receipt exists for that commit.
 func ReadLaneInventory(root, commit string) (map[string][]LaneTestEntry, bool) {
@@ -116,7 +118,7 @@ func ReadLaneInventory(root, commit string) (map[string][]LaneTestEntry, bool) {
 		return nil, false
 	}
 	all := map[string]map[string][]LaneTestEntry{}
-	if jsonfile.Decode(filepath.Join(root, processlock.StateDirectory, laneInventoryFile), &all) != nil {
+	if jsonfile.Decode(processlock.LaneInventory.Path(root), &all) != nil {
 		return nil, false
 	}
 	lanes, ok := all[commit]
@@ -147,7 +149,11 @@ func RecordLaneInventory(root, commit, lane string, tests []LaneTestEntry) (err 
 		return cmp.Or(cmp.Compare(a.Package, b.Package), cmp.Compare(a.Name, b.Name))
 	})
 	lanes[lane] = sorted
-	return jsonfile.Write(filepath.Join(root, processlock.StateDirectory, laneInventoryFile), map[string]map[string][]LaneTestEntry{commit: lanes}, runRecordMode)
+	path, err := processlock.LaneInventory.Place(root)
+	if err != nil {
+		return err
+	}
+	return jsonfile.Write(path, map[string]map[string][]LaneTestEntry{commit: lanes}, runRecordMode)
 }
 
 // FailedLaneTests returns every sorted test in test_passes.json whose latest

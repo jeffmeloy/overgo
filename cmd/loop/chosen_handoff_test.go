@@ -11,6 +11,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -22,7 +23,7 @@ import (
 func TestPublicationReadsTheCellsPhasesChoice(t *testing.T) {
 	t.Parallel()
 	for _, chose := range [][]string{{}, {"model:sha256:qwen inference"}} {
-		root, state := t.TempDir(), filepath.Join(t.TempDir(), cycleStateFile)
+		root, state := t.TempDir(), filepath.Join(t.TempDir(), processlock.CycleState.Name())
 		var seen [][]string
 		cells := 0
 		validate := func(environment []string, arguments ...string) error {

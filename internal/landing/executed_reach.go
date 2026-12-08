@@ -27,7 +27,7 @@ import (
 // changed (testEntries, by directory and name), the Go files whose edit reaches no package whole (narrow: a test file
 // with the tests whose own functions it changed, and any Go file whose edit is only comments and layout, with none),
 // every changed path, and the paths outside any package, which the record of what each lane reads decides
-// (StillCurrent).
+// (StillHolds).
 type codeChanges struct {
 	functions, packages, testPackages, testEntries map[string]bool
 	narrow                                         map[string][]string
@@ -391,15 +391,15 @@ func reachStillHolds(reach plan.ExecutedReach, pkg, machine string, changes code
 	return true
 }
 
-// StillCurrent says whether a result kept under key, a test of pkg in lane, or the lane itself run whole (pkg empty),
-// is a pass that is current: one whose commit's changes, as diff reads them, reach neither the package nor, for a lane
-// run whole, the lane (the package reach of every lane, discovered once), and whose recorded external data digest matches dataDigest when
-// dataDigest is non-empty (SQA-315, SQA-631). A failure, a test with no result, a changed external data root, and a
-// commit whose changes diff cannot read are never current (lanes-record). Where judge answers for a test (what its pass
-// executed, retries-keep-passes), its answer replaces package reach for the code, and the changed paths it names, outside
-// any package or changing one at its level, are read by the lane's reach as before.
+// StillHolds says whether a result kept under key, a test of pkg in lane, or the lane itself run whole (pkg empty),
+// still says what the test does, a pass or a failure alike: one whose commit's changes, as diff reads them, reach neither
+// the package nor, for a lane run whole, the lane (the package reach of every lane, discovered once), and whose recorded
+// external data digest matches dataDigest when dataDigest is non-empty (SQA-315, SQA-631). A test with no result, a
+// yield, a changed external data root, and a commit whose changes diff cannot read never hold (lanes-record). Where judge
+// answers for a test (what its run executed, retries-keep-passes), its answer replaces package reach for the code, and
+// the changed paths it names, outside any package or changing one at its level, are read by the lane's reach as before.
 // Its lanes' reach is discovered with the document census readers gives, nil taking one of its own (discover).
-func StillCurrent(root string, results map[string]plan.TestResult, dataDigest string, diff func(base string) ([]string, error), judge ReachJudge, readers func() (map[string][]string, error)) func(lane, pkg, key string) bool {
+func StillHolds(root string, results map[string]plan.TestResult, dataDigest string, diff func(base string) ([]string, error), judge ReachJudge, readers func() (map[string][]string, error)) func(lane, pkg, key string) bool {
 	// every lane a test can belong to, the cycle's and the gate's, by name, with their package reach, discovered once a
 	// check (SQA-661: the fallback knew only the cycle's lanes, called the others' tests current, and discovered the
 	// reach again for every commit a pass was kept at).
@@ -448,7 +448,7 @@ func StillCurrent(root string, results map[string]plan.TestResult, dataDigest st
 	}
 	return func(lane, pkg, key string) bool {
 		result, held := results[key]
-		if !held || result.Failed || result.Yielded || result.Commit == "" {
+		if !held || result.Yielded || result.Commit == "" {
 			return false
 		}
 		if dataDigest != "" && result.DataDigest != dataDigest {
@@ -510,10 +510,10 @@ func changesAt(tree treeAt) func(base string) (codeChanges, error) {
 // CurrentTests is the one rule over records the landing and the re-test both read (one-rule-decides-what-runs): whether
 // the test kept under key, of the package directory pkg in lane, passed at a commit since which nothing it executed or
 // reads changed, nor its own function, for the checkout at root (its working tree, where a landing's candidate stands)
-// against the results and reaches kept at kept (StillCurrent, executedReach). A test file whose edit changed only some
-// tests' own functions, or only comments and layout, reaches no other test, judged by what it executed or by its
-// lane's package reach alike (SQA-666). A test kept as declared inapplicable here is current as a pass is, until what it
-// reads changes, and is no pass to anything that counts passes (SQA-672).
+// against the results and reaches kept at kept (holdingAt). A test file whose edit changed only some tests' own
+// functions, or only comments and layout, reaches no other test, judged by what it executed or by its lane's package
+// reach alike (SQA-666). A test kept as declared inapplicable here is current as a pass is, until what it reads changes,
+// and is no pass to anything that counts passes (SQA-672).
 func CurrentTests(ctx context.Context, root, kept string, results map[string]plan.TestResult) func(lane, pkg, key string) bool {
 	return CurrentTestsAt(ctx, root, "", kept, results)
 }
@@ -522,18 +522,24 @@ func CurrentTests(ctx context.Context, root, kept string, results map[string]pla
 // than to the working tree, so a question about a commit, as -lanes-passed-at asks, reads the rule a run reads (SQA-672);
 // at empty is the working tree.
 func CurrentTestsAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult) func(lane, pkg, key string) bool {
-	return currentTestsAt(ctx, root, at, kept, results, nil)
+	return holdingAt(ctx, root, at, kept, results, nil, false)
 }
 
-// currentTestsAt is CurrentTestsAt discovering its lanes' reach with the document census readers gives (discover).
-func currentTestsAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult, readers census) func(lane, pkg, key string) bool {
+// holdingAt is the one rule, read of passes (failed false: CurrentTests) and of failures (failed true: FailingTests)
+// alike: whether the result kept under key is of that kind and still holds at the commit at of the checkout at root,
+// nothing it executed or reads having changed since (StillHolds, executedReach), nor its test's own function; its lanes'
+// reach is discovered with the document census readers gives (discover). A failure is judged as a pass is, so a change
+// that would rerun a pass owes a failure its rerun, and one that would leave a pass current leaves the failure standing
+// (SQA-679: a copy of part of the rule for failures read every changed path outside a package, the plan among them, as
+// one that reached them, and an edit to the failing test itself as none).
+func holdingAt(ctx context.Context, root, at, kept string, results map[string]plan.TestResult, readers census, failed bool) func(lane, pkg, key string) bool {
 	changes := changesAt(treeAt{ctx: ctx, root: root, at: at})
-	current := StillCurrent(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
+	holds := StillHolds(root, results, plan.CurrentDataDigest(), func(base string) ([]string, error) {
 		changed, err := changes(base)
 		return changed.wholePaths(), err
 	}, executedReach(changes, kept), readers)
 	return func(lane, pkg, key string) bool {
-		if !current(lane, pkg, key) {
+		if results[key].Failed != failed || !holds(lane, pkg, key) {
 			return false
 		}
 		changed, err := changes(results[key].Commit)

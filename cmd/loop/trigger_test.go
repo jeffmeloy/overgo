@@ -64,7 +64,7 @@ func TestAHandStartedRunWaitsForTheTrigger(t *testing.T) {
 	testcheck.NoError(t, plan.RecordTestResults(repository, plan.TestResult{Commit: head, Failed: false, Ended: time.Now()}, plan.LaneTest("models")))
 	check("a measurement row once lanes are green again", closing, true)
 
-	testcheck.WriteTextFile(t, repository, filepath.Join(processlock.StateDirectory, cycleCreditFile), `{"Commit":"`+head+`"}`)
+	testcheck.WriteTextFile(t, repository, filepath.Join(processlock.StateDirectory, processlock.CycleCredit.Name()), `{"Commit":"`+head+`"}`)
 	check("a cycle a run left unfinished", fix, true)
 }
 

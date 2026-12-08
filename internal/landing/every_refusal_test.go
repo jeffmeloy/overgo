@@ -40,7 +40,7 @@ func TestEveryStageRefusalIsRecorded(t *testing.T) {
 	}
 
 	var refusals []Refusal
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, refusalRecord), &refusals))
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingRefusals.Name()), &refusals))
 	if len(refusals) != 1 || refusals[0].Reference != "row/do" || refusals[0].Class != "verify" || refusals[0].Cause == "" {
 		t.Fatalf("after stage refusal, landing_refusals.json = %+v; want 1 verify refusal with cause", refusals)
 	}
@@ -55,7 +55,7 @@ func TestEveryStageRefusalIsRecorded(t *testing.T) {
 		t.Fatal("expected canceled landing to refuse, got nil")
 	}
 	refusals = nil
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, refusalRecord), &refusals))
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingRefusals.Name()), &refusals))
 	if len(refusals) != 2 || refusals[1].Cause == "" {
 		t.Fatalf("after interrupted run, landing_refusals.json = %+v; want 2 refusals with causes", refusals)
 	}
@@ -111,14 +111,14 @@ func TestAKilledLandingIsRecordedWithItsStage(t *testing.T) {
 		t.Fatal("Worklist returned no items after killed landing")
 	}
 	var refusals []Refusal
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, refusalRecord), &refusals))
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingRefusals.Name()), &refusals))
 	if len(refusals) != 1 || refusals[0].Reference != "row/do" || refusals[0].Class != "verify" || !strings.Contains(refusals[0].Cause, "verify") {
 		t.Fatalf("after killed landing, landing_refusals.json = %+v; want 1 verify refusal with cause", refusals)
 	}
 	// A second Worklist call must not duplicate the swept refusal.
 	testcheck.Must(Worklist(fixture.repo))(t)
 	refusals = nil
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, refusalRecord), &refusals))
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingRefusals.Name()), &refusals))
 	if len(refusals) != 1 {
 		t.Fatalf("second Worklist duplicated killed refusal: %d entries", len(refusals))
 	}

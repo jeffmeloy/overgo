@@ -14,6 +14,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/loop"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/recipe"
 	"overgo/internal/scorecard"
 	"overgo/internal/testcheck"
@@ -26,7 +27,7 @@ import (
 // publication could not read the run's failed evaluations.
 func TestAPhaseInTheCycleCheckoutReachesTheRunRecord(t *testing.T) {
 	t.Parallel()
-	kept := testcheck.Must(filepath.Abs(plan.MeasurementRunPath(loopWorktree)))(t)
+	kept := testcheck.Must(filepath.Abs(processlock.MeasurementRun.Path(loopWorktree)))(t)
 	given := (&runRecorder{root: loopWorktree}).environment()
 	if want := clioptions.MeasurementRunEnvironment + "=" + kept; !slices.Equal(given, []string{want}) {
 		t.Fatalf("a run kept at %q gives its phases %q, want %q", loopWorktree, given, want)
@@ -53,7 +54,7 @@ func TestARunRecordsItsEnd(t *testing.T) {
 	runs := 0
 	improver := improvement{root: repository, plan: emptyPlan(t), records: records, run: run, fill: func(string) error { return nil }}
 	improver.measure = func(_ string, filed func() error) error {
-		return measurePhases(filepath.Join(t.TempDir(), cycleStateFile), "commit|store|obligations", io.Discard, filed, run, func(environment []string, arguments ...string) error {
+		return measurePhases(filepath.Join(t.TempDir(), processlock.CycleState.Name()), "commit|store|obligations", io.Discard, filed, run, func(environment []string, arguments ...string) error {
 			switch strings.Join(arguments, " ") {
 			case "-run -cells -reached":
 				runs++

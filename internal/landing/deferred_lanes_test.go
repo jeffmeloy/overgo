@@ -59,7 +59,7 @@ func TestEveryDeferredLaneRunsInItsRetest(t *testing.T) {
 		LanePackageKey("cuda", "./internal/a"), plan.PassedTest("overgo/internal/b", "TestB"), LanePackageKey("models", "./internal/e")))
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "c", Yielded: true, Ended: time.Now()}, LanePackageKey("cuda", "./internal/y")))
 	testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: "other", Ended: time.Now()}, LanePackageKey("cuda", "./internal/f")))
-	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, realDataRecord), map[string][]string{"./internal/reads": {"TestReads"}}, clioptions.PrivateFileMode))
+	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, processlock.RealDataReaders.Name()), map[string][]string{"./internal/reads": {"TestReads"}}, clioptions.PrivateFileMode))
 	carried := DeferredLanes{"cuda": {"./internal/a", "./internal/b", "./internal/e", "./internal/f", "./internal/y"}, RealDataLane: {"./internal/reads", "./internal/stale"}}
 	owed := testcheck.Must(carried.Owed(root, "c"))(t)
 	if want := (DeferredLanes{"cuda": {"./internal/b", "./internal/e", "./internal/f", "./internal/y"}, RealDataLane: {"./internal/reads"}}); !maps.EqualFunc(owed, want, slices.Equal) {

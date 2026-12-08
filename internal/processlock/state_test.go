@@ -25,7 +25,7 @@ func TestStateDirectoryIgnoresItself(t *testing.T) {
 	var writers sync.WaitGroup
 	failures := make([]error, 8)
 	for index := range failures {
-		writers.Go(func() { failures[index] = EnsureStateDirectory(root) })
+		writers.Go(func() { failures[index] = ensureStateDirectory(root) })
 	}
 	writers.Wait()
 	for _, err := range failures {
@@ -45,7 +45,7 @@ func TestStateDirectoryIgnoresItself(t *testing.T) {
 	for _, entry := range entries {
 		names = append(names, entry.Name())
 	}
-	if got, want := strings.Join(names, " "), stateIgnoreFile+" holder.lock"; got != want {
+	if got, want := strings.Join(names, " "), StateIgnore.Name()+" holder.lock"; got != want {
 		t.Fatalf("state directory holds %q, want %q", got, want)
 	}
 }

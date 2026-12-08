@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
-	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
@@ -51,13 +50,13 @@ func TestACommitRefusesAtOnceWhereTheStoreDoesNotOpen(t *testing.T) {
 	t.Setenv(dataroot.Env, "")
 	configuration := testcheck.Must(json.Marshal(map[string]any{"name": "fixture", "environment": map[string]string{dataroot.Env: folder}}))(t)
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, processlock.StateDirectory), 0o755))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, processlock.StateDirectory, processcontrol.LoopConfigFile), configuration, 0o600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, processlock.StateDirectory, processlock.LoopConfig.Name()), configuration, 0o600))
 	testcheck.NoError(t, commitReady(loopWorktree))
 
 	// A configured folder that holds no store is refused, the folder named.
 	empty := t.TempDir()
 	configuration = testcheck.Must(json.Marshal(map[string]any{"name": "fixture", "environment": map[string]string{dataroot.Env: empty}}))(t)
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, processlock.StateDirectory, processcontrol.LoopConfigFile), configuration, 0o600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, processlock.StateDirectory, processlock.LoopConfig.Name()), configuration, 0o600))
 	if err := commitReady(loopWorktree); err == nil || !strings.Contains(err.Error(), filepath.Base(empty)) {
 		t.Fatalf("a commit whose configured data folder holds no store = %v; want it refused, the folder named", err)
 	}

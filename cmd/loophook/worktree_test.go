@@ -171,7 +171,7 @@ func TestOnlyAnImplementingSessionTakesTheHold(t *testing.T) {
 		return base.Holder
 	}
 	held := func() string {
-		data, _ := os.ReadFile(filepath.Join(processlock.StateDirectory, guard.WorktreeHolder))
+		data, _ := os.ReadFile(filepath.Join(processlock.StateDirectory, processlock.WorktreeHolder.Name()))
 		session, _, _ := guard.ReadHold(data)
 		return session
 	}

@@ -3,7 +3,6 @@ package plan
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -11,10 +10,6 @@ import (
 	"overgo/internal/atomicfile"
 	"overgo/internal/processlock"
 )
-
-// stopRequestFile, in a worktree's process state, holds the words of the latest prompt there when it asked to stop.
-// The prompt hook writes it for such a prompt and removes it for any other, so a requested stop rests on the latest.
-const stopRequestFile = "stop_request"
 
 // stopWords are the words a prompt asks the loop to stop with. The match is deterministic: a stop word the word before
 // it negates ("don't stop", "never pause", "can't halt") asks for none, and the session still decides.
@@ -39,15 +34,15 @@ func asksToStop(prompt string) bool {
 // NoteStopRequest keeps prompt in root's process state when it asks to stop, and clears what an earlier prompt left
 // when it does not.
 func NoteStopRequest(root, prompt string) error {
-	path := filepath.Join(root, processlock.StateDirectory, stopRequestFile)
+	path, err := processlock.StopRequest.Place(root)
+	if err != nil {
+		return err
+	}
 	if !asksToStop(prompt) {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil
-	}
-	if err := processlock.EnsureStateDirectory(root); err != nil {
-		return err
 	}
 	return atomicfile.Write(path, []byte(prompt), stopFileMode)
 }
@@ -55,7 +50,7 @@ func NoteStopRequest(root, prompt string) error {
 // RequireStopRequest refuses a requested stop unless the latest prompt in root asked to stop: a session records one
 // only when asked, never of its own accord.
 func RequireStopRequest(root string) error {
-	if _, err := os.Stat(filepath.Join(root, processlock.StateDirectory, stopRequestFile)); err != nil {
+	if _, err := os.Stat(processlock.StopRequest.Path(root)); err != nil {
 		return errors.New("plan: a requested stop needs a prompt that asked to stop (with stop, pause or halt), and the latest prompt here asked for none; an outside need is licence: or hardware:, and a choice between options is no stop")
 	}
 	return nil

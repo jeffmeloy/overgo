@@ -79,7 +79,7 @@ func TestALandingEndedFromOutsideLeavesItsAttempt(t *testing.T) {
 		t.Fatalf("the landing ended, %v, without waiting for the card's turn", landing.Wait())
 	}
 	var runs []spent
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, spentRecord), &runs))
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingWaits.Name()), &runs))
 	if running := testcheck.Must(WeekPace(fixture.repo, time.Now()))(t); len(runs) != 1 || !runs[0].Ended.IsZero() || running.RefusedShare != 0 {
 		t.Errorf("while the landing waits its record reads %+v and the week's pace %+v; want one run with no end, left out of the pace", runs, running)
 	}

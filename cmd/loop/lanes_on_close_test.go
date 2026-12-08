@@ -16,11 +16,6 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// lanesOnClose exercises lanesAfterLanding for a landing without deferred GPU/model tests.
-func lanesOnClose(root, reference, commit string, start func() error) (string, error) {
-	return lanesAfterLanding(root, reference, commit, false, nil, start)
-}
-
 // closingFixture is a repository whose plan a commit rewrites: it answers the repository, which keeps roots as its data
 // roots, and a function that commits a plan of the rows named, a step each, and answers the commit.
 func closingFixture(t *testing.T, _ string) (string, func(rows ...string) string) {
@@ -48,11 +43,11 @@ func TestACheckoutThatPutsTheCardOffStartsNoRun(t *testing.T) {
 	root, commitPlan := closingFixture(t, `{"models": "C:/fixture/models"}`)
 	commitPlan("kept", "closing")
 	closed := commitPlan("kept")
-	said := testcheck.Must(lanesOnClose(root, "closing/do", closed, nil))(t)
+	said := testcheck.Must(lanesAfterLanding(root, "closing/do", closed, nil, nil))(t)
 	if !strings.Contains(said, "closing closed") || !strings.Contains(said, closed[:12]) || !strings.Contains(said, "no run starts") || !strings.Contains(said, "-lanes-due") {
 		t.Fatalf("a close in a checkout that puts the card off said %q; want the row, its commit, that no run starts and the command that runs them", said)
 	}
-	due, _, err := lanesRecords(filepath.Join(root, processlock.StateDirectory))
+	due, _, err := lanesRecords(root)
 	if err != nil || due.Commit != closed || !slices.Equal(due.Rows, []string{"closing"}) {
 		t.Fatalf("the commit kept as due reads %+v (%v); want %s for the row closing", due, err, closed)
 	}
@@ -68,8 +63,8 @@ func TestACheckoutThatPutsTheCardOffStartsNoRun(t *testing.T) {
 }
 
 // TestARowsClosingRunsTheLanesAtItsCommit holds a row's closing commit to running the cycle's lanes at that commit
-// (lanes-on-close): a landing that leaves its row open runs none; one that closes it names its commit and starts a
-// runner, which runs the lanes in the lanes checkout moved to that commit; a close while they run starts no second
+// (lanes-on-close): a landing that closes it names its commit and starts a runner, which runs the lanes in the lanes
+// checkout moved to that commit; a close while they run starts no second
 // runner, and the runner, once its run ends, starts the next, built from the trunk, which runs the lanes at it (each run
 // supervised by its own commit's runner, lanes-runner-current), a run that failed being said; a runner started while
 // another holds the lanes runs nothing. Nothing had run the lanes while the plan held rows, and two of five failed 66
@@ -85,16 +80,12 @@ func TestARowsClosingRunsTheLanesAtItsCommit(t *testing.T) {
 
 	starts := 0
 	start := func() error { starts++; return nil }
-	said := testcheck.Must(lanesOnClose(root, "kept/do", first, start))(t)
-	if said != "" || starts != 0 {
-		t.Fatalf("a landing that left its row open said %q and started %d runners; want neither", said, starts)
-	}
-	said = testcheck.Must(lanesOnClose(root, "closing/do", first, start))(t)
+	said := testcheck.Must(lanesAfterLanding(root, "closing/do", first, nil, start))(t)
 	if starts != 1 || !strings.Contains(said, "closing closed") || !strings.Contains(said, first[:12]) {
 		t.Fatalf("the landing that closed a row said %q and started %d runners; want one, at its commit", said, starts)
 	}
 
-	checkout := testcheck.Must(filepath.Abs(filepath.Join(root, processlock.StateDirectory, lanesCheckout)))(t)
+	checkout := testcheck.Must(filepath.Abs(filepath.Join(root, processlock.StateDirectory, processlock.Lanes.Name())))(t)
 	var ran []string
 	var output bytes.Buffer
 	run := func(at string) error {
@@ -107,7 +98,7 @@ func TestARowsClosingRunsTheLanesAtItsCommit(t *testing.T) {
 		}
 		// While the lanes run: a second runner runs nothing, and a close starts none.
 		testcheck.NoError(t, runLanesDue(root, io.Discard, func(string) error { return errors.New("a second runner ran the lanes") }, start))
-		closing := testcheck.Must(lanesOnClose(root, "later/do", second, start))(t)
+		closing := testcheck.Must(lanesAfterLanding(root, "later/do", second, nil, start))(t)
 		if starts != 1 || !strings.Contains(closing, "once the run going there ends") {
 			t.Errorf("a close while the lanes ran said %q and started %d runners in all; want the one, and its run after", closing, starts)
 		}
@@ -140,7 +131,7 @@ func TestAnInterruptedLanesRunRemainsDue(t *testing.T) {
 	root, commitPlan := closingFixture(t, `{"models": "C:/fixture/models"}`)
 	commitPlan("kept", "closing")
 	closed := commitPlan("kept")
-	testcheck.Must(lanesOnClose(root, "closing/do", closed, func() error { return nil }))(t)
+	testcheck.Must(lanesAfterLanding(root, "closing/do", closed, nil, func() error { return nil }))(t)
 
 	// Simulate a runner killed mid-run before returning a verdict.
 	var panicked any

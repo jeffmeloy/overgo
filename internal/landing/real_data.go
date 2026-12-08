@@ -23,12 +23,6 @@ import (
 // change's among them.
 const RealDataLane = "real-data"
 
-// realDataRecord keeps, in the checkout's process state, each package's top-level tests that resolved the gate's own
-// data root when the native test stage last ran them (dataroot.ReadersEnvironment), by package pattern
-// ("./internal/x"). It replaced real_data_tests.json, which also held tests that resolved a temporary root, helpers
-// no -skip names, and resolutions placed by their package alone (SQA-649).
-const realDataRecord = "real_data_readers.json"
-
 // modulePackages are the packages of the change's tree as go list names them, by pattern ("./internal/x").
 func (l *landing) modulePackages(ctx context.Context) ([]string, error) {
 	listed, err := l.runIn(ctx, l.stageRoot(), nil, "go", "list", "./...")
@@ -49,10 +43,13 @@ func (l *landing) modulePackages(ctx context.Context) ([]string, error) {
 }
 
 // RealDataReaders reads the record of the checkout at root, the tests a landing skips before its commit by package, which
-// the re-test owes; none where none is kept.
+// the re-test owes; none where none is kept. The record keeps each package's top-level tests that resolved the gate's
+// own data root when the native test stage last ran them (dataroot.ReadersEnvironment), by package pattern
+// ("./internal/x"). It replaced real_data_tests.json, which also held tests that resolved a temporary root, helpers
+// no -skip names, and resolutions placed by their package alone (SQA-649).
 func RealDataReaders(root string) (map[string][]string, error) {
 	record := map[string][]string{}
-	err := jsonfile.Decode(filepath.Join(root, processlock.StateDirectory, realDataRecord), &record)
+	err := jsonfile.Decode(processlock.RealDataReaders.Path(root), &record)
 	if errors.Is(err, fs.ErrNotExist) {
 		return map[string][]string{}, nil
 	}
@@ -110,10 +107,11 @@ func keepRealDataReaders(root, noted, module, dataRoot string) (tests, packages 
 	if err := lines.Err(); err != nil {
 		return 0, 0, err
 	}
-	if err := processlock.EnsureStateDirectory(root); err != nil {
+	path, err := processlock.RealDataReaders.Place(root)
+	if err != nil {
 		return 0, 0, err
 	}
-	if err := jsonfile.Write(filepath.Join(root, processlock.StateDirectory, realDataRecord), record, clioptions.PrivateFileMode); err != nil {
+	if err := jsonfile.Write(path, record, clioptions.PrivateFileMode); err != nil {
 		return 0, 0, err
 	}
 	return count()

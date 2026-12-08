@@ -64,9 +64,9 @@ func TestACommitWhoseSetupFailedRunsOnceRepaired(t *testing.T) {
 	gitFixture(t, root, "add", "notes.md")
 	gitFixture(t, root, "commit", "-q", "-m", "fixture")
 	commit := gitFixture(t, root, "rev-parse", "HEAD")
-	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
-	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, lanesDueFile), lanesDue{Commit: commit, Rows: []string{"fixture"}}, clioptions.PrivateFileMode))
-	blocker := filepath.Join(root, processlock.StateDirectory, lanesCheckout)
+	testcheck.Must(processlock.StateIgnore.Place(root))(t)
+	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, processlock.LanesDue.Name()), lanesDue{Commit: commit, Rows: []string{"fixture"}}, clioptions.PrivateFileMode))
+	blocker := filepath.Join(root, processlock.StateDirectory, processlock.Lanes.Name())
 	testcheck.NoError(t, os.WriteFile(blocker, []byte("block worktree\n"), 0o600))
 	runs := 0
 	run := func(string) error { runs++; return nil }

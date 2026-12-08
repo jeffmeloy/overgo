@@ -56,7 +56,10 @@ import (
 // was judged against a snapshot it did not take. Empty when the state
 // directory cannot be made: no snapshot, so the gate reads none.
 func turnBaseFile(session string) string {
-	path, _ := processlock.StateFile(".", guard.SessionState(session), "docs/.loop_state")
+	path, err := processlock.SessionState.Place(".", guard.SessionSuffix(session))
+	if err != nil {
+		return ""
+	}
 	return path
 }
 
@@ -241,10 +244,11 @@ type stopBlock struct {
 // stopBlockFile is the session's block record, beside its turn-start snapshot; empty when the state directory cannot
 // be made.
 func stopBlockFile(session string) string {
-	if processlock.EnsureStateDirectory(".") != nil {
+	path, err := processlock.SessionState.Place(".", guard.SessionSuffix(session), "-blocked")
+	if err != nil {
 		return ""
 	}
-	return filepath.Join(processlock.StateDirectory, guard.SessionState(session)+"-blocked")
+	return path
 }
 
 // recordStopBlock records the HEAD and the dirty set a block found, with its reason, and says when it could not.
@@ -348,22 +352,23 @@ func runPostCommit(hookJSON string) {
 	}
 }
 
-// implementersFile lists, in the worktree's process state, the sessions that have landed here, one a line: the
-// sessions whose turns take the worktree's hold.
-const implementersFile = "implementers"
-
-// implementer reports whether the session has landed here.
+// implementer reports whether the session has landed here, as the worktree's process state lists the sessions that
+// have, one a line (processlock.Implementers): the sessions whose turns take the worktree's hold.
 func implementer(session string) bool {
-	listed, err := os.ReadFile(filepath.Join(processlock.StateDirectory, implementersFile))
+	listed, err := os.ReadFile(processlock.Implementers.Path("."))
 	return err == nil && session != "" && slices.Contains(strings.Fields(string(listed)), session)
 }
 
 // recordImplementer records the session as one that has landed here.
 func recordImplementer(session string) {
-	if session == "" || strings.ContainsAny(session, " \t\r\n") || implementer(session) || processlock.EnsureStateDirectory(".") != nil {
+	if session == "" || strings.ContainsAny(session, " \t\r\n") || implementer(session) {
 		return
 	}
-	file, err := os.OpenFile(filepath.Join(processlock.StateDirectory, implementersFile), os.O_WRONLY|os.O_CREATE|os.O_APPEND, stateFileMode)
+	listed, err := processlock.Implementers.Place(".")
+	if err != nil {
+		return
+	}
+	file, err := os.OpenFile(listed, os.O_WRONLY|os.O_CREATE|os.O_APPEND, stateFileMode)
 	if err == nil {
 		_, _ = file.WriteString(session + "\n")
 		_ = file.Close()
@@ -386,7 +391,7 @@ const stateFileMode = 0o600
 // 2026-10-30 while the lead was between turns. A session the harness does not
 // name takes none.
 func holdWorktree(session string, takeover bool) (holder string) {
-	path, err := filepath.Join(processlock.StateDirectory, guard.WorktreeHolder), processlock.EnsureStateDirectory(".")
+	path, err := processlock.WorktreeHolder.Place(".")
 	if session == "" || err != nil {
 		return ""
 	}
@@ -436,7 +441,7 @@ func sessionProcess() int {
 // releaseWorktree gives the worktree back when the session that holds it
 // ends a turn with nothing left to do here.
 func releaseWorktree(session string) {
-	path, err := filepath.Join(processlock.StateDirectory, guard.WorktreeHolder), processlock.EnsureStateDirectory(".")
+	path, err := processlock.WorktreeHolder.Place(".")
 	if raw, readErr := os.ReadFile(path); err == nil && readErr == nil && session != "" {
 		if held, _, _ := guard.ReadHold(raw); held != session {
 			return

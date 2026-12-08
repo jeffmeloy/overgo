@@ -1,6 +1,8 @@
 package landing
 
 import (
+	"overgo/internal/processlock"
+
 	"slices"
 	"time"
 )
@@ -25,7 +27,7 @@ const (
 // WeekPace reads the pace of the week before now from the gate's runs the checkout at root records; a preflight is
 // no commit attempt and is left out.
 func WeekPace(root string, now time.Time) (Pace, error) {
-	_, runs, err := stateRecords[spent](root, spentRecord)
+	_, runs, err := stateRecords[spent](root, processlock.LandingWaits)
 	if err != nil {
 		return Pace{}, err
 	}

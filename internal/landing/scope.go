@@ -53,8 +53,8 @@ func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 			files = []string{step.Record}
 		}
 		if len(files) == 0 {
-			return nil, fmt.Errorf("land: %s/%s lists no files; an ordinary landing requires an explicit file list — set one before landing: go run ./cmd/plan -setfiles -files <paths> -reason %q %s %s",
-				row.item, row.step, "scope "+row.item+"/"+row.step, row.item, row.step)
+			return nil, fmt.Errorf("land: %s/%s lists no files; an ordinary landing requires an explicit file list — set one before landing: go run ./cmd/plan -setfiles -files <paths> %s %s",
+				row.item, row.step, row.item, row.step)
 		}
 		listed = append(listed, files...)
 	}
@@ -133,7 +133,7 @@ func (l *landing) leftOut() string {
 	if !found {
 		return said
 	}
-	files, added := slices.Clone(step.Files), []string(nil)
+	files := slices.Clone(step.Files)
 	for _, left := range l.left {
 		if plan.Lists(files, left) {
 			continue
@@ -142,10 +142,10 @@ func (l *landing) leftOut() string {
 		if entry == "." {
 			entry = left
 		}
-		files, added = append(files, entry), append(added, entry)
+		files = append(files, entry)
 	}
-	return fmt.Sprintf("%s; if the change needs them, widen the list before landing again: go run ./cmd/plan -setfiles -files %s -reason %q %s %s",
-		said, strings.Join(files, ","), "the change needs "+strings.Join(added, ", "), named[0].item, named[0].step)
+	return fmt.Sprintf("%s; if the change needs them, widen the list before landing again: go run ./cmd/plan -setfiles -files %s %s %s",
+		said, strings.Join(files, ","), named[0].item, named[0].step)
 }
 
 // fileLeftOut files any non-generated changed paths that a scoped landing left

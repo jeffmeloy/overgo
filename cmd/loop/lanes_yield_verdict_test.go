@@ -29,8 +29,8 @@ func TestAYieldedRunSaysItsFailures(t *testing.T) {
 	gitFixture(t, root, "add", "notes.md")
 	gitFixture(t, root, "commit", "-q", "-m", "fixture")
 	commit := gitFixture(t, root, "rev-parse", "HEAD")
-	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
-	checkout := filepath.Join(root, processlock.StateDirectory, lanesCheckout)
+	testcheck.Must(processlock.StateIgnore.Place(root))(t)
+	checkout := filepath.Join(root, processlock.StateDirectory, processlock.Lanes.Name())
 	ended := func(err error) string {
 		var output bytes.Buffer
 		testcheck.NoError(t, runLanesAt(root, checkout, lanesDue{Commit: commit, Rows: []string{"fixture"}}, "a fixture build", &output, func(string) error {
@@ -64,7 +64,7 @@ func TestYieldedLaneIsNeitherCreditedNorMarkedComplete(t *testing.T) {
 	root, commitPlan := closingFixture(t, `{"models": "/tmp/fixture"}`)
 	commitPlan("kept", "closing")
 	closed := commitPlan("kept")
-	testcheck.Must(lanesOnClose(root, "closing/do", closed, func() error { return nil }))(t)
+	testcheck.Must(lanesAfterLanding(root, "closing/do", closed, nil, func() error { return nil }))(t)
 
 	var out bytes.Buffer
 	nextCalled := 0
@@ -74,7 +74,7 @@ func TestYieldedLaneIsNeitherCreditedNorMarkedComplete(t *testing.T) {
 		nextCalled++
 		return nil
 	}))
-	due, completed, err := lanesRecords(filepath.Join(root, processlock.StateDirectory))
+	due, completed, err := lanesRecords(root)
 	if err != nil || due.Commit != closed || completed.Commit == closed {
 		t.Fatalf("lanesRecords after incomplete run = due:%s completed:%s err:%v; want commit still due", due.Commit, completed.Commit, err)
 	}
@@ -83,7 +83,7 @@ func TestYieldedLaneIsNeitherCreditedNorMarkedComplete(t *testing.T) {
 	}
 
 	cycleRoot := t.TempDir()
-	statePath := filepath.Join(cycleRoot, cycleStateFile)
+	statePath := filepath.Join(cycleRoot, processlock.CycleState.Name())
 	cellsCalled := false
 	phaseErr := measureCyclePhases(statePath, "commit|store|obligations", io.Discard, nil, nil, func(_ context.Context, _ []string, args ...string) error {
 		if slices.Contains(args, "-lanes") {
@@ -142,16 +142,16 @@ func main() {
 	}
 
 	// End-to-end through runLanesAt: a 76 yield completes no commit, which stays due.
-	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
+	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	state := filepath.Join(root, processlock.StateDirectory)
 	due := lanesDue{Commit: commit, Rows: []string{"fixture"}}
-	testcheck.NoError(t, jsonfile.Write(filepath.Join(state, lanesDueFile), due, 0o600))
-	checkout := filepath.Join(state, lanesCheckout)
+	testcheck.NoError(t, jsonfile.Write(filepath.Join(state, processlock.LanesDue.Name()), due, 0o600))
+	checkout := filepath.Join(state, processlock.Lanes.Name())
 	var log bytes.Buffer
 	testcheck.NoError(t, runLanesAt(root, checkout, due, "fixture", &log, func(dir string) error {
 		return validateTo(t.Context(), &log, dir, store, nil, "76")
 	}))
-	if _, completed, err := lanesRecords(state); err != nil || completed.Commit == commit {
+	if _, completed, err := lanesRecords(root); err != nil || completed.Commit == commit {
 		t.Fatalf("a yield on exit 76 completed %+v (%v); want its commit left due", completed, err)
 	}
 	if !strings.Contains(log.String(), "stopped incomplete") || strings.Contains(log.String(), "did not pass") {

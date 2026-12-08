@@ -140,7 +140,7 @@ func TestAFailedLandingNamesThePathsItLeftOut(t *testing.T) {
 	fixture.write("cmd/x/x.go", "package main\n\nimport \"overgo/internal/y\"\n\nfunc main() { println(y.Name()) }\n")
 	message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
 	_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Message: message, Log: io.Discard, Preflight: true})
-	command := `go run ./cmd/plan -setfiles -files cmd/x,internal/y -reason "the change needs internal/y" row do`
+	command := `go run ./cmd/plan -setfiles -files cmd/x,internal/y row do`
 	if err == nil || !strings.Contains(err.Error(), "left out internal/y/y.go") || !strings.Contains(err.Error(), command) {
 		t.Fatalf("the landing ended as %v, want it refused naming internal/y/y.go and %s", err, command)
 	}

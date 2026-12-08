@@ -264,5 +264,11 @@ func passReach(root, module, pkg, test, profile string) (ExecutedReach, error) {
 		return ExecutedReach{}, err
 	}
 	spawns := TestSpawns(root, pkg, test) || slices.ContainsFunc(spawnStarters, func(starter string) bool { return slices.Contains(executed, starter) })
+	// A profile that names no function of the module is no record of what ran: one the test binary never wrote, as a
+	// run cut short leaves the file made for it, read as a test that executed nothing, which no change reaches
+	// (SQA-678). Its test is judged by its lane's package reach.
+	if !spawns && len(executed) == 0 {
+		return ExecutedReach{}, errors.New("the coverage profile names no function of the module")
+	}
 	return ExecutedReach{Machine: MachineIdentity(), Spawns: spawns, Functions: executed}, nil
 }

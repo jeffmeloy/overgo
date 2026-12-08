@@ -27,7 +27,7 @@ func TestTheCommitDueIsNamedBeforeTheTurnGoes(t *testing.T) {
 
 	refused := &fakeRowWorld{gate: "land: test: failed tests/packages: p"}
 	outcome, err := landNamingDue(root, refused, "closing/do", "message.txt", func() error { return errors.New("a refused landing started the runner") })
-	if _, statErr := os.Stat(filepath.Join(state, lanesDueFile)); err != nil || outcome.Outcome != outcomeRefused ||
+	if _, statErr := os.Stat(filepath.Join(state, processlock.LanesDue.Name())); err != nil || outcome.Outcome != outcomeRefused ||
 		!slices.Equal(refused.calls, []string{attemptCall, phaseGate, givenCall}) || !errors.Is(statErr, fs.ErrNotExist) {
 		t.Fatalf("a refused landing ended %+v (%v) with calls %v and a due record (%v); want refused, the turn given back, nothing named", outcome, err, refused.calls, statErr)
 	}
@@ -35,7 +35,7 @@ func TestTheCommitDueIsNamedBeforeTheTurnGoes(t *testing.T) {
 	world := &fakeRowWorld{commit: closed}
 	var named string
 	world.given = func() {
-		due, _, readErr := lanesRecords(state)
+		due, _, readErr := lanesRecords(root)
 		testcheck.NoError(t, readErr)
 		named = due.Commit
 	}

@@ -37,7 +37,7 @@ func TestTheGuardKeepsOtherSessionsOutOfTheLeadsCheckout(t *testing.T) {
 	beside := filepath.Join(t.TempDir(), "beside")
 	git("worktree", "add", "-q", "--detach", beside)
 	hold := func(process int) {
-		testcheck.WriteTextFile(t, root, processlock.StateDirectory+"/"+WorktreeHolder, HoldText("lead", process), 0o600)
+		testcheck.WriteTextFile(t, root, processlock.StateDirectory+"/"+processlock.WorktreeHolder.Name(), HoldText("lead", process), 0o600)
 	}
 	hold(os.Getpid())
 	call := func(session, directory, tool, command, path string) string {
@@ -84,7 +84,7 @@ func TestTheGuardKeepsOtherSessionsOutOfTheLeadsCheckout(t *testing.T) {
 	ended := os.Getpid()
 	start, _ := processcontrol.ProcessStart(ended)
 	start++
-	testcheck.WriteTextFile(t, root, processlock.StateDirectory+"/"+WorktreeHolder, "lead\n"+strconv.Itoa(ended)+"\n"+strconv.FormatInt(start, 10), 0o600)
+	testcheck.WriteTextFile(t, root, processlock.StateDirectory+"/"+processlock.WorktreeHolder.Name(), "lead\n"+strconv.Itoa(ended)+"\n"+strconv.FormatInt(start, 10), 0o600)
 	if message := call("other", root, "Write", "", plan); message != "" {
 		t.Errorf("a hold whose session has ended kept another session out: %s", message)
 	}

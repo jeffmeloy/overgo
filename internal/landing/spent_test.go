@@ -39,7 +39,7 @@ func TestLandingRecordsItsWaitsByCause(t *testing.T) {
 	recorded := func() []spent {
 		t.Helper()
 		var runs []spent
-		if err := jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, spentRecord), &runs); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingWaits.Name()), &runs); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			t.Fatal(err)
 		}
 		return runs

@@ -20,16 +20,16 @@ func TestAnEndRecordOlderThanTheSessionsLastTurnIsNoEnd(t *testing.T) {
 	const session = "resumed"
 	testcheck.NoError(t, RecordSessionEnd(root, session))
 	state := filepath.Join(root, processlock.StateDirectory)
-	testcheck.NoError(t, os.WriteFile(filepath.Join(state, SessionState(session)), []byte("{}\n"), 0o600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(state, processlock.SessionState.Name(SessionSuffix(session))), []byte("{}\n"), 0o600))
 	ended := time.Now().Add(-time.Hour)
-	testcheck.NoError(t, os.Chtimes(filepath.Join(state, sessionEnd(session)), ended, ended))
+	testcheck.NoError(t, os.Chtimes(processlock.SessionState.Path(root, SessionSuffix(session), sessionEnded), ended, ended))
 	turned := ended.Add(time.Minute)
-	testcheck.NoError(t, os.Chtimes(filepath.Join(state, SessionState(session)), turned, turned))
+	testcheck.NoError(t, os.Chtimes(filepath.Join(state, processlock.SessionState.Name(SessionSuffix(session))), turned, turned))
 	if SessionEnded(root, session) {
 		t.Fatal("a session whose turn came after its recorded end reads as ended; want it live")
 	}
 	turned = ended.Add(-time.Minute)
-	testcheck.NoError(t, os.Chtimes(filepath.Join(state, SessionState(session)), turned, turned))
+	testcheck.NoError(t, os.Chtimes(filepath.Join(state, processlock.SessionState.Name(SessionSuffix(session))), turned, turned))
 	if !SessionEnded(root, session) {
 		t.Fatal("a session whose last turn came before its recorded end reads as live; want it ended")
 	}

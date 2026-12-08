@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"maps"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -29,10 +28,10 @@ func TestEveryDeferredLaneRunsInItsRetest(t *testing.T) {
 	third := commitPlan("kept", "fourth")
 	fourth := commitPlan("kept", "fifth")
 	start := func() error { return nil }
-	due := filepath.Join(root, processlock.StateDirectory, lanesDueFile)
+	due := processlock.LanesDue.Path(root)
 
-	testcheck.Must(lanesAfterLanding(root, "kept/do", first, false, landing.DeferredLanes{"cuda": {"./internal/a"}}, start))(t)
-	testcheck.Must(lanesAfterLanding(root, "kept/do", second, false, landing.DeferredLanes{"cuda": {"./internal/b"}, "models-host": {"./internal/r"}}, start))(t)
+	testcheck.Must(lanesAfterLanding(root, "kept/do", first, landing.DeferredLanes{"cuda": {"./internal/a"}}, start))(t)
+	testcheck.Must(lanesAfterLanding(root, "kept/do", second, landing.DeferredLanes{"cuda": {"./internal/b"}, "models-host": {"./internal/r"}}, start))(t)
 	want := landing.DeferredLanes{"cuda": {"./internal/a", "./internal/b"}, "models-host": {"./internal/r"}}
 	if held := testcheck.Must(landing.ReadDeferredLanes(due))(t); !maps.EqualFunc(held, want, slices.Equal) {
 		t.Fatalf("the due record after a run that reached no verdict holds %v, want %v", held, want)
@@ -45,17 +44,17 @@ func TestEveryDeferredLaneRunsInItsRetest(t *testing.T) {
 		testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: second, Failed: true, Ended: time.Now()}, plan.PassedTest("overgo/internal/b", "TestB")))
 		return errors.New("the first lane failed")
 	}, start)
-	if _, completed, err := lanesRecords(filepath.Join(root, processlock.StateDirectory)); err != nil || completed.Commit != second || completed.passed() {
+	if _, completed, err := lanesRecords(root); err != nil || completed.Commit != second || completed.passed() {
 		t.Fatalf("the run record after a failing lane reads %+v (%v), want %.12s completed, not passing", completed, err, second)
 	}
-	testcheck.Must(lanesAfterLanding(root, "kept/do", third, false, landing.DeferredLanes{"cuda": {"./internal/c"}}, start))(t)
+	testcheck.Must(lanesAfterLanding(root, "kept/do", third, landing.DeferredLanes{"cuda": {"./internal/c"}}, start))(t)
 	want = landing.DeferredLanes{"cuda": {"./internal/b", "./internal/c"}, "models-host": {"./internal/r"}}
 	if held := testcheck.Must(landing.ReadDeferredLanes(due))(t); !maps.EqualFunc(held, want, slices.Equal) {
 		t.Fatalf("the due record after a red verdict holds %v, want %v", held, want)
 	}
 
 	testcheck.NoError(t, runLanesDue(root, &bytes.Buffer{}, func(string) error { return nil }, start))
-	testcheck.Must(lanesAfterLanding(root, "kept/do", fourth, false, landing.DeferredLanes{"cuda": {"./internal/d"}}, start))(t)
+	testcheck.Must(lanesAfterLanding(root, "kept/do", fourth, landing.DeferredLanes{"cuda": {"./internal/d"}}, start))(t)
 	if held := testcheck.Must(landing.ReadDeferredLanes(due))(t); !maps.EqualFunc(held, landing.DeferredLanes{"cuda": {"./internal/d"}}, slices.Equal) {
 		t.Fatalf("the due record after a passing verdict holds %v, want only the newest landing's", held)
 	}

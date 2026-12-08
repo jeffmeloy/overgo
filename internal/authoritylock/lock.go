@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	relativePath = processlock.StateDirectory + "/gate.lock"
 	// authorityFileMode keeps the process lock private to the repository owner.
 	authorityFileMode os.FileMode = 0o600
 )
@@ -40,10 +39,11 @@ func acquire(repository string, take func(string, os.FileMode) (*processlock.Loc
 		return nil, errors.New("authority lock: repository is required")
 	}
 	repository = filepath.Clean(rawRepository)
-	if err := processlock.EnsureStateDirectory(repository); err != nil {
+	path, err := processlock.GateLock.Place(repository)
+	if err != nil {
 		return nil, fmt.Errorf("authority lock: create directory: %w", err)
 	}
-	lock, err := take(filepath.Join(repository, filepath.FromSlash(relativePath)), authorityFileMode)
+	lock, err := take(path, authorityFileMode)
 	if err != nil {
 		if errors.Is(err, processlock.ErrBusy) {
 			return nil, fmt.Errorf("authority lock: another plan or gate mutation is active: %w", err)

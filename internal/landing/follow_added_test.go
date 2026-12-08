@@ -94,7 +94,7 @@ func TestAWorktreesAddedRowLandsBesideTheLeadsEditedPlan(t *testing.T) {
 	if heldFile(fixture, "side.txt") != "the other line's\n" || fixture.git("status", "--porcelain", "--untracked-files=all") != "M docs/plan.json" {
 		t.Fatalf("the checkout holds the other line's file as %q with uncommitted %q; want the file and the lead's plan alone uncommitted", heldFile(fixture, "side.txt"), fixture.git("status", "--porcelain", "--untracked-files=all"))
 	}
-	if _, err := os.Stat(filepath.Join(fixture.repo, processlock.StateDirectory, planAside)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.PlanAside.Name())); !os.IsNotExist(err) {
 		t.Fatalf("the lead's plan is still kept beside the checkout's (%v)", err)
 	}
 

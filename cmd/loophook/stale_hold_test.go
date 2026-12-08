@@ -22,7 +22,7 @@ func TestAHoldWhoseProcessEndedIsTaken(t *testing.T) {
 	// Serial: the hook reads the checkout's process state from the process's directory and the session's process
 	// from the environment.
 	sessionCheckout(t)
-	hold := filepath.Join(processlock.StateDirectory, guard.WorktreeHolder)
+	hold := filepath.Join(processlock.StateDirectory, processlock.WorktreeHolder.Name())
 	// The holder exited and a running process took its id, as Windows hands an exited id on at once: the hold names
 	// this live process's id with a start that is not its own, which no exited id's reuse can match.
 	endedProcess := os.Getpid()

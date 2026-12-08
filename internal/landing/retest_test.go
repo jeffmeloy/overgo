@@ -15,7 +15,7 @@ import (
 // TestAChangeLandsBeforeItsReachedGPUTests verifies slow-tests-after-commit/do:
 // a landing runs the GPU tests of packages it directly edits before committing,
 // while reached GPU/model tests in non-edited packages are deferred to the
-// post-commit re-test runner (noting DeferredRetestMarker) without excluding
+// post-commit re-test runner (noting deferredRetestMarker) without excluding
 // anything from reach.
 func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	previous := lanes
@@ -78,8 +78,8 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 		t.Fatalf("deferredLanes = %v; want models 1 of 1 reached packages", l.deferredLanes)
 	}
 	testcheck.NoError(t, l.lanes(t.Context()))
-	if !strings.Contains(l.details["lanes"], DeferredRetestMarker) {
-		t.Fatalf("lanes detail %q missing %q", l.details["lanes"], DeferredRetestMarker)
+	if !strings.Contains(l.details["lanes"], deferredRetestMarker) {
+		t.Fatalf("lanes detail %q missing %q", l.details["lanes"], deferredRetestMarker)
 	}
 
 	// Directly editing consumer runs consumer's own GPU test pre-commit.

@@ -32,7 +32,7 @@ func TestReviewSessionRemovesNothing(t *testing.T) {
 	state := filepath.Join(root, processlock.StateDirectory)
 	testcheck.NoError(t, os.MkdirAll(state, 0o755))
 	for session, content := range map[string]string{"reviewer": `{"review": true}`, "second": `{"holder": "s9"}`, "implementer": `{"head": "abc123"}`} {
-		testcheck.NoError(t, os.WriteFile(filepath.Join(state, SessionState(session)), []byte(content), 0o600))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(state, processlock.SessionState.Name(SessionSuffix(session))), []byte(content), 0o600))
 	}
 	call := func(session, command string) string {
 		request := ToolCall{ToolName: "Bash", Session: session}
@@ -92,8 +92,8 @@ func TestReviewSessionEditsNothingTracked(t *testing.T) {
 	}
 	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content, 0o600) }
 	write(".gitignore", "tmp/\n"+processlock.StateDirectory+"/\n")
-	write(processlock.StateDirectory+"/"+SessionState("reviewer"), `{"head": "abc123", "facts": [], "review": true}`)
-	write(processlock.StateDirectory+"/"+SessionState("implementer"), `{"head": "abc123", "facts": []}`)
+	write(processlock.StateDirectory+"/"+processlock.SessionState.Name(SessionSuffix("reviewer")), `{"head": "abc123", "facts": [], "review": true}`)
+	write(processlock.StateDirectory+"/"+processlock.SessionState.Name(SessionSuffix("implementer")), `{"head": "abc123", "facts": []}`)
 	call := func(session, tool, command, path string) string {
 		request := ToolCall{ToolName: tool, Session: session}
 		request.ToolInput.Command, request.ToolInput.Path = command, path

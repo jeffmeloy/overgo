@@ -21,7 +21,6 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
-	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 )
 
@@ -73,8 +72,6 @@ type rowWorld interface {
 	Gate(reference, messageFile string) (failure string, err error)
 	Landed(reference string) (commit string, err error)
 	Cleared(reference string) string
-	// Deferred says whether the gate deferred non-edited GPU/model tests to the re-test (slow-tests-after-commit/do).
-	Deferred() bool
 }
 
 // landRow runs the sequence and stops at the first phase that does not pass.
@@ -106,9 +103,6 @@ type execRowWorld struct {
 	read       bool
 	// reported is the commit the gate said the row landed as.
 	reported string
-	// deferred reports whether the gate deferred non-edited GPU/model tests to
-	// the post-commit re-test runner (slow-tests-after-commit/do).
-	deferred bool
 }
 
 // landedAs opens the commit in the gate's line that says a row landed.
@@ -163,13 +157,11 @@ func endedWithout(tool string, err error, tail string) string {
 		tool, strings.ReplaceAll(err.Error(), "\n", "; "), cmp.Or(strings.TrimSpace(last), "nothing"), tail)
 }
 
-// checkerCheckout is the worktree under the repository's process state the checker is built in, beside the replay's.
-const checkerCheckout = "checker"
-
 // buildChecker builds command, the gate or the lanes runner (startLanesRunner), into output from the trunk's commit
-// alone, in a worktree of its own moved there by git (moveTree), one build at a time, so a commit is checked by
-// committed code: built in the checkout, the uncommitted files of the landing, the plan or process control changed how
-// a commit was checked, and 3e7b49d0c was checked with uncommitted counts code (clean-checker/do). Building reads no
+// alone, in a worktree of its own in the repository's process state (processlock.Checker) moved there by git (moveTree),
+// one build at a time, so a commit is checked by committed code: built in the checkout, the uncommitted files of the
+// landing, the plan or process control changed how a commit was checked, and 3e7b49d0c was checked with uncommitted
+// counts code (clean-checker/do). Building reads no
 // data root, so none is copied in. A checker that cannot be set up refuses with what stopped it, as one that does not
 // build refuses with the build's output: Gate took an empty refusal for a checker that ran, and its landing went on to
 // confirm a commit that was never made (SQA-397).
@@ -183,16 +175,16 @@ func buildChecker(root, output, command string, build func(arguments ...string) 
 	if err != nil {
 		return "", err
 	}
-	if err := processlock.EnsureStateDirectory(root); err != nil {
+	locked, err := processlock.CheckerLock.Place(root)
+	if err != nil {
 		return "", err
 	}
-	state := filepath.Join(root, processlock.StateDirectory)
-	lock, err := processlock.AcquireContext(context.Background(), filepath.Join(state, checkerCheckout+".lock"), clioptions.PrivateFileMode)
+	lock, err := processlock.AcquireContext(context.Background(), locked, clioptions.PrivateFileMode)
 	if err != nil {
 		return "", err
 	}
 	defer lock.Close()
-	tree, err := filepath.Abs(filepath.Join(state, checkerCheckout))
+	tree, err := filepath.Abs(processlock.Checker.Path(root))
 	if err != nil {
 		return "", err
 	}
@@ -233,7 +225,6 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, error) {
 		if _, commit, found := strings.Cut(said.String(), landedAs); found {
 			w.reported, _, _ = strings.Cut(commit, "\n")
 		}
-		w.deferred = strings.Contains(said.String(), landing.DeferredRetestMarker)
 	}
 	return refusal, nil
 }
@@ -242,9 +233,6 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, error) {
 func (w *execRowWorld) Attempt(reference string) (func() error, error) {
 	return landing.HoldAttemptTurn(loopWorktree, reference, os.Stderr)
 }
-
-// Deferred says whether the gate said it deferred tests to the re-test.
-func (w *execRowWorld) Deferred() bool { return w.deferred }
 
 // Landed confirms from git that the commit the gate reported, or HEAD when it
 // reported none, is the landing of reference and that HEAD holds it. It is
@@ -340,7 +328,7 @@ func landNamingDue(root string, world rowWorld, reference, messageFile string, s
 	}
 	var putOff landing.DeferredLanes
 	if putOff, err = landing.LandedDeferred(root, outcome.Commit); err == nil {
-		outcome.Lanes, err = lanesAfterLanding(root, reference, outcome.Commit, world.Deferred(), putOff, start)
+		outcome.Lanes, err = lanesAfterLanding(root, reference, outcome.Commit, putOff, start)
 	}
 	if err != nil {
 		outcome.Lanes = "the cycle's lanes did not start: " + err.Error()
@@ -403,7 +391,7 @@ func cardDeferred() (bool, error) {
 // configuredEnvironment is what the loop's configuration sets in its environment (config.Environment, the role and the
 // data roots), none where the checkout keeps no configuration. One it cannot reach, read or decode is refused.
 func configuredEnvironment() (map[string]string, error) {
-	path, err := processlock.StateFile(loopWorktree, processcontrol.LoopConfigFile, processcontrol.LegacyLoopConfigFile)
+	path, err := processlock.LoopConfig.Place(loopWorktree)
 	if err != nil {
 		return nil, fmt.Errorf("loop: the configuration: %w", err)
 	}

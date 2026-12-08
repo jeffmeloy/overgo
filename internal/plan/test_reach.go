@@ -3,18 +3,12 @@ package plan
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 
 	"overgo/internal/authoritylock"
 	"overgo/internal/jsonfile"
 	"overgo/internal/processlock"
 )
-
-// testReachFile keeps, beside each test's last result, what its last pass executed, which decides whether a change
-// reruns it (retries-keep-passes): a test reruns when a function it executed changed, not when a file it merely
-// imports did (owner, 2026-12-06: a touch is no reason to rerun a long model test).
-const testReachFile = "test_reach.json"
 
 // TestReach is what one pass of a test executed: the commit and machine it ran at, whether it started a process whose
 // code its coverage cannot see (so it is judged by package reach as before), and the functions it executed, each an
@@ -33,10 +27,12 @@ type testReaches struct {
 }
 
 // ReadTestReach reads the reach of each test kept at root, by PassedTest, with its executed functions' keys; none where
-// nothing is kept or it cannot be read.
+// nothing is kept or it cannot be read. What a test's last run executed decides whether a change reruns it
+// (retries-keep-passes): a test reruns when a function it executed changed, not when a file it merely imports did
+// (owner, 2026-12-06: a touch is no reason to rerun a long model test).
 func ReadTestReach(root string) map[string]ExecutedReach {
 	var kept testReaches
-	if jsonfile.Decode(filepath.Join(root, processlock.StateDirectory, testReachFile), &kept) != nil {
+	if jsonfile.Decode(processlock.TestReach.Path(root), &kept) != nil {
 		return map[string]ExecutedReach{}
 	}
 	read := make(map[string]ExecutedReach, len(kept.Tests))
@@ -68,7 +64,10 @@ func RecordTestReach(root, test string, reach ExecutedReach) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
-	path := filepath.Join(root, processlock.StateDirectory, testReachFile)
+	path, err := processlock.TestReach.Place(root)
+	if err != nil {
+		return err
+	}
 	var kept testReaches
 	if jsonfile.Decode(path, &kept) != nil || kept.Tests == nil {
 		kept = testReaches{Tests: map[string]TestReach{}}

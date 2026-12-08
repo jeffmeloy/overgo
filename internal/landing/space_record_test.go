@@ -21,12 +21,12 @@ import (
 // free space and of a measurement run that fell measured, which the space floor reads.
 func recordFalls(t *testing.T, root string, landed, measured uint64) {
 	t.Helper()
-	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
+	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	started := time.Now().Add(-time.Hour)
 	run := spent{Reference: "earlier/do", Started: started, Ended: started.Add(time.Minute), Outcome: outcomeLanded, Kind: kindCommit, Fall: landed}
-	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, spentRecord), []spent{run}, clioptions.PrivateFileMode))
+	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, processlock.LandingWaits.Name()), []spent{run}, clioptions.PrivateFileMode))
 	measurement := plan.MeasurementRun{Commit: "earlier", Started: started, Ended: started.Add(time.Minute), Fall: measured}
-	testcheck.NoError(t, jsonfile.Write(plan.MeasurementRunPath(root), measurement, clioptions.PrivateFileMode))
+	testcheck.NoError(t, jsonfile.Write(processlock.MeasurementRun.Path(root), measurement, clioptions.PrivateFileMode))
 }
 
 // TestTheSpaceFloorIsTheGreatestLandedFallOfTheWeek holds the space floor to what runs recorded they needed: no figure
@@ -42,7 +42,7 @@ func TestTheSpaceFloorIsTheGreatestLandedFallOfTheWeek(t *testing.T) {
 	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n", "internal/p/p.go": "// Package p is the fixture.\npackage p\n"})
 	fixture.write("a.txt", "changed\n")
 	recordFalls(t, fixture.repo, 3*gibibyte, 7*gibibyte)
-	record := filepath.Join(fixture.repo, processlock.StateDirectory, spentRecord)
+	record := filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingWaits.Name())
 	var runs []spent
 	testcheck.NoError(t, jsonfile.Decode(record, &runs))
 	now := time.Now()
@@ -141,7 +141,7 @@ func TestLandingSpaceCountsOwnWrittenBytes(t *testing.T) {
 	})
 	testcheck.NoError(t, err)
 	var runs []spent
-	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, spentRecord), &runs))
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingWaits.Name()), &runs))
 	if len(runs) == 0 || runs[len(runs)-1].Fall == 0 {
 		t.Fatalf("landed run recorded Fall=%d; want >0 from landing's own scratch writes", runs[len(runs)-1].Fall)
 	}

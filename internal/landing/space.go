@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 )
 
 const (
@@ -47,7 +48,7 @@ func recordedSpaceNeeds(root, trunk string, now time.Time) (spaceNeeds, error) {
 // plan, which lands falling almost nothing, set the floor near zero for the landing after it (2026-11-16: 0.0 GiB),
 // and the greatest ever would hold one run's fall for good, a runaway's page file among it (space-week/do).
 func WeekLandingFall(root string, now time.Time) (uint64, error) {
-	_, runs, err := stateRecords[spent](root, spentRecord)
+	_, runs, err := stateRecords[spent](root, processlock.LandingWaits)
 	if err != nil {
 		return 0, err
 	}

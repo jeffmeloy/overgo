@@ -35,8 +35,8 @@ func TestTheFirstPassRateCountsAttemptsToEachLanding(t *testing.T) {
 		run("b/do", day.Add(3*time.Minute), "test", ""), run("b/do", day.Add(4*time.Minute), outcomeLanded, kindCommit),
 		run("c/do", day.Add(5*time.Minute), "form", kindPreflight), run("c/do", day.Add(6*time.Minute), outcomeLanded, kindCommit),
 	}
-	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
-	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, spentRecord), runs, clioptions.PrivateFileMode))
+	testcheck.Must(processlock.StateIgnore.Place(root))(t)
+	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, processlock.LandingWaits.Name()), runs, clioptions.PrivateFileMode))
 	delivery := Delivery{Since: now.Add(-deliveryWindow), Refused: map[string]int{}, UnknownKind: map[string]int{}}
 	testcheck.NoError(t, delivery.readRuns(root))
 	if delivery.FirstPass != 2 || delivery.Landings != 3 || delivery.FirstPassAll != 2 || delivery.LandingsAll != 4 ||

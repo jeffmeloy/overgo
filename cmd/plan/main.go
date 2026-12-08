@@ -64,12 +64,12 @@ func main() {
 	doctrine := flag.Bool("doctrine", false, "mark a decision as changing a standing rule, so its rows wait for the answer: -doctrine <decision-id>")
 	add := flag.Bool("add", false, "inject a new top-priority task owned by -role: -add <item-id> -title <t> [-before <id>] [-vcmd <cmd>] [-files <a,b>]; or file a document's rows: -add -from <document> [-before <id>]")
 	from := flag.String("from", "", "with -add: a plan-shaped JSON document, or - to read it from standard input so a draft needs no file; every row and decision of it is filed, a row it assigns to no role assigned to -role, an id the plan holds is refused, and no row the plan holds changes")
-	reason := flag.String("reason", "", "with -setfiles, -addstep, -note or -retire: the edit's words, why a step's files change, the step's reasoning or why the work will not be done; with -answer: an answer in words, none of the decision's options")
+	reason := flag.String("reason", "", "with -addstep, -note or -retire: the edit's words, the step's reasoning or why the work will not be done; with -answer: an answer in words, none of the decision's options")
 	rationaleFile := flag.String("rationale-file", "", "in place of -reason: a file that holds the edit's words")
 	addstep := flag.Bool("addstep", false, "add an open step to a row, last unless -before names a step: -addstep -title <t> -vcmd <cmd> -rationale-file <file> [-before <step-id>] <item-id> <step-id>")
 	note := flag.Bool("note", false, "add a working note to a step's reasoning, before its closing Serves lines, which -prompt shows with the step: -note -rationale-file <file> <item-id> <step-id>")
 	show := flag.Bool("show", false, "print one row whole, with each step's check, what it awaits and the reasoning -prompt leaves out: -show <item-id>")
-	setfiles := flag.Bool("setfiles", false, "replace an open step's files and say why, running no check, so the change that does the step is judged by them: -setfiles -files <a,b> -reason <why> <item-id> <step-id>")
+	setfiles := flag.Bool("setfiles", false, "replace an open step's files, running no check, so the change that does the step is judged by them; the next landing's message says the change: -setfiles -files <a,b> <item-id> <step-id>")
 	into := flag.String("into", "", "with -retire: the open step (item/step) that carries the retired work, which takes its place in the depends_on of every step that awaited it, or none where no step carries it; a retirement another step awaits is refused without it")
 	retire := flag.Bool("retire", false, "remove a row, or one step, that will not be worked: -retire -reason <why> <item-id>[/<step-id>]. A landing completes an open step by its check and records it in a Landed-Row trailer; a retirement runs no check, and the plan records it with its reason until the next landing's message says it")
 	move := flag.Bool("move", false, "re-rank an open item: -move <item-id> [-before <id>] (default: top of the plan)")
@@ -483,7 +483,7 @@ const (
 
 // editUsage is what the edits of a row or a step take.
 const editUsage = `usage, with every flag before the names, where Go's flag parsing stops:
-  plan -setfiles -files <a,b> -reason <why> <item-id> <step-id>
+  plan -setfiles -files <a,b> <item-id> <step-id>
   plan -addstep -title <title> -vcmd <cmd> -rationale-file <file> [-before <step-id>] <item-id> <step-id>
   plan -note -rationale-file <file> <item-id> <step-id>
   plan -retire -reason <why> [-into <item-id>/<step-id>] <item-id>[/<step-id>]
@@ -511,7 +511,7 @@ func editPlan(role string, c cli, args []string, did string) error {
 	}
 	itemID, stepID, named := strings.Cut(reference, "/")
 	files := listedFiles(c.files)
-	if words == "" || (c.note || c.setfiles) && !named || c.addstep && strings.TrimSpace(c.title) == "" || c.setfiles && len(files) == 0 {
+	if words == "" && !c.setfiles || (c.note || c.setfiles) && !named || c.addstep && strings.TrimSpace(c.title) == "" || c.setfiles && len(files) == 0 {
 		return errors.New(editUsage)
 	}
 	if c.retire {
@@ -528,8 +528,9 @@ func editPlan(role string, c cli, args []string, did string) error {
 			if old := document.Items[item].Steps[step].Files; len(old) > 0 {
 				prior = strings.Join(old, ", ")
 			}
+			// The step's reasoning stays as it was: the next landing's message says the files changed and from what
+			// (landing's planChanges), where a note here had grown the reasoning past its bound.
 			document.Items[item].Steps[step].Files = files
-			addNote(&document.Items[item].Steps[step].Rationale, "files set from "+prior+" to "+newList+": "+words)
 			if err := savePlanMutation(commandWorktree, document); err != nil {
 				return err
 			}

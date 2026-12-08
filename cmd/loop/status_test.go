@@ -28,7 +28,7 @@ func TestTheDriverWritesItsStatus(t *testing.T) {
 		return map[string]any{"reference": "row/do", "started": at(started), "ended": at(ended), "outcome": outcome}
 	}
 	root := t.TempDir()
-	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
+	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	runs := []map[string]any{run(200, 199.9, "landed"), run(50, 49.9, "landed"), run(48, 47.9, "rules"), run(47, 46.95, "preflight"), run(10, 9.9, "landed")}
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(root, processlock.StateDirectory, "landing_waits.json"), runs, clioptions.PrivateFileMode))
 	pace := testcheck.Must(landing.WeekPace(root, now))(t)

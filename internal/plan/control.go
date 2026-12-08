@@ -19,16 +19,6 @@ import (
 	"overgo/internal/worklease"
 )
 
-// stopFile holds a worktree's current stop or resume, in the checkout's
-// process state. It is operational state,
-// kept out of the evidence store: a stop neither churns the store every
-// store-reading suite depends on, nor needs the store opened to be read.
-const stopFile = "stop.json"
-
-// stopLock serializes stop writers, so a writer that has not seen the
-// current decision cannot replace it.
-const stopLock = "stop.lock"
-
 // stopFileMode keeps the stop state private to the account that runs the checkout.
 const stopFileMode = 0o600
 
@@ -133,7 +123,7 @@ func ReadStop(ctx context.Context, root, head, mode string) (StopStatus, error) 
 		return StopStatus{}, err
 	}
 	root = filepath.ToSlash(root)
-	raw, err := os.ReadFile(filepath.Join(root, processlock.StateDirectory, stopFile))
+	raw, err := os.ReadFile(processlock.StopRecord.Path(root))
 	if errors.Is(err, os.ErrNotExist) {
 		return StopStatus{State: stopAbsent, CurrentHead: head}, nil
 	}
@@ -189,10 +179,14 @@ func RecordStop(ctx context.Context, event ControlEvent) (ControlEvent, error) {
 	if err := validateControl(event); err != nil {
 		return ControlEvent{}, err
 	}
-	if err := processlock.EnsureStateDirectory(root); err != nil {
+	// A worktree's stop or resume is operational state, kept in its process state and out of the evidence store: a stop
+	// neither churns the store every store-reading suite depends on, nor needs the store opened to be read. Its writers
+	// take its lock, so one that has not seen the current decision cannot replace it.
+	locked, err := processlock.StopLock.Place(root)
+	if err != nil {
 		return ControlEvent{}, err
 	}
-	lock, err := processlock.AcquireContext(ctx, filepath.Join(root, processlock.StateDirectory, stopLock), stopFileMode)
+	lock, err := processlock.AcquireContext(ctx, locked, stopFileMode)
 	if err != nil {
 		return ControlEvent{}, err
 	}
@@ -218,7 +212,7 @@ func RecordStop(ctx context.Context, event ControlEvent) (ControlEvent, error) {
 	if err != nil {
 		return ControlEvent{}, err
 	}
-	if err := atomicfile.Write(filepath.Join(root, processlock.StateDirectory, stopFile), append(data, '\n'), stopFileMode); err != nil {
+	if err := atomicfile.Write(processlock.StopRecord.Path(root), append(data, '\n'), stopFileMode); err != nil {
 		return ControlEvent{}, err
 	}
 	return identified, nil

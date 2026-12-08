@@ -17,9 +17,6 @@ import (
 	"overgo/internal/processlock"
 )
 
-// candidateCheckout names, in a checkout's process state, the worktrees the stages read candidates in, each numbered.
-const candidateCheckout = "landing-candidate-"
-
 // folderStages are the stages that read the checkout itself: the free space it has, and the format and fix stages,
 // which rewrite its files. Every later stage reads the candidate in a worktree of its own (checkOut).
 var folderStages = []string{spaceClass, "format", "fix"}
@@ -49,11 +46,12 @@ func (l *landing) checkOut(ctx context.Context) error {
 
 // takeTree takes the first kept worktree no other landing or preflight holds.
 func (l *landing) takeTree() error {
-	if err := processlock.EnsureStateDirectory(l.Repo); err != nil {
-		return err
-	}
+	// The worktrees the stages read candidates in are numbered, each with its lock, in the checkout's process state.
 	for slot := 0; ; slot++ {
-		tree := filepath.Join(l.Repo, processlock.StateDirectory, candidateCheckout+strconv.Itoa(slot))
+		tree, err := processlock.LandingCandidate.Place(l.Repo, strconv.Itoa(slot))
+		if err != nil {
+			return err
+		}
 		lock, err := processlock.Acquire(tree+".lock", clioptions.PrivateFileMode)
 		if errors.Is(err, processlock.ErrBusy) {
 			continue

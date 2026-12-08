@@ -9,6 +9,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"overgo/internal/gitauthority"
+	"overgo/internal/gosource"
 	"overgo/internal/plan"
 )
 
@@ -72,11 +74,11 @@ func (tree treeAt) read(path string) ([]byte, error) {
 	return gitauthority.Query(tree.ctx, tree.root, "show", tree.at+":"+path)
 }
 
-// testFiles are the slash paths of the test files the tree holds in directory.
-func (tree treeAt) testFiles(directory string) ([]string, error) {
+// goFiles are the slash paths of the Go files the tree holds in directory.
+func (tree treeAt) goFiles(directory string) ([]string, error) {
 	var listed []string
 	if tree.at == "" {
-		found, err := filepath.Glob(filepath.Join(tree.root, filepath.FromSlash(directory), "*_test.go"))
+		found, err := filepath.Glob(filepath.Join(tree.root, filepath.FromSlash(directory), "*.go"))
 		for _, file := range found {
 			listed = append(listed, path.Join(directory, filepath.Base(file)))
 		}
@@ -84,11 +86,100 @@ func (tree treeAt) testFiles(directory string) ([]string, error) {
 	}
 	names, err := gitauthority.Query(tree.ctx, tree.root, "ls-tree", "--name-only", tree.at, directory+"/")
 	for name := range strings.FieldsSeq(string(names)) {
-		if strings.HasSuffix(name, "_test.go") {
+		if strings.HasSuffix(name, ".go") {
 			listed = append(listed, name)
 		}
 	}
 	return listed, err
+}
+
+// testFiles are the slash paths of the test files the tree holds in directory.
+func (tree treeAt) testFiles(directory string) ([]string, error) {
+	files, err := tree.goFiles(directory)
+	return slices.DeleteFunc(files, func(file string) bool { return !strings.HasSuffix(file, "_test.go") }), err
+}
+
+// linksAnyway says the binary the file built under constraint (its //go:build line, none for none) builds into links
+// each of the import paths imports, which an edit of file added or removed, whatever file imports: another file of its
+// directory the same build holds imports it, a file of the package for a package file, and any file of the directory
+// for a test file, whose test binary holds them all, a file built with no constraint or under file's own. An import
+// such a file holds runs nothing the binary did not run (test-helper-reach: the imports of test files edited beside
+// their helpers had owed every test of the package); so is a package every test binary links, testing and what it
+// imports (testingLinks); cgo's "C" is never held so.
+func linksAnyway(tree treeAt, file, constraint string, imports []string) (bool, error) {
+	files, err := tree.goFiles(path.Dir(file))
+	if err != nil {
+		return false, err
+	}
+	test := strings.HasSuffix(file, "_test.go")
+	held := maps.Clone(testingLinks())
+	for _, other := range files {
+		if other == file || !test && strings.HasSuffix(other, "_test.go") {
+			continue
+		}
+		source, err := tree.read(other)
+		if err != nil {
+			return false, err
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), other, source, parser.ImportsOnly|parser.ParseComments)
+		if err != nil {
+			return false, err
+		}
+		if own := buildConstraint(parsed); own != "" && own != constraint {
+			continue
+		}
+		for _, spec := range parsed.Imports {
+			if quoted, err := strconv.Unquote(spec.Path.Value); err == nil {
+				held[quoted] = true
+			}
+		}
+	}
+	return !slices.ContainsFunc(imports, func(importPath string) bool { return importPath == "C" || !held[importPath] }), nil
+}
+
+// testingLinks are the packages every test binary links, testing and what it imports, as the package graph lists them
+// (gosource.ListGraph): an import of one runs nothing a test binary did not run. None where the graph cannot be read.
+var testingLinks = sync.OnceValue(func() map[string]bool {
+	links := map[string]bool{}
+	listed, err := gosource.ListGraph(context.Background(), "", false, "testing")
+	if err != nil {
+		return links
+	}
+	for _, pkg := range listed {
+		links[pkg.ImportPath] = true
+		for _, dependency := range pkg.Deps {
+			links[dependency] = true
+		}
+	}
+	return links
+})
+
+// buildConstraint is the //go:build line of a parsed file, above its package clause; empty where it has none.
+func buildConstraint(parsed *ast.File) string {
+	for _, group := range parsed.Comments {
+		if group.Pos() >= parsed.Package {
+			break
+		}
+		for _, comment := range group.List {
+			if strings.HasPrefix(comment.Text, "//go:build ") {
+				return comment.Text
+			}
+		}
+	}
+	return ""
+}
+
+// sourceConstraint is the //go:build line of the side of a file an edit kept, or of the one it deleted.
+func sourceConstraint(file string, before, after []byte) string {
+	source := after
+	if len(source) == 0 {
+		source = before
+	}
+	parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.ImportsOnly|parser.ParseComments)
+	if err != nil {
+		return ""
+	}
+	return buildConstraint(parsed)
 }
 
 // changesSince reads what changed in tree since base: up to its commit, or to its working tree.
@@ -153,9 +244,16 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 			if err != nil {
 				return codeChanges{}, err
 			}
-			changed, names, packageLevel, err := changedDeclarations(path, before, after)
+			changed, names, imports, packageLevel, err := changedDeclarations(path, before, after)
 			if err != nil {
 				return codeChanges{}, err
+			}
+			if len(imports) > 0 && !packageLevel {
+				linked, err := linksAnyway(tree, path, sourceConstraint(path, before, after), imports)
+				if err != nil {
+					return codeChanges{}, err
+				}
+				packageLevel = !linked
 			}
 			if len(changed) == 0 && len(names) == 0 && !packageLevel {
 				changes.narrow[path] = nil
@@ -210,19 +308,22 @@ func goPackageDirectory(root, directory string) bool {
 
 // changedDeclarations are the functions of file whose declaration differs between before and after, read as their
 // tokens so comments and layout change nothing; the package-level names whose declaration differs, a constant, a type
-// or a variable whose initializer computes nothing, whose change reaches what names them (nameUsers); and whether the
-// file changed at its package's level, as an import, init, a variable whose initializer calls or builds a function
+// or a variable whose initializer computes nothing, whose change reaches what names them (nameUsers); the import paths
+// one side holds and the other not, which change its package only where its binary did not link them anyway
+// (linksAnyway), an alias or a layout of them changing nothing; and whether the
+// file changed at its package's level, as init, a variable whose initializer calls or builds a function
 // (blank ones among them, which run for their effect), or a comment the toolchain reads as code (a //go: directive
 // such as //go:embed or //go:build, a // +build line, or the cgo preamble with its #cgo lines above import "C") does,
 // any of which changes what every function of the package does (SQA-659: a cgo preamble every recorded test executes,
 // and 50 //go:embed directives, kept passes current).
-func changedDeclarations(file string, before, after []byte) (functions, names []string, packageLevel bool, err error) {
+func changedDeclarations(file string, before, after []byte) (functions, names, imports []string, packageLevel bool, err error) {
 	type declarations struct {
 		functions, named map[string]string
+		imports          map[string]bool
 		others           []string
 	}
 	read := func(source []byte) (declarations, error) {
-		read := declarations{functions: map[string]string{}, named: map[string]string{}}
+		read := declarations{functions: map[string]string{}, named: map[string]string{}, imports: map[string]bool{}}
 		if len(source) == 0 {
 			return read, nil
 		}
@@ -237,18 +338,28 @@ func changedDeclarations(file string, before, after []byte) (functions, names []
 				read.functions[plan.FunctionKey(file, function)] = tokens
 				continue
 			}
-			if general, isGeneral := declaration.(*ast.GenDecl); isGeneral && !effectful(general) {
+			general, isGeneral := declaration.(*ast.GenDecl)
+			if isGeneral && general.Tok == token.IMPORT {
+				for _, spec := range general.Specs {
+					if quoted, err := strconv.Unquote(spec.(*ast.ImportSpec).Path.Value); err == nil {
+						read.imports[quoted] = true
+					}
+				}
+				read.others = append(read.others, cgoPreambles(general)...)
+				continue
+			}
+			if isGeneral && !effectful(general) {
 				read.named[strings.Join(declaredNames(general), " ")] = tokens
 				continue
 			}
 			read.others = append(read.others, tokens)
-			if general, isGeneral := declaration.(*ast.GenDecl); isGeneral && general.Tok == token.IMPORT {
-				read.others = append(read.others, cgoPreambles(general)...)
-			}
 		}
+		// The build line of a file one side lacks gates that file alone, whose declarations are all changed already.
+		gatesItself := len(before) == 0 || len(after) == 0
 		for _, group := range parsed.Comments {
 			for _, comment := range group.List {
-				if strings.HasPrefix(comment.Text, "//go:") || strings.HasPrefix(comment.Text, "// +build") {
+				constraint := strings.HasPrefix(comment.Text, "//go:build") || strings.HasPrefix(comment.Text, "// +build")
+				if (strings.HasPrefix(comment.Text, "//go:") || constraint) && !(constraint && gatesItself) {
 					read.others = append(read.others, comment.Text)
 				}
 			}
@@ -258,11 +369,11 @@ func changedDeclarations(file string, before, after []byte) (functions, names []
 	}
 	old, err := read(before)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, nil, false, err
 	}
 	now, err := read(after)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, nil, false, err
 	}
 	differ := func(old, now map[string]string) (keys []string) {
 		for key, text := range now {
@@ -280,7 +391,18 @@ func changedDeclarations(file string, before, after []byte) (functions, names []
 	for _, declared := range differ(old.named, now.named) {
 		names = append(names, strings.Fields(declared)...)
 	}
-	return differ(old.functions, now.functions), names, !slices.Equal(old.others, now.others), nil
+	for importPath := range now.imports {
+		if !old.imports[importPath] {
+			imports = append(imports, importPath)
+		}
+	}
+	for importPath := range old.imports {
+		if !now.imports[importPath] {
+			imports = append(imports, importPath)
+		}
+	}
+	slices.Sort(imports)
+	return differ(old.functions, now.functions), names, imports, !slices.Equal(old.others, now.others), nil
 }
 
 // effectful says a general declaration acts as its package initializes, or for every function of it, so its change
@@ -333,6 +455,16 @@ func declaredNames(general *ast.GenDecl) (names []string) {
 // changed).
 func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]string, packages map[string]string) (packageLevel []string, err error) {
 	pending, seen := changed, map[string]bool{}
+	// helpers are the names of each directory's test declarations that name a changed name (testsNaming).
+	helpers := map[string]map[string]bool{}
+	helper := func(directory string, names ...string) {
+		if helpers[directory] == nil {
+			helpers[directory] = map[string]bool{}
+		}
+		for _, name := range names {
+			helpers[directory][name] = true
+		}
+	}
 	for len(pending) > 0 {
 		var words []string
 		for directory, names := range pending {
@@ -429,10 +561,11 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 					}
 					switch {
 					case !names(parts...):
-					case test && typed.Recv == nil && testFunction(typed.Name.Name):
-						c.testEntries[directory+" "+typed.Name.Name] = true
+					case test && typed.Recv != nil:
+						receiver, _, _ := strings.Cut(strings.TrimPrefix(plan.FunctionKey(file, typed), file+" "), ".")
+						helper(directory, receiver)
 					case test:
-						c.testPackages[directory] = true
+						helper(directory, typed.Name.Name)
 					default:
 						c.functions[plan.FunctionKey(file, typed)] = true
 					}
@@ -456,8 +589,10 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 					}
 					switch {
 					case typed.Tok == token.IMPORT || !names(parts...):
-					case test:
+					case test && effectful(typed):
 						c.testPackages[directory] = true
+					case test:
+						helper(directory, declaredNames(typed)...)
 					case effectful(typed):
 						// One that acts as its package initializes changes what every function of the package reads,
 						// named or not, as a change to it there would (changedDeclarations): the package changes at its
@@ -476,6 +611,18 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 			}
 		}
 		pending = next
+	}
+	for directory, names := range helpers {
+		tests, whole, err := testsNaming(tree, directory, names)
+		if err != nil {
+			return nil, err
+		}
+		if whole {
+			c.testPackages[directory] = true
+		}
+		for _, test := range tests {
+			c.testEntries[directory+" "+test] = true
+		}
 	}
 	return packageLevel, nil
 }
@@ -501,32 +648,145 @@ func cgoPreambles(imports *ast.GenDecl) []string {
 	return preambles
 }
 
-// changedTests are the tests of the test file file whose own function alone differs between before and after, and
-// whether the edit reaches every test of its package instead (SQA-666): a test file's comments and layout change no
-// test; a changed or deleted Test, Benchmark, Fuzz or Example function that no test code of its package names changes
-// only that test; and a changed helper, TestMain, method, declaration or directive changes them all, as does a test
-// function another names, since coverage records no test code a test runs.
+// changedTests are the tests of the test file file an edit between before and after changes, and whether it reaches
+// every test of its package instead (SQA-666, test-helper-reach): a test file's comments and layout change no test; a
+// changed or deleted Test, Benchmark, Fuzz or Example function changes that test; a changed helper, method, type or
+// other declaration changes the test functions whose code names it, through the declarations that name it in turn, as
+// a test another runs by its name changes the one that runs it, since coverage records no test code a test runs; and a
+// change TestMain, an init or a variable computed as the package initializes names, a changed TestMain, a directive, or
+// an import the test binary did not link anyway changes them all. A changed helper had owed every test of its package:
+// one added beside a fixture's tests ran 28 tagged model tests of cmd/validate that named nothing of it, 8m39s on the card.
 func changedTests(tree treeAt, file string, before, after []byte) (tests []string, whole bool, err error) {
-	functions, names, packageLevel, err := changedDeclarations(file, before, after)
-	if err != nil || packageLevel || len(names) > 0 {
+	functions, names, imports, packageLevel, err := changedDeclarations(file, before, after)
+	if err != nil || packageLevel {
 		return nil, true, err
 	}
-	if len(functions) == 0 {
-		return nil, false, nil
+	if len(imports) > 0 {
+		if linked, err := linksAnyway(tree, file, sourceConstraint(file, before, after), imports); err != nil || !linked {
+			return nil, true, err
+		}
 	}
-	named, err := namedInTests(tree, path.Dir(file))
-	if err != nil {
-		return nil, true, err
+	changed := map[string]bool{}
+	for _, name := range names {
+		changed[name] = true
 	}
 	for _, key := range functions {
 		_, name, _ := strings.Cut(key, " ")
-		if !testFunction(name) || named[name] {
-			return nil, true, nil
+		// A method changes its receiver's type, which whatever reaches the method names: its name alone, as Close,
+		// would name half the package.
+		receiver, _, _ := strings.Cut(name, ".")
+		changed[receiver] = true
+	}
+	return testsNaming(tree, path.Dir(file), changed)
+}
+
+// testsNaming are the test functions of the test files the tree holds in directory that changed names, or whose code
+// names one, through the declarations that name one in turn, and whether a change reaches every test of the package
+// instead: TestMain, an init or a variable computed as the package initializes names one. A changed test helper and a
+// test helper naming a changed name of the code alike are judged so (changedTests, nameUsers).
+func testsNaming(tree treeAt, directory string, changed map[string]bool) (tests []string, whole bool, err error) {
+	if changed["TestMain"] || changed["init"] {
+		return nil, true, nil
+	}
+	if len(changed) == 0 {
+		return nil, false, nil
+	}
+	declarations, err := testDeclarations(tree, directory)
+	if err != nil {
+		return nil, true, err
+	}
+	for grew := true; grew; {
+		grew = false
+		for _, declaration := range declarations {
+			if !slices.ContainsFunc(declaration.uses, func(name string) bool { return changed[name] }) {
+				continue
+			}
+			if declaration.whole {
+				return nil, true, nil
+			}
+			for _, name := range declaration.names {
+				grew = grew || !changed[name]
+				changed[name] = true
+			}
 		}
-		tests = append(tests, name)
+	}
+	for name := range changed {
+		if testFunction(name) {
+			tests = append(tests, name)
+		}
 	}
 	slices.Sort(tests)
 	return tests, false, nil
+}
+
+// testDeclaration is a package-level declaration of a test file: the names it declares (a method's with its
+// receiver's type), the identifiers its code uses and the words its strings spell, where a test is run by its name
+// (SQA-671), and whether its change or a change it names reaches every test of the package (TestMain, init, a variable
+// computed as the package initializes).
+type testDeclaration struct {
+	names, uses []string
+	whole       bool
+}
+
+// testDeclarations are the package-level declarations of the test files the tree holds in directory, imports aside.
+func testDeclarations(tree treeAt, directory string) ([]testDeclaration, error) {
+	files, err := tree.testFiles(directory)
+	if err != nil {
+		return nil, err
+	}
+	var declarations []testDeclaration
+	for _, file := range files {
+		source, err := tree.read(file)
+		if err != nil {
+			return nil, err
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		for _, declaration := range parsed.Decls {
+			var read testDeclaration
+			used := map[string]bool{}
+			use := func(node ast.Node) bool {
+				switch typed := node.(type) {
+				case *ast.Ident:
+					used[typed.Name] = true
+				case *ast.BasicLit:
+					if text, err := strconv.Unquote(typed.Value); typed.Kind == token.STRING && err == nil {
+						for _, word := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' }) {
+							used[word] = true
+						}
+					}
+				}
+				return true
+			}
+			switch typed := declaration.(type) {
+			case *ast.FuncDecl:
+				read.names = []string{typed.Name.Name}
+				read.whole = typed.Recv == nil && (typed.Name.Name == "TestMain" || typed.Name.Name == "init")
+				if typed.Recv != nil {
+					ast.Inspect(typed.Recv, use)
+					if key := plan.FunctionKey(file, typed); strings.Contains(key, ".") {
+						receiver, _, _ := strings.Cut(strings.TrimPrefix(key, file+" "), ".")
+						read.names = append(read.names, receiver)
+					}
+				}
+				ast.Inspect(typed.Type, use)
+				if typed.Body != nil {
+					ast.Inspect(typed.Body, use)
+				}
+			case *ast.GenDecl:
+				if typed.Tok == token.IMPORT {
+					continue
+				}
+				read.names, read.whole = declaredNames(typed), effectful(typed)
+				ast.Inspect(typed, use)
+			}
+			read.uses = slices.Sorted(maps.Keys(used))
+			declarations = append(declarations, read)
+		}
+	}
+	return declarations, nil
 }
 
 // testFunction says name is a function go test runs on its own: Test, Benchmark, Fuzz or Example and what follows,
@@ -539,56 +799,6 @@ func testFunction(name string) bool {
 		}
 	}
 	return false
-}
-
-// namedInTests are the identifiers the test files of tree in directory use, each function's own name aside, and the
-// words their strings spell, where a test is run by its name.
-func namedInTests(tree treeAt, directory string) (map[string]bool, error) {
-	files, err := tree.testFiles(directory)
-	if err != nil {
-		return nil, err
-	}
-	named := map[string]bool{}
-	use := func(node ast.Node) bool {
-		switch typed := node.(type) {
-		case *ast.Ident:
-			named[typed.Name] = true
-		case *ast.BasicLit:
-			// A test run by its name in a string, as a stage a parent starts with "-test.run=^TestStage$", is named
-			// there: each word of the string names what it spells (SQA-671).
-			if text, err := strconv.Unquote(typed.Value); typed.Kind == token.STRING && err == nil {
-				for _, word := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' }) {
-					named[word] = true
-				}
-			}
-		}
-		return true
-	}
-	for _, file := range files {
-		source, err := tree.read(file)
-		if err != nil {
-			return nil, err
-		}
-		parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution)
-		if err != nil {
-			return nil, err
-		}
-		for _, declaration := range parsed.Decls {
-			function, isFunction := declaration.(*ast.FuncDecl)
-			if !isFunction {
-				ast.Inspect(declaration, use)
-				continue
-			}
-			if function.Recv != nil {
-				ast.Inspect(function.Recv, use)
-			}
-			ast.Inspect(function.Type, use)
-			if function.Body != nil {
-				ast.Inspect(function.Body, use)
-			}
-		}
-	}
-	return named, nil
 }
 
 // declarationTokens is a declaration of source as its tokens, a space between each, without its comments or layout.

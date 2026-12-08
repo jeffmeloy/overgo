@@ -30,8 +30,8 @@ func fixtureGit(t *testing.T, root string) func(arguments ...string) string {
 // judged by what they executed (TestOne ran Do), by their lane's package reach (TestTwo, whose record of what it ran
 // names nothing, as a run cut short left one; TestSpawns and TestParent, which start processes, TestParent its own
 // binary for TestChildStage by name) and
-// model tests (TestFirst ran First, TestSecond and TestOtherData ran Second, TestOtherData kept at another data root,
-// TestNew never kept); package other is unrelated.
+// model tests (TestFirst ran First, TestSecond and TestOtherData ran Second, TestSecond reading consts.Limit through the
+// helper limit, TestOtherData kept at another data root, TestNew never kept); package other is unrelated.
 const (
 	reranTests  = "internal/work/work_cuda_test.go"
 	reranStage  = "internal/work/stage_cuda_test.go"
@@ -44,17 +44,17 @@ const (
 	reranLimits = "package consts\n\n// Limit bounds.\nconst Limit = 1\n\n// Unused is called by nothing.\nfunc Unused() int { return 1 }\n\n" +
 		"// Name is registered by name.\nconst Name = \"alpha\"\n\n// Blank is registered blank.\nconst Blank = \"beta\"\n"
 	reranModels = "//go:build modeltest\n\npackage work\n\nimport (\n\t\"testing\"\n\n\t\"fixture/internal/consts\"\n)\n\n" +
-		"func TestFirst(t *testing.T) { _ = First(1) }\n\nfunc TestSecond(t *testing.T) { _ = Second(consts.Limit) }\n\n" +
+		"func limit() int { return consts.Limit }\n\nfunc TestFirst(t *testing.T) { _ = First(1) }\n\nfunc TestSecond(t *testing.T) { _ = Second(limit()) }\n\n" +
 		"func TestNew(t *testing.T) { _ = t.Name() }\n\nfunc TestOtherData(t *testing.T) { _ = Second(2) }\n"
 )
 
-// reranCUDA is the cuda test file with TestOne's value, TestSpawns' value, the helper's body and what follows the
-// imports given.
+// reranCUDA is the cuda test file with TestOne's value, TestSpawns' value, the body of the helper value, which TestOne
+// names and TestTwo names through twice, and what follows the imports given.
 func reranCUDA(one, spawns, helper, header string) string {
 	return "//go:build cudatest\n\npackage work\n\nimport \"testing\"\n" + header + "\n" +
-		"func value() int { return " + helper + " }\n\n" +
+		"func value() int { return " + helper + " }\n\nfunc twice() int { return 2 * value() }\n\n" +
 		"func TestOne(t *testing.T) {\n\tif value() != " + one + " {\n\t\tt.Fatal(\"one\")\n\t}\n}\n\n" +
-		"func TestTwo(t *testing.T) {\n\tif value() != Do() {\n\t\tt.Fatal(\"two\")\n\t}\n}\n\n" +
+		"func TestTwo(t *testing.T) {\n\tif twice() != 2*Do() {\n\t\tt.Fatal(\"two\")\n\t}\n}\n\n" +
 		"func TestSpawns(t *testing.T) {\n\tif Do() != " + spawns + " {\n\t\tt.Fatal(\"spawns\")\n\t}\n}\n"
 }
 
@@ -72,11 +72,14 @@ func reranStages(stage, main string) string {
 // built a repository and records for one case). A test with no result, or one kept at another data root, is owed by
 // every row. Comments and layout reach nothing, in a test file, in the code it tests, or in an added file, and such a
 // path reaches no lane (SQA-666). A change to one test's own function makes that test alone owed, whatever judges it.
-// A change to a test helper, a test file's package-level declarations, an added test file, a test another runs by name
-// (SQA-671) or TestMain makes every test of the package owed. A changed function makes owed the tests that executed it
+// A change to a test helper or a test file's declaration makes owed the tests whose code names it, through the helpers
+// that name it in turn, and a test another runs by name (SQA-671) the one that runs it; one nothing names, and an added
+// test file, make none owed but its own (test-helper-reach: a helper added beside a fixture's tests had owed 28 tagged
+// model tests that named nothing of it). TestMain, or an import the test binary links nowhere else, makes every test
+// of the package owed, and an import another file of the binary holds makes none. A changed function makes owed the tests that executed it
 // and those judged by package reach, and the landing selects them; an unrelated package's change makes none owed. A
 // changed constant of an imported package makes owed the tests that executed a function naming it and those whose own
-// code names it (SQA-667, package-level-uses); an added one nothing names makes owed only those judged by package
+// code or helpers name it (SQA-667, package-level-uses); an added one nothing names makes owed only those judged by package
 // reach, as a body no pass executed does; an imported package's init or computed variable, which runs in every
 // importer, makes every test owed, and so does a changed constant a registration of the package reads as it
 // initializes, named or blank (SQA-681). A test whose lane the index lacks is judged by its package's own reach, as its
@@ -147,9 +150,11 @@ func TestWhatAChangeReruns(t *testing.T) {
 			"// Do works.\nfunc Do() int { return consts.Limit }", "// Do works, and returns the limit.\nfunc Do() int {\n\treturn consts.Limit\n}", 1)}, owed: owed(), reaches: none},
 		{name: "one test's own function", edits: map[string]string{reranTests: reranCUDA("2", "1", "Do()", "")}, owed: owed("TestOne"), reaches: reranTests},
 		{name: "a spawning test's own function", edits: map[string]string{reranTests: reranCUDA("1", "2", "Do()", "")}, owed: owed("TestSpawns")},
-		{name: "a test helper", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do() + 0", "")}, owed: every},
-		{name: "a test file's package-level declaration", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do()", "\nvar seed = 3\n")}, owed: every},
-		{name: "a test another runs by name", edits: map[string]string{reranStage: reranStages("t.Log(2)", "os.Exit(m.Run())")}, owed: every},
+		{name: "a test helper", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do() + 0", "")}, owed: owed("TestOne", "TestTwo")},
+		{name: "a test file's declaration nothing names", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do()", "\nvar seed = 3\n")}, owed: owed()},
+		{name: "an import the test binary links anyway", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do()", "\nimport _ \"os\"\n")}, owed: owed()},
+		{name: "an import the test binary links nowhere else", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do()", "\nimport _ \"net/http/pprof\"\n")}, owed: every},
+		{name: "a test another runs by name", edits: map[string]string{reranStage: reranStages("t.Log(2)", "os.Exit(m.Run())")}, owed: owed("TestParent")},
 		{name: "TestMain", edits: map[string]string{reranStage: reranStages("t.Log(1)", "code := m.Run(); os.Exit(code)")}, owed: every},
 		{name: "a function a test executed", edits: map[string]string{reranCode: strings.Replace(reranWork, "return 2 * x", "return x + x", 1)},
 			owed: owed(slices.Concat([]string{"TestFirst"}, byPackageReach)...), selected: []string{"TestFirst", "TestNew", "TestOtherData"}},
@@ -165,7 +170,7 @@ func TestWhatAChangeReruns(t *testing.T) {
 		{name: "an added file of a comment", edits: map[string]string{"internal/work/notes.go": "// Package work's notes say nothing.\npackage work\n"},
 			added: []string{"internal/work/notes.go"}, owed: owed(), reaches: none},
 		{name: "an added test file", edits: map[string]string{"internal/work/more_cuda_test.go": "//go:build cudatest\n\npackage work\n\nimport \"testing\"\n\nfunc TestMore(t *testing.T) {}\n"},
-			added: []string{"internal/work/more_cuda_test.go"}, owed: every},
+			added: []string{"internal/work/more_cuda_test.go"}, owed: owed()},
 		{name: "the file of the executed functions deleted", deleted: reranCode, owed: every},
 	} {
 		t.Run(row.name, func(t *testing.T) {

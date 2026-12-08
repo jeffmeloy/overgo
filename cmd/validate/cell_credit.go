@@ -94,14 +94,17 @@ func cellKey(cell ModelValidation) string {
 //   - Every component is read through artifact identity once per binding
 //   - A view's component is an image no file holds: what it consumes is its directory's files, each read by its bytes
 //   - A directory containing undeclared files or directory links authorizes no credit
-//   - Missing content or execution authority authorizes no credit
-//   - Relative command inputs belong to the pinned commit
-func consumedFiles(ctx context.Context, store *overgodb.Store, cell ModelValidation, listed map[string]string, execution string) string {
+//   - Missing content authorizes no credit
+//   - Relative command inputs are the checkout's, which the cell's code names (repositoryInputs)
+//
+// What the code a cell's command runs is, is no input it consumes: every key had hashed the execution identity of
+// internal/mediacapability, which reaches 38 model packages, so an edit to one voided every cell's credit (SQA-688).
+func consumedFiles(ctx context.Context, store *overgodb.Store, cell ModelValidation, listed map[string]string) string {
 	_, given, err := reacquireCommand(cell, "")
 	if err != nil {
 		return ""
 	}
-	if store == nil || execution == "" {
+	if store == nil {
 		return rand.Text()
 	}
 	manifest, found, err := store.Manifest(ctx, cell.Model)
@@ -157,7 +160,6 @@ func consumedFiles(ctx context.Context, store *overgodb.Store, cell ModelValidat
 	}
 	slices.Sort(paths)
 	named := sha256.New()
-	fmt.Fprintln(named, execution)
 	for _, path := range paths {
 		if ctx.Err() != nil {
 			return rand.Text()
@@ -272,49 +274,127 @@ func failedFirst(cells []Selected, credit *cellCredit) []Selected {
 	return ordered
 }
 
-// cellCode names the code a cell's command runs in the checkout at root: the build identity of the packages its go
-// command runs (gosource.BuildIdentity), each set read once, with the machine and the data it reads, which a cell's
-// measurement depends on as much as on its code.
+// cellCode names what a cell's command runs and reads in the checkout at root: the build identity of the binary its go
+// command builds, with its build tags and, for go test, its tests (gosource.BuildIdentity over commandBuild); every
+// repository file it reads, by its bytes (repositoryInputs); and the machine and the data it reads, which a cell's
+// measurement depends on as much as on its code. Each build and file is read once. The test verb and the tags had been
+// dropped and relative inputs skipped, so an edited test, a tagged file, a changed corpus or oracle left a cell's pass
+// credited (SQA-687).
 func cellCode(ctx context.Context, root, storeRoot string) func(ModelValidation) (string, error) {
-	identities := map[string]string{}
+	identities, files := map[string]string{}, map[string]string{}
 	return func(cell ModelValidation) (string, error) {
 		_, args, _, err := cellCommand(cell, storeRoot)
 		if err != nil {
 			return "", err
 		}
-		packages := commandPackages(args)
-		if len(packages) == 0 {
+		build := commandBuild(args)
+		if build == nil {
 			return "", fmt.Errorf("the command %q names no package whose code it runs", strings.Join(args, " "))
 		}
-		named := strings.Join(packages, " ")
+		named := strings.Join(build, " ")
 		identity, read := identities[named]
 		if !read {
-			if identity, err = gosource.BuildIdentity(ctx, root, packages...); err != nil {
+			if identity, err = gosource.BuildIdentity(ctx, root, build...); err != nil {
 				return "", err
 			}
 			identities[named] = identity
 		}
+		inputs, err := repositoryInputs(root, cell, args, files)
+		if err != nil {
+			return "", err
+		}
 		data, err := plan.CurrentDataDigest()
-		return strings.Join([]string{identity, plan.MachineIdentity(), data}, " "), err
+		return strings.Join([]string{identity, inputs, plan.MachineIdentity(), data}, " "), err
 	}
 }
 
-// commandPackages are the packages a go command's arguments run: go run's one, the first package path after its verb,
-// and go test's, every one.
-func commandPackages(args []string) []string {
+// commandBuild is what go list is given to name the binary a go command's arguments build: its build tags, -test for go
+// test, whose binary links the packages' tests, and its packages, go run's one, the first package path after its verb,
+// and go test's, every one; none for a command that is no go run or go test.
+func commandBuild(args []string) []string {
 	if len(args) == 0 || args[0] != "run" && args[0] != "test" {
 		return nil
 	}
-	var packages []string
-	for _, arg := range args[1:] {
-		if strings.HasPrefix(arg, "./") || strings.HasPrefix(arg, "overgo/") {
+	var flags, packages []string
+	if args[0] == "test" {
+		flags = append(flags, "-test")
+	}
+	for index := 1; index < len(args) && (args[0] == "test" || len(packages) == 0); index++ {
+		switch arg := args[index]; {
+		case arg == "-tags" && index+1 < len(args):
+			index++
+			flags = append(flags, "-tags="+args[index])
+		case strings.HasPrefix(arg, "-tags="):
+			flags = append(flags, arg)
+		case strings.HasPrefix(arg, "./") || strings.HasPrefix(arg, "overgo/"):
 			packages = append(packages, arg)
-			if args[0] == "run" {
-				break
+		}
+	}
+	if len(packages) == 0 {
+		return nil
+	}
+	return append(flags, packages...)
+}
+
+// fixtureTree is where the checkout's committed fixtures are, which a test reads by its own path (testcheck.FixturePath).
+const fixtureTree = "fixtures"
+
+// repositoryInputs names, by their bytes, the files in the checkout at root a cell's command reads: each argument that
+// names a file relative to root, its grounding, and for go test the fixture tree and each tested package's testdata,
+// which its tests read by their own paths. files keeps each file's digest for the run.
+func repositoryInputs(root string, cell ModelValidation, args []string, files map[string]string) (string, error) {
+	var paths []string
+	for _, arg := range append(slices.Clone(args[1:]), cell.Grounding) {
+		if arg == "" || strings.HasPrefix(arg, "-") || filepath.IsAbs(arg) {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(arg)))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if info.Mode().IsRegular() {
+			paths = append(paths, filepath.ToSlash(arg))
+		}
+	}
+	if args[0] == "test" {
+		trees := []string{fixtureTree}
+		for _, arg := range args[1:] {
+			if strings.HasPrefix(arg, "./") {
+				trees = append(trees, filepath.ToSlash(filepath.Join(arg, "testdata")))
+			}
+		}
+		for _, tree := range trees {
+			err := filepath.WalkDir(filepath.Join(root, filepath.FromSlash(tree)), func(path string, entry fs.DirEntry, err error) error {
+				if err != nil || !entry.Type().IsRegular() {
+					return err
+				}
+				relative, err := filepath.Rel(root, path)
+				paths = append(paths, filepath.ToSlash(relative))
+				return err
+			})
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return "", err
 			}
 		}
 	}
-	return packages
+	slices.Sort(paths)
+	named := sha256.New()
+	for _, relative := range slices.Compact(paths) {
+		digest, read := files[relative]
+		if !read {
+			content, err := artifact.IdentifyFile(artifact.KindFile, filepath.Join(root, filepath.FromSlash(relative)))
+			if err != nil {
+				return "", err
+			}
+			digest = content.DigestHex()
+			files[relative] = digest
+		}
+		fmt.Fprintln(named, relative, digest)
+	}
+	return hex.EncodeToString(named.Sum(nil)), nil
 }
 
 // cycleCellCredit is the credit of this run: the file the cycle named and the store the cells go to, each cell's code

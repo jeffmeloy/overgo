@@ -4,6 +4,8 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -116,6 +118,11 @@ func comparedWithNil(cond ast.Expr, alone bool) (name string, call bool) {
 // or wraps the error, tests it for the case it means (errors.Is(err, fs.ErrNotExist)), or says it. The whole tree's
 // count is logged, falling as each area is cleaned. A branch that refuses in words of its own, as one that leaves
 // out git's words, which carry a person's name and address, fails loud and stands.
+// namedAreas are the directories whose error branches have been read (implicit-invariants/rest-of-tree): the rule refuses
+// every unnamed one there, not only an added one, so an area once read stays named. The list grows area by area until it
+// holds the tree.
+var namedAreas = []string{"internal/jinja", "internal/latentimage", "internal/overgodbimport"}
+
 func TestNoErrorFallsBackToABuiltInValue(t *testing.T) {
 	t.Parallel()
 	const fixture = `package p
@@ -159,7 +166,18 @@ func read() (int, error) {
 	if got := unnamedErrorBranches(fset, parsed); !slices.Equal(got, []int{5, 21, 25}) {
 		t.Fatalf("the fixture's unnamed error branches are on lines %v, want the built-in return, the skipped item and the inline call's built-in return, 5, 21 and 25", got)
 	}
-	total, added := scanGoFiles(t, checkoutRoot, readAddedLines(t, checkoutRoot), false, unnamedErrorBranches)
+	lines := readAddedLines(t, checkoutRoot)
+	// A named area is read whole: every line of its files is held as an added one.
+	for _, area := range namedAreas {
+		testcheck.NoError(t, filepath.WalkDir(filepath.Join(checkoutRoot, filepath.FromSlash(area)), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") {
+				return err
+			}
+			lines[filepath.ToSlash(testcheck.Must(filepath.Rel(checkoutRoot, path))(t))] = fileAddedLines{all: true}
+			return nil
+		}))
+	}
+	total, added := scanGoFiles(t, checkoutRoot, lines, false, unnamedErrorBranches)
 	t.Logf("%sunnamed_error_branch=%d", testevidence.ShapeCountPrefix, total)
 	for _, site := range added {
 		t.Errorf("%s:%d: answers an error without naming it; return, wrap, test (errors.Is) or say it", site.file, site.line)

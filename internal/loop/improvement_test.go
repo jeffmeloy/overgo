@@ -26,7 +26,7 @@ type improvingWorld struct {
 	filled []string
 }
 
-func (w *improvingWorld) Fill(commit string) {
+func (w *improvingWorld) Fill(commit string, _ bool) {
 	w.filled = append(w.filled, fmt.Sprintf("%s after proposals %d", commit, w.proposals))
 }
 

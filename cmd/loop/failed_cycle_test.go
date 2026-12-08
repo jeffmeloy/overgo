@@ -1,0 +1,83 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"overgo/internal/artifact"
+	"overgo/internal/loop"
+	"overgo/internal/plan"
+	"overgo/internal/processlock"
+	"overgo/internal/recipe"
+	"overgo/internal/scorecard"
+	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
+)
+
+// TestAFailedCycleKeepsItsCredit holds SQA-688's first half: a cycle whose cells failed reaches its decision, publishing
+// and filing what it measured, and keeps the credit of the cells that passed, so the cycle after a fix measures only the
+// cells the fix reached and those that failed. It is finished all the same: it does not start again until what it
+// measures moves, which it would at once, and for ever, on a failure nothing fixes. A cycle whose every cell measured
+// leaves no credit. Fill had removed the credit at any cycle's end, so a rerun after fixing one failing cell measured
+// every cell again.
+func TestAFailedCycleKeepsItsCredit(t *testing.T) {
+	t.Parallel()
+	repository := t.TempDir()
+	git := func(arguments ...string) string { return gitFixture(t, repository, arguments...) }
+	git("init", "-q", "-b", "master")
+	planPath := filepath.Join(repository, "plan.json")
+	testcheck.NoError(t, plan.Save(planPath, plan.Plan{Campaign: "improvement", Lane: "master-lead"}))
+	git("add", "plan.json")
+	git("commit", "-q", "-m", "measured")
+
+	source := testutil.ArtifactID(t, artifact.KindEvidence, "loop-failed-cycle")
+	records := filepath.Join(t.TempDir(), "scorecards")
+	published := time.Date(2026, time.December, 8, 12, 0, 0, 0, time.UTC)
+	state := filepath.Join(repository, processlock.StateDirectory, processlock.CycleState.Name())
+	kept := filepath.Join(repository, processlock.StateDirectory, processlock.CycleCredit.Name())
+	failed := errors.New("validate -run -cells: one cell failed")
+	cellsFail := true
+	surface := func(context.Context, string) (map[string]bool, error) {
+		return map[string]bool{"internal/evaluation": true}, nil
+	}
+	improver := improvement{root: repository, plan: planPath, records: records, surface: surface, fill: func(string) error { return nil }}
+	improver.measure = func(checkout string, _ func() error) error {
+		// The cycle passes its lanes, keeps its cells' ends and publishes what it measured, as measureCyclePhases does.
+		credit := `{"store": "store", "cells": {"a passing cell's inputs": {"ended": "2026-12-08T00:00:00Z"}}}`
+		testcheck.NoError(t, errors.Join(os.WriteFile(state, []byte(`{"key": "measured", "lanes": true}`), cycleStateMode), os.WriteFile(kept, []byte(credit), cycleStateMode)))
+		published = published.Add(time.Hour)
+		if _, err := scorecard.Publish(records, published, scorecard.Record{Commit: gitFixture(t, checkout, "rev-parse", "HEAD"), Rows: []scorecard.Row{
+			scoredRow(t, source, "alpha", recipe.TaskInference, 0.5, 0, scorecard.Cell{Value: 1, Source: source})}}); err != nil {
+			return err
+		}
+		if cellsFail {
+			return failed
+		}
+		return nil
+	}
+	if _, err := loop.Improve(improver); !errors.Is(err, failed) {
+		t.Fatalf("the cycle whose cell failed ended with %v, want its failure", err)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatalf("the credit of the cells that passed is gone (%v); want it kept for the cycle after a fix", err)
+	}
+	if _, err := os.Stat(state); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the failed cycle's state stands (%v); want it removed, the cycle having reached its decision", err)
+	}
+	if due, why, err := improver.HandStartDue(plan.Dispatch{}); err != nil || due || !strings.Contains(why, "nothing a cycle measures has changed") {
+		t.Fatalf("after the failed cycle, with nothing moved, a cycle is due %t (%q, %v); want none until what it measures moves", due, why, err)
+	}
+
+	cellsFail = false
+	if _, err := loop.Improve(improver); err != nil {
+		t.Fatalf("the cycle whose every cell measured: %v", err)
+	}
+	if _, err := os.Stat(kept); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a cycle whose every cell measured left its credit (%v); want the next to measure afresh", err)
+	}
+}

@@ -24,8 +24,10 @@ type ImprovementWorld interface {
 	Propose(published scorecard.Record, gaps []scorecard.Gap) (added int, err error)
 	// Fill runs the validations the scorecard does not compare at the commit
 	// the scorecard measured, after the gaps are filed, so their evidence flows
-	// without delaying them. It reports its own failure.
-	Fill(commit string)
+	// without delaying them. It reports its own failure. The cycle has reached
+	// its decision; finished says every cell of it measured, and one whose cells
+	// did not keeps the credit of those that passed for the cycle after it.
+	Fill(commit string, finished bool)
 }
 
 // Improve runs one improvement cycle: it measures the scorecard, proposes
@@ -46,6 +48,6 @@ func Improve(improver ImprovementWorld) (int, error) {
 		return 0, errors.Join(errors.New("loop: no scorecard was published"), err)
 	}
 	added, proposeErr := improver.Propose(*published, published.Gaps(reference))
-	improver.Fill(published.Commit)
+	improver.Fill(published.Commit, err == nil)
 	return added, errors.Join(err, proposeErr)
 }

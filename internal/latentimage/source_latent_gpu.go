@@ -214,9 +214,14 @@ func (s *pictureSections) controlLatent(ctx context.Context, control DepthContro
 // output that is no picture is refused, as an identity of any other kind is.
 func (r Request) ReadPictures(ctx context.Context, store artifact.Reader) (Request, error) {
 	read := func(named, which string) (string, error) {
+		// Base64 holds no colon and an identity does: bytes stay as they came, and so does a request naming none, while
+		// an identity that cannot be read is refused, where it had been taken for bytes and failed as no base64.
+		if !strings.Contains(named, ":") {
+			return named, nil
+		}
 		id, err := artifact.ParseID(named)
 		if err != nil {
-			return named, nil
+			return "", fmt.Errorf("latent image: the request's %s: %w", which, err)
 		}
 		if id.Kind() != artifact.KindFile && id.Kind() != artifact.KindOutput {
 			return "", fmt.Errorf("latent image: the request's %s names %s, not a stored file or output", which, id)

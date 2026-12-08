@@ -112,11 +112,12 @@ func withPictureTexts(data []byte, texts [][2]string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// readPictureTexts are a PNG's picture texts by keyword, none where it holds none.
-func readPictureTexts(data []byte) map[string]string {
+// readPictureTexts are a PNG's picture texts by keyword, none where it holds none, and an error where its chunks cannot
+// be read.
+func readPictureTexts(data []byte) (map[string]string, error) {
 	chunks, err := pngChunks(data)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	texts := map[string]string{}
 	for _, chunk := range chunks {
@@ -124,5 +125,5 @@ func readPictureTexts(data []byte) map[string]string {
 			texts[keyword] = text
 		}
 	}
-	return texts
+	return texts, nil
 }

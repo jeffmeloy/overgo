@@ -1040,15 +1040,17 @@ func (r *renderer) mapNamed(in any, args []any, kwargs map[string]any) (any, err
 }
 
 func (r *renderer) evalCall(n callNode, sc *scope) (any, error) {
-	// Method dispatch: obj.method(args) where method is not a resolvable callable.
+	// Method dispatch: obj.method(args) where method is not a resolvable callable. The object is evaluated once: a
+	// probe evaluated it before the dispatch did again, dropping its error and calling any call within it twice.
 	if ga, ok := n.fn.(getAttrNode); ok && !ga.hasIndex {
-		fnv, _ := r.evalGetAttrRaw(ga, sc)
-		if c, ok := fnv.(callable); ok {
-			return r.invoke(c, n, sc)
-		}
 		obj, err := r.eval(ga.node, sc)
 		if err != nil {
 			return nil, err
+		}
+		if fnv, found := getAttr(obj, ga.attr); found {
+			if c, ok := fnv.(callable); ok {
+				return r.invoke(c, n, sc)
+			}
 		}
 		return r.dispatchMethod(obj, ga.attr, n, sc)
 	}
@@ -1060,17 +1062,6 @@ func (r *renderer) evalCall(n callNode, sc *scope) (any, error) {
 		return r.invoke(c, n, sc)
 	}
 	return nil, fmt.Errorf("jinja: %v is not callable", n.fn)
-}
-
-// evalGetAttrRaw evaluates a getAttrNode returning the attribute value (used to
-// probe whether obj.attr resolves to a callable before falling back to method
-// dispatch).
-func (r *renderer) evalGetAttrRaw(ga getAttrNode, sc *scope) (any, bool) {
-	obj, err := r.eval(ga.node, sc)
-	if err != nil {
-		return nil, false
-	}
-	return getAttr(obj, ga.attr)
 }
 
 func (r *renderer) invoke(c callable, n callNode, sc *scope) (any, error) {

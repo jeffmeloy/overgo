@@ -1,6 +1,7 @@
 package jinja
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -292,7 +293,8 @@ func decodeStringLiteral(v string) string {
 	q := strconv.Quote(v)
 	q = strings.ReplaceAll(q, `\\`, `\`)
 	s, err := strconv.Unquote(q)
-	if err != nil {
+	if errors.Is(err, strconv.ErrSyntax) {
+		// An escape Go does not know is kept as written, as Python keeps one.
 		return v
 	}
 	return s

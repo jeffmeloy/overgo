@@ -64,7 +64,7 @@ func TestAHandStartedRunWaitsForTheTrigger(t *testing.T) {
 	testcheck.NoError(t, plan.RecordTestResults(repository, plan.TestResult{Commit: head, Failed: false, Ended: time.Now()}, plan.LaneTest("models")))
 	check("a measurement row once lanes are green again", closing, true)
 
-	testcheck.WriteTextFile(t, repository, filepath.Join(processlock.StateDirectory, processlock.CycleCredit.Name()), `{"Commit":"`+head+`"}`)
+	testcheck.WriteTextFile(t, repository, filepath.Join(processlock.StateDirectory, processlock.CycleState.Name()), `{"key":"`+head+`","lanes":true}`)
 	check("a cycle a run left unfinished", fix, true)
 }
 
@@ -88,7 +88,7 @@ func (s *stubImproveRunner) Measure() (*scorecard.Record, *scorecard.Record, err
 }
 
 func (s *stubImproveRunner) Propose(scorecard.Record, []scorecard.Gap) (int, error) { return 0, nil }
-func (s *stubImproveRunner) Fill(string)                                            {}
+func (s *stubImproveRunner) Fill(string, bool)                                      {}
 
 // TestImproveOnceLandsMeasurementRow holds loop -improve to land the dispatched measurement row
 // after a published cycle, never landing when measurement fails or when the dispatched row is

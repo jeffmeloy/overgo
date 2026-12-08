@@ -98,7 +98,7 @@ func NewResidentImagePipeline(
 	}
 	defer func() {
 		if err != nil {
-			_ = pipeline.Close(ctx)
+			err = errors.Join(err, pipeline.Close(ctx))
 		}
 	}()
 	bridgeInputs, bridgeOutput, err := selectedHiddenBridge(encoder, fusion.TextSeq)
@@ -167,16 +167,18 @@ func (p *ResidentImagePipeline) bindDenoiser(ctx context.Context, replaced *grap
 		slices.DeleteFunc([]*tensor.Tensor{denoiser.InLatent, denoiser.InText, denoiser.InTemb, denoiser.InTembMod, denoiser.InNegative}, func(input *tensor.Tensor) bool { return input == nil }),
 		denoiser.NextLatent,
 	)
-	if err == nil {
-		err = p.runtime.Release(ctx, replaced)
+	if err != nil {
+		return program, err
+	}
+	if err := p.runtime.Release(ctx, replaced); err != nil {
+		return program, err
 	}
 	for _, row := range denoiser.staticRows() {
-		if err != nil {
-			break
+		if err := p.runtime.BindF32(ctx, program, fmt.Sprintf("static:resident image denoiser %s:%x", row.name, sha256.Sum256(driver.Bytes(row.data))), row.node, row.data); err != nil {
+			return program, err
 		}
-		err = p.runtime.BindF32(ctx, program, fmt.Sprintf("static:resident image denoiser %s:%x", row.name, sha256.Sum256(driver.Bytes(row.data))), row.node, row.data)
 	}
-	return program, err
+	return program, nil
 }
 
 func (p *ResidentImagePipeline) prepareGeneration(ctx context.Context) (err error) {

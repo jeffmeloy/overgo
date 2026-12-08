@@ -375,137 +375,86 @@ func resolveNode(
 // known media type (admitting any field order), and the input unchanged for
 // unknown types. Each codec owns its canonical-form fact.
 func canonicalizeKnownDocument(mediaType, schema string, data []byte) ([]byte, string, error) {
-	canonical := data
-	resolvedSchema := schema
-	var err error
-	requireSchema := func(allowed ...string) {
-		if !slices.Contains(allowed, schema) {
-			err = errors.New("schema differs from media type")
-		}
+	schemas, canonicalize, known := knownDocument(mediaType)
+	if !known {
+		return data, schema, nil
 	}
-	switch mediaType {
-	case recipe.MediaType:
-		requireSchema(recipe.Schema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = recipe.NormalizeDefinition(data)
-	case recipe.LifecycleMediaType:
-		requireSchema(recipe.LifecycleSchema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = recipe.NormalizeLifecycleEvent(data)
-	case recipe.DecisionMediaType:
-		requireSchema(recipe.DecisionSchema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = recipe.NormalizeDecision(data)
-	case modelrecipe.ProfileMediaType:
-		requireSchema(modelrecipe.ProfileSchema, legacyProfileSchema, renamedProfileSchema)
-		if err != nil {
-			break
-		}
-		switch schema {
-		case legacyProfileSchema:
-			canonical, err = upgradeLegacyProfile(data)
-			resolvedSchema = modelrecipe.ProfileSchema
-		case renamedProfileSchema:
-			canonical, err = upgradeRenamedProfile(data)
-			resolvedSchema = modelrecipe.ProfileSchema
-		default:
-			_, canonical, err = modelrecipe.NormalizeProfileDocument(data)
-		}
-	case modelrecipe.CatalogProfileDerivationMediaType:
-		requireSchema(modelrecipe.CatalogProfileDerivationSchema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = modelrecipe.NormalizeCatalogProfileDerivation(data)
-	case modelrecipe.ModelDefinitionMediaType:
-		requireSchema(modelrecipe.ModelDefinitionSchema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = modelrecipe.NormalizeModelDefinitionDocument(data)
-	case dataset.MediaType:
-		requireSchema(dataset.Schema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = dataset.Normalize(data)
-	case dataset.MembershipMediaType:
-		requireSchema(dataset.MembershipSchema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = dataset.NormalizeMembership(data)
-	case finding.MediaType:
-		requireSchema(finding.Schema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = finding.Normalize(data)
-	case runrecord.RunMediaType:
-		requireSchema(runrecord.RunSchema, runrecord.LegacyRunSchema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = runrecord.NormalizeRun(data)
-	case runrecord.EvaluationMediaType:
-		requireSchema(runrecord.EvaluationSchema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = runrecord.NormalizeEvaluation(data)
-	case evaluation.EvaluationPlanMediaType:
-		requireSchema(evaluation.EvaluationPlanSchema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = evaluation.NormalizeEvaluationPlan(data)
-	case evaluation.EvaluationEvidenceMediaType:
-		requireSchema(evaluation.EvaluationEvidenceSchema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = evaluation.NormalizeEvaluationEvidence(data)
-	case runrecord.EnvironmentMediaType:
-		requireSchema(runrecord.EnvironmentSchema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = runrecord.NormalizeEnvironment(data)
-	case runrecord.AdvisoryMediaType:
-		requireSchema(runrecord.AdvisorySchema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = runrecord.NormalizeAdvisory(data)
-	case runrecord.GateMediaType:
-		requireSchema(runrecord.GateSchema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = runrecord.NormalizeGateResult(data)
-	case modelartifact.TensorInventoryMediaType:
-		requireSchema(modelartifact.TensorInventorySchema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = modelartifact.NormalizeTensorInventoryDocument(data)
-	case modelartifact.TensorMeasurementMediaType:
-		requireSchema(modelartifact.TensorMeasurementSchema)
-		if err != nil {
-			break
-		}
-		_, canonical, err = modelartifact.NormalizeTensorMeasurementDocument(data)
+	if !slices.Contains(schemas, schema) {
+		return nil, "", fmt.Errorf("repodb import: invalid %q document: schema differs from media type", mediaType)
 	}
+	canonical, resolvedSchema, err := canonicalize(schema, data)
 	if err != nil {
 		return nil, "", fmt.Errorf("repodb import: invalid %q document: %w", mediaType, err)
 	}
 	return canonical, resolvedSchema, nil
+}
+
+// canonicalizer gives a document's canonical bytes and the schema it is kept under.
+type canonicalizer func(schema string, data []byte) ([]byte, string, error)
+
+// normalized is the canonicalizer of a codec that keeps a document under the schema it was written in.
+func normalized[T any](normalize func([]byte) (T, []byte, error)) canonicalizer {
+	return func(schema string, data []byte) ([]byte, string, error) {
+		_, canonical, err := normalize(data)
+		return canonical, schema, err
+	}
+}
+
+// knownDocument is, for a media type the importer knows, the schemas it is written under and its canonicalizer.
+func knownDocument(mediaType string) ([]string, canonicalizer, bool) {
+	switch mediaType {
+	case recipe.MediaType:
+		return []string{recipe.Schema}, normalized(recipe.NormalizeDefinition), true
+	case recipe.LifecycleMediaType:
+		return []string{recipe.LifecycleSchema}, normalized(recipe.NormalizeLifecycleEvent), true
+	case recipe.DecisionMediaType:
+		return []string{recipe.DecisionSchema}, normalized(recipe.NormalizeDecision), true
+	case modelrecipe.ProfileMediaType:
+		return []string{modelrecipe.ProfileSchema, legacyProfileSchema, renamedProfileSchema}, canonicalProfile, true
+	case modelrecipe.CatalogProfileDerivationMediaType:
+		return []string{modelrecipe.CatalogProfileDerivationSchema}, normalized(modelrecipe.NormalizeCatalogProfileDerivation), true
+	case modelrecipe.ModelDefinitionMediaType:
+		return []string{modelrecipe.ModelDefinitionSchema}, normalized(modelrecipe.NormalizeModelDefinitionDocument), true
+	case dataset.MediaType:
+		return []string{dataset.Schema}, normalized(dataset.Normalize), true
+	case dataset.MembershipMediaType:
+		return []string{dataset.MembershipSchema}, normalized(dataset.NormalizeMembership), true
+	case finding.MediaType:
+		return []string{finding.Schema}, normalized(finding.Normalize), true
+	case runrecord.RunMediaType:
+		return []string{runrecord.RunSchema, runrecord.LegacyRunSchema}, normalized(runrecord.NormalizeRun), true
+	case runrecord.EvaluationMediaType:
+		return []string{runrecord.EvaluationSchema}, normalized(runrecord.NormalizeEvaluation), true
+	case evaluation.EvaluationPlanMediaType:
+		return []string{evaluation.EvaluationPlanSchema}, normalized(evaluation.NormalizeEvaluationPlan), true
+	case evaluation.EvaluationEvidenceMediaType:
+		return []string{evaluation.EvaluationEvidenceSchema}, normalized(evaluation.NormalizeEvaluationEvidence), true
+	case runrecord.EnvironmentMediaType:
+		return []string{runrecord.EnvironmentSchema}, normalized(runrecord.NormalizeEnvironment), true
+	case runrecord.AdvisoryMediaType:
+		return []string{runrecord.AdvisorySchema}, normalized(runrecord.NormalizeAdvisory), true
+	case runrecord.GateMediaType:
+		return []string{runrecord.GateSchema}, normalized(runrecord.NormalizeGateResult), true
+	case modelartifact.TensorInventoryMediaType:
+		return []string{modelartifact.TensorInventorySchema}, normalized(modelartifact.NormalizeTensorInventoryDocument), true
+	case modelartifact.TensorMeasurementMediaType:
+		return []string{modelartifact.TensorMeasurementSchema}, normalized(modelartifact.NormalizeTensorMeasurementDocument), true
+	}
+	return nil, nil, false
+}
+
+// canonicalProfile keeps a profile under the current schema, upgrading one written under a legacy or renamed schema.
+func canonicalProfile(schema string, data []byte) ([]byte, string, error) {
+	switch schema {
+	case legacyProfileSchema:
+		canonical, err := upgradeLegacyProfile(data)
+		return canonical, modelrecipe.ProfileSchema, err
+	case renamedProfileSchema:
+		canonical, err := upgradeRenamedProfile(data)
+		return canonical, modelrecipe.ProfileSchema, err
+	}
+	_, canonical, err := modelrecipe.NormalizeProfileDocument(data)
+	return canonical, schema, err
 }
 
 // nativeDocumentLineage maps imported execution documents into OvergoDB's

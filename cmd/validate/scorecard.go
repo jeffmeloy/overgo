@@ -175,13 +175,13 @@ func namedIn(rows []scorecard.Row, name, validation string) func(ModelValidation
 // answers to is refused before a proof is grounded, a suite read or a model's bytes hashed, and a suite missing besides
 // cannot hide it behind its own read error (measured-names-first, SQA-478: the full measurement's preflight at 3fe41bfa0
 // refused a retired Gemma name about two minutes in). It gives the list's choice and whether the checkout holds one.
-func chosenThenBound(ctx context.Context, root string, store *overgodb.Store, registered []ModelValidation, execution string, readList bool) (chosen func(ModelValidation) bool, listed bool, err error) {
+func chosenThenBound(ctx context.Context, root string, store *overgodb.Store, registered []ModelValidation, readList bool) (chosen func(ModelValidation) bool, listed bool, err error) {
 	if readList {
 		if chosen, listed, err = chosenModels(ctx, store, root, registered); err != nil {
 			return nil, false, err
 		}
 	}
-	return chosen, listed, bindCells(ctx, root, store, registered, execution)
+	return chosen, listed, bindCells(ctx, root, store, registered)
 }
 
 func chosenModels(ctx context.Context, store *overgodb.Store, root string, registered []ModelValidation) (func(ModelValidation) bool, bool, error) {

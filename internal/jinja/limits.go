@@ -165,14 +165,14 @@ func (b *budget) readAt(depth int, values ...any) error {
 			err = errors.Join(b.hold(scaled(len(read), wordBytes)), b.readAt(depth+1, read...))
 		case *Dict:
 			for _, key := range read.order {
-				if err = b.readAt(depth+1, key, read.vals[key]); err != nil {
-					break
+				if err := b.readAt(depth+1, key, read.vals[key]); err != nil {
+					return err
 				}
 			}
 		case map[string]any:
 			for key, item := range read {
-				if err = b.readAt(depth+1, key, item); err != nil {
-					break
+				if err := b.readAt(depth+1, key, item); err != nil {
+					return err
 				}
 			}
 		}

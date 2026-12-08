@@ -33,7 +33,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/gitauthority"
-	"overgo/internal/inferencesurface"
 	"overgo/internal/landing"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
@@ -357,8 +356,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		return err
 	}
 	registered = compareContracts(registered, compared)
-	execution, _ := inferencesurface.Execution("overgo/internal/mediacapability")
-	chosen, listed, err := chosenThenBound(ctx, *root, store, registered, execution, *inventory == "" && *smokeModel == "" && !*trained)
+	chosen, listed, err := chosenThenBound(ctx, *root, store, registered, *inventory == "" && *smokeModel == "" && !*trained)
 	if err != nil {
 		return err
 	}

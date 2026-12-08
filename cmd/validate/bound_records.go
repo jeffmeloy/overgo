@@ -142,7 +142,7 @@ func proofCost(ctx context.Context, store *overgodb.Store, cell ModelValidation)
 // training and projection routes take, then what the files its command is given
 // are (consumedFiles). A read of a record that fails fails the command:
 // an unread record is no reason to spend a device re-acquiring blind.
-func bindCells(ctx context.Context, root string, store *overgodb.Store, cells []ModelValidation, execution string) error {
+func bindCells(ctx context.Context, root string, store *overgodb.Store, cells []ModelValidation) error {
 	var benchmarks *benchmarkEvidence
 	for index, cell := range cells {
 		var err error
@@ -170,7 +170,7 @@ func bindCells(ctx context.Context, root string, store *overgodb.Store, cells []
 	// its earlier ones took, so a model's bytes are read once a run, not once a phase.
 	listed := runDigests()
 	for index, cell := range cells {
-		cells[index].Consumed = consumedFiles(ctx, store, cell, listed, execution)
+		cells[index].Consumed = consumedFiles(ctx, store, cell, listed)
 	}
 	keepDigests(listed)
 	return nil

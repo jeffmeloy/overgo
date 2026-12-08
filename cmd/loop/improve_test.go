@@ -344,10 +344,11 @@ func TestAnUnfinishedCycleMeasuresTheCommitItsCheckoutHolds(t *testing.T) {
 	improver.measure = func(checkout string, _ func() error) error {
 		at := git(checkout, "rev-parse", "HEAD")
 		measured = append(measured, at)
-		// The first run keeps a cell and ends before it publishes.
+		// The first run passes its lanes, keeps a cell and ends before it publishes, as measureCyclePhases does.
 		if len(measured) == 1 {
 			credit := `{"store": "store", "cells": {"a measured cell's inputs": {"ended": "2026-12-08T00:00:00Z"}}}`
-			return errors.Join(cut, os.WriteFile(kept, []byte(credit), cycleStateMode))
+			state := filepath.Join(repository, processlock.StateDirectory, processlock.CycleState.Name())
+			return errors.Join(cut, os.WriteFile(state, []byte(`{"key": "begun", "lanes": true}`), cycleStateMode), os.WriteFile(kept, []byte(credit), cycleStateMode))
 		}
 		published = published.Add(time.Hour)
 		_, err := scorecard.Publish(records, published, scorecard.Record{Commit: at, Rows: []scorecard.Row{

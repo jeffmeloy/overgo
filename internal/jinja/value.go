@@ -13,6 +13,7 @@
 package jinja
 
 import (
+	"errors"
 	"math"
 	"slices"
 	"sort"
@@ -156,8 +157,9 @@ func toInt(v any) int {
 	case float64:
 		return int(n)
 	case string:
+		// A string that is no number, or none an int holds, answers the int filter's default, as Jinja's does.
 		f, err := strconv.ParseFloat(n, binaryschema.Width64Bits)
-		if err != nil {
+		if errors.Is(err, strconv.ErrSyntax) || errors.Is(err, strconv.ErrRange) {
 			return 0
 		}
 		return int(f)
@@ -190,8 +192,10 @@ func toFloat(v any) float64 {
 	case float64:
 		return n
 	case string:
+		// A string that is no number answers the float filter's default; one past float64's range is its infinity, as
+		// Python's float reads it.
 		f, err := strconv.ParseFloat(n, binaryschema.Width64Bits)
-		if err != nil {
+		if errors.Is(err, strconv.ErrSyntax) {
 			return 0
 		}
 		return f

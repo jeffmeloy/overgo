@@ -21,7 +21,10 @@ func (image *EncodedImage) DecodeContent(content artifact.Content) error {
 		return err
 	}
 	// What the picture was drawn from travels in its bytes (PNGContent), so a stored answer gives it back.
-	texts := readPictureTexts(content.Data)
+	texts, err := readPictureTexts(content.Data)
+	if err != nil {
+		return err
+	}
 	*image = EncodedImage{
 		Data: content.Data, MediaType: media.PNGMediaType,
 		Channels: media.RGBChannels, Height: config.Height, Width: config.Width,

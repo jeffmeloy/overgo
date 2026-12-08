@@ -1,6 +1,7 @@
 package latentimage
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -203,8 +204,9 @@ func countBlocks(src *safetensors.Source, prefix string) int {
 		if !checked.PositiveInts(dot) {
 			continue
 		}
+		// A name whose part after the prefix is no index names no block.
 		n, err := strconv.Atoi(rest[:dot])
-		if err != nil {
+		if errors.Is(err, strconv.ErrSyntax) || errors.Is(err, strconv.ErrRange) {
 			continue
 		}
 		if n > maxIdx {

@@ -23,7 +23,8 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestCellCreditSurvivesAKilledRun checks persisted credit against declared content and execution.
+// TestCellCreditSurvivesAKilledRun checks persisted credit against declared content; what the code a cell's command runs
+// is, its code identity names (TestACellsCreditFollowsWhatItRunsAndReads).
 //   - The same commit, store, model, recipe and inputs retain completed work
 //   - Unknown authority and changed bytes cannot inherit completed work
 //   - Metadata changes alone preserve identical content
@@ -104,11 +105,10 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	write(beside, "{}")
 	model = creditModel(t, store, weights)
 	directoryModel := creditModel(t, store, weights, beside)
-	execution := "fixture-execution"
 	bound := func(cell ModelValidation) ModelValidation {
 		t.Helper()
 		cells := []ModelValidation{cell}
-		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells, execution))
+		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells))
 		return cells[0]
 	}
 	serving := func() ModelValidation {
@@ -166,17 +166,6 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	if !resumed(serving()) || !resumed(proof()) {
 		t.Fatal("new declared model content could not earn credit")
 	}
-	for _, identity := range []string{"other-execution", ""} {
-		execution = identity
-		acquire(serving())
-		if identity == "" && resumed(serving()) {
-			t.Fatal("unknown execution retained credit")
-		}
-		if identity != "" && resumed(proof()) {
-			t.Fatal("changed execution inherited credit")
-		}
-	}
-	execution = "fixture-execution"
 	testcheck.NoError(t, os.Rename(beside, beside+".moved"))
 	if resumed(proof()) {
 		t.Fatal("missing declared companion retained credit")
@@ -238,7 +227,7 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	together := func() []ModelValidation {
 		t.Helper()
 		cells := []ModelValidation{{Model: apartModel, Recipe: recipeID, Kind: recipe.TaskImageGen, Validation: "image-proof", Location: apart, Directory: filepath.Dir(apart)}, {Model: model, Recipe: recipeID, Kind: recipe.TaskInference, Validation: servingValidation, Location: weights}}
-		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells, execution))
+		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells))
 		return cells
 	}
 	acquire(together()...)
@@ -272,7 +261,7 @@ func TestResumedRunStartsAgainACellWhoseWeightsChanged(t *testing.T) {
 			Model: model, ModelName: "kept", Kind: recipe.TaskInference, Validation: guardValidation,
 			Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "kept"), Location: weights,
 		}}
-		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells, "fixture-execution"))
+		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells))
 		return Plan{Run: []Selected{{ModelValidation: cells[0]}}}
 	}
 	testcheck.NoError(t, testcheck.Must(openCellCredit(kept, storeRoot, cellCode(t.Context(), root, storeRoot)))(t).record(bound().Run[0].ModelValidation, false))
@@ -325,7 +314,7 @@ func TestCellCreditCoversADirectoryView(t *testing.T) {
 	cell := ModelValidation{Model: model, Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "view"), Kind: recipe.TaskImageGen, Validation: "image-proof", Location: directory, Directory: directory}
 	consumed := func() string {
 		t.Helper()
-		return consumedFiles(t.Context(), store, cell, map[string]string{}, "fixture-execution")
+		return consumedFiles(t.Context(), store, cell, map[string]string{})
 	}
 	first := consumed()
 	if first == "" || first != consumed() {
@@ -369,7 +358,7 @@ func TestAModelViewNamesNoGitAdministration(t *testing.T) {
 	consumed := func() (string, []string) {
 		t.Helper()
 		listed := map[string]string{}
-		return consumedFiles(t.Context(), store, cell, listed, "fixture-execution"), slices.Sorted(maps.Keys(listed))
+		return consumedFiles(t.Context(), store, cell, listed), slices.Sorted(maps.Keys(listed))
 	}
 	first, read := consumed()
 	if want := []string{testcheck.Must(pathidentity.Canonical(weights))(t)}; !slices.Equal(read, want) {

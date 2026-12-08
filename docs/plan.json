@@ -13,13 +13,24 @@
       "title": "A Linux baseline that holds only Linux numbers",
       "steps": [
         {
+          "id": "measure",
+          "title": "Measure on Linux, in a full cycle at HEAD, every cell the newest scorecard carries from Windows, so this machine's readings stand where the Windows ones did",
+          "verify": "go run ./cmd/validate -scorecard",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "one-environment was refused at the models lane: TestTheWanStudentHasItsOwnCells reads the live store, where Self-Forcing's user-size and held-out cells were measured only on Windows, so a scorecard of this machine's readings holds none. A full cycle at HEAD measures them here first (with cell-credit in, a failed cell keeps the others' credit); then one-environment lands and complete publishes the Linux-only record."
+        },
+        {
           "id": "one-environment",
           "title": "A published scorecard holds the cells of the environment that measured it and never carries another environment's, and the README shows each environment's table under its own name",
-          "verify": "go test ./internal/scorecard ./cmd/validate -count=1 -run '^TestAPublishedScorecardHoldsOneEnvironment$'",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestAPublishedScorecardHoldsOneEnvironment$'",
           "files": [
             "internal/scorecard",
             "cmd/validate",
-            "README.md"
+            "README.md",
+            "internal/evaluation",
+            "internal/runrecord"
           ],
           "rationale": "Each cell names its environment record, yet scorecard-20261204T142017Z, the newest at 6c50922d5, carries 57 cells measured on Windows (go1.26.2, six environments) beside 176 Linux cells, so a Linux regression can hide behind a Windows number. Carrying a cell across environments becomes impossible."
         },

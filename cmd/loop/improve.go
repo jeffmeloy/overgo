@@ -266,10 +266,12 @@ func (w improvement) Measure() (*scorecard.Record, *scorecard.Record, error) {
 	return &records[len(records)-1], scorecard.Reference(records), measured
 }
 
-// unfinished says a run left a cycle unfinished: the cells it measured are kept beside the cycle checkout, which a
-// cycle that reaches its end removes (Fill), and the cycle continues, crediting them where their inputs are as they were.
+// unfinished says a run left a cycle unfinished, cut short before its decision: its state is kept beside the cycle
+// checkout from its lanes on, which a cycle that reaches its decision removes (Fill), and the cycle continues, crediting
+// the cells it measured where their inputs are as they were. A cycle that reached its decision with failed cells is
+// finished, its credit kept for the next: it had read as unfinished and started again at once (SQA-688).
 func (w improvement) unfinished() (bool, error) {
-	_, err := os.Stat(processlock.CycleCredit.Path(w.root))
+	_, err := os.Stat(processlock.CycleState.Path(w.root))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
@@ -418,10 +420,15 @@ const proposalStep = "do"
 // checkout at the measured commit, as the scorecard did, so the claims they
 // record bind that commit and rows land in the main checkout while they
 // run.
-func (w improvement) Fill(commit string) {
-	// The cycle has reached its decision: the next one measures afresh.
+func (w improvement) Fill(commit string, finished bool) {
+	// The cycle has reached its decision, so no run continues it. One whose every cell measured leaves no credit and the
+	// next measures afresh; one whose cells did not keeps the credit of those that passed, which the cycle after it reads
+	// by their inputs, the failed first, once what it measures has moved (HandStartDue). Both had gone with any cycle's
+	// end, so a rerun after a fix to one failing cell measured every cell again (SQA-688).
 	defer os.Remove(processlock.CycleState.Path(w.root))
-	defer os.Remove(processlock.CycleCredit.Path(w.root))
+	if finished {
+		defer os.Remove(processlock.CycleCredit.Path(w.root))
+	}
 	filled := w.run.phase("fill")
 	err := w.inCycle(commit, func(checkout string) error {
 		fmt.Printf("loop: filling the background validations at %.12s in %s\n", commit, checkout)

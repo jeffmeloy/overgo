@@ -32,7 +32,7 @@ func TestARunHashesEachModelFileOnce(t *testing.T) {
 			Model: model, ModelName: "hashed", Kind: recipe.TaskInference, Validation: guardValidation,
 			Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "hashed"), Location: weights,
 		}}
-		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells, "fixture-execution"))
+		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells))
 		return cells[0].Consumed
 	}
 	record := filepath.Join(t.TempDir(), "measurement_run.json")

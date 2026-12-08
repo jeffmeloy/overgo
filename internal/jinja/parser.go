@@ -552,16 +552,13 @@ func (p *eparser) parseTest(l expr) (expr, error) {
 		if !p.peekName("else") {
 			// optional single argument (primary)
 			if p.canStartArg() {
-				save := p.pos
+				// What can start an argument is one, as Jinja parses it: a malformed one is the template's error.
 				arg, err := p.parsePrimary()
 				if err != nil {
-					p.pos = save
-				} else {
-					arg2, err := p.parseFilters(arg)
-					if err == nil {
-						arg = arg2
-					}
-					t.arg = arg
+					return nil, err
+				}
+				if t.arg, err = p.parseFilters(arg); err != nil {
+					return nil, err
 				}
 			}
 		}

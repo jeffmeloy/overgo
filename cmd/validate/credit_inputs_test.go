@@ -1,7 +1,10 @@
 package main
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -12,60 +15,109 @@ import (
 
 // TestACellsCreditFollowsWhatItRunsAndReads holds SQA-687 and SQA-688's second half: a cell is credited while what its
 // command builds and reads is as it was, and only that. The E4B projection proof runs go test -tags modeltest over
-// internal/server, so an edit to its test file, to a file only its tag builds, or to the committed oracle it is
-// grounded on stands it again; the guard runs cmd/longform over a committed corpus, so a corpus edit stands the guard
-// again and leaves the proof credited; and an edit to a package neither links leaves both credited. The code identity
-// had dropped the test verb and the tags and skipped relative inputs, so the first three left the proof's pass standing.
+// internal/server, so its test file, a file only its tag builds and the fixture tree it reads stand it again; the guard
+// runs cmd/longform over a committed corpus; the dit proof trains on fixtures/wan, which it names; an exact projection
+// suite and the moss picture list are read with the media beside them; a DNA guard's smoke reads the committed oracles
+// and the reference they name; and an edit to a package nothing links stands nothing again. The code identity had
+// dropped the test verb and the tags, skipped relative inputs, and missed a default directory, a manifest's media and
+// the smoke oracles, so those edits left a pass credited.
 func TestACellsCreditFollowsWhatItRunsAndReads(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	root, storeRoot := t.TempDir(), filepath.Join(t.TempDir(), "overgodb-store")
+	exactSuite := "docs/verification/fixtures/qwen27/suite.json"
 	files := map[string]string{
-		"go.mod":                                 "module overgo\n\ngo 1.26\n",
-		"internal/server/server.go":              "package server\n\n// Serve serves.\nfunc Serve() int { return 1 }\n",
-		"internal/server/tagged.go":              "//go:build modeltest\n\npackage server\n\nconst tagged = 1\n",
-		"internal/server/e4b_modalities_test.go": "//go:build modeltest\n\npackage server\n\nimport \"testing\"\n\nfunc TestE4BHTTPModalities(t *testing.T) { _ = tagged }\n",
-		protocolOracle:                           "{\"cases\": []}\n",
-		"cmd/longform/main.go":                   "package main\n\nfunc main() {}\n",
-		guardCorpus:                              "a guard's text\n",
-		"internal/latentvideo/bounds.go":         "package latentvideo\n\nconst bound = 1\n",
+		"go.mod":                                        "module overgo\n\ngo 1.26\n",
+		"internal/server/server.go":                     "package server\n\n// Serve serves.\nfunc Serve() int { return 1 }\n",
+		"internal/server/tagged.go":                     "//go:build modeltest\n\npackage server\n\nconst tagged = 1\n",
+		"internal/server/e4b_modalities_test.go":        "//go:build modeltest\n\npackage server\n\nimport \"testing\"\n\nfunc TestE4BHTTPModalities(t *testing.T) { _ = tagged }\n",
+		"internal/latentvideo/bounds.go":                "package latentvideo\n\nconst bound = 1\n",
+		"cmd/longform/main.go":                          "package main\n\nfunc main() {}\n",
+		"cmd/train/main.go":                             "package main\n\nfunc main() {}\n",
+		"cmd/recipe/main.go":                            "package main\n\nfunc main() {}\n",
+		"cmd/validate/main.go":                          "package main\n\nfunc main() {}\n",
+		protocolOracle:                                  "{\"cases\": []}\n",
+		guardCorpus:                                     "a guard's text\n",
+		ditGrounding:                                    "a stimulus\n",
+		"fixtures/wan/g3_denoise.json":                  "{\"seed\": 1}\n",
+		exactSuite:                                      "{\"cases\": [\"image-0.png\"]}\n",
+		"docs/verification/fixtures/qwen27/image-0.png": "a picture\n",
+		mossGrounding:                                   "pic.png\ta caption\n",
+		"fixtures/moss/training-pictures/pic.png":       "a picture\n",
+		smokeOraclePath:                                 "[{\"reference_file\": \"docs/verification/smoke-carbon-reference.json\"}]\n",
+		"docs/verification/smoke-carbon-reference.json": "[]\n",
 	}
 	for name, content := range files {
 		testcheck.WriteTextFile(t, root, name, content)
 	}
 	model, recipeID := testutil.ArtifactID(t, artifact.KindModel, "credit-inputs"), testutil.ArtifactID(t, artifact.KindRecipe, "credit-inputs")
-	proof := ModelValidation{Model: model, ModelName: "e4b", Kind: recipe.TaskProjection, Validation: projectionProof, Recipe: recipeID, Grounding: protocolOracle}
-	guard := ModelValidation{Model: model, ModelName: "guarded", Kind: recipe.TaskInference, Validation: guardValidation, Recipe: recipeID, Location: filepath.Join(t.TempDir(), "model")}
-	for _, cell := range []ModelValidation{proof, guard} {
+	elsewhere := func(name string) string { return filepath.Join(t.TempDir(), name) }
+	cells := map[string]ModelValidation{
+		"proof": {Model: model, ModelName: "e4b", Kind: recipe.TaskProjection, Validation: projectionProof, Recipe: recipeID, Grounding: protocolOracle},
+		"guard": {Model: model, ModelName: "guarded", Kind: recipe.TaskInference, Validation: guardValidation, Recipe: recipeID, Location: elsewhere("model")},
+		"dit":   {Model: model, ModelName: "wan", Kind: recipe.TaskTraining, Validation: trainingProof, Recipe: recipeID, Grounding: ditGrounding, Location: elsewhere(ditWeights)},
+		"exact": {Model: model, ModelName: "qwen27", Kind: recipe.TaskProjection, Validation: projectionProof, Recipe: recipeID, Grounding: exactSuite, Location: elsewhere("weights"), Projector: elsewhere("projector")},
+		"moss":  {Model: model, ModelName: "moss", Kind: recipe.TaskTraining, Validation: trainingProof, Recipe: recipeID, Grounding: mossGrounding, Location: elsewhere("moss-weights"), Directory: elsewhere("moss")},
+		"dna":   {Model: model, ModelName: "carbon", Kind: recipe.TaskInference, Validation: guardValidation, Modality: dnaModality, Recipe: recipeID},
+	}
+	for name, cell := range cells {
 		if cellKey(cell) == "" {
-			t.Fatalf("the fixture cell %s names no inputs", cell.ModelName)
+			t.Fatalf("the fixture cell %s names no inputs", name)
 		}
 	}
 	path := filepath.Join(t.TempDir(), "cycle_credit.json")
 	for _, edit := range []struct {
-		file                   string
-		proofStays, guardStays bool
+		file  string
+		stood []string
 	}{
-		{"internal/server/e4b_modalities_test.go", false, true},
-		{"internal/server/tagged.go", false, true},
-		{protocolOracle, false, true},
-		{guardCorpus, true, false},
-		{"internal/latentvideo/bounds.go", true, true},
+		{"internal/server/e4b_modalities_test.go", []string{"proof"}},
+		{"internal/server/tagged.go", []string{"proof"}},
+		{protocolOracle, []string{"proof"}},
+		{guardCorpus, []string{"guard"}},
+		{"internal/latentvideo/bounds.go", nil},
+		{"fixtures/wan/g3_denoise.json", []string{"dit", "proof"}},
+		{"docs/verification/fixtures/qwen27/image-0.png", []string{"exact"}},
+		{"fixtures/moss/training-pictures/pic.png", []string{"moss", "proof"}},
+		{smokeOraclePath, []string{"dit", "dna"}},
+		{"docs/verification/smoke-carbon-reference.json", []string{"dit", "dna"}},
 	} {
 		kept := testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot)))(t)
-		testcheck.NoError(t, kept.record(proof, false))
-		testcheck.NoError(t, kept.record(guard, false))
-		files[edit.file] += "\n// edited\n"
-		if filepath.Ext(edit.file) != ".go" {
-			files[edit.file] = "{\"edited\": true}\n"
+		for _, cell := range cells {
+			testcheck.NoError(t, kept.record(cell, false))
 		}
+		files[edit.file] += "\n// edited\n"
 		testcheck.WriteTextFile(t, root, edit.file, files[edit.file])
 		after := testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot)))(t)
-		if got := creditedTo(t, after, proof); got != edit.proofStays {
-			t.Errorf("after an edit to %s the E4B proof is credited %t; want %t", edit.file, got, edit.proofStays)
+		for name, cell := range cells {
+			if want := !slices.Contains(edit.stood, name); creditedTo(t, after, cell) != want {
+				t.Errorf("after an edit to %s the %s cell is credited %t; want %t", edit.file, name, !want, want)
+			}
 		}
-		if got := creditedTo(t, after, guard); got != edit.guardStays {
-			t.Errorf("after an edit to %s the guard is credited %t; want %t", edit.file, got, edit.guardStays)
-		}
+	}
+}
+
+// TestFailedFirstReadsEachCellOnce holds SQA-690's first part: the cells are put in order by each one's standing, read
+// once a cell, and a standing that cannot be read is the order's error. The sort had read two standings a comparison,
+// each walking the data root, and dropped their errors.
+func TestFailedFirstReadsEachCellOnce(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "cycle_credit.json")
+	model, recipeID := testutil.ArtifactID(t, artifact.KindModel, "ordered"), testutil.ArtifactID(t, artifact.KindRecipe, "ordered")
+	cell := func(name string) Selected {
+		return Selected{ModelValidation: ModelValidation{Model: model, ModelName: name, Kind: recipe.TaskInference, Validation: servingValidation, Recipe: recipeID, Location: "/models/" + name}}
+	}
+	reads := 0
+	code := func(ModelValidation) (string, error) { reads++; return "v1", nil }
+	credit := testcheck.Must(openCellCredit(path, "store", code))(t)
+	testcheck.NoError(t, credit.record(cell("failed").ModelValidation, true))
+	cells := []Selected{cell("a"), cell("b"), cell("failed"), cell("c"), cell("d")}
+	reads = 0
+	ordered := testcheck.Must(failedFirst(cells, credit))(t)
+	if reads != len(cells) || ordered[0].ModelName != "failed" {
+		t.Errorf("the order read %d standings for %d cells and put %s first; want one a cell and the failed first", reads, len(cells), ordered[0].ModelName)
+	}
+	broken := testcheck.Must(openCellCredit(path, "store", func(ModelValidation) (string, error) { return "", os.ErrPermission }))(t)
+	if _, err := failedFirst(cells, broken); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("an unreadable standing ordered the cells with %v; want its error", err)
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -129,12 +128,10 @@ func (l *landing) keepReach(key string, reach plan.ExecutedReach) {
 func (l *landing) recordReaches(root, landed string) error {
 	l.reachMu.Lock()
 	defer l.reachMu.Unlock()
-	for _, key := range slices.Sorted(maps.Keys(l.reaches)) {
-		reach := l.reaches[key]
+	reaches := make(map[string]plan.ExecutedReach, len(l.reaches))
+	for key, reach := range l.reaches {
 		reach.Commit = landed
-		if err := plan.RecordTestReach(root, key, reach); err != nil {
-			return err
-		}
+		reaches[key] = reach
 	}
-	return nil
+	return plan.RecordTestReaches(root, reaches)
 }

@@ -103,6 +103,9 @@ Every change and every failure is judged through these five.
 - Reuse comes from stable inputs, verified by experiment, not from added caching machinery.
 - Behaviour is proven by few, varied cases with known answers; volume, timing budgets and repeated
   coverage of the same path are cost without proof.
+- Use the toolchain's native test runner, test cache and standard testing primitives (subtests,
+  parallelism, cleanup, temporary directories, environment and standard test helpers) wherever they
+  fit, instead of custom test runners, bespoke selection wrappers or hand-rolled harness code.
 
 **Memory**
 - Peak memory is measured on real runs and reported against the baseline, like time.
@@ -195,7 +198,10 @@ with later plans brought up to date at each close.
 ## 8. The review
 
 **Scope.** What changed since the last review: commits, uncommitted work, the plan and its status, the
-window's records, and whether a campaign started or closed.
+window's records, and whether a campaign started or closed. Whenever a review uncovers a defect or
+negative pattern (or a recent fix exposes a hidden assumption), sweep the rest of the codebase for
+sibling and analogous instances that could have slipped through earlier or become newly exposed, so
+the finding captures the full class rather than one site at a time.
 
 **Order of attention.**
 1. Coverage: the last commit each group of tests ran on, in landings and in background runs, against

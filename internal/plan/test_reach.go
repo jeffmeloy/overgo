@@ -3,6 +3,7 @@ package plan
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 
 	"overgo/internal/authoritylock"
@@ -55,10 +56,16 @@ type ExecutedReach struct {
 	Functions       []string
 }
 
-// RecordTestReach keeps reach as what test's last pass executed at root, under the state directory's lock as test
-// results are kept (RecordTestResults), except over a reach kept at a commit reach's descends from, on the same
-// machine (ancestorOf).
-func RecordTestReach(root, test string, reach ExecutedReach) (err error) {
+// RecordTestReach keeps reach as what test's last pass executed at root (RecordTestReaches).
+func RecordTestReach(root, test string, reach ExecutedReach) error {
+	return RecordTestReaches(root, map[string]ExecutedReach{test: reach})
+}
+
+// RecordTestReaches keeps each reach as what its test's last pass executed at root, in one reading and one writing of
+// the record under the state directory's lock, as test results are kept (RecordTestResults), except over a reach kept
+// at a commit its reach's descends from, on the same machine (ancestorOf). A landing's lane tests had each read and
+// written the whole record, about 50 ms a test on a 7.9 MB record (SQA-690).
+func RecordTestReaches(root string, reaches map[string]ExecutedReach) (err error) {
 	lock, err := authoritylock.AcquireContext(context.Background(), root)
 	if err != nil {
 		return err
@@ -79,20 +86,27 @@ func RecordTestReach(root, test string, reach ExecutedReach) (err error) {
 	for at, function := range kept.Functions {
 		index[function] = at
 	}
-	executed := make([]int, 0, len(reach.Functions))
-	for _, function := range reach.Functions {
-		at, known := index[function]
-		if !known {
-			at = len(kept.Functions)
-			kept.Functions = append(kept.Functions, function)
-			index[function] = at
+	ancestor, changed := ancestorOf(root), false
+	for _, test := range slices.Sorted(maps.Keys(reaches)) {
+		reach := reaches[test]
+		if recorded, known := kept.Tests[test]; known && recorded.Machine == reach.Machine && ancestor(reach.Commit, recorded.Commit) {
+			continue
 		}
-		executed = append(executed, at)
+		executed := make([]int, 0, len(reach.Functions))
+		for _, function := range reach.Functions {
+			at, known := index[function]
+			if !known {
+				at = len(kept.Functions)
+				kept.Functions = append(kept.Functions, function)
+				index[function] = at
+			}
+			executed = append(executed, at)
+		}
+		slices.Sort(executed)
+		kept.Tests[test], changed = TestReach{Commit: reach.Commit, Machine: reach.Machine, Spawns: reach.Spawns, Executed: slices.Compact(executed)}, true
 	}
-	slices.Sort(executed)
-	if recorded, known := kept.Tests[test]; known && recorded.Machine == reach.Machine && ancestorOf(root)(reach.Commit, recorded.Commit) {
+	if !changed {
 		return nil
 	}
-	kept.Tests[test] = TestReach{Commit: reach.Commit, Machine: reach.Machine, Spawns: reach.Spawns, Executed: slices.Compact(executed)}
 	return jsonfile.Write(path, kept, runRecordMode)
 }

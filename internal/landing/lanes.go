@@ -402,13 +402,9 @@ func lanesOf(repo string) ([]lane, error) {
 
 // laneEnvironment is the environment a lane's command runs in: the gate's own
 // stable test environment, what the lane adds, the CUDA driver the host runs,
-// and the external data digest, keying cached passes on driver and data.
-func laneEnvironment(candidate lane) ([]string, error) {
+// and the external data digest, read once a landing (plan.CurrentDataDigest), keying cached passes on driver and data.
+func laneEnvironment(candidate lane, digest string) ([]string, error) {
 	base, err := stableTestEnvironment(nil)
-	if err != nil {
-		return nil, err
-	}
-	digest, err := plan.CurrentDataDigest()
 	if err != nil {
 		return nil, err
 	}
@@ -992,6 +988,11 @@ func (l *landing) lanes(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// The data root is walked once a landing: every lane package had walked it again (SQA-690).
+	digest, err := plan.CurrentDataDigest()
+	if err != nil {
+		return err
+	}
 	var reached []lane
 	byName := map[string]resolvedLane{}
 	for _, item := range resolved {
@@ -1036,7 +1037,7 @@ func (l *landing) lanes(ctx context.Context) error {
 						_, _ = laneRefused()
 					}
 					runPkg := func() (laneRun, error) {
-						environment, err := laneEnvironment(candidate)
+						environment, err := laneEnvironment(candidate, digest)
 						if err != nil {
 							return laneRun{}, err
 						}
@@ -1061,7 +1062,7 @@ func (l *landing) lanes(ctx context.Context) error {
 				if len(item.tests) > 0 {
 					arguments = append(arguments, "-run", "^("+strings.Join(item.tests, "|")+")$")
 				}
-				environment, err := laneEnvironment(candidate)
+				environment, err := laneEnvironment(candidate, digest)
 				if err != nil {
 					return laneRun{}, err
 				}

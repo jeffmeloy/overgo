@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"overgo/internal/artifact"
@@ -257,21 +258,23 @@ func (credit *cellCredit) record(cell ModelValidation, failed bool) error {
 }
 
 // failedFirst orders cells so those that failed last run first, the rest in the order given, so a rerun after a fix
-// shows whether it holds in the time one cell takes, not at the phase's end (cells-resume-by-inputs).
-func failedFirst(cells []Selected, credit *cellCredit) []Selected {
-	ordered := slices.Clone(cells)
-	slices.SortStableFunc(ordered, func(a, b Selected) int {
-		_, aFailed, _ := credit.standing(a.ModelValidation)
-		_, bFailed, _ := credit.standing(b.ModelValidation)
-		switch {
-		case aFailed == bFailed:
-			return 0
-		case aFailed:
-			return -1
+// shows whether it holds in the time one cell takes, not at the phase's end (cells-resume-by-inputs). Each cell's
+// standing is read once, and one that cannot be read is an error: the sort had read two a comparison and dropped
+// their errors (SQA-690).
+func failedFirst(cells []Selected, credit *cellCredit) ([]Selected, error) {
+	var first, rest []Selected
+	for _, cell := range cells {
+		_, failed, err := credit.standing(cell.ModelValidation)
+		if err != nil {
+			return nil, fmt.Errorf("the credit of %s %s: %w", displayName(cell.ModelValidation), cell.Validation, err)
 		}
-		return 1
-	})
-	return ordered
+		if failed {
+			first = append(first, cell)
+		} else {
+			rest = append(rest, cell)
+		}
+	}
+	return append(first, rest...), nil
 }
 
 // cellCode names what a cell's command runs and reads in the checkout at root: the build identity of the binary its go
@@ -282,6 +285,8 @@ func failedFirst(cells []Selected, credit *cellCredit) []Selected {
 // credited (SQA-687).
 func cellCode(ctx context.Context, root, storeRoot string) func(ModelValidation) (string, error) {
 	identities, files := map[string]string{}, map[string]string{}
+	// The machine and the data are read once a run: every cell's code had walked the data root again (SQA-690).
+	data, machine := sync.OnceValues(plan.CurrentDataDigest), sync.OnceValue(plan.MachineIdentity)
 	return func(cell ModelValidation) (string, error) {
 		_, args, _, err := cellCommand(cell, storeRoot)
 		if err != nil {
@@ -303,8 +308,8 @@ func cellCode(ctx context.Context, root, storeRoot string) func(ModelValidation)
 		if err != nil {
 			return "", err
 		}
-		data, err := plan.CurrentDataDigest()
-		return strings.Join([]string{identity, inputs, plan.MachineIdentity(), data}, " "), err
+		digest, err := data()
+		return strings.Join([]string{identity, inputs, machine(), digest}, " "), err
 	}
 }
 
@@ -340,12 +345,19 @@ func commandBuild(args []string) []string {
 const fixtureTree = "fixtures"
 
 // repositoryInputs names, by their bytes, the files in the checkout at root a cell's command reads: each argument that
-// names a file relative to root, its grounding, and for go test the fixture tree and each tested package's testdata,
-// which its tests read by their own paths. files keeps each file's digest for the run.
+// names one relative to root, its grounding and what its producer reads by its own path (producerReads). A directory is
+// read whole, and a file with its siblings, as a manifest names what stands beside it (an exact suite's media, a picture
+// list's pictures); for go test, the fixture tree and each tested package's testdata, which its tests read by their own
+// paths. files keeps each file's digest for the run. A default directory, a manifest's media and the smoke oracles had
+// been left out, so an edit to them left a pass credited (SQA-687).
 func repositoryInputs(root string, cell ModelValidation, args []string, files map[string]string) (string, error) {
-	var paths []string
-	for _, arg := range append(slices.Clone(args[1:]), cell.Grounding) {
-		if arg == "" || strings.HasPrefix(arg, "-") || filepath.IsAbs(arg) {
+	built := map[string]bool{}
+	for _, arg := range commandBuild(args) {
+		built[arg] = true
+	}
+	var trees, paths []string
+	for _, arg := range append(append(slices.Clone(args[1:]), cell.Grounding), producerReads(cell)...) {
+		if arg == "" || built[arg] || strings.HasPrefix(arg, "-") || filepath.IsAbs(arg) {
 			continue
 		}
 		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(arg)))
@@ -355,29 +367,40 @@ func repositoryInputs(root string, cell ModelValidation, args []string, files ma
 		if err != nil {
 			return "", err
 		}
-		if info.Mode().IsRegular() {
-			paths = append(paths, filepath.ToSlash(arg))
+		switch {
+		case info.IsDir():
+			trees = append(trees, arg)
+		case info.Mode().IsRegular():
+			siblings, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(filepath.Dir(arg))))
+			if err != nil {
+				return "", err
+			}
+			for _, sibling := range siblings {
+				if sibling.Type().IsRegular() {
+					paths = append(paths, filepath.ToSlash(filepath.Join(filepath.Dir(arg), sibling.Name())))
+				}
+			}
 		}
 	}
 	if args[0] == "test" {
-		trees := []string{fixtureTree}
+		trees = append(trees, fixtureTree)
 		for _, arg := range args[1:] {
 			if strings.HasPrefix(arg, "./") {
 				trees = append(trees, filepath.ToSlash(filepath.Join(arg, "testdata")))
 			}
 		}
-		for _, tree := range trees {
-			err := filepath.WalkDir(filepath.Join(root, filepath.FromSlash(tree)), func(path string, entry fs.DirEntry, err error) error {
-				if err != nil || !entry.Type().IsRegular() {
-					return err
-				}
-				relative, err := filepath.Rel(root, path)
-				paths = append(paths, filepath.ToSlash(relative))
+	}
+	for _, tree := range trees {
+		err := filepath.WalkDir(filepath.Join(root, filepath.FromSlash(tree)), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || !entry.Type().IsRegular() {
 				return err
-			})
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return "", err
 			}
+			relative, err := filepath.Rel(root, path)
+			paths = append(paths, filepath.ToSlash(relative))
+			return err
+		})
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", err
 		}
 	}
 	slices.Sort(paths)
@@ -395,6 +418,15 @@ func repositoryInputs(root string, cell ModelValidation, args []string, files ma
 		fmt.Fprintln(named, relative, digest)
 	}
 	return hex.EncodeToString(named.Sum(nil)), nil
+}
+
+// producerReads are the committed files a cell's producer reads by its own path rather than by an argument: a DNA
+// guard's smoke reads its oracles, and the references they name beside them.
+func producerReads(cell ModelValidation) []string {
+	if dnaGuard(cell) {
+		return []string{smokeOraclePath}
+	}
+	return nil
 }
 
 // cycleCellCredit is the credit of this run: the file the cycle named and the store the cells go to, each cell's code

@@ -44,6 +44,7 @@ const (
 	// conditions on such a stack.
 	ditWeights      = "diffusion_pytorch_model.safetensors"
 	ditGrounding    = "docs/verification/wan-dit-training-stimulus.txt"
+	ditFixtures     = "fixtures/wan"
 	hybridGrounding = "fixtures/qwen35_4b_serving_golden.json"
 	// denseGrounding is the training lane's smoke corpus, byte for byte: the
 	// data its dense-workflow recipes were bootstrapped over.
@@ -67,7 +68,8 @@ type trainingRoute struct {
 }
 
 var trainingRoutes = []trainingRoute{
-	{grounding: ditGrounding, arguments: []string{"-route", "dit", "-proof", "-schedule-index", "0", "-steps", routeSteps, "-max-wall", "60m"}},
+	// The dit route's golden fixtures are named, not left to its default, so the cell's credit reads them (SQA-687).
+	{grounding: ditGrounding, arguments: []string{"-route", "dit", "-proof", "-fixtures", ditFixtures, "-schedule-index", "0", "-steps", routeSteps, "-max-wall", "60m"}},
 	{grounding: motGrounding, arguments: []string{"-route", "mot", "-proof", "-binding", "rxbrain", "-steps", routeSteps, "-max-wall", "30m"}},
 	{grounding: hybridGrounding, arguments: []string{"-route", "hybrid-stack", "-proof", "-lane", "layer-streamed", "-steps", routeSteps, "-max-wall", "120m"}},
 	{grounding: mossGrounding, arguments: []string{"-route", "moss", "-proof", "-pictures", mossGrounding, "-size", mossSize, "-steps", routeSteps, "-max-wall", "30m"}},

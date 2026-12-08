@@ -49,18 +49,242 @@
       ]
     },
     {
-      "id": "implicit-invariants",
-      "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
+      "id": "native-go-test",
+      "title": "Custom test machinery narrows to what go test cannot do, card turn-taking and real-data invalidation for GPU tests: go test's cache, per-package runs, coverage and the compiler take the rest, each replacement measured first",
       "steps": [
         {
-          "id": "rest-of-tree",
-          "title": "The rest of the tree names its errors: the error branches outside the loop's machinery that answer an error without naming it or failing loud are read area by area, the fallbacks that hide a failure failing loud and the absences named (errors.Is), until the rule counts none",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
+          "id": "cache-compared",
+          "title": "Measure over the recorded landings what go test's own cache would rerun (no -count=1: keyed by the test binary, its flags, the variables it read and the files it opened inside the module) against what executed reach reruns, in tests and minutes per landing, and record it beside the lines of code that keep passes",
+          "verify": "go test ./internal/landing -count=1 -run '^TestGoCacheAndExecutedReachAreCompared$'",
+          "files": [
+            "internal/landing",
+            "docs/verification"
+          ],
+          "rationale": "Every go test the gate, the lanes and validate start passes -count=1, turning go test's cache off, then keeps passes itself: test_passes.json, test_reach.json, executed reach (1,160 + 274 lines), the data digest. Go's cache keys on the binary, the variables read and files opened inside the module only (cmd/go test.go: outside the module is not rechecked), per package; executed reach is per test. Measure both on the same landings."
+        },
+        {
+          "id": "hermetic-host-tests",
+          "title": "An untagged test cannot read the live data root: dataroot refuses, in a test binary (testing.Testing) built without a real-data tag, any root outside the test's own temporary directories, so every test that reads real data carries its tag and real_data_readers.json goes",
+          "verify": "go test ./internal/dataroot -count=1 -run '^TestAnUntaggedTestCannotReachTheLiveDataRoot$'",
+          "files": [
+            "internal/dataroot",
+            "internal/landing",
+            "internal/testevidence",
+            "internal/evaluation",
+            "internal/audioparity",
+            "internal/mediacapability",
+            "cmd/validate"
+          ],
+          "rationale": "Go's test cache does not recheck files outside the module, so a host test reading OVERGO_DATA_ROOT keeps a pass through a data change. Untagged tests read it today: internal/evaluation's retained-acceptance tests, the 36 tests real_data_readers.json lists, and cmd/loop's landing tests, which put the gate's temporary folder under the data root. A host test takes its roots from t.TempDir; refusing the live root in the test binary makes the read impossible."
+        },
+        {
+          "id": "in-process-commands",
+          "title": "A test runs the repository's commands in its own process, through their run functions with roots and arguments it hands them, not by go run or go build of the tree, so go test's cache sees the code it ran",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoUntaggedTestBuildsTheTree$'",
+          "files": [
+            "cmd",
+            "internal"
+          ],
+          "rationale": "16 test files start go test, go run or go build of the tree; what a child process reads is in no test log, so go test's cache cannot see the code it ran and must be turned off for them. cmd/validate's tests already run the command in process (runArgsIn); the rest follow, or carry a lane's tag where a separate process is the thing tested."
+        },
+        {
+          "id": "lanes-run-packages",
+          "title": "A lane runs each package once under go test -json, each test's reach written between tests by runtime/coverage (ClearCounters, WriteCounters) and the card turn taken per test inside the binary, in place of one go test process per test",
+          "verify": "go test ./internal/landing -count=1 -run '^TestALaneRunsAPackageOnceAndKeepsEachTestsReach$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "internal/testevidence",
+            "internal/processcontrol",
+            "internal/testcheck"
+          ],
+          "rationale": "CycleLane.Run gives -run ^Test$ per test, so a lane of 57 tests starts 57 go test processes, each building and loading its model again, for one coverage profile per test; runtime/coverage writes per-test counters in one process. loop -status, 2026-12-08: lanes took 4h32m of the gate's 9.14 hours over 32 landings (models 4h28m, webui 2h29m)."
+        },
+        {
+          "id": "reads-key-real-data",
+          "title": "A real-data test's pass is kept by the files outside the module its test log says it read, each by its bytes, and the digest of the whole data root goes",
+          "verify": "go test ./internal/landing -count=1 -run '^TestARealDataPassFollowsTheFilesItRead$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "internal/testevidence",
+            "cmd/validate"
+          ],
+          "rationale": "plan.DataDigest keys kept passes on the size and time of every file under models, datasets, references, checkpoints and fixtures: 6,136 of 6,392 kept passes share one digest, so one new checkpoint owes them all. testevidence.ReadsOf already reads each binary's -test.testlogfile, naming the files outside the module it opened. That is the invalidation go test cannot do, narrowed to what each test read."
+        },
+        {
+          "id": "one-owed-set",
+          "title": "Landings and the post-commit re-test draw from one owed set of tests, keyed by test and inputs, through one runner: a test a waiting landing needs runs first, and one run satisfies both",
+          "verify": "go test ./internal/landing -count=1 -run '^TestALandingAndTheRetestRunAnOwedTestOnce$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop",
+            "cmd/validate",
+            "internal/plan"
+          ],
+          "rationale": "Two runners interleave at test boundaries: on 2026-12-08 the re-test of ee64ab11c stood at 26 of 353 after 90 minutes, frozen twice for about 20 minutes while landings ran overlapping cmd/validate model tests at another commit. One queue removes the handoff protocol and the duplicate GPU runs.",
+          "depends_on": [
+            "native-go-test/lanes-run-packages"
+          ]
+        },
+        {
+          "id": "lazy-package-state",
+          "title": "cmd/validate, cmd/loop, internal/landing and internal/plan hold no var whose initializer calls or builds a function: each becomes a function, a constant or a sync.OnceValue a test calls, so an edit beside one owes the tests that executed it, not every test of the package",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAnEditToAPackagesStateOwesOnlyItsReaders$'",
+          "files": [
+            "cmd/validate",
+            "cmd/loop",
+            "internal/landing",
+            "internal/plan"
+          ],
+          "rationale": "A package var's initializer runs at every test binary's start, so the reach rule rightly counts it as executed by every test: ee64ab11c's edit of one owed all 353 model-lane tests of cmd/validate. Lazy state is read only by the tests that call it."
+        },
+        {
+          "id": "package-per-concern",
+          "title": "cmd/validate's production code moves by concern (scorecard publication, cells and their credit, the README, the model catalog) into internal packages behind a thin main, so an edit builds and reruns its concern's tests, not one 18,151-line test binary",
+          "verify": "go test ./internal/landing -count=1 -run '^TestAnEditToTheReadmeWriterOwesNoCellTest$'",
+          "files": [
+            "cmd/validate",
+            "internal"
+          ],
+          "rationale": "One main package of 12,504 production and 18,151 test lines is one test binary: go test's cache reruns all of it for any edit, and its package state has the reach rule owe all of it (the 353 model-lane tests ee64ab11c owed were cmd/validate's). By concern, an edit builds and reruns its concern's tests.",
+          "depends_on": [
+            "native-go-test/lazy-package-state"
+          ]
+        },
+        {
+          "id": "policy-rules-to-layout",
+          "title": "Every internal/repoanalysis rule that a package layout (internal/ directories), a build constraint or a type can hold is replaced by it and deleted, found by reading each rule; a rule that stays says why the compiler cannot hold it",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestTheCompilerHoldsWhatTheRulesHeld$'",
           "files": [
             "internal",
             "cmd"
           ],
-          "rationale": "288 error branches outside the loop's machinery answer an error without naming it or failing loud (internal/server 96, internal/evaluation 26, internal/inference 21, internal/overgodbimport 18 on 2026-12-08). Each area is read for the fallbacks that hide a failure, which fail loud or name the absence they mean; the rule's count falls with each. Its verify, when taken, is the area's own case that fails without the change."
+          "rationale": "internal/repoanalysis is 1,486 production and 12,713 test lines of AST policy every landing runs; its rules refused about 50 attempts this week (production repeats 36, call values 11, declaration reach 9). A boundary the compiler holds (internal/ packages, an unbuilt file) cannot be broken and needs no test: the owner's direction of 2026-12-07."
+        },
+        {
+          "id": "testing-lifecycle",
+          "title": "The last tests that restore their own state use the testing package's: cmd/validate's handoff test saves and restores the turn variable by hand where t.Setenv does it, and internal/webuilane's lifecycle test pairs os.MkdirTemp with defer os.RemoveAll where t.TempDir does it",
+          "verify": "go test ./cmd/validate ./internal/webuilane -count=1 -run '^(TestAHandoffKeepsTheRunningTestsResult|TestBrowserCloseReportsCleanupFailure)$'",
+          "files": [
+            "cmd/validate",
+            "internal/webuilane"
+          ],
+          "rationale": "The tree holds 1,687 t.TempDir, 255 t.Setenv and 807 httptest uses; these two restore state by hand. The MkdirTemp calls under a data root stay (they stage on the data volume by rule), as does internal/overgodb's per-crash-state RemoveAll, which frees space inside one test's loop."
+        }
+      ]
+    },
+    {
+      "id": "go-cache-untagged",
+      "title": "The untagged suite runs through go test's own cache, where the measurement and the owner's answer say so",
+      "steps": [
+        {
+          "id": "do",
+          "title": "The untagged suite runs through go test's cache where the measurement and the owner's answer say so, and the kept passes, reach records and code that keep them for it go; executed reach stays only for what go's cache cannot see",
+          "verify": "go test ./internal/landing -count=1 -run '^TestTheUntaggedSuiteRunsThroughGoTestsCache$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "internal/testevidence",
+            "cmd/loop",
+            "cmd/validate"
+          ],
+          "rationale": "Executed reach was owner-approved; replacing any of it is the owner's call (decision go-cache-or-executed-reach), taken on cache-compared's numbers.",
+          "depends_on": [
+            "native-go-test/cache-compared",
+            "native-go-test/hermetic-host-tests",
+            "native-go-test/in-process-commands"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "landings-leave-the-card",
+      "title": "Landings leave the card lanes to the post-commit runner, if the owner so answers",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A landing commits after its cheap stages and the post-commit runner alone runs the card lanes, filing each red test as a row",
+          "verify": "go test ./internal/landing -count=1 -run '^TestALandingRunsNoCardLane$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop"
+          ],
+          "rationale": "Every landing waits on and freezes GPU runs; with one owed set the runner could own the card. The trade is a red commit found after landing, so it waits on decision landings-leave-the-card.",
+          "depends_on": [
+            "native-go-test/one-owed-set"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "turn-files",
+      "title": "A turn leaves no file behind it",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A turn's lock and record files go with the turn: released and unheld they are removed, and a test probe names its turn from a bounded set, so the directory waiters list holds the turns that stand",
+          "verify": "go test ./internal/processcontrol -count=1 -run '^TestAReleasedTurnLeavesNoFile$'",
+          "files": [
+            "internal/processcontrol"
+          ],
+          "rationale": "/tmp/overgo-processcontrol holds 12,804 files on 2026-12-08, 12,088 of them lock files of turns long released, one pair per resource name and each test probe naming its own, and turn_unix.go lists that directory in three places a waiter or pruner runs; dead probes' turn records stand beside the live ones. Removal must not race a waiter holding the old file."
+        }
+      ]
+    },
+    {
+      "id": "linux-only",
+      "title": "The tree builds for the one platform it runs on",
+      "steps": [
+        {
+          "id": "windows-code-goes",
+          "title": "The Windows-only code goes, files and build constraints, and the gate vets Linux alone",
+          "verify": "test -z \"$(git ls-files '*_windows.go' '*_windows_test.go')\"",
+          "files": [
+            "cmd",
+            "internal"
+          ],
+          "rationale": "Overgo measures, judges and publishes Linux alone; the Windows code is built by nothing that runs, vetted on every landing, and churns (SQA-664 to 669 were one Windows test file). Git keeps it for a return. The memo path mapping that reads Windows-recorded paths stays while the store holds them."
+        }
+      ]
+    },
+    {
+      "id": "store-pins",
+      "title": "What the store holds measured is the scorecard's, not a test's",
+      "steps": [
+        {
+          "id": "are-measurements",
+          "title": "The cmd/validate tests that pin what the live store holds measured leave the pass/fail suite: a cell the store does not hold is the scorecard's gap, filed as a row",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestReadsTheLiveStoresMeasurements$'",
+          "files": [
+            "cmd/validate",
+            "internal/repoanalysis"
+          ],
+          "rationale": "36 cmd/validate test files read the live store (retainedReferenceStore) and pin what it holds measured: TestTheWanStudentHasItsOwnCells refused linux-baseline/one-environment because the student was measured on Windows alone. A cell the store does not hold is the scorecard's gap, filed as a row; these pins are measurements and leave the pass/fail suite with the calibrations.",
+          "depends_on": [
+            "linux-baseline/one-environment"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "synthetic-plumbing",
+      "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/inference",
+            "internal/mediacapability",
+            "internal/capabilityruntime",
+            "internal/server",
+            "internal/servingtest",
+            "internal/overgodbtest"
+          ],
+          "rationale": "Note: 376 tests (374 on Linux, in 37 packages) need the GPU or real models; some prove control flow a synthetic model proves in seconds. Placed after one-rule-selects, which stops unchanged model tests rerunning: measure the drag left, then convert."
         }
       ]
     },
@@ -81,6 +305,22 @@
           "depends_on": [
             "linux-baseline/one-environment"
           ]
+        }
+      ]
+    },
+    {
+      "id": "implicit-invariants",
+      "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
+      "steps": [
+        {
+          "id": "rest-of-tree",
+          "title": "The rest of the tree names its errors: the error branches outside the loop's machinery that answer an error without naming it or failing loud are read area by area, the fallbacks that hide a failure failing loud and the absences named (errors.Is), until the rule counts none",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
+          "files": [
+            "internal",
+            "cmd"
+          ],
+          "rationale": "288 error branches outside the loop's machinery answer an error without naming it or failing loud (internal/server 96, internal/evaluation 26, internal/inference 21, internal/overgodbimport 18 on 2026-12-08). Each area is read for the fallbacks that hide a failure, which fail loud or name the absence they mean; the rule's count falls with each. Its verify, when taken, is the area's own case that fails without the change."
         }
       ]
     },
@@ -128,28 +368,7 @@
             "internal",
             "cmd"
           ],
-          "rationale": "539 files carry modeltest, cudatest or integration tags and 55 places read OVERGO_CUDA_TEST. Many tagged files import CUDA and cgo packages, so without tags plain go test ./... compiles them everywhere unless the runner filters them: decide on evidence whether the tags still select anything worth removing, and remove them only if they do not."
-        }
-      ]
-    },
-    {
-      "id": "synthetic-plumbing",
-      "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Tests that prove plumbing (requests, sessions, cancellation, routes, caches, swaps, resumes) run under native go test on tiny synthetic models the test builds, in seconds; real weights load only where a number is checked against its reference (upstream, ComfyUI or a pin recorded on parity). Every real-model test is found by search and either becomes such a numeric check or is converted, its real-model copy deleted, in one change",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/inference",
-            "internal/mediacapability",
-            "internal/capabilityruntime",
-            "internal/server",
-            "internal/servingtest",
-            "internal/overgodbtest"
-          ],
-          "rationale": "Note: 376 tests (374 on Linux, in 37 packages) need the GPU or real models; some prove control flow a synthetic model proves in seconds. Placed after one-rule-selects, which stops unchanged model tests rerunning: measure the drag left, then convert."
+          "rationale": "539 files carry modeltest, cudatest or integration tags and 55 places read OVERGO_CUDA_TEST. Many tagged files import CUDA and cgo packages, so without tags plain go test ./... compiles them everywhere unless the runner filters them: decide on evidence whether the tags still select anything worth removing, and remove them only if they do not.\n\nNote: 2026-12-08: tags in 566 test files, OVERGO_CUDA_TEST at 43 sites, runtime gates at 226: three selectors of one thing."
         }
       ]
     },
@@ -383,6 +602,50 @@
           "rationale": "The allowance is each baseline cell's own (Cell.bar), not a new threshold. Size is pressure, not a gate: at 6c50922d5 production Go is 439,973 lines (451,090 at 189885c1a) and test Go 390,862 (392,334). The reviewer re-runs /home/ai/Projects/overgo_survey/2026-12-05-6c50922d5/run.sh at the close commit to audit it. The owner directed the push at the close (2026-12-04)."
         }
       ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "go-cache-or-executed-reach",
+      "question": "Where native-go-test/cache-compared measures that go test's own cache reruns no more minutes per landing than executed reach, should the untagged suite run through go's cache and the gate's own pass keeping for it be deleted?",
+      "options": [
+        "Yes: go's cache for the untagged suite, executed reach kept for the GPU lanes",
+        "No: keep executed reach everywhere",
+        "Yes, and for the GPU lanes too"
+      ],
+      "recommendation": "Yes: go's cache for the untagged suite, executed reach kept for the GPU lanes",
+      "blocks": [
+        "go-cache-untagged"
+      ],
+      "asked": "2026-12-08"
+    },
+    {
+      "id": "landings-leave-the-card",
+      "question": "Should a landing commit after its cheap stages and leave every card lane to the post-commit runner, which files each red test as a row, so no landing waits on or freezes a GPU run?",
+      "options": [
+        "Yes: landings run no card lane",
+        "No: landings keep running the card lanes their change owes",
+        "Decide after native-go-test/one-owed-set lands, on its measured minutes"
+      ],
+      "recommendation": "Decide after native-go-test/one-owed-set lands, on its measured minutes",
+      "blocks": [
+        "landings-leave-the-card"
+      ],
+      "asked": "2026-12-08"
+    },
+    {
+      "id": "windows-code",
+      "question": "Overgo is Linux-only for now: should the Windows-only code go (44 *_windows files, 2,995 production and 1,833 test lines, and 31 more files with Windows build constraints), git keeping it, and the gate stop vetting Windows?",
+      "options": [
+        "Delete it now; git keeps it for a return to Windows",
+        "Stop vetting and testing Windows, keep the files",
+        "Keep gating Windows"
+      ],
+      "recommendation": "Delete it now; git keeps it for a return to Windows",
+      "blocks": [
+        "linux-only"
+      ],
+      "asked": "2026-12-08"
     }
   ]
 }

@@ -433,7 +433,7 @@ func TestARerunMeasuresOnlyWhatFailedOrChanged(t *testing.T) {
 		}
 	}
 	var order []string
-	for _, selected := range failedFirst([]Selected{cell("never"), cell("changed"), cell("passed"), cell("failed")}, rerun) {
+	for _, selected := range testcheck.Must(failedFirst([]Selected{cell("never"), cell("changed"), cell("passed"), cell("failed")}, rerun))(t) {
 		order = append(order, selected.ModelName)
 	}
 	if want := []string{"failed", "never", "changed", "passed"}; !slices.Equal(order, want) {

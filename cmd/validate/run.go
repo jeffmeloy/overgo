@@ -440,7 +440,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if err != nil {
 		return err
 	}
-	cells = failedFirst(cells, credit)
+	if cells, err = failedFirst(cells, credit); err != nil {
+		return err
+	}
 	// again holds the second measurement of each timed cell whose first was taken beside other work.
 	var again []func()
 	for index, sel := range cells {

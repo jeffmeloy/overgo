@@ -23,7 +23,7 @@ func TestWebUIBrowserChatDefaults(t *testing.T) {
 	defer browser.Close()
 	const (
 		budget         = `document.querySelector('#conversation-settings input[aria-label="max tokens"]')`
-		reply          = `document.querySelector('.chat-log .msg.assistant .body').textContent.replace('▍', '').trim()`
+		reply          = `document.querySelector('.chat-log .msg.assistant .body').textContent.trim()`
 		continueButton = `[...document.querySelectorAll('.chat-log .note button')].find(button => button.textContent === 'Continue')`
 	)
 
@@ -40,7 +40,7 @@ func TestWebUIBrowserChatDefaults(t *testing.T) {
   return true;
 })()`)
 	settle(`[...document.querySelectorAll('.chat-log .note')].some(note => note.textContent.startsWith('Output limit reached.')) && !!` + continueButton)
-	check(reply + ` === 'The quick brown'`)
+	settle(reply + ` === 'The quick brown'`)
 	check(`(() => { ` + continueButton + `.click(); return true; })()`)
 	settle(`document.querySelectorAll('.chat-log .msg.assistant').length === 1 && ` + reply + ` === 'The quick brown fox jumps over'`)
 	webuilane.Leg(t, "chat defaults leg", "Settings started at the output the server accepts rather than the API's default budget, and a reply cut at its output limit said so and offered Continue, which carried the reply on in the same message")

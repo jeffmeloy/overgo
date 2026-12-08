@@ -40,6 +40,57 @@
       ]
     },
     {
+      "id": "orphan-state-files",
+      "title": "State files no code reads go, and leftovers names the next one: lanes_began.json and lanes_verdict.json lose their writers, files and tests, and the leftovers check names a file under .overgo-runtime that no code reads",
+      "steps": [
+        {
+          "id": "do",
+          "title": "State files no code reads go, and leftovers names the next one: lanes_began.json and lanes_verdict.json lose their writers, files and tests, and the leftovers check names a file under .overgo-runtime that no code reads",
+          "verify": "go test ./cmd/loop -count=1 -run '^TestLeftoversNameAStateFileNoCodeReads$'",
+          "files": [
+            "cmd/loop",
+            "internal/landing",
+            "internal/plan"
+          ],
+          "rationale": "Note: lanes_began.json is read by no code, and lanes_verdict.json has been unread since red-from-records (69b1903cc), yet both are still written. Delete their writers, their files and their tests. leftovers then names a state file under .overgo-runtime that no code reads, so the next orphan is caught when its reader goes, not found by hand."
+        }
+      ]
+    },
+    {
+      "id": "plan-tool-friction",
+      "title": "A step's files and verify change without growing its reasoning, and a comment-only fix lands alone: -setfiles and -setverify replace a step's files or verify and keep the reason in the landing's message, not the 512-byte rationale; the gate's undo check skips a change whose production declarations are unchanged, read by the declaration diff the lanes already use (SQA-666)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A step's files and verify change without growing its reasoning, and a comment-only fix lands alone: -setfiles and -setverify replace a step's files or verify and keep the reason in the landing's message, not the 512-byte rationale; the gate's undo check skips a change whose production declarations are unchanged, read by the declaration diff the lanes already use (SQA-666)",
+          "verify": "go test ./internal/landing -count=1 -run '^TestACommentOnlyChangeOwesNoFailingCheck$'",
+          "files": [
+            "cmd/plan",
+            "internal/plan",
+            "internal/landing"
+          ],
+          "rationale": "Note: On 2026-12-07 I replaced a whole step six times (-addstep, then -retire -into) to change its files or verify, because -setfiles appends its reason to a rationale capped at 512 bytes. A comment-only fix to production Go cannot land alone: lines added equal lines deleted, so the undo check wants a failing verify, and none exists. Fix: -setfiles and -setverify replace the step's files or verify without growing it, and the undo check skips a change whose declarations are unchanged."
+        }
+      ]
+    },
+    {
+      "id": "ratchet-review",
+      "title": "Each ratchet and whole-tree repository check earns its place by the defects it catches: the hand-set ceilings (TestRepeatedProductionBodiesStayUnderTheirCeiling, TestATestTakesACallsValueInOneExpression and the rest) are reviewed by refusals and real defects caught; a check that catches defects stays, a style count becomes a tool rewrite or goes, and each check's cost is measured",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Each ratchet and whole-tree repository check earns its place by the defects it catches: the hand-set ceilings (TestRepeatedProductionBodiesStayUnderTheirCeiling, TestATestTakesACallsValueInOneExpression and the rest) are reviewed by refusals and real defects caught; a check that catches defects stays, a style count becomes a tool rewrite or goes, and each check's cost is measured",
+          "verify": "go test ./internal/repoanalysis -count=1",
+          "files": [
+            "internal/repoanalysis",
+            "cmd/loop",
+            "docs"
+          ],
+          "rationale": "Note: Ratchet checks hold hand-set ceilings, which no-made-up-thresholds rejects. TestRepeatedProductionBodiesStayUnderTheirCeiling refused 35 landings and TestATestTakesACallsValueInOneExpression 11; on 2026-12-07 the first made me fold closures twice. Review each ratchet and the other whole-tree repository checks by refusals and defects caught: keep those that catch defects, turn style counts into tool rewrites or delete them, and measure each one's cost (invariants grew from 23-27 s to 33 s)."
+        }
+      ]
+    },
+    {
       "id": "rule-tables",
       "title": "Each rule the gate and the re-test read is held by one table-driven test over one fixture, a case a row: what a change reruns (declarations, reach, spawning, prefixes, served binaries), which lanes a change reaches, and when trunk is red; the tests that each built a repository and records for one case go into its rows, so a finding adds a row, not a test",
       "steps": [
@@ -57,18 +108,19 @@
     },
     {
       "id": "one-lane-kind",
-      "title": "One lane kind and one runner: every lane is a set of packages run test by test with its properties (tags, a test prefix, environment, the card), and the gate's lanes stage runs owed tests through the runner the re-test uses; the cycle as a run of its own, the landing's hand-written lane list and the journey, real-data and deferred lanes' special cases go, with their tests",
+      "title": "One lane kind and one runner: every lane is a set of packages run test by test with its properties (tags, a test prefix, environment, the card), and the gate's lanes stage runs owed tests through the runner the re-test uses; the cycle as a run of its own, the landing's hand-written lane list and the journey, real-data and deferred lanes' special cases go, with their tests; what the re-test owes comes from the records (not current at the due commit, by CurrentTests), lanes_due.json keeping only the commit, so per-package settlement, the real-data lane record and the retired-device map go; and lane_inventory.json goes, LaneTests listing a lane's tests from source at the commit",
       "steps": [
         {
-          "id": "do",
-          "title": "One lane kind and one runner: every lane is a set of packages run test by test with its properties (tags, a test prefix, environment, the card), and the gate's lanes stage runs owed tests through the runner the re-test uses; the cycle as a run of its own, the landing's hand-written lane list and the journey, real-data and deferred lanes' special cases go, with their tests",
+          "id": "one-runner",
+          "title": "One lane kind and one runner: every lane is a set of packages run test by test with its properties (tags, a test prefix, environment, the card), and the gate's lanes stage runs owed tests through the runner the re-test uses; the cycle as a run of its own, the landing's hand-written lane list and the journey, real-data and deferred lanes' special cases go, with their tests; what the re-test owes comes from the records (not current at the due commit, by CurrentTests), lanes_due.json keeping only the commit, so per-package settlement, the real-data lane record and the retired-device map go; and lane_inventory.json goes, LaneTests listing a lane's tests from source at the commit",
           "verify": "go test ./internal/landing -count=1 -run '^TestEveryLaneRunsThroughOneRunner$'",
           "files": [
             "internal/landing",
             "cmd/validate",
-            "cmd/loop"
+            "cmd/loop",
+            "internal/plan"
           ],
-          "rationale": "Most of 2026-12-07's findings sat on seams between parallel mechanisms (SQA-663, 664, 665, 668, 672, 677): the device lane beside the cuda lane, two test listers, three selectors, two coverage runs, deferred lanes beside cycle lanes. Each seam made a finding and a test; collapsing one (CurrentTests, CoveredRun, LaneTests) ended its class. One lane kind and one runner end the rest; carries selection-cleanup/delete-second-selectors."
+          "rationale": "2026-12-07's findings sat on seams between parallel mechanisms (SQA-663/664/665/668/672/677), and SQA-643/650/651/654/657/663/668 in the owed bookkeeping: device beside cuda lane, two listers, three selectors, two coverage runs, deferred beside cycle lanes, an inventory file beside the source. Collapsing one seam (CurrentTests, CoveredRun, LaneTests) ended its class. Carries selection-cleanup/delete-second-selectors; census runner scheduling by refusals before changing it."
         }
       ]
     },

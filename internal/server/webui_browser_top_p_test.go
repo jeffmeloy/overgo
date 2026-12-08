@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/overgodb"
+	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
 )
 
@@ -21,10 +22,7 @@ import (
 func TestWebUIBrowserTopPSetting(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the top-p setting leg uses Chromium through cmd/webui-lane")
-	store, err := overgodb.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	defer store.Close()
 	generator := &sessionGenerator{recipeInspectorGenerator: responseRecipeGenerator(t, &fakeGenerator{}), blocked: make(chan struct{})}
 	server := httptest.NewServer(newTestHandlerForRepository(t, store, generator, func(config *Config) { config.MaxTokens = 48 }))
@@ -35,7 +33,7 @@ func TestWebUIBrowserTopPSetting(t *testing.T) {
 		field  = `document.querySelector('#conversation-settings input[aria-label="top-p"]')`
 		heat   = `document.querySelector('#conversation-settings input[aria-label="temperature"]')`
 		budget = `document.querySelector('#conversation-settings input[aria-label="max tokens"]')`
-		reply  = `[...document.querySelectorAll('.chat-log .msg.assistant .body')].at(-1).textContent.replace('▍', '').trim()`
+		reply  = `[...document.querySelectorAll('.chat-log .msg.assistant .body')].at(-1).textContent.trim()`
 		more   = `[...document.querySelectorAll('.chat-log .note button')].findLast(button => button.textContent === 'Continue')`
 		failed = `document.querySelector('.chat-log .note[role="alert"]')`
 		posted = `window.topPRequests.at(-1)`
@@ -61,9 +59,7 @@ func TestWebUIBrowserTopPSetting(t *testing.T) {
 
 	// What is typed there is kept across a reload.
 	check(typed(field, "0.5"))
-	if err := browser.Reload(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, browser.Reload(ctx))
 	settle(`!!` + field + ` && ` + field + `.value === '0.5'`)
 	check(typed(field, ""))
 
@@ -106,13 +102,9 @@ func TestWebUIBrowserTopPSetting(t *testing.T) {
 
 	// The three fields fit their dialog at each width, in each colour scheme.
 	for _, scheme := range webuilane.ColourSchemes {
-		if err := browser.SetColorScheme(ctx, scheme); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, browser.SetColorScheme(ctx, scheme))
 		for _, viewport := range webuilane.ScreenViewports {
-			if err := webuilane.SettleViewport(ctx, browser, viewport); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, webuilane.SettleViewport(ctx, browser, viewport))
 			check(`(() => {
   const dialog = document.querySelector('#settings-dialog');
   if (!dialog.open) document.querySelector('#settings-toggle').click();

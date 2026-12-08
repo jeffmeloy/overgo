@@ -19,8 +19,9 @@ import (
 // TestWebUIBrowserAWaitThatCannotComeTrueFailsWhenIdle holds idle-wait/do (the owner's review of 2026-11-24, cause 3):
 // a browser wait whose predicate cannot come true fails once the page is idle, saying what the page shows, though the
 // page holds the activity stream open and its intervals poll; and a wait on a run the server is still drawing is not
-// called idle, the page awaiting the run it follows. The waits had looped until their predicates held: four hangs on
-// 2026-11-24, one a full lane stalled 20 minutes.
+// called idle, the page awaiting the run it follows; nor is a page still encoding or decoding a picture (browser-races:
+// a wait read the capture dialog idle mid-encode on 2026-12-07). The waits had looped until their predicates held: four
+// hangs on 2026-11-24, one a full lane stalled 20 minutes.
 func TestWebUIBrowserAWaitThatCannotComeTrueFailsWhenIdle(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the idle-wait leg uses Chromium through cmd/webui-lane")
@@ -53,6 +54,19 @@ func TestWebUIBrowserAWaitThatCannotComeTrueFailsWhenIdle(t *testing.T) {
 	defer browser.Close()
 	settle(`!!document.querySelector('#panel-generation.active .workflow-task + .control-grid > label.control')`)
 	check(`!!window.__laneIdle`)
+	// A picture the page encodes or decodes is work until it is done, called as a strict page script calls it: each
+	// starts counted, and once they are done the wait below still finds the page idle.
+	check(`(function () {
+  'use strict';
+  const lane = window.__laneIdle, from = lane.work, canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 8;
+  canvas.getContext('2d').fillRect(0, 0, 8, 8);
+  const offscreen = new OffscreenCanvas(8, 8);
+  offscreen.getContext('2d').fillRect(0, 0, 8, 8);
+  window.pictureWork = [new Promise((resolve) => canvas.toBlob(resolve)), createImageBitmap(canvas), offscreen.convertToBlob(), new Image().decode().catch(() => null)];
+  return lane.work === from + 4;
+})()`)
+	check(`Promise.all(window.pictureWork).then(([blob, bitmap, encoded]) => blob instanceof Blob && bitmap.width === 8 && encoded instanceof Blob)`)
 	// A predicate nothing will make true ends the wait once the page is idle, with what it shows.
 	err := browser.Eventually(ctx, `document.title === 'a title this page never has'`)
 	if err == nil || !strings.Contains(err.Error(), "the page is idle") || !strings.Contains(err.Error(), "Generate") {

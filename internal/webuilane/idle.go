@@ -7,7 +7,7 @@ package webuilane
 //
 // The page is busy while it awaits a fetch to its body's end (a streamed answer included) and to the answer of each
 // read of the whole body it asked for, a one-shot timer, a file
-// read, a blob's bytes, a recording until it stops, an audio context's resumption, a picture or a clip loading, a
+// read, a blob's bytes, a picture it encodes or decodes, a recording until it stops, an audio context's resumption, a picture or a clip loading, a
 // frame it asked for until the frame runs, a sound it plays until the sound ends, a worklet it made until the worklet
 // is disconnected, or a run it follows (overgo.awaiting). The activity stream, open for the page's life, is no work. The work an interval
 // starts, synchronously in its handler, is polling: it does not make the page busy, but a wait does not end while it
@@ -96,6 +96,16 @@ const idleScript = `(() => {
   };
   counted(Blob.prototype, "arrayBuffer");
   counted(Blob.prototype, "text");
+  // A picture the page encodes or decodes counts until it is done: the capture dialog encodes its photo in toBlob,
+  // and a wait read the page idle mid-encode on a busy machine (2026-12-07).
+  counted(window, "createImageBitmap");
+  counted(HTMLImageElement.prototype, "decode");
+  if (window.OffscreenCanvas) counted(OffscreenCanvas.prototype, "convertToBlob");
+  const toBlob = HTMLCanvasElement.prototype.toBlob;
+  HTMLCanvasElement.prototype.toBlob = function (callback, ...args) {
+    const end = idle.begin();
+    try { return toBlob.call(this, (blob) => { end(); callback(blob); }, ...args); } catch (err) { end(); throw err; }
+  };
   if (window.AudioContext) counted(AudioContext.prototype, "resume");
   if (window.AudioWorklet) counted(AudioWorklet.prototype, "addModule");
   // A file read counts until its loadend.

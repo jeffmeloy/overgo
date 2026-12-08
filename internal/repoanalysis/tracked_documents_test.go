@@ -299,3 +299,44 @@ func unwrapFindings(err error) []error {
 	}
 	return joined.Unwrap()
 }
+
+// TestADocumentIsFoundByEachWayALiteralNamesIt holds the document index to each way a literal of a package names a
+// document, each found by a lookup where the census had tested every literal against every document (ratchet-review:
+// the census took 9 s of each whole-tree check and landing that read it): by the digest it is named by, by its bare
+// name within its own package's directory and by no other package's, by its path from the package, by a path a
+// sentence carries from a boundary on, beneath a directory or at the root, by a pattern, and by a directory above it
+// but for the documents and fixtures roots themselves; a path carried from inside another file's name names nothing.
+func TestADocumentIsFoundByEachWayALiteralNamesIt(t *testing.T) {
+	t.Parallel()
+	digest := strings.Repeat("ab", 32)
+	digested := "assets/" + digest + ".png"
+	documents := []string{digested, "internal/work/table.json", "docs/plan.json", "README.md", "fixtures/model/a.json", "fixtures/model/b.json", "docs/guide/x.md"}
+	index := newDocumentIndex(documents)
+	for _, row := range []struct {
+		pkg, name string
+		want      []string
+	}{
+		{"internal/other", digest, []string{digested}},
+		{"internal/work", "table.json", []string{"internal/work/table.json"}},
+		{"internal/other", "table.json", nil},
+		{"internal", "work/table.json", []string{"internal/work/table.json"}},
+		{"cmd/tool", "see docs/plan.json, then", []string{"docs/plan.json"}},
+		{"cmd/tool", "the README.md says", []string{"README.md"}},
+		{"cmd/tool", "mydocs/plan.json", nil},
+		{"cmd/tool", "fixtures/model/*.json", []string{"fixtures/model/a.json", "fixtures/model/b.json"}},
+		{"cmd/tool", "fixtures/model/", []string{"fixtures/model/a.json", "fixtures/model/b.json"}},
+		{"cmd/tool", "docs/guide", []string{"docs/guide/x.md"}},
+		{"cmd/tool", "docs/", nil},
+		{"cmd/tool", "fixtures", nil},
+	} {
+		found := map[int]bool{}
+		index.named(row.pkg, row.name, found)
+		var got []string
+		for at := range found {
+			got = append(got, documents[at])
+		}
+		if slices.Sort(got); !slices.Equal(got, row.want) {
+			t.Errorf("%q in %s names %v; want %v", row.name, row.pkg, got, row.want)
+		}
+	}
+}

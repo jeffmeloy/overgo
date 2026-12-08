@@ -9,24 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "ratchet-review",
-      "title": "Each ratchet and whole-tree repository check earns its place by the defects it catches: the hand-set ceilings (TestRepeatedProductionBodiesStayUnderTheirCeiling, TestATestTakesACallsValueInOneExpression and the rest) are reviewed by refusals and real defects caught; a check that catches defects stays, a style count becomes a tool rewrite or goes, and each check's cost is measured",
-      "steps": [
-        {
-          "id": "census",
-          "title": "Each ratchet and whole-tree repository check earns its place by the defects it catches: the hand-set ceilings (TestRepeatedProductionBodiesStayUnderTheirCeiling, TestATestTakesACallsValueInOneExpression and the rest) are reviewed by refusals and real defects caught; a check that catches defects stays, a style count becomes a tool rewrite or goes, and each check's cost is measured",
-          "verify": "go test ./internal/repoanalysis -count=1",
-          "files": [
-            "internal/repoanalysis",
-            "internal/landing",
-            "cmd/loop",
-            "docs"
-          ],
-          "rationale": "Ratchets hold hand-set ceilings, which no-made-up-thresholds rejects. Census, 2026-12-07: the repeated-bodies check refused 17 times, the last on 12-06, enforcing common components, so it stays. The value-then-check check only logs; the fix stage rewrites the pairs (SQA-603). TestReachInvariants takes 28 s of the invariants stage's 30 s on every landing, rediscovering every lane the lanes stage discovers. lockResources repeats the state locks processlock declares."
-        }
-      ]
-    },
-    {
       "id": "rule-tables",
       "title": "Each rule the gate and the re-test read is held by one table-driven test over one fixture, a case a row: what a change reruns (declarations, reach, spawning, prefixes, served binaries), which lanes a change reaches, and when trunk is red; the tests that each built a repository and records for one case go into its rows, so a finding adds a row, not a test",
       "steps": [

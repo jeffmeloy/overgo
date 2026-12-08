@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
 	"overgo/internal/gosource"
@@ -88,8 +89,10 @@ func TestReachInvariants(t *testing.T) {
 		{"cmd/server/main.go", kernelLanes, false, "model-journey", "the served-model journeys build the server command and serve real models"},
 		{"fixtures/rae/raw/decoder_latent.f32le", servingLanes, false, "models", "a manifest-named golden tensor reaches only the models lane that tests its manifest, never a serving lane via a bare word (SQA-544, SQA-549)"},
 	}
-	gateReaches := testcheck.Must(discover(repo, nil, gates...))(t)
-	cycleReaches := testcheck.Must(discover(repo, nil, cycles...))(t)
+	// One census of what reads each document serves both tables, as one landing's serves its stages.
+	readers := sync.OnceValues(func() (map[string][]string, error) { return documentReaders(repo) })
+	gateReaches := testcheck.Must(discover(repo, readers, gates...))(t)
+	cycleReaches := testcheck.Must(discover(repo, readers, cycles...))(t)
 	reaches := func(candidate lane, paths []string) bool {
 		if slices.ContainsFunc(gates, func(gate lane) bool { return gate.name == candidate.name }) {
 			return gateReaches(candidate, paths).by != ""

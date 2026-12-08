@@ -1269,10 +1269,25 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 		}
 		return by, own
 	}
-	return func(candidate lane, paths []string) reach {
-		selection, directories, closure := selections[candidate.tags], directories[candidate.tags], map[string]string{}
-		// owners are, for each closure directory, every one of the lane's packages that takes it in.
-		owners := map[string][]string{}
+	// builds are each lane's closure, the directory of each package its own packages build with the lane package that
+	// took it in, and its owners, every lane package that takes each closure directory in. A lane's are taken once,
+	// whatever paths are asked of it (ratchet-review: taken again for each question, the reach invariants' 120 took 21 s
+	// of their 22).
+	type lanePackages struct {
+		closure map[string]string
+		owners  map[string][]string
+	}
+	var buildsMu sync.Mutex
+	builds := map[string]lanePackages{}
+	build := func(candidate lane) lanePackages {
+		key := candidate.name + "\x00" + candidate.tags + "\x00" + strings.Join(candidate.packages, "\x00")
+		buildsMu.Lock()
+		defer buildsMu.Unlock()
+		if held, ok := builds[key]; ok {
+			return held
+		}
+		selection, directories := selections[candidate.tags], directories[candidate.tags]
+		made := lanePackages{closure: map[string]string{}, owners: map[string][]string{}}
 		// The listing holds every lane of the build context, so the lane's
 		// closure is taken from its own packages: each one, what it imports,
 		// and what its test binary imports, each directory kept with the
@@ -1287,14 +1302,20 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 			imports, tested := selection.Dependencies[importPath], selection.Dependencies[importPath+".test"]
 			for _, dependency := range slices.Concat([]string{importPath}, imports, tested) {
 				dependency, _, _ = strings.Cut(dependency, " [")
-				if _, held := closure[directories[dependency]]; !held {
-					closure[directories[dependency]] = path.Dir(file)
+				if _, held := made.closure[directories[dependency]]; !held {
+					made.closure[directories[dependency]] = path.Dir(file)
 				}
-				if owned := owners[directories[dependency]]; !slices.Contains(owned, path.Dir(file)) {
-					owners[directories[dependency]] = append(owned, path.Dir(file))
+				if owned := made.owners[directories[dependency]]; !slices.Contains(owned, path.Dir(file)) {
+					made.owners[directories[dependency]] = append(owned, path.Dir(file))
 				}
 			}
 		}
+		builds[key] = made
+		return made
+	}
+	return func(candidate lane, paths []string) reach {
+		selection, built := selections[candidate.tags], build(candidate)
+		closure, owners := built.closure, built.owners
 		// enters is what a changed path reaches the lane by, with the closure
 		// directories it entered, whose lane packages take it in, and the
 		// lane's own packages it entered alone; it reaches the lane whole when

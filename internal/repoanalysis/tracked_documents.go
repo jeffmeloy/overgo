@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -69,6 +70,14 @@ const modulePrefix = "overgo/"
 // fileNameRunes are the characters a file name continues through.
 const fileNameRunes = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-."
 
+// fileNameBytes says, for each byte, whether it is one of fileNameRunes.
+var fileNameBytes = func() (table [256]bool) {
+	for _, character := range []byte(fileNameRunes) {
+		table[character] = true
+	}
+	return table
+}()
+
 // TrackedDocumentCensus measures which packages name, embed or write each
 // document.
 func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]TrackedDocument, error) {
@@ -108,20 +117,23 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 		}
 		literals[pkg] = append(literals[pkg], names...)
 	}
-	constants := packageStrings(packages)
+	constants, index := packageStrings(packages), newDocumentIndex(documents)
 	for pkg, named := range literals {
-		var written []string
+		writes, reads := map[int]bool{}, map[int]bool{}
 		for _, syntax := range packages[pkg] {
-			written = append(written, writtenNames(pkg, syntax, constants)...)
+			for _, name := range writtenNames(pkg, syntax, constants) {
+				index.named(pkg, name, writes)
+			}
 		}
-		for index := range census {
-			document := census[index].Path
-			names := func(name string) bool { return namesDocument(pkg, name, document) }
-			switch {
-			case slices.ContainsFunc(written, names):
-				census[index].Writers = append(census[index].Writers, pkg)
-			case slices.ContainsFunc(named, names):
-				census[index].Readers = append(census[index].Readers, pkg)
+		for _, name := range named {
+			index.named(pkg, name, reads)
+		}
+		for at := range writes {
+			census[at].Writers = append(census[at].Writers, pkg)
+		}
+		for at := range reads {
+			if !writes[at] {
+				census[at].Readers = append(census[at].Readers, pkg)
 			}
 		}
 	}
@@ -297,29 +309,99 @@ func scopedBasename(pkg, document string) bool {
 // golden tensors), as opposed to human prose links (.md, .txt, .svg).
 var manifestExtensions = []string{".json", ".jsonl"}
 
-// namesDocument reports whether one literal in pkg names the document: by its
-// repository path, by a pattern it matches, by a directory above it, or -- for
-// fixtures, package-local files, and SHA-256 content-addressed files -- by its
-// bare file name.
-func namesDocument(pkg, name, document string) bool {
-	if digest := contentDigest(document); digest != "" && name == digest {
-		return true
+// documentIndex finds the documents a literal of a package names by looking them up, where the census had tested
+// every document against every literal of every package (ratchet-review: that census took 9 s of each whole-tree check
+// and of each landing that read it). A literal names a document by its repository path, by a pattern it matches, by a
+// directory above it, or -- for fixtures, package-local files, and SHA-256 content-addressed files -- by its bare file
+// name; a document whose path a literal carries from a boundary on, as a sentence may carry it, is named too.
+type documentIndex struct {
+	// documents are the documents by their place in the census, paths the same in order, and at each one's place.
+	documents, paths []string
+	at               map[string]int
+	// bases and digests are the documents by their file name and by the digest they are named by; segments those with
+	// a directory by their first segment, where a carried path starts; and plain those a segment cannot find, which
+	// every literal is searched for.
+	bases, digests, segments map[string][]int
+	plain                    []int
+}
+
+// newDocumentIndex indexes documents, each by its place in the census.
+func newDocumentIndex(documents []string) documentIndex {
+	index := documentIndex{documents: documents, paths: slices.Sorted(slices.Values(documents)), at: map[string]int{},
+		bases: map[string][]int{}, digests: map[string][]int{}, segments: map[string][]int{}}
+	for at, document := range documents {
+		index.at[document] = at
+		index.bases[path.Base(document)] = append(index.bases[path.Base(document)], at)
+		if digest := contentDigest(document); digest != "" {
+			index.digests[digest] = append(index.digests[digest], at)
+		}
+		segment, _, nested := strings.Cut(document, "/")
+		if !nested || strings.Trim(segment, fileNameRunes) != "" {
+			index.plain = append(index.plain, at)
+			continue
+		}
+		index.segments[segment] = append(index.segments[segment], at)
 	}
-	if scopedBasename(pkg, document) && name == path.Base(document) {
-		return true
+	return index
+}
+
+// carried adds to into the places of the documents whose paths text carries from a boundary on (carriesPath): where
+// the run of file name characters at a boundary is a document's first segment, and wherever a document no segment
+// indexes is found.
+func (index documentIndex) carried(text string, into map[int]bool) {
+	for from := range len(text) {
+		if from > 0 && fileNameBytes[text[from-1]] {
+			continue
+		}
+		end := from
+		for end < len(text) && fileNameBytes[text[end]] {
+			end++
+		}
+		for _, at := range index.segments[text[from:end]] {
+			if strings.HasPrefix(text[from:], index.documents[at]) {
+				into[at] = true
+			}
+		}
 	}
-	if path.Join(pkg, name) == document {
-		return true
+	for _, at := range index.plain {
+		if carriesPath(text, index.documents[at]) {
+			into[at] = true
+		}
 	}
-	if carriesPath(name, document) {
-		return true
+}
+
+// named adds to into the places of the documents name, a literal of pkg, names.
+func (index documentIndex) named(pkg, name string, into map[int]bool) {
+	for _, at := range index.digests[name] {
+		into[at] = true
 	}
+	for _, at := range index.bases[name] {
+		if scopedBasename(pkg, index.documents[at]) {
+			into[at] = true
+		}
+	}
+	if at, held := index.at[path.Join(pkg, name)]; held {
+		into[at] = true
+	}
+	index.carried(name, into)
 	if strings.ContainsRune(name, '*') {
-		matched, err := path.Match(name, document)
-		return err == nil && matched
+		for document, at := range index.at {
+			if matched, err := path.Match(name, document); err == nil && matched {
+				into[at] = true
+			}
+		}
 	}
-	directory := strings.TrimSuffix(name, "/")
-	return directory != documentsRoot && directory != fixturesRoot && strings.HasPrefix(document, directory+"/") && contentDigest(document) == ""
+	if directory := strings.TrimSuffix(name, "/"); directory != documentsRoot && directory != fixturesRoot {
+		prefix := directory + "/"
+		for _, document := range index.paths[sort.SearchStrings(index.paths, prefix):] {
+			if !strings.HasPrefix(document, prefix) {
+				break
+			}
+			if contentDigest(document) == "" {
+				into[index.at[document]] = true
+			}
+		}
+	}
 }
 
 // hexDigits are the characters a digest written in a text continues through.
@@ -336,15 +418,6 @@ func contentDigest(document string) string {
 		return ""
 	}
 	return name
-}
-
-// carriesDigest reports whether text carries the digest whole, as an output
-// identity, a path or a file name does: one of its runs of hexadecimal digits
-// is the digest, and a longer run that holds it is another number. Only a
-// text that holds the digest at all is split into its runs.
-func carriesDigest(text, digest string) bool {
-	return strings.Contains(text, digest) &&
-		slices.Contains(strings.FieldsFunc(text, func(r rune) bool { return !strings.ContainsRune(hexDigits, r) }), digest)
 }
 
 // carriesPath reports whether text carries the path starting at a boundary: a
@@ -374,6 +447,11 @@ var textDocuments = []string{".json", ".jsonl", ".md", ".txt", ".svg"}
 // of its bytes is named by a text that carries the digest, however it writes
 // the rest: a record binds an output by its identity and never by a path.
 func DocumentReferences(census []TrackedDocument, read func(document string) ([]byte, error)) error {
+	documents := make([]string, len(census))
+	for at, document := range census {
+		documents[at] = document.Path
+	}
+	index := newDocumentIndex(documents)
 	for _, referrer := range census {
 		if !slices.Contains(textDocuments, path.Ext(referrer.Path)) {
 			continue
@@ -382,17 +460,35 @@ func DocumentReferences(census []TrackedDocument, read func(document string) ([]
 		if err != nil {
 			return fmt.Errorf("document references: %w", err)
 		}
+		// A document named by its digest is named where a run of the text's hexadecimal digits is the digest whole, as an
+		// output identity, a path or a file name carries it, a longer run that holds it being another number; any other
+		// by its path, or by its path from the referrer's directory beneath it.
 		text, directory := string(content), path.Dir(referrer.Path)+"/"
-		for index := range census {
-			target := census[index].Path
+		digests, paths := map[int]bool{}, map[int]bool{}
+		for _, run := range strings.FieldsFunc(text, func(r rune) bool { return !strings.ContainsRune(hexDigits, r) }) {
+			for _, at := range index.digests[run] {
+				digests[at] = true
+			}
+		}
+		index.carried(text, paths)
+		if directory != "./" {
+			for _, target := range index.paths[sort.SearchStrings(index.paths, directory):] {
+				relative, beneath := strings.CutPrefix(target, directory)
+				if !beneath {
+					break
+				}
+				if carriesPath(text, relative) {
+					paths[index.at[target]] = true
+				}
+			}
+		}
+		for at := range census {
+			target := census[at].Path
 			if target == referrer.Path {
 				continue
 			}
-			relative, beneath := strings.CutPrefix(target, directory)
-			digest := contentDigest(target)
-			if digest != "" && carriesDigest(text, digest) ||
-				digest == "" && (carriesPath(text, target) || beneath && directory != "./" && carriesPath(text, relative)) {
-				census[index].ReferencedBy = append(census[index].ReferencedBy, referrer.Path)
+			if digest := contentDigest(target); digest != "" && digests[at] || digest == "" && paths[at] {
+				census[at].ReferencedBy = append(census[at].ReferencedBy, referrer.Path)
 			}
 		}
 	}

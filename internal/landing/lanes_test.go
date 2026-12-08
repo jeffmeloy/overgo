@@ -376,9 +376,9 @@ func TestTheJourneyLaneRunsTestByTest(t *testing.T) {
 	}
 	journeys := cycles[index]
 	var packages []string
-	for _, step := range journeys.Each {
-		packages = append(packages, step[len(step)-1])
-		if !slices.Contains(step, CycleTags) || !slices.Contains(step, "^TestModelJourney") || slices.Contains(step, "./cmd/webui-lane") {
+	for _, pkg := range journeys.Packages {
+		packages = append(packages, pkg)
+		if step := journeys.Run(pkg, ""); !slices.Contains(step, CycleTags) || !slices.Contains(step, "^TestModelJourney") || slices.Contains(step, "./cmd/webui-lane") {
 			t.Errorf("a journey step runs %q; want go test with the cycle's tags and -run ^TestModelJourney", step)
 		}
 	}
@@ -389,7 +389,7 @@ func TestTheJourneyLaneRunsTestByTest(t *testing.T) {
 		t.Fatalf("the journey lane runs under %v; want the card and the journeys' switch", journeys.Environment)
 	}
 	for pkg, want := range map[string][]string{"./internal/server": {"TestModelJourneyFirstRun"}, "./internal/audio": {"TestModelJourneyMicrophone"}, "./cmd/server": nil} {
-		if got := testcheck.Must(LaneTests(repo, pkg, strings.Split(CycleTags, ","), "TestModelJourney"))(t); !slices.Equal(got, want) {
+		if got := testcheck.Must(journeys.Tests(repo, pkg))(t); !slices.Equal(got, want) {
 			t.Errorf("the journey lane's tests in %s are %v; want %v", pkg, got, want)
 		}
 	}

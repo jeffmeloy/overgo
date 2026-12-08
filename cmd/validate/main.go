@@ -326,13 +326,10 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		if scope == scopeLanes {
 			// The lanes need no model resolved: only they run.
 			kept := trunkCheckout(ctx, *root)
-			suites := cycleSuites(*root, kept)
+			lanes := Plan{Suites: cycleSuites(*root, kept), LanesKept: kept, HoldsCard: landing.ShareLaneTurn, SharesMachine: shareQuietMachine, TakesTurns: landing.HoldTestTurnEachIn(*root)}
 			if *reached {
-				if suites, err = reachedSuites(ctx, output, *root, kept); err != nil {
-					return err
-				}
+				lanes.Current = reachedCurrent(ctx, *root, kept)
 			}
-			lanes := Plan{Suites: suites, LanesKept: kept, HoldsCard: landing.ShareLaneTurn, SharesMachine: shareQuietMachine, TakesTurns: landing.HoldTestTurnEachIn(*root)}
 			// A run a runner starts yields to a newer commit due between packages (lanes-first/yield).
 			lanes.Yields = lanesYield(ctx, *root)
 			return executeRun(ctx, output, *root, storeRoot, store, lanes, scope)

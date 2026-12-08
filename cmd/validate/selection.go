@@ -86,7 +86,11 @@ type Plan struct {
 	// NotChosen is the cells of models a full run was not given (Chosen), whose last readings stand.
 	NotChosen []Selected `json:"not_chosen"`
 
-	Suites []SelectedSuite `json:"suites"`
+	// Suites are the lanes the run runs, each a set of packages run test by test (landing.CycleLane).
+	Suites []landing.CycleLane `json:"suites"`
+	// Current says a test of a package of a lane has a result that is a pass still current, which a re-test leaves out
+	// (reachedCurrent, lanes-record); nil where every test runs, as a measurement's lanes run them all.
+	Current func(lane, pkg, test string) bool `json:"-"`
 	// LanesKept is the checkout whose state keeps each lane test's result (plan.RecordTestResults): the trunk's for a
 	// run of the lanes, none for a plan that keeps nothing, as a test's fixture lanes keep nothing: run through the
 	// runner, they had written their seven lanes into the trunk's record and the status printed them (lane-record/do).
@@ -196,37 +200,10 @@ func (plan Plan) OnlyTrained() Plan {
 	}
 }
 
-// SelectedSuite is one lane of the improvement cycle, the real-model suites
-// no landing runs, in the plan: the go command's arguments and added
-// environment that run it.
-type SelectedSuite struct {
-	Lane        string   `json:"lane"`
-	Arguments   []string `json:"arguments"`
-	Environment []string `json:"environment,omitzero"`
-	// Each are the arguments that run each of the lane's packages alone, which run one by one in the test turn so a
-	// commit's tests take the machine between them (landing.CycleLane.Each); none where the lane runs whole.
-	Each [][]string `json:"each,omitzero"`
-	// Current says a test of a package of the lane has a result that is a pass still current, which a close's run leaves
-	// out (reachedSuites, lanes-record); nil where every test runs, as a measurement's lanes run them all.
-	Current func(pkg, test string) bool `json:"-"`
-}
-
-// cycleSuites lists the improvement cycle's lanes under root, which run every
-// cycle, each go test lane afresh, since its models lie outside the module's
-// cache keys.
-func cycleSuites(root, kept string) []SelectedSuite { return suitesOf(landing.RetestLanes(root, kept)) }
-
-// suitesOf are the lanes given as the suites a run runs: each that has something to run, a lane that found no package
-// having none.
-func suitesOf(lanes []landing.CycleLane) []SelectedSuite {
-	suites := []SelectedSuite{}
-	for _, lane := range lanes {
-		if len(lane.Arguments) == 0 {
-			continue
-		}
-		suites = append(suites, SelectedSuite{Lane: lane.Name, Arguments: lane.Arguments, Environment: lane.Environment, Each: lane.Each})
-	}
-	return suites
+// cycleSuites lists the improvement cycle's lanes under root that have a package to run (landing.RetestLanes): a lane
+// that found none is listed for status and -lanes-passed-at alone.
+func cycleSuites(root, kept string) []landing.CycleLane {
+	return slices.DeleteFunc(landing.RetestLanes(root, kept), func(lane landing.CycleLane) bool { return len(lane.Packages) == 0 })
 }
 
 // SelectValidation reduces the resolved inputs to a validation plan. It is

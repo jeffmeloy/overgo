@@ -56,7 +56,7 @@ func TestTheReTestRunsAHostModelPackageOffTheCard(t *testing.T) {
 	if at < 0 {
 		t.Fatal("the re-test's lanes hold no models-host")
 	}
-	if len(cycle[at].Each) != 1 || cycle[at].Each[0][len(cycle[at].Each[0])-1] != "./internal/tiny" {
-		t.Fatalf("models-host.Each = %v; want only ./internal/tiny from explicit fixture root", cycle[at].Each)
+	if !slices.Equal(cycle[at].Packages, []string{"./internal/tiny"}) {
+		t.Fatalf("models-host runs %v; want only ./internal/tiny from explicit fixture root", cycle[at].Packages)
 	}
 }

@@ -177,8 +177,8 @@ func modelPackagesRunAlone(t *testing.T, cycle []CycleLane, packages []string) {
 		if lane.Name != "models" && lane.Name != "models-host" {
 			continue
 		}
-		for _, arguments := range lane.Each {
-			ran[arguments[len(arguments)-1]] = arguments
+		for _, pkg := range lane.Packages {
+			ran[pkg] = lane.Run(pkg, "")
 		}
 	}
 	if len(packages) == 0 || len(ran) != len(packages) {

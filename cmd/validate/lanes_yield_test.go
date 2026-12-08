@@ -17,7 +17,7 @@ import (
 // TestALanesRunYieldsAtAPackageToANewerClose holds a run of the lanes a runner starts to yielding, as a lane turns to
 // another package, to a newer commit named due (lanes-first/yield): a lane of two fixture packages whose newer commit
 // is named due once the first has run runs the first and not the second, keeps the first's test's pass as it ended and
-// the first as finished in its lane, and nothing of the second (lanes-record, SQA-657), and ends without a failure; and
+// nothing of the second (lanes-record), and ends without a failure; and
 // a runner's yield reads the due file against the run's own commit. moss-attention/do landed at 00:46 on 2026-11-19
 // while a run at an older commit ran on for 11 hours.
 func TestALanesRunYieldsAtAPackageToANewerClose(t *testing.T) {
@@ -30,8 +30,7 @@ func TestALanesRunYieldsAtAPackageToANewerClose(t *testing.T) {
 	}
 	asked := 0
 	lanes := Plan{
-		Suites: []SelectedSuite{{Lane: "models", Arguments: []string{"test", "-count=1", "./first", "./second"},
-			Each: [][]string{{"test", "-count=1", "./first"}, {"test", "-count=1", "./second"}}}},
+		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./first", "./second"}}},
 		LanesKept: t.TempDir(),
 		Yields: func() (string, bool) {
 			asked++
@@ -45,9 +44,9 @@ func TestALanesRunYieldsAtAPackageToANewerClose(t *testing.T) {
 		t.Errorf("a run told after its first package that a newer commit is due ended %v; want ErrIncompleteRun, its second package not run\n%s", err, out.String())
 	}
 	first := results["fixture/first TestRuns"]
-	lane, finished := results[plan.LaneTest("models")], results[landing.LanePackageKey("models", "./first")]
-	if first.Commit != head || first.Failed || lane.Commit != head || lane.Failed || !lane.Yielded || finished.Commit != head || finished.Failed || len(results) != 3 {
-		t.Errorf("a run that yielded after its first package kept %+v; want the first package's test's pass, the first package finished in its lane and the yielded lane's Yielded=true record at %s", results, head)
+	lane := results[plan.LaneTest("models")]
+	if first.Commit != head || first.Failed || lane.Commit != head || lane.Failed || !lane.Yielded || len(results) != 2 {
+		t.Errorf("a run that yielded after its first package kept %+v; want the first package's test's pass and the yielded lane's Yielded=true record at %s", results, head)
 	}
 
 	due := filepath.Join(t.TempDir(), "lanes_due.json")
@@ -73,7 +72,7 @@ func TestARunYieldsBetweenTests(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "only", "only_test.go"), []byte("package only\n\nimport \"testing\"\n\nfunc TestFirst(t *testing.T) {}\n\nfunc TestSecond(t *testing.T) {}\n"), 0o644))
 	asked := 0
 	lanes := Plan{
-		Suites:    []SelectedSuite{{Lane: "models", Arguments: []string{"test", "-count=1", "./only"}, Each: [][]string{{"test", "-count=1", "./only"}}}},
+		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./only"}}},
 		LanesKept: t.TempDir(),
 		Yields: func() (string, bool) {
 			asked++

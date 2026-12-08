@@ -280,56 +280,44 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	var yielded, failedFast string
 	for _, suite := range suites {
 		if yielded != "" {
-			fmt.Fprintf(output, "validate -run: cycle lane %s does not run: the run yielded to %.12s\n", suite.Lane, yielded)
+			fmt.Fprintf(output, "validate -run: cycle lane %s does not run: the run yielded to %.12s\n", suite.Name, yielded)
 			continue
 		}
 		if failedFast != "" {
-			fmt.Fprintf(output, "validate -run: cycle lane %s does not run: stopped at first failing test %s\n", suite.Lane, failedFast)
+			fmt.Fprintf(output, "validate -run: cycle lane %s does not run: stopped at first failing test %s\n", suite.Name, failedFast)
 			continue
 		}
-		fmt.Fprintf(output, "validate -run cycle lane %s\n", suite.Lane)
-		// A lane runs in the test turn, a lane of several packages one test at a time (testSteps, landing.HoldTestTurnEachIn),
-		// and on the card in the card's turn for each, taken before the test turn, so a commit's tests and its lanes
-		// take the machine between them (lanes-turns) and a step waiting for the card holds no test turn
-		// (lanes-card-order): a commit beside the lanes was refused for memory, its lanes waited the models lane's hours,
-		// and a commit waited 81 min for a package that held the card (lanes-yield). The lane is judged by its packages,
-		// each once over its steps (laneVerdict).
-		steps := []laneStep{{arguments: suite.Arguments}}
-		var left map[int]int
-		if len(suite.Each) > 0 {
-			listedSteps, listedLeft := testSteps(ctx, root, suite.Each, suite.Environment, suite.Current)
-			steps, left = orderKept(listedSteps, selected.LanesKept, orderStepsOldestPackageFirst), listedLeft
-			total := 0
-			for _, count := range left {
-				total += count
-			}
-			if total > 0 {
-				fmt.Fprintf(output, "validate -run: cycle lane %s leaves out %d tests whose passes nothing changed since reaches\n", suite.Lane, total)
-			}
+		fmt.Fprintf(output, "validate -run cycle lane %s\n", suite.Name)
+		// A lane runs in the test turn one test at a time (testSteps, landing.HoldTestTurnEachIn), and on the card in the
+		// card's turn for each, taken before the test turn, so a commit's tests and its lanes take the machine between them
+		// (lanes-turns) and a step waiting for the card holds no test turn (lanes-card-order): a commit beside the lanes
+		// was refused for memory, its lanes waited the models lane's hours, and a commit waited 81 min for a package that
+		// held the card (lanes-yield). The lane is judged by its packages, each once over its steps (laneVerdict).
+		var current func(pkg, test string) bool
+		if selected.Current != nil {
+			current = func(pkg, test string) bool { return selected.Current(suite.Name, pkg, test) }
+		}
+		steps, left := testSteps(root, suite, current)
+		steps = orderKept(steps, selected.LanesKept, orderStepsOldestPackageFirst)
+		total := 0
+		for _, count := range left {
+			total += count
+		}
+		if total > 0 {
+			fmt.Fprintf(output, "validate -run: cycle lane %s leaves out %d tests whose passes nothing changed since reaches\n", suite.Name, total)
 		}
 		runs, verdicts := make([]func() error, len(steps)), make([]error, len(steps))
 		environment := stepEnvironment(selected, suite.Environment)
 		tookTurn := false
-		// Each package the lane finishes without a failure or a yield is kept as finished in it as it finishes, which
-		// settles that package where a landing put it off (landing.LanePackageKey, SQA-657).
-		finishes := newPackageFinishes(nil, nil, func(int) {})
-		if len(suite.Each) > 0 {
-			finishes = newPackageFinishes(steps, left, func(pkg int) {
-				if pkg < len(suite.Each) {
-					keep(plan.TestResult{}, landing.LanePackageKey(suite.Lane, suite.Each[pkg][len(suite.Each[pkg])-1]))
-				}
-			})
-		}
 		for index, step := range steps {
 			verdicts[index] = errNotRun(step)
 			runs[index] = func() error {
-				defer func() { finishes.ended(step.pkg, verdicts[index]) }()
 				// Before each test the run yields to a newer commit due, the tests so far kept: it had asked only as it
 				// turned to another package, and stayed in cmd/evaluate's 80 minutes on a stale commit (SQA-655).
 				if yielded == "" && selected.Yields != nil {
 					if to, yield := selected.Yields(); yield {
 						yielded = to
-						fmt.Fprintf(output, "validate -run: cycle lane %s yields to %.12s, a newer commit due, before its next test\n", suite.Lane, to)
+						fmt.Fprintf(output, "validate -run: cycle lane %s yields to %.12s, a newer commit due, before its next test\n", suite.Name, to)
 					}
 				}
 				if yielded != "" {
@@ -358,7 +346,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				// A step of one test also keeps what it executed, which its pass keeps (retries-keep-passes).
 				arguments, keepReach, covered := step.arguments, func() {}, plan.CoveredRun{}
 				if step.test != "" && recordReach != nil && landing.ModulePath(root) != "" {
-					covered, keepReach = recordReach(step.arguments, step.arguments[len(step.arguments)-1], step.test)
+					covered, keepReach = recordReach(step.arguments, step.path, step.test)
 					arguments = covered.Arguments
 				}
 				defer covered.Close()
@@ -368,15 +356,15 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				if pausedForWaiter.Load() && ctx.Err() == nil {
 					label := step.test
 					if label == "" {
-						label = step.arguments[len(step.arguments)-1]
+						label = step.path
 					}
-					fmt.Fprintf(output, "validate -run: cycle lane %s pauses %s for a waiter on the turn, leaving it due\n", suite.Lane, label)
+					fmt.Fprintf(output, "validate -run: cycle lane %s pauses %s for a waiter on the turn, leaving it due\n", suite.Name, label)
 					verdicts[index] = fmt.Errorf("%w (paused for a waiter on the turn)", errYielded)
 					return nil
 				}
 				verdicts[index] = err
 				if err != nil && len(report.Executions) == 0 && len(report.TestCosts()) == 0 {
-					fmt.Fprintf(output, "validate -run: cycle lane %s stops: go test reported nothing, so no test is failed for it: %v\n", suite.Lane, err)
+					fmt.Fprintf(output, "validate -run: cycle lane %s stops: go test reported nothing, so no test is failed for it: %v\n", suite.Name, err)
 					for rest := index; rest < len(steps); rest++ {
 						verdicts[rest] = fmt.Errorf("%w: %w", errNoEvents, err)
 					}
@@ -386,11 +374,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				// report of its own, as a process its tree's bound ends writes none (lanes-record).
 				passed, broke, inapplicable := resultsIn(report)
 				if step.test != "" && err != nil && !errors.Is(err, errInapplicable) {
-					broke = append(broke, testKey(step.arguments[len(step.arguments)-1], step.test))
+					broke = append(broke, testKey(step.path, step.test))
 				}
-				keep(plan.TestResult{Lane: suite.Lane}, passed...)
-				keep(plan.TestResult{Lane: suite.Lane, Failed: true}, broke...)
-				keep(plan.TestResult{Lane: suite.Lane, Inapplicable: true}, inapplicable...)
+				keep(plan.TestResult{Lane: suite.Name}, passed...)
+				keep(plan.TestResult{Lane: suite.Name, Failed: true}, broke...)
+				keep(plan.TestResult{Lane: suite.Name, Inapplicable: true}, inapplicable...)
 				// What the step's test executed is kept beside the result just kept, a failure's as a pass's, so the trunk
 				// is red only while nothing it executed changed (landing.FailingTests). A step paused for a waiter or one
 				// go test reported nothing of returned above with no result, and keeps no reach either: its profile is
@@ -404,7 +392,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 						if len(broke) > 0 {
 							failedFast = broke[0]
 						} else {
-							failedFast = suite.Lane
+							failedFast = suite.Name
 						}
 					}
 					return landing.ErrNoMoreSteps
@@ -415,21 +403,21 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		outer := func(work func() error) error { return work() }
 		if selected.HoldsCard != nil && landing.OnCard(suite.Environment) {
-			outer = func(work func() error) error { return selected.HoldsCard("the cycle lane "+suite.Lane, work) }
+			outer = func(work func() error) error { return selected.HoldsCard("the cycle lane "+suite.Name, work) }
 		}
 		// The quiet machine's shared side comes before the card's turn, as a commit's checks take it, so a timing that
 		// holds the machine alone and then takes the card never waits for a step that waits for it (Plan.SharesMachine).
 		if selected.SharesMachine != nil {
 			card := outer
 			outer = func(work func() error) error {
-				return selected.SharesMachine("the cycle lane "+suite.Lane, func() error { return card(work) })
+				return selected.SharesMachine("the cycle lane "+suite.Name, func() error { return card(work) })
 			}
 		}
 		each := selected.TakesTurns
 		if each == nil {
 			each = inNoTurn
 		}
-		err := each("the cycle lane "+suite.Lane, outer, runs)
+		err := each("the cycle lane "+suite.Name, outer, runs)
 		// A failure to take a turn stands with the packages' failures, never beside an inapplicable verdict that would hide it.
 		verdict := laneVerdict(steps, verdicts, left)
 		switch {
@@ -442,9 +430,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			// A lane none of whose tests applies here, as where the card they need is absent, measured nothing and failed
 			// nothing: it is said, and neither fails the run, which had written a red verdict naming no failed test, nor
 			// withholds the cells, which need what they need themselves (SQA-673).
-			fmt.Fprintf(output, "validate -run: cycle lane %s declared inapplicable here: %v\n", suite.Lane, err)
+			fmt.Fprintf(output, "validate -run: cycle lane %s declared inapplicable here: %v\n", suite.Name, err)
 		} else {
-			record("cycle lane "+suite.Lane, err)
+			record("cycle lane "+suite.Name, err)
 		}
 		// Every lane that finished or took a turn before yielding keeps its own
 		// lane result (plan.LaneTest): a yielded lane writes Yielded: true (not
@@ -453,9 +441,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		laneIncomplete := yielded != "" || unfinished(err) || slices.ContainsFunc(verdicts, unfinished)
 		switch {
 		case !laneIncomplete && !errors.Is(err, errInapplicable):
-			keep(plan.TestResult{Failed: err != nil}, testKey("", suite.Lane))
+			keep(plan.TestResult{Failed: err != nil}, testKey("", suite.Name))
 		case laneIncomplete && tookTurn:
-			keep(plan.TestResult{Yielded: true}, testKey("", suite.Lane))
+			keep(plan.TestResult{Yielded: true}, testKey("", suite.Name))
 		}
 	}
 	if len(failed)+len(inapplicable)+len(incomplete) > 0 && len(cells) > 0 {

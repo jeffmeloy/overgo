@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
@@ -25,7 +26,7 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content, 0o600) }
 	write("go.mod", "module lanefixture\n\ngo 1.26\n")
 	write("alpha/alpha_test.go", "package alpha\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n"+
-		"func TestPasses(t *testing.T) {\n\tif os.Getenv(\""+clioptions.MeasurementRunEnvironment+"\") != \"\" {\n\t\tt.Fatal(\"the lane's test was given the run record\")\n\t}\n}\n"+
+		"func TestEarlierPasses(t *testing.T) {\n\tif os.Getenv(\""+clioptions.MeasurementRunEnvironment+"\") != \"\" {\n\t\tt.Fatal(\"the lane's test was given the run record\")\n\t}\n}\n"+
 		"func TestFails(t *testing.T) { t.Fatal(\"the answer is 5, want 4\") }\n")
 	write("beta/beta_test.go", "package beta\n\nimport \"testing\"\n\nfunc TestShouldNotRun(t *testing.T) { t.Fatal(\"beta ran after alpha failed\") }\n")
 	write("gamma/gamma_test.go", "package gamma\n\nimport \"testing\"\n\nfunc TestLaterLaneShouldNotRun(t *testing.T) { t.Fatal(\"gamma lane ran after models failed\") }\n")
@@ -41,15 +42,14 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 	kept := t.TempDir()
 	suites := Plan{
 		LanesKept: kept,
-		Suites: []SelectedSuite{
+		Suites: []landing.CycleLane{
 			{
-				Lane:      "models",
-				Arguments: []string{"test", "-count=1", "-p=1", "./alpha", "./beta"},
-				Each:      [][]string{{"test", "-count=1", "./alpha"}, {"test", "-count=1", "./beta"}},
+				Name:    "models",
+				Command: []string{"test", "-count=1", "-p=1"}, Packages: []string{"./alpha", "./beta"},
 			},
 			{
-				Lane:      "later",
-				Arguments: []string{"test", "-count=1", "./gamma"},
+				Name:    "later",
+				Command: []string{"test", "-count=1"}, Packages: []string{"./gamma"},
 			},
 		},
 	}
@@ -69,7 +69,7 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 		t.Fatalf("later lane was not reported stopped on earlier failure:\n%s", reported)
 	}
 	results := plan.ReadTestResults(kept)
-	if pass := results["lanefixture/alpha TestPasses"]; pass.Commit != head || pass.Failed {
+	if pass := results["lanefixture/alpha TestEarlierPasses"]; pass.Commit != head || pass.Failed {
 		t.Fatalf("earlier pass was not preserved: %+v", results)
 	}
 	if fail := results["lanefixture/alpha TestFails"]; fail.Commit != head || !fail.Failed {

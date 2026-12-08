@@ -26,13 +26,12 @@ func TestChecksRunTheLongSequences(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(dst, source, 0o600))
 	lanes := landing.RetestLanes(fixture, fixture)
 	at := slices.IndexFunc(lanes, func(lane landing.CycleLane) bool {
-		return (lane.Name == "models" || lane.Name == "models-host") && slices.Contains(lane.Arguments, "./internal/overgodb")
+		return (lane.Name == "models" || lane.Name == "models-host") && slices.Contains(lane.Packages, "./internal/overgodb")
 	})
 	if at < 0 {
 		t.Fatal("no lane of the cycle discovers internal/overgodb's long lifecycles")
 	}
-	arguments := lanes[at].Arguments
-	if tags := slices.Index(arguments, "-tags"); tags < 0 || tags+1 >= len(arguments) || arguments[tags+1] != landing.CycleTags {
-		t.Fatalf("the lane runs %v, want it under the cycle's tags %s", arguments, landing.CycleTags)
+	if lanes[at].Tags != landing.CycleTags {
+		t.Fatalf("the lane runs under tags %q, want the cycle's tags %s", lanes[at].Tags, landing.CycleTags)
 	}
 }

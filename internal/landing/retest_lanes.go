@@ -3,13 +3,7 @@ package landing
 import (
 	"maps"
 	"slices"
-
-	"overgo/internal/plan"
 )
-
-// LanePackageKey is how the run of a lane run package by package keeps, beside each test's result, that it finished a
-// package without a failure or a yield (plan.RecordTestResults).
-func LanePackageKey(lane, pkg string) string { return plan.LaneTest(lane) + " " + pkg }
 
 // RetestLanes are the lanes the re-test runs at a commit, each package alone and test by test, and each test the one
 // rule finds current there left: every lane of the table but the gate's alone (gateOnly), each with the packages it finds in the
@@ -18,7 +12,7 @@ func LanePackageKey(lane, pkg string) string { return plan.LaneTest(lane) + " " 
 // current (retest-every-lane: the lanes put off had been kept in a landing's run record, moved to the due record, merged
 // with what earlier commits owed and reread by the runner, and seven findings lived there).
 func RetestLanes(root, kept string) []CycleLane {
-	var candidates []lane
+	var listed []CycleLane
 	for _, candidate := range lanes {
 		if candidate.gateOnly {
 			continue
@@ -30,13 +24,10 @@ func RetestLanes(root, kept string) []CycleLane {
 			}
 			candidate.packages = packages
 		}
-		candidate.command = candidate.retestCommand()
-		candidates = append(candidates, candidate)
+		listed = append(listed, candidate.cycle(candidate.retestCommand()))
 	}
 	if record, err := RealDataReaders(kept); err == nil && len(record) > 0 {
-		host := lane{name: RealDataLane, command: retestRun, packages: slices.Sorted(maps.Keys(record))}
-		host.find = func(string) ([]string, error) { return host.packages, nil }
-		candidates = append(candidates, host)
+		listed = append(listed, CycleLane{Name: RealDataLane, Command: retestRun, Packages: slices.Sorted(maps.Keys(record)), Named: record})
 	}
-	return cycleLanesFrom(candidates)
+	return listed
 }

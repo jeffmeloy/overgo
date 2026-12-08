@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"overgo/internal/landing"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,8 +35,7 @@ func TestAToolchainErrorIsNotAFailedTest(t *testing.T) {
 	// The session ends between the two tests: before the second, the go command's work folder is gone.
 	asked := 0
 	lanes := Plan{
-		Suites: []SelectedSuite{{Lane: "models", Arguments: []string{"test", "-count=1", "./first", "./second"}, Environment: []string{"GOTMPDIR=" + work},
-			Each: [][]string{{"test", "-count=1", "./first"}, {"test", "-count=1", "./second"}}}},
+		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./first", "./second"}, Environment: []string{"GOTMPDIR=" + work}}},
 		LanesKept: t.TempDir(),
 		Yields: func() (string, bool) {
 			if asked++; asked == 2 {

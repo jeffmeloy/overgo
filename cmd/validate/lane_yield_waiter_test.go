@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"overgo/internal/landing"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -103,10 +104,9 @@ func TestRunsAfterWaiter(t *testing.T) {}
 	}()
 
 	lanes := Plan{
-		Suites: []SelectedSuite{{
-			Lane:      "models",
-			Arguments: []string{"test", "-count=1", "./slow", "./fast"},
-			Each:      [][]string{{"test", "-count=1", "./slow"}, {"test", "-count=1", "./fast"}},
+		Suites: []landing.CycleLane{{
+			Name:    "models",
+			Command: []string{"test", "-count=1"}, Packages: []string{"./slow", "./fast"},
 		}},
 		LanesKept: t.TempDir(),
 		TakesTurns: func(purpose string, outer func(func() error) error, steps []func() error) error {

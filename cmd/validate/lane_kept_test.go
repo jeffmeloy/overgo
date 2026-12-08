@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
@@ -15,7 +16,8 @@ import (
 func TestARunWhosePlanNamesNoPlaceKeepsNothing(t *testing.T) {
 	t.Parallel()
 	root, head := fixtureRepository(t)
-	lane := Plan{Suites: []SelectedSuite{{Lane: "passes", Arguments: []string{"env", "GOFLAGS"}}}}
+	passingPackages(t, root, "passes")
+	lane := Plan{Suites: []landing.CycleLane{{Name: "passes", Command: []string{"test", "-count=1"}, Packages: []string{"./passes"}}}}
 	var out bytes.Buffer
 	testcheck.NoError(t, executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lane, scopeLanes))
 	if kept := plan.ReadTestResults(root); len(kept) != 0 {

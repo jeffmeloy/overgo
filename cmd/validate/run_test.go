@@ -255,26 +255,19 @@ func TestValidateRunEmpty(t *testing.T) {
 	}
 }
 
-// TestValidateRunCycleLanes runs each cycle lane's go command with its
-// environment: a lane that passes is counted, and one that fails fails the
-// run by name, so the loop withholds promotion. A command other than go test
-// answers by its exit; a go
-// test lane is acquired only by the outcomes it requires, read from its own
-// run's events: each package it names completes with a passing test its
-// selector matches, a declared exclusion beside them visible but uncredited.
-// A failed package, a zero-exit skip that a same-named test passing in
-// another package does not excuse, and a selector matching nothing each
-// withhold by name; a lane whose selected tests only declared themselves
-// inapplicable acquires nothing, is said, and fails nothing (SQA-673).
+// TestValidateRunCycleLanes runs each cycle lane's tests one at a time, each acquired only by the outcomes it requires,
+// read from its own run's events: its package completes with its test passing, a declared exclusion beside them visible
+// but uncredited. A package that cannot be read, and a zero-exit skip that a same-named test passing in another package
+// does not excuse, each withhold by name; a lane whose tests only declared themselves inapplicable acquires nothing, is
+// said, and fails nothing (SQA-673).
 func TestValidateRunCycleLanes(t *testing.T) {
 	t.Parallel()
 	const fixtures = "./internal/testevidence/testdata/"
 	repo := testcheck.RepoRoot(t)
 	var out bytes.Buffer
-	passingPlan := Plan{Suites: []SelectedSuite{
-		{Lane: "passes", Arguments: []string{"env", "GOFLAGS"}, Environment: []string{"GOFLAGS=-tags=lane-environment"}},
-		{Lane: "tested", Arguments: []string{"test", "-tags", "", fixtures + "probefixture"}},
-		{Lane: "inapplicable", Arguments: []string{"test", fixtures + "probefixture", "-run", "^TestElsewhere$"}},
+	passingPlan := Plan{Suites: []landing.CycleLane{
+		{Name: "tested", Command: []string{"test"}, Packages: []string{fixtures + "probefixture"}},
+		{Name: "inapplicable", Command: []string{"test"}, TestPrefix: "TestElsewhere", Packages: []string{fixtures + "probefixture"}},
 	}}
 	if err := executeRun(t.Context(), &out, repo, "C:/stores/selected", nil, passingPlan, scopeCycle); err != nil {
 		t.Fatalf("a run whose one failing-free lane declared itself inapplicable failed: %v\n%s", err, out.String())
@@ -282,26 +275,22 @@ func TestValidateRunCycleLanes(t *testing.T) {
 	if said := out.String(); !strings.Contains(said, "cycle lane inapplicable declared inapplicable here") || !strings.Contains(said, "TestElsewhere") {
 		t.Errorf("a lane whose required test declared itself inapplicable is not said apart: %s", said)
 	}
-	if !strings.Contains(out.String(), "re-acquired 2 cell(s)") {
-		t.Errorf("cycle lanes run said %s, want the passing and the tested lanes acquired", out.String())
-	}
-	if !strings.Contains(out.String(), "lane-environment") {
-		t.Fatalf("cycle lane output = %q, want the passing lane run with its environment", out.String())
+	if !strings.Contains(out.String(), "re-acquired 1 cell(s)") {
+		t.Errorf("cycle lanes run said %s, want the tested lane acquired", out.String())
 	}
 	// Each failing lane mode stops fail-fast with its own refusal message (SQA-618).
 	for _, tc := range []struct {
-		suite SelectedSuite
-		want  string
+		lane landing.CycleLane
+		want string
 	}{
-		{SelectedSuite{Lane: "fails", Arguments: []string{"vet", "./no-such-package"}}, "exit="},
-		{SelectedSuite{Lane: "failed", Arguments: []string{"test", "./no-such-package"}}, "./no-such-package failed"},
-		{SelectedSuite{Lane: "skipped", Arguments: []string{"test", fixtures + "probefixture", fixtures + "skipfixture", "-run", "^TestUnavailableCapability$"}}, "testdata/skipfixture: TestUnavailableCapability skipped"},
-		{SelectedSuite{Lane: "absent", Arguments: []string{"test", fixtures + "probefixture", "-run", "^TestAbsent$"}}, "testdata/probefixture is absent"},
+		{landing.CycleLane{Name: "failed", Command: []string{"test"}, Packages: []string{"./no-such-package"}}, "./no-such-package failed"},
+		{landing.CycleLane{Name: "skipped", Command: []string{"test"}, TestPrefix: "TestUnavailableCapability", Packages: []string{fixtures + "probefixture", fixtures + "skipfixture"}},
+			"testdata/skipfixture: TestUnavailableCapability skipped"},
 	} {
 		var failOut bytes.Buffer
-		failErr := executeRun(t.Context(), &failOut, repo, "C:/stores/selected", nil, Plan{Suites: []SelectedSuite{tc.suite}}, scopeCycle)
-		if failErr == nil || !strings.Contains(failErr.Error(), "cycle lane "+tc.suite.Lane+": ") || !strings.Contains(failErr.Error(), tc.want) {
-			t.Errorf("cycle lane %s is not withheld as a failure saying %q: %v", tc.suite.Lane, tc.want, failErr)
+		failErr := executeRun(t.Context(), &failOut, repo, "C:/stores/selected", nil, Plan{Suites: []landing.CycleLane{tc.lane}}, scopeCycle)
+		if failErr == nil || !strings.Contains(failErr.Error(), "cycle lane "+tc.lane.Name+": ") || !strings.Contains(failErr.Error(), tc.want) {
+			t.Errorf("cycle lane %s is not withheld as a failure saying %q: %v", tc.lane.Name, tc.want, failErr)
 		}
 	}
 }

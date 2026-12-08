@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"overgo/internal/landing"
 	"path/filepath"
 	"testing"
 
@@ -26,8 +27,7 @@ func TestAYieldTakesNoMoreTurns(t *testing.T) {
 	}
 	turns, asked := 0, 0
 	lanes := Plan{
-		Suites: []SelectedSuite{{Lane: "models", Arguments: []string{"test", "-count=1", "./first", "./second"}, Environment: []string{"OVERGO_CUDA_TEST=1"},
-			Each: [][]string{{"test", "-count=1", "./first"}, {"test", "-count=1", "./second"}}}},
+		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./first", "./second"}, Environment: []string{"OVERGO_CUDA_TEST=1"}}},
 		HoldsCard: func(_ string, work func() error) error { turns++; return work() },
 		Yields: func() (string, bool) {
 			asked++

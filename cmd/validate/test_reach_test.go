@@ -47,8 +47,7 @@ func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
 	ran := commit("the fixture's code")
 
 	kept := t.TempDir()
-	lanes := Plan{Suites: []SelectedSuite{{Lane: "models", Arguments: []string{"test", "-count=1", "./app", "./spawner"},
-		Each: [][]string{{"test", "-count=1", "./app"}, {"test", "-count=1", "./spawner"}}}}, LanesKept: kept}
+	lanes := Plan{Suites: []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./app", "./spawner"}}}, LanesKept: kept}
 	var out bytes.Buffer
 	testcheck.NoError(t, executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes))
 	reaches := plan.ReadTestReach(kept)

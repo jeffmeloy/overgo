@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"overgo/internal/landing"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,21 +18,17 @@ import (
 
 // TestCycleLaneOrderRunsOldestFinishedFirst verifies SQA-608: cycle lanes run
 // oldest-finished-first (never-run lanes first) across yields, and finished
-// test-by-test (Each) lanes record their own plan.LaneTest completion so steady
+// lanes record their own plan.LaneTest completion so steady
 // landings rotate through every lane rather than starving later ones.
 func TestCycleLaneOrderRunsOldestFinishedFirst(t *testing.T) {
 	t.Parallel()
 	root, head := fixtureRepository(t)
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module fixture\n\ngo 1.26\n"), 0o644))
-	for _, pkg := range []string{"first", "second", "third"} {
-		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, pkg), 0o755))
-		testcheck.NoError(t, os.WriteFile(filepath.Join(root, pkg, pkg+"_test.go"), []byte("package "+pkg+"\n\nimport \"testing\"\n\nfunc TestRuns(t *testing.T) {}\n"), 0o644))
-	}
+	passingPackages(t, root, "first", "second", "third")
 	kept := t.TempDir()
-	suites := []SelectedSuite{
-		{Lane: "first", Arguments: []string{"test", "-count=1", "./first"}},
-		{Lane: "second", Arguments: []string{"test", "-count=1", "./second"}, Each: [][]string{{"test", "-count=1", "./second"}}},
-		{Lane: "third", Arguments: []string{"test", "-count=1", "./third"}},
+	suites := []landing.CycleLane{
+		{Name: "first", Command: []string{"test", "-count=1"}, Packages: []string{"./first"}},
+		{Name: "second", Command: []string{"test", "-count=1"}, Packages: []string{"./second"}},
+		{Name: "third", Command: []string{"test", "-count=1"}, Packages: []string{"./third"}},
 	}
 
 	// Pre-record first as already finished so second and third (never run) must go ahead of it.
@@ -76,13 +73,12 @@ func TestCycleLaneOrderRunsOldestFinishedFirst(t *testing.T) {
 	// Run 3: a multi-package Each lane that runs one step and yields before finishing must
 	// record plan.LaneTest as no pass (Failed: true) so never-run lanes sort ahead of it.
 	keptYield := t.TempDir()
-	yieldSuites := []SelectedSuite{
+	yieldSuites := []landing.CycleLane{
 		{
-			Lane:      "models",
-			Arguments: []string{"test", "-count=1", "./first", "./second"},
-			Each:      [][]string{{"test", "-count=1", "./first"}, {"test", "-count=1", "./second"}},
+			Name:    "models",
+			Command: []string{"test", "-count=1"}, Packages: []string{"./first", "./second"},
 		},
-		{Lane: "needle-reference", Arguments: []string{"test", "-count=1", "./third"}},
+		{Name: "needle-reference", Command: []string{"test", "-count=1"}, Packages: []string{"./third"}},
 	}
 	askedYield := 0
 	var out3 bytes.Buffer
@@ -140,22 +136,16 @@ func TestCycleLanePackagesRunFailedAndOldestFirst(t *testing.T) {
 	testcheck.NoError(t, plan.RecordTestResults(kept, plan.TestResult{Commit: "old", Ended: now.Add(-2 * time.Hour)}, testKey("./beta", "TestRuns")))
 	testcheck.NoError(t, plan.RecordTestResults(kept, plan.TestResult{Commit: "old", Ended: now.Add(-time.Minute), Failed: true}, testKey("./delta", "TestRuns")))
 
-	suite := SelectedSuite{
-		Lane:      "models",
-		Arguments: []string{"test", "-count=1", "./alpha", "./beta", "./gamma", "./delta"},
-		Each: [][]string{
-			{"test", "-count=1", "./alpha"},
-			{"test", "-count=1", "./beta"},
-			{"test", "-count=1", "./gamma"},
-			{"test", "-count=1", "./delta"},
-		},
+	suite := landing.CycleLane{
+		Name:    "models",
+		Command: []string{"test", "-count=1"}, Packages: []string{"./alpha", "./beta", "./gamma", "./delta"},
 	}
 
 	// Run 1: yield after the first package; delta (failed) must run first.
 	asked := 0
 	var out1 bytes.Buffer
 	err := executeRun(t.Context(), &out1, root, "C:/stores/selected", nil, Plan{
-		Suites:    []SelectedSuite{suite},
+		Suites:    []landing.CycleLane{suite},
 		LanesKept: kept,
 		Yields: func() (string, bool) {
 			asked++
@@ -172,7 +162,7 @@ func TestCycleLanePackagesRunFailedAndOldestFirst(t *testing.T) {
 	// Run 2: delta now passed most recently, so order must be gamma (never run), beta (2h ago), alpha (10m ago), delta (just now).
 	var out2 bytes.Buffer
 	testcheck.NoError(t, executeRun(t.Context(), &out2, root, "C:/stores/selected", nil, Plan{
-		Suites:    []SelectedSuite{suite},
+		Suites:    []landing.CycleLane{suite},
 		LanesKept: kept,
 	}, scopeLanes))
 	if ran := ranPackages(out2.String()); !slices.Equal(ran, []string{"gamma", "beta", "alpha", "delta"}) {

@@ -145,7 +145,7 @@ var lanes = []lane{
 		name: "model-journey", tags: CycleTags, find: journeyLanePackages,
 		tests:       "internal/server",
 		testPrefix:  "TestModelJourney",
-		command:     []string{"test", "-count=1", "-p=1", "-timeout=0", "-run", "^TestModelJourney"},
+		command:     []string{"test", "-count=1", "-p=1", "-timeout=0"},
 		environment: []string{cudaTestEnvironment, "OVERGO_MODEL_JOURNEY=1"},
 		retestOnly:  true,
 	},
@@ -415,40 +415,60 @@ func laneEnvironment(candidate lane) []string {
 	)
 }
 
-// CycleLane is one lane of the improvement cycle: the go command's arguments that run it, the environment it adds, and,
-// for a lane whose go test runs several packages in turn (the models lane), the arguments that run each package alone,
-// which a run of the lanes runs one by one in the test turn (HoldTestTurnEachIn), so a commit's tests take the machine
-// between them.
+// CycleLane is one lane the re-test runs, a set of packages run test by test: its name, the go command it runs a test
+// by, its build tags, what its tests' names begin with, the environment it adds, its packages, and the tests of each
+// package a record names where it runs those alone (the real-data lane's, RealDataReaders). Tests lists a package's
+// tests and Run is the command for one, which the gate's lanes, the re-test and -lanes-passed-at all read
+// (one-lane-kind/one-lister): the re-test had read the tags and prefix back out of a lane's arguments and listed an
+// untagged lane's tests by go test -list, building each package's test binary to name them.
 type CycleLane struct {
 	Name        string
-	Arguments   []string
+	Command     []string
+	Tags        string
+	TestPrefix  string
 	Environment []string
-	Each        [][]string
+	Packages    []string
+	Named       map[string][]string
 }
 
-func cycleLanesFrom(candidates []lane) []CycleLane {
-	listed := make([]CycleLane, 0, len(candidates))
-	for _, candidate := range candidates {
-		base := candidate.arguments()
-		cycle := CycleLane{Name: candidate.name, Arguments: base, Environment: candidate.environment}
-		// A lane that finds its packages runs each alone, and one that found none has nothing to run: it is listed, as
-		// status and -lanes-passed-at name it, and given no command.
-		if candidate.find != nil {
-			cycle.Arguments = nil
-			if len(candidate.packages) > 0 {
-				cycle.Arguments = append(slices.Clone(base), candidate.packages...)
-			}
-			for _, pkg := range candidate.packages {
-				cycle.Each = append(cycle.Each, append(slices.Clone(base), pkg))
-			}
-		}
-		listed = append(listed, cycle)
+// Tests are the tests of the package pkg (./directory) the lane runs in the checkout at root: those its test files
+// declare under its tags and test prefix (laneTests), and of them, where the lane names its tests, those named.
+func (c CycleLane) Tests(root, pkg string) ([]string, error) {
+	var tags []string
+	if c.Tags != "" {
+		tags = strings.Split(c.Tags, ",")
 	}
-	return listed
+	tests, err := laneTests(root, pkg, tags, c.TestPrefix)
+	if err != nil || c.Named == nil {
+		return tests, err
+	}
+	return slices.DeleteFunc(tests, func(test string) bool { return !slices.Contains(c.Named[pkg], test) }), nil
+}
+
+// Run is the go command's arguments that run the test named of the package pkg alone, its build tags after the
+// command's verb; with none named, the package's tests the lane's prefix names, or all of them.
+func (c CycleLane) Run(pkg, test string) []string {
+	arguments := slices.Clone(c.Command)
+	if c.Tags != "" {
+		arguments = slices.Insert(arguments, 1, "-tags", c.Tags)
+	}
+	switch {
+	case test != "":
+		arguments = append(arguments, "-run", "^"+test+"$")
+	case c.TestPrefix != "":
+		arguments = append(arguments, "-run", "^"+c.TestPrefix)
+	}
+	return append(arguments, pkg)
+}
+
+// cycle is the lane as a CycleLane that runs a test by command.
+func (candidate lane) cycle(command []string) CycleLane {
+	return CycleLane{Name: candidate.name, Command: command, Tags: candidate.tags, TestPrefix: candidate.testPrefix,
+		Environment: candidate.environment, Packages: candidate.packages}
 }
 
 // testTurn names the machine's turn for the test runs that hold much of its memory, one at a time: a commit's test
-// stage (testInTurn) and each package of a cycle lane run package by package (CycleLane.Each). A commit's tests hold at
+// stage (testInTurn) and each test of a cycle lane run test by test (CycleLane). A commit's tests hold at
 // most the commit free as they start (processcontrol jobBound), and beside the cycle's model tests that was 18.3 GiB,
 // so a commit was refused for memory while the lanes ran (lanes-turns, the owner's review of 2026-11-17). The turn is a
 // named mutex, which the system hands to a process already waiting as its holder gives it up, so a run of the lanes that
@@ -828,7 +848,7 @@ func (l *landing) reachedTests(candidate lane, packages []string, current func(l
 	module := ModulePath(root)
 	selected := map[string][]string{}
 	for _, pkg := range packages {
-		tests, err := LaneTests(root, pkg, strings.Split(candidate.tags, ","), "")
+		tests, err := candidate.cycle(nil).Tests(root, pkg)
 		if err != nil {
 			return nil, err
 		}
@@ -996,7 +1016,7 @@ func (l *landing) lanes(ctx context.Context) error {
 						_, _ = laneRefused()
 					}
 					runPkg := func() (string, error) {
-						return l.laneTestRuns(streamCtx, append(candidate.arguments(), "-failfast"), laneEnvironment(candidate), pkg, item.pkgTests[pkg])
+						return l.laneTestRuns(streamCtx, candidate.cycle(append(slices.Clone(candidate.command), "-failfast")), laneEnvironment(candidate), pkg, item.pkgTests[pkg])
 					}
 					var out string
 					var pkgErr error
@@ -1196,7 +1216,7 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 		}
 		serving[candidate.name] = map[string]bool{}
 		for _, pkg := range candidate.packages {
-			if tests, err := LaneTests(repo, pkg, strings.Split(candidate.tags, ","), candidate.testPrefix); err == nil && len(tests) == 0 {
+			if tests, err := candidate.cycle(nil).Tests(repo, pkg); err == nil && len(tests) == 0 {
 				serving[candidate.name][pkg] = true
 			}
 		}

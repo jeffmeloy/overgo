@@ -74,35 +74,22 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 	if err != nil {
 		return err
 	}
-	listed := func(arguments, environment []string) ([]string, error) {
-		return listedTests(ctx, tree, arguments, environment)
-	}
-	return errors.Join(lanesPassedAt(output, landing.RetestLanes(tree, keptRoot), at, current, listed), remove())
+	return errors.Join(lanesPassedAt(output, tree, landing.RetestLanes(tree, keptRoot), at, current), remove())
 }
 
 // lanesPassedAt answers, from the results the lanes keep (plan.RecordTestResults), whether the slow tests passed at commit
-// (slow-whole): each lane's tests, as listed lists each of its packages' at the commit, passed and current there. It
-// says each lane's answer on output, and is an error naming every lane that does not pass.
-func lanesPassedAt(output io.Writer, lanes []landing.CycleLane, commit string, current func(lane, pkg, key string) bool, listed func(arguments, environment []string) ([]string, error)) error {
+// (slow-whole): each lane's tests, as the lane lists each of its packages' in the checkout of the commit at tree, passed
+// and current there. It says each lane's answer on output, and is an error naming every lane that does not pass.
+func lanesPassedAt(output io.Writer, tree string, lanes []landing.CycleLane, commit string, current func(lane, pkg, key string) bool) error {
 	var other []string
 	for _, lane := range lanes {
-		if len(lane.Arguments) == 0 {
+		if len(lane.Packages) == 0 {
 			fmt.Fprintf(output, "%s: nothing to run at %.12s\n", lane.Name, commit)
 			continue
 		}
-		if len(lane.Each) == 0 {
-			if current(lane.Name, "", testKey("", lane.Name)) {
-				fmt.Fprintf(output, "%s: passed, current at %.12s\n", lane.Name, commit)
-			} else {
-				fmt.Fprintf(output, "%s: no pass current at %.12s\n", lane.Name, commit)
-				other = append(other, lane.Name)
-			}
-			continue
-		}
 		passed, not := 0, 0
-		for _, arguments := range lane.Each {
-			pkg := arguments[len(arguments)-1]
-			names, err := listed(arguments, lane.Environment)
+		for _, pkg := range lane.Packages {
+			names, err := lane.Tests(tree, pkg)
 			if err != nil {
 				fmt.Fprintf(output, "%s %s: its tests cannot be listed: %v\n", lane.Name, pkg, err)
 				not++

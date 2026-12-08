@@ -15,14 +15,15 @@ import (
 	"strings"
 )
 
-// LaneTests are the tests, examples and fuzz targets go test runs on their own (testFunction, no benchmark) that a lane
+// laneTests are the tests, examples and fuzz targets go test runs on their own (testFunction, no benchmark) that a lane
 // run with tags owns in the package pkg of the checkout at repo: with a prefix, the lane's -run naming its tests by
 // name, those of that name in every test file the tags build (the model-journey lane's TestModelJourney tests, tagged
 // or not, SQA-665); without one, those declared in files that build only under the tags, where the untagged tests
 // beside them are the native test stage's (SQA-664: the re-test listed every test go test -list names under the tags,
 // 2,150 untagged among the models lane's 2,550, and 165 browser tests that skip outside their lane, so no run of the
-// lane could pass them all). The gate's lanes and the re-test read the same list.
-func LaneTests(repo, pkg string, tags []string, prefix string) ([]string, error) {
+// lane could pass them all); with neither, every test the package's files declare (the real-data lane's, which names its
+// tests itself). The gate's lanes and the re-test read the same list (CycleLane.Tests).
+func laneTests(repo, pkg string, tags []string, prefix string) ([]string, error) {
 	dir := filepath.Join(repo, filepath.FromSlash(strings.TrimPrefix(pkg, "./")))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -41,7 +42,7 @@ func LaneTests(repo, pkg string, tags []string, prefix string) ([]string, error)
 			continue
 		}
 		without, baseErr := withoutTags.MatchFile(dir, entry.Name())
-		if baseErr != nil || without && prefix == "" {
+		if baseErr != nil || without && prefix == "" && len(tags) > 0 {
 			continue
 		}
 		parsed, parseErr := parser.ParseFile(fset, filepath.Join(dir, entry.Name()), nil, parser.SkipObjectResolution)

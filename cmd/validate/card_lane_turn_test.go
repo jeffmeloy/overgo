@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/landing"
 	"overgo/internal/testcheck"
 )
 
@@ -14,12 +15,13 @@ import (
 // test about four minutes of it, where a landing's lanes hold the turn once.
 func TestACardLaneRunsInTheCardsTurn(t *testing.T) {
 	t.Parallel()
-	root, _ := fixtureRepository(t)
+	root := t.TempDir()
+	passingPackages(t, root, "card", "host")
 	var held []string
 	lanes := Plan{
-		Suites: []SelectedSuite{
-			{Lane: "card", Arguments: []string{"env", "GOFLAGS"}, Environment: []string{"OVERGO_CUDA_TEST=1"}},
-			{Lane: "host", Arguments: []string{"env", "GOFLAGS"}},
+		Suites: []landing.CycleLane{
+			{Name: "card", Command: []string{"test", "-count=1"}, Packages: []string{"./card"}, Environment: []string{"OVERGO_CUDA_TEST=1"}},
+			{Name: "host", Command: []string{"test", "-count=1"}, Packages: []string{"./host"}},
 		},
 		HoldsCard: func(purpose string, work func() error) error {
 			held = append(held, purpose)

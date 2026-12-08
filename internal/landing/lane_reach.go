@@ -12,34 +12,30 @@ import (
 )
 
 // laneTestRuns runs the tests of the package directory pkg a card lane named, each in a go test of its own as the
-// re-test runs it (plan.CoveredRun, under the coverage of the whole module where it can see what the test runs), and
-// keeps the reach of each that passed, which
-// the landing records under the commit it lands as (recordReaches), as the re-test runner keeps its own: every lane
-// test leaves a record of what it executed, which one rule over records reads (one-rule-decides-what-runs/
-// lane-tests-recorded). With no tests named the package runs whole, as before.
-func (l *landing) laneTestRuns(ctx context.Context, arguments, environment []string, pkg string, tests []string) (string, error) {
-	if len(tests) == 0 {
-		return l.runIn(ctx, l.stageRoot(), environment, "go", append(slices.Clone(arguments), pkg)...)
-	}
+// re-test runs it (run's Run, under the coverage of the whole module where it can see what the test runs, plan.CoveredRun),
+// and keeps the reach of each that passed, which the landing records under the commit it lands as (recordReaches), as
+// the re-test runner keeps its own: every lane test leaves a record of what it executed, which one rule over records
+// reads (one-rule-decides-what-runs/lane-tests-recorded).
+func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment []string, pkg string, tests []string) (string, error) {
 	module, known := ModulePath(l.stageRoot()), plan.ReadTestReach(cmp.Or(l.trunk, l.Repo))
 	var combined strings.Builder
 	for _, test := range tests {
 		key := plan.PassedTest(module+"/"+strings.TrimPrefix(pkg, "./"), test)
-		run := plan.NewCoveredRun(l.stageRoot(), module, l.scratch, append(slices.Clone(arguments), "-run", "^"+test+"$", pkg), pkg, test, known[key].Spawns)
-		out, err := l.runIn(ctx, l.stageRoot(), environment, "go", run.Arguments...)
+		covered := plan.NewCoveredRun(l.stageRoot(), module, l.scratch, run.Run(pkg, test), pkg, test, known[key].Spawns)
+		out, err := l.runIn(ctx, l.stageRoot(), environment, "go", covered.Arguments...)
 		combined.WriteString(out)
 		if err != nil {
-			run.Close()
+			covered.Close()
 			return combined.String(), err
 		}
 		if module != "" && slices.Contains(passedTests(out), key) {
-			if reach, reachErr := run.Reach(); reachErr == nil {
+			if reach, reachErr := covered.Reach(); reachErr == nil {
 				l.keepReach(key, reach)
 			} else {
 				fmt.Fprintf(l.Log, "land: what %s executed is not kept: %v\n", key, reachErr)
 			}
 		}
-		run.Close()
+		covered.Close()
 	}
 	return combined.String(), nil
 }

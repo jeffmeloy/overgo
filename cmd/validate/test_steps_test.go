@@ -51,8 +51,8 @@ func TestTwo(t *testing.T) { record(t) }
 	record := filepath.Join(t.TempDir(), "record.txt")
 	steps := 0
 	lanes := Plan{
-		Suites: []SelectedSuite{{
-			Lane: "models", Arguments: []string{"test", "-count=1", "./p"}, Each: [][]string{{"test", "-count=1", "./p"}},
+		Suites: []landing.CycleLane{{
+			Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./p"},
 			Environment: []string{"LANE_FIXTURE_RECORD=" + record},
 		}},
 		TakesTurns: func(_ string, outer func(func() error) error, each []func() error) error {
@@ -91,14 +91,10 @@ func TestALaneRunTestByTestIsJudgedAsItsPackages(t *testing.T) {
 		source := "package " + pkg + "\n\nimport \"testing\"\n\n" + tests
 		testcheck.NoError(t, os.WriteFile(filepath.Join(root, pkg, pkg+"_test.go"), []byte(source), 0o644))
 	}
-	lane := func(name string, packages ...string) SelectedSuite {
-		suite := SelectedSuite{Lane: name, Arguments: slices.Concat([]string{"test", "-count=1"}, packages)}
-		for _, pkg := range packages {
-			suite.Each = append(suite.Each, []string{"test", "-count=1", pkg})
-		}
-		return suite
+	lane := func(name string, packages ...string) landing.CycleLane {
+		return landing.CycleLane{Name: name, Command: []string{"test", "-count=1"}, Packages: packages}
 	}
-	lanes := Plan{Suites: []SelectedSuite{
+	lanes := Plan{Suites: []landing.CycleLane{
 		lane("passing", "./passes"), lane("declared", "./declared"), lane("lent", "./passes", "./declared"), lane("failing", "./fails"),
 	}}
 	var out bytes.Buffer
@@ -133,10 +129,10 @@ func TestAPackageWhosePassIsKeptPassesBesideItsProbes(t *testing.T) {
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "passes"), 0o755))
 	source := "package passes\n\nimport \"testing\"\n\nfunc TestPasses(t *testing.T) {}\n\n" + elsewhere
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "passes", "passes_test.go"), []byte(source), 0o644))
-	suite := SelectedSuite{Lane: "kept", Arguments: []string{"test", "-count=1", "./passes"}, Each: [][]string{{"test", "-count=1", "./passes"}},
-		Current: func(_, test string) bool { return test == "TestPasses" }}
+	lanes := Plan{Suites: []landing.CycleLane{{Name: "kept", Command: []string{"test", "-count=1"}, Packages: []string{"./passes"}}},
+		Current: func(_, _, test string) bool { return test == "TestPasses" }}
 	var out bytes.Buffer
-	if err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, Plan{Suites: []SelectedSuite{suite}}, scopeLanes); err != nil {
+	if err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes); err != nil {
 		t.Fatalf("a package whose test's pass is kept, beside a probe that declares itself inapplicable, failed its lane: %v\n%s", err, out.String())
 	}
 }
@@ -206,9 +202,9 @@ func TestLaterLane(t *testing.T) {
 	}
 	rerunDone := false
 	lanes := Plan{
-		Suites: []SelectedSuite{
-			{Lane: "models", Arguments: []string{"test", "-count=1", "./p"}, Each: [][]string{{"test", "-count=1", "./p"}}, Environment: env},
-			{Lane: "later", Arguments: []string{"test", "-count=1", "./q"}, Each: [][]string{{"test", "-count=1", "./q"}}, Environment: env},
+		Suites: []landing.CycleLane{
+			{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./p"}, Environment: env},
+			{Name: "later", Command: []string{"test", "-count=1"}, Packages: []string{"./q"}, Environment: env},
 		},
 		// Use a dedicated test turn instead of the live machine-wide overgo-test-turn
 		// so concurrent background cycle lanes cannot pause this fixture test.
@@ -257,12 +253,13 @@ func TestLaterLane(t *testing.T) {
 	}
 }
 
-// TestATaggedLaneListsOnlyItsTaggedTests holds a tagged lane's steps and -lanes-passed-at to the tests its build tags
-// gate (SQA-664): a package of a modeltest file, an untagged host test and an untagged browser test is one step of the
-// models lane, the modeltest test, which -lanes-passed-at alone asks of it, and once that test passes the lane
-// passes at the commit; an untagged lane, the real-data lane's, lists what go test lists. The re-test had listed every
-// test go test -list names under the tags, so the models lane held 2,150 untagged tests and 165 browser tests that skip
-// there and record no pass, and -lanes-passed-at could never pass.
+// TestATaggedLaneListsOnlyItsTaggedTests holds a lane's steps and -lanes-passed-at to the tests the lane lists
+// (landing.CycleLane.Tests, the gate's list, SQA-664): a package of a modeltest file, an untagged host test and an
+// untagged browser test is one step of the models lane, the modeltest test, which -lanes-passed-at alone asks of it, and
+// once that test passes the lane passes at the commit; an untagged lane lists every test its package declares, and the
+// real-data lane those of them its record names, a test the record names that the package no longer declares none. The
+// re-test had listed every test go test -list names under the tags, so the models lane held 2,150 untagged tests and 165
+// browser tests that skip there and record no pass, and -lanes-passed-at could never pass.
 func TestATaggedLaneListsOnlyItsTaggedTests(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -270,29 +267,28 @@ func TestATaggedLaneListsOnlyItsTaggedTests(t *testing.T) {
 	write("go.mod", "module fixture\n\ngo 1.26\n")
 	write("p/model_test.go", "//go:build modeltest\n\npackage p\n\nimport \"testing\"\n\nfunc TestModel(t *testing.T) {}\n\nfunc BenchmarkModel(b *testing.B) {}\n")
 	write("p/host_test.go", "package p\n\nimport \"testing\"\n\nfunc TestHost(t *testing.T) {}\n\nfunc TestWebUIBrowserPage(t *testing.T) { t.Skip(\"outside its lane\") }\n")
-	tagged := []string{"test", "-tags", "modeltest", "-count=1", "./p"}
-	steps, _ := testSteps(t.Context(), root, [][]string{tagged}, nil, nil)
+	lane := landing.CycleLane{Name: "models", Command: []string{"test", "-count=1"}, Tags: "modeltest", Packages: []string{"./p"}}
+	steps, _ := testSteps(root, lane, nil)
 	if len(steps) != 1 || steps[0].test != "TestModel" {
 		t.Fatalf("the models lane takes steps %+v; want TestModel alone", steps)
 	}
-	listed := func(arguments, environment []string) ([]string, error) {
-		return listedTests(t.Context(), root, arguments, environment)
-	}
-	lane := landing.CycleLane{Name: "models", Arguments: tagged, Each: [][]string{tagged}}
 	passed := func(_, _, key string) bool { return key == testKey("./p", "TestModel") }
 	var said bytes.Buffer
-	if err := lanesPassedAt(&said, []landing.CycleLane{lane}, "c", passed, listed); err != nil {
+	if err := lanesPassedAt(&said, root, []landing.CycleLane{lane}, "c", passed); err != nil {
 		t.Fatalf("with its tagged test passed, the models lane does not pass at the commit: %v\n%s", err, said.String())
 	}
-	untagged := testcheck.Must(listedTests(t.Context(), root, []string{"test", "-tags", "", "-count=1", "./p"}, nil))(t)
-	if !slices.Equal(untagged, []string{"TestHost", "TestWebUIBrowserPage"}) {
-		t.Fatalf("the untagged lane lists %v; want what go test lists, TestHost and TestWebUIBrowserPage", untagged)
+	if untagged := testcheck.Must(landing.CycleLane{}.Tests(root, "./p"))(t); !slices.Equal(untagged, []string{"TestHost", "TestWebUIBrowserPage"}) {
+		t.Fatalf("the untagged lane lists %v; want every test the package declares, TestHost and TestWebUIBrowserPage", untagged)
+	}
+	named := landing.CycleLane{Named: map[string][]string{"./p": {"TestHost", "TestRenamedAway"}}}
+	if listed := testcheck.Must(named.Tests(root, "./p"))(t); !slices.Equal(listed, []string{"TestHost"}) {
+		t.Fatalf("a lane naming TestHost and a test the package no longer declares lists %v; want TestHost alone", listed)
 	}
 }
 
-// TestAJourneyLaneStepsEachJourney holds a lane that names its tests by -run to one step a test of that name (SQA-665):
-// the model-journey lane's steps run each journey alone, the step's -run in place of the lane's, and a package with no
-// journey, cmd/server, takes no step, where a package listing no test had run whole.
+// TestAJourneyLaneStepsEachJourney holds a lane that names its tests by prefix to one step a test of that name
+// (SQA-665): the model-journey lane's steps run each journey alone, and a package with no journey, cmd/server, takes no
+// step, where a package listing no test had run whole.
 func TestAJourneyLaneStepsEachJourney(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -300,10 +296,9 @@ func TestAJourneyLaneStepsEachJourney(t *testing.T) {
 	write("go.mod", "module fixture\n\ngo 1.26\n")
 	write("server/journey_test.go", "package server\n\nimport \"testing\"\n\nfunc TestModelJourneyOne(t *testing.T) {}\n\nfunc TestModelJourneyTwo(t *testing.T) {}\n\nfunc TestHost(t *testing.T) {}\n")
 	write("cmdserver/main_test.go", "package main\n\nimport \"testing\"\n\nfunc TestServes(t *testing.T) {}\n")
-	lane := func(pkg string) []string {
-		return []string{"test", "-tags", "modeltest,integration", "-count=1", "-run", "^TestModelJourney", pkg}
-	}
-	steps, _ := testSteps(t.Context(), root, [][]string{lane("./cmdserver"), lane("./server")}, nil, nil)
+	lane := landing.CycleLane{Name: "model-journey", Command: []string{"test", "-count=1"}, Tags: "modeltest,integration", TestPrefix: "TestModelJourney",
+		Packages: []string{"./cmdserver", "./server"}}
+	steps, _ := testSteps(root, lane, nil)
 	var ran []string
 	for _, step := range steps {
 		ran = append(ran, strings.Join(step.arguments, " "))
@@ -326,15 +321,11 @@ func TestAnInapplicablePackageLeavesItsLanePassing(t *testing.T) {
 	testcheck.WriteTextFile(t, root, "applies/applies_test.go", "package applies\n\nimport \"testing\"\n\nfunc TestApplies(t *testing.T) {}\n")
 	testcheck.WriteTextFile(t, root, "elsewhere/elsewhere_test.go", "package elsewhere\n\nimport \"testing\"\n\n"+
 		fmt.Sprintf("func TestElsewhere(t *testing.T) {\n\tt.Attr(%q, %q)\n\tt.Skip(%q)\n}\n", testskip.Key, testskip.KindInapplicable, testskip.Inapplicable+": a card this host lacks"))
-	lane := func(name string, packages ...string) SelectedSuite {
-		suite := SelectedSuite{Lane: name, Arguments: slices.Concat([]string{"test", "-count=1"}, packages)}
-		for _, pkg := range packages {
-			suite.Each = append(suite.Each, []string{"test", "-count=1", pkg})
-		}
-		return suite
+	lane := func(name string, packages ...string) landing.CycleLane {
+		return landing.CycleLane{Name: name, Command: []string{"test", "-count=1"}, Packages: packages}
 	}
 	var out bytes.Buffer
-	lanes := Plan{Suites: []SelectedSuite{lane("cuda", "./applies", "./elsewhere"), lane("deferred", "./elsewhere")}}
+	lanes := Plan{Suites: []landing.CycleLane{lane("cuda", "./applies", "./elsewhere"), lane("deferred", "./elsewhere")}}
 	if err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes); err != nil {
 		t.Fatalf("a run of a passing lane and an inapplicable one failed: %v\n%s", err, out.String())
 	}
@@ -354,5 +345,14 @@ func TestACurrentPackageAfterTheStepsAnswersItsLane(t *testing.T) {
 	}
 	if err := laneVerdict([]laneStep{{pkg: 0, test: "TestScratchTrainingLeadership"}}, []error{errInapplicable}, nil); !errors.Is(err, errInapplicable) {
 		t.Fatalf("a lane of one inapplicable package alone reads %v; want it inapplicable", err)
+	}
+}
+
+// passingPackages writes at root a module, fixture, of the packages named, each with one passing test, TestRuns.
+func passingPackages(t *testing.T, root string, packages ...string) {
+	t.Helper()
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	for _, pkg := range packages {
+		testcheck.WriteTextFile(t, root, pkg+"/"+pkg+"_test.go", "package "+pkg+"\n\nimport \"testing\"\n\nfunc TestRuns(t *testing.T) {}\n")
 	}
 }

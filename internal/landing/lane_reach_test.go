@@ -29,11 +29,11 @@ func TestALandingLaneRecordsWhatEachTestExecuted(t *testing.T) {
 		"func TestSkips(t *testing.T) { t.Skip(\"elsewhere\") }\n\n"+
 		"func TestFails(t *testing.T) { t.Fatal(\"broken\") }\n")
 	l := &landing{Options: Options{Repo: root, Log: io.Discard}, scratch: t.TempDir()}
-	arguments := []string{"test", "-json", "-count=1"}
-	if _, err := l.laneTestRuns(t.Context(), arguments, os.Environ(), "./work", []string{"TestDoubles", "TestNothing", "TestSkips"}); err != nil {
+	lane := CycleLane{Command: []string{"test", "-json", "-count=1"}}
+	if _, err := l.laneTestRuns(t.Context(), lane, os.Environ(), "./work", []string{"TestDoubles", "TestNothing", "TestSkips"}); err != nil {
 		t.Fatalf("the lane's passing tests failed: %v", err)
 	}
-	if _, err := l.laneTestRuns(t.Context(), arguments, os.Environ(), "./work", []string{"TestFails"}); err == nil {
+	if _, err := l.laneTestRuns(t.Context(), lane, os.Environ(), "./work", []string{"TestFails"}); err == nil {
 		t.Fatal("a failing test passed its lane")
 	}
 	kept := t.TempDir()

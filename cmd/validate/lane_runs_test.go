@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"os/exec"
+	"overgo/internal/landing"
 	"path/filepath"
 	"testing"
 
@@ -42,7 +43,7 @@ func TestARunKeepsADeclaredInapplicableOutcome(t *testing.T) {
 	t.Parallel()
 	const probes = "./internal/testevidence/testdata/probefixture"
 	kept := t.TempDir()
-	lanes := Plan{Suites: []SelectedSuite{{Lane: "models", Arguments: []string{"test", "-count=1", probes}, Each: [][]string{{"test", "-count=1", probes}}}}, LanesKept: kept}
+	lanes := Plan{Suites: []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{probes}}}, LanesKept: kept}
 	testcheck.NoError(t, executeRun(t.Context(), io.Discard, testcheck.RepoRoot(t), "C:/stores/selected", nil, lanes, scopeLanes))
 	results := plan.ReadTestResults(kept)
 	module := "overgo/internal/testevidence/testdata/probefixture"

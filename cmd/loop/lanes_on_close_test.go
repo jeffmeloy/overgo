@@ -43,7 +43,7 @@ func TestACheckoutThatPutsTheCardOffStartsNoRun(t *testing.T) {
 	root, commitPlan := closingFixture(t, `{"models": "C:/fixture/models"}`)
 	commitPlan("kept", "closing")
 	closed := commitPlan("kept")
-	said := testcheck.Must(lanesAfterLanding(root, "closing/do", closed, nil, nil))(t)
+	said := testcheck.Must(lanesAfterLanding(root, "closing/do", closed, nil))(t)
 	if !strings.Contains(said, "closing closed") || !strings.Contains(said, closed[:12]) || !strings.Contains(said, "no run starts") || !strings.Contains(said, "-lanes-due") {
 		t.Fatalf("a close in a checkout that puts the card off said %q; want the row, its commit, that no run starts and the command that runs them", said)
 	}
@@ -80,7 +80,7 @@ func TestARowsClosingRunsTheLanesAtItsCommit(t *testing.T) {
 
 	starts := 0
 	start := func() error { starts++; return nil }
-	said := testcheck.Must(lanesAfterLanding(root, "closing/do", first, nil, start))(t)
+	said := testcheck.Must(lanesAfterLanding(root, "closing/do", first, start))(t)
 	if starts != 1 || !strings.Contains(said, "closing closed") || !strings.Contains(said, first[:12]) {
 		t.Fatalf("the landing that closed a row said %q and started %d runners; want one, at its commit", said, starts)
 	}
@@ -98,7 +98,7 @@ func TestARowsClosingRunsTheLanesAtItsCommit(t *testing.T) {
 		}
 		// While the lanes run: a second runner runs nothing, and a close starts none.
 		testcheck.NoError(t, runLanesDue(root, io.Discard, func(string) error { return errors.New("a second runner ran the lanes") }, start))
-		closing := testcheck.Must(lanesAfterLanding(root, "later/do", second, nil, start))(t)
+		closing := testcheck.Must(lanesAfterLanding(root, "later/do", second, start))(t)
 		if starts != 1 || !strings.Contains(closing, "once the run going there ends") {
 			t.Errorf("a close while the lanes ran said %q and started %d runners in all; want the one, and its run after", closing, starts)
 		}
@@ -131,7 +131,7 @@ func TestAnInterruptedLanesRunRemainsDue(t *testing.T) {
 	root, commitPlan := closingFixture(t, `{"models": "C:/fixture/models"}`)
 	commitPlan("kept", "closing")
 	closed := commitPlan("kept")
-	testcheck.Must(lanesAfterLanding(root, "closing/do", closed, nil, func() error { return nil }))(t)
+	testcheck.Must(lanesAfterLanding(root, "closing/do", closed, func() error { return nil }))(t)
 
 	// Simulate a runner killed mid-run before returning a verdict.
 	var panicked any

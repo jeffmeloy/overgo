@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/jsonfile"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -51,8 +53,11 @@ func TestARealDataTestOfAnUneditedPackageRunsAfterTheCommit(t *testing.T) {
 		t.Fatalf("with nothing reached the stage runs %q and puts off %q, want one run of ./...", runs, putOff)
 	}
 
-	cycles := DeferredCycleLanes(DeferredLanes{RealDataLane: putOff})
-	if len(cycles) != 1 || cycles[0].Name != RealDataLane || len(cycles[0].Each) != 1 || len(cycles[0].Environment) != 0 || slices.Contains(cycles[0].Each[0], "-json") {
-		t.Fatalf("the re-test is given %+v, want the audio package on the host, test by test", cycles)
+	kept := t.TempDir()
+	testcheck.NoError(t, jsonfile.Write(testcheck.Must(processlock.RealDataReaders.Place(kept))(t), map[string][]string{"./internal/audio": {"TestASRAcceptance"}}, 0o600))
+	cycles := RetestLanes(t.TempDir(), kept)
+	if at := slices.IndexFunc(cycles, func(cycle CycleLane) bool { return cycle.Name == RealDataLane }); at < 0 || len(cycles[at].Each) != 1 ||
+		len(cycles[at].Environment) != 0 || slices.Contains(cycles[at].Each[0], "-json") {
+		t.Fatalf("the re-test runs %+v, want the recorded audio package on the host, test by test", cycles)
 	}
 }

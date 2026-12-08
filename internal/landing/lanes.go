@@ -764,7 +764,7 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 	current := sync.OnceValue(func() func(lane, pkg, key string) bool {
 		return holdingAt(ctx, l.stageRoot(), "", kept, plan.ReadTestResults(kept), l.census(), false)
 	})
-	l.deferredLanes, l.deferredRuns = nil, nil
+	l.deferredLanes = nil
 	paths := l.reachingPaths(ctx)
 	edited := editedPackages(paths)
 	redPkgs := failingPackages(FailingTests(ctx, kept))
@@ -800,7 +800,6 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 				}
 				if len(putOff) > 0 {
 					l.deferredLanes = append(l.deferredLanes, fmt.Sprintf("%s %d of %d reached packages", candidate.name, len(putOff), len(pkgTests)))
-					l.putOff(candidate, putOff)
 				}
 				if len(runNow) == 0 {
 					skipped = append(skipped, candidate.name)

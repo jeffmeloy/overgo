@@ -26,7 +26,7 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	start := func() error { starts++; return nil }
 
 	// The post-commit re-test starts even when the row stays open.
-	said := testcheck.Must(lanesAfterLanding(root, "kept/do", first, nil, start))(t)
+	said := testcheck.Must(lanesAfterLanding(root, "kept/do", first, start))(t)
 	if starts != 1 || !strings.Contains(said, "landed code") || !strings.Contains(said, first[:12]) {
 		t.Fatalf("a landing of code said %q starts=%d; want the re-test at %s", said, starts, first[:12])
 	}
@@ -41,7 +41,7 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	}
 
 	// A subsequent passing re-test completes its commit passing.
-	testcheck.Must(lanesAfterLanding(root, "kept/do", second, nil, start))(t)
+	testcheck.Must(lanesAfterLanding(root, "kept/do", second, start))(t)
 	testcheck.NoError(t, runLanesDue(root, &log, func(string) error { return nil }, start))
 	due, completed, err := lanesRecords(root)
 	testcheck.NoError(t, err)

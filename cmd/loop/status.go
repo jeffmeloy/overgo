@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -151,15 +150,7 @@ func writeStatus(root string, said io.Writer) error {
 		status.RetestRun = &run
 	}
 	if due, completed, err := lanesRecords(root); err == nil && due.Commit != "" && !(completed.Commit == due.Commit && completed.passed()) {
-		// A red run at the commit due leaves owed only what it did not pass (DeferredLanes.Owed).
-		if completed.Commit == due.Commit {
-			if due.Deferred, err = due.Deferred.Owed(root, due.Commit); err != nil {
-				return err
-			}
-		}
-		if due.Commit != completed.Commit || len(due.Deferred) > 0 {
-			status.RetestOwes = &due
-		}
+		status.RetestOwes = &due
 	}
 	if document.Baseline != nil {
 		if current, err := plan.MeasureCampaignSize(root); err == nil {
@@ -214,15 +205,7 @@ func writeStatus(root string, said io.Writer) error {
 		}
 	}
 	if owes := status.RetestOwes; owes != nil {
-		var put []string
-		for _, lane := range slices.Sorted(maps.Keys(owes.Deferred)) {
-			put = append(put, fmt.Sprintf("%s %d packages", lane, len(owes.Deferred[lane])))
-		}
-		owed := "the cycle's lanes"
-		if len(put) > 0 {
-			owed += " and what landings put off: " + strings.Join(put, ", ")
-		}
-		if _, err := fmt.Fprintf(said, "re-test owes at %.12s: %s\n", owes.Commit, owed); err != nil {
+		if _, err := fmt.Fprintf(said, "re-test owes at %.12s: what is not current there\n", owes.Commit); err != nil {
 			return err
 		}
 	}

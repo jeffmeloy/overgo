@@ -104,8 +104,8 @@ func TestADeferredPassStaysCurrentAcrossCommits(t *testing.T) {
 		testcheck.NoError(t, plan.RecordTestReach(kept, key, plan.ExecutedReach{Commit: ran, Machine: plan.MachineIdentity(), Functions: []string{"lib/lib.go Used"}}))
 	}
 	current := func() func(pkg, test string) bool {
-		suites := []SelectedSuite{{Lane: "cuda", Each: [][]string{{"./app"}}}}
-		return testcheck.Must(deferredCurrent(landing.CurrentTests(t.Context(), root, kept, results), suites))(t)[0].Current
+		rule := landing.CurrentTests(t.Context(), root, kept, results)
+		return func(pkg, test string) bool { return rule("cuda", pkg, testKey(pkg, test)) }
 	}
 	commit(lib("1", "3"))
 	if now := current(); !now("./app", "TestApp") || now("./app", "TestYielded") {

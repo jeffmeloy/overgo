@@ -14,7 +14,6 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
-	"overgo/internal/landing"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
@@ -49,7 +48,7 @@ func TestAStoppedRetestNamesWhatStoppedIt(t *testing.T) {
 	commitPlan("kept", "other")
 	first := commitPlan("kept")
 	start := func() error { return nil }
-	testcheck.Must(lanesAfterLanding(root, "kept/do", first, nil, start))(t)
+	testcheck.Must(lanesAfterLanding(root, "kept/do", first, start))(t)
 	testcheck.NoError(t, runLanesDue(root, &bytes.Buffer{}, func(string) error { return errors.New("a lane failed") }, start))
 	if run, found, err := lastLanesRun(root); err != nil || !found || run.Commit != first || !strings.HasPrefix(run.How, "did not pass") || run.String() != "" {
 		t.Fatalf("a run that reached a verdict is recorded as %+v (%v), want its verdict and nothing said", run, err)
@@ -64,7 +63,7 @@ func TestAStoppedRetestNamesWhatStoppedIt(t *testing.T) {
 		t.Fatalf("status after a runner died says\n%s\nwant the run that ended without a verdict", said.String())
 	}
 	second := commitPlan("kept", "third")
-	testcheck.Must(lanesAfterLanding(root, "kept/do", second, nil, start))(t)
+	testcheck.Must(lanesAfterLanding(root, "kept/do", second, start))(t)
 	said.Reset()
 	testcheck.NoError(t, runLanesDue(root, &said, func(string) error { return nil }, start))
 	if !strings.Contains(said.String(), "ended without a verdict: its process is gone") || !strings.Contains(said.String(), first[:12]+" stays due") {
@@ -87,9 +86,9 @@ func TestAStoppedRetestNamesWhatStoppedIt(t *testing.T) {
 	}
 }
 
-// TestStatusShowsTheTestsARetestOwes verifies that status says what the re-test owes at the commit due: the cycle's
-// lanes and each lane landings put off, by how many packages or paths, until a run there passes, after which it says
-// nothing (status-shows-owed-retests: at 13:00 on 2026-12-06, 367 of 374 GPU tests were owed a run and none showed it).
+// TestStatusShowsTheTestsARetestOwes verifies that status says the re-test owes, at the commit due, what is not current
+// there until a run there passes, after which it says nothing (status-shows-owed-retests: at 13:00 on 2026-12-06, 367
+// of 374 GPU tests were owed a run and none showed it).
 func TestStatusShowsTheTestsARetestOwes(t *testing.T) {
 	// Serial: status reads the plan of the folder it runs in.
 	root, commitPlan := closingFixture(t, "")
@@ -97,10 +96,10 @@ func TestStatusShowsTheTestsARetestOwes(t *testing.T) {
 	commitPlan("kept", "other")
 	closed := commitPlan("kept")
 	start := func() error { return nil }
-	testcheck.Must(lanesAfterLanding(root, "kept/do", closed, landing.DeferredLanes{"cuda": {"./internal/a", "./internal/b"}, "models-host": {"./internal/c"}}, start))(t)
+	testcheck.Must(lanesAfterLanding(root, "kept/do", closed, start))(t)
 	var said bytes.Buffer
 	testcheck.NoError(t, writeStatus(root, &said))
-	if want := "re-test owes at " + closed[:12] + ": the cycle's lanes and what landings put off: cuda 2 packages, models-host 1 packages"; !strings.Contains(said.String(), want) {
+	if want := "re-test owes at " + closed[:12] + ": what is not current there"; !strings.Contains(said.String(), want) {
 		t.Fatalf("status with a re-test due says\n%s\nwant %q", said.String(), want)
 	}
 	testcheck.NoError(t, runLanesDue(root, &bytes.Buffer{}, func(string) error { return nil }, start))

@@ -17,8 +17,8 @@ import (
 	"overgo/internal/processlock"
 )
 
-// RealDataLane names, in the lanes a landing puts off (DeferredLanes), the packages whose tests that read the real data
-// root it left for its commit's re-test (real-data-tests-after-commit). internal/audioparity's acceptances, which load
+// RealDataLane names the re-test's lane of the tests that read the real data root, which a landing leaves for its
+// commit's re-test (real-data-tests-after-commit, RetestLanes). internal/audioparity's acceptances, which load
 // real ASR models on the processor, had run in the native test stage of 5 of 8 landings for 205 to 245 s each, a README
 // change's among them.
 const RealDataLane = "real-data"

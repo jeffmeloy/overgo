@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,20 +33,20 @@ func TestEveryCodeLandingMakesItsCommitDue(t *testing.T) {
 		return held
 	}
 
-	testcheck.Must(lanesAfterLanding(root, "kept/do", first, landing.DeferredLanes{"cuda": {"./internal/a"}}, start))(t)
-	if said := testcheck.Must(lanesAfterLanding(root, landing.PlanOnlyRef, second, nil, start))(t); said != "" || read().Commit != first {
+	testcheck.Must(lanesAfterLanding(root, "kept/do", first, start))(t)
+	if said := testcheck.Must(lanesAfterLanding(root, landing.PlanOnlyRef, second, start))(t); said != "" || read().Commit != first {
 		t.Fatalf("a plan-only landing said %q and left %.12s due; want nothing said and %.12s due", said, read().Commit, first)
 	}
-	said := testcheck.Must(lanesAfterLanding(root, "kept/do", second, nil, start))(t)
+	said := testcheck.Must(lanesAfterLanding(root, "kept/do", second, start))(t)
 	moved := read()
 	if moved.Commit != second || !strings.Contains(said, "moving the unfinished re-test") ||
-		!maps.EqualFunc(moved.Deferred, landing.DeferredLanes{"cuda": {"./internal/a"}}, slices.Equal) || !slices.Equal(moved.Rows, []string{"kept/do"}) {
-		t.Fatalf("a landing beside an unfinished re-test said %q and left due %+v; want %.12s due with the cuda package it still owes", said, moved, second)
+		!slices.Equal(moved.Rows, []string{"kept/do"}) {
+		t.Fatalf("a landing beside an unfinished re-test said %q and left due %+v; want %.12s due", said, moved, second)
 	}
 
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module overgo\n"), 0o644))
 	testcheck.NoError(t, runLanesDue(root, &bytes.Buffer{}, func(string) error { return nil }, start))
-	if said := testcheck.Must(lanesAfterLanding(root, "kept/do", third, nil, start))(t); !strings.Contains(said, "kept/do landed code") || read().Commit != third {
+	if said := testcheck.Must(lanesAfterLanding(root, "kept/do", third, start))(t); !strings.Contains(said, "kept/do landed code") || read().Commit != third {
 		t.Fatalf("after a passing re-test a landing of code said %q and left %.12s due; want %.12s due", said, read().Commit, third)
 	}
 }

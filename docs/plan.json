@@ -9,22 +9,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "rule-tables",
-      "title": "Each rule the gate and the re-test read is held by one table-driven test over one fixture, a case a row: what a change reruns (declarations, reach, spawning, prefixes, served binaries), which lanes a change reaches, and when trunk is red; the tests that each built a repository and records for one case go into its rows, so a finding adds a row, not a test",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Each rule the gate and the re-test read is held by one table-driven test over one fixture, a case a row: what a change reruns (declarations, reach, spawning, prefixes, served binaries), which lanes a change reaches, and when trunk is red; the tests that each built a repository and records for one case go into its rows, so a finding adds a row, not a test",
-          "verify": "go test ./internal/landing -count=1 -run '^TestWhatAChangeReruns$'",
-          "files": [
-            "internal/landing",
-            "cmd/validate"
-          ],
-          "rationale": "Owner, 2026-12-07: \"do we need so many independent tests vs consolidate and do better\". About 720 tests hold the machinery (gate 192, runner 232, loop 88, plan 103, repository rules 88); 2026-12-07 alone added eight tests of what a change reruns, each building its own git repository and records for one case. One fixture and a table put the rule in one place and make a finding one row."
-        }
-      ]
-    },
-    {
       "id": "one-lane-kind",
       "title": "One lane kind and one runner: every lane is a set of packages run test by test with its properties (tags, a test prefix, environment, the card), and the gate's lanes stage runs owed tests through the runner the re-test uses; the cycle as a run of its own, the landing's hand-written lane list and the journey, real-data and deferred lanes' special cases go, with their tests; what the re-test owes comes from the records (not current at the due commit, by CurrentTests), lanes_due.json keeping only the commit, so per-package settlement, the real-data lane record and the retired-device map go; and lane_inventory.json goes, LaneTests listing a lane's tests from source at the commit",
       "steps": [

@@ -1,9 +1,7 @@
 package landing
 
 import (
-	"encoding/json"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -200,23 +198,13 @@ func cudaLaneFixture(t *testing.T) string {
 // TestEveryCUDATestPackageRunsInTheCUDALane holds the cuda lane to every package one of whose test files, as this
 // host builds them, builds only under cudaTag, once however many do, the device packages under internal/cuda among
 // them (SQA-663: a device lane ran eleven of them as one go test, keeping no pass, reach or finished package, so each
-// yield discarded its work); a production file quoting the tag and a test file behind CycleTags add none. A due record
-// written before the device lane joined, which put it off with every path its landing changed, owes the cuda lane the
-// retired lane's packages, and names no device lane. The walk reads a fixture tree here, so this package's tests read
-// none of the repository's.
+// yield discarded its work); a production file quoting the tag and a test file behind CycleTags add none. The walk
+// reads a fixture tree here, so this package's tests read none of the repository's.
 func TestEveryCUDATestPackageRunsInTheCUDALane(t *testing.T) {
 	t.Parallel()
 	found := testcheck.Must(cudaLanePackages(cudaLaneFixture(t)))(t)
 	if want := []string{"./internal/a", "./internal/b", "./internal/cuda/kernel"}; !slices.Equal(found, want) {
 		t.Fatalf("the cuda lane found %q, want %q", found, want)
-	}
-	var due struct {
-		Deferred DeferredLanes `json:"deferred"`
-	}
-	record := `{"deferred": {"cuda": ["./internal/a"], "device": ["docs/x.md", "internal/landing/lanes.go"]}}`
-	testcheck.NoError(t, json.Unmarshal([]byte(record), &due))
-	if want := (DeferredLanes{"cuda": append([]string{"./internal/a"}, retiredDevicePackages...)}); !maps.EqualFunc(due.Deferred, want, slices.Equal) {
-		t.Fatalf("a due record from before the device lane joined reads %v, want %v", due.Deferred, want)
 	}
 }
 

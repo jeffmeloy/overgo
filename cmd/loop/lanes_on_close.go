@@ -33,12 +33,10 @@ import (
 // nothing ran them while the plan held rows. A run runs only what the changes since each lane's last pass reach
 // (validate -reached): running every lane on every close held the card from 11:57 to 19:30 on 2026-11-18 (lanes-reach).
 
-// lanesDue is the newest commit that closed a row, the rows it closed, and the lanes the landings since the last run
-// that reached a verdict put off that the cycle's own lanes do not run, which the run at the commit runs too.
+// lanesDue is the newest commit that landed code, the re-test's lanes run at next, and the rows it closed or landed.
 type lanesDue struct {
-	Commit   string                `json:"commit"`
-	Rows     []string              `json:"rows"`
-	Deferred landing.DeferredLanes `json:"deferred,omitempty"`
+	Commit string   `json:"commit"`
+	Rows   []string `json:"rows"`
 }
 
 // closedRows are the rows of reference that commit's plan no longer holds: the landing that completes a row's last open
@@ -69,12 +67,10 @@ func closedRows(root, reference, commit string) ([]string, error) {
 // the one rule finds not current (cmd/validate -reached): the tests the gate put off, those of a row it closed, and those
 // an earlier commit's unfinished re-test owed, the runner yielding to the code that stands (SQA-660). A commit's due no
 // longer waits on the gate's saying it put tests off, which the loop had read from the gate's standard output while the
-// gate says it on its standard error, so a landing that put model tests off started no re-test (SQA-680). The lanes
-// putOff names, those the cycle's own lanes do not run, are kept in the due record with those an earlier commit put off
-// that no passing verdict at that commit ran, so the run at commit runs them all (every-deferred-lane-runs): a red
-// verdict stops at the first failing lane, so it does not say the lanes after it ran (SQA-650); of those, what the run
-// at the earlier commit passed leaves (DeferredLanes.Owed, SQA-651).
-func lanesAfterLanding(root, reference, commit string, putOff landing.DeferredLanes, start func() error) (string, error) {
+// gate says it on its standard error, so a landing that put model tests off started no re-test (SQA-680). What the
+// landings put off is recorded nowhere: the runner runs every lane, and a test put off is owed because it is not
+// current (landing.RetestLanes).
+func lanesAfterLanding(root, reference, commit string, start func() error) (string, error) {
 	closed, err := closedRows(root, reference, commit)
 	if err != nil {
 		return "", err
@@ -94,11 +90,6 @@ func lanesAfterLanding(root, reference, commit string, putOff landing.DeferredLa
 	}
 	if unfinished {
 		label += fmt.Sprintf(", moving the unfinished re-test at %.12s", earlier.Commit)
-		owed, err := earlier.Deferred.Owed(root, earlier.Commit)
-		if err != nil {
-			return "", err
-		}
-		putOff = owed.Merge(putOff)
 	}
 	// The due record keeps the commit the lanes run at next; the run record (processlock.LanesRun) says the commit a
 	// runner last completed and how, so a run killed before reaching a verdict leaves the commit due.
@@ -106,7 +97,7 @@ func lanesAfterLanding(root, reference, commit string, putOff landing.DeferredLa
 	if err != nil {
 		return "", err
 	}
-	if err := jsonfile.Write(due, lanesDue{Commit: commit, Rows: rows, Deferred: putOff}, clioptions.PrivateFileMode); err != nil {
+	if err := jsonfile.Write(due, lanesDue{Commit: commit, Rows: rows}, clioptions.PrivateFileMode); err != nil {
 		return "", err
 	}
 	// A checkout that puts the card off names the commit due and starts nothing (landing.DeferCardEnvironment).

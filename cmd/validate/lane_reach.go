@@ -4,9 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -104,24 +101,17 @@ func orderStepsOldestPackageFirst(steps []laneStep, results map[string]plan.Test
 	return ordered
 }
 
-// reachedSuites are the cycle's lanes as a run on a row's close runs them (lanes-record): a lane run test by test takes
-// each test whose last result kept at kept is not a pass current at root's HEAD, and a lane run whole runs unless its own
-// is; it says on output each lane it leaves out. The lanes the landings since the last verdict put off that the cycle's
-// lanes do not run, which the due record its runner names keeps, run but for what the same rule finds current
-// (deferredCurrent); a yield had restarted them whole (SQA-650), and a pass at any commit but HEAD had not counted
-// (SQA-668).
+// reachedSuites are the lanes a re-test runs (landing.RetestLanes), as a run at a commit due runs them (lanes-record):
+// a lane run test by test takes each test whose last result kept at kept is not a pass current at root's HEAD, and a
+// lane run whole runs unless its own is; it says on output each lane it leaves out. What the landings put off is owed
+// so, by the same rule, recorded nowhere else (retest-every-lane): a yield had restarted put-off lanes whole (SQA-650),
+// a pass at any commit but HEAD had not counted (SQA-668), and a put-off lane had been read from a record the gate
+// never wrote (SQA-680).
 func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]SelectedSuite, error) {
-	putOff, err := deferredSuites(output)
-	if err != nil {
-		return nil, err
-	}
 	results := plan.ReadTestResults(kept)
 	current := landing.CurrentTests(ctx, root, kept, results)
-	if putOff, err = deferredCurrent(current, putOff); err != nil {
-		return nil, err
-	}
 	var suites []SelectedSuite
-	for _, suite := range cycleSuites(root) {
+	for _, suite := range suitesOf(landing.RetestLanes(root, kept)) {
 		lane := suite.Lane
 		if len(suite.Each) == 0 && current(lane, "", testKey("", lane)) {
 			fmt.Fprintf(output, "validate -run: cycle lane %s passed at a commit since which nothing it reads changed\n", lane)
@@ -130,55 +120,5 @@ func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]
 		suite.Current = func(pkg, test string) bool { return current(lane, pkg, testKey(pkg, test)) }
 		suites = append(suites, suite)
 	}
-	return orderSuitesOldestFinished(append(suites, putOff...), results), nil
-}
-
-// deferredCurrent leaves out of suites, the lanes put off, each test the one rule finds current (landing.CurrentTests,
-// current here): a pass at any commit whose reach the later commits left untouched, so a new due commit or a yield
-// discards no finished package (SQA-668: a pass counted only at HEAD itself, so every landing that moved the due record
-// forward ran the put-off cuda packages again from their first test). Of the real-data lane it leaves out every test
-// the real-data record does not name; the rule judges the rest by that lane's reach, as it does every lane's.
-func deferredCurrent(current func(lane, pkg, key string) bool, suites []SelectedSuite) ([]SelectedSuite, error) {
-	if len(suites) == 0 {
-		return nil, nil
-	}
-	// The real-data lane owes only the tests the record beside the due record names: a landing skipped those alone and
-	// ran the rest of their packages before its commit (SQA-651: every test of 18 packages ran one by one).
-	recorded, err := map[string][]string{}, error(nil)
-	if due := os.Getenv(plan.LanesDueEnvironment); due != "" {
-		if recorded, err = landing.RealDataReaders(filepath.Dir(filepath.Dir(due))); err != nil {
-			return nil, err
-		}
-	}
-	var left []SelectedSuite
-	for _, suite := range suites {
-		lane := suite.Lane
-		suite.Current = func(pkg, test string) bool { return current(lane, pkg, testKey(pkg, test)) }
-		if lane == landing.RealDataLane {
-			suite.Current = func(pkg, test string) bool {
-				key := testKey(pkg, test)
-				return !slices.Contains(recorded[pkg], test) || current(lane, pkg, key)
-			}
-		}
-		left = append(left, suite)
-	}
-	return left, nil
-}
-
-// deferredSuites are the lanes put off that the due record a runner names (plan.LanesDueEnvironment) keeps, given as
-// suites by the gate's own lane definitions (landing.DeferredCycleLanes); none for a run no runner started.
-func deferredSuites(output io.Writer) ([]SelectedSuite, error) {
-	due := os.Getenv(plan.LanesDueEnvironment)
-	if due == "" {
-		return nil, nil
-	}
-	deferred, err := landing.ReadDeferredLanes(due)
-	if err != nil || len(deferred) == 0 {
-		return nil, err
-	}
-	lanes := landing.DeferredCycleLanes(deferred)
-	for _, name := range slices.Sorted(maps.Keys(deferred)) {
-		fmt.Fprintf(output, "validate -run: lane %s runs what landings put off: %s\n", name, strings.Join(deferred[name], ", "))
-	}
-	return suitesOf(lanes), nil
+	return orderSuitesOldestFinished(suites, results), nil
 }

@@ -64,7 +64,7 @@ func TestYieldedLaneIsNeitherCreditedNorMarkedComplete(t *testing.T) {
 	root, commitPlan := closingFixture(t, `{"models": "/tmp/fixture"}`)
 	commitPlan("kept", "closing")
 	closed := commitPlan("kept")
-	testcheck.Must(lanesAfterLanding(root, "closing/do", closed, nil, func() error { return nil }))(t)
+	testcheck.Must(lanesAfterLanding(root, "closing/do", closed, func() error { return nil }))(t)
 
 	var out bytes.Buffer
 	nextCalled := 0

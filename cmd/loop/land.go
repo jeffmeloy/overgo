@@ -326,11 +326,7 @@ func landNamingDue(root string, world rowWorld, reference, messageFile string, s
 	if outcome, err = landRow(world, reference, messageFile); err != nil || outcome.Outcome != outcomeReady {
 		return outcome, err
 	}
-	var putOff landing.DeferredLanes
-	if putOff, err = landing.LandedDeferred(root, outcome.Commit); err == nil {
-		outcome.Lanes, err = lanesAfterLanding(root, reference, outcome.Commit, putOff, start)
-	}
-	if err != nil {
+	if outcome.Lanes, err = lanesAfterLanding(root, reference, outcome.Commit, start); err != nil {
 		outcome.Lanes = "the cycle's lanes did not start: " + err.Error()
 	}
 	return outcome, err

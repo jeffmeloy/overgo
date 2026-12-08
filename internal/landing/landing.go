@@ -195,10 +195,6 @@ type landing struct {
 	// deferredLanes names reached non-edited GPU/model suites deferred from
 	// the pre-commit gate to the post-commit re-test runner (slow-tests-after-commit/do).
 	deferredLanes []string
-	// deferredRuns are those of them the cycle's own lanes do not run, with what the re-test runs for each (putOff).
-	deferredRuns DeferredLanes
-	// realDataOff are the packages whose tests that read the real data root the native test stage left for the re-test.
-	realDataOff DeferredLanes
 	// resolveOnce and resolution are the lanes the change reaches, resolved once for every stage that asks (resolveLanes),
 	// and censusOnce and documents the candidate's document census, taken once for every discovery of it (SQA-674).
 	resolveOnce sync.Once
@@ -458,7 +454,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	l.spent.Outcome = outcomeConflict
 	if landed, err = l.commit(ctx); landed != "" {
 		l.spent.Outcome = outcomeLanded
-		l.spent.Commit, l.spent.Deferred = landed, l.deferredRuns.Merge(l.realDataOff)
+		l.spent.Commit = landed
 		l.fileLeftOut(ctx, landed)
 		// The tests that passed in the stages passed at the commit the change landed as, which a claim reads
 		// (single-source/claim-record).
@@ -1027,7 +1023,6 @@ func (l *landing) test(ctx context.Context) error {
 		l.details["test"] += fmt.Sprintf("; %d tests in %d packages read the real data (%s)", tests, recorded, processlock.RealDataReaders.Name())
 	}
 	if len(putOff) > 0 {
-		l.realDataOff = DeferredLanes{RealDataLane: putOff}
 		l.details["test"] += "; " + deferredRetestMarker + ": " + RealDataLane + " " + strings.Join(putOff, ", ")
 	}
 	l.collectShapeCounts(output)

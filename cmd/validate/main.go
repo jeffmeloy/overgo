@@ -325,7 +325,8 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		}
 		if scope == scopeLanes {
 			// The lanes need no model resolved: only they run.
-			suites, kept := cycleSuites(*root), trunkCheckout(ctx, *root)
+			kept := trunkCheckout(ctx, *root)
+			suites := cycleSuites(*root, kept)
 			if *reached {
 				if suites, err = reachedSuites(ctx, output, *root, kept); err != nil {
 					return err
@@ -368,7 +369,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	}
 
 	plan := SelectValidation(Inputs{Registered: registered, Scorecard: compared})
-	plan.Suites = cycleSuites(*root)
+	plan.Suites = cycleSuites(*root, trunkCheckout(ctx, *root))
 	if listed {
 		plan = plan.Chosen(chosen, compared)
 	}

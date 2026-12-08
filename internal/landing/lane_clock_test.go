@@ -10,8 +10,11 @@ import (
 // TestASRResidentReference on 2026-11-14, its command alone among the lanes naming no -timeout (no-clocks).
 func TestNoCycleLaneRunsUnderGoTestsClock(t *testing.T) {
 	t.Parallel()
-	for _, lane := range cycleLanes {
-		command := lane.command
+	for _, lane := range lanes {
+		command := lane.retestCommand()
+		if lane.gateOnly {
+			continue
+		}
 		if len(command) == 0 || command[0] != "test" {
 			continue
 		}

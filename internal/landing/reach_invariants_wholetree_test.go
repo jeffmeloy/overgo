@@ -55,11 +55,12 @@ var (
 func TestReachInvariants(t *testing.T) {
 	t.Parallel()
 	repo := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
-	// The gate lanes as a landing finds them in this checkout: the cuda lane reads its packages from the tree, so the
-	// table alone holds none of them and no row would hold an edit off it.
-	gates := testcheck.Must(lanesOf(repo))(t)
-	cycles := testcheck.Must(cycleLanesOf(repo))(t)
-	everyLane := slices.Concat(gates, cycles)
+	// The lanes as a landing finds them in this checkout: the cuda lane reads its packages from the tree, so the table
+	// alone holds none of them and no row would hold an edit off it. The gate's are those it runs, the cycle's those the
+	// re-test runs.
+	everyLane := testcheck.Must(lanesOf(repo))(t)
+	gates := slices.DeleteFunc(slices.Clone(everyLane), func(candidate lane) bool { return candidate.retestOnly })
+	cycles := slices.DeleteFunc(slices.Clone(everyLane), func(candidate lane) bool { return candidate.gateOnly })
 	for _, name := range slices.Concat(servingLanes, kernelLanes, hostOnlyLanes) {
 		if !slices.ContainsFunc(everyLane, func(candidate lane) bool { return candidate.name == name }) {
 			t.Fatalf("no lane is named %s; the rows naming its set would hold nothing", name)

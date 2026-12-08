@@ -143,7 +143,7 @@ func TestLanesPassedAtReadsTheOneRule(t *testing.T) {
 	}
 	answer := func() error {
 		at := strings.TrimSpace(string(testcheck.Must(exec.Command("git", "-C", root, "rev-parse", "HEAD").Output())(t)))
-		for _, lane := range landing.CycleLanes(root) {
+		for _, lane := range landing.RetestLanes(root, root) {
 			entries := []plan.LaneTestEntry{{Package: "./app", Name: "TestApp"}, {Package: "./app", Name: "TestElsewhere"}}
 			testcheck.NoError(t, plan.RecordLaneInventory(root, at, lane.Name, entries))
 		}

@@ -642,19 +642,13 @@ func StillHolds(root string, results map[string]plan.TestResult, dataDigest stri
 		tags string
 	}
 	index := sync.OnceValues(func() (laneIndex, error) {
-		cycle, err := cycleLanesOf(root)
+		all, err := lanesOf(root)
 		if err != nil {
 			return laneIndex{}, err
 		}
-		gate, err := lanesOf(root)
-		if err != nil {
-			return laneIndex{}, err
-		}
-		named, all := map[string]lane{}, []lane(nil)
-		for _, candidate := range slices.Concat(cycle, gate) {
-			if _, seen := named[candidate.name]; !seen {
-				named[candidate.name], all = candidate, append(all, candidate)
-			}
+		named := map[string]lane{}
+		for _, candidate := range all {
+			named[candidate.name] = candidate
 		}
 		reaches, err := discover(root, readers, all...)
 		var tags []string
@@ -667,7 +661,8 @@ func StillHolds(root string, results map[string]plan.TestResult, dataDigest stri
 	reached := map[[3]string]func(pkg string) bool{}
 	// reachedBy says which packages of lane the paths reach, read once for each commit and lane (and kind of paths); the
 	// empty package asks whether they reach the lane at all; no path is read as reaching nothing without a discovery,
-	// whatever the lane. A lane the index
+	// whatever the lane. A package its lane does not own, as a result kept under a lane before its packages moved to
+	// another holds, and a lane the index
 	// lacks, as the real-data lane and a result kept with none are, is the package's own: the paths reach it where they
 	// enter its test closure built with every lane's tags, which hold each lane's code (SQA-679: such a result had
 	// read as reached by every change, the plan's among them, and a failure kept so as owed even at the trunk's HEAD).
@@ -686,16 +681,15 @@ func StillHolds(root string, results map[string]plan.TestResult, dataDigest stri
 		}
 		known, indexErr := index()
 		candidate, indexed := known.lanes[laneName]
-		switch {
-		case err != nil || indexErr != nil:
-		case indexed:
-			got := known.reaches(candidate, listed)
-			decided = func(pkg string) bool {
-				return got.by != "" && (pkg == "" || len(got.packages) == 0 || slices.Contains(got.packages, pkg))
+		if err == nil && indexErr == nil {
+			got, owns := reach{}, map[string]bool{}
+			if indexed {
+				got = known.reaches(candidate, listed)
 			}
-		default:
-			owns := map[string]bool{}
 			decided = func(pkg string) bool {
+				if indexed && (pkg == "" || candidate.owns(strings.TrimPrefix(pkg, "./"))) {
+					return got.by != "" && (pkg == "" || len(got.packages) == 0 || slices.Contains(got.packages, pkg))
+				}
 				if pkg == "" {
 					return true
 				}

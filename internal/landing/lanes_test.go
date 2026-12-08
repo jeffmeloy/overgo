@@ -111,7 +111,7 @@ func TestLaneReachSkipsOtherPackagesTests(t *testing.T) {
 func TestLaneSelectionUsesTheLaneBuildContext(t *testing.T) {
 	t.Parallel()
 	var tagged []string
-	for _, candidate := range slices.Concat(lanes, cycleLanes) {
+	for _, candidate := range lanes {
 		if slices.Contains(candidate.command, "-tags") {
 			t.Errorf("lane %s's command names its own tags; its build context belongs in the descriptor", candidate.name)
 		}
@@ -249,7 +249,7 @@ func TestCPULanesOverlapTheCardLanes(t *testing.T) {
 		}
 		return named
 	}
-	beside, shared := splitLanes(lanes)
+	beside, shared := splitLanes(slices.DeleteFunc(slices.Clone(lanes), func(candidate lane) bool { return candidate.retestOnly }))
 	if !slices.Equal(names(beside), []string{"webui", "models-host"}) || !slices.Equal(names(shared), []string{"cuda", "models"}) {
 		t.Fatalf("lanes split into %v beside and %v sharing the device, want webui and models-host beside cuda and models in order", names(beside), names(shared))
 	}
@@ -257,11 +257,6 @@ func TestCPULanesOverlapTheCardLanes(t *testing.T) {
 	beside, shared = splitLanes(reached)
 	if !slices.Equal(names(beside), []string{"page", "other"}) || !slices.Equal(names(shared), []string{"a", "b"}) {
 		t.Fatalf("a host-only lane stayed in the device queue: %v beside, %v sharing", names(beside), names(shared))
-	}
-	for _, candidate := range cycleLanes {
-		if candidate.hostOnly {
-			t.Errorf("cycle lane %s is host-only: the cycle's lanes read real models and the store, and take their turns alone", candidate.name)
-		}
 	}
 }
 
@@ -322,8 +317,8 @@ func TestModelsPartitionSplitsCardFromHostByImports(t *testing.T) {
 // context without OVERGO_CUDA_TEST=1, so the lane that runs the journeys sets it.
 func TestTheModelJourneyLaneAdmitsTheCard(t *testing.T) {
 	t.Parallel()
-	index := slices.IndexFunc(cycleLanes, func(candidate lane) bool { return candidate.name == "model-journey" })
-	if index < 0 || !slices.Contains(cycleLanes[index].environment, cudaTestEnvironment) {
+	index := slices.IndexFunc(lanes, func(candidate lane) bool { return candidate.name == "model-journey" })
+	if index < 0 || !slices.Contains(lanes[index].environment, cudaTestEnvironment) {
 		t.Fatalf("the model-journey lane runs without %s; its Library validation is refused the card", cudaTestEnvironment)
 	}
 }
@@ -374,7 +369,7 @@ func TestTheJourneyLaneRunsTestByTest(t *testing.T) {
 		"internal/server/journey_test.go":   "package server\n\nimport \"testing\"\n\nfunc TestModelJourneyFirstRun(t *testing.T) {}\n\nfunc TestWebUIBrowserPage(t *testing.T) {}\n\nfunc TestHost(t *testing.T) {}\n",
 		"internal/audio/microphone_test.go": "//go:build modeltest\n\npackage audio\n\nimport \"testing\"\n\nfunc TestModelJourneyMicrophone(t *testing.T) {}\n\nfunc TestModel(t *testing.T) {}\n",
 	})
-	cycles := cycleLanesFrom(testcheck.Must(cycleLanesOf(repo))(t))
+	cycles := RetestLanes(repo, repo)
 	index := slices.IndexFunc(cycles, func(cycle CycleLane) bool { return cycle.Name == "model-journey" })
 	if index < 0 {
 		t.Fatal("no model-journey lane")
@@ -415,7 +410,7 @@ func TestAServedBinaryChangeReachesEveryJourney(t *testing.T) {
 		"internal/server/journey_test.go":   "package server\n\nimport \"testing\"\n\nfunc TestModelJourneyFirstRun(t *testing.T) {}\n",
 		"internal/audio/microphone_test.go": "//go:build modeltest\n\npackage audio\n\nimport \"testing\"\n\nfunc TestModelJourneyMicrophone(t *testing.T) {}\n",
 	})
-	cycles := testcheck.Must(cycleLanesOf(repo))(t)
+	cycles := testcheck.Must(lanesOf(repo))(t)
 	journeys := cycles[slices.IndexFunc(cycles, func(candidate lane) bool { return candidate.name == "model-journey" })]
 	reaches := testcheck.Must(discover(repo, nil, journeys))(t)
 	for _, changed := range []string{"cmd/server/main.go", "internal/serve/serve.go"} {

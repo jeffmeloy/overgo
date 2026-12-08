@@ -214,12 +214,16 @@ type SelectedSuite struct {
 // cycleSuites lists the improvement cycle's lanes under root, which run every
 // cycle, each go test lane afresh, since its models lie outside the module's
 // cache keys.
-func cycleSuites(root string) []SelectedSuite { return suitesOf(landing.CycleLanes(root)) }
+func cycleSuites(root, kept string) []SelectedSuite { return suitesOf(landing.RetestLanes(root, kept)) }
 
-// suitesOf are the cycle lanes given as the suites a run runs.
+// suitesOf are the lanes given as the suites a run runs: each that has something to run, a lane that found no package
+// having none.
 func suitesOf(lanes []landing.CycleLane) []SelectedSuite {
 	suites := []SelectedSuite{}
 	for _, lane := range lanes {
+		if len(lane.Arguments) == 0 {
+			continue
+		}
 		suites = append(suites, SelectedSuite{Lane: lane.Name, Arguments: lane.Arguments, Environment: lane.Environment, Each: lane.Each})
 	}
 	return suites

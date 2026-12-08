@@ -25,7 +25,7 @@ func TestTheGateRunsNoRealModelTest(t *testing.T) {
 	tagged := build.Default
 	tagged.BuildTags = strings.Split(CycleTags, ",")
 	run := map[string]bool{}
-	for _, candidate := range CycleLanes(repo) {
+	for _, candidate := range RetestLanes(repo, repo) {
 		if !slices.Contains(candidate.Arguments, "-run") {
 			for _, argument := range candidate.Arguments {
 				run[argument] = true

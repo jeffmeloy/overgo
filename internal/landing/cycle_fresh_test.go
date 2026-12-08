@@ -12,8 +12,11 @@ import (
 func TestEveryCycleLaneThatRunsGoTestRunsAfresh(t *testing.T) {
 	t.Parallel()
 	tested := 0
-	for _, lane := range cycleLanes {
-		arguments := lane.command
+	for _, lane := range lanes {
+		arguments := lane.retestCommand()
+		if lane.gateOnly {
+			continue
+		}
 		if len(arguments) == 0 || arguments[0] != "test" {
 			continue
 		}

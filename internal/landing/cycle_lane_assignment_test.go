@@ -40,21 +40,23 @@ func TestCycleLanesDiscoverEveryModelAndJourneyPackage(t *testing.T) {
 	}
 }
 
-// TestCycleLanesUsesExplicitRoot verifies SQA-596: CycleLanes discovers model
-// packages strictly beneath the passed root rather than walking the live repo.
-func TestCycleLanesUsesExplicitRoot(t *testing.T) {
+// TestTheReTestRunsAHostModelPackageOffTheCard holds the re-test's lanes to the one table the gate reads (one-lane-kind):
+// a package whose model tests import no CUDA package runs in the models-host lane, off the card, as at the gate, where
+// the cycle's own models lane had run every model package on the card; and the lanes are found beneath the root given,
+// never the live checkout (SQA-596).
+func TestTheReTestRunsAHostModelPackageOffTheCard(t *testing.T) {
 	t.Parallel()
 	fixture := t.TempDir()
 	dir := filepath.Join(fixture, "internal", "tiny")
 	testcheck.NoError(t, os.MkdirAll(dir, 0o755))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "tiny_model_test.go"), []byte("//go:build modeltest\n\npackage tiny\n\nimport \"testing\"\n\nfunc TestTiny(t *testing.T) {}\n"), 0o644))
 
-	cycle := CycleLanes(fixture)
-	at := slices.IndexFunc(cycle, func(c CycleLane) bool { return c.Name == "models" })
+	cycle := RetestLanes(fixture, fixture)
+	at := slices.IndexFunc(cycle, func(c CycleLane) bool { return c.Name == "models-host" })
 	if at < 0 {
-		t.Fatal("CycleLanes missing models")
+		t.Fatal("the re-test's lanes hold no models-host")
 	}
 	if len(cycle[at].Each) != 1 || cycle[at].Each[0][len(cycle[at].Each[0])-1] != "./internal/tiny" {
-		t.Fatalf("models.Each = %v; want only ./internal/tiny from explicit fixture root", cycle[at].Each)
+		t.Fatalf("models-host.Each = %v; want only ./internal/tiny from explicit fixture root", cycle[at].Each)
 	}
 }

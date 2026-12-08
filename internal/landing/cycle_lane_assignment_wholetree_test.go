@@ -25,19 +25,5 @@ func TestRealTreeCycleLaneAssignmentAndPerPackageModels(t *testing.T) {
 			t.Fatalf("modelsLanePackages omitted %s: %v", mustInclude, pkgs)
 		}
 	}
-	cycle := CycleLanes(repo)
-	at := slices.IndexFunc(cycle, func(c CycleLane) bool { return c.Name == "models" })
-	if at < 0 {
-		t.Fatal("CycleLanes missing models")
-	}
-	models := cycle[at]
-	if len(models.Each) != len(pkgs) {
-		t.Fatalf("the models lane runs %d packages one by one; want its %d", len(models.Each), len(pkgs))
-	}
-	for position, arguments := range models.Each {
-		if arguments[0] != "test" || !slices.Contains(arguments, CycleTags) || !slices.Contains(arguments, "-count=1") || arguments[len(arguments)-1] != pkgs[position] ||
-			slices.ContainsFunc(pkgs, func(other string) bool { return other != pkgs[position] && slices.Contains(arguments, other) }) {
-			t.Errorf("the models lane runs %s as %q; want it alone with the lane's flags and tags", pkgs[position], arguments)
-		}
-	}
+	modelPackagesRunAlone(t, RetestLanes(repo, repo), pkgs)
 }

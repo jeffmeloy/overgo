@@ -24,9 +24,9 @@ func TestChecksRunTheLongSequences(t *testing.T) {
 	dst := filepath.Join(fixture, "internal", "overgodb", "long_sequences_test.go")
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(dst), 0o755))
 	testcheck.NoError(t, os.WriteFile(dst, source, 0o600))
-	lanes := landing.CycleLanes(fixture)
+	lanes := landing.RetestLanes(fixture, fixture)
 	at := slices.IndexFunc(lanes, func(lane landing.CycleLane) bool {
-		return lane.Name == "models" && slices.Contains(lane.Arguments, "./internal/overgodb")
+		return (lane.Name == "models" || lane.Name == "models-host") && slices.Contains(lane.Arguments, "./internal/overgodb")
 	})
 	if at < 0 {
 		t.Fatal("no lane of the cycle discovers internal/overgodb's long lifecycles")

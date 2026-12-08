@@ -26,8 +26,8 @@ func TestTheStatusReadsTheDeclaredLanesAlone(t *testing.T) {
 	for _, standing := range laneStandings(root) {
 		said[standing.Lane] = standing.String()
 	}
-	if len(said) != len(landing.CycleLanes(root)) || said["passes"] != "" {
-		t.Fatalf("the status reads %v; want the %d declared lanes and no other", said, len(landing.CycleLanes(root)))
+	if len(said) != len(landing.RetestLanes(root, root)) || said["passes"] != "" {
+		t.Fatalf("the status reads %v; want the %d declared lanes and no other", said, len(landing.RetestLanes(root, root)))
 	}
 	if said["models"] != "lane models: never run" ||
 		!strings.HasPrefix(said["model-journey"], "lane model-journey: 1 passed, 0 failed; the newest at c1") {

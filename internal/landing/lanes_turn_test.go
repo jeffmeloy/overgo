@@ -76,23 +76,7 @@ func TestTheLanesGiveTheirTurnToAReadyCommit(t *testing.T) {
 		testcheck.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
 		testcheck.NoError(t, os.WriteFile(full, []byte("//go:build modeltest\n\npackage fixture\n\nimport \"testing\"\n\nfunc TestModel(t *testing.T) {}\n"), 0o644))
 	}
-	discovered := testcheck.Must(modelsLanePackages(fixture))(t)
-	candidates := testcheck.Must(cycleLanesOf(fixture))(t)
-	cycle := cycleLanesFrom(candidates)
-	index := slices.IndexFunc(cycle, func(candidate CycleLane) bool { return candidate.Name == "models" })
-	if index < 0 {
-		t.Fatal("no cycle lane is named models")
-	}
-	models := cycle[index]
-	if len(models.Each) != len(discovered) || len(discovered) == 0 {
-		t.Fatalf("the models lane runs %d packages one by one; want its %d", len(models.Each), len(discovered))
-	}
-	for position, arguments := range models.Each {
-		if arguments[0] != "test" || !slices.Contains(arguments, CycleTags) || !slices.Contains(arguments, "-count=1") || arguments[len(arguments)-1] != discovered[position] ||
-			slices.ContainsFunc(discovered, func(other string) bool { return other != discovered[position] && slices.Contains(arguments, other) }) {
-			t.Errorf("the models lane runs %s as %q; want it alone with the lane's flags and tags", discovered[position], arguments)
-		}
-	}
+	modelPackagesRunAlone(t, RetestLanes(fixture, fixture), testcheck.Must(modelsLanePackages(fixture))(t))
 }
 
 // TestALanesPackageWaitingForTheCardHoldsNoTestTurn holds a lanes package on the card to taking the card's turn before
@@ -181,5 +165,30 @@ func TestTestInTurnRecordsWaitInSpentTurn(t *testing.T) {
 	testcheck.NoError(t, <-releaseCh)
 	if l.spent.Turn <= 0 {
 		t.Fatalf("testInTurn recorded spent.Turn=%s after waiting on held turn; want > 0", l.spent.Turn)
+	}
+}
+
+// modelPackagesRunAlone holds the re-test's model lanes, on the card and on the host, to running every package with a
+// test file behind CycleTags, each alone, with the lanes' flags and tags.
+func modelPackagesRunAlone(t *testing.T, cycle []CycleLane, packages []string) {
+	t.Helper()
+	ran := map[string][]string{}
+	for _, lane := range cycle {
+		if lane.Name != "models" && lane.Name != "models-host" {
+			continue
+		}
+		for _, arguments := range lane.Each {
+			ran[arguments[len(arguments)-1]] = arguments
+		}
+	}
+	if len(packages) == 0 || len(ran) != len(packages) {
+		t.Fatalf("the model lanes run %d packages one by one; want the %d with tagged tests", len(ran), len(packages))
+	}
+	for _, pkg := range packages {
+		arguments := ran[pkg]
+		if len(arguments) == 0 || arguments[0] != "test" || !slices.Contains(arguments, CycleTags) || !slices.Contains(arguments, "-count=1") ||
+			slices.ContainsFunc(packages, func(other string) bool { return other != pkg && slices.Contains(arguments, other) }) {
+			t.Errorf("the model lanes run %s as %q; want it alone with the lanes' flags and tags", pkg, arguments)
+		}
 	}
 }

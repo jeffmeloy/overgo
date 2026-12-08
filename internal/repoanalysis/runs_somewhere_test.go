@@ -162,7 +162,7 @@ func holdsOut(statement ast.Stmt) bool {
 }
 
 // TestEveryTestRunsSomewhere holds every test to running somewhere: a test held out unless an environment variable is
-// set runs only where a lane of the measurement run sets it (landing.CycleLanes), so a variable no lane sets leaves its
+// set runs only where a lane of the measurement run sets it (landing.RetestLanes), so a variable no lane sets leaves its
 // test running nowhere. On 2026-11-12 31 tests were gated on variables no lane set or on models this machine lacked;
 // each now runs in the measurement run, gated on its model's presence, or was removed (opt-in-tests/run-or-remove). A
 // fixture pins the reading: a literal, a constant and an assigned gate are read, and a variable read as an option is
@@ -180,7 +180,7 @@ func TestEveryTestRunsSomewhere(t *testing.T) {
 	// the landing's, a test that starts itself as a child, as "NAME=value" or through Setenv.
 	repo := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
 	set := map[string]bool{}
-	for _, lane := range landing.CycleLanes(repo) {
+	for _, lane := range landing.RetestLanes(repo, repo) {
 		for _, entry := range lane.Environment {
 			name, _, _ := strings.Cut(entry, "=")
 			set[name] = true

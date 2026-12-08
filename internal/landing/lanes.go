@@ -58,6 +58,10 @@ type lane struct {
 	// find finds the lane's packages in the checkout, where packages does not name them, and the lane runs only those
 	// of them whose test closure the change enters, named after its command (reach.packages).
 	find func(repo string) ([]string, error)
+	// A lane runs at a commit's gate when the change reaches it, and in the re-test after the commit, test by test, each
+	// test the one rule finds current left (RetestLanes): gateOnly says the re-test does not run it, and retestOnly that
+	// the gate does not.
+	gateOnly, retestOnly bool
 }
 
 // reach is what a change reaches a lane by: the first changed path that
@@ -95,7 +99,7 @@ var lanes = []lane{
 		prefixes: []string{"internal/server/webui/", "internal/server/webui_", "cmd/webui-lane/", "internal/webuilane/",
 			"internal/server/workspace_manifest.json", "internal/server/workspace_schema.json"},
 		command:  []string{"run", "./cmd/webui-lane"},
-		hostOnly: true,
+		hostOnly: true, gateOnly: true,
 		// The server imports every model runtime, and of its browser tests only
 		// those whose files take one in call it: a media change runs those
 		// alone. The prefix is webuilane.BrowserTestPrefix, which a test holds;
@@ -131,6 +135,32 @@ var lanes = []lane{
 		command:     []string{"test", "-json", "-p=1", "-timeout=0"},
 		environment: []string{cudaTestEnvironment},
 	},
+	{
+		// Served-model browser journeys, which the re-test alone runs: packages declaring TestModelJourney* plus
+		// cmd/server, which they build and serve, are discovered from the tree (journeyLanePackages). Each journey runs
+		// as its own go test process through the re-test's per-test runner, its -run naming the lane's tests
+		// (LaneTests), so a yield keeps every finished journey and each keeps its pass and reach (SQA-665: one
+		// cmd/webui-lane process ran all five, about 11 minutes, and was killed mid-run 11 times). The journeys switch
+		// themselves on by webuilane.ModelJourneyEnvironment and find the browser themselves.
+		name: "model-journey", tags: CycleTags, find: journeyLanePackages,
+		tests:       "internal/server",
+		testPrefix:  "TestModelJourney",
+		command:     []string{"test", "-count=1", "-p=1", "-timeout=0", "-run", "^TestModelJourney"},
+		environment: []string{cudaTestEnvironment, "OVERGO_MODEL_JOURNEY=1"},
+		retestOnly:  true,
+	},
+}
+
+// retestRun is the command the re-test runs a gate lane's packages with, each alone and test by test, as a run of the
+// lanes after a commit runs them; a lane the re-test alone runs keeps its own (retestCommand).
+var retestRun = []string{"test", "-count=1", "-p=1", "-timeout=0"}
+
+// retestCommand is the command the re-test runs the lane by (retestRun).
+func (candidate lane) retestCommand() []string {
+	if candidate.retestOnly {
+		return candidate.command
+	}
+	return retestRun
 }
 
 // cudaTag is the build tag of synthetic real-device tests run by the cuda
@@ -144,38 +174,6 @@ const CycleTags = runrecord.CycleTags
 
 // checkedTags are the tags vet and fix read the tree with, so every tagged file is still checked.
 const checkedTags = CycleTags + "," + wholeTreeTag + "," + cudaTag
-
-// cycleLanes are what the improvement cycle runs for tests no landing reached
-// or whose external data changed since their last recorded pass (SQA-315,
-// SQA-631). Package lists are discovered from the checkout rather than kept by
-// hand.
-var cycleLanes = []lane{
-	{
-		// Served-model browser journeys: packages declaring TestModelJourney*
-		// plus cmd/server, which they build and serve, are discovered from the
-		// tree (journeyLanePackages). Each journey runs as its own go test
-		// process through the cycle's per-test runner, its -run naming the
-		// lane's tests (LaneTests), so a yield keeps every finished journey
-		// and each keeps its pass and reach (SQA-665: one cmd/webui-lane
-		// process ran all five, about 11 minutes, and was killed mid-run 11
-		// times). The journeys switch themselves on by
-		// webuilane.ModelJourneyEnvironment and find the browser themselves.
-		name: "model-journey", tags: CycleTags,
-		tests:       "internal/server",
-		testPrefix:  "TestModelJourney",
-		command:     []string{"test", "-count=1", "-p=1", "-timeout=0", "-run", "^TestModelJourney"},
-		environment: []string{cudaTestEnvironment, "OVERGO_MODEL_JOURNEY=1"},
-	},
-	{
-		// Every package with a CycleTags-only test file discovered from the
-		// tree (modelsLanePackages). One package at a time shares the device;
-		// tests already passed at a current commit and external data digest in
-		// test_passes.json are skipped by validate -run.
-		name: "models", tags: CycleTags,
-		command:     []string{"test", "-count=1", "-p=1", "-timeout=0"},
-		environment: []string{cudaTestEnvironment},
-	},
-}
 
 // OnCard says a lane's environment opts its tests into the card (cudaTestEnvironment).
 func OnCard(environment []string) bool { return slices.Contains(environment, cudaTestEnvironment) }
@@ -387,7 +385,7 @@ func modelsHostLanePackages(repo string) ([]string, error) {
 	return host, err
 }
 
-// lanesOf are the gate's lanes as the checkout at repo holds them.
+// lanesOf are the lanes as the checkout at repo holds them, the gate's and the re-test's, each with the packages it finds.
 func lanesOf(repo string) ([]lane, error) {
 	found := slices.Clone(lanes)
 	for index, candidate := range found {
@@ -399,31 +397,6 @@ func lanesOf(repo string) ([]lane, error) {
 			return nil, err
 		}
 		found[index].packages = packages
-	}
-	return found, nil
-}
-
-// cycleLanesOf are the cycle's lanes as the checkout at repo holds them, with
-// packages discovered from the tree rather than hand-kept lists.
-func cycleLanesOf(repo string) ([]lane, error) {
-	found := slices.Clone(cycleLanes)
-	for index := range found {
-		switch found[index].name {
-		case "model-journey":
-			packages, err := journeyLanePackages(repo)
-			if err != nil {
-				return nil, err
-			}
-			found[index].packages = packages
-			found[index].find = func(string) ([]string, error) { return packages, nil }
-		case "models":
-			packages, err := modelsLanePackages(repo)
-			if err != nil {
-				return nil, err
-			}
-			found[index].packages = packages
-			found[index].find = func(string) ([]string, error) { return packages, nil }
-		}
 	}
 	return found, nil
 }
@@ -458,8 +431,13 @@ func cycleLanesFrom(candidates []lane) []CycleLane {
 	for _, candidate := range candidates {
 		base := candidate.arguments()
 		cycle := CycleLane{Name: candidate.name, Arguments: base, Environment: candidate.environment}
-		if candidate.find != nil && len(candidate.packages) > 0 {
-			cycle.Arguments = append(slices.Clone(base), candidate.packages...)
+		// A lane that finds its packages runs each alone, and one that found none has nothing to run: it is listed, as
+		// status and -lanes-passed-at name it, and given no command.
+		if candidate.find != nil {
+			cycle.Arguments = nil
+			if len(candidate.packages) > 0 {
+				cycle.Arguments = append(slices.Clone(base), candidate.packages...)
+			}
 			for _, pkg := range candidate.packages {
 				cycle.Each = append(cycle.Each, append(slices.Clone(base), pkg))
 			}
@@ -467,17 +445,6 @@ func cycleLanesFrom(candidates []lane) []CycleLane {
 		listed = append(listed, cycle)
 	}
 	return listed
-}
-
-// CycleLanes lists the improvement cycle's lanes under root, which run every
-// cycle. Callers pass root explicitly so ordinary tests never implicitly walk
-// the live checkout (SQA-596).
-func CycleLanes(root string) []CycleLane {
-	candidates, err := cycleLanesOf(root)
-	if err != nil {
-		candidates = cycleLanes
-	}
-	return cycleLanesFrom(candidates)
 }
 
 // testTurn names the machine's turn for the test runs that hold much of its memory, one at a time: a commit's test
@@ -752,10 +719,11 @@ func (l *landing) census() census {
 
 // resolveLanesNow resolves the lanes the change reaches (resolveLanes).
 func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane, skipped []string, err error) {
-	candidates, err := lanesOf(l.stageRoot())
+	all, err := lanesOf(l.stageRoot())
 	if err != nil {
 		return nil, nil, err
 	}
+	candidates := slices.DeleteFunc(all, func(candidate lane) bool { return candidate.retestOnly })
 	reaches, err := discover(l.stageRoot(), l.census(), candidates...)
 	if err != nil {
 		return nil, nil, err

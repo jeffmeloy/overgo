@@ -374,7 +374,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		}
 		return "", refused(err)
 	}
-	if err := l.checkRedRetest(); err != nil {
+	if err := l.checkRedRetest(ctx); err != nil {
 		return "", refused(err)
 	}
 	if options.Preflight {

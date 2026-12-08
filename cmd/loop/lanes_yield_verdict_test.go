@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"overgo/internal/jsonfile"
-	"overgo/internal/landing"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
@@ -36,7 +35,7 @@ func TestAYieldedRunSaysItsFailures(t *testing.T) {
 		var output bytes.Buffer
 		testcheck.NoError(t, runLanesAt(root, checkout, lanesDue{Commit: commit, Rows: []string{"fixture"}}, "a fixture build", &output, func(string) error {
 			return err
-		}, nil))
+		}))
 		return output.String()
 	}
 	if said := ended(errors.New("cycle lane models: TestMOSSSamplingCheckpoint failed")); !strings.Contains(said, "did not pass: cycle lane models: TestMOSSSamplingCheckpoint failed") {
@@ -142,25 +141,18 @@ func main() {
 		t.Fatalf("validateTo exit 75 = %v; want ErrResourceBusy", err)
 	}
 
-	// End-to-end through runLanesAt: a 76 yield writes no verdict and keeps the commit due.
+	// End-to-end through runLanesAt: a 76 yield completes no commit, which stays due.
 	testcheck.NoError(t, processlock.EnsureStateDirectory(root))
 	state := filepath.Join(root, processlock.StateDirectory)
 	due := lanesDue{Commit: commit, Rows: []string{"fixture"}}
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(state, lanesDueFile), due, 0o600))
 	checkout := filepath.Join(state, lanesCheckout)
-	completedCalled := false
 	var log bytes.Buffer
 	testcheck.NoError(t, runLanesAt(root, checkout, due, "fixture", &log, func(dir string) error {
 		return validateTo(t.Context(), &log, dir, store, nil, "76")
-	}, func(runErr error) error {
-		completedCalled = true
-		return landing.WriteLanesVerdict(root, landing.LanesVerdict{Commit: commit, Passed: runErr == nil})
 	}))
-	if completedCalled {
-		t.Fatalf("completed callback ran on exit 76 yield:\n%s", log.String())
-	}
-	if _, present, err := landing.ReadLanesVerdict(root); err != nil || present {
-		t.Fatalf("lanes_verdict.json written on yield (present=%t err=%v)", present, err)
+	if _, completed, err := lanesRecords(state); err != nil || completed.Commit == commit {
+		t.Fatalf("a yield on exit 76 completed %+v (%v); want its commit left due", completed, err)
 	}
 	if !strings.Contains(log.String(), "stopped incomplete") || strings.Contains(log.String(), "did not pass") {
 		t.Fatalf("unexpected yield log:\n%s", log.String())

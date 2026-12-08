@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/landing"
 	"overgo/internal/processcontrol"
 )
 
@@ -16,10 +15,10 @@ import (
 // it exits with after printing what a failing validate prints.
 const standInExit = "OVERGO_VALIDATE_STAND_IN_EXIT"
 
-// TestARedVerdictNamesWhatValidateSaid holds the re-test's verdict to what validate said as it failed (SQA-675): a
-// validate that prints a go test FAIL line and its failed tests and exits 1 leaves an error that holds both, so the
-// verdict written from it names the failing package, where the exit status alone had read "exit status 1" and named
-// none; and one that exits with the incomplete-run status still reads as a yield. The stand-in is this test binary.
+// TestARedVerdictNamesWhatValidateSaid holds a failed re-test's run record to what validate said as it failed (SQA-675):
+// a validate that prints a go test FAIL line and its failed tests and exits 1 leaves an error that holds both, which
+// the run record and status say, where the exit status alone had read "exit status 1"; and one that exits with the
+// incomplete-run status still reads as a yield. The stand-in is this test binary.
 func TestARedVerdictNamesWhatValidateSaid(t *testing.T) {
 	if code := os.Getenv(standInExit); code != "" {
 		_, _ = os.Stdout.WriteString("FAIL\tovergo/internal/foo\t0.2s\n")
@@ -37,12 +36,8 @@ func TestARedVerdictNamesWhatValidateSaid(t *testing.T) {
 		})
 	}
 	err := run(1)
-	if err == nil || !strings.Contains(err.Error(), "failed tests/packages: overgo/internal/foo: TestBar") {
+	if err == nil || !strings.Contains(err.Error(), "FAIL\tovergo/internal/foo") || !strings.Contains(err.Error(), "failed tests/packages: overgo/internal/foo: TestBar") {
 		t.Fatalf("a failing validate's error reads %v; want what it said", err)
-	}
-	verdict := landing.LanesVerdict{Commit: "c", Error: err.Error(), Failed: landing.ParseFailedTargets(err.Error())}
-	if !verdict.FailedPackages()["./internal/foo"] {
-		t.Fatalf("the verdict names failed %v of what validate said; want ./internal/foo", verdict.Failed)
 	}
 	if incomplete := run(processcontrol.IncompleteRunExitCode); !errors.Is(incomplete, processcontrol.ErrIncompleteRun) {
 		t.Fatalf("a validate that yielded reads %v; want an incomplete run", incomplete)

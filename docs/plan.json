@@ -9,40 +9,19 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "bf16-widening-inline",
-      "title": "hostmath's LinearBF16 widens a bf16 weight inline, as its backward pass does, out of a call per element whose coverage counter every worker wrote (SQA-677: under -coverpkg it ran 9.6x-10.3x slower, a 3-minute test taking 29 minutes or more)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "hostmath's LinearBF16 widens a bf16 weight inline, as its backward pass does, out of a call per element whose coverage counter every worker wrote (SQA-677: under -coverpkg it ran 9.6x-10.3x slower, a 3-minute test taking 29 minutes or more)",
-          "verify": "go test ./internal/hostmath -count=1 -run '^TestLinearBF16MatchesWidenedLinear$'",
-          "files": [
-            "internal/hostmath"
-          ],
-          "rationale": "SQA-677's third part, split from coverage-where-read because it changes a package nearly every model test executes, so every such pass is owed again once: it lands after reach-holes, when the re-test is green, so that rerun delays nothing else. The widening is the same shift dtype.BF16ToFloat32 makes, so no result changes."
-        }
-      ]
-    },
-    {
       "id": "tests-prove-once",
       "title": "Every test proves something once, in the cheapest place that can prove it",
       "steps": [
         {
-          "id": "no-budget-tests",
-          "title": "Delete every test whose pass depends on a time or memory budget, found by search (among them cmd/evaluate's judge speed model test and the ...IsTimedInItsOrder workflow tests in internal/latentimage and internal/latentvideo): the scorecard measures speed and memory per cell against the baseline, and a cell a deleted test covered that the scorecard lacks is added to the scorecard first",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestAssertsATimeOrMemoryBudget$'",
+          "id": "timed-asserts",
+          "title": "The three tests that failed on the time an internal step took on a shared machine hold their functional checks and log the time, the scorecard measuring speed against its baseline: E4B's vision encode (2 s), MOSS's depth preview (20 s) and the 8-bit attention preset (faster than full precision); and hostmath's LinearBF16 widens bf16 inline, out of the coverage counter a call per element took (SQA-677)",
+          "verify": "go test ./internal/hostmath -count=1 -run '^TestLinearBF16MatchesPromotedLinear$'",
           "files": [
-            "internal/repoanalysis",
-            "internal/scorecard",
-            "internal/mediacapability",
-            "internal/inference",
             "internal/latentimage",
-            "internal/latentvideo"
+            "internal/adaptiveparity",
+            "internal/hostmath"
           ],
-          "rationale": "A budget test fails on a busy machine and passes a regression its budget hides, and its number is a hand-picked threshold; the measurement it stands in for is the scorecard's, judged against the baseline with the cell's own allowance.",
-          "depends_on": [
-            "linux-baseline/complete"
-          ]
+          "rationale": "Owner's answer (2026-12-07): remove the three time asserts on internal steps, keep each test's functional check, log the time; no whole-tree detector. The judge-residency speed test moves to measurements-are-not-tests. bf16-widening-inline rides along: both make broad sets of model passes owed, and together they are owed once."
         },
         {
           "id": "measurements-are-not-tests",
@@ -53,10 +32,43 @@
             "internal/scorecard",
             "cmd/validate"
           ],
-          "rationale": "In the five-hour model run that landed 3f8a1c803 on 2026-12-06, cmd/evaluate took 82.6 minutes for 19 judge calibration and pairwise tests (the lead's measure), the largest share of any package, repeated by every change that reaches cmd/evaluate. A calibration measures the judge: it changes only when the judge or its data does, and its number belongs on the scorecard.",
+          "rationale": "In the five-hour model run that landed 3f8a1c803 on 2026-12-06, cmd/evaluate took 82.6 minutes for 19 judge calibration and pairwise tests (the lead's measure), the largest share of any package, repeated by every change that reaches cmd/evaluate. A calibration measures the judge: it changes only when the judge or its data does, and its number belongs on the scorecard.\n\nNote: Also cmd/evaluate's judge-residency speed test (1.5x bound beside a resident Wan student).",
           "depends_on": [
             "linux-baseline/one-environment"
           ]
+        }
+      ]
+    },
+    {
+      "id": "rule-tables",
+      "title": "Each rule the gate and the re-test read is held by one table-driven test over one fixture, a case a row: what a change reruns (declarations, reach, spawning, prefixes, served binaries), which lanes a change reaches, and when trunk is red; the tests that each built a repository and records for one case go into its rows, so a finding adds a row, not a test",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Each rule the gate and the re-test read is held by one table-driven test over one fixture, a case a row: what a change reruns (declarations, reach, spawning, prefixes, served binaries), which lanes a change reaches, and when trunk is red; the tests that each built a repository and records for one case go into its rows, so a finding adds a row, not a test",
+          "verify": "go test ./internal/landing -count=1 -run '^TestWhatAChangeReruns$'",
+          "files": [
+            "internal/landing",
+            "cmd/validate"
+          ],
+          "rationale": "Owner, 2026-12-07: \"do we need so many independent tests vs consolidate and do better\". About 720 tests hold the machinery (gate 192, runner 232, loop 88, plan 103, repository rules 88); 2026-12-07 alone added eight tests of what a change reruns, each building its own git repository and records for one case. One fixture and a table put the rule in one place and make a finding one row."
+        }
+      ]
+    },
+    {
+      "id": "one-lane-kind",
+      "title": "One lane kind and one runner: every lane is a set of packages run test by test with its properties (tags, a test prefix, environment, the card), and the gate's lanes stage runs owed tests through the runner the re-test uses; the cycle as a run of its own, the landing's hand-written lane list and the journey, real-data and deferred lanes' special cases go, with their tests",
+      "steps": [
+        {
+          "id": "do",
+          "title": "One lane kind and one runner: every lane is a set of packages run test by test with its properties (tags, a test prefix, environment, the card), and the gate's lanes stage runs owed tests through the runner the re-test uses; the cycle as a run of its own, the landing's hand-written lane list and the journey, real-data and deferred lanes' special cases go, with their tests",
+          "verify": "go test ./internal/landing -count=1 -run '^TestEveryLaneRunsThroughOneRunner$'",
+          "files": [
+            "internal/landing",
+            "cmd/validate",
+            "cmd/loop"
+          ],
+          "rationale": "Most of 2026-12-07's findings sat on seams between parallel mechanisms (SQA-663, 664, 665, 668, 672, 677): the device lane beside the cuda lane, two test listers, three selectors, two coverage runs, deferred lanes beside cycle lanes. Each seam made a finding and a test; collapsing one (CurrentTests, CoveredRun, LaneTests) ended its class. One lane kind and one runner end the rest; carries selection-cleanup/delete-second-selectors."
         }
       ]
     },
@@ -189,19 +201,6 @@
             "cmd"
           ],
           "rationale": "539 files carry modeltest, cudatest or integration tags and 55 places read OVERGO_CUDA_TEST. Many tagged files import CUDA and cgo packages, so without tags plain go test ./... compiles them everywhere unless the runner filters them: decide on evidence whether the tags still select anything worth removing, and remove them only if they do not."
-        },
-        {
-          "id": "delete-second-selectors",
-          "title": "Delete the cycle as a run of its own, the landing's hand-written lane list and landing.CycleLanesReached, which one rule over records replaces, found by search and migrated in one change",
-          "verify": "go test ./internal/landing -count=1 -run '^TestOneRuleDecidesWhatRuns$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/validate",
-            "internal/plan",
-            "internal/repoanalysis"
-          ],
-          "rationale": "The rest of what one rule over records replaces: the cycle as a run of its own, the landing's hand-written lane list and landing.CycleLanesReached, found by search and migrated in one change; nothing replaces them, no timer, count, schedule or package list. Absorbs labels-stop-deciding (SQA-631, SQA-637)."
         }
       ]
     },
@@ -431,7 +430,7 @@
             "linux-baseline/one-environment",
             "linux-baseline/complete",
             "retire-declared-trades/do",
-            "tests-prove-once/no-budget-tests",
+            "tests-prove-once/timed-asserts",
             "tests-prove-once/measurements-are-not-tests",
             "exact-pins-by-environment/do",
             "exact-pins-by-environment/checks-the-agent-cannot-weaken",

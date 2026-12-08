@@ -40,9 +40,8 @@ type workStatus struct {
 	Worklist []landing.WorkItem `json:"worklist,omitzero"`
 	// Lanes are where each cycle lane stands (lane-passes/do).
 	Lanes []laneStanding `json:"lanes,omitzero"`
-	// Retest is the newest completed post-commit lanes re-test verdict
-	// (slow-tests-after-commit/do).
-	Retest *landing.LanesVerdict `json:"retest,omitempty"`
+	// Failing are the tests failing on the trunk, which only a change reaching them may land past (landing.FailingTests).
+	Failing []string `json:"failing,omitempty"`
 	// RetestRun is the re-test run last begun, which says how a run that reached no verdict ended (SQA-646).
 	RetestRun *lanesRun `json:"retest_run,omitempty"`
 	// RetestOwes is the commit the re-test is due at with the lanes landings put off that it has not run yet, so testing
@@ -152,13 +151,11 @@ func writeStatus(root string, said io.Writer) error {
 		return err
 	}
 	status.Lanes = laneStandings(root)
-	if verdict, ok, err := landing.ReadLanesVerdict(root); err == nil && ok {
-		status.Retest = &verdict
-	}
+	status.Failing = landing.FailingTests(context.Background(), root)
 	if run, found, err := lastLanesRun(root); err == nil && found {
 		status.RetestRun = &run
 	}
-	if due, completed, err := lanesRecords(filepath.Join(root, processlock.StateDirectory)); err == nil && due.Commit != "" && !(completed.Commit == due.Commit && completed.Passed) {
+	if due, completed, err := lanesRecords(filepath.Join(root, processlock.StateDirectory)); err == nil && due.Commit != "" && !(completed.Commit == due.Commit && completed.passed()) {
 		// A red run at the commit due leaves owed only what it did not pass (DeferredLanes.Owed).
 		if completed.Commit == due.Commit {
 			if due.Deferred, err = due.Deferred.Owed(root, due.Commit); err != nil {
@@ -209,15 +206,14 @@ func writeStatus(root string, said io.Writer) error {
 			return err
 		}
 	}
-	if status.Retest != nil {
-		state := "passed"
-		switch {
-		case status.Retest.IsRed():
-			state = "RED (" + status.Retest.Summary() + ")"
-		case len(status.Retest.Settled) > 0:
-			state = "settled: its failing tests passed since (" + strings.Join(status.Retest.Settled, ", ") + ")"
+	if len(status.Failing) > 0 {
+		if _, err := fmt.Fprintf(said, "trunk RED: %d failing at inputs no commit since changed: %s\n", len(status.Failing), strings.Join(status.Failing, ", ")); err != nil {
+			return err
 		}
-		if _, err := fmt.Fprintf(said, "re-test at %.12s: %s\n", status.Retest.Commit, state); err != nil {
+	}
+	if run := status.RetestRun; run != nil && run.completed() {
+		how, _, _ := strings.Cut(run.How, "\n")
+		if _, err := fmt.Fprintf(said, "re-test at %.12s: %s\n", run.Commit, how); err != nil {
 			return err
 		}
 	}

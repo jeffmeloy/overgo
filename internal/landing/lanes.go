@@ -767,10 +767,7 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 	l.deferredLanes, l.deferredRuns = nil, nil
 	paths := l.reachingPaths(ctx)
 	edited := editedPackages(paths)
-	var redPkgs map[string]bool
-	if v, ok, err := ReadLanesVerdict(cmp.Or(l.trunk, l.Repo)); err == nil && ok && v.IsRed() {
-		redPkgs = v.FailedPackages()
-	}
+	redPkgs := failingPackages(FailingTests(ctx, kept))
 	for _, candidate := range candidates {
 		got := reaches(candidate, paths)
 		if got.by == "" {

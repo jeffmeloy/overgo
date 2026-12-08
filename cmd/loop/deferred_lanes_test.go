@@ -45,8 +45,8 @@ func TestEveryDeferredLaneRunsInItsRetest(t *testing.T) {
 		testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: second, Failed: true, Ended: time.Now()}, plan.PassedTest("overgo/internal/b", "TestB")))
 		return errors.New("the first lane failed")
 	}, start)
-	if verdict, _, err := landing.ReadLanesVerdict(root); err != nil || verdict.Commit != second || !verdict.IsRed() {
-		t.Fatalf("the verdict after a failing lane is %+v (%v), want red at %.12s", verdict, err, second)
+	if _, completed, err := lanesRecords(filepath.Join(root, processlock.StateDirectory)); err != nil || completed.Commit != second || completed.passed() {
+		t.Fatalf("the run record after a failing lane reads %+v (%v), want %.12s completed, not passing", completed, err, second)
 	}
 	testcheck.Must(lanesAfterLanding(root, "kept/do", third, false, landing.DeferredLanes{"cuda": {"./internal/c"}}, start))(t)
 	want = landing.DeferredLanes{"cuda": {"./internal/b", "./internal/c"}, "models-host": {"./internal/r"}}

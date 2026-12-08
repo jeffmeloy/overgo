@@ -38,10 +38,9 @@ const (
 	lanesCheckout = "lanes"
 	lanesLock     = lanesCheckout + ".lock"
 	// lanesDueFile keeps the newest commit that closed a row, the commit the lanes run at next, which a closing landing
-	// writes, and lanesVerdictFile the commit a runner last completed with a verdict, which only the runner holding the
-	// lock writes after the run ends (pass or fail). A run killed before reaching a verdict leaves the commit due.
-	lanesDueFile     = "lanes_due.json"
-	lanesVerdictFile = landing.LanesVerdictFile
+	// writes; the run record (lanesRunFile) says the commit a runner last completed and how. A run killed before reaching
+	// a verdict leaves the commit due.
+	lanesDueFile = "lanes_due.json"
 	// lanesLogFile is where a runner says what it runs and how each run ended.
 	lanesLogFile = "lanes.log"
 	// lanesRunnerPrefix begins the directory each runner's program is built into.
@@ -100,7 +99,7 @@ func lanesAfterLanding(root, reference, commit string, deferred bool, putOff lan
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	unfinished := earlier.Commit != "" && (earlier.Commit != completed.Commit || !completed.Passed)
+	unfinished := earlier.Commit != "" && (earlier.Commit != completed.Commit || !completed.passed())
 	var rows []string
 	var label string
 	switch {
@@ -229,19 +228,7 @@ func runLanesDue(root string, output io.Writer, run func(checkout string) error,
 	if err == nil && due.Commit != completed.Commit {
 		// The commit is marked completed only after its run reaches a verdict (pass or fail), so both a failed setup
 		// (SQA-496) and a runner killed mid-run (SQA-551) leave it due for the next runner.
-		err = runLanesAt(root, checkout, due, lanesRunnerBuild(), output, run, func(runErr error) error {
-			verdict := landing.LanesVerdict{
-				Commit: due.Commit,
-				Rows:   due.Rows,
-				Passed: runErr == nil,
-				Ended:  time.Now(),
-			}
-			if runErr != nil {
-				verdict.Error = runErr.Error()
-				verdict.Failed = landing.MergeFailedTargets(plan.FailedLaneTests(root), landing.ParseFailedTargets(runErr.Error()))
-			}
-			return landing.WriteLanesVerdict(root, verdict)
-		})
+		err = runLanesAt(root, checkout, due, lanesRunnerBuild(), output, run)
 	}
 	lockClosed = true
 	if err = errors.Join(err, lock.Close()); err != nil {
@@ -281,12 +268,17 @@ func holdingTheLanes(root string, output io.Writer, work, next func() error) err
 	return errors.Join(work(), lock.Close(), laterDue(state, output, next))
 }
 
-// lanesRecords reads the commit due and the one a runner last completed with a verdict, none where none completed:
-// a runner started as another let the lock go, after it ran the commit due, does not run it again once its verdict is recorded.
-func lanesRecords(state string) (due lanesDue, completed landing.LanesVerdict, err error) {
+// lanesRecords reads the commit due and the run that last completed one (lanesRun.completed), none where the last run
+// reached no verdict: a runner started as another let the lock go, after it ran the commit due, does not run it again
+// once its run completed. Whether the trunk is red is the tests' records' to say (landing.FailingTests), not the run's.
+func lanesRecords(state string) (due lanesDue, completed lanesRun, err error) {
 	err = jsonfile.Decode(filepath.Join(state, lanesDueFile), &due)
-	if verdictErr := jsonfile.Decode(filepath.Join(state, lanesVerdictFile), &completed); !errors.Is(verdictErr, fs.ErrNotExist) {
-		err = errors.Join(err, verdictErr)
+	var last lanesRun
+	if runErr := jsonfile.Decode(filepath.Join(state, lanesRunFile), &last); !errors.Is(runErr, fs.ErrNotExist) {
+		err = errors.Join(err, runErr)
+	}
+	if last.completed() {
+		completed = last
 	}
 	return due, completed, err
 }
@@ -331,13 +323,11 @@ func describeBuild(built string, info *debug.BuildInfo) string {
 	return fmt.Sprintf("%.12s", revision)
 }
 
-// runLanesAt moves checkout to the commit due (moveTree) and runs the lanes there with run,
-// saying when they began, under the runner's build (lanesRunnerBuild), and how they ended; only a checkout that cannot
-// be moved or a verdict record that cannot be written fails it. A run ends without a failure where every test it took
-// passed or it yielded to a newer commit due between packages, each test it ran kept as it ended (lanes-record), as its
-// own output says. completed, where given, records the commit after the run finishes with a verdict (pass or fail), so
-// a run interrupted before reaching a verdict remains due (SQA-551).
-func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Writer, run func(checkout string) error, completed func(error) error) error {
+// runLanesAt moves checkout to the commit due (moveTree) and runs the lanes there with run, saying when they began,
+// under the runner's build (lanesRunnerBuild), and how they ended, which the run record keeps (lanesRunFile): passed, not
+// passed with what failed, or yielded to a later commit, which leaves the commit due (SQA-551); only a checkout that
+// cannot be moved or a run record that cannot be written fails it. Each test it ran is kept as it ended (lanes-record).
+func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Writer, run func(checkout string) error) error {
 	if err := moveTree(root, checkout, due.Commit); err != nil {
 		return err
 	}
@@ -350,21 +340,15 @@ func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Wr
 	defer stop()
 	fmt.Fprintf(output, "loop: %s the cycle's lanes run at %.12s, which closed %s, under the runner built at %s\n",
 		began.Format(time.DateTime), due.Commit, strings.Join(due.Rows, ", "), runner)
-	verdict := "ended without a failure"
+	how := lanesPassed
 	runErr := run(checkout)
 	if errors.Is(runErr, processcontrol.ErrIncompleteRun) {
-		verdict = "stopped incomplete (yielded): " + runErr.Error()
+		how = lanesYielded + runErr.Error()
 	} else if runErr != nil {
-		verdict = "did not pass: " + runErr.Error()
+		how = lanesFailed + runErr.Error()
 	}
-	fmt.Fprintf(output, "loop: %s the lanes at %.12s %s after %s\n", time.Now().Format(time.DateTime), due.Commit, verdict, time.Since(began).Round(time.Second))
-	if err := end(verdict); err != nil {
-		return err
-	}
-	if completed != nil && !errors.Is(runErr, processcontrol.ErrIncompleteRun) {
-		return completed(runErr)
-	}
-	return nil
+	fmt.Fprintf(output, "loop: %s the lanes at %.12s %s after %s\n", time.Now().Format(time.DateTime), due.Commit, how, time.Since(began).Round(time.Second))
+	return end(how)
 }
 
 // moveTree checks a worktree of root's repository out at commit, adding it on first use and discarding what its last

@@ -24,8 +24,15 @@ import (
 // four runners in a row ended without a line, three of them paused by hand).
 const lanesRunFile = "lanes_run.json"
 
-// endedWithoutVerdict begins How for a run that reached no verdict: one a signal ended, or one whose process is gone.
-const endedWithoutVerdict = "ended without a verdict"
+// How a run of the lanes ended, as its record says: it passed, it did not pass (with what failed), it yielded to a later
+// commit before it finished, or it reached no verdict, a signal ending it or its process gone. A run that passed or did
+// not pass completed its commit, which no runner runs again (lanesRecords).
+const (
+	lanesPassed         = "ended without a failure"
+	lanesFailed         = "did not pass: "
+	lanesYielded        = "stopped incomplete (yielded): "
+	endedWithoutVerdict = "ended without a verdict"
+)
 
 // lanesRun is one run of the lanes: the commit it ran at, the runner's process by its id and start
 // (processcontrol.Running), when it began, and, once it ended, when and how.
@@ -84,6 +91,15 @@ func lastLanesRun(root string) (lanesRun, bool, error) {
 	}
 	return run, true, nil
 }
+
+// completed says the run reached a verdict at its commit: it passed or did not pass, neither yielding nor ending without
+// one.
+func (run lanesRun) completed() bool {
+	return !run.Ended.IsZero() && (run.How == lanesPassed || strings.HasPrefix(run.How, lanesFailed))
+}
+
+// passed says the run completed passing.
+func (run lanesRun) passed() bool { return run.completed() && run.How == lanesPassed }
 
 // String says a run that reached no verdict, for the next runner's output and status; empty for one that did or runs.
 func (run lanesRun) String() string {

@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
@@ -93,84 +92,5 @@ func TestAChangeLandsBeforeItsReachedGPUTests(t *testing.T) {
 	testcheck.NoError(t, err)
 	if len(directResolved) != 1 || !slices.Equal(directResolved[0].packages, []string{"./consumer"}) {
 		t.Fatalf("direct edit of GPU package resolved=%+v; want ./consumer pre-commit", directResolved)
-	}
-}
-
-// TestARedRetestAdmitsOnlyItsFix verifies slow-tests-after-commit/do: while
-// lanes_verdict.json records a red post-commit re-test, an unrelated landing is
-// refused, while a change reaching the failing package is admitted and runs the
-// failing package pre-commit.
-func TestARedRetestAdmitsOnlyItsFix(t *testing.T) {
-	previous := lanes
-	t.Cleanup(func() { lanes = previous })
-	lanes = []lane{
-		{
-			name:    "models",
-			tags:    CycleTags,
-			find:    func(string) ([]string, error) { return []string{"./shared", "./consumer", "./unrelated"}, nil },
-			command: []string{"test", "-json", "-p=1", "-timeout=0"},
-		},
-	}
-
-	repo := t.TempDir()
-	writeModule(t, repo, map[string]string{
-		"go.mod":                          "module overgo\n\ngo 1.26\n",
-		"shared/shared.go":                "package shared\n\n// Value returns the shared value.\nfunc Value() int { return 1 }\n",
-		"consumer/consumer.go":            "package consumer\n\nimport \"overgo/shared\"\n\n// Read returns shared.Value.\nfunc Read() int { return shared.Value() }\n",
-		"consumer/consumer_model_test.go": "//go:build modeltest\n\npackage consumer\n\nimport \"testing\"\n\nfunc TestConsumerModel(t *testing.T) { _ = Read() }\n",
-		"unrelated/unrelated.go":          "package unrelated\n\n// Other returns an unrelated value.\nfunc Other() int { return 1 }\n",
-	})
-	testcheck.NoError(t, WriteLanesVerdict(repo, LanesVerdict{
-		Commit: "deadbeef1234567890",
-		Rows:   []string{"row"},
-		Passed: false,
-		Failed: []string{"overgo/consumer: TestConsumerModel"},
-		Error:  "exit status 1",
-		Ended:  time.Now(),
-	}))
-
-	// Unrelated edit is refused while the newest re-test is red.
-	unrelated := &landing{
-		Options: Options{Repo: repo, Ref: "other/do"},
-		paths:   []string{"unrelated/unrelated.go"},
-	}
-	err := unrelated.checkRedRetest()
-	if err == nil || !strings.Contains(err.Error(), "deadbeef1234") || !strings.Contains(err.Error(), "overgo/consumer: TestConsumerModel") {
-		t.Fatalf("unrelated landing under red re-test got err=%v; want refusal naming deadbeef1234 and overgo/consumer: TestConsumerModel", err)
-	}
-
-	// Edit to shared (which reaches consumer) is admitted and pulls consumer pre-commit.
-	fixShared := &landing{
-		Options: Options{Repo: repo, Ref: "fix/do", Log: &bytes.Buffer{}},
-		paths:   []string{"shared/shared.go"},
-		details: map[string]string{},
-	}
-	if err := fixShared.checkRedRetest(); err != nil {
-		t.Fatalf("fix reaching red package was wrongly refused: %v", err)
-	}
-	resolved, _, err := fixShared.resolveLanes(t.Context())
-	testcheck.NoError(t, err)
-	if len(resolved) != 1 || !slices.Equal(resolved[0].packages, []string{"./consumer"}) {
-		t.Fatalf("fix reaching red package resolved=%+v; want ./consumer pre-commit to prove the fix", resolved)
-	}
-
-	// Plan-only edits are still admitted so a fix row can be recorded.
-	planOnly := &landing{
-		Options: Options{Repo: repo, Ref: PlanOnlyRef},
-		paths:   []string{plan.Path},
-	}
-	if err := planOnly.checkRedRetest(); err != nil {
-		t.Fatalf("plan-only edit under red re-test was refused: %v", err)
-	}
-
-	// Once a green verdict is recorded, unrelated landings resume.
-	testcheck.NoError(t, WriteLanesVerdict(repo, LanesVerdict{
-		Commit: "cafebabe1234567890",
-		Rows:   []string{"fix"},
-		Passed: true,
-		Ended:  time.Now(),
-	}))
-	if err := unrelated.checkRedRetest(); err != nil {
-		t.Fatalf("unrelated landing after green re-test was refused: %v", err)
 	}
 }

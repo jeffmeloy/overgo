@@ -369,7 +369,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 					arguments = covered.Arguments
 				}
 				report, err := acquire(stepCtx, output, root, "go", arguments, environment...)
-				if err == nil {
+				// A failure keeps what it executed as a pass does, so the trunk is red only while nothing it executed
+				// changed (landing.FailingTests); a step that yielded or declared itself inapplicable keeps none.
+				if err == nil || !unfinished(err) && !errors.Is(err, errInapplicable) {
 					keepReach()
 				}
 				covered.Close()

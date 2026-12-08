@@ -105,7 +105,7 @@ func TestADeferredPassStaysCurrentAcrossCommits(t *testing.T) {
 	}
 	current := func() func(pkg, test string) bool {
 		suites := []SelectedSuite{{Lane: "cuda", Each: [][]string{{"./app"}}}}
-		return testcheck.Must(deferredCurrent(t.Context(), root, results, landing.CurrentTests(t.Context(), root, kept, results), suites))(t)[0].Current
+		return testcheck.Must(deferredCurrent(landing.CurrentTests(t.Context(), root, kept, results), suites))(t)[0].Current
 	}
 	commit(lib("1", "3"))
 	if now := current(); !now("./app", "TestApp") || now("./app", "TestYielded") {

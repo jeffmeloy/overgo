@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"overgo/internal/gitauthority"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
 )
@@ -118,7 +117,7 @@ func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]
 	}
 	results := plan.ReadTestResults(kept)
 	current := landing.CurrentTests(ctx, root, kept, results)
-	if putOff, err = deferredCurrent(ctx, root, results, current, putOff); err != nil {
+	if putOff, err = deferredCurrent(current, putOff); err != nil {
 		return nil, err
 	}
 	var suites []SelectedSuite
@@ -138,24 +137,14 @@ func reachedSuites(ctx context.Context, output io.Writer, root, kept string) ([]
 // current here): a pass at any commit whose reach the later commits left untouched, so a new due commit or a yield
 // discards no finished package (SQA-668: a pass counted only at HEAD itself, so every landing that moved the due record
 // forward ran the put-off cuda packages again from their first test). Of the real-data lane it leaves out every test
-// the real-data record does not name, and a test the rule cannot judge, unrecorded or starting a process, which no
-// lane's reach indexes, is current once it passed at HEAD on the data it reads now.
-func deferredCurrent(ctx context.Context, root string, results map[string]plan.TestResult, current func(lane, pkg, key string) bool, suites []SelectedSuite) ([]SelectedSuite, error) {
+// the real-data record does not name; the rule judges the rest by that lane's reach, as it does every lane's.
+func deferredCurrent(current func(lane, pkg, key string) bool, suites []SelectedSuite) ([]SelectedSuite, error) {
 	if len(suites) == 0 {
 		return nil, nil
 	}
-	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
-	if err != nil {
-		return nil, err
-	}
-	at, dataDigest := strings.TrimSpace(string(head)), plan.CurrentDataDigest()
-	passed := func(key string) bool {
-		result, held := results[key]
-		return held && !result.Failed && !result.Yielded && result.Commit == at && (dataDigest == "" || result.DataDigest == dataDigest)
-	}
 	// The real-data lane owes only the tests the record beside the due record names: a landing skipped those alone and
 	// ran the rest of their packages before its commit (SQA-651: every test of 18 packages ran one by one).
-	recorded := map[string][]string{}
+	recorded, err := map[string][]string{}, error(nil)
 	if due := os.Getenv(plan.LanesDueEnvironment); due != "" {
 		if recorded, err = landing.RealDataReaders(filepath.Dir(filepath.Dir(due))); err != nil {
 			return nil, err
@@ -168,7 +157,7 @@ func deferredCurrent(ctx context.Context, root string, results map[string]plan.T
 		if lane == landing.RealDataLane {
 			suite.Current = func(pkg, test string) bool {
 				key := testKey(pkg, test)
-				return !slices.Contains(recorded[pkg], test) || current(lane, pkg, key) || passed(key)
+				return !slices.Contains(recorded[pkg], test) || current(lane, pkg, key)
 			}
 		}
 		left = append(left, suite)

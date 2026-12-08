@@ -46,9 +46,9 @@ func Upper(s string) string { return strings.ToUpper(s) + kernel }
 		{"an ordinary comment and layout", "var kernel string", "var kernel string // the PTX the card loads", false},
 	} {
 		to := replaceOnce(t, base, row.from, row.to)
-		functions, packageLevel, err := changedDeclarations("work/work.go", []byte(base), []byte(to))
-		if err != nil || packageLevel != row.packageLevel || len(functions) != 0 && !row.packageLevel {
-			t.Errorf("%s: package level %t, functions %q (%v); want package level %t and no function changed", row.name, packageLevel, functions, err, row.packageLevel)
+		functions, names, packageLevel, err := changedDeclarations("work/work.go", []byte(base), []byte(to))
+		if err != nil || packageLevel != row.packageLevel || len(names) != 0 || len(functions) != 0 && !row.packageLevel {
+			t.Errorf("%s: package level %t, functions %q, names %q (%v); want package level %t and no function or name changed", row.name, packageLevel, functions, names, err, row.packageLevel)
 		}
 	}
 }

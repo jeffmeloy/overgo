@@ -1,11 +1,14 @@
 package landing
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/scanner"
 	"go/token"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -101,6 +104,8 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 	}
 	changes := codeChanges{functions: map[string]bool{}, packages: map[string]bool{}, testPackages: map[string]bool{},
 		testEntries: map[string]bool{}, narrow: map[string][]string{}}
+	// named are the package-level names changed in each package directory, and packages each directory's package name.
+	named, packages := map[string][]string{}, map[string]string{}
 	for line := range strings.Lines(string(listed)) {
 		status, path, found := strings.Cut(strings.TrimSpace(line), "\t")
 		if !found {
@@ -148,11 +153,11 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 			if err != nil {
 				return codeChanges{}, err
 			}
-			changed, packageLevel, err := changedDeclarations(path, before, after)
+			changed, names, packageLevel, err := changedDeclarations(path, before, after)
 			if err != nil {
 				return codeChanges{}, err
 			}
-			if len(changed) == 0 && !packageLevel {
+			if len(changed) == 0 && len(names) == 0 && !packageLevel {
 				changes.narrow[path] = nil
 			}
 			for _, key := range changed {
@@ -162,11 +167,33 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 				changes.packages[directory] = true
 				changes.packageLevel = append(changes.packageLevel, path)
 			}
+			named[directory] = append(named[directory], names...)
+			if len(names) > 0 && packages[directory] == "" {
+				source := after
+				if len(source) == 0 {
+					source = before
+				}
+				clause, err := parser.ParseFile(token.NewFileSet(), path, source, parser.PackageClauseOnly)
+				if err != nil {
+					return codeChanges{}, err
+				}
+				packages[directory] = clause.Name.Name
+			}
 		case strings.HasSuffix(path, ".go") || goPackageDirectory(root, directory):
 			changes.packages[directory] = true
 			changes.packageLevel = append(changes.packageLevel, path)
 		default:
 			changes.elsewhere = append(changes.elsewhere, path)
+		}
+	}
+	for directory, names := range named {
+		if len(names) == 0 {
+			delete(named, directory)
+		}
+	}
+	if len(named) > 0 {
+		if err := changes.nameUsers(tree, ModulePath(root), named, packages); err != nil {
+			return codeChanges{}, err
 		}
 	}
 	return changes, nil
@@ -180,63 +207,268 @@ func goPackageDirectory(root, directory string) bool {
 }
 
 // changedDeclarations are the functions of file whose declaration differs between before and after, read as their
-// tokens so comments and layout change nothing, and whether the file changed at its package's level: a declaration
-// that is no function (a type, a variable, a constant, init, an import), or a comment the toolchain reads as code (a
-// //go: directive such as //go:embed or //go:build, a // +build line, or the cgo preamble with its #cgo lines above
-// import "C"), any of which changes what every function of the package does (SQA-659: a cgo preamble every recorded
-// test executes, and 50 //go:embed directives, kept passes current).
-func changedDeclarations(file string, before, after []byte) (functions []string, packageLevel bool, err error) {
-	read := func(source []byte) (map[string]string, []string, error) {
+// tokens so comments and layout change nothing; the package-level names whose declaration differs, a constant, a type
+// or a variable whose initializer computes nothing, whose change reaches what names them (nameUsers); and whether the
+// file changed at its package's level, as an import, init, a variable whose initializer calls or builds a function
+// (blank ones among them, which run for their effect), or a comment the toolchain reads as code (a //go: directive
+// such as //go:embed or //go:build, a // +build line, or the cgo preamble with its #cgo lines above import "C") does,
+// any of which changes what every function of the package does (SQA-659: a cgo preamble every recorded test executes,
+// and 50 //go:embed directives, kept passes current).
+func changedDeclarations(file string, before, after []byte) (functions, names []string, packageLevel bool, err error) {
+	type declarations struct {
+		functions, named map[string]string
+		others           []string
+	}
+	read := func(source []byte) (declarations, error) {
+		read := declarations{functions: map[string]string{}, named: map[string]string{}}
 		if len(source) == 0 {
-			return map[string]string{}, nil, nil
+			return read, nil
 		}
 		fset := token.NewFileSet()
 		parsed, err := parser.ParseFile(fset, file, source, parser.SkipObjectResolution|parser.ParseComments)
 		if err != nil {
-			return nil, nil, err
+			return read, err
 		}
-		functions, others := map[string]string{}, []string(nil)
 		for _, declaration := range parsed.Decls {
 			tokens := declarationTokens(fset, source, declaration)
-			function, isFunction := declaration.(*ast.FuncDecl)
-			if isFunction && function.Name.Name != "init" {
-				functions[plan.FunctionKey(file, function)] = tokens
+			if function, isFunction := declaration.(*ast.FuncDecl); isFunction && function.Name.Name != "init" {
+				read.functions[plan.FunctionKey(file, function)] = tokens
 				continue
 			}
-			others = append(others, tokens)
+			if general, isGeneral := declaration.(*ast.GenDecl); isGeneral && !effectful(general) {
+				read.named[strings.Join(declaredNames(general), " ")] = tokens
+				continue
+			}
+			read.others = append(read.others, tokens)
 			if general, isGeneral := declaration.(*ast.GenDecl); isGeneral && general.Tok == token.IMPORT {
-				others = append(others, cgoPreambles(general)...)
+				read.others = append(read.others, cgoPreambles(general)...)
 			}
 		}
 		for _, group := range parsed.Comments {
 			for _, comment := range group.List {
 				if strings.HasPrefix(comment.Text, "//go:") || strings.HasPrefix(comment.Text, "// +build") {
-					others = append(others, comment.Text)
+					read.others = append(read.others, comment.Text)
 				}
 			}
 		}
-		slices.Sort(others)
-		return functions, others, nil
+		slices.Sort(read.others)
+		return read, nil
 	}
-	old, oldOthers, err := read(before)
+	old, err := read(before)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
-	now, nowOthers, err := read(after)
+	now, err := read(after)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
-	for key, text := range now {
-		if old[key] != text {
-			functions = append(functions, key)
+	differ := func(old, now map[string]string) (keys []string) {
+		for key, text := range now {
+			if old[key] != text {
+				keys = append(keys, key)
+			}
+		}
+		for key := range old {
+			if _, kept := now[key]; !kept {
+				keys = append(keys, key)
+			}
+		}
+		return keys
+	}
+	for _, declared := range differ(old.named, now.named) {
+		names = append(names, strings.Fields(declared)...)
+	}
+	return differ(old.functions, now.functions), names, !slices.Equal(old.others, now.others), nil
+}
+
+// effectful says a general declaration acts as its package initializes, or for every function of it, so its change
+// reaches every test of an importing package: an import, or a variable that is blank or whose initializer calls or
+// builds a function.
+func effectful(general *ast.GenDecl) bool {
+	if general.Tok == token.IMPORT {
+		return true
+	}
+	if general.Tok != token.VAR {
+		return false
+	}
+	return slices.ContainsFunc(general.Specs, func(spec ast.Spec) bool {
+		value := spec.(*ast.ValueSpec)
+		computes := false
+		for _, expression := range value.Values {
+			ast.Inspect(expression, func(node ast.Node) bool {
+				switch node.(type) {
+				case *ast.CallExpr, *ast.FuncLit:
+					computes = true
+				}
+				return !computes
+			})
+		}
+		return computes || slices.ContainsFunc(value.Names, func(name *ast.Ident) bool { return name.Name == "_" })
+	})
+}
+
+// declaredNames are the names a constant, type or variable declaration declares.
+func declaredNames(general *ast.GenDecl) (names []string) {
+	for _, spec := range general.Specs {
+		switch typed := spec.(type) {
+		case *ast.ValueSpec:
+			for _, name := range typed.Names {
+				names = append(names, name.Name)
+			}
+		case *ast.TypeSpec:
+			names = append(names, typed.Name.Name)
 		}
 	}
-	for key := range old {
-		if _, kept := now[key]; !kept {
-			functions = append(functions, key)
+	return names
+}
+
+// nameUsers marks in c what names the package-level names changed in each package directory of the module at
+// tree: a function that names one, in its package or by its package's name where its file imports it, counts as
+// changed, which what each test executed then judges; a test function that names one is owed alone, and other test
+// code that does makes its package's tests owed; and a declaration that names one changes its own names in turn, until
+// none is new. A file that holds a name as a word is read, as git grep finds it (package-level-uses: a change of a
+// package's declarations had made owed every test of every package that imports it, though most named nothing
+// changed).
+func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]string, packages map[string]string) error {
+	pending, seen := changed, map[string]bool{}
+	for len(pending) > 0 {
+		var words []string
+		for directory, names := range pending {
+			for _, name := range names {
+				seen[directory+" "+name] = true
+				words = append(words, "-e", name)
+			}
 		}
+		arguments := append([]string{"grep", "-l", "-w"}, words...)
+		if tree.at != "" {
+			arguments = append(arguments, tree.at)
+		}
+		listed, err := gitauthority.Matches(tree.ctx, tree.root, append(arguments, "--", "*.go")...)
+		if err != nil {
+			return err
+		}
+		next := map[string][]string{}
+		for line := range strings.Lines(string(listed)) {
+			file := strings.TrimPrefix(strings.TrimSpace(line), tree.at+":")
+			source, err := tree.read(file)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.SkipObjectResolution)
+			if err != nil {
+				return err
+			}
+			directory, test := path.Dir(file), strings.HasSuffix(file, "_test.go")
+			if !test && packages[directory] == "" {
+				packages[directory] = parsed.Name.Name
+			}
+			// The names a file sees: its own package's bare, and an imported package's by the name it is imported as.
+			bare := map[string]bool{}
+			if parsed.Name.Name == packages[directory] {
+				for _, name := range pending[directory] {
+					bare[name] = true
+				}
+			}
+			qualified := map[string]map[string]bool{}
+			for _, imported := range parsed.Imports {
+				target, _ := strconv.Unquote(imported.Path.Value)
+				directory, inModule := strings.CutPrefix(target, module+"/")
+				if !inModule || len(pending[directory]) == 0 {
+					continue
+				}
+				local := cmp.Or(packages[directory], path.Base(directory))
+				if imported.Name != nil {
+					local = imported.Name.Name
+				}
+				for _, name := range pending[directory] {
+					if local == "." {
+						bare[name] = true
+						continue
+					}
+					if qualified[local] == nil {
+						qualified[local] = map[string]bool{}
+					}
+					qualified[local][name] = true
+				}
+			}
+			names := func(nodes ...ast.Node) bool {
+				found := false
+				var look func(node ast.Node) bool
+				look = func(node ast.Node) bool {
+					switch typed := node.(type) {
+					case *ast.SelectorExpr:
+						if packaged, isIdent := typed.X.(*ast.Ident); isIdent && qualified[packaged.Name][typed.Sel.Name] {
+							found = true
+						}
+						ast.Inspect(typed.X, look)
+						return false
+					case *ast.Ident:
+						found = found || bare[typed.Name]
+					}
+					return !found
+				}
+				for _, node := range nodes {
+					ast.Inspect(node, look)
+				}
+				return found
+			}
+			for _, declaration := range parsed.Decls {
+				switch typed := declaration.(type) {
+				case *ast.FuncDecl:
+					parts := []ast.Node{typed.Type}
+					if typed.Recv != nil {
+						parts = append(parts, typed.Recv)
+					}
+					if typed.Body != nil {
+						parts = append(parts, typed.Body)
+					}
+					switch {
+					case !names(parts...):
+					case test && typed.Recv == nil && testFunction(typed.Name.Name):
+						c.testEntries[directory+" "+typed.Name.Name] = true
+					case test:
+						c.testPackages[directory] = true
+					default:
+						c.functions[plan.FunctionKey(file, typed)] = true
+					}
+				case *ast.GenDecl:
+					var parts []ast.Node
+					for _, spec := range typed.Specs {
+						switch spec := spec.(type) {
+						case *ast.ValueSpec:
+							if spec.Type != nil {
+								parts = append(parts, spec.Type)
+							}
+							for _, value := range spec.Values {
+								parts = append(parts, value)
+							}
+						case *ast.TypeSpec:
+							if spec.TypeParams != nil {
+								parts = append(parts, spec.TypeParams)
+							}
+							parts = append(parts, spec.Type)
+						}
+					}
+					switch {
+					case typed.Tok == token.IMPORT || !names(parts...):
+					case test:
+						c.testPackages[directory] = true
+					default:
+						for _, name := range declaredNames(typed) {
+							if !seen[directory+" "+name] {
+								next[directory] = append(next[directory], name)
+							}
+						}
+					}
+				}
+			}
+		}
+		pending = next
 	}
-	return functions, !slices.Equal(oldOthers, nowOthers), nil
+	return nil
 }
 
 // cgoPreambles are the comments above import "C" in an import declaration, the cgo preamble whose C code and #cgo
@@ -266,8 +498,8 @@ func cgoPreambles(imports *ast.GenDecl) []string {
 // only that test; and a changed helper, TestMain, method, declaration or directive changes them all, as does a test
 // function another names, since coverage records no test code a test runs.
 func changedTests(tree treeAt, file string, before, after []byte) (tests []string, whole bool, err error) {
-	functions, packageLevel, err := changedDeclarations(file, before, after)
-	if err != nil || packageLevel {
+	functions, names, packageLevel, err := changedDeclarations(file, before, after)
+	if err != nil || packageLevel || len(names) > 0 {
 		return nil, true, err
 	}
 	if len(functions) == 0 {
@@ -406,6 +638,8 @@ func StillHolds(root string, results map[string]plan.TestResult, dataDigest stri
 	type laneIndex struct {
 		lanes   map[string]lane
 		reaches func(lane, []string) reach
+		// tags are every lane's build tags, by which a lane the index lacks is read (reachedBy).
+		tags string
 	}
 	index := sync.OnceValues(func() (laneIndex, error) {
 		cycle, err := cycleLanesOf(root)
@@ -423,24 +657,55 @@ func StillHolds(root string, results map[string]plan.TestResult, dataDigest stri
 			}
 		}
 		reaches, err := discover(root, readers, all...)
-		return laneIndex{lanes: named, reaches: reaches}, err
+		var tags []string
+		for _, candidate := range all {
+			tags = append(tags, strings.Split(candidate.tags, ",")...)
+		}
+		tags = slices.Compact(slices.Sorted(slices.Values(slices.DeleteFunc(tags, func(tag string) bool { return tag == "" }))))
+		return laneIndex{lanes: named, reaches: reaches, tags: strings.Join(tags, ",")}, err
 	})
 	reached := map[[3]string]func(pkg string) bool{}
 	// reachedBy says which packages of lane the paths reach, read once for each commit and lane (and kind of paths); the
-	// empty package asks whether they reach the lane at all. A lane the reach does not know, or paths that cannot be read,
-	// reach every package, so its tests run.
-	reachedBy := func(commit, lane, kind string, paths func() ([]string, error)) func(pkg string) bool {
-		at := [3]string{commit, lane, kind}
+	// empty package asks whether they reach the lane at all; no path is read as reaching nothing without a discovery,
+	// whatever the lane. A lane the index
+	// lacks, as the real-data lane and a result kept with none are, is the package's own: the paths reach it where they
+	// enter its test closure built with every lane's tags, which hold each lane's code (SQA-679: such a result had
+	// read as reached by every change, the plan's among them, and a failure kept so as owed even at the trunk's HEAD).
+	// Paths that cannot be read reach every package, so its tests run.
+	reachedBy := func(commit, laneName, kind string, paths func() ([]string, error)) func(pkg string) bool {
+		at := [3]string{commit, laneName, kind}
 		if decided, read := reached[at]; read {
 			return decided
 		}
 		decided := func(string) bool { return true }
 		listed, err := paths()
+		if err == nil && len(listed) == 0 {
+			decided = func(string) bool { return false }
+			reached[at] = decided
+			return decided
+		}
 		known, indexErr := index()
-		if candidate, ok := known.lanes[lane]; err == nil && indexErr == nil && ok {
+		candidate, indexed := known.lanes[laneName]
+		switch {
+		case err != nil || indexErr != nil:
+		case indexed:
 			got := known.reaches(candidate, listed)
 			decided = func(pkg string) bool {
 				return got.by != "" && (pkg == "" || len(got.packages) == 0 || slices.Contains(got.packages, pkg))
+			}
+		default:
+			owns := map[string]bool{}
+			decided = func(pkg string) bool {
+				if pkg == "" {
+					return true
+				}
+				if held, read := owns[pkg]; read {
+					return held
+				}
+				own := lane{name: "the package " + pkg, tags: known.tags, packages: []string{pkg}}
+				reaches, err := discover(root, readers, own)
+				owns[pkg] = err != nil || reaches(own, listed).by != ""
+				return owns[pkg]
 			}
 		}
 		reached[at] = decided
@@ -478,8 +743,10 @@ type ReachJudge func(pkg, key, base string) (judged, holds bool, elsewhere []str
 func executedReach(changes func(base string) (codeChanges, error), kept string) ReachJudge {
 	reaches, machine := plan.ReadTestReach(kept), plan.MachineIdentity()
 	return func(pkg, key, base string) (bool, bool, []string) {
+		// A record that names no function and starts no process is none: a run cut short, by a binary built before its
+		// writer refused one, or one that ran no code of the module, is judged by its lane's package reach (SQA-678).
 		reach, recorded := reaches[key]
-		if !recorded || reach.Commit != base || reach.Spawns {
+		if !recorded || reach.Commit != base || reach.Spawns || len(reach.Functions) == 0 {
 			return false, false, nil
 		}
 		changed, err := changes(base)

@@ -43,21 +43,6 @@
       ]
     },
     {
-      "id": "package-level-uses",
-      "title": "A package-level change reruns what can read it: a changed or added constant, type or function signature reaches the functions that name it, in its package and in those that import it, which executed reach then judges; a variable's initializer, an init, an import or a directive still reaches every importer, as it runs in their binaries",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A package-level change reruns what can read it: a changed or added constant, type or function signature reaches the functions that name it, in its package and in those that import it, which executed reach then judges; a variable's initializer, an init, an import or a directive still reaches every importer, as it runs in their binaries",
-          "verify": "go test ./internal/landing -count=1 -run '^TestWhatAChangeReruns$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "Note: SQA-667's rule reruns every test whose package imports a package whose package-level declarations changed. A new entries.go in processlock, which nearly every package imports, owes most model tests though no existing code reads the new names. Uses decide instead: a changed or added package-level name reaches the packages that name it, and a removed one breaks their build. The gate and the re-test would then rerun what can read the change."
-        }
-      ]
-    },
-    {
       "id": "one-lane-kind",
       "title": "One lane kind and one runner: every lane is a set of packages run test by test with its properties (tags, a test prefix, environment, the card), and the gate's lanes stage runs owed tests through the runner the re-test uses; the cycle as a run of its own, the landing's hand-written lane list and the journey, real-data and deferred lanes' special cases go, with their tests; what the re-test owes comes from the records (not current at the due commit, by CurrentTests), lanes_due.json keeping only the commit, so per-package settlement, the real-data lane record and the retired-device map go; and lane_inventory.json goes, LaneTests listing a lane's tests from source at the commit",
       "steps": [

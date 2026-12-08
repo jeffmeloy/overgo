@@ -52,7 +52,7 @@ func TestAYieldResumesTheDeferredSuite(t *testing.T) {
 		testKey("./internal/a", "TestPassedBefore"): {Commit: "0123456789ab", DataDigest: digest},
 	}
 	suites := []SelectedSuite{{Lane: "cuda", Each: [][]string{{"./internal/a"}}}}
-	left := testcheck.Must(deferredCurrent(t.Context(), root, results, landing.CurrentTests(t.Context(), root, t.TempDir(), results), suites))(t)
+	left := testcheck.Must(deferredCurrent(landing.CurrentTests(t.Context(), root, t.TempDir(), results), suites))(t)
 	if len(left) != 1 || left[0].Lane != "cuda" {
 		t.Fatalf("the run keeps lanes %+v, want cuda", left)
 	}
@@ -76,7 +76,7 @@ func TestTheRealDataLaneRunsOnlyRecordedTests(t *testing.T) {
 	t.Setenv(plan.LanesDueEnvironment, filepath.Join(state, "lanes_due.json"))
 	results := map[string]plan.TestResult{testKey("./internal/a", "TestReadsPassed"): {Commit: head, DataDigest: plan.CurrentDataDigest()}}
 	current := landing.CurrentTests(t.Context(), root, t.TempDir(), results)
-	left := testcheck.Must(deferredCurrent(t.Context(), root, results, current, []SelectedSuite{{Lane: landing.RealDataLane, Each: [][]string{{"./internal/a"}, {"./internal/stale"}}}}))(t)
+	left := testcheck.Must(deferredCurrent(current, []SelectedSuite{{Lane: landing.RealDataLane, Each: [][]string{{"./internal/a"}, {"./internal/stale"}}}}))(t)
 	for _, check := range []struct {
 		pkg, test string
 		current   bool

@@ -84,7 +84,19 @@ func Query(ctx context.Context, repository string, arguments ...string) ([]byte,
 	return output(ctx, repository, arguments...)
 }
 
+// Matches runs a read-only git command that, as grep does, answers that nothing matched by exiting 1 with nothing on
+// its standard error: that answer is none, and no error.
+func Matches(ctx context.Context, repository string, arguments ...string) ([]byte, error) {
+	return answered(ctx, repository, true, arguments...)
+}
+
 func output(ctx context.Context, repository string, arguments ...string) ([]byte, error) {
+	return answered(ctx, repository, false, arguments...)
+}
+
+// answered runs git in repository and gives its standard output; a nonzero exit is an error, but for the exit 1 with a
+// silent standard error by which a command that matches says nothing did, where matching is asked.
+func answered(ctx context.Context, repository string, matching bool, arguments ...string) ([]byte, error) {
 	gitArguments := append([]string{"--no-replace-objects"}, arguments...)
 	var stdout, stderr bytes.Buffer
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
@@ -93,6 +105,9 @@ func output(ctx context.Context, repository string, arguments ...string) ([]byte
 	})
 	if err != nil {
 		return nil, fmt.Errorf("git %s: %w: %s", strings.Join(arguments, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	if matching && receipt.ExitCode == 1 && stderr.Len() == 0 {
+		return nil, nil
 	}
 	if receipt.ExitCode != 0 {
 		return nil, fmt.Errorf("git %s: exit=%d: %s", strings.Join(arguments, " "), receipt.ExitCode, strings.TrimSpace(stderr.String()))

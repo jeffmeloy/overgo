@@ -22,8 +22,8 @@ const deferredRetestMarker = "deferred to post-commit re-test"
 // FailingTests are the tests failing on the trunk checkout at root, as the results and reaches it keeps say: each whose
 // last result failed (a yield is none) and still holds at the trunk's HEAD by the one rule a pass is judged by
 // (holdingAt), in the lane its result was kept in: nothing it executed or reads changed since, nor its own function, nor
-// the data. A failure whose inputs changed is owed a rerun, which says again whether it fails, and a failure kept with
-// no lane is owed one too, no lane's reach deciding what reaches it; a run that recorded no failed test leaves none:
+// the data, a lane the index lacks reading as its package's own. A failure whose inputs changed is owed a rerun, which
+// says again whether it fails; a run that recorded no failed test leaves none:
 // trunk is red only while a test fails (red-from-records, the owner's "why red if no failure").
 func FailingTests(ctx context.Context, root string) []string {
 	failed := slices.DeleteFunc(plan.FailedLaneTests(root), func(key string) bool { return strings.HasPrefix(key, "cycle lane ") })

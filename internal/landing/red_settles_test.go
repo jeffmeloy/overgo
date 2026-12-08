@@ -19,8 +19,10 @@ import (
 // later commit changing one file. The trunk is red while the test's last result failed and still holds by the one rule
 // a pass is judged by (SQA-679), in the lane it was kept in: what the failing run executed, where its record says, else
 // its lane's package reach, read the plan, an unrelated package's declarations and a spawning run as a pass's would; its
-// own function or the data changing owes it a rerun, as does a failure kept with no lane and no record of what it ran;
-// a test that passed since is no failure, and a run that failed no test leaves the trunk green. While red the gate
+// own function or the data changing owes it a rerun. A failure kept in a lane the index lacks, the real-data lane or
+// none, is judged by its package's own reach, so it stands at the trunk's HEAD and across the plan's edits, and goes
+// once what it reads changes. A test that passed since is no failure, and a run that failed no test leaves the trunk
+// green. While red the gate
 // refuses a change reaching no failing test and admits one reaching it, which runs the failing package before its
 // commit, and a plan-only change; while green it admits any.
 func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
@@ -39,17 +41,26 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 		unrelatedSource = "package unrelated\n\n// Other returns an unrelated value.\nfunc Other() int { return 1 }\n"
 	)
 	type commits struct{ base, head string }
-	// failedAt keeps the test failed at base in the models lane, with what it ran where reach is given.
-	failedAt := func(reach *plan.ExecutedReach) func(t *testing.T, root string, at commits) {
+	// failedIn keeps the test failed in lane, at the trunk's HEAD where head says so and else at base, with what it ran
+	// where reach is given; failedAt keeps it so at base in the models lane.
+	failedIn := func(lane string, head bool, reach *plan.ExecutedReach) func(t *testing.T, root string, at commits) {
 		return func(t *testing.T, root string, at commits) {
-			testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: at.base, Lane: "models", Failed: true, Ended: time.Now()}, key))
+			commit := at.base
+			if head {
+				commit = at.head
+			}
+			testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: commit, Lane: lane, Failed: true, Ended: time.Now()}, key))
 			if reach != nil {
 				kept := *reach
-				kept.Commit = at.base
+				kept.Commit = commit
 				testcheck.NoError(t, plan.RecordTestReach(root, key, kept))
 			}
 		}
 	}
+	failedAt := func(reach *plan.ExecutedReach) func(t *testing.T, root string, at commits) {
+		return failedIn("models", false, reach)
+	}
+	spawning := &plan.ExecutedReach{Machine: plan.MachineIdentity(), Spawns: true}
 	for _, row := range []struct {
 		name, later, content string
 		record               func(t *testing.T, root string, at commits)
@@ -58,17 +69,17 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 		{"no failure", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), func(t *testing.T, root string, at commits) {
 			testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: at.base, Lane: "models", Ended: time.Now()}, key))
 		}, false},
-		{"failed at the trunk's HEAD", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), func(t *testing.T, root string, at commits) {
-			testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: at.head, Lane: "models", Failed: true, Ended: time.Now()}, key))
-		}, true},
+		{"failed at the trunk's HEAD", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), failedIn("models", true, nil), true},
 		{"failed before, what it ran unknown, its lane unreached", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), failedAt(nil), true},
-		{"failed before, kept with no lane", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), func(t *testing.T, root string, at commits) {
-			testcheck.NoError(t, plan.RecordTestResults(root, plan.TestResult{Commit: at.base, Failed: true, Ended: time.Now()}, key))
-		}, false},
+		{"failed at the trunk's HEAD, kept with no lane", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), failedIn("", true, nil), true},
+		{"failed before, kept with no lane, nothing it reads changed", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), failedIn("", false, nil), true},
+		{"failed before, kept with no lane, what it reads changed", "shared/shared.go", "package shared\n\n// Value returns the shared value.\nfunc Value() int { return 2 }\n", failedIn("", false, nil), false},
+		{"failed reading the real data, the plan changed since", plan.Path, "{\"later\": true}\n", failedIn(RealDataLane, false, &ran), true},
+		{"failed reading the real data starting a process, the plan changed since", plan.Path, "{\"later\": true}\n", failedIn(RealDataLane, false, spawning), true},
 		{"failed before, what it ran unchanged", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), failedAt(&ran), true},
 		{"failed before, what it ran changed", "shared/shared.go", "package shared\n\n// Value returns the shared value.\nfunc Value() int { return 2 }\n", failedAt(&ran), false},
 		{"failed before, the plan changed since", plan.Path, "{\"later\": true}\n", failedAt(&ran), true},
-		{"failed before starting a process, the plan changed since", plan.Path, "{\"later\": true}\n", failedAt(&plan.ExecutedReach{Machine: plan.MachineIdentity(), Spawns: true}), true},
+		{"failed before starting a process, the plan changed since", plan.Path, "{\"later\": true}\n", failedAt(spawning), true},
 		{"failed before, an unrelated package's declarations changed", "unrelated/unrelated.go", unrelatedSource + "\n// K is an unrelated constant.\nconst K = 1\n", failedAt(&ran), true},
 		{"failed before, its own function changed", "consumer/consumer_model_test.go", strings.Replace(consumerTest, "_ = Read()", "_ = Read() + 1", 1), failedAt(&ran), false},
 		{"failed before, the data changed", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), func(t *testing.T, root string, at commits) {

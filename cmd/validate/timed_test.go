@@ -112,7 +112,7 @@ func TestAContendedCellIsMeasuredOnceMoreAfterTheOthers(t *testing.T) {
 		!strings.Contains(err.Error(), "1 measured beside other work both times") || !strings.Contains(err.Error(), ":\n  busy-twice") {
 		t.Fatalf("the run ended %v, want two cells acquired, the failed one named with its failure and the twice-contended one reported\n%s", err, out.String())
 	}
-	credit := cycleCellCredit(t.Context(), root, "C:/stores/selected")
+	credit := testcheck.Must(cycleCellCredit(t.Context(), root, "C:/stores/selected"))(t)
 	for _, cell := range plan.Run {
 		if want := cell.ModelName == "busy-once" || cell.ModelName == "quiet"; credit.has(cell.ModelValidation) != want {
 			t.Errorf("%s is credited %t to a resumed cycle, want %t: only a cell measured on a quiet machine earns credit", cell.ModelName, !want, want)

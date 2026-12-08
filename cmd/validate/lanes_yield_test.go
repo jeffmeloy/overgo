@@ -38,8 +38,9 @@ func TestALanesRunYieldsAtAPackageToANewerClose(t *testing.T) {
 		},
 	}
 	var out bytes.Buffer
+	head = commitFixture(t, root, "the fixture's packages")
 	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
-	results := plan.ReadTestResults(lanes.LanesKept)
+	results := testcheck.Must(plan.ReadTestResults(lanes.LanesKept))(t)
 	if !errors.Is(err, processcontrol.ErrIncompleteRun) || !strings.Contains(out.String(), "yields to newer") || strings.Contains(out.String(), "./second\n") {
 		t.Errorf("a run told after its first package that a newer commit is due ended %v; want ErrIncompleteRun, its second package not run\n%s", err, out.String())
 	}
@@ -80,8 +81,9 @@ func TestARunYieldsBetweenTests(t *testing.T) {
 		},
 	}
 	var out bytes.Buffer
+	head = commitFixture(t, root, "the fixture's packages")
 	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
-	results := plan.ReadTestResults(lanes.LanesKept)
+	results := testcheck.Must(plan.ReadTestResults(lanes.LanesKept))(t)
 	first, firstKept := results["fixture/only TestFirst"]
 	_, secondKept := results["fixture/only TestSecond"]
 	if !errors.Is(err, processcontrol.ErrIncompleteRun) || !firstKept || first.Commit != head || first.Failed || secondKept || asked != 2 {

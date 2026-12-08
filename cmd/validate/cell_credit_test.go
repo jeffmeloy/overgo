@@ -34,13 +34,13 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	model, recipeID := testutil.ArtifactID(t, artifact.KindModel, "credit"), testutil.ArtifactID(t, artifact.KindRecipe, "credit")
 	cell := ModelValidation{Model: model, Kind: recipe.TaskTraining, Validation: trainingProof, Recipe: recipeID, Directory: "d:/models/a", Grounding: "dataset:1"}
 
-	first := openCellCredit(path, "commit-a", "store-a")
+	first := testcheck.Must(openCellCredit(path, "commit-a", "store-a"))(t)
 	if first.has(cell) {
 		t.Fatal("a cell is credited before any run acquired it")
 	}
 	testcheck.NoError(t, first.add(cell))
 	// The next process reads the same file.
-	second := openCellCredit(path, "commit-a", "store-a")
+	second := testcheck.Must(openCellCredit(path, "commit-a", "store-a"))(t)
 	if !second.has(cell) {
 		t.Fatal("a cell a killed run acquired is not credited to the run that continues it")
 	}
@@ -67,18 +67,18 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	}
 
 	for name, credit := range map[string]*cellCredit{
-		"another commit": openCellCredit(path, "commit-b", "store-a"),
-		"another store":  openCellCredit(path, "commit-a", "store-b"),
-		"no file":        openCellCredit("", "commit-a", "store-a"),
+		"another commit": testcheck.Must(openCellCredit(path, "commit-b", "store-a"))(t),
+		"another store":  testcheck.Must(openCellCredit(path, "commit-a", "store-b"))(t),
+		"no file":        testcheck.Must(openCellCredit("", "commit-a", "store-a"))(t),
 	} {
 		if credit.has(cell) {
 			t.Errorf("%s credited a cell it did not acquire", name)
 		}
 	}
 	// A run of another commit keeps its own credit, replacing the old.
-	other := openCellCredit(path, "commit-b", "store-a")
+	other := testcheck.Must(openCellCredit(path, "commit-b", "store-a"))(t)
 	testcheck.NoError(t, other.add(cell))
-	if openCellCredit(path, "commit-a", "store-a").has(cell) {
+	if testcheck.Must(openCellCredit(path, "commit-a", "store-a"))(t).has(cell) {
 		t.Error("the credit of the earlier commit survived a run of the next")
 	}
 
@@ -122,14 +122,16 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 		c.Validation = guardValidation
 		return bound(c)
 	}
-	acquired := openCellCredit(kept, "commit-a", "store-a")
+	acquired := testcheck.Must(openCellCredit(kept, "commit-a", "store-a"))(t)
 	acquire := func(cells ...ModelValidation) {
 		t.Helper()
 		for _, c := range cells {
 			testcheck.NoError(t, acquired.add(c))
 		}
 	}
-	resumed := func(c ModelValidation) bool { return openCellCredit(kept, "commit-a", "store-a").has(c) }
+	resumed := func(c ModelValidation) bool {
+		return testcheck.Must(openCellCredit(kept, "commit-a", "store-a"))(t).has(c)
+	}
 	acquire(serving(), proof(), smoke())
 	if !resumed(serving()) || !resumed(proof()) || !resumed(smoke()) {
 		t.Fatal("unchanged declared files lost credit")
@@ -270,7 +272,7 @@ func TestResumedRunStartsAgainACellWhoseWeightsChanged(t *testing.T) {
 		testcheck.NoError(t, bindCells(t.Context(), testcheck.RepoRoot(t), store, cells, "fixture-execution"))
 		return Plan{Run: []Selected{{ModelValidation: cells[0]}}}
 	}
-	testcheck.NoError(t, openCellCredit(kept, head, storeRoot).add(bound().Run[0].ModelValidation))
+	testcheck.NoError(t, testcheck.Must(openCellCredit(kept, head, storeRoot))(t).add(bound().Run[0].ModelValidation))
 	var out bytes.Buffer
 	if err := executeRun(t.Context(), &out, root, storeRoot, nil, bound(), scopeCells); err != nil || !strings.Contains(out.String(), "kept credited") {
 		t.Fatalf("a cell whose weights are as they were was started again: %v\n%s", err, out.String())

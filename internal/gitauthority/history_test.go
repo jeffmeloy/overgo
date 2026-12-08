@@ -91,3 +91,44 @@ func gitTestCommand(t *testing.T, repository string, arguments ...string) string
 	}
 	return strings.TrimSpace(string(output))
 }
+
+// TestObjectsReadsManyInOneProcess holds Objects to answering every name it is asked in one git cat-file process, in
+// the order asked, each file's bytes as the commit holds them, empty and blank-named ones among them, and leaving out a
+// path the commit lacks (SQA-686: a judgment showed each of thousands of files by a git process of its own), and
+// CleanHead to saying whether a checkout holds anything beside its commit (SQA-684).
+func TestObjectsReadsManyInOneProcess(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	git := func(arguments ...string) {
+		t.Helper()
+		command := exec.Command("git", append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, arguments...)...)
+		command.Dir = root
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", arguments, err, output)
+		}
+	}
+	files := map[string]string{"a.go": "package a\n", "dir/b.go": "package b\n\nfunc B() {}\n", "empty.go": "", "with space.go": "package c\n"}
+	for name, content := range files {
+		testcheck.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(content), 0o600))
+	}
+	git("init", "-q")
+	git("add", "-A")
+	git("commit", "-q", "-m", "fixture")
+	names := []string{"HEAD:dir/b.go", "HEAD:gone.go", "HEAD:empty.go", "HEAD:with space.go", "HEAD:a.go"}
+	objects := testcheck.Must(Objects(t.Context(), root, names))(t)
+	for _, name := range names {
+		content, found := objects[name]
+		want, held := files[strings.TrimPrefix(name, "HEAD:")]
+		if found != held || string(content) != want {
+			t.Errorf("Objects read %s as %q (found %t); want %q (held %t)", name, content, found, want, held)
+		}
+	}
+	if commit, clean, err := CleanHead(t.Context(), root); err != nil || !clean || len(commit) != 40 {
+		t.Fatalf("a committed checkout reads %q, clean %t, %v; want its commit and clean", commit, clean, err)
+	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "new.go"), []byte("package a\n"), 0o600))
+	if _, clean, err := CleanHead(t.Context(), root); err != nil || clean {
+		t.Fatalf("a checkout holding an untracked file reads clean %t, %v; want it not clean", clean, err)
+	}
+}

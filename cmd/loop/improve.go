@@ -133,7 +133,8 @@ func (r *runRecorder) end() {
 	}
 }
 
-// write keeps the record; a record that cannot be kept leaves the run as it is.
+// write keeps the record; a record that cannot be kept leaves the run as it is, and one that cannot be read is left as
+// it is, never written over with what the run holds alone (SQA-685).
 func (r *runRecorder) write() {
 	if r.fall != nil {
 		r.run.Fall = r.fall()
@@ -141,7 +142,12 @@ func (r *runRecorder) write() {
 	// What the run's phases wrote into the record as they ran is kept: each phase's failed tests and packages
 	// (plan.RecordFailure, plan.RecordPackage) and the run's file digests (plan.RecordDigests). A run begun again is a
 	// record of its own, so it hashes every file again.
-	if kept, read := plan.ReadMeasurementRun(r.root); read && kept.Started.Equal(r.run.Started) {
+	kept, read, err := plan.ReadMeasurementRun(r.root)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "loop: the measurement run's record is left as it is, unread and unwritten: %v\n", err)
+		return
+	}
+	if read && kept.Started.Equal(r.run.Started) {
 		r.run.Digests = kept.Digests
 		for at := range min(len(kept.Phases), len(r.run.Phases)) {
 			r.run.Phases[at].Failed, r.run.Phases[at].Packages = kept.Phases[at].Failed, kept.Phases[at].Packages
@@ -157,15 +163,17 @@ func (r *runRecorder) write() {
 	}
 }
 
-// chosen is the choice the run's cells phase kept in its record, nil where it kept none.
-func (r *runRecorder) chosen() []string {
+// chosen is the choice the run's cells phase kept in its record, nil where it kept none, and an error where the record
+// cannot be read, whose choice the publication would otherwise read as none and fall back to the list (SQA-527, SQA-685).
+func (r *runRecorder) chosen() ([]string, error) {
 	if r == nil {
-		return nil
+		return nil, nil
 	}
-	if kept, read := plan.ReadMeasurementRun(r.root); read && kept.Started.Equal(r.run.Started) {
-		return kept.Chosen
+	kept, read, err := plan.ReadMeasurementRun(r.root)
+	if err != nil || !read || !kept.Started.Equal(r.run.Started) {
+		return nil, err
 	}
-	return nil
+	return kept.Chosen, nil
 }
 
 // choose keeps in the run's record the choice a credited cells phase made in an earlier run of the key, for its
@@ -519,14 +527,20 @@ func cycleCreditEnvironment(stateDirectory string) string {
 	return clioptions.CycleCreditEnvironment + "=" + filepath.Join(stateDirectory, processlock.CycleCredit.Name())
 }
 
-// readCycleState is the state kept for key: none, for another key or when
-// nothing is kept.
-func readCycleState(path, key string) cycleState {
+// readCycleState is the state kept for key: none, for another key or when nothing is kept, and an error where what is
+// kept cannot be read, which the phases would otherwise write over (SQA-685).
+func readCycleState(path, key string) (cycleState, error) {
 	var state cycleState
-	if err := jsonfile.DecodeStrict(path, &state); err != nil || state.Key != key {
-		return cycleState{Key: key}
+	err := jsonfile.DecodeStrict(path, &state)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return cycleState{Key: key}, nil
+	case err != nil:
+		return cycleState{}, fmt.Errorf("the cycle's state %s cannot be read: %w", path, err)
+	case state.Key != key:
+		return cycleState{Key: key}, nil
 	}
-	return state
+	return state, nil
 }
 
 // obligationsDigest names what the dry-run plan asks of a cycle: the model,
@@ -621,7 +635,10 @@ func fillCycle(checkout, store string, run *runRecorder, start validateStart) er
 func measureCyclePhases(statePath, key string, report io.Writer, published func() error, run *runRecorder, validate func(ctx context.Context, environment []string, arguments ...string) error) error {
 	errorFile := filepath.Join(os.TempDir(), fmt.Sprintf("overgo-loop-measure-%d.error", os.Getpid()))
 	defer os.Remove(errorFile)
-	state := readCycleState(statePath, key)
+	state, err := readCycleState(statePath, key)
+	if err != nil {
+		return err
+	}
 	var failed []error
 	phase := func(name string, arguments ...string) bool {
 		_ = os.Remove(errorFile)
@@ -664,7 +681,11 @@ func measureCyclePhases(statePath, key string, report io.Writer, published func(
 	remeasured := !state.Cells
 	if remeasured {
 		state.Cells = phase("cells", "-run", "-cells", "-reached")
-		state.Chosen = run.chosen()
+		chosen, err := run.chosen()
+		if err != nil {
+			return errors.Join(append(failed, err)...)
+		}
+		state.Chosen = chosen
 		remember()
 	} else {
 		credit("cells")
@@ -687,7 +708,11 @@ func measureCyclePhases(statePath, key string, report io.Writer, published func(
 // failedLanesRefusal stops a measurement run before taking the card turn or running preflight when recorded lane
 // failures remain in root's test_passes.json after waiting on the lanes lock (SQA-633).
 func failedLanesRefusal(root string) error {
-	if failed := plan.FailedLaneTests(root); len(failed) != 0 {
+	failed, err := plan.FailedLaneTests(root)
+	if err != nil {
+		return err
+	}
+	if len(failed) != 0 {
 		return fmt.Errorf("loop: failed lane tests remain on record: %s", strings.Join(failed, ", "))
 	}
 	return nil

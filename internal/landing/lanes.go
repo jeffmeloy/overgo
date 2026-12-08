@@ -753,7 +753,11 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 	}
 	kept := cmp.Or(l.trunk, l.Repo)
 	current := sync.OnceValues(func() (func(lane, pkg, key string) bool, error) {
-		return holdingAt(ctx, l.stageRoot(), "", kept, plan.ReadTestResults(kept), l.census(), false)
+		results, err := plan.ReadTestResults(kept)
+		if err != nil {
+			return nil, err
+		}
+		return holdingAt(ctx, l.stageRoot(), "", kept, results, l.census(), false)
 	})
 	l.deferredLanes = nil
 	paths, err := l.reachingPaths(ctx)
@@ -846,7 +850,7 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 // no test and reaches none (SQA-666: a comment in cmd/evaluate/soak_test.go ran its 23 GPU tests); where the change
 // cannot be read so, every path.
 func (l *landing) reachingPaths(ctx context.Context) ([]string, error) {
-	changed, err := changesSince(treeAt{ctx: ctx, root: l.stageRoot()}, l.builtOn())
+	changed, err := changesSince(newTreeAt(ctx, l.stageRoot(), ""), l.builtOn())
 	if err != nil {
 		return nil, err
 	}

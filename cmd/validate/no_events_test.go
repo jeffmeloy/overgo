@@ -45,8 +45,9 @@ func TestAToolchainErrorIsNotAFailedTest(t *testing.T) {
 		},
 	}
 	var out bytes.Buffer
+	head = commitFixture(t, root, "the fixture's packages")
 	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
-	results := plan.ReadTestResults(lanes.LanesKept)
+	results := testcheck.Must(plan.ReadTestResults(lanes.LanesKept))(t)
 	if !errors.Is(err, processcontrol.ErrIncompleteRun) || !strings.Contains(out.String(), "go test reported nothing") {
 		t.Fatalf("a run whose go command lost its work folder ended %v; want ErrIncompleteRun, said\n%s", err, out.String())
 	}

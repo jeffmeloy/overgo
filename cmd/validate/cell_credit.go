@@ -35,21 +35,29 @@ type cellCredit struct {
 	credit map[string]bool
 }
 
-// openCellCredit reads the credit at path for commit and store; an absent path keeps none, and a
-// file kept for another commit or store, or one that cannot be read, holds none.
-func openCellCredit(path, commit, store string) *cellCredit {
+// openCellCredit reads the credit at path for commit and store; an absent path keeps none, a file kept for another
+// commit or store holds none, and one that cannot be read is an error, which the credit's next cell would otherwise
+// write over (SQA-685).
+func openCellCredit(path, commit, store string) (*cellCredit, error) {
 	credit := &cellCredit{path: path, Commit: commit, Store: store, credit: map[string]bool{}}
 	if path == "" {
-		return credit
+		return credit, nil
 	}
 	var kept cellCredit
-	if err := jsonfile.DecodeStrict(path, &kept); err == nil && kept.Commit == commit && kept.Store == store {
+	err := jsonfile.DecodeStrict(path, &kept)
+	if errors.Is(err, fs.ErrNotExist) {
+		return credit, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the cycle's cell credit %s cannot be read: %w", path, err)
+	}
+	if kept.Commit == commit && kept.Store == store {
 		credit.Cells = kept.Cells
 		for _, cell := range kept.Cells {
 			credit.credit[cell] = true
 		}
 	}
-	return credit
+	return credit, nil
 }
 
 // cellKey names a cell by what a run of it consumes: its model, task, validation, protocol,
@@ -216,7 +224,7 @@ func (credit *cellCredit) add(cell ModelValidation) error {
 
 // cycleCellCredit is the credit of this run: the file the cycle named for the commit root holds
 // and the store the cells go to, or none when no file is named or the commit cannot be read.
-func cycleCellCredit(ctx context.Context, root, storeRoot string) *cellCredit {
+func cycleCellCredit(ctx context.Context, root, storeRoot string) (*cellCredit, error) {
 	path := os.Getenv(clioptions.CycleCreditEnvironment)
 	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
 	if path == "" || err != nil {

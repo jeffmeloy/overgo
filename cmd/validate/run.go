@@ -265,7 +265,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		return false
 	}
-	suites = orderKept(suites, selected.LanesKept, orderSuitesOldestFinished)
+	suites, err := orderKept(suites, selected.LanesKept, orderSuitesOldestFinished)
+	if err != nil {
+		return err
+	}
 	keep, err := resultKeeper(ctx, output, root, selected.LanesKept, len(suites) > 0)
 	if err != nil {
 		return err
@@ -298,7 +301,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			standing = func(pkg, test string) (bool, bool) { return selected.Standing(suite.Name, pkg, test) }
 		}
 		steps, left, failing := testSteps(root, suite, standing)
-		steps = orderKept(steps, selected.LanesKept, orderStepsOldestPackageFirst)
+		steps, orderErr := orderKept(steps, selected.LanesKept, orderStepsOldestPackageFirst)
+		if orderErr != nil {
+			return orderErr
+		}
 		total := 0
 		for _, count := range left {
 			total += count
@@ -454,7 +460,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		fmt.Fprintln(output, "validate -run: a cycle lane did not finish cleanly, so no cell is measured")
 		cells = nil
 	}
-	credit := cycleCellCredit(ctx, root, storeRoot)
+	credit, err := cycleCellCredit(ctx, root, storeRoot)
+	if err != nil {
+		return err
+	}
 	// again holds the second measurement of each timed cell whose first was taken beside other work.
 	var again []func()
 	for index, sel := range cells {
@@ -923,28 +932,22 @@ func displayName(cell ModelValidation) string {
 	return cell.Model.String()
 }
 
-// trunkCheckout is the trunk's checkout of the repository root is a worktree of, whose state keeps a run's lanes' ends;
-// none outside a repository.
-func trunkCheckout(ctx context.Context, root string) string {
-	common, err := gitauthority.Query(ctx, root, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return ""
-	}
-	return filepath.Dir(filepath.FromSlash(strings.TrimSpace(string(common))))
-}
-
 // resultKeeper keeps a run's lane tests' results as each ends (plan.RecordTestResults), at the commit root holds, which
 // may be a worktree of the trunk's, in the state of the checkout kept, so a run cut short or yielded keeps what it ran
-// (lanes-record); it keeps nothing where none is kept or no lane runs.
+// (lanes-record); it keeps nothing where none is kept, no lane runs, or the checkout holds uncommitted changes, whose
+// results are no commit's (gitauthority.CleanHead).
 func resultKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (func(outcome plan.TestResult, tests ...string), error) {
 	if kept == "" || !lanes {
 		return func(plan.TestResult, ...string) {}, nil
 	}
-	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
+	commit, clean, err := gitauthority.CleanHead(ctx, root)
 	if err != nil {
 		return nil, err
 	}
-	commit := strings.TrimSpace(string(head))
+	if !clean {
+		fmt.Fprintf(output, "validate -run: the checkout holds uncommitted changes, so no result is kept as %.12s's\n", commit)
+		return func(plan.TestResult, ...string) {}, nil
+	}
 	dataDigest, err := plan.CurrentDataDigest()
 	if err != nil {
 		return nil, err
@@ -966,16 +969,21 @@ type keptReaches struct {
 }
 
 // reachKeeper is where a run keeps what each lane test executed, beside its result, in the state of the checkout kept
-// (plan.RecordTestReach), at the commit root holds; none where none is kept or no lane runs.
+// (plan.RecordTestReach), at the commit root holds; none where none is kept, no lane runs, or the checkout holds
+// uncommitted changes (gitauthority.CleanHead).
 func reachKeeper(ctx context.Context, output io.Writer, root, kept string, lanes bool) (keptReaches, error) {
 	if kept == "" || !lanes {
 		return keptReaches{}, nil
 	}
-	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
+	commit, clean, err := gitauthority.CleanHead(ctx, root)
+	if err != nil || !clean {
+		return keptReaches{}, err
+	}
+	known, err := plan.ReadTestReach(kept)
 	if err != nil {
 		return keptReaches{}, err
 	}
-	return keptReaches{module: landing.ModulePath(root), kept: kept, commit: strings.TrimSpace(string(head)), known: plan.ReadTestReach(kept), output: output}, nil
+	return keptReaches{module: landing.ModulePath(root), kept: kept, commit: commit, known: known, output: output}, nil
 }
 
 // keep keeps what the test of pkg executed, as its run says, at the run's commit; nothing where nothing is kept.

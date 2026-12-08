@@ -136,7 +136,14 @@ func claimStandings(ctx context.Context, output io.Writer, root string) error {
 	if err != nil {
 		return err
 	}
-	passes := plan.ReadTestResults(cmp.Or(trunkCheckout(ctx, root), root))
+	trunk, err := gitauthority.TrunkCheckout(ctx, root)
+	if err != nil {
+		return err
+	}
+	passes, err := plan.ReadTestResults(cmp.Or(trunk, root))
+	if err != nil {
+		return err
+	}
 	for _, item := range slices.SortedFunc(slices.Values(document.Claims), func(left, right claim) int { return strings.Compare(left.ID, right.ID) }) {
 		directory, test, ok := item.test()
 		if !ok {

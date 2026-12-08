@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -38,6 +39,8 @@ type RunLikeReport struct {
 	Failed   []string `json:"failed,omitempty"`
 	TempDir  string   `json:"temp_dir"`
 	Recorded int      `json:"recorded"`
+	// Unkept says why nothing ran was recorded, where nothing was.
+	Unkept string `json:"unkept,omitzero"`
 }
 
 // RunLikeLanding runs go test over opts.Packages (defaulting to ./...) in the
@@ -83,38 +86,44 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (RunLikeReport, er
 	}
 	args = append(args, packages...)
 
+	// What ran is kept under HEAD only where HEAD is what ran: a checkout with uncommitted changes ran them, and its
+	// results kept under HEAD would read as HEAD's, a reverted pass skipping a test that fails there and a reverted
+	// failure turning a green trunk red (SQA-684). They are kept in the trunk's checkout, whose records every runner reads.
+	commit, clean, err := gitauthority.CleanHead(ctx, repo)
+	if err != nil {
+		return RunLikeReport{}, err
+	}
 	report, runErr := testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: "go", Args: args, Dir: repo, Env: env},
 		testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Tests: testProgress(opts.Log, "run-tests")})
 	passed, failed, _ := plan.ReportResults(report)
 	slices.Sort(passed)
 	slices.Sort(failed)
-	commit := ""
-	if out, qErr := gitauthority.Query(ctx, repo, "rev-parse", "HEAD"); qErr == nil {
-		commit = strings.TrimSpace(string(out))
-	}
-	ended := time.Now()
-	recorded := 0
+	ran := RunLikeReport{Commit: commit, Passed: passed, Failed: failed, TempDir: tempDir}
 	var recordErr error
-	if len(passed) > 0 {
-		if err := plan.RecordTestResults(repo, plan.TestResult{Commit: commit, DataDigest: digest, Ended: ended}, passed...); err != nil {
-			recordErr = errors.Join(recordErr, err)
-		} else {
-			recorded += len(passed)
+	if !clean {
+		ran.Unkept = "the checkout holds uncommitted changes, so what ran is not kept as " + ran.Commit + "'s"
+		if opts.Log != nil {
+			_, _ = fmt.Fprintln(opts.Log, "run-tests: "+ran.Unkept)
 		}
-	}
-	if len(failed) > 0 {
-		if err := plan.RecordTestResults(repo, plan.TestResult{Commit: commit, DataDigest: digest, Failed: true, Ended: ended}, failed...); err != nil {
-			recordErr = errors.Join(recordErr, err)
-		} else {
-			recorded += len(failed)
+	} else {
+		trunk, err := gitauthority.TrunkCheckout(ctx, repo)
+		if err != nil {
+			return ran, err
 		}
-	}
-	ran := RunLikeReport{
-		Commit:   commit,
-		Passed:   passed,
-		Failed:   failed,
-		TempDir:  tempDir,
-		Recorded: recorded,
+		kept, ended := cmp.Or(trunk, repo), time.Now()
+		for _, outcome := range []struct {
+			failed bool
+			tests  []string
+		}{{false, passed}, {true, failed}} {
+			if len(outcome.tests) == 0 {
+				continue
+			}
+			if err := plan.RecordTestResults(kept, plan.TestResult{Commit: ran.Commit, DataDigest: digest, Failed: outcome.failed, Ended: ended}, outcome.tests...); err != nil {
+				recordErr = errors.Join(recordErr, err)
+				continue
+			}
+			ran.Recorded += len(outcome.tests)
+		}
 	}
 	if runErr != nil {
 		// What failed and why, a failing test's assertion tail or the compiler's diagnostic, comes from the run's own

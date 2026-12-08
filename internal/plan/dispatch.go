@@ -187,7 +187,9 @@ func ResolveDispatch(ctx context.Context, root string, request DispatchRequest) 
 			return Dispatch{}, err
 		}
 	}
-	dispatch.FailedTests = failedLaneTestsFor(document, repository)
+	if dispatch.FailedTests, err = failedLaneTestsFor(document, repository); err != nil {
+		return Dispatch{}, err
+	}
 	dispatch.Line = dispatchLine(dispatch)
 	if stop.State != stopAbsent {
 		dispatch.Stop = &stop
@@ -306,9 +308,9 @@ func selectDispatch(document Plan, reference string) (Dispatch, error) {
 // besideThePlan is document with what the repository records beside it, which dispatch and admission both read: the
 // card's holder while a measurement run measures (cardHolder).
 func besideThePlan(document Plan, repository, head string) (Plan, error) {
-	run, recorded := ReadMeasurementRun(repository)
+	run, recorded, err := ReadMeasurementRun(repository)
 	document.cardHolder = cardHolder(run, recorded)
-	return document, nil
+	return document, err
 }
 
 // AdmitLanding refuses refs, landed together on document in the worktree at root, that dispatch would not give the
@@ -453,10 +455,10 @@ func (decision Decision) holds() string {
 
 // failedLaneTestsFor returns every recorded failed lane test in root that no
 // open plan row already names (by full key or test name).
-func failedLaneTestsFor(document Plan, root string) []string {
-	failed := FailedLaneTests(root)
-	if len(failed) == 0 || len(document.Items) == 0 {
-		return failed
+func failedLaneTestsFor(document Plan, root string) ([]string, error) {
+	failed, err := FailedLaneTests(root)
+	if err != nil || len(failed) == 0 || len(document.Items) == 0 {
+		return failed, err
 	}
 	var out []string
 	for _, entry := range failed {
@@ -486,5 +488,5 @@ func failedLaneTestsFor(document Plan, root string) []string {
 			out = append(out, entry)
 		}
 	}
-	return out
+	return out, nil
 }

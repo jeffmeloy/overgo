@@ -123,14 +123,14 @@ func recordRunning(path string, change func(*MeasurementPhase)) error {
 	return jsonfile.Write(path, run, runRecordMode)
 }
 
-// ReadMeasurementRun reads the newest run's record of the checkout at root;
-// false when none is kept or it cannot be read.
-func ReadMeasurementRun(root string) (MeasurementRun, bool) {
+// ReadMeasurementRun reads the newest run's record of the checkout at root; false when none is kept, and an error where
+// it cannot be read (jsonfile.DecodeKept).
+func ReadMeasurementRun(root string) (MeasurementRun, bool, error) {
 	var run MeasurementRun
-	if jsonfile.Decode(processlock.MeasurementRun.Path(root), &run) != nil {
-		return MeasurementRun{}, false
+	if _, err := jsonfile.DecodeKept(processlock.MeasurementRun.Path(root), &run); err != nil {
+		return MeasurementRun{}, false, err
 	}
-	return run, !run.Started.IsZero()
+	return run, !run.Started.IsZero(), nil
 }
 
 // HoldsTheCard says the run is measuring now, holding the graphics card: it has not ended and its process lives. On

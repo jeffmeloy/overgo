@@ -54,6 +54,7 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 		},
 	}
 	var output bytes.Buffer
+	head = commitFixture(t, root, "the fixture's packages")
 	err := executeRun(t.Context(), &output, root, "C:/stores/selected", nil, suites, scopeLanes)
 	reported := output.String()
 	if err == nil || !strings.Contains(err.Error(), "TestFails") {
@@ -68,7 +69,7 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 	if !strings.Contains(reported, "cycle lane later does not run: stopped at first failing test") {
 		t.Fatalf("later lane was not reported stopped on earlier failure:\n%s", reported)
 	}
-	results := plan.ReadTestResults(kept)
+	results := testcheck.Must(plan.ReadTestResults(kept))(t)
 	if pass := results["lanefixture/alpha TestEarlierPasses"]; pass.Commit != head || pass.Failed {
 		t.Fatalf("earlier pass was not preserved: %+v", results)
 	}

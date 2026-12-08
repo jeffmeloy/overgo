@@ -38,6 +38,7 @@ func TestCycleLaneOrderRunsOldestFinishedFirst(t *testing.T) {
 	// Run 1: yield after the first lane finishes; second (never-run Each lane) must run first and record plan.LaneTest("second").
 	asked := 0
 	var out1 bytes.Buffer
+	head = commitFixture(t, root, "the fixture's packages")
 	err := executeRun(t.Context(), &out1, root, "C:/stores/selected", nil, Plan{
 		Suites:    suites,
 		LanesKept: kept,
@@ -52,7 +53,7 @@ func TestCycleLaneOrderRunsOldestFinishedFirst(t *testing.T) {
 	if !strings.Contains(out1.String(), "cycle lane third yields to newer") || !strings.Contains(out1.String(), "cycle lane first does not run") {
 		t.Fatalf("run 1 output did not run second first and yield at third before first:\n%s", out1.String())
 	}
-	results := plan.ReadTestResults(kept)
+	results := testcheck.Must(plan.ReadTestResults(kept))(t)
 	if second := results[plan.LaneTest("second")]; second.Commit != head || second.Failed {
 		t.Fatalf("finished Each lane second record = %+v; want passing at %s", second, head)
 	}
@@ -93,7 +94,7 @@ func TestCycleLaneOrderRunsOldestFinishedFirst(t *testing.T) {
 	if !errors.Is(err, processcontrol.ErrIncompleteRun) {
 		t.Fatalf("run 3 returned %v; want ErrIncompleteRun\n%s", err, out3.String())
 	}
-	yieldResults := plan.ReadTestResults(keptYield)
+	yieldResults := testcheck.Must(plan.ReadTestResults(keptYield))(t)
 	modelsRec, recorded := yieldResults[plan.LaneTest("models")]
 	if !recorded || modelsRec.Failed || !modelsRec.Yielded || modelsRec.Commit != head {
 		t.Fatalf("yielded models lane record = %+v (recorded=%t); want Yielded=true Failed=false at %s", modelsRec, recorded, head)
@@ -144,6 +145,7 @@ func TestCycleLanePackagesRunFailedAndOldestFirst(t *testing.T) {
 	// Run 1: yield after the first package; delta (failed) must run first.
 	asked := 0
 	var out1 bytes.Buffer
+	commitFixture(t, root, "the fixture's packages")
 	err := executeRun(t.Context(), &out1, root, "C:/stores/selected", nil, Plan{
 		Suites:    []landing.CycleLane{suite},
 		LanesKept: kept,

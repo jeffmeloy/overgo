@@ -2,7 +2,9 @@ package landing
 
 import (
 	"bytes"
+	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -17,7 +20,9 @@ import (
 // RunLikeLanding runs tests in the landing's stable environment (TMPDIR,
 // driver identity, OVERGO_DATA_DIGEST, and OVERGO_CUDA_TEST=1 when Card is
 // set), continues past the first failure without -failfast, and records both
-// passing and failing results in test_passes.json.
+// passing and failing results in test_passes.json under the commit it ran; and
+// that a checkout holding uncommitted changes keeps nothing of what it ran,
+// saying why, as its results kept under HEAD would read as HEAD's (SQA-684).
 func TestARunLikeALandingRecordsWhatItRan(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
@@ -54,6 +59,10 @@ func TestSecondStillRunsAndPasses(t *testing.T) {
 }
 `,
 	})
+	git := fixtureGit(t, repo)
+	git("init", "-q")
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
 	var log bytes.Buffer
 	report, err := RunLikeLanding(t.Context(), RunLikeOptions{
 		Repo:     repo,
@@ -76,7 +85,7 @@ func TestSecondStillRunsAndPasses(t *testing.T) {
 	if report.Recorded != 2 || !strings.Contains(report.TempDir, "overgo-gate-tmp") {
 		t.Fatalf("report = %+v; want Recorded=2 and landing TempDir", report)
 	}
-	results := plan.ReadTestResults(repo)
+	results := testcheck.Must(plan.ReadTestResults(repo))(t)
 	if passRes, ok := results["fixture/p TestSecondStillRunsAndPasses"]; !ok || passRes.Failed {
 		t.Fatalf("test_passes.json missing pass record: %+v", results)
 	}
@@ -85,6 +94,13 @@ func TestSecondStillRunsAndPasses(t *testing.T) {
 	}
 	if _, statErr := os.Stat(report.TempDir); statErr != nil {
 		testcheck.NoError(t, statErr)
+	}
+	kept := testcheck.Must(os.ReadFile(filepath.Join(repo, processlock.StateDirectory, processlock.TestResults.Name())))(t)
+	testcheck.WriteTextFile(t, repo, "p/extra_test.go", "package p\n\nimport \"testing\"\n\nfunc TestUncommitted(t *testing.T) {}\n")
+	dirty, _ := RunLikeLanding(t.Context(), RunLikeOptions{Repo: repo, Packages: []string{"./p"}, Card: true, Log: io.Discard})
+	if dirty.Recorded != 0 || dirty.Unkept == "" || !slices.Contains(dirty.Passed, "fixture/p TestUncommitted") ||
+		string(testcheck.Must(os.ReadFile(filepath.Join(repo, processlock.StateDirectory, processlock.TestResults.Name())))(t)) != string(kept) {
+		t.Fatalf("a run of a checkout holding uncommitted changes reported %+v and kept its results; want them run and none kept, saying why", dirty)
 	}
 
 	// Build/compile stderr is surfaced directly too, so a broken package never
@@ -97,6 +113,10 @@ import "testing"
 func TestBroken(t *testing.T) { _ = missingSymbol }
 `,
 	})
+	brokenGit := fixtureGit(t, broken)
+	brokenGit("init", "-q")
+	brokenGit("add", "-A")
+	brokenGit("commit", "-q", "-m", "base")
 	var buildLog bytes.Buffer
 	_, buildErr := RunLikeLanding(t.Context(), RunLikeOptions{
 		Repo:     broken,

@@ -27,13 +27,13 @@ type testReaches struct {
 }
 
 // ReadTestReach reads the reach of each test kept at root, by PassedTest, with its executed functions' keys; none where
-// nothing is kept or it cannot be read. What a test's last run executed decides whether a change reruns it
+// nothing is kept, and an error where the record cannot be read (jsonfile.DecodeKept). What a test's last run executed decides whether a change reruns it
 // (retries-keep-passes): a test reruns when a function it executed changed, not when a file it merely imports did
 // (owner, 2026-12-06: a touch is no reason to rerun a long model test).
-func ReadTestReach(root string) map[string]ExecutedReach {
+func ReadTestReach(root string) (map[string]ExecutedReach, error) {
 	var kept testReaches
-	if jsonfile.Decode(processlock.TestReach.Path(root), &kept) != nil {
-		return map[string]ExecutedReach{}
+	if _, err := jsonfile.DecodeKept(processlock.TestReach.Path(root), &kept); err != nil {
+		return nil, err
 	}
 	read := make(map[string]ExecutedReach, len(kept.Tests))
 	for test, reach := range kept.Tests {
@@ -45,7 +45,7 @@ func ReadTestReach(root string) map[string]ExecutedReach {
 		}
 		read[test] = ExecutedReach{Commit: reach.Commit, Machine: reach.Machine, Spawns: reach.Spawns, Functions: functions}
 	}
-	return read
+	return read, nil
 }
 
 // ExecutedReach is a test's reach as read: TestReach with its functions named.
@@ -69,8 +69,11 @@ func RecordTestReach(root, test string, reach ExecutedReach) (err error) {
 		return err
 	}
 	var kept testReaches
-	if jsonfile.Decode(path, &kept) != nil || kept.Tests == nil {
-		kept = testReaches{Tests: map[string]TestReach{}}
+	if _, err := jsonfile.DecodeKept(path, &kept); err != nil {
+		return err
+	}
+	if kept.Tests == nil {
+		kept.Tests = map[string]TestReach{}
 	}
 	index := make(map[string]int, len(kept.Functions))
 	for at, function := range kept.Functions {

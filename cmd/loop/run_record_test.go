@@ -96,7 +96,8 @@ func TestARunRecordsItsEnd(t *testing.T) {
 	if _, err := loop.Improve(improver); err == nil {
 		t.Fatal("a cycle whose cells failed reported none")
 	}
-	first, kept := plan.ReadMeasurementRun(repository)
+	first, kept, err := plan.ReadMeasurementRun(repository)
+	testcheck.NoError(t, err)
 	if !kept || first.Commit != measured || first.Process == 0 || first.Ended.IsZero() || first.Filed != 0 {
 		t.Fatalf("the first run's record = %+v (kept %t), want its commit, process and end, filing nothing", first, kept)
 	}
@@ -120,7 +121,8 @@ func TestARunRecordsItsEnd(t *testing.T) {
 	if _, err := loop.Improve(improver); err == nil {
 		t.Fatal("a cycle whose cells failed reported none")
 	}
-	second, _ := plan.ReadMeasurementRun(repository)
+	second, _, err := plan.ReadMeasurementRun(repository)
+	testcheck.NoError(t, err)
 	if _, carried := second.Digests["run-1.gguf"]; carried || second.Digests["run-2.gguf"] != "digest" {
 		t.Fatalf("the run begun again kept the first run's digests %v, want its own", second.Digests)
 	}

@@ -38,16 +38,6 @@ func heldBy(root, session string) string {
 	return held
 }
 
-// trunkCheckout is the trunk's checkout of the repository root is a worktree of: the main worktree, whose git directory
-// every worktree shares. Outside a repository it is none.
-func trunkCheckout(root string) string {
-	common, err := gitauthority.Query(context.Background(), root, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return ""
-	}
-	return filepath.Dir(filepath.FromSlash(strings.TrimSpace(string(common))))
-}
-
 // within is path relative to directory, and whether it lies inside it.
 func within(directory, path string) (string, bool) {
 	relative, err := filepath.Rel(directory, path)

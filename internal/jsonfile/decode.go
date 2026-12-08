@@ -5,6 +5,8 @@ package jsonfile
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 
@@ -16,6 +18,20 @@ func Decode(path string, destination any) error {
 	return decode(path, destination, json.Unmarshal)
 }
 
+// DecodeKept decodes the record kept at path into destination and says whether one is kept: none is no error, and any
+// other failure to read or decode it is, so no reader takes a record it cannot read for an empty one and no writer
+// writes over it (SQA-685: an unreadable test_passes.json read as empty, and the next result kept wiped 6,385 entries).
+func DecodeKept(path string, destination any) (kept bool, err error) {
+	switch err := Decode(path, destination); {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("the record %s cannot be read: %w", path, err)
+	}
+	return true, nil
+}
+
+// DecodeStrict decodes the file at path into destination, refusing a field destination does not name.
 func DecodeStrict(path string, destination any) error {
 	return decode(path, destination, strictjson.DecodeBytes)
 }

@@ -26,7 +26,11 @@ const deferredRetestMarker = "deferred to post-commit re-test"
 // says again whether it fails; a run that recorded no failed test leaves none:
 // trunk is red only while a test fails (red-from-records, the owner's "why red if no failure").
 func FailingTests(ctx context.Context, root string) ([]string, error) {
-	failed := slices.DeleteFunc(plan.FailedLaneTests(root), func(key string) bool { return strings.HasPrefix(key, "cycle lane ") })
+	recorded, err := plan.FailedLaneTests(root)
+	if err != nil {
+		return nil, err
+	}
+	failed := slices.DeleteFunc(recorded, func(key string) bool { return strings.HasPrefix(key, "cycle lane ") })
 	if len(failed) == 0 {
 		return nil, nil
 	}
@@ -34,7 +38,10 @@ func FailingTests(ctx context.Context, root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	results := plan.ReadTestResults(root)
+	results, err := plan.ReadTestResults(root)
+	if err != nil {
+		return nil, err
+	}
 	holds, err := holdingAt(ctx, root, strings.TrimSpace(string(head)), root, results, nil, true)
 	if err != nil {
 		return nil, err

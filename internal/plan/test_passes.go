@@ -47,15 +47,15 @@ func PassedTest(pkg, test string) string { return pkg + " " + test }
 // LaneTest names a cycle lane run whole as its result is kept, beside the tests of the lanes run test by test.
 func LaneTest(lane string) string { return "cycle lane " + lane }
 
-// ReadTestResults reads each test's last result kept at root, by PassedTest; none where nothing is kept or it cannot
-// be read. The trunk checkout keeps them, a landing and a run of the cycle's lanes from another checkout writing them
-// too; it kept passes alone before, which read as results that did not fail.
-func ReadTestResults(root string) map[string]TestResult {
+// ReadTestResults reads each test's last result kept at root, by PassedTest; none where nothing is kept, and an error
+// where the record cannot be read (jsonfile.DecodeKept). The trunk checkout keeps them, a landing and a run of the cycle's lanes
+// from another checkout writing them too; it kept passes alone before, which read as results that did not fail.
+func ReadTestResults(root string) (map[string]TestResult, error) {
 	kept := map[string]TestResult{}
-	if jsonfile.Decode(processlock.TestResults.Path(root), &kept) != nil {
-		return map[string]TestResult{}
+	if _, err := jsonfile.DecodeKept(processlock.TestResults.Path(root), &kept); err != nil {
+		return nil, err
 	}
-	return kept
+	return kept, nil
 }
 
 // RecordTestResults keeps result as the last result of each test named (PassedTest) at root, as each ends, so a run
@@ -71,7 +71,11 @@ func RecordTestResults(root string, result TestResult, tests ...string) (err err
 		return err
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
-	results, older := ReadTestResults(root), ancestorOf(root)
+	results, err := ReadTestResults(root)
+	if err != nil {
+		return err
+	}
+	older := ancestorOf(root)
 	for _, test := range tests {
 		if kept, recorded := results[test]; recorded && kept.DataDigest == result.DataDigest && older(result.Commit, kept.Commit) {
 			continue
@@ -109,8 +113,11 @@ func ancestorOf(root string) func(older, newer string) bool {
 // record is a failure (not a yield) and whose test function still exists in
 // root when root holds a Go module. Whole-lane failures are returned only when
 // no individual failing test is recorded.
-func FailedLaneTests(root string) []string {
-	results := ReadTestResults(root)
+func FailedLaneTests(root string) ([]string, error) {
+	results, err := ReadTestResults(root)
+	if err != nil {
+		return nil, err
+	}
 	_, hasModule := os.Stat(filepath.Join(root, "go.mod"))
 	checkTree := hasModule == nil
 	var tests, lanes []string
@@ -129,10 +136,10 @@ func FailedLaneTests(root string) []string {
 	}
 	slices.Sort(tests)
 	if len(tests) > 0 {
-		return tests
+		return tests, nil
 	}
 	slices.Sort(lanes)
-	return lanes
+	return lanes, nil
 }
 
 func testFunctionExists(root, key string) bool {

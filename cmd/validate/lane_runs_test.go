@@ -1,14 +1,17 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"os/exec"
-	"overgo/internal/landing"
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/gitauthority"
+	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
+	"overgo/internal/testskip"
 )
 
 // TestADirectLaneRunRecordsEachLanesPass holds a run of the cycle's lanes to keeping each test's result where it is told
@@ -23,15 +26,15 @@ func TestADirectLaneRunRecordsEachLanesPass(t *testing.T) {
 	if output, err := add.CombinedOutput(); err != nil {
 		t.Fatalf("git worktree add: %v: %s", err, output)
 	}
-	keep := testcheck.Must(resultKeeper(t.Context(), io.Discard, worktree, trunkCheckout(t.Context(), worktree), true))(t)
+	keep := testcheck.Must(resultKeeper(t.Context(), io.Discard, worktree, testcheck.Must(gitauthority.TrunkCheckout(t.Context(), worktree))(t), true))(t)
 	keep(plan.TestResult{}, "overgo/internal/audioparity TestPasses")
 	keep(plan.TestResult{Failed: true}, "overgo/internal/audioparity TestFails")
-	results := plan.ReadTestResults(trunk)
+	results := testcheck.Must(plan.ReadTestResults(trunk))(t)
 	passed, failed := results["overgo/internal/audioparity TestPasses"], results["overgo/internal/audioparity TestFails"]
 	if passed.Commit != head || passed.Failed || failed.Commit != head || !failed.Failed || passed.Ended.IsZero() {
 		t.Fatalf("the trunk keeps %+v and %+v; want a pass and a failure, both at %s", passed, failed, head)
 	}
-	if kept := plan.ReadTestResults(worktree); len(kept) != 0 {
+	if kept := testcheck.Must(plan.ReadTestResults(worktree))(t); len(kept) != 0 {
 		t.Fatalf("the worktree the lanes ran in keeps %+v; want the trunk's checkout to keep them", kept)
 	}
 }
@@ -41,12 +44,16 @@ func TestADirectLaneRunRecordsEachLanesPass(t *testing.T) {
 // what it reads changes and no pass, where it had been kept as nothing and so ran again on every run to skip again.
 func TestARunKeepsADeclaredInapplicableOutcome(t *testing.T) {
 	t.Parallel()
-	const probes = "./internal/testevidence/testdata/probefixture"
+	root, _ := fixtureRepository(t)
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "probes/probes_test.go", "package probes\n\nimport \"testing\"\n\nfunc TestExisting(t *testing.T) {}\n\n"+
+		fmt.Sprintf("func TestElsewhere(t *testing.T) {\n\tt.Attr(%q, %q)\n\tt.Skip(%q)\n}\n", testskip.Key, testskip.KindInapplicable, testskip.Inapplicable+": a fixture of another lane"))
+	commitFixture(t, root, "the fixture's probes")
 	kept := t.TempDir()
-	lanes := Plan{Suites: []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{probes}}}, LanesKept: kept}
-	testcheck.NoError(t, executeRun(t.Context(), io.Discard, testcheck.RepoRoot(t), "C:/stores/selected", nil, lanes, scopeLanes))
-	results := plan.ReadTestResults(kept)
-	module := "overgo/internal/testevidence/testdata/probefixture"
+	lanes := Plan{Suites: []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./probes"}}}, LanesKept: kept}
+	testcheck.NoError(t, executeRun(t.Context(), io.Discard, root, "C:/stores/selected", nil, lanes, scopeLanes))
+	results := testcheck.Must(plan.ReadTestResults(kept))(t)
+	module := "fixture/probes"
 	if elsewhere := results[plan.PassedTest(module, "TestElsewhere")]; !elsewhere.Inapplicable || elsewhere.Passed() {
 		t.Errorf("the test that declared itself inapplicable is kept as %+v; want inapplicable and no pass", elsewhere)
 	}

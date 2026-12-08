@@ -64,14 +64,15 @@ func TestAFailedRunIsNotRepeatedAtTheSameInputs(t *testing.T) {
 	}
 	said, err := run()
 	if err == nil || !strings.Contains(err.Error(), "TestPutOff") || !strings.Contains(err.Error(), errStandingFailure.Error()) ||
-		!plan.ReadTestResults(kept)[testKey("./internal/card", "TestPutOff")].Ended.Equal(failure.Ended) {
+		!testcheck.Must(plan.ReadTestResults(kept))(t)[testKey("./internal/card", "TestPutOff")].Ended.Equal(failure.Ended) {
 		t.Fatalf("a run whose one owed test failed at inputs nothing changed since ended %v, keeping %+v; want it failed naming the test, not run\n%s",
-			err, plan.ReadTestResults(kept)[testKey("./internal/card", "TestPutOff")], said)
+			err, testcheck.Must(plan.ReadTestResults(kept))(t)[testKey("./internal/card", "TestPutOff")], said)
 	}
 	testcheck.WriteTextFile(t, root, "internal/card/card.go", "package card\n\n// Value is the card's value.\nfunc Value() int { return 2 }\n")
-	if said, err := run(); err != nil || plan.ReadTestResults(kept)[testKey("./internal/card", "TestPutOff")].Failed {
+	commitFixture(t, root, "the card's value changes")
+	if said, err := run(); err != nil || testcheck.Must(plan.ReadTestResults(kept))(t)[testKey("./internal/card", "TestPutOff")].Failed {
 		t.Fatalf("a run after the code the failed test runs changed ended %v, keeping %+v; want it run and passing\n%s",
-			err, plan.ReadTestResults(kept)[testKey("./internal/card", "TestPutOff")], said)
+			err, testcheck.Must(plan.ReadTestResults(kept))(t)[testKey("./internal/card", "TestPutOff")], said)
 	}
 }
 

@@ -22,25 +22,25 @@ func TestAnOlderCommitNeverOverwritesANewerRecord(t *testing.T) {
 
 	testcheck.NoError(t, RecordTestResults(repository, TestResult{Commit: newer, DataDigest: "d", Ended: now}, test))
 	testcheck.NoError(t, RecordTestResults(repository, TestResult{Commit: older, DataDigest: "d", Failed: true, Ended: now}, test))
-	if kept := ReadTestResults(repository)[test]; kept.Commit != newer || kept.Failed {
+	if kept := testcheck.Must(ReadTestResults(repository))(t)[test]; kept.Commit != newer || kept.Failed {
 		t.Fatalf("an older failure overwrote the newer pass: %+v", kept)
 	}
 	testcheck.NoError(t, RecordTestResults(repository, TestResult{Commit: older, DataDigest: "other", Ended: now}, test))
-	if kept := ReadTestResults(repository)[test]; kept.Commit != older || kept.DataDigest != "other" {
+	if kept := testcheck.Must(ReadTestResults(repository))(t)[test]; kept.Commit != older || kept.DataDigest != "other" {
 		t.Fatalf("a result on other data did not write: %+v", kept)
 	}
 
 	testcheck.NoError(t, RecordTestReach(repository, test, ExecutedReach{Commit: newer, Machine: "m", Functions: []string{"internal/x/x.go New"}}))
 	testcheck.NoError(t, RecordTestReach(repository, test, ExecutedReach{Commit: older, Machine: "m", Functions: []string{"internal/x/x.go Old"}}))
-	if kept := ReadTestReach(repository)[test]; kept.Commit != newer || len(kept.Functions) != 1 || kept.Functions[0] != "internal/x/x.go New" {
+	if kept := testcheck.Must(ReadTestReach(repository))(t)[test]; kept.Commit != newer || len(kept.Functions) != 1 || kept.Functions[0] != "internal/x/x.go New" {
 		t.Fatalf("an older reach overwrote the newer one: %+v", kept)
 	}
 	testcheck.NoError(t, RecordTestReach(repository, test, ExecutedReach{Commit: older, Machine: "another", Functions: []string{"internal/x/x.go Old"}}))
-	if kept := ReadTestReach(repository)[test]; kept.Commit != older || kept.Machine != "another" {
+	if kept := testcheck.Must(ReadTestReach(repository))(t)[test]; kept.Commit != older || kept.Machine != "another" {
 		t.Fatalf("a reach on another machine did not write: %+v", kept)
 	}
 	testcheck.NoError(t, RecordTestReach(repository, test, ExecutedReach{Commit: "unknown", Machine: "another"}))
-	if kept := ReadTestReach(repository)[test]; kept.Commit != "unknown" {
+	if kept := testcheck.Must(ReadTestReach(repository))(t)[test]; kept.Commit != "unknown" {
 		t.Fatalf("a reach at a commit git does not relate did not write: %+v", kept)
 	}
 }

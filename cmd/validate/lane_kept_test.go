@@ -19,13 +19,14 @@ func TestARunWhosePlanNamesNoPlaceKeepsNothing(t *testing.T) {
 	passingPackages(t, root, "passes")
 	lane := Plan{Suites: []landing.CycleLane{{Name: "passes", Command: []string{"test", "-count=1"}, Packages: []string{"./passes"}}}}
 	var out bytes.Buffer
+	head = commitFixture(t, root, "the fixture's packages")
 	testcheck.NoError(t, executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lane, scopeLanes))
-	if kept := plan.ReadTestResults(root); len(kept) != 0 {
+	if kept := testcheck.Must(plan.ReadTestResults(root))(t); len(kept) != 0 {
 		t.Fatalf("a run whose plan names no place kept %v", kept)
 	}
 	lane.LanesKept = t.TempDir()
 	testcheck.NoError(t, executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lane, scopeLanes))
-	if result := plan.ReadTestResults(lane.LanesKept)[testKey("", "passes")]; result.Failed || result.Commit != head {
+	if result := testcheck.Must(plan.ReadTestResults(lane.LanesKept))(t)[testKey("", "passes")]; result.Failed || result.Commit != head {
 		t.Fatalf("a run told where to keep its lanes keeps %+v; want the passing lane at %s", result, head)
 	}
 }

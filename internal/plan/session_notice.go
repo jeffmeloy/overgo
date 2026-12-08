@@ -31,7 +31,10 @@ type SessionNotice struct {
 // MeasurementRunNotice formats the checkout's newest measurement run record
 // (ReadMeasurementRun) as a single notice line, or empty when none is kept.
 func MeasurementRunNotice(root string) string {
-	run, kept := ReadMeasurementRun(root)
+	run, kept, err := ReadMeasurementRun(root)
+	if err != nil {
+		return "OVERGO MEASUREMENT RUN: " + err.Error() + "."
+	}
 	if !kept {
 		return ""
 	}

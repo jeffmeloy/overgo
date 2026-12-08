@@ -13,6 +13,7 @@ package guard
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -24,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"overgo/internal/gitauthority"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 )
@@ -242,7 +244,7 @@ func reviewVerdict(call ToolCall, root string) string {
 	if kept && removal(call.ToolInput.Command) {
 		return session + " removes nothing here; " + instead
 	}
-	trunk := sync.OnceValue(func() string { return trunkCheckout(root) })
+	trunkCheckout := sync.OnceValues(func() (string, error) { return gitauthority.TrunkCheckout(context.Background(), root) })
 	for _, path := range written(call, root) {
 		if relative, inside := within(root, path); inside {
 			if !kept {
@@ -253,12 +255,16 @@ func reviewVerdict(call ToolCall, root string) string {
 			}
 			continue
 		}
-		relative, inside := within(trunk(), path)
-		if !inside || trunk() == root {
+		trunk, err := trunkCheckout()
+		if err != nil {
+			return session + " writes nothing outside its checkout here: the trunk's checkout cannot be named: " + err.Error()
+		}
+		relative, inside := within(trunk, path)
+		if !inside || trunk == root {
 			continue
 		}
-		if holder := heldBy(trunk(), call.Session); holder != "" {
-			if refusal := trackedWrite(trunk(), relative, "a session beside the checkout session "+holder+" holds", "work in a worktree of its own (git worktree add)"); refusal != "" {
+		if holder := heldBy(trunk, call.Session); holder != "" {
+			if refusal := trackedWrite(trunk, relative, "a session beside the checkout session "+holder+" holds", "work in a worktree of its own (git worktree add)"); refusal != "" {
 				return refusal
 			}
 		}

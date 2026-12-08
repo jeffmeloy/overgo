@@ -29,6 +29,10 @@ func TestGood(t *testing.T) {}
 func TestBad(t *testing.T) { t.Fatal("boom") }
 `), 0o600))
 
+	// What runs is kept as the commit's only where the checkout holds nothing else (SQA-684).
+	gitFixture(t, repo, "init", "-q")
+	gitFixture(t, repo, "add", "-A")
+	gitFixture(t, repo, "commit", "-q", "-m", "the fixture")
 	var stdout, stderr bytes.Buffer
 	err := runTestsCommand(repo, false, "", "./pkg", &stdout, &stderr)
 	if err == nil {
@@ -39,7 +43,7 @@ func TestBad(t *testing.T) { t.Fatal("boom") }
 	if !slices.Equal(report.Passed, []string{"loopfixture/pkg TestGood"}) || !slices.Equal(report.Failed, []string{"loopfixture/pkg TestBad"}) {
 		t.Fatalf("report = %+v; want TestGood passed and TestBad failed", report)
 	}
-	results := plan.ReadTestResults(repo)
+	results := testcheck.Must(plan.ReadTestResults(repo))(t)
 	if res, ok := results["loopfixture/pkg TestGood"]; !ok || res.Failed {
 		t.Fatalf("missing recorded pass in test_passes.json: %+v", results)
 	}

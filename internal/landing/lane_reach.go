@@ -83,7 +83,11 @@ type laneRun struct {
 // over records reads (one-rule-decides-what-runs/lane-tests-recorded). A test that declared itself inapplicable here
 // neither passes nor fails the lane, and any other failure refuses it, by the tests that failed.
 func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment []string, pkg string, tests []string) (laneRun, error) {
-	module, known := ModulePath(l.stageRoot()), plan.ReadTestReach(cmp.Or(l.trunk, l.Repo))
+	module := ModulePath(l.stageRoot())
+	known, err := plan.ReadTestReach(cmp.Or(l.trunk, l.Repo))
+	if err != nil {
+		return laneRun{}, err
+	}
 	var ran laneRun
 	for _, test := range tests {
 		key := plan.PassedTest(module+"/"+strings.TrimPrefix(pkg, "./"), test)

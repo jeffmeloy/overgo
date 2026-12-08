@@ -128,6 +128,7 @@ func TestRunsAfterWaiter(t *testing.T) {}
 	}
 
 	var out bytes.Buffer
+	head = commitFixture(t, root, "the fixture's packages")
 	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
 	testcheck.NoError(t, <-waiterDone)
 	if !errors.Is(err, processcontrol.ErrIncompleteRun) {
@@ -136,7 +137,7 @@ func TestRunsAfterWaiter(t *testing.T) {}
 	if !strings.Contains(out.String(), "pauses TestBlocksUntilPaused for a waiter on the turn, leaving it due") {
 		t.Fatalf("expected pause message in output:\n%s", out.String())
 	}
-	results := plan.ReadTestResults(lanes.LanesKept)
+	results := testcheck.Must(plan.ReadTestResults(lanes.LanesKept))(t)
 	if _, recorded := results["fixture/slow TestBlocksUntilPaused"]; recorded {
 		t.Fatalf("paused test was recorded in test_passes.json: %+v; want it left due", results)
 	}

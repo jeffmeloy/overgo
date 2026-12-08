@@ -50,7 +50,7 @@ func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
 	lanes := Plan{Suites: []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./app", "./spawner"}}}, LanesKept: kept}
 	var out bytes.Buffer
 	testcheck.NoError(t, executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes))
-	reaches := plan.ReadTestReach(kept)
+	reaches := testcheck.Must(plan.ReadTestReach(kept))(t)
 	app, spawner := testKey("./app", "TestApp"), testKey("./spawner", "TestSpawns")
 	if reach := reaches[app]; reach.Commit != ran || reach.Spawns || !slices.Contains(reach.Functions, "lib/lib.go Used") || slices.Contains(reach.Functions, "lib/lib.go Unused") {
 		t.Fatalf("the reach kept for %s is %+v; want lib.Used alone, at %.12s, no process started\n%s", app, reach, ran, out.String())

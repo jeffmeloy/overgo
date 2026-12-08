@@ -37,10 +37,11 @@ func recordedSpaceNeeds(root, trunk string, now time.Time) (spaceNeeds, error) {
 		return spaceNeeds{}, err
 	}
 	needs := spaceNeeds{landing: landing}
-	if run, read := plan.ReadMeasurementRun(cmp.Or(trunk, root)); read {
+	run, read, err := plan.ReadMeasurementRun(cmp.Or(trunk, root))
+	if read {
 		needs.measurement = run.Fall
 	}
-	return needs, nil
+	return needs, err
 }
 
 // WeekLandingFall is the greatest fall of free space a landing that landed in the checkout at root recorded in the

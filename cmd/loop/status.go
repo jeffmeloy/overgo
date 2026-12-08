@@ -69,7 +69,10 @@ type laneStanding struct {
 // is distinguished from a failed lane (SQA-618), and gate test-stage passes
 // for the same packages are never counted as a lane run (SQA-608).
 func laneStandings(root string) ([]laneStanding, error) {
-	results := plan.ReadTestResults(root)
+	results, err := plan.ReadTestResults(root)
+	if err != nil {
+		return nil, err
+	}
 	var standings []laneStanding
 	lanes, err := landing.RetestLanes(root, root)
 	if err != nil {

@@ -1,13 +1,17 @@
 package landing
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/scanner"
 	"go/token"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -60,81 +64,190 @@ func (c codeChanges) silent(path string) bool {
 }
 
 // treeAt is the checkout at root as the commit at holds it, or its working tree, where a landing's candidate stands,
-// where at is empty.
+// where at is empty; reads keeps what it has read of it, where the tree was made to keep it (newTreeAt).
 type treeAt struct {
 	ctx      context.Context
 	root, at string
+	reads    *treeReads
+}
+
+// treeReads is what has been read of a tree, each file, directory listing, set of test declarations and set of linked
+// imports read once however many changed files and bases ask for it (SQA-686: each changed file had listed, read and
+// parsed its test directory again, for each base, some 44 s of every working-tree judgment).
+type treeReads struct {
+	mu           sync.Mutex
+	files        map[string]treeRead[[]byte]
+	listings     map[string]treeRead[[]string]
+	declarations map[string]treeRead[[]testDeclaration]
+	linked       map[string]treeRead[map[string]bool]
+}
+
+// treeRead is one thing read of a tree and the error reading it gave.
+type treeRead[T any] struct {
+	value T
+	err   error
+}
+
+// newTreeAt is the tree at root as the commit at holds it, its working tree where at is empty, keeping what is read of
+// it.
+func newTreeAt(ctx context.Context, root, at string) treeAt {
+	return treeAt{ctx: ctx, root: root, at: at, reads: &treeReads{files: map[string]treeRead[[]byte]{}, listings: map[string]treeRead[[]string]{},
+		declarations: map[string]treeRead[[]testDeclaration]{}, linked: map[string]treeRead[map[string]bool]{}}}
+}
+
+// kept is what read gives under key in reads, read once where the tree keeps its reads.
+func kept[T any](tree treeAt, reads func(*treeReads) map[string]treeRead[T], key string, read func() (T, error)) (T, error) {
+	if tree.reads == nil {
+		return read()
+	}
+	tree.reads.mu.Lock()
+	got, done := reads(tree.reads)[key]
+	tree.reads.mu.Unlock()
+	if !done {
+		got.value, got.err = read()
+		tree.reads.mu.Lock()
+		reads(tree.reads)[key] = got
+		tree.reads.mu.Unlock()
+	}
+	return got.value, got.err
 }
 
 // read is the file at the slash path of the tree.
 func (tree treeAt) read(path string) ([]byte, error) {
-	if tree.at == "" {
-		return os.ReadFile(filepath.Join(tree.root, filepath.FromSlash(path)))
+	return kept(tree, func(reads *treeReads) map[string]treeRead[[]byte] { return reads.files }, path, func() ([]byte, error) {
+		if tree.at == "" {
+			return os.ReadFile(filepath.Join(tree.root, filepath.FromSlash(path)))
+		}
+		return gitauthority.Query(tree.ctx, tree.root, "show", tree.at+":"+path)
+	})
+}
+
+// prefetch reads the files at the slash paths of a tree a commit holds in one git process (gitauthority.Objects), so
+// each read of them after is kept; a path the commit lacks is read, when asked, as git says. The working tree reads its
+// files from disk, and fetches nothing.
+func (tree treeAt) prefetch(paths []string) error {
+	if tree.at == "" || tree.reads == nil {
+		return nil
 	}
-	return gitauthority.Query(tree.ctx, tree.root, "show", tree.at+":"+path)
+	tree.reads.mu.Lock()
+	var names []string
+	for _, path := range paths {
+		if _, read := tree.reads.files[path]; !read {
+			names = append(names, tree.at+":"+path)
+		}
+	}
+	tree.reads.mu.Unlock()
+	objects, err := gitauthority.Objects(tree.ctx, tree.root, names)
+	if err != nil {
+		return err
+	}
+	tree.reads.mu.Lock()
+	defer tree.reads.mu.Unlock()
+	for name, content := range objects {
+		tree.reads.files[strings.TrimPrefix(name, tree.at+":")] = treeRead[[]byte]{value: content}
+	}
+	return nil
 }
 
 // goFiles are the slash paths of the Go files the tree holds in directory.
 func (tree treeAt) goFiles(directory string) ([]string, error) {
-	var listed []string
-	if tree.at == "" {
-		found, err := filepath.Glob(filepath.Join(tree.root, filepath.FromSlash(directory), "*.go"))
-		for _, file := range found {
-			listed = append(listed, path.Join(directory, filepath.Base(file)))
+	return kept(tree, func(reads *treeReads) map[string]treeRead[[]string] { return reads.listings }, directory, func() ([]string, error) {
+		var listed []string
+		if tree.at == "" {
+			found, err := filepath.Glob(filepath.Join(tree.root, filepath.FromSlash(directory), "*.go"))
+			for _, file := range found {
+				listed = append(listed, path.Join(directory, filepath.Base(file)))
+			}
+			return listed, err
+		}
+		names, err := gitauthority.Query(tree.ctx, tree.root, "ls-tree", "--name-only", tree.at, directory+"/")
+		for name := range strings.FieldsSeq(string(names)) {
+			if strings.HasSuffix(name, ".go") {
+				listed = append(listed, name)
+			}
 		}
 		return listed, err
-	}
-	names, err := gitauthority.Query(tree.ctx, tree.root, "ls-tree", "--name-only", tree.at, directory+"/")
-	for name := range strings.FieldsSeq(string(names)) {
-		if strings.HasSuffix(name, ".go") {
-			listed = append(listed, name)
-		}
-	}
-	return listed, err
+	})
 }
 
 // testFiles are the slash paths of the test files the tree holds in directory.
 func (tree treeAt) testFiles(directory string) ([]string, error) {
 	files, err := tree.goFiles(directory)
-	return slices.DeleteFunc(files, func(file string) bool { return !strings.HasSuffix(file, "_test.go") }), err
+	return slices.DeleteFunc(slices.Clone(files), func(file string) bool { return !strings.HasSuffix(file, "_test.go") }), err
 }
 
-// linksAnyway says the binary the file built under constraint (its //go:build line, none for none) builds into links
-// each of the import paths imports, which an edit of file added or removed, whatever file imports: another file of its
-// directory the same build holds imports it, a file of the package for a package file, and any file of the directory
-// for a test file, whose test binary holds them all, a file built with no constraint or under file's own. An import
-// such a file holds runs nothing the binary did not run (test-helper-reach: the imports of test files edited beside
-// their helpers had owed every test of the package); so is a package every test binary links, testing and what it
-// imports (testingLinks); cgo's "C" is never held so.
-func linksAnyway(tree treeAt, file, constraint string, imports []string) (bool, error) {
-	files, err := tree.goFiles(path.Dir(file))
-	if err != nil {
-		return false, err
-	}
-	test := strings.HasSuffix(file, "_test.go")
-	held := maps.Clone(testingLinks())
-	for _, other := range files {
-		if other == file || !test && strings.HasSuffix(other, "_test.go") {
-			continue
-		}
-		source, err := tree.read(other)
+// buildContexts are the build tags the binaries of a change are built with, by the gate's checks and each lane: none,
+// the cuda lane's, the cycle's lanes', and all the checks build at once (checkedTags).
+var buildContexts = [][]string{nil, {cudaTag}, strings.Split(CycleTags, ","), strings.Split(checkedTags, ",")}
+
+// linked are the import paths the binary of the package in directory links at the tree under tags, as go/build chooses
+// its files by their names and build lines on this machine: the package's files', a test binary's test files' too
+// (test), and testing's and what it imports (testingLinks).
+func (tree treeAt) linked(directory string, test bool, tags []string) (map[string]bool, error) {
+	key := fmt.Sprintf("%s %t %s", directory, test, strings.Join(tags, ","))
+	return kept(tree, func(reads *treeReads) map[string]treeRead[map[string]bool] { return reads.linked }, key, func() (map[string]bool, error) {
+		files, err := tree.goFiles(directory)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
-		parsed, err := parser.ParseFile(token.NewFileSet(), other, source, parser.ImportsOnly|parser.ParseComments)
-		if err != nil {
-			return false, err
+		context := build.Default
+		context.BuildTags = tags
+		context.JoinPath = path.Join
+		context.OpenFile = func(name string) (io.ReadCloser, error) {
+			source, err := tree.read(name)
+			return io.NopCloser(bytes.NewReader(source)), err
 		}
-		if own := buildConstraint(parsed); own != "" && own != constraint {
-			continue
-		}
-		for _, spec := range parsed.Imports {
-			if quoted, err := strconv.Unquote(spec.Path.Value); err == nil {
-				held[quoted] = true
+		held := maps.Clone(testingLinks())
+		for _, file := range files {
+			if !test && strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			if built, err := context.MatchFile(directory, path.Base(file)); err != nil || !built {
+				if err != nil {
+					return nil, err
+				}
+				continue
+			}
+			source, err := tree.read(file)
+			if err != nil {
+				return nil, err
+			}
+			parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.ImportsOnly)
+			if err != nil {
+				return nil, err
+			}
+			for _, spec := range parsed.Imports {
+				if quoted, err := strconv.Unquote(spec.Path.Value); err == nil {
+					held[quoted] = true
+				}
 			}
 		}
+		return held, nil
+	})
+}
+
+// linkedChanged says an edit of file that added or removed imports changes what a binary its directory builds into
+// links: under some build the gate or a lane makes, a path the edit changed is linked at base and not at the tree, or the
+// other way (linked), cgo's "C" always. An import the binary links anyway, through another file or testing, runs nothing
+// it did not run (test-helper-reach); compared between the two trees, two files adding one import at once, or an import
+// that a file this machine does not build held, change the binary (SQA-683: read in the tree alone, each file of two that
+// added one import found the other holding it, and a _windows.go file's import read as linked on Linux).
+func linkedChanged(base, tree treeAt, file string, imports []string) (bool, error) {
+	directory, test := path.Dir(file), strings.HasSuffix(file, "_test.go")
+	for _, tags := range buildContexts {
+		before, err := base.linked(directory, test, tags)
+		if err != nil {
+			return true, err
+		}
+		after, err := tree.linked(directory, test, tags)
+		if err != nil {
+			return true, err
+		}
+		if slices.ContainsFunc(imports, func(importPath string) bool { return importPath == "C" || before[importPath] != after[importPath] }) {
+			return true, nil
+		}
 	}
-	return !slices.ContainsFunc(imports, func(importPath string) bool { return importPath == "C" || !held[importPath] }), nil
+	return false, nil
 }
 
 // testingLinks are the packages every test binary links, testing and what it imports, as the package graph lists them
@@ -154,34 +267,6 @@ var testingLinks = sync.OnceValue(func() map[string]bool {
 	return links
 })
 
-// buildConstraint is the //go:build line of a parsed file, above its package clause; empty where it has none.
-func buildConstraint(parsed *ast.File) string {
-	for _, group := range parsed.Comments {
-		if group.Pos() >= parsed.Package {
-			break
-		}
-		for _, comment := range group.List {
-			if strings.HasPrefix(comment.Text, "//go:build ") {
-				return comment.Text
-			}
-		}
-	}
-	return ""
-}
-
-// sourceConstraint is the //go:build line of the side of a file an edit kept, or of the one it deleted.
-func sourceConstraint(file string, before, after []byte) (string, error) {
-	source := after
-	if len(source) == 0 {
-		source = before
-	}
-	parsed, err := parser.ParseFile(token.NewFileSet(), file, source, parser.ImportsOnly|parser.ParseComments)
-	if err != nil {
-		return "", err
-	}
-	return buildConstraint(parsed), nil
-}
-
 // changesSince reads what changed in tree since base: up to its commit, or to its working tree.
 func changesSince(tree treeAt, base string) (codeChanges, error) {
 	arguments := []string{"diff", "--name-status", "--no-renames", base}
@@ -189,12 +274,23 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		arguments = append(arguments, tree.at)
 	}
 	ctx, root := tree.ctx, tree.root
+	baseTree := newTreeAt(ctx, root, base)
 	listed, err := gitauthority.Query(ctx, root, arguments...)
 	if err != nil {
 		return codeChanges{}, err
 	}
 	changes := codeChanges{functions: map[string]bool{}, packages: map[string]bool{}, testPackages: map[string]bool{},
 		testEntries: map[string]bool{}, narrow: map[string][]string{}}
+	// The Go files the change touches are read from each commit in one process each, not one each (SQA-686).
+	var touched []string
+	for line := range strings.Lines(string(listed)) {
+		if _, path, found := strings.Cut(strings.TrimSpace(line), "\t"); found && strings.HasSuffix(path, ".go") {
+			touched = append(touched, path)
+		}
+	}
+	if err := errors.Join(baseTree.prefetch(touched), tree.prefetch(touched)); err != nil {
+		return codeChanges{}, err
+	}
 	// named are the package-level names changed in each package directory, and packages each directory's package name.
 	named, packages := map[string][]string{}, map[string]string{}
 	for line := range strings.Lines(string(listed)) {
@@ -209,7 +305,7 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		// directives reach what a change to them would (SQA-666).
 		sides := func() (before, after []byte, err error) {
 			if status != "A" {
-				if before, err = gitauthority.Query(ctx, root, "show", base+":"+path); err != nil {
+				if before, err = baseTree.read(path); err != nil {
 					return nil, nil, err
 				}
 			}
@@ -225,7 +321,7 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 			if err != nil {
 				return codeChanges{}, err
 			}
-			tests, whole, err := changedTests(tree, path, before, after)
+			tests, whole, err := changedTests(baseTree, tree, path, before, after)
 			if err != nil {
 				return codeChanges{}, err
 			}
@@ -249,15 +345,9 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 				return codeChanges{}, err
 			}
 			if len(imports) > 0 && !packageLevel {
-				constraint, err := sourceConstraint(path, before, after)
-				if err != nil {
+				if packageLevel, err = linkedChanged(baseTree, tree, path, imports); err != nil {
 					return codeChanges{}, err
 				}
-				linked, err := linksAnyway(tree, path, constraint, imports)
-				if err != nil {
-					return codeChanges{}, err
-				}
-				packageLevel = !linked
 			}
 			if len(changed) == 0 && len(names) == 0 && !packageLevel {
 				changes.narrow[path] = nil
@@ -314,7 +404,7 @@ func goPackageDirectory(root, directory string) bool {
 // tokens so comments and layout change nothing; the package-level names whose declaration differs, a constant, a type
 // or a variable whose initializer computes nothing, whose change reaches what names them (nameUsers); the import paths
 // one side holds and the other not, which change its package only where its binary did not link them anyway
-// (linksAnyway), an alias or a layout of them changing nothing; and whether the
+// (linkedChanged), an alias or a layout of them changing nothing; and whether the
 // file changed at its package's level, as init, a variable whose initializer calls or builds a function
 // (blank ones among them, which run for their effect), or a comment the toolchain reads as code (a //go: directive
 // such as //go:embed or //go:build, a // +build line, or the cgo preamble with its #cgo lines above import "C") does,
@@ -660,17 +750,13 @@ func cgoPreambles(imports *ast.GenDecl) []string {
 // change TestMain, an init or a variable computed as the package initializes names, a changed TestMain, a directive, or
 // an import the test binary did not link anyway changes them all. A changed helper had owed every test of its package:
 // one added beside a fixture's tests ran 28 tagged model tests of cmd/validate that named nothing of it, 8m39s on the card.
-func changedTests(tree treeAt, file string, before, after []byte) (tests []string, whole bool, err error) {
+func changedTests(base, tree treeAt, file string, before, after []byte) (tests []string, whole bool, err error) {
 	functions, names, imports, packageLevel, err := changedDeclarations(file, before, after)
 	if err != nil || packageLevel {
 		return nil, true, err
 	}
 	if len(imports) > 0 {
-		constraint, err := sourceConstraint(file, before, after)
-		if err != nil {
-			return nil, true, err
-		}
-		if linked, err := linksAnyway(tree, file, constraint, imports); err != nil || !linked {
+		if changed, err := linkedChanged(base, tree, file, imports); err != nil || changed {
 			return nil, true, err
 		}
 	}
@@ -738,6 +824,13 @@ type testDeclaration struct {
 
 // testDeclarations are the package-level declarations of the test files the tree holds in directory, imports aside.
 func testDeclarations(tree treeAt, directory string) ([]testDeclaration, error) {
+	return kept(tree, func(reads *treeReads) map[string]treeRead[[]testDeclaration] { return reads.declarations }, directory, func() ([]testDeclaration, error) {
+		return readTestDeclarations(tree, directory)
+	})
+}
+
+// readTestDeclarations reads the package-level declarations of the test files the tree holds in directory (testDeclarations).
+func readTestDeclarations(tree treeAt, directory string) ([]testDeclaration, error) {
 	files, err := tree.testFiles(directory)
 	if err != nil {
 		return nil, err
@@ -961,8 +1054,12 @@ type ReachJudge func(pkg, key, base string) (judged, holds bool, elsewhere []str
 // executedReach is the ReachJudge of the records kept at kept, over the changes since each base as changes reads them:
 // a test with a record of what its pass at base executed, which started no process, is judged by it; any other is
 // not.
-func executedReach(changes func(base string) (codeChanges, error), kept string) ReachJudge {
-	reaches, machine := plan.ReadTestReach(kept), plan.MachineIdentity()
+func executedReach(changes func(base string) (codeChanges, error), kept string) (ReachJudge, error) {
+	reaches, err := plan.ReadTestReach(kept)
+	if err != nil {
+		return nil, err
+	}
+	machine := plan.MachineIdentity()
 	return func(pkg, key, base string) (bool, bool, []string) {
 		// A record that names no function and starts no process is none: a run cut short, by a binary built before its
 		// writer refused one, or one that ran no code of the module, is judged by its lane's package reach (SQA-678).
@@ -973,11 +1070,14 @@ func executedReach(changes func(base string) (codeChanges, error), kept string) 
 		// A pass whose changes since cannot be read holds nothing.
 		changed, err := changes(base)
 		return true, err == nil && reachStillHolds(reach, pkg, machine, changed), slices.Concat(changed.elsewhere, changed.packageLevel)
-	}
+	}, nil
 }
 
 // changesAt reads the changes since each base in tree once (changesSince).
 func changesAt(tree treeAt) func(base string) (codeChanges, error) {
+	if tree.reads == nil {
+		tree = newTreeAt(tree.ctx, tree.root, tree.at)
+	}
 	type read struct {
 		changes codeChanges
 		err     error
@@ -1028,11 +1128,15 @@ func resultsHolding(ctx context.Context, root, at, kept string, results map[stri
 	if err != nil {
 		return nil, err
 	}
-	changes := changesAt(treeAt{ctx: ctx, root: root, at: at})
+	changes := changesAt(newTreeAt(ctx, root, at))
+	judge, err := executedReach(changes, kept)
+	if err != nil {
+		return nil, err
+	}
 	holds := StillHolds(root, results, digest, func(base string) ([]string, error) {
 		changed, err := changes(base)
 		return changed.wholePaths(), err
-	}, executedReach(changes, kept), readers)
+	}, judge, readers)
 	return func(lane, pkg, key string) bool {
 		if !holds(lane, pkg, key) {
 			return false

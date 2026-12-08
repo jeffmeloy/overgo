@@ -9,7 +9,7 @@ import (
 // TestADirectiveOrImportChangeReachesItsPackage verifies that a change the toolchain reads as code outside any function
 // changes the file at its package's level, so every pass that executed the package reruns (SQA-659): the cgo preamble
 // and its #cgo lines above import "C", a //go:embed, a //go:build line; that an import path added or removed, a blank
-// one among them, is named for its binary to judge (linksAnyway, test-helper-reach); while an import's alias, a
+// one among them, is named for its binary to judge (linkedChanged, test-helper-reach); while an import's alias, a
 // function's doc comment, an ordinary comment and the layout change nothing.
 func TestADirectiveOrImportChangeReachesItsPackage(t *testing.T) {
 	t.Parallel()

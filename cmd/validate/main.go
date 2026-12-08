@@ -325,7 +325,10 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		}
 		if scope == scopeLanes {
 			// The lanes need no model resolved: only they run.
-			kept := trunkCheckout(ctx, *root)
+			kept, err := gitauthority.TrunkCheckout(ctx, *root)
+			if err != nil {
+				return err
+			}
 			suites, err := cycleSuites(*root, kept)
 			if err != nil {
 				return err
@@ -372,7 +375,11 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	}
 
 	plan := SelectValidation(Inputs{Registered: registered, Scorecard: compared})
-	if plan.Suites, err = cycleSuites(*root, trunkCheckout(ctx, *root)); err != nil {
+	trunk, err := gitauthority.TrunkCheckout(ctx, *root)
+	if err != nil {
+		return err
+	}
+	if plan.Suites, err = cycleSuites(*root, trunk); err != nil {
 		return err
 	}
 	if listed {
@@ -402,7 +409,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		return executeRun(ctx, output, *root, storeRoot, store, plan.OnlyTrained(), scopeCells)
 	}
 	if *execute {
-		plan.LanesKept, plan.HoldsCard, plan.SharesMachine, plan.TakesTurns = trunkCheckout(ctx, *root), landing.ShareLaneTurn, shareQuietMachine, landing.HoldTestTurnEachIn(*root)
+		plan.LanesKept, plan.HoldsCard, plan.SharesMachine, plan.TakesTurns = trunk, landing.ShareLaneTurn, shareQuietMachine, landing.HoldTestTurnEachIn(*root)
 		return executeRun(ctx, output, *root, storeRoot, store, plan, scope)
 	}
 	return clioptions.WritePrettyJSON(output, plan)

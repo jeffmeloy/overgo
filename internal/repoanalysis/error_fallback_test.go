@@ -42,18 +42,16 @@ func unnamedErrorBranches(fset *token.FileSet, file *ast.File) []int {
 	return lines
 }
 
-// unnamedErrorBranch says statement compares an error with nil alone and its body neither names it nor fails loud, in
-// a function whose results are results.
+// unnamedErrorBranch says statement compares an error with nil and its body neither names it nor fails loud, in a
+// function whose results are results: an error named alone in the condition (comparedWithNil), or a call's result
+// anywhere in it, which leaves nothing to name (SQA-685: an unreadable record read as empty through an inline
+// `if jsonfile.Decode(...) != nil` that the rule had not seen).
 func unnamedErrorBranch(statement *ast.IfStmt, results *ast.FieldList) bool {
-	compared, isBinary := statement.Cond.(*ast.BinaryExpr)
-	if !isBinary || compared.Op != token.NEQ {
+	name, call := comparedWithNil(statement.Cond, true)
+	if name == "" && !call {
 		return false
 	}
-	failure, isName := compared.X.(*ast.Ident)
-	against, isNil := compared.Y.(*ast.Ident)
-	if !isName || !isNil || against.Name != "nil" || failure.Name != "err" && !strings.HasSuffix(failure.Name, "Err") {
-		return false
-	}
+	failure := &ast.Ident{Name: name}
 	returnsError := false
 	if results != nil && len(results.List) > 0 {
 		last, isIdent := results.List[len(results.List)-1].Type.(*ast.Ident)
@@ -63,7 +61,7 @@ func unnamedErrorBranch(statement *ast.IfStmt, results *ast.FieldList) bool {
 	ast.Inspect(statement.Body, func(inner ast.Node) bool {
 		switch typed := inner.(type) {
 		case *ast.Ident:
-			answered = answered || typed.Name == failure.Name
+			answered = answered || failure.Name != "" && typed.Name == failure.Name
 		case *ast.ReturnStmt:
 			if returnsError && len(typed.Results) > 0 {
 				last, isIdent := typed.Results[len(typed.Results)-1].(*ast.Ident)
@@ -78,6 +76,38 @@ func unnamedErrorBranch(statement *ast.IfStmt, results *ast.FieldList) bool {
 		return !answered
 	})
 	return !answered
+}
+
+// comparedWithNil finds in cond what it compares with nil and answers unnamed: an error named err or ending in Err that
+// the whole condition compares with nil alone (a condition that asks more of it, as errors.Is, names it), and whether a
+// call's result is compared with nil anywhere among conditions joined by && and ||. A call's result compared with nil
+// is read as an error's, as it most often is; one that is not is named first (if found := f(); found != nil), and a
+// context's Err() is no error to answer.
+func comparedWithNil(cond ast.Expr, alone bool) (name string, call bool) {
+	compared, isBinary := ast.Unparen(cond).(*ast.BinaryExpr)
+	if !isBinary {
+		return "", false
+	}
+	if compared.Op == token.LAND || compared.Op == token.LOR {
+		_, left := comparedWithNil(compared.X, false)
+		_, right := comparedWithNil(compared.Y, false)
+		return "", left || right
+	}
+	against, isNil := compared.Y.(*ast.Ident)
+	if compared.Op != token.NEQ || !isNil || against.Name != "nil" {
+		return "", false
+	}
+	switch typed := ast.Unparen(compared.X).(type) {
+	case *ast.CallExpr:
+		// A context's Err says whether it is cancelled, a state to act on, not a failure to answer.
+		method, isMethod := typed.Fun.(*ast.SelectorExpr)
+		return "", !isMethod || method.Sel.Name != "Err" || len(typed.Args) != 0
+	case *ast.Ident:
+		if alone && (typed.Name == "err" || strings.HasSuffix(typed.Name, "Err")) {
+			return typed.Name, false
+		}
+	}
+	return "", false
 }
 
 // TestNoErrorFallsBackToABuiltInValue refuses an error branch a change adds that answers the error without naming it
@@ -112,13 +142,22 @@ func read() (int, error) {
 			continue
 		}
 	}
+	if decode(path) != nil {
+		return 0, nil
+	}
+	if ready && decode(path) != nil {
+		return 0, errors.New("the record cannot be read")
+	}
+	if ctx.Err() != nil {
+		return 0, nil
+	}
 	return value, nil
 }
 `
 	fset := token.NewFileSet()
 	parsed := testcheck.Must(parser.ParseFile(fset, "p.go", fixture, parser.SkipObjectResolution))(t)
-	if got := unnamedErrorBranches(fset, parsed); !slices.Equal(got, []int{5, 21}) {
-		t.Fatalf("the fixture's unnamed error branches are on lines %v, want the built-in return and the skipped item, 5 and 21", got)
+	if got := unnamedErrorBranches(fset, parsed); !slices.Equal(got, []int{5, 21, 25}) {
+		t.Fatalf("the fixture's unnamed error branches are on lines %v, want the built-in return, the skipped item and the inline call's built-in return, 5, 21 and 25", got)
 	}
 	total, added := scanGoFiles(t, checkoutRoot, readAddedLines(t, checkoutRoot), false, unnamedErrorBranches)
 	t.Logf("%sunnamed_error_branch=%d", testevidence.ShapeCountPrefix, total)

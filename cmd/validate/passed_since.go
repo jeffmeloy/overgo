@@ -37,7 +37,14 @@ func answerPassedSince(ctx context.Context, output io.Writer, root, named string
 	if err != nil {
 		return fmt.Errorf("-passed-since %s names no commit: %w", named, err)
 	}
-	results := plan.ReadTestResults(cmp.Or(trunkCheckout(ctx, root), root))
+	trunk, err := gitauthority.TrunkCheckout(ctx, root)
+	if err != nil {
+		return err
+	}
+	results, err := plan.ReadTestResults(cmp.Or(trunk, root))
+	if err != nil {
+		return err
+	}
 	return testsPassedSince(output, results, strings.TrimSpace(string(commit)), tests, gitSince(ctx, root))
 }
 
@@ -49,8 +56,15 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 		return fmt.Errorf("-lanes-passed-at %s names no commit: %w", named, err)
 	}
 	at, since := strings.TrimSpace(string(commit)), gitSince(ctx, root)
-	keptRoot := cmp.Or(trunkCheckout(ctx, root), root)
-	results := plan.ReadTestResults(keptRoot)
+	trunk, err := gitauthority.TrunkCheckout(ctx, root)
+	if err != nil {
+		return err
+	}
+	keptRoot := cmp.Or(trunk, root)
+	results, err := plan.ReadTestResults(keptRoot)
+	if err != nil {
+		return err
+	}
 	// A result is evidence for the commit named only when it was kept there or at a commit before it, and it is judged
 	// by the one rule a run reads, at that commit (SQA-672: without the executed-reach judge, 89 of 141 models tests the
 	// re-test had left out as current at 860234b5a read as not current here).
@@ -60,13 +74,9 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 			before[key] = result
 		}
 	}
-	current, err := landing.CurrentTestsAt(ctx, root, at, keptRoot, before)
-	if err != nil {
-		return err
-	}
-	// The lanes and their tests are those the commit holds, read from a checkout of it: each run had kept every lane's
-	// tests beside the results for this question alone (lane_inventory.json), and without that record the checkout as
-	// it stood was listed instead.
+	// The lanes, their tests and the rule's reads are those the commit holds, read from a checkout of it: each run had
+	// kept every lane's tests beside the results for this question alone (lane_inventory.json), and the rule had read
+	// each file it judges by a git show of the commit, tens of thousands of them, for minutes (SQA-686).
 	scratch, err := os.MkdirTemp("", "overgo-lanes-at-")
 	if err != nil {
 		return err
@@ -76,6 +86,10 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 	remove, err := gitauthority.DetachedCheckout(ctx, root, tree, at)
 	if err != nil {
 		return err
+	}
+	current, err := landing.CurrentTestsAt(ctx, tree, "", keptRoot, before)
+	if err != nil {
+		return errors.Join(err, remove())
 	}
 	lanes, err := landing.RetestLanes(tree, keptRoot)
 	if err != nil {

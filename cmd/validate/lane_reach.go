@@ -21,11 +21,15 @@ func testKey(pkg, test string) string {
 
 // orderKept orders items using the test results kept at kept, returning items
 // unchanged when kept is empty or there is at most one item.
-func orderKept[T any](items []T, kept string, order func([]T, map[string]plan.TestResult) []T) []T {
+func orderKept[T any](items []T, kept string, order func([]T, map[string]plan.TestResult) []T) ([]T, error) {
 	if kept == "" || len(items) <= 1 {
-		return items
+		return items, nil
 	}
-	return order(items, plan.ReadTestResults(kept))
+	results, err := plan.ReadTestResults(kept)
+	if err != nil {
+		return nil, err
+	}
+	return order(items, results), nil
 }
 
 // orderSuitesOldestFinished orders cycle suites by each lane's last finished
@@ -105,7 +109,11 @@ func orderStepsOldestPackageFirst(steps []laneStep, results map[string]plan.Test
 // else (retest-every-lane): a yield had restarted put-off lanes whole (SQA-650), a pass at any commit but HEAD had not
 // counted (SQA-668), and a put-off lane had been read from a record the gate never wrote (SQA-680).
 func reachedStanding(ctx context.Context, root, kept string) (func(lane, pkg, test string) (holds, failed bool), error) {
-	standing, err := landing.StandingResults(ctx, root, kept, plan.ReadTestResults(kept))
+	results, err := plan.ReadTestResults(kept)
+	if err != nil {
+		return nil, err
+	}
+	standing, err := landing.StandingResults(ctx, root, kept, results)
 	if err != nil {
 		return nil, err
 	}

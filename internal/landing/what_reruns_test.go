@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,7 +38,12 @@ const (
 	reranStage  = "internal/work/stage_cuda_test.go"
 	reranCode   = "internal/work/work.go"
 	reranConsts = "internal/consts/consts.go"
-	reranWork   = "package work\n\nimport \"fixture/internal/consts\"\n\n// Do works.\nfunc Do() int { return consts.Limit }\n\n" +
+	// reranRegistry registers as it initializes; reranExtra is a second file of the package; reranWindows, a file this
+	// machine does not build by its name alone, imports the registry.
+	reranRegistry = "internal/reg/reg.go"
+	reranExtra    = "internal/work/extra.go"
+	reranWindows  = "internal/work/work_windows.go"
+	reranWork     = "package work\n\nimport \"fixture/internal/consts\"\n\n// Do works.\nfunc Do() int { return consts.Limit }\n\n" +
 		"// First doubles.\nfunc First(x int) int { return 2 * x }\n\n// Second triples.\nfunc Second(x int) int { return 3 * x }\n\n" +
 		"var registered = map[string]bool{}\n\nfunc register(name string) bool { registered[name] = true; return true }\n\n" +
 		"var entry = register(consts.Name)\n\nvar _ = register(consts.Blank)\n"
@@ -76,7 +82,8 @@ func reranStages(stage, main string) string {
 // that name it in turn, and a test another runs by name (SQA-671) the one that runs it; one nothing names, and an added
 // test file, make none owed but its own (test-helper-reach: a helper added beside a fixture's tests had owed 28 tagged
 // model tests that named nothing of it). TestMain, or an import the test binary links nowhere else, makes every test
-// of the package owed, and an import another file of the binary holds makes none. A changed function makes owed the tests that executed it
+// of the package owed, and an import another file of the binary holds makes none: two files that add one import at
+// once, or an import that only a file this machine does not build held, change the binary (SQA-683). A changed function makes owed the tests that executed it
 // and those judged by package reach, and the landing selects them; an unrelated package's change makes none owed. A
 // changed constant of an imported package makes owed the tests that executed a function naming it and those whose own
 // code or helpers name it (SQA-667, package-level-uses); an added one nothing names makes owed only those judged by package
@@ -94,6 +101,9 @@ func TestWhatAChangeReruns(t *testing.T) {
 		"go.mod": "module fixture\n\ngo 1.26\n", reranCode: reranWork, reranConsts: reranLimits,
 		"internal/work/work_model_test.go": reranModels, reranTests: reranCUDA("1", "1", "Do()", ""), reranStage: reranStages("t.Log(1)", "os.Exit(m.Run())"),
 		"internal/other/other.go": "package other\n\n// Else is elsewhere.\nfunc Else() int { return 2 }\n",
+		reranRegistry:             "package reg\n\n// Registered is what registers as the package initializes.\nvar Registered = map[string]bool{}\n\nfunc init() { Registered[\"reg\"] = true }\n",
+		reranExtra:                "package work\n\n// Extra is extra.\nfunc Extra() int { return 0 }\n",
+		reranWindows:              "package work\n\nimport _ \"fixture/internal/reg\"\n",
 	})
 	git("add", "-A")
 	git("commit", "-q", "-m", "base")
@@ -142,6 +152,8 @@ func TestWhatAChangeReruns(t *testing.T) {
 		reaches string
 		// selected are the model tests the landing selects of the package, where asked.
 		selected []string
+		// reachesEdited asks that every edited path reach the lanes.
+		reachesEdited bool
 	}{
 		{name: "nothing", owed: owed()},
 		{name: "a test file's comments and layout", edits: map[string]string{reranTests: strings.Replace(reranCUDA("1", "1", "Do()", ""),
@@ -154,6 +166,17 @@ func TestWhatAChangeReruns(t *testing.T) {
 		{name: "a test file's declaration nothing names", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do()", "\nvar seed = 3\n")}, owed: owed()},
 		{name: "an import the test binary links anyway", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do()", "\nimport _ \"os\"\n")}, owed: owed()},
 		{name: "an import the test binary links nowhere else", edits: map[string]string{reranTests: reranCUDA("1", "1", "Do()", "\nimport _ \"net/http/pprof\"\n")}, owed: every},
+		{name: "two test files of one build add one import that registers", edits: map[string]string{
+			reranTests: reranCUDA("1", "1", "Do()", "\nimport _ \"fixture/internal/reg\"\n"),
+			reranStage: strings.Replace(reranStages("t.Log(1)", "os.Exit(m.Run())"), "import (\n", "import (\n\t_ \"fixture/internal/reg\"\n", 1)},
+			owed: every, reachesEdited: true},
+		{name: "two package files add one import that registers", edits: map[string]string{
+			reranCode:  strings.Replace(reranWork, `import "fixture/internal/consts"`, "import (\n\t\"fixture/internal/consts\"\n\t_ \"fixture/internal/reg\"\n)", 1),
+			reranExtra: "package work\n\nimport _ \"fixture/internal/reg\"\n\n// Extra is extra.\nfunc Extra() int { return 0 }\n"},
+			owed: every, reachesEdited: true},
+		{name: "an import only a file this machine does not build held", edits: map[string]string{
+			reranExtra: "package work\n\nimport _ \"fixture/internal/reg\"\n\n// Extra is extra.\nfunc Extra() int { return 0 }\n"},
+			owed: every, reachesEdited: true},
 		{name: "a test another runs by name", edits: map[string]string{reranStage: reranStages("t.Log(2)", "os.Exit(m.Run())")}, owed: owed("TestParent")},
 		{name: "TestMain", edits: map[string]string{reranStage: reranStages("t.Log(1)", "code := m.Run(); os.Exit(code)")}, owed: every},
 		{name: "a function a test executed", edits: map[string]string{reranCode: strings.Replace(reranWork, "return 2 * x", "return x + x", 1)},
@@ -180,8 +203,8 @@ func TestWhatAChangeReruns(t *testing.T) {
 				git("clean", "-fdq")
 			})
 			var edited string
-			for path, content := range row.edits {
-				testcheck.WriteTextFile(t, root, path, content)
+			for _, path := range slices.Sorted(maps.Keys(row.edits)) {
+				testcheck.WriteTextFile(t, root, path, row.edits[path])
 				edited = path
 			}
 			for _, path := range row.added {
@@ -190,7 +213,7 @@ func TestWhatAChangeReruns(t *testing.T) {
 			if row.deleted != "" {
 				testcheck.NoError(t, os.Remove(filepath.Join(root, filepath.FromSlash(row.deleted))))
 			}
-			current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", root, plan.ReadTestResults(root)))(t)
+			current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", root, testcheck.Must(plan.ReadTestResults(root))(t)))(t)
 			var stale []string
 			for _, test := range every {
 				if !current(lanes[test], "./internal/work", key(test)) {
@@ -210,6 +233,12 @@ func TestWhatAChangeReruns(t *testing.T) {
 				}
 				if got := testcheck.Must((&landing{Options: Options{Repo: root}, paths: []string{edited}}).reachingPaths(t.Context()))(t); !slices.Equal(got, want) {
 					t.Errorf("the change reaches the lanes by %v; want %v", got, want)
+				}
+			}
+			if row.reachesEdited {
+				paths := slices.Sorted(maps.Keys(row.edits))
+				if got := testcheck.Must((&landing{Options: Options{Repo: root}, paths: paths}).reachingPaths(t.Context()))(t); !slices.Equal(got, paths) {
+					t.Errorf("the change reaches the lanes by %v; want every edited path, %v", got, paths)
 				}
 			}
 			if row.selected != nil {

@@ -33,7 +33,7 @@ func TestAYieldedRunSaysItsFailures(t *testing.T) {
 	checkout := filepath.Join(root, processlock.StateDirectory, processlock.Lanes.Name())
 	ended := func(err error) string {
 		var output bytes.Buffer
-		testcheck.NoError(t, runLanesAt(root, checkout, lanesDue{Commit: commit, Rows: []string{"fixture"}}, "a fixture build", &output, func(string) error {
+		testcheck.NoError(t, runLanesAt(root, checkout, lanesDue{Commit: commit}, "a fixture build", &output, func(string) error {
 			return err
 		}))
 		return output.String()
@@ -144,7 +144,7 @@ func main() {
 	// End-to-end through runLanesAt: a 76 yield completes no commit, which stays due.
 	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	state := filepath.Join(root, processlock.StateDirectory)
-	due := lanesDue{Commit: commit, Rows: []string{"fixture"}}
+	due := lanesDue{Commit: commit}
 	testcheck.NoError(t, jsonfile.Write(filepath.Join(state, processlock.LanesDue.Name()), due, 0o600))
 	checkout := filepath.Join(state, processlock.Lanes.Name())
 	var log bytes.Buffer

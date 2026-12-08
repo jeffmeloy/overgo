@@ -28,7 +28,7 @@ func TestACloseDuringAMeasurementRunsWhenItLetsGo(t *testing.T) {
 	}
 	due := filepath.Join(root, processlock.StateDirectory, processlock.LanesDue.Name())
 	testcheck.NoError(t, holdingTheLanes(root, &output, func() error {
-		testcheck.NoError(t, jsonfile.Write(due, lanesDue{Commit: "newer", Rows: []string{"a close"}}, clioptions.PrivateFileMode))
+		testcheck.NoError(t, jsonfile.Write(due, lanesDue{Commit: "newer"}, clioptions.PrivateFileMode))
 		return runLanesDue(root, &output, func(string) error {
 			t.Error("a close's runner ran the lanes while a measurement held them")
 			return nil

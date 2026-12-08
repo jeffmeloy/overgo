@@ -9,6 +9,21 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "test-helper-reach",
+      "title": "A test helper's change owes the tests that name it: a changed or added helper, method or declaration of a test file owes the test functions whose code names it, through the helpers that name it in turn, and its package's tests only where TestMain, an init or a package-level variable names it; an import edit owes nothing where the package's test binary links what it linked before",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A test helper's change owes the tests that name it: a changed or added helper, method or declaration of a test file owes the test functions whose code names it, through the helpers that name it in turn, and its package's tests only where TestMain, an init or a package-level variable names it; an import edit owes nothing where the package's test binary links what it linked before",
+          "verify": "go test ./internal/landing -count=1 -run '^TestWhatAChangeReruns$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "Note: one-lister's landing ran all 28 of cmd/validate's tagged model tests (8m39s on the card) because one untagged helper was added and test files' imports changed: a changed helper, method or import in a test file owes every test of its package. Coverage records no test code, but names do: a helper change owes the tests whose functions name it, through other helpers; TestMain, init or a package-level var naming it owes them all; an import edit that links no package the binary lacked owes none."
+        }
+      ]
+    },
+    {
       "id": "one-lane-kind",
       "title": "One lane kind and one runner: every lane is a set of packages run test by test with its properties (tags, a test prefix, environment, the card), and the gate's lanes stage runs owed tests through the runner the re-test uses; the cycle as a run of its own, the landing's hand-written lane list and the journey, real-data and deferred lanes' special cases go, with their tests; what the re-test owes comes from the records (not current at the due commit, by CurrentTests), lanes_due.json keeping only the commit, so per-package settlement, the real-data lane record and the retired-device map go; and lane_inventory.json goes, LaneTests listing a lane's tests from source at the commit",
       "steps": [

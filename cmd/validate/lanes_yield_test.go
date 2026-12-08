@@ -51,11 +51,11 @@ func TestALanesRunYieldsAtAPackageToANewerClose(t *testing.T) {
 
 	due := filepath.Join(t.TempDir(), "lanes_due.json")
 	yield := yieldTo(t.Context(), root, due)
-	testcheck.NoError(t, os.WriteFile(due, []byte(`{"commit":"`+head+`","rows":["fixture"]}`), 0o644))
+	testcheck.NoError(t, os.WriteFile(due, []byte(`{"commit":"`+head+`"}`), 0o644))
 	if to, yields := yield.yields(); yields {
 		t.Errorf("a run yielded to %q, its own commit named due; want it to run on", to)
 	}
-	testcheck.NoError(t, os.WriteFile(due, []byte(`{"commit":"a-newer-close","rows":["fixture"]}`), 0o644))
+	testcheck.NoError(t, os.WriteFile(due, []byte(`{"commit":"a-newer-close"}`), 0o644))
 	if to, yields := yield.yields(); !yields || to != "a-newer-close" {
 		t.Errorf("a run with a newer commit named due yielded %t to %q; want it yielded to that commit", yields, to)
 	}

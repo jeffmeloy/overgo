@@ -10,16 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
-	"slices"
 	"strings"
 	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
-	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
-	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 )
@@ -33,34 +30,11 @@ import (
 // nothing ran them while the plan held rows. A run runs only what the changes since each lane's last pass reach
 // (validate -reached): running every lane on every close held the card from 11:57 to 19:30 on 2026-11-18 (lanes-reach).
 
-// lanesDue is the newest commit that landed code, the re-test's lanes run at next, and the rows it closed or landed.
+// lanesDue is the newest commit that landed code, the re-test's lanes run at next: the commit alone, since every code
+// landing is due and the runner owes what the one rule finds not current there (the rows a commit closed had been read
+// from its plan for a log line).
 type lanesDue struct {
-	Commit string   `json:"commit"`
-	Rows   []string `json:"rows"`
-}
-
-// closedRows are the rows of reference that commit's plan no longer holds: the landing that completes a row's last open
-// step removes the row (plan.Item).
-func closedRows(root, reference, commit string) ([]string, error) {
-	if landing.IsPlanOnlyRef(reference) {
-		return nil, nil
-	}
-	published, err := gitauthority.Query(context.Background(), root, "show", commit+":"+plan.Path)
-	if err != nil {
-		return nil, err
-	}
-	document, err := plan.Parse(published)
-	if err != nil {
-		return nil, err
-	}
-	var closed []string
-	for row := range strings.SplitSeq(reference, ",") {
-		item, _, _ := strings.Cut(strings.TrimSpace(row), "/")
-		if !slices.ContainsFunc(document.Items, func(open plan.Item) bool { return open.ID == item }) && !slices.Contains(closed, item) {
-			closed = append(closed, item)
-		}
-	}
-	return closed, nil
+	Commit string `json:"commit"`
 }
 
 // lanesAfterLanding makes commit due to the post-commit re-test runner whenever it landed code, which runs at it what
@@ -71,24 +45,15 @@ func closedRows(root, reference, commit string) ([]string, error) {
 // landings put off is recorded nowhere: the runner runs every lane, and a test put off is owed because it is not
 // current (landing.RetestLanes).
 func lanesAfterLanding(root, reference, commit string, start func() error) (string, error) {
-	closed, err := closedRows(root, reference, commit)
-	if err != nil {
-		return "", err
+	if landing.IsPlanOnlyRef(reference) {
+		return "", nil
 	}
 	earlier, completed, err := lanesRecords(root)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	unfinished := earlier.Commit != "" && (earlier.Commit != completed.Commit || !completed.passed())
-	rows, label := closed, strings.Join(closed, ", ")+" closed"
-	switch {
-	case len(closed) > 0:
-	case landing.IsPlanOnlyRef(reference):
-		return "", nil
-	default:
-		rows, label = []string{reference}, reference+" landed code"
-	}
-	if unfinished {
+	label := reference + " landed code"
+	if earlier.Commit != "" && (earlier.Commit != completed.Commit || !completed.passed()) {
 		label += fmt.Sprintf(", moving the unfinished re-test at %.12s", earlier.Commit)
 	}
 	// The due record keeps the commit the lanes run at next; the run record (processlock.LanesRun) says the commit a
@@ -97,7 +62,7 @@ func lanesAfterLanding(root, reference, commit string, start func() error) (stri
 	if err != nil {
 		return "", err
 	}
-	if err := jsonfile.Write(due, lanesDue{Commit: commit, Rows: rows}, clioptions.PrivateFileMode); err != nil {
+	if err := jsonfile.Write(due, lanesDue{Commit: commit}, clioptions.PrivateFileMode); err != nil {
 		return "", err
 	}
 	// A checkout that puts the card off names the commit due and starts nothing (landing.DeferCardEnvironment).
@@ -316,8 +281,7 @@ func runLanesAt(root, checkout string, due lanesDue, runner string, output io.Wr
 		return err
 	}
 	defer stop()
-	fmt.Fprintf(output, "loop: %s the cycle's lanes run at %.12s, which closed %s, under the runner built at %s\n",
-		began.Format(time.DateTime), due.Commit, strings.Join(due.Rows, ", "), runner)
+	fmt.Fprintf(output, "loop: %s the cycle's lanes run at %.12s under the runner built at %s\n", began.Format(time.DateTime), due.Commit, runner)
 	how := lanesPassed
 	runErr := run(checkout)
 	if errors.Is(runErr, processcontrol.ErrIncompleteRun) {

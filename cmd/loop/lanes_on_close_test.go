@@ -44,12 +44,12 @@ func TestACheckoutThatPutsTheCardOffStartsNoRun(t *testing.T) {
 	commitPlan("kept", "closing")
 	closed := commitPlan("kept")
 	said := testcheck.Must(lanesAfterLanding(root, "closing/do", closed, nil))(t)
-	if !strings.Contains(said, "closing closed") || !strings.Contains(said, closed[:12]) || !strings.Contains(said, "no run starts") || !strings.Contains(said, "-lanes-due") {
+	if !strings.Contains(said, "closing/do landed code") || !strings.Contains(said, closed[:12]) || !strings.Contains(said, "no run starts") || !strings.Contains(said, "-lanes-due") {
 		t.Fatalf("a close in a checkout that puts the card off said %q; want the row, its commit, that no run starts and the command that runs them", said)
 	}
 	due, _, err := lanesRecords(root)
-	if err != nil || due.Commit != closed || !slices.Equal(due.Rows, []string{"closing"}) {
-		t.Fatalf("the commit kept as due reads %+v (%v); want %s for the row closing", due, err, closed)
+	if err != nil || due.Commit != closed {
+		t.Fatalf("the commit kept as due reads %+v (%v); want %s", due, err, closed)
 	}
 	// Set here and never assumed: in a checkout that puts the card off, a commit's tools have the setting at 1.
 	t.Setenv(landing.DeferCardEnvironment, "")
@@ -81,7 +81,7 @@ func TestARowsClosingRunsTheLanesAtItsCommit(t *testing.T) {
 	starts := 0
 	start := func() error { starts++; return nil }
 	said := testcheck.Must(lanesAfterLanding(root, "closing/do", first, start))(t)
-	if starts != 1 || !strings.Contains(said, "closing closed") || !strings.Contains(said, first[:12]) {
+	if starts != 1 || !strings.Contains(said, "landed code") || !strings.Contains(said, first[:12]) {
 		t.Fatalf("the landing that closed a row said %q and started %d runners; want one, at its commit", said, starts)
 	}
 
